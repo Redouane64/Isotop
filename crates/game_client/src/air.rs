@@ -62,17 +62,11 @@ impl Lit {
         let (min, max) = self.bounds;
         let (middle, half) = ((min + max) / 2.0 + moved, (max - min) / 2.0);
         let (mut sum, mut all) = (Vec3::ZERO, 0.0);
-        for (i, (side, share)) in SIDES.into_iter().zip(self.sides).enumerate() {
+        for (i, share) in self.sides.into_iter().enumerate() {
             if share == 0.0 {
                 continue;
             }
-            // Four places in front of that side.
-            let front = middle + side * (half + OUTSIDE);
-            let axis = i / 2;
-            let across = Vec3::AXES[(axis + 1) % 3] * half / 2.0;
-            let along = Vec3::AXES[(axis + 2) % 3] * half / 2.0;
-            let around = [across, -across].map(|across| [across + along, across - along]);
-            for place in around.into_iter().flatten().map(|away| front + away) {
+            for place in in_front(middle, half, i) {
                 if let Some(cube) = air.light(place) {
                     sum += cube[i] * share;
                     all += share;
@@ -88,6 +82,42 @@ impl Lit {
         let now = self.light(moved, air);
         now.map_or((Vec3::ONE, Vec3::ZERO), |now| change(self.home, now))
     }
+}
+
+/// Four places in front of a side of a box, which is a position in `SIDES`.
+fn in_front(middle: Vec3, half: Vec3, side: usize) -> impl Iterator<Item = Vec3> {
+    let front = middle + SIDES[side] * (half + OUTSIDE);
+    let axis = side / 2;
+    let across = Vec3::AXES[(axis + 1) % 3] * half / 2.0;
+    let along = Vec3::AXES[(axis + 2) % 3] * half / 2.0;
+    let around = [across, -across].map(|across| [across + along, across - along]);
+    around.into_iter().flatten().map(move |away| front + away)
+}
+
+/// The light on something as large as a box, whose middle can be inside of something
+/// solid.
+pub(crate) fn light_around((min, max): (Vec3, Vec3), air: &Air) -> Option<Cube> {
+    let (middle, half) = ((min + max) / 2.0, (max - min) / 2.0);
+    let known = |side| -> Vec<Cube> {
+        let places = in_front(middle, half, side);
+        places.filter_map(|place| air.light(place)).collect()
+    };
+    around(&std::array::from_fn(known)).or_else(|| air.light(middle))
+}
+
+/// Each side gets the light in front of it. One that stands on a floor or at a wall gets
+/// what shines the same way in front of the others.
+fn around(known: &[Vec<Cube>; 6]) -> Option<Cube> {
+    let all = known.concat();
+    let average = |cubes: &[Cube], side: usize| {
+        cubes.iter().map(|cube| cube[side]).sum::<Vec3>() / cubes.len() as f32
+    };
+    (!all.is_empty()).then(|| {
+        std::array::from_fn(|side| match &known[side][..] {
+            [] => average(&all, side),
+            in_front => average(in_front, side),
+        })
+    })
 }
 
 fn change(home: Vec3, now: Vec3) -> (Vec3, Vec3) {
@@ -142,6 +172,17 @@ mod tests {
         assert_eq!(change(home, home), (Vec3::ONE, Vec3::ZERO));
         // Not even without any light at home.
         assert_eq!(change(Vec3::ZERO, Vec3::ONE).1, Vec3::ONE);
+    }
+
+    #[test]
+    fn a_side_without_light_in_front_gets_that_of_the_others() {
+        let even = |light| [Vec3::splat(light); 6];
+        let mut known: [Vec<Cube>; 6] = Default::default();
+        assert_eq!(around(&known), None);
+        known[0] = vec![even(1.0), even(3.0)];
+        known[5] = vec![even(5.0)];
+        let light = around(&known).unwrap().map(|light| light.x);
+        assert_eq!(light, [2.0, 3.0, 3.0, 3.0, 3.0, 5.0]);
     }
 
     #[test]

@@ -373,7 +373,7 @@ fn errors_name_the_file_the_line_and_a_fix() {
             "message": "unknown statement \"bax\"",
             "file": "game/maps/bad.map",
             "line": 4,
-            "fix": "a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, arch, sphere, hull, ladder, water or entity",
+            "fix": "a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, arch, sphere, hull, model, ladder, water or entity",
         });
         assert_eq!(error, (1, expected));
     }
@@ -383,7 +383,7 @@ fn errors_name_the_file_the_line_and_a_fix() {
     assert_eq!(
         String::from_utf8(output.stderr).unwrap(),
         "error: game/maps/bad.map, line 4: unknown statement \"bax\"\n\
-         fix: a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, arch, sphere, hull, ladder, water or entity\n"
+         fix: a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, arch, sphere, hull, model, ladder, water or entity\n"
     );
 
     // Spawns where nobody could play.
@@ -1137,6 +1137,35 @@ fn a_machine_can_choose_its_renderer() {
 }
 
 #[test]
+fn a_player_starts_on_a_model_but_never_in_one() {
+    let agent = Agent::new("on-a-model");
+    agent.create_game();
+    let models = agent.0.join("game/models");
+    fs::create_dir_all(&models).unwrap();
+    let drum = include_bytes!("../../../test-files/models/drum.glb");
+    fs::write(models.join("drum.glb"), drum).unwrap();
+    let create = |map: &str, spawn: &str| {
+        let floor = "box min -9 -9 -1 max 9 9 0 texture tiles";
+        let lines = json!(["isotope-map 1", floor, "model drum at 3 0 0", spawn]);
+        let in_map = ["create-map", "--folder", "game", "--map", map, "--lines"];
+        agent.json(&[&in_map[..], &[&lines.to_string()]].concat())
+    };
+    let (code, error) = create("maps/in.map", "spawn at 3 0 0");
+    assert_eq!(code, 1, "{error}");
+    let message = error["message"].as_str().unwrap();
+    assert!(message.contains("stuck in a shape"), "{message}");
+    assert!(!agent.0.join("game/maps/in.map").exists());
+
+    let (code, made) = create("maps/on.map", "spawn at 3 0 1");
+    assert_eq!(code, 0, "{made}");
+    let on = ["run-game", "--folder", "game", "--map", "maps/on.map"];
+    let played = agent.done(&[&on[..], &["--moves", r#"[{ "seconds": 1 }]"#]].concat());
+    let height = played["after"][0]["position"][2].as_f64().unwrap();
+    assert!((height - 0.89).abs() < 0.02, "{played}");
+    assert_eq!(played["after"][0]["on_ground"], true);
+}
+
+#[test]
 fn a_model_can_be_looked_at() {
     let agent = Agent::new("model");
     agent.create_game();
@@ -1470,6 +1499,121 @@ fn an_agent_saves_a_group_and_places_it_twice() {
     );
     let checked = done("check-project", json!({ "folder": "game" }));
     assert_eq!(checked["warnings"][0]["file"], "game/groups/door.group");
+}
+
+#[test]
+fn an_agent_places_models_alone_and_in_a_group() {
+    let agent = Agent::new("place-models");
+    agent.create_game();
+    let models = agent.0.join("game/models");
+    fs::create_dir_all(models.join("yard")).unwrap();
+    let drum = include_bytes!("../../../test-files/models/drum.glb");
+    fs::write(models.join("yard/drum.glb"), drum).unwrap();
+    fs::write(models.join("broken.glb"), "no model").unwrap();
+    let mcp = Mcp::start(&agent);
+    let done = |command: &str, input: Value| {
+        let (result, value) = mcp.call(command, input);
+        assert_eq!(result["isError"], false, "{command}: {value}");
+        value
+    };
+    let list = |kind: Value| done("list-assets", json!({ "folder": "game", "kind": kind }));
+    let listed = |list: &Value, name: &str| {
+        let mut assets = list["assets"].as_array().unwrap().iter();
+        assets.find(|asset| asset["name"] == name).unwrap().clone()
+    };
+
+    // How large it is, before it is anywhere.
+    let all = list(json!("model"));
+    let mut drum = json!({
+        "kind": "model", "name": "yard/drum", "file": "models/yard/drum.glb", "package": null,
+        "used": false, "min": [-0.302, -0.302, 0.0], "max": [0.302, 0.302, 0.89],
+        "triangles": 1216,
+    });
+    assert_eq!(listed(&all, "yard/drum"), drum);
+    assert_eq!(listed(&all, "broken")["min"], Value::Null);
+    assert_eq!(all["mistakes"][0]["file"], "game/models/broken.glb");
+    let quick = listed(&list(Value::Null), "yard/drum");
+    assert_eq!(quick["min"], Value::Null, "{quick}");
+
+    let map = "maps/cellar.map";
+    let input = json!({ "folder": "game", "map": map, "lines": SMALL_MAP });
+    let made = done("create-map", input);
+    let compile = || {
+        let input = json!({ "folder": "game", "map": map, "quality": "preview" });
+        done("compile-map", input)
+    };
+    let empty = compile();
+    assert_eq!(empty["models"], 0);
+    let add = json!([{ "line": 5, "insert": [
+        "model yard/drum at 2 2 0  turn 30",
+        "model yard/drun at 2 -2 0",
+        "model yard/drun at 3 -2 0",
+        "model broken at 0 3 0",
+        "entity door  name lid",
+        "model yard/drum at 2 2 1  solid none  entity lid  # on top",
+    ] }]);
+    let revision = &made["revision"];
+    let input = json!({ "folder": "game", "map": map, "revision": revision, "edits": add });
+    let edited = done("edit-map", input);
+    let compiled = compile();
+    assert_eq!(compiled["models"], 5);
+    let about_models = |compiled: &Value| {
+        let warnings = compiled["warnings"].as_array().unwrap().clone();
+        let mut warnings = warnings.into_iter();
+        let of_models = |warning: &Value| warning["message"].as_str().unwrap().contains("model");
+        warnings.by_ref().filter(of_models).collect::<Vec<_>>()
+    };
+    // Each file once, where the map names it first.
+    let [wrong, broken] = &about_models(&compiled)[..] else {
+        panic!("{compiled}");
+    };
+    let expected = json!({
+        "file": format!("game/{map}"), "line": 6,
+        "message": "the model models/yard/drun.glb does not exist",
+        "fix": "add the file, or use the name of another model",
+    });
+    assert_eq!(*wrong, expected);
+    assert_eq!(broken["line"], 8);
+
+    let all = list(json!("model"));
+    drum["used"] = json!(true);
+    assert_eq!(listed(&all, "yard/drum"), drum);
+    let missing = json!([{
+        "kind": "model", "file": "models/yard/drun.glb", "used_by": map, "line": 6,
+    }]);
+    assert_eq!(all["missing"], missing);
+
+    let group = "groups/drums.group";
+    let input = json!({ "folder": "game", "map": map, "revision": edited["revision"], "lines": [5, 10], "group": group });
+    let saved = done("save-group", input);
+    let expected = json!([
+        "isotope-group 1",
+        "model yard/drum at 0 0 0  turn 30",
+        "entity door  name lid",
+        "model yard/drum at 0 0 1  solid none  entity lid  # on top",
+    ]);
+    assert_eq!(saved["lines"], expected);
+    let mut revision = edited["revision"].clone();
+    for y in [0, 1] {
+        let input = json!({ "folder": "game", "map": map, "revision": revision, "group": group, "at": [-2, y, 0] });
+        revision = done("place-group", input)["revision"].clone();
+    }
+    let input = json!({ "folder": "game", "map": map, "from": 11 });
+    let lines = done("read-map", input)["lines"].take();
+    let lines = lines.as_array().unwrap().iter();
+    let lines: Vec<_> = lines.map(|line| line["text"].as_str().unwrap()).collect();
+    let expected = [
+        "model yard/drum at -2 0 0  turn 30",
+        "entity door  name lid-2",
+        "model yard/drum at -2 0 1  solid none  entity lid-2  # on top",
+        "model yard/drum at -2 1 0  turn 30",
+        "entity door  name lid-3",
+        "model yard/drum at -2 1 1  solid none  entity lid-3  # on top",
+    ];
+    assert_eq!(lines, expected);
+    let compiled = compile();
+    assert_eq!(compiled["models"], 9);
+    assert_eq!(about_models(&compiled).len(), 2, "{compiled}");
 }
 
 const SMALL_MAP: [&str; 4] = [

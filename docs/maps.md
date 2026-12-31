@@ -53,6 +53,7 @@ To try something out, use the test level in `examples/test-level`. It has an ope
 | `arch` | A bent wall, a vault or a ring, [described below](#curves-and-free-shapes). |
 | `sphere` | A ball that fills the box given by `min` and `max`, [described below](#curves-and-free-shapes). |
 | `hull` | The smallest convex shape around 4 to 32 points, [described below](#curves-and-free-shapes). |
+| `model NAME` | A model from a file, such as a barrel, [described below](#models). `at X Y Z` is required. |
 | `ladder` | A place where players climb, [described below](#ladders). `min X Y Z`, `max X Y Z` and `facing` are required. |
 | `water` | A place full of water, [described below](#water). `min X Y Z`, `max X Y Z` and `texture NAME` are required, and `tile SIZE` is as for a box. |
 | `entity TYPE` | Something that a module of the game brings to life. Any number of properties may follow, each a name and a value. |
@@ -117,6 +118,34 @@ The tool **Paint** of the editor [writes them](editor.md#line-up-a-texture). All
 - On a vault, rows of bricks run along it, as on the walls below.
 - `fit` puts one copy on each flat side.
 - [Single sides](#textures-of-single-sides) of a `hull` can have another texture. `on 1,0,2 tiles` means the side that looks one metre along +X for every two metres up. The numbers can be rounded, because the side that looks most that way counts. If none is within 2 degrees, it is a mistake, and the error lists the sides that are there. Write the same word for a side each time, also after `tile-on` and `shift-on`.
+
+## Models
+
+    model barrel at 2 1 0  turn 30
+    model furniture/chair at 3 1 0  scale 1.2  solid box
+    model poster at 0 3.9 1.5  solid none
+
+`model NAME` shows the file `models/NAME.glb` of the [project](projects.md). The name has no folder `models` and no ending, so `furniture/chair` is `models/furniture/chair.glb`. [From Blender](models.md#from-blender) says how to make one.
+
+| Value | Unless given | Meaning |
+|---|---|---|
+| `at X Y Z` | required | Where its origin goes: the point where all axes are 0 in Blender |
+| `turn`, `pitch`, `roll` | 0 | Turn and tilt it around its origin (around Z, Y and X), in degrees. Without them, it looks along -Y, as its front does in Blender. |
+| `scale` | 1 | How much larger it is than in Blender, from 0.01 to 100 |
+| `solid` | `hull` | What players bump into, described below |
+| `entity NAME` | none | Makes it part of the [entity](#shapes-of-entities) with that name |
+
+- **Size:** `isotope-editor list-assets --folder my-game --kind model` lists all models with their size. `min` and `max` are the corners of the box around each, seen from its origin. If `min` has 0 as its last number, the model stands on the floor with `at X Y 0`.
+- **What players bump into:** `solid hull` is a close convex shape around the whole model, and `solid box` is the box around it, which turns with it. Both fill what is hollow, such as the space below a table or inside of an arch. With `solid none`, players and shots go through it.
+- **Something hollow**, such as a shelf or a gate: write `solid none`, and put a few simple shapes inside of what players see. They have to be a little smaller than the model, or they show.
+- **Light:** the whole model gets the light of the place where it is, as players do. So no shadow ends in the middle of it, and a very large model looks flat. Build walls and floors from shapes.
+- **Shadow:** it casts one. The parts that are see-through don't, and a model of an entity doesn't either. All different models of a map may have 1,000,000 triangles together. Those that are too many cast no shadow.
+- **Lamps:** a `light` inside of a closed model, such as a lantern, stays in there. Put it just outside, or make the glass of the lantern see-through.
+- **Hidden rooms:** a model [hides nothing](#hidden-rooms-and-leaks) that is behind it, and closes no hole in a wall.
+- **Animations** don't play. It stays as the file shows it at rest.
+- **Changes while you play:** a new version of the file shows within about a second. What players bump into and the shadow stay as they were until the map is opened again. Until then, someone who joins needs the old file, unless the new one stops players in the same places.
+- **A missing or broken file** doesn't stop the map from loading. The model shows nothing and stops nobody, and `compile-map` lists it with its line. Only a player start that stands on a model needs it.
+- **Limits:** a map can place 2,048 models, from 256 different files. Their textures count with [those of the map](#limits). `compile-map` warns if all placed models have more than 2,000,000 triangles together, each place counted, and names the model that adds the most. Place fewer, or make a lighter one with [`reduce-model`](models.md#heavy-models).
 
 ## Sky
 
@@ -242,7 +271,9 @@ Which types exist, and which properties they have, depends on the modules of the
     entity lift  name cargo  move "0 0 4"
     box min 0 0 0  max 2 2 0.2  texture metal  entity cargo
     box min 0 0 0.2  max 0.1 2 1.2  texture metal  entity cargo
+    model barrel at 1 1 0.2  entity cargo
 
+- [Models](#models) can name an entity too, and belong to it as shapes do.
 - All shapes that name an entity move together with it. The map puts them where they start.
 - An entity with shapes needs a name that no other entity has. A shape that names no entity, or one of several, is a mistake that stops the map from loading.
 - They stay solid and visible when the game does not know the type of the entity, but nothing moves them.
@@ -406,10 +437,10 @@ A group is a part of a map that is used more than once. It is a file in the fold
     entity door  name flap  move "0 0 0.3"
     box min 0.5 -0.5 0.8  max 1 0.5 0.85  texture planks  entity flap
 
-After the first line, it has the same lines as a map, but only shapes, water, ladders, lights, player starts and entities. A shape can only belong to an entity in the same file. A file can have up to 1 MiB, and the limits below apply too.
+After the first line, it has the same lines as a map, but only shapes, models, water, ladders, lights, player starts and entities. A shape or model can only belong to an entity in the same file. A file can have up to 1 MiB, and the limits below apply too.
 
 [The editor](editor.md#use-something-again) and [commands](commands.md#use-a-part-of-a-map-again) save groups and place them. They then copy the lines into the map, move them, and give entities names that are still free. A map doesn't mention the groups that it was made with, and the game never reads them.
 
 ## Limits
 
-4 MB a file, 8,192 shapes, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 256 ladders and waters together, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take more than about a minute of one processor core to calculate. That is known after a few seconds. The server logs the first 20 warnings about entities, and how many there were.
+4 MB a file, 8,192 shapes, 2,048 models from 256 files, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together with those of models (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 256 ladders and waters together, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take more than about a minute of one processor core to calculate. That is known after a few seconds. The server logs the first 20 warnings about entities, and how many there were.

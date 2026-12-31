@@ -55,10 +55,8 @@ impl Known {
     /// The links between entities that have a place, as arrows, for one entity or
     /// for all.
     pub fn arrows(&self, map: &Map, of: Option<usize>, color: Color32) -> Vec<Line> {
-        let shapes = map
-            .movers
-            .iter()
-            .map(|mover| (mover.entity, mover.bounds()));
+        let shapes = map.movers.iter().enumerate();
+        let shapes = shapes.filter_map(|(i, mover)| Some((mover.entity, map.mover_bounds(i)?)));
         let shapes: HashMap<_, _> = shapes.collect();
         let middle = |i: usize| {
             let bounds = shapes.get(&i).copied().or_else(|| place(&map.entities[i]));

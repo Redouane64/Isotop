@@ -237,7 +237,7 @@ fn light(context: &Context, folder: &str) -> Result<Vec<(Name, Vec<u8>)>, Error>
         find_maps(project.files(), "maps", &mut names).map_err(|error| error.inside(folder))?;
     }
     let light = names.iter().map(|name| {
-        let (map, _) = maps.load(format, physics, name)?;
+        let map = maps.load(format, physics, &assets, name)?.map;
         let contents = Contents::load(&map, &assets, settings, |_| true);
         let contents = contents.map_err(|error| project::Error {
             file: name.clone(),

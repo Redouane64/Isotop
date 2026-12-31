@@ -4,6 +4,7 @@
 //! Prepares a map on a thread of its own. Meanwhile frames go on, and with them
 //! the connection, because a server drops a client that stays silent.
 
+use crate::props::Props;
 use crate::sky::Backdrop;
 use assets::{Assets, Error, Live, Material, Name, Texture, Transparency};
 use content::Found;
@@ -18,7 +19,8 @@ use std::thread::JoinHandle;
 /// up the memory with small files that hold large pictures.
 pub const MAX_TEXTURE_BYTES: usize = 512 * 1024 * 1024;
 pub const TOO_MANY_TEXTURES: &str = "the textures of the map need more than 512 MiB of memory";
-/// The part of the progress that the textures take. The light takes the rest.
+const NOT_NEEDED: &str = "the map is no longer needed";
+/// The part of the progress that the textures and models take. The light takes the rest.
 const TEXTURE_SHARE: f32 = 0.2;
 
 /// Everything about a map that takes long to make, ready for a renderer.
@@ -26,6 +28,7 @@ pub struct Contents {
     /// In the order of `Map::textures`.
     pub(crate) surfaces: Vec<Surface>,
     pub level: Level,
+    pub(crate) props: Props,
     pub(crate) sky: Option<Backdrop>,
     /// The shapes that hide what is behind them.
     pub(crate) solid: Vec<Brush>,
@@ -86,6 +89,12 @@ impl Contents {
         light: impl FnOnce(&[map_build::Surface], &mut dyn FnMut(f32) -> bool) -> Result<Level, String>,
     ) -> Result<Self, String> {
         let mut surfaces = Vec::new();
+        let mut props = Props::new(map);
+        let files = (map.textures.len() + props.files()) as f32;
+        let mut on_loaded = |count: usize| match on_progress(count as f32 / files * TEXTURE_SHARE) {
+            true => Ok(()),
+            false => Err(NOT_NEEDED),
+        };
         let mut bytes = 0;
         for name in &map.textures {
             let material = content::material(assets, name);
@@ -95,10 +104,14 @@ impl Contents {
                 return Err(TOO_MANY_TEXTURES.into());
             }
             surfaces.push(Surface { material, texture });
-            let share = surfaces.len() as f32 / map.textures.len() as f32;
-            if !on_progress(share * TEXTURE_SHARE) {
-                return Err("the map is no longer needed".into());
+            on_loaded(surfaces.len())?;
+        }
+        while let Some(more) = props.load_next(assets) {
+            bytes += more;
+            if bytes > MAX_TEXTURE_BYTES {
+                return Err(TOO_MANY_TEXTURES.into());
             }
+            on_loaded(surfaces.len() + props.loaded())?;
         }
         let sky = Backdrop::for_map(map, assets);
         bytes += sky.as_ref().map_or(0, Backdrop::bytes);
@@ -116,6 +129,7 @@ impl Contents {
             solid: solid.cloned().collect(),
             volumes: map.volumes.clone(),
             surfaces,
+            props,
             player: Player::follow(assets),
             sky,
             level,
@@ -129,7 +143,13 @@ impl Contents {
         see_through.collect()
     }
 
-    /// The files of materials and textures that have a problem, and what it is.
+    /// How many triangles each of `Map::models` has. The list ends early if the map uses
+    /// too many files, because the game leaves out the others.
+    pub fn model_triangles(&self) -> Vec<usize> {
+        self.props.triangles().collect()
+    }
+
+    /// The files of materials, textures and models that have a problem, and what it is.
     /// No file comes twice.
     pub fn problems(&self) -> Vec<(&str, Error)> {
         let mut problems: Vec<(&str, Error)> = Vec::new();
@@ -142,6 +162,7 @@ impl Contents {
                 }
             }
         }
+        problems.extend(self.props.problems());
         problems
     }
 }

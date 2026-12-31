@@ -45,6 +45,7 @@ pub static TARGETS: &[Target] = &[
     models::GLTF,
     models::GLTF_DESCRIPTION,
     models::MODEL,
+    models::OUTLINE,
     models::HITBOXES,
     models::ANIMATIONS,
     models::ITEM,

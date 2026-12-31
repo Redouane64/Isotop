@@ -83,6 +83,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves what it finds to assets::engine_file::read",
     ),
     (
+        "assets::loader::Loader::origin",
+        "adds up bytes, whatever they mean",
+    ),
+    (
         "assets::importer::Importer::with_others",
         "takes the function that reads",
     ),
@@ -106,6 +110,10 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "isotope_editor::maps::flickers",
         "leaves the map to map_build::flickers",
+    ),
+    (
+        "isotope_editor::maps::other_problems",
+        "compares the names in a map that map_text::parse accepted",
     ),
     (
         "editor_api::names::new_name",
@@ -210,14 +218,18 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves what it finds to assets::engine_file::read",
     ),
     (
-        "assets::loader::Loader::convert",
-        "leaves the file to an importer or to assets::engine_file::read",
+        "assets::loader::Loader::load",
+        "leaves the file to assets::loader::Loader::convert",
     ),
     ("assets::source::Sources::read", "copies files as they are"),
     ("assets::source::read_open", "copies files as they are"),
     (
         "content::maps::parse",
         "leaves the map to its format and to physics_api::check_spawns",
+    ),
+    (
+        "content::models::place_models",
+        "leaves the files to the importer and to content::outline::ModelOutline::decode",
     ),
     (
         "isotope_editor::edit::read_version",
@@ -340,6 +352,10 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "game_client::loading::Contents::load",
         "leaves the map to map_build",
+    ),
+    (
+        "game_client::props::Props::new",
+        "only copies names and places, which map_text checked",
     ),
     (
         "game_client::loading::Loading::start",

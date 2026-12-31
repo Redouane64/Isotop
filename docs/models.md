@@ -1,6 +1,6 @@
 # Models
 
-A model is a shape from a 3D program, such as a chair, or a person with a skeleton. The crate `model_gltf` reads glTF Binary files (`.glb`), which most programs can write, and `isotope-editor` makes them [from Blender files](#from-blender). So far, the game only shows [players](#the-players-of-a-game) with them: maps can't use models yet. [The design](architecture.md#models-and-animation-from-blender) says what is planned.
+A model is a shape from a 3D program, such as a chair, or a person with a skeleton. The crate `model_gltf` reads glTF Binary files (`.glb`), which most programs can write, and `isotope-editor` makes them [from Blender files](#from-blender). Games show [players](#the-players-of-a-game) and [things to hold](#things-to-hold) with them, and [maps place them](#in-a-map) anywhere. [The design](architecture.md#models-and-animation-from-blender) says what is planned.
 
 ## From Blender
 
@@ -9,6 +9,8 @@ A model is a shape from a 3D program, such as a chair, or a person with a skelet
 3. Look at it:
 
        isotope-editor screenshot-model --folder my-game --model models/chair.glb --output my-game/chair.png
+
+4. Put it into a map, with a line [such as](#in-a-map) `model chair at 2 1 0`.
 
 Without the window, such as for a coding agent, this command imports all files that are new or changed:
 
@@ -27,6 +29,19 @@ Both write `models/chair.glb` beside the Blender file. Commit both to Git: games
 - **Size:** a Blender file can have 1 GiB.
 
 You can also export a model yourself, from Blender or another program, as glTF Binary (.glb). The next sections say which settings that needs.
+
+## In a map
+
+    model chair at 2 1 0  turn 90
+
+This line of a [map](maps.md#models) shows `models/chair.glb` with its origin at `2 1 0`. In Blender, put the origin where the model touches the floor or the wall, because that makes it easy to place.
+
+1. `isotope-editor list-assets --folder my-game --kind model` says how large each model is, in metres.
+2. Write the line into the map, or add it with [`edit-map`](commands.md#change-a-map).
+3. `isotope-editor compile-map --folder my-game` says how many models the map has, and lists those whose file is missing or broken, with their lines.
+4. `isotope-editor screenshot --folder my-game --output my-game/room.png` shows them.
+
+[Models in maps](maps.md#models) explains all values, what players bump into, and the limits. Animations don't play there.
 
 ## Blender files
 

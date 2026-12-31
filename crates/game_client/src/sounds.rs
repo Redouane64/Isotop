@@ -443,7 +443,9 @@ impl Sounds {
             }
         }
         for (i, sound, range) in news {
-            let (min, max) = map.movers[i].bounds();
+            let Some((min, max)) = map.mover_bounds(i) else {
+                continue;
+            };
             let moved = movers.place(i).unwrap_or_default();
             let place = Place {
                 position: (min + max) / 2.0 + moved,

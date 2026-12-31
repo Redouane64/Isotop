@@ -300,8 +300,11 @@ fn the_items_of_a_project_do_what_their_scripts_say() {
     let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
     let (scripts, mistakes) = maps.item_scripts(registry.slot(), &[]);
     assert!(mistakes.is_empty(), "{mistakes:?}");
-    let load_map =
-        move |name: &str| Ok(maps.load(map_text::FORMAT, physics_classic::BACKEND, name)?);
+    let assets = maps.assets(registry.take().unwrap_or_default());
+    let load_map = move |name: &str| {
+        let loaded = maps.load(map_text::FORMAT, physics_classic::BACKEND, &assets, name)?;
+        Ok((loaded.map, loaded.checksum))
+    };
     let mut player = Session::new(
         connect(&parent, address),
         address,

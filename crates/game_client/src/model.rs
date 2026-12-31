@@ -94,6 +94,25 @@ pub fn draws<'a>(
     meshes.collect()
 }
 
+/// The same model somewhere else and in another light.
+pub(crate) fn placed<'a>(
+    draws: &[Draw<'static>],
+    transform: Mat4,
+    light: ModelLight,
+) -> impl Iterator<Item = Draw<'a>> {
+    draws.iter().map(move |part| {
+        let mut material = part.material;
+        if let Material::Model { light: old, .. } = &mut material {
+            *old = light;
+        }
+        Draw {
+            material,
+            transform,
+            ..*part
+        }
+    })
+}
+
 /// Looks in a direction from where the whole model is in the picture, if that is
 /// at least as wide as high.
 pub fn camera(model: &Model, yaw: f32, pitch: f32) -> Camera {

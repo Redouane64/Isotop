@@ -64,6 +64,17 @@ impl Assets {
         }
     }
 
+    /// The same assets for another part of the program, so that it loads nothing twice.
+    /// Only the first one follows the files.
+    pub fn share(&self) -> Self {
+        Self {
+            loader: self.loader.clone(),
+            entries: self.entries.clone(),
+            watcher: None,
+            asked: None,
+        }
+    }
+
     /// Reduces every picture that is wider or higher than this.
     pub fn with_texture_size(mut self, max: u32) -> Self {
         let loader = Arc::get_mut(&mut self.loader);
@@ -154,6 +165,30 @@ impl Assets {
         };
         let made = self.loader.cached(recipe.0, recipe, source, usable, make);
         made.map(|(made, _)| made)
+    }
+
+    /// Something small that a program makes from an asset, such as the box around a
+    /// model. While the cache has it, this only reads the file of the asset, and decodes
+    /// none of its pictures. `make` gets the asset as the file has it, whatever size
+    /// the project allows for pictures. Raise the version of the recipe whenever the
+    /// same asset would give another result.
+    pub fn derive_from<S: Asset, T: Asset>(
+        &self,
+        name: &str,
+        recipe: (&str, u32),
+        make: impl FnOnce(S) -> Result<T, Mistake>,
+    ) -> Result<T, Error> {
+        let file = self.read(name, S::MAX_FILE_BYTES)?;
+        let name = Name::new(name)?;
+        let origin = self.loader.origin::<S>(&name, &file);
+        // Not with `load`: the file may have changed since, and what is kept has to
+        // belong to these bytes.
+        let make = || match self.loader.convert(&name, file) {
+            Ok((asset, _)) => make(asset),
+            Err(Error::Other(mistake)) => Err(mistake),
+            Err(error) => Err(error.to_string().into()),
+        };
+        self.derive(recipe, &origin, |_| true, make)
     }
 
     /// From now on, loaded assets follow their files. A thread of its own does

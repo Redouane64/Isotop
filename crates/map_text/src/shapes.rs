@@ -301,7 +301,7 @@ impl Kind {
     }
 }
 
-fn angle(words: &mut Words, what: &str) -> Result<f32, String> {
+pub fn angle(words: &mut Words, what: &str) -> Result<f32, String> {
     words.number(what, -360.0, 360.0)
 }
 
@@ -467,7 +467,7 @@ impl Lay {
 }
 
 /// `f32::sin` and `Quat` differ between systems, and maps must not.
-struct Rotation {
+pub struct Rotation {
     /// Sine and cosine.
     turn: (f32, f32),
     pitch: (f32, f32),
@@ -476,14 +476,18 @@ struct Rotation {
 
 impl Rotation {
     fn new(options: &Options) -> Self {
+        Self::degrees(options.turn, options.pitch, options.roll)
+    }
+
+    pub fn degrees(turn: f32, pitch: f32, roll: f32) -> Self {
         Self {
-            turn: libm::sincosf(options.turn.to_radians()),
-            pitch: libm::sincosf(options.pitch.to_radians()),
-            roll: libm::sincosf(options.roll.to_radians()),
+            turn: libm::sincosf(turn.to_radians()),
+            pitch: libm::sincosf(pitch.to_radians()),
+            roll: libm::sincosf(roll.to_radians()),
         }
     }
 
-    fn apply(&self, v: Vec3) -> Vec3 {
+    pub fn apply(&self, v: Vec3) -> Vec3 {
         let ((st, ct), (sp, cp), (sr, cr)) = (self.turn, self.pitch, self.roll);
         let v = Vec3::new(v.x, v.y * cr - v.z * sr, v.y * sr + v.z * cr);
         let v = Vec3::new(v.x * cp + v.z * sp, v.y, -v.x * sp + v.z * cp);

@@ -9,7 +9,8 @@ use crate::flights::Shown;
 use crate::hands::Hands;
 use crate::item_file::ItemPlace;
 use crate::loading::{Contents, Surface};
-use crate::pieces::{Kind, Pieces};
+use crate::pieces::{Kind, Paint, Pieces};
+use crate::props::ShownProps;
 use crate::shapes::Shapes;
 use crate::sky::Backdrop;
 use crate::view::View;
@@ -51,6 +52,8 @@ pub struct Scene {
     player: (Live<Player>, u64),
     /// What players have held and what has flown so far. Nothing is drawn for one without a model.
     items: HashMap<String, ShownItem>,
+    /// The models that the map places.
+    props: ShownProps,
     /// What is behind everything else.
     pub sky: Option<Sky>,
     backdrop: Option<Backdrop>,
@@ -143,17 +146,7 @@ impl ShownItem {
     }
 
     fn draws<'a>(&self, place: Mat4, light: ModelLight) -> impl Iterator<Item = Draw<'a>> {
-        self.draws.iter().map(move |part| {
-            let mut material = part.material;
-            if let Material::Model { light: old, .. } = &mut material {
-                *old = light;
-            }
-            Draw {
-                material,
-                transform: place,
-                ..*part
-            }
-        })
+        crate::model::placed(&self.draws, place, light)
     }
 }
 
@@ -165,7 +158,7 @@ const ITEM_REACH: f32 = 1.0;
 /// Different ones in one game. The server names them, but the player's project has to
 /// have them.
 const MAX_ITEMS: usize = 256;
-const STILL: &[Mat4] = &[Mat4::IDENTITY];
+pub(crate) const STILL: &[Mat4] = &[Mat4::IDENTITY];
 
 /// How much of a map is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,10 +167,10 @@ pub struct Statistics {
     pub areas: usize,
     /// Those that may be visible from where the camera is, in any direction.
     pub visible_areas: usize,
-    /// Triangles of the map, without other players.
+    /// Triangles of the map and of the models that it places, each as often as it is
+    /// placed. Without other players.
     pub triangles: usize,
-    /// Those that are drawn, because their area is visible and they may be in the
-    /// picture.
+    /// Those that are drawn, because they may be visible and in the picture.
     pub drawn_triangles: usize,
 }
 
@@ -223,6 +216,7 @@ impl Scene {
         let Contents {
             surfaces,
             level,
+            props,
             sky,
             solid,
             volumes,
@@ -279,6 +273,7 @@ impl Scene {
             surfaces: shown,
             parts,
             pages,
+            props: ShownProps::new(renderer, props, &level.air)?,
             air: level.air,
             shapes: Shapes::new(renderer)?,
             sparks: Sparks::new(renderer)?,
@@ -308,6 +303,7 @@ impl Scene {
         for item in self.items.values() {
             destroy_draws(renderer, &item.draws);
         }
+        self.props.destroy(renderer);
         let panorama = self.sky.and_then(|sky| sky.panorama);
         textures.extend(panorama.map(|panorama| panorama.texture));
         for mesh in meshes.into_iter().collect::<HashSet<_>>() {
@@ -318,8 +314,8 @@ impl Scene {
         }
     }
 
-    /// Shows the newest version of every material, texture and model. The light stays
-    /// as it was when the map was opened. Afterwards, [`Self::animations`] can be new.
+    /// Shows the newest version of every material, texture and model. The light of the
+    /// map stays as it was when the map was opened. Afterwards, [`Self::animations`] can be new.
     pub fn refresh(
         &mut self,
         renderer: &mut dyn Renderer,
@@ -377,7 +373,7 @@ impl Scene {
         for item in self.items.values_mut() {
             item.refresh(renderer)?;
         }
-        Ok(())
+        self.props.refresh(renderer, &self.air)
     }
 
     /// Those of the players. Figures have to use the same, or the numbers of their
@@ -445,11 +441,15 @@ impl Scene {
     pub fn statistics(&self, view: &View, movers: &[Vec3]) -> Statistics {
         let areas = self.visibility.as_ref().map_or(1, Visibility::areas);
         let count = |shown: &ShownPart| shown.part.indices.len() / 3;
+        let parts: usize = self.parts.iter().map(count).sum();
+        let drawn: usize = self.parts(Some(view), movers).map(|p| count(p.0)).sum();
+        let visible = self.visible(view.eye);
+        let may_show = |bounds| self.may_show(view, visible, bounds);
         Statistics {
             areas,
-            visible_areas: self.visible(view.eye).map_or(areas, Areas::count),
-            triangles: self.parts.iter().map(count).sum(),
-            drawn_triangles: self.parts(Some(view), movers).map(|p| count(p.0)).sum(),
+            visible_areas: visible.map_or(areas, Areas::count),
+            triangles: parts + self.props.triangles(movers, |_| true),
+            drawn_triangles: drawn + self.props.triangles(movers, may_show),
         }
     }
 
@@ -584,6 +584,8 @@ impl Scene {
             }));
         }
         let visible = view.and_then(|view| self.visible(view.eye));
+        let may_show = |bounds| view.is_none_or(|view| self.may_show(view, visible, bounds));
+        draws.extend(self.props.draws(movers, &self.air, may_show));
         for posed in figures {
             let f = &posed.figure;
             // What someone holds can reach further than they do.
@@ -594,7 +596,7 @@ impl Scene {
             });
             let (min, max) = (Figure::REACH.0 - more, Figure::REACH.1 + more);
             let box_around = (f.position + min, f.position + max);
-            if view.is_some_and(|view| !self.may_show(view, visible, box_around)) {
+            if !may_show(box_around) {
                 continue;
             }
             if let Some(model) = &self.look.model {
@@ -695,6 +697,21 @@ impl Scene {
         draws
     }
 
+    /// What broken pieces show, with the picture of a surface of the map.
+    fn piece_paint(&self, paint: Paint) -> Option<(TextureId, Transparency, Option<&Texture>)> {
+        match paint {
+            Paint::Texture(texture) => {
+                let (surface, albedo) = self.surfaces.get(texture)?;
+                let look = transparency(surface.material.get().transparency);
+                Some((*albedo, look, Some(surface.texture.get())))
+            }
+            Paint::Model(model) => {
+                let (albedo, look) = self.props.paint(model)?;
+                Some((albedo, look, None))
+            }
+        }
+    }
+
     /// The broken pieces, to draw together with `draws`, which describes `view`.
     pub fn piece_draws(&self, view: Option<&View>, pieces: &Pieces) -> Vec<Draw<'static>> {
         let visible = view.and_then(|view| self.visible(view.eye));
@@ -705,18 +722,18 @@ impl Scene {
             if view.is_some_and(|view| !self.may_show(view, visible, bounds)) {
                 continue;
             }
-            let Some((surface, albedo)) = self.surfaces.get(piece.texture()) else {
+            let Some((albedo, transparency, picture)) = self.piece_paint(piece.paint()) else {
                 continue;
             };
             let mut light = self.light(at);
             let (albedo, transparency) = match piece.kind() {
                 Kind::Glass => {
-                    let tint = tint(surface.texture.get());
+                    let tint = picture.map_or(Vec3::ONE, tint);
                     light.shadow *= tint;
                     light.direct *= tint;
                     (self.shapes.shard, Transparency::Blended)
                 }
-                _ => (*albedo, transparency(surface.material.get().transparency)),
+                _ => (albedo, transparency),
             };
             draws.push(Draw {
                 mesh: self.shapes.mesh(piece),
@@ -834,8 +851,8 @@ fn figure_of(renderer: &mut dyn Renderer, look: &Look) -> Result<Vec<Draw<'stati
     }
 }
 
-/// Frees the meshes of a figure or an item, and their textures.
-fn destroy_draws(renderer: &mut dyn Renderer, draws: &[Draw]) {
+/// Frees the meshes of a model or a figure, and their textures.
+pub(crate) fn destroy_draws(renderer: &mut dyn Renderer, draws: &[Draw]) {
     let meshes: HashSet<_> = draws.iter().map(|draw| draw.mesh).collect();
     let textures = draws.iter().filter_map(|draw| match draw.material {
         Material::Unlit { albedo } | Material::Model { albedo, .. } => Some(albedo),

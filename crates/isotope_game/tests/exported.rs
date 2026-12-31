@@ -45,12 +45,14 @@ fn run(workspace: &Path, command: &str, input: Value) -> Result<Value, commands:
 fn has_light(maps: &Maps) -> bool {
     let mut registry = modules::assemble(MODULES).unwrap();
     let (format, physics) = (registry.take().unwrap(), registry.take().unwrap());
-    let (map, _) = maps.load(format, physics, maps.start()).unwrap();
     let files = maps.project.as_ref().unwrap().files().clone();
     let assets = Assets::new(vec![Box::new(files)], registry.take().unwrap(), None);
+    let loaded = maps.load(format, physics, &assets, maps.start()).unwrap();
+    // It throws a shadow, so it is part of the light.
+    assert!(loaded.map.models[0].shape.is_some(), "the model is there");
     // The first fifth is for the textures.
     let settings = Settings::new(Quality::Full);
-    Contents::load(&map, &assets, settings, |share| share <= 0.2).is_ok()
+    Contents::load(&loaded.map, &assets, settings, |share| share <= 0.2).is_ok()
 }
 
 /// The project inside an exported game, with what `programs` puts in front of it.
@@ -80,6 +82,12 @@ fn an_exported_game_has_its_name_its_icon_and_its_light() {
     let settings = temp.0.join("game/isotope.toml");
     let text = fs::read_to_string(&settings).unwrap();
     fs::write(&settings, format!("icon = \"icon.png\"\n{text}")).unwrap();
+    let map = temp.0.join("game/maps/start.map");
+    let text = fs::read_to_string(&map).unwrap();
+    fs::write(&map, format!("{text}\nmodel drum at 2 2 0\n")).unwrap();
+    let drum = include_bytes!("../../../test-files/models/drum.glb");
+    fs::create_dir_all(temp.0.join("game/models")).unwrap();
+    fs::write(temp.0.join("game/models/drum.glb"), drum).unwrap();
     let save_icon = |size: u32| {
         let file = fs::File::create(temp.0.join("game/icon.png")).unwrap();
         let mut encoder = png::Encoder::new(file, size, size);

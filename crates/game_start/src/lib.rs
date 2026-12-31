@@ -158,7 +158,7 @@ pub fn prepare(
     let mut client = Client::new(game_client::Config {
         title: maps.title().into(),
         physics,
-        load_map: load_map(map_format, physics, maps.clone()),
+        load_map: load_map(map_format, physics, maps.clone(), assets.share()),
         load_view_scripts: Box::new(move |map| {
             view_scripts::load(&scripted, Some(map), &view_languages).0
         }),
@@ -387,7 +387,8 @@ fn serve(
     game: Hosted,
 ) -> Result<(Server, SocketAddr), Box<dyn Error>> {
     let map = game.map.unwrap_or(maps.start());
-    let loaded = maps.load(format, physics, map)?;
+    let loaded = maps.load(format, physics, assets, map)?;
+    let loaded = (loaded.map, loaded.checksum);
     let players = game.max_players;
     let (types, languages) = own;
     let (entity_types, _) = maps.with_scripts(types, languages.clone());
@@ -438,8 +439,17 @@ fn resolve(host: &str) -> Result<(SocketAddr, String), Box<dyn Error>> {
     Ok((first, name))
 }
 
-pub fn load_map(format: Format, physics: physics_api::Backend, maps: Rc<Maps>) -> LoadMap {
-    Box::new(move |name| Ok(maps.load(format, physics, name)?))
+/// `assets` are for the models of the maps.
+pub fn load_map(
+    format: Format,
+    physics: physics_api::Backend,
+    maps: Rc<Maps>,
+    assets: Assets,
+) -> LoadMap {
+    Box::new(move |name| {
+        let loaded = maps.load(format, physics, &assets, name)?;
+        Ok((loaded.map, loaded.checksum))
+    })
 }
 
 /// A server inside this program, and where on the network to reach it. The map

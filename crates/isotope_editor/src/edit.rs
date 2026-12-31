@@ -5,7 +5,7 @@
 //! asked to change stays as it was written. `files` does the same for other texts.
 
 use crate::command_line::wrong;
-use crate::maps::maps_of;
+use crate::maps::{load_parts, maps_of};
 use commands::{Command, Context, Error};
 use map_api::MAX_FILE_BYTES;
 use project::{FileKind, Step, Workspace, revision};
@@ -259,7 +259,7 @@ fn create_map(context: &mut Context, input: CreateMap) -> Result<Changed, Error>
     workspace.open(&folder)?;
     single_lines("lines", &lines)?;
     let text = lines.join("\n") + "\n";
-    check(&folder, &map, &text)?;
+    check(context, &folder, &map, &text)?;
     workspace.create(FileKind::Map, &folder, &map, text.as_bytes())?;
     changed(workspace, &folder, &map, text.as_bytes())
 }
@@ -336,7 +336,7 @@ pub fn change(
     edits: Vec<Edit>,
 ) -> Result<Changed, Error> {
     let text = apply(old, edits)?;
-    check(folder, map, &text)?;
+    check(context, folder, map, &text)?;
     let workspace = context.get::<Workspace>()?;
     let old = revision(old.as_bytes());
     workspace.change(FileKind::Map, folder, map, &old, text.as_bytes())?;
@@ -410,14 +410,15 @@ pub fn single_lines(field: &str, lines: &[String]) -> Result<(), Error> {
 }
 
 /// Refuses a map that the game could not open.
-fn check(folder: &str, map: &str, text: &str) -> Result<(), Error> {
+fn check(context: &Context, folder: &str, map: &str, text: &str) -> Result<(), Error> {
     if text.len() > MAX_FILE_BYTES {
         return Err(Error::failed("the map would be too large"));
     }
-    let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
+    let (maps, mut registry) = load_parts(context, Some(folder))?;
     let format = registry.take().map_err(Error::failed)?;
     let physics = registry.take().map_err(Error::failed)?;
-    let checked = content::parse(format, physics, map, text.as_bytes());
+    let assets = maps.assets(registry.take().unwrap_or_default());
+    let checked = content::parse(format, physics, &assets, map, text.as_bytes());
     checked.map(|_| ()).map_err(|mut error| {
         error = refused(error, text);
         // It is a line of the changed map, which nobody can read.

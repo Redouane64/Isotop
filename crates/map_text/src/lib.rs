@@ -7,9 +7,10 @@
 mod curves;
 mod edit;
 mod hull;
+mod models;
 mod shapes;
 
-pub use edit::{kind, option, with_option, with_property};
+pub use edit::{kind, model_name, option, owner, with_model_name, with_option, with_property};
 
 use glam::Vec3;
 use map_api::*;
@@ -128,11 +129,17 @@ pub fn parse(bytes: &[u8]) -> Result<Map, MapError> {
     Ok(map)
 }
 
-/// A shape that names the entity it belongs to, which can come later in the file.
+/// A shape or model that names the entity it belongs to, which can come later in the file.
 struct EntityPart {
     line: usize,
     entity: String,
-    brush: Brush,
+    what: Part,
+}
+
+enum Part {
+    Brush(Brush),
+    /// Index into `Map::models`.
+    Model(usize),
 }
 
 fn add_movers(map: &mut Map, parts: Vec<EntityPart>) -> Result<(), MapError> {
@@ -144,12 +151,7 @@ fn add_movers(map: &mut Map, parts: Vec<EntityPart>) -> Result<(), MapError> {
         }
     }
     let mut movers: HashMap<usize, usize> = HashMap::new();
-    for EntityPart {
-        line,
-        entity,
-        brush,
-    } in parts
-    {
+    for EntityPart { line, entity, what } in parts {
         let mistake = |what: String, fix| Err(Mistake::new(what, fix).on(line));
         let entity = match named.get(entity.as_str()).map_or(&[][..], Vec::as_slice) {
             [only] => *only,
@@ -176,7 +178,10 @@ fn add_movers(map: &mut Map, parts: Vec<EntityPart>) -> Result<(), MapError> {
         if map.movers.len() > MAX_MOVERS {
             return Err(Mistake::from("too many entities have shapes").on(line));
         }
-        map.movers[place].brushes.push(brush);
+        match what {
+            Part::Brush(brush) => map.movers[place].brushes.push(brush),
+            Part::Model(model) => map.models[model].mover = Some(place),
+        }
     }
     Ok(())
 }
@@ -320,19 +325,22 @@ fn statement(
         "entity" => entity(map, line, words),
         "ladder" => ladder(map, line, words),
         "water" => water(map, line, words),
+        "model" => models::model(map, parts, line, words),
         _ if let Some(kind) = shapes::kind(kind) => {
             let (mut brushes, entity) = kind.make(map, words)?;
             for brush in &mut brushes {
                 brush.line = Some(line);
             }
-            if map.brushes.len() + parts.len() + brushes.len() > MAX_BRUSHES {
+            let of_entities = parts.iter().filter(|p| matches!(p.what, Part::Brush(_)));
+            let of_entities = of_entities.count();
+            if map.brushes.len() + of_entities + brushes.len() > MAX_BRUSHES {
                 return Err("too many shapes".into());
             }
             match entity {
                 Some(entity) => parts.extend(brushes.into_iter().map(|brush| EntityPart {
                     line,
                     entity: entity.clone(),
-                    brush,
+                    what: Part::Brush(brush),
                 })),
                 None => map.brushes.extend(brushes),
             }
@@ -340,7 +348,7 @@ fn statement(
         }
         _ => Err(Mistake::new(
             format!("unknown statement {kind:?}"),
-            "a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, arch, sphere, hull, ladder, water or entity",
+            "a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, arch, sphere, hull, model, ladder, water or entity",
         )),
     }
 }
@@ -911,7 +919,8 @@ mod tests {
             .map(|m| (m.entity, m.brushes.len()))
             .collect();
         assert_eq!(movers, [(1, 2), (2, 1)]);
-        assert_eq!(map.movers[0].bounds(), (Vec3::ZERO, Vec3::new(3., 1., 1.)));
+        let bounds = (Vec3::ZERO, Vec3::new(3., 1., 1.));
+        assert_eq!(map.mover_bounds(0), Some(bounds));
 
         for (entities, message) in [
             ("", "no entity has the name \"hall\""),

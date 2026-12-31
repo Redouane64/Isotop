@@ -11,6 +11,7 @@
 
 use crate::air::SIDES;
 use crate::lamps::{self, FAR, Lamp};
+use crate::models::{self, Models};
 use crate::pieces::{self, Frame, Piece};
 use crate::rays::{Part, Rays};
 use crate::seams::{self, Seam};
@@ -106,6 +107,8 @@ pub struct Scene<'a> {
     /// Those that stop light, and their positions in `brushes`.
     solid: Rays,
     solid_brushes: Vec<(usize, &'a Brush)>,
+    /// What stops only light straight from a lamp, the sun or the sky.
+    models: Models,
     /// The others that never move.
     panes: Rays,
     pane_brushes: Vec<(usize, &'a Brush)>,
@@ -151,6 +154,7 @@ impl<'a> Scene<'a> {
             waters,
             solid: Rays::new(solid_brushes.iter().map(|(_, b)| *b)),
             solid_brushes,
+            models: Models::new(map),
             panes: Rays::new(panes.iter().map(|(_, b)| *b)),
             pane_brushes: panes,
             pane_colors: Vec::new(),
@@ -291,8 +295,15 @@ struct Near<'a> {
     lamp: &'a Lamp,
     /// What is left of its light on the way there, if that is the same everywhere.
     color: Option<Vec3>,
-    /// The shape that was in the way last.
-    last: Option<usize>,
+    last: Last,
+}
+
+/// What was in the way last.
+#[derive(Clone, Copy, Default)]
+struct Last {
+    /// In `Scene::solid`.
+    shape: Option<usize>,
+    model: Option<models::Last>,
 }
 
 /// Where bounced light arrives.
@@ -742,7 +753,7 @@ impl<'a> Solver<'a> {
         let mut near: Vec<(Near, Vec3)> = Vec::new();
         let mut total = 0.0;
         for lamp in lamps {
-            let mut last = None;
+            let mut last = Last::default();
             if lamp.is_sun() || spots.is_empty() {
                 near.push((
                     Near {
@@ -788,9 +799,12 @@ impl<'a> Solver<'a> {
     }
 
     /// What is left of the light between a spot and a lamp.
-    fn color(&self, spot: Vec3, from: Vec3, last: &mut Option<usize>, work: &mut u64) -> Vec3 {
+    fn color(&self, spot: Vec3, from: Vec3, last: &mut Last, work: &mut u64) -> Vec3 {
         *work += 1;
-        match self.scene.solid.is_blocked_again(spot, from, last, work) {
+        let Scene { solid, models, .. } = &self.scene;
+        let is_blocked = solid.is_blocked_again(spot, from, &mut last.shape, work)
+            || models.is_blocked(spot, from, &mut last.model, work);
+        match is_blocked {
             true => Vec3::ZERO,
             false => self.scene.through(spot, from, work).0,
         }
@@ -897,17 +911,19 @@ impl<'a> Solver<'a> {
                 let along = right * ray.x + up * ray.y + normal * ray.z;
                 // On a curve, some would go into the flat face. They bounce off it.
                 let along = along - plane * (2.0 * plane.dot(along).min(0.0));
-                self.arriving(spot, along, read, work)
+                self.arriving(spot, along, true, read, work)
             })
             .sum();
         sum / rays.len() as f32
     }
 
-    /// The light that comes to a spot from one direction, without that of lamps.
+    /// The light that comes to a spot from one direction, without that of lamps. Models
+    /// hide the sky if they cast shadows there.
     fn arriving(
         &self,
         spot: Vec3,
         along: Vec3,
+        has_shadows: bool,
         read: &dyn Fn(usize, usize, Vec3) -> Vec3,
         work: &mut u64,
     ) -> Vec3 {
@@ -916,8 +932,16 @@ impl<'a> Solver<'a> {
         let distance = hit.as_ref().map_or(FAR, |hit| hit.distance);
         let place = spot + along * distance;
         let (color, shine) = scene.through(spot, place, work);
+        // Only if it matters, because it takes a while.
+        let is_sky = hit.is_none() && along.z > 0.0 && scene.map.sky != Vec3::ZERO;
         let light = match hit {
-            None if along.z > 0.0 => scene.map.sky,
+            None if is_sky => {
+                let models = &scene.models;
+                match has_shadows && models.is_blocked(spot, place, &mut None, work) {
+                    true => Vec3::ZERO,
+                    false => scene.map.sky,
+                }
+            }
             None => Vec3::ZERO,
             Some(hit) => {
                 let (brush, shape) = scene.solid_brushes[hit.brush];
@@ -972,7 +996,7 @@ impl<'a> Solver<'a> {
         let mut counts = [0.0; 6];
         let read = |brush, face, place| self.read(sent, brush, face, place);
         for &ray in rays {
-            let light = self.arriving(spot, ray, &read, work);
+            let light = self.arriving(spot, ray, false, &read, work);
             for ((sum, count), side) in cube.iter_mut().zip(&mut counts).zip(SIDES) {
                 let share = side.dot(ray).max(0.0);
                 *sum += light * share;
