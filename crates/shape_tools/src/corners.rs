@@ -421,6 +421,7 @@ mod tests {
 
         fn open(&self) -> Open<'_> {
             Open {
+                files: &(),
                 folder: "game",
                 map_name: "maps/start.map",
                 map: Some(&self.map),

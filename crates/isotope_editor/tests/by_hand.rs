@@ -652,7 +652,7 @@ fn play(text: &str) {
         server.update(now);
         for player in &mut players {
             // They look where their player start does.
-            let yaw = player.map().map_or(0.0, |(_, yaw)| yaw);
+            let yaw = player.map().map_or(0.0, |(_, [yaw, _])| yaw);
             let forward = if i > 60 { 127 } else { 0 };
             let command = Command {
                 forward,

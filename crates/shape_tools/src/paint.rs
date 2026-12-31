@@ -377,6 +377,7 @@ mod tests {
         check(
             &map,
             &Open {
+                files: &(),
                 folder: "game",
                 map_name: "maps/start.map",
                 map: Some(&map),
