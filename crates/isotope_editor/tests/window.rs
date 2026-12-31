@@ -1336,6 +1336,23 @@ fn what_someone_wrote_counts_when_they_go_elsewhere() {
 }
 
 #[test]
+fn a_mistake_is_not_forgotten_when_the_game_starts() {
+    let mut project = Project::new("mistake");
+    let mut events = select(5, 0);
+    events.extend(write(15, SPEED, "fast"));
+    events.extend(press(30, Key::Function(5)));
+    let mut said = None;
+    project.open(35, events, |_, frame, editor| {
+        editor.play_with(PathBuf::from("no-such-program"));
+        if frame == 34 {
+            said = editor.refused().map(String::from);
+        }
+    });
+    assert!(said.unwrap().contains("fast"));
+    assert_eq!(project.map(), MAP);
+}
+
+#[test]
 fn links_are_chosen_from_a_list() {
     let mut project = Project::new("targets");
     project.add("entity relay  name both  target \"hall gone\"");

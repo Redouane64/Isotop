@@ -483,12 +483,10 @@ impl Editor {
         shown.map_text = text;
     }
 
-    /// Before the window closes.
-    pub(super) fn finish_writing(&mut self) {
+    /// Before the window closes or the game starts. Returns what could not be written.
+    pub(super) fn finish_writing(&mut self) -> Option<String> {
         self.shown.properties.is_drawn = false;
-        if let Some(problem) = self.write_properties() {
-            tracing::warn!(problem, "a property was not written");
-        }
+        self.write_properties()
     }
 
     /// Runs after each frame. Returns what no control can explain any more.

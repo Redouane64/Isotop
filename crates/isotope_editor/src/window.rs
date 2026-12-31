@@ -735,7 +735,9 @@ impl App for Editor {
                 return Ok(Flow::Continue);
             }
             Event::CloseRequested => {
-                self.finish_writing();
+                if let Some(problem) = self.finish_writing() {
+                    tracing::warn!(problem, "a property was not written");
+                }
                 self.keep_now();
                 return Ok(Flow::Exit);
             }
@@ -772,8 +774,11 @@ impl App for Editor {
                 key: PLAY_KEY,
                 pressed: true,
             } => {
-                self.finish_writing();
+                let refused = self.finish_writing();
                 self.answer(window, Ask::Play)?;
+                if refused.is_some() {
+                    self.shown.refused = refused;
+                }
             }
             Event::Key { key, pressed: true } => {
                 self.held.insert(key);
