@@ -11,6 +11,8 @@
 //! A program that is stopped between two files can leave a version of a change
 //! that was never made, or already taken back. `Kept::steps` finds them.
 
+mod renaming;
+
 use std::path::Path;
 
 use assets::{Folder, Name, Source};
@@ -19,7 +21,7 @@ use sha2::{Digest, Sha256};
 
 use crate::commands::field;
 use crate::private::{PRIVATE, Writer, make_folder};
-use crate::values::{FilePath, MapPath};
+use crate::values::{FilePath, GroupPath, MapPath};
 use crate::workspace::new_place;
 use crate::{Error, FolderName, ProjectSettings, SettingsFile, Workspace, in_file, reason};
 
@@ -41,6 +43,7 @@ pub fn revision(bytes: &[u8]) -> String {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileKind {
     Map,
+    Group,
     /// Any other text, as [`FilePath`] says.
     File,
 }
@@ -50,20 +53,21 @@ impl FileKind {
     pub fn name(self) -> &'static str {
         match self {
             Self::Map => "map",
-            Self::File => "file",
+            Self::Group | Self::File => "file",
         }
     }
 
     fn check(self, name: &str) -> Result<String, commands::Error> {
         match self {
             Self::Map => field(self.name(), name).map(|name: MapPath| name.to_string()),
+            Self::Group => field(self.name(), name).map(|name: GroupPath| name.to_string()),
             Self::File => field(self.name(), name).map(|name: FilePath| name.to_string()),
         }
     }
 
     pub fn max_bytes(self) -> usize {
         match self {
-            Self::Map => map_api::MAX_FILE_BYTES,
+            Self::Map | Self::Group => map_api::MAX_FILE_BYTES,
             Self::File => MAX_FILE_BYTES,
         }
     }
@@ -158,6 +162,7 @@ impl Workspace {
     /// Deletes a file if it still has this revision, and keeps the old version.
     pub fn delete(
         &self,
+        kind: FileKind,
         folder: &str,
         name: &str,
         old_revision: &str,
@@ -166,7 +171,7 @@ impl Workspace {
             let error = Error::new(name, None, "can't be deleted, because it makes the project");
             return Err(error.inside(folder).into());
         }
-        self.replace(FileKind::File, folder, name, old_revision, None)
+        self.replace(kind, folder, name, old_revision, None)
     }
 
     fn replace(
@@ -190,6 +195,9 @@ impl Workspace {
         let old = Some(&*old);
         if old == new {
             return Ok(());
+        }
+        if new.is_none() {
+            kept.refuse_link()?;
         }
         kept.steps(old)
             .and_then(|steps| steps.clean(&kept.dir))
@@ -344,11 +352,17 @@ impl<'a> Kept<'a> {
         };
         // One inside of the project could lead to what is not for commands, such as
         // the settings of Git.
-        let is_link = || self.files.find(&self.name).as_deref() != Ok(Path::new(&self.name));
-        if self.kind == FileKind::File && is_link() {
-            return Err(self.error("is a link, and commands only change files".into()));
+        if self.kind != FileKind::Map {
+            self.refuse_link()?;
         }
         Ok(Some(text))
+    }
+
+    fn refuse_link(&self) -> Result<(), Error> {
+        match self.files.find(&self.name).as_deref() == Ok(Path::new(&self.name)) {
+            true => Ok(()),
+            false => Err(self.error("is a link, and commands only change files".into())),
+        }
     }
 
     fn present(&self, contents: Option<Vec<u8>>) -> Result<Vec<u8>, Error> {
@@ -360,6 +374,7 @@ impl<'a> Kept<'a> {
             };
             let fix = match self.kind {
                 FileKind::Map => "create-map",
+                FileKind::Group => "save-group",
                 FileKind::File => "write-file",
             };
             self.error(format!("belongs to the package {:?}", &*package))

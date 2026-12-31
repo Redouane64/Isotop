@@ -1651,6 +1651,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "build-package",
         "check-project",
         "compile-map",
+        "copy-file",
         "create-map",
         "create-project",
         "delete-file",
@@ -1677,6 +1678,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "redo-map",
         "reduce-model",
         "remove-package",
+        "rename-file",
         "run-game",
         "save-group",
         "screenshot",
@@ -1856,6 +1858,10 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         for command in ["read-file", "undo-file", "redo-file"] {
             mcp.refused(command, json!({ "folder": folder, "file": "isotope.toml" }));
         }
+        for command in ["copy-file", "rename-file"] {
+            let map = json!({ "folder": folder, "file": "maps/start.map", "to": "maps/b.map" });
+            mcp.refused(command, map);
+        }
         let new = json!({ "folder": folder, "file": "texts/a.toml", "lines": [] });
         mcp.refused("write-file", new);
         let menu = json!({ "folder": folder, "menu": "a", "output": "game/b.png" });
@@ -1880,6 +1886,12 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         mcp.refused("read-map", json!({ "folder": "game", "map": map }));
         for command in ["create-map", "edit-map", "undo-map", "redo-map"] {
             mcp.refused(command, change(command, "game", map));
+        }
+        for command in ["copy-file", "rename-file"] {
+            for (file, to) in [(map, "maps/b.map"), ("maps/start.map", map)] {
+                let input = json!({ "folder": "game", "file": file, "to": to });
+                mcp.refused(command, input);
+            }
         }
     }
     for other in [

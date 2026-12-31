@@ -32,7 +32,12 @@ impl Game {
     fn call(&self, command: &str, input: Value) -> (i32, Value) {
         let mut input = input;
         input["folder"] = json!("game");
-        self.0.json(&[command, "--input", &input.to_string()])
+        let input = input.to_string();
+        let mut args = vec![command, "--input", &input];
+        if command == "delete-file" {
+            args.push("--confirm");
+        }
+        self.0.json(&args)
     }
 
     fn done(&self, command: &str, input: Value) -> Value {
@@ -45,6 +50,17 @@ impl Game {
         let (code, value) = self.call(command, input.clone());
         assert_ne!(code, 0, "{command}: {input}");
         value
+    }
+
+    fn write(&self, file: &str, text: &str) -> Value {
+        let lines: Vec<&str> = text.lines().collect();
+        self.done("write-file", json!({ "file": file, "lines": lines }))
+    }
+
+    /// Puts lines in front of those that the settings have.
+    fn choose(&self, lines: &str, tables: &str) {
+        let old = self.text("isotope.toml");
+        fs::write(self.path("isotope.toml"), format!("{lines}{old}\n{tables}")).unwrap();
     }
 
     fn create_map(&self, map: &str, lines: &[&str]) -> Value {
@@ -190,4 +206,202 @@ fn a_trial_shows_the_lines_of_a_group() {
     assert_eq!(inserted[0]["line"], 9);
     assert!(inserted[0]["text"].as_str().unwrap().contains("hall-2"));
     assert_eq!(game.text(MAP).lines().count(), LINES.len());
+}
+
+fn from_to(file: &str, to: &str) -> Value {
+    json!({ "file": file, "to": to })
+}
+
+fn places(list: &Value) -> Vec<(&str, u64)> {
+    let list = list.as_array().unwrap().iter();
+    list.map(|place| {
+        (
+            place["file"].as_str().unwrap(),
+            place["line"].as_u64().unwrap(),
+        )
+    })
+    .collect()
+}
+
+#[test]
+fn everything_that_names_a_map_follows_its_new_name() {
+    let game = Game::new("rename-map");
+    game.choose("", "[maps.'maps/start.map'] # mine\nuse_hint = false\n");
+    let menu =
+        "[[panels]]\nparts = [{ kind = 'button', text = 'Go', does = 'play maps/start.map' }]";
+    game.write("menus/main.toml", menu);
+    let script = "entity_type(\"a\", \"b\")\nlocal next = \"maps/start.map\"\n";
+    game.write("scripts/a.luau", script);
+    let start = "maps/start.map";
+    let old = game.text(start);
+    let read = game.done("read-map", json!({ "map": start, "to": 1 }));
+    let edit = json!({
+        "map": start, "revision": read["revision"], "edits": [{ "line": 2, "insert": ["# one"] }],
+    });
+    let edited = game.done("edit-map", edit);
+    let settings = game.text("isotope.toml");
+
+    let hall = "maps/hall.map";
+    let renamed = game.done("rename-file", from_to(start, hall));
+    assert_eq!(renamed["file"], "game/maps/hall.map");
+    assert_eq!(renamed["revision"], edited["revision"]);
+    assert_eq!(renamed["keeps_history"], true);
+    assert_eq!(renamed["warnings"], json!([]));
+    assert_eq!(places(&renamed["mentions"]), [("game/scripts/a.luau", 2)]);
+    let changed = renamed["changed"].as_array().unwrap();
+    assert_eq!(changed.len(), 2, "{renamed}");
+    let now = game.text("isotope.toml");
+    assert_eq!(now, settings.replace(start, hall));
+    assert_eq!(changed[0]["revision"], project::revision(now.as_bytes()));
+    assert!(
+        game.text("menus/main.toml")
+            .contains("does = 'play maps/hall.map'")
+    );
+    assert_eq!(game.text("scripts/a.luau"), script);
+    assert!(!game.path(start).exists());
+    let maps = game.done("list-maps", json!({}));
+    assert_eq!(maps["start_map"], hall);
+
+    // The history came along, and the way back is the same command.
+    game.done("rename-file", from_to(hall, start));
+    assert_eq!(game.text("isotope.toml"), settings);
+    game.done("undo-map", json!({ "map": start }));
+    assert_eq!(game.text(start), old);
+}
+
+#[test]
+fn a_new_name_never_takes_the_place_of_a_file() {
+    let game = Game::new("rename-taken");
+    let made = game.create_map(MAP, &LINES);
+    let start = game.text("maps/start.map");
+    for command in ["rename-file", "copy-file"] {
+        for (from, to) in [
+            (MAP, "maps/start.map"),
+            (MAP, MAP),
+            (MAP, "groups/a.group"),
+            (MAP, "cellar.map"),
+            (MAP, "maps/gone/a.map"),
+            ("maps/gone.map", "maps/new.map"),
+            ("isotope.toml", "settings.toml"),
+        ] {
+            game.refused(command, from_to(from, to));
+        }
+    }
+    assert_eq!(game.text(MAP), LINES.join("\n") + "\n");
+    assert_eq!(game.text("maps/start.map"), start);
+
+    // The settings already say something about a map with the new name.
+    game.choose("", "[maps.'maps/a.map']\n[maps.'maps/cellar.map']\n");
+    let settings = game.text("isotope.toml");
+    let error = game.refused("rename-file", from_to(MAP, "maps/a.map"));
+    assert_eq!(error["file"], "game/isotope.toml");
+    assert_eq!(game.text("isotope.toml"), settings);
+    assert!(game.path(MAP).exists() && !game.path("maps/a.map").exists());
+
+    // The versions of a deleted map stay with its name.
+    let delete = json!({ "file": MAP, "revision": made["revision"] });
+    game.done("delete-file", delete);
+    let copied = game.done("copy-file", from_to("maps/start.map", "maps/b.map"));
+    let renamed = game.done("rename-file", from_to("maps/b.map", MAP));
+    assert_eq!(renamed["keeps_history"], false);
+    assert_eq!(renamed["revision"], copied["revision"]);
+}
+
+#[test]
+fn a_menu_that_names_itself_gets_its_new_name() {
+    let game = Game::new("rename-menu");
+    let menu = "[[panels]]\nparts = [{ kind = 'button', text = 'Again', does = 'open main' }]";
+    game.write("menus/main.toml", menu);
+    game.write("menus/other.toml", "like = 'main'\n[[panels]]\nparts = []");
+    game.choose("start_menu = \"main\"\n", "[play]\npause_menu = \"main\"\n");
+    let renamed = game.done(
+        "rename-file",
+        from_to("menus/main.toml", "menus/first.toml"),
+    );
+    assert_eq!(renamed["warnings"], json!([]));
+    assert_eq!(renamed["changed"].as_array().unwrap().len(), 3);
+    let text = game.text("menus/first.toml");
+    assert!(text.contains("'open first'"), "{text}");
+    assert_eq!(renamed["revision"], project::revision(text.as_bytes()));
+    assert!(game.text("menus/other.toml").starts_with("like = 'first'"));
+    let settings = game.text("isotope.toml");
+    assert_eq!(settings.matches("menu = \"first\"").count(), 2);
+
+    // A name that no menu can have.
+    game.refused("rename-file", from_to("menus/first.toml", "menus/A b.toml"));
+}
+
+#[test]
+fn maps_say_which_lines_name_a_renamed_material() {
+    let game = Game::new("rename-material");
+    game.write("materials/mud.toml", "texture = 'tiles'");
+    let floor = LINES[2].replace("tiles", "mud");
+    game.create_map(MAP, &[LINES[0], LINES[1], &floor]);
+    let renamed = game.done(
+        "rename-file",
+        from_to("materials/mud.toml", "materials/floor.toml"),
+    );
+    assert_eq!(places(&renamed["mentions"]), [("game/maps/cellar.map", 3)]);
+
+    // Two scripts that define the same are a problem of the copy.
+    game.write("scripts/a.luau", "entity_type(\"a\", \"b\")");
+    let copied = game.done("copy-file", from_to("scripts/a.luau", "scripts/b.luau"));
+    assert_eq!(game.text("scripts/b.luau"), game.text("scripts/a.luau"));
+    assert_eq!(copied["warnings"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn deleted_maps_and_groups_come_back() {
+    let game = Game::new("delete-map");
+    let made = game.create_map(MAP, &LINES);
+    let group = "groups/a.group";
+    let save = json!({ "map": MAP, "revision": made["revision"], "lines": [3], "group": group });
+    game.done("save-group", save);
+    let copy = "groups/b.group";
+    let copied = game.done("copy-file", from_to(group, copy));
+    let read = game.done("read-file", json!({ "file": copy }));
+    assert_eq!(read["revision"], copied["revision"]);
+
+    let start = game.done("read-map", json!({ "map": "maps/start.map" }));
+    let which = json!({ "file": "maps/start.map", "revision": start["revision"] });
+    let error = game.refused("delete-file", which);
+    assert!(error["fix"].as_str().unwrap().contains("start_map"));
+
+    for (file, revision, undo) in [
+        (MAP, &made["revision"], ("undo-map", json!({ "map": MAP }))),
+        (
+            copy,
+            &copied["revision"],
+            ("undo-file", json!({ "file": copy })),
+        ),
+    ] {
+        let old = game.text(file);
+        let which = json!({ "file": file, "revision": "0123456789abcdef" });
+        game.refused("delete-file", which);
+        // Without the permission of the person.
+        let input = json!({ "folder": "game", "file": file, "revision": revision });
+        let (code, _) = game.0.json(&["delete-file", "--input", &input.to_string()]);
+        assert_eq!(code, 3);
+        assert!(game.path(file).exists());
+        game.done("delete-file", input);
+        assert!(!game.path(file).exists());
+        game.done(undo.0, undo.1);
+        assert_eq!(game.text(file), old);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn links_get_no_new_name() {
+    let game = Game::new("rename-links");
+    let secret = game.0.0.join("secret");
+    fs::write(&secret, "isotope-map 1\n").unwrap();
+    std::os::unix::fs::symlink(&secret, game.path("maps/link.map")).unwrap();
+    std::os::unix::fs::symlink("start.map", game.path("maps/inner.map")).unwrap();
+    for map in ["maps/link.map", "maps/inner.map"] {
+        game.refused("rename-file", from_to(map, "maps/new.map"));
+        assert!(!game.path("maps/new.map").exists());
+        assert!(game.path(map).is_symlink());
+    }
+    game.refused("copy-file", from_to("maps/link.map", "maps/new.map"));
 }

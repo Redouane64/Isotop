@@ -23,8 +23,9 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `create-map`, `edit-map` | Add a map, and [change the lines of one](#change-a-map) |
 | `undo-map`, `redo-map` | Take back what `edit-map` and `place-group` did, and make it again |
 | `list-files`, `read-file` | List the other texts of a project, such as menus, settings and scripts, and show the numbered lines of one |
-| `write-file`, `edit-file`, `delete-file` | Add or replace one of them, [change its lines](#change-menus-settings-and-scripts), or delete it, which needs `--confirm` |
-| `undo-file`, `redo-file` | Take back what these three did, and make it again |
+| `write-file`, `edit-file`, `delete-file` | Add or replace one of them, [change its lines](#change-menus-settings-and-scripts), or delete it, which needs `--confirm`. `delete-file` also deletes maps and groups. |
+| `rename-file`, `copy-file` | [Give a map, a group or one of these texts another name](#rename-copy-and-delete), or copy it |
+| `undo-file`, `redo-file` | Take back what the first three did, and make it again |
 | `list-groups`, `save-group`, `place-group` | List the [groups](maps.md#groups) of a project, save lines of a map as one, and [add one to a map](#use-a-part-of-a-map-again) |
 | `list-entity-types`, `list-materials` | List what a map can use: types of entities with their properties, and the names for `texture`, also those of the project's own scripts and files |
 | `list-assets` | Lists the materials, textures, models, sounds and music of a project, [where each comes from and whether anything uses it](#find-unused-and-missing-files) |
@@ -85,6 +86,18 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - `warnings` lists what doesn't work yet, such as a button that opens a menu that is still missing, and what the change broke in other files. So the files can be made in any order.
 - `isotope.toml` can't be deleted, and a change after which the project would not open is refused. If someone broke it in a text editor, these commands still work, so that they can repair it.
 - `delete-file` needs `--confirm`. `undo-file` brings the file back. Making a new file is not a step that can be undone.
+
+## Rename, copy and delete
+
+    isotope-editor rename-file --folder my-game --file maps/start.map --to maps/hall.map
+    isotope-editor copy-file --folder my-game --file groups/table.group --to groups/desk.group
+    isotope-editor delete-file --folder my-game --file maps/old.map --revision 5f0c21d3a9b4e876 --confirm
+
+- They take maps, groups and all files that `list-files` lists, except that `isotope.toml` and `settings.toml` always have these names. The new file is in the same folder, and never replaces another one.
+- After `rename-file`, `isotope.toml` and the menus name the new file. `changed` lists those that were changed, and `undo-file` can take back each of them. The versions for undo come along, unless there was once another file with the new name: `keeps_history` says so. To take the whole change back, rename the file back.
+- `mentions` lists the places in maps, groups and scripts that say the old name. Some may mean something else, so nothing there is changed. For a material, this is the first line of each map that uses it.
+- `delete-file` refuses the map that opens first. `undo-map` brings back a map, and `undo-file` everything else.
+- `read-file` also shows the lines and the revision of a group.
 
 ## Pictures of a menu
 
@@ -197,7 +210,7 @@ It may download libraries that only other systems need. What isn't a library, su
 
 ## Safety
 
-- Only `edit-map`, `place-group`, `write-file`, `edit-file`, `delete-file` and the commands that undo and redo replace or delete a file that you wrote, and they keep the old version. `install-package` and `remove-package` change the packages of a project, and only the table `packages` in its settings. `import-models` replaces only models that it made itself, from Blender files that it never changes. For all others: if a file exists, choose another name or delete it yourself.
+- Only `edit-map`, `place-group`, `write-file`, `edit-file`, `rename-file`, `delete-file` and the commands that undo and redo replace or delete a file that you wrote, and they keep the old version. `install-package` and `remove-package` change the packages of a project, and only the table `packages` in its settings. `import-models` replaces only models that it made itself, from Blender files that it never changes. For all others: if a file exists, choose another name or delete it yourself.
 - A command that can't be undone, or that may break something, needs `--confirm`. So far, these are `delete-file`, and `remove-package` if something still uses the package. Coding agents: add it only after the user agreed to that very call. For agents that connect through MCP, the program [asks the user itself](agents.md#allow-or-refuse-a-command).
 
 ## Add a command

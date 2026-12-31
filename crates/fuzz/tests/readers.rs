@@ -229,6 +229,18 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to game_server::create_entities, and textures to their importers",
     ),
     (
+        "isotope_editor::renames::changes",
+        "leaves the texts to the readers that the game has for them, and to toml_edit",
+    ),
+    (
+        "isotope_editor::renames::read",
+        "leaves the text to the reader that the game has for it",
+    ),
+    (
+        "isotope_editor::renames::rename",
+        "copies files as they are",
+    ),
+    (
         "isotope_editor::window::files::read",
         "copies lines as they are",
     ),
@@ -317,6 +329,10 @@ const NOT_READERS: &[(&str, &str)] = &[
     ("saves::folder::read_up_to", "copies files as they are"),
     (
         "project::history::Workspace::step",
+        "copies files as they are",
+    ),
+    (
+        "project::history::renaming::Workspace::finish_renaming",
         "copies files as they are",
     ),
     (
