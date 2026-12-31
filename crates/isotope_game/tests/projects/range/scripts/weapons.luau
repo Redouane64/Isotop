@@ -1,0 +1,91 @@
+-- Decides what the weapons in item-scripts do: shots, blows and grenades. A map needs one:
+--
+--     entity weapons  name weapons
+--
+-- Other scripts hear of it. `struck` tells an entity how much damage it got, and
+-- `told(self, "damage", victim, shooter, damage, part)` that a player was hit.
+entity_type("weapons", "Decides what the weapons of the players do")
+
+local PUSH = 0.05 -- Speed that things get for each point of damage.
+
+local SPEED = 14 -- How fast a grenade is thrown.
+local SECONDS = 3 -- Until it explodes.
+local RADIUS = 5
+local DAMAGE = 100 -- In the middle of an explosion, and less further away.
+local BLAST = 8 -- Speed that whoever is in the middle gets.
+
+-- Who threw the grenades that still fly.
+local throwers = {}
+
+-- A direction up to this many degrees away, evenly over the circle.
+local function scatter(look, degrees)
+	local beside = if math.abs(look.z) < 0.9 then vector.create(0, 0, 1) else vector.create(1, 0, 0)
+	local right = vector.normalize(vector.cross(look, beside))
+	local up = vector.cross(right, look)
+	local angle = random(0, 2 * math.pi)
+	-- The root makes up for the smaller space near the middle.
+	local off = math.tan(math.rad(degrees)) * math.sqrt(random(0, 1))
+	return look + (right * math.cos(angle) + up * math.sin(angle)) * off
+end
+
+local function shoot(player, damage, distance, spread, pellets)
+	-- Pellets that hit the same part of a player count as one. For `struck`, the engine
+	-- adds them up.
+	local hurt = {}
+	for _ = 1, pellets do
+		local way = vector.normalize(scatter(player_look(player), spread))
+		local _, _, entity, victim, part = player_trace(player, way, distance)
+		if victim then
+			hurt[victim] = hurt[victim] or {}
+			hurt[victim][part] = (hurt[victim][part] or 0) + damage
+		elseif entity then
+			strike(entity, damage, way * damage * PUSH, player)
+		end
+	end
+	for victim, parts in hurt do
+		for part, sum in parts do
+			tell("damage", victim, player, sum, part)
+		end
+	end
+end
+
+local function throw(self, player)
+	local _, eyes = player_place(player)
+	local speed = player_look(player) * SPEED
+	throwers[launch("grenade", eyes, speed, SECONDS, true, true, player, self)] = player
+end
+
+local function explode(at, player)
+	burst(at, RADIUS * 0.45)
+	shake_screen(at, 3, 0.8, RADIUS * 4)
+	play_sound("explosion", at, 100)
+
+	local entities, entity_shares, victims, shares = reach(at, RADIUS)
+	for i, victim in victims do
+		local feet, eyes = player_place(victim)
+		local way = vector.normalize((feet + eyes) / 2 - at)
+		-- Upwards, or the ground would stop most of it at once.
+		way = vector.normalize(way + vector.create(0, 0, 0.5))
+		push(victim, way * BLAST * shares[i])
+		flash_screen(vector.create(255, 220, 170), 0.4 * shares[i] + 0.1, victim)
+		tell("damage", victim, player, DAMAGE * shares[i], "body")
+	end
+	for i, entity in entities do
+		local way = vector.normalize(place(entity) - at)
+		strike(entity, DAMAGE * entity_shares[i], way * BLAST * entity_shares[i], player)
+	end
+end
+
+function told(self, message, player, ...)
+	if message == "shot" and is_playing(player) then
+		shoot(player, ...)
+	elseif message == "throw" and is_playing(player) then
+		throw(self, player)
+	end
+end
+
+function flight_ended(self, flight, at)
+	local player = throwers[flight]
+	throwers[flight] = nil
+	explode(at, if player and is_playing(player) then player else nil)
+end

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Weapons on a range: what they break, and the damage they tell, also on a slow
-//! connection.
+//! Weapons that `projects/range` builds from scripts alone, on a range: what they break,
+//! and the damage they tell, also on a slow connection.
 
 mod level;
 
@@ -23,11 +23,27 @@ const TARGET: Vec3 = vec3(-7.9, 6.7, 1.5);
 impl Game {
     /// The same with the left mouse button.
     fn fire(&mut self, target: Vec3) {
-        let fire = Command {
-            fire: true,
-            ..self.aim(target)
-        };
-        self.tap(fire);
+        let aim = self.aim(target);
+        self.players[0].hold(&["fire"]);
+        for _ in 0..6 {
+            self.step_first(aim);
+        }
+        self.players[0].hold(&[]);
+        for _ in 0..6 {
+            self.step_first(aim);
+        }
+    }
+
+    /// What the first player holds.
+    fn item(&self) -> Option<String> {
+        self.players[0].held().map(|item| item.name().to_string())
+    }
+
+    /// A number that the script of that item keeps, as the player knows it.
+    fn number(&self, name: &str) -> f32 {
+        let (_, numbers) = self.players[0].own_item().unwrap();
+        let number = numbers.iter().find(|(other, _)| *other == name);
+        number.unwrap_or_else(|| panic!("no `{name}`")).1
     }
 
     /// Messages on the screen of a player since the last call.
@@ -54,7 +70,7 @@ fn on_range(weapon: &str, network: Network, players: usize) -> Game {
     game.walk(vec3(x, 3.2, 0.0));
     game.press(vec3(x, 2.1, 1.35));
     game.stand(0.3);
-    assert_eq!(game.players[0].weapon(), Some(weapon));
+    assert_eq!(game.item().as_deref(), Some(weapon));
     game.walk(vec3(1.6, 4.4, 0.0));
     game.walk(RANGE);
     game.stand(0.5);
@@ -66,10 +82,10 @@ fn a_key_of_the_game_empties_the_hands() {
     let mut game = on_range("pistol", Network::default(), 2);
     game.players[1].hold(&["put-away"]);
     game.stand(0.2);
-    assert_eq!(game.players[0].weapon(), Some("pistol"));
+    assert_eq!(game.item().as_deref(), Some("pistol"));
     game.players[0].hold(&["put-away"]);
     game.stand(0.2);
-    assert_eq!(game.players[0].weapon(), None);
+    assert_eq!(game.item(), None);
 }
 
 /// Alone, and with 100 ms there and back.
@@ -151,24 +167,24 @@ fn try_grenade(network: Network) {
 fn every_weapon_fires_with_the_click_on_a_slow_connection() {
     let [_, slow] = networks();
     for (weapon, left) in [
-        ("pistol", 16),
-        ("shotgun", 7),
-        ("crowbar", 0),
-        ("grenade", 4),
+        ("pistol", Some(16.0)),
+        ("shotgun", Some(7.0)),
+        ("crowbar", None),
+        ("grenade", Some(4.0)),
     ] {
         let mut game = on_range(weapon, slow.clone(), 1);
-        let gun = |game: &Game| game.players[0].gun().unwrap().gun;
-        let ready = gun(&game).ready;
-        game.step_first(Command {
-            fire: true,
-            ..Command::default()
-        });
-        assert_ne!(gun(&game).ready, ready, "{weapon}");
-        assert_eq!(gun(&game).magazine, left, "{weapon}");
+        assert_eq!(game.number("ready"), 0.0);
+        game.players[0].hold(&["fire"]);
+        game.step_first(Command::default());
+        let ready = game.number("ready");
+        assert!(ready > 0.0, "{weapon}");
+        let is_left = |game: &Game| left.is_none_or(|left| game.number("magazine") == left);
+        assert!(is_left(&game), "{weapon}");
+        game.players[0].hold(&[]);
         game.stand(0.3);
         // The server agrees.
-        assert_ne!(gun(&game).ready, ready, "{weapon}");
-        assert_eq!(gun(&game).magazine, left, "{weapon}");
+        assert_eq!(game.number("ready"), ready, "{weapon}");
+        assert!(is_left(&game), "{weapon}");
     }
 }
 

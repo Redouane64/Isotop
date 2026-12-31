@@ -1,5 +1,5 @@
-# The keys of the engine with buttons of a controller, one action that only this game
-# knows, and what its menu does too.
+# The keys of the engine with buttons of a controller, some actions that only this
+# game knows, and what its menu does too.
 # https://github.com/Redouane64/Isotop/blob/main/docs/controls.md explains them.
 
 [forward]
@@ -42,15 +42,14 @@ label = "Use"
 keys = ["E", "controller west"]
 does = "use"
 
+# These two are for the weapons in item-scripts.
 [fire]
 label = "Fire"
 keys = ["mouse left", "controller right trigger"]
-does = "fire"
 
 [reload]
 label = "Reload"
 keys = ["R", "controller north"]
-does = "reload"
 
 [next-camera]
 label = "Change the camera"

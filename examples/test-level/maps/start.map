@@ -246,10 +246,10 @@ entity rack  name rack  item wrench
 box min -26 -0.4 1.1  max -25.92 0.4 1.6   texture stripes fit  entity rack
 
 # Weapons in the same way, for the range in the yard. Each board shows a rough shape.
-entity rack  name pistol-rack  weapon pistol
-entity rack  name shotgun-rack  weapon shotgun
-entity rack  name crowbar-rack  weapon crowbar
-entity rack  name grenade-rack  weapon grenade
+entity rack  name pistol-rack  item pistol
+entity rack  name shotgun-rack  item shotgun
+entity rack  name crowbar-rack  item crowbar
+entity rack  name grenade-rack  item grenade
 box min -26 -1.8 1.1  max -25.92 -1 1.6    texture planks fit  entity pistol-rack
 box min -25.92 -1.54 1.38  max -25.88 -1.26 1.45  texture metal  entity pistol-rack
 box min -25.92 -1.54 1.24  max -25.88 -1.46 1.38  texture metal  entity pistol-rack
@@ -265,6 +265,9 @@ box min -25.9 -4.12 1.4  max -25.86 -4.08 1.46  texture metal  entity grenade-ra
 
 # Q empties the hands of a player anywhere. The key is in controls/usual.toml.
 entity hands  name hands
+
+# Decides what the weapons do, everywhere on the map.
+entity weapons  name weapons
 
 # Turns the music on, which is off at first, and off again.
 entity music  name theme  track theme  on false
