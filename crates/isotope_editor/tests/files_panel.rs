@@ -237,7 +237,7 @@ fn texts_and_scripts_get_colors() {
     events.extend(left(80, on("a.luau")));
     let pictures = run("files-colors", events, &[4, 49, 99], |project, frame, _| {
         if frame == 50 {
-            let lines = ["-- no text", "local a = \"a door and more\""];
+            let lines = ["function draw()", "    log(\"a door\")", "end"];
             let input = json!({ "folder": "game", "file": "view-scripts/a.luau", "lines": lines });
             project.run("write-file", input);
         }
