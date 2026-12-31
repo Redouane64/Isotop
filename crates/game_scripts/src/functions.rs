@@ -4,7 +4,7 @@
 //! What scripts on the server can call.
 
 use crate::definition::{Definition, NEVER, TIMER};
-use crate::{saving, surroundings};
+use crate::{allowed, saving, surroundings};
 use physics_api::Motion;
 use script_api::{Function, Functions, Kind, MAX_LIST, Parameter, Value};
 use std::mem;
@@ -156,6 +156,7 @@ pub(crate) type Results = Result<Vec<Value>, String>;
 pub fn functions() -> Functions<Host> {
     let mut list = List(Functions::default());
     define(&mut list);
+    allowed::define(&mut list);
     entities(&mut list);
     hiding(&mut list);
     engine(&mut list);
@@ -186,7 +187,7 @@ impl List {
     }
 
     /// Only for the part of a script outside its functions.
-    fn while_loading(
+    pub(crate) fn while_loading(
         &mut self,
         name: &'static str,
         description: &'static str,

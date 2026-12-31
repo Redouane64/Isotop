@@ -195,6 +195,11 @@ fn name_of(file: &str) -> &str {
 }
 
 impl ViewScripts {
+    /// The file of each script that runs, sorted, with those of packages last.
+    pub fn files(&self) -> impl Iterator<Item = &str> {
+        self.scripts.iter().map(|script| &*script.file)
+    }
+
     /// `files` have the name and the text of each script. The ending of the name
     /// says which language it is in.
     pub fn new(

@@ -250,7 +250,7 @@ fn nobody_jumps_ahead_when_packets_get_lost() {
     let circle = |_, tick: u32| Command {
         forward: 127,
         yaw: tick as f32 * 0.07 % TAU,
-        jump: tick % 50 == 0,
+        jump: tick.is_multiple_of(50),
         ..Command::default()
     };
     let mut before: Vec<Vec<Vec3>> = Vec::new();

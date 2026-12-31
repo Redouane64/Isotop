@@ -46,11 +46,13 @@
 //! # Ok::<(), world::Error>(())
 //! ```
 
+mod allows;
 mod asks;
 mod body;
 mod burst;
 mod effect;
 mod error;
+mod happened;
 mod held;
 mod keeping;
 mod links;
@@ -70,12 +72,14 @@ mod using;
 mod value;
 mod world;
 
+pub use allows::{Allows, Choice, Meaning};
 pub use asks::Ask;
 pub use body::Body;
 pub use burst::{Burst, MAX_BURSTS};
 pub use effect::{Effect, EffectKind};
 pub use error::Error;
 pub use glam::Vec3;
+pub use happened::Happened;
 pub use held::Item;
 pub use keeping::MAX_KEPT;
 pub use links::MAX_LINKED;

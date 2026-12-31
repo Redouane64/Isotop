@@ -9,8 +9,8 @@ use crate::projectile::{Ended, FlightNews, Projectiles};
 use crate::screen::Screens;
 use crate::strike::Blow;
 use crate::{
-    Ask, Body, Burst, Effect, EntityId, EntityType, EntityTypes, Error, MAX_WARNINGS, Player,
-    PlayerId, SharedPhysics, Sight, Sound, Value,
+    Ask, Body, Burst, Effect, EntityId, EntityType, EntityTypes, Error, Happened, MAX_WARNINGS,
+    Player, PlayerId, SharedPhysics, Sight, Sound, Value,
 };
 use glam::Vec3;
 use std::{
@@ -150,6 +150,7 @@ pub struct World {
     pub(crate) kept: BTreeMap<String, Value>,
     /// What broke during the last step.
     broken: HashSet<EntityId>,
+    pub(crate) happened: Happened,
     /// The mover that each player stands on, once something has asked. Only during
     /// a step, while neither players nor movers change their place.
     pub(crate) ridden: Option<RefCell<HashMap<PlayerId, Option<usize>>>>,
@@ -195,6 +196,7 @@ impl World {
             asks: Vec::new(),
             kept: BTreeMap::new(),
             broken: HashSet::new(),
+            happened: Happened::default(),
             ridden: None,
             activations: 0,
             failures: 0,
@@ -395,6 +397,8 @@ impl World {
         self.doings.clear();
         self.holdings.clear();
         self.broken.clear();
+        self.happened.activated.clear();
+        self.happened.failed.clear();
         self.ended.clear();
         self.blows = 0;
         self.lines = 0;
@@ -418,6 +422,7 @@ impl World {
             if let Err(error) = result
                 && !was_failing
             {
+                self.add_failure(id, error.to_string());
                 self.failures += 1;
                 if self.failures > MAX_WARNINGS {
                     continue;

@@ -62,7 +62,7 @@ If the computer stops in the middle of either, the project may not open and says
 - **Between two packages** nobody wins. If both have a file with the same name, the project doesn't open, unless it has a file with that name itself. Many packages have a `maps/start.map`, and so do most projects. If the scripts of both define the same entity type, `install-package` refuses the second one.
 - **Limits:** a project can have 128 scripts, 64 item scripts and 16 view scripts together with its packages. Its own count first. If those of a package are too many for the rest, all of that kind in this package are left out, which `compile-map` and the log say.
 
-To change something in a package, make your own file with the same name. `edit-map` refuses to change a map in a package; `create-map` makes the copy.
+To change something in a package, make your own file with the same name. `edit-map` refuses to change a map in a package; `create-map` makes the copy. `read-file` and the panel [**Files**](editor.md#change-menus-controls-and-other-files) show the texts of packages for reading. A script in the project can also have another name, if it defines the same type.
 
 ## What a package is made from
 

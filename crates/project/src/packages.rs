@@ -48,6 +48,19 @@ pub fn is_from_package(file: &str) -> bool {
         .is_some_and(|rest| rest.starts_with('/'))
 }
 
+/// The package of a file with such a name, if it is in one, and what the file is called in
+/// there. Commands name files by the latter, because only one with that name counts.
+pub fn split_package(file: &str) -> (Option<&str>, &str) {
+    let inside = file
+        .strip_prefix(PACKAGES)
+        .and_then(|f| f.strip_prefix('/'));
+    let split = inside.and_then(|inside| {
+        let (package, file) = inside.split_once('/')?;
+        Some((package.strip_suffix(".package")?, file))
+    });
+    split.map_or((None, file), |(package, file)| (Some(package), file))
+}
+
 /// The project itself, or one of its packages.
 #[derive(Clone, Debug)]
 pub struct Part {

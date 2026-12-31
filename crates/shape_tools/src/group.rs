@@ -128,11 +128,22 @@ pub fn copies(
     into: &Map,
     types: &EntityTypes,
 ) -> Vec<String> {
+    copies_with(lines, (from, text), by, &mut Names::new(into), types)
+}
+
+/// The same for one of several copies, which share their `names`.
+pub fn copies_with<'a>(
+    lines: &[usize],
+    (from, text): (&'a Map, &str),
+    by: Vec3,
+    names: &mut Names<'a>,
+    types: &EntityTypes,
+) -> Vec<String> {
+    names.new.clear();
     let lines: BTreeSet<usize> = lines.iter().copied().collect();
     let entities = from.entities.iter().filter(|e| is_on(e.line, &lines));
     let own = entities.clone().filter_map(|e| name_of(&e.properties));
     let is_own: HashSet<&str> = own.clone().collect();
-    let mut names = Names::new(into);
     // What a link to the outside says must not become the name of a copy.
     for entity in entities.clone() {
         for (property, value) in &entity.properties {
@@ -185,14 +196,14 @@ pub fn copies(
 }
 
 /// What the value of a property says.
-enum Kind {
+pub enum Kind {
     /// The name of one entity, its own or another.
     Name,
     /// The names of any number of entities.
     Links,
 }
 
-fn kind(types: &EntityTypes, type_name: &str, property: &str) -> Option<Kind> {
+pub fn kind(types: &EntityTypes, type_name: &str, property: &str) -> Option<Kind> {
     if property == "name" {
         return Some(Kind::Name);
     }
@@ -206,7 +217,7 @@ fn kind(types: &EntityTypes, type_name: &str, property: &str) -> Option<Kind> {
 }
 
 /// Names for the entities of a copy.
-struct Names<'a> {
+pub struct Names<'a> {
     taken: HashSet<String>,
     /// By the old ones.
     new: HashMap<&'a str, String>,
@@ -215,7 +226,7 @@ struct Names<'a> {
 }
 
 impl<'a> Names<'a> {
-    fn new(into: &Map) -> Self {
+    pub fn new(into: &Map) -> Self {
         let taken = into.entities.iter().filter_map(|e| name_of(&e.properties));
         Self {
             taken: taken.map(String::from).collect(),
@@ -252,13 +263,13 @@ impl<'a> Names<'a> {
     }
 }
 
-fn name_of(properties: &[(String, String)]) -> Option<&str> {
+pub fn name_of(properties: &[(String, String)]) -> Option<&str> {
     let (_, name) = properties.iter().find(|(property, _)| property == "name")?;
     Some(name.as_str()).filter(|name| !name.is_empty())
 }
 
 /// The line of everything that moves with an entity, and that entity.
-fn moving(map: &Map) -> impl Iterator<Item = (Option<usize>, &Entity)> {
+pub fn moving(map: &Map) -> impl Iterator<Item = (Option<usize>, &Entity)> {
     let shapes = map.movers.iter().flat_map(|mover| {
         let entity = &map.entities[mover.entity];
         mover.brushes.iter().map(move |brush| (brush.line, entity))
@@ -284,7 +295,7 @@ pub fn bounds(map: &Map, lines: &BTreeSet<usize>) -> Option<(Vec3, Vec3)> {
 }
 
 /// The lines of everything that can be in a group.
-fn members(map: &Map) -> HashSet<usize> {
+pub fn members(map: &Map) -> HashSet<usize> {
     let shapes = brushes(map).map(|brush| brush.line);
     let volumes = map.volumes.iter().map(|volume| volume.line);
     let lights = map.lights.iter().map(|light| light.line);

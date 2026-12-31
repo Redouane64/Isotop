@@ -623,3 +623,243 @@ fn no_single_step_takes_long() {
         assert!(!out_of_time, "{name}");
     }
 }
+
+/// Each of these steps takes long, and Luau does not ask between them. The checks
+/// that `checks.rs` adds have to stop them.
+#[test]
+fn a_row_of_slow_steps_is_stopped() {
+    let limits = Limits {
+        time: Duration::from_millis(100),
+        ..LIMITS
+    };
+    let long = "local a = ('0'):rep(3500000)";
+    let two = "local t = ('a'):rep(1900000) local a, b = t .. 'b', t .. 'c' t = nil";
+    let values = "local t = table.create(7900, 1)";
+    let full = "local t, x = {}, 0 for i = 1, 65536 do t[i * 1.5] = 1 end";
+    for (name, start, step) in [
+        ("compare", two, "_ = a < b "),
+        ("compare in a condition", two, "if a <= b then _ = 1 end "),
+        ("compare in a chain", two, "_ = a < b and a < b and a < b "),
+        (
+            "compare in branches",
+            two,
+            "if _ then _ = a > b else _ = a < b end ",
+        ),
+        ("join", "local a = ('a'):rep(600000)", "_ = 'b' .. a "),
+        ("add", long, "_ = a + 1 "),
+        ("multiply", long, "_ = a * a "),
+        ("negate", long, "_ = -a "),
+        ("loop", long, "for i = a, -1 do end "),
+        ("read a number", long, "_ = tonumber(a) "),
+        ("cut", two, "_ = string.sub(a, 1, 1899999) "),
+        (
+            "next of pairs",
+            "local a = setmetatable(table.create(200000), { __index = (pairs({})) })",
+            "_ = a[nil] ",
+        ),
+        (
+            "grow a table",
+            full,
+            "x += 1 t[x * 1.5] = nil t[x + .25] = 1 ",
+        ),
+        ("many values", values, "_ = { table.unpack(t) } "),
+    ] {
+        // Long scripts are read in another way.
+        for bytes in [15 << 10, 250 << 10] {
+            let row = step.repeat((bytes - start.len()) / step.len());
+            let source = format!("local _ {start} {row} while true do end");
+            let start = Instant::now();
+            let error = run(&source, limits).unwrap_err();
+            let took = start.elapsed();
+            println!("{name}, {bytes}: {took:?} {error}");
+            assert_eq!(error.problem, Problem::TimeLimit, "{name}: {error}");
+            assert!(took < Duration::from_millis(600), "{name} took {took:?}");
+        }
+    }
+}
+
+/// The checks move every instruction after them, and all jumps.
+#[test]
+fn checks_change_nothing_else() {
+    let body = "
+        local out, n = {}, 0
+        local function add(...) n += 1 out[n] = table.concat({ ... }, ',') end
+        local a, b, c = 3, 5, '7'
+        if a < b and b < a + 4 and a * 2 > b and b ~= a and a + b == 8 then add('all') end
+        if a > b or b > 9 or a * 9 < b or a - b > 0 then add('none') else add('else') end
+        local yes, no = a < b, a + b + c - a * b / 1 > 100
+        add(tostring(yes), tostring(no), a + b + c, -c, a .. b .. c)
+        for i = 1, 3 do
+            local x = i * 2 + a - b * i + a
+            if x < 0 then continue elseif x == 3 then break end
+            add(i, x, x * x - x + i)
+        end
+        for i, v in { a = nil, 4, 5 } do add(i, v + i, v - i * v + a - b) end
+        local i = 0
+        repeat i += 1 local z = i * i - a + b - 2 until z > 9 or i * 3 > 20
+        while i > 0 do i -= 2 if i % 3 == 0 then break end end
+        add(i, math.max(a, b, a + b), (select('#', table.unpack({ 1, 2, 3 }))))
+        local t = { a + 1, b + 1, a - 1, b - 1, a * b, x = { y = a + b }, table.unpack({ 8, 9 }) }
+        t.x.y += t[1] + t[2] * t[3] - t[4] + #t
+        t.x.f = function(self, k) return self.y + a * k - b, k end
+        add(t.x:f(a + b * a - b))
+        add(if a < b then a - b else b - a, a // 2 + b % 3 - 2 ^ a, `{a + b}{c}`)
+        return table.concat(out, ' ')";
+    // Luau by itself knows what is right.
+    let expected: String = mlua::Lua::new().load(body).eval().unwrap();
+    // Long scripts are read in another way.
+    for filler in [0, 20 << 10] {
+        let comment = "-".repeat(filler + 2);
+        let found = text(&format!("function run() {body} end {comment}"));
+        assert_eq!(found, expected);
+    }
+}
+
+/// The line of a mistake is found from the place of its instruction.
+#[test]
+fn checks_keep_the_lines() {
+    let steps = "\n  x = x + 1 * x - 2 / x + 3 % x".repeat(700);
+    for filler in ["", &"-".repeat(20 << 10)] {
+        let gap = "\n".repeat(300);
+        let source = format!("--{filler}\nfunction run()\n  local x = 1{steps}{gap}\n  x()\nend");
+        assert!(mistake(&source).starts_with("a.luau:1004: "), "{filler}");
+    }
+}
+
+/// Far jumps need instructions of their own.
+#[test]
+fn long_loops_can_be_left() {
+    let steps = "if x < 0 then break end x += 1 ".repeat(8000);
+    let source =
+        format!("function run() local x = 0 while x < 9000 do {steps} end return `{{x}}` end");
+    assert_eq!(text(&source), "16000");
+}
+
+/// The added checks make some jumps too far for their instruction.
+#[test]
+fn loops_can_have_any_length() {
+    for count in [4000, 4700, 4900, 5100, 5300, 6000] {
+        let steps = "x += 1 x -= x x *= x x = x / 1 ".repeat(count);
+        let source = format!(
+            "function run()
+                local x, n = 1, 0
+                while n < 3 do n += 1 {steps} end
+                return `{{x}} {{n}}`
+            end"
+        );
+        assert_eq!(text(&source), "0 3", "{count}");
+    }
+}
+
+#[test]
+fn a_row_of_new_globals_is_stopped() {
+    let limits = Limits {
+        time: Duration::from_millis(100),
+        ..LIMITS
+    };
+    let names: String = (0..16_383).map(|i| format!("g{i:x}=1 ")).collect();
+    let row = "a=nil e=1 e=nil a=1 ".repeat(((255 << 10) - names.len()) / 20);
+    let start = Instant::now();
+    let error = run(&format!("{names}a=1 {row} while true do end"), limits).unwrap_err();
+    let took = start.elapsed();
+    assert_eq!(error.problem, Problem::TimeLimit);
+    assert!(took < Duration::from_millis(600), "{took:?}");
+}
+
+#[test]
+fn dropped_texts_never_fill_the_memory() {
+    for (memory, kept, step) in [
+        (4 << 20, 3130, "string.rep('a', 20000 + i % 7)"),
+        (1 << 20, 300, "long .. i"),
+    ] {
+        let source = format!(
+            "local kept, long = {{}}, string.rep('b', 50000)
+            for i = 1, {kept} do kept[i] = string.rep('c', 1000) .. i end
+            function run()
+                for i = 1, 5000 do local s = {step} end
+                return 'done'
+            end"
+        );
+        let found = run(&source, Limits { memory, ..LIMITS });
+        assert_eq!(found.unwrap(), [Value::Text("done".into())]);
+    }
+}
+
+/// Some of these made Luau's compiler work for hours, or use up all memory.
+#[test]
+fn no_script_takes_long_to_read() {
+    let repeat = |start: &str, step: &str, end: &str| {
+        let count = ((256 << 10) - start.len() - end.len()) / step.len();
+        format!("{start}{}{end}", step.repeat(count))
+    };
+    let aliases: String = (1..40)
+        .map(|i| format!("type a{i} = a{} | a{}\n", i - 1, i - 1))
+        .collect();
+    let aliases = format!("type a0 = number\n{aliases}local function f(x: a39) end\n");
+    let calls: String = (1..12)
+        .map(|i| {
+            format!(
+                "local function f{i}() {} end\n",
+                format!("f{}() ", i - 1).repeat(8)
+            )
+        })
+        .collect();
+    let calls = format!("local function f0() end\n{calls}function run() end");
+    let nested = repeat(&"do ".repeat(990), "a() ", &"end ".repeat(990));
+    let mut sources = vec![
+        repeat("", "local a=a ", "a()"),
+        repeat("local a=b ", "local a=a ", "a''"),
+        repeat("", "do local a=1 end ", ""),
+        format!(
+            "local s='{}'{}",
+            "y".repeat(3000),
+            "_=s..'1'..s ".repeat(20_000)
+        ),
+        format!(
+            "local s='{}'{}",
+            "y".repeat(3000),
+            "_=s..'1'..s ".repeat(1000)
+        ),
+        "local a=a ".repeat(800) + &"a()".repeat(2700),
+        nested,
+        "local function a() ".repeat(330) + &"end ".repeat(330),
+    ];
+    for start in [
+        "--!optimize 2\n",
+        "--!native\n",
+        "@native function z() end\n",
+        "@[native] function z() end\n",
+        "",
+    ] {
+        sources.push(format!("{start}{aliases}"));
+        sources.push(format!("{start}{calls}"));
+    }
+    for source in &sources {
+        let start = Instant::now();
+        let result = run(
+            source,
+            Limits {
+                time: Duration::from_millis(100),
+                ..LIMITS
+            },
+        );
+        let took = start.elapsed();
+        let shown: String = source.chars().take(30).collect();
+        println!(
+            "{shown:?}: {took:?} {:?}",
+            result.map_err(|error| error.to_string())
+        );
+        // On a stack as small as that of Windows, and three times for the slowest.
+        assert!(took < Duration::from_secs(8), "{shown:?} took {took:?}");
+    }
+}
+
+#[test]
+fn what_would_switch_optimizations_on_is_refused() {
+    let refused = mistake("local a\n@native function run() end");
+    assert_eq!(refused, "a.luau:2: `@native` can't be used here");
+    let refused = mistake("@[native] function run() end");
+    assert_eq!(refused, "a.luau:1: `@[` can't be used here");
+    let refused = mistake("function run() end\n\0 while true do end");
+    assert_eq!(refused, "a.luau:2: a zero can't be used here");
+}

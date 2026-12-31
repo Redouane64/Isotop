@@ -16,7 +16,7 @@ const GREEN: [u8; 3] = [0, 255, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
 
 /// The button that shows what is chosen, behind the sizes of the grid.
-const CHOSEN: [f32; 2] = [496.0, OPTIONS];
+const CHOSEN: [f32; 2] = [433.0, OPTIONS];
 /// The first picture of its list, as far from the button as the list places it.
 const FIRST: [f32; 2] = [CHOSEN[0] - 8.0, CHOSEN[1] + 77.0];
 

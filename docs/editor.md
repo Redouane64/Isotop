@@ -6,7 +6,7 @@ This opens the project in the folder `my-game` and shows its start map in 3D. Wi
 
     cargo run --release -p isotope_editor -- --workspace examples --edit test-level
 
-![The window with the tool Box and the 2D views](screenshots/editor.png)
+![The window with a lift that is selected, and the 2D views](screenshots/editor.png)
 
 The window follows the file of the map. Whoever changes it, a coding agent, a [command](commands.md#change-a-map) or you in a text editor, the change appears by itself: first in a coarse light, then as the game shows it. If the map has a mistake, the window names the file and the line, and keeps showing the last version that worked.
 
@@ -18,16 +18,17 @@ The [menu bar](#menus) at the top has everything that isn't in a panel or a tool
 | Fly, also through walls | Meanwhile, press W A S D, E for up and Q for down. Shift is faster. |
 | See what changed | **View**, **Look at the change** moves the camera to the first shape that the last change added or replaced |
 | [Try out the map](#try-out-the-map) | **Play: 1 player** at the top right, **Play**, **Play here**, or F5 |
-| Take a change back | **Edit**, **Undo**, or Ctrl+Z. It takes back what `edit-map` did, also if an agent used it. |
+| Take a change back | **Edit**, **Undo**, or Ctrl+Z. It takes back what `edit-map` and `change-things` did, also if an agent used it. |
 | Make it again | **Edit**, **Redo**, Ctrl+Y or Ctrl+Shift+Z |
 | Use shortcuts on another keyboard | They go by the letter on the key. The keys to fly go by their position, so that they are next to each other on every keyboard. |
 | Let a coding agent work | Tick **Agents**, **Let agents connect**. The top right of the window says whether they can. The terminal where you started the editor shows [how to connect one](agents.md). |
 | Show an agent what you mean | Fly there or select it, then say "this wall" or "here". The agent can [see the same view](agents.md#show-an-agent-what-you-mean). |
+| See what an agent shows you | Its yellow outlines and the yellow line at the bottom go when you click or press a key. To stop agents from selecting things and moving the view, untick **Agents**, **Let agents select and move the view**. [More about this](agents.md#let-an-agent-show-you-something) |
 | Allow or refuse a command of an agent that can't be undone | Click **Allow** or **Refuse** in [the question](agents.md#allow-or-refuse-a-command) near the bottom of the window. Without an answer, it is refused. |
 | Open another map | Click it in the list, or under **File**, **Open map** |
 | Open another project | Click it under **File**, **Open project**, which lists those in the same workspace |
 | Make a project | Open **File**, **New project**, write a name for its folder and who makes it, and click **Create**. It then opens. Its license is "All rights reserved" until you [change it](projects.md#project-settings). |
-| Look at an entity | Click it in the list. That shows its [properties](#change-an-entity), and moves the camera to it if it has shapes. |
+| Look at an entity, a light or a player start | Double click it [in the list](#find-something-in-the-list), or select it and press F |
 
 ## Menus
 
@@ -35,7 +36,7 @@ The [menu bar](#menus) at the top has everything that isn't in a panel or a tool
 - **Edit** has **Undo** and **Redo**.
 - **View** has the [panels](#arrange-the-panels), the [2D views](#2d-views), **Reset layout** and **Look at the change**.
 - **Play** starts the game, and has the [choices for that](#with-several-players-or-a-bad-connection).
-- **Agents** lets coding agents connect.
+- **Agents** lets coding agents connect, and select things and move the view.
 - **Help** lists the most important controls.
 
 Modules can add entries to these menus, and menus of their own. The keys that do the same as an entry are at its right. What can't be used now is gray. Point at an entry to read what it does, or why it can't be used.
@@ -96,37 +97,69 @@ A map needs a free player start for each player. Otherwise some appear inside ea
 
 Only programs on this computer can reach the server of the test. Its packets are not encrypted.
 
-## Change an entity
+## Find something in the list
 
-Select an entity in the list, by its [mark](#invisible-things) or in a [2D view](#2d-views). The panel **Properties** then shows everything that you can choose for its type, also for types from the scripts of the project. Point at a name to read what it means. Gray names have their default, which the map doesn't mention.
+The panel **Entities** lists all entities, lights and player starts, and the light of the world. Each type has a section with its icon and how many there are. The icons have the colors of the [marks](#invisible-things) in the 3D view, and that of a light has the color of its light.
 
 | To | Do this |
 |---|---|
-| Write a number, a text or a place | Click the field, write, and press Enter or click elsewhere. Escape leaves it as it was. |
+| Find something | Write part of its name or its type in the field at the top. Escape shows everything again. |
+| See its properties | Click it. Another click puts it away. |
+| Move the camera to it | Double click it. For what is selected, also in a view, click the button with the frame or press F. |
+| See the shapes of an entity | Click the arrow before its name. A click on a shape selects that one. |
+| Close a section | Click its title. It stays closed while the project is open, until you select something in it elsewhere, such as with its mark. |
+| See what starts what | Click the button **By links**, the second beside the search. The button before it brings the sections back. |
+
+- An entity without a name is "unnamed", with a number.
+- "no place" means that the map says nowhere where the entity is, such as for a `relay`. The camera can't move to it, and no view shows it.
+- A red triangle marks an entity with a [problem](#problems-of-entities). Point at it to read what is wrong.
+- By links, each entity has those under it that it names, such as a button its door. Something that several name is under each of them, but only the first one is open. If links go around in a circle, the circle ends with "loops back". What has no links comes last.
+
+## Change an entity
+
+Select something in the list, by its [mark](#invisible-things), in a [2D view](#2d-views) or with **Select**. The panel **Properties** then shows a table of everything that you can choose for it. This works for entities, also of types from the scripts of the project, and for whatever else is a line of the map: shapes, water, ladders, lights, player starts and the [light of the world](#change-the-light). Above the table is what it is, with its line in the map.
+
+Point at a name to read what it means, what it can be and what happens if you leave it out. Gray values are not in the map, so the default counts. Some say in words what happens then, such as "made from color". Click a title such as **Look** to close or open its rows.
+
+| To | Do this |
+|---|---|
+| Write a number, a text or a place | Click the field, write, and press Enter or click elsewhere. Escape leaves it as it was. Tab goes to the next one. |
+| Change a number in steps | Click it, and press Up or Down or turn the mouse wheel. Shift makes the steps ten times as large, and Ctrl a tenth. |
 | Change a number with the mouse | Drag its name, or the X, Y or Z in front of it, to the left or right |
 | Switch something on or off | Tick it |
-| Link to other entities | Click the button beside the name, and tick or choose them. It lists only names that would work, and those that are linked already. |
-| Go back to the default | Write the default. The property then disappears from the map. |
+| Choose from a list, a color or a [texture](#choose-a-texture-by-its-picture) | Click it. Lists of entities have only names that would work, and those that are linked already. |
+| Choose something where the row only says what happens | Click that text |
+| Go back to the default | Click the arrow at the end of the row, or write the default. The value then disappears from the map. |
+| Go from a shape to its entity | Click the button after "Part of" |
+| Give a shape to an entity, or back to the world | Choose the name beside `entity`, or **None** |
+| Change a side that has a texture of its own | Open **Sides**, at the end |
 
-Each change is one [`edit-map`](commands.md#change-a-map), so **Undo** takes it back. Only the line of the entity changes, and its order, spacing and comment stay. If something can't be written, the panel says why below it, and the map stays as it is. For example, an entity with shapes can't get another name, because its shapes would lose it.
+Each change is one [`edit-map`](commands.md#change-a-map), so **Undo** takes it back. Only that line changes, and its order, spacing and comment stay. If something can't be written, the panel says why below it, and the map stays as it is. For example, an entity with shapes can't get another name, because its shapes would lose it.
 
-Coding agents can change the map meanwhile. Your change is then made on top of theirs. If they changed the same property, or the entity is gone, the window tells you instead of writing anything.
+What you wrote without pressing Enter counts too, when you select or drag something, close the panel or the window, or start the game.
+
+Coding agents can change the map meanwhile. Your change is then made on top of theirs. If they changed the same value, or the line is gone, the window tells you instead of writing anything.
+
+**Open script** shows the [script](scripts.md) that defines the type, in the panel [**Files**](#change-menus-controls-and-other-files). It is gray for a type such as a door, which is built into the program and has no script.
 
 A script that you save or add counts at once. You don't have to open the project again to use its types.
 
+### Change the values of several things
+
+Select [several things](#change-several-things-together) with **Select** and Shift. **Properties** says how many there are and of which kinds, and shows the values that all of them have. Where they don't agree, the field says "several", or "..." for one of three numbers. A change goes to all of them, in one step to undo. If you write only one of three numbers, such as Z, everything keeps its own X and Y.
+
 ## Change the light
 
-Choose **Select** and click the mark of a [light](#move-lights-player-starts-and-entities). **Properties** then shows its values. The sun, the sky and the ambient light have no place in the map, so they are at the end of the panel **Entities**, under **Light of the world**.
+Choose **Select** and click the mark of a [light](#move-lights-player-starts-and-entities). **Properties** then shows [its values](#change-an-entity). The sun, the sky and the ambient light have no place in the map, so they are at the end of the panel **Entities**, under **Light of the world**. A gray line with a + adds the one that is missing.
 
 | To | Do this |
 |---|---|
-| Choose a color | Click the color, and then click or drag in the field that opens |
-| Change a number | Drag it to the left or right, or click it, write, and press Enter. Escape leaves it as it was. |
+| Choose a color | Click the color, and then click or drag in the field that opens, or write its red, green and blue |
 | Make its shadows softer | Give it a larger `size`: the radius of the shining ball |
-| Make a spotlight | Click **Spotlight**. It shines on what is below at first. `toward` is the place that it points to, and `cone` how wide it shines. **All directions** removes both. |
+| Make a spotlight | Choose **spotlight** beside `shines`. It shines on what is below at first. `toward` is the place that it points to, and `cone` how wide it shines. **all directions** removes both. |
 | Add the sun, the sky or ambient light | Click its gray row, which begins with **+** |
 | Turn the sun | `compass` is where it stands: 0 is north, which is +Y, and 90 is east. `height` goes from 0 at the horizon to 90 straight above. The sky must be open for it. |
-| Change what players see of the sky | Tick `top` or `horizon` to choose that color, and click the button below `picture` to [choose one](#choose-a-texture-by-its-picture) that goes [around the horizon](maps.md#sky) |
+| Change what players see of the sky | Click the text beside `top` or `horizon` to choose that color, and the one beside `texture` to [choose a picture](#choose-a-texture-by-its-picture) that goes [around the horizon](maps.md#sky). The arrows at the end take them away. |
 | Take one of these three away | Select it and click **Remove** |
 
 The selected light also shows where it shines, in its own color, in the 3D view and in the [2D views](#2d-views), with or without a tool:
@@ -135,11 +168,9 @@ The selected light also shows where it shines, in its own color, in the 3D view 
 - A spotlight has a line to the place that it points to, with a square handle there, and four lines and a ring around its cone. The ring is as far away as the handle, or where the light ends if that is closer.
 - An arrow at the mark of the sun shows the way of its light.
 
-To turn a spotlight, choose **Select** and drag its handle. In the 3D view, it goes along the surface under the pointer, such as a wall. In a 2D view, it stays as high or deep as it was. It goes to the grid that you choose next to **Grid**, but always exactly on the surface. The light follows, and the map changes once you let go, in one step to undo. If the handle is under the mark of its light, such as in the view from above while it shines straight down, use another view: there, you move the light. The handle can only be dragged while nothing else is selected.
+To turn a spotlight, choose **Select** and drag its handle. In the 3D view, it goes along the surface under the pointer, such as a wall. In a 2D view, it stays as high or deep as it was. It goes to the grid that you choose next to **Grid**, but always exactly on the surface. The light follows, and the map changes once you let go, in one step to undo. If the handle is under the mark of its light, such as in the view from above while it shines straight down, use another view: there, you move the light. The handle can only be dragged while nothing else is selected. [Small squares](#small-squares-for-single-values) change how far and how wide it shines.
 
-While you drag, the 3D view already shows the new light, a little coarser if it is that of the sun or the sky. The map changes once you let go: one step to undo, which touches only the line of that light. [The map format](maps.md#light) explains the values.
-
-If a coding agent changes the same light meanwhile, its change stays, and the bottom of the window says what was not written.
+While you write a value, turn the wheel or drag, the 3D view already shows the new light, a little coarser if it is that of the sun or the sky. The map changes once you let go: one step to undo, which touches only the line of that light. [The map format](maps.md#light) explains the values.
 
 ## Arrange the panels
 
@@ -218,6 +249,51 @@ A thin blue arrow leads from each entity to those that it names, such as from a 
 - A type without a place, such as `relay`, `stop` or `music`, is only added to the map and the list of entities, wherever you click.
 - Each click adds one line to the map, after the last shape, entity or player start. Undo takes it back. If a player has no room at a new start, the bottom of the window says so, and nothing changes.
 
+## Move, turn and scale with handles
+
+Choose **Select** and click something: a shape, water, a ladder, a light, a player start or an entity. Colored handles appear at its middle, in every view. Red goes along X, green along Y and blue along Z. They also work for [several things](#change-several-things-together) at once, around the middle of all of them.
+
+| To | Do this |
+|---|---|
+| Move it | Press W, or click the arrows in the row below the tool bar. Drag an arrow, or a square to move along two axes. |
+| Turn it | Press E, or click the ring. Drag a ring. |
+| Make it larger or smaller | Press R, or click the third button. Drag a cube, or the one in the middle for all directions at once. |
+| Hide them | Press Q. Do this if they are in front of a small thing. You can still drag the thing itself, its edges and its [small squares](#small-squares-for-single-values). |
+| Go along the axes of a turned shape | Press X, or click **Own axes**. Scaling always goes along them. |
+| Choose the steps | Moving goes by the size next to **Grid**, and turning by the angle next to the ring. A single box, water or ladder gets a size that fits the grid. Everything else gets larger by tenths. |
+| Go without steps | Hold Shift while you drag |
+| Cancel a drag | Press Escape before you let go |
+| Hide the label | Click the eye at the end of the row |
+
+- Orange lines show the result while you drag, and a label says how far, by which angle or how large. The map changes once you let go, in one step to undo. If someone else changed the thing meanwhile, nothing changes.
+- Without a drag, the label says what is selected, how large it is and on which line of the map.
+- Only handles that work are shown. A lamp looks the same from all sides, so it can't be turned, and areas, water and ladders turn only by 90 degrees. The bottom of the window says why.
+- Turning a spotlight also turns the place that it shines at. Scaling a light changes its radius.
+- A handle comes before everything behind it. A click on it, without a drag, still selects what is there.
+- The letters don't change the handles while you write or fly.
+
+### Small squares for single values
+
+While only one thing is selected, small orange squares change some of its values:
+
+| Square | What it changes |
+|---|---|
+| On the circle around a light | `radius`: how far it shines |
+| On the ring at the end of a spotlight | `cone`: how wide it is |
+| At the end of a line from a player start, a ladder or an entity | `facing`, or another direction of the entity. It turns by the angle next to the ring. |
+| At the end of the way of a door, a lift or anything else that goes somewhere | `move`, or what its type calls the way. Orange lines show the shapes there, or a cross if it has none. |
+| At the corners of an area, such as that of a `trigger` | `min` and `max` |
+
+- They go by the steps next to **Grid**, a cone by 5 degrees. Shift, Escape and undo work as above, and the label shows the new value.
+- In the 3D view, a way that follows one axis stays on it. Use a 2D view to give it another direction. A corner goes along the ground if you look down, and otherwise upright.
+- An arrow, a ring or a cube comes first if it is in front of a square. Press Q to hide them, or zoom in.
+- A view doesn't show a square that would lie on the thing itself, such as from above on a door that goes straight up. A way of 0 without shapes has none either: write it in **Properties**.
+- Types of modules and scripts get these squares from the meaning of their properties: `way` and `facing`.
+
+### All shapes of an entity
+
+A click on a door selects one of its shapes. Click it again, or click **Whole entity**, or choose the entity in the list, and all of its shapes are selected. They then move, turn, scale, copy and disappear together. The next click selects what is behind it.
+
 ## Move lights, player starts and entities
 
 Choose **Select** in the tool bar. Then use the [marks](#invisible-things).
@@ -228,11 +304,11 @@ Choose **Select** in the tool bar. Then use the [marks](#invisible-things).
 | Move it | Drag its mark. It moves by whole steps of the grid that you choose next to **Grid**. |
 | Copy it | Select it and click **Copy**. The copy is placed next to it, towards +X, and is selected. |
 | Turn a player start | Select it and drag **Angle**, or click it to write one. 0 looks towards +X, and 90 towards +Y. |
-| Make water or a ladder of a box | Select it and click **Make water** or **Make ladder**: see [below](#water-and-ladders) |
+| Make water or a ladder of a box | Select it and click **More actions**, **Make water** or **Make ladder**: see [below](#water-and-ladders) |
 | Delete it | Select it and press Delete, or Backspace |
 
 - In the 3D view, it moves along the ground. If you look almost straight ahead, it moves up, down and sideways instead.
-- A selected entity is also selected in the list, so **Properties** shows it. The same goes for the entity of a selected shape.
+- A selected entity is also selected in the list, so **Properties** shows it. The entity of a selected shape is selected there too, while **Properties** shows the shape.
 - An area, such as that of a `trigger`, can be clicked at its mark in the middle or at its outline, and keeps its size.
 - A spotlight that moves still shines at the same place, `toward`. If it is copied, or moved together with something else, that place moves too.
 - The last player start can't be deleted, because nobody could join. The bottom of the window says so.
@@ -245,24 +321,25 @@ Choose **Select**, click the first thing, and then hold Shift and click others: 
 
 | To | Do this |
 |---|---|
-| Move all of them | Drag one of them, without Shift. Nothing is resized while several are selected. |
+| Move all of them | Drag one of them, without Shift, or an arrow. |
+| Turn or scale them together | Use the [handles](#move-turn-and-scale-with-handles) |
 | Copy them | Click **Copy**. The copies are placed next to all of them, towards +X, and are selected. |
 | Delete them | Press Delete, or Backspace |
 | Select only one again | Click it without Shift |
 
 - Each of these is one step to undo.
 - A click with Shift takes what is in front. To reach what is under it, start with that one, by clicking until it is selected.
-- **Properties** shows the entity that comes last in the selection.
+- **Properties** shows the values that [all of them have](#change-the-values-of-several-things).
 - A copied entity gets a name that is still free. Links between the copies lead to the copies, and all others stay as they are.
-- A shape of an entity, such as a door, is selected alone. Its copy belongs to the same entity. To get a second door, save it as a group.
+- A shape of an entity, such as a door, is selected alone at first. Its copy belongs to the same entity. To get a second door, select the [whole entity](#all-shapes-of-an-entity) and copy that.
 - If someone else changes one of the things while you drag, nothing moves.
 
 ## Use something again
 
 A group is a part of a map in a file of its own, such as a table with a lamp, or a door with its button. You can place it in every map of the project.
 
-1. Select what belongs to it. A shape of an entity brings the entity, but its other shapes only if they are selected too.
-2. Write a name next to **Copy** and click **Save group**. This makes a file such as `groups/table.group`. If there is one with this name, it stays, and the bottom of the window says so.
+1. Select what belongs to it. A shape of an entity brings the entity, but its other shapes only if they are selected too, or if the [whole entity](#all-shapes-of-an-entity) is.
+2. Click **More actions**, write a name for the group and click **Save group**. This makes a file such as `groups/table.group`. If there is one with this name, it stays, and the bottom of the window says so.
 3. Choose **Place**, and choose the group from the list. It is at the end, and the search finds all groups with `saved`.
 4. Click where the middle of its lower side goes.
 
@@ -270,7 +347,7 @@ Entities get names that are still free, and links between them follow. Each plac
 
 ## Problems of entities
 
-Below the list of entities, the window lists what is wrong with them, such as a target that does not exist or can't be activated. These are the same warnings that `compile-map` gives, so at most the first 20. Click one to select its entity.
+**Problems** below the list of entities says how many there are. Click it to see what is wrong, such as a target that does not exist or can't be activated. These are the same warnings that `compile-map` gives, so at most the first 20. Click one to select its entity. The list then shows it, with a red triangle.
 
 ## If something else changes or stops
 
@@ -291,11 +368,11 @@ Choose a tool in the [tool bar](#the-tool-bar), and click it again to put it awa
 | Line up a texture | With **Paint**, click the side, also with Shift to change nothing else about it. Then drag the numbers next to **Size** and **Shift**, or click them to write others. [They belong to this side](#line-up-a-texture), or with **Whole shape** to all of them. |
 | Select a shape | Choose **Select** and click it. In a 2D view the smallest comes first, in the 3D view the nearest, and another click selects the next one. |
 | Move it | Drag it by its middle. Something that you just selected this way can move at once. |
-| Resize it | Select it first, and then drag an edge or a corner |
+| Resize it | Select it first, and then drag an edge or a corner. If a [handle](#move-turn-and-scale-with-handles) is in front of it, use another place of the edge, or press Q. |
 | Select several | [Hold Shift](#change-several-things-together) and click them |
 | Select all with the same texture | With **Paint**, click one, also with Shift to change nothing, and click **Select same**. Then choose **Select**. |
 | Copy it | Select it and click **Copy**. The copy is placed next to it, towards +X, and is selected. If the shape belongs to an entity, so does the copy. |
-| Turn it | Select it and click **Turn left** or **Turn right**: 90 degrees, seen from above. For any other angle, drag **Angle**, or click it to write one. Resize the shape first, because the mouse can't do that while it has an angle. Go back to 0 for that. |
+| Turn it | Select it and click **Turn left** or **Turn right**: 90 degrees, seen from above. For any other angle, drag a [ring](#move-turn-and-scale-with-handles) or **Angle**, or click it to write one. Resize the shape first, because the mouse can't do that while it has an angle. Go back to 0 for that. |
 | Make a room of a box | Select it, choose how thick the walls get next to **Grid**, and click **Hollow**. Six boxes replace it: a floor, a ceiling and four walls, inside the same outer sides. If the box is too small, the button is gray and says why when you point at it. |
 | Make a door, a lift or a button of it | Click **Make entity**: see [below](#build-doors-lifts-and-buttons) |
 | Cut a shape in two | Choose **Cut**, click the shape if it is not selected yet, and drag a line across it in a 2D view. [More about it](#cut-at-any-angle) |
@@ -358,8 +435,8 @@ No other corner ever gets lost. If one would end up inside the shape, on one of 
 
 The tool **Select** also moves, resizes, copies, turns and deletes [water](maps.md#water) and [ladders](maps.md#ladders), alone or [together with other things](#change-several-things-together), and saves them in a [group](#use-something-again). There are two ways to make one: write its line in the map, or draw a box in its place, select it and click a button. Undo brings the box back.
 
-- **Make water** keeps the texture of the box and its `tile`. What water can't have, such as textures of single sides, is left out. For `liquid`, `drag` and `current`, change the line in the map.
-- **Make ladder** makes a place where players climb. Nobody sees it, so it has no texture, and the rails and rungs are boxes of their own. People climb it along its thinnest side, towards +X or +Y. The arrow of its [mark](#invisible-things) shows that. If it is the wrong way, click **Turn left** twice.
+- **More actions**, **Make water** keeps the texture of the box and its `tile`. What water can't have, such as textures of single sides, is left out. For `liquid`, `drag` and `current`, change the line in the map.
+- **More actions**, **Make ladder** makes a place where players climb. Nobody sees it, so it has no texture, and the rails and rungs are boxes of their own. People climb it along its thinnest side, towards +X or +Y. The arrow of its [mark](#invisible-things) shows that. If it is the wrong way, click **Turn left** twice.
 
 In the 3D view, a click selects them in this order, and another click at the same place goes on to the next one:
 
@@ -406,7 +483,9 @@ It does not show models and sounds yet. [`list-assets`](commands.md#find-unused-
 
 ## Change menus, controls and other files
 
-**View**, **Files** opens a panel with the texts of the project besides its maps: [menus](menus.md), [controls](controls.md), [settings](settings.md), [translations](translations.md), scripts, materials and `isotope.toml`. Files of [packages](packages.md) are not in the list, because they can't be changed.
+**View**, **Files** opens a panel with the texts of the project besides its maps: [menus](menus.md), [controls](controls.md), [settings](settings.md), [translations](translations.md), scripts, materials and `isotope.toml`. Files of [packages](packages.md) are at the end of the list, below the name of each package. You can read and copy them, but not change them. To replace a script of a package, make one that defines the same type. For other files, make one with the same name.
+
+At the top, **Scripts of this map** lists the scripts that the open map uses. Below each script are the entities whose type it defines, at most 50. Click one to select it. **View scripts on this map** are those that run there in the game of each player. The list follows every change of the map, the scripts and `isotope.toml`. [`list-scripts`](commands.md) tells agents the same.
 
 | To | Do this |
 |---|---|
@@ -435,13 +514,13 @@ While the window is open, save a Blender file in the folder `models` of the proj
 
 ## For developers
 
-`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `links.rs` finds the links and problems of entities. `crates/editor_api/src/marks.rs` says what has a mark and of which kind, for the window and for tools, and `marks.rs` in `window/` draws them in the 3D view and finds them under the pointer. The tool that places entities is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`, whose `owner.rs` gives shapes to entities, and whose `group.rs` also reads and writes groups for the commands. `follow.rs` prepares each new version on a thread of its own, with half of the processor's cores for the final light, so that the window stays smooth. `crates/map_build/src/relight.rs` moves lights in light that is already calculated: it takes away what they gave directly, and adds what they give now. `question.rs` asks whether a command of an agent may run, and `seen.rs` tells an agent what the person sees. `acts.rs` says once what each entry of a menu does, when it can be used and why not, for the menus and for buttons elsewhere. `menus.rs` is the menu bar, with the keys that egui lacks. `ribbon.rs` is the tool bar. Its icons are in `crates/ui_egui`, whose [notes](../crates/ui_egui/fonts/README.md) say how to add one. The controls of the window and of its modules explain themselves with tooltips, and `crates/isotope_editor/tests/hints.rs` fails for one without. `play_menu.rs` has the choices in the menu **Play**. `trial.rs`, one folder up, starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. The game ends when its standard input does, which the system closes together with the editor. With several players or a bad connection, that game runs a server on a thread of its own (`together.rs`), and starts this program once more for each other player. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds the entity again in the newest version of the map before it asks for `edit-map`. `pictures.rs` reads the materials: on a thread of its own, only while something in view shows them, and only the pictures that can be seen. It keeps small copies of at most about a thousand, and the larger one only while someone points at it. `crates/editor_api/src/choose.rs` draws the list for tools and for the panel **Assets**, which is in `crates/asset_browser`. `light.rs` is the same panel for lights: it lets `follow.rs` show a draft of the map while someone still changes one. `models.rs` looks for saved Blender files about once a second and imports them, on a thread of its own. `files.rs` in `window/` reads the other texts of the project for panels, together with the map, and draws a menu on a thread of its own, once for each change. The panel **Files** is in `crates/project_texts`. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
+`crates/isotope_editor/src/window.rs` is the window. It draws only when something changes or moves, and looks four times a second whether anyone changed a file. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `tool.rs` passes the mouse on to tools. `gizmo.rs` draws the handles that move, rotate and scale, and the label of a tool; `crates/editor_api/src/gizmo.rs` says what is under the pointer and what a drag means. `links.rs` finds the links and problems of entities. `entities.rs` is the panel with their list, which draws only the rows that can be seen. `entity_rows.rs` says what they are, once for each version of the map. `crates/editor_api/src/icon_of.rs` chooses the icon of a type that names none. `crates/editor_api/src/marks.rs` says what has a mark and of which kind, for the window and for tools, and `marks.rs` in `window/` draws them in the 3D view and finds them under the pointer. The tool that places entities is in `crates/entity_tools`, and those for shapes are in `crates/shape_tools`, whose `hold.rs` decides what the handles of **Select** do, whose `pull.rs` has the squares for single values, whose `owner.rs` gives shapes to entities, whose `group.rs` also reads and writes groups for the commands, and whose `alter.rs` lets the command `change-things` do what the tools do. `follow.rs` prepares each new version on a thread of its own, with half of the processor's cores for the final light, so that the window stays smooth. `crates/map_build/src/relight.rs` moves lights in light that is already calculated: it takes away what they gave directly, and adds what they give now. `question.rs` asks whether a command of an agent may run, `seen.rs` tells an agent what the person sees, and `pointing.rs` lets one select things and move the camera. `acts.rs` says once what each entry of a menu does, when it can be used and why not, for the menus and for buttons elsewhere. `menus.rs` is the menu bar, with the keys that egui lacks. `ribbon.rs` is the tool bar. Its icons are in `crates/ui_egui`, whose [notes](../crates/ui_egui/fonts/README.md) say how to add one. The controls of the window and of its modules explain themselves with tooltips, and `crates/isotope_editor/tests/hints.rs` fails for one without. `play_menu.rs` has the choices in the menu **Play**. `trial.rs`, one folder up, starts this same program again with the command `play-map`: a process of its own can crash without the editor, and one executable stays enough. The game ends when its standard input does, which the system closes together with the editor. With several players or a bad connection, that game runs a server on a thread of its own (`together.rs`), and starts this program once more for each other player. `crates/game_start` has the code that starts the game for both programs. `properties.rs` is the panel with the properties: it finds each line again in the newest version of the map before it asks for `edit-map`. `sheet.rs` says which rows it has, from what `crates/map_text/src/statements.rs` and the types of entities describe, so new statements appear by themselves. `crates/editor_api/src/fields.rs` draws the table. `pictures.rs` reads the materials: on a thread of its own, only while something in view shows them, and only the pictures that can be seen. It keeps small copies of at most about a thousand, and the larger one only while someone points at it. `crates/editor_api/src/choose.rs` draws the list for tools and for the panel **Assets**, which is in `crates/asset_browser`. `light.rs` has the rows that only lights have, such as where the sun stands. It lets `follow.rs` show a draft of the map while someone still changes one. `models.rs` looks for saved Blender files about once a second and imports them, on a thread of its own. `files.rs` in `window/` reads the other texts of the project for panels, together with the map, and draws a menu on a thread of its own, once for each change. The panel **Files** is in `crates/project_texts`. `scripts.rs` in `window/` opens a script there, with `Panel::open_file`, and `crates/editor_api/src/map_scripts.rs` finds the scripts of a map, for this panel and for `list-scripts`. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
 
 A new button needs a line in `crates/isotope_editor/tests/buttons.rs`, with its command or the reason why it needs none.
 
 ### Panels, menu entries and tools of modules
 
-A module can add them without changes to the window: see [Add a panel to the editor](../AGENTS.md#add-a-panel-to-the-editor) and [Add a menu entry or a tool to the editor](../AGENTS.md#add-a-menu-entry-or-a-tool-to-the-editor). A menu entry names its menu, and a menu that the window lacks appears. A tool names its icon and its group in the tool bar. Without that, it has building bricks as its icon and is in the group **Modules**. Click a tool to choose it, and again to put it away. The row below the tool bar has what a tool shows in `options`, such as its grid. The boxes and shapes come from such a module too, `crates/shape_tools`.
+A module can add them without changes to the window: see [Add a panel to the editor](../AGENTS.md#add-a-panel-to-the-editor) and [Add a menu entry or a tool to the editor](../AGENTS.md#add-a-menu-entry-or-a-tool-to-the-editor). A menu entry names its menu, and a menu that the window lacks appears. A tool names its icon and its group in the tool bar. Without that, it has building bricks as its icon and is in the group **Modules**. Click a tool to choose it, and again to put it away. The row below the tool bar has what a tool shows in `options`, such as its grid. A tool can return a `Gizmo`, which is arrows, rings or cubes to drag, and a `label`, a few words beside a place in the map. All four views show both. The boxes and shapes come from such a module too, `crates/shape_tools`.
 
 Panels are closed at first, and open on the right. All three change things only by asking for commands. Those commands reach only the open project, and those that need a confirmation are refused. The bottom of the window shows the result or the error of the last command, whichever button it came from. A panel also gets it in `answer`.
 

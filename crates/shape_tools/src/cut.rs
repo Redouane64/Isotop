@@ -3,14 +3,14 @@
 
 //! Cuts shapes in two, at any angle.
 
-use crate::aim::{hits, towards_viewer, way};
+use crate::aim::{hits, way};
 use crate::line::tidy;
 use crate::select::outline;
 use crate::solid::{Plane, Side, Solid};
 use crate::split::{Cut, cut};
 use crate::{COLOR, GROUP, Shared};
 use editor_api::egui::Ui;
-use editor_api::{Action, At, Icon, Line, Mouse, Open, Request, Tool};
+use editor_api::{Action, At, Icon, Line, Mouse, Open, Request, Tool, towards_viewer};
 use glam::Vec3;
 use std::cell::RefCell;
 use std::rc::Rc;

@@ -14,6 +14,7 @@ commands.workspace = true
 egui.workspace = true
 glam.workspace = true
 map_api.workspace = true
+platform_api.workspace = true
 serde_json.workspace = true
 ui_egui.workspace = true
 world.workspace = true

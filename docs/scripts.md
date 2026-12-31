@@ -58,6 +58,30 @@ A script defines one type. The part outside its functions describes the type, an
 
 **Keep what an entity has to remember in its properties**, with `state`, not in variables of the script. All entities of a type share the variables, and they are lost when the script starts again.
 
+## Help whoever builds the map
+
+A script can say what its properties allow. The editor and coding agents then offer the right values:
+
+```luau
+entity_type("lift_door", "Slides away when something activates it")
+icon("door")
+property("way", vector.create(0, 0, 2), "Where it goes")
+means("way", "way")
+property("speed", 2, "How fast it goes")
+range("speed", 0.1, 10)
+unit("speed", "m/s", 0.5)
+property("mode", "once", "How often it works")
+choices("mode", "once always", { "It stays open", "It closes again" })
+```
+
+| Function | Says |
+|---|---|
+| [`choices`](script-functions.md#choices) | The only texts that a property can have. A map with another one gets a warning. |
+| [`range`](script-functions.md#range) | The smallest and the largest number that make sense. A map can still have others. |
+| [`unit`](script-functions.md#unit) | What a number counts, and by how much it usually changes |
+| [`means`](script-functions.md#means) | What a value stands for, such as a material, a sound, a color or a place |
+| [`icon`](script-functions.md#icon) | The icon of the type in the editor |
+
 ## Messages
 
 Scripts tell each other what happens in the game with `tell`, and hear it with `told`. What a message means is up to them. Here, a gong tells who rang it, and a scoreboard in a file of its own counts:
@@ -221,12 +245,15 @@ Some functions have limits of their own, because Luau can't interrupt them:
 - `string.find`, `match`, `gmatch`, `gsub` and `split`: the length of the text times the length of the pattern is at most 67,108,864 (2^26).
 - `string.format`, and every function between a script and the engine: at most 200 values.
 
-Two things can still take longer than the time limit:
+Between calls and loops, Luau would not notice that the time is over. So the engine adds checks to scripts, and at most four slow steps, such as joining or comparing long texts, run between two of them. Each takes 2 milliseconds at most.
 
-- **Reading a script** is not interrupted, and its memory is not counted. That is why a script can have at most 256 KB.
-- **Many comparisons or joins of long texts in a row**, without a call or a loop between them. With 8 MB of memory, a script written for this ran 8 seconds after a limit of 1 second.
+Reading a script can't be interrupted, so these rules keep it short:
 
-[Issue 160](https://github.com/Redouane64/Isotop/issues/160) is about closing them.
+- A script can have 256 KB. Those over 16 KB are not optimized, and run a little slower.
+- A script over 16 KB that takes more than 100 milliseconds to read is refused. An ordinary one of 256 KB takes about 15 milliseconds. Only hundreds of blocks inside each other take that long.
+- Attributes, such as `@native`, and the character zero are refused. Comments such as `--!optimize 2` and `--!native` do nothing.
+
+The memory for reading is not counted. The worst script that we found took 54 MB for a moment.
 
 ## Building it
 

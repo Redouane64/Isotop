@@ -85,6 +85,7 @@ shape_tools.workspace = true
 sound_wav.workspace = true
 texts.workspace = true
 texture_png.workspace = true
+toml_edit.workspace = true
 tracing.workspace = true
 ui.workspace = true
 ui_egui.workspace = true

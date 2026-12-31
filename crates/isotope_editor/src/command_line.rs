@@ -289,15 +289,24 @@ pub fn instructions(project: &str) -> String {
     format!(
         "These are the commands of the Isotope Editor, for the open project. They reach only its \
          folder, {project}: always give {project} as `folder`, because maps of the engine \
-         itself are used without it, and start the names of new files with {project}/. Errors \
-         name the file and line, and how to fix it. To change a map, use read-map, then \
-         edit-map with the revision, then compile-map and screenshot. undo-map takes changes \
-         back. show-guide, list-entity-types and list-materials say what a map can have. Menus, \
-         controls, settings, translations, scripts, materials and isotope.toml are \
-         texts too: use list-files, read-file, then write-file or edit-file with the revision, \
-         and undo-file. screenshot-menu shows a menu. No other command replaces a file. When the person says here, this, that wall or what I'm \
-         looking at, call show-view first: it shows what they see in the window of the editor, \
-         with the lines of the map there."
+         itself are used without it, and start `output` with {project}/. Errors \
+         name the file and line, and how to fix it. Never calculate places from the lines \
+         yourself: list-things says what is in a map, with sizes and links, and find-in-map \
+         what is at a point, along a line or in a box, and whether a player fits there. To \
+         change things of a map by name, such as to resize, paint, move or link a door, or to \
+         add some, use change-things. To write its lines yourself, use read-map, then edit-map \
+         with the revision. only_try of both changes nothing and says what would happen. Then \
+         use compile-map and screenshot, and run-game to see what happens. undo-map takes \
+         changes back. create-map makes a map. show-guide, list-entity-types and list-materials \
+         say what a map can have. Menus, controls, settings, translations, scripts, \
+         materials and isotope.toml are texts too: use list-files, read-file, then write-file or \
+         edit-file with the revision, and undo-file. rename-file and copy-file take these, maps \
+         and groups, and never replace a file. delete-file needs the user's permission. \
+         list-scripts says which scripts a map uses. screenshot-menu shows a menu. When the \
+         person says here, this, that wall or what I'm looking at, call show-view first: it \
+         shows what they see in the window of the editor, with the lines of the map there. To \
+         show the person a place, use show-in-view: it selects things there and moves the view \
+         to them."
     )
 }
 

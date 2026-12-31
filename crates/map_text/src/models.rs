@@ -4,7 +4,7 @@
 //! The statement that places a model from a file.
 
 use crate::shapes::{Rotation, angle};
-use crate::{EntityPart, Mistake, Part, Words, check_name, need};
+use crate::{EntityPart, Mistake, Part, Statement, Words, check_name, need};
 use glam::{Mat3, Vec3};
 use map_api::*;
 
@@ -12,14 +12,15 @@ pub(crate) fn model(
     map: &mut Map,
     parts: &mut Vec<EntityPart>,
     line: usize,
+    known: &Statement,
     words: &mut Words,
 ) -> Result<(), Mistake> {
     let name = words.word("the name of the model")?;
     check_model_name(name)?;
     let (mut position, mut scale, mut solid, mut entity) = (None, 1.0, Solid::default(), None);
     let (mut turn, mut pitch, mut roll) = (0.0, 0.0, 0.0);
-    while let Some(option) = words.next() {
-        match option {
+    while let Some(value) = known.next(words)? {
+        match value {
             "at" => position = Some(words.point("at")?),
             "turn" => turn = angle(words, "turn")?,
             "pitch" => pitch = angle(words, "pitch")?,
@@ -31,12 +32,7 @@ pub(crate) fn model(
                 solid = found.ok_or("solid must be hull, box or none")?;
             }
             "entity" => entity = Some(words.text("the name of the entity")?),
-            _ => {
-                return Err(Mistake::new(
-                    format!("a model has no {option:?}"),
-                    "a model has its name, at, turn, pitch, roll, scale, solid and entity",
-                ));
-            }
+            _ => return Err(known.unknown(value)),
         }
     }
     let position = need(position, "at")?;

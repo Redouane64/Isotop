@@ -3,15 +3,20 @@
 
 //! The Isotope Editor: commands, and a window that shows maps while they change.
 
+mod alter;
 mod blocks;
 pub mod command_line;
 mod edit;
+mod edited;
+mod events;
 mod exports;
 mod files;
+mod find;
 mod groups;
 pub mod import;
 mod installs;
 mod library;
+mod links;
 mod maps;
 mod menu_picture;
 mod models;
@@ -19,11 +24,17 @@ mod names;
 mod packs;
 pub mod play;
 pub mod play_map;
+mod point;
 mod reduce;
+mod references;
+mod renames;
 mod screenshot;
+mod scripts;
 pub mod serve;
+mod small_pictures;
 pub mod terminal;
 mod texts;
+mod things;
 mod together;
 mod trial;
 pub mod view;
@@ -90,13 +101,16 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
     let mut commands: Commands = registry.take().unwrap_or_default();
     let own = project::commands().into_iter();
     let own = own.chain(maps::commands()).chain(edit::commands());
+    let own = own.chain(alter::commands());
     let own = own.chain(blocks::commands()).chain(packs::commands());
     let own = own.chain(installs::commands()).chain(groups::commands());
     let own = own.chain(library::commands()).chain(exports::commands());
     let own = own.chain(files::commands()).chain(menu_picture::commands());
-    let own = own.chain(texts::commands());
-    let own = own.chain(import::commands());
-    for command in own.chain(view::commands()) {
+    let own = own.chain(texts::commands()).chain(renames::commands());
+    let own = own.chain(import::commands()).chain(scripts::commands());
+    let own = own.chain(things::commands()).chain(find::commands());
+    let own = own.chain(view::commands()).chain(point::commands());
+    for command in own {
         commands.register(command)?;
     }
     commands.register(Command::read_only(
@@ -119,11 +133,12 @@ pub fn context(workspace: PathBuf) -> Context {
                 let outdated = import::outdated(&project.settings, files);
                 let unread = project.unread_folder();
                 let mut broken = names::check_item_scripts(&project)?;
-                let mut uses = names::find_uses(project)?;
+                let mut uses = names::find_uses(project.clone())?;
                 // Those that can't be read are in both.
                 broken.retain(|mistake| !uses.mistakes.contains(mistake));
-                uses.mistakes
-                    .extend(outdated.into_iter().chain(broken).chain(unread));
+                let without_texture = names::without_texture(&project, &uses);
+                let more = without_texture.into_iter().chain(outdated);
+                uses.mistakes.extend(more.chain(broken).chain(unread));
                 Ok(uses)
             })
             .with_packages(Box::new(move |files, settings| {

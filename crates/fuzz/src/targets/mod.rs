@@ -10,6 +10,7 @@ mod encryption;
 mod entities;
 mod game_settings;
 mod interface;
+mod map_changes;
 mod maps;
 mod menus;
 mod models;
@@ -28,6 +29,7 @@ pub static TARGETS: &[Target] = &[
     maps::TEXT,
     maps::SHAPE_LINE,
     maps::GROUP,
+    map_changes::CHANGES,
     maps::BUILD,
     maps::VISIBILITY,
     maps::LEVEL,
