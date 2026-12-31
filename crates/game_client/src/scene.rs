@@ -15,7 +15,7 @@ use crate::sky::Backdrop;
 use crate::view::View;
 use crate::water::{self, Waters};
 use animations::{AnimationSet, Look};
-use assets::{Assets, Live, Model, Texture};
+use assets::{Assets, Live, Model, Skeleton, Texture};
 use camera_api::Placement;
 pub use game_shared::Figure;
 use glam::{Mat4, Vec2, Vec3};
@@ -25,6 +25,7 @@ use map_build::{Air, PAGE_SIZE, Part, Quality, Settings};
 use map_visibility::{Areas, Visibility};
 use physics_api::{DUCKED_HEIGHT, STANDING_HEIGHT};
 use render_api::*;
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::sync::Arc;
@@ -83,11 +84,17 @@ impl ItemLook {
     fn load(item: &str, assets: &Assets) -> Self {
         let name = format!("models/{item}.glb");
         let mut model = animations::usable(&name, assets);
-        if model.take_if(|model| model.skeleton.is_some()).is_some() {
-            tracing::warn!(
-                name,
-                "what players hold and what flies can't have a skeleton yet"
-            );
+        if let Some(skeleton) = model.as_ref().and_then(|model| model.skeleton.as_ref()) {
+            // Shape keys need a bone, but nothing animates them here yet.
+            if skeleton.bones == Skeleton::still().bones {
+                model = model.map(|model| Arc::new(model.at_rest()));
+            } else {
+                model = None;
+                tracing::warn!(
+                    name,
+                    "what players hold and what flies can't have a skeleton yet"
+                );
+            }
         }
         Self {
             model,
@@ -178,6 +185,10 @@ pub struct Statistics {
 pub struct Posed {
     figure: Figure,
     bones: Vec<Mat4>,
+    /// How much of each shape of the model shows.
+    shapes: Vec<f32>,
+    /// From `model::shaped`, once it is known that the figure is in view.
+    vertices: OnceCell<Vec<Vec<ModelVertex>>>,
     light: ModelLight,
     /// Where the origin of what the figure holds is in the world.
     grip: Option<Mat4>,
@@ -490,7 +501,7 @@ impl Scene {
     /// Moves every figure as its animations say, and finds the light on it.
     pub fn pose(&self, figures: &[Figure]) -> Vec<Posed> {
         let pose = |figure: &Figure| {
-            let mut grip = None;
+            let (mut grip, mut shapes) = (None, Vec::new());
             Posed {
                 figure: figure.clone(),
                 bones: self.look.model.as_ref().map_or_else(Vec::new, |model| {
@@ -503,8 +514,11 @@ impl Scene {
                         let place = pose.attachment(skeleton, GRIP);
                         grip = place.map(|place| figure.place() * place);
                     }
+                    shapes = pose.shapes().to_vec();
                     pose.matrices(skeleton)
                 }),
+                shapes,
+                vertices: OnceCell::new(),
                 light: self.light_on(figure),
                 grip,
             }
@@ -583,9 +597,11 @@ impl Scene {
             if view.is_some_and(|view| !self.may_show(view, visible, box_around)) {
                 continue;
             }
-            if self.look.model.is_some() {
+            if let Some(model) = &self.look.model {
                 let place = f.place();
-                draws.extend(self.figure.iter().map(|part| {
+                let shaped = || crate::model::shaped(model, &posed.shapes);
+                let vertices = posed.vertices.get_or_init(shaped);
+                draws.extend(self.figure.iter().zip(vertices).map(|(part, vertices)| {
                     let mut material = part.material;
                     if let Material::Model { light, .. } = &mut material {
                         *light = posed.light;
@@ -594,6 +610,7 @@ impl Scene {
                         material,
                         transform: place,
                         bones: &posed.bones,
+                        vertices,
                         ..*part
                     }
                 }));

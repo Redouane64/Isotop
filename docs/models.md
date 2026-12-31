@@ -102,6 +102,7 @@ Shape keys move points without bones, such as a smile. Give a mesh some in Blend
 - A model can have bones, shape keys or both. Shape keys move the points first, and then the bones do.
 - How much of a shape key shows as you export is how much shows while no animation changes it.
 - Meshes share a shape key if it has the same name and always shows as much in all of them. Otherwise, the second one becomes `smile_2`.
+- Players show the shape keys that their animations move. Something to hold or to throw stays as at rest.
 - An action that is laid over the way a player moves changes only the shape keys that it animates. One that stays at rest during the whole animation doesn't count.
 - Blender can write the actions of an armature and of shape keys as separate animations. To get a single one, export it yourself with Animation > Animation mode > Scene, without Split Animation by Object.
 
@@ -117,6 +118,8 @@ glTF has no place for these facts, so the engine reads and writes them as extras
     } }
 
 `at` is in seconds from the first key of the animation. An animation can have 256 events.
+
+For players, each event plays the sound with its name, and [actions](#a-file-about-the-animations) repeat or not as it says here, unless the text file says something else.
 
 ## The players of a game
 
@@ -152,12 +155,14 @@ The server changes to the new files too, in the game as in `isotope-server --pro
 
     [actions.reload]                    # Something to do on top of moving.
     bones = ["spine"]                   # It moves only these and all that hang on them.
+    repeats = false                     # As the animation of the model says unless given.
     fade = 0.1
     events = [{ at = 0.8, sound = "magazine" }]
 
-- **Events** play a sound of the project at a moment of the animation, given in seconds from its start: `sounds/footstep.wav` for `footstep`. Everyone within 14 metres hears it, once, however few pictures a second their computer draws. While two animations fade into each other, only the one that shows more counts. The default player has footsteps in this way.
-- **Actions** are started by scripts, with [`player_animate`](script-functions.md#player_animate). The legs of someone who reloads go on running, because `bones` leaves them out. Without `bones`, an action moves the whole body. With `repeats = true`, it goes on until the script ends it.
-- **Shared animations** work between skeletons whose bones have the same names and hang together in the same way. The bones can have other lengths. An animation that the model has itself is not replaced.
+- **Events** play a sound of the project at a moment of the animation, given in seconds from its start: `sounds/footstep.wav` for `footstep`. Everyone within 14 metres hears it, once, however few pictures a second their computer draws. While two animations fade into each other, only the one that shows more counts. The default player has footsteps in this way. Up to 16 are possible.
+- **Markers:** without `events`, a way to move or an action has the [events of its animation](#whether-it-repeats-and-events), such as the markers from Blender. The name of each is the name of its sound. One that no sound can have, such as `Step 1`, plays nothing, and only the first 16 others count; the log says so. `events = []` turns them all off. An action ends as it begins to fade out, so markers in its last moments are not heard unless it repeats.
+- **Actions** are started by scripts, with [`player_animate`](script-functions.md#player_animate). The legs of someone who reloads go on running, because `bones` leaves them out. Without `bones`, an action moves the whole body. With `repeats = true`, it goes on until the script ends it; without `repeats`, the animation of the model decides. A script can only start actions that this file names, but `[actions.reload]` alone is enough.
+- **Shared animations** work between skeletons whose bones have the same names and hang together in the same way. The bones can have other lengths. An animation that the model has itself is not replaced. Shape keys are found by their names too, and the animations repeat and have events as in the model that lends them.
 - The server needs the same files as the players, because it decides what shots hit. If the file has a mistake, the log says so and nothing in it counts.
 
 ## Hitboxes
@@ -195,7 +200,7 @@ In code, `Pose::attachment` finds a point by its name.
 
 ### Things to hold
 
-The game uses one point: what a player holds is drawn at `grip.R`. A script puts something there with [`player_hold`](script-functions.md#player_hold), which takes the name of any model in `models` without a skeleton. The origin of that model is where the hand holds it, and its front is -Y. It should not reach more than 1 metre from there, or it can disappear at the edge of the picture. `examples/test-level` has a wrench on the wall of the bunker, behind the first player, with the script `scripts/rack.luau`, and [weapons](weapons.md) beside it.
+The game uses one point: what a player holds is drawn at `grip.R`. A script puts something there with [`player_hold`](script-functions.md#player_hold), which takes the name of any model in `models` without a skeleton. One with only [shape keys](#shape-keys) works too. The origin of that model is where the hand holds it, and its front is -Y. It should not reach more than 1 metre from there, or it can disappear at the edge of the picture. `examples/test-level` has a wrench on the wall of the bunker, behind the first player, with the script `scripts/rack.luau`, and [weapons](weapons.md) beside it.
 
 Everyone else sees it, and the player too with a camera that shows them. In first person, it is at the lower right of the picture, without hands. It swings a little with the steps, follows quick turns a little late, moves up when it is taken and down when it is put away, and a [weapon](weapons.md) moves with each shot and reload. The light on it is that on the player, and it never goes into a wall.
 

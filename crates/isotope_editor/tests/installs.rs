@@ -13,10 +13,25 @@ use std::path::Path;
 /// The lamp of the package `props`, which plays its own sound.
 const LAMP: &str = "entity_type(\"lamp\", \"Theirs\")\n\nfunction used(self)\n    play_sound(\"click\", self)\nend\n";
 
-fn write(agent: &Agent, name: &str, text: &str) {
+fn write(agent: &Agent, name: &str, text: impl AsRef<[u8]>) {
     let path = agent.0.join(name);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, text).unwrap();
+}
+
+/// The player of the example, with a marker in an animation that the text file
+/// doesn't name.
+fn player_with_a_marker(name: &str) -> Vec<u8> {
+    let player = include_bytes!("../../../examples/test-level/models/player.glb");
+    let mut importers = modules::assemble(&[&texture_png::PngModule]).unwrap();
+    let mut model = model_gltf::import(player, &importers.take().unwrap()).unwrap();
+    let animations = &mut model.skeleton.as_mut().unwrap().animations;
+    let walk = animations.iter_mut().find(|a| a.name == "walk").unwrap();
+    walk.events = vec![assets::Event {
+        at: 0.0,
+        name: name.into(),
+    }];
+    model_gltf::write(&model, None)
 }
 
 /// Writes `NAME.package`, with the start map of a new project and these files.
@@ -31,7 +46,7 @@ fn package(agent: &Agent, name: &str, version: &str, files: &[(&str, &str)]) {
     write(
         agent,
         &settings,
-        &text.replace("version = \"0.1.0\"", &version),
+        text.replace("version = \"0.1.0\"", &version),
     );
     for (file, text) in files {
         write(agent, &format!("{folder}/{file}"), text);
@@ -381,6 +396,12 @@ fn assets_are_listed_with_where_they_come_from_and_whether_they_are_used() {
     write(&agent, "game/scripts/bell.luau", "play_sound('bell')\n");
     let animations = "[moves.run]\nevents = [{ at = 0, sound = \"steps\" }]\n";
     write(&agent, "game/models/player.animations.toml", animations);
+    write(&agent, "game/sounds/chime.wav", "never read here");
+    write(
+        &agent,
+        "game/models/player.glb",
+        player_with_a_marker("chime"),
+    );
 
     let list = |more: &[&str]| agent.done(&[&["list-assets", "--folder", "game"], more].concat());
     let all = list(&[]);
@@ -411,6 +432,8 @@ fn assets_are_listed_with_where_they_come_from_and_whether_they_are_used() {
     assert_eq!(found("sound", "bell"), own("sounds/bell.wav", true));
     // The game plays this one by itself.
     assert_eq!(found("sound", "button"), own("sounds/button.wav", true));
+    // A marker of the model.
+    assert_eq!(found("sound", "chime"), own("sounds/chime.wav", true));
     assert_eq!(found("sound", "hum"), own("sounds/hum.wav", false));
     assert_eq!(all["count"], all["assets"].as_array().unwrap().len());
     assert!(!all.to_string().contains("notes"), "{all}");
@@ -441,7 +464,7 @@ fn assets_are_listed_with_where_they_come_from_and_whether_they_are_used() {
         write(&agent, &format!("game/sounds/{i}.wav"), "");
     }
     let many = list(&["--kind", "sound"]);
-    assert_eq!(many["count"], 1005);
+    assert_eq!(many["count"], 1006);
     assert_eq!(many["assets"].as_array().unwrap().len(), 1000);
     let (code, error) = agent.json(&["list-assets", "--folder", "gone"]);
     assert_eq!((code, &error["error"]), (1, &json!("failed")), "{error}");

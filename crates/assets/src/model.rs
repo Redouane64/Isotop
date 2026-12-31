@@ -149,6 +149,20 @@ impl Model {
         }
     }
 
+    /// What it looks like while nothing moves it, as a model without a skeleton.
+    pub fn at_rest(&self) -> Self {
+        let mut model = self.clone();
+        if let Some(skeleton) = model.skeleton.take() {
+            let shapes = skeleton.resting_shapes();
+            for mesh in &mut model.meshes {
+                mesh.points = mesh.shaped(&shapes);
+                mesh.shapes.clear();
+                mesh.skins.clear();
+            }
+        }
+        model
+    }
+
     /// The smallest and the largest corner of the box around it.
     pub fn bounds(&self) -> [[f32; 3]; 2] {
         let points = self.meshes.iter().flat_map(|mesh| &mesh.points);
@@ -179,7 +193,7 @@ impl Mesh {
     /// `Pose::shapes`.
     pub fn shaped(&self, shapes: &[f32]) -> Vec<Point> {
         let mut points = self.points.clone();
-        let mut touched = Vec::new();
+        let mut touched = vec![false; points.len()];
         for (offsets, &weight) in self.shapes.iter().zip(shapes) {
             if weight == 0.0 {
                 continue;
@@ -189,18 +203,17 @@ impl Mesh {
                 let add = |to: [f32; 3], by: [f32; 3]| Vec3::from(to) + Vec3::from(by) * weight;
                 point.position = add(point.position, offset.position).into();
                 point.normal = add(point.normal, offset.normal).into();
-                touched.push(offset.point);
+                touched[offset.point as usize] = true;
             }
         }
-        touched.sort_unstable();
-        touched.dedup();
-        for index in touched.into_iter().map(|index| index as usize) {
-            let normal = Vec3::from(points[index].normal);
+        let moved = points.iter_mut().zip(&self.points).zip(touched);
+        for ((point, before), _) in moved.filter(|(_, touched)| *touched) {
+            let normal = Vec3::from(point.normal);
             let length = normal.length();
             // Two sides that cancel each other out leave only rounding.
-            points[index].normal = match length > 1e-6 {
+            point.normal = match length > 1e-6 {
                 true => (normal / length).into(),
-                false => self.points[index].normal,
+                false => before.normal,
             };
         }
         points

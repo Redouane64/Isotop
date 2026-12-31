@@ -185,7 +185,7 @@ impl Skeleton {
     /// before its start and after its end, it stands still.
     pub fn pose(&self, animation: Option<&Animation>, seconds: f32) -> Pose {
         let mut bones: Vec<_> = self.bones.iter().map(|bone| bone.rest).collect();
-        let mut shapes: Vec<_> = self.shapes.iter().map(|shape| shape.rest).collect();
+        let mut shapes = self.resting_shapes();
         for track in animation.iter().flat_map(|animation| &animation.tracks) {
             if let Some(bone) = bones.get_mut(usize::from(track.bone)) {
                 track.apply(seconds, bone);
@@ -197,6 +197,11 @@ impl Skeleton {
             }
         }
         Pose { bones, shapes }
+    }
+
+    /// How much of each shape shows while no animation moves it, for `Mesh::shaped`.
+    pub fn resting_shapes(&self) -> Vec<f32> {
+        self.shapes.iter().map(|shape| shape.rest).collect()
     }
 
     /// Adds the animations of another skeleton, except those that this one has

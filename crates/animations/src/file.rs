@@ -7,7 +7,7 @@ use crate::{
     Action, AnimationSet, Event, FADE, MAX_ACTIONS, MAX_EVENTS, MAX_FADE, MAX_SHARED, MAX_SPEED,
     MOVES,
 };
-use assets::Skeleton;
+use assets::{Animation, Skeleton};
 use project::{Error, ModelPath, SettingsFile, number_within};
 use serde::{Deserialize, Deserializer};
 use std::collections::BTreeMap;
@@ -37,8 +37,7 @@ struct MoveEntry {
     fade: Option<Fade>,
     #[serde(default)]
     fade_from: BTreeMap<MoveName, Fade>,
-    #[serde(default)]
-    events: Vec<EventEntry>,
+    events: Option<Vec<EventEntry>>,
 }
 
 #[derive(Deserialize)]
@@ -47,11 +46,9 @@ struct ActionEntry {
     animation: Option<String>,
     #[serde(default)]
     bones: Vec<String>,
-    #[serde(default)]
-    repeats: bool,
+    repeats: Option<bool>,
     fade: Option<Fade>,
-    #[serde(default)]
-    events: Vec<EventEntry>,
+    events: Option<Vec<EventEntry>>,
 }
 
 #[derive(Deserialize)]
@@ -59,6 +56,27 @@ struct ActionEntry {
 struct EventEntry {
     at: Second,
     sound: Name,
+}
+
+/// What the markers of an animation play, if the text file doesn't say it. They can
+/// also have names that no sound can have.
+pub fn events(animation: &Animation) -> Vec<Event> {
+    let events = animation.events.iter().filter_map(|event| {
+        let Name(sound) = event.name.clone().try_into().ok()?;
+        let at = event.at.into();
+        Some(Event { at, sound })
+    });
+    let events: Vec<_> = events.take(MAX_EVENTS).collect();
+    let ignored = animation.events.len() - events.len();
+    if ignored > 0 {
+        let animation = &animation.name;
+        tracing::warn!(
+            animation,
+            ignored,
+            "markers play nothing without the name of a sound, or after the first {MAX_EVENTS}"
+        );
+    }
+    events
 }
 
 /// The position in [`MOVES`].
@@ -165,7 +183,7 @@ pub fn changed(set: &AnimationSet, file: &[u8]) -> Result<AnimationSet, Error> {
         for (MoveName(from), Fade(fade)) in entry.fade_from {
             shown.fade_from[from] = Some(fade);
         }
-        shown.events = events(entry.events)?;
+        shown.events = entry.events.map(events).transpose()?;
     }
     new.actions.clear();
     for (Name(name), entry) in actions {
@@ -175,7 +193,7 @@ pub fn changed(set: &AnimationSet, file: &[u8]) -> Result<AnimationSet, Error> {
             bones: entry.bones,
             repeats: entry.repeats,
             fade: entry.fade.map_or(FADE, |fade| fade.0),
-            events: events(entry.events)?,
+            events: entry.events.map(events).transpose()?,
             seconds: 0.0,
             moves: Vec::new(),
         });
