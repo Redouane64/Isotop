@@ -46,7 +46,8 @@ impl Rect {
         row
     }
 
-    pub(crate) fn overlap(&self, other: &Self) -> Self {
+    /// The part that is in both. It has no size if they lie apart.
+    pub fn overlap(&self, other: &Self) -> Self {
         let min = self.min.max(other.min);
         Self {
             min,

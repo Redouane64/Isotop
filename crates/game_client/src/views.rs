@@ -18,6 +18,8 @@ const MARGIN: f32 = 20.0;
 /// From texts to the edges of the box behind them.
 const PADDING: f32 = 6.0;
 const BACK: Color = [0, 0, 0, 130];
+/// What boxes of view scripts can fill, as a multiple of the screen.
+const MAX_FILLED: f32 = 2.0;
 
 /// Shows how much of a map is prepared, from 0 to 1.
 pub fn loading(ui: &mut Ui, screen: Rect, share: f32) {
@@ -135,9 +137,12 @@ pub fn known(session: &Session) -> Option<Known> {
     })
 }
 
-/// Draws what view scripts want, from back to front.
+/// Draws what view scripts want, from back to front. Filled boxes take long where there
+/// is no graphics card, so those beyond [`MAX_FILLED`] are left out.
 pub fn shapes<'a>(ui: &mut Ui, screen: Rect, shapes: impl Iterator<Item = &'a Shape>) {
     let free = screen.shrink(MARGIN);
+    let area_of = |rect: Rect| rect.size().element_product();
+    let mut left = MAX_FILLED * area_of(screen);
     for shape in shapes {
         let at = shape.place.map_or(vec2(0.5, 0.5), corner);
         let area = |size| {
@@ -155,7 +160,14 @@ pub fn shapes<'a>(ui: &mut Ui, screen: Rect, shapes: impl Iterator<Item = &'a Sh
                 let size = ui.measure(&text, &style, free.size().x);
                 ui.text(area(size), &text, &style);
             }
-            Form::Box { size } => ui.fill(area(*size), shape.color),
+            Form::Box { size } => {
+                let area = area(*size);
+                let filled = area_of(area.overlap(&screen));
+                if filled <= left {
+                    left -= filled;
+                    ui.fill(area, shape.color);
+                }
+            }
         }
     }
 }
