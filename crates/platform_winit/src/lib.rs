@@ -4,23 +4,28 @@
 //! Windows on desktop systems, through winit.
 
 use modules::{Module, Provides, RegisterError, Registry};
+use pace::Pace;
 use platform_api::*;
 use render_api::{NativeWindow, Target};
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key as Logical, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+use winit::raw_window_handle::{
+    DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle, WindowHandle,
+};
 use winit::window::{CursorGrabMode, Fullscreen, WindowId};
 
 #[cfg(target_os = "linux")]
 mod libraries;
 #[cfg(target_os = "macos")]
 mod macos;
+mod pace;
 
 /// Pixels for each step of a wheel, about three lines of text.
 const LINE: f32 = 50.0;
@@ -72,6 +77,8 @@ impl Platform for Winit {
             has_focus: false,
             started: Instant::now(),
             has_news: false,
+            pace: Pace::default(),
+            is_occluded: false,
             result: Ok(()),
         };
         event_loop.run_app(&mut runner).map_err(|error| {
@@ -94,14 +101,42 @@ fn icon(icon: Icon) -> Option<winit::window::Icon> {
         .ok()
 }
 
+/// The window as renderers know it.
+struct Native(winit::window::Window);
+
+impl HasWindowHandle for Native {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        self.0.window_handle()
+    }
+}
+
+impl HasDisplayHandle for Native {
+    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+        self.0.display_handle()
+    }
+}
+
+impl NativeWindow for Native {
+    /// Only with Wayland, which tells winit when it wants the next picture. Elsewhere,
+    /// frames come as soon as they are asked for, so the renderer waits for the screen.
+    fn keeps_pace(&self) -> bool {
+        let display = self.display_handle().map(|display| display.as_raw());
+        matches!(display, Ok(RawDisplayHandle::Wayland(_)))
+    }
+
+    fn before_present(&self) {
+        self.0.pre_present_notify();
+    }
+}
+
 struct Desktop {
-    window: Arc<winit::window::Window>,
+    window: Arc<Native>,
     captured: bool,
 }
 
 impl Window for Desktop {
     fn target(&self) -> Target {
-        let size = self.window.inner_size();
+        let size = self.window.0.inner_size();
         Target::Window {
             window: self.window.clone() as Arc<dyn NativeWindow>,
             width: size.width.max(1),
@@ -110,11 +145,11 @@ impl Window for Desktop {
     }
 
     fn scale(&self) -> f32 {
-        self.window.scale_factor() as f32
+        self.window.0.scale_factor() as f32
     }
 
     fn set_title(&mut self, title: &str) {
-        self.window.set_title(title);
+        self.window.0.set_title(title);
     }
 
     fn capture_mouse(&mut self, captured: bool) {
@@ -122,25 +157,26 @@ impl Window for Desktop {
             // Each system supports only one of the two.
             let grabbed = self
                 .window
+                .0
                 .set_cursor_grab(CursorGrabMode::Locked)
-                .or_else(|_| self.window.set_cursor_grab(CursorGrabMode::Confined));
+                .or_else(|_| self.window.0.set_cursor_grab(CursorGrabMode::Confined));
             if let Err(error) = grabbed {
                 tracing::warn!(%error, "the pointer cannot be kept in the window");
             }
         } else {
-            let _ = self.window.set_cursor_grab(CursorGrabMode::None);
+            let _ = self.window.0.set_cursor_grab(CursorGrabMode::None);
         }
-        self.window.set_cursor_visible(!captured);
+        self.window.0.set_cursor_visible(!captured);
         self.captured = captured;
     }
 
     fn set_full_screen(&mut self, is_on: bool) {
         let fullscreen = is_on.then_some(Fullscreen::Borderless(None));
-        self.window.set_fullscreen(fullscreen);
+        self.window.0.set_fullscreen(fullscreen);
     }
 
     fn is_full_screen(&self) -> bool {
-        self.window.fullscreen().is_some()
+        self.window.0.fullscreen().is_some()
     }
 }
 
@@ -156,6 +192,9 @@ struct Runner<'a> {
     started: Instant,
     /// Whether an event came since the last frame was asked for.
     has_news: bool,
+    pace: Pace,
+    /// The system says that something covers the whole window. Not every system does.
+    is_occluded: bool,
     result: Result<(), PlatformError>,
 }
 
@@ -181,6 +220,51 @@ impl Runner<'_> {
     }
 }
 
+impl Runner<'_> {
+    /// Whether the system says that nobody can see the window.
+    fn is_hidden(&self) -> bool {
+        // A minimized window never has the focus, and some systems take a while to answer.
+        let is_minimized = |window: &Desktop| window.window.0.is_minimized() == Some(true);
+        self.is_occluded || !self.has_focus && self.window.as_ref().is_some_and(is_minimized)
+    }
+
+    /// Asks for a frame if the app wants one. Returns how long the app can rest.
+    fn ask_for_frame(&mut self) -> AppResult<Duration> {
+        let now = self.started.elapsed();
+        let rest = self.app.rest(now)?;
+        if (self.has_news || rest.is_zero())
+            && let Some(window) = &self.window
+        {
+            self.pace.await_frame(now);
+            if !self.pace.is_hidden() {
+                self.has_news = false;
+                window.window.0.request_redraw();
+            }
+        }
+        Ok(rest)
+    }
+
+    fn draw(&mut self, event_loop: &ActiveEventLoop) {
+        if event_loop.exiting() {
+            return;
+        }
+        let Some(window) = &mut self.window else {
+            return;
+        };
+        self.pace.draw();
+        let result = self.app.frame(window, self.started.elapsed());
+        self.finish(event_loop, result);
+        // While someone drags or resizes the window, Windows keeps the loop to itself, and
+        // `about_to_wait` doesn't come. Only a frame can ask for the next one then.
+        if cfg!(windows)
+            && !event_loop.exiting()
+            && let Err(error) = self.ask_for_frame()
+        {
+            self.finish(event_loop, Err(error));
+        }
+    }
+}
+
 impl ApplicationHandler for Runner<'_> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
@@ -201,7 +285,7 @@ impl ApplicationHandler for Runner<'_> {
         #[cfg(target_os = "macos")]
         macos::use_srgb(&window);
         let mut window = Desktop {
-            window: Arc::new(window),
+            window: Arc::new(Native(window)),
             captured: false,
         };
         let result = self.app.start(&mut window).map(|()| Flow::Continue);
@@ -211,14 +295,9 @@ impl ApplicationHandler for Runner<'_> {
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         let event = match event {
-            WindowEvent::RedrawRequested => {
-                if event_loop.exiting() {
-                    return;
-                }
-                if let Some(window) = &mut self.window {
-                    let result = self.app.frame(window, self.started.elapsed());
-                    self.finish(event_loop, result);
-                }
+            WindowEvent::RedrawRequested => return self.draw(event_loop),
+            WindowEvent::Occluded(is_occluded) => {
+                self.is_occluded = is_occluded;
                 return;
             }
             WindowEvent::Resized(size) if size.width > 0 && size.height > 0 => Event::Resized {
@@ -344,20 +423,21 @@ impl ApplicationHandler for Runner<'_> {
         if event_loop.exiting() {
             return;
         }
-        let Some(window) = &self.window else {
-            return;
-        };
-        let rest = match self.app.rest(self.started.elapsed()) {
+        self.pace.set_hidden(self.is_hidden());
+        let rest = match self.ask_for_frame() {
             Ok(rest) => rest,
             Err(error) => return self.finish(event_loop, Err(error)),
         };
-        if std::mem::take(&mut self.has_news) || rest.is_zero() {
-            window.window.request_redraw();
+        let now = self.started.elapsed();
+        if self.pace.goes_on_unseen(now)
+            && let Some(window) = &mut self.window
+        {
+            let result = self.app.unseen(window, now);
+            self.finish(event_loop, result);
         }
-        event_loop.set_control_flow(match rest.is_zero() {
-            true => ControlFlow::Poll,
-            false => ControlFlow::wait_duration(rest),
-        });
+        // The frame wakes the loop when it comes.
+        let wait = self.pace.wait(self.started.elapsed()).unwrap_or(rest);
+        event_loop.set_control_flow(ControlFlow::wait_duration(wait));
     }
 
     fn exiting(&mut self, event_loop: &ActiveEventLoop) {

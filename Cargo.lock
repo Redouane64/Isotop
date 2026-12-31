@@ -3331,6 +3331,7 @@ dependencies = [
  "libc",
  "modules",
  "render_api",
+ "tracing",
 ]
 
 [[package]]

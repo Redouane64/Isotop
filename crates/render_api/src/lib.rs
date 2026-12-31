@@ -589,8 +589,16 @@ pub trait Renderer {
 }
 
 /// A window from the platform module, as the operating system knows it.
-pub trait NativeWindow: HasWindowHandle + HasDisplayHandle + Send + Sync {}
-impl<T: HasWindowHandle + HasDisplayHandle + Send + Sync> NativeWindow for T {}
+pub trait NativeWindow: HasWindowHandle + HasDisplayHandle + Send + Sync {
+    /// Whether the platform asks for frames only as fast as the screen shows them. Then
+    /// `Renderer::present` must not wait for the screen. It could wait forever if nobody
+    /// sees the window, and everything else in the program with it.
+    fn keeps_pace(&self) -> bool {
+        false
+    }
+    /// A backend calls this right before it hands a picture to the system.
+    fn before_present(&self) {}
+}
 
 /// Where a backend draws. The backend always creates its own graphics context,
 /// and keeps the window alive for as long as it draws to it.
