@@ -13,7 +13,7 @@ use crate::owner::{Owner, given, owners};
 use crate::split::hollowed;
 use crate::volume::{is_volume, ladder, water};
 use crate::{COLOR, GROUP, Shared, edit, edits, numbers, size};
-use editor_api::egui::{Button, ScrollArea, TextEdit, Ui};
+use editor_api::egui::{Button, DragValue, ScrollArea, TextEdit, Ui};
 use editor_api::{Action, At, Icon, Line, Mouse, Open, Request, Tool, marks};
 use glam::Vec3;
 use map_api::Map;
@@ -26,6 +26,8 @@ pub struct SelectTool {
     shared: Rc<RefCell<Shared>>,
     grab: Option<Grab>,
     turning: Option<Turning>,
+    /// While the mouse drags the number.
+    angle: Option<f64>,
     /// What people write to save a group.
     group: String,
     /// Why the last click or drag did nothing.
@@ -338,6 +340,7 @@ impl SelectTool {
             shared,
             grab: None,
             turning: None,
+            angle: None,
             group: String::new(),
             refusal: None,
         }
@@ -561,6 +564,17 @@ impl Tool for SelectTool {
         }
         let one = found.first_key_value().filter(|_| found.len() == 1);
         let shape = one.and_then(|(line, text)| Some((*line, ShapeLine::new(text)?)));
+        if let Some((line, shape)) = &shape
+            && let Some(old) = shape.angle()
+        {
+            // What someone writes for one shape must not count for the next.
+            let new = ui.push_id(line, |ui| choose_angle(ui, &mut self.angle, old));
+            if let Some(new) = new.inner {
+                requests.push(shared.replace(open, *line, &[shape.with_angle(new)]));
+            }
+        } else {
+            self.angle = None;
+        }
         let shape = shape.filter(|(_, s)| !["light", "spawn", "entity"].contains(&s.kind));
         if let Some((line, shape)) = &shape {
             change_shape(ui, &mut shared, open, (*line, shape), requests);
@@ -568,7 +582,7 @@ impl Tool for SelectTool {
         ui.add(
             TextEdit::singleline(&mut self.group)
                 .hint_text("Group")
-                .desired_width(80.0),
+                .desired_width(60.0),
         )
         .on_hover_text("A name for what is selected, to save it as a group");
         let button = ui.add_enabled(!self.group.is_empty(), Button::new("Save group"));
@@ -626,6 +640,28 @@ impl Tool for SelectTool {
         };
         new.filter(|(_, text)| ShapeLine::new(text).is_some_and(|shape| shape.kind == "light"))
     }
+}
+
+/// Returns the new angle once the mouse lets go of it, or it was written.
+fn choose_angle(ui: &mut Ui, dragged: &mut Option<f64>, old: f64) -> Option<f64> {
+    let mut angle = dragged.unwrap_or(old);
+    let field = DragValue::new(&mut angle)
+        .range(-360.0..=360.0)
+        .clamp_existing_to_range(false)
+        // As many as `line::number` writes.
+        .max_decimals(6)
+        .update_while_editing(false)
+        .prefix("Angle ")
+        .suffix("°");
+    let hint = "How far it is turned to the left, seen from above. 0 is towards +X. Drag it, or \
+                click it to write.";
+    if ui.add(field).on_hover_text(hint).dragged() {
+        *dragged = Some(angle);
+        return None;
+    }
+    *dragged = None;
+    // The field rounds an angle that someone only clicked.
+    ((angle - old).abs() > 2e-6).then_some(angle)
 }
 
 const MAKE_ENTITY: &str = "Makes a door, a button or something else of the selected shapes";

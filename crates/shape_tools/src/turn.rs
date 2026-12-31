@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Turns shapes by 90 degrees around the vertical axis. Their numbers are
-//! swapped where that gives the same shape, so that they stay easy to read.
+//! Turns shapes around the vertical axis, and player starts. If it is by 90 degrees, the
+//! numbers of a shape are swapped where that gives the same shape, so that they stay easy
+//! to read.
 
 use crate::line::{Edit, ShapeLine, number};
 use glam::{DVec2, DVec3};
@@ -20,6 +21,27 @@ impl ShapeLine<'_> {
             edits
         };
         Some(self.replaced(edits))
+    }
+
+    /// In degrees to the left, seen from above. None for what has no such angle.
+    pub fn angle(&self) -> Option<f64> {
+        self.number(self.name_of_angle()?, 0.0)
+    }
+
+    pub fn with_angle(&self, angle: f64) -> String {
+        let name = self.name_of_angle().into_iter();
+        self.replaced(
+            name.flat_map(|name| self.set(name, &number(angle)))
+                .collect(),
+        )
+    }
+
+    fn name_of_angle(&self) -> Option<&'static str> {
+        match self.kind {
+            "spawn" => Some("facing"),
+            "box" | "wedge" | "cylinder" | "arch" | "sphere" => Some("turn"),
+            _ => None,
+        }
     }
 
     fn along(&self) -> &str {
@@ -249,6 +271,35 @@ mod tests {
                 let is_near = middle(&old).abs_diff_eq(middle(&new), 0.002);
                 assert!(is_near, "{line} went away");
             }
+        }
+    }
+
+    #[test]
+    fn only_shapes_with_a_box_and_player_starts_have_an_angle() {
+        for (old, angle, new) in [
+            (
+                "box min 0 0 0 max 1 1 1 texture turn # a",
+                0.0,
+                "box min 0 0 0 max 1 1 1 texture turn  turn -12.5 # a",
+            ),
+            (
+                "arch min 0 0 0 max 1 1 1 turn 5 texture a",
+                5.0,
+                "arch min 0 0 0 max 1 1 1 turn -12.5 texture a",
+            ),
+            ("spawn at 0 0 0", 0.0, "spawn at 0 0 0  facing -12.5"),
+        ] {
+            let shape = ShapeLine::new(old).unwrap();
+            assert_eq!(shape.angle(), Some(angle));
+            assert_eq!(shape.with_angle(-12.5), new);
+        }
+        for other in [
+            "hull at 0 0 0 at 1 1 1 texture a",
+            "ladder min 0 0 0 max 1 1 1 facing 90",
+            "light at 0 0 0",
+            "entity turn name facing",
+        ] {
+            assert_eq!(ShapeLine::new(other).unwrap().angle(), None);
         }
     }
 
