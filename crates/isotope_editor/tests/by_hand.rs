@@ -796,12 +796,19 @@ fn models_are_placed_by_clicks() {
     registry.slot::<ChosenModel>().set("drum");
     let mut person = Person::with(registry, &project, Some("game"), "game/maps/test.map");
     person.take("Model");
-    // It is read beside the window.
-    let ready = "Click on a floor, a wall or a model to place drum. In a 2D view, click anywhere.";
-    person.wait_for(ready);
     // In the 3D view.
+    let floor = [640.0, 590.0];
+    let start = Instant::now();
+    // A click does nothing until the model has been read, which happens beside the window.
+    while person.text() == text {
+        assert!(start.elapsed() < LATE, "{:?}", person.editor.refused());
+        person.click(floor);
+        person.wait();
+    }
+    person.has_changed = true;
+    let first = format!("{text}model drum  at 4 5.75 0\n");
+    assert_eq!(person.text(), first);
     let clicks = [
-        ([640.0, 590.0], "model drum  at 4 5.75 0"),
         // Its radius away from the wall.
         ([640.0, 300.0], "model drum  at 4 7.698 2.25"),
         // On top of the first one.
