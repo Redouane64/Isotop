@@ -13,3 +13,4 @@ layer = "core"
 assets.workspace = true
 project.workspace = true
 rawzip.workspace = true
+unicode-normalization.workspace = true

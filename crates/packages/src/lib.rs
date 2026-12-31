@@ -176,8 +176,9 @@ fn read_list<R: ReaderAt>(
         }
         if entry.compression_method() != CompressionMethod::STORE
             || entry.compressed_size_hint() != size
+            || entry.flags().is_encrypted()
         {
-            return Err(strange(path, "is compressed"));
+            return Err(strange(path, "is compressed or encrypted"));
         }
         if entry.external_attributes() != 0 {
             return Err(strange(path, "is a link or has permissions"));
@@ -205,13 +206,19 @@ fn read_file<R: ReaderAt>(
     let (_, place) = &files[found.map_err(|_| assets::Error::Missing)?];
     let damaged = |_| assets::Error::from("is damaged in the package".to_string());
     let file = zip.get_entry(*place).map_err(damaged)?;
-    // The name is there a second time, and some programs only look at that one.
+    // Much is there a second time, and some programs only look at that. The sizes
+    // come after the content, as `build` writes them.
     let mut buffer = [0; 256];
     let start = file.local_header(&mut buffer).map_err(damaged)?;
+    let sizes = (start.compressed_size_hint(), start.uncompressed_size_hint());
     if start.file_path().as_ref() != name.as_str().as_bytes()
         || start.extra_fields().next().is_some()
+        || start.compression_method() != CompressionMethod::STORE
+        || start.flags().is_encrypted()
+        || !start.flags().has_data_descriptor()
+        || sizes != (0, 0)
     {
-        return Err("has two names in the package".to_string().into());
+        return Err("is described in two ways in the package".to_string().into());
     }
     let mut bytes = Vec::with_capacity(place.uncompressed_size_hint() as usize);
     file.verifying_reader(file.reader())

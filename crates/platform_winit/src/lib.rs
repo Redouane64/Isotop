@@ -238,6 +238,11 @@ impl ApplicationHandler for Runner<'_> {
                 };
                 Event::Shortcut(letter)
             }
+            // The window can keep its size in pixels, so `Resized` may not come.
+            WindowEvent::ScaleFactorChanged { .. } => {
+                self.has_news = true;
+                return;
+            }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers.state();
                 return;

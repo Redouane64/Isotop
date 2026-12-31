@@ -401,6 +401,33 @@ fn too_many_files_are_refused() {
     assert_eq!(error, "package: has more than 10000 files");
 }
 
+/// Programs that unpack a ZIP file from its start only see what stands before each
+/// file, and would get something else.
+#[test]
+fn a_file_can_not_say_two_things_about_itself() {
+    let good = zip_with(&[entry("models/a.glb", b"1234")]);
+    let package = Package::from_bytes(&good, SCRIPTS).unwrap();
+    assert!(read(&package, "models/a.glb").is_ok());
+    let starts = good.windows(4).enumerate();
+    let mut starts = starts.filter(|(_, at)| *at == b"PK\x03\x04");
+    let (start, _) = starts.next_back().unwrap();
+    // Encrypted, no sizes behind it, compressed, the sizes, and the name.
+    for (at, value) in [(6, 9), (6, 0), (8, 8), (18, 2), (22, 2), (37, b'b')] {
+        let mut bytes = good.clone();
+        assert_ne!(bytes[start + at], value);
+        bytes[start + at] = value;
+        let package = Package::from_bytes(&bytes, SCRIPTS).unwrap();
+        let error = read(&package, "models/a.glb").unwrap_err().to_string();
+        assert!(error.contains("described in two ways"), "{at}: {error}");
+    }
+    // The same in the list.
+    let mut bytes = good.clone();
+    let list = good.windows(4).rposition(|at| at == b"PK\x01\x02").unwrap();
+    bytes[list + 8] |= 1;
+    let error = refused(&bytes).to_string();
+    assert!(error.contains("is compressed or encrypted"), "{error}");
+}
+
 /// Whatever happens to a package on its way, it never gives wrong content.
 #[test]
 fn damage_is_noticed() {

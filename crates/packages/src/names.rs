@@ -5,6 +5,7 @@
 
 use assets::Name;
 use project::{Error, FOLDERS, ProjectSettings, SettingsFile};
+use unicode_normalization::UnicodeNormalization;
 
 use crate::{WithFix, error_in};
 
@@ -53,20 +54,31 @@ pub fn check_kind(name: &Name, script_endings: &[&str]) -> Result<(), Error> {
     Err(error_in(path, message).fix(format!("use a file that ends in {endings}")))
 }
 
-/// Windows and macOS can't have two files whose names differ only by case, and
-/// no system can have a file and a folder with the same name.
+/// The same for names that Windows or macOS takes for one. Both ignore case, and
+/// macOS also ignores whether `é` is one letter or an `e` with an accent.
+fn folded(name: &str) -> String {
+    // The upper case first, because some lower letters share one.
+    let upper = name.nfd().flat_map(char::to_uppercase);
+    upper.flat_map(char::to_lowercase).nfd().collect()
+}
+
+/// Not every system can have two files with such names, and none can have a file
+/// and a folder with the same name.
 pub fn check_clashes(names: &[&Name]) -> Result<(), Error> {
     let mut paths: Vec<&str> = names.iter().map(|name| name.as_str()).collect();
     // No name has a zero in it. As the lowest character, it puts everything in a
     // folder next to each other, whatever the case of the folder.
-    paths.sort_by_cached_key(|path| path.to_lowercase().replace('/', "\0"));
+    paths.sort_by_cached_key(|path| folded(path).replace('/', "\0"));
     for pair in paths.windows(2) {
         let (first, second) = (pair[0], pair[1]);
         let mut parts = first.split('/').zip(second.split('/'));
         match parts.find(|(a, b)| a != b) {
             None => return Err(error_in(first, "is a file and a folder")),
-            Some((a, b)) if a.to_lowercase() == b.to_lowercase() => {
-                let message = format!("differs from {second:?} only by upper and lower case");
+            Some((a, b)) if folded(a) == folded(b) => {
+                let message = format!(
+                    "differs from {second:?} only by upper and lower case, or by how its \
+                     accents are stored"
+                );
                 return Err(error_in(first, message).fix("rename one of them"));
             }
             Some(_) => {}
@@ -96,6 +108,13 @@ mod tests {
             ["maps/a.map", "maps/A.map"],
             ["maps/a/b.map", "maps/A/c.map"],
             ["maps/é.map", "maps/É.map"],
+            // Two lower letters with the same upper one, which Windows compares.
+            ["maps/ς.map", "maps/σ.map"],
+            ["maps/ſ.map", "maps/s.map"],
+            // For macOS, both are the same name: one letter, or two with an accent.
+            ["maps/\u{e9}.map", "maps/e\u{301}.map"],
+            ["maps/\u{c9}/a.map", "maps/e\u{301}/b.map"],
+            ["maps/\u{1100}\u{1161}.map", "maps/\u{ac00}.map"],
         ] {
             // With names that sort between them if case or `/` count.
             for more in [&[][..], &["maps/B.map", "maps/a b/x.map", "maps/a.b"]] {

@@ -14,6 +14,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::time::Duration;
 
 pub enum News {
     /// It has no mistake that stops it.
@@ -28,6 +29,9 @@ pub enum News {
     /// The last news.
     Failed(String),
 }
+
+/// How long to wait before the map is read once more.
+const AGAIN: Duration = Duration::from_millis(250);
 
 /// Stops soon after it is dropped.
 pub struct Work {
@@ -81,7 +85,17 @@ fn prepare(
     is_wanted: impl Fn() -> bool,
 ) -> Result<(), String> {
     let context = crate::context(workspace);
-    let loaded = load(&context, Some(project), Some(map)).map_err(|error| error.to_string())?;
+    let load = || load(&context, Some(project.clone()), Some(map.clone()));
+    let loaded = match load() {
+        // Without a line, it is no mistake in the map. Another program can hold a
+        // file for a moment, and nothing else would try again.
+        Err(Error::Failed { line: None, .. }) => {
+            std::thread::sleep(AGAIN);
+            load()
+        }
+        loaded => loaded,
+    };
+    let loaded = loaded.map_err(|error| error.to_string())?;
     let Loaded {
         map,
         assets,
