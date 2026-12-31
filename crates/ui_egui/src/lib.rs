@@ -8,11 +8,11 @@ mod icons;
 
 use egui::epaint::{ClippedShape, ImageData, Primitive};
 use egui::{
-    ClippedPrimitive, ColorImage, CursorIcon, FontData, FontDefinitions, FontFamily, LayerId,
-    Modifiers, Order, PointerButton, Pos2, RawInput, Rect, TextureId as Picture, TexturesDelta,
-    ViewportId, pos2, vec2,
+    ClippedPrimitive, ColorImage, CursorIcon, FontData, FontDefinitions, FontFamily, ImeEvent,
+    LayerId, Modifiers, Order, OutputCommand, PointerButton, Pos2, RawInput, Rect,
+    TextureId as Picture, TexturesDelta, ViewportId, pos2, vec2,
 };
-use platform_api::{Event, Key, MouseButton, PointerShape};
+use platform_api::{Composing, Event, Key, MouseButton, PointerShape, Window};
 use render_api::{
     Overlay, OverlayPart, OverlayVertex, RenderError, Renderer, TextureData, TextureId, Wrap,
 };
@@ -23,12 +23,25 @@ use std::time::Duration;
 pub use egui;
 pub use icons::Icon;
 
+/// The longest text that can be pasted, in bytes. Longer ones are cut off.
+pub const MAX_PASTED: usize = 1 << 20;
+
 type Pictures = HashMap<Picture, (ColorImage, Option<TextureId>)>;
 
 pub struct Egui {
     context: egui::Context,
     /// Of the next frame.
     events: Vec<egui::Event>,
+    /// Events that wait until the next frame has copied what they paste.
+    later: Vec<egui::Event>,
+    /// What the last frame copied.
+    copied: Option<String>,
+    /// What an input method is putting together, as egui knows it.
+    composing: Option<Composing>,
+    /// Where the last frame has the caret of a text field, in pixels.
+    caret: Option<[f32; 4]>,
+    /// The same, as the window knows it.
+    told_caret: Option<[f32; 4]>,
     modifiers: Modifiers,
     /// In pixels.
     pointer: Pos2,
@@ -64,6 +77,11 @@ impl Default for Egui {
         Self {
             context,
             events: Vec::new(),
+            later: Vec::new(),
+            copied: None,
+            composing: None,
+            caret: None,
+            told_caret: None,
             modifiers: Modifiers::NONE,
             pointer: Pos2::ZERO,
             size: [0; 2],
@@ -105,11 +123,20 @@ impl Egui {
                 modifiers: self.modifiers,
             },
             Event::Typed(c) if !c.is_control() => egui::Event::Text(c.into()),
+            Event::Shortcut('C') => egui::Event::Copy,
+            Event::Shortcut('X') => egui::Event::Cut,
+            // `exchange` puts the text in.
+            Event::Shortcut('V') => egui::Event::Paste(String::new()),
             // By the letter on the key, not by its position.
             Event::Shortcut(letter) => {
-                let press = self.key(Key::Letter(letter), true);
+                // Nothing else says that Command is held on macOS.
+                let modifiers = Modifiers {
+                    command: true,
+                    ..self.modifiers
+                };
+                let press = key_event(Key::Letter(letter), true, modifiers);
                 self.events.push(press);
-                self.key(Key::Letter(letter), false)
+                key_event(Key::Letter(letter), false, modifiers)
             }
             // `Shortcut` comes too.
             Event::Key {
@@ -126,7 +153,7 @@ impl Egui {
                     }
                     _ => {}
                 }
-                self.key(key, pressed)
+                key_event(key, pressed, self.modifiers)
             }
             Event::FocusLost => {
                 self.modifiers = Modifiers::NONE;
@@ -139,17 +166,60 @@ impl Egui {
         self.events.push(event);
     }
 
-    fn key(&self, key: Key, pressed: bool) -> egui::Event {
-        match translated(key) {
-            Some(key) => egui::Event::Key {
-                key,
-                physical_key: None,
-                pressed,
-                repeat: false,
-                modifiers: self.modifiers,
-            },
-            None => egui::Event::ModifiersChanged(self.modifiers),
+    /// Copies and pastes, and lets input methods write into text fields. Call it in every
+    /// frame, just before `show`.
+    pub fn exchange(&mut self, window: &mut dyn Window) {
+        // First, because an input method can give up when the caret goes away.
+        window.set_caret(self.caret);
+        self.told_caret = self.caret;
+        self.compose(window.composing());
+
+        let copied = self.copied.take();
+        if let Some(text) = &copied {
+            window.set_clipboard(text);
         }
+        let is_paste = |event: &egui::Event| matches!(event, egui::Event::Paste(_));
+        let is_copy = |event: &egui::Event| matches!(event, egui::Event::Copy | egui::Event::Cut);
+        let first_copy = self.events.iter().position(is_copy);
+        let first_copy = first_copy.unwrap_or(self.events.len());
+        // Only `show` finds out what is copied, so a paste after that waits for the next frame.
+        let after = self.events[first_copy..].iter().position(is_paste);
+        if let Some(after) = after {
+            self.later = self.events.split_off(first_copy + after);
+        }
+        if self.events.iter().any(is_paste) {
+            let text = copied.or_else(|| window.clipboard());
+            let text = text.map_or_else(String::new, |text| pasted(&text));
+            for event in &mut self.events {
+                if let egui::Event::Paste(place) = event {
+                    place.clone_from(&text);
+                }
+            }
+        }
+    }
+
+    /// Text fields hold what is being composed as if it were selected, so that the next
+    /// `Preedit` or `Text` replaces it.
+    fn compose(&mut self, composing: Option<Composing>) {
+        let writes = |event: &egui::Event| {
+            use egui::Event::{Copy, Cut, Key, Paste, Text};
+            matches!(
+                event,
+                Copy | Cut | Paste(_) | Text(_) | Key { pressed: true, .. }
+            )
+        };
+        // The same can be composed twice in a row, with its characters in between.
+        let has_written = self.events.iter().any(writes);
+        if composing == self.composing && !(composing.is_some() && has_written) {
+            return;
+        }
+        let was_composing = self.composing.is_some();
+        self.composing = composing;
+        if was_composing && (has_written || self.composing.is_none()) {
+            // Before everything that came since, which is about the text without it.
+            self.events.insert(0, preedit(&Composing::default()));
+        }
+        self.events.extend(self.composing.as_ref().map(preedit));
     }
 
     /// Whether keys go to a text field.
@@ -231,6 +301,20 @@ impl Egui {
         window.native_pixels_per_point = Some(scale);
         let mut output = self.context.run_ui(input, content);
         self.pointer_shape = pointer_shape(output.platform_output.cursor_icon);
+        for command in std::mem::take(&mut output.platform_output.commands) {
+            if let OutputCommand::CopyText(text) = command {
+                self.copied = Some(text);
+            }
+        }
+        let field = output.platform_output.ime;
+        // Someone clicked elsewhere, for example. The text stays there as it is, and without
+        // a caret for one frame, the input method begins anew.
+        let is_interrupted = self.composing.is_some()
+            && field.is_some_and(|field| field.should_interrupt_composition);
+        self.caret = field.filter(|_| !is_interrupted).map(|field| {
+            let Rect { min, max } = field.cursor_rect * output.pixels_per_point;
+            [min.x, min.y, max.x, max.y]
+        });
         self.places =
             output
                 .platform_output
@@ -246,6 +330,11 @@ impl Egui {
                 });
         let window = output.viewport_output.get(&ViewportId::ROOT);
         self.due = window.and_then(|window| now.checked_add(window.repaint_delay));
+        self.events = std::mem::take(&mut self.later);
+        // The next `exchange` has something to do.
+        if !self.events.is_empty() || self.copied.is_some() || self.caret != self.told_caret {
+            self.due = Some(now);
+        }
         let mut changes = std::mem::take(&mut output.textures_delta);
         self.change_pictures(&mut changes, renderer)?;
         let shapes = std::mem::take(&mut output.shapes);
@@ -384,6 +473,49 @@ fn place(bounds: egui::accesskit::Rect, scale: f32) -> Rect {
     Rect::from_min_max(at(bounds.x0, bounds.y0), at(bounds.x1, bounds.y1))
 }
 
+fn key_event(key: Key, pressed: bool, modifiers: Modifiers) -> egui::Event {
+    match translated(key) {
+        Some(key) => egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        },
+        None => egui::Event::ModifiersChanged(modifiers),
+    }
+}
+
+fn preedit(composing: &Composing) -> egui::Event {
+    let Composing { text, active } = composing;
+    let chars = |end: usize| text.char_indices().take_while(|(at, _)| *at < end).count();
+    egui::Event::Ime(ImeEvent::Preedit {
+        text: text.clone(),
+        active_range_chars: active
+            .as_ref()
+            .map(|part| chars(part.start)..chars(part.end)),
+    })
+}
+
+/// What a text field gets of a text from another program.
+fn pasted(text: &str) -> String {
+    let text = &text[..text.floor_char_boundary(MAX_PASTED)];
+    let mut result = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\r' => {
+                chars.next_if_eq(&'\n');
+                result.push('\n');
+            }
+            '\n' | '\t' => result.push(c),
+            _ if c.is_control() => {}
+            _ => result.push(c),
+        }
+    }
+    result
+}
+
 fn translated(key: Key) -> Option<egui::Key> {
     let name = match key {
         Key::Letter(c) => c.to_string(),
@@ -428,6 +560,7 @@ fn pointer_shape(icon: CursorIcon) -> PointerShape {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use render_api::Target;
 
     #[test]
     fn every_key_is_known_to_egui() {
@@ -496,5 +629,314 @@ mod tests {
             _ => None,
         });
         assert_eq!(pressed.collect::<Vec<_>>(), [(egui::Key::Z, true)]);
+    }
+
+    /// A window of its own, with two fields.
+    struct Fields {
+        egui: Egui,
+        renderer: Box<dyn Renderer>,
+        window: Fake,
+        texts: [String; 2],
+        frames: u32,
+    }
+
+    #[derive(Default)]
+    struct Fake {
+        clipboard: Option<String>,
+        composing: Option<Composing>,
+        /// All that it was told.
+        carets: Vec<Option<[f32; 4]>>,
+    }
+
+    impl Window for Fake {
+        fn target(&self) -> Target {
+            Target::Offscreen {
+                width: 400,
+                height: 200,
+            }
+        }
+        fn scale(&self) -> f32 {
+            2.0
+        }
+        fn set_title(&mut self, _title: &str) {}
+        fn capture_mouse(&mut self, _captured: bool) {}
+        fn clipboard(&mut self) -> Option<String> {
+            self.clipboard.clone()
+        }
+        fn set_clipboard(&mut self, text: &str) {
+            self.clipboard = Some(text.into());
+        }
+        fn set_caret(&mut self, place: Option<[f32; 4]>) {
+            self.carets.push(place);
+        }
+        fn composing(&self) -> Option<Composing> {
+            self.composing.clone()
+        }
+    }
+
+    impl Fields {
+        /// The first one has the focus, and the caret is at its end.
+        fn new(first: &str) -> Self {
+            let window = Fake::default();
+            let mut fields = Self {
+                egui: Egui::default(),
+                renderer: (render_soft::BACKEND.create)(window.target()).unwrap(),
+                window,
+                texts: [first.into(), String::new()],
+                frames: 0,
+            };
+            fields.frame(&[]);
+            fields.focus(0);
+            fields
+        }
+
+        fn focus(&mut self, field: usize) {
+            let id = egui::Id::unique(field);
+            self.egui
+                .context
+                .memory_mut(|memory| memory.request_focus(id));
+            self.frame(&[]);
+        }
+
+        fn frame(&mut self, events: &[Event]) {
+            for event in events {
+                self.egui.event(event);
+            }
+            self.egui.exchange(&mut self.window);
+            let size = self.window.target().size();
+            let now = Duration::from_millis(100) * self.frames;
+            self.frames += 1;
+            let show = |ui: &mut egui::Ui| {
+                for (i, text) in self.texts.iter_mut().enumerate() {
+                    let field = egui::TextEdit::multiline(text).id(egui::Id::unique(i));
+                    ui.add(field.desired_rows(1).cursor_at_end(true));
+                }
+            };
+            let renderer = self.renderer.as_mut();
+            self.egui.show(renderer, size, 2.0, now, show).unwrap();
+        }
+
+        /// Draws as often as it asks to at once.
+        fn settle(&mut self) {
+            let now = |fields: &Self| Duration::from_millis(100) * (fields.frames - 1);
+            for _ in 0..10 {
+                if self.egui.rest(now(self)) != Some(Duration::ZERO) {
+                    return;
+                }
+                self.frame(&[]);
+            }
+            panic!("it never rests");
+        }
+
+        fn compose(&mut self, text: &str) {
+            self.window.composing = (!text.is_empty()).then(|| Composing {
+                text: text.into(),
+                active: Some(0..text.len()),
+            });
+        }
+
+        /// What the first field holds as selected or being composed, in characters.
+        fn selected(&self) -> Option<std::ops::Range<usize>> {
+            let state = egui::TextEdit::load_state(&self.egui.context, egui::Id::unique(0));
+            let range = state?.cursor.char_range()?.as_sorted_char_range();
+            Some(range.start.into()..range.end.into())
+        }
+    }
+
+    const ALL: Event = Event::Shortcut('A');
+    const COPY: Event = Event::Shortcut('C');
+    const CUT: Event = Event::Shortcut('X');
+    const PASTE: Event = Event::Shortcut('V');
+
+    #[test]
+    fn text_is_copied_into_another_field() {
+        let mut fields = Fields::new("héllo");
+        fields.frame(&[ALL, COPY]);
+        fields.settle();
+        assert_eq!(fields.window.clipboard.as_deref(), Some("héllo"));
+        fields.focus(1);
+        fields.frame(&[Event::Typed('<'), PASTE, Event::Typed('>'), PASTE]);
+        assert_eq!(fields.texts, ["héllo", "<héllo>héllo"]);
+    }
+
+    #[test]
+    fn text_is_cut_and_pasted_even_in_one_frame() {
+        let mut fields = Fields::new("one");
+        fields.window.clipboard = Some("older".into());
+        let events = [ALL, CUT, Event::Typed('<'), PASTE, Event::Typed('>'), PASTE];
+        fields.frame(&events);
+        assert_eq!(fields.texts[0], "<");
+        fields.settle();
+        assert_eq!(fields.texts[0], "<one>one");
+        assert_eq!(fields.window.clipboard.as_deref(), Some("one"));
+        // Nothing is selected, so nothing is copied.
+        fields.frame(&[COPY, CUT]);
+        fields.settle();
+        assert_eq!(fields.texts[0], "<one>one");
+        assert_eq!(fields.window.clipboard.as_deref(), Some("one"));
+    }
+
+    #[test]
+    fn nothing_happens_without_a_clipboard_or_a_field() {
+        let mut fields = Fields::new("one");
+        fields.frame(&[ALL, PASTE]);
+        assert_eq!(fields.texts[0], "one");
+        let context = fields.egui.context.clone();
+        context.memory_mut(|memory| memory.surrender_focus(egui::Id::unique(0)));
+        fields.window.clipboard = Some("two".into());
+        fields.frame(&[COPY, CUT, PASTE]);
+        fields.settle();
+        assert_eq!(fields.texts, ["one", ""]);
+        assert_eq!(fields.window.clipboard.as_deref(), Some("two"));
+        assert_eq!(fields.window.carets.last(), Some(&None));
+    }
+
+    #[test]
+    fn pasted_text_is_harmless() {
+        let mut fields = Fields::new("");
+        fields.window.clipboard = Some("a\r\nb\rc\n\td\0\u{1b}[1m\u{8}\u{7f}\u{85}é".into());
+        fields.frame(&[PASTE]);
+        assert_eq!(fields.texts[0], "a\nb\nc\n\td[1mé");
+
+        // Its limit is in the middle of a character.
+        let long = "a".to_owned() + &"é".repeat(MAX_PASTED);
+        let result = pasted(&long);
+        assert_eq!(result.len(), MAX_PASTED - 1);
+        assert!(long.starts_with(&result));
+    }
+
+    #[test]
+    fn a_composition_is_replaced_by_what_it_becomes() {
+        let mut fields = Fields::new("a");
+        for text in ["k", "か", "かn", "かんj"] {
+            fields.compose(text);
+            fields.frame(&[]);
+            assert_eq!(fields.texts[0], format!("a{text}"));
+            // Another frame changes nothing.
+            fields.frame(&[]);
+            assert_eq!(fields.texts[0], format!("a{text}"));
+        }
+        assert_eq!(fields.selected(), Some(1..4));
+        fields.compose("");
+        fields.frame(&[Event::Typed('漢'), Event::Typed('字'), Event::Typed('!')]);
+        assert_eq!(fields.texts[0], "a漢字!");
+        fields.frame(&[Event::Typed('b')]);
+        assert_eq!(fields.texts[0], "a漢字!b");
+    }
+
+    #[test]
+    fn a_composition_can_follow_another_at_once() {
+        let mut fields = Fields::new("");
+        fields.compose("가");
+        fields.frame(&[]);
+        // The next syllable starts with the key that ends this one.
+        fields.compose("나");
+        fields.frame(&[Event::Typed('가')]);
+        assert_eq!(fields.texts[0], "가나");
+        // Twice the same.
+        fields.frame(&[Event::Typed('나')]);
+        assert_eq!(fields.texts[0], "가나나");
+        fields.compose("");
+        fields.frame(&[Event::Typed('나')]);
+        assert_eq!(fields.texts[0], "가나나");
+    }
+
+    #[test]
+    fn a_cancelled_composition_leaves_nothing() {
+        let mut fields = Fields::new("ab");
+        fields.compose("xyz");
+        fields.frame(&[]);
+        assert_eq!(fields.texts[0], "abxyz");
+        fields.compose("");
+        // It deletes what was there before, not what was composed.
+        fields.frame(&[Event::Key {
+            key: Key::Backspace,
+            pressed: true,
+        }]);
+        assert_eq!(fields.texts[0], "a");
+    }
+
+    #[test]
+    fn a_composition_replaces_what_is_selected() {
+        let mut fields = Fields::new("old");
+        fields.frame(&[ALL]);
+        // Nothing begins, so nothing is lost.
+        fields.frame(&[]);
+        assert_eq!(fields.texts[0], "old");
+        fields.compose("n");
+        fields.frame(&[]);
+        assert_eq!(fields.texts[0], "n");
+        fields.compose("");
+        fields.frame(&[Event::Typed('ñ')]);
+        assert_eq!(fields.texts[0], "ñ");
+    }
+
+    #[test]
+    fn a_click_ends_a_composition_and_keeps_its_text() {
+        let mut fields = Fields::new("a");
+        fields.settle();
+        let caret = fields.window.carets.last().unwrap().unwrap();
+        fields.compose("xy");
+        fields.frame(&[]);
+        fields.settle();
+        fields.window.carets.clear();
+        let press = |pressed| Event::MouseButton {
+            button: MouseButton::Left,
+            pressed,
+        };
+        let [x, y] = [caret[0] - 8.0, (caret[1] + caret[3]) / 2.0];
+        fields.frame(&[Event::PointerMoved { x, y }]);
+        fields.frame(&[press(true)]);
+        // The window ends it when the caret goes away.
+        fields.compose("");
+        fields.frame(&[press(false)]);
+        fields.settle();
+        assert_eq!(fields.texts[0], "axy");
+        assert!(fields.window.carets.contains(&None));
+        assert!(fields.window.carets.last().unwrap().is_some());
+        fields.frame(&[Event::Typed('b')]);
+        assert_eq!(fields.texts[0], "baxy");
+    }
+
+    #[test]
+    fn the_window_knows_the_caret_in_pixels() {
+        let mut fields = Fields::new("");
+        fields.settle();
+        let before = fields.window.carets.last().unwrap().unwrap();
+        fields.frame(&[Event::Typed('m'), Event::Typed('m')]);
+        fields.settle();
+        let after = fields.window.carets.last().unwrap().unwrap();
+        assert!(after[0] > before[0] + 20.0, "{before:?} {after:?}");
+        assert!(after[3] - after[1] > 20.0, "{after:?}");
+    }
+
+    #[test]
+    fn bytes_of_a_composition_become_characters() {
+        let part = |active| {
+            let text = "éか!".into();
+            match preedit(&Composing { text, active }) {
+                egui::Event::Ime(ImeEvent::Preedit {
+                    active_range_chars, ..
+                }) => active_range_chars,
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(part(Some(2..5)), Some(1..2));
+        assert_eq!(part(Some(6..6)), Some(3..3));
+        assert_eq!(part(None), None);
+    }
+
+    /// Command on macOS sends no key of its own.
+    #[test]
+    fn shortcuts_work_without_control() {
+        let mut fields = Fields::new("a");
+        // Longer than the pause after which egui remembers a step.
+        for _ in 0..15 {
+            fields.frame(&[]);
+        }
+        fields.frame(&[Event::Typed('b')]);
+        assert_eq!(fields.texts[0], "ab");
+        fields.frame(&[Event::Shortcut('Z')]);
+        assert_eq!(fields.texts[0], "a");
     }
 }

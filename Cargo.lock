@@ -4166,6 +4166,7 @@ dependencies = [
  "egui",
  "platform_api",
  "render_api",
+ "render_soft",
  "ui",
 ]
 
