@@ -11,7 +11,7 @@ const FAR: f32 = 1000.0;
 /// What is under the crosshair, and which way it is from the player's eyes.
 ///
 /// The way can be blocked for the player although the camera sees past what is
-/// in between. So whatever a player uses or shoots has to be found from the
+/// in between. So whatever a player uses or aims at has to be found from the
 /// eyes in the direction of `yaw` and `pitch`, never from the camera. The server
 /// does that for the use key.
 #[derive(Clone, Copy, Debug, PartialEq)]

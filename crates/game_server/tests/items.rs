@@ -558,6 +558,30 @@ fn a_restored_item_goes_on_exactly_as_the_original() {
 }
 
 #[test]
+fn an_item_given_in_the_step_that_saves_begins_when_the_game_goes_on() {
+    let mut game = Game::new(&[("clicker", CLICKER)], LONG, 1);
+    game.run(4, CLICK);
+    game.give(0, Some("clicker"));
+    // Before any command has run with the item.
+    game.update();
+    let saved = game.server.save().unwrap();
+    let traveler = game.server.traveler().unwrap();
+    let mut restored = Game::empty(&[("clicker", CLICKER)], LONG);
+    restored.server.restore(&saved).unwrap();
+    let mut moved = Game::empty(&[("clicker", CLICKER)], LONG);
+    moved.server.receive_traveler(traveler, None).unwrap();
+    for game in [&mut restored, &mut moved] {
+        game.join();
+        // The key was held all the time.
+        game.run(4, CLICK);
+        let values = game.player().values();
+        assert_eq!((values[0], values[2]), (0.0, 1.0));
+        // The last of the ticks can be too new for a snapshot.
+        assert!([2.0, 3.0].contains(&values[1]), "{values:?}");
+    }
+}
+
+#[test]
 fn an_item_goes_along_to_another_map() {
     let mut game = Game::new(&[("clicker", CLICKER)], LONG, 1);
     game.give(0, Some("clicker"));

@@ -206,10 +206,8 @@ impl World {
             Ok((id, track.map_err(wrong)?))
         })?;
         let texts = r.screen()?;
-        let messages = r.list(Reader::message)?;
-        if messages.len() > MAX_MESSAGES {
-            return Err(Error::BadSave("it has too many messages"));
-        }
+        let too_many = Error::BadSave("it has too many messages");
+        let messages = r.short_list(MAX_MESSAGES, too_many, Reader::message)?;
 
         let types = r.list(|r| self.read_type(r))?;
         let count = r.u32()? as usize;
@@ -388,10 +386,9 @@ impl World {
         entity.noticed.arrival = r.option(Reader::motion)?;
         entity.noticed.touching = r.present()?;
         entity.noticed.riding = r.present()?;
-        entity.strikes = r.list(|r| Ok((r.player()?, r.strength()?)))?;
-        if entity.strikes.len() > MAX_STRIKERS {
-            return Err(Error::BadSave("an entity was struck by too many players"));
-        }
+        let too_many = Error::BadSave("an entity was struck by too many players");
+        let strike = |r: &mut Reader| Ok((r.player()?, r.strength()?));
+        entity.strikes = r.short_list(MAX_STRIKERS, too_many, strike)?;
         // Until the caller turns it around.
         entity.messages_heard = r.u32()?.into();
         entity.blow = Blow {
@@ -462,7 +459,8 @@ impl World {
 }
 
 fn read_flight_news(r: &mut Reader) -> Result<FlightNews, Error> {
-    let hits = r.list(|r| {
+    const WRONG: Error = Error::BadSave("what flew for an entity is wrong");
+    let hits = r.short_list(MAX_WAITING, WRONG, |r| {
         Ok(FlightHit {
             flight: ProjectileId(r.u32()?),
             place: r.vec3()?,
@@ -470,11 +468,12 @@ fn read_flight_news(r: &mut Reader) -> Result<FlightNews, Error> {
             player: r.player()?,
         })
     })?;
-    let ends = r.list(|r| Ok((ProjectileId(r.u32()?), r.vec3()?)))?;
+    let end = |r: &mut Reader| Ok((ProjectileId(r.u32()?), r.vec3()?));
+    let ends = r.short_list(MAX_WAITING, WRONG, end)?;
     let ended = ends.iter().map(|(_, place)| *place);
     let mut places = hits.iter().map(|hit| hit.place).chain(ended);
-    if hits.len() > MAX_WAITING || ends.len() > MAX_WAITING || !places.all(is_in_map) {
-        return Err(Error::BadSave("what flew for an entity is wrong"));
+    if !places.all(is_in_map) {
+        return Err(WRONG);
     }
     Ok(FlightNews {
         hits: hits.into(),
@@ -757,6 +756,20 @@ impl<'a> Reader<'a> {
         mut read: impl FnMut(&mut Self) -> Result<T, Error>,
     ) -> Result<Vec<T>, Error> {
         (0..self.u32()?).map(|_| read(self)).collect()
+    }
+    /// The same, but it refuses more than `most` before they take far more memory than
+    /// the save.
+    fn short_list<T>(
+        &mut self,
+        most: usize,
+        too_many: Error,
+        mut read: impl FnMut(&mut Self) -> Result<T, Error>,
+    ) -> Result<Vec<T>, Error> {
+        let count = self.u32()?;
+        if count as usize > most {
+            return Err(too_many);
+        }
+        (0..count).map(|_| read(self)).collect()
     }
     fn value(&mut self) -> Result<Value, Error> {
         Ok(match self.array()? {

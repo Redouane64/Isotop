@@ -421,6 +421,10 @@ fn a_save_has_only_so_many_messages() {
     let list = |count: u32| [&count.to_le_bytes()[..], &one.repeat(count as usize)].concat();
     let bad = replace(&saved, &list(1024), &list(1025));
     let error = Error::BadSave("it has too many messages");
+    assert_eq!(new_world().restore(&bad), Err(error.clone()));
+    // It is refused before any of them is read: this one has a name that is wrong.
+    let list = |name: &[u8]| [&1025u32.to_le_bytes()[..], &4u32.to_le_bytes(), name].concat();
+    let bad = replace(&bad, &list(b"rung"), &list(&[0xff; 4]));
     assert_eq!(new_world().restore(&bad), Err(error));
 }
 

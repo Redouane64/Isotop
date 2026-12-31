@@ -8,10 +8,11 @@ use std::fs;
 use std::path::Path;
 
 /// Anywhere in a word, in small letters.
-const PARTS: [&str; 8] = [
+const PARTS: [&str; 9] = [
     "weapon",
     "ammunition",
     "explosion",
+    "explode",
     "pistol",
     "shotgun",
     "crowbar",
