@@ -136,7 +136,7 @@ A panel draws with egui and sees the open project and map. To change anything, i
 
 ## Color another language in the editor
 
-In a module's `register`, call `registry.slot::<highlight_api::Highlighters>().register(...)` with a `Highlighter`: the ending of its files, and a function that finds the comments, texts, numbers, keywords and names in a text. It runs after every key that someone presses, on half-written texts too, so read the text once and never panic. `crates/highlight_toml` is an example. Add the module to `run` in `crates/fuzz/src/targets/colors.rs`.
+In a module's `register`, call `registry.slot::<highlight_api::Highlighters>().register(...)` with a `Highlighter`: the ending of its files, and a function that finds the comments, texts, numbers, keywords and names in a text. It runs after every key that someone presses, on half-written texts too, so read the text once and never panic. `crates/highlight_toml` is an example, in the layer `backend`. Add the module to `MODULES` in `crates/isotope_editor/src/lib.rs`, and to `run` in `crates/fuzz/src/targets/colors.rs`.
 
 ## Add a menu entry or a tool to the editor
 

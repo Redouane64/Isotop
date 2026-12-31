@@ -239,7 +239,8 @@ impl<'a> Scanner<'a> {
 
     /// For words that are also allowed as names.
     fn is_keyword_here(&self, word: &[u8]) -> bool {
-        if !matches!(word, b"continue" | b"export" | b"type") || matches!(self.before, b"." | b":")
+        if !matches!(word, b"const" | b"continue" | b"export" | b"type")
+            || matches!(self.before, b"." | b":")
         {
             return false;
         }
@@ -249,7 +250,12 @@ impl<'a> Scanner<'a> {
         match word {
             b"continue" => {
                 let can_begin = self.begins_line
-                    || matches!(self.before, b"do" | b"else" | b"repeat" | b"then" | b";");
+                    || matches!(self.before, b"do" | b"else" | b"end" | b"repeat" | b"then")
+                    || matches!(self.before.first(), Some(b'0'..=b'9'))
+                    || matches!(
+                        self.before.last(),
+                        Some(b')' | b']' | b'}' | b'"' | b'\'' | b'`' | b';')
+                    );
                 let ends = following
                     .first()
                     .is_none_or(|byte| is_line_end(*byte) || *byte == b';' || is_word(*byte));
@@ -264,6 +270,7 @@ impl<'a> Scanner<'a> {
         let following = self.following();
         match following.first() {
             Some(b'(' | b'"' | b'\'' | b'{') => true,
+            Some(b'<') if following.starts_with(b"<<") => true,
             Some(b'<') => self.in_definition || self.before == b"function",
             _ => long_bracket(following).is_some(),
         }
@@ -373,6 +380,13 @@ end"#;
         assert_eq!(parts("x = y\ncontinue -- z")[0], ("continue", Keyword));
         let function = [("type", Keyword), ("function", Keyword), ("f", Name)];
         assert_eq!(parts("type function f()"), function);
+        let constant = [("const", Keyword), ("5", Number)];
+        assert_eq!(parts("const N = 5; x.const = const"), constant);
+        for before in ["skip()", "x = 1", "if a then end"] {
+            let text = format!("{before} continue end");
+            assert!(parts(&text).contains(&("continue", Keyword)), "{text}");
+        }
+        assert_eq!(parts("f<<number>>()"), [("f", Name)]);
         assert_eq!(parts("a..5"), [("5", Number)]);
     }
 
