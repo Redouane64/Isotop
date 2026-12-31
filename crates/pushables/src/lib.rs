@@ -79,11 +79,11 @@ fn pushable() -> EntityType {
         "Players pick it up with the use key instead of pulling it. It must be at most 0.8 metres in each direction",
     )
     .property(
-        "throw",
+        "throw_action",
         "throw",
         "The action of the game that throws it, by its name in the controls. Without that action, players can only set it down",
     )
-    .property("throw_speed", 8.0, "How fast it flies when thrown, in metres a second")
+    .property("throw", 8.0, "How fast it flies when thrown, in metres a second")
     .property("floats", true, "It floats in water")
     .property("use", true, "Players see that they can use it")
     .state("velocity", Vec3::ZERO, "In metres a second, relative to what it stands on")
@@ -216,13 +216,11 @@ fn carry(world: &mut World, id: EntityId, holder: PlayerId, pressed: bool) -> Re
         (min + to).cmplt(body.max).all() && (max + to).cmpgt(body.min).all()
     });
     // Not every game has the action.
-    let action = world.action(world.get(id, "throw")?).ok();
+    let action = world.action(world.get(id, "throw_action")?).ok();
     let throws = action.is_some_and(|number| player.actions.held & 1 << number != 0);
     if (pressed || throws) && is_free {
         let speed = match throws {
-            true => world
-                .get::<f64>(id, "throw_speed")?
-                .clamp(0.0, FASTEST.into()) as f32,
+            true => world.get::<f64>(id, "throw")?.clamp(0.0, FASTEST.into()) as f32,
             false => 0.0,
         };
         let velocity = player.state.velocity + player.direction * speed;

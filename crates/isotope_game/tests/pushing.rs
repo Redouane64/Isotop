@@ -560,7 +560,7 @@ fn what_many_players_carry_does_not_hide_that_a_door_opens() {
 #[test]
 fn no_throw_is_faster_than_allowed() {
     let map = "spawn at -4 0 0 facing 0
-        entity pushable name can carry true throw_speed 1e300
+        entity pushable name can carry true throw 1e300
         box min -3 -0.2 0 max -2.6 0.2 0.8 texture a entity can";
     let mut game = Game::new(Network::default(), 1, map);
     game.run(0.2, |_, _| Command {
@@ -580,10 +580,10 @@ fn the_map_chooses_the_action_that_throws() {
     // The game has the first two of these actions.
     for (property, key, flies) in [
         ("", "throw", true),
-        ("throw kick", "kick", true),
-        ("throw kick", "throw", false),
-        ("throw hurl", "throw", false),
-        ("throw \"\"", "throw", false),
+        ("throw_action kick", "kick", true),
+        ("throw_action kick", "throw", false),
+        ("throw_action hurl", "throw", false),
+        ("throw_action \"\"", "throw", false),
     ] {
         let map = format!(
             "spawn at -4 0 0 facing 0
@@ -856,7 +856,7 @@ fn sleeping_changes_nothing_in_random_rooms() {
 #[test]
 fn a_click_counts_however_short_it_is() {
     let map = "spawn at -4 0 0 facing 0
-        entity pushable name can carry true throw_speed 0.5
+        entity pushable name can carry true throw 0.5
         box min -3 -0.2 0 max -2.6 0.2 0.8 texture a entity can";
     let look = Command {
         pitch: -0.8,

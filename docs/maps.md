@@ -346,8 +346,8 @@ Properties of `train`, `stop` and `breakable`:
 |---|---|---|
 | `speed` | 2.5 | How fast one player pushes it, in metres per second, up to 20 |
 | `carry` | `false` | Whether players pick it up instead of pulling it |
-| `throw` | `throw` | The [action of the game's own](controls.md) that throws it. In a game without this action, players can only set it down |
-| `throw_speed` | 8 | How fast it flies when thrown, in metres per second, up to 30 |
+| `throw_action` | `throw` | The [action of the game's own](controls.md) that throws it. In a game without this action, players can only set it down |
+| `throw` | 8 | How fast it flies when thrown, in metres per second, up to 30 |
 | `floats` | `true` | Whether it floats in [water](#water) or sinks |
 | `use` | `true` | Whether players see that E does something with it |
 
