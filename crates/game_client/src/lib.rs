@@ -418,7 +418,9 @@ impl App for Client {
                 let gun = views::loaded_gun(&self.session);
                 let taken = gun.map_or(0.0, |gun| views::ammunition(&mut self.ui, screen, &gun));
                 views::texts(&mut self.ui, screen, self.session.texts(), taken);
-                if let Some(known) = views::known(&self.session) {
+                if self.view_scripts.is_due(now)
+                    && let Some(known) = views::known(&self.session)
+                {
                     self.view_scripts.run(known, now);
                 }
                 views::shapes(&mut self.ui, screen, self.view_scripts.shapes());

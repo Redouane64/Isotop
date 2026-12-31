@@ -296,10 +296,9 @@ fn a_new_project_can_be_played() {
     std::fs::remove_dir_all(parent).unwrap();
 }
 
-/// Lets the game call the scripts, and look at what they show.
-#[test]
-fn view_scripts_of_a_project_draw_on_the_picture() {
-    let parent = std::env::temp_dir().join(format!("isotope-view-{}", std::process::id()));
+/// The last picture of a new game with this view script.
+fn picture_with(name: &str, script: &str, [width, height]: [u32; 2]) -> render_api::Image {
+    let parent = std::env::temp_dir().join(format!("isotope-{name}-{}", std::process::id()));
     std::fs::create_dir(&parent).unwrap();
     let line = |text| project::Line::new(text).unwrap();
     let new = project::NewProject {
@@ -310,34 +309,42 @@ fn view_scripts_of_a_project_draw_on_the_picture() {
     };
     project::create(&parent, &new).unwrap();
     let folder = parent.join("game");
+    std::fs::write(folder.join("view-scripts/box.luau"), script).unwrap();
+    let mut modules = MODULES.to_vec();
+    modules.push(&script_luau::LuauModule);
+    let mut registry = assemble(&modules).unwrap();
+    let project = project::open(&folder, &modules::names(&modules)).unwrap();
+    let options = Options {
+        maps: content::Maps {
+            project: Some(project),
+        },
+        ..Options::default()
+    };
+    let mut client = start(&mut registry, options, |_| {}).unwrap();
+    let platform: Box<dyn Platform> = registry.take().unwrap();
+    let window = WindowOptions {
+        title: String::new(),
+        width,
+        height,
+    };
+    platform.run(window, &mut client).unwrap();
+    let picture = client.capture().unwrap().unwrap();
+    std::fs::remove_dir_all(parent).unwrap();
+    picture
+}
+
+/// Lets the game call the scripts, and look at what they show.
+#[test]
+fn view_scripts_of_a_project_draw_on_the_picture() {
     // Red only if the client knows that the player stands at the spawn.
     let script = "function draw()
         if own_place().x == -3.5 then
             draw_box('bottom right', 60, 40, 10, -30, vector.create(255, 0, 0))
         end
     end";
-    std::fs::write(folder.join("view-scripts/box.luau"), script).unwrap();
-    let mut modules = MODULES.to_vec();
-    modules.push(&script_luau::LuauModule);
     for size in [[960, 540], [1280, 600]] {
-        let mut registry = assemble(&modules).unwrap();
-        let project = project::open(&folder, &modules::names(&modules)).unwrap();
-        let options = Options {
-            maps: content::Maps {
-                project: Some(project),
-            },
-            ..Options::default()
-        };
-        let mut client = start(&mut registry, options, |_| {}).unwrap();
-        let platform: Box<dyn Platform> = registry.take().unwrap();
+        let picture = picture_with("view", script, size);
         let [width, height] = size;
-        let window = WindowOptions {
-            title: String::new(),
-            width,
-            height,
-        };
-        platform.run(window, &mut client).unwrap();
-        let picture = client.capture().unwrap().unwrap();
         let red = |right: u32, up: u32| {
             let at = ((height - up) * width + width - right) as usize * 4;
             picture.rgba[at..at + 3] == [255, 0, 0]
@@ -346,7 +353,18 @@ fn view_scripts_of_a_project_draw_on_the_picture() {
         assert!(red(11, 51) && red(70, 90), "{size:?}");
         assert!(!red(9, 51) && !red(72, 90) && !red(70, 92) && !red(11, 49));
     }
-    std::fs::remove_dir_all(parent).unwrap();
+}
+
+/// Without this limit, 256 boxes take some seconds to draw without a graphics card.
+#[test]
+fn boxes_of_view_scripts_fill_the_screen_twice_at_most() {
+    let script = "function draw()
+        for red = 100, 250, 50 do
+            draw_box('middle', 10000, 10000, 0, 0, vector.create(red, 0, 0))
+        end
+    end";
+    let picture = picture_with("boxes", script, [480, 270]);
+    assert_eq!(picture.rgba[..4], [150, 0, 0, 255]);
 }
 
 /// A project from before there were other cameras stays as it was.

@@ -25,8 +25,8 @@ const MACHINE_RANGE: f32 = 22.0;
 const BREAK_RANGE: f32 = 25.0;
 const BUTTON_RANGE: f32 = 12.0;
 const STEP_RANGE: f32 = 14.0;
-/// Files that a server and view scripts can name in one game. The project of the player has to have
-/// them, so this only bounds what others cost.
+/// Files that a server and view scripts can name in one game. The project of the player
+/// has to have them, so this only bounds what others cost.
 const MAX_NAMED: usize = 256;
 /// A start that is heard of later than this, in ticks, is no longer news. That
 /// happens to players who join.
@@ -166,7 +166,7 @@ impl Sounds {
         }
     }
 
-    /// Plays a sound that is nowhere in the world.
+    /// Plays a sound of a view script, which is nowhere in the world.
     pub fn play_alone(&mut self, assets: &Assets, name: &str) -> Result<(), AudioError> {
         if let Some(sound) = self.named(assets, name)? {
             self.audio.play(&Play {
@@ -174,7 +174,8 @@ impl Sounds {
                 place: None,
                 volume: 1.0,
                 group: Group::Effects,
-                priority: 100,
+                // Many of them must not silence the world.
+                priority: 40,
                 repeat: false,
                 muffled: 0.0,
             })?;

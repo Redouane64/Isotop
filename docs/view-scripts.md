@@ -1,6 +1,6 @@
 # View scripts
 
-View scripts add to what a player sees and hears, such as a display of the speed or the health. They are text files in the folder `view-scripts` of a [project](projects.md), written like the [other scripts](scripts.md), but they run somewhere else and have [functions of their own](view-functions.md):
+View scripts add to what a player sees and hears, such as a display of the speed or the ammunition. They are text files in the folder `view-scripts` of a [project](projects.md), written like the [other scripts](scripts.md), but they run somewhere else and have [functions of their own](view-functions.md):
 
 | | Scripts | View scripts |
 |---|---|---|
@@ -37,13 +37,17 @@ The engine shows the ammunition at the bottom right, and `show_text` on the serv
 
 ## Mistakes and limits
 
-The log names the file and the line of a mistake. `compile-map` and `screenshot` read the scripts too, and `compile-map` lists those that are left out. A mistake while the game plays turns off that script until the game starts again, and so does a limit. The game and the other scripts go on.
+The log names the file and the line of a mistake. `compile-map` and `screenshot` read the scripts too, and `compile-map` lists those that are left out. The game and the other scripts go on.
 
-- **Time:** all view scripts together get 2 milliseconds for a call of each. When these are over, the others wait for the next time and go first there, and what they drew stays. One call can take 4 milliseconds.
+A script that makes a mistake while the game plays, or reaches a limit, rests and then goes on. Each rest is twice as long as the last, from a thirtieth of a second up to about a minute, until the script has worked for a minute. What it drew disappears with the second rest. After a limit the script starts from the beginning, so it forgets its variables. After a mistake it keeps them.
+
+A changed script is read when the game starts again.
+
+- **Time:** all view scripts together get 2 milliseconds for a call of each. When these are over, the others wait for the next time and go first there, and what they drew stays. One call can take 4 milliseconds, and so can the part outside `draw` when a script starts again. [Pauses](scripts.md#limits) that the system makes count as little as on the server.
 - **Memory:** 4 MB for each script.
 - **Files:** 16 in a project.
-- **Drawing:** 256 texts and boxes, in equal parts for all scripts. More are left out.
-- **Sounds:** 4 new ones each time, for all scripts together.
+- **Drawing:** 256 texts and boxes, and 4096 bytes of text, both in equal parts for all scripts. Together, boxes can fill the screen twice. More are left out.
+- **Sounds:** 4 new ones each time, and 32 different ones in a game, for all scripts together. When too many sounds play at once, these go first.
 - **The log:** 100 lines a minute for all scripts together.
 
 What else a script [can use](scripts.md#what-a-script-can-use) is the same as on the server.

@@ -149,7 +149,7 @@ end
 
 `play_sound(name)`
 
-Plays a sound that only this player hears. Only 4 new ones are heard in a step, and none without its file.
+Plays a sound that only this player hears. Only 4 new ones are heard in a step, 32 different ones in a game, and none without its file.
 
 | Input | Value | Description |
 | --- | --- | --- |

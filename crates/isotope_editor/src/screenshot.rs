@@ -259,7 +259,9 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
                 now.hands
                     .follow(item, session.armed(), command.yaw, command.pitch, time);
                 now.effects.follow(session, time);
-                if let Some(known) = views::known(session) {
+                if now.view_scripts.is_due(time)
+                    && let Some(known) = views::known(session)
+                {
                     now.view_scripts.run(known, time);
                 }
                 now.flights.follow(session, time);
