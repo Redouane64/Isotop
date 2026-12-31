@@ -80,7 +80,17 @@ pub fn find_uses(project: Project) -> Result<Uses, Error> {
             Some(error) => uses.mistakes.push(mistake_in(&file, error)),
             None => {
                 let texture = &material.get().texture;
-                uses.add(&file, None, format!("textures/{texture}.png"));
+                let picture = format!("textures/{texture}.png");
+                let has = |project| has_file(project, &picture);
+                if !OWN_TEXTURES.contains(&&**texture) && !maps.project.as_ref().is_some_and(has) {
+                    uses.mistakes.push(project::Error {
+                        file: file.clone(),
+                        line: None,
+                        message: format!("there is no {picture}"),
+                        fix: Some(format!("add {picture}, or write another name")),
+                    });
+                }
+                uses.add(&file, None, picture);
             }
         }
     }
