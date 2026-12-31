@@ -34,6 +34,7 @@
 //! ```
 
 mod choose;
+pub mod fields;
 mod files;
 mod gizmo;
 mod library;
