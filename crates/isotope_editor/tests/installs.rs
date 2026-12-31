@@ -85,6 +85,31 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
+#[test]
+fn item_scripts_of_packages_are_found_and_checked() {
+    let agent = Agent::new("installs-items");
+    agent.create_game();
+    let torch = ("item-scripts/torch.luau", "function step(now) end");
+    package(&agent, "tools", "1.0.0", &[torch]);
+    assert_eq!(install(&agent, "tools").0, 0);
+    let remove = ["remove-package", "--folder", "game", "--package", "tools"];
+    let give = "entity_type(\"chest\", \"Gives a torch\")\nlocal ITEM = \"torch\"\n";
+    write(&agent, "game/scripts/chest.luau", give);
+    let (code, error) = agent.json(&remove);
+    assert_eq!(code, 3, "{error}");
+    let used = "scripts/chest.luau, line 2: item-scripts/torch.luau";
+    assert!(error["message"].as_str().unwrap().contains(used), "{error}");
+
+    let broken = ("item-scripts/lamp.luau", "\nfunction (");
+    package(&agent, "broken", "1.0.0", &[broken]);
+    let (code, error) = install(&agent, "broken");
+    assert_eq!((code, &error["line"]), (1, &json!(2)), "{error}");
+    assert!(
+        error["file"].as_str().unwrap().ends_with(broken.0),
+        "{error}"
+    );
+}
+
 /// The type `name` in the project, by its description.
 fn entity_type(agent: &Agent, folder: &str, name: &str) -> Option<String> {
     let found = agent.done(&["list-entity-types", "--folder", folder]);
@@ -482,6 +507,7 @@ fn files_that_cannot_be_read_are_mistakes_and_hide_nothing_else() {
         fs::write(path, b"play_sound(\"click\") -- \xff").unwrap();
     };
     broken("scripts/bell.luau");
+    broken("item-scripts/bell.luau");
     broken("view-scripts/bell.luau");
     // Longer than a map may be.
     let map = fs::File::create(agent.0.join("game/maps/long.map")).unwrap();
@@ -490,6 +516,7 @@ fn files_that_cannot_be_read_are_mistakes_and_hide_nothing_else() {
     let expected = [
         "maps/long.map",
         "scripts/bell.luau",
+        "item-scripts/bell.luau",
         "view-scripts/bell.luau",
     ];
     let mistakes = agent.done(&["list-assets", "--folder", "game"])["mistakes"].take();

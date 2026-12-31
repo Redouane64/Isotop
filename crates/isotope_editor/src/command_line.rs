@@ -298,7 +298,7 @@ pub fn instructions(project: &str) -> String {
          with the revision. only_try of both changes nothing and says what would happen. Then \
          use compile-map and screenshot, and run-game to see what happens. undo-map takes \
          changes back. create-map makes a map. show-guide, list-entity-types and list-materials \
-         say what a map can have. Menus, controls, settings, translations, scripts, weapons, \
+         say what a map can have. Menus, controls, settings, translations, scripts, \
          materials and isotope.toml are texts too: use list-files, read-file, then write-file or \
          edit-file with the revision, and undo-file. rename-file and copy-file take these, maps \
          and groups, and never replace a file. delete-file needs the user's permission. \

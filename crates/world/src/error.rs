@@ -64,8 +64,6 @@ pub enum Error {
     TooManyEntities,
     /// Entities start each other so often that the rest has to be left out.
     TooManyActivations,
-    /// The project has no such weapon.
-    UnknownWeapon(String),
     /// The game has no action of its own with this name.
     UnknownAction {
         name: String,
@@ -102,7 +100,6 @@ impl fmt::Display for Error {
                 )
             }
             Self::UnknownType(name) => write!(f, "there is no entity type {}", Quoted(name)),
-            Self::UnknownWeapon(name) => write!(f, "there is no weapon {}", Quoted(name)),
             Self::UnknownAction { name, known } => {
                 write!(f, "the game has no action {} of its own, ", Quoted(name))?;
                 match known.is_empty() {

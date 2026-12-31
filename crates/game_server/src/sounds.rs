@@ -8,7 +8,7 @@ use world::{MAX_SOUNDS, PlayerId, Sound, World};
 
 /// Ticks for which packets repeat that something can be heard.
 pub const REPEATED: u32 = 20;
-/// Packets with sounds for one player at once. It is enough for the first shots of
+/// Packets with sounds for one player at once. It is enough for the first sounds of
 /// everyone in a full game.
 const MAX_PACKETS: usize = 4;
 
@@ -30,7 +30,10 @@ impl Sounds {
     /// Something that a player caused with a command, in the tick of the last step.
     pub fn add(&mut self, tick: u32, by: (PlayerId, u32), sound: Sound) {
         let same = self.0.iter().take_while(|(played, _)| played.tick == tick);
-        self.push(tick, same.count() as u8, sound, Some(by));
+        // Nobody could tell more of them apart, or hear them.
+        if let Ok(number) = same.count().try_into() {
+            self.push(tick, number, sound, Some(by));
+        }
     }
 
     fn push(&mut self, tick: u32, number: u8, sound: Sound, by: Option<(PlayerId, u32)>) {

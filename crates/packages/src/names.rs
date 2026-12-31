@@ -15,13 +15,13 @@ fn endings<'a>(folder: &str, script_endings: &'a [&'a str]) -> &'a [&'a str] {
     match folder {
         "maps" => &["map"],
         "groups" => &["group"],
-        "materials" | "weapons" | "menus" | "controls" | "texts" => &["toml"],
+        "materials" | "menus" | "controls" | "texts" => &["toml"],
         // Text files say what belongs to a model, such as its animations.
         "models" => &["glb", "toml"],
         "textures" => &["png"],
         "sounds" => &["wav"],
         "music" => &["ogg"],
-        "scripts" | "view-scripts" => script_endings,
+        "scripts" | "item-scripts" | "view-scripts" => script_endings,
         _ => &[],
     }
 }

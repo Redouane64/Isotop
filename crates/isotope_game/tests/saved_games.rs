@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const CONTROLS: &str = "[forward]\nkeys = ['W']\ndoes = 'forward'
-[fire]\nkeys = ['mouse left']\ndoes = 'fire'
+[spend]\nkeys = ['mouse left']
 [save]\nkeys = ['F5']\nrequest = 'save quick'
 [load]\nkeys = ['F9']\nrequest = 'load quick'
 [newest]\nkeys = ['F6']\nrequest = 'load'
@@ -26,9 +26,15 @@ const CONTROLS: &str = "[forward]\nkeys = ['W']\ndoes = 'forward'
 [quit]\nkeys = ['F12']\nrequest = 'quit'
 [lost]\nkeys = ['F1']\nrequest = 'play maps/gone.map'
 [join]\nkeys = ['F2']\nrequest = 'join 127.0.0.1'\n";
-const PISTOL: &str = "kind = 'bullets'\nmodel = 'pistol'\nseconds_between_shots = 0.1
-magazine = 6\nspare = 12\nreload_seconds = 0.5\n";
-/// Arms the player once, and shows how many steps the world has made.
+/// Six coins, one for each click.
+const PURSE: &str = "state('coins', 6)
+function step(now)
+	if pressed('spend') and get('coins') > 0 then
+		set('coins', get('coins') - 1)
+	end
+end
+";
+/// Gives the player the purse once, and shows how many steps the world has made.
 const HOST: &str = "entity_type('host', '')
 state('steps', 0, '')
 function started(self)
@@ -38,7 +44,7 @@ function timer(self)
 	set(self, 'steps', get(self, 'steps') + 1)
 	show_text('top', tostring(get(self, 'steps')))
 	if get(self, 'steps') == 5 then
-		player_arm(players()[1], 'pistol')
+		player_hold(players()[1], 'purse')
 	end
 	set_timer(self, 0.01)
 end
@@ -65,7 +71,7 @@ impl Temp {
         let temp = Self(parent);
         temp.settings("[play]\ncontrols = 'usual'");
         temp.write("controls/usual.toml", CONTROLS);
-        temp.write("weapons/pistol.toml", PISTOL);
+        temp.write("item-scripts/purse.luau", PURSE);
         temp.write("scripts/host.luau", HOST);
         temp.write("maps/start.map", START);
         temp
@@ -207,12 +213,12 @@ fn click(pressed: bool) -> Event {
     }
 }
 
-/// Where the player is, the rounds in their weapon, and the steps of the world.
+/// Where the player is, the coins in their purse, and the steps of the world.
 #[derive(Clone, Debug, PartialEq)]
 struct Seen {
     position: [f32; 3],
-    weapon: Option<String>,
-    rounds: Option<(u16, u16)>,
+    /// `None` until the player has it.
+    coins: Option<f32>,
     steps: u32,
 }
 
@@ -221,8 +227,10 @@ fn seen(shell: &Shell) -> Option<Seen> {
     let texts = session.texts().first();
     Some(Seen {
         position: session.player()?.position.to_array(),
-        weapon: session.weapon().map(String::from),
-        rounds: session.gun().map(|own| (own.gun.magazine, own.gun.spare)),
+        coins: session.own_item().and_then(|(name, values)| {
+            assert_eq!(name, "purse");
+            Some(values.first()?.1)
+        }),
         steps: texts.map_or(0, |(_, text)| text.as_str().parse().unwrap_or(0)),
     })
 }
@@ -244,34 +252,36 @@ fn name(name: &str) -> ShortName {
     ShortName::new(name).unwrap()
 }
 
-/// Turns, shoots twice and walks a bit, saves while standing, and then does it all again.
-fn shoot_and_save() -> Vec<(u32, Event)> {
+/// Turns, spends two coins and walks a bit, saves while standing, and then does it all again.
+/// Clicks last a few frames, as those of people do: a busy computer can end a call of a script
+/// for an item, and a press is only tried again while it is held.
+fn spend_and_save() -> Vec<(u32, Event)> {
     let w = |pressed| key(Key::Letter('W'), pressed);
     vec![
         (20, click(true)),
-        (21, click(false)),
+        (25, click(false)),
         (22, Event::MouseMoved { dx: -30.0, dy: 5.0 }),
         (30, click(true)),
-        (31, click(false)),
+        (35, click(false)),
         (40, click(true)),
-        (41, click(false)),
+        (45, click(false)),
         (45, w(true)),
         (65, w(false)),
         (100, press(5)),
         (100, key(Key::Function(5), false)),
         (110, w(true)),
         (112, click(true)),
-        (113, click(false)),
+        (117, click(false)),
         (122, click(true)),
-        (123, click(false)),
+        (127, click(false)),
         (150, w(false)),
     ]
 }
 
 #[test]
-fn loading_brings_the_player_back_with_their_weapon() {
+fn loading_brings_the_player_back_with_their_item() {
     let temp = Temp::new("keys");
-    let mut events = shoot_and_save();
+    let mut events = spend_and_save();
     events.push((180, press(9)));
     let (mut saved, mut after) = (None, None);
     let mut found = Vec::new();
@@ -285,24 +295,23 @@ fn loading_brings_the_player_back_with_their_weapon() {
         assert_eq!(shell.take_told(), None);
     });
     let (saved, after) = (saved.unwrap(), after.unwrap());
-    assert_eq!(saved.weapon.as_deref(), Some("pistol"));
-    assert_eq!(saved.rounds, Some((4, 12)));
+    assert_eq!(saved.coins, Some(4.0));
     assert!(saved.position[0] > 1.0 && saved.position[1] > 0.1);
-    assert_eq!(after.rounds, Some((2, 12)));
+    assert_eq!(after.coins, Some(2.0));
     assert!(after.position[0] > saved.position[0] + 1.0);
     assert!(after.steps > saved.steps + 60);
 
     // From the first moment on.
     let first = &found[0];
     assert_eq!(first.position, saved.position);
-    let first = found.iter().find(|seen| seen.weapon.is_some()).unwrap();
+    let first = found.iter().find(|seen| seen.coins.is_some()).unwrap();
     assert_eq!(first.position, saved.position);
-    assert_eq!((&first.weapon, first.rounds), (&saved.weapon, saved.rounds));
+    assert_eq!(first.coins, saved.coins);
     assert!(
         first.steps.abs_diff(saved.steps) <= 6,
         "{first:?} {saved:?}"
     );
-    assert_eq!(found.last().unwrap().rounds, saved.rounds);
+    assert_eq!(found.last().unwrap().coins, saved.coins);
 
     let [quick] = <[_; 1]>::try_from(shell.saves()).unwrap();
     assert_eq!(quick.name, name("quick"));
@@ -318,7 +327,7 @@ fn loading_brings_the_player_back_with_their_weapon() {
 #[test]
 fn time_played_goes_on_after_loading_and_another_program_can_load() {
     let temp = Temp::new("again");
-    let first = temp.play(&shoot_and_save(), |_, _| {});
+    let first = temp.play(&spend_and_save(), |_, _| {});
     let left = seen(&first).unwrap();
     drop(first);
     // The newest is the only one there is.
@@ -330,7 +339,7 @@ fn time_played_goes_on_after_loading_and_another_program_can_load() {
         }
     });
     let back = at_first.unwrap();
-    assert_eq!(back.rounds, Some((4, 12)));
+    assert_eq!(back.coins, Some(4.0));
     assert!(back.position[0] < left.position[0] - 1.0);
     let info = shell.saves().remove(0).info.unwrap();
     let played = info.played.as_secs_f64();
@@ -481,10 +490,8 @@ fn a_script_saves_and_goes_on_in_another_map_with_what_it_keeps() {
         [3.0, -2.0, 0.0]
     );
     assert_eq!(session.texts()[0].1.as_str(), "coins: 3");
-    // It fired nothing yet.
-    let seen = seen(&shell).unwrap();
-    assert_eq!(seen.weapon.as_deref(), Some("pistol"));
-    assert_eq!(seen.rounds, Some((6, 12)));
+    // Nothing is spent yet.
+    assert_eq!(seen(&shell).unwrap().coins, Some(6.0));
 
     let [quick, auto] = <[_; 2]>::try_from(shell.saves()).unwrap();
     assert_eq!((quick.name, auto.name), (name("quick"), name("auto")));
@@ -503,6 +510,75 @@ fn a_script_saves_and_goes_on_in_another_map_with_what_it_keeps() {
     let session = shell.client().session().unwrap();
     assert_eq!(session.map_name(), Some("maps/cellar.map"));
     assert_eq!(session.texts()[0].1.as_str(), "coins: 3");
+}
+
+/// Someone who plays alone has a new server with every map and every saved game.
+#[test]
+fn item_scripts_go_on_in_another_map_and_after_loading() {
+    let temp = Temp::new("items");
+    let wand = "state('charges', 9)
+function step()
+	if pressed('cast') then
+		set('charges', get('charges') - 1)
+		tell('cast', get('charges'))
+	end
+end
+";
+    let host = "entity_type('wands', '')
+function tick(self)
+	for _, player in players() do
+		if player_holds(player) == nil then player_hold(player, 'wand') end
+	end
+end
+function told(self, message, player, charges)
+	show_text('bottom', `{message} {charges}`)
+	if charges == 7 then change_map('maps/cellar.map') end
+end
+";
+    let map = "isotope-map 1\nspawn at 0 0 0\nbox min -9 -9 -1 max 9 9 0 texture a\nentity wands";
+    temp.write("item-scripts/wand.luau", wand);
+    temp.write("scripts/wands.luau", host);
+    temp.write("maps/start.map", map);
+    temp.write("maps/cellar.map", map);
+    // The same action has another number there.
+    let controls = |own: &str| format!("{CONTROLS}{own}");
+    let (cast, bark) = ("[cast]\nkeys = ['X']\n", "[bark]\nkeys = ['B']\n");
+    temp.write("controls/usual.toml", &controls(&format!("{cast}{bark}")));
+    temp.write("controls/cellar.toml", &controls(&format!("{bark}{cast}")));
+    temp.settings("[maps.'maps/cellar.map']\ncontrols = 'cellar'");
+
+    let x = |pressed| key(Key::Letter('X'), pressed);
+    let mut events = Vec::new();
+    // Twice in the first map, once in the next, and again before and after loading.
+    for frame in [20, 40, 120, 160, 240] {
+        events.extend([(frame, x(true)), (frame + 5, x(false))]);
+    }
+    events.extend([(140, press(5)), (200, press(9))]);
+    let mut texts = Vec::new();
+    temp.play(&events, |_, shell| {
+        assert_eq!(shell.take_told(), None);
+        let session = shell.client().session().unwrap();
+        if let Some((_, text)) = session.texts().first() {
+            let text = (
+                session.map_name().unwrap().to_string(),
+                text.as_str().to_string(),
+            );
+            if texts.last() != Some(&text) {
+                texts.push(text);
+            }
+        }
+    });
+    let expected = [
+        ("start", 8),
+        // With 7, the map changed before anyone saw it.
+        ("cellar", 6),
+        ("cellar", 5),
+        ("cellar", 6),
+        ("cellar", 5),
+    ];
+    let expected =
+        expected.map(|(map, charges)| (format!("maps/{map}.map"), format!("cast {charges}")));
+    assert_eq!(texts, expected);
 }
 
 #[test]
@@ -683,7 +759,7 @@ fn the_world_waits_until_the_map_is_loaded() {
 #[test]
 fn saving_and_loading_while_a_game_loads_keeps_its_state() {
     let temp = Temp::new("while-loading");
-    let mut events = shoot_and_save();
+    let mut events = spend_and_save();
     // Key events in one frame, and in the ones after it.
     for (frame, number) in [(180, 9), (181, 5), (182, 9), (183, 5), (183, 10), (184, 9)] {
         events.push((frame, press(number)));
@@ -697,7 +773,7 @@ fn saving_and_loading_while_a_game_loads_keeps_its_state() {
         assert_eq!(shell.take_told(), None);
     });
     let (saved, last) = (saved.unwrap(), seen(&shell).unwrap());
-    assert_eq!((last.position, last.rounds), (saved.position, saved.rounds));
+    assert_eq!((last.position, last.coins), (saved.position, saved.coins));
 }
 
 #[test]

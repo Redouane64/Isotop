@@ -100,8 +100,8 @@ box min 10.8 2.4 1     max 11.8 3.4 2       texture crate fit  entity dock-crate
 # Things to push, pull and carry. The tall one also floats in the channel. The small
 # ones are picked up with the use key, and thrown with the left mouse button.
 entity pushable  name yard-crate
-entity pushable  name yard-box  carry true
-entity pushable  name yard-can  carry true  floats false
+entity pushable  name yard-box  carry true  throw_action fire
+entity pushable  name yard-can  carry true  floats false  throw_action fire
 box min -6.6 -1.6 0   max -5.6 -0.6 1      texture crate fit  entity yard-crate
 box min -8 -0.6 0     max -7.4 0 0.6      texture crate fit  entity yard-box
 box min 11.2 2.7 2    max 11.6 3.1 2.5     texture metal tile 1  entity yard-can
@@ -246,10 +246,10 @@ entity rack  name rack  item wrench
 box min -26 -0.4 1.1  max -25.92 0.4 1.6   texture stripes fit  entity rack
 
 # Weapons in the same way, for the range in the yard. Each board shows a rough shape.
-entity rack  name pistol-rack  weapon pistol
-entity rack  name shotgun-rack  weapon shotgun
-entity rack  name crowbar-rack  weapon crowbar
-entity rack  name grenade-rack  weapon grenade
+entity rack  name pistol-rack  item pistol
+entity rack  name shotgun-rack  item shotgun
+entity rack  name crowbar-rack  item crowbar
+entity rack  name grenade-rack  item grenade
 box min -26 -1.8 1.1  max -25.92 -1 1.6    texture planks fit  entity pistol-rack
 box min -25.92 -1.54 1.38  max -25.88 -1.26 1.45  texture metal  entity pistol-rack
 box min -25.92 -1.54 1.24  max -25.88 -1.46 1.38  texture metal  entity pistol-rack
@@ -265,6 +265,9 @@ box min -25.9 -4.12 1.4  max -25.86 -4.08 1.46  texture metal  entity grenade-ra
 
 # Q empties the hands of a player anywhere. The key is in controls/usual.toml.
 entity hands  name hands
+
+# Decides what the weapons do, everywhere on the map.
+entity weapons  name weapons
 
 # Turns the music on, which is off at first, and off again.
 entity music  name theme  track theme  on false
@@ -860,25 +863,25 @@ entity pushable  name load-12
 box min -11.25 11.05 1  max -10.35 11.95 1.9  texture crate fit entity load-12
 entity pushable  name load-13
 box min 2.55 18.75 1  max 3.45 19.65 1.9  texture crate fit entity load-13
-entity pushable  name load-14  carry true
+entity pushable  name load-14  carry true  throw_action fire
 box min -8.5 15.9 0  max -7.9 16.5 0.6  texture crate fit entity load-14
-entity pushable  name load-15  carry true
+entity pushable  name load-15  carry true  throw_action fire
 box min -1.5 9.8 0  max -0.9 10.4 0.6  texture crate fit entity load-15
-entity pushable  name load-16  carry true
+entity pushable  name load-16  carry true  throw_action fire
 box min 1.3 11.3 0  max 1.9 11.9 0.6  texture crate fit entity load-16
-entity pushable  name load-17  carry true
+entity pushable  name load-17  carry true  throw_action fire
 box min 5.5 11.9 0  max 6.1 12.5 0.6  texture crate fit entity load-17
-entity pushable  name load-18  carry true
+entity pushable  name load-18  carry true  throw_action fire
 box min 6.7 16.3 0  max 7.3 16.9 0.6  texture crate fit entity load-18
-entity pushable  name load-19  carry true
+entity pushable  name load-19  carry true  throw_action fire
 box min -5.3 20.7 0  max -4.7 21.3 0.6  texture crate fit entity load-19
-entity pushable  name load-20  carry true
+entity pushable  name load-20  carry true  throw_action fire
 box min 0.3 20.3 0  max 0.9 20.9 0.6  texture crate fit entity load-20
-entity pushable  name load-21  carry true
+entity pushable  name load-21  carry true  throw_action fire
 box min -11.5 14.3 0  max -10.9 14.9 0.6  texture crate fit entity load-21
-entity pushable  name load-22  carry true
+entity pushable  name load-22  carry true  throw_action fire
 box min -1.3 11.1 1  max -0.7 11.7 1.6  texture crate fit entity load-22
-entity pushable  name load-23  carry true
+entity pushable  name load-23  carry true  throw_action fire
 box min -3.9 19.5 1  max -3.3 20.1 1.6  texture crate fit entity load-23
 # A crane. It runs while someone holds the use key on a button at one of its legs.
 box min -12.2 17.2 0  max -11.8 17.6 7  texture plate
@@ -992,7 +995,7 @@ box min -18.75 17.01 0.91  max -18.25 17.02 1.21  texture lamp fit
 box min -18.72 15.6 0.42  max -18.28 16.04 0.48  texture metal
 box min -18.54 15.78 0  max -18.46 15.86 0.42  texture metal
 box min -20 13.9 0  max -19.4 15.3 1.5  texture plate fit
-entity pushable  name load-24  carry true
+entity pushable  name load-24  carry true  throw_action fire
 box min -15.9 14.1 0  max -15.3 14.7 0.6  texture crate fit entity load-24
 
 # ---- Garages: x -14 to 14, y 24 to 32, below offices 3 and 4 ----
@@ -1072,7 +1075,7 @@ box min -11 31.88 1.45  max -10.92 31.94 2.1  texture metal
 box min -10.2 31.88 1.45  max -10.12 31.94 2.1  texture metal
 box min -9.4 31.88 1.45  max -9.32 31.94 2.1  texture metal
 box min -12.6 31.2 0.9  max -11.9 31.7 1.25  texture metal
-entity pushable  name load-25  carry true
+entity pushable  name load-25  carry true  throw_action fire
 box min -8.55 31.15 0.9  max -8.05 31.65 1.4  texture crate fit entity load-25
 box min -9.9 27.2 0.2  max -8.7 29 0.75  texture door tile 1
 box min -9.9 28.2 0.75  max -8.7 29 1.1  texture door tile 1
@@ -1093,7 +1096,7 @@ entity pushable  name load-26
 box min -13.8 24.8 0  max -12.8 25.8 1  texture crate fit entity load-26
 entity pushable  name load-27
 box min -13.8 26 0  max -12.8 27 1  texture crate fit entity load-27
-entity pushable  name load-28  carry true
+entity pushable  name load-28  carry true  throw_action fire
 box min -6.3 30.5 0  max -5.7 31.1 0.6  texture crate fit entity load-28
 # Second: a store of parts.
 box min -4.5 26.4 0  max -4.4 28 2.4  texture plate
@@ -1104,11 +1107,11 @@ box min -4.5 28.2 0  max -4.4 29.8 2.4  texture plate
 box min -4.4 28.2 0.5  max -3.7 29.8 0.56  texture planks tile 1
 box min -4.4 28.2 1.3  max -3.7 29.8 1.36  texture planks tile 1
 box min -4.4 28.2 2.1  max -3.7 29.8 2.16  texture planks tile 1
-entity pushable  name load-29  carry true
+entity pushable  name load-29  carry true  throw_action fire
 box min -4.3 26.65 0.56  max -3.8 27.15 1.06  texture crate fit entity load-29
-entity pushable  name load-30  carry true
+entity pushable  name load-30  carry true  throw_action fire
 box min -4.3 28.55 1.36  max -3.8 29.05 1.86  texture crate fit entity load-30
-entity pushable  name load-31  carry true
+entity pushable  name load-31  carry true  throw_action fire
 box min -4.3 29.05 0.56  max -3.8 29.55 1.06  texture crate fit entity load-31
 entity pushable  name load-32
 box min 1.1 30.8 0  max 2.1 31.8 1  texture crate fit entity load-32
@@ -1116,7 +1119,7 @@ entity pushable  name load-33
 box min 2.3 30.8 0  max 3.3 31.8 1  texture crate fit entity load-33
 entity pushable  name load-34
 box min 1.15 30.85 1  max 2.05 31.75 1.9  texture crate fit entity load-34
-entity pushable  name load-35  carry true
+entity pushable  name load-35  carry true  throw_action fire
 box min -1.7 30.7 0  max -1.1 31.3 0.6  texture crate fit entity load-35
 entity pushable  name load-36
 box min 2.8 25.9 0  max 3.8 26.9 1  texture crate fit entity load-36
@@ -1130,7 +1133,7 @@ light at 10.3 30.5 0.9  color 90 220 190  brightness 1  radius 4
 cylinder min 13.5 24.6 2.9  max 13.8 29.9 3.2  texture metal along y  sides 12
 entity pushable  name load-37
 box min 12.7 24.9 0  max 13.7 25.9 1  texture crate fit entity load-37
-entity pushable  name load-38  carry true
+entity pushable  name load-38  carry true  throw_action fire
 box min 11.7 25.1 0  max 12.3 25.7 0.6  texture crate fit entity load-38
 entity pushable  name load-39
 box min 4.9 30.7 0  max 5.9 31.7 1  texture crate fit entity load-39
@@ -1294,15 +1297,15 @@ box min -39.9 -8.66 0.42  max -39.1 -8.6 2.62  texture plate
 box min -39.9 -10.74 0.54  max -39.1 -8.66 0.6  texture planks tile 1
 box min -39.9 -10.74 1.52  max -39.1 -8.66 1.58  texture planks tile 1
 box min -39.9 -10.74 2.52  max -39.1 -8.66 2.58  texture planks tile 1
-entity pushable  name load-41  carry true
+entity pushable  name load-41  carry true  throw_action fire
 box min -39.8 -13.1 0.6  max -39.2 -12.5 1.2  texture crate fit entity load-41
-entity pushable  name load-42  carry true
+entity pushable  name load-42  carry true  throw_action fire
 box min -39.8 -12.1 0.6  max -39.2 -11.5 1.2  texture crate fit entity load-42
-entity pushable  name load-43  carry true
+entity pushable  name load-43  carry true  throw_action fire
 box min -39.8 -12.7 1.58  max -39.2 -12.1 2.18  texture crate fit entity load-43
-entity pushable  name load-44  carry true
+entity pushable  name load-44  carry true  throw_action fire
 box min -39.8 -10.4 0.6  max -39.2 -9.8 1.2  texture crate fit entity load-44
-entity pushable  name load-45  carry true
+entity pushable  name load-45  carry true  throw_action fire
 box min -39.8 -9.6 1.58  max -39.2 -9 2.18  texture crate fit entity load-45
 entity pushable  name load-46
 box min -34.5 -10.1 0.42  max -33.5 -9.1 1.42  texture crate fit entity load-46
@@ -1320,9 +1323,9 @@ entity pushable  name load-52
 box min -31.45 -10.25 1.42  max -30.55 -9.35 2.32  texture crate fit entity load-52
 entity pushable  name load-53
 box min -28.65 -13.65 1.42  max -27.75 -12.75 2.32  texture crate fit entity load-53
-entity pushable  name load-54  carry true
+entity pushable  name load-54  carry true  throw_action fire
 box min -34.9 -13.1 0.42  max -34.3 -12.5 1.02  texture crate fit entity load-54
-entity pushable  name load-55  carry true
+entity pushable  name load-55  carry true  throw_action fire
 box min -26.5 -9.3 0.42  max -25.9 -8.7 1.02  texture crate fit entity load-55
 
 # ---- East loading hall: x 20.2 to 36, y -14 to -5 ----
@@ -1381,15 +1384,15 @@ box min 35.1 -8.66 0.42  max 35.9 -8.6 2.62  texture plate
 box min 35.1 -10.74 0.54  max 35.9 -8.66 0.6  texture planks tile 1
 box min 35.1 -10.74 1.52  max 35.9 -8.66 1.58  texture planks tile 1
 box min 35.1 -10.74 2.52  max 35.9 -8.66 2.58  texture planks tile 1
-entity pushable  name load-56  carry true
+entity pushable  name load-56  carry true  throw_action fire
 box min 35.2 -13.1 0.6  max 35.8 -12.5 1.2  texture crate fit entity load-56
-entity pushable  name load-57  carry true
+entity pushable  name load-57  carry true  throw_action fire
 box min 35.2 -12.1 1.58  max 35.8 -11.5 2.18  texture crate fit entity load-57
-entity pushable  name load-58  carry true
+entity pushable  name load-58  carry true  throw_action fire
 box min 35.2 -10.5 0.6  max 35.8 -9.9 1.2  texture crate fit entity load-58
-entity pushable  name load-59  carry true
+entity pushable  name load-59  carry true  throw_action fire
 box min 35.2 -9.6 0.6  max 35.8 -9 1.2  texture crate fit entity load-59
-entity pushable  name load-60  carry true
+entity pushable  name load-60  carry true  throw_action fire
 box min 35.2 -10.2 1.58  max 35.8 -9.6 2.18  texture crate fit entity load-60
 entity pushable  name load-61
 box min 27.7 -10.1 0.42  max 28.7 -9.1 1.42  texture crate fit entity load-61
@@ -1407,9 +1410,9 @@ entity pushable  name load-67
 box min 22.95 -13.65 1.42  max 23.85 -12.75 2.32  texture crate fit entity load-67
 entity pushable  name load-68
 box min 31.35 -10.05 1.42  max 32.25 -9.15 2.32  texture crate fit entity load-68
-entity pushable  name load-69  carry true
+entity pushable  name load-69  carry true  throw_action fire
 box min 29.3 -13.3 0.42  max 29.9 -12.7 1.02  texture crate fit entity load-69
-entity pushable  name load-70  carry true
+entity pushable  name load-70  carry true  throw_action fire
 box min 24.1 -11.7 0.42  max 24.7 -11.1 1.02  texture crate fit entity load-70
 
 # ---- Outdoor lamps, for the night ----
@@ -1532,13 +1535,13 @@ box min -4.86 7.2 0  max -4.8 7.9 2.2  texture plate
 box min -7.14 7.2 0.12  max -4.86 7.9 0.18  texture planks tile 1
 box min -7.14 7.2 1.1  max -4.86 7.9 1.16  texture planks tile 1
 box min -7.14 7.2 2.1  max -4.86 7.9 2.16  texture planks tile 1
-entity pushable  name load-71  carry true
+entity pushable  name load-71  carry true  throw_action fire
 box min -7 7.25 0.18  max -6.4 7.85 0.78  texture crate fit entity load-71
-entity pushable  name load-72  carry true
+entity pushable  name load-72  carry true  throw_action fire
 box min -6.1 7.25 0.18  max -5.5 7.85 0.78  texture crate fit entity load-72
-entity pushable  name load-73  carry true
+entity pushable  name load-73  carry true  throw_action fire
 box min -6.7 7.25 1.16  max -6.1 7.85 1.76  texture crate fit entity load-73
-entity pushable  name load-74  carry true
+entity pushable  name load-74  carry true  throw_action fire
 box min -5.65 7.3 1.16  max -5.15 7.8 1.66  texture crate fit entity load-74
 box min -3.6 6.6 0.72  max -1.8 7.4 0.8  texture planks tile 1
 box min -3.5 6.7 0  max -3.4 7.3 0.72  texture plate
@@ -1549,7 +1552,7 @@ box min -2.2 6.16 0  max -2.1 6.36 0.36  texture plate
 box min -3.5 7.55 0.36  max -1.9 7.87 0.44  texture planks tile 1
 box min -3.3 7.61 0  max -3.2 7.81 0.36  texture plate
 box min -2.2 7.61 0  max -2.1 7.81 0.36  texture plate
-entity pushable  name load-75  carry true
+entity pushable  name load-75  carry true  throw_action fire
 box min -1.25 7.05 0  max -0.55 7.75 0.7  texture crate fit entity load-75
-entity pushable  name load-76  carry true
+entity pushable  name load-76  carry true  throw_action fire
 box min -1.25 7.15 0.7  max -0.75 7.65 1.2  texture crate fit entity load-76

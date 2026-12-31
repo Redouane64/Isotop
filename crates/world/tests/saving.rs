@@ -6,8 +6,8 @@
 use physics_api::{Bounds, Motion, PlayerState};
 use std::time::Duration;
 use world::{
-    Ask, Body, EntityId, EntityType, EntityTypes, Error, Explosion, Item, MAX_KEPT, MapEntity,
-    Player, PlayerId, Projectile, ScreenPlace, ScreenText, Track, Value, Vec3, World,
+    Ask, Body, Detail, EntityId, EntityType, EntityTypes, Error, Item, MAX_KEPT, MapEntity,
+    Message, Player, PlayerId, Projectile, ScreenPlace, ScreenText, Track, Value, Vec3, World,
 };
 
 const PLAYER: PlayerId = PlayerId::from_bits(1);
@@ -19,6 +19,8 @@ fn thing() -> EntityType {
         .property("text", "", "")
         .property("place", Vec3::ZERO, "")
         .property("friend", None, "")
+        // Whoever has logic could hear messages.
+        .logic(|_, _| Ok(()))
 }
 
 /// A new world of one map: a `thing` for each of these names, all with shapes.
@@ -56,21 +58,16 @@ fn restored(saved: &[u8]) -> World {
     world
 }
 
-fn grenade() -> Projectile {
+fn ball() -> Projectile {
     Projectile {
-        model: Item::new("grenade").unwrap(),
+        model: Item::new("ball").unwrap(),
         position: Vec3::ONE,
         velocity: Vec3::new(5.5, 0.0, 1.0),
         by: Some(PLAYER),
+        owner: None,
         falls: true,
         bounces: true,
-        damage: 2.5,
-        explosion: Some(Explosion {
-            after_ticks: Some(90),
-            radius: 4.5,
-            damage: 60.0,
-            sound: Some("bang".into()),
-        }),
+        after_ticks: Some(90),
     }
 }
 
@@ -91,7 +88,14 @@ fn used_world() -> World {
     let late = world.create("thing").unwrap();
     world.set_name(late, "a").unwrap();
     world.strike(a, 3.0, Vec3::Y, None);
-    world.launch(grenade()).unwrap();
+    // This one ends before the save, and `a` has not heard of it.
+    let ended = Projectile {
+        owner: Some(a),
+        after_ticks: Some(1),
+        ..ball()
+    };
+    world.launch(ended).unwrap();
+    world.launch(ball()).unwrap();
     let motion = Motion::new(Vec3::ZERO, Vec3::Z, 1, 100).unwrap();
     let body = world.body_mut(a).unwrap();
     body.motion = motion;
@@ -105,6 +109,8 @@ fn used_world() -> World {
     }
     let text = ScreenText::new("2 : 1").unwrap();
     world.write(ScreenPlace::Top, Some(text), None);
+    let values = [Detail::Player(PLAYER), Detail::Value(c.into())];
+    world.tell(message("rung", values.into()));
     world.step();
     world.step();
     world
@@ -150,10 +156,14 @@ fn a_world_comes_back_as_it_was() {
     };
     let by = flying.projectile().by;
     assert!(by.is_some() && by != Some(PLAYER));
-    assert_eq!(*flying.projectile(), Projectile { by, ..grenade() });
+    assert_eq!(*flying.projectile(), Projectile { by, ..ball() });
     assert_eq!(flying.path(), before.flying()[0].path());
+    let end = after.take_flight_end(a).unwrap();
+    assert!(end.is_some());
+    assert_eq!(before.take_flight_end(a), Ok(end));
+    assert_eq!(after.take_flight_end(a), Ok(None));
     let blow = after.take_blow(a).unwrap();
-    assert_eq!(blow.unwrap().damage, 3.0);
+    assert_eq!(blow.unwrap().strength, 3.0);
     assert_eq!(before.take_blow(a), Ok(blow));
 
     // What comes later is the same too, and nobody gets the id of what was removed.
@@ -180,6 +190,7 @@ fn what_waits_for_logic_still_waits() {
     before.press(a, PLAYER).unwrap();
     before.release(a).unwrap();
     before.mark_changed(a).unwrap();
+    before.strike(a, 3.0, Vec3::ZERO, None);
 
     let mut after = restored(&before.save());
     // Everything is told once, before or after it was saved.
@@ -191,9 +202,31 @@ fn what_waits_for_logic_still_waits() {
         assert_eq!(after.take_release(a), Ok(is_new));
         assert_eq!(after.take_blocked(a), Ok(is_new));
         assert_eq!(after.take_change(a), Ok(is_new));
+        let blow = is_new.then_some((None, 3.0));
+        assert_eq!(after.take_strike(a), Ok(blow));
         after.body_mut(a).unwrap().blocked = false;
         after = restored(&after.save());
     }
+}
+
+#[test]
+fn what_flies_keeps_its_owner_unless_they_are_gone() {
+    let mut before = new_world();
+    let [c, b] = ["c", "b"].map(|name| find(&before, name));
+    for owner in [c, b] {
+        let owner = Some(owner);
+        before.launch(Projectile { owner, ..ball() }).unwrap();
+    }
+    before.remove(b).unwrap();
+    let saved = before.save();
+    let after = restored(&saved);
+    let owners = after.flying().iter().map(|f| f.projectile().owner);
+    assert_eq!(owners.collect::<Vec<_>>(), [Some(c), None]);
+
+    let owner = |bits: u64| [&[1], &bits.to_le_bytes()[..]].concat();
+    let bad = replace(&saved, &owner(c.to_bits()), &owner(c.to_bits() + 1));
+    let never = Error::BadSave("it refers to an entity that never existed");
+    assert_eq!(new_world().restore(&bad), Err(never));
 }
 
 #[test]
@@ -240,15 +273,11 @@ fn a_player_can_come_back_with_another_number() {
     before.hold(PLAYER, Some(Item::new("lamp").unwrap()));
     let text = ScreenText::new("You win").unwrap();
     before.write(ScreenPlace::Top, Some(text), Some(PLAYER));
-    before.launch(grenade()).unwrap();
+    before.launch(ball()).unwrap();
     assert_eq!(before.take_touch(a), Ok(Some(PLAYER)));
     before.strike(c, 3.0, Vec3::Y, Some(PLAYER));
     before.strike(c, 4.0, Vec3::Y, Some(OTHER));
     before.strike(c, 5.0, Vec3::Y, None);
-    // Only `b` has heard of the first hit.
-    before.strike_player(PLAYER, 6.0, Vec3::Y, Some(OTHER));
-    let hit = before.take_player_hit(b).unwrap().unwrap();
-    before.strike_player(PLAYER, 7.0, Vec3::Y, Some(PLAYER));
 
     let saved = before.save_with(&[(PLAYER, Some(a))]);
     let mut after = new_world();
@@ -267,29 +296,154 @@ fn a_player_can_come_back_with_another_number() {
     assert_eq!(after.take_release(a), Ok(false));
     after.release(a).unwrap();
     assert_eq!(after.take_release(a), Ok(true));
-    assert_eq!(after.take_shot(c), Ok(Some((Some(BACK), 3.0))));
-    let (other, damage) = after.take_shot(c).unwrap().unwrap();
-    assert!(damage == 4.0 && after.player(other.unwrap()).is_none());
-    assert_eq!(after.take_shot(c), Ok(Some((None, 5.0))));
+    assert_eq!(after.take_strike(c), Ok(Some((Some(BACK), 3.0))));
+    let (other, strength) = after.take_strike(c).unwrap().unwrap();
+    assert!(strength == 4.0 && after.player(other.unwrap()).is_none());
+    assert_eq!(after.take_strike(c), Ok(Some((None, 5.0))));
+}
 
-    let mut damage = |id| after.take_player_hit(id).unwrap().map(|hit| hit.damage);
-    assert_eq!(
-        [damage(a), damage(a), damage(a)],
-        [Some(6.0), Some(7.0), None]
-    );
-    assert_eq!([damage(b), damage(b)], [Some(7.0), None]);
-    assert_eq!((hit.victim, hit.damage), (PLAYER, 6.0));
+fn message(name: &str, values: Vec<Detail>) -> Message {
+    Message::new(name, values).unwrap()
 }
 
 #[test]
-fn a_weapon_is_not_saved() {
+fn messages_wait_for_those_who_have_not_heard_them() {
+    const OTHER: PlayerId = PlayerId::from_bits(2);
+    const BACK: PlayerId = PlayerId::from_bits(9);
     let mut before = new_world();
-    before.set_weapons([("pistol".into(), Item::new("gun").unwrap())].into());
-    before.arm(PLAYER, Some("pistol")).unwrap();
-    let mut after = new_world();
+    let [a, b, c] = ["a", "b", "c"].map(|name| find(&before, name));
+    before.tell(message("heard by all", vec![]));
+    for id in [a, b, c] {
+        assert!(before.take_message(id).unwrap().is_some());
+    }
+    let values: [Value; 6] = [
+        true.into(),
+        1.5.into(),
+        "é".into(),
+        Vec3::Y.into(),
+        c.into(),
+        // Nobody ever had this one.
+        EntityId::from_bits(u64::MAX).into(),
+    ];
+    let values = values.map(Detail::Value);
+    let players = [PLAYER, OTHER].map(Detail::Player);
+    before.tell(message("first", [&players[..], &values].concat()));
+    before.tell(message("second", vec![]));
+    assert!(before.take_message(b).unwrap().is_some());
+    for _ in 0..2 {
+        assert!(before.take_message(c).unwrap().is_some());
+    }
+    // It is gone, but it had its id.
+    before.remove(c).unwrap();
+
     let saved = before.save_with(&[(PLAYER, None)]);
-    after.restore_with(&saved, &[PLAYER]).unwrap();
-    assert_eq!((after.weapon(PLAYER), after.held(PLAYER)), (None, None));
+    let is_saved = |name: &str| saved.windows(name.len()).any(|w| w == name.as_bytes());
+    assert!(is_saved("first") && !is_saved("heard by all"));
+    let mut after = new_world();
+    after.restore_with(&saved, &[BACK]).unwrap();
+    assert_eq!(after.save_with(&[(BACK, None)]), saved);
+
+    let late = after.create("thing").unwrap();
+    let waiting = |world: &World| [a, b, late].map(|id| world.messages_waiting(id).unwrap());
+    assert_eq!(waiting(&after), [2, 1, 0]);
+    let first = after.take_message(a).unwrap().unwrap();
+    assert_eq!(first.name(), "first");
+    let [Detail::Player(back), Detail::Player(other), rest @ ..] = first.values() else {
+        panic!("{first:?}");
+    };
+    assert_eq!(*back, BACK);
+    assert!(![PLAYER, OTHER, BACK].contains(other));
+    assert_eq!(rest[..5], values[..5]);
+    assert_eq!(rest[5..], [Detail::Value(Value::Entity(None))]);
+    for id in [a, b] {
+        assert_eq!(after.take_message(id), Ok(Some(message("second", vec![]))));
+        assert_eq!(after.take_message(id), Ok(None));
+    }
+    // New ones come as before.
+    after.tell(message("third", vec![]));
+    assert_eq!(waiting(&after), [1, 1, 1]);
+}
+
+#[test]
+fn messages_that_no_logic_can_hear_are_not_saved() {
+    let mut world = world_of(EntityType::new("thing", ""), &["a"]);
+    let saved = world.save();
+    world.tell(message("unheard", vec![]));
+    assert_eq!(world.save(), saved);
+}
+
+#[test]
+fn messages_that_nobody_could_tell_are_refused() {
+    let mut world = new_world();
+    let a = find(&world, "a");
+    let values = [1234.5.into(), "x".repeat(256).as_str().into(), a.into()];
+    let values = values.map(Detail::Value).to_vec();
+    world.tell(message("rung", values));
+    let saved = world.save();
+    new_world().restore(&saved).unwrap();
+
+    let text = |text: &str| [&(text.len() as u32).to_le_bytes(), text.as_bytes()].concat();
+    let entity = |bits: u64| [&[0, 4, 1][..], &bits.to_le_bytes()].concat();
+    let number = |number: f64| number.to_le_bytes().to_vec();
+    let count = |count: u32| [text("rung"), count.to_le_bytes().to_vec()].concat();
+    // Seven more than there were.
+    let more = [count(10), [0, 0, 1].repeat(7)].concat();
+    let wrong = "a message is wrong";
+    let never = "it refers to an entity that never existed";
+    for (old, new, error) in [
+        (text("rung"), text(""), wrong),
+        (text("rung"), text(&"x".repeat(65)), wrong),
+        (text(&"x".repeat(256)), text(&"x".repeat(257)), wrong),
+        (number(1234.5), number(f64::NAN), wrong),
+        (count(3), more, wrong),
+        // Nobody as a player.
+        (count(3), [count(4), vec![1, 0, 0, 0, 0]].concat(), wrong),
+        (entity(a.to_bits()), entity(a.to_bits() + 1), never),
+    ] {
+        let result = new_world().restore(&replace(&saved, &old, &new));
+        assert_eq!(result, Err(Error::BadSave(error)));
+    }
+}
+
+#[test]
+fn a_save_has_only_so_many_messages() {
+    let mut world = new_world();
+    for _ in 0..1025 {
+        world.tell(message("rung", vec![]));
+    }
+    let saved = world.save();
+    let mut after = new_world();
+    after.restore(&saved).unwrap();
+    assert_eq!(after.messages_waiting(find(&after, "a")), Ok(1024));
+    assert_eq!(after.save(), saved);
+
+    let one = [&4u32.to_le_bytes()[..], b"rung", &[0; 4]].concat();
+    let list = |count: u32| [&count.to_le_bytes()[..], &one.repeat(count as usize)].concat();
+    let bad = replace(&saved, &list(1024), &list(1025));
+    let error = Error::BadSave("it has too many messages");
+    assert_eq!(new_world().restore(&bad), Err(error.clone()));
+    // It is refused before any of them is read: this one has a name that is wrong.
+    let list = |name: &[u8]| [&1025u32.to_le_bytes()[..], &4u32.to_le_bytes(), name].concat();
+    let bad = replace(&bad, &list(b"rung"), &list(&[0xff; 4]));
+    assert_eq!(new_world().restore(&bad), Err(error));
+}
+
+#[test]
+fn an_entity_waits_only_for_messages_that_are_there() {
+    let mut world = new_world();
+    for _ in 0..77 {
+        world.tell(message("rung", vec![]));
+    }
+    for name in ["b", "c"] {
+        let id = find(&world, name);
+        while world.take_message(id).unwrap().is_some() {}
+    }
+    let saved = world.save();
+    // After the strikes and before the blow, none of which happened.
+    let waiting = |count: u32| [&[0; 4], &count.to_le_bytes()[..], &[0; 16]].concat();
+    let bad = replace(&saved, &waiting(77), &waiting(78));
+    let error = Error::BadSave("an entity waits for too many messages");
+    assert_eq!(new_world().restore(&bad), Err(error));
 }
 
 #[test]

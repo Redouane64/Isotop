@@ -22,7 +22,6 @@ mod scripts;
 mod settings;
 mod sounds;
 mod texts;
-mod weapons;
 
 use crate::Target;
 
@@ -51,7 +50,6 @@ pub static TARGETS: &[Target] = &[
     models::OUTLINE,
     models::HITBOXES,
     models::ANIMATIONS,
-    weapons::WEAPON,
     models::ITEM,
     sounds::WAV,
     sounds::SOUND,
@@ -72,6 +70,7 @@ pub static TARGETS: &[Target] = &[
     packages::CONTENT,
     programs::PROGRAM,
     scripts::VIEW,
+    scripts::ITEM,
     packets::TO_SERVER,
     packets::TO_CLIENT,
     packets::UDP,

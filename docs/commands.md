@@ -33,7 +33,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `list-scripts` | Lists the scripts that a map uses, each with its entities, the view scripts that run on it, the scripts that it doesn't use, and those with mistakes |
 | `list-assets` | Lists the materials, textures, models, sounds and music of a project, [where each comes from and whether anything uses it](#find-unused-and-missing-files). With `--kind model`, it also says how large each model is. |
 | `list-texts` | Lists the texts that players read, with their [translations](translations.md#find-what-is-missing), and which are missing |
-| `show-guide` | Shows the guide for `--topic maps`, `materials`, `scripts`, `view-scripts`, `menus`, `controls`, `settings`, `translations`, `saves`, `weapons` or `projects`, or all `script-functions` or `view-functions` |
+| `show-guide` | Shows the guide for `--topic maps`, `materials`, `scripts`, `item-scripts`, `view-scripts`, `menus`, `controls`, `settings`, `translations`, `saves` or `projects`, or all `script-functions`, `item-functions` or `view-functions` |
 | `compile-map` | Builds a map with its light, says what is in it and how long that took, and lists what does not work in it, such as [models](maps.md#models) whose file is missing. `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
 | `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each and [what happened](#what-happened-in-a-game). `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. `screenshot` has the same input. |
 | `play-map` | Opens a window where a person [tries out a map](editor.md#try-out-the-map), also with `--start`. [Several people can play](#several-players), also with a bad connection. It is only on the command line, not for agents that connect, who have `run-game`. |
@@ -142,7 +142,7 @@ Each step chooses things in one way:
 
 These work as the commands for [maps](#change-a-map) do, with revisions and with the same kept versions.
 
-- They reach `isotope.toml`, `settings.toml`, the `.toml` files directly in `menus`, `controls`, `texts`, `weapons` and `materials`, and the files directly in `scripts` and `view-scripts`. They change nothing else, and no links.
+- They reach `isotope.toml`, `settings.toml`, the `.toml` files directly in `menus`, `controls`, `texts` and `materials`, and the files directly in `scripts`, `item-scripts` and `view-scripts`. They change nothing else, and no links.
 - `read-file` also shows the files of packages, and names the `package`. They can't be changed. To replace a script of a package, make one in the project that defines the same type. For other files, make one with the same name.
 - `write-file` makes a new file without a `revision`. With one, it replaces all lines of that version.
 - What the game could not read is refused, with the line and what belongs there. Scripts run once in their sandbox for this. Of `texts`, only the TOML format is checked so far.
@@ -179,7 +179,7 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - `--kind` is `material`, `texture`, `model`, `sound` or `music`, and `--contains` a part of the name, in upper or lower case. Without them, it lists everything directly in those folders, of the project and its packages, and the engine's own textures. Models can also be in folders inside of `models`, such as `furniture/chair`.
 - With `--kind model`, each model also has `min` and `max`, the corners of the box around it in metres, seen from its origin, and its number of `triangles`. All of them are read for that, so the first time can take a while. A [map places one](maps.md#models) with a line such as `model furniture/chair at 1 2 0`.
 - `file` and `package` say where each comes from. Without a `package`, the file is the project's own, and without a `file`, it is part of the engine.
-- `used` is false if no map, group, material, model, weapon or script names it, and the game doesn't use it by itself either. A script can put a name together from parts, which is not noticed, so look into the scripts before you delete a file. A word in a script or an entity that is also the name of a file counts as a use.
+- `used` is false if no map, group, material, model or script names it, and the game doesn't use it by itself either. A script can put a name together from parts, which is not noticed, so look into the scripts before you delete a file. A word in a script or an entity that is also the name of a file counts as a use.
 - `missing` lists files that are named but not there, with the file and the line that names them first. Names in scripts are not checked.
 - `mistakes` lists files that can't be read. What only they use counts as not used.
 - It shows at most 1000. `count` says how many there are, and `--skip 1000` shows those after them. A folder with more than 10,000 files is an error.
@@ -220,7 +220,7 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 | `failed` | A script failed, or took too long. `message` has the reason with the file and the line. |
 
 - These are the first 100 events, and `event_count` says how many there were. An entity that is started again and again counts once until that stops for a quarter of a second.
-- `warnings` lists scripts, weapons and other files that the game left out because of a mistake.
+- `warnings` lists scripts and other files that the game left out because of a mistake.
 - View scripts don't run. `screenshot` shows what they draw.
 
 ## Pictures of a game that plays
@@ -239,9 +239,9 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 
 - `--output` is the picture after all moves. `--also` adds up to 8 others from the same game, and `after` says how many moves come before each one. 0 is the moment when the player has appeared.
 - A move with `"use": true` presses the use key. `facing` and `pitch` aim at what to use.
-- A move with `"fire": true` holds the left mouse button, which throws what the player carries, or else fires their [weapon](weapons.md). `"reload": true` holds the key to reload it.
-- A move with `"actions": ["flare"]` holds the keys of [actions that the game named itself](controls.md#in-scripts). A move without them releases the keys, so two moves in a row with the same one are one press.
-- Without a `position`, a picture shows what the player sees, also the flashes, shaking and messages of scripts, what view scripts draw, and the ammunition, but not the crosshair and the debug view. From a chosen place, the player is in it too.
+- A move with `"actions": ["throw"]` throws what the player carries, if the game has that action.
+- A move with `"actions": ["flare"]` holds the keys of [actions that the game named itself](controls.md#in-scripts). A move without them releases the keys, so two moves in a row with the same one are one press. This also works for items with [scripts of their own](item-scripts.md), once the player holds one.
+- Without a `position`, a picture shows what the player sees, also the flashes, shaking and messages of scripts, and what view scripts draw, but not the crosshair and the debug view. From a chosen place, the player is in it too.
 - `--camera follow` shows the player with one of the [cameras](projects.md#project-settings) of the game, whichever the project allows, and with the crosshair. Then `facing` and `pitch` are where the player looks.
 - The same command gives the same picture each time.
 - If one picture can't be saved, none is.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Which files the maps, groups, materials, models and weapons of a project name, for
+//! Which files the maps, groups, materials and models of a project name, for
 //! `check-project`, `remove-package` and `list-assets`.
 
 use std::collections::BTreeSet;
@@ -17,7 +17,6 @@ use menus::Needed;
 use project::{GroupPath, MAX_SETTINGS_BYTES, Project, ProjectSettings, SettingsFile, Uses};
 use script_api::MAX_SOURCE_BYTES;
 use settings::{GameSettings, Settings};
-use weapons::{Attack, Weapon};
 
 use crate::groups::read_group;
 use crate::packs::mistake_in;
@@ -89,13 +88,10 @@ pub fn find_uses(project: Project) -> Result<Uses, Error> {
         uses.mistakes.extend(read.err());
     }
     in_player_model(&mut uses, &assets);
-    let (weapons, mistakes) = maps.weapons();
-    uses.mistakes.extend(mistakes);
-    for (name, weapon) in weapons {
-        in_weapon(&mut uses, &format!("weapons/{name}.toml"), &weapon);
-    }
     if let Some(project) = &maps.project {
         let (_, mistakes) = project.read_scripts(MAX_SOURCE_BYTES);
+        uses.mistakes.extend(mistakes);
+        let (_, mistakes) = project.read_item_scripts(MAX_SOURCE_BYTES);
         uses.mistakes.extend(mistakes);
         let (_, mistakes) = project.read_view_scripts(MAX_SOURCE_BYTES);
         uses.mistakes.extend(mistakes);
@@ -143,6 +139,16 @@ pub fn without_texture(project: &Project, uses: &Uses) -> Vec<project::Error> {
 
 fn names_of(controls: &Controls) -> impl Iterator<Item = String> {
     controls.actions().map(|(name, _)| name.to_string())
+}
+
+/// Mistakes in item scripts that show when they are loaded. Apart from [`find_uses`],
+/// because the names in such a script are still found.
+pub fn check_item_scripts(project: &Project) -> Result<Vec<project::Error>, Error> {
+    let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
+    let maps = Maps {
+        project: Some(project.clone()),
+    };
+    Ok(maps.item_scripts(registry.slot(), &[]).1)
 }
 
 /// Also if only upper and lower case differ, which has a warning of its own.
@@ -312,19 +318,6 @@ fn in_player_model(uses: &mut Uses, assets: &Assets) {
     }
 }
 
-fn in_weapon(uses: &mut Uses, file: &str, weapon: &Weapon) {
-    uses.add(file, None, format!("models/{}.glb", weapon.model.name()));
-    let explosion = match &weapon.attack {
-        Attack::Projectile(flight) | Attack::Thrown(flight) => flight.explosion.as_ref(),
-        Attack::Bullets { .. } | Attack::Melee { .. } => None,
-    };
-    let sounds = &weapon.sounds;
-    let sounds = [&sounds.fire, &sounds.empty, &sounds.reload].into_iter();
-    for sound in sounds.chain(explosion.map(|e| &e.sound)).flatten() {
-        uses.add(file, None, format!("sounds/{sound}.wav"));
-    }
-}
-
 /// What maps, groups and scripts say that can be a name.
 pub enum Word<'a> {
     /// The type of an entity in a map.
@@ -373,8 +366,10 @@ pub fn find_words(
         }
     }
     let (scripts, _) = project.read_scripts(MAX_SOURCE_BYTES);
+    let (item_scripts, _) = project.read_item_scripts(MAX_SOURCE_BYTES);
     let (view_scripts, _) = project.read_view_scripts(MAX_SOURCE_BYTES);
-    for (file, source) in scripts.iter().chain(&view_scripts) {
+    let scripts = scripts.iter().chain(&item_scripts).chain(&view_scripts);
+    for (file, source) in scripts {
         for (i, line) in source.lines().enumerate() {
             let parts: Vec<_> = line.split(['"', '\'', '`']).collect();
             // Between two quotes.

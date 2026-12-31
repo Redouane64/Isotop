@@ -5,12 +5,13 @@
 
 use crate::{Shape, Target};
 use game_scripts::{File, register};
+use item_scripts::{Input, ItemScripts};
 use modules::{Module, assemble};
 use script_api::{Error, Function, Functions, Kind, Languages, Limits, Parameter, Problem, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
-use view_scripts::{Action, Ammunition, Form, Known, Pressed, Times, ViewScripts};
+use view_scripts::{Action, Form, HeldItem, Known, Pressed, Times, ViewScripts};
 use world::{
     Body, EntityTypes, MAX_SOUNDS, MapEntity, Player, PlayerId, ScreenPlace, ScreenText, World,
 };
@@ -372,17 +373,18 @@ fn run_in_world(input: &[u8]) -> bool {
 const DISPLAY: &str = r##"local calls , before = 0 , nil
 function draw ( )
 calls += 1
-local magazine , spare , reloading = own_ammunition ( )
-if magazine then
+local charge , ready = own_state ( "charge" ) , own_state ( "ready" )
+if charge then
 draw_box ( "bottom" , 124 , 14 , 0 , 0 , vector.zero , 0.5 )
-draw_box ( "bottom right" , 12 * magazine , spare , -5 , -2 , vector.create ( 217 , 153 , 51 ) )
+draw_box ( "bottom right" , 12 * charge , ready or 1 , -5 , -2 , vector.create ( 217 , 153 , 51 ) )
 end
-if reloading or time ( ) % 1 < 0.5 then draw_text ( "middle" , own_weapon ( ) or "none" , 0 , 60 , 16 ) end
+if time ( ) % 1 < 0.5 then draw_text ( "middle" , own_item ( ) or "none" , 0 , 60 , 16 ) end
+if charge then draw_text ( "bottom left" , `{ own_item ( ) } { charge }` ) end
 local score = shown_text ( "top right" )
 if score then draw_text ( "top" , score , 0 , 40 , 48 , vector.create ( 255 , 220 , 0 ) ) end
 local speed = vector.magnitude ( own_speed ( ) + own_place ( ) )
-if before ~= magazine then play_sound ( "few-left" ) end
-before = magazine
+if before ~= charge then play_sound ( "few-left" ) end
+before = charge
 log ( `{ speed } in { calls }` )
 end
 "##;
@@ -407,7 +409,8 @@ pub const VIEW: Target = Target {
         "draw",
         "draw_text",
         "draw_box",
-        "own_ammunition ( )",
+        "own_item ( )",
+        "own_state ( \"charge\" )",
         "own_place ( )",
         "was_pressed ( \"flare\" )",
         "key_of ( \"flare\" )",
@@ -437,11 +440,9 @@ fn run_beside_the_picture(input: &[u8]) -> bool {
         own: Some(Pressed::default()),
     };
     let known = Known {
-        weapon: Some("pistol".into()),
-        ammunition: Some(Ammunition {
-            magazine: 7,
-            spare: 21,
-            is_reloading: false,
+        item: Some(HeldItem {
+            name: "torch".into(),
+            values: vec![("charge".into(), 7.0), ("ready".into(), 21.0)],
         }),
         texts: vec![(ScreenPlace::TopRight, ScreenText::new("3 : 2").unwrap())],
         actions: [("flare".into(), flare)].into(),
@@ -462,4 +463,122 @@ fn run_beside_the_picture(input: &[u8]) -> bool {
         }
     }
     errors.is_empty()
+}
+
+const HELD_ITEM: &str = r##"state ( "charge" , 60 )
+state ( "ready" , 0 )
+function step ( now )
+if pressed ( "light" ) and now >= get ( "ready" ) then
+set ( "ready" , now + 2 )
+set ( "charge" , get ( "charge" ) - 1.5 )
+play_sound ( "click" , 5 )
+play_sound ( "hum" )
+act ( "raise" )
+kick ( 2 , -1 , 0.15 )
+tell ( "light" , get ( "charge" ) , nil , true , "on" , vector.one )
+end
+if held ( "zoom" ) then tilt ( -25 , 10 ) else tilt ( 0 , 0 ) act ( ) end
+end
+"##;
+
+pub const ITEM: Target = Target {
+    name: "item-script",
+    readers: &[],
+    shape: Shape::Text(&[
+        "nil",
+        "1e308",
+        "1e39",
+        "-1",
+        "0/0",
+        "\"\"",
+        "\"charge\"",
+        "\"light\"",
+        "while true do",
+        "for i = 1 , 1000 do",
+        "end",
+        "(",
+        ")",
+        "step",
+        "state",
+        "get",
+        "set",
+        "held",
+        "pressed",
+        "play_sound",
+        "act",
+        "kick",
+        "tilt",
+        "tell",
+        "pcall",
+        "{}",
+        "string.rep(\"a\",65)",
+    ]),
+    seeds: || vec![HELD_ITEM.into()],
+    max_len: 64 << 10,
+    max_memory: 32 << 20,
+    max_time: Duration::from_secs(10),
+    run: run_in_a_hand,
+};
+
+/// The same script for each of these items.
+pub fn item_scripts(items: &[&str], source: &str, actions: &[String]) -> ItemScripts {
+    let mut registry = assemble(&[&script_luau::LuauModule]).unwrap();
+    let files = items.iter().map(|item| {
+        let file = file_name().replacen('a', item, 1);
+        (file, source.to_string())
+    });
+    let (scripts, errors) = ItemScripts::new(
+        files.collect(),
+        registry.slot(),
+        actions,
+        Default::default(),
+    );
+    assert!(errors.is_empty(), "{errors:?}");
+    scripts
+}
+
+fn run_in_a_hand(input: &[u8]) -> bool {
+    let mut registry = assemble(&[&script_luau::LuauModule]).unwrap();
+    let source = String::from_utf8_lossy(input).into();
+    let files = vec![(file_name(), source)];
+    let actions = ["light", "zoom"].map(String::from);
+    let (mut scripts, errors) =
+        ItemScripts::new(files, registry.slot(), &actions, Default::default());
+    let Some(mut state) = scripts.start("a", u32::MAX, 0) else {
+        assert_eq!(errors.len(), 1);
+        return false;
+    };
+    for i in 0..8 {
+        scripts.begin(Duration::from_secs(1) * i);
+        let input = Input {
+            tick: i.wrapping_sub(1),
+            held: [0, 1, 3, u16::MAX][i as usize % 4],
+            hands_free: i != 5,
+        };
+        let outcome = scripts.step("a", &mut state, input);
+        assert_eq!(state.tick, input.tick);
+        assert!(state.values.iter().all(|value| value.is_finite()));
+        let is_turn = |turn: item_scripts::Turn| turn.up.abs() <= 90.0 && turn.left.abs() <= 90.0;
+        assert!(is_turn(state.tilt) && outcome.kick.is_none_or(|kick| is_turn(kick.turn)));
+        assert!((outcome.kick).is_none_or(|kick| (0.0..=2.0).contains(&kick.seconds)));
+        if let Some(item_scripts::Act::Begin(name)) = &outcome.act {
+            assert!(world::is_name(name, 32));
+        }
+        assert!(outcome.sounds.len() <= 4 && outcome.messages.len() <= 8);
+        for sound in outcome.sounds {
+            world::Sound::new(&sound.name, glam::Vec3::ZERO, sound.distance).unwrap();
+        }
+        for message in outcome.messages {
+            assert!(world::is_name(&message.name, 32) && message.values.len() <= 8);
+            let is_finite = |value: &Value| match value {
+                Value::Number(number) => number.is_finite(),
+                Value::Vector(vector) => vector.is_finite(),
+                _ => true,
+            };
+            assert!(message.values.iter().all(is_finite));
+            let is_short = |value: &Value| !matches!(value, Value::Text(text) if text.len() > 64);
+            assert!(message.values.iter().all(is_short));
+        }
+    }
+    true
 }

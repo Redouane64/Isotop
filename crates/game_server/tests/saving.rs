@@ -48,14 +48,14 @@ fn host() -> EntityType {
 
 fn launch_from(world: &mut World, player: &Player) {
     let launched = world.launch(Projectile {
-        model: Item::new("grenade").unwrap(),
+        model: Item::new("ball").unwrap(),
         position: player.state.eye(),
         velocity: Vec3::new(2.0, 0.5, 9.0),
         by: Some(player.id),
+        owner: None,
+        after_ticks: None,
         falls: true,
         bounces: true,
-        damage: 1.0,
-        explosion: None,
     });
     launched.unwrap();
 }
@@ -78,6 +78,8 @@ struct Game {
     session: Option<u64>,
     look: Option<[f32; 2]>,
     last: u32,
+    /// Those that the player holds.
+    actions: u16,
 }
 
 impl Game {
@@ -93,8 +95,10 @@ impl Game {
         let network = Network::default();
         let endpoint = network.endpoint();
         let address = endpoint.address();
+        let mut server = Server::new(Box::new(endpoint), physics_classic::BACKEND, config).unwrap();
+        server.set_actions(["throw".to_string()]);
         Self {
-            server: Server::new(Box::new(endpoint), physics_classic::BACKEND, config).unwrap(),
+            server,
             client: network.endpoint(),
             address,
             network,
@@ -102,6 +106,7 @@ impl Game {
             session: None,
             look: None,
             last: 0,
+            actions: 0,
         }
     }
 
@@ -122,7 +127,7 @@ impl Game {
                 commands: vec![Given {
                     command,
                     view,
-                    actions: 0,
+                    actions: self.actions,
                 }],
             };
             self.client.send(self.address, &input.encode()).unwrap();
@@ -222,8 +227,6 @@ const fn look(yaw: f32, pitch: f32) -> Command {
         jump: false,
         duck: false,
         use_key: false,
-        fire: false,
-        reload: false,
     }
 }
 
@@ -232,13 +235,12 @@ const USE: Command = Command {
     ..look(0.0, -0.87)
 };
 
-/// What the player does after the game was saved: turns, ducks, throws the crate, and
-/// jumps off while the lift goes down.
+/// What the player does after the game was saved: turns, ducks, and jumps off
+/// while the lift goes down.
 fn later(step: u32) -> Command {
     Command {
         forward: if step > 250 { 127 } else { 0 },
         duck: (20..60).contains(&step),
-        fire: step == 90,
         jump: step > 260 && step % 40 < 5,
         ..look(0.4 + step as f32 * 0.01, 0.1)
     }
@@ -263,6 +265,8 @@ fn a_game_saved_on_a_lift_goes_on_as_if_nothing_had_happened() {
         let [a, b] = [&original, &copy].map(|game| game.server.save().unwrap());
         assert!(a == b, "they differ after {step} steps");
         for game in [&mut original, &mut copy] {
+            // Throws the crate.
+            game.actions = u16::from(step == 90);
             game.update(Some(later(step)));
         }
         let (a, b) = (original.player(), copy.player());
@@ -408,117 +412,6 @@ fn bytes_from_strangers_do_no_harm() {
     game = Game::new(MAP, types());
     // Only the random numbers of a new game differ.
     assert_eq!(game.server.save().unwrap().len(), new.len());
-}
-
-/// Fires every 6 ticks and reloads in 30.
-const RIFLE: &str = "kind = 'bullets'
-model = 'rifle'
-automatic = true
-seconds_between_shots = 0.1
-magazine = 5
-spare = 20
-reload_seconds = 0.5";
-
-/// Gives the player a weapon once.
-fn armory() -> EntityTypes {
-    let armorer = EntityType::new("armorer", "").logic(|world, _| {
-        if world.steps() == 5 {
-            let id = world.players()[0].id;
-            world.arm(id, Some("rifle"))?;
-        }
-        Ok(())
-    });
-    let mut types = EntityTypes::default();
-    types.register(armorer).unwrap();
-    types
-}
-
-const RANGE: &str = "isotope-map 1
-spawn at 0 0 0
-box min -9 -9 -1 max 9 9 0 texture a
-entity armorer";
-
-fn armed_game() -> Game {
-    let mut game = Game::new(RANGE, armory());
-    let rifle = weapons::Weapon::read(RIFLE.as_bytes(), 60).unwrap();
-    game.server.set_weapons([("rifle".into(), rifle)].into());
-    game
-}
-
-#[test]
-fn a_weapon_goes_on_firing_and_reloading() {
-    let fire = Command {
-        fire: true,
-        ..look(0.0, 0.0)
-    };
-    // Between two shots, during a reload, and when nothing is due.
-    for (ticks, rounds) in [(18, (2, 20)), (50, (0, 20)), (200, (2, 5))] {
-        let mut original = armed_game();
-        original.join();
-        original.run(ticks, fire);
-        let weapon = |game: &Game| game.server.traveler().unwrap().player.unwrap().weapon;
-        let found = weapon(&original).unwrap();
-        assert_eq!((found.magazine, found.spare), rounds, "{found:?}");
-
-        let saved = original.server.save().unwrap();
-        let mut copy = armed_game();
-        copy.server.restore(&saved).unwrap();
-        assert!(copy.server.save().unwrap() == saved);
-        copy.join();
-        original.update(None);
-        // At first, no commands come, as on a bad connection.
-        for step in 0..300 {
-            for game in [&mut original, &mut copy] {
-                game.update((step > 3).then_some(fire));
-            }
-            let [a, b] = [&original, &copy].map(|game| game.server.save().unwrap());
-            assert!(a == b, "they differ after {step} steps");
-        }
-        let id = copy.player().id;
-        assert_eq!(copy.world().held(id).unwrap().name(), "rifle");
-        assert_eq!(weapon(&copy).unwrap().spare, 0);
-    }
-}
-
-#[test]
-fn a_weapon_goes_along_to_another_map_that_knows_it() {
-    let mut old = armed_game();
-    old.join();
-    old.run(50, look(0.0, 0.0));
-    old.run(
-        8,
-        Command {
-            fire: true,
-            ..look(0.0, 0.0)
-        },
-    );
-    let traveler = old.server.traveler().unwrap();
-    let mut game = armed_game();
-    game.server
-        .receive_traveler(traveler.clone(), None)
-        .unwrap();
-    game.join();
-    game.run(2, look(0.0, 0.0));
-    let arrived = game.server.traveler().unwrap().player.unwrap();
-    let weapon = arrived.weapon.unwrap();
-    assert_eq!(
-        (weapon.magazine, weapon.spare, weapon.reloaded),
-        (3, 20, None)
-    );
-    assert_eq!(arrived.held, None);
-
-    // The project has no such weapon any more.
-    for restore in [false, true] {
-        let mut game = Game::new(RANGE, armory());
-        match restore {
-            true => game.server.restore(&old.server.save().unwrap()),
-            false => game.server.receive_traveler(traveler.clone(), None),
-        }
-        .unwrap();
-        game.join();
-        assert_eq!(game.world().weapon(game.player().id), None);
-        assert_eq!(game.world().held(game.player().id), None);
-    }
 }
 
 const CELLAR: &str = "isotope-map 1

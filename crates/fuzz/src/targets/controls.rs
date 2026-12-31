@@ -27,7 +27,7 @@ changeable = false
 const CHANGES: &str = "[Isotope]
 jump = ['E', 'controller east']
 use = []
-fire = ['wheel up']
+duck = ['wheel up']
 ";
 const OTHER_CHANGES: &str = "[a]
 jump = ['G']
@@ -48,7 +48,7 @@ pub const CONTROLS: Target = Target {
         "[Isotope]",
         "jump",
         "'jump'",
-        "'fire'",
+        "'duck'",
         "['Space']",
         "['Escape']",
         "'W'",

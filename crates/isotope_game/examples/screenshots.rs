@@ -105,7 +105,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         transport: Box::new(network.endpoint()),
         server: address,
         companion: None,
-        weapons: Default::default(),
+        item_scripts: Default::default(),
     })?;
     let mut others = Vec::new();
     let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
@@ -178,8 +178,6 @@ const NOTHING: Command = Command {
     jump: false,
     duck: false,
     use_key: false,
-    fire: false,
-    reload: false,
 };
 
 const ACTORS: [Actor; 3] = [

@@ -117,6 +117,8 @@ fn mistakes_are_refused_with_their_reason() {
         ),
         ("[a]\nkeys = ['g']", Some(2), "can't be used"),
         ("[a]\ndoes = 'fly'", Some(2), "unknown variant"),
+        ("[a]\ndoes = 'fire'", Some(2), "unknown variant"),
+        ("[a]\ndoes = 'reload'", Some(2), "unknown variant"),
         ("[a]\nrequest = 'save'", Some(2), "expected `open MENU`"),
         (
             "[a]\nrequest = 'press a'",

@@ -228,7 +228,7 @@ fn listen_through(
                     others.step();
                 }
             })),
-            weapons: Default::default(),
+            item_scripts: Default::default(),
         })
         .unwrap();
     let click = Event::MouseButton {

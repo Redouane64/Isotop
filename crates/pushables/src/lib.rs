@@ -81,6 +81,11 @@ fn pushable() -> EntityType {
         false,
         "Players pick it up with the use key instead of pulling it. It must be at most 0.8 metres in each direction",
     )
+    .property(
+        "throw_action",
+        "throw",
+        "The action of the game that throws it, by its name in the controls. Without that action, players can only set it down",
+    )
     .property("throw", 8.0, "How fast it flies when thrown")
     .unit("m/s", 0.5)
     .range(0.0, None)
@@ -215,8 +220,11 @@ fn carry(world: &mut World, id: EntityId, holder: PlayerId, pressed: bool) -> Re
         let body = player.state.bounds();
         (min + to).cmplt(body.max).all() && (max + to).cmpgt(body.min).all()
     });
-    if (pressed || player.fire) && is_free {
-        let speed = match player.fire {
+    // Not every game has the action.
+    let action = world.action(world.get(id, "throw_action")?).ok();
+    let throws = action.is_some_and(|number| player.actions.held & 1 << number != 0);
+    if (pressed || throws) && is_free {
+        let speed = match throws {
             true => world.get::<f64>(id, "throw")?.clamp(0.0, FASTEST.into()) as f32,
             false => 0.0,
         };

@@ -4,9 +4,10 @@
 //! Things that fly, as the server tells of them. Like other players, they are shown a
 //! moment in the past, so that a bounce is usually known before it is seen.
 
+use crate::burst::SeenBurst;
 use crate::session::Session;
-use game_shared::protocol::{Blast, Flight};
-use game_shared::{TICKS_PER_SECOND, tick_time};
+use game_shared::TICKS_PER_SECOND;
+use game_shared::protocol::Flight;
 use glam::{Mat3, Quat, Vec3};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -19,8 +20,6 @@ const MAX_FLIGHTS: usize = 256;
 /// The server tells of everything once in a second. What it has not told of for this
 /// long, in ticks, is gone.
 const SILENT: u32 = 4 * TICKS_PER_SECOND;
-/// How long an explosion can be seen, in seconds.
-pub const EXPLOSION_SECONDS: f32 = 0.7;
 
 /// Something that flies, at the moment that is shown.
 #[derive(Clone, Debug, PartialEq)]
@@ -33,22 +32,12 @@ pub struct Projectile {
     pub bounces: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Explosion {
-    pub id: ProjectileId,
-    pub place: Vec3,
-    /// How far it does damage, in metres.
-    pub radius: f32,
-    /// How long ago it began, in seconds.
-    pub age: f32,
-}
-
-/// What to draw of all that flies. What bounces tumbles, and the rest points where it
+/// What to draw of all that flies or bursts. What bounces tumbles, and the rest points where it
 /// flies.
 #[derive(Default)]
 pub struct Shown {
     pub(crate) projectiles: Vec<(Projectile, Quat)>,
-    pub(crate) explosions: Vec<Explosion>,
+    pub(crate) bursts: Vec<SeenBurst>,
     last: Option<Duration>,
 }
 
@@ -60,7 +49,7 @@ impl Shown {
     pub fn follow(&mut self, session: &Session, now: Duration) {
         let passed = now.saturating_sub(self.last.replace(now).unwrap_or(now));
         let before = std::mem::take(&mut self.projectiles);
-        self.explosions = session.explosions(now);
+        self.bursts = session.bursts(now);
         let projectiles = session.projectiles(now).into_iter();
         self.projectiles = projectiles
             .map(|projectile| {
@@ -107,8 +96,8 @@ struct Known {
     look: Option<(Item, bool)>,
     /// In the order in which they start.
     paths: Vec<Path>,
-    /// In ticks, with what is seen of it.
-    end: Option<(f64, Option<Blast>)>,
+    /// In ticks.
+    end: Option<f64>,
     /// The last tick at which the server told of it.
     heard: u32,
 }
@@ -139,11 +128,9 @@ impl Flights {
                     known.paths.remove(0);
                 }
             }
-            Flight::End {
-                tick,
-                part,
-                explosion,
-            } => known.end = Some((f64::from(tick) + f64::from(part) / 256.0, explosion)),
+            Flight::End { tick, part } => {
+                known.end = Some(f64::from(tick) + f64::from(part) / 256.0);
+            }
         }
     }
 
@@ -157,7 +144,7 @@ impl Flights {
     pub fn at(&self, time: f64) -> Vec<Projectile> {
         let ticks = time * f64::from(TICKS_PER_SECOND);
         let shown = self.0.iter().filter_map(|(id, known)| {
-            if known.end.is_some_and(|(end, _)| end <= ticks) {
+            if known.end.is_some_and(|end| end <= ticks) {
                 return None;
             }
             let (model, bounces) = known.look.clone()?;
@@ -169,23 +156,6 @@ impl Flights {
                 velocity: path.velocity_at(ticks) * TICKS_PER_SECOND as f32,
                 bounces,
             })
-        });
-        shown.collect()
-    }
-
-    pub fn explosions(&self, time: f64) -> Vec<Explosion> {
-        let shown = self.0.iter().filter_map(|(id, known)| {
-            let (end, blast) = known.end?;
-            let Blast { place, radius } = blast?;
-            let age = (time - end * tick_time(1)) as f32;
-            (0.0..EXPLOSION_SECONDS)
-                .contains(&age)
-                .then_some(Explosion {
-                    id: *id,
-                    place,
-                    radius,
-                    age,
-                })
         });
         shown.collect()
     }
@@ -224,11 +194,7 @@ mod tests {
             };
             flights.hear(0, ProjectileId(number), path);
             if number > 0 {
-                let end = Flight::End {
-                    tick: 1,
-                    part: 0,
-                    explosion: None,
-                };
+                let end = Flight::End { tick: 1, part: 0 };
                 flights.hear(0, ProjectileId(number), end);
             }
         }

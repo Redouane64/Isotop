@@ -6,15 +6,15 @@
 //! program hands it the modules.
 
 mod air;
-mod arms;
+pub mod burst;
 mod cameras;
 mod choices;
 pub mod effects;
-mod fire;
 pub mod flights;
 mod glide;
 pub mod hands;
 pub mod item_file;
+pub mod items;
 mod keys;
 pub mod loading;
 pub mod model;
@@ -44,6 +44,7 @@ use effects::Effects;
 use flights::Shown;
 use glam::{Vec3, vec2};
 use hands::Hands;
+use item_scripts::ItemScripts;
 use keys::Keys;
 use loading::Loading;
 use map_api::Map;
@@ -72,7 +73,6 @@ use ui::{Font, Ui};
 use view::View;
 use view_scripts::ViewScripts;
 use views::DebugView;
-use weapons::Weapon;
 
 pub use keys::{OwnActions, pressed_key};
 pub use sounds::own_sounds;
@@ -140,9 +140,8 @@ pub struct Connection {
     pub transport: Box<dyn Transport>,
     pub server: SocketAddr,
     pub companion: Option<Companion>,
-    /// Those of the project, by name. The player hears their own weapon at once if it is
-    /// among them, and otherwise when the server says so.
-    pub weapons: BTreeMap<String, Weapon>,
+    /// The scripts of the project's items, for this game only. See [`Session::set_item_scripts`].
+    pub item_scripts: ItemScripts,
 }
 
 /// Everything that ends with a game.
@@ -276,7 +275,7 @@ impl Client {
         let load_map: LoadMap = Box::new(move |name| load_map(name));
         let mut session = Session::new(game.transport, game.server, self.physics, load_map)?;
         // What the players look like is known once the scene is there.
-        session.set_weapons(game.weapons);
+        session.set_item_scripts(game.item_scripts);
         self.end_game();
         self.game = Some(Present {
             session,
@@ -629,11 +628,8 @@ impl Client {
             jump: on(Does::Jump),
             duck: on(Does::Duck),
             use_key: on(Does::Use),
-            fire: on(Does::Fire),
-            reload: on(Does::Reload),
         };
-        let aims =
-            command.use_key || command.fire && self.session().is_some_and(|s| s.weapon().is_some());
+        let aims = command.use_key || self.session().is_some_and(Session::uses_item);
         match self.aim().filter(|_| aims) {
             Some(aim) => looking(command, aim.yaw, aim.pitch),
             None => command,
@@ -783,6 +779,14 @@ impl Client {
         let waits = |game: &Present| game.companion.is_some() && game.loading.is_some();
         let stands_still = is_paused || self.game.as_ref().is_some_and(waits);
         let now = self.clock.follow(now, stands_still);
+        if let Some(game) = &mut self.game {
+            // Nobody should do anything before they can see.
+            let held = match game.scene {
+                Some(_) => self.keys.own_names(),
+                None => Vec::new(),
+            };
+            game.session.hold(&held);
+        }
         let command = self.command();
         if let Some(game) = &mut self.game
             && !is_paused
@@ -790,12 +794,6 @@ impl Client {
             if let Some(companion) = &mut game.companion {
                 companion(now);
             }
-            // Nobody should do anything before they can see.
-            let held = match game.scene {
-                Some(_) => self.keys.own_names(),
-                None => Vec::new(),
-            };
-            game.session.hold(&held);
             let last = game.session.last_command();
             game.session.update(now, command)?;
             if game.session.last_command() != last || game.session.is_waiting(now) {
@@ -840,16 +838,8 @@ impl Client {
                     let key = self.chosen.translation.translate(key.name());
                     views::use_hint(&mut self.ui, screen, &key, is_held);
                 }
-                let gun = views::loaded_gun(&game.session);
-                let taken = gun.map_or(0.0, |gun| views::ammunition(&mut self.ui, screen, &gun));
                 let translation = &self.chosen.translation;
-                views::texts(
-                    &mut self.ui,
-                    screen,
-                    game.session.texts(),
-                    translation,
-                    taken,
-                );
+                views::texts(&mut self.ui, screen, game.session.texts(), translation);
                 if game.view_scripts.is_due(now) {
                     let (actions, settings) = (self.keys.take_known(), &self.chosen.settings);
                     if let Some(known) = views::known(&game.session, actions, settings, translation)
@@ -898,10 +888,11 @@ impl Client {
                 scene.load_items(renderer.as_mut(), &self.assets, own)?;
                 scene.load_items(renderer.as_mut(), &self.assets, &figures)?;
                 game.flights.follow(&game.session, now);
-                scene.load_projectiles(renderer.as_mut(), &self.assets, &game.flights)?;
+                scene.load_flights(renderer.as_mut(), &self.assets, &game.flights)?;
                 let item = own_figure.item.as_ref();
-                game.hands
-                    .follow(item, game.session.armed(), self.yaw, self.pitch, now);
+                let (kick, tilt) = game.session.take_item_turns();
+                game.hands.use_item(kick, tilt);
+                game.hands.follow(item, self.yaw, self.pitch, now);
                 let held = scene.held_draws(&game.hands, &own_figure, eye, &placement, &camera);
                 figures.extend(placement.shows_player.then_some(own_figure));
                 let scene = &*scene;

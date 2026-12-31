@@ -13,8 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use texts::{Text, Translation};
 use ui::{Align, Color, Cross, Rect, TextStyle, Ui};
-use view_scripts::{Action, Ammunition, Form, Known, Pressed, Shape};
-use weapons::Gun;
+use view_scripts::{Action, Form, HeldItem, Known, Pressed, Shape};
 use world::{ScreenPlace, ScreenText};
 
 /// How often the numbers change. Faster, nobody could read them.
@@ -94,38 +93,12 @@ pub fn use_hint(ui: &mut Ui, screen: Rect, key: &str, is_held: bool) {
     ui.text(line, key, &style);
 }
 
-/// The weapon that this player holds, if it needs ammunition.
-pub fn loaded_gun(session: &Session) -> Option<Gun> {
-    let (weapon, own) = session.armed()?;
-    weapon.ammunition.as_ref().map(|_| own.gun)
-}
-
-/// Shows what is in the magazine and the spare, darker during a reload. Returns the
-/// height that [`texts`] must leave free for it.
-pub fn ammunition(ui: &mut Ui, screen: Rect, gun: &Gun) -> f32 {
-    let brightness = if gun.reloaded.is_some() { 110 } else { 255 };
-    let style = TextStyle {
-        size: 20.0,
-        color: [brightness, brightness, brightness, 255],
-        ..Default::default()
-    };
-    let text = format!("{} / {}", gun.magazine, gun.spare);
-    let free = screen.shrink(MARGIN);
-    let size = ui.measure(&text, &style, free.size().x);
-    let area = free.place(vec2(1.0, 1.0), size);
-    ui.fill(area.shrink(-PADDING), BACK);
-    ui.text(area, &text, &style);
-    size.y + 2.0 * PADDING + 8.0
-}
-
-/// Shows what stays on the screen, such as a score. The one at the bottom right
-/// leaves this height free below it.
+/// Shows what stays on the screen, such as a score.
 pub fn texts(
     ui: &mut Ui,
     screen: Rect,
     texts: &[(ScreenPlace, ScreenText)],
     translation: &Translation,
-    free_at_bottom_right: f32,
 ) {
     let free = screen.shrink(MARGIN);
     for (place, text) in texts {
@@ -138,10 +111,6 @@ pub fn texts(
         // Leaves room for the texts beside it.
         let widest = (free.size().x / 3.0 - 16.0).max(1.0);
         let size = ui.measure(&text, &style, widest);
-        let mut free = free;
-        if *place == ScreenPlace::BottomRight {
-            free.max.y -= free_at_bottom_right;
-        }
         let area = free.place(corner(*place), size);
         ui.fill(area.shrink(-PADDING), BACK);
         ui.text(area, &text, &style);
@@ -172,11 +141,12 @@ pub fn known(
     Some(Known {
         place: player.position,
         speed: player.velocity,
-        weapon: session.weapon().map(Into::into),
-        ammunition: loaded_gun(session).map(|gun| Ammunition {
-            magazine: gun.magazine,
-            spare: gun.spare,
-            is_reloading: gun.reloaded.is_some(),
+        item: session.held().map(|item| HeldItem {
+            name: item.name().into(),
+            values: session.own_item().map_or_else(Vec::new, |(_, values)| {
+                let values = values.into_iter();
+                values.map(|(name, value)| (name.into(), value)).collect()
+            }),
         }),
         texts: session.texts().to_vec(),
         actions,

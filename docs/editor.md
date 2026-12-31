@@ -483,7 +483,7 @@ It does not show models and sounds yet. [`list-assets`](commands.md#find-unused-
 
 ## Change menus, controls and other files
 
-**View**, **Files** opens a panel with the texts of the project besides its maps: [menus](menus.md), [controls](controls.md), [settings](settings.md), [translations](translations.md), scripts, weapons, materials and `isotope.toml`. Files of [packages](packages.md) are at the end of the list, below the name of each package. You can read and copy them, but not change them. To replace a script of a package, make one that defines the same type. For other files, make one with the same name.
+**View**, **Files** opens a panel with the texts of the project besides its maps: [menus](menus.md), [controls](controls.md), [settings](settings.md), [translations](translations.md), scripts, materials and `isotope.toml`. Files of [packages](packages.md) are at the end of the list, below the name of each package. You can read and copy them, but not change them. To replace a script of a package, make one that defines the same type. For other files, make one with the same name.
 
 At the top, **Scripts of this map** lists the scripts that the open map uses. Below each script are the entities whose type it defines, at most 50. Click one to select it. **View scripts on this map** are those that run there in the game of each player. The list follows every change of the map, the scripts and `isotope.toml`. [`list-scripts`](commands.md) tells agents the same.
 

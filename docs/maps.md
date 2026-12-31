@@ -296,7 +296,7 @@ A player who walks into this button, or [looks at it and presses the use key](#t
 | `lift` | The same, but starts a quarter of a second later, so that everyone sees it start smoothly | yes | yes |
 | `train` | Goes from one `stop` to the next. Activating it starts it, or makes it stay at the next stop. | yes | yes |
 | `stop` | A place for trains | no | no |
-| `breakable` | [Breaks into pieces](#things-that-break) when it is activated, or a [weapon](weapons.md) or an explosion hits it | yes | yes |
+| `breakable` | [Breaks into pieces](#things-that-break) when it is activated, or something [strikes](script-functions.md#strike) it | yes | yes |
 | `pushable` | [A thing to push, pull, carry and throw](#things-to-push-and-carry) | yes | no |
 | `button` | Activates its targets when a player touches it or [uses it](#the-use-key) | yes | no |
 | `trigger` | Activates its targets when a player enters an area that nobody is in | no | no |
@@ -337,7 +337,7 @@ Properties of `train`, `stop` and `breakable`:
 | `target` of a stop | none | Names of what the train activates when it arrives |
 | `target` of a breakable | none | Names of what it activates when it breaks |
 | `touch` of a breakable | `false` | Whether players break it by touching it or stepping on it |
-| `shot` of a breakable | `true` | Whether weapons break it |
+| `struck` of a breakable | `true` | Whether a blow breaks it, which [scripts](script-functions.md#strike) give |
 | `pieces` of a breakable | as its materials say | `wood`, `glass`, `metal` or `stone`: what it breaks into, and how that sounds |
 
 - Activating a door again while it is open makes it wait longer. While it closes, it opens again. While it opens, this changes nothing.
@@ -367,7 +367,7 @@ Properties of `train`, `stop` and `breakable`:
     box min 4 0 0  max 4.4 0.4 0.5  texture metal  entity can
 
 - Players **push** it by walking against it, and **pull** it by holding E while they walk back. Several players push together, up to twice as fast.
-- With `carry true`, E **picks it up** instead. E sets it down again, and the left mouse button **throws** it. Each side must be at most 0.8 metres long, or players can only push it. It can't be let go inside a wall or a player.
+- With `carry true`, E **picks it up** instead. E sets it down again, and the action `throw` of [the controls](controls.md) **throws** it. Without a file of controls, that is the left mouse button. Each side must be at most 0.8 metres long, or players can only push it. It can't be let go inside a wall or a player.
 - It falls, floats, can be stacked, and rides on lifts and trains, which push it out of their way. A door or lift that can't turns around, as with a player.
 - It gets over edges of up to 5 cm and up slopes of less than 45 degrees, but not up steps. It never turns.
 - For walls and other things it is a box, the smallest around all its shapes. So avoid `turn`.
@@ -376,6 +376,7 @@ Properties of `train`, `stop` and `breakable`:
 |---|---|---|
 | `speed` | 2.5 | How fast one player pushes it, in metres per second, up to 20 |
 | `carry` | `false` | Whether players pick it up instead of pulling it |
+| `throw_action` | `throw` | The [action of the game's own](controls.md) that throws it. In a game without this action, players can only set it down |
 | `throw` | 8 | How fast it flies when thrown, in metres per second, up to 30 |
 | `floats` | `true` | Whether it floats in [water](#water) or sinks |
 | `use` | `true` | Whether players see that E does something with it |

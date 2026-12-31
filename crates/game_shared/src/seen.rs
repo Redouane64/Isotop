@@ -13,6 +13,7 @@ use std::collections::VecDeque;
 use std::f32::consts::{PI, TAU};
 
 /// A player at a moment that others know about.
+#[derive(Clone)]
 pub struct Seen {
     /// By the server's clock, in seconds.
     pub time: f64,

@@ -9,12 +9,11 @@ use crate::item_file::ItemPlace;
 use animations::AnimationSet;
 use assets::Playing;
 use camera_api::Axes;
-use game_shared::protocol::OwnGun;
 use glam::{Mat3, Mat4, Vec2, Vec3, vec2};
+use item_scripts::{Kick, Turn};
 use render_api::Camera;
 use std::f32::consts::{PI, TAU};
 use std::time::Duration;
-use weapons::{Attack, Weapon};
 use world::Item;
 
 /// How long it takes to put something away, and to take something, in seconds.
@@ -29,18 +28,8 @@ const MAX_BEHIND: f32 = 0.09;
 /// How far it swings to the sides and up while walking, in radians.
 const SWING: Vec2 = Vec2::new(0.016, 0.008);
 
-/// How far a shot turns a gun up, in radians, and when that is the most, in seconds.
-const KICK: f32 = 0.07;
-const KICK_SECONDS: f32 = 0.05;
-/// How far a blow goes to the left and down, in radians, and how long it takes.
-const BLOW: Vec2 = Vec2::new(0.5, -0.2);
-const BLOW_SECONDS: f32 = 0.35;
-/// How long the hand is away after it has thrown something, in seconds.
-const THROW_SECONDS: f32 = 0.5;
-/// How far down a gun is while it reloads, in radians, and how long it takes to get
-/// there, in seconds.
-const RELOAD: f32 = 0.35;
-const RELOAD_SECONDS: f32 = 0.2;
+/// The share of the time of a script's kick after which it is the furthest.
+const KICK_PEAK: f32 = 0.2;
 
 /// How much space there always is around the eyes of a player, who is wider than this
 /// and higher, also while ducking. In metres along the axes of the world.
@@ -55,25 +44,34 @@ pub struct Hands {
     raised: f32,
     /// How far the camera has turned to the left and up without it, in radians.
     behind: Vec2,
-    gun: Option<OwnGun>,
-    fired: Option<Fired>,
-    /// From 0 to 1, as far down as during a reload.
-    reloads: f32,
+    kicked: Option<Kicked>,
+    /// How the script of the item wants it turned, and how far it is there, to the left and
+    /// up, in radians.
+    wanted: Vec2,
+    tilt: Vec2,
     last: Option<Last>,
 }
 
-/// The last use of a weapon.
-struct Fired {
-    how: How,
-    /// Seconds since then.
+/// The last kick of a script. All turns are to the left and up, in radians.
+struct Kicked {
+    /// Where the one before it was when this one began.
+    from: Vec2,
+    to: Vec2,
+    /// How long it takes until the item is back.
+    seconds: f32,
     ago: f32,
 }
 
-#[derive(Clone, Copy)]
-enum How {
-    Kick,
-    Blow,
-    Throw,
+impl Kicked {
+    fn turn(&self) -> Vec2 {
+        let share = self.ago / self.seconds;
+        if share < KICK_PEAK {
+            return self.from.lerp(self.to, smooth(share / KICK_PEAK));
+        }
+        // Also without any time, for which the share is no number.
+        let left = (1.0 - share).max(0.0) / (1.0 - KICK_PEAK);
+        self.to * smooth(left)
+    }
 }
 
 struct Last {
@@ -83,16 +81,22 @@ struct Last {
 }
 
 impl Hands {
+    /// What the script of the item wants. Call it before [`Self::follow`].
+    pub fn use_item(&mut self, kick: Option<Kick>, tilt: Turn) {
+        self.wanted = radians(tilt);
+        if let Some(Kick { turn, seconds }) = kick {
+            self.kicked = Some(Kicked {
+                from: self.kicked.as_ref().map_or(Vec2::ZERO, Kicked::turn),
+                to: radians(turn),
+                seconds,
+                ago: 0.0,
+            });
+        }
+    }
+
     /// Call it for every picture, or at least that often. `item` is what the player
-    /// holds, who looks there, and `armed` is their weapon.
-    pub fn follow(
-        &mut self,
-        item: Option<&Item>,
-        armed: Option<(&Weapon, &OwnGun)>,
-        yaw: f32,
-        pitch: f32,
-        now: Duration,
-    ) {
+    /// holds, who looks there.
+    pub fn follow(&mut self, item: Option<&Item>, yaw: f32, pitch: f32, now: Duration) {
         let new = Last {
             at: now,
             yaw,
@@ -102,7 +106,6 @@ impl Hands {
         let Some(last) = last else { return };
         let seconds = now.saturating_sub(last.at).as_secs_f32();
         self.raise(item, seconds / RAISE_SECONDS);
-        self.use_weapon(armed, seconds);
 
         let turned = (yaw - last.yaw + PI).rem_euclid(TAU) - PI;
         let turned = vec2(turned, pitch - last.pitch);
@@ -115,65 +118,10 @@ impl Hands {
             1.0
         };
         self.behind = self.behind * left + turned * share;
-    }
-
-    fn use_weapon(&mut self, armed: Option<(&Weapon, &OwnGun)>, seconds: f32) {
-        if let Some(fired) = &mut self.fired {
-            fired.ago += seconds;
+        self.tilt = self.wanted.lerp(self.tilt, left);
+        if let Some(kicked) = &mut self.kicked {
+            kicked.ago += seconds;
         }
-        let reloads = armed.is_some_and(|(_, own)| own.gun.reloaded.is_some());
-        let by = seconds / RELOAD_SECONDS;
-        self.reloads = (self.reloads + if reloads { by } else { -by }).clamp(0.0, 1.0);
-        let Some((weapon, own)) = armed else {
-            self.gun = None;
-            return;
-        };
-        let Some(before) = self.gun.filter(|gun| gun.arming == own.arming) else {
-            self.gun = Some(*own);
-            self.fired = None;
-            return;
-        };
-        // The server can move the same shot by a few ticks.
-        let later = own.gun.ready.wrapping_sub(before.gun.ready) as i32;
-        let is_new = later > weapon.ticks_between_shots as i32 / 2;
-        // Without ammunition it only clicks.
-        let had_some = weapon.ammunition.is_none() || before.gun.magazine > 0;
-        if is_new && had_some {
-            let how = match weapon.attack {
-                Attack::Bullets { .. } | Attack::Projectile(_) => How::Kick,
-                Attack::Melee { .. } => How::Blow,
-                Attack::Thrown(_) => How::Throw,
-            };
-            self.fired = Some(Fired { how, ago: 0.0 });
-        }
-        let ready = if is_new {
-            own.gun.ready
-        } else {
-            before.gun.ready
-        };
-        self.gun = Some(*own);
-        if let Some(own) = &mut self.gun {
-            own.gun.ready = ready;
-        }
-    }
-
-    /// How far using the weapon turns it, to the left and up, in radians.
-    fn used(&self) -> Vec2 {
-        let reload = -Vec2::Y * RELOAD * smooth(self.reloads);
-        let Some(Fired { how, ago }) = self.fired else {
-            return reload;
-        };
-        // From 0 to 1 and back to 0 in this time.
-        let there_and_back = |seconds: f32| (PI * (ago / seconds).min(1.0)).sin();
-        reload
-            + match how {
-                How::Kick => {
-                    let share = ago / KICK_SECONDS;
-                    Vec2::Y * KICK * share * (1.0 - share).exp()
-                }
-                How::Blow => BLOW * there_and_back(BLOW_SECONDS),
-                How::Throw => -Vec2::Y * LOWERED * there_and_back(THROW_SECONDS),
-            }
     }
 
     fn raise(&mut self, item: Option<&Item>, mut by: f32) {
@@ -216,7 +164,8 @@ impl Hands {
             swing = swing.lerp(steps, *share);
         }
         let late = self.behind.map(|a| (a / MAX_BEHIND).tanh() * MAX_BEHIND);
-        swing + self.used() - late - Vec2::Y * LOWERED * (1.0 - smooth(self.raised))
+        let kick = self.kicked.as_ref().map_or(Vec2::ZERO, Kicked::turn);
+        swing + kick + self.tilt - late - Vec2::Y * LOWERED * (1.0 - smooth(self.raised))
     }
 
     /// Where the model is in the world. `bounds` are the corners of the box around it.
@@ -249,6 +198,11 @@ impl Hands {
     }
 }
 
+/// To the left and up.
+fn radians(turn: Turn) -> Vec2 {
+    vec2(turn.left, turn.up).map(f32::to_radians)
+}
+
 /// From 0 to 1, slowly at both ends.
 fn smooth(share: f32) -> f32 {
     share * share * (3.0 - 2.0 * share)
@@ -259,7 +213,6 @@ mod tests {
     use super::*;
     use crate::scene;
     use assets::Clip;
-    use weapons::Gun;
 
     fn item(name: &str) -> Item {
         Item::new(name).unwrap()
@@ -268,7 +221,7 @@ mod tests {
     /// Someone who turns, takes a wrench after 100 ms and a saw 1 s later.
     fn play(pictures: u32) -> Hands {
         let mut hands = Hands::default();
-        hands.follow(None, None, 6.0, 0.0, Duration::ZERO);
+        hands.follow(None, 6.0, 0.0, Duration::ZERO);
         for i in 1..=pictures {
             let share = i as f32 / pictures as f32;
             let now = Duration::from_secs_f32(1.35 * share);
@@ -278,7 +231,7 @@ mod tests {
                 _ => Some(item("saw")),
             };
             let yaw = (6.0 + share).rem_euclid(TAU);
-            hands.follow(taken.as_ref(), None, yaw, share * -0.5, now);
+            hands.follow(taken.as_ref(), yaw, share * -0.5, now);
         }
         hands
     }
@@ -312,7 +265,7 @@ mod tests {
             let mut heights = Vec::new();
             for _ in 0..50 {
                 now += Duration::from_millis(20);
-                hands.follow(item, None, 0.0, 0.0, now);
+                hands.follow(item, 0.0, 0.0, now);
                 heights.push(hands.turn(&[], &AnimationSet::default()).y);
                 let shown = hands.item().map(|item| item.name().to_owned());
                 if seen.last() != Some(&shown) {
@@ -342,7 +295,7 @@ mod tests {
         let wrench = item("wrench");
         let mut turn = |yaw, pitch, milliseconds| {
             let now = Duration::from_millis(milliseconds);
-            hands.follow(Some(&wrench), None, yaw, pitch, now);
+            hands.follow(Some(&wrench), yaw, pitch, now);
             hands.turn(&[], &AnimationSet::default())
         };
         assert_eq!(turn(0.1, 0.0, 0), Vec2::ZERO);
@@ -355,50 +308,109 @@ mod tests {
     }
 
     #[test]
-    fn it_moves_with_each_shot_and_each_reload() {
-        let turns_of = |file: &str, ticks: u32, fire: fn(u32) -> bool| {
-            let weapon = Weapon::read(file.as_bytes(), 60).unwrap();
-            let mut own = OwnGun {
-                gun: Gun::new(&weapon, 0),
-                tick: 0,
-                player: 0,
-                arming: 1,
-                threw: false,
+    fn it_moves_with_each_kick_and_stays_tilted_until_told_otherwise() {
+        let mut hands = Hands {
+            item: Some(item("wrench")),
+            raised: 1.0,
+            ..Hands::default()
+        };
+        let still = Turn::default();
+        let down = Turn {
+            up: -20.0,
+            left: 5.0,
+        };
+        let kick = Kick {
+            turn: Turn {
+                up: 4.0,
+                left: 10.0,
+            },
+            seconds: 0.25,
+        };
+        let mut turns = Vec::new();
+        for tick in 0..240 {
+            let kick = [10, 60, 130].contains(&tick).then_some(kick);
+            let tilt = match tick {
+                120..180 => down,
+                _ => still,
             };
+            hands.use_item(kick, tilt);
+            let now = Duration::from_secs(1) * tick / 60;
+            hands.follow(Some(&item("wrench")), 0.0, 0.0, now);
+            turns.push(hands.turn(&[], &AnimationSet::default()));
+        }
+        // Nothing happens by itself, and each kick is over before the next one.
+        assert!(turns[..10].iter().all(|turn| *turn == Vec2::ZERO));
+        for kicked in [10, 60] {
+            let highest = turns[kicked..kicked + 15].iter().map(|turn| turn.y);
+            let highest = highest.fold(0.0, f32::max).to_degrees();
+            assert!((3.5..=4.0).contains(&highest), "{highest}");
+            near(turns[kicked + 20], Vec2::ZERO, 1e-3);
+        }
+        // A kick during a tilt adds to it, and leaves it as it was.
+        assert!(turns[133].x > radians(down).x);
+        near(turns[179], radians(down), 1e-2);
+        near(turns[239], Vec2::ZERO, 1e-2);
+    }
+
+    #[test]
+    fn a_script_turns_it_the_same_with_any_number_of_pictures() {
+        /// A kick at the start and a tilt, after so many pictures in this many seconds.
+        fn turn(pictures: u32, seconds: f32) -> Vec2 {
             let mut hands = Hands {
-                item: Some(item("gun")),
                 raised: 1.0,
                 ..Hands::default()
             };
-            let mut turns = Vec::new();
-            for tick in 0..ticks {
-                // A new weapon does nothing by itself.
-                own.gun.step(&weapon, tick, tick > 5 && fire(tick), false);
-                let now = Duration::from_secs(1) * tick / 60;
-                hands.follow(Some(&item("gun")), Some((&weapon, &own)), 0.0, 0.0, now);
-                let turn = hands.turn(&[], &AnimationSet::default());
-                assert!(tick > 5 || turn == Vec2::ZERO);
-                turns.push(turn);
+            hands.follow(None, 0.0, 0.0, Duration::ZERO);
+            for i in 1..=pictures {
+                let kick = Kick {
+                    turn: Turn {
+                        up: 0.0,
+                        left: 10.0,
+                    },
+                    seconds: 0.5,
+                };
+                let tilt = Turn {
+                    up: -20.0,
+                    left: 0.0,
+                };
+                hands.use_item((i == 1).then_some(kick), tilt);
+                let now = Duration::from_secs_f32(seconds * i as f32 / pictures as f32);
+                hands.follow(None, 0.0, 0.0, now);
             }
-            turns
+            hands.raised = 1.0;
+            let turn = hands.turn(&[], &AnimationSet::default());
+            turn.map(f32::to_degrees)
+        }
+        for seconds in [0.05, 0.1, 0.3, 0.5, 2.0] {
+            near(turn(1, seconds), turn(100, seconds), 1e-2);
+        }
+        // To the left the most after a tenth of a second, and then back.
+        assert!((turn(9, 0.1).x - 10.0).abs() < 1e-3);
+        assert!((1.0..9.0).contains(&turn(9, 0.05).x) && (1.0..9.0).contains(&turn(9, 0.3).x));
+        near(turn(9, 1.0), vec2(0.0, -20.0), 1e-3);
+        // The tilt has nearly arrived after a quarter of a second.
+        assert!((-20.0..-18.0).contains(&turn(9, 0.25).y));
+    }
+
+    #[test]
+    fn a_new_kick_goes_on_from_the_last_one() {
+        let mut hands = Hands {
+            raised: 1.0,
+            ..Hands::default()
         };
-        let gun = "kind = \"bullets\"\nmodel = \"gun\"\nmagazine = 1\n";
-        let once = turns_of(gun, 100, |tick| tick == 10);
-        let highest = once.iter().map(|turn| turn.y).fold(0.0, f32::max);
-        assert!((0.05..=KICK).contains(&highest), "{highest}");
-        near(once[99], Vec2::ZERO, 1e-3);
-        // The second press only clicks.
-        let empty = turns_of(gun, 100, |tick| tick == 10 || tick == 60);
-        assert_eq!(empty, once);
-        // With another magazine, it reloads.
-        let more = format!("{gun}spare = 1");
-        let reloads = turns_of(&more, 200, |tick| tick == 10 || tick == 60);
-        assert!((reloads[100].y + RELOAD).abs() < 1e-3);
-        near(reloads[199], Vec2::ZERO, 1e-3);
-        let crowbar = "kind = \"melee\"\nmodel = \"gun\"";
-        let blow = turns_of(crowbar, 100, |tick| tick == 10);
-        assert!(blow.iter().any(|turn| turn.distance(BLOW) < 0.05));
-        near(blow[99], Vec2::ZERO, 1e-3);
+        let mut kick = |up, seconds, at| {
+            let turn = Turn { up, left: 0.0 };
+            hands.use_item(Some(Kick { turn, seconds }), Turn::default());
+            hands.follow(None, 0.0, 0.0, Duration::from_millis(at));
+            hands.kicked.as_ref().unwrap().turn().y.to_degrees()
+        };
+        kick(10.0, 0.5, 0);
+        assert!((kick(10.0, 0.5, 100) - 10.0).abs() < 1e-3);
+        let next = kick(5.0, 0.5, 101);
+        assert!((9.9..10.0).contains(&next), "{next}");
+        // One that takes no time is over at once.
+        assert_eq!(kick(90.0, 0.0, 102), 0.0);
+        assert_eq!(kick(90.0, 0.0, 102), 0.0);
     }
 
     #[test]

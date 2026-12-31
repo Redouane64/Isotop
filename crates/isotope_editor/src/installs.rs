@@ -4,7 +4,7 @@
 //! Commands that put packages into a project and take them out.
 
 use crate::command_line::wrong;
-use crate::names::{Word, find_uses, find_words};
+use crate::names::{MAX_FILES, Word, find_uses, find_words};
 use crate::packs::{Needed, needs, problems, script_endings};
 use assets::{Folder, Name, Source};
 use commands::{Command, Context, Error};
@@ -152,9 +152,9 @@ fn misfit(project: Project) -> Result<Option<project::Error>, Error> {
     let maps = Maps {
         project: Some(project),
     };
+    problems.extend(maps.item_scripts(registry.slot(), &[]).1);
     problems.extend(view_scripts::load(&maps, None, registry.slot()).1);
     problems.extend(maps.entity_types(&mut registry).1);
-    problems.extend(maps.weapons().1);
     let mut problems = problems.into_iter();
     Ok(problems.find(|problem| is_from_package(&problem.file)))
 }
@@ -257,10 +257,13 @@ fn users(project: Project, rest: Option<Project>, name: &FolderName) -> Result<V
         types = entity_types(Some(project.clone()))?;
         types.retain(|name| !left.contains(name));
     }
+    // An error here is among the mistakes below.
+    let files = project.files_in("item-scripts", MAX_FILES);
     let own = Own {
         project: &project,
         name,
         types,
+        item_scripts: files.unwrap_or_default().into_keys().collect(),
     };
     let mut users = Vec::new();
     let mut add = |file: &str, line, uses| {
@@ -312,6 +315,8 @@ struct Own<'a> {
     project: &'a Project,
     name: &'a FolderName,
     types: BTreeSet<String>,
+    /// Those of the whole project.
+    item_scripts: Vec<String>,
 }
 
 impl Own<'_> {
@@ -340,10 +345,15 @@ impl Own<'_> {
             ("music", "ogg"),
             ("sounds", "wav"),
             ("textures", "png"),
-            ("weapons", "toml"),
         ];
         let files = files.map(|(folder, ending)| format!("{folder}/{word}.{ending}"));
         found.extend(files.into_iter().filter(|file| self.has(file)));
+        // Their endings depend on the language.
+        let scripts = self.item_scripts.iter().filter(|file| {
+            let name = file.split('/').next_back().unwrap_or_default();
+            name.rsplit_once('.').is_some_and(|(item, _)| item == word) && self.has(file)
+        });
+        found.extend(scripts.cloned());
         found
     }
 }

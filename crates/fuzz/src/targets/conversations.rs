@@ -8,20 +8,20 @@
 //! hostile side writes in what it was sent, as an attacker would.
 
 use super::packets::{command, given, to_client, to_server};
+use super::scripts::item_scripts;
 use crate::mutate::{Frame, frame, frames};
 use crate::{Shape, Target};
 use game_client::session::Session;
 use game_server::{Config, Server};
+use game_shared::TICK_SECONDS;
 use game_shared::protocol::*;
-use game_shared::{TICK_SECONDS, TICKS_PER_SECOND};
 use map_api::Map;
 use net_api::{MAX_PACKET, Transport};
 use net_memory::{Endpoint, Network};
 use std::net::SocketAddr;
 use std::sync::LazyLock;
 use std::time::Duration;
-use weapons::Weapon;
-use world::{EntityType, EntityTypes};
+use world::{Burst, EntityType, EntityTypes, Item, Projectile};
 
 const HOSTILE_CLIENTS: u8 = 3;
 /// A frame of this kind lets time pass. The others hold a packet, from the
@@ -35,26 +35,54 @@ const SECOND: usize = 13;
 
 static MAP: LazyLock<Map> = LazyLock::new(|| {
     let machines = content::map("machines").unwrap();
-    map_text::parse(&[machines, b"\nentity armer\n"].concat()).unwrap()
+    map_text::parse(&[machines, b"\nentity giver\n"].concat()).unwrap()
 });
 
-/// One of each kind, for as many players.
-const WEAPONS: [&str; 4] = [
-    "kind = \"bullets\"\nmodel = \"a\"\npellets = 9\nspread = 20\nspare = 90\nsounds.fire = \"a\"",
-    "kind = \"melee\"\nmodel = \"a\"\nautomatic = true\nactions.fire = \"a\"",
-    "kind = \"projectile\"\nmodel = \"a\"\ndamage = 9\nautomatic = true\nsounds.empty = \"a\"",
-    "kind = \"thrown\"\nmodel = \"a\"\nbounces = true\nspare = 90\nreload_seconds = 0.1\n\
-     explosion = { after = 0.5, radius = 9, damage = 9 }",
-];
+/// Of the item that everyone holds.
+const ITEM_SCRIPT: &str = "
+state('uses', 0)
+function step(now)
+	if pressed('flare') or held('open-map') then
+		set('uses', get('uses') + 1)
+		tilt(9, now % 90)
+		act('wave')
+		play_sound('click')
+		tell('used', get('uses'))
+	end
+end";
 
-/// Gives everyone a weapon.
-fn armer() -> EntityType {
-    EntityType::new("armer", "").logic(|world, _| {
-        let players: Vec<_> = world.players().iter().map(|player| player.id).collect();
-        for player in players {
-            if world.weapon(player).is_none() {
-                let number = player.to_bits() as usize % WEAPONS.len();
-                world.arm(player, Some(&number.to_string()))?;
+/// Gives everyone the item, and throws a ball whenever someone uses it.
+fn giver() -> EntityType {
+    EntityType::new("giver", "").logic(|world, id| {
+        let players = world.players().to_vec();
+        for player in &players {
+            if world.held(player.id).is_none() {
+                world.hold(player.id, Item::new("a").ok());
+            }
+        }
+        for _ in 0..world.messages_waiting(id)? {
+            world.take_message(id)?;
+            for player in &players {
+                let place = player.state.eye();
+                // Someone can fall out of the map.
+                let _ = world.launch(Projectile {
+                    model: Item::new("ball").unwrap(),
+                    position: place,
+                    velocity: player.direction * 9.0,
+                    by: Some(player.id),
+                    owner: Some(id),
+                    falls: true,
+                    bounces: player.id.to_bits() % 2 == 0,
+                    after_ticks: Some(30),
+                });
+                for found in world.reach_entities(place, 9.0, None) {
+                    world.strike(found.who, found.share, found.way, Some(player.id));
+                }
+            }
+        }
+        while let Some((_, place)) = world.take_flight_end(id)? {
+            if let Ok(burst) = Burst::new(place, 1.0, &[]) {
+                world.burst(burst);
             }
         }
         Ok(())
@@ -124,6 +152,7 @@ impl Client {
                 | ToClient::Items { .. }
                 | ToClient::Music { .. }
                 | ToClient::Flights { .. }
+                | ToClient::Bursts { .. }
                 | ToClient::Bye { .. } => {}
             }
         }
@@ -153,7 +182,7 @@ fn run_server(input: &[u8]) -> bool {
     let address = endpoint.address();
     let mut registry = modules::assemble(&[&mechanisms::MechanismsModule]).unwrap();
     let mut entity_types: EntityTypes = registry.take().unwrap();
-    entity_types.register(armer()).unwrap();
+    entity_types.register(giver()).unwrap();
     let config = Config {
         map: &MAP,
         map_name: "room".into(),
@@ -162,11 +191,9 @@ fn run_server(input: &[u8]) -> bool {
         entity_types,
     };
     let mut server = Server::new(Box::new(endpoint), physics_classic::BACKEND, config).unwrap();
-    let weapons = WEAPONS.iter().enumerate().map(|(number, text)| {
-        let weapon = Weapon::read(text.as_bytes(), TICKS_PER_SECOND).unwrap();
-        (number.to_string(), weapon)
-    });
-    server.set_weapons(weapons.collect());
+    let actions = ["flare", "open-map"].map(String::from);
+    server.set_item_scripts(item_scripts(&["a"], ITEM_SCRIPT, &actions));
+    server.set_actions(actions);
     let mut now = Duration::ZERO;
     let mut fair = Client::new(&network);
     for message in &to_server()[..2] {
@@ -236,9 +263,8 @@ fn run_client(input: &[u8]) -> bool {
         }),
     )
     .unwrap();
-    let pistol = b"kind = \"bullets\"\nmodel = \"pistol\"\nautomatic = true\nsounds.fire = \"a\"";
-    let pistol = Weapon::read(pistol, TICKS_PER_SECOND).unwrap();
-    session.set_weapons([("pistol".into(), pistol)].into());
+    let actions = ["flare", "open-map"].map(String::from);
+    session.set_item_scripts(item_scripts(&["torch"], ITEM_SCRIPT, &actions));
     let mut now = Duration::ZERO;
     let mut nonce = [0; 8];
     if session.update(now, command()).is_err() {

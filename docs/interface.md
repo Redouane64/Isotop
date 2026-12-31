@@ -7,7 +7,7 @@ Nothing is kept between frames: the game says in every frame what is on the scre
     let screen = ui.begin([1920, 1080], window.scale());
     let panel = screen.place(vec2(0.0, 1.0), vec2(200.0, 40.0));  // bottom left
     ui.fill(panel, [0, 0, 0, 160]);
-    ui.text(panel.shrink(8.0), "Health 100", &TextStyle::default());
+    ui.text(panel.shrink(8.0), "Score 100", &TextStyle::default());
     let overlay = ui.finish(renderer)?;                           // goes into the Frame
 
 ## Buttons and text fields
@@ -80,17 +80,13 @@ The engine's fonts are part of the program, 197 KB in all, so nothing has to be 
 
 Four white lines with a dark edge show the middle of the screen while a map is open. It is what the player looks at, for example to use a button. `views::crosshair` in `crates/game_client` draws it with `ui.cross`, which keeps it exactly in the middle at any size and scale. A game can [hide it](projects.md#choices-for-all-maps-or-one).
 
-## Ammunition
-
-`views::ammunition` in `crates/game_client` draws [what is left in the weapon](weapons.md#ammunition-on-the-screen) at the bottom right. It returns the height that it needs, and `views::texts` leaves that free.
-
 ## Effects
 
 Scripts can [flash and shake the view and write messages](scripts.md#players). `Effects` in `crates/game_client` draws them: flashes below the crosshair, and messages above them, in the upper middle.
 
 ## Displays of a game
 
-[View scripts](view-scripts.md) of a project draw texts and boxes. `views::shapes` in `crates/game_client` shows them, below the messages and above everything else.
+[View scripts](view-scripts.md) of a project draw texts and boxes. `views::shapes` in `crates/game_client` shows them, below the messages and above everything else. That is how a game shows a score, a battery or [the shots that are left](weapons.md#the-parts). The engine has no such displays of its own.
 
 ## Debug view
 

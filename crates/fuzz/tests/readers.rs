@@ -273,10 +273,6 @@ const NOT_READERS: &[(&str, &str)] = &[
         "isotope_editor::files::write_file",
         "leaves the text to the reader that the game has for it",
     ),
-    (
-        "content::maps::weapon",
-        "leaves the file to weapons::Weapon::read",
-    ),
     ("project::history::Kept::read", "copies files as they are"),
     (
         "project::history::Workspace::replace",
@@ -553,7 +549,7 @@ const NOT_READERS: &[(&str, &str)] = &[
     ("project::settings::line_at", "counts lines"),
     (
         "project::Project::read_folder",
-        "leaves the files to game_scripts::register and weapons::Weapon::read",
+        "leaves the files to game_scripts::register",
     ),
     (
         "assets::source::Sources::real_name",

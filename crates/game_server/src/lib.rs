@@ -4,37 +4,41 @@
 //! The server decides everything. Clients only say which keys they press.
 
 mod abuse;
-mod arms;
+mod bursts;
 mod effects;
 mod flights;
+mod items;
 mod movers;
 mod saving;
+mod sight;
 mod sounds;
 mod told;
 
 use abuse::{Dropped, Wave};
 use animations::{Act, Acts, AnimationSet};
-use arms::{Armed, Arms};
 use assets::Live;
+use bursts::Bursts;
 use effects::Effects;
 use flights::Flights;
 use game_shared::gait::{Footing, Gait};
 use game_shared::protocol::*;
-use game_shared::seen::{Seen, between};
+use game_shared::seen::Seen;
 use game_shared::{
     Figure, MAX_REWIND, TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, USE_REACH, tick_time,
 };
-use glam::{Mat4, Vec3};
+use glam::Vec3;
 use hitboxes::{Body as PlayerBody, Hit};
+use item_scripts::{ItemScripts, ItemState};
 use map_api::Map;
 use movers::Movers;
 use net_api::limit::{Allowance, Limit, Rate, owner};
 use net_api::{MAX_PACKET, Transport};
 use physics_api::{Bounds, Command, PlayerState};
 use saving::Newcomer;
+use sight::{Target, figure, targets, trace_targets};
 use siphasher::sip::SipHasher24;
 use sounds::Sounds;
-use std::cell::{OnceCell, RefCell};
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::f32::consts::FRAC_PI_2;
 use std::fmt;
@@ -49,7 +53,7 @@ use world::{
     PlayerId, ScreenPlace, ScreenText, SharedPhysics, Track, World,
 };
 
-pub use arms::Luggage;
+pub use items::ItemLuggage;
 pub use saving::{SaveError, Traveler, Traveling};
 
 /// A client that stays silent for this long is gone.
@@ -77,7 +81,7 @@ const CREDIT_PER_TICK: u32 = 102;
 const COMMAND_COST: u32 = 100;
 const MAX_CREDIT: u32 = 8 * COMMAND_COST;
 /// Snapshots after which to forget where a player was. One more than the time that a
-/// shot can go back, because both ends count.
+/// look can go back, because both ends count.
 const REMEMBERED: usize =
     (MAX_REWIND * TICKS_PER_SECOND as f64) as usize / TICKS_PER_SNAPSHOT as usize + 1;
 /// A real client stops long before it is this many commands ahead, which is 10
@@ -165,8 +169,6 @@ struct Start {
 struct Player {
     /// For the logic of the world, which never sees an address.
     id: PlayerId,
-    /// `Other::id`.
-    number: u8,
     address: SocketAddr,
     nonce: u64,
     session: u64,
@@ -175,10 +177,6 @@ struct Player {
     pitch: f32,
     /// How fast the player wants to go forward and to the right, as in a command.
     walk: [i8; 2],
-    /// The key was down in one of the commands since the last step of the world, so
-    /// that a short click counts. The other one is about the last command.
-    fire: bool,
-    fire_held: bool,
     /// The game's own actions, with short presses too, and those of the last command.
     actions: Actions,
     actions_held: u16,
@@ -199,7 +197,7 @@ struct Player {
     playing: bool,
     inputs: Allowance,
     /// How others saw this player in the last snapshots, oldest first.
-    track: VecDeque<Seen>,
+    track: Rc<VecDeque<Seen>>,
     /// `None` until the first snapshot.
     gait: Option<Gait>,
     /// As in `Other`.
@@ -210,35 +208,20 @@ struct Player {
     texts: Told<Vec<(ScreenPlace, ScreenText)>>,
     items: Told<Held>,
     music: Told<Option<Track>>,
-    armed: Option<Armed>,
-    /// How often `armed` changed. It starts again after 255.
-    armings: u8,
+    /// Of what the player holds, if that has a script.
+    item: Option<ItemState>,
+    /// How often the player got or lost what they hold. It starts again after 255.
+    takings: u8,
 }
 
-/// What everyone holds, and the player's own weapon, as in `ToClient::Items`.
-type Held = (Vec<(u8, Item)>, Option<(String, u8)>);
+/// What everyone holds, and `Player::takings`, as in `ToClient::Items`.
+type Held = (Vec<(u8, Item)>, u8);
 
 /// What a line hit first.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlayerHit {
     pub player: PlayerId,
     pub hit: Hit,
-}
-
-/// Someone whom several lines can hit. Their pose is only calculated once.
-struct Target {
-    player: PlayerId,
-    figure: Figure,
-    places: OnceCell<Vec<Mat4>>,
-}
-
-fn targets(figures: impl Iterator<Item = (PlayerId, Figure)>) -> Vec<Target> {
-    let target = |(player, figure)| Target {
-        player,
-        figure,
-        places: OnceCell::new(),
-    };
-    figures.map(target).collect()
 }
 
 pub struct Server {
@@ -249,9 +232,10 @@ pub struct Server {
     movers: Movers,
     sounds: Sounds,
     effects: Effects,
-    arms: Arms,
+    item_scripts: ItemScripts,
     flights: Flights,
-    /// What shots at players can hit.
+    bursts: Bursts,
+    /// What a line can hit of players.
     body: Arc<PlayerBody>,
     /// Where `body` comes from, and which version of it that is.
     look: Option<(Live<hitboxes::Player>, u64)>,
@@ -314,8 +298,9 @@ impl Server {
             movers: Movers::new(&world),
             sounds: Sounds::default(),
             effects: Effects::default(),
-            arms: Arms::default(),
+            item_scripts: ItemScripts::default(),
             flights: Flights::default(),
+            bursts: Bursts::default(),
             transport,
             physics: shared,
             world,
@@ -396,7 +381,7 @@ impl Server {
 
     /// Every player as others will see them, at the time of the last snapshot,
     /// which is less than two ticks ago. Clients know nothing about the ticks in
-    /// between, so this is also what decides about shots.
+    /// between, so this is also what a look finds.
     pub fn figures(&self) -> impl Iterator<Item = (PlayerId, Figure)> {
         let time = tick_time(self.tick - self.tick % TICKS_PER_SNAPSHOT);
         self.figures_at(time, |_| Vec3::ZERO)
@@ -408,17 +393,15 @@ impl Server {
         carried: impl Fn(&Seen) -> Vec3,
     ) -> impl Iterator<Item = (PlayerId, Figure)> {
         self.players.iter().flatten().filter_map(move |player| {
-            let figure = Figure {
-                acting: player.acts.at(self.body.animations(), time),
-                item: self.world.held(player.id).cloned(),
-                ..between(&player.track, time, &carried)?
-            };
+            let held = self.world.held(player.id);
+            let (track, acts) = (&player.track, &player.acts);
+            let figure = figure(&self.body, track, acts, held, time, &carried)?;
             Some((player.id, figure))
         })
     }
 
     /// The first player on the straight way from `from` to `to`, among
-    /// [`Self::figures`]. Walls are not in the way. `except` is who shoots.
+    /// [`Self::figures`]. Walls are not in the way. `except` is who looks.
     pub fn trace_players(
         &self,
         from: Vec3,
@@ -426,11 +409,11 @@ impl Server {
         except: Option<PlayerId>,
     ) -> Option<PlayerHit> {
         let others = self.figures().filter(|(id, _)| Some(*id) != except);
-        self.trace_targets(&targets(others), from, to)
+        trace_targets(&self.body, &targets(others), from, to)
     }
 
     /// The same, but with the others where this player saw them at the last command
-    /// that ran, at most `MAX_REWIND` ago. So a shot hits what the player aimed at,
+    /// that ran, at most `MAX_REWIND` ago. So a line hits what the player aimed at,
     /// however long packets take. `None` also if there is no such player.
     pub fn trace_players_as_seen_by(
         &self,
@@ -440,7 +423,7 @@ impl Server {
     ) -> Option<PlayerHit> {
         let mut players = self.players.iter().flatten();
         let view = players.find(|p| p.id == player)?.view;
-        self.trace_targets(&self.targets_as_seen(player, view), from, to)
+        trace_targets(&self.body, &self.targets_as_seen(player, view), from, to)
     }
 
     /// The others where this player saw them at `view`.
@@ -450,16 +433,6 @@ impl Server {
         let place = |mover| self.movers.place(mover).unwrap_or_default();
         let figures = self.figures_at(view, |seen| seen.carried(place));
         targets(figures.filter(|(id, _)| *id != player))
-    }
-
-    fn trace_targets(&self, targets: &[Target], from: Vec3, to: Vec3) -> Option<PlayerHit> {
-        let hits = targets.iter().filter_map(|target| {
-            let body = &self.body;
-            let hit = body.trace_again(&target.figure, &target.places, from, to)?;
-            let player = target.player;
-            Some(PlayerHit { player, hit })
-        });
-        hits.min_by(|a, b| a.hit.share.total_cmp(&b.hit.share))
     }
 
     pub fn world(&self) -> &World {
@@ -676,11 +649,9 @@ impl Server {
             self.joined += 1;
             Newcomer::new(PlayerId::from_bits(self.joined), self.choose_spawn())
         });
-        let luggage = newcomer.weapon.as_ref();
-        let armed = luggage.and_then(|luggage| self.unpack(luggage, index as u8));
+        let item = self.unpack_item(newcomer.id, newcomer.item.as_ref());
         self.players[index] = Some(Player {
             id: newcomer.id,
-            number: index as u8,
             address: from,
             nonce,
             session,
@@ -688,8 +659,6 @@ impl Server {
             yaw: newcomer.yaw,
             pitch: newcomer.pitch,
             walk: newcomer.walk,
-            fire: newcomer.fire,
-            fire_held: newcomer.fire_held,
             actions: Actions::default(),
             actions_held: 0,
             acts: Acts::default(),
@@ -703,15 +672,15 @@ impl Server {
             last_heard: self.now,
             playing: false,
             inputs: Allowance::new(INPUTS, self.now),
-            track: VecDeque::new(),
+            track: Rc::default(),
             gait: None,
             // Others may still remember who had this place before.
             jumps: (self.joined % 4) as u8,
             texts: Told::default(),
             items: Told::default(),
             music: Told::default(),
-            armed,
-            armings: 0,
+            item,
+            takings: 0,
         });
         tracing::info!(player = index, players = self.player_count(), "joined");
         self.welcome(from, nonce, session, [newcomer.yaw, newcomer.pitch]);
@@ -800,6 +769,7 @@ impl Server {
     }
 
     fn run_tick(&mut self) {
+        let sight = self.sight();
         // A client can set the other bits too.
         let known_actions = !u16::MAX
             .checked_shl(self.world.actions().len() as u32)
@@ -807,12 +777,17 @@ impl Server {
         self.tick = self.tick.wrapping_add(1);
         let players = self.players.iter().flatten().map(Player::for_logic);
         self.world.set_players(players.collect());
+        self.world.set_sight(Some(sight));
         self.world.step();
+        // It shares what this tick will change.
+        self.world.set_sight(None);
         self.sounds.step(self.tick, &self.world);
         self.effects.step(self.tick, &self.world);
         self.flights.step(self.tick, &self.world);
+        self.bursts.step(self.tick, &self.world);
         self.act();
-        self.hand_out_weapons();
+        self.hand_out_items();
+        self.item_scripts.begin(self.now);
         for player in self.players.iter_mut().flatten() {
             if let Some(known) = self.world.player(player.id) {
                 // The physics limits it too, but only when the player's commands
@@ -830,7 +805,13 @@ impl Server {
             self.physics.borrow_mut().as_mut(),
             &mut players,
         );
-        for index in 0..self.players.len() {
+        let players = self.players.iter().enumerate();
+        let present = players.filter_map(|(index, player)| player.as_ref().map(|_| index));
+        let mut order: Vec<usize> = present.collect();
+        // Item scripts share their time, so everyone comes first in turn.
+        let first = self.tick as usize % order.len().max(1);
+        order.rotate_left(first);
+        for index in order {
             let Some(mut player) = self.players[index].take() else {
                 continue;
             };
@@ -842,7 +823,6 @@ impl Server {
                 .collect();
             player.credit = (player.credit + CREDIT_PER_TICK).min(MAX_CREDIT);
             // Any that wait run now.
-            player.fire = player.fire_held && player.queue.is_empty();
             player.actions = Actions {
                 held: if player.queue.is_empty() {
                     player.actions_held
@@ -870,13 +850,11 @@ impl Server {
                 player.view = view.seconds(tick_time(self.tick));
                 (player.yaw, player.pitch) = (command.yaw, command.pitch);
                 player.walk = [command.forward, command.side];
-                player.fire |= command.fire;
-                player.fire_held = command.fire;
                 let actions = actions & known_actions;
                 player.actions.held |= actions;
                 player.actions.pressed |= actions & !player.actions_held;
                 player.actions_held = actions;
-                self.use_weapon(&mut player, &command);
+                self.use_item(&mut player, actions);
                 self.use_things(&mut player, &command);
             }
             if player.state.position.z < -2.0 * map_api::MAX_COORDINATE {
@@ -1054,10 +1032,11 @@ impl Server {
                 }
                 _ => Gait::new(self.body.animations(), footing, state.ducked, time),
             };
-            if player.track.len() == REMEMBERED {
-                player.track.pop_front();
+            let track = Rc::make_mut(&mut player.track);
+            if track.len() == REMEMBERED {
+                track.pop_front();
             }
-            player.track.push_back(Seen {
+            track.push_back(Seen {
                 time,
                 player: Other {
                     id: index as u8,
@@ -1112,6 +1091,7 @@ impl Server {
             .filter_map(|(player, id)| Some((*id, self.world.held(*player)?.clone())))
             .collect();
         let flights = self.flights.news(self.tick, &self.world);
+        let bursts = self.bursts.news();
         let mut packets = Vec::new();
         for (id, player) in self.players.iter_mut().enumerate() {
             let Some(player) = player else { continue };
@@ -1132,7 +1112,10 @@ impl Server {
                     usable: usable[id],
                     carried: carried_by(&carried, id as u8),
                     doings: doings(&acts, id as u8, self.tick),
-                    gun: player.armed.as_ref().map(|armed| armed.own),
+                    item: player.item.map(|state| OwnItem {
+                        state,
+                        taking: player.takings,
+                    }),
                 },
             };
             packets.push((player.address, message));
@@ -1156,6 +1139,13 @@ impl Server {
                 };
                 packets.push((player.address, message));
             }
+            for bursts in bursts.chunks(MAX_BURSTS) {
+                let message = ToClient::Bursts {
+                    session: player.session,
+                    bursts: bursts.to_vec(),
+                };
+                packets.push((player.address, message));
+            }
             if let Some(texts) = player.texts.news(self.tick, self.world.written(player.id)) {
                 let message = ToClient::Texts {
                     session: player.session,
@@ -1174,15 +1164,13 @@ impl Server {
             }
             let own = |id: u8| if usize::from(id) == index { YOU } else { id };
             let held = held.iter().map(|(id, item)| (own(*id), item.clone()));
-            let weapon = self.world.weapon(player.id);
-            let weapon = weapon.map(|name| (name.into(), player.armings));
-            let news = player.items.news(self.tick, (held.collect(), weapon));
-            if let Some((items, weapon)) = news {
+            let held = (held.collect(), player.takings);
+            if let Some((items, taking)) = player.items.news(self.tick, held) {
                 let message = ToClient::Items {
                     session: player.session,
                     tick: self.tick,
                     items,
-                    weapon,
+                    taking,
                 };
                 packets.push((player.address, message));
             }
@@ -1306,7 +1294,6 @@ impl Player {
         let ahead = Vec3::new(cos, sin, 0.0) * forward + Vec3::new(sin, -cos, 0.0) * side;
         world::Player {
             wish: ahead.clamp_length_max(1.0),
-            fire: self.fire,
             actions: self.actions,
             ..world::Player::new(self.id, self.state, look.direction())
         }

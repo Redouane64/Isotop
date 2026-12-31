@@ -78,6 +78,7 @@ pub struct Place {
 impl Options {
     /// With the settings of the game, the player and this computer.
     pub fn with_settings(maps: Maps) -> Result<Self, project::Error> {
+        maps.unread_folder();
         let user_folder = project::user_folder();
         let settings = Settings::open(user_folder.as_deref(), maps.project.as_ref())?;
         let saves = user_folder.as_deref().zip(maps.project.as_ref());
@@ -280,16 +281,15 @@ impl Games {
         prepare: impl FnOnce(&mut Server) -> Result<(), Box<dyn Error>>,
     ) -> Result<OwnServer, Box<dyn Error>> {
         let LocalNetwork(network) = found(&self.local)?;
-        // The scripts can remember something, so each game gets new ones.
-        let types = self.entity_types.clone();
-        let (types, _) = self.maps.with_scripts(types, self.languages.clone());
         let game = Hosted {
             map,
             place,
             max_players: 1,
         };
         let loaded = (self.map_format, self.physics, client.assets());
-        let (mut server, address) = serve(types, network.as_ref(), &self.maps, loaded, game)?;
+        // The scripts can remember something, so each game gets new ones.
+        let own = (self.entity_types.clone(), &self.languages);
+        let (mut server, address) = serve(own, network.as_ref(), &self.maps, loaded, game)?;
         prepare(&mut server)?;
         let server = Rc::new(RefCell::new(server));
         let running = Rc::clone(&server);
@@ -338,7 +338,8 @@ impl Games {
             transport,
             server,
             companion,
-            weapons: self.maps.weapons().0,
+            // The server says which actions there are.
+            item_scripts: self.maps.item_scripts(&self.languages, &[]).0,
         })
     }
 }
@@ -370,14 +371,16 @@ pub fn host(
     if maps.project.is_some() {
         assets.watch()?;
     }
-    let (types, _) = maps.entity_types(registry);
+    let types = registry.take().unwrap_or_default();
+    let languages = registry.take().unwrap_or_default();
     let loaded = (format, physics, &assets);
-    let (server, address) = serve(types, network, maps, loaded, game)?;
+    let (server, address) = serve((types, &languages), network, maps, loaded, game)?;
     Ok((server, address, assets))
 }
 
+/// `own` are the entity types of the modules, and the languages of scripts.
 fn serve(
-    entity_types: EntityTypes,
+    own: (EntityTypes, &Languages),
     network: &dyn Network,
     maps: &Maps,
     (format, physics, assets): (Format, physics_api::Backend, &Assets),
@@ -387,11 +390,14 @@ fn serve(
     let loaded = maps.load(format, physics, assets, map)?;
     let loaded = (loaded.map, loaded.checksum);
     let players = game.max_players;
+    let (types, languages) = own;
+    let (entity_types, _) = maps.with_scripts(types, languages.clone());
     let (mut server, address) = local_server(network, physics, entity_types, map, loaded, players)?;
     server.follow_player(Player::follow(assets));
-    server.set_weapons(maps.weapons().0);
     let (_, controls, _) = controls::load(maps.project.as_ref(), Some(map));
-    server.set_actions(controls.own().map(|name| name.to_string()));
+    let actions: Vec<_> = controls.own().map(|name| name.to_string()).collect();
+    server.set_item_scripts(maps.item_scripts(languages, &actions).0);
+    server.set_actions(actions);
     if let Some(place) = game.place {
         server.start_first(place.eye, place.yaw, place.pitch);
     }

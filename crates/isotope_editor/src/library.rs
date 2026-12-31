@@ -165,13 +165,13 @@ struct AssetList {
 struct Asset {
     /// Its kind.
     kind: Kind,
-    /// What maps, weapons and other files call it.
+    /// What maps, materials and other files call it.
     name: String,
     /// The file that it comes from, or nothing if it is the engine's own.
     file: Option<String>,
     /// The package that the file is in, or nothing if it is the project's own.
     package: Option<String>,
-    /// Whether a map, a group, a material, a model, a weapon, a script or the game
+    /// Whether a map, a group, a material, a model, a script or the game
     /// itself uses it. Scripts can put names together, which is not noticed.
     used: bool,
     /// Only with the kind model, and not if the file is broken: how large it is.

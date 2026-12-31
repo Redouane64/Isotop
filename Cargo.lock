@@ -565,6 +565,7 @@ dependencies = [
  "game_scripts",
  "game_shared",
  "glam",
+ "item_scripts",
  "map_api",
  "map_text",
  "modules",
@@ -572,9 +573,9 @@ dependencies = [
  "physics_classic",
  "project",
  "script_api",
+ "script_luau",
  "script_toy",
  "tracing",
- "weapons",
  "world",
 ]
 
@@ -1197,6 +1198,7 @@ dependencies = [
  "game_shared",
  "glam",
  "hitboxes",
+ "item_scripts",
  "map_api",
  "map_build",
  "map_text",
@@ -1238,7 +1240,6 @@ dependencies = [
  "texture_png",
  "ui",
  "view_scripts",
- "weapons",
  "world",
 ]
 
@@ -1256,24 +1257,27 @@ dependencies = [
  "getrandom 0.3.4",
  "glam",
  "hitboxes",
+ "item_scripts",
  "map_api",
  "map_build",
  "map_text",
  "map_visibility",
  "menus",
+ "modules",
  "net_api",
  "physics_api",
  "platform_api",
  "project",
  "render_api",
  "requests",
+ "script_api",
+ "script_luau",
  "serde",
  "settings",
  "texts",
  "tracing",
  "ui",
  "view_scripts",
- "weapons",
  "world",
 ]
 
@@ -1311,6 +1315,7 @@ dependencies = [
  "getrandom 0.3.4",
  "glam",
  "hitboxes",
+ "item_scripts",
  "map_api",
  "map_text",
  "mechanisms",
@@ -1320,10 +1325,11 @@ dependencies = [
  "physics_api",
  "physics_classic",
  "pushables",
+ "script_api",
+ "script_luau",
  "siphasher",
  "tracing",
  "tracing-subscriber",
- "weapons",
  "world",
 ]
 
@@ -1334,10 +1340,10 @@ dependencies = [
  "animations",
  "assets",
  "glam",
+ "item_scripts",
  "net_api",
  "physics_api",
  "siphasher",
- "weapons",
  "world",
 ]
 
@@ -1755,6 +1761,7 @@ dependencies = [
  "glam",
  "hitboxes",
  "isotope_game",
+ "item_scripts",
  "map_api",
  "map_build",
  "map_text",
@@ -1803,7 +1810,6 @@ dependencies = [
  "ui",
  "ui_egui",
  "view_scripts",
- "weapons",
  "world",
 ]
 
@@ -1830,6 +1836,7 @@ dependencies = [
  "glam",
  "hitboxes",
  "isotope_editor",
+ "item_scripts",
  "map_api",
  "map_build",
  "map_text",
@@ -1867,7 +1874,6 @@ dependencies = [
  "tracing",
  "ui",
  "view_scripts",
- "weapons",
  "world",
 ]
 
@@ -1904,6 +1910,18 @@ dependencies = [
  "serde_json",
  "texture_png",
  "tracing",
+]
+
+[[package]]
+name = "item_scripts"
+version = "0.1.0"
+dependencies = [
+ "modules",
+ "script_api",
+ "script_luau",
+ "tracing",
+ "tracing-subscriber",
+ "world",
 ]
 
 [[package]]
@@ -4393,18 +4411,6 @@ dependencies = [
  "log",
  "once_cell",
  "pkg-config",
-]
-
-[[package]]
-name = "weapons"
-version = "0.1.0"
-dependencies = [
- "game_shared",
- "glam",
- "libm",
- "project",
- "serde",
- "world",
 ]
 
 [[package]]

@@ -20,6 +20,7 @@ game_shared.workspace = true
 getrandom.workspace = true
 glam.workspace = true
 hitboxes.workspace = true
+item_scripts.workspace = true
 map_api.workspace = true
 map_build.workspace = true
 map_visibility.workspace = true
@@ -36,8 +37,10 @@ texts.workspace = true
 tracing.workspace = true
 ui.workspace = true
 view_scripts.workspace = true
-weapons.workspace = true
 world.workspace = true
 
 [dev-dependencies]
 map_text.workspace = true
+modules.workspace = true
+script_api.workspace = true
+script_luau.workspace = true

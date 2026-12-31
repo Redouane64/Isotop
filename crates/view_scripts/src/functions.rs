@@ -3,7 +3,7 @@
 
 //! What view scripts can call.
 
-use crate::{Ammunition, Form, Known, Pressed, Shape};
+use crate::{Form, Known, Pressed, Shape};
 use glam::{Vec2, Vec3, vec2};
 use requests::Request;
 use script_api::{Function, Functions, Kind, Line, Parameter, Value};
@@ -298,38 +298,45 @@ fn know(list: &mut List) {
         |host, _, _| Ok(vec![Value::Vector(host.known()?.speed)]),
     );
     list.add(
-        "own_weapon",
-        "Tells which weapon this player has.",
+        "own_item",
+        "Tells what this player holds.",
         vec![],
-        vec![result("name", Kind::Text, "Nothing without a weapon").optional()],
+        vec![
+            result(
+                "name",
+                Kind::Text,
+                "As in `player_hold` on the server. Nothing with empty hands",
+            )
+            .optional(),
+        ],
         |host, _, _| {
-            let name = host.known()?.weapon.clone();
-            Ok(vec![name.map_or(Value::Nothing, Value::Text)])
+            let item = host.known()?.item.as_ref();
+            let name = item.map(|item| Value::Text(item.name.clone()));
+            Ok(vec![name.unwrap_or(Value::Nothing)])
         },
     );
     list.add(
-        "own_ammunition",
-        "Tells what is left in the weapon of this player. Everything is nothing without a weapon \
-         that needs ammunition.",
-        vec![],
+        "own_state",
+        "Reads a number that the script of the item in the hand of this player keeps.",
+        vec![result("name", Kind::Text, "As in `state` of that script")],
         vec![
-            result("magazine", Kind::Number, "Shots until the next reload").optional(),
-            result("spare", Kind::Number, "Shots beside the magazine").optional(),
-            result("reloading", Kind::Bool, "Whether a reload goes on").optional(),
+            result(
+                "value",
+                Kind::Number,
+                "With about 7 digits. Nothing if the item has no number of this name, or the \
+                 hands are empty",
+            )
+            .optional(),
         ],
-        |host, _, _| {
-            Ok(match host.known()?.ammunition {
-                Some(Ammunition {
-                    magazine,
-                    spare,
-                    is_reloading,
-                }) => vec![
-                    Value::Number(magazine.into()),
-                    Value::Number(spare.into()),
-                    Value::Bool(is_reloading),
-                ],
-                None => vec![Value::Nothing; 3],
-            })
+        |host, inputs, _| {
+            let [Value::Text(name)] = inputs else {
+                return unexpected();
+            };
+            let item = host.known()?.item.as_ref();
+            let mut values = item.iter().flat_map(|item| &item.values);
+            let value = values.find(|(other, _)| other == name);
+            let value = value.map(|(_, value)| Value::Number((*value).into()));
+            Ok(vec![value.unwrap_or(Value::Nothing)])
         },
     );
     list.add(

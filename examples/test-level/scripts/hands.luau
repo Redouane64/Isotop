@@ -7,7 +7,6 @@ entity_type("hands", "Takes away what a player holds when they press the key for
 function tick(self)
 	for _, player in players() do
 		if was_pressed(player, "put-away") then
-			player_arm(player)
 			player_hold(player)
 		end
 	end

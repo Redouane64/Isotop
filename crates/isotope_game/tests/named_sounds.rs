@@ -1,25 +1,25 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! What players hear when logic on the server plays a sound by its name, or their weapon
-//! fires, or when a view script plays one.
+//! What players hear when logic on the server plays a sound by its name, or when the
+//! script of their item or a view script plays one.
 
 use assets::{Assets, Folder};
 use audio_api::*;
+use controls::{Controls, PlayerControls};
 use game_client::{Client, Config, Connection};
 use glam::Vec3;
 use isotope_game::local_server;
+use item_scripts::ItemScripts;
 use net_api::Network as _;
 use platform_api::{Event, MouseButton, Platform, WindowOptions};
 use platform_test::Scripted;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use view_scripts::{Times, ViewScripts};
-use weapons::Weapon;
-use world::{EntityType, EntityTypes, Sound};
+use world::{EntityType, EntityTypes, Item, Sound};
 
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / 60);
 const MAP: &[u8] = b"isotope-map 1
@@ -97,17 +97,33 @@ fn listen(map: &'static [u8]) -> Recording {
     play(map, Duration::ZERO, 200, 1, &[])
 }
 
-/// Gives everyone a pistol.
-fn armory() -> EntityType {
-    EntityType::new("armory", "").logic(|world, _| {
+/// Gives everyone a whistle.
+fn giver() -> EntityType {
+    EntityType::new("giver", "").logic(|world, _| {
         let players: Vec<_> = world.players().iter().map(|player| player.id).collect();
         for player in players {
-            if world.weapon(player).is_none() {
-                world.arm(player, Some("pistol"))?;
+            if world.held(player).is_none() {
+                world.hold(player, Item::new("whistle").ok());
             }
         }
         Ok(())
     })
+}
+
+/// A whistle that sounds when the player clicks.
+fn whistle() -> ItemScripts {
+    let mut registry = modules::assemble(&[&script_luau::LuauModule]).unwrap();
+    let script = "function step(now) if pressed('blow') then play_sound('break-glass') end end";
+    let files = vec![("whistle.luau".into(), script.into())];
+    let long = Duration::from_secs(20);
+    let times = item_scripts::Times {
+        step: long,
+        call: long,
+        load: long,
+    };
+    let (scripts, errors) = ItemScripts::new(files, registry.slot(), &["blow".into()], times);
+    assert!(errors.is_empty(), "{errors:?}");
+    scripts
 }
 
 /// Packets take this long in each direction. `events` come before the picture with that
@@ -133,16 +149,13 @@ fn play_with(
     let mut registry = modules::assemble(&[&mechanisms::MechanismsModule]).unwrap();
     let mut types: EntityTypes = registry.take().unwrap();
     types.register(siren()).unwrap();
-    types.register(armory()).unwrap();
-    let pistol = b"kind = \"bullets\"\nmodel = \"pistol\"\nsounds.fire = \"break-glass\"";
-    let pistol = Weapon::read(pistol, 60).unwrap();
-    let weapons = BTreeMap::from([("pistol".to_string(), pistol)]);
-
+    types.register(giver()).unwrap();
     let map = move || (map_text::parse(map).unwrap(), 1);
     let network = net_memory::Network::with_faults(delay, 0);
     let physics = physics_classic::BACKEND;
     let (mut server, address) = local_server(&network, physics, types, "test", map(), 1).unwrap();
-    server.set_weapons(weapons.clone());
+    server.set_actions(["blow".to_string()]);
+    server.set_item_scripts(whistle());
     let any = ([127, 0, 0, 1], 0).into();
     let transport = network.open(any).unwrap();
     let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-files");
@@ -163,7 +176,10 @@ fn play_with(
         music: registry.take().unwrap(),
         settings: Default::default(),
         load_view_scripts: Box::new(move |_| view_scripts.take()),
-        load_controls: Box::new(|_| Default::default()),
+        load_controls: Box::new(|_| {
+            let blow = b"[blow]\nkeys = [\"mouse left\"]";
+            PlayerControls::new(Controls::read(blow).unwrap(), None, None)
+        }),
         load_menus: Box::new(Default::default),
         load_texts: Box::new(Default::default),
         start_menu: None,
@@ -181,7 +197,7 @@ fn play_with(
                 last = now;
                 server.update(now);
             })),
-            weapons,
+            item_scripts: whistle(),
         })
         .unwrap();
     let platform = Scripted {
@@ -284,11 +300,11 @@ entity music track nothing",
 }
 
 #[test]
-fn a_short_click_fires_at_once() {
+fn a_short_click_uses_the_item_at_once() {
     const YARD: &[u8] = b"isotope-map 1
 spawn at 0 0 0
 box min -9 -9 -1 max 9 9 0 texture concrete
-entity armory";
+entity giver";
     let button = |pressed| Event::MouseButton {
         button: MouseButton::Left,
         pressed,
@@ -302,12 +318,12 @@ entity armory";
         for ticks in [65, 120] {
             let recording = play(YARD, Duration::from_millis(50), ticks, pictures, &clicks);
             // The last file that the game read.
-            let shot = *recording.lengths.last().unwrap();
-            let shots = recording
+            let whistle = *recording.lengths.last().unwrap();
+            let heard = recording
                 .played
                 .iter()
-                .filter(|(length, _)| *length == shot);
-            assert_eq!(shots.count(), 1, "{pictures} {ticks}");
+                .filter(|(length, _)| *length == whistle);
+            assert_eq!(heard.count(), 1, "{pictures} {ticks}");
             assert_eq!(recording.played.len(), 1);
         }
     }

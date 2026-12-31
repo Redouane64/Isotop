@@ -65,6 +65,7 @@ game_server.workspace = true
 game_shared.workspace = true
 glam.workspace = true
 hitboxes.workspace = true
+item_scripts.workspace = true
 isotope_editor = { path = "../isotope_editor", default-features = false, features = ["luau"] }
 map_api.workspace = true
 map_build.workspace = true
@@ -81,5 +82,4 @@ settings.workspace = true
 serde_json.workspace = true
 texts.workspace = true
 view_scripts.workspace = true
-weapons.workspace = true
 world.workspace = true
