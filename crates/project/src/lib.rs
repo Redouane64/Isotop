@@ -15,6 +15,7 @@ mod maps;
 mod private;
 mod settings;
 mod values;
+mod window_layout;
 mod workspace;
 
 use std::fmt;
@@ -36,6 +37,7 @@ pub use values::{
     Checked, FolderName, Line, MAX_MAP_PATH, MapPath, ModelPath, Number, Rule, Version,
     number_within,
 };
+pub use window_layout::{SizedPart, WindowLayout, WindowPart};
 pub use workspace::{NewFile, Workspace};
 
 /// Where each kind of file belongs. A missing folder is an empty one, because

@@ -829,6 +829,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "egui_tiles"
+version = "0.19.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad6c2b2093a44ff741890b8ca68a9d989c7d2eaf65ddebf5b9698901a60d7888"
+dependencies = [
+ "ahash",
+ "egui",
+ "itertools",
+ "log",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1457,6 +1469,7 @@ dependencies = [
  "content",
  "diagnostics",
  "editor_api",
+ "egui_tiles",
  "game_client",
  "game_server",
  "game_shared",
@@ -1489,6 +1502,7 @@ dependencies = [
  "script_luau",
  "serde",
  "serde_json",
+ "syn 2.0.119",
  "texture_png",
  "tracing",
  "ui",

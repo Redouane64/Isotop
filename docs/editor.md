@@ -19,8 +19,26 @@ The window follows the file of the map. Whoever changes it, a coding agent, a [c
 | Make it again | **Redo**, Ctrl+Y or Ctrl+Shift+Z |
 | Let a coding agent work | Tick **Let agents connect**. The terminal where you started the editor shows [how to connect one](agents.md). |
 | Open another map | Click it in the list |
-| Open a panel that a module adds | Tick it under **Panels**. The button is there only if a module adds one. |
 | Look at an entity | Click it in the list. That shows its properties, and moves the camera to it if it has shapes. |
+
+## Arrange the panels
+
+The map stays in the middle. Everything around it can move, also the panels that modules add.
+
+| To | Do this |
+|---|---|
+| Move a panel | Drag its tab. A coloured area shows where it will go. Press Escape to leave it where it was. |
+| Put it beside the map | Drop it on the map, close to the side that you want |
+| Give it a whole side of the window | Drop it at the very edge of the window |
+| Put it into tabs with another | Drop it in the middle of the other panel, or on its tab. Close to an edge of the other panel, it goes beside it. |
+| Move all tabs of a place at once | Drag the empty part next to them |
+| Resize | Drag the line between two parts. A double click makes both equal. |
+| Close or open one | Click the cross in its tab, or tick it under **Panels**. It opens again where it was. |
+| Start again | **Panels**, **Reset layout** |
+
+The editor keeps the arrangement for each project, in the folder `.isotope`, which does not go into Git. If that file is damaged, you get the arrangement from the start.
+
+## 2D views
 
 Tick **2D views** at the top right to see the map from three more sides next to the 3D view: from above, from the front and from the right. They show the outlines of all shapes, also of those behind others.
 
@@ -49,11 +67,13 @@ The window can't build maps with the mouse yet, or change properties.
 
 ## For developers
 
-`crates/isotope_editor/src/window.rs` is the window. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them.
+`crates/isotope_editor/src/window.rs` is the window. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them. `docking.rs` arranges the panels with [egui_tiles](https://github.com/rerun-io/egui_tiles), and `WindowLayout` in `crates/project` is what the editor keeps of that.
+
+A new button needs a line in `crates/isotope_editor/tests/buttons.rs`, with its command or the reason why it needs none.
 
 ### Panels of modules
 
-A module can add panels without changes to the window: see [Add a panel to the editor](../AGENTS.md#add-a-panel-to-the-editor). They appear on the right, and change things only by asking for commands. The bottom of the window shows the result or the error of the last command, whichever button it came from.
+A module can add panels without changes to the window: see [Add a panel to the editor](../AGENTS.md#add-a-panel-to-the-editor). They are closed at first, and open on the right. They change things only by asking for commands. The bottom of the window shows the result or the error of the last command, whichever button it came from.
 
 ### Why egui
 

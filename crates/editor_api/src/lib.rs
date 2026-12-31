@@ -40,10 +40,10 @@ pub use egui;
 /// Part of the window. It changes nothing by itself: it asks for commands, so
 /// that agents can do the same.
 pub trait Panel {
-    /// What people open it by.
+    /// What people open it by, and the text of its tab. The window asks only once.
     fn name(&self) -> &str;
 
-    /// Runs for every frame while the panel is open. The commands run after the
+    /// Runs for every frame while the panel can be seen. The commands run after the
     /// frame, in order, and the window shows their results and errors.
     fn draw(&mut self, ui: &mut egui::Ui, open: &Open, requests: &mut Vec<Request>);
 }

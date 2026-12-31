@@ -7,7 +7,7 @@
 use crate::{Shape, Target};
 use project::{
     Budget, Error, HARD_LIMIT, LastView, MachineSettings, PlayerSettings, ProjectSettings,
-    SettingsFile, parse,
+    SettingsFile, WindowLayout, WindowPart, parse,
 };
 use std::time::Duration;
 
@@ -61,6 +61,14 @@ yaw = 3.1
 pitch = -1.5
 "#;
 
+const WINDOW_LAYOUT: &str = r#"closed = ["a"]
+window = { row = [
+{ size = 0.2 , part = { column = [
+{ size = 0.5 , part = { tabs = { open = "a" , panels = ["a", "b"] } } },
+{ size = 1.0 , part = { tabs = { open = "c" , panels = ["c"] } } } ] } },
+{ size = 0.8 , part = "map" } ] }
+"#;
+
 pub const SETTINGS: Target = Target {
     name: "settings",
     readers: &["project::settings::parse"],
@@ -85,6 +93,9 @@ pub const SETTINGS: Target = Target {
         "start_map",
         "cameras",
         "triangles",
+        "\"map\"",
+        "row",
+        "tabs",
         "mouse_sensitivity",
         "renderer",
         "\"maps/../../secret\"",
@@ -112,6 +123,7 @@ pub const SETTINGS: Target = Target {
             "mouse_sensitivity = 5\n".into(),
             "renderer = \"soft\"\n".into(),
             LAST_VIEW.into(),
+            WINDOW_LAYOUT.into(),
         ]
     },
     // The largest file that is read, and some that are not.
@@ -148,7 +160,31 @@ fn run(input: &[u8]) -> bool {
         assert!([x, y, z].iter().all(|n| n.abs() <= 100_000.0));
         assert!([yaw, pitch].iter().all(|n| n.abs() <= 10.0));
     }
-    project.is_some() || player.is_some() || machine.is_some() || view.is_some()
+    let layout = read::<WindowLayout>(input);
+    if let Some(WindowLayout { closed: _, window }) = &layout {
+        let mut found = (0, Vec::new());
+        check_part(window, &mut found);
+        let (maps, mut panels) = found;
+        let count = panels.len();
+        panels.sort_unstable();
+        panels.dedup();
+        assert_eq!((maps, panels.len()), (1, count));
+    }
+    project.is_some() || player.is_some() || machine.is_some() || view.is_some() || layout.is_some()
+}
+
+/// Adds the maps and the panels in it.
+fn check_part<'a>(part: &'a WindowPart, found: &mut (usize, Vec<&'a str>)) {
+    match part {
+        WindowPart::Map => found.0 += 1,
+        WindowPart::Tabs { open: _, panels } => found.1.extend(panels.iter().map(|p| &**p)),
+        WindowPart::Row(parts) | WindowPart::Column(parts) => {
+            for part in parts {
+                assert!(part.size > 0.0 && part.size <= 1.0);
+                check_part(&part.part, found);
+            }
+        }
+    }
 }
 
 fn read<S: SettingsFile>(input: &[u8]) -> Option<S> {

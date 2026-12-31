@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Whatever a button of the window does, an agent must be able to do with a
+//! command. Each button is listed here with its command, or with the reason why
+//! it needs none.
+//!
+//! This works on the text of the source, so it misses a button that is drawn in
+//! an unusual way. Panels of modules are not listed: they can only ask for
+//! commands.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+use syn::visit::{self, Visit};
+
+enum Does {
+    Command(&'static str),
+    /// Changes nothing but this window, and why that is so.
+    Look(&'static str),
+}
+use Does::{Command, Look};
+
+/// The function that draws it, and its text. If the text is not written there,
+/// the way it is drawn.
+const BUTTONS: &[(&str, &str, Does)] = &[
+    ("actions", "Button", Look("draws the next three")),
+    ("actions", "Undo", Command("undo-map")),
+    ("actions", "Redo", Command("redo-map")),
+    ("actions", "Look at the change", Look("moves the camera")),
+    (
+        "actions",
+        "checkbox",
+        Look("lets agents connect, who have no commands before that"),
+    ),
+    ("bars", "2D views", Look("shows or hides them")),
+    ("entities", "selectable_label", Look("selects an entity")),
+    (
+        "maps",
+        "selectable_label",
+        Look("shows another map; every command takes any map"),
+    ),
+    ("menu", "Panels", Look("opens the menu")),
+    ("menu", "checkbox", Look("shows or hides a panel")),
+    ("menu", "Reset layout", Look("moves the panels back")),
+    ("show", "interact", Look("moves a 2D view, or selects")),
+];
+
+/// Functions and types of egui that react to a click or change a value.
+const WAYS: &[&str] = &[
+    "button",
+    "small_button",
+    "menu_button",
+    "checkbox",
+    "radio",
+    "radio_value",
+    "selectable_label",
+    "selectable_value",
+    "toggle_value",
+    "link",
+    "interact",
+    "sense",
+    "text_edit_singleline",
+    "text_edit_multiline",
+    "drag_angle",
+    "Button",
+    "Checkbox",
+    "RadioButton",
+    "Link",
+    "DragValue",
+    "Slider",
+    "TextEdit",
+    "ComboBox",
+];
+
+#[derive(Default)]
+struct Finder {
+    function: String,
+    found: Vec<(String, String)>,
+}
+
+impl Finder {
+    fn check<'a>(&mut self, way: &syn::Ident, mut arguments: impl Iterator<Item = &'a syn::Expr>) {
+        if !WAYS.iter().any(|known| way == known) {
+            return;
+        }
+        let text = arguments.find_map(|argument| match argument {
+            syn::Expr::Lit(syn::ExprLit {
+                lit: syn::Lit::Str(text),
+                ..
+            }) => Some(text.value()),
+            _ => None,
+        });
+        let text = text.unwrap_or_else(|| way.to_string());
+        self.found.push((self.function.clone(), text));
+    }
+}
+
+impl<'a> Visit<'a> for Finder {
+    fn visit_signature(&mut self, signature: &'a syn::Signature) {
+        self.function = signature.ident.to_string();
+    }
+
+    fn visit_item_mod(&mut self, module: &'a syn::ItemMod) {
+        if module.ident != "tests" {
+            visit::visit_item_mod(self, module);
+        }
+    }
+
+    fn visit_expr_method_call(&mut self, call: &'a syn::ExprMethodCall) {
+        self.check(&call.method, call.args.iter());
+        visit::visit_expr_method_call(self, call);
+    }
+
+    fn visit_expr_call(&mut self, call: &'a syn::ExprCall) {
+        if let syn::Expr::Path(function) = &*call.func {
+            // `button(...)`, or the type in `Button::new(...)`.
+            for part in function.path.segments.iter().rev().take(2) {
+                self.check(&part.ident, call.args.iter());
+            }
+        }
+        visit::visit_expr_call(self, call);
+    }
+}
+
+fn find(source: &str) -> Vec<(String, String)> {
+    let mut finder = Finder::default();
+    finder.visit_file(&syn::parse_file(source).unwrap());
+    finder.found
+}
+
+#[test]
+fn every_button_has_a_command_or_needs_none() {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = vec![source.join("window.rs")];
+    let folder = fs::read_dir(source.join("window")).unwrap();
+    files.extend(folder.map(|entry| entry.unwrap().path()));
+    let read = |file| find(&fs::read_to_string(file).unwrap());
+    let mut found: Vec<_> = files.into_iter().flat_map(read).collect();
+    found.sort();
+    let listed = BUTTONS.iter();
+    let mut listed: Vec<_> = listed
+        .map(|(function, text, _)| (String::from(*function), String::from(*text)))
+        .collect();
+    listed.sort();
+    assert_eq!(
+        found, listed,
+        "the buttons in the source, and those in `BUTTONS`, which names their commands"
+    );
+
+    let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
+    let commands = isotope_editor::commands(&mut registry).unwrap();
+    let commands: BTreeSet<_> = commands.list().map(|info| info.name.to_string()).collect();
+    for (_, text, does) in BUTTONS {
+        match does {
+            Command(name) => assert!(commands.contains(*name), "{text}: no command {name}"),
+            Look(why) => assert!(!why.is_empty(), "{text}"),
+        }
+    }
+}
+
+#[test]
+fn buttons_are_recognised() {
+    let source = r#"
+        fn a(ui: &mut Ui) { if ui.button("Delete").clicked() { delete(); } ui.label("no"); }
+        impl B { fn b(&self, ui: &mut Ui) {
+            ui.menu_button("More", |ui| ui.checkbox(&mut on, name));
+            ui.add(egui::Button::new("Save").small());
+        } }
+        mod tests { fn c(ui: &mut Ui) { ui.button("Test"); } }"#;
+    let expected = [
+        ("a", "Delete"),
+        ("b", "More"),
+        ("b", "checkbox"),
+        ("b", "Save"),
+    ];
+    let expected = expected.map(|(function, text)| (function.into(), text.into()));
+    assert_eq!(find(source), expected);
+}

@@ -11,7 +11,8 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use crate::{Project, reason};
+use crate::settings::MAX_BYTES;
+use crate::{Error, Project, SettingsFile, Workspace, parse, read_inside, reason};
 
 pub const PRIVATE: &str = ".isotope";
 
@@ -71,6 +72,30 @@ impl Writer {
             let _ = fs::remove_file(&new);
             format!("could not be written ({})", reason(&error))
         })
+    }
+}
+
+/// What the window of the editor remembers of a project.
+impl Workspace {
+    /// `None` if there is nothing that can be used.
+    pub(crate) fn kept<S: SettingsFile>(&self, folder: &str) -> Option<S> {
+        let project = self.open(folder).ok()?;
+        let file = format!("{PRIVATE}/{}", S::FILE);
+        parse(&read_inside(&project.folder, &file, MAX_BYTES).ok()?).ok()
+    }
+
+    pub(crate) fn keep<S: SettingsFile>(
+        &self,
+        folder: &str,
+        text: &str,
+    ) -> Result<(), commands::Error> {
+        let project = self.open(folder)?;
+        let written = Writer::new(&project).and_then(|writer| {
+            let place = project.folder.join(PRIVATE).join(S::FILE);
+            writer.write(&place, text.as_bytes())
+        });
+        written.map_err(|message| Error::new(S::FILE, None, message).inside(folder))?;
+        Ok(())
     }
 }
 

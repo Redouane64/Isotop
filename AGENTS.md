@@ -82,7 +82,7 @@ Try new features in `examples/test-level`, whether they can be seen or not. Its 
 - After a failed run, read the newest file in `logs/`: one JSON object per line, plus a crash report if it panicked.
 - After adding, removing or updating a library, update the [license texts](docs/commands.md#licenses) in the programs. Do the same to solve a conflict in a `licenses.txt`; never merge it by hand. Add fonts and other files made by others to the same list.
 - Start every Rust file with the two license lines that the existing files have. CI checks this.
-- Any capability a person gets in the editor must also be available as a [command](docs/commands.md#add-a-command), so agents can use it.
+- Any capability a person gets in the editor must also be available as a [command](docs/commands.md#add-a-command), so agents can use it. `crates/isotope_editor/tests/buttons.rs` lists the buttons with their commands.
 
 ## Add a crate
 

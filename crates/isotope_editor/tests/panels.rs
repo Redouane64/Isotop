@@ -170,7 +170,8 @@ fn a_module_adds_a_panel_whose_button_runs_a_command() {
 
     let mut events = Vec::new();
     events.extend(click(10, 596.0, 14.0));
-    events.extend(click(15, 590.0, 42.0));
+    // The last of the list, after those of the window itself.
+    events.extend(click(15, 590.0, 120.0));
     events.extend(click(30, 1120.0, 97.0));
     events.extend(click(50, 1120.0, 131.0));
     // Where people write, Ctrl+Z is not for the map.

@@ -4,7 +4,7 @@
 //! The window: a map in 3D that follows every change of its file, whoever makes
 //! it. `docs/editor.md` explains it to people.
 
-mod added;
+mod docking;
 mod flat;
 mod follow;
 mod look;
@@ -13,9 +13,9 @@ mod views;
 use crate::maps::{Quality, maps_of};
 use crate::screenshot::open;
 use crate::serve::serve;
-use added::Added;
 use commands::{Call, Commands, Context, Error};
-use editor_api::{Open, Request};
+use docking::{Docking, Pane};
+use editor_api::{Open, Panels, Request};
 use follow::{News, Work};
 use game_client::scene::{Scene, camera};
 use game_client::view::View;
@@ -25,7 +25,7 @@ use map_api::{Entity, Map};
 use modules::Registry;
 use physics_api::PlayerState;
 use platform_api::{App, AppResult, Event, Flow, Key, MouseButton, Window};
-use project::{LastView, MapPath, Workspace, revision};
+use project::{LastView, MapPath, WindowLayout, Workspace, revision};
 use render_api::{Frame, Image, RenderError, Renderer, Renderers};
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -60,6 +60,10 @@ pub struct Editor {
     /// Where the camera was at the last check, and what the project keeps of that.
     rested: Option<LastView>,
     kept: Option<LastView>,
+    docking: Docking,
+    /// As with the camera: at the last check, and what the project keeps.
+    rested_layout: Option<WindowLayout>,
+    kept_layout: Option<WindowLayout>,
     views: Views,
     held: HashSet<Key>,
     frame_at: Option<Duration>,
@@ -98,7 +102,7 @@ struct Shown {
     warnings: Vec<String>,
     preparing: Option<&'static str>,
     agents: &'static str,
-    added: Added,
+    added: Panels,
 }
 
 /// Lets agents connect, until it is dropped.
@@ -135,6 +139,10 @@ impl Editor {
         let mut context = crate::context(workspace.clone());
         context.get_mut::<Workspace>()?.limit_to(&project)?;
         let last = context.get::<Workspace>()?.last_view(&project);
+        let layout = context.get::<Workspace>()?.window_layout(&project);
+        let added: Panels = registry.take().unwrap_or_default();
+        let names = added.0.iter().map(|panel| panel.name());
+        let docking = Docking::new(layout.as_ref(), names);
         let name = match &last {
             Some(view) => view.map.to_string(),
             None => maps_of(&context, Some(&project))?.start().to_string(),
@@ -152,6 +160,9 @@ impl Editor {
             last: last.as_ref().map(Look::again),
             rested: None,
             kept: last,
+            rested_layout: None,
+            kept_layout: docking.layout(),
+            docking,
             views: Views::default(),
             held: HashSet::new(),
             frame_at: None,
@@ -174,7 +185,7 @@ impl Editor {
                 warnings: Vec::new(),
                 preparing: None,
                 agents: NO_AGENTS,
-                added: Added::new(registry.take().unwrap_or_default()),
+                added,
             },
             scene: None,
             work: None,
@@ -236,6 +247,20 @@ impl Editor {
             }
         }
         self.rested = view;
+        Ok(())
+    }
+
+    /// The same for the arrangement of the panels, once nobody changes it.
+    fn keep_layout(&mut self) -> Result<(), Error> {
+        let layout = self.docking.layout();
+        if layout == self.rested_layout && layout != self.kept_layout {
+            self.kept_layout = layout.clone();
+            if let Some(layout) = &layout {
+                let workspace = self.context.get::<Workspace>()?;
+                workspace.keep_window_layout(&self.shown.project, layout)?;
+            }
+        }
+        self.rested_layout = layout;
         Ok(())
     }
 
@@ -461,6 +486,9 @@ impl App for Editor {
             if let Err(error) = self.keep_view() {
                 tracing::warn!(%error, "the next window will open elsewhere");
             }
+            if let Err(error) = self.keep_layout() {
+                tracing::warn!(%error, "the next window will have other panels");
+            }
         }
         self.follow()?;
         let Some(renderer) = &mut self.renderer else {
@@ -469,18 +497,23 @@ impl App for Editor {
         let renderer = renderer.as_mut();
         let mut asks = Vec::new();
         let (shown, free, scale) = (&mut self.shown, &mut self.free, window.scale());
-        let (views, look) = (&mut self.views, &self.look);
+        let (views, look, docking) = (&mut self.views, &self.look, &mut self.docking);
         let overlay = self.egui.show(renderer, self.size, scale, now, |ui| {
-            shown.panels(ui, &mut asks, &mut views.are_on);
-            let mut rest = ui.available_rect_before_wrap();
-            if let Some(map) = shown.map.clone().filter(|_| views.are_on) {
-                let clicked;
-                (rest, clicked) = views.show(ui, &map, look, shown.entity);
-                if let Some(entity) = clicked {
-                    shown.select(entity, &map, &mut asks);
+            shown.bars(ui, &mut asks, &mut views.are_on, docking);
+            docking.show(ui, &mut |ui, pane| {
+                if pane != Pane::Map {
+                    return shown.panel(ui, pane, &mut asks);
                 }
-            }
-            *free = rest * scale;
+                let mut rest = ui.available_rect_before_wrap();
+                if let Some(map) = shown.map.clone().filter(|_| views.are_on) {
+                    let clicked;
+                    (rest, clicked) = views.show(ui, &map, look, shown.entity);
+                    if let Some(entity) = clicked {
+                        shown.select(entity, &map, &mut asks);
+                    }
+                }
+                *free = rest * scale;
+            });
         })?;
         let camera = camera(self.look.eye, self.look.yaw, self.look.pitch);
         let area = self.views.are_on.then(|| {
@@ -516,39 +549,80 @@ impl App for Editor {
 }
 
 impl Shown {
-    fn panels(&mut self, ui: &mut egui::Ui, asks: &mut Vec<Ask>, has_views: &mut bool) {
+    /// The bars at the top and at the bottom, which always stay there.
+    fn bars(
+        &self,
+        ui: &mut egui::Ui,
+        asks: &mut Vec<Ask>,
+        has_views: &mut bool,
+        docking: &mut Docking,
+    ) {
         Panel::top("actions").show(ui, |ui| {
             ui.horizontal(|ui| {
                 self.actions(ui, asks);
-                self.added.menu(ui);
+                ui.separator();
+                docking.menu(ui);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.checkbox(has_views, "2D views");
                 });
             });
         });
         Panel::bottom("state").show(ui, |ui| self.state(ui));
-        Panel::left("lists").default_size(230.0).show(ui, |ui| {
-            ui.heading("Maps");
-            for name in &self.maps {
-                let clicked = ui.selectable_label(*name == self.name, name).clicked();
-                if clicked && *name != self.name {
-                    asks.push(Ask::Open(name.clone()));
-                }
-            }
-            ui.separator();
-            ui.heading("Entities");
+    }
+
+    /// What is inside of a panel that people can move.
+    fn panel(&mut self, ui: &mut egui::Ui, pane: Pane, asks: &mut Vec<Ask>) {
+        if pane == Pane::Entities {
             if let Some(map) = self.map.clone() {
                 self.entities(ui, &map, asks);
             }
+            return;
+        }
+        let list = ScrollArea::vertical().auto_shrink([false; 2]);
+        list.show(ui, |ui| match pane {
+            Pane::Map | Pane::Entities => {}
+            Pane::Maps => self.maps(ui, asks),
+            Pane::Properties => self.properties(ui),
+            Pane::Added(i) => {
+                let open = Open {
+                    folder: &self.project,
+                    map_name: &self.name,
+                    map: self.map.as_deref(),
+                    revision: &self.map_revision,
+                };
+                let mut requests = Vec::new();
+                self.added.0[i].draw(ui, &open, &mut requests);
+                asks.extend(requests.into_iter().map(Ask::RunWith));
+            }
         });
-        let open = Open {
-            folder: &self.project,
-            map_name: &self.name,
-            map: self.map.as_deref(),
-            revision: &self.map_revision,
+    }
+
+    fn maps(&self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
+        for name in &self.maps {
+            let clicked = ui.selectable_label(*name == self.name, name).clicked();
+            if clicked && *name != self.name {
+                asks.push(Ask::Open(name.clone()));
+            }
+        }
+    }
+
+    /// Of the selected entity.
+    fn properties(&self, ui: &mut egui::Ui) {
+        let entities = self.map.as_ref().map(|map| &map.entities);
+        let Some(entity) = entities.zip(self.entity).and_then(|(all, i)| all.get(i)) else {
+            ui.weak("Click an entity to see its properties.");
+            return;
         };
-        let requests = self.added.show(ui, &open);
-        asks.extend(requests.into_iter().map(Ask::RunWith));
+        ui.strong(&entity.type_name);
+        if let Some(line) = entity.line {
+            ui.weak(format!("line {line} of the map"));
+        }
+        for (name, value) in &entity.properties {
+            ui.horizontal_wrapped(|ui| {
+                ui.weak(name);
+                ui.label(value);
+            });
+        }
     }
 
     fn actions(&self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
@@ -610,20 +684,6 @@ impl Shown {
     }
 
     fn entities(&mut self, ui: &mut egui::Ui, map: &Map, asks: &mut Vec<Ask>) {
-        if let Some(entity) = self.entity.and_then(|i| map.entities.get(i)) {
-            Panel::bottom("entity").show(ui, |ui| {
-                ui.strong(&entity.type_name);
-                if let Some(line) = entity.line {
-                    ui.weak(format!("line {line} of the map"));
-                }
-                for (name, value) in &entity.properties {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.weak(name);
-                        ui.label(value);
-                    });
-                }
-            });
-        }
         let height = ui.text_style_height(&egui::TextStyle::Button);
         let list = ScrollArea::vertical().auto_shrink([false; 2]);
         list.show_rows(ui, height, map.entities.len(), |ui, rows| {

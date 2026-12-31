@@ -68,6 +68,7 @@ cgl = "0.3"
 cpal = "0.18"
 getrandom = { version = "0.3", features = ["std"] }
 egui = { version = "0.38.1", default-features = false }
+egui_tiles = { version = "0.19", default-features = false }
 glam = "0.30"
 glow = "0.18"
 glutin = { version = "0.32.3", default-features = false, features = ["egl", "wgl", "x11", "wayland"] }

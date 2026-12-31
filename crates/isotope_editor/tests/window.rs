@@ -343,6 +343,74 @@ fn a_new_window_opens_where_the_last_one_was() {
     assert_eq!(difference(&reopen(&kept[..kept.len() / 2]), start), 0);
 }
 
+#[test]
+fn panels_stay_where_they_were_put() {
+    let mut project = Project::new("layout");
+    let left = |pressed| Event::MouseButton {
+        button: MouseButton::Left,
+        pressed,
+    };
+    let at = |x, y| Event::PointerMoved { x, y };
+    // The list of entities goes to the right of the map.
+    let events = vec![
+        (10, at(30.0, 170.0)),
+        (11, left(true)),
+        (12, at(300.0, 300.0)),
+        (13, at(1010.0, 370.0)),
+        (14, left(false)),
+        (15, at(700.0, 500.0)),
+    ];
+    let mut pictures = Vec::new();
+    project.open(30, events, |_, frame, editor| {
+        if [9, 29].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+    });
+    let file = project.workspace.join("game/.isotope/window-layout.toml");
+    let kept = fs::read_to_string(&file).unwrap();
+
+    let mut reopen = |text: &str, events, name: &str| {
+        fs::write(&file, text).unwrap();
+        let mut again = None;
+        project.open(30, events, |_, frame, editor| {
+            if frame == 29 {
+                again = Some(picture(editor));
+            }
+        });
+        let again = again.unwrap();
+        if let Ok(folder) = std::env::var("PICTURES") {
+            save(&again, &format!("{folder}/layout-{name}.png"));
+        }
+        again.rgba
+    };
+    let [start, moved] = &pictures[..] else {
+        panic!("{} pictures", pictures.len());
+    };
+    assert!(difference(start, moved) > 5000);
+    assert!(reopen(&kept, Vec::new(), "again") == moved.rgba);
+    let half = &kept[..kept.len() / 2];
+    assert!(reopen(half, Vec::new(), "damaged") == start.rgba);
+    let two_maps = "closed = []\nwindow = { row = [{ size = 1, part = \"map\" }, \
+                    { size = 1, part = \"map\" }] }\n";
+    assert!(reopen(two_maps, Vec::new(), "two-maps") == start.rgba);
+
+    let mut reset = click(5, 596.0, 14.0, MouseButton::Left);
+    reset.extend(click(10, 600.0, 128.0, MouseButton::Left));
+    // Away from everything that lights up.
+    reset.push((20, at(700.0, 500.0)));
+    assert!(reopen(&kept, reset, "reset") == start.rgba);
+
+    // Closed with its cross, and opened with the menu again.
+    let mut close = click(5, 51.0, 39.0, MouseButton::Left);
+    close.push((10, at(700.0, 500.0)));
+    let closed = reopen("", close.clone(), "closed");
+    assert!(closed != start.rgba);
+    close.extend(click(11, 596.0, 14.0, MouseButton::Left));
+    close.extend(click(14, 590.0, 42.0, MouseButton::Left));
+    close.extend(click(18, 700.0, 500.0, MouseButton::Left));
+    assert!(reopen("", close, "opened") == start.rgba);
+}
+
 /// How many pixels of a part of the picture have about this color.
 fn count(image: &Image, [left, top, right, bottom]: [usize; 4], color: [u8; 3]) -> usize {
     let places = (top..bottom).flat_map(|y| (left..right).map(move |x| (x, y)));
