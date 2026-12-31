@@ -66,7 +66,7 @@ pub(crate) fn model(
 }
 
 /// Folders and a file, such as `furniture/chair`.
-fn check_model_name(name: &str) -> Result<(), Mistake> {
+pub(crate) fn check_model_name(name: &str) -> Result<(), Mistake> {
     if name.len() > MAX_MODEL_NAME {
         return Err(format!("the name of a model has up to {MAX_MODEL_NAME} letters").into());
     }

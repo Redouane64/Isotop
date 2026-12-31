@@ -157,7 +157,7 @@ pub const TEXT: Target = Target {
 };
 
 /// An entity gets another value for one of its properties, and only for that. The same
-/// goes for options of lights, the sky and the sun.
+/// goes for options of lights, the sky, the sun and models.
 fn check_edits(file: &[u8], map: &Map) {
     let lines: Vec<&str> = std::str::from_utf8(file).unwrap().lines().collect();
     for (statement, name, value) in [
@@ -166,6 +166,8 @@ fn check_edits(file: &[u8], map: &Map) {
         ("light", "brightness", "7"),
         ("sky", "texture", "dunes"),
         ("sun", "direction", "0 0 -1"),
+        ("model", "scale", "3"),
+        ("model", "solid", "none"),
     ] {
         let mut same = lines.iter();
         let Some(line) = same.find(|line| map_text::kind(line) == Some(statement)) else {
