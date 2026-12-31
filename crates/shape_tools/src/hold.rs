@@ -325,6 +325,11 @@ fn label(open: &Open, map: &Map, lines: &BTreeSet<usize>, size: Vec3) -> String 
             format!("{} {name}", entity.type_name).trim_end().into()
         }
         (_, "spawn") => "player start".into(),
+        (_, "model") => {
+            let model = map.models.iter().find(|model| model.line == Some(line));
+            let name = model.map_or("", |model| &model.name);
+            format!("model {name}").trim_end().into()
+        }
         (_, kind) => String::from(kind),
     };
     let mut first = name.chars();

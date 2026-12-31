@@ -65,7 +65,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 - `--details` adds what counts for everything that the lines don't say.
 - It lists 200 things at most, or fewer if they are long. `next` is the `--skip` for the rest.
 - `find-in-map` finds things by where they are. `--at` says what a point is in, the floor below, what is above, how far it is to something solid in six directions, whether a standing player fits there with the feet at that point, and the 10 nearest things.
-- `--from` with `--toward` or `--direction` says what a straight line meets, in order, with the point, the distance, the side and the material. It goes on behind solid things. `is_solid` is false for water, ladders, the areas of entities and models with `solid none`. A model counts as what players bump into, or as the upright box around it with `solid none`, and has no side and material here. With `--toward`, it ends there, so no solid hit means that nothing is in the way.
+- `--from` with `--toward` or `--direction` says what a straight line meets, in order, with the point, the distance, the side and the material. It goes on behind solid things. `is_solid` is false for water, ladders, the areas of entities and models with `solid none`. A model counts from the first to the last place where the line meets what people see of it, and has no side and material here. So the line goes through the gaps of a chair, although players bump into a [shape around it](maps.md#models): use `--at` or `--box` for that. With `--toward`, it ends there, so no hit means that nothing is in the way.
 - `--box` says what is in a space.
 - Shapes and models of entities, such as doors, count where the map puts them, and name their `entity`.
 

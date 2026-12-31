@@ -50,7 +50,7 @@ pub fn choose_angle(ui: &mut Ui, dragged: &mut Option<f64>, old: f64) -> Option<
 
 const MAKE_ENTITY: &str = "Makes a door, a button or something else of the selected shapes";
 
-/// The menu that makes an entity of the shapes among what is selected.
+/// The menu that makes an entity of the shapes and models among what is selected.
 pub fn choose_owner(
     ui: &mut Ui,
     shared: &mut Shared,
@@ -61,7 +61,8 @@ pub fn choose_owner(
     let Some(map) = open.map else {
         return;
     };
-    let shapes = brushes(map).filter_map(|brush| brush.line);
+    let models = map.models.iter().map(|model| model.line);
+    let shapes = brushes(map).map(|brush| brush.line).chain(models).flatten();
     let shapes = shapes.filter_map(|line| Some((line, *found.get(&line)?)));
     let shapes: BTreeMap<usize, &str> = shapes.collect();
     if shapes.is_empty() {

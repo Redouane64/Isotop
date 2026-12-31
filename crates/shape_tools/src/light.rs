@@ -4,7 +4,7 @@
 //! Turns a spotlight by the place that it points to. The window draws a handle there.
 
 use crate::Shared;
-use crate::aim::{aimed_at, hits, way};
+use crate::aim::{aimed_at, hits_with_models, way};
 use crate::line::ShapeLine;
 use editor_api::{At, Mouse};
 use glam::Vec3;
@@ -51,7 +51,7 @@ fn place(mouse: &Mouse, map: &Map, light: &ShapeLine, shared: &Shared) -> Option
             (point, along)
         }
         At::Ray { .. } => {
-            let hits = hits(map, mouse);
+            let hits = hits_with_models(map, mouse);
             let hit = hits.first()?;
             (hit.point, hit.surface().axis)
         }

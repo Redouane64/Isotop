@@ -59,7 +59,8 @@ impl PaintTool {
     /// The side that a click paints. None for the whole shape, also of those whose
     /// sides can't have a texture of their own.
     fn side<'a>(&self, hit: &'a Hit) -> Option<&'a str> {
-        hit.face.side.as_deref().filter(|_| !self.is_whole)
+        let side = hit.face.as_ref()?.side.as_deref();
+        side.filter(|_| !self.is_whole)
     }
 
     /// None if no shape with a texture is selected.
@@ -96,16 +97,17 @@ impl PaintTool {
     fn press(&mut self, map: &Map, mouse: &Mouse, open: &Open) -> Option<Request> {
         let hits = hits_with_water(map, mouse);
         let mut shared = self.shared.borrow_mut();
-        let Some(hit) = hits.first() else {
+        let first = hits.first();
+        let Some((hit, face)) = first.and_then(|hit| Some((hit, hit.face.as_ref()?))) else {
             let why = "Nothing is there. Click a shape.";
             self.refusal = Some((why, shared.texture.get()));
             return None;
         };
         self.refusal = None;
         shared.select([hit.line], open);
-        shared.side = hit.face.side.as_ref().map(|_| hit.face.plane.normal);
+        shared.side = face.side.as_ref().map(|_| hit.normal);
         if mouse.has_shift {
-            let texture = &map.textures[hit.face.paint.texture];
+            let texture = &map.textures[face.paint.texture];
             shared.texture.set(texture);
             return None;
         }
@@ -316,7 +318,11 @@ impl Tool for PaintTool {
         };
         let hits = self.mouse.map(|mouse| hits_with_water(map, &mouse));
         if let Some(hit) = hits.as_ref().and_then(|hits| hits.first()) {
-            outline(hit.line, self.side(hit).map(|_| &hit.face), PALE);
+            outline(
+                hit.line,
+                hit.face.as_ref().filter(|_| self.side(hit).is_some()),
+                PALE,
+            );
         }
         if let Some(target) = self.target(open) {
             // In front of the other one.

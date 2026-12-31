@@ -12,7 +12,8 @@ impl ShapeLine<'_> {
     /// Turns the shape to the left or to the right, seen from above. It stays as far
     /// off the grid as it was. None if something in the line is no number.
     pub fn turned(&self, to_left: bool, grid: f32) -> Option<String> {
-        let edits = if self.is_turned() || !self.can_swap(to_left)? {
+        let has_sides = self.kind != "model";
+        let edits = if self.is_turned() || !has_sides || !self.can_swap(to_left)? {
             let turn = within_a_circle([self.number("turn", 0.0)? + quarter(to_left)]);
             self.set("turn", &number(turn[0]))
         } else {
@@ -39,7 +40,7 @@ impl ShapeLine<'_> {
     fn name_of_angle(&self) -> Option<&'static str> {
         match self.kind {
             "spawn" => Some("facing"),
-            "box" | "wedge" | "cylinder" | "arch" | "sphere" => Some("turn"),
+            "box" | "wedge" | "cylinder" | "arch" | "sphere" | "model" => Some("turn"),
             _ => None,
         }
     }
@@ -279,6 +280,11 @@ mod tests {
                 "arch min 0 0 0 max 1 1 1 turn -12.5 texture a",
             ),
             ("spawn at 0 0 0", 0.0, "spawn at 0 0 0  facing -12.5"),
+            (
+                "model turn at 0 0 0",
+                0.0,
+                "model turn at 0 0 0  turn -12.5",
+            ),
         ] {
             let shape = ShapeLine::new(old).unwrap();
             assert_eq!(shape.angle(), Some(angle));

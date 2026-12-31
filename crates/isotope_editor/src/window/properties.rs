@@ -12,10 +12,11 @@ use crate::maps::maps_of;
 use commands::Call;
 use editor_api::fields::{self, Edit, Row, Table};
 use editor_api::{Icon, Open};
-use map_api::{Entity, Map};
+use map_api::{Entity, Map, PlacedModel, Reach};
 use project::revision;
 use serde_json::{Value as Json, json};
 use shape_tools::alter::renamed;
+use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 use ui_egui::egui::{self, Align, Layout, Rect, RichText, Role, WidgetInfo};
 use world::Value;
@@ -607,8 +608,9 @@ impl Editor {
             });
         }
         // So that the panel has it at once. The rest follows like any other change.
-        if let Ok((revision, text, map)) = read(self) {
+        if let Ok((revision, text, mut map)) = read(self) {
             if let Some(old) = &self.shown.map {
+                keep_models(&old.models, &mut map.models);
                 self.shown.known.follow(old, &map);
             }
             self.take_map(Arc::new(map), revision, text, keeps_lines);
@@ -617,6 +619,28 @@ impl Editor {
         self.shown.revision.clear();
         self.checked_at = None;
         Ok(())
+    }
+}
+
+/// Until their files are read again, models look as they did, wherever they are now.
+fn keep_models(old: &[PlacedModel], new: &mut [PlacedModel]) {
+    let mut known = HashMap::new();
+    for model in old {
+        if let Some(shape) = &model.shape {
+            known.entry(&model.name).or_insert_with(|| {
+                // Nearly the same, because the shape has only what is opaque.
+                let reach = Reach::of(shape.opaque.as_flattened().iter().copied());
+                let reach = reach.or_else(|| Reach::of(shape.corners()));
+                (shape, reach)
+            });
+        }
+    }
+    for model in new {
+        if let Some((shape, reach)) = known.get(&model.name) {
+            let brush = reach.as_ref().and_then(|reach| reach.place(model));
+            model.brushes.extend(brush);
+            model.shape = Some((*shape).clone());
+        }
     }
 }
 
@@ -653,6 +677,30 @@ mod tests {
             }
         };
         text.split(", ").map(line).collect()
+    }
+
+    #[test]
+    fn a_model_that_moves_keeps_its_shape_until_its_file_is_read_again() {
+        let models = |lines: &str| {
+            let text = format!("isotope-map 1\nspawn at 0 0 0\n{lines}");
+            map_text::parse(text.as_bytes()).unwrap().models
+        };
+        let mut old = models("model a at 0 0 0\nmodel lost at 0 0 0");
+        let shape = map_api::ModelShape {
+            min: glam::Vec3::NEG_ONE,
+            max: glam::Vec3::ONE,
+            opaque: Vec::new(),
+        };
+        old[0].shape = Some(shape.into());
+        let mut new = models("model lost at 1 0 0\nmodel a at 5 0 0\nmodel b at 2 0 0");
+        keep_models(&old, &mut new);
+        let have_shapes = [0, 1, 2].map(|i| new[i].shape.is_some());
+        assert_eq!(have_shapes, [false, true, false]);
+        let (min, _) = new[1].brushes[0].bounds();
+        assert!(
+            min.distance(glam::Vec3::new(4.0, -1.0, -1.0)) < 1e-5,
+            "{min}"
+        );
     }
 
     #[test]

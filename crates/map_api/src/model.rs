@@ -6,6 +6,7 @@
 
 use crate::{Brush, Face, Paint, Plane};
 use glam::{DVec3, Mat3, Mat4, Vec3, Vec4};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -89,6 +90,16 @@ pub struct ModelShape {
     pub opaque: Vec<[Vec3; 3]>,
 }
 
+impl ModelShape {
+    /// Those of the box around it.
+    pub fn corners(&self) -> [Vec3; 8] {
+        std::array::from_fn(|i| {
+            let side = |axis: usize| if i >> axis & 1 == 1 { self.max } else { self.min }[axis];
+            Vec3::from([0, 1, 2].map(side))
+        })
+    }
+}
+
 impl PlacedModel {
     /// The file that it shows.
     pub fn file(&self) -> String {
@@ -114,6 +125,101 @@ impl PlacedModel {
             + turned.z_axis.abs() * half.z;
         (middle - half, middle + half)
     }
+
+    /// The box around it, turned with it. `None` while its shape is unknown.
+    pub fn around(&self) -> Option<Brush> {
+        let shape = self.shape.as_ref()?;
+        Reach::of(shape.corners())?.place(&Self {
+            solid: Solid::Box,
+            shape: None,
+            brushes: Vec::new(),
+            ..self.clone()
+        })
+    }
+
+    /// A convex shape for whoever shows only its outline: what players bump into, or
+    /// else the box around it.
+    pub fn outline(&self) -> Option<Cow<'_, Brush>> {
+        match self.brushes.first() {
+            Some(brush) => Some(Cow::Borrowed(brush)),
+            None => self.around().map(Cow::Owned),
+        }
+    }
+
+    /// Where a straight way from `start` meets what people see of it, not what they bump
+    /// into: the share of `way` until there, and where the surface looks. So a way through
+    /// the gaps of a chair meets nothing. Of a model without opaque parts, it is the box
+    /// around it.
+    pub fn hit(&self, start: Vec3, way: Vec3) -> Option<(f32, Vec3)> {
+        let shape = self.shape.as_ref()?;
+        // In the model's own space, where nothing has to be turned for each triangle.
+        let back = self.rotation.as_dmat3().transpose() * (1.0 / f64::from(self.scale));
+        let from = back * (start.as_dvec3() - self.position.as_dvec3());
+        let way = back * way.as_dvec3();
+        let (min, max) = (shape.min.as_dvec3(), shape.max.as_dvec3());
+        let (enter, side) = meet_box((min, max), from, way)?;
+        let (share, normal) = if shape.opaque.is_empty() {
+            (enter, side)
+        } else {
+            let hits = shape.opaque.iter();
+            let hits = hits.filter_map(|corners| meet_triangle(corners, from, way));
+            hits.min_by(|a, b| a.0.total_cmp(&b.0))?
+        };
+        let normal = self.rotation * normal.as_vec3();
+        (0.0..=1.0)
+            .contains(&share)
+            .then_some((share as f32, normal))
+    }
+}
+
+/// Where the endless line gets into a box, which can be before its start, and the side
+/// there. `None` if it misses the box or leaves it before its start.
+fn meet_box((min, max): (DVec3, DVec3), from: DVec3, way: DVec3) -> Option<(f64, DVec3)> {
+    let (mut enter, mut leave, mut side) = (f64::MIN, f64::MAX, DVec3::ZERO);
+    for axis in 0..3 {
+        // Something flat has no inside, and rounding must not miss it.
+        let more = 1e-6 * (1.0 + min[axis].abs().max(max[axis].abs()));
+        let (low, high) = (min[axis] - more, max[axis] + more);
+        if way[axis] == 0.0 {
+            if from[axis] < low || from[axis] > high {
+                return None;
+            }
+            continue;
+        }
+        let (a, b) = (
+            (low - from[axis]) / way[axis],
+            (high - from[axis]) / way[axis],
+        );
+        if a.min(b) > enter {
+            enter = a.min(b);
+            side = -DVec3::AXES[axis] * way[axis].signum();
+        }
+        leave = leave.min(a.max(b));
+    }
+    (enter <= leave && leave >= 0.0 && enter.is_finite()).then_some((enter, side))
+}
+
+/// Where a way meets a triangle from either side, and the normal towards its start.
+fn meet_triangle(corners: &[Vec3; 3], from: DVec3, way: DVec3) -> Option<(f64, DVec3)> {
+    let [a, b, c] = corners.map(|corner| corner.as_dvec3());
+    let (ab, ac) = (b - a, c - a);
+    let across = way.cross(ac);
+    let volume = ab.dot(across);
+    if volume == 0.0 {
+        return None;
+    }
+    // Between two triangles there must be no gap.
+    const EDGE: f64 = 1e-9;
+    let off = from - a;
+    let u = off.dot(across) / volume;
+    let turned = off.cross(ab);
+    let v = way.dot(turned) / volume;
+    let share = ac.dot(turned) / volume;
+    if u < -EDGE || v < -EDGE || u + v > 1.0 + EDGE || share.is_nan() || share < 0.0 {
+        return None;
+    }
+    let normal = ab.cross(ac).try_normalize()?;
+    Some((share, normal * -normal.dot(way).signum()))
 }
 
 /// Half of the directions with the components -1, 0 and 1, first the axes. The others
@@ -520,6 +626,90 @@ mod tests {
         assert!(reach.place(&model).is_none());
         assert_eq!(Reach::of([Vec3::NAN]), None);
         assert_eq!(Reach::of([Vec3::INFINITY]), None);
+    }
+
+    /// Two walls along Y, 1 m high and 2 m apart, with nothing between them.
+    fn gate() -> Arc<ModelShape> {
+        let wall = |x: f32| {
+            let [a, b] = [Vec3::new(x, -1.0, 0.0), Vec3::new(x, 1.0, 0.0)];
+            [[a, b, b + Vec3::Z], [a, b + Vec3::Z, a + Vec3::Z]]
+        };
+        Arc::new(ModelShape {
+            min: Vec3::new(-1.0, -1.0, 0.0),
+            max: Vec3::new(1.0, 1.0, 1.0),
+            opaque: [-1.0, 1.0].into_iter().flat_map(wall).collect(),
+        })
+    }
+
+    #[test]
+    fn a_way_meets_what_people_see_and_goes_through_gaps() {
+        for solid in Solid::ALL {
+            let mut model = PlacedModel {
+                shape: Some(gate()),
+                ..placed(solid, 1.0)
+            };
+            let hit = |model: &PlacedModel, from: [f32; 3], way: [f32; 3]| {
+                model.hit(from.into(), way.into())
+            };
+            let near = |found: Option<(f32, Vec3)>, share: f32, normal: Vec3| {
+                let (at, side) = found.unwrap();
+                assert!((at - share).abs() < 1e-5, "{at}");
+                assert!(side.distance(normal) < 1e-5, "{side}");
+            };
+            near(
+                hit(&model, [-3.0, 0.0, 0.5], [8.0, 0.0, 0.0]),
+                0.25,
+                -Vec3::X,
+            );
+            // From between them, one of them is behind.
+            near(hit(&model, [0.0, 0.0, 0.5], [2.0, 0.0, 0.0]), 0.5, -Vec3::X);
+            assert_eq!(hit(&model, [0.0, -3.0, 0.5], [0.0, 8.0, 0.0]), None);
+            assert_eq!(hit(&model, [0.0, 0.0, 3.0], [0.0, 0.0, -8.0]), None);
+            assert_eq!(
+                hit(&model, [-3.0, 0.0, 0.5], [1.0, 0.0, 0.0]),
+                None,
+                "too short"
+            );
+            assert_eq!(hit(&model, [-3.0, 0.0, 1.1], [8.0, 0.0, 0.0]), None);
+            // Turned to the left by 90 degrees, twice as large and elsewhere.
+            model.rotation = Mat3::from_cols(Vec3::Y, -Vec3::X, Vec3::Z);
+            (model.scale, model.position) = (2.0, Vec3::new(10.0, 0.0, 0.0));
+            near(
+                hit(&model, [10.0, -6.0, 1.9], [0.0, 8.0, 0.0]),
+                0.5,
+                -Vec3::Y,
+            );
+            assert_eq!(hit(&model, [5.0, 0.0, 1.0], [10.0, 0.0, 0.0]), None);
+            // Glass can be hit anywhere.
+            let mut glass = ModelShape::clone(&gate());
+            glass.opaque.clear();
+            model.shape = Some(Arc::new(glass));
+            near(
+                hit(&model, [5.0, 0.0, 1.0], [10.0, 0.0, 0.0]),
+                0.3,
+                -Vec3::X,
+            );
+            model.shape = None;
+            assert_eq!(hit(&model, [5.0, 0.0, 1.0], [10.0, 0.0, 0.0]), None);
+            assert!(model.outline().is_none());
+        }
+    }
+
+    #[test]
+    fn the_box_around_a_model_turns_with_it() {
+        let turn = std::f32::consts::FRAC_PI_4;
+        let model = PlacedModel {
+            shape: Some(gate()),
+            rotation: Mat3::from_rotation_z(turn),
+            position: Vec3::new(5.0, 0.0, 0.0),
+            ..placed(Solid::None, 1.0)
+        };
+        let around = model.around().unwrap();
+        assert_eq!(around.faces().len(), 6);
+        let (min, max) = around.bounds();
+        let half = 2f32.sqrt();
+        assert!(min.distance(Vec3::new(5.0 - half, -half, 0.0)) < 1e-5);
+        assert!(max.distance(Vec3::new(5.0 + half, half, 1.0)) < 1e-5);
     }
 
     /// How many clouds of points the next test tries. More with `CLOUDS`.

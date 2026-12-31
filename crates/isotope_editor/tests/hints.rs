@@ -378,7 +378,8 @@ fn choosing_a_tool_shows_what_to_do() {
         events.extend(left(10 * i as u32 + 10, on(tool)));
     }
     events.extend(left(70, on("Place")));
-    let select = "Click a shape or a mark to select it. Shift and a click selects several.";
+    let select =
+        "Click a shape, a model or a mark to select it. Shift and a click selects several.";
     let cut = "Click a shape to select it. Then drag a line across it in a 2D view.";
     let corners = "Click a shape to select it. Then drag one of its corners or edges.";
     let paint = "Click a side to paint it with concrete. Shift and a click takes over another.";
@@ -439,7 +440,7 @@ fn a_click_that_does_nothing_says_why() {
     let texts = [
         (
             29,
-            "Nothing is there that can be selected. Click a shape or a mark.",
+            "Nothing is there that can be selected. Click a shape, a model or a mark.",
         ),
         (
             49,
