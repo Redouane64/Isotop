@@ -63,7 +63,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `model_reduce` | Makes [heavy models](docs/models.md#heavy-models) lighter, only in the editor |
 | `world` | Every door, enemy, item and player, and the rules for running them |
 | `mechanisms` | [Doors, lifts, trains, buttons and triggers](docs/maps.md#doors-lifts-trains-buttons-and-triggers) |
-| `weapons` | What [weapons](docs/weapons.md) are and the rules of firing them, not used by the game yet |
+| `weapons` | What [weapons](docs/weapons.md) are and the rules of firing them |
 | `game_scripts` | Lets [scripts](docs/scripts.md) define what entities do |
 | `script_api` | Interface for scripting languages: `script_luau` runs [Luau](docs/scripts.md), `script_checks` tests a language, `script_toy` is one for tests |
 | `project` | The [folder and settings](docs/projects.md) of a game |

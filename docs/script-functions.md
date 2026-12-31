@@ -435,6 +435,28 @@ function used(self)
 end
 ```
 
+## player_arm
+
+`player_arm(player, weapon?)`
+
+Gives a player a weapon of the project, instead of the one from before: into their hand, loaded, and with the spare ammunition that belongs to it at the start.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+| `weapon` | text, optional | `pistol` for the file `weapons/pistol.toml`. Nothing takes their weapon away |
+
+```luau
+-- A pistol to take.
+function used(self)
+	local player = user(self)
+	if player then
+		player_arm(player, "pistol")
+		remove(self)
+	end
+end
+```
+
 ## player_hold
 
 `player_hold(player, item?)`
@@ -579,6 +601,33 @@ function tick(self)
 		if liquid == "slime" and eyes == 0 then
 			log(`{feet} metres deep, and can breathe`)
 		end
+	end
+end
+```
+
+## player_weapon
+
+`player_weapon(player) -> weapon?`
+
+Tells which weapon a player has.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `weapon` | text, optional | As in `player_arm` |
+
+```luau
+-- A crate with more ammunition.
+function used(self)
+	local player = user(self)
+	local weapon = player and player_weapon(player)
+	if weapon then
+		player_arm(player, weapon)
+	else
+		log("nothing to load")
 	end
 end
 ```
@@ -941,7 +990,7 @@ end
 
 `user(entity) -> player?`
 
-Tells which player used, touched or activated an entity last, also through a button or other entities in between.
+Tells which player used, touched, shot or activated an entity last, also through a button or other entities in between.
 
 | Input | Value | Description |
 | --- | --- | --- |

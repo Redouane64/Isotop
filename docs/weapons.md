@@ -1,6 +1,10 @@
 # Weapons
 
-**Weapons can't be used in a game yet.** The engine can read the files that this page describes and has the rules of firing, but the game does not run them. [Issue 38](https://github.com/Redouane64/Isotop/issues/38) has what is missing.
+Players fire with the left mouse button and reload with R. The server decides when a weapon fires and what it hits. [Issue 38](https://github.com/Redouane64/Isotop/issues/38) has what is still missing:
+
+- Projectiles and thrown things don't fly yet. Their weapons fire, but nothing comes out.
+- The screen does not show the ammunition, and a shot is heard and seen only when the server confirms it.
+- Players have no health. A [script](#hits) decides what a hit does.
 
 A weapon is a text file in the folder `weapons` of a [project](projects.md). This is a complete one, `weapons/pistol.toml`:
 
@@ -69,6 +73,32 @@ Something in the file must do damage.
 
 A melee weapon has only `fire`. Names have up to 32 small letters, digits, `-` and `_`.
 
+## Give players a weapon
+
+Nobody has a weapon until a [script](scripts.md) gives them one. This is one to pick up, `scripts/gun.luau`:
+
+```luau
+entity_type("gun", "A weapon that players take by touching it")
+needs_shapes()
+property("weapon", "pistol", "The file in the folder weapons, without its ending")
+
+function touched(self, player)
+	player_arm(player, get(self, "weapon"))
+	remove(self)
+end
+```
+
+A player has one weapon at a time. [`player_arm`](script-functions.md#player_arm) replaces the one from before, and its ammunition is gone. The server reads the files when it starts. One with a mistake is left out. The log says why, and so does `isotope-editor compile-map`.
+
+While players carry something, they can't fire or reload. The left mouse button throws it.
+
+## Hits
+
+- A shot hits the first thing in its way: a player, or shapes of the map. What players see is what counts, [also with a slow connection](multiplayer-security.md#shots-at-what-a-player-saw).
+- A [`breakable`](maps.md#things-that-break) breaks when it is hit, unless it has `shot false`.
+- [Functions of scripts](scripts.md#your-first-script) hear of the rest: `shot` when a weapon hits shapes of the entity, and `player_hit` when one hits a player.
+- A shot is heard up to 80 metres away, and a click or a reload up to 15.
+
 ## Examples
 
 A shotgun:
@@ -120,4 +150,4 @@ A grenade that explodes after 3 seconds. The player has 5 and never reloads:
 
 ## For programs
 
-The crate is `weapons`. `Weapon::read` reads the file, `Gun` is the state of a weapon that a player has, and `Gun::step` moves it on by one tick. `directions` says where the pellets of a shot fly, from the tick and the number of the player. Server and client get the same results from the same input on every system, so a client can show a shot before the server confirms it.
+The crate is `weapons`. `Weapon::read` reads the file, `Gun` is the state of a weapon that a player has, and `Gun::step` moves it on by one tick. `directions` says where the pellets of a shot fly, from the tick and the number of the player. Server and client get the same results from the same input on every system, so a client can show a shot before the server confirms it. `Session::gun` has what a client needs for that: the state after the last command that the server ran, and the number of the player. `game_shared::protocol::next_gun_tick` says which tick belongs to the next command. `Server::launches` lists what projectile weapons and thrown ones launched in the last tick.

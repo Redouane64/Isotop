@@ -483,8 +483,8 @@ fn a_changed_client_does_not_fire_faster() {
     assert!((99.0..=101.0).contains(&honest), "{honest}");
     // Whose packets come in bunches loses nothing.
     let bunches = rifle(&|client, game, tick| {
-        if tick % 6 == 5 {
-            client.send(game, 6, |_| FIRE);
+        if tick % 8 == 7 {
+            client.send(game, 8, |_| FIRE);
         }
     });
     assert!((99.0..=101.0).contains(&bunches), "{bunches}");
