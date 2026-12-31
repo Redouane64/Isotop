@@ -9,6 +9,7 @@ mod aim;
 mod boxes;
 mod cut;
 mod group;
+mod light;
 mod line;
 mod owner;
 mod paint;

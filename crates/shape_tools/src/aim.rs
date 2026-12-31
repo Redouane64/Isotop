@@ -100,7 +100,7 @@ pub fn targets(map: &Map, mouse: &Mouse) -> Vec<Target> {
 
 /// A place on the mark of a line, and how far the pointer is from it. None if that is
 /// out of reach.
-fn aimed_at(mouse: &Mouse, line: usize, at: Vec3) -> Option<(f32, Target)> {
+pub fn aimed_at(mouse: &Mouse, line: usize, at: Vec3) -> Option<(f32, Target)> {
     let (off, distance, axis) = match mouse.at {
         At::Flat { point, along } => {
             let mut way = at - point;

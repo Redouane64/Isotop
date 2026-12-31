@@ -128,6 +128,14 @@ Choose **Select** and click the mark of a [light](#move-lights-player-starts-and
 | Change what players see of the sky | Tick `top` or `horizon` to choose that color, and click the button below `picture` to [choose one](#choose-a-texture-by-its-picture) that goes [around the horizon](maps.md#sky) |
 | Take one of these three away | Select it and click **Remove** |
 
+The selected light also shows where it shines, in its own color, in the 3D view and in the [2D views](#2d-views), with or without a tool:
+
+- A circle around a lamp is its `radius`, where its light ends. The 3D view has three of them, which together look like a ball.
+- A spotlight has a line to the place that it points to, with a square handle there, and four lines and a ring around its cone. The ring is as far away as the handle, or where the light ends if that is closer.
+- An arrow at the mark of the sun shows the way of its light.
+
+To turn a spotlight, choose **Select** and drag its handle. In the 3D view, it goes along the surface under the pointer, such as a wall. In a 2D view, it stays as high or deep as it was. It goes to the grid that you choose next to **Grid**, but always exactly on the surface. The light follows, and the map changes once you let go, in one step to undo. If the handle is under the mark of its light, such as in the view from above while it shines straight down, use another view: there, you move the light. The handle can only be dragged while nothing else is selected.
+
 While you drag, the 3D view already shows the new light, a little coarser if it is that of the sun or the sky. The map changes once you let go: one step to undo, which touches only the line of that light. [The map format](maps.md#light) explains the values.
 
 If a coding agent changes the same light meanwhile, its change stays, and the bottom of the window says what was not written.

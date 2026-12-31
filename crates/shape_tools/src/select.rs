@@ -7,6 +7,7 @@
 
 use crate::aim::{Surface, Target, box_edges, brushes, edges, targets};
 use crate::group::{bounds, copies};
+use crate::light::Turning;
 use crate::line::{ShapeLine, without_comment};
 use crate::owner::{Owner, given, owners};
 use crate::split::hollowed;
@@ -23,6 +24,7 @@ use std::rc::Rc;
 pub struct SelectTool {
     shared: Rc<RefCell<Shared>>,
     grab: Option<Grab>,
+    turning: Option<Turning>,
     /// What people write to save a group.
     group: String,
 }
@@ -37,6 +39,8 @@ pub struct Selected {
     line: usize,
     /// What it says, or will say after the change that was asked for.
     text: String,
+    /// Someone else changed it since it was selected.
+    is_changed: bool,
 }
 
 impl Selected {
@@ -48,7 +52,18 @@ impl Selected {
             revision: open.revision.into(),
             line,
             text: text.into(),
+            is_changed: false,
             map_text,
+        }
+    }
+
+    /// Goes on from the newest version, so that later changes elsewhere can't lose it.
+    fn follow(&mut self, open: &Open, map_text: &Rc<str>) {
+        if let Some((line, text)) = self.find(open) {
+            self.is_changed |= text != self.text;
+            (self.line, self.text) = (line, text.into());
+            self.revision = open.revision.into();
+            self.map_text = map_text.clone();
         }
     }
 
@@ -85,7 +100,8 @@ impl Selected {
 
     /// The same, unless someone else changed the shape since it was selected.
     pub fn held<'a>(&self, open: &Open<'a>) -> Option<(usize, ShapeLine<'a>)> {
-        let (line, text) = self.find(open).filter(|(_, text)| *text == self.text)?;
+        let found = self.find(open).filter(|_| !self.is_changed);
+        let (line, text) = found.filter(|(_, text)| *text == self.text)?;
         Some((line, ShapeLine::new(text)?))
     }
 }
@@ -99,6 +115,14 @@ impl Shared {
     /// The same, unless someone else changed it since.
     pub fn held<'a>(&self, open: &Open<'a>) -> Option<(usize, ShapeLine<'a>)> {
         self.selected.last()?.held(open)
+    }
+
+    /// Runs for every frame, and does something once for each version of the map.
+    fn follow(&mut self, open: &Open) {
+        if self.selected.iter().any(|s| s.revision != open.revision) {
+            let text: Rc<str> = open.text.into();
+            self.selected.iter_mut().for_each(|s| s.follow(open, &text));
+        }
     }
 
     /// Everything that is selected, with its line in the newest version.
@@ -301,6 +325,7 @@ impl SelectTool {
         Self {
             shared,
             grab: None,
+            turning: None,
             group: String::new(),
         }
     }
@@ -314,19 +339,29 @@ impl SelectTool {
             let new = held.iter().map(|(i, s)| (*i, s.moved_with_others(by)));
             return Some(shared.replace_all(open, new.collect()));
         }
-        let (line, shape) = shared.held(open)?;
-        let new = match grab.change(&shape, &shared) {
-            Change::Move(by) => shape.moved(by),
-            Change::Resize(min, max) => shape.resized(min, max),
-        };
-        if new == shape.text {
-            return None;
-        }
+        let (line, new) = changed(&shared, open, grab)?;
         if let Some(bounds) = ShapeLine::new(&new)?.bounds() {
             shared.last = bounds;
         }
         Some(shared.replace(open, line, &[new]))
     }
+}
+
+/// The only shape that is selected, and what dragging makes of its line.
+fn changed(shared: &Shared, open: &Open, grab: &Grab) -> Option<(usize, String)> {
+    let (line, shape) = shared.held(open).filter(|_| shared.selected.len() == 1)?;
+    let new = match grab.change(&shape, shared) {
+        Change::Move(by) => shape.moved(by),
+        Change::Resize(min, max) => shape.resized(min, max),
+    };
+    (new != shape.text).then_some((line, new))
+}
+
+/// The same for the place that a spotlight points to.
+fn turned(shared: &Shared, open: &Open, turning: &Turning) -> Option<(usize, String)> {
+    let (line, light) = shared.held(open)?;
+    let new = light.pointed_at(turning.to?);
+    (new != light.text).then_some((line, new))
 }
 
 impl Tool for SelectTool {
@@ -351,6 +386,7 @@ impl Tool for SelectTool {
             Action::Press => {
                 let mut shared = self.shared.borrow_mut();
                 let hits = targets(map, mouse);
+                self.turning = None;
                 if mouse.has_shift {
                     self.grab = None;
                     if let Some(hit) = hits.first() {
@@ -359,6 +395,16 @@ impl Tool for SelectTool {
                     return;
                 }
                 let mut old = shared.all_found(open);
+                if old.len() == 1
+                    && let Some((&line, text)) = old.first_key_value()
+                    && let Some(light) = ShapeLine::new(text)
+                {
+                    self.turning = Turning::new(mouse, (line, &light));
+                    if self.turning.is_some() {
+                        self.grab = None;
+                        return shared.select([line], open);
+                    }
+                }
                 let Some(hit) = hits.iter().find(|hit| old.contains_key(&hit.line)) else {
                     let hit = hits.first();
                     self.grab = hit.and_then(|hit| Grab::new(mouse, hit, false, None));
@@ -370,6 +416,12 @@ impl Tool for SelectTool {
                 shared.select(old.into_keys().chain([hit.line]), open);
             }
             Action::Drag => {
+                let shared = self.shared.borrow();
+                if let Some(turning) = &mut self.turning
+                    && let Some((_, light)) = shared.held(open)
+                {
+                    turning.drag(mouse, map, &light, &shared);
+                }
                 if let Some(grab) = &mut self.grab
                     && let Some(point) = grab.surface.point(mouse.at)
                 {
@@ -378,6 +430,16 @@ impl Tool for SelectTool {
                 }
             }
             Action::Release => {
+                if let Some(turning) = self.turning.take() {
+                    let mut shared = self.shared.borrow_mut();
+                    if !turning.is_drag {
+                        let lines = targets(map, mouse).into_iter().map(|hit| hit.line);
+                        shared.select_next(lines, open);
+                    } else if let Some((line, new)) = turned(&shared, open, &turning) {
+                        requests.push(shared.replace(open, line, &[new]));
+                    }
+                    return;
+                }
                 let Some(grab) = self.grab.take() else {
                     return;
                 };
@@ -476,11 +538,23 @@ impl Tool for SelectTool {
             requests.push(edits(open, changes));
         }
         shared.selected.clear();
-        self.grab = None;
+        (self.grab, self.turning) = (None, None);
     }
 
     fn selected(&self, open: &Open) -> Option<usize> {
-        self.shared.borrow().found(open).map(|(line, _)| line)
+        let mut shared = self.shared.borrow_mut();
+        shared.follow(open);
+        shared.found(open).map(|(line, _)| line)
+    }
+
+    fn dragged_light(&self, open: &Open) -> Option<(usize, String)> {
+        let shared = self.shared.borrow();
+        let new = match (&self.turning, &self.grab) {
+            (Some(turning), _) => turned(&shared, open, turning),
+            (_, Some(grab)) if grab.is_drag => changed(&shared, open, grab),
+            _ => None,
+        };
+        new.filter(|(_, text)| ShapeLine::new(text).is_some_and(|shape| shape.kind == "light"))
     }
 }
 
@@ -720,6 +794,117 @@ mod tests {
                 json!([{ "line": 3, "remove": 1 }])
             );
             assert_eq!(tool.selected(open), None);
+        });
+    }
+
+    #[test]
+    fn a_lamp_stays_selected_when_it_changes_and_then_the_lines_around_it() {
+        let mut tool = tool();
+        with(MAP, |open| {
+            drag(&mut tool, open, above(5.0, 1.0), above(5.0, 1.0));
+            assert_eq!(tool.selected(open), Some(5));
+        });
+        let brighter = MAP.replace("radius 4 # lamp", "radius 4 brightness 3 # lamp");
+        with(&brighter, |open| assert_eq!(tool.selected(open), Some(5)));
+        let longer = brighter.replace("spawn", "sun direction 0 1 -1\nspawn");
+        with(&longer, |open| {
+            assert_eq!(tool.selected(open), Some(6));
+            let moved = drag(&mut tool, open, above(5.0, 1.0), above(6.0, 1.0));
+            assert_eq!(
+                moved[0]["insert"][0],
+                "light at 6 1 1.5 radius 4 brightness 3 # lamp"
+            );
+        });
+        let shorter = brighter.replace("spawn at 1 1 0\n", "") + "spawn at 1 1 0\n";
+        with(&shorter, |open| assert_eq!(tool.selected(open), None));
+    }
+
+    /// The first lamp points at the floor, away from where it is.
+    fn spotlight() -> String {
+        MAP.replace(
+            "radius 4 # lamp",
+            "radius 4  toward 6.5 3 0  cone 40 # lamp",
+        )
+    }
+
+    #[test]
+    fn a_spotlight_turns_to_where_its_handle_is_dragged() {
+        with(&spotlight(), |open| {
+            let turned = |place: &str| {
+                let text = format!("light at 5 1 1.5 radius 4  toward {place}  cone 40 # lamp");
+                vec![json!({ "line": 5, "remove": 1, "insert": [text] })]
+            };
+            let mut tool = tool();
+            // Before the light is selected, there is no handle.
+            drag(&mut tool, open, above(6.5, 3.0), above(6.5, 3.0));
+            assert_eq!(tool.selected(open), Some(3));
+            select(&mut tool, open, &[(6.5, 3.0), (5.0, 1.0)]);
+            let mut drag = |from, to| {
+                let edits = drag(&mut tool, open, from, to);
+                assert_eq!(tool.selected(open), Some(5));
+                edits
+            };
+            assert_eq!(drag(above(6.5, 3.0), above(7.1, 3.9)), turned("7 4 0"));
+            // At a side of the wall, exactly on its surface.
+            let eye = [5.0, 5.0, 2.0];
+            let to_wall = drag(ray(eye, [6.5, 3.0, 0.0]), ray(eye, [3.0, 2.1, 1.4]));
+            assert_eq!(to_wall, turned("3 2 1.5"));
+            // Into the sky.
+            let to_sky = drag(ray(eye, [6.5, 3.0, 0.0]), ray(eye, [6.0, 5.0, 9.0]));
+            assert_eq!(to_sky, [] as [serde_json::Value; 0]);
+        });
+    }
+
+    #[test]
+    fn a_click_on_the_handle_selects_what_is_there() {
+        with(&spotlight(), |open| {
+            let mut tool = tool();
+            select(&mut tool, open, &[(5.0, 1.0)]);
+            drag(&mut tool, open, above(6.5, 3.0), above(6.5, 3.0));
+            assert_eq!(tool.selected(open), Some(3));
+        });
+    }
+
+    #[test]
+    fn a_handle_under_the_mark_of_its_light_leaves_the_mouse_to_that() {
+        let text = MAP.replace("4 # lamp", "4 toward 5 1 0 # lamp");
+        with(&text, |open| {
+            let mut tool = tool();
+            select(&mut tool, open, &[(5.0, 1.0)]);
+            let moved = drag(&mut tool, open, above(5.0, 1.0), above(6.0, 1.0));
+            let expected = "light at 6 1 1.5 radius 4 toward 5 1 0 # lamp";
+            assert_eq!(moved[0]["insert"][0], expected);
+        });
+    }
+
+    #[test]
+    fn a_light_says_what_it_will_be_while_it_is_dragged() {
+        with(&spotlight(), |open| {
+            let mut tool = tool();
+            select(&mut tool, open, &[(5.0, 1.0)]);
+            for (from, to, expected) in [
+                ((6.5, 3.0), (7.0, 4.0), "at 5 1 1.5 radius 4  toward 7 4 0"),
+                (
+                    (5.0, 1.0),
+                    (6.0, 1.0),
+                    "at 6 1 1.5 radius 4  toward 6.5 3 0",
+                ),
+            ] {
+                let mut act = |action, (x, y)| {
+                    let mouse = Mouse {
+                        action,
+                        at: above(x, y),
+                        reach: 0.01,
+                        has_shift: false,
+                    };
+                    tool.mouse(&mouse, open, &mut Vec::new());
+                    tool.dragged_light(open)
+                };
+                assert_eq!(act(Action::Press, from), None);
+                let text = format!("light {expected}  cone 40 # lamp");
+                assert_eq!(act(Action::Drag, to), Some((5, text)));
+                assert_eq!(act(Action::Release, to), None);
+            }
         });
     }
 
