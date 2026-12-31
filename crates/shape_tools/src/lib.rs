@@ -2,12 +2,14 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Tools for the window of the editor that build maps with the mouse: one draws
-//! boxes, one selects and changes shapes, and one cuts them.
+//! boxes, one selects and changes shapes, one cuts them, and one gives them and their
+//! sides another texture.
 
 mod aim;
 mod boxes;
 mod cut;
 mod line;
+mod paint;
 mod select;
 mod split;
 mod turn;
@@ -42,7 +44,8 @@ impl Module for ShapeToolsModule {
         tools
             .0
             .push(Box::new(select::SelectTool::new(shared.clone())));
-        tools.0.push(Box::new(cut::CutTool::new(shared)));
+        tools.0.push(Box::new(cut::CutTool::new(shared.clone())));
+        tools.0.push(Box::new(paint::PaintTool::new(shared)));
         Ok(())
     }
 }
@@ -55,7 +58,7 @@ const GRIDS: [f32; 6] = [0.05, 0.1, 0.25, 0.5, 1.0, 2.0];
 /// What all of these tools know.
 struct Shared {
     grid: f32,
-    /// Of new boxes.
+    /// Of new boxes, and what gets painted.
     texture: String,
     /// The box that was last made or changed. A new one is as deep.
     last: (Vec3, Vec3),

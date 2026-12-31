@@ -196,16 +196,28 @@ fn picture(editor: &mut Editor) -> Image {
 
 /// Says where two pictures differ, without all of their pixels.
 fn assert_same(a: &Image, b: &Image) {
-    let pixels = a.rgba.chunks(4).zip(b.rgba.chunks(4)).enumerate();
-    let other: Vec<_> = pixels
-        .filter(|(_, (a, b))| a != b)
-        .map(|(i, _)| (i % a.width as usize, i / a.width as usize))
-        .collect();
+    assert_same_from(0, a, b);
+}
+
+/// The same below a row.
+fn assert_same_from(top: usize, a: &Image, b: &Image) {
+    /// On Windows and macOS, a few pixels of the same text can differ, which nobody
+    /// can see.
+    const INVISIBLE: u8 = 2;
+    let far = |(a, b): (&[u8], &[u8])| {
+        let channels = a.iter().zip(b).map(|(a, b)| a.abs_diff(*b));
+        channels.max().unwrap_or_default()
+    };
+    let width = a.width as usize;
+    let pixels = a.rgba.chunks(4).zip(b.rgba.chunks(4)).map(far).enumerate();
+    let other = pixels.skip(top * width).filter(|(_, far)| *far > INVISIBLE);
+    let other: Vec<_> = other.map(|(i, far)| (i % width, i / width, far)).collect();
     let (x, y) = (other.iter().map(|at| at.0), other.iter().map(|at| at.1));
     assert!(
         other.is_empty(),
-        "{} pixels differ, x {:?} to {:?}, y {:?} to {:?}",
+        "{} pixels differ, by up to {:?}, x {:?} to {:?}, y {:?} to {:?}",
         other.len(),
+        other.iter().map(|at| at.2).max(),
         x.clone().min(),
         x.max(),
         y.clone().min(),
@@ -660,10 +672,9 @@ fn panels_stay_where_they_were_put() {
     let four = reopen("", on, "views");
     let kept_on = fs::read_to_string(&file).unwrap();
     // The one from above fits into its place at first, which the warnings make smaller.
-    let lower = |picture: Vec<u8>| picture[370 * 1280 * 4..].to_vec();
-    let again = lower(reopen(&kept_on, Vec::new(), "views-again").rgba);
-    assert!(again != lower(start.rgba.clone()));
-    assert!(again == lower(four.rgba));
+    let again = reopen(&kept_on, Vec::new(), "views-again");
+    assert!(difference(&again, start) > 5000);
+    assert_same_from(370, &again, &four);
     let mut off = views(5);
     off.push((10, at(700.0, 500.0)));
     assert_same(&reopen(&kept_on, off, "views-off"), start);
@@ -953,12 +964,12 @@ fn the_map_appears_from_three_more_sides() {
 
 /// In the window with 2D views.
 const TWO_D: [f32; 2] = [1262.0, 14.0];
-const PLACE: [f32; 2] = [224.0, 40.0];
+const PLACE: [f32; 2] = [287.0, 40.0];
 /// What the tool places.
-const WHAT: [f32; 2] = [284.0, 40.0];
-const SEARCH: [f32; 2] = [314.0, 70.0];
+const WHAT: [f32; 2] = [347.0, 40.0];
+const SEARCH: [f32; 2] = [377.0, 70.0];
 /// The only one that was found.
-const FOUND: [f32; 2] = [314.0, 97.0];
+const FOUND: [f32; 2] = [377.0, 97.0];
 
 fn choose(at: u32, search: &'static str) -> Vec<(u32, Event)> {
     let mut events = click(at, WHAT[0], WHAT[1], MouseButton::Left);
@@ -1119,7 +1130,7 @@ fn agents_can_only_connect_while_the_box_is_ticked() {
         save(&pictures[1], &format!("{folder}/window-agents.png"));
     }
     assert_ne!(pictures[0].rgba, pictures[1].rgba);
-    assert_eq!(pictures[0].rgba, pictures[2].rgba);
+    assert_same(&pictures[0], &pictures[2]);
 }
 
 /// The rows of the list of entities.
@@ -1472,6 +1483,8 @@ fn a_map_that_is_replaced_leaves_nothing_in_the_renderer() {
 
 const BOX: [f32; 2] = [67.0, 40.0];
 const SELECT: [f32; 2] = [121.0, 40.0];
+const WHOLE: [f32; 2] = [629.0, 40.0];
+const PAINT: [f32; 2] = [229.0, 40.0];
 const FLOOR: &str = "isotope-map 1
 ambient 90 90 90
 spawn at 0 0 0
@@ -1696,12 +1709,12 @@ fn a_box_is_drawn_and_deleted_in_the_3d_view() {
 }
 
 const CUT: [f32; 2] = [173.0, 40.0];
-const GRID_HALF: [f32; 2] = [517.0, 40.0];
-const GRID_TWO: [f32; 2] = [616.0, 40.0];
+const GRID_HALF: [f32; 2] = [580.0, 40.0];
+const GRID_TWO: [f32; 2] = [679.0, 40.0];
 /// Once a shape is selected.
-const COPY: [f32; 2] = [681.0, 40.0];
-const TURN_LEFT: [f32; 2] = [746.0, 40.0];
-const HOLLOW: [f32; 2] = [902.0, 40.0];
+const COPY: [f32; 2] = [744.0, 40.0];
+const TURN_LEFT: [f32; 2] = [809.0, 40.0];
+const HOLLOW: [f32; 2] = [965.0, 40.0];
 
 #[test]
 fn a_block_becomes_a_house_beside_a_wall() {
@@ -1782,6 +1795,26 @@ fn a_box_that_an_agent_changes_meanwhile_is_not_cut() {
         assert_eq!(is_cut, test == "other", "{}", project.map());
         assert_eq!(project.map() == new, test == "same");
     }
+}
+
+#[test]
+fn a_click_paints_the_side_under_the_pointer() {
+    const BLOCK: &str = "box min 3 -1 0  max 4 1 3  texture tiles  turn 20  # a block";
+    let mut project = Project::with_map("paint", &format!("{FLOOR}{BLOCK}\n"));
+    let mut events = left(5, PAINT);
+    events.extend(left(10, [640.0, 360.0]));
+    // The same again changes nothing.
+    events.extend(left(20, [640.0, 360.0]));
+    events.extend(left(30, WHOLE));
+    events.extend(left(35, [640.0, 360.0]));
+    events.push((50, key(Key::Control, true)));
+    events.push((50, Event::Shortcut('Z')));
+    let maps = project.maps_at(&[9, 19, 29, 49, 60], events, "paint");
+    let line = |i: usize| maps[i].strip_prefix(FLOOR).unwrap().trim_end();
+    let one = BLOCK.replace("tiles", "tiles  on -x concrete");
+    assert_eq!((line(0), line(1), line(2)), (BLOCK, &*one, &*one));
+    assert_eq!(line(3), BLOCK.replace("tiles", "concrete"));
+    assert_eq!(line(4), one);
 }
 
 fn save(image: &Image, path: &str) {

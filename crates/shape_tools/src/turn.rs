@@ -80,13 +80,15 @@ impl ShapeLine<'_> {
 
     /// Which way it rises or lies, and where a curve starts and ends.
     fn with_other_directions(&self, to_left: bool) -> Option<Vec<Edit>> {
-        let mut edits = Vec::new();
+        let next = |way: &str| {
+            const WAYS: [&str; 4] = ["+x", "+y", "-x", "-y"];
+            let i = WAYS.iter().position(|other| *other == way)?;
+            Some(WAYS[(if to_left { i + 1 } else { i + 3 }) % 4])
+        };
+        let mut edits = self.with_side_names(next);
         for name in ["rises", "drops"] {
             if let Some(way) = self.value(name) {
-                const WAYS: [&str; 4] = ["+x", "+y", "-x", "-y"];
-                let i = WAYS.iter().position(|other| *other == way)?;
-                let next = if to_left { i + 1 } else { i + 3 };
-                edits.extend(self.set(name, WAYS[next % 4]));
+                edits.extend(self.set(name, next(way)?));
             }
         }
         let along = self.along();
@@ -218,6 +220,11 @@ mod tests {
                 "box min 0 0 0  max 2 1 3.0  texture a fit # wide",
                 "box min 0.5 -0.5 0  max 1.5 1.5 3.0  texture a fit # wide",
                 "box min 0.5 -0.5 0  max 1.5 1.5 3.0  texture a fit # wide",
+            ),
+            (
+                "box min 0 0 0 max 1 1 1 texture a on +x b on -y c on +z d",
+                "box min 0 0 0 max 1 1 1 texture a on +y b on +x c on +z d",
+                "box min 0 0 0 max 1 1 1 texture a on -y b on -x c on +z d",
             ),
             // It stays on the grid, though its middle was not.
             (

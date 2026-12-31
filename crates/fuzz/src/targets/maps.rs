@@ -42,6 +42,10 @@ const WORDS: Shape = Shape::Text(&[
     "min",
     "max",
     "texture",
+    "on",
+    "slope",
+    "+z",
+    "-z",
     "tile",
     "tile-v",
     "fit",
@@ -91,8 +95,8 @@ sun direction 1 2 -3 color 255 255 200 brightness 2
 spawn at 0 0 0 facing 90
 spawn at 2 2 1
 box min -4 -4 -1 max 4 4 0 texture floor
-box min 1 -1 0 max 2 0 1 texture crate fit turn 30
-wedge min -3 -1 0 max -1 1 1 texture ramp rises +x tile 0.5 shift 0.25 0
+box min 1 -1 0 max 2 0 1 texture crate on +z ramp on -y floor fit turn 30
+wedge min -3 -1 0 max -1 1 1 texture ramp on slope crate on +x floor rises +x tile 0.5 shift 0.25 0
 wedge min -3 1 2 max -1 3 3 texture ramp drops -x tile 1 tile-v 0.5
 cylinder min 2 1 0 max 3 2 2 texture crate sides 12 pitch 15 roll -10
 cylinder min 2 1 2 max 3 2 3 texture crate along x sides 5 top 0 wrap 2 smooth
@@ -164,7 +168,8 @@ fn check_edits(file: &[u8], map: &Map) {
     }
 }
 
-/// Moves and turns every shape as the editor does, in the text of the map.
+/// Moves and turns every shape, and paints the sides of some, as the editor does, in the
+/// text of the map.
 pub const SHAPE_LINE: Target = Target {
     name: "shape_line",
     readers: &[],
@@ -182,6 +187,7 @@ pub const SHAPE_LINE: Target = Target {
             return false;
         };
         check_turns(&map, &text, &shapes);
+        check_paint(&text, &map);
         let mut lines: Vec<String> = text.lines().map(String::from).collect();
         for brush in all_brushes(&map) {
             let i = brush.line.unwrap() - 1;
@@ -221,6 +227,31 @@ fn is_extreme((min, max): (Vec3, Vec3)) -> bool {
     let (size, middle) = (max - min, (min + max) / 2.0);
     let reach = middle.abs().max_element() + size.length() / 2.0;
     size.min_element() < 0.01 || reach > 900.0
+}
+
+/// Only the side that was painted has the new texture afterwards.
+fn check_paint(text: &str, map: &Map) {
+    const NEW: &str = "just-painted";
+    let named = all_brushes(map).filter(|b| b.faces().iter().any(|f| f.side.is_some()));
+    for brush in named.take(4) {
+        let line = brush.line.unwrap();
+        for side in brush.faces().iter().map(|f| f.side).chain([None]) {
+            let mut lines: Vec<String> = text.lines().map(String::from).collect();
+            let shape = ShapeLine::new(&lines[line - 1]).unwrap();
+            lines[line - 1] = shape.painted(side, NEW).unwrap();
+            let painted = map_text::parse(lines.join("\n").as_bytes()).unwrap();
+            let new = all_brushes(&painted)
+                .find(|b| b.line == Some(line))
+                .unwrap();
+            for (old, new) in brush.faces().iter().zip(new.faces()) {
+                let expected = match side.is_none() || side == old.side {
+                    true => NEW,
+                    false => &map.textures[old.paint.texture],
+                };
+                assert_eq!(painted.textures[new.paint.texture], expected);
+            }
+        }
+    }
 }
 
 /// Turned to either side, each shape is as wide as it was deep.

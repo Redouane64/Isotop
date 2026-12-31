@@ -48,7 +48,7 @@ pub fn plain_box(shape: &ShapeLine) -> Option<Bounds> {
 fn lines(shape: &ShapeLine, parts: &[Bounds]) -> Vec<String> {
     let mut lines: Vec<_> = parts
         .iter()
-        .map(|(min, max)| shape.resized(*min, *max))
+        .map(|(min, max)| shape.part(*min, *max))
         .collect();
     let comment = shape.text.len() - shape.without_comment().len();
     for line in &mut lines[1..] {
@@ -76,6 +76,21 @@ mod tests {
             "  box min 3.9 0.1 0.1  max 4 5.9 2.9  texture tiles entity hall",
         ];
         assert_eq!(room, expected);
+    }
+
+    #[test]
+    fn only_the_outside_keeps_the_textures_of_single_sides() {
+        let text = "box min 0 0 0 max 4 4 4 texture a on +x b on +z c # d";
+        let shape = ShapeLine::new(text).unwrap();
+        let parts = cut(&shape, 0, 1.0).unwrap();
+        let expected = [
+            "box min 0 0 0 max 1 4 4 texture a on +z c # d",
+            "box min 1 0 0 max 4 4 4 texture a on +x b on +z c",
+        ];
+        assert_eq!(parts, expected);
+        // The wall at the left, seen from inside.
+        let walls = hollowed(&shape, 1.0).unwrap();
+        assert_eq!(walls[4], "box min 0 1 1 max 1 3 3 texture a");
     }
 
     #[test]
