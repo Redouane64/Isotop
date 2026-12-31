@@ -35,12 +35,14 @@
 
 mod choose;
 mod files;
+mod gizmo;
 mod library;
 mod marks;
 mod names;
 
 pub use choose::{choose_material, pick_material};
 pub use files::{FilePicture, FileText, Files, PictureOf, TextFile};
+pub use gizmo::{Eye, Form, Gizmo, GizmoKind, Motion, Part, Piece};
 pub use library::{ChosenTexture, Details, Library, MapMaterial};
 pub use marks::{Kind, Mark, Thing, VisibleMarks, marks, place};
 pub use names::new_name;
@@ -126,6 +128,20 @@ pub trait Tool {
     /// Adds places that people can drag, which every view shows in front of those lines,
     /// always equally large. It runs after `draw`.
     fn handles(&self, _open: &Open, _handles: &mut Vec<Handle>) {}
+
+    /// Handles to move, rotate or scale what is selected, with the part that someone holds.
+    /// Every view shows them in front of everything else, equally large, with what is under
+    /// the pointer in yellow. In `mouse`, ask `Gizmo::pick` for a press before anything else,
+    /// and `Gizmo::motion` for what a drag means.
+    fn gizmo(&self, _open: &Open) -> Option<(Gizmo, Option<Part>)> {
+        None
+    }
+
+    /// A few words beside a place in the map, such as how far something has moved. Every
+    /// view shows them, and never under the gizmo.
+    fn label(&self, _open: &Open) -> Option<(Vec3, String)> {
+        None
+    }
 
     /// Draws what people can choose for the tool, in the row below the tool bar and as
     /// high as a button. A longer list goes into a menu. Runs for every frame while the tool is
