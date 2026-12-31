@@ -77,6 +77,8 @@ pub struct Editor {
     held: HashSet<Key>,
     frame_at: Option<Duration>,
     checked_at: Option<Duration>,
+    /// Whether the last check could not read the project or the map.
+    has_failed: bool,
     /// Whether the last frame no longer shows how things are.
     is_outdated: bool,
     /// Something is new in the last frame. Some parts only fit into their new place in
@@ -247,7 +249,8 @@ impl Editor {
             held: HashSet::new(),
             frame_at: None,
             checked_at: None,
-            is_outdated: false,
+            has_failed: false,
+            is_outdated: true,
             settles: false,
             is_moving: false,
             shown: Shown {
@@ -289,13 +292,20 @@ impl Editor {
         let mut is_new = false;
         if self.checked_at.is_none_or(|at| now >= at + CHECK) {
             self.checked_at = Some(now);
-            is_new = self.check().unwrap_or_else(|error| {
-                // So that it is shown again once it can be read.
-                self.shown.revision.clear();
-                self.shown.preparing = None;
-                self.work = None;
-                replace(&mut self.shown.broken, Some(error.to_string()))
-            });
+            let checked = self.check();
+            let failed_before = std::mem::replace(&mut self.has_failed, checked.is_err());
+            is_new = match checked {
+                Ok(is_new) => is_new,
+                // Another program can hold a file for a moment, or be about to replace it.
+                Err(_) if !failed_before => false,
+                Err(error) => {
+                    // So that it is shown again once it can be read.
+                    self.shown.revision.clear();
+                    self.shown.preparing = None;
+                    self.work = None;
+                    replace(&mut self.shown.broken, Some(error.to_string()))
+                }
+            };
             self.keep();
         }
         Ok(self.follow()? || is_new)
@@ -310,16 +320,16 @@ impl Editor {
             return Ok(replace(&mut shown.broken, None) || is_new);
         };
         let maps = maps_of(&self.context, Some(project))?;
-        let mut is_new = false;
         if let Some(maps) = &maps.project {
-            is_new = replace(&mut shown.maps, maps.map_names()?);
+            // Also counts if the map can't be read below.
+            self.is_outdated |= replace(&mut shown.maps, maps.map_names()?);
         }
         let file = maps.read(&shown.name)?;
         let workspace = self.context.get::<Workspace>()?;
         // It fails where nothing can be written, such as on a disk that is read-only.
         // The map can be seen all the same, and changing it says why it can't be.
         let steps = workspace.map_steps(project, &shown.name);
-        is_new |= replace(&mut shown.steps, steps.unwrap_or_default());
+        let is_new = replace(&mut shown.steps, steps.unwrap_or_default());
         let now = revision(&file);
         if now == shown.revision {
             return Ok(is_new);
@@ -609,7 +619,8 @@ impl Editor {
 
     fn look_around(&mut self, window: &mut dyn Window, looking: bool) {
         self.look.is_on = looking;
-        self.held.clear();
+        // Shortcuts still need it.
+        self.held.retain(|key| *key == Key::Shift);
         window.capture_mouse(looking);
     }
 }
@@ -648,7 +659,10 @@ impl App for Editor {
                 }
             }
             Event::MouseMoved { dx, dy } if self.look.is_on => self.look.turn(dx, dy),
-            Event::FocusLost => self.look_around(window, false),
+            Event::FocusLost => {
+                self.look_around(window, false);
+                self.held.clear();
+            }
             Event::Key { key, pressed: true } => {
                 self.held.insert(key);
             }
@@ -679,7 +693,8 @@ impl App for Editor {
         if self.look.is_on {
             self.look.fly(&self.held, passed);
         }
-        self.settles = self.catch_up(now)? | std::mem::take(&mut self.is_outdated);
+        let is_new = self.catch_up(now)?;
+        self.settles = std::mem::take(&mut self.is_outdated) || is_new;
         let Some(renderer) = &mut self.renderer else {
             return Ok(Flow::Continue);
         };
@@ -740,7 +755,8 @@ impl App for Editor {
     }
 
     fn rest(&mut self, now: Duration) -> AppResult<Duration> {
-        self.is_outdated |= self.catch_up(now)?;
+        let is_new = self.catch_up(now)?;
+        self.is_outdated |= is_new;
         if self.is_outdated || self.settles || self.look.is_on || self.is_moving {
             return Ok(Duration::ZERO);
         }
