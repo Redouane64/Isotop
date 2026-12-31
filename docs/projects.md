@@ -106,7 +106,7 @@ The engine has no menus and no gameplay of its own. The project says which of it
 | `controls` | The actions and their usual keys. Without it, the keys are those of the engine. |
 | `view_scripts` | The only [view scripts](view-scripts.md) to run. Without it, all of them do. |
 
-These are names of files in `menus`, `controls` and `view-scripts`, without the folder and the ending. What a map doesn't choose comes from `[play]`.
+These are names of files in [`menus`](menus.md), `controls` and `view-scripts`, without the folder and the ending. What a map doesn't choose comes from `[play]`.
 
 ### Model budgets
 

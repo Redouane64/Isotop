@@ -40,7 +40,37 @@ impl Ui {
 
     /// Moves the focus, such as to the text field of a chat that just opened.
     pub fn set_focus(&mut self, id: &str) {
-        self.input.set_focus(id.into());
+        self.input.move_focus(id.into());
+    }
+
+    /// The id of what has the focus.
+    pub fn focus(&self) -> Option<&str> {
+        self.input.focus()
+    }
+
+    /// Like [`Ui::interact`], for something with a value, such as a slider: the left
+    /// and right keys don't move the focus. Also returns how often right was pressed
+    /// since the last frame, less how often left was.
+    pub fn interact_steps(&mut self, id: &str, rect: Rect) -> (Response, i32) {
+        let response = self.add(id, Kind::Steps, rect);
+        let mut steps = 0;
+        if response.is_focused {
+            for edit in self.input.take_edits() {
+                match edit {
+                    Edit::Left => steps -= 1,
+                    Edit::Right => steps += 1,
+                    Edit::Type(_) | Edit::Backspace => {}
+                }
+            }
+        }
+        (response, steps)
+    }
+
+    /// Where the mouse button went down on what is held or was just clicked, and
+    /// where the pointer is now.
+    pub fn drag(&self) -> Option<[Vec2; 2]> {
+        let from = self.input.pressed_at()?;
+        Some([from, self.input.pointer()].map(|at| at / self.scale))
     }
 
     /// Returns whether it was clicked or chosen.
@@ -75,11 +105,24 @@ impl Ui {
         text: &mut String,
         max_chars: usize,
     ) -> bool {
-        let response = self.add(id, Kind::TextField, rect);
-        let style = TextStyle::default();
+        let response = self.interact_text(id, rect, text, max_chars);
         self.fill(rect, FILL);
         let border = if response.is_focused { FOCUS } else { FILL };
         self.frame(rect, 1.0, border);
+        self.edited_text(id, rect.shrink(PADDING), text, &TextStyle::default());
+        response.is_chosen
+    }
+
+    /// Lets the person change a line of text in this box, but draws nothing. It was
+    /// chosen if Enter was pressed.
+    pub fn interact_text(
+        &mut self,
+        id: &str,
+        rect: Rect,
+        text: &mut String,
+        max_chars: usize,
+    ) -> Response {
+        let response = self.add(id, Kind::TextField, rect);
         let is_new = self.caret.as_ref().is_none_or(|(other, _)| other != id);
         if response.is_focused {
             let at = match &self.caret {
@@ -95,35 +138,42 @@ impl Ui {
         } else if !is_new {
             self.caret = None;
         }
+        response
+    }
 
+    /// Draws the line of [`Ui::interact_text`], with the caret if it has the focus.
+    pub fn edited_text(&mut self, id: &str, rect: Rect, text: &str, style: &TextStyle) {
         let caret = match &self.caret {
-            Some((_, at)) if response.is_focused => *at,
-            _ => 0,
+            Some((focused, at)) if focused == id => Some(text.floor_char_boundary(*at)),
+            _ => None,
         };
-        let size = self.measure(text, &style, f32::INFINITY);
-        let inner = rect.shrink(PADDING);
-        let inner = rect.place(vec2(0.5, 0.5), vec2(inner.size().x, size.y));
-        let caret = self.shaper.caret(text, caret, self.text_size(&style)) / self.scale;
+        let size = self.measure(text, style, f32::INFINITY);
+        let inner = rect.place(vec2(0.5, 0.5), vec2(rect.size().x, size.y));
+        let at = caret.unwrap_or(0);
+        let at = self.shaper.caret(text, at, self.text_size(style)) / self.scale;
         // Keeps the caret in sight if the text is too long. Otherwise, text from
         // right to left starts on the right.
-        let mut hidden = (caret + 1.0 - inner.size().x).max(0.0);
-        if get_base_direction(text.as_str()) == Direction::Rtl {
+        let mut hidden = (at + 1.0 - inner.size().x).max(0.0);
+        if get_base_direction(text) == Direction::Rtl {
             hidden = hidden.min(size.x + 1.0 - inner.size().x);
         }
         let start = inner.min - vec2(hidden, 0.0);
-        self.clip(rect.shrink(PADDING / 2.0), |ui| {
-            ui.text(Rect::new(start, Vec2::INFINITY), text, &style);
-            if response.is_focused {
-                let caret = Rect::new(start + vec2(caret, 0.0), vec2(1.0, size.y));
+        self.clip(rect, |ui| {
+            ui.text(Rect::new(start, Vec2::INFINITY), text, style);
+            if caret.is_some() {
+                let caret = Rect::new(start + vec2(at, 0.0), vec2(1.0, size.y));
                 ui.fill(caret, style.color);
             }
         });
-        response.is_chosen
     }
 
     fn add(&mut self, id: &str, kind: Kind, rect: Rect) -> Response {
-        let seen = self.to_pixels(rect).overlap(&self.clip);
-        self.input.add(id, kind, seen)
+        let pixels = self.to_pixels(rect);
+        let response = self.input.add(id, kind, pixels, pixels.overlap(&self.clip));
+        if response.is_focused && self.input.is_moved() {
+            self.wanted = Some(rect);
+        }
+        response
     }
 }
 

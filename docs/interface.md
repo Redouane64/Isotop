@@ -31,9 +31,13 @@ Pass the events of the platform to `ui.event`. A menu then works with each of th
 
 `ui.is_back()` says whether someone asked to go back. `ui.set_focus("name")` moves the focus, such as to the text field of a chat that just opened.
 
-For something that looks different, draw it yourself and call `ui.interact(id, rect)`. It says whether it has the focus, is held down, or was chosen.
+For something that looks different, draw it yourself and call `ui.interact(id, rect)`. It says whether it has the focus, is held down, or was chosen. For something with a value, such as a slider, `ui.interact_steps` also counts how often the left and right keys were pressed, and `ui.drag()` says where the mouse went. `ui.interact_text` and `ui.edited_text` are a text field without a look.
 
-The loading screen, the crosshair and the debug view have nothing to choose, so the game doesn't pass events to `ui` yet. The first menu will.
+`ui.scroll(area, height, &mut offset, |ui, whole| ...)` shows a part of something taller than its place. The wheel moves it, and the keys bring what they choose into sight.
+
+[Menus](menus.md) are made of these. Games describe them in files.
+
+The loading screen, the crosshair and the debug view have nothing to choose, so the game doesn't pass events to `ui` yet. [Menus](menus.md) will.
 
 Not there yet:
 
