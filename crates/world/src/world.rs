@@ -9,8 +9,8 @@ use crate::projectile::Projectiles;
 use crate::screen::Screens;
 use crate::weapons::Hits;
 use crate::{
-    Ask, Body, Effect, EntityId, EntityType, EntityTypes, Error, MAX_WARNINGS, Player, PlayerId,
-    SharedPhysics, Sound, Value,
+    Ask, Body, Effect, EntityId, EntityType, EntityTypes, Error, Happened, MAX_WARNINGS, Player,
+    PlayerId, SharedPhysics, Sound, Value,
 };
 use glam::Vec3;
 use std::{
@@ -145,6 +145,7 @@ pub struct World {
     pub(crate) kept: BTreeMap<String, Value>,
     /// What broke during the last step.
     broken: HashSet<EntityId>,
+    pub(crate) happened: Happened,
     /// The mover that each player stands on, once something has asked. Only during
     /// a step, while neither players nor movers change their place.
     pub(crate) ridden: Option<RefCell<HashMap<PlayerId, Option<usize>>>>,
@@ -190,6 +191,7 @@ impl World {
             asks: Vec::new(),
             kept: BTreeMap::new(),
             broken: HashSet::new(),
+            happened: Happened::default(),
             ridden: None,
             activations: 0,
             failures: 0,
@@ -389,6 +391,8 @@ impl World {
         self.doings.clear();
         self.armings.clear();
         self.broken.clear();
+        self.happened.activated.clear();
+        self.happened.failed.clear();
         self.explosions.clear();
         self.hits.clear();
         self.lines = 0;
@@ -412,6 +416,7 @@ impl World {
             if let Err(error) = result
                 && !was_failing
             {
+                self.add_failure(id, error.to_string());
                 self.failures += 1;
                 if self.failures > MAX_WARNINGS {
                     continue;

@@ -5,6 +5,7 @@
 
 use crate::library::materials;
 use crate::maps::load_parts;
+use crate::small_pictures::show;
 use assets::Transparency;
 use commands::{Command, Context, Error};
 use project::split_package;
@@ -24,7 +25,8 @@ pub fn commands() -> [Command; 3] {
         Command::read_only(
             "list-materials",
             "Lists the names that can follow texture in a map: materials and textures of the \
-             project, and those of the engine.",
+             project, and those of the engine. An agent that connected can also get small \
+             pictures of some with pictures.",
             list_materials,
         ),
         Command::read_only(
@@ -228,6 +230,17 @@ fn list_entity_types(context: &Context, input: Of) -> Result<TypeList, Error> {
     })
 }
 
+#[derive(Deserialize, JsonSchema)]
+struct ListMaterials {
+    #[serde(flatten)]
+    of: Of,
+    /// Shows small pictures of the materials with these names, such as crate. Only for
+    /// agents that connect.
+    #[serde(default)]
+    #[schemars(length(max = 16))]
+    pictures: Vec<String>,
+}
+
 #[derive(Serialize, JsonSchema)]
 struct MaterialList {
     /// Every name, sorted.
@@ -250,13 +263,15 @@ struct Material {
     problem: Option<String>,
 }
 
-fn list_materials(context: &Context, input: Of) -> Result<MaterialList, Error> {
-    let (maps, mut registry) = load_parts(context, input.folder.as_deref())?;
-    let names = materials(maps.project.as_ref()).map_err(|error| match &input.folder {
+fn list_materials(context: &Context, input: ListMaterials) -> Result<MaterialList, Error> {
+    let ListMaterials { of, pictures } = input;
+    let (maps, mut registry) = load_parts(context, of.folder.as_deref())?;
+    let names = materials(maps.project.as_ref()).map_err(|error| match &of.folder {
         Some(folder) => error.inside(folder),
         None => error,
     })?;
     let assets = maps.assets(registry.take().unwrap_or_default());
+    show(context, &assets, &pictures, &names)?;
     let materials = names.into_iter().map(|(name, origin)| {
         let found = content::material(&assets, &name);
         let material = found.get();

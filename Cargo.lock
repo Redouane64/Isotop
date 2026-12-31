@@ -1781,6 +1781,7 @@ dependencies = [
  "syn 2.0.119",
  "texts",
  "texture_png",
+ "toml_edit",
  "tracing",
  "ui",
  "ui_egui",

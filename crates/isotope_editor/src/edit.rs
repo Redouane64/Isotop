@@ -5,10 +5,11 @@
 //! asked to change stays as it was written. `files` does the same for other texts.
 
 use crate::command_line::wrong;
+use crate::edited::{Compared, Inserted, Line, Preview, compare};
 use crate::maps::maps_of;
 use commands::{Command, Context, Error};
-use map_api::MAX_FILE_BYTES;
-use project::{FileKind, Step, Workspace, revision};
+use map_api::{MAX_FILE_BYTES, Map};
+use project::{FileKind, Step, Warning, Workspace, revision};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
@@ -41,8 +42,10 @@ pub fn commands() -> [Command; 6] {
         Command::changes_project(
             "edit-map",
             "Changes lines of a map: adds, replaces or removes them. Makes all the edits or, if \
-             the map would have a mistake, none. undo-map takes them back. Use compile-map \
-             afterwards for warnings, and screenshot to look at it.",
+             the map would have a mistake, none. Says which problems of the entities and \
+             textures are new or solved. only_try changes nothing and shows what would \
+             happen. undo-map takes the edits back. compile-map finds the other problems, and \
+             screenshot shows the map.",
             edit_map,
         ),
         Command::changes_project(
@@ -140,14 +143,6 @@ pub struct Lines {
     next: Option<usize>,
 }
 
-#[derive(Serialize, JsonSchema)]
-struct Line {
-    /// Its number. The first line of the file is 1.
-    line: usize,
-    /// What it says.
-    text: String,
-}
-
 fn read_map(context: &Context, input: ReadMap) -> Result<MapLines, Error> {
     let maps = maps_of(context, input.folder.as_deref())?;
     let name = input.map.unwrap_or_else(|| maps.start().into());
@@ -224,7 +219,7 @@ fn changed(workspace: &Workspace, folder: &str, map: &str, text: &[u8]) -> Resul
 
 #[derive(Serialize, JsonSchema)]
 pub struct Version {
-    /// Names the new version, for the next change.
+    /// Names the version that it has now, for the next change.
     revision: String,
     /// How many lines it has now.
     line_count: usize,
@@ -277,6 +272,27 @@ struct EditMap {
     /// the other edits add or remove.
     #[schemars(length(min = 1, max = 1000))]
     edits: Vec<Edit>,
+    /// Changes nothing, and only says what the edits would do.
+    #[serde(default)]
+    only_try: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct Edited {
+    #[serde(flatten)]
+    changed: Changed,
+    /// Whether the map was changed. Not if only_try was given.
+    written: bool,
+    /// Where the new lines are. Edits that only remove lines are left out.
+    inserted: Vec<Inserted>,
+    /// What would change. Only there with only_try.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preview: Option<Preview>,
+    /// Problems with entities and textures that the map did not have before, with
+    /// their new lines. Only the first 20 of the entities are compared.
+    warnings: Vec<Warning>,
+    /// Problems that it had before and no longer has, with their old lines.
+    solved: Vec<Warning>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -293,15 +309,16 @@ pub struct Edit {
     pub insert: Vec<String>,
 }
 
-fn edit_map(context: &mut Context, input: EditMap) -> Result<Changed, Error> {
-    let old = read_version(
-        context,
-        FileKind::Map,
-        &input.folder,
-        &input.map,
-        &input.revision,
-    )?;
-    change(context, &input.folder, &input.map, &old, input.edits)
+fn edit_map(context: &mut Context, input: EditMap) -> Result<Edited, Error> {
+    let EditMap {
+        folder,
+        map,
+        revision,
+        edits,
+        only_try,
+    } = input;
+    let old = read_version(context, FileKind::Map, &folder, &map, &revision)?;
+    change(context, &folder, &map, &old, edits, only_try)
 }
 
 /// The text of a file, if it still has this revision. The numbers of lines of another
@@ -327,24 +344,54 @@ pub fn read_version(
     Ok(as_text(&file, &old)?.into())
 }
 
-/// Makes all the edits in a map with the text `old`, or none.
+/// Makes all the edits in a map with the text `old`, or none. With `only_try`, says what
+/// they would do instead.
 pub fn change(
     context: &Context,
     folder: &str,
     map: &str,
     old: &str,
     edits: Vec<Edit>,
-) -> Result<Changed, Error> {
-    let text = apply(old, edits)?;
-    check(folder, map, &text)?;
+    only_try: bool,
+) -> Result<Edited, Error> {
+    let applied = apply(old, edits)?;
+    let new = check(folder, map, &applied.text)?;
+    let before = parse(map, old)?;
+    let Compared { new, solved } = compare(context, folder, map, before, &new, &applied)?;
     let workspace = context.get::<Workspace>()?;
-    let old = revision(old.as_bytes());
-    workspace.change(FileKind::Map, folder, map, &old, text.as_bytes())?;
-    changed(workspace, folder, map, text.as_bytes())
+    let mut now = old;
+    if !only_try {
+        now = &applied.text;
+        let old = revision(old.as_bytes());
+        workspace.change(FileKind::Map, folder, map, &old, now.as_bytes())?;
+    }
+    Ok(Edited {
+        changed: changed(workspace, folder, map, now.as_bytes())?,
+        written: !only_try,
+        inserted: applied.inserted(),
+        preview: only_try.then(|| applied.preview(old)),
+        warnings: new,
+        solved,
+    })
+}
+
+/// A text after edits.
+pub struct Applied {
+    pub text: String,
+    /// One for each edit, in the order of the text.
+    pub parts: Vec<Part>,
+}
+
+/// Which lines of the new text took the place of which old ones. The first line is 0.
+pub struct Part {
+    /// Its place among the edits.
+    pub edit: usize,
+    pub old: Range<usize>,
+    pub new: Range<usize>,
 }
 
 /// Leaves every other line as it is, with its end.
-pub fn apply(text: &str, edits: Vec<Edit>) -> Result<String, Error> {
+pub fn apply(text: &str, edits: Vec<Edit>) -> Result<Applied, Error> {
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let end = line_end(text);
     if edits.len() > MAX_EDITS {
@@ -370,25 +417,31 @@ pub fn apply(text: &str, edits: Vec<Edit>) -> Result<String, Error> {
     // In the order they were given if they add to the same place.
     placed.sort_by_key(|(_, range, _)| (range.start, range.end));
     let mut new = String::with_capacity(text.len());
-    let mut done = 0;
-    for (i, range, insert) in placed {
-        if range.start < done {
+    let mut parts = Vec::new();
+    let (mut done, mut count) = (0, 0);
+    for (edit, old, insert) in placed {
+        if old.start < done {
             let expected = "a line that no other edit removes";
-            let found = format!("line {}", range.start + 1);
-            return Err(wrong(&format!("edits[{i}].line"), expected, &found));
+            let found = format!("line {}", old.start + 1);
+            return Err(wrong(&format!("edits[{edit}].line"), expected, &found));
         }
-        new.extend(lines[done..range.start].iter().copied());
+        new.extend(lines[done..old.start].iter().copied());
+        count += old.start - done;
+        let first = count;
         for line in insert {
             if !new.is_empty() && !new.ends_with('\n') {
                 new += end;
             }
             new += &line;
             new += end;
+            count += 1;
         }
-        done = range.end;
+        done = old.end;
+        let new = first..count;
+        parts.push(Part { edit, old, new });
     }
     new.extend(lines[done..].iter().copied());
-    Ok(new)
+    Ok(Applied { text: new, parts })
 }
 
 /// How the first line ends.
@@ -410,20 +463,24 @@ pub fn single_lines(field: &str, lines: &[String]) -> Result<(), Error> {
 }
 
 /// Refuses a map that the game could not open.
-fn check(folder: &str, map: &str, text: &str) -> Result<(), Error> {
+fn check(folder: &str, map: &str, text: &str) -> Result<Map, Error> {
     if text.len() > MAX_FILE_BYTES {
         return Err(Error::failed("the map would be too large"));
     }
-    let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
-    let format = registry.take().map_err(Error::failed)?;
-    let physics = registry.take().map_err(Error::failed)?;
-    let checked = content::parse(format, physics, map, text.as_bytes());
-    checked.map(|_| ()).map_err(|mut error| {
+    parse(map, text)?.map_err(|mut error| {
         error = refused(error, text);
         // It is a line of the changed map, which nobody can read.
         error.line = None;
         error.inside(folder).into()
     })
+}
+
+/// Reads a map as the game does.
+fn parse(map: &str, text: &str) -> Result<Result<Map, project::Error>, Error> {
+    let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
+    let format = registry.take().map_err(Error::failed)?;
+    let physics = registry.take().map_err(Error::failed)?;
+    Ok(content::parse(format, physics, map, text.as_bytes()))
 }
 
 /// Says why a file would not work with this text.
@@ -476,7 +533,7 @@ mod tests {
             edit(1, 0, &["1"]),
         ];
         let new = apply(text, edits).unwrap();
-        assert_eq!(new, "0\r\n1\r\na  # why\r\nB\r\nBB\r\n\r\nd\r\ne\r\n");
+        assert_eq!(new.text, "0\r\n1\r\na  # why\r\nB\r\nBB\r\n\r\nd\r\ne\r\n");
     }
 
     #[test]

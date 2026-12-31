@@ -23,16 +23,17 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `create-map`, `edit-map` | Add a map, and [change the lines of one](#change-a-map) |
 | `undo-map`, `redo-map` | Take back what `edit-map` and `place-group` did, and make it again |
 | `list-files`, `read-file` | List the other texts of a project, such as menus, settings and scripts, and show the numbered lines of one |
-| `write-file`, `edit-file`, `delete-file` | Add or replace one of them, [change its lines](#change-menus-settings-and-scripts), or delete it, which needs `--confirm` |
-| `undo-file`, `redo-file` | Take back what these three did, and make it again |
+| `write-file`, `edit-file`, `delete-file` | Add or replace one of them, [change its lines](#change-menus-settings-and-scripts), or delete it, which needs `--confirm`. `delete-file` also deletes maps and groups. |
+| `rename-file`, `copy-file` | [Give a map, a group or one of these texts another name](#rename-copy-and-delete), or copy it |
+| `undo-file`, `redo-file` | Take back what the first three did, and make it again |
 | `list-groups`, `save-group`, `place-group` | List the [groups](maps.md#groups) of a project, save lines of a map as one, and [add one to a map](#use-a-part-of-a-map-again) |
-| `list-entity-types`, `list-materials` | List what a map can use: types of entities with their script, their properties and what these allow, and the names for `texture`, also those of the project's own scripts and files |
+| `list-entity-types`, `list-materials` | List what a map can use: types of entities with their script, their properties and what these allow, and the names for `texture`, also those of the project's own scripts and files. [Agents that connect](agents.md#what-an-agent-can-do) can also get small pictures of materials. |
 | `list-scripts` | Lists the scripts that a map uses, each with its entities, the view scripts that run on it, the scripts that it doesn't use, and those with mistakes |
 | `list-assets` | Lists the materials, textures, models, sounds and music of a project, [where each comes from and whether anything uses it](#find-unused-and-missing-files) |
 | `list-texts` | Lists the texts that players read, with their [translations](translations.md#find-what-is-missing), and which are missing |
 | `show-guide` | Shows the guide for `--topic maps`, `materials`, `scripts`, `view-scripts`, `menus`, `controls`, `settings`, `translations`, `saves`, `weapons` or `projects`, or all `script-functions` or `view-functions` |
 | `compile-map` | Builds a map with its light, says how long that took and lists what does not work in it. `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
-| `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each. `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. `screenshot` has the same input. |
+| `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each and [what happened](#what-happened-in-a-game). `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. `screenshot` has the same input. |
 | `play-map` | Opens a window where a person [tries out a map](editor.md#try-out-the-map), also with `--start`. [Several people can play](#several-players), also with a bad connection. It is only on the command line, not for agents that connect, who have `run-game`. |
 | `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch`, or with a `--camera` of the game. It can [play the map first](#pictures-of-a-game-that-plays) and take several pictures. [Scrolling materials](materials.md) move with `--time`. `--language` shows texts in a [language](translations.md) of the project. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
 | `screenshot-menu` | Saves a [picture of a menu](#pictures-of-a-menu) as a new PNG file |
@@ -61,6 +62,9 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 - `read-map` gives the `revision`, which names this version of the map. `edit-map` refuses to work on any other, so nobody overwrites what someone else just changed. It returns the next revision.
 - An edit removes lines from `line` on, puts others there, or both. All numbers are those of the version that was read, also with several edits at once.
 - If the map would have a mistake, nothing changes, and the error shows the wrong line. All other lines stay exactly as they were, with their comments.
+- `warnings` lists new problems with entities and textures, such as a button whose target does not exist, and `solved` those that are gone. Only the first 20 with entities are compared. `compile-map` also finds holes, flickering shapes and mistakes in scripts.
+- `inserted` says where the new lines are now.
+- `--only-try` changes nothing. The answer is the same, and its `preview` has the lines that would go and those that would come, with their numbers. `place-group` can do this too.
 - `undo-map` also works after the program was started again. It refuses if the map was changed in another way since, such as in a text editor.
 - The last 100 versions of each map, up to 64 MiB, are in the folder `.isotope` of the project, which Git ignores. It can be deleted at any time; then nothing can be undone.
 
@@ -84,6 +88,18 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - `warnings` lists what doesn't work yet, such as a button that opens a menu that is still missing, and what the change broke in other files. So the files can be made in any order.
 - `isotope.toml` can't be deleted, and a change after which the project would not open is refused. If someone broke it in a text editor, these commands still work, so that they can repair it.
 - `delete-file` needs `--confirm`. `undo-file` brings the file back. Making a new file is not a step that can be undone.
+
+## Rename, copy and delete
+
+    isotope-editor rename-file --folder my-game --file maps/start.map --to maps/hall.map
+    isotope-editor copy-file --folder my-game --file groups/table.group --to groups/desk.group
+    isotope-editor delete-file --folder my-game --file maps/old.map --revision 5f0c21d3a9b4e876 --confirm
+
+- They take maps, groups and all files that `list-files` lists, except that `isotope.toml` and `settings.toml` always have these names. The new file is in the same folder, and never replaces another one.
+- After `rename-file`, `isotope.toml` and the menus name the new file. `changed` lists those that were changed, and `undo-file` can take back each of them. The versions for undo come along, unless there was once another file with the new name: `keeps_history` says so. To take the whole change back, rename the file back.
+- `mentions` lists the places in maps, groups and scripts that say the old name. Some may mean something else, so nothing there is changed. For a material, this is the first line of each map that uses it.
+- `delete-file` refuses the map that opens first. `undo-map` brings back a map, and `undo-file` everything else.
+- `read-file` also shows the lines and the revision of a group.
 
 ## Pictures of a menu
 
@@ -128,6 +144,22 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - `at` is where the middle of the lower side of the group goes. The new lines come at the end of the map.
 - An entity whose name is taken gets the next free one, such as `hall-2`. The shapes and links inside of the group follow. A link to something outside of it stays, and `compile-map` warns if it leads nowhere.
 - `save-group` never replaces a file. `undo-map` takes back what `place-group` did.
+
+## What happened in a game
+
+`run-game` lists what entities did in `events`, each with its `seconds` since the player appeared, and the `name`, `type` and `line` of the entity:
+
+| `what` | Meaning |
+|---|---|
+| `activated` | A link or a script started it |
+| `pressed` | It worked as a button |
+| `moved`, `rested` | It began to move by more than 1 cm, or came to rest. `offset` is how far it is then from where the map puts it, in metres. |
+| `broke` | It broke |
+| `failed` | A script failed, or took too long. `message` has the reason with the file and the line. |
+
+- These are the first 100 events, and `event_count` says how many there were. An entity that is started again and again counts once until that stops for a quarter of a second.
+- `warnings` lists scripts, weapons and other files that the game left out because of a mistake.
+- View scripts don't run. `screenshot` shows what they draw.
 
 ## Pictures of a game that plays
 
@@ -196,7 +228,7 @@ It may download libraries that only other systems need. What isn't a library, su
 
 ## Safety
 
-- Only `edit-map`, `place-group`, `write-file`, `edit-file`, `delete-file` and the commands that undo and redo replace or delete a file that you wrote, and they keep the old version. `install-package` and `remove-package` change the packages of a project, and only the table `packages` in its settings. `import-models` replaces only models that it made itself, from Blender files that it never changes. For all others: if a file exists, choose another name or delete it yourself.
+- Only `edit-map`, `place-group`, `write-file`, `edit-file`, `rename-file`, `delete-file` and the commands that undo and redo replace or delete a file that you wrote, and they keep the old version. `install-package` and `remove-package` change the packages of a project, and only the table `packages` in its settings. `import-models` replaces only models that it made itself, from Blender files that it never changes. For all others: if a file exists, choose another name or delete it yourself.
 - A command that can't be undone, or that may break something, needs `--confirm`. So far, these are `delete-file`, and `remove-package` if something still uses the package. Coding agents: add it only after the user agreed to that very call. For agents that connect through MCP, the program [asks the user itself](agents.md#allow-or-refuse-a-command).
 
 ## Add a command
