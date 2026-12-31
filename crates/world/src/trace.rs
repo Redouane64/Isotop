@@ -81,7 +81,7 @@ impl World {
 
 /// How much of a line is before a box, and the side where it gets in. `None` if it
 /// starts inside or misses the box.
-fn enter(bounds: &Bounds, from: Vec3, by: Vec3) -> Option<(f32, Vec3)> {
+pub(crate) fn enter(bounds: &Bounds, from: Vec3, by: Vec3) -> Option<(f32, Vec3)> {
     let (mut enter, mut leave, mut normal) = (f32::MIN, 1.0f32, Vec3::ZERO);
     for axis in 0..3 {
         let (min, max) = (bounds.min[axis] - from[axis], bounds.max[axis] - from[axis]);

@@ -7,7 +7,7 @@ use world::{EntityId, EntityType, Error, World};
 pub fn breakable() -> EntityType {
     EntityType::new(
         "breakable",
-        "Breaks into pieces when something activates it",
+        "Breaks into pieces when something activates or damages it",
     )
     .property("touch", false, "Players break it by touching it")
     .property(
@@ -25,7 +25,8 @@ pub fn breakable() -> EntityType {
 fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
     let area = reach_of(world, id)?;
     let touched = newly_touched(world, id, area)? && world.get(id, "touch")?;
-    if world.take_activation(id)? || touched {
+    let damaged = world.take_blow(id)?.is_some_and(|blow| blow.damage > 0.0);
+    if world.take_activation(id)? || touched || damaged {
         world.activate_linked(id, "target")?;
         world.shatter(id)?;
     }

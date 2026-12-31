@@ -6,8 +6,8 @@
 use physics_api::{Bounds, Motion, PlayerState};
 use std::time::Duration;
 use world::{
-    Body, EntityId, EntityType, EntityTypes, Error, Item, MapEntity, Player, PlayerId, ScreenPlace,
-    ScreenText, Track, Value, Vec3, World,
+    Body, EntityId, EntityType, EntityTypes, Error, Explosion, Item, MapEntity, Player, PlayerId,
+    Projectile, ScreenPlace, ScreenText, Track, Value, Vec3, World,
 };
 
 const PLAYER: PlayerId = PlayerId::from_bits(1);
@@ -56,6 +56,24 @@ fn restored(saved: &[u8]) -> World {
     world
 }
 
+fn grenade() -> Projectile {
+    Projectile {
+        model: Item::new("grenade").unwrap(),
+        position: Vec3::ONE,
+        velocity: Vec3::new(5.5, 0.0, 1.0),
+        by: Some(PLAYER),
+        falls: true,
+        bounces: true,
+        damage: 2.5,
+        explosion: Some(Explosion {
+            after_ticks: Some(90),
+            radius: 4.5,
+            damage: 60.0,
+            sound: Some("bang".into()),
+        }),
+    }
+}
+
 /// A world where something of everything has happened, and `b` was removed.
 fn used_world() -> World {
     let mut world = new_world();
@@ -72,6 +90,8 @@ fn used_world() -> World {
     world.create("thing").unwrap();
     let late = world.create("thing").unwrap();
     world.set_name(late, "a").unwrap();
+    world.strike(a, 3.0, Vec3::Y, None);
+    world.launch(grenade()).unwrap();
     let motion = Motion::new(Vec3::ZERO, Vec3::Z, 1, 100).unwrap();
     let body = world.body_mut(a).unwrap();
     body.motion = motion;
@@ -123,6 +143,20 @@ fn a_world_comes_back_as_it_was() {
         world.set_music(a, None).unwrap();
         assert_eq!(world.music().unwrap().name(), "wild");
     }
+
+    // It still flies in the same way, but nobody knows who launched it.
+    let [flying] = after.flying() else {
+        panic!("{:?}", after.flying());
+    };
+    let nobodys = Projectile {
+        by: None,
+        ..grenade()
+    };
+    assert_eq!(*flying.projectile(), nobodys);
+    assert_eq!(flying.path(), before.flying()[0].path());
+    let blow = after.take_blow(a).unwrap();
+    assert_eq!(blow.unwrap().damage, 3.0);
+    assert_eq!(before.take_blow(a), Ok(blow));
 
     // What comes later is the same too, and nobody gets the id of what was removed.
     assert_eq!(after.random(), before.random());

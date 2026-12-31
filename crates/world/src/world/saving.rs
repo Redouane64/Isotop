@@ -4,13 +4,17 @@
 //! The state of a world as bytes. Every number is little-endian, and a text or a
 //! list begins with its length.
 
-use super::{Entity, MAX_ENTITIES, Slot, World};
-use crate::{Body, EntityId, Error, PlayerId, ScreenPlace, ScreenText, Track, Value};
+use super::{Entity, MAX_ENTITIES, MAX_PUSH, Slot, World};
+use crate::projectile::is_in_map;
+use crate::{
+    Blow, Body, EntityId, Error, Explosion, Flying, Item, MAX_PROJECTILES, Path, PlayerId,
+    Projectile, ProjectileId, ScreenPlace, ScreenText, Track, Value,
+};
 use glam::Vec3;
 use physics_api::Motion;
 use std::collections::{BTreeMap, HashSet};
 
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 /// Numbers in properties can't count steps any further.
 const MAX_STEPS: u64 = 1 << 53;
@@ -87,7 +91,14 @@ impl World {
             w.bool(entity.changed);
             w.bool(entity.noticed.start);
             w.option(entity.noticed.arrival, Writer::motion);
+            w.f32(entity.blow.damage);
+            w.vec3(entity.blow.push);
             w.option(entity.body.as_ref(), Writer::body);
+        }
+        w.u32(self.projectiles.next);
+        w.count(self.projectiles.list.len());
+        for flying in &self.projectiles.list {
+            w.flying(flying);
         }
         w.0
     }
@@ -168,6 +179,14 @@ impl World {
             }
             slot.entity = Some(entity);
         }
+        let next_projectile = r.u32()?;
+        let flying = r.list(|r| self.read_flying(r, steps as u32))?;
+        let ids = flying.iter().map(|flying| flying.id.0);
+        if flying.len() > MAX_PROJECTILES
+            || !ids.chain([next_projectile]).is_sorted_by(|a, b| a < b)
+        {
+            return Err(Error::BadSave("the numbers of what flies are wrong"));
+        }
         if !r.0.is_empty() {
             return Err(Error::BadSave("something follows after its end"));
         }
@@ -200,6 +219,8 @@ impl World {
         self.by_name = by_name;
         self.by_mover = by_mover;
         self.next_order = count.into();
+        self.projectiles.list = flying;
+        self.projectiles.next = next_projectile;
         Ok(())
     }
 
@@ -238,8 +259,58 @@ impl World {
         entity.changed = r.bool()?;
         entity.noticed.start = r.bool()?;
         entity.noticed.arrival = r.option(Reader::motion)?;
+        entity.blow = Blow {
+            damage: r.f32()?,
+            push: r.vec3()?,
+        };
+        if !(entity.blow.damage >= 0.0 && entity.blow.push.length() <= 1.01 * MAX_PUSH) {
+            return Err(Error::BadSave("what hit an entity is wrong"));
+        }
         entity.body = r.option(|r| self.read_body(r))?;
         Ok(entity)
+    }
+
+    /// `now` is the tick of the save.
+    fn read_flying(&self, r: &mut Reader, now: u32) -> Result<Flying, Error> {
+        const WRONG: Error = Error::BadSave("something that flies is wrong");
+        let flying = Flying {
+            id: ProjectileId(r.u32()?),
+            launch: Projectile {
+                model: Item::new(r.text()?).map_err(|_| WRONG)?,
+                position: r.vec3()?,
+                velocity: r.vec3()?,
+                by: None,
+                falls: r.bool()?,
+                bounces: r.bool()?,
+                damage: r.f32()?,
+                explosion: r.option(|r| {
+                    Ok(Explosion {
+                        after_ticks: r.option(Reader::u32)?,
+                        radius: r.f32()?,
+                        damage: r.f32()?,
+                        sound: r.option(|r| Ok(r.text()?.into()))?,
+                    })
+                })?,
+            },
+            path: Path {
+                from: r.vec3()?,
+                velocity: r.vec3()?,
+                fall: r.f32()?,
+                start: r.u32()?,
+                part: r.bytes(1)?[0],
+            },
+            since: r.u32()?,
+            rests: r.bool()?,
+        };
+        flying.launch.check().map_err(|_| WRONG)?;
+        let path = &flying.path;
+        // The time is limited too, so no place gets out of the reach of numbers.
+        let is_right = is_in_map(path.from)
+            && path.velocity.length() <= MAX_PUSH
+            && (0.0..=1.0).contains(&path.fall)
+            && (flying.since..=now).contains(&path.start)
+            && now - flying.since <= self.longest_flight();
+        is_right.then_some(flying).ok_or(WRONG)
     }
 
     /// The shapes themselves come from the map.
@@ -293,6 +364,9 @@ impl Writer {
         self.count(text.len());
         self.0.extend(text.as_bytes());
     }
+    fn f32(&mut self, value: f32) {
+        self.0.extend(value.to_le_bytes());
+    }
     fn vec3(&mut self, vector: Vec3) {
         let bytes = vector.to_array().map(f32::to_le_bytes);
         self.0.extend(bytes.as_flattened());
@@ -334,6 +408,31 @@ impl Writer {
             w.u32(start);
             w.u32(ticks);
         });
+    }
+    /// Not who launched it, because they get another id when they come back.
+    fn flying(&mut self, flying: &Flying) {
+        self.u32(flying.id.0);
+        let launch = &flying.launch;
+        self.text(launch.model.name());
+        self.vec3(launch.position);
+        self.vec3(launch.velocity);
+        self.bool(launch.falls);
+        self.bool(launch.bounces);
+        self.f32(launch.damage);
+        self.option(launch.explosion.as_ref(), |w, explosion| {
+            w.option(explosion.after_ticks, Self::u32);
+            w.f32(explosion.radius);
+            w.f32(explosion.damage);
+            w.option(explosion.sound.as_deref(), Self::text);
+        });
+        let path = &flying.path;
+        self.vec3(path.from);
+        self.vec3(path.velocity);
+        self.f32(path.fall);
+        self.u32(path.start);
+        self.0.push(path.part);
+        self.u32(flying.since);
+        self.bool(flying.rests);
     }
     fn body(&mut self, body: &Body) {
         self.count(body.mover);
@@ -380,9 +479,11 @@ impl<'a> Reader<'a> {
         let text = str::from_utf8(self.bytes(length)?);
         text.map_err(|_| Error::BadSave("a text is not UTF-8"))
     }
+    fn f32(&mut self) -> Result<f32, Error> {
+        Ok(f32::from_le_bytes(self.array()?))
+    }
     fn vec3(&mut self) -> Result<Vec3, Error> {
-        let mut number = || Ok(f32::from_le_bytes(self.array()?));
-        Ok(Vec3::new(number()?, number()?, number()?))
+        Ok(Vec3::new(self.f32()?, self.f32()?, self.f32()?))
     }
     fn option<T>(
         &mut self,

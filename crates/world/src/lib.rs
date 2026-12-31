@@ -16,6 +16,8 @@
 //! can look around with [`World::trace`] and make itself heard with
 //! [`World::play_sound`], or show players an [`Effect`] with [`World::show`].
 //! [`World::write`] leaves a text on their screens, such as a score.
+//! [`World::launch`] lets something fly, such as a rocket, and [`World::hits`] tells
+//! whom it hit.
 //!
 //! ```
 //! use std::time::Duration;
@@ -44,12 +46,14 @@
 mod body;
 mod effect;
 mod error;
+mod explosion;
 mod held;
 mod links;
 mod map;
 mod music;
 mod noticing;
 mod players;
+mod projectile;
 mod screen;
 mod sound;
 mod trace;
@@ -61,12 +65,14 @@ mod world;
 pub use body::Body;
 pub use effect::{Effect, EffectKind};
 pub use error::Error;
+pub use explosion::{Blow, Exploded, Hit, Target};
 pub use glam::Vec3;
 pub use held::Item;
 pub use links::MAX_LINKED;
 pub use map::{MAX_WARNINGS, MapEntity, MapWarning, MapWarnings, parse_vector};
 pub use music::Track;
 pub use players::{Player, PlayerId};
+pub use projectile::{Explosion, Flying, MAX_PROJECTILES, Path, Projectile, ProjectileId};
 pub use screen::{ScreenPlace, ScreenText};
 pub use sound::{MAX_SOUNDS, Sound, is_name};
 pub use trace::{SharedPhysics, Trace};
