@@ -14,6 +14,7 @@ property("speed", 5, "Metres per second at which a player breaks it")
 property("uses", 3, "How often players have to use it to break it. Never if 0")
 property("return_after", 40, "Seconds until it is whole again. Never if negative. It waits while someone is in its place")
 property("knock", "knock", "The sound when someone uses it and it holds")
+property("last_knock", "", "The sound instead of `knock` when the next use breaks it. The same if empty")
 links("holds", "What breaks with it")
 state("knocks", 0, "How often it was used since it was whole")
 
@@ -70,7 +71,11 @@ function used(self)
 	if uses > 0 and get(self, "knocks") >= uses then
 		smash(self)
 	else
-		play_sound(get(self, "knock"), self)
+		local sound = get(self, "knock")
+		if get(self, "knocks") == uses - 1 and get(self, "last_knock") ~= "" then
+			sound = get(self, "last_knock")
+		end
+		play_sound(sound, self)
 	end
 end
 
