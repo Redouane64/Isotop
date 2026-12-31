@@ -6,6 +6,7 @@
 
 use assets::{Assets, Folder};
 use audio_api::*;
+use controls::{Controls, PlayerControls};
 use game_client::{Client, Config, Connection};
 use glam::Vec3;
 use isotope_game::local_server;
@@ -163,7 +164,10 @@ fn play_with(
         music: registry.take().unwrap(),
         settings: Default::default(),
         load_view_scripts: Box::new(move |_| view_scripts.take()),
-        load_controls: Box::new(|_| Default::default()),
+        load_controls: Box::new(|_| {
+            let fire = b"[fire]\nkeys = [\"mouse left\"]\ndoes = \"fire\"";
+            PlayerControls::new(Controls::read(fire).unwrap(), None, None)
+        }),
         load_menus: Box::new(Default::default),
         load_texts: Box::new(Default::default),
         start_menu: None,

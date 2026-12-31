@@ -38,15 +38,9 @@ label = "Use"
 keys = ["E"]
 does = "use"
 
-[fire]
-label = "Fire"
+[throw]
+label = "Throw"
 keys = ["mouse left"]
-does = "fire"
-
-[reload]
-label = "Reload"
-keys = ["R"]
-does = "reload"
 
 [next-camera]
 label = "Change the camera"

@@ -95,8 +95,9 @@ impl Game {
             &TestModule,
         ];
         let types = modules::assemble(&modules).unwrap().take().unwrap();
-        let (server, address) =
+        let (mut server, address) =
             local_server(&network, physics, types, "test", (parsed(), 1), players).unwrap();
+        server.set_actions(["kick", "throw"].map(String::from));
         let mut game = Self {
             network,
             server,
@@ -129,6 +130,12 @@ impl Game {
         for _ in 0..(seconds * TICKS_PER_SECOND as f32).round() as u32 {
             self.step(&mut command);
         }
+    }
+
+    /// Whether a player holds the key that throws, from now on.
+    fn throw(&mut self, player: usize, throws: bool) {
+        let actions: &[&str] = if throws { &["throw"] } else { &[] };
+        self.players[player].hold(actions);
     }
 
     fn at(&self, player: usize) -> Vec3 {
@@ -358,10 +365,10 @@ fn small_things_are_carried_dropped_and_thrown() {
             yaw: -FRAC_PI_2,
             ..STILL
         });
+        game.throw(0, true);
         game.run(1.5, |_, _| Command {
             yaw: -FRAC_PI_2,
             pitch: 0.4,
-            fire: true,
             ..STILL
         });
         let thrown = game.moved("can");
@@ -454,9 +461,12 @@ impl Dice {
             pitch: self.between(-0.8, 0.5),
             jump: self.between(0.0, 1.0) < 0.3,
             use_key: self.between(0.0, 1.0) < 0.5,
-            fire: self.between(0.0, 1.0) < 0.2,
             ..STILL
         }
+    }
+
+    fn throws(&mut self) -> bool {
+        self.between(0.0, 1.0) < 0.2
     }
 }
 
@@ -470,8 +480,9 @@ fn nothing_is_pushed_through_a_wall_in_random_rooms() {
         let mut commands = [STILL; 3];
         for tick in 0..900 {
             if tick % 25 == 0 {
-                for command in &mut commands {
+                for (player, command) in commands.iter_mut().enumerate() {
                     *command = dice.command();
+                    game.throw(player, dice.throws());
                 }
             }
             game.step(|player, _| commands[player]);
@@ -549,7 +560,7 @@ fn what_many_players_carry_does_not_hide_that_a_door_opens() {
 #[test]
 fn no_throw_is_faster_than_allowed() {
     let map = "spawn at -4 0 0 facing 0
-        entity pushable name can carry true throw 1e300
+        entity pushable name can carry true throw_speed 1e300
         box min -3 -0.2 0 max -2.6 0.2 0.8 texture a entity can";
     let mut game = Game::new(Network::default(), 1, map);
     game.run(0.2, |_, _| Command {
@@ -557,13 +568,44 @@ fn no_throw_is_faster_than_allowed() {
         ..STILL
     });
     assert!(game.is_carried("can"));
-    game.run(3.0, |_, _| Command {
-        fire: true,
-        ..STILL
-    });
+    game.throw(0, true);
+    game.run(3.0, |_, _| STILL);
     // It flies against the wall.
     let thrown = game.moved("can");
     assert!((12.0..12.61).contains(&thrown.x), "{thrown}");
+}
+
+#[test]
+fn the_map_chooses_the_action_that_throws() {
+    // The game has the first two of these actions.
+    for (property, key, flies) in [
+        ("", "throw", true),
+        ("throw kick", "kick", true),
+        ("throw kick", "throw", false),
+        ("throw hurl", "throw", false),
+        ("throw \"\"", "throw", false),
+    ] {
+        let map = format!(
+            "spawn at -4 0 0 facing 0
+            entity pushable name can carry true {property}
+            box min -3 -0.2 0 max -2.6 0.2 0.8 texture a entity can"
+        );
+        let mut game = Game::new(Network::default(), 1, &map);
+        let press = Command {
+            use_key: true,
+            ..STILL
+        };
+        game.run(0.2, |_, _| press);
+        assert!(game.is_carried("can"));
+        game.players[0].hold(&[key]);
+        game.run(1.0, |_, _| STILL);
+        assert_eq!(!game.is_carried("can"), flies, "{property}, {key}");
+        // The use key lets go of it in any case.
+        if !flies {
+            game.run(0.2, |_, _| press);
+            assert!(!game.is_carried("can"));
+        }
+    }
 }
 
 #[test]
@@ -780,10 +822,16 @@ fn sleeping_changes_nothing_in_random_rooms() {
         for tick in 0..900 {
             if tick % 50 == 0 {
                 // Most stand still for a while, so that something can sleep.
-                commands = [(); 3].map(|()| match dice.between(0.0, 1.0) < 0.5 {
-                    true => dice.command(),
-                    false => STILL,
-                });
+                for (player, command) in commands.iter_mut().enumerate() {
+                    let (now, throws) = match dice.between(0.0, 1.0) < 0.5 {
+                        true => (dice.command(), dice.throws()),
+                        false => (STILL, false),
+                    };
+                    *command = now;
+                    for game in &mut games {
+                        game.throw(player, throws);
+                    }
+                }
             }
             let ends = games.each_mut().map(|game| {
                 game.step(|player, _| commands[player]);
@@ -808,7 +856,7 @@ fn sleeping_changes_nothing_in_random_rooms() {
 #[test]
 fn a_click_counts_however_short_it_is() {
     let map = "spawn at -4 0 0 facing 0
-        entity pushable name can carry true throw 0.5
+        entity pushable name can carry true throw_speed 0.5
         box min -3 -0.2 0 max -2.6 0.2 0.8 texture a entity can";
     let look = Command {
         pitch: -0.8,
@@ -827,13 +875,12 @@ fn a_click_counts_however_short_it_is() {
             assert!(game.is_carried("can"), "round {round}");
             // The server does not get around to it for some ticks, and then has
             // several commands at once.
-            for fire in clicks {
+            for throws in clicks {
                 let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
                 game.now += tick;
                 game.network.advance(tick);
-                game.players[0]
-                    .update(game.now, Command { fire, ..look })
-                    .unwrap();
+                game.throw(0, throws);
+                game.players[0].update(game.now, look).unwrap();
             }
             game.run(0.5, |_, _| look);
             assert!(!game.is_carried("can"), "round {round}");

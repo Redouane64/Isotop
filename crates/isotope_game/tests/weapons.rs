@@ -142,6 +142,7 @@ impl Game {
         let (mut server, address) =
             local_server(&network, physics, types, "yard", (map, 1), 2).unwrap();
         server.set_weapons(weapons());
+        server.set_actions(["throw".to_string()]);
         Self {
             network,
             server,
@@ -188,6 +189,9 @@ impl Game {
             self.step_server();
             for i in 0..self.players.len() {
                 let command = command(self, i);
+                // The same key does both.
+                let actions: &[&str] = if command.fire { &["throw"] } else { &[] };
+                self.players[i].hold(actions);
                 self.players[i].update(self.now, command).unwrap();
             }
         }

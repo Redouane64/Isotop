@@ -337,7 +337,7 @@ Properties of `train`, `stop` and `breakable`:
     box min 4 0 0  max 4.4 0.4 0.5  texture metal  entity can
 
 - Players **push** it by walking against it, and **pull** it by holding E while they walk back. Several players push together, up to twice as fast.
-- With `carry true`, E **picks it up** instead. E sets it down again, and the left mouse button **throws** it. Each side must be at most 0.8 metres long, or players can only push it. It can't be let go inside a wall or a player.
+- With `carry true`, E **picks it up** instead. E sets it down again, and the action `throw` of [the controls](controls.md) **throws** it. Without a file of controls, that is the left mouse button. Each side must be at most 0.8 metres long, or players can only push it. It can't be let go inside a wall or a player.
 - It falls, floats, can be stacked, and rides on lifts and trains, which push it out of their way. A door or lift that can't turns around, as with a player.
 - It gets over edges of up to 5 cm and up slopes of less than 45 degrees, but not up steps. It never turns.
 - For walls and other things it is a box, the smallest around all its shapes. So avoid `turn`.
@@ -346,7 +346,8 @@ Properties of `train`, `stop` and `breakable`:
 |---|---|---|
 | `speed` | 2.5 | How fast one player pushes it, in metres per second, up to 20 |
 | `carry` | `false` | Whether players pick it up instead of pulling it |
-| `throw` | 8 | How fast it flies when thrown, in metres per second, up to 30 |
+| `throw` | `throw` | The [action of the game's own](controls.md) that throws it. In a game without this action, players can only set it down |
+| `throw_speed` | 8 | How fast it flies when thrown, in metres per second, up to 30 |
 | `floats` | `true` | Whether it floats in [water](#water) or sinks |
 | `use` | `true` | Whether players see that E does something with it |
 

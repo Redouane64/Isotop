@@ -34,6 +34,8 @@ An action has a name of up to 32 small letters, digits, `-` and `_`. A file can 
 
 An action has `does` or `request`, or neither. One with neither is the game's own, and a game can have 16 of these. [Scripts](#in-scripts) decide what they do.
 
+[Things that players carry](maps.md#things-to-push-and-carry) also react to one. It is called `throw` unless the map says otherwise.
+
 ## In scripts
 
 A script on the server asks what each player does with an action of the game's own:
@@ -61,7 +63,7 @@ The files of the server count. If a player's own project has other actions, thos
 | `jump`, `duck` | |
 | `use` | [Uses what the player looks at](maps.md#the-use-key) |
 | `next-camera` | Changes to the next of [the cameras](projects.md#project-settings) |
-| `fire`, `reload` | For [weapons](weapons.md) |
+| `fire`, `reload` | For [weapons](weapons.md). Only a file of controls has them, not the keys of the engine. |
 
 ## Keys
 
@@ -164,15 +166,9 @@ If the file is no TOML any more, such as after a mistake in it, the keys of the 
     keys = ["E"]
     does = "use"
 
-    [fire]
-    label = "Fire"
+    [throw]
+    label = "Throw"
     keys = ["mouse left"]
-    does = "fire"
-
-    [reload]
-    label = "Reload"
-    keys = ["R"]
-    does = "reload"
 
     [next-camera]
     label = "Change the camera"

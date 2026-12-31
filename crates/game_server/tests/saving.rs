@@ -80,6 +80,8 @@ struct Game {
     session: Option<u64>,
     look: Option<[f32; 2]>,
     last: u32,
+    /// Those that the player holds.
+    actions: u16,
 }
 
 impl Game {
@@ -95,8 +97,10 @@ impl Game {
         let network = Network::default();
         let endpoint = network.endpoint();
         let address = endpoint.address();
+        let mut server = Server::new(Box::new(endpoint), physics_classic::BACKEND, config).unwrap();
+        server.set_actions(["throw".to_string()]);
         Self {
-            server: Server::new(Box::new(endpoint), physics_classic::BACKEND, config).unwrap(),
+            server,
             client: network.endpoint(),
             address,
             network,
@@ -104,6 +108,7 @@ impl Game {
             session: None,
             look: None,
             last: 0,
+            actions: 0,
         }
     }
 
@@ -124,7 +129,7 @@ impl Game {
                 commands: vec![Given {
                     command,
                     view,
-                    actions: 0,
+                    actions: self.actions,
                 }],
             };
             self.client.send(self.address, &input.encode()).unwrap();
@@ -234,13 +239,12 @@ const USE: Command = Command {
     ..look(0.0, -0.87)
 };
 
-/// What the player does after the game was saved: turns, ducks, throws the crate, and
-/// jumps off while the lift goes down.
+/// What the player does after the game was saved: turns, ducks, and jumps off
+/// while the lift goes down.
 fn later(step: u32) -> Command {
     Command {
         forward: if step > 250 { 127 } else { 0 },
         duck: (20..60).contains(&step),
-        fire: step == 90,
         jump: step > 260 && step % 40 < 5,
         ..look(0.4 + step as f32 * 0.01, 0.1)
     }
@@ -265,6 +269,8 @@ fn a_game_saved_on_a_lift_goes_on_as_if_nothing_had_happened() {
         let [a, b] = [&original, &copy].map(|game| game.server.save().unwrap());
         assert!(a == b, "they differ after {step} steps");
         for game in [&mut original, &mut copy] {
+            // Throws the crate.
+            game.actions = u16::from(step == 90);
             game.update(Some(later(step)));
         }
         let (a, b) = (original.player(), copy.player());

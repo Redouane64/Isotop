@@ -113,8 +113,7 @@ pub struct Move {
     /// Holds the key to use what the player looks at.
     #[serde(default, rename = "use")]
     use_key: bool,
-    /// Holds the left mouse button, which throws what the player carries, or else
-    /// fires their weapon.
+    /// Holds the key to fire the weapon.
     #[serde(default)]
     fire: bool,
     /// Holds the key to reload the weapon.
