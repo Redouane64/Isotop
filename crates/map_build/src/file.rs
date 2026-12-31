@@ -88,6 +88,7 @@ pub fn describe(map: &Map, surfaces: &[Surface]) -> Vec<u8> {
         spawns: _,   // Only where they lead to matters.
         entities: _,
         volumes,
+        models: _, // Cast no shadows yet.
     } = map;
     let mut bytes = Vec::new();
     let count = |bytes: &mut Vec<u8>, n: usize| bytes.extend((n as u64).to_le_bytes());

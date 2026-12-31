@@ -8,6 +8,9 @@
 //! both come from them. World space is as in `render_api`: metres, +Z up.
 
 pub mod hull;
+mod model;
+
+pub use model::*;
 
 use glam::{DMat3, DVec3, Vec3, Vec4};
 use std::borrow::Cow;
@@ -58,6 +61,8 @@ pub struct Map {
     pub spawns: Vec<Spawn>,
     pub entities: Vec<Entity>,
     pub volumes: Vec<Volume>,
+    /// Models from files. Some belong to a mover.
+    pub models: Vec<PlacedModel>,
 }
 
 /// What a player sees of the sky. Whatever is missing follows from `Map::sky`.
@@ -134,7 +139,7 @@ pub struct Entity {
 pub struct Mover {
     /// Index into `Map::entities`. No entity comes twice.
     pub entity: usize,
-    /// At least one.
+    /// Empty if only models belong to the entity.
     pub brushes: Vec<Brush>,
 }
 
