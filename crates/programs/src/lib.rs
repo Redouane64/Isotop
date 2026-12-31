@@ -53,6 +53,15 @@ pub struct File {
     pub executable: bool,
 }
 
+/// The width of an icon and its pixels, for the window of a game. That is smaller than
+/// the picture, which is an error here if it can't be an icon.
+pub fn window_icon(picture: &Texture) -> Result<(u32, Vec<u8>), Mistake> {
+    let icons = icon::sizes(picture)?;
+    let icon = icons.iter().find(|icon| icon.size <= 128);
+    let icon = icon.ok_or("has an icon without small sizes")?;
+    Ok((icon.size, icon.rgba.to_vec()))
+}
+
 /// Says what a ready-made program is, or that the file is none.
 pub fn inspect(program: &[u8]) -> Result<Program, Mistake> {
     find(program).map(|(_, program)| program)

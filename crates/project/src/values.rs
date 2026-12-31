@@ -163,6 +163,18 @@ impl Rule for ModelPathRule {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct PicturePathRule;
+pub type PicturePath = Checked<PicturePathRule>;
+
+impl Rule for PicturePathRule {
+    const EXPECTED: &str = "a PNG file of the project, such as \"icon.png\"";
+
+    fn allows(text: &str) -> bool {
+        text.ends_with(".png") && Name::new(text).is_ok()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct NewFilePathRule;
 pub type NewFilePath = Checked<NewFilePathRule>;
 

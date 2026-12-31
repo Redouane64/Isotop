@@ -97,6 +97,28 @@ if ! grep -q '"warnings": *\[\]' <<<"$compiled"; then
 fi
 start isotope-server "hello from ada" "$programs/isotope-server" --project my-game --listen 127.0.0.1:0
 
+# exported FOLDER NAME: the program in it.
+exported() {
+  case $RUNNER_OS in
+    Windows) echo "$1/$2.exe" ;;
+    macOS) echo "$1/$2.app/Contents/MacOS/$2" ;;
+    *) echo "$1/$2" ;;
+  esac
+}
+"$programs/isotope-editor" export-game --folder my-game --output exported
+"$programs/isotope-editor" export-game --folder my-game --output exported-server --server
+mv my-game moved
+licenses=$("$(exported exported my-game)" --licenses)
+if ! grep -q "Ada Lovelace" <<<"$licenses"; then
+  echo "::error::the exported game does not know who made it"
+  exit 1
+fi
+start exported-server "hello from ada" "$(exported exported-server "my-game server")" --listen 127.0.0.1:0
+if [ "$RUNNER_OS" != Windows ]; then
+  start exported-game "map ready to draw" "$(exported exported my-game)"
+fi
+mv moved my-game
+
 if [ "$RUNNER_OS" = Windows ]; then
   # Without a graphics driver, as here, Windows offers only OpenGL 1.1. The programs
   # can open their window and ask for more, but not draw.

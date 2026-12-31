@@ -59,6 +59,7 @@ platform_api.workspace = true
 platform_winit.workspace = true
 packages.workspace = true
 png.workspace = true
+programs.workspace = true
 project.workspace = true
 render_api.workspace = true
 render_gl = { workspace = true, optional = true }

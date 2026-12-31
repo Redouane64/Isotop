@@ -4,9 +4,10 @@
 //! The dedicated server. It has no graphics, no sound and no window.
 
 use content::Maps;
-use modules::Module;
+use modules::{Module, Registry};
 use net_api::{OnlineNetwork, SecureConnections};
-use programs::{Kind, Marker};
+use packages::Content;
+use programs::{Attached, Kind, Marker};
 use script_api::Languages;
 use std::error::Error;
 use std::io::Write;
@@ -49,6 +50,16 @@ isotope-server [options]
 The server's key is in server.key, in the folder where it starts. Keep it
 secret, and keep it when you move the server, or players are warned.";
 
+/// For an exported server, after its name.
+const EXPORTED_HELP: &str =
+    "  --listen ADDRESS:PORT  where to wait for players (default 0.0.0.0:27500)
+  --map NAME             the map to play (default: the one that opens first)
+  --players NUMBER       how many may join (default 16)
+  --licenses             show the licenses of everything in this program
+
+The server's key is in server.key, in the folder where it starts. Keep it
+secret, and keep it when you move the server, or players are warned.";
+
 struct Options {
     listen: SocketAddr,
     project: Option<PathBuf>,
@@ -58,11 +69,21 @@ struct Options {
 
 enum Asked {
     /// Only to print this.
-    Text(&'static str),
+    Text(String),
     Serve(Options),
 }
 
-fn options(mut args: impl Iterator<Item = String>) -> Result<Asked, String> {
+fn options(
+    mut args: impl Iterator<Item = String>,
+    content: Option<&Content>,
+) -> Result<Asked, String> {
+    let help = || match content {
+        Some(content) => {
+            let (name, version) = (&*content.settings.name, &*content.settings.version);
+            format!("Server of {name} {version}\n\n{EXPORTED_HELP}")
+        }
+        None => HELP.into(),
+    };
     let mut options = Options {
         listen: ([0, 0, 0, 0], game_shared::DEFAULT_PORT).into(),
         project: None,
@@ -71,8 +92,11 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Asked, String> {
     };
     while let Some(name) = args.next() {
         match name.as_str() {
-            "--help" => return Ok(Asked::Text(HELP)),
-            "--licenses" => return Ok(Asked::Text(LICENSES)),
+            "--help" => return Ok(Asked::Text(help())),
+            "--licenses" => {
+                let credits = content.map(Content::credits).unwrap_or_default();
+                return Ok(Asked::Text(format!("{LICENSES}{credits}")));
+            }
             _ => {}
         }
         let mut value = || args.next().ok_or(format!("{name} needs a value"));
@@ -82,36 +106,44 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Asked, String> {
                 let v = value()?;
                 options.listen = v.parse().map_err(|_| wrong(&v))?;
             }
-            "--project" => options.project = Some(value()?.into()),
+            "--project" if content.is_none() => options.project = Some(value()?.into()),
             "--map" => options.map = Some(value()?),
             "--players" => {
                 let v = value()?;
                 options.players = v.parse().map_err(|_| wrong(&v))?;
             }
-            _ => return Err(format!("unknown option {name:?}\n\n{HELP}")),
+            _ => return Err(format!("unknown option {name:?}\n\n{}", help())),
         }
     }
     Ok(Asked::Serve(options))
 }
 
-fn run(options: Options) -> Result<(), Box<dyn Error>> {
+/// The game that is attached to this program, if any.
+fn content(script_endings: &[&str]) -> Result<Option<Content>, Box<dyn Error>> {
     let attached = PROGRAM.attached();
-    if let Some(content) = attached.map_err(|error| format!("this program {error}"))? {
-        tracing::info!(bytes = content.length, "a game is attached");
-    }
-    let mut registry = modules::assemble(MODULES)?;
+    let attached = attached.map_err(|error| format!("this program {error}"))?;
+    let open =
+        |found: Attached| Content::open(found.file, found.start, found.length, script_endings);
+    Ok(attached.map(open).transpose()?)
+}
+
+fn run(
+    mut registry: Registry,
+    options: Options,
+    content: Option<Content>,
+    script_endings: &[&str],
+) -> Result<(), Box<dyn Error>> {
+    let names = modules::names(MODULES);
+    let project = match (content, options.project) {
+        (Some(content), _) => Some(content.project(&names)?),
+        (None, Some(folder)) => Some(packages::open(&folder, &names, script_endings)?),
+        (None, None) => None,
+    };
+    let maps = Maps { project };
     let physics: physics_api::Backend = registry.take()?;
     let map_format: map_api::Format = registry.take()?;
     let OnlineNetwork(network) = registry.take()?;
     let SecureConnections(secure) = registry.take()?;
-    let names = modules::names(MODULES);
-    let endings: Vec<_> = registry.slot::<Languages>().file_endings().collect();
-    let maps = Maps {
-        project: options
-            .project
-            .map(|folder| packages::open(&folder, &names, &endings))
-            .transpose()?,
-    };
     let map_name = options.map.unwrap_or_else(|| maps.start().into());
     let (map, map_checksum) = maps.load(map_format, physics, &map_name)?;
     let (entity_types, _) = maps.entity_types(&mut registry);
@@ -141,17 +173,21 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
 }
 
 fn start() -> Result<(), Box<dyn Error>> {
-    let options = match options(std::env::args().skip(1))? {
+    let mut registry = modules::assemble(MODULES)?;
+    let endings: Vec<_> = registry.slot::<Languages>().file_endings().collect();
+    let content = content(&endings)?;
+    let options = match options(std::env::args().skip(1), content.as_ref())? {
         Asked::Text(text) => return Ok(writeln!(std::io::stdout(), "{text}")?),
         Asked::Serve(options) => options,
     };
     diagnostics::init(diagnostics::Config {
         program: "isotope-server",
         version: env!("CARGO_PKG_VERSION"),
-        directory: "logs".into(),
+        directory: content.as_ref().map_or("logs".into(), Content::log_folder),
         console: "info",
     })?;
-    run(options).inspect_err(|error| tracing::error!(%error, "stopped"))
+    let result = run(registry, options, content, &endings);
+    result.inspect_err(|error| tracing::error!(%error, "stopped"))
 }
 
 fn main() -> ExitCode {

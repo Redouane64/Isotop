@@ -37,6 +37,7 @@ fn window() -> WindowOptions {
         title: String::new(),
         width: 160,
         height: 90,
+        icon: None,
     }
 }
 
@@ -326,6 +327,7 @@ fn picture_with(name: &str, script: &str, [width, height]: [u32; 2]) -> render_a
         title: String::new(),
         width,
         height,
+        icon: None,
     };
     platform.run(window, &mut client).unwrap();
     let picture = client.capture().unwrap().unwrap();

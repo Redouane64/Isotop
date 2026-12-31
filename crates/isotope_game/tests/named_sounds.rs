@@ -190,6 +190,7 @@ fn play_with(
         title: String::new(),
         width: 32,
         height: 18,
+        icon: None,
     };
     Box::new(platform).run(window, &mut client).unwrap();
 

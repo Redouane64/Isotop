@@ -165,6 +165,7 @@ fn play(
         title: client.title().into(),
         width,
         height,
+        icon: None,
     };
     platform.run(window, &mut client).map_err(Error::failed)?;
     let player = client.session().and_then(|session| session.player());

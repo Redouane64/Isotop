@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_spanned::Spanned;
 
 use crate::values::{
-    FolderName, Line, MapPath, ModelPath, Number, ShortName, Version, number_within,
+    FolderName, Line, MapPath, ModelPath, Number, PicturePath, ShortName, Version, number_within,
 };
 use crate::{Error, in_file, revision};
 
@@ -38,6 +38,8 @@ pub struct ProjectSettings {
     pub version: Version,
     pub author: Line,
     pub license: Line,
+    /// The icon of the exported game and of its window.
+    pub icon: Option<PicturePath>,
     /// The oldest version of Isotope that can use the project. Packages need it.
     pub engine: Option<Version>,
     /// The packages that the project needs, with their exact versions.

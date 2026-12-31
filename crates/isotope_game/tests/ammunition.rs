@@ -176,6 +176,7 @@ fn the_game_shows_it_only_for_a_weapon_that_needs_it() {
             title: String::new(),
             width: 480,
             height: 270,
+            icon: None,
         };
         platform.run(window, &mut client).unwrap();
         assert_eq!(client.session().unwrap().weapon(), Some("gun"));

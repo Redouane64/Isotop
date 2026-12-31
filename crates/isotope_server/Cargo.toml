@@ -44,4 +44,7 @@ texture_png.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+commands.workspace = true
 game_client.workspace = true
+isotope_editor = { path = "../isotope_editor", default-features = false, features = ["luau"] }
+serde_json.workspace = true

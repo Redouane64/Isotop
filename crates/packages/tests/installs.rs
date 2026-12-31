@@ -4,7 +4,7 @@
 //! Packages in a project, without the checks that the commands add.
 
 use assets::{Folder, Name, Source};
-use packages::{Change, Package, build, installed};
+use packages::{Change, Content, Package, Purpose, build, build_content, installed};
 use project::{Error, FolderName, Project};
 use std::fs;
 use std::path::PathBuf;
@@ -250,4 +250,124 @@ fn two_packages_with_the_same_file_are_an_error_unless_the_project_has_it() {
     assert_eq!(temp.refusal().message, message);
     temp.remove("stone");
     assert_eq!(read(&temp.open().unwrap(), "scripts/lamp.script"), "lamp");
+}
+
+/// The project as an exported program holds it, with the light of a map.
+fn content(temp: &Temp, purpose: Purpose) -> Result<Arc<[u8]>, Error> {
+    let folder = temp.0.join("game");
+    let own = Package::from_bytes(build(&folder, SCRIPTS)?.bytes, SCRIPTS)?;
+    let project = Folder::open(&folder).unwrap();
+    let light = vec![(Name::new("derived/a.asset").unwrap(), b"light".to_vec())];
+    let light = match purpose {
+        Purpose::Game => light,
+        Purpose::Server => Vec::new(),
+    };
+    Ok(build_content(&project, &own, SCRIPTS, purpose, light)?.into())
+}
+
+#[test]
+fn an_exported_program_holds_a_project_with_its_packages() {
+    let temp = Temp::new("content");
+    let mut own = settings("Game", "1.0.0", "").replace("Ada", "Zoë");
+    own += "icon = \"pictures/icon.png\"\n";
+    temp.write("game/isotope.toml", own);
+    for (name, content) in [
+        ("scripts/a.script", "own"),
+        ("fonts/interface.ttf", "font"),
+        ("settings.toml", "choices"),
+        ("LICENSE.txt", "Do what you like."),
+        ("pictures/icon.png", "icon"),
+        // Nobody but the author may see these.
+        (".env", "secret"),
+        (".git/config", "secret"),
+        ("notes.txt", "secret"),
+        ("pictures/plan.png", "secret"),
+        ("fonts/other.ttf", "secret"),
+        ("models/car.blend", "secret"),
+        ("models/.car.glb", "secret"),
+    ] {
+        temp.write(&format!("game/{name}"), content);
+    }
+    let theirs = [
+        ("scripts/a.script", "theirs"),
+        ("scripts/b.script", "theirs"),
+        ("music/song.ogg", "theirs"),
+    ];
+    temp.install(&temp.package("wood", "1.2.0", "", &theirs))
+        .unwrap();
+
+    let game = content(&temp, Purpose::Game).unwrap();
+    assert_eq!(game, content(&temp, Purpose::Game).unwrap());
+    assert!(!game.windows(6).any(|bytes| bytes == b"secret"));
+    let open = |bytes: &Arc<[u8]>| Content::from_bytes(bytes.clone(), SCRIPTS);
+    let opened = open(&game).unwrap();
+    let names: Vec<_> = opened.files().map(|(name, _)| name.to_string()).collect();
+    let expected = [
+        "LICENSE.txt",
+        "derived/a.asset",
+        "fonts/interface.ttf",
+        "isotope.toml",
+        "maps/start.map",
+        "packages/wood.package",
+        "pictures/icon.png",
+        "scripts/a.script",
+        "settings.toml",
+    ];
+    assert_eq!(names, expected);
+    let credits = opened.credits();
+    for text in [
+        "Game 1.0.0\n",
+        "By Zoë\n",
+        "Do what you like.",
+        "wood 1.2.0\n",
+        "By Ada\n",
+    ] {
+        assert!(credits.contains(text), "{credits}");
+    }
+    let project = opened.project(&[]).unwrap();
+    assert_eq!(read(&project, "maps/start.map"), "own");
+    assert_eq!(read(&project, "derived/a.asset"), "light");
+    let (scripts, errors) = project.read_scripts(100);
+    let scripts: Vec<_> = scripts
+        .iter()
+        .map(|(name, text)| (&**name, &**text))
+        .collect();
+    let expected = [
+        ("scripts/a.script", "own"),
+        ("packages/wood.package/scripts/b.script", "theirs"),
+    ];
+    assert_eq!((&scripts[..], errors.len()), (&expected[..], 0));
+
+    let server = content(&temp, Purpose::Server).unwrap();
+    assert!(server.len() < game.len());
+    let opened = open(&server).unwrap();
+    assert!(opened.files().all(|(name, _)| {
+        !["pictures/icon.png", "settings.toml", "fonts/interface.ttf"].contains(&name.as_str())
+    }));
+    let project = opened.project(&[]).unwrap();
+    assert_eq!(read(&project, "scripts/b.script"), "theirs");
+    let song = Name::new("music/song.ogg").unwrap();
+    assert_eq!(
+        project.files().read(&song, 1000),
+        Err(assets::Error::Missing)
+    );
+
+    // As a program is read, with something around the content.
+    let (path, start) = (temp.0.join("program"), 100);
+    let program = [&[1; 100][..], &game[..], &[2; 50][..]].concat();
+    fs::write(&path, program).unwrap();
+    let file = || fs::File::open(&path).unwrap();
+    let length = game.len() as u64;
+    let project = Content::open(file(), start, length, SCRIPTS).unwrap();
+    let project = project.project(&[]).unwrap();
+    assert_eq!(read(&project, "scripts/b.script"), "theirs");
+    for (start, length) in [(start + 1, length - 1), (start, length - 1), (start, 0)] {
+        assert!(Content::open(file(), start, length, SCRIPTS).is_err());
+    }
+
+    // None of this belongs in an ordinary package.
+    assert!(Package::from_bytes(game, SCRIPTS).is_err());
+    fs::remove_file(temp.0.join("game/pictures/icon.png")).unwrap();
+    let error = content(&temp, Purpose::Game).unwrap_err();
+    assert!(error.message.contains("icon"), "{error}");
 }

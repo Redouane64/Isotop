@@ -48,7 +48,7 @@ mod texture;
 pub use cache::Cache;
 pub use folder::Folder;
 pub use importer::{Importer, Importers};
-pub use live::{Assets, Handle};
+pub use live::{Assets, DERIVED, Handle, derived_file};
 pub use material::{Material, Transparency};
 pub use mistake::Mistake;
 pub use model::{Mesh, Model, Point};

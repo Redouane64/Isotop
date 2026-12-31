@@ -191,8 +191,8 @@ impl Lock {
 /// An installed package that is open.
 pub(crate) struct Found {
     pub description: Description,
-    names: Vec<Name>,
-    files: Box<dyn Source>,
+    pub names: Vec<Name>,
+    pub files: Box<dyn Source>,
 }
 
 impl Found {
@@ -262,7 +262,7 @@ fn checksum_of(path: &Path, file: &File) -> Result<Checksum, Error> {
     let unreadable = |error: std::io::Error| error_in(PACKAGE, error.kind());
     let found = file.metadata().map_err(unreadable)?;
     if found.len() > MAX_BYTES {
-        return Err(too_large());
+        return Err(too_large(MAX_BYTES));
     }
     let changed = found.modified().map_err(unreadable)?;
     let stamp = (changed, found.len());
@@ -284,7 +284,7 @@ fn checksum_of(path: &Path, file: &File) -> Result<Checksum, Error> {
 /// Fails if two packages have a file with the same name, unless the project has one
 /// too, which then takes the place of both.
 pub(crate) fn use_together(
-    project: &Folder,
+    project: &dyn Source,
     mut packages: Vec<Found>,
 ) -> Result<Vec<UsedPackage>, Error> {
     packages.sort_by(|a, b| a.description.name.cmp(&b.description.name));

@@ -440,6 +440,7 @@ fn the_game_shows_and_plays_what_breaks_also_without_sound_files() {
         title: String::new(),
         width: 64,
         height: 36,
+        icon: None,
     };
     Box::new(platform).run(window, &mut client).unwrap();
     // A click, three for machines and buttons, and then one for each kind.

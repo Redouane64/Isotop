@@ -1508,6 +1508,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "create-map",
         "create-project",
         "edit-map",
+        "export-game",
         "inspect-package",
         "install-package",
         "list-assets",
@@ -1655,6 +1656,12 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             );
         }
     }
+    let refuse_export = |folder: &str, output: &str, programs: &str| {
+        let input = json!({ "folder": folder, "output": output, "programs": programs });
+        let error = mcp.refused("export-game", input);
+        // It must not even get that far.
+        assert!(!error.to_string().contains("there is no isotope-game"));
+    };
     let absolute = agent.0.join("other").to_str().unwrap().to_string();
     for folder in [
         "other",
@@ -1688,6 +1695,8 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         mcp.refused("screenshot-model", look(folder, model, "game/b.png"));
         mcp.refused("reduce-model", reduce(folder, model, "game/b.glb"));
         mcp.refused("build-package", build(folder, "game/b.package"));
+        refuse_export(folder, "game/b", "game");
+        refuse_export("game", "game/b", folder);
         let package = format!("{folder}/a.package");
         mcp.refused("inspect-package", inspect(&package));
         mcp.refused("install-package", of_package("game", &package));
@@ -1729,6 +1738,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         mcp.refused("reduce-model", reduce("game", model, &model_output));
         let package = output.replace("png", "package");
         mcp.refused("build-package", build("game", &package));
+        refuse_export("game", &output.replace(".png", ""), "game");
     }
     let also = json!([{ "after": 0, "output": "other/b.png" }]);
     let input = json!({ "output": "game/b.png", "also": also, "renderer": "soft" });
@@ -1759,6 +1769,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         );
         mcp.refused("inspect-package", inspect("game/out/a.package"));
         mcp.refused("build-package", build("game", "game/out/b.package"));
+        refuse_export("game", "game/out/b", "game");
         // The project itself, swapped while it is open.
         fs::rename(&game, agent.0.join("moved")).unwrap();
         symlink(agent.0.join("other"), &game).unwrap();

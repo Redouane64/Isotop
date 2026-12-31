@@ -42,6 +42,8 @@ pub struct Options {
     /// Use only this renderer.
     pub renderer: Option<String>,
     pub player: PlayerSettings,
+    /// The files of the game never change, because it was exported.
+    pub is_exported: bool,
     /// Someone tries out a map: they look around at once, and Escape ends the game
     /// once the mouse is free.
     pub is_trial: bool,
@@ -108,7 +110,7 @@ pub fn prepare(
         audio.set_volume(group, volume as f32);
     }
     let mut assets = options.maps.assets(registry.take().unwrap_or_default());
-    if options.maps.project.is_some() {
+    if options.maps.project.is_some() && !options.is_exported {
         assets.watch()?;
     }
     let cameras = cameras(registry, &options.maps)?;

@@ -11,7 +11,7 @@ const SMALLEST: u32 = 16;
 /// Square, as RGBA from top to bottom.
 pub struct Icon<'a> {
     pub size: u32,
-    rgba: &'a [u8],
+    pub rgba: &'a [u8],
 }
 
 /// From the largest to the smallest, each half as wide as the one before.
