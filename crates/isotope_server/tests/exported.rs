@@ -106,6 +106,8 @@ fn an_exported_server_runs_and_players_join_it() {
     let content = made["content"].as_array().unwrap().iter();
     let content: Vec<_> = content.map(|file| file["name"].as_str().unwrap()).collect();
     assert!(content.contains(&"maps/start.map") && content.contains(&"weapons/pistol.toml"));
+    // Scripts there hear of the game's own actions, whose names are in this file.
+    assert!(content.contains(&"controls/usual.toml"));
     for folder in ["music", "textures", "derived", "view-scripts"] {
         assert!(!content.iter().any(|name| name.starts_with(folder)));
     }
