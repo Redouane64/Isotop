@@ -78,7 +78,7 @@ Shapes are solid, so a room is made of a floor, a ceiling and four walls. Player
 - `tile-on SIDE SIZE`: the size of the texture there, in metres, instead of the `tile`, `tile-v` or `fit` of the shape.
 - `shift-on SIDE U V`: how far it is moved there, in copies, instead of the `shift` of the shape.
 
-All of them can be anywhere in the line. If one comes twice for the same side, the last one counts.
+The tool **Paint** of the editor [writes them](editor.md#line-up-a-texture). All of them can be anywhere in the line. If one comes twice for the same side, the last one counts.
 
 - The sides are `+x`, `-x`, `+y`, `-y`, `+z` (above) and `-z` (below), and `slope` for the slope of a `wedge`. They turn with the shape: with `turn 90`, the side `+x` looks along +Y.
 - A `wedge` has no upper side if it `rises`, no lower one if it `drops`, and none at its thin end. Naming a side that isn't there is a mistake.

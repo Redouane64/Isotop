@@ -1865,9 +1865,12 @@ fn a_click_paints_the_side_under_the_pointer() {
     assert_eq!(line(4), one);
 }
 
-/// Once something was clicked with the tool Paint.
-const SIZE: [f32; 2] = [460.0, OPTIONS];
-const SHIFT_U: [f32; 2] = [586.0, OPTIONS];
+/// While the tool Paint lines up a whole shape.
+const SIZE: [f32; 2] = [512.0, OPTIONS];
+const SHIFT_U: [f32; 2] = [597.0, OPTIONS];
+/// The same for a single side.
+const SIDE_SIZE: [f32; 2] = [504.0, OPTIONS];
+const SIDE_SHIFT_U: [f32; 2] = [590.0, OPTIONS];
 
 #[test]
 fn a_texture_is_lined_up_with_the_mouse() {
@@ -1882,6 +1885,7 @@ fn a_texture_is_lined_up_with_the_mouse() {
     events.extend(left(15, above([-1.5, 1.5], false)));
     events.push((19, key(Key::Shift, false)));
     events.extend(left(25, above([1.5, 1.5], false)));
+    events.extend(left(30, on("Whole shape")));
     // Another shape under the pointer changes nothing about what is lined up.
     let [x, y] = above([-1.5, 1.5], true);
     events.push((35, Event::PointerMoved { x, y }));
@@ -1935,12 +1939,13 @@ fn a_number_that_was_only_looked_at_keeps_its_digits() {
     let text = format!("{FLOOR}{block}");
     let mut project = Project::with_map("digits", &text);
     // Behind a longer number than in other tests.
-    let shift = [631.0, OPTIONS];
+    let shift = [639.0, OPTIONS];
     let mut events = menu(3, "View", "2D views");
     events.extend(left(10, on("Paint")));
     events.push((15, key(Key::Shift, true)));
     events.extend(left(15, above([1.5, 1.5], false)));
     events.push((19, key(Key::Shift, false)));
+    events.extend(left(20, on("Whole shape")));
     events.extend(left(25, SIZE));
     events.extend(press(32, Key::Enter));
     events.extend(left(40, shift));
@@ -1952,6 +1957,90 @@ fn a_number_that_was_only_looked_at_keeps_its_digits() {
         assert_eq!(*map, text);
     }
     assert_eq!(maps[4], text.replace("0.12345", "0.1234"));
+}
+
+/// Where the texture is on each corner of the triangles of a compiled map.
+fn texture_corners(map: &str) -> Vec<(Vec3, [f32; 2])> {
+    let map = map_text::parse(map.as_bytes()).unwrap();
+    let settings = map_build::Settings::new(map_build::Quality::Preview);
+    let level = map_build::build(&map, &[], settings).unwrap();
+    let corners = level.parts.iter().flat_map(|part| {
+        let corners = part.indices.iter().map(|i| part.vertices[*i as usize]);
+        corners.map(|corner| (corner.position.into(), corner.uv))
+    });
+    corners.collect()
+}
+
+#[test]
+fn only_the_side_that_was_clicked_is_lined_up() {
+    let block = "box min 1 1 0  max 3 2 1.0  texture crate  fit";
+    let rest = "  # a block\nbox min -2 1 0  max -1 2 1  texture bricks\n";
+    let mut project = Project::with_map("side", &format!("{FLOOR}{block}{rest}"));
+    let mut events = menu(3, "View", "2D views");
+    events.extend(left(10, on("Paint")));
+    // Nothing but the side is chosen.
+    let shift_and_click = |at, place| {
+        let mut events = vec![(at, key(Key::Shift, true))];
+        events.extend(left(at, place));
+        events.push((at + 4, key(Key::Shift, false)));
+        events
+    };
+    events.extend(shift_and_click(15, above([1.5, 1.5], false)));
+    // As wide as the side is, but not as high.
+    events.extend(write(25, SIDE_SIZE, "2"));
+    events.extend(press(32, Key::Enter));
+    events.extend(drag(45, SIDE_SHIFT_U, [SIDE_SHIFT_U[0] + 50.0, OPTIONS]));
+    // What was not finished is not for the next side, which is that towards -Y.
+    events.extend(write(60, SIDE_SHIFT_U, "7"));
+    events.extend(shift_and_click(70, front([1.5, 0.0])));
+    events.extend(press(80, Key::Enter));
+    events.extend(write(90, SIDE_SIZE, "0.5"));
+    // The click on the box ends it, and it still counts for the side.
+    events.extend(left(100, on("Whole shape")));
+    events.extend(left(110, on("Whole shape")));
+    events.extend(left(115, on("Same as shape")));
+    // Now it is gray.
+    events.extend(left(125, on("Same as shape")));
+    // Other paint keeps the numbers.
+    events.extend(shift_and_click(135, above([-1.5, 1.5], true)));
+    events.extend(left(145, above([1.5, 1.5], true)));
+    events.extend(left(155, on("Whole shape")));
+    events.extend(left(160, on("Same on all sides")));
+    let frames = [24, 44, 59, 89, 109, 124, 134, 154, 170];
+    let maps = project.maps_at(&frames, events, "side");
+    let words = |i: usize| {
+        let line = maps[i].strip_prefix(FLOOR).expect("the floor");
+        line.strip_suffix(rest)
+            .expect("the rest")
+            .strip_prefix(block)
+            .unwrap_or(line)
+    };
+    assert_eq!(words(0), "");
+    assert_eq!(words(1), "  tile-on +z 2");
+    let shifted = words(2);
+    let shift = shifted
+        .strip_prefix("  tile-on +z 2  shift-on +z ")
+        .unwrap();
+    let shift: f32 = shift.strip_suffix(" 0").unwrap().parse().unwrap();
+    assert!((0.3..=0.7).contains(&shift), "{shift}");
+    assert_eq!(words(3), shifted);
+    assert_eq!(words(4), format!("{shifted}  tile-on -y 0.5"));
+    assert_eq!(words(5), shifted);
+    assert_eq!(words(6), shifted);
+    let painted = "texture crate  on +z bricks";
+    let expected = maps[6].replace("texture crate", painted);
+    assert_eq!(maps[7], expected);
+    assert_eq!(maps[8], maps[0].replace("texture crate", painted));
+
+    let (old, new) = (texture_corners(&maps[0]), texture_corners(&maps[2]));
+    assert_eq!(old.len(), new.len());
+    for (old, new) in old.chunks(3).zip(new.chunks(3)) {
+        let is_above = old.iter().all(|(place, _)| place.z == 1.0 && place.x > 0.0);
+        for (old, new) in old.iter().zip(new) {
+            assert_eq!(old.0, new.0);
+            assert_eq!(old.1 != new.1, is_above, "{old:?} {new:?}");
+        }
+    }
 }
 
 /// Clicks on a place whenever the final light is being calculated.
