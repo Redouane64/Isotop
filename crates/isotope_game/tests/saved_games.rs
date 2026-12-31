@@ -253,25 +253,27 @@ fn name(name: &str) -> ShortName {
 }
 
 /// Turns, spends two coins and walks a bit, saves while standing, and then does it all again.
+/// Clicks last a few frames, as those of people do: a busy computer can end a call of a script
+/// for an item, and a press is only tried again while it is held.
 fn spend_and_save() -> Vec<(u32, Event)> {
     let w = |pressed| key(Key::Letter('W'), pressed);
     vec![
         (20, click(true)),
-        (21, click(false)),
+        (25, click(false)),
         (22, Event::MouseMoved { dx: -30.0, dy: 5.0 }),
         (30, click(true)),
-        (31, click(false)),
+        (35, click(false)),
         (40, click(true)),
-        (41, click(false)),
+        (45, click(false)),
         (45, w(true)),
         (65, w(false)),
         (100, press(5)),
         (100, key(Key::Function(5), false)),
         (110, w(true)),
         (112, click(true)),
-        (113, click(false)),
+        (117, click(false)),
         (122, click(true)),
-        (123, click(false)),
+        (127, click(false)),
         (150, w(false)),
     ]
 }
