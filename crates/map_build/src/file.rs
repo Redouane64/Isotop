@@ -85,6 +85,7 @@ fn source(map: &Map, surfaces: &[Surface], settings: Settings) -> Vec<u8> {
     count(&mut bytes, lights.len());
     for light in lights {
         let Light {
+            line: _,
             position,
             color,
             radius,

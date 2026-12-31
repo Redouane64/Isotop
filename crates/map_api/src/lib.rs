@@ -71,6 +71,8 @@ pub struct Backdrop {
 /// added up, and 1 shows textures as they are. It can be more.
 #[derive(Clone, Copy, Debug)]
 pub struct Light {
+    /// Where it is in the file, if the file has lines.
+    pub line: Option<usize>,
     pub position: Vec3,
     /// How bright it makes something that is right next to it.
     pub color: Vec3,

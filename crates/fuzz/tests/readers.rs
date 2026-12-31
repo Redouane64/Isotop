@@ -87,16 +87,20 @@ const NOT_READERS: &[(&str, &str)] = &[
         "takes a checked map, and only adds and multiplies",
     ),
     (
+        "isotope_editor::window::views::draw_marks",
+        "draws what editor_api::marks finds, which the target shape_line checks",
+    ),
+    (
+        "shape_tools::aim::targets",
+        "compares the mouse with places and shapes that map_text checked",
+    ),
+    (
         "shape_tools::aim::brushes",
         "takes a checked map, and only looks for shapes",
     ),
     (
         "shape_tools::aim::hits",
         "takes a checked map, and only adds and multiplies",
-    ),
-    (
-        "shape_tools::select::Shared::select_next",
-        "takes a checked map, and only looks for shapes",
     ),
     (
         "shape_tools::select::outline",

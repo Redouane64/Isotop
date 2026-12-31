@@ -18,3 +18,4 @@ serde_json.workspace = true
 
 [dev-dependencies]
 map_text.workspace = true
+world.workspace = true

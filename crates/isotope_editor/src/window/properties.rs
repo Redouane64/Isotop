@@ -15,8 +15,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 use ui_egui::egui::containers::menu::{MenuButton, MenuConfig};
 use ui_egui::egui::{
-    self, CursorIcon, Id, Key, Label, PopupCloseBehavior, Response, RichText, ScrollArea, Sense,
-    TextEdit,
+    self, Color32, CursorIcon, Id, Key, Label, PopupCloseBehavior, Response, RichText, ScrollArea,
+    Sense, TextEdit, vec2,
 };
 use world::{EntityTypes, Error, Property, Role, Value};
 
@@ -454,10 +454,54 @@ fn find_again(old: &[Entity], i: usize, new: &[Entity]) -> Option<usize> {
         .or_else(|| only(&|other| is_alone && other.type_name == entity.type_name))
 }
 
+/// What the map says about a light. It changes nothing.
+fn light(ui: &mut egui::Ui, line: usize, map: &str) {
+    ui.strong("light");
+    ui.weak(format!("line {line} of the map"));
+    let text = map.lines().nth(line - 1).unwrap_or_default();
+    for (name, default, unit) in [
+        ("color", "255 255 255", ""),
+        ("brightness", "1", ""),
+        ("radius", "", " m"),
+    ] {
+        ui.horizontal(|ui| {
+            ui.label(name);
+            let value = light_option(text, name).unwrap_or(default.into());
+            if name == "color" {
+                let parts = value
+                    .split(' ')
+                    .map(|n| n.parse::<f32>().unwrap_or(0.0) as u8);
+                if let [r, g, b] = parts.collect::<Vec<_>>()[..] {
+                    let (place, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                    ui.painter()
+                        .rect_filled(place, 2.0, Color32::from_rgb(r, g, b));
+                }
+            }
+            ui.label(value + unit);
+        });
+    }
+}
+
+/// The words after a name in the line of a light. The last one counts, as in the game.
+fn light_option(line: &str, name: &str) -> Option<String> {
+    let (statement, _) = line.split_once('#').unwrap_or((line, ""));
+    let words: Vec<&str> = statement.split_whitespace().collect();
+    let start = words.iter().rposition(|word| *word == name)? + 1;
+    let count = if name == "color" { 3 } else { 1 };
+    Some(words.get(start..start + count)?.join(" "))
+}
+
 impl Shown {
     pub(super) fn properties(&mut self, ui: &mut egui::Ui) {
         let Some((map, entity)) = self.map.as_ref().zip(self.entity) else {
-            ui.weak("Click an entity to see its properties.");
+            let line = self.line.zip(self.map.as_ref()).filter(|(line, map)| {
+                let mut lights = map.lights.iter();
+                lights.any(|light| light.line == Some(*line))
+            });
+            match line {
+                Some((line, _)) => light(ui, line, &self.map_text),
+                None => drop(ui.weak("Click an entity to see its properties.")),
+            }
             return;
         };
         let types = &self.known.types;
@@ -656,6 +700,16 @@ mod tests {
             }
         };
         text.split(", ").map(line).collect()
+    }
+
+    #[test]
+    fn a_light_says_what_counts() {
+        let line = "light at 1 2 3 color 1 2 3  color 255 240\t9.5 radius 4 # brightness 3";
+        let option = |name| light_option(line, name);
+        assert_eq!(option("color").as_deref(), Some("255 240 9.5"));
+        assert_eq!(option("radius").as_deref(), Some("4"));
+        assert_eq!(option("brightness"), None);
+        assert_eq!(light_option("light color 1", "color"), None);
     }
 
     #[test]

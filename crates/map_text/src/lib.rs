@@ -313,7 +313,7 @@ fn statement(
                 None => Ok(()),
             }
         }
-        "light" => light(map, words),
+        "light" => light(map, line, words),
         "sky" => sky(map, words),
         "sun" => sun(map, words),
         "spawn" => spawn(map, line, words),
@@ -345,7 +345,7 @@ fn statement(
     }
 }
 
-fn light(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
+fn light(map: &mut Map, line: usize, words: &mut Words) -> Result<(), Mistake> {
     let (mut position, mut color, mut brightness, mut radius) = (None, Vec3::ONE, 1.0, None);
     let (mut size, mut toward, mut cone) = (DEFAULT_LIGHT_SIZE, None, None);
     while let Some(name) = words.next() {
@@ -385,6 +385,7 @@ fn light(map: &mut Map, words: &mut Words) -> Result<(), Mistake> {
         }
     };
     map.lights.push(Light {
+        line: Some(line),
         position,
         color: color * brightness,
         radius: need(radius, "radius")?,

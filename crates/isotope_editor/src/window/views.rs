@@ -6,8 +6,8 @@
 use super::flat::{Drawing, Place, Shape, Side};
 use super::look::{Bounds, Look};
 use super::title;
-use super::tool::Hand;
-use editor_api::{At, Line, Mouse};
+use super::tool::{Hand, Sight};
+use editor_api::{At, Line, Mouse, Thing, marks};
 use glam::{Vec2, Vec3};
 use map_api::Map;
 use ui_egui::egui::{
@@ -164,6 +164,38 @@ fn move_with(ui: &Ui, response: &Response, place: &mut Place, has_tool: bool) {
     }
 }
 
+fn lamp(painter: &Painter, at: Pos2) {
+    painter.circle_filled(at, 3.0, LIGHT);
+    painter.circle_stroke(at, 5.5, Stroke::new(1.0, LIGHT));
+}
+
+fn square(painter: &Painter, at: Pos2, color: Color32) {
+    painter.rect_filled(Rect::from_center_size(at, vec2(7.0, 7.0)), 0.0, color);
+}
+
+/// The marks in the 3D view, also of what is behind something.
+pub fn draw_marks(painter: &Painter, sight: &Sight, map: &Map) {
+    let cut = |ends, color| sight.cut(&Line { ends, color });
+    for mark in marks(map) {
+        let middle = mark.middle();
+        let Some([at, _]) = cut([middle; 2], LIGHT) else {
+            continue;
+        };
+        match mark.thing {
+            Thing::Light(_) => lamp(painter, at),
+            Thing::Entity(_) => square(painter, at, ENTITY),
+            Thing::Spawn(i) => {
+                let yaw = map.spawns[i].yaw;
+                let ahead = middle + Vec3::new(yaw.cos(), yaw.sin(), 0.0) * 0.5;
+                painter.circle_filled(at, 4.0, SPAWN);
+                if let Some(ends) = cut([middle, ahead], SPAWN) {
+                    painter.line_segment(ends, Stroke::new(LINE, SPAWN));
+                }
+            }
+        }
+    }
+}
+
 pub struct Canvas {
     painter: Painter,
     /// Of the view on the screen.
@@ -192,8 +224,7 @@ impl Canvas {
         self.outlines(&chosen, Stroke::new(2.0, SELECTED));
         for light in &map.lights {
             if let Some(at) = self.visible(self.side.flat(light.position)) {
-                self.painter.circle_filled(at, 3.0, LIGHT);
-                self.painter.circle_stroke(at, 5.5, Stroke::new(1.0, LIGHT));
+                lamp(&self.painter, at);
             }
         }
         for spawn in &map.spawns {
@@ -209,8 +240,7 @@ impl Canvas {
                 true => SELECTED,
                 false => ENTITY,
             };
-            let square = Rect::from_center_size(at, vec2(7.0, 7.0));
-            self.painter.rect_filled(square, 0.0, color);
+            square(&self.painter, at, color);
             let text = title(&map.entities[mark.entity]);
             let beside = at + vec2(7.0, 0.0);
             self.painter

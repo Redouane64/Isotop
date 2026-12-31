@@ -5,6 +5,7 @@
 
 use crate::{Shape, Target};
 use assets::{Asset, Transparency};
+use editor_api::{Thing, marks};
 use glam::Vec3;
 use map_api::*;
 use map_build::{Level, Part, Quality, Settings, Surface};
@@ -80,6 +81,7 @@ const WORDS: Shape = Shape::Text(&[
     "name",
     "door",
     "\"1 2 3\"",
+    "origin",
     "\"",
     "\\\"",
     "\"\"",
@@ -110,6 +112,8 @@ ladder min -3.5 -1 0 max -3 0 2 facing -30
 ladder min -1 -1 0 max 1 1 3 facing 90
 water min -3 -3 0 max 3 3 0.4 texture glass tile 3
 entity door name hall origin \"1 2 3\" open true
+entity stop name here origin \"2 2 2\"
+entity trigger min \"0 0 0\" max \"1 1.5 2\"
 entity sign text \"Exit #2 \\\"now\\\"\" empty \"\" # not \"this\"";
 
 /// Two rooms, a doorway, a window, and a hole to the outside.
@@ -168,11 +172,11 @@ fn check_edits(file: &[u8], map: &Map) {
     }
 }
 
-/// Moves and turns every shape, and paints the sides of some, as the editor does, in the
-/// text of the map.
+/// Moves and turns every shape, moves everything else with a place, and paints the sides
+/// of some shapes, as the editor does, in the text of the map.
 pub const SHAPE_LINE: Target = Target {
     name: "shape_line",
-    readers: &[],
+    readers: &["editor_api::marks::marks"],
     shape: WORDS,
     seeds,
     max_len: 4096,
@@ -188,6 +192,7 @@ pub const SHAPE_LINE: Target = Target {
         };
         check_turns(&map, &text, &shapes);
         check_paint(&text, &map);
+        check_marks(&text, &map);
         let mut lines: Vec<String> = text.lines().map(String::from).collect();
         for brush in all_brushes(&map) {
             let i = brush.line.unwrap() - 1;
@@ -250,6 +255,38 @@ fn check_paint(text: &str, map: &Map) {
                 };
                 assert_eq!(painted.textures[new.paint.texture], expected);
             }
+        }
+    }
+}
+
+/// Each light, player start and entity with a place gets to another one, and the rest of
+/// the map stays.
+fn check_marks(text: &str, map: &Map) {
+    const BY: Vec3 = Vec3::new(1.0, 0.0, -0.1);
+    let all = marks(map);
+    let is_far = |p: Vec3| p.abs().max_element() > MAX_COORDINATE - 2.0;
+    for (i, mark) in all.iter().enumerate().take(8) {
+        let mut lines: Vec<String> = text.lines().map(String::from).collect();
+        let line = &mut lines[mark.line.unwrap() - 1];
+        *line = ShapeLine::new(line).expect("a place").moved(BY);
+        let (min, max) = mark.bounds;
+        if is_far(min) || is_far(max) {
+            continue;
+        }
+        let moved = match map_text::parse(lines.join("\n").as_bytes()) {
+            Ok(moved) => marks(&moved),
+            Err(error) => {
+                let is_light = matches!(mark.thing, Thing::Light(_));
+                assert!(is_light && error.message.contains("toward"), "{error}");
+                continue;
+            }
+        };
+        assert_eq!(moved.len(), all.len());
+        for (j, (old, new)) in all.iter().zip(&moved).enumerate() {
+            let by = if i == j { BY } else { Vec3::ZERO };
+            let is_moved = |old: Vec3, new: Vec3| new.abs_diff_eq(old + by, 0.002);
+            let ((min, max), (low, high)) = (old.bounds, new.bounds);
+            assert!(is_moved(min, low) && is_moved(max, high), "{old:?} {new:?}");
         }
     }
 }

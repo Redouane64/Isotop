@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The line of a map that makes a shape. Whatever does not change in it stays as
+//! The line of a map that makes a shape, or something else with a place. Whatever does not change in it stays as
 //! it was written, also spaces and comments.
 
 use glam::{DVec3, Vec3};
+use map_api::MAX_COORDINATE;
 use std::ops::Range;
+
+type Point = (Name, [Range<usize>; 3], DVec3);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Name {
@@ -24,7 +27,7 @@ pub struct ShapeLine<'a> {
     /// Such as `box`.
     pub kind: &'a str,
     /// Where each point of the shape is written.
-    points: Vec<(Name, [Range<usize>; 3], DVec3)>,
+    points: Vec<Point>,
     /// Those of `VALUES` that are there, and where the word after each is.
     values: Vec<(&'a str, Range<usize>)>,
     /// Where the last word ends, before a comment.
@@ -54,6 +57,18 @@ impl<'a> ShapeLine<'a> {
             at: 0,
         };
         let kind = &text[words.next()?];
+        if kind == "entity" {
+            words.next()?;
+            return Some(Self {
+                text,
+                kind,
+                points: entity_points(&mut words),
+                values: Vec::new(),
+                end: words.text.trim_end().len(),
+                texture: None,
+                sides: Vec::new(),
+            });
+        }
         let (mut points, mut values) = (Vec::new(), Vec::new());
         let (mut texture, mut sides) = (None, Vec::new());
         loop {
@@ -296,6 +311,45 @@ fn without_comment(line: &str) -> &str {
     &line[..end.unwrap_or(line.len())]
 }
 
+/// Where the properties of an entity say that it is, as `editor_api::place` reads them.
+fn entity_points(words: &mut Words) -> Vec<Point> {
+    let (mut origin, mut corners) = (None, Vec::new());
+    while let Some(name) = words.next() {
+        let start = words.at + words.spaces();
+        words.skip_name();
+        let value = start..words.at;
+        match &words.text[name] {
+            "origin" => origin = vector(words.text, value),
+            "min" | "max" => corners.extend(vector(words.text, value)),
+            _ => {}
+        }
+    }
+    match origin {
+        Some(origin) => vec![origin],
+        None if corners.len() == 2 => corners,
+        None => Vec::new(),
+    }
+}
+
+/// The point that a value in this place is, perhaps in quotes. None if it is
+/// something else.
+fn vector(text: &str, value: Range<usize>) -> Option<Point> {
+    let whole = &text[value.clone()];
+    let inside = whole.strip_prefix('"').and_then(|v| v.strip_suffix('"'));
+    let quote = usize::from(inside.is_some());
+    let mut words = Words {
+        text: &text[..value.end - quote],
+        at: value.start + quote,
+    };
+    let places = [words.next()?, words.next()?, words.next()?];
+    let mut point = DVec3::ZERO;
+    for (axis, place) in places.iter().enumerate() {
+        let is_near = |n: &f64| (*n as f32).abs() <= MAX_COORDINATE;
+        point[axis] = text[place.clone()].parse().ok().filter(is_near)?;
+    }
+    words.next().is_none().then_some((Name::At, places, point))
+}
+
 /// Where the words of a line are.
 struct Words<'a> {
     text: &'a str,
@@ -347,6 +401,11 @@ mod tests {
                 "  box   min -1.4 0 0\tmax 1.1 1e0 1  texture min fit turn 30   # at 1 2 3",
             ),
             (
+                "light toward 1 2 3 at 1 2.50 3 cone 40  color 1 2 3 # at 1 2 3",
+                [1.0, 0.0, 0.5],
+                "light toward 1 2 3 at 2 2.50 3.5 cone 40  color 1 2 3 # at 1 2 3",
+            ),
+            (
                 "hull at 0 0 0  at 1 0 0.33333  texture a entity \"min 1 \\\" # max\" at 0 1 0# x",
                 [0.0, 0.05, 1.0],
                 "hull at 0 0.05 1  at 1 0.05 1.33333  texture a entity \"min 1 \\\" # max\" at 0 1.05 1# x",
@@ -354,6 +413,35 @@ mod tests {
         ] {
             assert_eq!(moved(before, by), after);
             assert_eq!(moved(before, [0.0; 3]), before);
+        }
+    }
+
+    #[test]
+    fn an_entity_moves_where_it_says_that_it_is() {
+        for (before, after) in [
+            (
+                "entity  at  min \"0 0 0\" text \"origin 1 2 3 # \\\"\" origin \" 1.0  2 3\"  # origin 1",
+                "entity  at  min \"0 0 0\" text \"origin 1 2 3 # \\\"\" origin \" 2  2 2.5\"  # origin 1",
+            ),
+            (
+                "entity trigger min \"0 0 0\" at 1 max \"1 1 1.5\" origin 7",
+                "entity trigger min \"1 0 -0.5\" at 1 max \"2 1 1\" origin 7",
+            ),
+        ] {
+            let line = ShapeLine::new(before).unwrap();
+            assert_eq!(line.moved(Vec3::new(1.0, 0.0, -0.5)), after);
+            assert_eq!(line.bounds(), None);
+        }
+        for no_place in [
+            "entity a origin \"1 2 3 4\"",
+            "entity a origin \"1 2 nan\" min \"1 2 3\"",
+            "entity a origin \"9999 0 0\"",
+            "entity a origin \"",
+            "entity a origin",
+            "entity a",
+        ] {
+            let line = ShapeLine::new(no_place).unwrap();
+            assert_eq!(line.moved(Vec3::ONE), no_place);
         }
     }
 

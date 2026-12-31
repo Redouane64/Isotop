@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Selects shapes, moves them, resizes, copies, turns, hollows and deletes them.
+//! Selects shapes, moves them, resizes, copies, turns, hollows and deletes them. What
+//! has only a mark, such as a light, can be moved and deleted.
 
-use crate::aim::{Hit, Surface, box_edges, brushes, edges, hits};
+use crate::aim::{Surface, Target, box_edges, brushes, edges, targets};
 use crate::line::ShapeLine;
 use crate::split::hollowed;
 use crate::{COLOR, Shared, edit};
 use editor_api::egui::{Button, Ui};
-use editor_api::{Action, At, Line, Mouse, Open, Request, Tool};
+use editor_api::{Action, At, Line, Mouse, Open, Request, Tool, marks};
 use glam::Vec3;
 use map_api::{Brush, Map};
 use serde_json::json;
@@ -61,8 +62,10 @@ impl Selected {
             None if is_in_place => lines.nth(self.line - 1),
             moved => moved,
         }?;
-        let is_shape = brushes(open.map?).any(|brush| brush.line == Some(found.0));
-        is_shape.then_some(found)
+        let (map, line) = (open.map?, Some(found.0));
+        let is_there = brushes(map).any(|brush| brush.line == line)
+            || marks(map).iter().any(|mark| mark.line == line);
+        is_there.then_some(found)
     }
 
     /// The same, unless someone else changed the shape since it was selected.
@@ -77,13 +80,14 @@ impl Shared {
         self.selected.as_ref()?.find(open)
     }
 
-    /// Selects what a click is on, or what is behind it if that was selected already.
-    pub fn select_next(&mut self, map: &Map, mouse: &Mouse, open: &Open) {
-        let hits = hits(map, mouse);
+    /// Selects the first of the lines that a click is on, or the one after that which
+    /// was selected already.
+    pub fn select_next(&mut self, lines: impl Iterator<Item = usize>, open: &Open) {
+        let lines: Vec<usize> = lines.collect();
         let old = self.found(open).map(|(line, _)| line);
-        let old = hits.iter().position(|hit| Some(hit.line) == old);
-        let next = old.map_or(0, |i| (i + 1) % hits.len());
-        self.selected = hits.get(next).map(|hit| Selected::new(open, hit.line));
+        let old = lines.iter().position(|line| Some(*line) == old);
+        let next = old.map_or(0, |i| (i + 1) % lines.len());
+        self.selected = lines.get(next).map(|line| Selected::new(open, *line));
     }
 
     /// Puts other lines in the place of a shape, and selects the first of them.
@@ -111,7 +115,11 @@ impl Shared {
     }
 }
 
+/// How far the box around a mark without a size goes, in metres.
+const AROUND: f32 = 0.2;
+
 /// The edges of a shape and of its box, which is what can be dragged to resize it.
+/// A mark gets a box around it.
 pub fn outline<'a>(
     map: &'a Map,
     (line, text): (usize, &str),
@@ -119,7 +127,14 @@ pub fn outline<'a>(
     let same = brushes(map).filter(move |brush| brush.line == Some(line));
     let sides = ShapeLine::new(text).and_then(|shape| shape.bounds());
     let sides = sides.into_iter().flat_map(box_edges);
-    same.flat_map(edges).chain(sides)
+    let marks = marks(map).into_iter();
+    let marks = marks.filter(move |mark| mark.line == Some(line));
+    let around = marks.flat_map(|mark| {
+        let (min, max) = mark.bounds;
+        let size = if min == max { AROUND } else { 0.0 };
+        box_edges((min - size, max + size))
+    });
+    same.flat_map(edges).chain(sides).chain(around)
 }
 
 /// While the button is held.
@@ -144,13 +159,13 @@ enum Change {
 }
 
 impl Grab {
-    fn new(mouse: &Mouse, hit: &Hit, shape: Option<&ShapeLine>) -> Option<Self> {
+    fn new(mouse: &Mouse, hit: &Target, shape: Option<&ShapeLine>) -> Option<Self> {
         let (surface, reach) = match mouse.at {
             At::Flat { along, .. } => {
                 let (axis, height) = (along, 0.0);
                 (Surface { axis, height }, mouse.reach)
             }
-            At::Ray { .. } => (hit.surface(), mouse.reach * hit.distance),
+            At::Ray { .. } => (hit.surface, mouse.reach * hit.distance),
         };
         let from = surface.point(mouse.at)?;
         let mut sides = Vec3::ZERO;
@@ -226,7 +241,7 @@ impl Tool for SelectTool {
             Action::Press => {
                 let mut shared = self.shared.borrow_mut();
                 let old = shared.found(open);
-                let hits = hits(map, mouse);
+                let hits = targets(map, mouse);
                 let again = hits
                     .iter()
                     .find(|hit| Some(hit.line) == old.map(|(line, _)| line));
@@ -250,7 +265,8 @@ impl Tool for SelectTool {
                 if grab.is_drag {
                     requests.extend(self.finish(open, &grab));
                 } else if grab.again {
-                    self.shared.borrow_mut().select_next(map, mouse, open);
+                    let lines = targets(map, mouse).into_iter().map(|hit| hit.line);
+                    self.shared.borrow_mut().select_next(lines, open);
                 }
             }
         }
@@ -282,9 +298,14 @@ impl Tool for SelectTool {
         let found = shared.found(open);
         let shape = found.and_then(|(line, text)| Some((line, ShapeLine::new(text)?)));
         let Some((line, shape)) = shape else {
-            ui.weak("Click a shape to select it.");
+            ui.weak("Click something to select it.");
             return;
         };
+        let where_it_is = format!("Line {line} of the map. Delete removes it.");
+        if ["light", "spawn", "entity"].contains(&shape.kind) {
+            ui.weak(where_it_is);
+            return;
+        }
         if ui.button("Copy").clicked() {
             requests.extend(shared.copy(open, line, &shape));
         }
@@ -305,7 +326,7 @@ impl Tool for SelectTool {
             Ok(_) => {}
             Err(why) => drop(button.on_disabled_hover_text(why)),
         }
-        ui.weak(format!("Line {line} of the map. Delete removes it."));
+        ui.weak(where_it_is);
     }
 
     fn delete(&mut self, open: &Open, requests: &mut Vec<Request>) {
@@ -314,5 +335,125 @@ impl Tool for SelectTool {
             requests.push(edit(open, json!({ "line": line, "remove": 1 })));
         }
         (shared.selected, self.grab) = (None, None);
+    }
+
+    fn selected(&self, open: &Open) -> Option<usize> {
+        self.shared.borrow().found(open).map(|(line, _)| line)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use world::EntityTypes;
+
+    const MAP: &str = "isotope-map 1\nspawn at 1 1 0\n\
+        box min 0 0 -1 max 8 8 0 texture a\nbox min 2 0 0 max 3 8 4 texture a\n\
+        light at 5 1 1.5 radius 4 # lamp\nlight at 5 1 3 radius 4\n\
+        entity trigger min \"4 4 0\" max \"6 6 1\"\n\
+        entity door name gate origin \"7 7 1\"\nbox min 6 7 0 max 7 8 2 texture a entity gate\n";
+
+    /// Runs `act` with the map that `text` is.
+    fn with<T>(text: &str, act: impl FnOnce(&Open) -> T) -> T {
+        let map = map_text::parse(text.as_bytes()).unwrap();
+        act(&Open {
+            folder: "game",
+            map_name: "maps/start.map",
+            map: Some(&map),
+            text,
+            revision: text,
+            entity_types: &EntityTypes::default(),
+        })
+    }
+
+    fn tool() -> SelectTool {
+        SelectTool::new(Rc::default())
+    }
+
+    /// Returns the edits that the tool asks for.
+    fn drag(tool: &mut SelectTool, open: &Open, from: At, to: At) -> Vec<serde_json::Value> {
+        let mut requests = Vec::new();
+        for (action, at) in [
+            (Action::Press, from),
+            (Action::Drag, to),
+            (Action::Release, to),
+        ] {
+            let reach = 0.01;
+            tool.mouse(&Mouse { action, at, reach }, open, &mut requests);
+        }
+        let edits = requests.into_iter().map(|r| r.input["edits"][0].clone());
+        edits.collect()
+    }
+
+    fn above(x: f32, y: f32) -> At {
+        let point = Vec3::new(x, y, 0.0);
+        At::Flat { point, along: 2 }
+    }
+
+    /// From one place in the 3D view to another.
+    fn ray(from: [f32; 3], to: [f32; 3]) -> At {
+        let (from, to) = (Vec3::from(from), Vec3::from(to));
+        let direction = (to - from).normalize();
+        At::Ray { from, direction }
+    }
+
+    #[test]
+    fn clicks_reach_marks_first_and_then_what_is_under_them() {
+        with(MAP, |open| {
+            let mut tool = tool();
+            let mut click = |at| {
+                assert_eq!(drag(&mut tool, open, at, at), [] as [serde_json::Value; 0]);
+                tool.selected(open)
+            };
+            let lines = [5, 6, 3, 5].map(Some);
+            assert_eq!([(); 4].map(|()| click(above(5.0, 1.005))), lines);
+            assert_eq!(click(above(5.0, 1.1)), Some(3), "beside the mark");
+            assert_eq!(click(above(5.0, 5.0)), Some(7), "the middle of an area");
+            // An entity with shapes has no mark.
+            assert_eq!(click(above(7.0, 7.0)), Some(9));
+            // Also through a wall, but not behind the eye.
+            assert_eq!(click(ray([1.0, 1.0, 1.5], [5.0, 1.0, 1.5])), Some(5));
+            assert_eq!(click(ray([1.0, 1.0, 1.5], [-3.0, 1.0, 1.5])), None);
+        });
+    }
+
+    #[test]
+    fn a_mark_moves_by_whole_steps_in_its_line() {
+        with(MAP, |open| {
+            let drag = |from, to| drag(&mut tool(), open, from, to);
+            let moved =
+                |line: usize, text: &str| json!({ "line": line, "remove": 1, "insert": [text] });
+            let light = drag(above(5.0, 1.0), above(6.1, 0.4));
+            assert_eq!(light, [moved(5, "light at 6 0.5 1.5 radius 4 # lamp")]);
+            let area = drag(above(5.0, 5.0), above(4.0, 5.0));
+            let there = "entity trigger min \"3 4 0\" max \"5 6 1\"";
+            assert_eq!(area, [moved(7, there)]);
+            // Along the ground from above, and upright from the side.
+            let eye = [1.0, 0.0, 2.0];
+            let start = drag(ray(eye, [1.0, 1.0, 0.0]), ray(eye, [0.0, 2.0, 0.0]));
+            assert_eq!(start, [moved(2, "spawn at 0 2 0")]);
+            let eye = [5.0, -3.0, 1.5];
+            let light = drag(ray(eye, [5.0, 1.0, 1.5]), ray(eye, [4.0, 1.0, 2.0]));
+            assert_eq!(light, [moved(5, "light at 4 1 2 radius 4 # lamp")]);
+        });
+    }
+
+    #[test]
+    fn a_mark_stays_selected_while_others_change_the_map() {
+        let mut tool = tool();
+        with(MAP, |open| {
+            drag(&mut tool, open, above(1.0, 1.0), above(1.0, 1.0))
+        });
+        let later = MAP.replace("spawn", "# where players start\nspawn");
+        with(&later, |open| {
+            assert_eq!(tool.selected(open), Some(3));
+            let mut requests = Vec::new();
+            tool.delete(open, &mut requests);
+            assert_eq!(
+                requests[0].input["edits"],
+                json!([{ "line": 3, "remove": 1 }])
+            );
+            assert_eq!(tool.selected(open), None);
+        });
     }
 }
