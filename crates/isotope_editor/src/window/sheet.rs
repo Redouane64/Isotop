@@ -450,7 +450,11 @@ fn text_property(name: &str, description: &str) -> Property {
 
 /// What a map can choose for an entity of this type.
 fn settings(known: Option<&EntityType>) -> Vec<Property> {
-    let name = text_property("name", "What shapes, links and scripts call it");
+    let name = text_property(
+        "name",
+        "What shapes, links and scripts call it. If you change it, its shapes and links follow, but \
+         not scripts.",
+    );
     let own = known.map_or(&[][..], |known| known.properties());
     let own = own.iter().filter(|p| p.role != Role::State).cloned();
     std::iter::once(name).chain(own).collect()
