@@ -18,6 +18,8 @@ const MAX_SOUNDS: usize = 4;
 /// Different ones in one game. Each is a file that the game keeps, and the sounds of the
 /// server need room too.
 const MAX_SOUND_NAMES: usize = 32;
+/// Bytes of a text for `translate`, and of each value in it.
+const MAX_TRANSLATED: usize = 2000;
 /// Requests in one second, for all scripts together.
 const MAX_REQUESTS: usize = 4;
 /// Bytes of a line for the log.
@@ -442,6 +444,13 @@ fn choices(list: &mut List) {
                 _ => Err("`values` can only have numbers and texts".to_string()),
             });
             let values: Vec<String> = values.collect::<Result<_, _>>()?;
+            // A long value in many places would take far more memory than scripts have.
+            let mut all = values.iter().chain([text]);
+            if all.any(|text| text.len() > MAX_TRANSLATED) {
+                return Err(format!(
+                    "`text` and each of the `values` can have at most {MAX_TRANSLATED} bytes"
+                ));
+            }
             let shown = host.known()?.translation.translate(text);
             let shown = fill(&shown, |name| {
                 let place = names.iter().position(|other| *other == name)?;

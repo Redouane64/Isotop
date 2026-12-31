@@ -338,3 +338,18 @@ fn a_script_can_only_write_so_much_and_name_so_many_sounds() {
     assert_eq!(names[31], "sound32");
     assert!(names.len() > 32 && names[32..].iter().all(|name| name == "sound1"));
 }
+
+/// Their product would be 100 GB, which no limit of the script counts.
+#[test]
+fn a_translated_text_does_not_grow_without_limit() {
+    let bad = "function draw()
+        local ok, why = pcall(translate, ('{a}'):rep(1e5), { ('x'):rep(1e6) })
+        draw_text('top', ok and 'done' or why)
+        draw_text('middle', translate('{a} {a}', { 'x' }))
+    end";
+    let mut scripts = scripts(&[bad]);
+    run(&mut scripts, 1);
+    let texts = texts(&scripts);
+    assert!(texts[0].contains("at most 2000 bytes"), "{texts:?}");
+    assert_eq!(texts[1], "x x");
+}
