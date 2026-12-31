@@ -13,6 +13,7 @@ pub fn train() -> EntityType {
         "Carries players from stop to stop. Activating it starts it, or lets it stay at the \
          next stop",
     )
+    .with_icon("train")
     .property("first", None, "The stop it goes to first")
     .property("speed", 3.0, "How fast it goes")
     .unit("m/s", 0.5)
@@ -29,6 +30,7 @@ pub fn train() -> EntityType {
 
 pub fn stop() -> EntityType {
     EntityType::new("stop", "A place where trains stop")
+        .with_icon("flag")
         .property(
             "move",
             Vec3::ZERO,

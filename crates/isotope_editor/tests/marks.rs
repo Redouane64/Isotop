@@ -18,8 +18,8 @@ const SELECTED: [u8; 3] = [255, 135, 50];
 const LADDER: [u8; 3] = [70, 205, 195];
 /// The panel with the properties.
 const PANEL: [usize; 4] = [0, PROPERTIES as usize + 41, 230, 690];
-/// The row of the first entity in the list.
-const FIRST_ROW: [usize; 4] = [6, ENTITIES as usize + 36, 226, ENTITIES as usize + 58];
+/// The list of entities.
+const LIST: [usize; 4] = [6, ENTITIES as usize + 56, 226, PROPERTIES as usize - 6];
 /// The 3D view, without the panels and bars around it.
 const VIEW: [usize; 4] = [240, TOP as usize + 6, 1280, 660];
 
@@ -135,7 +135,7 @@ fn a_click_on_a_mark_selects_it_without_a_tool() {
     let mut project = project("marks-select");
     let ring = |image: &Image, at| count(image, around(at), SELECTED);
     let text = |image: &Image| count(image, PANEL, [200, 200, 200]);
-    let chosen_row = |image: &Image| count(image, FIRST_ROW, [0, 92, 128]);
+    let chosen_row = |image: &Image| count(image, LIST, [0, 92, 128]);
 
     let light = on_screen(Vec3::new(6.0, -1.5, 2.5));
     let [before, after] = pictures(&mut project, light, "marks-light");
@@ -158,7 +158,8 @@ fn a_click_on_a_mark_selects_it_without_a_tool() {
         let [before, after] = pictures(&mut project, at, name);
         assert!(ring(&after, middle) > 30);
         assert!(text(&after) > text(&before) + 50);
-        assert_eq!(chosen_row(&before), 0);
+        // Icons have a few pixels of about this colour.
+        assert!(chosen_row(&before) < 50);
         assert!(chosen_row(&after) > 500, "{}", chosen_row(&after));
     }
     // Inside of the area, away from its lines and its mark.

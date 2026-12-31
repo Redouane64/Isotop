@@ -527,9 +527,13 @@ impl Editor {
             let on_line = |line| entity_on(old, line) == entity;
             shown.follows_line |= shown.line.is_some_and(on_line);
             shown.entity = entity.and_then(|i| find_again(&old.entities, i, &map.entities));
-            shown.line = match entity {
-                Some(_) => shown.entity.and_then(|i| map.entities[i].line),
-                None => (shown.line).and_then(|line| follow_line(line, &shown.map_text, &text)),
+            let line = (shown.line).and_then(|line| follow_line(line, &shown.map_text, &text));
+            shown.line = match shown.entity {
+                Some(i) => {
+                    let own = line.filter(|line| entity_on(&map, *line) == Some(i));
+                    own.or(map.entities[i].line)
+                }
+                None => line.filter(|_| entity.is_none()),
             };
             if let Some(lost) = shown.properties.follow(old, &map) {
                 shown.refused = Some(lost);

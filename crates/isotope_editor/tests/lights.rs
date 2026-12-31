@@ -10,10 +10,6 @@ use platform_api::{Event, Key};
 use render_api::Image;
 use serde_json::json;
 
-/// The first row of the list of entities, and how far it is to the next.
-const ROW: [f32; 2] = [40.0, ENTITIES + 41.0];
-const ROW_HEIGHT: f32 = 26.0;
-
 /// Of a lamp, in the panel with its values.
 const COLOR: [f32; 2] = [65.0, PROPERTIES + 97.0];
 const BRIGHTNESS: [f32; 2] = [98.0, PROPERTIES + 122.0];
@@ -29,10 +25,6 @@ const HEIGHT: [f32; 2] = [76.0, PROPERTIES + 124.0];
 const REMOVE_SUN: [f32; 2] = [38.0, PROPERTIES + 210.0];
 /// Of the sky.
 const SKY_TOP: [f32; 2] = [14.0, PROPERTIES + 169.0];
-
-fn row(i: u32) -> [f32; 2] {
-    [ROW[0], ROW[1] + ROW_HEIGHT * i as f32]
-}
 
 const ROOM: &str = "isotope-map 1
 ambient 90 90 90
@@ -175,7 +167,7 @@ fn a_light_is_seen_before_the_map_changes() {
 fn the_sun_is_added_turned_and_removed() {
     let mut project = Project::with_map("sun", ROOM);
     let mut events = menu(2, "View", "2D views");
-    events.extend(left(13, row(1)));
+    events.extend(left(13, on("+ Add a sun")));
     events.extend(hold(30, COMPASS, 80.0));
     events.extend(write(60, HEIGHT, "90"));
     events.extend(press(68, Key::Enter));
@@ -235,7 +227,7 @@ fn the_sky_gets_other_colors_and_a_picture() {
     let sky = "sky  color 100 150 200 # mild";
     let text = format!("{ROOM}{sky}\n");
     let mut project = Project::with_map("sky", &text);
-    let mut events = left(10, row(2));
+    let mut events = left(10, on("Sky"));
     events.extend(left(20, SKY_TOP));
     events.extend(left(30, on("None")));
     events.extend("dunes".chars().map(|c| (40, Event::Typed(c))));

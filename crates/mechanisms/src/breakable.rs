@@ -9,6 +9,7 @@ pub fn breakable() -> EntityType {
         "breakable",
         "Breaks into pieces when something activates or damages it",
     )
+    .with_icon("hammer")
     .property("touch", false, "Players break it by touching it")
     .property("shot", true, "Weapons and explosions break it")
     .property("pieces", "", "What it breaks into, and how that sounds")

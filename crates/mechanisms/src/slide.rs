@@ -12,7 +12,8 @@ pub fn door() -> EntityType {
         EntityType::new(
             "door",
             "Opens when something activates it, and closes again",
-        ),
+        )
+        .with_icon("door"),
         Vec3::new(0.0, 0.0, 2.5),
         0.0,
     )
@@ -23,7 +24,8 @@ pub fn lift() -> EntityType {
         EntityType::new(
             "lift",
             "Carries players to another place when something calls it, and returns",
-        ),
+        )
+        .with_icon("lift"),
         Vec3::new(0.0, 0.0, 3.0),
         NOTICE,
     )

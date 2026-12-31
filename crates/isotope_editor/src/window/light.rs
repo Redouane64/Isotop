@@ -16,7 +16,7 @@ use ui_egui::egui::DragValue;
 pub const SUN: &str = "sun";
 /// Those that have no place in the map: the statement, its name, what adds it, and the
 /// line for that.
-const WORLD: [(&str, &str, &str, &str); 3] = [
+pub const WORLD: [(&str, &str, &str, &str); 3] = [
     (
         SUN,
         "Sun",
@@ -36,8 +36,6 @@ const WORLD: [(&str, &str, &str, &str); 3] = [
         "ambient 24 26 32",
     ),
 ];
-/// In the list of entities, with the heading.
-pub const ROWS: usize = WORLD.len() + 1;
 
 /// Below a lamp without a floor.
 const SPOT_LENGTH: f32 = 3.0;
@@ -483,29 +481,13 @@ impl Shown {
         }
     }
 
-    /// One of `ROWS`, after the entities.
-    pub(super) fn world_light_row(&mut self, ui: &mut egui::Ui, row: usize) {
-        let Some((kind, name, add, text)) = row.checked_sub(1).map(|i| WORLD[i]) else {
-            // As high as the others.
-            ui.horizontal(|ui| ui.strong("Light of the world"));
-            return;
-        };
-        let is_there = find_world(&self.map_text, kind).is_some();
-        let is_open = is_there && self.lights.world == Some(kind);
-        let (label, hint) = match is_there {
-            true => (RichText::new(name), "Shows its values in Properties"),
-            false => (
-                RichText::new(format!("+ {add}")).weak(),
-                "The map has none. Click to add it, and change it in Properties.",
-            ),
-        };
-        let label = ui.selectable_label(is_open, label);
-        if label.on_hover_text(hint).clicked() {
-            (self.entity, self.line) = (None, None);
-            self.lights.world = (!is_open).then_some(kind);
-            if !is_there {
-                self.lights.changes.push(Change::Add { kind, text });
-            }
+    /// Adds the sun, the sky or the ambient light if the map has none.
+    pub(super) fn add_world_light(&mut self, wanted: &str) {
+        let known = WORLD.iter().find(|(kind, ..)| *kind == wanted);
+        if let Some(&(kind, _, _, text)) = known
+            && find_world(&self.map_text, kind).is_none()
+        {
+            self.lights.changes.push(Change::Add { kind, text });
         }
     }
 }

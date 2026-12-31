@@ -68,6 +68,7 @@ fn pushable() -> EntityType {
         "pushable",
         "A thing that players push by walking against it, and pull with the use key",
     )
+    .with_icon("package")
     .property(
         "speed",
         2.5,

@@ -349,6 +349,7 @@ fn an_agent_hears_of_the_ambient_light_although_a_tool_still_has_a_lamp() {
     events.extend(menu(12, "View", "2D views"));
     events.extend(left(20, on("Select")));
     events.extend(left(28, above_map([4.0, 4.0])));
+    events.extend(write(45, on("Search entities"), "ambient"));
     events.extend(left(60, on("Ambient light")));
     let mut project = Project::new("view-ambient");
     let mut calls = Calls::default();
