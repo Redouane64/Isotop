@@ -116,7 +116,10 @@ impl Allows {
             return Some("its step must be more than 0");
         }
         if self.meaning.is_some_and(|meaning| !meaning.fits(default)) {
-            return Some("its meaning needs another kind of value");
+            return Some(
+                "its meaning needs another kind of value: `material`, `sound` and `music` a text, \
+                 `color`, `place` and `way` a vector, and `facing` a number",
+            );
         }
         let has_range = numbers.into_iter().any(|n| n.is_some());
         match default {

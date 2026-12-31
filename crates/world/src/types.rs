@@ -185,6 +185,30 @@ impl EntityType {
         self.allow(|allows| allows.meaning = Some(meaning))
     }
 
+    /// Changes what the property with this name allows, unless its default would not fit
+    /// or a map can't set it. The error says why.
+    pub fn allow_for(
+        &mut self,
+        name: &str,
+        change: impl FnOnce(&mut Allows),
+    ) -> Result<(), String> {
+        let mut properties = self.properties.iter_mut();
+        let property = (properties.find(|p| p.name == name))
+            .ok_or_else(|| format!("there is no property `{name}` yet"))?;
+        match property.role {
+            Role::Setting => {}
+            Role::Links => return Err(format!("`{name}` has names of entities")),
+            Role::State => return Err(format!("maps can't set `{name}`")),
+        }
+        let mut allows = property.allows.clone();
+        change(&mut allows);
+        if let Some(problem) = allows.problem(&property.default) {
+            return Err(format!("`{name}` can't be so: {problem}"));
+        }
+        property.allows = allows;
+        Ok(())
+    }
+
     /// The name of the icon that editors show for it. One that they don't know changes
     /// nothing.
     pub fn with_icon(mut self, icon: impl Into<String>) -> Self {
@@ -192,7 +216,8 @@ impl EntityType {
         self
     }
 
-    /// The file of the script that defines it, from the folder of the project.
+    /// The file of the script that defines it, from the folder of the project. That of a
+    /// package is inside of the file of the package.
     pub fn with_script(mut self, file: impl Into<String>) -> Self {
         self.script = Some(file.into());
         self
