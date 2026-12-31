@@ -3081,6 +3081,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "requests"
+version = "0.1.0"
+dependencies = [
+ "project",
+ "serde",
+]
+
+[[package]]
 name = "ring"
 version = "0.17.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"

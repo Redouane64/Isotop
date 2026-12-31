@@ -101,10 +101,30 @@ impl Rule for FolderNameRule {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ShortNameRule;
+/// What a game calls one of its menus, actions, settings or saved games.
+pub type ShortName = Checked<ShortNameRule>;
+
+impl Rule for ShortNameRule {
+    const EXPECTED: &str =
+        "a name of up to 32 small letters, digits, - and _, that starts with a letter or digit";
+
+    fn allows(text: &str) -> bool {
+        // Windows can't have a file called `aux`, for example.
+        is_portable_name(text)
+            && text.len() <= 32
+            && !text.starts_with(['-', '_'])
+            && text
+                .bytes()
+                .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_'))
+    }
+}
+
 /// Bytes in the path of a map. Servers send it to players, in little space.
 pub const MAX_MAP_PATH: usize = 64;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct MapPathRule;
 pub type MapPath = Checked<MapPathRule>;
 

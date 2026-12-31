@@ -38,18 +38,18 @@ pub use packages::{FindPackages, PACKAGES, UsedPackage, is_from_package, package
 pub use private::{Writer, make_folder};
 pub use settings::{
     Budget, HARD_LIMIT, MAX_BYTES as MAX_SETTINGS_BYTES, MachineSettings, ModelBudgets, ModelType,
-    PlayerSettings, ProjectSettings, SettingsFile, cache_folder, load, parse, user_folder,
+    Play, PlayerSettings, ProjectSettings, SettingsFile, cache_folder, load, parse, user_folder,
 };
 pub use values::{
-    Checked, FolderName, GroupPath, Line, MAX_MAP_PATH, MapPath, ModelPath, Number, Rule, Version,
-    number_within,
+    Checked, FolderName, GroupPath, Line, MAX_MAP_PATH, MapPath, ModelPath, Number, Rule,
+    ShortName, Version, number_within,
 };
 pub use window_layout::{SizedPart, WindowLayout, WindowPart};
 pub use workspace::{NewFile, Workspace};
 
 /// Where each kind of file belongs. A missing folder is an empty one, because
 /// Git does not keep empty folders.
-pub const FOLDERS: [&str; 10] = [
+pub const FOLDERS: [&str; 13] = [
     "maps",
     "groups",
     "materials",
@@ -60,6 +60,9 @@ pub const FOLDERS: [&str; 10] = [
     "scripts",
     "view-scripts",
     "weapons",
+    "menus",
+    "controls",
+    "texts",
 ];
 
 /// Files in the folder for scripts. They share their memory, and each needs some

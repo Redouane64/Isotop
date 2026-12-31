@@ -10,7 +10,9 @@ use serde::de::{DeserializeOwned, Deserializer};
 use serde::{Deserialize, Serialize};
 use serde_spanned::Spanned;
 
-use crate::values::{FolderName, Line, MapPath, ModelPath, Number, Version, number_within};
+use crate::values::{
+    FolderName, Line, MapPath, ModelPath, Number, ShortName, Version, number_within,
+};
 use crate::{Error, in_file};
 
 /// Far more than any settings need.
@@ -45,6 +47,12 @@ pub struct ProjectSettings {
     #[serde(default)]
     pub modules: Vec<Spanned<Line>>,
     pub(crate) cameras: Option<Spanned<Vec<Spanned<Line>>>>,
+    /// The menu to show before any game runs. Without it, the first map opens.
+    pub start_menu: Option<ShortName>,
+    #[serde(default)]
+    play: Play,
+    #[serde(default)]
+    maps: BTreeMap<MapPath, Play>,
     texture_size: Option<Number<1, { HARD_LIMIT.texture_size }>>,
     #[serde(default)]
     pub models: ModelBudgets,
@@ -52,7 +60,36 @@ pub struct ProjectSettings {
     model_types: BTreeMap<ModelPath, ModelType>,
 }
 
+/// What a game chooses for the time while a map is open. A setting that is missing means
+/// that the engine does less, not that it chooses something.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields, expecting = "a table")]
+pub struct Play {
+    /// The menu that Escape opens, or the controller's button for it.
+    pub pause_menu: Option<ShortName>,
+    /// The menu to show while the map loads, instead of a plain bar.
+    pub loading_menu: Option<ShortName>,
+    /// The actions of the game and their keys: a file in the folder `controls`,
+    /// without its ending.
+    pub controls: Option<ShortName>,
+    /// The only view scripts to run: files in `view-scripts`, without their endings.
+    pub view_scripts: Option<Vec<ShortName>>,
+}
+
 impl ProjectSettings {
+    /// What holds in this map: what the game chose for it, and else for all maps.
+    pub fn play(&self, map: &str) -> Play {
+        let own = self.maps.iter().find(|(name, _)| ***name == *map);
+        let (own, all) = (own.map(|(_, play)| play.clone()), self.play.clone());
+        let own = own.unwrap_or_default();
+        Play {
+            pause_menu: own.pause_menu.or(all.pause_menu),
+            loading_menu: own.loading_menu.or(all.loading_menu),
+            controls: own.controls.or(all.controls),
+            view_scripts: own.view_scripts.or(all.view_scripts),
+        }
+    }
+
     /// Largest width and height of a texture in a map. Larger ones are reduced.
     pub fn texture_size(&self) -> u32 {
         self.texture_size
@@ -349,6 +386,30 @@ pub(crate) fn line_at(bytes: &[u8], position: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_map_can_choose_something_else() {
+        let start = "format = 1\nname = 'a'\nversion = '1.0.0'\nauthor = 'a'\nlicense = 'a'\n\
+            start_map = 'maps/a.map'\n";
+        let choices = "start_menu = 'main'\n[play]\npause_menu = 'pause'\ncontrols = 'usual'\n\
+            [maps.'maps/b.map']\npause_menu = 'other'\nview_scripts = []\n";
+        let settings: ProjectSettings = parse(format!("{start}{choices}").as_bytes()).unwrap();
+        let (a, b) = (settings.play("maps/a.map"), settings.play("maps/b.map"));
+        assert_eq!(a.pause_menu.as_deref(), Some("pause"));
+        assert_eq!(a.view_scripts, None);
+        assert_eq!(b.pause_menu.as_deref(), Some("other"));
+        assert_eq!(b.controls.as_deref(), Some("usual"));
+        assert_eq!(b.view_scripts, Some(vec![]));
+        let settings: ProjectSettings = parse(start.as_bytes()).unwrap();
+        assert_eq!(settings.play("maps/a.map"), Play::default());
+        for wrong in ["start_menu = 'Main'", "[play]\nmenu = 'a'", "[maps.a]"] {
+            let text = format!("{start}{wrong}");
+            assert!(
+                parse::<ProjectSettings>(text.as_bytes()).is_err(),
+                "{wrong}"
+            );
+        }
+    }
 
     #[test]
     fn user_settings_go_where_each_system_keeps_them() {

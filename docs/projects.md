@@ -15,6 +15,9 @@ A project is the folder that holds a game. Everything in it is text or a common 
       scripts/          entity types, described in scripts.md
       view-scripts/     displays on the screen, described in view-scripts.md
       weapons/          weapons, described in weapons.md
+      menus/            screens with buttons and the like
+      controls/         actions and their usual keys
+      texts/            translations
       packages/         the work of others that the game uses, described in packages.md
       .gitignore        leaves out logs and Blender's backups
       .gitattributes    lets Git convert line ends between systems
@@ -74,9 +77,36 @@ Without `--project`, both play the map that is built into them. To join a server
 | `engine` | The oldest version of Isotope that can use the project, as three numbers. Only a [package](packages.md) must have it. `create-project` writes the version that made the project. |
 | `packages` | A table with the [packages](packages.md) that the project needs and their exact versions, such as `wood = "2.0.1"`. [`install-package`](packages.md#use-one) writes it. May be left out. |
 | `cameras` | The cameras that players can choose from with V: `first_person`, `follow` behind the player, and `shoulder`, which is closer and to the right. The game starts with the first one, so `["follow"]` is third person only. A module can add others. It is first person only unless given. |
+| `start_menu` | The menu to show before any game runs, without the folder and the ending. Without it, the start map opens at once. |
+| `play` | [What holds while a map is open](#choices-for-all-maps-or-one). May be left out. |
+| `maps` | The same for single maps. May be left out. |
 | `texture_size` | Largest width and height of a texture in a map, in pixels, from 1 to 2048. [Larger ones are reduced](assets.md#textures). It is 2048 unless given. |
 | `models` | Detail budgets, described below. May be left out. |
 | `model_types` | [What each model is for](#model-types). May be left out. |
+
+### Choices for all maps or one
+
+The engine has no menus and no gameplay of its own. The project says which of its files to use, and each map can have others:
+
+    start_menu = "main"
+
+    [play]
+    pause_menu = "pause"
+    controls = "usual"
+
+    [maps."maps/race.map"]
+    pause_menu = "race-pause"
+    controls = "driving"
+    view_scripts = ["lap-times"]
+
+| Setting | Value |
+|---|---|
+| `pause_menu` | The menu that Escape opens. Without it, Escape only frees the mouse. |
+| `loading_menu` | The menu to show while the map loads. Without it, a plain bar shows how far that is. |
+| `controls` | The actions and their usual keys. Without it, the keys are those of the engine. |
+| `view_scripts` | The only [view scripts](view-scripts.md) to run. Without it, all of them do. |
+
+These are names of files in `menus`, `controls` and `view-scripts`, without the folder and the ending. What a map doesn't choose comes from `[play]`.
 
 ### Model budgets
 
