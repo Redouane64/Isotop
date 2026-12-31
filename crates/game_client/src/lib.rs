@@ -15,7 +15,7 @@ pub mod flights;
 mod glide;
 pub mod hands;
 pub mod item_file;
-mod items;
+pub mod items;
 mod keys;
 pub mod loading;
 pub mod model;

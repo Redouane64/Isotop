@@ -478,7 +478,7 @@ mod tests {
                     up: -20.0,
                     left: 0.0,
                 };
-                hands.use_item(Some(kick).filter(|_| i == 1), tilt);
+                hands.use_item((i == 1).then_some(kick), tilt);
                 let now = Duration::from_secs_f32(seconds * i as f32 / pictures as f32);
                 hands.follow(None, None, 0.0, 0.0, now);
             }

@@ -943,7 +943,7 @@ impl World {
             }
             let action = outcome.act.and_then(|act| match act {
                 item_scripts::Act::Begin(name) => self.set.action_number(&name),
-                item_scripts::Act::End => Some(0).filter(|_| player.acts.is_busy()),
+                item_scripts::Act::End => player.acts.is_busy().then_some(0),
             });
             if let Some(action) = action {
                 player.foretell(action, self.last_command);
