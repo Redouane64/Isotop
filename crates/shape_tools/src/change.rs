@@ -173,7 +173,7 @@ fn only<'a, 'b>(things: &'b BTreeMap<usize, Thing<'a>>) -> Option<(&'b usize, &'
 }
 
 /// These lines and those of the shapes of their entities.
-fn with_shapes(map: &Map, lines: &BTreeSet<usize>) -> BTreeSet<usize> {
+pub fn with_shapes(map: &Map, lines: &BTreeSet<usize>) -> BTreeSet<usize> {
     let mut all = lines.clone();
     for mover in &map.movers {
         let entity = map.entities[mover.entity].line;

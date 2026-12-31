@@ -57,6 +57,7 @@ use serde_json::Value;
 use world::EntityTypes;
 
 pub use egui;
+pub use platform_api::Key;
 pub use ui_egui::Icon;
 
 /// Part of the window. It changes nothing by itself: it asks for commands, so
@@ -154,6 +155,13 @@ pub trait Tool {
     /// Runs when someone presses the Delete key while the tool is chosen, unless they
     /// are writing somewhere.
     fn delete(&mut self, _open: &Open, _requests: &mut Vec<Request>) {}
+
+    /// Runs when someone presses a key while the tool is chosen, unless they are writing,
+    /// a menu is open or the camera flies. Returns whether the tool used it: then it does
+    /// nothing else. The keys of the window, such as F and F5, never get here.
+    fn key(&mut self, _key: Key, _open: &Open, _requests: &mut Vec<Request>) -> bool {
+        false
+    }
 
     /// The line of the map with what is selected. After a click, the window shows the
     /// properties of an entity or a light there. While it does, it also follows if the

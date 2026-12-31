@@ -892,6 +892,21 @@ impl Editor {
         }
     }
 
+    /// Gives a key to the tool that is chosen, and returns whether it did something.
+    fn tool_uses(&mut self, window: &mut dyn Window, key: Key) -> AppResult<bool> {
+        let is_busy = self.look.is_on || self.egui.is_writing() || self.egui.has_menu();
+        let has_control = self.held.contains(&Key::Control) || self.held.contains(&Key::Alt);
+        let Some(i) = self.added.chosen.filter(|_| !is_busy && !has_control) else {
+            return Ok(false);
+        };
+        let mut requests = Vec::new();
+        let is_used = self.added.tools.0[i].key(key, &self.shown.open(), &mut requests);
+        for request in requests {
+            self.answer(window, Ask::RunWith(request))?;
+        }
+        Ok(is_used)
+    }
+
     fn answer(&mut self, window: &mut dyn Window, ask: Ask) -> AppResult<()> {
         self.is_outdated = true;
         // Nothing is over because someone takes a tool or looks at something else.
@@ -1088,6 +1103,9 @@ impl App for Editor {
             }
             Event::Key { key, pressed: true } => {
                 self.held.insert(key);
+                if self.tool_uses(window, key)? {
+                    return Ok(Flow::Continue);
+                }
             }
             Event::Shortcut(letter) if self.shown.project.is_some() => {
                 let ask = match (letter, self.held.contains(&Key::Shift)) {

@@ -902,6 +902,7 @@ dependencies = [
  "egui",
  "glam",
  "map_api",
+ "platform_api",
  "serde_json",
  "ui_egui",
  "world",
