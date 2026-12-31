@@ -80,17 +80,7 @@ pub fn find_uses(project: Project) -> Result<Uses, Error> {
             Some(error) => uses.mistakes.push(mistake_in(&file, error)),
             None => {
                 let texture = &material.get().texture;
-                let picture = format!("textures/{texture}.png");
-                let has = |project| has_file(project, &picture);
-                if !OWN_TEXTURES.contains(&&**texture) && !maps.project.as_ref().is_some_and(has) {
-                    uses.mistakes.push(project::Error {
-                        file: file.clone(),
-                        line: None,
-                        message: format!("there is no {picture}"),
-                        fix: Some(format!("add {picture}, or write another name")),
-                    });
-                }
-                uses.add(&file, None, picture);
+                uses.add(&file, None, format!("textures/{texture}.png"));
             }
         }
     }
@@ -133,6 +123,22 @@ pub fn find_uses(project: Project) -> Result<Uses, Error> {
         uses.mistakes.extend(crate::texts::check(project));
     }
     Ok(uses)
+}
+
+/// Materials whose texture is missing. `list-assets` finds them by itself.
+pub fn without_texture(project: &Project, uses: &Uses) -> Vec<project::Error> {
+    let own = OWN_TEXTURES.map(|name| format!("textures/{name}.png"));
+    let uses = uses.uses.iter();
+    let named = uses.filter(|found| found.file.starts_with("materials/"));
+    let missing =
+        named.filter(|found| !own.contains(&found.name) && !has_file(project, &found.name));
+    let mistake = |found: &project::Use| project::Error {
+        file: found.file.clone(),
+        line: found.line,
+        message: format!("there is no {}", found.name),
+        fix: Some(format!("add {}, or write another name", found.name)),
+    };
+    missing.map(mistake).collect()
 }
 
 fn names_of(controls: &Controls) -> impl Iterator<Item = String> {

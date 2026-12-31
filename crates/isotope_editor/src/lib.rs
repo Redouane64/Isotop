@@ -121,7 +121,9 @@ pub fn context(workspace: PathBuf) -> Context {
         Workspace::new(workspace, modules::names(MODULES))
             .with_find_uses(|project, files| {
                 let outdated = import::outdated(&project.settings, files);
-                let mut uses = names::find_uses(project)?;
+                let mut uses = names::find_uses(project.clone())?;
+                let without_texture = names::without_texture(&project, &uses);
+                uses.mistakes.extend(without_texture);
                 uses.mistakes.extend(outdated);
                 Ok(uses)
             })
