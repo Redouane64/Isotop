@@ -177,6 +177,13 @@ impl ItemScripts {
         (new, errors)
     }
 
+    /// Gives the bits of [`Input::held`] and of every [`ItemState`] other names, as in
+    /// [`Self::new`]. A client calls it once it knows how its server numbers the actions,
+    /// whatever its own files say, so nobody has to translate the bits.
+    pub fn set_actions(&mut self, names: &[String]) {
+        self.host.set_actions(names);
+    }
+
     fn load(
         &mut self,
         file: &str,

@@ -43,6 +43,7 @@ use effects::Effects;
 use flights::Shown;
 use glam::{Vec3, vec2};
 use hands::Hands;
+use item_scripts::ItemScripts;
 use keys::Keys;
 use loading::Loading;
 use map_api::Map;
@@ -142,6 +143,8 @@ pub struct Connection {
     /// Those of the project, by name. The player hears their own weapon at once if it is
     /// among them, and otherwise when the server says so.
     pub weapons: BTreeMap<String, Weapon>,
+    /// The scripts of its items, for this game only. See [`Session::set_item_scripts`].
+    pub item_scripts: ItemScripts,
 }
 
 /// Everything that ends with a game.
@@ -276,6 +279,7 @@ impl Client {
         let mut session = Session::new(game.transport, game.server, self.physics, load_map)?;
         // What the players look like is known once the scene is there.
         session.set_weapons(game.weapons);
+        session.set_item_scripts(game.item_scripts);
         self.end_game();
         self.game = Some(Present {
             session,

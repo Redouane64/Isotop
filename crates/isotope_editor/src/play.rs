@@ -218,7 +218,9 @@ impl Game {
         let body = Body::load(&loaded.assets);
         let animations = Arc::clone(body.animations());
         server.set_player_body(body);
+        let [for_server, for_client] = std::mem::take(&mut loaded.item_scripts);
         server.set_weapons(loaded.weapons.clone());
+        server.set_item_scripts(for_server);
         server.set_actions(loaded.controls.own().map(|name| name.to_string()));
         if let Some(place) = place.map(game_start::Place::from) {
             server.start_first(place.eye, place.yaw, place.pitch);
@@ -229,6 +231,7 @@ impl Game {
         let mut session = session.map_err(Error::failed)?;
         session.set_animations(animations);
         session.set_weapons(loaded.weapons.clone());
+        session.set_item_scripts(for_client);
 
         let mut now = Duration::ZERO;
         // Fails by itself if the server does not answer.

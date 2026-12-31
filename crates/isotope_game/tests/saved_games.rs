@@ -505,6 +505,75 @@ fn a_script_saves_and_goes_on_in_another_map_with_what_it_keeps() {
     assert_eq!(session.texts()[0].1.as_str(), "coins: 3");
 }
 
+/// Someone who plays alone has a new server with every map and every saved game.
+#[test]
+fn item_scripts_go_on_in_another_map_and_after_loading() {
+    let temp = Temp::new("items");
+    let wand = "state('charges', 9)
+function step()
+	if pressed('cast') then
+		set('charges', get('charges') - 1)
+		tell('cast', get('charges'))
+	end
+end
+";
+    let host = "entity_type('wands', '')
+function tick(self)
+	for _, player in players() do
+		if player_holds(player) == nil then player_hold(player, 'wand') end
+	end
+end
+function told(self, message, player, charges)
+	show_text('bottom', `{message} {charges}`)
+	if charges == 7 then change_map('maps/cellar.map') end
+end
+";
+    let map = "isotope-map 1\nspawn at 0 0 0\nbox min -9 -9 -1 max 9 9 0 texture a\nentity wands";
+    temp.write("item-scripts/wand.luau", wand);
+    temp.write("scripts/wands.luau", host);
+    temp.write("maps/start.map", map);
+    temp.write("maps/cellar.map", map);
+    // The same action has another number there.
+    let controls = |own: &str| format!("{CONTROLS}{own}");
+    let (cast, bark) = ("[cast]\nkeys = ['X']\n", "[bark]\nkeys = ['B']\n");
+    temp.write("controls/usual.toml", &controls(&format!("{cast}{bark}")));
+    temp.write("controls/cellar.toml", &controls(&format!("{bark}{cast}")));
+    temp.settings("[maps.'maps/cellar.map']\ncontrols = 'cellar'");
+
+    let x = |pressed| key(Key::Letter('X'), pressed);
+    let mut events = Vec::new();
+    // Twice in the first map, once in the next, and again before and after loading.
+    for frame in [20, 40, 120, 160, 240] {
+        events.extend([(frame, x(true)), (frame + 5, x(false))]);
+    }
+    events.extend([(140, press(5)), (200, press(9))]);
+    let mut texts = Vec::new();
+    temp.play(&events, |_, shell| {
+        assert_eq!(shell.take_told(), None);
+        let session = shell.client().session().unwrap();
+        if let Some((_, text)) = session.texts().first() {
+            let text = (
+                session.map_name().unwrap().to_string(),
+                text.as_str().to_string(),
+            );
+            if texts.last() != Some(&text) {
+                texts.push(text);
+            }
+        }
+    });
+    let expected = [
+        ("start", 8),
+        // With 7, the map changed before anyone saw it.
+        ("cellar", 6),
+        ("cellar", 5),
+        ("cellar", 6),
+        ("cellar", 5),
+    ];
+    let expected =
+        expected.map(|(map, charges)| (format!("maps/{map}.map"), format!("cast {charges}")));
+    assert_eq!(texts, expected);
+}
+
 #[test]
 fn a_game_with_a_start_menu_comes_back_to_it() {
     let temp = Temp::new("menu");

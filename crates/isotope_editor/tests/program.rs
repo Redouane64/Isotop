@@ -174,6 +174,50 @@ fn moves_can_hold_the_actions_of_a_game() {
     );
 }
 
+#[test]
+fn moves_can_use_an_item_that_a_script_brought() {
+    let agent = Agent::new("own-items");
+    agent.create_game();
+    let write = |file: &str, text: &str| {
+        let file = agent.0.join("game").join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    let settings = fs::read_to_string(agent.0.join("game/isotope.toml")).unwrap();
+    let settings = format!("{settings}\n[play]\ncontrols = \"usual\"\n");
+    write("isotope.toml", &settings);
+    write("controls/usual.toml", "[bark]\n[cast]\n");
+    let wand = "state('charges', 1)
+        function step()
+            if pressed('cast') and get('charges') > 0 then
+                set('charges', get('charges') - 1)
+                tell('cast', 9)
+            end
+        end";
+    write("item-scripts/wand.luau", wand);
+    let script = "entity_type('host', '')
+        function tick(self)
+            for _, player in players() do
+                if player_holds(player) == nil then player_hold(player, 'wand') end
+            end
+        end
+        function told(self, message, player, speed)
+            if message == 'cast' then push(player, vector.create(0, 0, speed)) end
+        end";
+    write("scripts/host.luau", script);
+    let map = "isotope-map 1\nspawn at 0 0 0\nentity host
+        box min -9 -9 -1 max 9 9 0 texture a";
+    write("maps/start.map", map);
+    let moves = r#"[{ "seconds": 0.2 }, { "seconds": 0.2, "actions": ["bark"] },
+        { "seconds": 0.2, "actions": ["cast"] }, { "seconds": 2 },
+        { "seconds": 0.2, "actions": ["cast"] }]"#;
+    let played = agent.done(&["run-game", "--folder", "game", "--moves", moves]);
+    let after = played["after"].as_array().unwrap().iter();
+    let in_air: Vec<_> = after.map(|place| place["on_ground"] == false).collect();
+    // The second time, the wand has no charge.
+    assert_eq!(in_air, [false, false, true, false, false], "{played}");
+}
+
 /// Before it opens a window, which tests may not have.
 #[test]
 fn a_map_that_cannot_be_played_is_reported() {

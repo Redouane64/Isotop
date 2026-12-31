@@ -37,9 +37,14 @@ pub fn command(program: &Path, folder: &Path) -> Command {
 
 /// Starts the server and waits until it listens, on a port of its choice.
 pub fn start(program: &Path, folder: &Path) -> (Running, SocketAddr) {
+    start_with(program, folder, &[])
+}
+
+pub fn start_with(program: &Path, folder: &Path, more: &[&str]) -> (Running, SocketAddr) {
     std::fs::create_dir_all(folder).unwrap();
     let child = command(program, folder)
         .args(["--listen", "127.0.0.1:0"])
+        .args(more)
         .stderr(Stdio::piped())
         .spawn();
     let mut server = Running(child.unwrap());

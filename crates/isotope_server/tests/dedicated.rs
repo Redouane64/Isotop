@@ -10,7 +10,7 @@ use game_shared::protocol::{Given, MAX_COMMANDS, Moment, ToClient, ToServer};
 use net_api::MAX_PACKET;
 use net_noise::ServerKey;
 use physics_api::Command as Input;
-use running::{connect, connect_to, start};
+use running::{connect, connect_to, start, start_with};
 use std::net::UdpSocket;
 use std::process::Command;
 use std::sync::Arc;
@@ -166,6 +166,99 @@ fn a_flood_over_udp_does_not_interrupt_a_player() {
     println!("{sent} junk packets, {on_time} of {snapshots} snapshots on time");
     assert!(sent >= JUNK, "too slow to test this: {sent}");
     assert!(on_time >= SNAPSHOTS, "{on_time} of {snapshots}");
+}
+
+/// The player's own files have the actions in another order.
+#[test]
+fn the_items_of_a_project_do_what_their_scripts_say() {
+    let parent = std::env::temp_dir().join(format!("isotope-items-{}", std::process::id()));
+    let write = |file: &str, text: &str| {
+        let file = parent.join("game").join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    };
+    write(
+        "isotope.toml",
+        "format = 1\nname = 'Items'\nversion = '1.0.0'\nauthor = 'a'\nlicense = 'a'\n\
+        start_map = 'maps/start.map'\n[play]\ncontrols = 'usual'\n",
+    );
+    write("controls/usual.toml", "[bark]\n[cast]\n");
+    write(
+        "maps/start.map",
+        "isotope-map 1\nspawn at 0 0 0\nentity host\n\
+        box min -9 -9 -1 max 9 9 0 texture a",
+    );
+    write(
+        "item-scripts/wand.luau",
+        "state('charges', 3)
+        function step()
+            if pressed('cast') then
+                set('charges', get('charges') - 1)
+                tell('cast', get('charges'))
+            end
+        end",
+    );
+    write(
+        "scripts/host.luau",
+        "entity_type('host', '')
+        function tick(self)
+            for _, player in players() do
+                if player_holds(player) == nil then
+                    player_hold(player, 'wand')
+                    show_text('top', 'ready', player)
+                end
+            end
+        end
+        function told(self, message, player, charges)
+            show_text('top', `{message} {charges}`, player)
+        end",
+    );
+    let (server, address) = start_with(SERVER.as_ref(), &parent, &["--project", "game"]);
+
+    write("controls/usual.toml", "[cast]\n[bark]\n");
+    let names = modules::names(isotope_editor::MODULES);
+    let project = project::open(&parent.join("game"), &names).unwrap();
+    let maps = content::Maps {
+        project: Some(project),
+    };
+    let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
+    let (scripts, mistakes) = maps.item_scripts(registry.slot(), &[]);
+    assert!(mistakes.is_empty(), "{mistakes:?}");
+    let load_map =
+        move |name: &str| Ok(maps.load(map_text::FORMAT, physics_classic::BACKEND, name)?);
+    let mut player = Session::new(
+        connect(&parent, address),
+        address,
+        physics_classic::BACKEND,
+        Box::new(load_map),
+    )
+    .unwrap();
+    player.set_item_scripts(scripts);
+    let start = Instant::now();
+    let mut hold_until = |held: &[&str], expected: &str| {
+        loop {
+            player.hold(held);
+            player.update(start.elapsed(), Input::default()).unwrap();
+            let text = player.texts().first().map(|(_, text)| text.as_str());
+            if text == Some(expected) {
+                break;
+            }
+            let is_late = start.elapsed() > Duration::from_secs(30);
+            assert!(!is_late, "{text:?} instead of {expected:?}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Long enough to let go.
+        for _ in 0..40 {
+            player.hold(&["bark"]);
+            player.update(start.elapsed(), Input::default()).unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    hold_until(&["bark"], "ready");
+    hold_until(&["cast"], "cast 2");
+    hold_until(&["cast"], "cast 1");
+    drop(server);
+    std::fs::remove_dir_all(parent).unwrap();
 }
 
 #[test]

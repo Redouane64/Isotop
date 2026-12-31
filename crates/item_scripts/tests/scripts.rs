@@ -69,6 +69,25 @@ fn keys_count_only_with_free_hands_and_after_they_were_let_go() {
 }
 
 #[test]
+fn a_client_uses_the_numbers_that_its_server_gives_to_the_actions() {
+    let mut scripts = scripts(&[("item", KEYS)]);
+    let mut state = scripts.start("item", 1, 0).unwrap();
+    // Also of actions that only one of them has.
+    scripts.set_actions(&["bark", "light", "fire"].map(String::from));
+    let mut sees = |held| {
+        let input = Input {
+            tick: state.tick + 1,
+            held,
+            hands_free: true,
+        };
+        names(&scripts.step("item", &mut state, input)).join(" ")
+    };
+    assert_eq!(sees(0b001), "");
+    assert_eq!(sees(0b010), "light");
+    assert_eq!(sees(0b110), "held pressed");
+}
+
+#[test]
 fn now_counts_from_the_first_command_also_past_the_last_tick() {
     let mut scripts = scripts(&[("item", "function step(now) tell('now', now) end")]);
     let start = u32::MAX - 1;

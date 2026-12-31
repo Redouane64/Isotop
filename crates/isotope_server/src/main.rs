@@ -146,6 +146,10 @@ fn run(
     let SecureConnections(secure) = registry.take()?;
     let map_name = options.map.unwrap_or_else(|| maps.start().into());
     let (map, map_checksum) = maps.load(map_format, physics, &map_name)?;
+    let (_, controls, _) = controls::load(maps.project.as_ref(), Some(&map_name));
+    let actions: Vec<_> = controls.own().map(|name| name.to_string()).collect();
+    let (item_scripts, _) = maps.item_scripts(registry.slot(), &actions);
+    // It takes the languages.
     let (entity_types, _) = maps.entity_types(&mut registry);
     let mut assets = maps.assets(registry.take()?);
     if maps.project.is_some() {
@@ -158,7 +162,6 @@ fn run(
     let (transport, fingerprint) = secure.host(transport, Path::new("."))?;
     tracing::info!(fingerprint, "players can add # and this to the address");
     tracing::info!(port = transport.address()?.port(), "listening");
-    let (_, controls, _) = controls::load(maps.project.as_ref(), Some(&map_name));
     let config = game_server::Config {
         map: &map,
         map_name,
@@ -169,7 +172,8 @@ fn run(
     let mut server = game_server::Server::new(transport, physics, config)?;
     server.follow_player(hitboxes::Player::follow(&assets));
     server.set_weapons(maps.weapons().0);
-    server.set_actions(controls.own().map(|name| name.to_string()));
+    server.set_item_scripts(item_scripts);
+    server.set_actions(actions);
     let start = Instant::now();
     let mut has_warned = false;
     loop {

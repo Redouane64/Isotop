@@ -38,7 +38,7 @@ function step(now)
 end
 ```
 
-`light` is one of the actions that the project names in `isotope.toml`, with the key for it.
+`light` is one of the actions that the project names in its [controls](controls.md), with the key for it.
 
 The engine calls `step` for everything that the player does, 60 times a second. `now` counts these ticks since the player took the item. After packets got lost it can jump a little or stay the same, so compare it with `>=`, never with `==`.
 

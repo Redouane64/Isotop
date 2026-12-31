@@ -13,6 +13,7 @@ use content::Maps;
 use controls::Controls;
 use game_client::loading::{Contents, TOO_MANY_TEXTURES};
 use glam::Vec3;
+use item_scripts::ItemScripts;
 use map_api::Map;
 use map_build::Settings;
 use modules::Registry;
@@ -75,6 +76,8 @@ pub struct Loaded {
     pub assets: Assets,
     pub entity_types: EntityTypes,
     pub weapons: BTreeMap<String, Weapon>,
+    /// Those for the server, and those for the player's own client.
+    pub item_scripts: [ItemScripts; 2],
     pub view_scripts: ViewScripts,
     pub controls: Controls,
     /// As the game chose them, whatever the person at this computer did.
@@ -120,7 +123,8 @@ pub fn load(
     let assets = maps.assets(registry.take().unwrap_or_default());
     let (_, controls, mistake) = controls::load(maps.project.as_ref(), Some(&name));
     let actions: Vec<_> = controls.own().map(|name| name.to_string()).collect();
-    let (_, in_items) = maps.item_scripts(registry.slot(), &actions);
+    let (for_server, in_items) = maps.item_scripts(registry.slot(), &actions);
+    let (for_client, _) = maps.item_scripts(registry.slot(), &actions);
     let (view_scripts, more) = view_scripts::load(&maps, Some(&name), registry.slot());
     // It takes the languages.
     let (entity_types, mut mistakes) = maps.entity_types(&mut registry);
@@ -146,6 +150,7 @@ pub fn load(
         assets,
         entity_types,
         weapons,
+        item_scripts: [for_server, for_client],
         view_scripts,
         controls,
         settings,
