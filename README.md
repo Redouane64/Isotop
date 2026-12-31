@@ -30,7 +30,7 @@ The game itself starts in the first room:
     cargo run --release -p isotope_server                        # start a server
     cargo run --release -p isotope_game -- --connect 127.0.0.1   # join it, once for each player
 
-Click to look around and press Esc to free the mouse. W A S D move, Space jumps, Control ducks, Shift walks, E uses, pulls or picks up what you look at, the left mouse button throws it, and V changes the camera. F3 shows frame times and your position. F11 or Alt+Enter switches full screen; on macOS, it is Control+Command+F. To make a game of your own, create a project and play it:
+Click to look around and press Esc to free the mouse. W A S D move, Space jumps, Control ducks, Shift walks, E uses, pulls or picks up what you look at, the left mouse button throws it or fires your weapon, R reloads, and V changes the camera. F3 shows frame times and your position. F11 or Alt+Enter switches full screen; on macOS, it is Control+Command+F. To make a game of your own, create a project and play it:
 
     cargo run --release -p isotope_editor -- create-project --folder my-game --author "Your name"
     cargo run --release -p isotope_game -- --project my-game
@@ -63,7 +63,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `model_reduce` | Makes [heavy models](docs/models.md#heavy-models) lighter, only in the editor |
 | `world` | Every door, enemy, item and player, and the rules for running them |
 | `mechanisms` | [Doors, lifts, trains, buttons and triggers](docs/maps.md#doors-lifts-trains-buttons-and-triggers) |
-| `weapons` | What [weapons](docs/weapons.md) are and the rules of firing them, not used by the game yet |
+| `weapons` | What [weapons](docs/weapons.md) are and the rules of firing them |
 | `game_scripts` | Lets [scripts](docs/scripts.md) define what entities do |
 | `script_api` | Interface for scripting languages: `script_luau` runs [Luau](docs/scripts.md), `script_checks` tests a language, `script_toy` is one for tests |
 | `project` | The [folder and settings](docs/projects.md) of a game |

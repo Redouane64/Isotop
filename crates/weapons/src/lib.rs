@@ -17,6 +17,9 @@ pub use pellets::directions;
 
 use world::Item;
 
+/// Bytes of the name of a weapon, which is that of its file without the ending.
+pub const MAX_NAME: usize = 32;
+
 /// As a file in the folder `weapons` describes it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Weapon {

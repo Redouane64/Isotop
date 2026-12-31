@@ -254,6 +254,7 @@ const FORWARD: Command = Command {
     duck: false,
     use_key: false,
     fire: false,
+    reload: false,
 };
 
 #[test]

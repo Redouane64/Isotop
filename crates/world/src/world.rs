@@ -5,6 +5,7 @@ use crate::held::Item;
 use crate::music::Track;
 use crate::noticing::Noticed;
 use crate::screen::Screens;
+use crate::weapons::Hits;
 use crate::{
     Body, Effect, EntityId, EntityType, EntityTypes, Error, MAX_WARNINGS, Player, PlayerId,
     SharedPhysics, Sound, Value,
@@ -48,6 +49,10 @@ pub(crate) struct Entity {
     /// Another entity changed a property since its logic asked.
     pub(crate) changed: bool,
     pub(crate) noticed: Noticed,
+    /// Who hit it since its logic asked, and how much damage that did.
+    pub(crate) shots: Vec<(PlayerId, f32)>,
+    /// How many of the hits at players it has heard of.
+    pub(crate) hits_heard: u64,
 }
 
 impl Entity {
@@ -69,6 +74,8 @@ impl Entity {
             blocked: false,
             changed: false,
             noticed: Noticed::default(),
+            shots: Vec::new(),
+            hits_heard: 0,
         }
     }
 
@@ -115,6 +122,11 @@ pub struct World {
     pub(crate) effects: Vec<(Effect, Option<PlayerId>)>,
     pub(crate) screens: Screens,
     pub(crate) held: BTreeMap<PlayerId, Item>,
+    pub(crate) weapons: BTreeMap<String, Item>,
+    /// Who has which weapon.
+    pub(crate) armed: BTreeMap<PlayerId, String>,
+    pub(crate) armings: Vec<PlayerId>,
+    pub(crate) hits: Hits,
     /// What entities play. Only the last one is heard.
     pub(crate) music: Vec<(EntityId, Track)>,
     pub(crate) doings: Vec<(PlayerId, Option<String>)>,
@@ -151,6 +163,10 @@ impl World {
             effects: Vec::new(),
             screens: Screens::default(),
             held: BTreeMap::new(),
+            weapons: BTreeMap::new(),
+            armed: BTreeMap::new(),
+            armings: Vec::new(),
+            hits: Hits::default(),
             music: Vec::new(),
             doings: Vec::new(),
             broken: HashSet::new(),
@@ -186,7 +202,10 @@ impl World {
             generation: slot.generation,
         };
         let entity_type = &self.types.list[type_index];
-        slot.entity = Some(Entity::new(type_index, entity_type, self.next_order));
+        slot.entity = Some(Entity {
+            hits_heard: self.hits.count,
+            ..Entity::new(type_index, entity_type, self.next_order)
+        });
         self.by_order.insert(self.next_order, id);
         self.next_order += 1;
         Ok(id)
@@ -343,6 +362,7 @@ impl World {
         self.sounds.clear();
         self.effects.clear();
         self.doings.clear();
+        self.armings.clear();
         self.broken.clear();
         self.ridden = Some(RefCell::default());
         let types = Arc::clone(&self.types);
@@ -392,8 +412,9 @@ impl World {
         let players = &self.players;
         self.screens
             .keep(|id| players.iter().any(|player| player.id == id));
-        self.held
-            .retain(|id, _| players.iter().any(|player| player.id == *id));
+        let is_there = |id: &PlayerId| players.iter().any(|player| player.id == *id);
+        self.held.retain(|id, _| is_there(id));
+        self.armed.retain(|id, _| is_there(id));
     }
 
     /// Gives a player more speed, in metres per second. Returns whether they are

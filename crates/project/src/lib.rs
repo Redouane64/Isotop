@@ -40,7 +40,7 @@ pub use workspace::{NewFile, Workspace};
 
 /// Where each kind of file belongs. A missing folder is an empty one, because
 /// Git does not keep empty folders.
-pub const FOLDERS: [&str; 7] = [
+pub const FOLDERS: [&str; 8] = [
     "maps",
     "materials",
     "models",
@@ -48,11 +48,14 @@ pub const FOLDERS: [&str; 7] = [
     "sounds",
     "music",
     "scripts",
+    "weapons",
 ];
 
 /// Files in the folder for scripts. They share their memory, and each needs some
 /// before it does anything.
 pub const MAX_SCRIPTS: usize = 128;
+/// Files in the folder for weapons.
+const MAX_WEAPONS: usize = 128;
 
 /// Something wrong with a file, in words for whoever wrote it.
 #[derive(Clone, Debug, PartialEq)]
@@ -207,26 +210,42 @@ impl Project {
     /// their names, and what is wrong with the others. Names that start with a
     /// dot are left out.
     pub fn read_scripts(&self, max_bytes: usize) -> (Vec<(String, String)>, Vec<Error>) {
-        let names = match self.names_in("scripts", MAX_SCRIPTS) {
+        self.read_folder("scripts", MAX_SCRIPTS, max_bytes, |bytes| {
+            String::from_utf8(bytes).map_err(|_| "is not text in UTF-8".to_string())
+        })
+    }
+
+    /// The same for the folder for weapons, but as bytes.
+    pub fn read_weapons(&self, max_bytes: usize) -> (Vec<(String, Vec<u8>)>, Vec<Error>) {
+        self.read_folder("weapons", MAX_WEAPONS, max_bytes, Ok)
+    }
+
+    fn read_folder<T>(
+        &self,
+        folder: &str,
+        max_files: usize,
+        max_bytes: usize,
+        convert: fn(Vec<u8>) -> Result<T, String>,
+    ) -> (Vec<(String, T)>, Vec<Error>) {
+        let names = match self.names_in(folder, max_files) {
             Ok(names) => names,
-            Err(message) => return (Vec::new(), vec![Error::new("scripts", None, message)]),
+            Err(message) => return (Vec::new(), vec![Error::new(folder, None, message)]),
         };
         let read = |name: &str| {
             let bytes = Name::new(name).and_then(|name| self.files()?.read(&name, max_bytes));
-            let bytes = bytes.map_err(|error| error.to_string())?;
-            String::from_utf8(bytes).map_err(|_| "is not text in UTF-8".to_string())
+            convert(bytes.map_err(|error| error.to_string())?)
         };
-        let (mut scripts, mut errors) = (Vec::new(), Vec::new());
+        let (mut files, mut errors) = (Vec::new(), Vec::new());
         for name in names {
             match read(&name) {
-                Ok(text) => scripts.push((name, text)),
+                Ok(file) => files.push((name, file)),
                 Err(message) => {
                     let name = name.escape_debug().to_string();
                     errors.push(Error::new(&name, None, message));
                 }
             }
         }
-        (scripts, errors)
+        (files, errors)
     }
 
     /// Everything directly in one of its folders, such as `textures/brick.png`,

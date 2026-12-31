@@ -139,6 +139,10 @@ struct World {
     texts: (u32, Vec<(ScreenPlace, ScreenText)>),
     /// What each player holds, and the tick from which this is known.
     items: (u32, Vec<(u8, Item)>),
+    /// The player's own weapon: its name, and its state after the last command that the
+    /// server ran.
+    weapon: Option<String>,
+    gun: Option<OwnGun>,
     /// And what music plays.
     music: (u32, Option<world::Track>),
 }
@@ -378,6 +382,8 @@ impl Session {
                     steps: VecDeque::new(),
                     texts: Default::default(),
                     items: Default::default(),
+                    weapon: None,
+                    gun: None,
                     music: Default::default(),
                 });
             }
@@ -417,10 +423,12 @@ impl Session {
                     session,
                     tick,
                     items,
+                    weapon,
                 },
                 Some(world),
             ) if session == world.session && tick >= world.items.0 => {
                 world.items = (tick, items);
+                world.weapon = weapon;
             }
             (
                 ToClient::Music {
@@ -506,6 +514,17 @@ impl Session {
     /// What logic on the server keeps on the screen of this player.
     pub fn texts(&self) -> &[(ScreenPlace, ScreenText)] {
         self.world.as_ref().map_or(&[], |world| &world.texts.1)
+    }
+
+    /// The name of the weapon that this player has.
+    pub fn weapon(&self) -> Option<&str> {
+        self.world.as_ref()?.weapon.as_deref()
+    }
+
+    /// Its state after the last command that the server is known to have run. After a
+    /// change of the weapon, this and the name can arrive one after the other.
+    pub fn gun(&self) -> Option<&OwnGun> {
+        self.world.as_ref()?.gun.as_ref()
     }
 
     /// The music that plays now.
@@ -766,6 +785,7 @@ impl World {
         }
         self.snapshot_tick = snapshot.tick;
         self.usable = snapshot.usable.map(usize::from);
+        self.gun = snapshot.gun;
         if let Some(last) = self.waited_after {
             self.movers.forget_leads();
             self.waited_after = (snapshot.command <= last).then_some(last);

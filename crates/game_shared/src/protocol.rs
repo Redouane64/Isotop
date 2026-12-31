@@ -33,10 +33,11 @@ use glam::Vec3;
 use net_api::MAX_PACKET;
 use physics_api::{Command, Motion, PlayerState};
 use std::f32::consts::{FRAC_PI_2, PI};
-use world::{Effect, EffectKind, Item, MAX_SOUNDS, ScreenPlace, ScreenText, Sound, Track};
+use weapons::Gun;
+use world::{Effect, EffectKind, Item, MAX_SOUNDS, ScreenPlace, ScreenText, Sound, Track, is_name};
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 14;
+pub const VERSION: u16 = 15;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -124,6 +125,8 @@ pub enum ToClient {
         session: u64,
         tick: u32,
         items: Vec<(u8, Item)>,
+        /// The name of this player's own weapon.
+        weapon: Option<String>,
     },
     /// What plays now. The one with the latest tick counts.
     Music {
@@ -199,6 +202,30 @@ pub struct Snapshot {
     /// What some of the players did last, such as reloading. Who never did anything is
     /// not sent, and more than fit take turns.
     pub doings: Vec<Doing>,
+    /// The weapon of this player, after `command`.
+    pub gun: Option<OwnGun>,
+}
+
+/// What a client needs to know to go on with its own weapon as the server will.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OwnGun {
+    pub gun: Gun,
+    /// The last one that [`Gun::step`] got. See [`next_gun_tick`].
+    pub tick: u32,
+    /// The number of this player for [`weapons::directions`].
+    pub player: u8,
+}
+
+/// How many ticks a weapon can catch up on. As many commands can run at once when
+/// packets come in bunches.
+const MAX_GUN_DELAY: u32 = 7;
+
+/// The tick for [`Gun::step`] with the next command of a player, after the one before
+/// and in this tick of the server. Every command takes a tick, as for whoever gives it,
+/// but the time of the server is the limit. So it doesn't help to send more commands.
+pub fn next_gun_tick(last: u32, now: u32) -> u32 {
+    let delay = now.wrapping_sub(last).saturating_sub(1);
+    now.wrapping_sub(delay.min(MAX_GUN_DELAY))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -324,6 +351,18 @@ impl Writer {
             EffectKind::Message(text) => w.u8(2).text(text),
         }
     }
+    fn gun(self, own: Option<OwnGun>) -> Self {
+        let Some(OwnGun { gun, tick, player }) = own else {
+            return self.u8(0);
+        };
+        let flags = 1 | u8::from(gun.released) << 1 | u8::from(gun.reloaded.is_some()) << 2;
+        let w = self.u8(flags).u8(player).u32(tick);
+        let w = w.u16(gun.magazine).u16(gun.spare).u32(gun.ready);
+        match gun.reloaded {
+            Some(end) => w.u32(end),
+            None => w,
+        }
+    }
     fn motion(self, motion: Motion) -> Self {
         let w = self.vec3(motion.end());
         match motion.path() {
@@ -401,6 +440,24 @@ impl<'a> Reader<'a> {
             _ => return Err(Invalid::Malformed),
         };
         effect.map_err(|_| Invalid::Malformed)
+    }
+    fn gun(&mut self) -> Result<Option<OwnGun>, Invalid> {
+        let flags = self.flags(7)?;
+        if flags & 1 == 0 {
+            return match flags {
+                0 => Ok(None),
+                _ => Err(Invalid::Malformed),
+            };
+        }
+        let (player, tick) = (self.u8()?, self.u32()?);
+        let gun = Gun {
+            magazine: self.u16()?,
+            spare: self.u16()?,
+            ready: self.u32()?,
+            reloaded: (flags & 4 != 0).then(|| self.u32()).transpose()?,
+            released: flags & 2 != 0,
+        };
+        Ok(Some(OwnGun { gun, tick, player }))
     }
     fn motion(&mut self) -> Result<Motion, Invalid> {
         let to = self.vec3()?;
@@ -506,7 +563,8 @@ impl ToServer {
                             .u8(u8::from(c.jump)
                                 | u8::from(c.duck) << 1
                                 | u8::from(c.use_key) << 2
-                                | u8::from(c.fire) << 3)
+                                | u8::from(c.fire) << 3
+                                | u8::from(c.reload) << 4)
                     })
                     .0
             }
@@ -550,7 +608,7 @@ impl ToServer {
                 for view in views {
                     let (forward, side) = (r.speed()?, r.speed()?);
                     let (yaw, pitch) = (r.f32()?, r.pitch()?);
-                    let flags = r.flags(15)?;
+                    let flags = r.flags(31)?;
                     let command = Command {
                         forward,
                         side,
@@ -560,6 +618,7 @@ impl ToServer {
                         duck: flags & 2 != 0,
                         use_key: flags & 4 != 0,
                         fire: flags & 8 != 0,
+                        reload: flags & 16 != 0,
                     };
                     commands.push(Given { command, view });
                 }
@@ -630,12 +689,11 @@ impl ToClient {
                 let w = carried.fold(w, |w, (mover, by)| w.u16(*mover).u8(*by));
                 let w = w.u8(snapshot.doings.len() as u8);
                 let doings = snapshot.doings.iter();
-                doings
-                    .fold(w, |w, doing| {
-                        let Act { action, number } = doing.act;
-                        w.u8(doing.player).u8(action).u8(number).u8(doing.ago)
-                    })
-                    .0
+                let w = doings.fold(w, |w, doing| {
+                    let Act { action, number } = doing.act;
+                    w.u8(doing.player).u8(action).u8(number).u8(doing.ago)
+                });
+                w.gun(snapshot.gun).0
             }
             Self::Sounds { session, sounds } => {
                 let w = Writer::new(SOUNDS).u64(*session).u8(sounds.len() as u8);
@@ -669,8 +727,10 @@ impl ToClient {
                 session,
                 tick,
                 items,
+                weapon,
             } => {
                 let w = Writer::new(ITEMS).u64(*session).u32(*tick);
+                let w = w.text(weapon.as_deref().unwrap_or_default());
                 let w = w.u8(items.len() as u8);
                 let items = items.iter();
                 items.fold(w, |w, (id, item)| w.u8(*id).text(item.name())).0
@@ -787,6 +847,7 @@ impl ToClient {
                         usable,
                         carried,
                         doings,
+                        gun: r.gun()?,
                     },
                 }
             }
@@ -843,6 +904,11 @@ impl ToClient {
             }
             ITEMS => {
                 let (session, tick) = (r.u64()?, r.u32()?);
+                let weapon = match r.text(weapons::MAX_NAME)? {
+                    "" => None,
+                    name if is_name(name, weapons::MAX_NAME) => Some(name.into()),
+                    _ => return Err(Invalid::Malformed),
+                };
                 let count = r.count(MAX_PLAYERS)?;
                 let mut items = Vec::with_capacity(count);
                 for _ in 0..count {
@@ -853,6 +919,7 @@ impl ToClient {
                     session,
                     tick,
                     items,
+                    weapon,
                 }
             }
             MUSIC => Self::Music {
@@ -889,6 +956,7 @@ mod tests {
             duck: n.is_multiple_of(3),
             use_key: n.is_multiple_of(5),
             fire: n.is_multiple_of(7),
+            reload: n.is_multiple_of(4),
         }
     }
 
@@ -948,7 +1016,7 @@ mod tests {
                     tick: 5,
                     command: 6,
                     you,
-                    others: (0..MAX_PLAYERS as u8).map(other).collect(),
+                    others: (1..MAX_PLAYERS as u8).map(other).collect(),
                     motions: (0..MAX_MOTIONS as u16).map(|id| (id, motion(id))).collect(),
                     presses: (0..MAX_PRESSES as u16).map(|id| (id, 200)).collect(),
                     usable: Some(3),
@@ -963,6 +1031,17 @@ mod tests {
                             ago: 255,
                         })
                         .collect(),
+                    gun: Some(OwnGun {
+                        gun: Gun {
+                            magazine: 1000,
+                            spare: 9999,
+                            ready: 7,
+                            reloaded: Some(u32::MAX),
+                            released: true,
+                        },
+                        tick: 5,
+                        player: 31,
+                    }),
                 },
             },
             ToClient::Sounds {
@@ -990,6 +1069,13 @@ mod tests {
                 items: (0..MAX_PLAYERS as u8)
                     .map(|id| (id, Item::new(&"i".repeat(Item::MAX_NAME)).unwrap()))
                     .collect(),
+                weapon: Some("w".repeat(weapons::MAX_NAME)),
+            },
+            ToClient::Items {
+                session: 1,
+                tick: 7,
+                items: Vec::new(),
+                weapon: None,
             },
             ToClient::Music {
                 session: 1,
@@ -1136,6 +1222,17 @@ mod tests {
             let packet = message.encode();
             assert!(packet.len() <= MAX_PACKET);
             assert_eq!(ToClient::decode(&packet), Ok(message));
+        }
+    }
+
+    #[test]
+    fn a_weapon_never_gets_more_time_than_the_server_has() {
+        // A command in every tick, several at once, and a bunch after a while.
+        for (last, now, next) in [(9, 10, 10), (10, 10, 10), (0, 7, 1), (0, 9, 2), (0, 99, 92)] {
+            assert_eq!(next_gun_tick(last, now), next, "{last} {now}");
+            // Also when the numbers start again.
+            let [last, now, next] = [last, now, next].map(|tick: u32| tick.wrapping_sub(5));
+            assert_eq!(next_gun_tick(last, now), next);
         }
     }
 

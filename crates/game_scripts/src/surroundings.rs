@@ -225,6 +225,46 @@ fn players(list: &mut List) {
         },
     );
     list.while_running(
+        "player_arm",
+        "Gives a player a weapon of the project, instead of the one from before: into their \
+         hand, loaded, and with the spare ammunition that belongs to it at the start.",
+        vec![
+            player(),
+            input(
+                "weapon",
+                Kind::Text,
+                "`pistol` for the file `weapons/pistol.toml`. Nothing takes their weapon away",
+            )
+            .optional(),
+        ],
+        vec![],
+        |host, inputs| {
+            let (id, weapon) = match inputs {
+                [Value::Player(id), Value::Text(weapon)] => (*id, Some(weapon.as_ref())),
+                [Value::Player(id), ..] => (*id, None),
+                _ => return unexpected(),
+            };
+            host.player(id)?;
+            host.world.arm(id, weapon).map_err(text)?;
+            Ok(vec![])
+        },
+    );
+    list.while_running(
+        "player_weapon",
+        "Tells which weapon a player has.",
+        vec![player()],
+        vec![input("weapon", Kind::Text, "As in `player_arm`").optional()],
+        |host, inputs| match inputs {
+            [Value::Player(id)] => {
+                host.player(*id)?;
+                let weapon = host.world.weapon(*id);
+                let weapon = weapon.map(|weapon| Value::Text(weapon.into()));
+                Ok(vec![weapon.unwrap_or(Value::Nothing)])
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
         "player_look",
         "Tells where a player looks.",
         vec![player()],
@@ -272,7 +312,7 @@ fn players(list: &mut List) {
     );
     list.while_running(
         "user",
-        "Tells which player used, touched or activated an entity last, also through a button or \
+        "Tells which player used, touched, shot or activated an entity last, also through a button or \
          other entities in between.",
         vec![input("entity", Kind::Entity, "Which one")],
         vec![

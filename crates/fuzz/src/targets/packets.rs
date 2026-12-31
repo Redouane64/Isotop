@@ -13,6 +13,7 @@ use physics_api::{Command, Motion, PlayerState};
 use std::cell::RefCell;
 use std::net::Ipv4Addr;
 use std::time::Duration;
+use weapons::Gun;
 use world::{Effect, ScreenPlace, ScreenText, Sound};
 
 const MAX_LEN: usize = MAX_PACKET + 50;
@@ -107,6 +108,7 @@ pub fn command() -> Command {
         duck: false,
         use_key: true,
         fire: true,
+        reload: true,
     }
 }
 
@@ -177,6 +179,17 @@ pub fn to_client() -> Vec<ToClient> {
                 },
                 ago: 3,
             }],
+            gun: (others > 0).then_some(OwnGun {
+                gun: Gun {
+                    magazine: 3,
+                    spare: 20,
+                    ready: 9,
+                    reloaded: (others > 2).then_some(90),
+                    released: true,
+                },
+                tick: 5,
+                player: 1,
+            }),
         },
     };
     vec![
@@ -190,7 +203,7 @@ pub fn to_client() -> Vec<ToClient> {
         },
         snapshot(2, 0),
         snapshot(4, 2),
-        snapshot(6, MAX_PLAYERS as u8),
+        snapshot(6, MAX_PLAYERS as u8 - 1),
         ToClient::Refused {
             nonce: 7,
             reason: Refusal::Full,

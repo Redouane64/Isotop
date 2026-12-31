@@ -52,6 +52,7 @@ fn command(player: usize, tick: u32) -> Command {
         duck: tick / 100 % 3 == 2,
         use_key: false,
         fire: false,
+        reload: false,
     }
 }
 
@@ -185,6 +186,7 @@ pub fn messages() -> Box<dyn FnMut()> {
             usable: None,
             carried: Vec::new(),
             doings: Vec::new(),
+            gun: None,
             tick: 1000,
             command: 100,
             you: PlayerState::at(Vec3::ONE),

@@ -122,6 +122,7 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
     };
     let mut server = game_server::Server::new(transport, physics, config)?;
     server.set_player_body(hitboxes::Body::load(&assets));
+    server.set_weapons(maps.weapons().0);
     let start = Instant::now();
     loop {
         let wait = server.update(start.elapsed());

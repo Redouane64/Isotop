@@ -13,7 +13,7 @@ use physics_api::{
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
-use world::{MapEntity, Player, PlayerId, Vec3, World};
+use world::{Item, MapEntity, Player, PlayerHit, PlayerId, Vec3, World};
 
 /// For tests of something else than time.
 const NO_HURRY: Times = Times {
@@ -849,4 +849,69 @@ fn what_breaks_again_and_again_in_a_step_is_listed_once() {
     world.step();
     assert!(world.broken().contains(&pane));
     assert_eq!(world.broken().len(), 1);
+}
+
+/// Scripts hear of all hits in one step, because there can be more than steps.
+#[test]
+fn scripts_hear_what_weapons_hit() {
+    let script = "entity_type('referee', 'Counts')
+        state('heard', '', 'What happened')
+        local function hear(self, text)
+            set(self, 'heard', `{get(self, 'heard')}{text} `)
+        end
+        function shot(self, player, damage)
+            assert(user(self) == player)
+            hear(self, `shot {player_place(player).x} {damage}`)
+        end
+        function player_hit(self, victim, shooter, damage, part)
+            local from, to = player_place(shooter).x, player_place(victim).x
+            hear(self, `{from}-{to} {damage} {part}`)
+        end";
+    let mut world = world(&[("referee.luau", script)]);
+    let ids = [0, 1].map(|_| world.create("referee").unwrap());
+    let players = [1, 2, 3].map(|number| player(number, [number as f32, 0.0, 0.0]));
+    world.set_players(players.to_vec());
+    let hit = |victim: usize, shooter: usize, damage, part| PlayerHit {
+        victim: players[victim].id,
+        shooter: players[shooter].id,
+        damage,
+        part,
+    };
+    world.shoot(ids[0], players[0].id, 5.0).unwrap();
+    world.shoot(ids[0], players[1].id, 2.5).unwrap();
+    world.hit_player(hit(1, 0, 8.0, "head"));
+    world.hit_player(hit(2, 1, 4.0, "legs"));
+    world.step();
+    let heard = ids.map(|id| world.get::<String>(id, "heard").unwrap());
+    let hits = "1-2 8 head 2-3 4 legs ";
+    assert_eq!(heard, [format!("shot 1 5 shot 2 2.5 {hits}"), hits.into()]);
+    world.step();
+    assert_eq!(
+        ids.map(|id| world.get::<String>(id, "heard").unwrap()),
+        heard
+    );
+}
+
+#[test]
+fn a_script_can_only_give_weapons_that_there_are() {
+    let give = |weapon: &str| {
+        let code = format!(
+            "local player = players()[1]
+            local _, why = pcall(player_arm, player, {weapon})
+            set(self, 'result', `{{player_weapon(player)}} {{player_holds(player)}} {{why}}`)"
+        );
+        let mut world = world(&[("test.luau", &at_every_tick(&code))]);
+        world.set_weapons([("pistol".into(), Item::new("gun").unwrap())].into());
+        world.set_players(vec![player(1, [0.0; 3])]);
+        let id = world.create("test").unwrap();
+        world.step();
+        world.get::<String>(id, "result").unwrap()
+    };
+    assert_eq!(give("'pistol'"), "pistol gun nil");
+    assert_eq!(give("nil"), "nil nil nil");
+    let mistake = give("'bazooka'");
+    assert!(
+        mistake.contains("there is no weapon \"bazooka\""),
+        "{mistake}"
+    );
 }

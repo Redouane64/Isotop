@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::fmt::Write;
 use std::rc::Rc;
 use std::time::Duration;
-use world::{EffectKind, EntityId, Player, PlayerId, ScreenPlace, ScreenText, World};
+use world::{EffectKind, EntityId, Item, Player, PlayerId, ScreenPlace, ScreenText, World};
 
 /// The entity `sample` of the script stands between a player who looks at the
 /// gate and nothing. Another player stands beside them.
@@ -49,6 +49,8 @@ struct After {
     effects: Vec<(EffectKind, bool)>,
     /// What players were made to do.
     doings: Vec<Option<String>>,
+    /// Whether the player who uses the entity got the pistol.
+    armed: bool,
     /// How many entities broke into pieces.
     broken: usize,
 }
@@ -272,6 +274,21 @@ end"#,
         |after| after.sounds == ["bell", "thunder"],
     ),
     example(
+        "player_arm",
+        r#"-- A pistol to take.
+function used(self)
+	local player = user(self)
+	if player then
+		player_arm(player, "pistol")
+		remove(self)
+	end
+end"#,
+        |after| {
+            let is_gone = after.world.find("sample").next().is_none();
+            is_gone && after.armed
+        },
+    ),
+    example(
         "player_hold",
         r#"function used(self)
 	local player = user(self)
@@ -371,6 +388,20 @@ end"#,
             |after| after.says("it has 100 watts"),
         )
     },
+    example(
+        "player_weapon",
+        r#"-- A crate with more ammunition.
+function used(self)
+	local player = user(self)
+	local weapon = player and player_weapon(player)
+	if weapon then
+		player_arm(player, weapon)
+	else
+		log("nothing to load")
+	end
+end"#,
+        |after| after.says("nothing to load"),
+    ),
     example(
         "push",
         r#"function used(self)
@@ -613,17 +644,20 @@ fn run(example: &Example) -> After {
         other.state.on_ground = true;
     }
     world.set_players(vec![user, other]);
+    world.set_weapons([("pistol".into(), Item::new("pistol").unwrap())].into());
     let sample = world.find("sample").next();
     if let Some(sample) = sample {
         world.activate(sample).unwrap();
         world.press(sample, PLAYER).unwrap();
     }
     let mut doings = Vec::new();
+    let mut armed = false;
     let (mut sounds, mut effects, mut broken) = (Vec::new(), Vec::new(), 0);
     let log = logged(|| {
         for step in 0..STEPS {
             world.step();
             broken += world.broken().len();
+            armed |= world.weapon(PLAYER) == Some("pistol");
             sounds.extend(world.sounds().iter().map(|sound| sound.name().to_string()));
             doings.extend(world.doings().iter().map(|(_, action)| action.clone()));
             for (effect, player) in world.effects() {
@@ -647,6 +681,7 @@ fn run(example: &Example) -> After {
         sounds,
         effects,
         doings,
+        armed,
         broken,
     }
 }

@@ -4,13 +4,16 @@
 //! The server decides everything. Clients only say which keys they press.
 
 mod abuse;
+mod arms;
 mod effects;
 mod movers;
 mod sounds;
 mod told;
 
 use abuse::{Dropped, Wave};
-use animations::{Act, Acts};
+use animations::{Act, Acts, AnimationSet};
+pub use arms::Launch;
+use arms::{Armed, Arms};
 use effects::Effects;
 use game_shared::gait::{Footing, Gait};
 use game_shared::protocol::*;
@@ -146,6 +149,8 @@ impl std::error::Error for SetupError {}
 struct Player {
     /// For the logic of the world, which never sees an address.
     id: PlayerId,
+    /// `Other::id`.
+    number: u8,
     address: SocketAddr,
     nonce: u64,
     session: u64,
@@ -184,10 +189,13 @@ struct Player {
     /// clients know nothing about the ticks in between.
     acts: Acts,
     texts: Told<Vec<(ScreenPlace, ScreenText)>>,
-    /// What everyone holds.
-    items: Told<Vec<(u8, Item)>>,
+    items: Told<Held>,
     music: Told<Option<Track>>,
+    armed: Option<Armed>,
 }
+
+/// What everyone holds, and the name of the player's own weapon.
+type Held = (Vec<(u8, Item)>, Option<String>);
 
 /// What a line hit first.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -204,6 +212,7 @@ pub struct Server {
     movers: Movers,
     sounds: Sounds,
     effects: Effects,
+    arms: Arms,
     /// What shots at players can hit.
     body: PlayerBody,
     spawns: Vec<Spawn>,
@@ -258,6 +267,7 @@ impl Server {
             movers: Movers::new(&world),
             sounds: Sounds::default(),
             effects: Effects::default(),
+            arms: Arms::default(),
             transport,
             physics: shared,
             world,
@@ -330,6 +340,17 @@ impl Server {
     ) -> Option<PlayerHit> {
         let mut players = self.players.iter().flatten();
         let view = players.find(|p| p.id == player)?.view;
+        self.trace_as_seen(player, view, from, to)
+    }
+
+    /// With the others where this player saw them at `view`.
+    fn trace_as_seen(
+        &self,
+        player: PlayerId,
+        view: f64,
+        from: Vec3,
+        to: Vec3,
+    ) -> Option<PlayerHit> {
         // Clients show movers where they are when the command runs, and those on
         // them there too.
         let place = |mover| self.movers.place(mover).unwrap_or_default();
@@ -545,6 +566,7 @@ impl Server {
         self.joined += 1;
         self.players[index] = Some(Player {
             id: PlayerId::from_bits(self.joined),
+            number: index as u8,
             address: from,
             nonce,
             session,
@@ -572,6 +594,7 @@ impl Server {
             texts: Told::default(),
             items: Told::default(),
             music: Told::default(),
+            armed: None,
         });
         tracing::info!(player = index, players = self.player_count(), "joined");
         self.welcome(from, nonce, session, spawn.yaw);
@@ -650,6 +673,8 @@ impl Server {
         self.sounds.step(self.tick, &self.world);
         self.effects.step(self.tick, &self.world);
         self.act();
+        self.hand_out_weapons();
+        self.arms.launches.clear();
         for player in self.players.iter_mut().flatten() {
             if let Some(known) = self.world.player(player.id) {
                 // The physics limits it too, but only when the player's commands
@@ -696,6 +721,7 @@ impl Server {
                 player.walk = [command.forward, command.side];
                 player.fire |= command.fire;
                 player.fire_held = command.fire;
+                self.use_weapon(&mut player, &command);
                 self.use_things(&mut player, &command);
             }
             if player.state.position.z < -2.0 * map_api::MAX_COORDINATE {
@@ -797,16 +823,13 @@ impl Server {
     /// Begins what logic lets players do, and ends what takes no longer.
     fn act(&mut self) {
         let set = Arc::clone(self.body.animations());
-        let time = tick_time(self.tick.next_multiple_of(TICKS_PER_SNAPSHOT));
+        let time = self.next_snapshot();
         for (id, name) in self.world.doings() {
             let action = match name {
-                Some(name) => set.action_number(name),
+                Some(name) => action_number(&set, name),
                 None => Some(0),
             };
-            let Some(action) = action else {
-                tracing::debug!(name, "the model of the players has no such action");
-                continue;
-            };
+            let Some(action) = action else { continue };
             let mut players = self.players.iter_mut().flatten();
             if let Some(player) = players.find(|player| player.id == *id) {
                 player.begin(action, time);
@@ -833,6 +856,18 @@ impl Server {
                 player.begin(hands, time);
             }
         }
+    }
+
+    /// Begins one of the actions beside the model of the players.
+    fn begin(&self, player: &mut Player, name: &str) {
+        if let Some(action) = action_number(self.body.animations(), name) {
+            player.begin(action, self.next_snapshot());
+        }
+    }
+
+    /// When it is, in seconds.
+    fn next_snapshot(&self) -> f64 {
+        tick_time(self.tick.next_multiple_of(TICKS_PER_SNAPSHOT))
     }
 
     /// Chooses the animation of every player.
@@ -941,6 +976,7 @@ impl Server {
                     usable: usable[id],
                     carried: carried_by(&carried, id as u8),
                     doings: doings(&acts, id as u8, self.tick),
+                    gun: player.armed.as_ref().map(|armed| armed.own(id as u8)),
                 },
             };
             packets.push((player.address, message));
@@ -972,11 +1008,14 @@ impl Server {
             }
             let own = |id: u8| if usize::from(id) == index { YOU } else { id };
             let held = held.iter().map(|(id, item)| (own(*id), item.clone()));
-            if let Some(items) = player.items.news(self.tick, held.collect()) {
+            let weapon = self.world.weapon(player.id).map(Into::into);
+            let news = player.items.news(self.tick, (held.collect(), weapon));
+            if let Some((items, weapon)) = news {
                 let message = ToClient::Items {
                     session: player.session,
                     tick: self.tick,
                     items,
+                    weapon,
                 };
                 packets.push((player.address, message));
             }
@@ -985,6 +1024,14 @@ impl Server {
             self.send(address, &message);
         }
     }
+}
+
+fn action_number(set: &AnimationSet, name: &str) -> Option<u8> {
+    let number = set.action_number(name);
+    if number.is_none() {
+        tracing::debug!(name, "the model of the players has no such action");
+    }
+    number
 }
 
 /// What players carry, for one of them: their own first, and then as many as fit.
