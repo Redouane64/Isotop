@@ -237,8 +237,24 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     ("isotope_editor::edit::read_map", "copies lines as they are"),
     (
-        "isotope_editor::window::files::read",
-        "copies lines as they are",
+        "isotope_editor::edited::compare",
+        "leaves the map to game_server::create_entities, and textures to their importers",
+    ),
+    (
+        "isotope_editor::events::Watcher::new",
+        "takes a map that was checked, and only looks for its entities",
+    ),
+    (
+        "isotope_editor::renames::changes",
+        "leaves the texts to the readers that the game has for them, and to toml_edit",
+    ),
+    (
+        "isotope_editor::renames::read",
+        "leaves the text to the reader that the game has for it",
+    ),
+    (
+        "isotope_editor::renames::rename",
+        "copies files as they are",
     ),
     (
         "project_texts::Texts::file",
@@ -321,6 +337,10 @@ const NOT_READERS: &[(&str, &str)] = &[
     ("saves::folder::read_up_to", "copies files as they are"),
     (
         "project::history::Workspace::step",
+        "copies files as they are",
+    ),
+    (
+        "project::history::renaming::Workspace::finish_renaming",
         "copies files as they are",
     ),
     (
@@ -460,6 +480,58 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "net_memory::Network::send_from",
         "copies packets as they are",
+    ),
+    (
+        "editor_api::map_scripts::map_scripts",
+        "compares the types in a map that map_text::parse accepted",
+    ),
+    (
+        "isotope_editor::alter::change_things",
+        "leaves the map to map_text::parse, and its changes to shape_tools::change, shape_tools::alter and map_text::with_value",
+    ),
+    (
+        "isotope_editor::scripts::list_scripts",
+        "leaves the map to content::parse, and the scripts to game_scripts::register",
+    ),
+    (
+        "isotope_editor::things::Opened::new",
+        "leaves the map to content::parse",
+    ),
+    (
+        "isotope_editor::window::entities::bounds_on",
+        "takes a checked map, and only looks for a line",
+    ),
+    (
+        "isotope_editor::window::light::with",
+        "leaves the line to map_text::with_option, and takes a checked map",
+    ),
+    (
+        "isotope_editor::window::properties::Properties::drafts",
+        "leaves the lines to map_text::with_value and map_text::with_side",
+    ),
+    (
+        "isotope_editor::window::sheet::changed",
+        "leaves the line to map_text::with_value and map_text::with_side",
+    ),
+    (
+        "project::history::Workspace::read_file",
+        "copies files as they are",
+    ),
+    (
+        "project_texts::of_package",
+        "shows a text that the project has read",
+    ),
+    (
+        "shape_tools::change::things",
+        "leaves the lines to shape_tools::ShapeLine",
+    ),
+    (
+        "shape_tools::pull::Pull::draw",
+        "draws lines around a checked map, and changes nothing",
+    ),
+    (
+        "shape_tools::hold::owners",
+        "takes a checked map, and only looks for lines",
     ),
     (
         "project::open_from",

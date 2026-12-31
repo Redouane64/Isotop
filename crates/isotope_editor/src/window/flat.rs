@@ -251,6 +251,18 @@ impl Place {
         max.cmpge(low).all() && min.cmple(high).all()
     }
 
+    /// Moves to a box. Its size on the screen only changes if it fills more than all of
+    /// the view, or so little that nobody finds it.
+    pub fn look_at(&mut self, min: Vec2, max: Vec2) {
+        let part = ((max - min) * self.scale / self.size).max_element();
+        if !(0.1..=0.9).contains(&part) {
+            // With some of what is around it.
+            let room = (max - min).max(Vec2::splat(1.0));
+            *self = Self::around(min - room, max + room, self.size);
+        }
+        self.middle = (min + max) / 2.0;
+    }
+
     /// The part of a line that is in view.
     pub fn cut(self, [a, b]: Line) -> Option<Line> {
         let (low, high) = self.bounds();
@@ -310,6 +322,24 @@ mod tests {
         // From the front, a wedge that rises to +X is a triangle.
         let views = drawings("wedge min 0 0 0 max 4 2 1 texture a rises +x");
         assert_eq!(views.map(|view| view.shapes[0].lines.len()), [4, 3, 4]);
+    }
+
+    #[test]
+    fn looking_at_something_shows_it_in_the_middle_and_large_enough() {
+        let size = Vec2::new(500.0, 300.0);
+        let start = Place::around(Vec2::splat(-50.0), Vec2::splat(50.0), size);
+        let looking = |min: Vec2, max: Vec2| {
+            let mut place = start;
+            place.look_at(min, max);
+            assert_eq!(place.middle, (min + max) / 2.0);
+            let part = ((max - min) * place.scale / size).max_element();
+            assert!((0.05..=0.95).contains(&part), "{part}");
+            place.scale == start.scale
+        };
+        let corner = Vec2::new(40.0, -30.0);
+        assert!(looking(corner, corner + 30.0));
+        assert!(!looking(corner, corner + 0.3));
+        assert!(!looking(corner, corner + 900.0));
     }
 
     #[test]

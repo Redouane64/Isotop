@@ -183,6 +183,7 @@ impl Scripted {
             Err(error) => match error.problem {
                 Problem::TimeLimit | Problem::MemoryLimit => {
                     self.rest(running, &error, world.steps());
+                    world.add_failure(call.entity, error.to_string());
                     call.tries += 1;
                     // The next step has a `tick` of its own.
                     if call.tries < MAX_TRIES && call.function != TICK {

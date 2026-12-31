@@ -5,7 +5,7 @@
 
 use crate::{NOTICE, seconds_to_steps, steps};
 use physics_api::Motion;
-use world::{EntityId, EntityType, Error, Vec3, World};
+use world::{EntityId, EntityType, Error, Meaning, Vec3, World};
 
 pub fn train() -> EntityType {
     EntityType::new(
@@ -13,8 +13,11 @@ pub fn train() -> EntityType {
         "Carries players from stop to stop. Activating it starts it, or lets it stay at the \
          next stop",
     )
+    .with_icon("train")
     .property("first", None, "The stop it goes to first")
-    .property("speed", 3.0, "Metres per second")
+    .property("speed", 3.0, "How fast it goes")
+    .unit("m/s", 0.5)
+    .range(0.0, 36.0)
     .property("runs", false, "Starts by itself")
     .state("begun", false, "Its logic has run before")
     .state("going", false, "It is to go on after the next stop")
@@ -27,11 +30,14 @@ pub fn train() -> EntityType {
 
 pub fn stop() -> EntityType {
     EntityType::new("stop", "A place where trains stop")
+        .with_icon("flag")
         .property(
             "move",
             Vec3::ZERO,
             "How far from where the map puts the train",
         )
+        .unit("m", 0.25)
+        .means(Meaning::Way)
         .property(
             "next",
             None,
@@ -42,6 +48,7 @@ pub fn stop() -> EntityType {
             0.0,
             "Seconds until the train goes on. If negative, it stays until it is activated",
         )
+        .unit("s", 0.5)
         .links("target", "What arriving here activates")
 }
 

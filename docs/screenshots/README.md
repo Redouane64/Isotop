@@ -196,7 +196,7 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ## Interface
 
-**`editor.png`**: the window of the editor with the tool **Box** and what it offers, and the 2D views.
+**`editor.png`**: the window of the editor with a lift that is selected, the arrows that move it, its properties, and the 2D views.
 
 ![](editor.png)
 
@@ -208,9 +208,17 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](editor-marks.png)
 
-**`editor-light.png`**: a spotlight that is selected, its values, and where it shines. The square turns it.
+**`editor-light.png`**: a spotlight that is selected, its values, and where it shines.
 
 ![](editor-light.png)
+
+**`editor-turn.png`**: the rings that turn a crate, and the steps for the angle above.
+
+![](editor-turn.png)
+
+**`editor-script.png`**: the script that defines a rack, opened with **Open script**.
+
+![](editor-script.png)
 
 **`editor-cut.png`**: the tool **Cut**, about to cut a corner off at an angle.
 ![](editor-cut.png)

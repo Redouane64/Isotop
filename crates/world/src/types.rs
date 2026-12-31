@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::{EntityId, Error, Value, World, parse_vector};
+use crate::{Allows, Choice, EntityId, Error, Meaning, Value, World, parse_vector};
 use serde::Serialize;
 use std::sync::Arc;
 
@@ -15,6 +15,8 @@ pub struct Property {
     pub default: Value,
     #[serde(skip_serializing_if = "Role::is_setting")]
     pub role: Role,
+    #[serde(skip_serializing_if = "Allows::is_anything")]
+    pub allows: Allows,
 }
 
 impl Property {
@@ -34,7 +36,10 @@ impl Property {
                 _ => return Err(bad_text()),
             },
             Value::Number(_) => Value::Number(text.trim().parse().map_err(|_| bad_text())?),
-            Value::Text(_) => text.into(),
+            Value::Text(_) => {
+                self.allows.check(&self.name, text)?;
+                text.into()
+            }
             Value::Vector(_) => Value::Vector(parse_vector(text).ok_or_else(bad_text)?),
             Value::Entity(_) if text.is_empty() => Value::Entity(None),
             Value::Entity(_) => {
@@ -82,6 +87,10 @@ pub struct EntityType {
     needs_shapes: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     activatable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    icon: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    script: Option<String>,
     #[serde(skip)]
     pub(crate) logic: Option<Logic>,
 }
@@ -94,6 +103,8 @@ impl EntityType {
             properties: Vec::new(),
             needs_shapes: false,
             activatable: false,
+            icon: None,
+            script: None,
             logic: None,
         }
     }
@@ -134,7 +145,81 @@ impl EntityType {
             description,
             default,
             role,
+            allows: Allows::default(),
         });
+        self
+    }
+
+    /// Changes what the property allows that was added last.
+    pub fn allow(mut self, change: impl FnOnce(&mut Allows)) -> Self {
+        if let Some(last) = self.properties.last_mut() {
+            change(&mut last.allows);
+        }
+        self
+    }
+
+    /// The only texts that the last property can have, each with what it means.
+    pub fn choices(self, choices: &[(&str, &str)]) -> Self {
+        self.allow(|allows| {
+            let choices = choices.iter().map(|(name, description)| Choice {
+                name: name.to_string(),
+                description: description.to_string(),
+            });
+            allows.choices = choices.collect();
+        })
+    }
+
+    /// The smallest and the largest number that makes sense for the last property, or for
+    /// each part of a vector.
+    pub fn range(self, min: impl Into<Option<f64>>, max: impl Into<Option<f64>>) -> Self {
+        self.allow(|allows| (allows.min, allows.max) = (min.into(), max.into()))
+    }
+
+    /// The unit of the last property, and by how much it usually changes.
+    pub fn unit(self, unit: &str, step: f64) -> Self {
+        self.allow(|allows| (allows.unit, allows.step) = (Some(unit.into()), Some(step)))
+    }
+
+    /// What the last property stands for.
+    pub fn means(self, meaning: Meaning) -> Self {
+        self.allow(|allows| allows.meaning = Some(meaning))
+    }
+
+    /// Changes what the property with this name allows, unless its default would not fit
+    /// or a map can't set it. The error says why.
+    pub fn allow_for(
+        &mut self,
+        name: &str,
+        change: impl FnOnce(&mut Allows),
+    ) -> Result<(), String> {
+        let mut properties = self.properties.iter_mut();
+        let property = (properties.find(|p| p.name == name))
+            .ok_or_else(|| format!("there is no property `{name}` yet"))?;
+        match property.role {
+            Role::Setting => {}
+            Role::Links => return Err(format!("`{name}` has names of entities")),
+            Role::State => return Err(format!("maps can't set `{name}`")),
+        }
+        let mut allows = property.allows.clone();
+        change(&mut allows);
+        if let Some(problem) = allows.problem(&property.default) {
+            return Err(format!("`{name}` can't be so: {problem}"));
+        }
+        property.allows = allows;
+        Ok(())
+    }
+
+    /// The name of the icon that editors show for it. One that they don't know changes
+    /// nothing.
+    pub fn with_icon(mut self, icon: impl Into<String>) -> Self {
+        self.icon = Some(icon.into());
+        self
+    }
+
+    /// The file of the script that defines it, from the folder of the project. That of a
+    /// package is inside of the file of the package.
+    pub fn with_script(mut self, file: impl Into<String>) -> Self {
+        self.script = Some(file.into());
         self
     }
 
@@ -180,6 +265,15 @@ impl EntityType {
         self.activatable
     }
 
+    pub fn icon(&self) -> Option<&str> {
+        self.icon.as_deref()
+    }
+
+    /// None if a module of the program defines it.
+    pub fn script(&self) -> Option<&str> {
+        self.script.as_deref()
+    }
+
     pub(crate) fn index_of(&self, property: &str) -> Result<usize, Error> {
         self.properties
             .iter()
@@ -194,7 +288,8 @@ impl EntityType {
         if self.name.is_empty() {
             return Some("it has no name".into());
         }
-        for (i, Property { name, default, .. }) in self.properties.iter().enumerate() {
+        for (i, property) in self.properties.iter().enumerate() {
+            let Property { name, default, .. } = property;
             if name.is_empty() {
                 return Some("a property has no name".into());
             }
@@ -206,6 +301,9 @@ impl EntityType {
             }
             if !default.is_finite() {
                 return Some(format!("the default of {name:?} is not finite"));
+            }
+            if let Some(problem) = property.allows.problem(default) {
+                return Some(format!("the property {name:?} can't be so: {problem}"));
             }
         }
         None

@@ -12,7 +12,7 @@ use glam::{Vec2, Vec3, Vec4};
 use map_api::*;
 use std::f32::consts::{PI, TAU};
 
-const DEFAULT_SIDES: usize = 12;
+pub const DEFAULT_SIDES: usize = 12;
 pub const MAX_SIDES: usize = MAX_FACES - 2;
 /// A curve looks round, unless the map says otherwise, if no side turns further.
 const SMOOTH_TURN: f32 = TAU / 8.0 + 1e-4;

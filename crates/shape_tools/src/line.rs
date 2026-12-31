@@ -11,7 +11,7 @@ use std::ops::Range;
 type Point = (Name, [Range<usize>; 3], DVec3);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Name {
+pub enum Name {
     Min,
     Max,
     At,
@@ -20,9 +20,25 @@ enum Name {
 }
 
 /// What has one word after it, and matters to a tool.
-const VALUES: [&str; 14] = [
-    "turn", "pitch", "roll", "along", "sides", "top", "from", "to", "rises", "drops", "tile",
-    "tile-v", "wrap", "facing",
+const VALUES: [&str; 18] = [
+    "turn",
+    "pitch",
+    "roll",
+    "along",
+    "sides",
+    "top",
+    "from",
+    "to",
+    "rises",
+    "drops",
+    "tile",
+    "tile-v",
+    "wrap",
+    "facing",
+    "radius",
+    "cone",
+    "thickness",
+    "scale",
 ];
 
 pub struct ShapeLine<'a> {
@@ -240,6 +256,11 @@ impl<'a> ShapeLine<'a> {
         let mut points = self.points.iter().rev();
         let (_, _, point) = points.find(|(other, ..)| *other == name)?;
         Some(*point)
+    }
+
+    /// Where a light, a player start or the origin of a model is.
+    pub fn at(&self) -> Option<DVec3> {
+        self.point(Name::At)
     }
 
     /// Where a spotlight is, and the place that it points to.
@@ -559,18 +580,43 @@ impl<'a> ShapeLine<'a> {
         self.replaced(edits)
     }
 
-    fn with_points(&self, new: impl Fn(Name, DVec3) -> DVec3) -> Vec<Edit> {
-        let mut edits = Vec::new();
-        for (name, places, old) in &self.points {
-            let new = new(*name, *old);
-            for (axis, place) in places.iter().enumerate() {
-                // As the map format reads it.
-                if new[axis] as f32 != old[axis] as f32 {
-                    edits.push((place.clone(), number(new[axis])));
-                }
-            }
-        }
-        edits
+    pub fn with_points(&self, new: impl Fn(Name, DVec3) -> DVec3) -> Vec<Edit> {
+        let points = self.points.iter();
+        let edits =
+            points.flat_map(|(name, places, old)| other_numbers(places, *old, new(*name, *old)));
+        edits.collect()
+    }
+
+    /// The largest of all numbers of its points, without signs.
+    pub fn reach(&self) -> f64 {
+        let points = self.points.iter().map(|(_, _, p)| p.abs().max_element());
+        points.fold(0.0, f64::max)
+    }
+
+    /// The three numbers that a property of an entity is, by its number.
+    pub fn vector(&self, property: usize) -> Option<DVec3> {
+        let (_, _, point) = vector(self.text, self.properties.get(property)?.clone())?;
+        Some(point)
+    }
+
+    /// Gives it other ones.
+    pub fn with_vector(&self, property: usize, new: DVec3) -> Vec<Edit> {
+        let place = self.properties.get(property);
+        let old = place.and_then(|place| vector(self.text, place.clone()));
+        old.map_or(Vec::new(), |(_, places, old)| {
+            other_numbers(&places, old, new)
+        })
+    }
+
+    /// Gives a property of an entity, by its number, another value.
+    pub fn with_value(&self, property: usize, value: &str) -> Option<Edit> {
+        Some((self.properties.get(property)?.clone(), quoted(value)))
+    }
+
+    /// Adds a property that the entity does not have yet.
+    pub fn with_new(&self, property: &str, value: &str) -> Edit {
+        let text = format!("  {property} {}", quoted(value));
+        (self.end..self.end, text)
     }
 
     /// The whole line with other text in places that don't overlap.
@@ -592,6 +638,15 @@ pub fn box_line(min: Vec3, max: Vec3, texture: &str) -> String {
     let point = |p: Vec3| tidy(p).to_array().map(number).join(" ");
     let (min, max) = (point(min), point(max));
     format!("box min {min}  max {max}  texture {texture}")
+}
+
+fn other_numbers(places: &[Range<usize>; 3], old: DVec3, new: DVec3) -> Vec<Edit> {
+    // As the map format reads them.
+    let is_other = |axis: &usize| new[*axis] as f32 != old[*axis] as f32;
+    let others = (0..3).filter(is_other);
+    others
+        .map(|axis| (places[axis].clone(), number(new[axis])))
+        .collect()
 }
 
 /// What was meant, such as 0.1 for 0.100000001.
@@ -620,7 +675,7 @@ pub fn without_comment(line: &str) -> &str {
 }
 
 /// Quotes go only around what needs them.
-fn quoted(value: &str) -> String {
+pub fn quoted(value: &str) -> String {
     let is_special = |c: char| c.is_whitespace() || c == '"' || c == '#';
     if !value.is_empty() && !value.contains(is_special) {
         return value.into();

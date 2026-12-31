@@ -121,6 +121,22 @@ pub fn find_uses(project: Project) -> Result<Uses, Error> {
     Ok(uses)
 }
 
+/// Materials whose texture is missing. `list-assets` finds them by itself.
+pub fn without_texture(project: &Project, uses: &Uses) -> Vec<project::Error> {
+    let own = OWN_TEXTURES.map(|name| format!("textures/{name}.png"));
+    let uses = uses.uses.iter();
+    let named = uses.filter(|found| found.file.starts_with("materials/"));
+    let missing =
+        named.filter(|found| !own.contains(&found.name) && !has_file(project, &found.name));
+    let mistake = |found: &project::Use| project::Error {
+        file: found.file.clone(),
+        line: found.line,
+        message: format!("there is no {}", found.name),
+        fix: Some(format!("add {}, or write another name", found.name)),
+    };
+    missing.map(mistake).collect()
+}
+
 fn names_of(controls: &Controls) -> impl Iterator<Item = String> {
     controls.actions().map(|(name, _)| name.to_string())
 }

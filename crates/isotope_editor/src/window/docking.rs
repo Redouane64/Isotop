@@ -104,6 +104,14 @@ impl Docking {
         }
     }
 
+    /// Opens a panel and brings its tab to the front.
+    pub fn open(&mut self, pane: Pane) {
+        if let Some(id) = self.tree.tiles.find_pane(&pane) {
+            self.tree.set_visible(id, true);
+            self.tree.make_active(|tile, _| tile == id);
+        }
+    }
+
     pub fn reset(&mut self) {
         self.tree = tree(&default_layout(), &self.panels);
     }
@@ -284,8 +292,8 @@ fn default_layout() -> WindowLayout {
         },
     };
     let lists = WindowPart::Column(vec![
-        tabs(0.2, "Maps"),
-        tabs(0.3, "Entities"),
+        tabs(0.15, "Maps"),
+        tabs(0.35, "Entities"),
         tabs(0.5, "Properties"),
     ]);
     let sized = |size, part| SizedPart { size, part };

@@ -1,245 +1,61 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Selects shapes, water and ladders, moves them, resizes, copies, turns, hollows and
-//! deletes them. What has only a mark, such as a light, can be moved, copied and deleted,
-//! and so can several things at once.
+//! Selects anything in a map, alone or together, and moves, turns, scales, copies and
+//! deletes it, with the gizmo or by dragging the thing itself.
 
 use crate::aim::{Surface, Target, box_edges, brushes, edges, targets};
-use crate::group::{bounds, copies};
+use crate::change::{Axes, Change, changed};
+use crate::hold::{ANGLES, Held, Settings, Things, amount, owners, place};
 use crate::light::Turning;
-use crate::line::{ShapeLine, without_comment};
-use crate::owner::{Owner, given, owners};
-use crate::split::hollowed;
-use crate::volume::{is_volume, ladder, water};
-use crate::{COLOR, GROUP, Shared, edit, edits, numbers, size};
-use editor_api::egui::{Button, DragValue, ScrollArea, TextEdit, Ui};
-use editor_api::{Action, At, Icon, Line, Mouse, Open, Request, Tool, marks};
+use crate::line::ShapeLine;
+use crate::pull::{Pull, Pulling};
+use crate::select_options::{
+    choose_angle, choose_owner, hollow, icon_button, make_volume, more, save_group, turn,
+};
+use crate::{COLOR, GROUP, Shared, edits, size};
+use editor_api::egui::{Button, Ui};
+use editor_api::{
+    Action, At, Gizmo, GizmoKind, Handle, Icon, Key, Line, Mouse, Open, Part, Request, Tool, marks,
+};
 use glam::Vec3;
-use map_api::Map;
+use map_api::{MAX_COORDINATE, Map};
 use serde_json::json;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
+use std::slice;
 
 pub struct SelectTool {
     shared: Rc<RefCell<Shared>>,
+    settings: Settings,
+    things: RefCell<Option<Rc<Things>>>,
+    /// Someone holds the gizmo, the thing itself or the handle of a spotlight.
+    held: Option<Held>,
     grab: Option<Grab>,
     turning: Option<Turning>,
+    /// Someone holds the handle of a single value.
+    pulling: Option<Pulling>,
+    /// What the lines of the selected things said when the button was pressed.
+    before: Vec<String>,
+    /// What they will say if the mouse lets go of the gizmo, the thing or a single value
+    /// now, or why that is not possible.
+    result: Option<Changed>,
     /// While the mouse drags the number.
     angle: Option<f64>,
     /// What people write to save a group.
     group: String,
-    /// Why the last click or drag did nothing.
-    refusal: Option<&'static str>,
+    /// Why the last click or drag did nothing, and what was selected then. Another tool
+    /// can select something else.
+    refusal: Option<(BTreeSet<usize>, String)>,
+    has_label: bool,
 }
 
-/// A line of a map, in one version of it.
-pub struct Selected {
-    folder: String,
-    map_name: String,
-    revision: String,
-    /// The whole map, in that version.
-    map_text: Rc<str>,
-    line: usize,
-    /// What it says, or will say after the change that was asked for.
-    text: String,
-    /// Someone else changed it since it was selected.
-    is_changed: bool,
-}
+/// The new text of each line that changes, or why it can't.
+type Changed = Result<BTreeMap<usize, String>, String>;
 
-impl Selected {
-    fn new(open: &Open, map_text: Rc<str>, line: usize) -> Self {
-        let text = map_text.lines().nth(line - 1).unwrap_or_default();
-        Self {
-            folder: open.folder.into(),
-            map_name: open.map_name.into(),
-            revision: open.revision.into(),
-            line,
-            text: text.into(),
-            is_changed: false,
-            map_text,
-        }
-    }
-
-    /// Goes on from the newest version, so that later changes elsewhere can't lose it.
-    fn follow(&mut self, open: &Open, map_text: &Rc<str>) {
-        if let Some((line, text)) = self.find(open) {
-            self.is_changed |= text != self.text;
-            (self.line, self.text) = (line, text.into());
-            self.revision = open.revision.into();
-            self.map_text = map_text.clone();
-        }
-    }
-
-    /// Finds it in the newest version, with its number and text. None if it is gone.
-    pub fn find<'a>(&self, open: &Open<'a>) -> Option<(usize, &'a str)> {
-        if (open.folder, open.map_name) != (&self.folder, &self.map_name) {
-            return None;
-        }
-        let mut lines = open.text.lines().enumerate().map(|(i, text)| (i + 1, text));
-        if open.revision == self.revision {
-            return lines.nth(self.line - 1);
-        }
-        let old = self.map_text.lines();
-        let is_in_place = lines.clone().count() == old.clone().count();
-        let is_other = |((i, new), old): ((usize, &str), &str)| i != self.line && new != old;
-        // Then another one that says the same is not it.
-        let is_alone = is_in_place && !lines.clone().zip(old).any(is_other);
-        let same = lines.clone();
-        let same =
-            same.filter(|(line, text)| *text == self.text && (!is_alone || *line == self.line));
-        let moved = same.min_by_key(|(line, _)| line.abs_diff(self.line));
-        // Or someone changed it in its place, such as with undo.
-        let found = match moved {
-            None if is_in_place => lines
-                .nth(self.line - 1)
-                .filter(|(_, text)| !self.was_elsewhere(text))?,
-            moved => moved?,
-        };
-        let (map, line) = (open.map?, Some(found.0));
-        let is_there = brushes(map).any(|brush| brush.line == line)
-            || map.volumes.iter().any(|volume| volume.line == line)
-            || marks(map).iter().any(|mark| mark.line == line);
-        is_there.then_some(found)
-    }
-
-    /// Whether another line said this. It can now be where this one was.
-    fn was_elsewhere(&self, text: &str) -> bool {
-        let mut old = self.map_text.lines();
-        old.clone().nth(self.line - 1) != Some(text) && old.any(|line| line == text)
-    }
-
-    /// The same, unless someone else changed the shape since it was selected.
-    pub fn held<'a>(&self, open: &Open<'a>) -> Option<(usize, ShapeLine<'a>)> {
-        let found = self.find(open).filter(|_| !self.is_changed);
-        let (line, text) = found.filter(|(_, text)| *text == self.text)?;
-        Some((line, ShapeLine::new(text)?))
-    }
-}
-
-impl Shared {
-    /// What was selected last.
-    pub fn found<'a>(&self, open: &Open<'a>) -> Option<(usize, &'a str)> {
-        self.selected.iter().rev().find_map(|s| s.find(open))
-    }
-
-    /// The same, unless someone else changed it since.
-    pub fn held<'a>(&self, open: &Open<'a>) -> Option<(usize, ShapeLine<'a>)> {
-        self.selected.last()?.held(open)
-    }
-
-    /// Runs for every frame, and does something once for each version of the map.
-    fn follow(&mut self, open: &Open) {
-        if self.selected.iter().any(|s| s.revision != open.revision) {
-            let text: Rc<str> = open.text.into();
-            self.selected.iter_mut().for_each(|s| s.follow(open, &text));
-        }
-    }
-
-    /// Everything that is selected, with its line in the newest version.
-    fn all_found<'a>(&self, open: &Open<'a>) -> BTreeMap<usize, &'a str> {
-        self.selected.iter().filter_map(|s| s.find(open)).collect()
-    }
-
-    /// The same. None if someone else changed some of it since, because the rest
-    /// would no longer fit.
-    fn all_held<'a>(&self, open: &Open<'a>) -> Option<BTreeMap<usize, ShapeLine<'a>>> {
-        self.selected.iter().map(|s| s.held(open)).collect()
-    }
-
-    pub fn select(&mut self, lines: impl IntoIterator<Item = usize>, open: &Open) {
-        let text: Rc<str> = open.text.into();
-        let lines = lines.into_iter();
-        let selected = lines.map(|line| Selected::new(open, text.clone(), line));
-        self.selected = selected.collect();
-        self.side = None;
-    }
-
-    /// Selects one more line, or no longer selects it.
-    fn toggle(&mut self, line: usize, open: &Open) {
-        let mut lines = self.all_found(open);
-        let was_selected = lines.remove(&line).is_some();
-        let new = (!was_selected).then_some(line);
-        self.select(lines.into_keys().chain(new), open);
-    }
-
-    /// Adds everything with the same texture as the one that was selected last.
-    pub fn add_same_texture(&mut self, open: &Open) {
-        let (Some(map), Some((last, text))) = (open.map, self.found(open)) else {
-            return;
-        };
-        let texture = |text| ShapeLine::new(text)?.texture();
-        let wanted = texture(text);
-        let all: Vec<&str> = open.text.lines().collect();
-        let mut lines: BTreeSet<usize> = brushes(map).filter_map(|brush| brush.line).collect();
-        lines.extend(map.volumes.iter().filter_map(|volume| volume.line));
-        lines.retain(|line| texture(all[line - 1]) == wanted);
-        lines.extend(self.all_found(open).into_keys());
-        lines.remove(&last);
-        self.select(lines.into_iter().chain([last]), open);
-    }
-
-    /// Selects the first of the lines that a click is on, or the one after that which
-    /// was selected already.
-    pub fn select_next(&mut self, lines: impl Iterator<Item = usize>, open: &Open) {
-        let lines: Vec<usize> = lines.collect();
-        let old = self.found(open).map(|(line, _)| line);
-        let old = lines.iter().position(|line| Some(*line) == old);
-        let next = old.map_or(0, |i| (i + 1) % lines.len());
-        self.select(lines.get(next).copied(), open);
-    }
-
-    /// Puts other lines in the place of a shape, and selects the first of them.
-    pub fn replace(&mut self, open: &Open, line: usize, new: &[String]) -> Request {
-        self.select([line], open);
-        self.selected[0].text.clone_from(&new[0]);
-        edit(open, json!({ "line": line, "remove": 1, "insert": new }))
-    }
-
-    /// Changes each line that is selected, and keeps them selected.
-    fn replace_all(&mut self, open: &Open, new: BTreeMap<usize, String>) -> Request {
-        self.select(new.keys().copied(), open);
-        let mut changes = Vec::new();
-        for (selected, (line, text)) in self.selected.iter_mut().zip(new) {
-            changes.push(json!({ "line": line, "remove": 1, "insert": [text] }));
-            selected.text = text;
-        }
-        edits(open, changes)
-    }
-
-    /// Gives shapes to an entity or back to the world, and selects them.
-    fn give(&mut self, open: &Open, shapes: &Shapes, to: &Owner) -> Option<Request> {
-        let (new, changes) = given(open, shapes, to)?;
-        self.select(shapes.keys().copied(), open);
-        for (selected, text) in self.selected.iter_mut().zip(new) {
-            selected.text = text;
-        }
-        Some(edits(open, changes))
-    }
-
-    /// Puts a copy beside everything that is selected, and selects that instead.
-    fn copy(&mut self, open: &Open) -> Option<Request> {
-        let map = open.map?;
-        let lines: Vec<usize> = self.all_found(open).into_keys().collect();
-        let (min, max) = bounds(map, &lines.iter().copied().collect())?;
-        // Without what the computer can't write exactly, such as 0.1.
-        let steps = ((max.x - min.x) / self.grid - 0.001).ceil().max(1.0);
-        let by = Vec3::X * steps * self.grid;
-        let new = copies(&lines, (map, open.text), by, map, open.entity_types);
-        let new = new.iter().map(|line| without_comment(line).trim_end());
-        let new: Vec<String> = new.map(String::from).collect();
-        let change = json!({ "line": lines.last()? + 1, "insert": new });
-        self.select(lines, open);
-        for (selected, text) in self.selected.iter_mut().zip(new) {
-            selected.text = text;
-        }
-        Some(edit(open, change))
-    }
-}
-
-/// The text of shapes by their lines.
-type Shapes<'a> = BTreeMap<usize, &'a str>;
+const CHANGED: &str = "Someone else changed this meanwhile. Drag it again.";
+const NOTHING: &str = "Nothing is there that can be selected. Click a shape or a mark.";
 
 /// How far the box around a mark without a size goes, in metres.
 const AROUND: f32 = 0.2;
@@ -271,6 +87,9 @@ struct Grab {
     /// Which sides of its box the mouse holds on each axis: -1 for the lower one, 1
     /// for the upper one. If it is 0 on all, the whole shape moves.
     sides: Vec3,
+    bounds: Option<(Vec3, Vec3)>,
+    /// Shift turns the steps off.
+    has_steps: bool,
     /// How far the mouse has to go before this is no click any more.
     reach: f32,
     is_drag: bool,
@@ -278,8 +97,8 @@ struct Grab {
     again: bool,
 }
 
-/// What dragging makes of a shape.
-enum Change {
+/// What dragging a thing itself makes of it.
+enum Grabbed {
     Move(Vec3),
     Resize(Vec3, Vec3),
 }
@@ -308,29 +127,31 @@ impl Grab {
             from,
             to: from,
             sides,
+            bounds,
+            has_steps: true,
             reach,
             is_drag: false,
             again,
         })
     }
 
-    fn way(&self, shared: &Shared) -> Vec3 {
-        shared.snap(self.to - self.from)
-    }
-
-    fn change(&self, shape: &ShapeLine, shared: &Shared) -> Change {
+    fn result(&self, shared: &Shared) -> Grabbed {
+        let snap = |p: Vec3| match self.has_steps {
+            true => shared.snap(p),
+            false => p.clamp(Vec3::splat(-MAX_COORDINATE), Vec3::splat(MAX_COORDINATE)),
+        };
         let way = self.to - self.from;
-        let bounds = shape.bounds().filter(|_| self.sides != Vec3::ZERO);
+        let bounds = self.bounds.filter(|_| self.sides != Vec3::ZERO);
         let Some((mut min, mut max)) = bounds else {
-            return Change::Move(self.way(shared));
+            return Grabbed::Move(snap(way));
         };
         // It never gets thinner than that, or turned inside out.
         let thin = (max - min).min(Vec3::splat(shared.grid));
-        let low = shared.snap(min + way).min(max - thin);
-        let high = shared.snap(max + way).max(min + thin);
+        let low = snap(min + way).min(max - thin);
+        let high = snap(max + way).max(min + thin);
         min = Vec3::select(self.sides.cmplt(Vec3::ZERO), low, min);
         max = Vec3::select(self.sides.cmpgt(Vec3::ZERO), high, max);
-        Change::Resize(min, max)
+        Grabbed::Resize(min, max)
     }
 }
 
@@ -338,40 +159,275 @@ impl SelectTool {
     pub fn new(shared: Rc<RefCell<Shared>>) -> Self {
         Self {
             shared,
+            settings: Settings::default(),
+            things: RefCell::default(),
+            held: None,
             grab: None,
             turning: None,
+            pulling: None,
+            before: Vec::new(),
+            result: None,
             angle: None,
             group: String::new(),
             refusal: None,
+            has_label: true,
         }
     }
 
-    fn finish(&mut self, open: &Open, grab: &Grab) -> Option<Request> {
-        // The newest version, also if someone else changed the map meanwhile.
-        let mut shared = self.shared.borrow_mut();
-        if shared.selected.len() > 1 {
-            let by = grab.way(&shared);
-            let held = shared.all_held(open).filter(|_| by != Vec3::ZERO)?;
-            let new = held.iter().map(|(i, s)| (*i, s.moved_with_others(by)));
-            return Some(shared.replace_all(open, new.collect()));
+    /// What is selected. None if that is nothing.
+    fn things(&self, open: &Open) -> Option<Rc<Things>> {
+        let lines: BTreeSet<usize> = self.shared.borrow().all_found(open).into_keys().collect();
+        let mut things = self.things.borrow_mut();
+        things.take_if(|things| lines.is_empty() || !things.are(open, &lines, self.settings));
+        if things.is_none() && !lines.is_empty() {
+            *things = Things::new(open, lines, self.settings).map(Rc::new);
         }
-        let (line, new) = changed(&shared, open, grab)?;
-        if let Some(bounds) = ShapeLine::new(&new)?.bounds() {
+        things.clone()
+    }
+
+    /// Lets go of everything without changing it. Returns whether someone held something.
+    fn let_go(&mut self) -> bool {
+        self.result = None;
+        let held = self.held.take().is_some();
+        let grab = self.grab.take().is_some();
+        let pulling = self.pulling.take().is_some();
+        self.turning.take().is_some() || held || grab || pulling
+    }
+
+    /// The handles for single values that can be seen now. Only the one that someone drags.
+    fn pulls<'a>(&'a self, things: &'a Things) -> &'a [Pull] {
+        if let Some(new) = self
+            .pulling
+            .as_ref()
+            .and_then(|pulling| pulling.new.as_ref())
+        {
+            return slice::from_ref(new);
+        }
+        let is_turning = self.turning.as_ref().is_some_and(|turning| turning.is_drag);
+        match self.result.is_some() || is_turning {
+            true => &[],
+            false => &things.pulls,
+        }
+    }
+
+    fn refuse(&mut self, open: &Open, why: impl Into<String>) {
+        let lines = self.shared.borrow().all_found(open).into_keys().collect();
+        self.refusal = Some((lines, why.into()));
+    }
+
+    /// What the lines of all that is selected say now.
+    fn texts(&self, open: &Open) -> Vec<String> {
+        let things = self.things(open);
+        let lines = open.text.lines().enumerate();
+        let lines =
+            lines.filter(|(i, _)| things.as_ref().is_some_and(|t| t.all.contains(&(i + 1))));
+        lines.map(|(_, text)| text.into()).collect()
+    }
+
+    /// What letting go would do now. None if nobody drags the gizmo, a thing or a value.
+    fn changed(&self, open: &Open) -> Option<Changed> {
+        let things = self.things(open)?;
+        let at = (open.map?, open.text);
+        let changed =
+            |change, around| changed(&things.lines, at, open.entity_types, change, around);
+        if let Some(held) = self.held.as_ref().filter(|held| held.is_drag) {
+            return Some(changed(held.change.as_ref()?, held.gizmo.at));
+        }
+        let shared = self.shared.borrow();
+        if let Some(pulling) = self.pulling.as_ref().filter(|pulling| pulling.is_drag) {
+            let (line, shape) = shared.held(open)?;
+            let new = pulling.written(&shape)?;
+            let new = (new != shape.text).then_some((line, new));
+            return Some(Ok(new.into_iter().collect()));
+        }
+        match self
+            .grab
+            .as_ref()
+            .filter(|grab| grab.is_drag)?
+            .result(&shared)
+        {
+            Grabbed::Move(by) => Some(changed(&Change::Move(by), Vec3::ZERO)),
+            Grabbed::Resize(min, max) => {
+                let (line, shape) = shared.held(open)?;
+                let new = shape.resized(min, max);
+                let new = (new != shape.text).then_some((line, new));
+                Some(Ok(new.into_iter().collect()))
+            }
+        }
+    }
+
+    /// Runs when someone lets go after a drag.
+    fn finish(&mut self, open: &Open) -> Option<Request> {
+        // The newest version, also if someone else changed the map meanwhile.
+        let result = self.changed(open);
+        let is_same = self.texts(open) == self.before;
+        self.let_go();
+        if !is_same {
+            self.refuse(open, CHANGED);
+            return None;
+        }
+        let new = match result? {
+            Ok(new) if new.is_empty() => return None,
+            Ok(new) => new,
+            Err(why) => {
+                self.refuse(open, why);
+                return None;
+            }
+        };
+        let mut shared = self.shared.borrow_mut();
+        let only = new.values().next().filter(|_| shared.selected.len() == 1);
+        if let Some(bounds) = only.and_then(|text| ShapeLine::new(text)?.bounds()) {
             shared.last = bounds;
         }
-        Some(shared.replace(open, line, &[new]))
+        Some(shared.write(open, new))
+    }
+
+    fn press(&mut self, mouse: &Mouse, map: &Map, open: &Open) {
+        let hits = targets(map, mouse, open.visible_marks);
+        if hits.is_empty() {
+            self.refusal = Some((BTreeSet::new(), NOTHING.into()));
+        }
+        let things = self.things(open);
+        let mut shared = self.shared.borrow_mut();
+        let mut old = shared.all_found(open);
+        let owners = owners(map);
+        // The line that is selected if this shape is.
+        let selected = |line: usize| {
+            let owner = owners.get(&line).copied();
+            [Some(line), owner]
+                .into_iter()
+                .flatten()
+                .find(|line| old.contains_key(line))
+        };
+        if mouse.has_shift {
+            if let Some(hit) = hits.first() {
+                shared.toggle(selected(hit.line).unwrap_or(hit.line), open);
+            }
+            return;
+        }
+        if old.len() == 1
+            && let Some((&line, text)) = old.first_key_value()
+            && let Some(light) = ShapeLine::new(text)
+        {
+            self.turning = Turning::new(mouse, (line, &light));
+            if self.turning.is_none() {
+                self.pulling = things.and_then(|things| Pulling::new(mouse, &things.pulls));
+            }
+            if self.turning.is_some() || self.pulling.is_some() {
+                self.refusal = None;
+                return shared.select([line], open);
+            }
+        }
+        let found = hits.iter().find_map(|hit| Some((hit, selected(hit.line)?)));
+        let Some((hit, line)) = found else {
+            let hit = hits.first();
+            self.grab = hit.and_then(|hit| Grab::new(mouse, hit, false, None));
+            return shared.select(hit.map(|hit| hit.line), open);
+        };
+        let text = old.remove(&line).filter(|_| old.is_empty());
+        let bounds = text.and_then(|text| ShapeLine::new(text)?.bounds());
+        self.grab = Grab::new(mouse, hit, true, bounds);
+        shared.select(old.into_keys().chain([line]), open);
+    }
+
+    /// After a press without a drag.
+    fn click(&mut self, mouse: &Mouse, map: &Map, open: &Open) {
+        let is_pulling = self.pulling.take().is_some();
+        let is_handle = self.turning.take().is_some() || is_pulling;
+        let grab = self.grab.take();
+        if !is_handle && !grab.is_some_and(|grab| grab.again) {
+            return;
+        }
+        let mut shared = self.shared.borrow_mut();
+        if shared.selected.len() > 1 {
+            let one = shared.found(open).map(|(line, _)| line);
+            return shared.select(one, open);
+        }
+        // After a shape comes its whole entity, and then what is behind it.
+        let owners = owners(map);
+        let mut lines = Vec::new();
+        for hit in targets(map, mouse, open.visible_marks) {
+            let both = [Some(hit.line), owners.get(&hit.line).copied()];
+            for line in both.into_iter().flatten() {
+                if !lines.contains(&line) {
+                    lines.push(line);
+                }
+            }
+        }
+        // Beside everything, a square is all that was clicked.
+        if !is_pulling || !lines.is_empty() {
+            shared.select_next(lines.into_iter(), open);
+        }
+    }
+
+    /// The buttons that choose what the gizmo does.
+    fn choose_handles(&mut self, ui: &mut Ui, things: Option<&Things>) {
+        for (kind, icon, name, hint) in KINDS {
+            if icon_button(ui, icon, name, hint, self.settings.kind == kind).clicked() {
+                self.settings.kind = kind;
+            }
+        }
+        let hint = "Shows beside the selected thing what and how large it is";
+        if icon_button(ui, Icon::Eye, "Label", hint, self.has_label).clicked() {
+            self.has_label = !self.has_label;
+        }
+        if things.is_some_and(|things| things.has_own_axes) {
+            let is_scale = self.settings.kind == Some(GizmoKind::Scale);
+            let is_own = is_scale || self.settings.axes == Axes::Own;
+            let button = Button::selectable(is_own, "Own axes");
+            let hint = "Moves and turns it along the axes of the shape itself, not those of the \
+                        map (key X)";
+            let button = ui.add_enabled(!is_scale, button).on_hover_text(hint);
+            let why = "A shape always gets larger or smaller along its own axes";
+            if button.on_disabled_hover_text(why).clicked() {
+                self.switch_axes();
+            }
+        }
+        if self.settings.kind == Some(GizmoKind::Rotate) {
+            for angle in ANGLES {
+                let button =
+                    ui.selectable_value(&mut self.settings.angle, angle, format!("{angle}°"));
+                button.on_hover_text("Turns by steps of this angle. Shift turns freely.");
+            }
+        }
+        ui.separator();
+    }
+
+    fn switch_axes(&mut self) {
+        self.settings.axes = match self.settings.axes {
+            Axes::World => Axes::Own,
+            Axes::Own => Axes::World,
+        };
     }
 }
 
-/// The only shape that is selected, and what dragging makes of its line.
-fn changed(shared: &Shared, open: &Open, grab: &Grab) -> Option<(usize, String)> {
-    let (line, shape) = shared.held(open).filter(|_| shared.selected.len() == 1)?;
-    let new = match grab.change(&shape, shared) {
-        Change::Move(by) => shape.moved(by),
-        Change::Resize(min, max) => shape.resized(min, max),
-    };
-    (new != shape.text).then_some((line, new))
-}
+const KINDS: [(Option<GizmoKind>, Icon, &str, &str); 4] = [
+    (
+        None,
+        Icon::Pointer,
+        "No handles",
+        "Hides the arrows, rings and cubes, so that nothing is in front of small things and small \
+         squares. They can still be dragged (key Q)",
+    ),
+    (
+        Some(GizmoKind::Move),
+        Icon::Move,
+        "Move",
+        "Shows arrows that move what is selected, by steps of the grid (key W)",
+    ),
+    (
+        Some(GizmoKind::Rotate),
+        Icon::Rotate,
+        "Rotate",
+        "Shows rings that turn what is selected around its middle (key E)",
+    ),
+    (
+        Some(GizmoKind::Scale),
+        Icon::Scale,
+        "Scale",
+        "Shows cubes that make what is selected larger or smaller (key R)",
+    ),
+];
 
 /// The same for the place that a spotlight points to.
 fn turned(shared: &Shared, open: &Open, turning: &Turning) -> Option<(usize, String)> {
@@ -399,40 +455,87 @@ impl Tool for SelectTool {
     }
 
     fn next_step(&self, open: &Open) -> String {
+        if let Some(Err(why)) = &self.result {
+            return format!("This is not possible: {why}");
+        }
+        let things = self.things(open);
+        if let Some(held) = self.held.as_ref().filter(|held| held.is_drag)
+            && let (Some(change), Some(things)) = (&held.change, &things)
+        {
+            let new = self.result.as_ref().and_then(|result| result.as_ref().ok());
+            let amount = new.map_or_else(String::new, |new| amount(change, things, new));
+            let what = match change {
+                Change::Move(_) => format!("Let go to move it by {amount}."),
+                Change::Rotate { .. } => format!("Let go to turn it by {amount}."),
+                Change::Scale { .. } => format!("{amount}. Let go to resize it."),
+            };
+            return what + " Hold Shift to go without steps. Escape cancels.";
+        }
+        if let Some(new) = self
+            .pulling
+            .as_ref()
+            .and_then(|pulling| pulling.new.as_ref())
+        {
+            let (name, amount) = (new.name(), new.amount());
+            return format!(
+                "Let go to change {name} to {amount}. Hold Shift to go without steps. Escape cancels."
+            );
+        }
         let shared = self.shared.borrow();
-        let found = shared.all_found(open);
-        let one = found.values().next().filter(|_| found.len() == 1);
-        let shape = one.and_then(|text| ShapeLine::new(text));
         if let Some(grab) = self.grab.as_ref().filter(|grab| grab.is_drag) {
-            let change = shape.map(|shape| grab.change(&shape, &shared));
-            return match change.unwrap_or_else(|| Change::Move(grab.way(&shared))) {
-                Change::Resize(min, max) => format!("{}. Let go to resize it.", size((min, max))),
-                Change::Move(by) => {
-                    format!("Let go to move it by {} m.", numbers(by).join(" "))
+            return match grab.result(&shared) {
+                Grabbed::Resize(min, max) => format!("{}. Let go to resize it.", size((min, max))),
+                Grabbed::Move(by) => {
+                    format!("Let go to move it by {} m.", crate::numbers(by).join(" "))
                 }
             };
         }
         if self.turning.as_ref().is_some_and(|turning| turning.is_drag) {
             return "Let go to let it shine there.".into();
         }
-        // Another tool can have selected something since.
-        if let Some(why) = self.refusal.filter(|_| found.is_empty()) {
-            return why.into();
+        let found = shared.all_found(open);
+        if let Some((lines, why)) = &self.refusal
+            && lines.iter().eq(found.keys())
+        {
+            return why.clone();
         }
-        if found.len() > 1 {
-            let count = found.len();
-            return format!(
-                "{count} selected. Drag one to move all, or click one to keep only it."
-            );
-        }
+        let Some(things) = things else {
+            return "Click a shape or a mark to select it. Shift and a click selects several."
+                .into();
+        };
+        let kind = things.gizmo.map(|gizmo| gizmo.kind);
+        let handles = match kind {
+            _ if things.refusal.is_some() => things.refusal.as_deref().unwrap_or_default(),
+            Some(GizmoKind::Rotate) if things.only_quarters => {
+                "Drag a ring to turn it. It only turns by 90 degrees."
+            }
+            Some(GizmoKind::Rotate) => "Drag a ring to turn it.",
+            Some(GizmoKind::Scale) => "Drag a cube to make it larger or smaller.",
+            Some(GizmoKind::Move) => "Drag an arrow to move it along one axis.",
+            None => "",
+        };
+        let one = found.values().next().filter(|_| found.len() == 1);
+        let shape = one.and_then(|text| ShapeLine::new(text));
         let is_spot = shape.as_ref().is_some_and(|shape| shape.spot().is_some());
         let step = match shape.map(|shape| shape.bounds().is_some()) {
+            _ if found.len() > 1 => {
+                let count = found.len();
+                &format!("{count} selected. Drag one to move all, or click one to keep only it.")
+            }
             _ if is_spot => "Drag its mark to move it, or the square where it shines to turn it.",
             Some(true) => "Drag its middle to move it, or an edge or a corner to resize it.",
-            _ if one.is_some() => "Drag it to move it. Another click selects what is behind it.",
-            _ => "Click a shape or a mark to select it. Shift and a click selects several.",
+            _ if things.middle.is_none() => {
+                "It has no place in the map. Properties shows its values."
+            }
+            _ => "Drag it to move it. Another click selects what is behind it.",
         };
-        step.into()
+        let mut names: Vec<&str> = things.pulls.iter().map(Pull::name).collect();
+        names.dedup();
+        let squares = match names.is_empty() {
+            true => String::new(),
+            false => format!(" Drag a small square to change its {}.", names.join(" or ")),
+        };
+        format!("{handles} {step}{squares}").trim_start().into()
     }
 
     fn mouse(&mut self, mouse: &Mouse, open: &Open, requests: &mut Vec<Request>) {
@@ -442,114 +545,165 @@ impl Tool for SelectTool {
         match mouse.action {
             Action::Move => {}
             Action::Press => {
-                let mut shared = self.shared.borrow_mut();
-                let hits = targets(map, mouse, open.visible_marks);
-                self.turning = None;
-                self.refusal = hits
-                    .is_empty()
-                    .then_some("Nothing is there that can be selected. Click a shape or a mark.");
-                if mouse.has_shift {
-                    self.grab = None;
-                    if let Some(hit) = hits.first() {
-                        shared.toggle(hit.line, open);
-                    }
-                    return;
+                self.let_go();
+                self.refusal = None;
+                let gizmo = self.things(open).and_then(|things| things.gizmo);
+                self.held = gizmo.and_then(|gizmo| Held::new(mouse, gizmo));
+                if self.held.is_none() {
+                    self.press(mouse, map, open);
                 }
-                let mut old = shared.all_found(open);
-                if old.len() == 1
-                    && let Some((&line, text)) = old.first_key_value()
-                    && let Some(light) = ShapeLine::new(text)
-                {
-                    self.turning = Turning::new(mouse, (line, &light));
-                    if self.turning.is_some() {
-                        (self.grab, self.refusal) = (None, None);
-                        return shared.select([line], open);
-                    }
-                }
-                let Some(hit) = hits.iter().find(|hit| old.contains_key(&hit.line)) else {
-                    let hit = hits.first();
-                    self.grab = hit.and_then(|hit| Grab::new(mouse, hit, false, None));
-                    return shared.select(hit.map(|hit| hit.line), open);
-                };
-                let text = old.remove(&hit.line).filter(|_| old.is_empty());
-                let bounds = text.and_then(|text| ShapeLine::new(text)?.bounds());
-                self.grab = Grab::new(mouse, hit, true, bounds);
-                shared.select(old.into_keys().chain([hit.line]), open);
+                self.before = self.texts(open);
             }
             Action::Drag => {
+                let things = self.things(open);
                 let shared = self.shared.borrow();
                 if let Some(turning) = &mut self.turning
                     && let Some((_, light)) = shared.held(open)
                 {
                     turning.drag(mouse, map, &light, &shared);
                 }
+                if let (Some(held), Some(things)) = (&mut self.held, things) {
+                    held.drag(mouse, &things, self.settings, shared.grid);
+                }
+                if let Some(pulling) = &mut self.pulling {
+                    pulling.drag(mouse, shared.grid, self.settings.angle);
+                }
                 if let Some(grab) = &mut self.grab
                     && let Some(point) = grab.surface.point(mouse.at)
                 {
                     grab.to = point;
+                    grab.has_steps = !mouse.has_shift;
                     grab.is_drag |= grab.from.distance(point) > grab.reach;
                 }
+                drop(shared);
+                self.result = self.changed(open);
             }
             Action::Release => {
-                if let Some(turning) = self.turning.take() {
+                if let Some(turning) = self.turning.take_if(|turning| turning.is_drag) {
                     let mut shared = self.shared.borrow_mut();
-                    if !turning.is_drag {
-                        let lines = targets(map, mouse, open.visible_marks)
-                            .into_iter()
-                            .map(|hit| hit.line);
-                        shared.select_next(lines, open);
-                    } else if let Some((line, new)) = turned(&shared, open, &turning) {
+                    if let Some((line, new)) = turned(&shared, open, &turning) {
                         requests.push(shared.replace(open, line, &[new]));
                     }
-                    return;
-                }
-                let Some(grab) = self.grab.take() else {
-                    return;
-                };
-                if grab.is_drag {
-                    if self.shared.borrow().all_held(open).is_none() {
-                        self.refusal = Some("Someone else changed this meanwhile. Drag it again.");
+                } else if self.grab.as_ref().is_some_and(|grab| grab.is_drag)
+                    || self.held.as_ref().is_some_and(|held| held.is_drag)
+                    || self.pulling.as_ref().is_some_and(|pulling| pulling.is_drag)
+                {
+                    requests.extend(self.finish(open));
+                } else if let Some(held) = self.held.take() {
+                    // A click goes through the gizmo to what is under it.
+                    if !targets(map, mouse, open.visible_marks).is_empty() {
+                        self.press(&held.start, map, open);
+                        self.click(mouse, map, open);
                     }
-                    requests.extend(self.finish(open, &grab));
-                } else if grab.again {
-                    let mut shared = self.shared.borrow_mut();
-                    if shared.selected.len() > 1 {
-                        let one = shared.found(open).map(|(line, _)| line);
-                        return shared.select(one, open);
-                    }
-                    let lines = targets(map, mouse, open.visible_marks)
-                        .into_iter()
-                        .map(|hit| hit.line);
-                    shared.select_next(lines, open);
+                } else {
+                    self.click(mouse, map, open);
                 }
             }
+        }
+    }
+
+    fn key(&mut self, key: Key, _: &Open, _: &mut Vec<Request>) -> bool {
+        if key == Key::Escape {
+            return self.let_go();
+        }
+        let kind = match key {
+            Key::Letter('Q') => None,
+            Key::Letter('W') => Some(GizmoKind::Move),
+            Key::Letter('E') => Some(GizmoKind::Rotate),
+            Key::Letter('R') => Some(GizmoKind::Scale),
+            Key::Letter('X') => {
+                if self.held.is_none() {
+                    self.switch_axes();
+                }
+                return true;
+            }
+            _ => return false,
+        };
+        // Whoever drags something finishes that first.
+        if self.held.is_none() {
+            self.settings.kind = kind;
+        }
+        true
+    }
+
+    fn gizmo(&self, open: &Open) -> Option<(Gizmo, Option<Part>)> {
+        if let Some(held) = &self.held {
+            let mut gizmo = held.gizmo;
+            if let (Some(Change::Move(by)), Some(Ok(_))) = (&held.change, &self.result) {
+                gizmo.at += *by;
+            }
+            return Some((gizmo, Some(held.part)));
+        }
+        let is_free = self.result.is_none() && !self.turning.as_ref().is_some_and(|t| t.is_drag);
+        Some((self.things(open).filter(|_| is_free)?.gizmo?, None))
+    }
+
+    fn label(&self, open: &Open) -> Option<(Vec3, String)> {
+        let things = self.things(open).filter(|_| self.has_label)?;
+        let middle = things.middle?;
+        let Some(result) = &self.result else {
+            return Some((middle, things.label.clone()));
+        };
+        let new = result.as_ref().ok()?;
+        if let Some(held) = &self.held {
+            let change = held.change.as_ref()?;
+            return Some((
+                place(change, &held.gizmo, middle),
+                amount(change, &things, new),
+            ));
+        }
+        if let Some(pull) = self
+            .pulling
+            .as_ref()
+            .and_then(|pulling| pulling.new.as_ref())
+        {
+            let text = format!("{} {}", pull.name(), pull.amount());
+            return Some((pull.handle().at, text));
+        }
+        match self.grab.as_ref()?.result(&self.shared.borrow()) {
+            Grabbed::Move(by) => Some((middle + by, amount(&Change::Move(by), &things, new))),
+            Grabbed::Resize(min, max) => Some(((min + max) / 2.0, size((min, max)))),
         }
     }
 
     fn draw(&self, open: &Open, lines: &mut Vec<Line>) {
-        let shared = self.shared.borrow();
-        let Some(map) = open.map else {
+        let (Some(map), Some(things)) = (open.map, self.things(open)) else {
             return;
         };
         let mut add = |ends| lines.push(Line { ends, color: COLOR });
-        let grab = self.grab.as_ref().filter(|grab| grab.is_drag);
+        let is_fine = matches!(self.result, Some(Ok(_)));
+        let grabbed = self.grab.as_ref().filter(|_| is_fine);
         let mut by = Vec3::ZERO;
-        if let Some(grab) = grab
-            && let Some(held) = shared.all_held(open)
-        {
-            by = grab.way(&shared);
-            if let Some(shape) = held.values().next().filter(|_| held.len() == 1)
-                && let Change::Resize(min, max) = grab.change(shape, &shared)
-            {
-                return box_edges((min, max)).for_each(add);
-            }
+        match grabbed.map(|grab| grab.result(&self.shared.borrow())) {
+            Some(Grabbed::Resize(min, max)) => return box_edges((min, max)).for_each(add),
+            Some(Grabbed::Move(way)) => by = way,
+            None => {}
         }
-        for found in shared.all_found(open) {
-            outline(map, found).for_each(|ends| add(ends.map(|p| p + by)));
+        let held = self.held.as_ref().filter(|_| is_fine);
+        let change = held.and_then(|held| Some((held.change?, held.gizmo)));
+        let place = |p| match &change {
+            Some((change, gizmo)) => place(change, gizmo, p),
+            None => p + by,
+        };
+        let texts = open.text.lines().enumerate().map(|(i, text)| (i + 1, text));
+        for found in texts.filter(|(line, _)| things.all.contains(line)) {
+            outline(map, found).for_each(|ends| add(ends.map(place)));
+        }
+        let is_held = self.pulling.as_ref().is_some_and(|p| p.new.is_some());
+        for pull in self.pulls(&things) {
+            pull.draw(map, &things.all, is_held, lines);
+        }
+    }
+
+    fn handles(&self, open: &Open, handles: &mut Vec<Handle>) {
+        if let Some(things) = self.things(open) {
+            handles.extend(self.pulls(&things).iter().map(Pull::handle));
         }
     }
 
     fn options(&mut self, ui: &mut Ui, open: &Open, requests: &mut Vec<Request>) {
+        let things = self.things(open);
+        self.choose_handles(ui, things.as_deref());
         let mut shared = self.shared.borrow_mut();
         shared.choose_grid(ui);
         let found = shared.all_found(open);
@@ -562,9 +716,38 @@ impl Tool for SelectTool {
         if copy.on_hover_text(hint).clicked() {
             requests.extend(shared.copy(open));
         }
+        if let Some(map) = open.map {
+            let owners = owners(map);
+            if found.keys().any(|line| owners.contains_key(line)) {
+                let button = ui.button("Whole entity");
+                let hint = "Selects all shapes of the same entity, such as a door, so that they \
+                            move together. Another click on a selected shape does so too.";
+                if button.on_hover_text(hint).clicked() {
+                    let whole = found.keys().map(|line| owners.get(line).unwrap_or(line));
+                    let whole: BTreeSet<usize> = whole.copied().collect();
+                    return shared.select(whole, open);
+                }
+            }
+        }
         let one = found.first_key_value().filter(|_| found.len() == 1);
-        let shape = one.and_then(|(line, text)| Some((*line, ShapeLine::new(text)?)));
-        if let Some((line, shape)) = &shape
+        let one = one.and_then(|(line, text)| Some((*line, ShapeLine::new(text)?)));
+        choose_owner(ui, &mut shared, open, &found, requests);
+        let shape = one.as_ref();
+        let shape = shape.filter(|(_, s)| !["light", "spawn", "entity"].contains(&s.kind));
+        let shape = shape.map(|(line, shape)| (*line, shape));
+        if let Some(shape) = shape {
+            hollow(ui, &mut shared, open, shape, requests);
+        }
+        let things = things.map_or(Vec::new(), |things| things.all.iter().copied().collect());
+        more(ui, |ui| {
+            if let Some(shape) = shape {
+                make_volume(ui, &mut shared, open, shape, requests);
+                ui.separator();
+            }
+            save_group(ui, &mut self.group, open, &things, requests);
+        });
+        // The mouse and Properties can do the rest too, so a narrow window may cut it off.
+        if let Some((line, shape)) = &one
             && let Some(old) = shape.angle()
         {
             // What someone writes for one shape must not count for the next.
@@ -575,35 +758,8 @@ impl Tool for SelectTool {
         } else {
             self.angle = None;
         }
-        let shape = shape.filter(|(_, s)| !["light", "spawn", "entity"].contains(&s.kind));
-        if let Some((line, shape)) = &shape {
-            change_shape(ui, &mut shared, open, (*line, shape), requests);
-        }
-        ui.add(
-            TextEdit::singleline(&mut self.group)
-                .hint_text("Group")
-                .desired_width(60.0),
-        )
-        .on_hover_text("A name for what is selected, to save it as a group");
-        let button = ui.add_enabled(!self.group.is_empty(), Button::new("Save group"));
-        let hint = "Saves what is selected under this name. The tool Place can then add it to \
-                    any map of the project.";
-        let button = button.on_disabled_hover_text("Write a name for the group first");
-        if button.on_hover_text(hint).clicked() {
-            requests.push(Request {
-                command: "save-group".into(),
-                input: json!({
-                    "folder": open.folder,
-                    "map": open.map_name,
-                    "revision": open.revision,
-                    "lines": found.keys().collect::<Vec<_>>(),
-                    "group": format!("groups/{}.group", self.group),
-                }),
-            });
-        }
-        choose_owner(ui, &mut shared, open, &found, requests);
-        if let Some((line, shape)) = &shape {
-            make_volume(ui, &mut shared, open, (*line, shape), requests);
+        if let Some(shape) = shape {
+            turn(ui, &mut shared, open, shape, requests);
         }
         ui.weak(match one {
             Some((line, _)) => format!("Line {line}"),
@@ -613,16 +769,16 @@ impl Tool for SelectTool {
     }
 
     fn delete(&mut self, open: &Open, requests: &mut Vec<Request>) {
-        let mut shared = self.shared.borrow_mut();
-        let lines = shared.all_found(open).into_keys();
+        let things = self.things(open);
+        let lines = things.iter().flat_map(|things| &things.all);
         let changes: Vec<_> = lines
             .map(|line| json!({ "line": line, "remove": 1 }))
             .collect();
         if !changes.is_empty() {
             requests.push(edits(open, changes));
         }
-        shared.selected.clear();
-        (self.grab, self.turning) = (None, None);
+        self.shared.borrow_mut().selected.clear();
+        self.let_go();
     }
 
     fn selected(&self, open: &Open) -> Option<usize> {
@@ -631,157 +787,28 @@ impl Tool for SelectTool {
         shared.found(open).map(|(line, _)| line)
     }
 
+    fn selection(&self, open: &Open) -> Vec<usize> {
+        let mut shared = self.shared.borrow_mut();
+        shared.follow(open);
+        let found = shared.selected.iter().filter_map(|s| s.find(open));
+        found.map(|(line, _)| line).collect()
+    }
+
+    fn select(&mut self, lines: &[usize], open: &Open) {
+        self.let_go();
+        self.refusal = None;
+        self.shared.borrow_mut().select(lines.iter().copied(), open);
+    }
+
     fn dragged_light(&self, open: &Open) -> Option<(usize, String)> {
-        let shared = self.shared.borrow();
-        let new = match (&self.turning, &self.grab) {
-            (Some(turning), _) => turned(&shared, open, turning),
-            (_, Some(grab)) if grab.is_drag => changed(&shared, open, grab),
+        let new = match (&self.turning, &self.result) {
+            (Some(turning), _) => turned(&self.shared.borrow(), open, turning),
+            (_, Some(Ok(new))) if new.len() == 1 => new
+                .first_key_value()
+                .map(|(line, text)| (*line, text.clone())),
             _ => None,
         };
         new.filter(|(_, text)| ShapeLine::new(text).is_some_and(|shape| shape.kind == "light"))
-    }
-}
-
-/// Returns the new angle once the mouse lets go of it, or it was written.
-fn choose_angle(ui: &mut Ui, dragged: &mut Option<f64>, old: f64) -> Option<f64> {
-    let mut angle = dragged.unwrap_or(old);
-    let field = DragValue::new(&mut angle)
-        .range(-360.0..=360.0)
-        .clamp_existing_to_range(false)
-        // As many as `line::number` writes.
-        .max_decimals(6)
-        .update_while_editing(false)
-        .prefix("Angle ")
-        .suffix("°");
-    let hint = "How far it is turned to the left, seen from above. 0 is towards +X. Drag it, or \
-                click it to write.";
-    if ui.add(field).on_hover_text(hint).dragged() {
-        *dragged = Some(angle);
-        return None;
-    }
-    *dragged = None;
-    // The field rounds an angle that someone only clicked.
-    ((angle - old).abs() > 2e-6).then_some(angle)
-}
-
-const MAKE_ENTITY: &str = "Makes a door, a button or something else of the selected shapes";
-
-/// The menu that makes an entity of the shapes among what is selected.
-fn choose_owner(
-    ui: &mut Ui,
-    shared: &mut Shared,
-    open: &Open,
-    found: &BTreeMap<usize, &str>,
-    requests: &mut Vec<Request>,
-) {
-    let Some(map) = open.map else {
-        return;
-    };
-    let shapes = brushes(map).filter_map(|brush| brush.line);
-    let shapes = shapes.filter_map(|line| Some((line, *found.get(&line)?)));
-    let shapes: Shapes = shapes.collect();
-    if shapes.is_empty() {
-        let mut others = found.values().filter_map(|text| ShapeLine::new(text));
-        if others.any(|other| is_volume(&other)) {
-            ui.add_enabled(false, Button::new("Make entity"))
-                .on_hover_text(MAKE_ENTITY)
-                .on_disabled_hover_text(
-                    "Water and ladders can't belong to an entity, because they never move",
-                );
-        }
-        return;
-    }
-    let menu = ui.menu_button("Make entity", |ui| {
-        let owners = owners(map, &shapes);
-        let mut chosen = None;
-        for name in owners.iter().flatten().filter(|_| owners.len() > 1) {
-            let button = ui.button(format!("Add to {name}"));
-            let hint = "Makes all selected shapes a part of this entity";
-            if button.on_hover_text(hint).clicked() {
-                chosen = Some(Owner::Old(name));
-            }
-        }
-        if owners.iter().any(Option::is_some) {
-            let button = ui.button("Back to the world");
-            let hint = "Takes the selected shapes out of their entity";
-            if button.on_hover_text(hint).clicked() {
-                chosen = Some(Owner::World);
-            }
-            ui.separator();
-        }
-        let list = ScrollArea::vertical().max_height(300.0);
-        list.show(ui, |ui| {
-            let types = open.entity_types.iter().filter(|t| t.does_need_shapes());
-            for entity_type in types {
-                let button = ui.button(entity_type.name());
-                if button.on_hover_text(entity_type.description()).clicked() {
-                    chosen = Some(Owner::New(entity_type));
-                }
-            }
-        });
-        if let Some(to) = chosen {
-            requests.extend(shared.give(open, &shapes, &to));
-            ui.close();
-        }
-    });
-    menu.response.on_hover_text(MAKE_ENTITY);
-}
-
-/// The buttons for a single shape.
-fn change_shape(
-    ui: &mut Ui,
-    shared: &mut Shared,
-    open: &Open,
-    (line, shape): (usize, &ShapeLine),
-    requests: &mut Vec<Request>,
-) {
-    for (name, to_left) in [("Turn left", true), ("Turn right", false)] {
-        let button = ui.button(name);
-        let button = button.on_hover_text("By 90 degrees, seen from above");
-        if button.clicked()
-            && let Some(new) = shape.turned(to_left, shared.grid)
-        {
-            requests.push(shared.replace(open, line, &[new]));
-        }
-    }
-    let room = hollowed(shape, shared.grid);
-    let button = ui.add_enabled(room.is_ok(), Button::new("Hollow"));
-    let button = button.on_hover_text("Makes a room, with walls as thick as the grid");
-    match room {
-        Ok(room) if button.clicked() => requests.push(shared.replace(open, line, &room)),
-        Ok(_) => {}
-        Err(why) => drop(button.on_disabled_hover_text(why)),
-    }
-}
-
-/// The buttons that make something else of a single box, which is no shape any more.
-fn make_volume(
-    ui: &mut Ui,
-    shared: &mut Shared,
-    open: &Open,
-    (line, shape): (usize, &ShapeLine),
-    requests: &mut Vec<Request>,
-) {
-    for (name, new, hint) in [
-        (
-            "Make water",
-            water(shape),
-            "Fills the place of the box with water that has the same texture",
-        ),
-        (
-            "Make ladder",
-            ladder(shape),
-            "Makes the box a place where players climb, along its thinnest side. Nobody sees it, \
-             so build its rungs from boxes.",
-        ),
-    ] {
-        let button = ui.add_enabled(new.is_ok(), Button::new(name));
-        let button = button.on_hover_text(hint);
-        match new {
-            Ok(new) if button.clicked() => requests.push(shared.replace(open, line, &[new])),
-            Ok(_) => {}
-            Err(why) => drop(button.on_disabled_hover_text(why)),
-        }
     }
 }
 
@@ -1377,6 +1404,281 @@ mod tests {
             let found = targets(open.map.unwrap(), &mouse, &Hidden);
             let lines: Vec<_> = found.iter().map(|target| target.line).collect();
             assert_eq!(lines, [4]);
+        });
+    }
+
+    fn act(tool: &mut SelectTool, open: &Open, action: Action, at: At) -> Vec<Request> {
+        shifted(tool, open, action, at, false)
+    }
+
+    fn shifted(
+        tool: &mut SelectTool,
+        open: &Open,
+        action: Action,
+        at: At,
+        has_shift: bool,
+    ) -> Vec<Request> {
+        let mut requests = Vec::new();
+        let mouse = Mouse {
+            action,
+            at,
+            reach: 0.01,
+            has_shift,
+        };
+        tool.mouse(&mouse, open, &mut requests);
+        requests
+    }
+
+    fn press_key(tool: &mut SelectTool, open: &Open, key: Key) -> bool {
+        tool.key(key, open, &mut Vec::new())
+    }
+
+    fn with_line(line: usize) -> SelectTool {
+        let mut tool = tool();
+        with(MAP, |open| tool.select(&[line], open));
+        tool
+    }
+
+    /// On the ring around Z of something here, seen from above.
+    fn on_ring(x: f32, y: f32, degrees: f32) -> At {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        above(x + 0.18 * cos, y + 0.18 * sin)
+    }
+
+    #[test]
+    fn an_arrow_moves_by_steps_of_the_grid_and_shift_turns_them_off() {
+        with(MAP, |open| {
+            let mut tool = with_line(4);
+            let edits = drag(&mut tool, open, above(2.6, 4.0), above(3.8, 4.7));
+            assert_eq!(edits[0]["insert"][0], "box min 3 0 0 max 4 8 4 texture a");
+            let mut tool = with_line(4);
+            act(&mut tool, open, Action::Press, above(2.6, 4.0));
+            let to = above(3.8, 4.7);
+            shifted(&mut tool, open, Action::Drag, to, true);
+            let (at, label) = tool.label(open).unwrap();
+            assert_eq!((at.y, label.as_str()), (4.0, "1.2 0 0 m"));
+            let mut lines = Vec::new();
+            tool.draw(open, &mut lines);
+            let right = lines.iter().map(|line| line.ends[0].x).fold(0.0, f32::max);
+            assert!((right - 4.2).abs() < 1e-4, "{right}");
+            let requests = act(&mut tool, open, Action::Release, to);
+            let moved = apply(open, &requests[0]);
+            assert!(moved.contains("box min 3.2 0 0 max 4.2 8 4 texture a\n"));
+        });
+    }
+
+    #[test]
+    fn a_ring_turns_by_steps_of_the_angle() {
+        with(MAP, |open| {
+            let mut tool = with_line(4);
+            assert!(press_key(&mut tool, open, Key::Letter('E')));
+            let edits = drag(
+                &mut tool,
+                open,
+                on_ring(2.5, 4.0, 0.0),
+                on_ring(2.5, 4.0, 40.0),
+            );
+            assert_eq!(
+                edits[0]["insert"][0],
+                "box min 2 0 0 max 3 8 4 texture a  turn 45"
+            );
+        });
+        // An area has no angle.
+        with(MAP, |open| {
+            let mut tool = with_line(7);
+            press_key(&mut tool, open, Key::Letter('E'));
+            assert!(tool.next_step(open).contains("only turns by 90 degrees"));
+            let to = on_ring(5.0, 5.0, 40.0);
+            assert!(drag(&mut tool, open, on_ring(5.0, 5.0, 0.0), to).is_empty());
+        });
+    }
+
+    #[test]
+    fn several_things_turn_around_their_middle() {
+        with(MAP, |open| {
+            let mut tool = tool();
+            tool.select(&[5, 6, 2], open);
+            press_key(&mut tool, open, Key::Letter('E'));
+            // They are between 1 and 5 along X.
+            let requests = drag_with(
+                &mut tool,
+                open,
+                false,
+                on_ring(3.0, 1.0, 0.0),
+                on_ring(3.0, 1.0, 92.0),
+            );
+            let turned = apply(open, &requests[0]);
+            assert!(turned.contains("spawn at 3 -1 0  facing 90\n"), "{turned}");
+            assert!(turned.contains("light at 3 3 1.5 radius 4 # lamp\n"));
+            assert!(turned.contains("light at 3 3 3 radius 4\n"));
+            assert_eq!(tool.selection(open).len(), 3);
+        });
+    }
+
+    #[test]
+    fn a_cube_resizes_a_box_by_the_grid_and_a_light_by_tenths() {
+        with(MAP, |open| {
+            let mut tool = with_line(4);
+            press_key(&mut tool, open, Key::Letter('R'));
+            // An arrow of 18 centimetres longer is 100 % more. This is 1.4 metres.
+            let edits = drag(&mut tool, open, above(2.6, 4.0), above(2.672, 4.0));
+            assert_eq!(
+                edits[0]["insert"][0],
+                "box min 1.75 0 0 max 3.25 8 4 texture a"
+            );
+            let mut tool = with_line(5);
+            press_key(&mut tool, open, Key::Letter('R'));
+            act(&mut tool, open, Action::Press, above(5.0, 1.0));
+            // Twice as large would be 18 centimetres.
+            act(&mut tool, open, Action::Drag, above(5.0, 1.097));
+            assert_eq!(tool.label(open).unwrap().1, "radius 6 m");
+            let expected = "light at 5 1 1.5 radius 6 # lamp";
+            assert_eq!(tool.dragged_light(open), Some((5, expected.into())));
+        });
+    }
+
+    #[test]
+    fn a_lamp_can_only_move_and_the_window_says_why() {
+        with(MAP, |open| {
+            let mut tool = with_line(5);
+            press_key(&mut tool, open, Key::Letter('E'));
+            let (gizmo, _) = tool.gizmo(open).unwrap();
+            assert_eq!(gizmo.kind, GizmoKind::Move);
+            assert!(tool.next_step(open).starts_with("The light on line 5"));
+            tool.select(&[4], open);
+            assert_eq!(tool.gizmo(open).unwrap().0.kind, GizmoKind::Rotate);
+            press_key(&mut tool, open, Key::Letter('Q'));
+            assert_eq!(tool.gizmo(open), None);
+        });
+    }
+
+    #[test]
+    fn a_turned_box_moves_along_its_own_axes() {
+        let text = MAP.replace("8 4 texture a", "8 4 texture a turn 90");
+        with(&text, |open| {
+            let mut tool = tool();
+            tool.select(&[4], open);
+            assert!(press_key(&mut tool, open, Key::Letter('X')));
+            let (gizmo, _) = tool.gizmo(open).unwrap();
+            assert!(gizmo.axes[0].distance(Vec3::Y) < 1e-6);
+            // Its own X is the Y of the map, and as long as before.
+            press_key(&mut tool, open, Key::Letter('R'));
+            let edits = drag(&mut tool, open, above(2.5, 4.1), above(2.5, 4.28));
+            assert_eq!(
+                edits[0]["insert"][0],
+                "box min 1.5 0 0 max 3.5 8 4 texture a turn 90"
+            );
+        });
+    }
+
+    #[test]
+    fn escape_cancels_every_drag_and_nothing_else() {
+        with(MAP, |open| {
+            // The arrow, the middle and an edge.
+            for from in [above(2.6, 4.0), above(2.5, 4.0), above(3.0, 6.0)] {
+                let mut tool = with_line(4);
+                assert!(!press_key(&mut tool, open, Key::Escape));
+                act(&mut tool, open, Action::Press, from);
+                act(&mut tool, open, Action::Drag, above(6.0, 4.0));
+                assert!(press_key(&mut tool, open, Key::Escape));
+                assert!(!press_key(&mut tool, open, Key::Escape));
+                act(&mut tool, open, Action::Drag, above(7.0, 4.0));
+                assert!(act(&mut tool, open, Action::Release, above(7.0, 4.0)).is_empty());
+                assert_eq!(tool.selected(open), Some(4));
+            }
+        });
+    }
+
+    #[test]
+    fn a_click_on_the_gizmo_reaches_what_is_under_it() {
+        with(MAP, |open| {
+            let mut tool = with_line(4);
+            let arrow = above(2.6, 4.0);
+            assert!(drag(&mut tool, open, arrow, arrow).is_empty());
+            assert_eq!(tool.selected(open), Some(3));
+            // Beside everything, it changes nothing.
+            tool.select(&[2], open);
+            let outside = MAP.replace("spawn at 1 1 0", "spawn at 20 20 0");
+            with(&outside, |open| {
+                tool.select(&[2], open);
+                let arrow = above(20.1, 20.0);
+                assert!(drag(&mut tool, open, arrow, arrow).is_empty());
+                assert_eq!(tool.selected(open), Some(2));
+            });
+        });
+    }
+
+    #[test]
+    fn what_is_not_possible_says_why_and_changes_nothing() {
+        with(MAP, |open| {
+            let mut tool = with_line(4);
+            act(&mut tool, open, Action::Press, above(2.6, 4.0));
+            act(&mut tool, open, Action::Drag, above(1200.0, 4.0));
+            assert!(tool.next_step(open).contains("further than 1000 m"));
+            assert!(act(&mut tool, open, Action::Release, above(1200.0, 4.0)).is_empty());
+            assert!(tool.next_step(open).contains("further than 1000 m"));
+            tool.select(&[5], open);
+            assert!(!tool.next_step(open).contains("1000 m"));
+        });
+    }
+
+    #[test]
+    fn a_second_click_selects_the_whole_entity_which_changes_together() {
+        let text = format!("{MAP}box min 6 7 2 max 7 8 3 texture a entity gate\n");
+        let mut tool = tool();
+        let moved = with(&text, |open| {
+            let door = above(6.2, 7.2);
+            for line in [10, 8, 9, 3, 10, 8] {
+                assert!(drag(&mut tool, open, door, door).is_empty());
+                assert_eq!(tool.selected(open), Some(line));
+            }
+            assert_eq!(
+                tool.label(open).unwrap().1,
+                "Door gate, 1 x 1 x 3 m, line 8"
+            );
+            // By one of its shapes, beside the gizmo.
+            let requests = drag_with(&mut tool, open, false, door, above(7.2, 7.2));
+            assert_eq!(requests.len(), 1);
+            apply(open, &requests[0])
+        });
+        let expected = text
+            .replace("origin \"7 7 1\"", "origin \"8 7 1\"")
+            .replace("min 6 7", "min 7 7")
+            .replace("max 7 8", "max 8 8");
+        assert_eq!(moved, expected);
+        // It stays selected in the new version, also with a line more in front of it.
+        with(&moved, |open| assert_eq!(tool.selection(open), [8]));
+        let longer = moved.replace("spawn", "# a door\nspawn");
+        with(&longer, |open| {
+            assert_eq!(tool.selection(open), [9]);
+            press_key(&mut tool, open, Key::Letter('E'));
+            let to = on_ring(7.5, 7.5, 45.0);
+            let requests = drag_with(&mut tool, open, false, on_ring(7.5, 7.5, 0.0), to);
+            assert_eq!(requests[0].input["edits"].as_array().unwrap().len(), 3);
+            let copy = tool.shared.borrow_mut().copy(open).unwrap();
+            let copied = apply(open, &copy);
+            assert!(copied.ends_with("entity gate-2\n"), "{copied}");
+            with(&copied, |open| {
+                assert_eq!(tool.selection(open), [12]);
+                let mut requests = Vec::new();
+                tool.delete(open, &mut requests);
+                assert_eq!(apply(open, &requests[0]), longer);
+            });
+        });
+    }
+
+    #[test]
+    fn a_drag_ends_if_someone_changed_a_shape_of_the_entity() {
+        let mut tool = tool();
+        with(MAP, |open| {
+            tool.select(&[8], open);
+            act(&mut tool, open, Action::Press, above(6.6, 7.5));
+            act(&mut tool, open, Action::Drag, above(7.6, 7.5));
+        });
+        with(&MAP.replace("max 7 8 2", "max 7 8 3"), |open| {
+            let at = above(7.6, 7.5);
+            assert!(act(&mut tool, open, Action::Release, at).is_empty());
+            assert_eq!(tool.next_step(open), CHANGED);
         });
     }
 }

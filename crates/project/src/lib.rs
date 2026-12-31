@@ -38,7 +38,9 @@ pub use history::{FileKind, Step, revision};
 pub use last_view::LastView;
 pub use names::{FindUses, Use, Uses};
 pub use own_files::{lock_folder, replace_file};
-pub use packages::{FindPackages, PACKAGES, UsedPackage, is_from_package, package_file};
+pub use packages::{
+    FindPackages, PACKAGES, UsedPackage, is_from_package, package_file, split_package,
+};
 pub use private::{Writer, make_folder};
 pub use settings::{
     Budget, HARD_LIMIT, MAX_BYTES as MAX_SETTINGS_BYTES, MachineSettings, ModelBudgets, ModelType,
@@ -335,7 +337,10 @@ impl Project {
                 .with_fix(format!("name {}", MapPath::EXPECTED))
         })?;
         let found = Name::new(&name).and_then(|name| self.files.read(&name, max));
-        found.map_err(|error| in_file(&name, error))
+        found.map_err(|error| match error {
+            assets::Error::Missing => in_file(&name, error).with_fix(NO_MAP),
+            error => in_file(&name, error),
+        })
     }
 
     /// The name and text of each file in the folder for scripts, and what is wrong
@@ -451,6 +456,9 @@ impl Project {
         &self.files
     }
 }
+
+/// What to do without a map.
+const NO_MAP: &str = "use a map that list-maps names, or make it with create-map";
 
 fn in_file(name: &str, error: assets::Error) -> Error {
     Error::new(name, None, error.to_string())

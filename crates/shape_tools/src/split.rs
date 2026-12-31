@@ -8,7 +8,9 @@ use crate::solid::{Plane, Solid};
 use glam::Vec3;
 
 pub const NO_BOX: &str = "Only a box without turn, pitch or roll can do this";
-const BESIDE: &str = "The line doesn't go through the shape. Drag it across.";
+/// How walls get thinner in the window.
+pub const SMALLER_GRID: &str = "Choose a smaller grid.";
+pub const BESIDE: &str = "The line doesn't go through the shape. Drag it across.";
 /// Lines in the place of one.
 const MAX_PARTS: usize = 20;
 
@@ -18,9 +20,7 @@ type Bounds = (Vec3, Vec3);
 pub fn hollowed(shape: &ShapeLine, wall: f32) -> Result<Vec<String>, String> {
     let (mut min, mut max) = plain_box(shape).ok_or(NO_BOX)?;
     if (max - min).min_element() < 2.0 * wall + 0.001 {
-        return Err(format!(
-            "Too small for walls of {wall} m. Choose a smaller grid."
-        ));
+        return Err(format!("Too small for walls of {wall} m. {SMALLER_GRID}"));
     }
     let mut parts = Vec::new();
     for axis in [2, 1, 0] {

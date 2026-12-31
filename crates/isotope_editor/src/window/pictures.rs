@@ -6,7 +6,8 @@
 
 use crate::library;
 use crate::maps::load_parts;
-use assets::{Asset, Assets, Material, Name, Source, Sources, Stamp, Texture, Transparency};
+use crate::small_pictures::Small;
+use assets::{Assets, Material, Name, Source, Sources, Stamp, Transparency};
 use commands::{Context, Error};
 use editor_api::{Details, Library, MapMaterial};
 use packages::LOCK;
@@ -340,20 +341,14 @@ impl Made {
         let found = content::material(assets, name);
         let material = found.get();
         files.extend(stamp(format!("textures/{}.png", material.texture)));
-        let texture = content::texture(assets, material);
-        let problem = found.problem().or_else(|| texture.problem());
-        let mut small = Texture::clone(texture.get());
-        let (width, height) = small.reduced_from.unwrap_or((small.width, small.height));
-        small.limit(*limit);
+        let small = Small::new(assets, &found, *limit);
         let size = [small.width, small.height].map(|n| n as usize);
-        // Even smaller ones follow it.
-        let rgba = &small.rgba[..size[0] * size[1] * 4];
         let picture = Picture {
-            image: Arc::new(ColorImage::from_rgba_unmultiplied(size, rgba)),
+            image: Arc::new(ColorImage::from_rgba_unmultiplied(size, &small.rgba)),
             details: Details {
-                size: [width, height],
+                size: small.full_size,
                 special: special(material),
-                problem: problem.map(|(file, error)| format!("{file}: {error}")),
+                problem: small.problem,
             },
         };
         Self { files, picture }

@@ -5,9 +5,9 @@
 
 use crate::{MapMaterial, Open};
 use egui::{
-    Align2, Color32, FontId, Label, Popup, PopupCloseBehavior, Rect, Response, RichText,
-    ScrollArea, Sense, Stroke, StrokeKind, TextEdit, TextStyle, Ui, Vec2, load::SizedTexture, pos2,
-    vec2,
+    Align2, Color32, FontId, Label, Popup, PopupCloseBehavior, Rect, Response, RichText, Role,
+    ScrollArea, Sense, Stroke, StrokeKind, TextEdit, TextStyle, TextWrapMode, Ui, Vec2, WidgetInfo,
+    WidgetText, load::SizedTexture, pos2, vec2,
 };
 
 /// The side of the square that a picture in a list fits into.
@@ -26,8 +26,20 @@ const LIST: Vec2 = vec2(412.0, 360.0);
 ///
 /// `id` tells it from others in the same place.
 pub fn choose_material(ui: &mut Ui, id: &str, open: &Open, name: &mut String) -> bool {
+    material_button(ui, id, open, name, (BUTTON_WIDTH, "None")).1
+}
+
+/// The same with another width, and another text instead of an empty name. Also returns
+/// the button.
+pub(crate) fn material_button(
+    ui: &mut Ui,
+    id: &str,
+    open: &Open,
+    name: &mut String,
+    (width, empty): (f32, &str),
+) -> (Response, bool) {
     let chosen = ui.push_id(id, |ui| {
-        let button = button(ui, open, name);
+        let button = button(ui, open, name, (width, empty));
         let written = button.id.with("search");
         let kept = ui.data(|data| data.get_temp(written)).unwrap_or_default();
         let (mut search, mut is_new): (String, bool) = match button.clicked() {
@@ -53,13 +65,12 @@ pub fn choose_material(ui: &mut Ui, id: &str, open: &Open, name: &mut String) ->
             picked
         });
         ui.data_mut(|data| data.insert_temp(written, (search, is_new)));
-        list.and_then(|list| list.inner)
+        (button, list.and_then(|list| list.inner))
     });
-    let Some(chosen) = chosen.inner else {
-        return false;
-    };
-    *name = chosen;
-    true
+    let (button, chosen) = chosen.inner;
+    let is_new = chosen.is_some();
+    *name = chosen.unwrap_or_else(|| std::mem::take(name));
+    (button, is_new)
 }
 
 /// A search with the pictures and names of everything that it finds, which fill `height`.
@@ -132,13 +143,13 @@ fn other_name(ui: &mut Ui, open: &Open, name: &str) -> Option<String> {
     button.on_hover_text(hint).clicked().then(|| name.into())
 }
 
-fn button(ui: &mut Ui, open: &Open, name: &str) -> Response {
-    let size = vec2(BUTTON_WIDTH, ui.spacing().interact_size.y);
+fn button(ui: &mut Ui, open: &Open, name: &str, (width, empty): (f32, &str)) -> Response {
+    let size = vec2(width, ui.spacing().interact_size.y);
     let (place, button) = ui.allocate_exact_size(size, Sense::click());
     let look = ui.style().interact(&button);
     ui.painter()
         .rect_filled(place, look.corner_radius, look.weak_bg_fill);
-    let mut text = RichText::new(if name.is_empty() { "None" } else { name });
+    let mut text = RichText::new(if name.is_empty() { empty } else { name });
     let square = Rect::from_min_size(place.min, Vec2::splat(size.y)).shrink(1.0);
     if !name.is_empty() {
         if let Some(picture) = open.library.picture(name) {
@@ -149,12 +160,11 @@ fn button(ui: &mut Ui, open: &Open, name: &str) -> Response {
         }
     }
     let rest = Rect::from_min_max(pos2(square.right() + 4.0, place.top()), place.max);
-    let text = Label::new(text).truncate().selectable(false);
-    ui.scope_builder(egui::UiBuilder::new().max_rect(rest), |ui| {
-        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            ui.add(text)
-        })
-    });
+    button.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), text.text()));
+    let wrap = Some(TextWrapMode::Truncate);
+    let text = WidgetText::from(text).into_galley(ui, wrap, rest.width(), TextStyle::Body);
+    let at = pos2(rest.left(), rest.center().y - text.size().y / 2.0);
+    ui.painter().galley(at, text, look.text_color());
     let hint = "Click to choose another one by its picture";
     button.on_hover_ui(|ui| match name {
         "" => drop(ui.label(hint)),

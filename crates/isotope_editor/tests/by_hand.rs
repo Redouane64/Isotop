@@ -441,6 +441,8 @@ fn lines(wanted: &str) -> Vec<&'static str> {
 /// The room of a new project becomes only a floor and a ramp, as large as in the other.
 fn clear(person: &mut Person) {
     person.take("Select");
+    // The gizmo is larger than most things here, and would be in front of their edges.
+    person.press(Key::Letter('Q'));
     person.click_on("0.1 m");
     let old = person.text();
     person.key(Key::Shift, true);
@@ -501,37 +503,36 @@ fn light(person: &mut Person, wanted: &str) {
     let rough = (at * 2.0).round().with_z(8.0) / 2.0;
     let line = person.place(ABOVE, rough, at);
     person.select(line, ABOVE, at);
-    let color = person.editor.place_of("color").unwrap();
-    person.click([color[0] + 40.0, color[1]]);
-    person.wait();
-    for (name, number) in ["R", "G", "B"]
-        .iter()
-        .zip(words::<3>(wanted, "color").unwrap())
-    {
-        if number != "255" {
-            let field = person.editor.place_of(name).unwrap();
-            person.enter(field, number);
-        }
-    }
-    person.press(Key::Escape);
-    let field = |person: &Person, name: &str, right: f32| {
-        let [x, y] = person.editor.place_of(name).unwrap();
-        [x + right, y]
+    let write = |person: &mut Person, name: &str, number: &str| {
+        let field = person.editor.place_of(name).unwrap();
+        person.enter(field, number);
     };
-    for (name, right) in [("brightness", 50.0), ("radius", 40.0), ("size", 40.0)] {
-        if let Some(number) = value(wanted, name) {
-            person.enter(field(person, name, right), number);
+    // Closes the group above the others, and opens it again.
+    person.click_on("Place rows");
+    let color = words::<3>(wanted, "color").unwrap();
+    for (name, number) in ["R", "G", "B"].iter().zip(color) {
+        if number != "255" {
+            write(person, &format!("color: {name}"), number);
         }
     }
+    for name in ["brightness", "radius", "size"] {
+        if let Some(number) = value(wanted, name) {
+            write(person, &format!("{name}: value"), number);
+        }
+    }
+    person.click_on("Place rows");
     let Some(toward) = words::<3>(wanted, "toward") else {
         return;
     };
-    person.click_on("Spotlight");
+    person.click_on("shines: value");
     person.wait();
+    person.click_on("spotlight");
     for (axis, number) in ["X", "Y", "Z"].iter().zip(toward) {
-        person.enter(field(person, axis, 0.0), number);
+        write(person, &format!("toward: {axis}"), number);
     }
-    person.enter(field(person, "cone", 40.0), value(wanted, "cone").unwrap());
+    person.click_on("Place rows");
+    write(person, "cone: value", value(wanted, "cone").unwrap());
+    person.click_on("Place rows");
 }
 
 /// Everything about a map that a game can notice, in the same order for every order of its

@@ -4,14 +4,14 @@
 //! The statements that make solid shapes: what they have in common, boxes and
 //! wedges.
 
-use crate::{DEFAULT_TILE, Mistake, Words, corners, curves, hull, need, texture_index};
+use crate::{DEFAULT_TILE, Mistake, Statement, Words, corners, curves, hull, need, texture_index};
 use glam::{Vec2, Vec3, Vec4};
 use map_api::hull::MAX_POINTS;
 use map_api::*;
 use std::borrow::Cow;
 
 /// How often a texture can go around a curve.
-const MAX_WRAP: usize = 1000;
+pub const MAX_WRAP: usize = 1000;
 
 /// What a map calls the sides of a box or wedge that can have a texture of their
 /// own, by where they look before the shape is turned. A wedge has a slope too.
@@ -25,83 +25,19 @@ const SIDES: [(&str, Vec3); 6] = [
 ];
 const SLOPE: &str = "slope";
 
-/// What a statement makes, and which values it takes.
-pub struct Kind {
-    /// With its article.
-    name: &'static str,
-    options: &'static [&'static str],
-    build: fn(&Options) -> Result<Vec<Brush>, Mistake>,
-}
+/// What a statement makes.
+pub struct Kind(fn(&Options) -> Result<Vec<Brush>, Mistake>);
 
-pub fn kind(statement: &str) -> Option<&'static Kind> {
-    Some(match statement {
-        "box" => &Kind {
-            name: "a box",
-            options: &[
-                "min", "max", "texture", "on", "tile", "tile-v", "fit", "shift", "tile-on",
-                "shift-on", "turn", "pitch", "roll", "entity",
-            ],
-            build: |options| flat_sided(options, None),
-        },
-        "wedge" => &Kind {
-            name: "a wedge",
-            options: &[
-                "min", "max", "texture", "on", "rises", "drops", "smooth", "sharp", "tile",
-                "tile-v", "fit", "shift", "tile-on", "shift-on", "turn", "pitch", "roll", "entity",
-            ],
-            build: wedge,
-        },
-        "cylinder" => &Kind {
-            name: "a cylinder",
-            options: &[
-                "min", "max", "texture", "along", "sides", "top", "smooth", "sharp", "wrap",
-                "tile", "tile-v", "fit", "shift", "turn", "pitch", "roll", "entity",
-            ],
-            build: curves::cylinder,
-        },
-        "arch" => &Kind {
-            name: "an arch",
-            options: &[
-                "min",
-                "max",
-                "texture",
-                "along",
-                "from",
-                "to",
-                "thickness",
-                "sides",
-                "smooth",
-                "sharp",
-                "wrap",
-                "tile",
-                "tile-v",
-                "fit",
-                "shift",
-                "turn",
-                "pitch",
-                "roll",
-                "entity",
-            ],
-            build: curves::arch,
-        },
-        "sphere" => &Kind {
-            name: "a sphere",
-            options: &[
-                "min", "max", "texture", "sides", "smooth", "sharp", "wrap", "tile", "tile-v",
-                "fit", "shift", "turn", "pitch", "roll", "entity",
-            ],
-            build: curves::sphere,
-        },
-        "hull" => &Kind {
-            name: "a hull",
-            options: &[
-                "at", "texture", "on", "tile", "tile-v", "fit", "shift", "tile-on", "shift-on",
-                "entity",
-            ],
-            build: hull::hull,
-        },
+pub fn kind(statement: &str) -> Option<Kind> {
+    Some(Kind(match statement {
+        "box" => |options| flat_sided(options, None),
+        "wedge" => wedge,
+        "cylinder" => curves::cylinder,
+        "arch" => curves::arch,
+        "sphere" => curves::sphere,
+        "hull" => hull::hull,
         _ => return None,
-    })
+    }))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -158,6 +94,7 @@ impl Kind {
     /// Returns the shapes, and the name of the entity they belong to, if any.
     pub(crate) fn make<'a>(
         &self,
+        known: &Statement,
         map: &mut Map,
         words: &mut Words<'a>,
     ) -> Result<(Vec<Brush>, Option<String>), Mistake> {
@@ -190,10 +127,7 @@ impl Kind {
             pitch: 0.0,
             roll: 0.0,
         };
-        while let Some(name) = words.next() {
-            if !self.options.contains(&name) {
-                return Err(self.unknown(name));
-            }
+        while let Some(name) = known.next(words)? {
             match name {
                 "min" => options.min = Some(words.point("min")?),
                 "max" => options.max = Some(words.point("max")?),
@@ -205,19 +139,19 @@ impl Kind {
                 }
                 "texture" => texture = Some(words.word("texture")?),
                 "on" => {
-                    let side = self.side_name(words, "on")?;
+                    let side = side_name(known, words, "on")?;
                     options.own(side)?;
                     let texture = words.word("the texture after on")?;
                     on.retain(|(other, _)| *other != side);
                     on.push((side, texture));
                 }
                 "tile-on" => {
-                    let side = self.side_name(words, "tile-on")?;
+                    let side = side_name(known, words, "tile-on")?;
                     let size = words.number("the size after tile-on", 0.01, MAX_COORDINATE)?;
                     options.own(side)?.tile = Some(size);
                 }
                 "shift-on" => {
-                    let side = self.side_name(words, "shift-on")?;
+                    let side = side_name(known, words, "shift-on")?;
                     options.own(side)?.shift = Some(shift(words, "the shift after shift-on")?);
                 }
                 "tile" => {
@@ -258,7 +192,7 @@ impl Kind {
                 }
                 "smooth" => options.smooth = Some(true),
                 "sharp" => options.smooth = Some(false),
-                _ => return Err(self.unknown(name)),
+                _ => return Err(known.unknown(name)),
             }
         }
         options.texture = texture_index(map, need(texture, "texture")?)?;
@@ -266,39 +200,34 @@ impl Kind {
             options.own(side)?.texture = Some(texture_index(map, texture)?);
         }
         options.lay.tile = Vec2::new(tile, tile_v.unwrap_or(tile));
-        Ok(((self.build)(&options)?, entity))
+        Ok(((self.0)(&options)?, entity))
     }
+}
 
-    /// The word for a side after `option`. Whether the shape has it, only its faces
-    /// tell.
-    fn side_name<'a>(&self, words: &mut Words<'a>, option: &str) -> Result<&'a str, Mistake> {
-        let what = format!("the side after {option}");
-        let word = words.word(&what)?;
-        if SIDES.iter().any(|(name, _)| *name == word) {
-            return Ok(word);
-        }
-        let is_hull = self.name == "a hull";
-        let other = match is_hull {
-            true => "a direction such as 0.7,0,0.7",
-            false => SLOPE,
-        };
-        if is_hull && word.contains(',') {
-            hull::direction(word, &what)?;
-        } else if is_hull || word != SLOPE {
-            let sides = "+x, -x, +y, -y, +z, -z";
-            return Err(format!("{what} must be {sides} or {other}, not {word:?}").into());
-        }
-        Ok(word)
+/// The word for a side after `option`. Whether the shape has it, only its faces
+/// tell.
+pub fn side_name<'a>(
+    known: &Statement,
+    words: &mut Words<'a>,
+    option: &str,
+) -> Result<&'a str, Mistake> {
+    let what = format!("the side after {option}");
+    let word = words.word(&what)?;
+    if SIDES.iter().any(|(name, _)| *name == word) {
+        return Ok(word);
     }
-
-    fn unknown(&self, option: &str) -> Mistake {
-        let Self { name, options, .. } = self;
-        let fix = match options {
-            [first @ .., last] => format!("{name} has {} and {last}", first.join(", ")),
-            [] => String::new(),
-        };
-        Mistake::new(format!("this shape has no {option:?}"), fix)
+    let is_hull = known.name == "hull";
+    let other = match is_hull {
+        true => "a direction such as 0.7,0,0.7",
+        false => SLOPE,
+    };
+    if is_hull && word.contains(',') {
+        hull::direction(word, &what)?;
+    } else if is_hull || word != SLOPE {
+        let sides = "+x, -x, +y, -y, +z, -z";
+        return Err(format!("{what} must be {sides} or {other}, not {word:?}").into());
     }
+    Ok(word)
 }
 
 pub fn angle(words: &mut Words, what: &str) -> Result<f32, String> {

@@ -31,7 +31,15 @@ const BUTTONS: &[(&str, &str, Does)] = &[
         Look("answers an agent, which must never do that itself"),
     ),
     ("ask", "Allow", Look("the same")),
-    ("entities", "selectable_label", Look("selects an entity")),
+    (
+        "icon_button",
+        "Button",
+        Look("chooses how the list is sorted, or moves the camera"),
+    ),
+    ("controls", "TextEdit", Look("searches the list")),
+    ("row", "interact", Look("opens or closes a row")),
+    // Selecting something changes only this window.
+    ("row", "interact", Command("edit-map")),
     ("menu", "button", Look("opens a menu of the bar")),
     (
         "submenu",
@@ -48,7 +56,7 @@ const BUTTONS: &[(&str, &str, Does)] = &[
     ("panels", "checkbox", Look("shows or hides a panel")),
     (
         "problems",
-        "selectable_label",
+        "Button",
         Look("selects the entity; compile-map lists the problems too"),
     ),
     (
@@ -74,21 +82,40 @@ const BUTTONS: &[(&str, &str, Does)] = &[
     ("new_project", "TextEdit", Look("holds the new folder")),
     ("new_project", "TextEdit", Look("holds the author")),
     ("new_project", "Create", Command("create-project")),
-    ("property", "checkbox", Command("edit-map")),
-    ("field", "TextEdit", Command("edit-map")),
-    ("handle", "sense", Command("edit-map")),
     ("unknown", "Remove", Command("edit-map")),
-    ("menu", "MenuButton", Look("opens the menu")),
-    ("links", "checkbox", Command("edit-map")),
-    ("reference", "selectable_label", Command("edit-map")),
-    ("world_light_row", "selectable_label", Command("edit-map")),
+    (
+        "open_script",
+        "Open script",
+        Look("shows the file; list-entity-types says which it is, and read-file reads it"),
+    ),
     ("world_light", "Remove", Command("edit-map")),
-    ("lamp", "All directions", Command("edit-map")),
-    ("lamp", "Spotlight", Command("edit-map")),
-    ("color", "color_edit_button_srgb", Command("edit-map")),
-    ("sky", "checkbox", Command("edit-map")),
-    ("sky", "Clear", Command("edit-map")),
-    ("drag", "DragValue", Command("edit-map")),
+    (
+        "owner",
+        "small_button",
+        Look("selects the entity of a shape"),
+    ),
+    // The table of Properties, which is in `editor_api`.
+    (
+        "header",
+        "interact",
+        Look("opens or closes a group of rows"),
+    ),
+    ("header", "interact", Look("the same")),
+    ("name", "sense", Command("edit-map")),
+    ("back", "Button", Command("edit-map")),
+    ("back", "sense", Look("part of the button before")),
+    ("begin", "Button", Command("edit-map")),
+    ("tick", "Checkbox", Command("edit-map")),
+    ("vector", "color_edit_button_srgb", Command("edit-map")),
+    ("vector", "sense", Command("edit-map")),
+    ("field", "TextEdit", Command("edit-map")),
+    ("select_all", "TextEdit", Look("marks the text of a field")),
+    ("choice", "selectable_label", Command("edit-map")),
+    ("list", "list", Look("opens a list")),
+    ("links", "checkbox", Command("edit-map")),
+    ("reference", "None", Command("edit-map")),
+    ("reference", "selectable_label", Command("edit-map")),
+    ("search", "TextEdit", Look("searches a list of names")),
     ("show", "interact", Look("moves a 2D view, or selects")),
     (
         "ui",
@@ -111,6 +138,10 @@ const ACTS: &[(&str, Does)] = &[
     (
         "Let agents connect",
         Look("lets agents connect, who have no commands before that"),
+    ),
+    (
+        "Let agents select and move the view",
+        Look("limits agents, which must never do that itself"),
     ),
     (
         "Show marks",
@@ -219,7 +250,9 @@ fn find(source: &str, ways: &'static [&'static str]) -> Vec<(String, String)> {
 #[test]
 fn every_button_has_a_command_or_needs_none() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = vec![source.join("window.rs")];
+    let table = "../editor_api/src/fields/controls.rs";
+    let table = Path::new(env!("CARGO_MANIFEST_DIR")).join(table);
+    let mut files = vec![source.join("window.rs"), table];
     let folder = fs::read_dir(source.join("window")).unwrap();
     files.extend(folder.map(|entry| entry.unwrap().path()));
     let read = |file| find(&fs::read_to_string(file).unwrap(), WAYS);
