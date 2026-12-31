@@ -732,10 +732,6 @@ impl Editor {
                     shown.known = known;
                     shown.files.view_scripts = view_scripts;
                     let (revision, text) = (shown.revision.clone(), shown.text.clone());
-                    for line in std::mem::take(&mut shown.selection) {
-                        let line = marks::follow_line(line, &shown.map_text, &text);
-                        shown.selection.extend(line);
-                    }
                     self.take_map(map, revision, text);
                     let shown = &mut self.shown;
                     shown.changed = changed;
