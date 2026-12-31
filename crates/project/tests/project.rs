@@ -619,6 +619,7 @@ fn a_project_can_be_in_memory_and_its_files_win_over_packages() {
         ("maps/start.map", &b"own"[..]),
         ("maps/deep/cave.map", b"cave"),
         ("scripts/b.luau", b"own b"),
+        ("item-scripts/key.luau", b"own key"),
     ]
     .leak();
     let other = Embedded(&[
@@ -626,6 +627,8 @@ fn a_project_can_be_in_memory_and_its_files_win_over_packages() {
         ("maps/start.map", b"other"),
         ("scripts/a.luau", b"other a"),
         ("scripts/b.luau", b"other b"),
+        ("item-scripts/key.luau", b"other key"),
+        ("item-scripts/torch.luau", b"other torch"),
         ("weapons/club.toml", b"club"),
     ]);
     let project = open_from(Box::new(Embedded(own)), vec![package("extra", other)], &[]).unwrap();
@@ -638,6 +641,16 @@ fn a_project_can_be_in_memory_and_its_files_win_over_packages() {
     let expected = [
         ("scripts/b.luau", "own b"),
         ("packages/extra.package/scripts/a.luau", "other a"),
+    ];
+    assert_eq!(scripts, expected.map(|(a, b)| (a.into(), b.into())));
+    assert!(errors.is_empty());
+    let (scripts, errors) = project.read_item_scripts(100);
+    let expected = [
+        ("item-scripts/key.luau", "own key"),
+        (
+            "packages/extra.package/item-scripts/torch.luau",
+            "other torch",
+        ),
     ];
     assert_eq!(scripts, expected.map(|(a, b)| (a.into(), b.into())));
     assert!(errors.is_empty());

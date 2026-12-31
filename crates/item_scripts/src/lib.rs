@@ -21,6 +21,7 @@ use std::collections::BTreeMap;
 use std::mem;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use world::Item;
 
 /// The function of a script that the engine calls.
 const STEP: &str = "step";
@@ -144,8 +145,8 @@ struct Running {
 }
 
 impl ItemScripts {
-    /// `files` have the name and the text of each script. The name is that of its item, and
-    /// the ending says which language it is in. `actions` are the names of the project's
+    /// `files` have the name and the text of each script. Without folders, the name is that
+    /// of its item, and the ending says which language it is in. `actions` are the names of the project's
     /// actions, at most [`MAX_ACTIONS`]: the first one is the lowest bit of
     /// [`Input::held`]. A script with a mistake is left out, which the errors explain.
     pub fn new(
@@ -182,7 +183,8 @@ impl ItemScripts {
         source: String,
         time: Duration,
     ) -> Result<(String, Running), Error> {
-        let item = file.rsplit_once('.').map_or(file, |(item, _)| item);
+        let item = item_of(file);
+        Item::new(item).map_err(|why| mistake(file, why))?;
         if let Some(other) = self.scripts.get(item) {
             let why = format!("`{item}` already has the script {}", other.file);
             return Err(mistake(file, why));
@@ -358,6 +360,12 @@ fn warn(error: &Error, times: u64) {
     if times.is_power_of_two() {
         tracing::warn!(%error, times, "a call of an item script failed");
     }
+}
+
+/// The item that a script with this name belongs to: the name without folders and ending.
+pub fn item_of(file: &str) -> &str {
+    let (_, name) = file.rsplit_once('/').unwrap_or(("", file));
+    name.rsplit_once('.').map_or(name, |(item, _)| item)
 }
 
 fn mistake(file: &str, why: String) -> Error {

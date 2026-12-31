@@ -2,11 +2,12 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use assets::{Assets, Cache, Importers, Source};
+use item_scripts::{ItemScripts, item_of};
 use map_api::{Format, Map, MapError};
 use modules::Registry;
 use project::{Error, Project, is_from_package};
 use script_api::{Languages, MAX_SOURCE_BYTES};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use weapons::Weapon;
 use world::{EntityTypes, is_name};
 
@@ -71,6 +72,28 @@ impl Maps {
         let mistakes =
             game_scripts::register(files.collect(), languages, Default::default(), &mut types);
         (types, left_out_scripts(errors, mistakes))
+    }
+
+    /// The scripts of the items that players hold, of the project and its packages. One with
+    /// a mistake is left out, which the errors and the log explain. `actions` are those of
+    /// [`ItemScripts::new`]. No mistake that this finds depends on them.
+    ///
+    /// Call it before [`Self::entity_types`], which takes the languages out of the registry.
+    pub fn item_scripts(
+        &self,
+        languages: &Languages,
+        actions: &[String],
+    ) -> (ItemScripts, Vec<Error>) {
+        let Some(project) = &self.project else {
+            return Default::default();
+        };
+        let (mut files, errors) = project.read_item_scripts(MAX_SOURCE_BYTES);
+        // The project's own take the place of those in packages, whatever their language.
+        let own = files.iter().filter(|(file, _)| !is_from_package(file));
+        let own: BTreeSet<String> = own.map(|(file, _)| item_of(file).into()).collect();
+        files.retain(|(file, _)| !is_from_package(file) || !own.contains(item_of(file)));
+        let (scripts, mistakes) = ItemScripts::new(files, languages, actions, Default::default());
+        (scripts, left_out_scripts(errors, mistakes))
     }
 
     /// The weapons of the project, by name. One with a mistake is left out, which the

@@ -214,6 +214,12 @@ fn every_kind_of_file_is_read_as_the_game_reads_it() {
             2,
         ),
         (
+            "item-scripts/a.luau",
+            "state(\"on\", 0)\nfunction step(now) end",
+            "\nstate(\"On\", 0)\nfunction step(now) end",
+            2,
+        ),
+        (
             "view-scripts/a.luau",
             "function draw() end",
             "\nfunction draw() local 3 end",
@@ -231,6 +237,8 @@ fn every_kind_of_file_is_read_as_the_game_reads_it() {
     // Nothing can name these.
     game.refused("write-file", text_input("menus/A b.toml", MENU));
     game.refused("write-file", text_input("scripts/a.py", "print(1)"));
+    let item = "function step(now) end";
+    game.refused("write-file", text_input("item-scripts/A.luau", item));
     // Two scripts define the same, which the second one can't know.
     let same = game.write("scripts/b.luau", "entity_type(\"beacon\", \"Blinks\")");
     assert!(

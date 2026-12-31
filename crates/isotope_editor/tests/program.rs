@@ -532,7 +532,11 @@ entity trigger name area min \"0 0 0\" max \"1 1 1\" target \"hall hal area\"";
 fn scripts_that_are_left_out_are_reported() {
     let agent = Agent::new("scripts");
     agent.create_game();
-    let files = ["game/scripts/lamp.unknown", "game/view-scripts/bar.unknown"];
+    let files = [
+        "game/scripts/lamp.unknown",
+        "game/view-scripts/bar.unknown",
+        "game/item-scripts/key.unknown",
+    ];
     for file in files {
         fs::write(agent.0.join(file), "").unwrap();
     }
@@ -546,6 +550,44 @@ fn scripts_that_are_left_out_are_reported() {
         })
     };
     assert_eq!(compiled["warnings"], json!(files.map(warning)));
+}
+
+#[test]
+fn mistakes_in_item_scripts_are_reported() {
+    let agent = Agent::new("item-scripts");
+    agent.create_game();
+    let write = |name: &str, text: &[u8]| {
+        fs::write(agent.0.join("game/item-scripts").join(name), text).unwrap();
+    };
+    write("torch.luau", b"function step(now) end");
+    write("Big Key.luau", b"function step(now) end");
+    write("key.luau", b"\nstate(3)");
+    write("latin.luau", b"-- caf\xe9");
+    write("lazy.luau", b"");
+    for command in ["check-project", "compile-map"] {
+        let checked = agent.done(&[command, "--folder", "game"]);
+        let warnings = checked["warnings"].as_array().unwrap().iter();
+        let mut found: Vec<_> = warnings
+            .map(|w| {
+                let file = w["file"]
+                    .as_str()
+                    .unwrap()
+                    .replace("game/item-scripts/", "");
+                format!("{file} {}: {}", w["line"], w["message"].as_str().unwrap())
+            })
+            .collect();
+        found.sort();
+        assert_eq!(found.len(), 4, "{command}: {found:?}");
+        let starts = [
+            "Big Key.luau null: the name of an item needs small letters",
+            "key.luau 2: ",
+            "latin.luau null: is not text in UTF-8",
+            "lazy.luau null: it needs a function `step`",
+        ];
+        for (found, start) in found.iter().zip(starts) {
+            assert!(found.starts_with(start), "{command}: {found}");
+        }
+    }
 }
 
 #[test]
@@ -1471,6 +1513,10 @@ fn agents_learn_what_maps_can_be_built_from() {
 
     let guide = agent.done(&["show-guide", "--topic", "script-functions"]);
     assert!(guide["text"].as_str().unwrap().contains("## entity_type"));
+    let guide = agent.done(&["show-guide", "--topic", "item-scripts"]);
+    assert!(guide["text"].as_str().unwrap().contains("# Item scripts"));
+    let guide = agent.done(&["show-guide", "--topic", "item-functions"]);
+    assert!(guide["text"].as_str().unwrap().contains("## pressed"));
     let guide = agent.done(&["show-guide", "--topic", "view-functions"]);
     assert!(guide["text"].as_str().unwrap().contains("## draw_text"));
     let map = agent.done(&["read-map", "--from", "2", "--to", "3"]);

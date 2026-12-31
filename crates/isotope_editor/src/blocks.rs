@@ -27,14 +27,17 @@ pub fn commands() -> [Command; 3] {
         ),
         Command::read_only(
             "show-guide",
-            "Explains how to write maps, materials, scripts, view scripts, menus, controls, \
-             settings or translations, how games are saved, or lists all functions that scripts can call. The texts are long.",
+            "Explains how to write maps, materials, scripts, item scripts, view scripts, menus, \
+             controls, settings or translations, how games are saved, or lists all functions that \
+             scripts can call. The texts are long.",
             |_, input: ShowGuide| {
                 let text = match input.topic {
                     Topic::Maps => include_str!("../../../docs/maps.md"),
                     Topic::Materials => include_str!("../../../docs/materials.md"),
                     Topic::Scripts => include_str!("../../../docs/scripts.md"),
                     Topic::ScriptFunctions => include_str!("../../../docs/script-functions.md"),
+                    Topic::ItemScripts => include_str!("../../../docs/item-scripts.md"),
+                    Topic::ItemFunctions => include_str!("../../../docs/item-functions.md"),
                     Topic::ViewScripts => include_str!("../../../docs/view-scripts.md"),
                     Topic::ViewFunctions => include_str!("../../../docs/view-functions.md"),
                     Topic::Menus => include_str!("../../../docs/menus.md"),
@@ -64,6 +67,8 @@ enum Topic {
     Materials,
     Scripts,
     ScriptFunctions,
+    ItemScripts,
+    ItemFunctions,
     ViewScripts,
     ViewFunctions,
     Menus,

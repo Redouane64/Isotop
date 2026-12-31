@@ -54,7 +54,7 @@ pub use workspace::{NewFile, Workspace};
 
 /// Where each kind of file belongs. A missing folder is an empty one, because
 /// Git does not keep empty folders.
-pub const FOLDERS: [&str; 13] = [
+pub const FOLDERS: [&str; 14] = [
     "maps",
     "groups",
     "materials",
@@ -63,6 +63,7 @@ pub const FOLDERS: [&str; 13] = [
     "sounds",
     "music",
     "scripts",
+    "item-scripts",
     "view-scripts",
     "weapons",
     "menus",
@@ -73,6 +74,8 @@ pub const FOLDERS: [&str; 13] = [
 /// Files in the folder for scripts. They share their memory, and each needs some
 /// before it does anything.
 pub const MAX_SCRIPTS: usize = 128;
+/// The same for the scripts of items.
+pub const MAX_ITEM_SCRIPTS: usize = 64;
 /// The same for view scripts. Every picture waits for them.
 const MAX_VIEW_SCRIPTS: usize = 16;
 /// Files in the folder for weapons.
@@ -327,6 +330,11 @@ impl Project {
     /// Names that start with a dot are left out.
     pub fn read_scripts(&self, max_bytes: usize) -> (Vec<(String, String)>, Vec<Error>) {
         self.read_folder("scripts", MAX_SCRIPTS, max_bytes, text)
+    }
+
+    /// The same for the scripts of items that players hold.
+    pub fn read_item_scripts(&self, max_bytes: usize) -> (Vec<(String, String)>, Vec<Error>) {
+        self.read_folder("item-scripts", MAX_ITEM_SCRIPTS, max_bytes, text)
     }
 
     /// The same for the scripts that run in the game of each player.

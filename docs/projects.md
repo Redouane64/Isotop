@@ -14,6 +14,7 @@ A project is the folder that holds a game. Everything in it is text or a common 
       music/            music, described in assets.md
       fonts/            interface.ttf, described in interface.md
       scripts/          entity types, described in scripts.md
+      item-scripts/     what items do in the hand, described in item-scripts.md
       view-scripts/     displays on the screen, described in view-scripts.md
       weapons/          weapons, described in weapons.md
       menus/            screens with buttons and the like, described in menus.md
@@ -33,7 +34,7 @@ The [command line](commands.md) offers these:
 |---|---|---|
 | `list-projects` | | Lists the folders of your projects, also of those with mistakes |
 | `create-project` | `folder` and `author`; `name` and `license` if wanted | Creates a project with a map to walk around in |
-| `check-project` | `folder` | Checks the settings, the folders and that the start map exists, and warns about mistakes in [menus](menus.md) and [keys](controls.md), missing [translations](translations.md) [names](#upper-and-lower-case) and [Blender files](models.md#from-blender) that need to be imported |
+| `check-project` | `folder` | Checks the settings, the folders and that the start map exists, and warns about mistakes in [menus](menus.md), [keys](controls.md) and [item scripts](item-scripts.md), missing [translations](translations.md) [names](#upper-and-lower-case) and [Blender files](models.md#from-blender) that need to be imported |
 
 Creating needs a folder name that nothing has yet, so it never changes existing files. If it can't finish, it removes what it made. The name of the game is the name of the folder unless given. The license is "All rights reserved" unless given, because only the author can decide what others may do. Choose one such as `MIT` or `CC-BY-4.0` if others may reuse the project.
 

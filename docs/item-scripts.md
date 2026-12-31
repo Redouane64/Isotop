@@ -2,7 +2,7 @@
 
 An item script says what an item does while a player holds it: a torch that is switched on, a key that opens doors, a camera, a fishing rod or a gun. The engine has none of these. It only runs the script, and the game decides what its items are.
 
-Item scripts are text files in the folder `item-scripts` of a [project](projects.md). The name of the file is the name of the item: `item-scripts/torch.luau` works while a player holds `torch`, which another script gives them with [`player_hold`](script-functions.md#player_hold). An item without a script is only something to look at.
+Item scripts are text files in the folder `item-scripts` of a [project](projects.md). The name of the file is the name of the item: `item-scripts/torch.luau` works while a player holds `torch`, which another script gives them with [`player_hold`](script-functions.md#player_hold). The name can have small letters, digits, `-` and `_`, at most 32. An item without a script is only something to look at. A project can have 64 of these files, together with those of its [packages](packages.md).
 
 They are written like the [other scripts](scripts.md), but they run somewhere else and have [functions of their own](item-functions.md):
 
@@ -114,7 +114,7 @@ A name that the project doesn't have is a mistake, and the log lists those that 
 
 ## Mistakes and limits
 
-The log names the file and the line of a mistake. A script that can't be loaded is left out, so its item does nothing. The game and the other scripts go on.
+The log names the file and the line of a mistake. A script that can't be loaded is left out, so its item does nothing. `check-project` and `compile-map` find such a script before you play. The game and the other scripts go on.
 
 When a call of `step` makes a mistake or reaches a limit, none of it counts: no number changes, no sound is heard and no message is sent. A key that was pressed counts in the next call if it is still held.
 
