@@ -126,6 +126,10 @@ struct Type {
     icon: Option<String>,
     /// What a map can choose.
     properties: Vec<Property>,
+    /// The properties that view scripts can read with shared_value, also those that a map
+    /// can't choose.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    shared: Vec<String>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -204,6 +208,7 @@ fn list_entity_types(context: &Context, input: Of) -> Result<TypeList, Error> {
     let (types, mistakes) = maps.entity_types(&mut registry);
     let types = types.iter().map(|found| {
         let settings = found.properties().iter().filter(|p| p.role != Role::State);
+        let shared = found.properties().iter().filter(|p| p.shared);
         let script = found.script().map(split_package);
         Type {
             name: found.name().into(),
@@ -214,6 +219,7 @@ fn list_entity_types(context: &Context, input: Of) -> Result<TypeList, Error> {
             package: script.and_then(|(package, _)| package).map(String::from),
             icon: found.icon().map(String::from),
             properties: settings.map(Property::from).collect(),
+            shared: shared.map(|p| p.name.clone()).collect(),
         }
     });
     Ok(TypeList {

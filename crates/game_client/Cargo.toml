@@ -42,5 +42,7 @@ world.workspace = true
 [dev-dependencies]
 map_text.workspace = true
 modules.workspace = true
+net_memory.workspace = true
+physics_classic.workspace = true
 script_api.workspace = true
 script_luau.workspace = true

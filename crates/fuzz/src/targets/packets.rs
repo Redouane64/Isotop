@@ -125,11 +125,13 @@ pub fn to_server() -> Vec<ToServer> {
         ToServer::Join { nonce: 7, token: 9 },
         ToServer::Input {
             session: 5,
+            seen: 0,
             last: 3,
             commands: vec![given(); 3],
         },
         ToServer::Input {
             session: 5,
+            seen: 0,
             last: 19,
             commands: vec![given(); MAX_COMMANDS],
         },
@@ -142,10 +144,19 @@ pub fn to_client() -> Vec<ToClient> {
         session: 5,
         snapshot: Snapshot {
             tick,
+            base: Some(tick - 2).filter(|base| *base > 0),
             command: 0,
+            is_alone: others == 0,
             you: PlayerState::at(Vec3::new(1.0, 2.0, 0.5)),
             others: (0..others)
                 .map(|id| Other {
+                    doing: Doing {
+                        act: animations::Act {
+                            action: id % 3,
+                            number: 1,
+                        },
+                        begun: tick / 2,
+                    },
                     id,
                     position: Vec3::new(f32::from(id), 0.0, 1.0),
                     yaw: Angle::new(3.0),
@@ -155,9 +166,10 @@ pub fn to_client() -> Vec<ToClient> {
                     riding: (id % 3 == 0).then_some(0),
                     stride: Stride::default(),
                 })
+                .map(|other| Change::new(None, &other))
                 .collect(),
             motions: (0..others.into())
-                .take(MAX_MOTIONS)
+                .take(3)
                 .map(|mover| {
                     let still = Motion::still(Vec3::X);
                     let motion = match mover % 2 {
@@ -167,17 +179,21 @@ pub fn to_client() -> Vec<ToClient> {
                     (mover, motion)
                 })
                 .collect(),
+            shared: [&7.0.into(), &true.into()]
+                .map(|value| Shared::new("gate", "open", value).unwrap())
+                .into_iter()
+                .flat_map(|shared| [shared.gone(), shared])
+                .collect(),
             presses: vec![(1, others); usize::from(others).min(MAX_PRESSES)],
             usable: None,
             carried: vec![(3, 1), (4, YOU)],
-            doings: vec![Doing {
-                player: YOU,
-                act: animations::Act {
+            doing: Some((
+                animations::Act {
                     action: 1,
                     number: 2,
                 },
-                ago: 3,
-            }],
+                3,
+            )),
             item: (others > 0).then_some(OwnItem {
                 state: ItemState {
                     start: 1,
@@ -286,6 +302,17 @@ pub fn to_client() -> Vec<ToClient> {
                 number: 1,
                 burst: Burst::new(Vec3::ONE, 5.0, &[[255, 0, 0]]).unwrap(),
             }],
+        },
+        ToClient::Steps {
+            session: 5,
+            steps: (0..2)
+                .map(|number| Step {
+                    tick: 6,
+                    number,
+                    place: Vec3::X,
+                    name: "footstep".into(),
+                })
+                .collect(),
         },
         ToClient::Bye {
             session: 5,

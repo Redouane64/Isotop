@@ -11,6 +11,8 @@ use physics_api::Physics;
 /// Behind the player, and high enough to see over the head.
 pub const FOLLOW: CameraType = CameraType {
     name: "follow",
+    // The length of the way in `Place`, rounded up.
+    reach: 3.04,
     create: || {
         Box::new(Behind::new(Place {
             right: 0.0,
@@ -23,6 +25,7 @@ pub const FOLLOW: CameraType = CameraType {
 /// Close behind the right shoulder.
 pub const SHOULDER: CameraType = CameraType {
     name: "shoulder",
+    reach: 1.7,
     create: || {
         Box::new(Behind::new(Place {
             right: 0.55,

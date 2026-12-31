@@ -1101,6 +1101,25 @@ function used(self)
 end
 ```
 
+## share
+
+`share(property)`
+
+Lets the game of every player know a property added before, so that view scripts can read it with `shared_value`. It only works for entities with a name, and not for references to entities. Players get nothing in place of a text longer than 128 bytes.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `property` | text | Its name |
+
+```luau
+state("charge", 100, "How full it is, in percent")
+share("charge")
+
+function activated(self)
+	set(self, "charge", get(self, "charge") - 10)
+end
+```
+
 ## shatter
 
 `shatter(entity, comes_back?)`

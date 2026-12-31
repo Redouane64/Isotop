@@ -25,6 +25,7 @@ fn property(name: &str, default: impl Into<Value>, allow: impl FnOnce(&mut Allow
         description: format!("What {name} means"),
         default: default.into(),
         role: Role::Setting,
+        shared: false,
         allows,
     }
 }

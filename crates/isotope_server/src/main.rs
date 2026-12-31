@@ -3,7 +3,11 @@
 
 //! The dedicated server. It has no graphics, no sound and no window.
 
+use assets::Assets;
+use camera_api::Cameras;
 use content::Maps;
+use map_api::Map;
+use map_visibility::Visibility;
 use modules::{Module, Registry};
 use net_api::{OnlineNetwork, SecureConnections};
 use packages::Content;
@@ -24,11 +28,15 @@ const MODULES: &[&dyn Module] = &[
     &net_noise::NoiseModule,
     &physics_classic::ClassicModule,
     &map_text::TextModule,
+    // They say which walls hide players.
+    &material_toml::MaterialModule,
     // Lines from scripts hit the model of the players, whose file has pictures in it.
     &texture_png::PngModule,
     &model_gltf::GltfModule,
     &mechanisms::MechanismsModule,
     &pushables::PushablesModule,
+    // Only to know how far they are from the players.
+    &cameras::CamerasModule,
     #[cfg(feature = "luau")]
     &script_luau::LuauModule,
 ];
@@ -175,6 +183,36 @@ fn user_folder(content: Option<&Content>) -> Option<PathBuf> {
     content.map_or_else(project::user_folder, Content::player_folder)
 }
 
+/// How far the camera of a player can be from their eyes, in metres.
+fn camera_reach(cameras: &Cameras, maps: &Maps) -> f32 {
+    let allowed = match &maps.project {
+        Some(project) => project.cameras(&cameras.names()),
+        None => Ok(None),
+    };
+    let allowed = allowed.map_err(|error| error.to_string());
+    match allowed.and_then(|names| cameras.allowed(names)) {
+        Ok(cameras) => cameras.reach(),
+        Err(error) => {
+            // The games of the players may have it.
+            tracing::warn!(error, "cheaters can see players through walls");
+            f32::INFINITY
+        }
+    }
+}
+
+/// What can be seen from where. This takes some seconds at most.
+fn find_visibility(map: &Map, assets: &Assets) -> Visibility {
+    let start = Instant::now();
+    let materials = map.textures.iter();
+    let materials = materials.map(|name| content::material(assets, name));
+    // With a broken file, nobody knows. Then it must not hide anyone.
+    let see_through = materials.map(|m| m.problem().is_some() || m.get().is_see_through());
+    let see_through: Vec<bool> = see_through.collect();
+    let visibility = Visibility::new(map, &see_through);
+    tracing::info!(took = ?start.elapsed(), "ready to hide players behind walls");
+    visibility
+}
+
 fn run(
     mut registry: Registry,
     options: Options,
@@ -200,6 +238,7 @@ fn run(
     let map_name = options.map.unwrap_or_else(|| maps.start().into());
     let (_, controls, _) = controls::load(maps.project.as_ref(), Some(&map_name));
     let actions: Vec<_> = controls.own().map(|name| name.to_string()).collect();
+    let reach = camera_reach(&registry.take().unwrap_or_default(), &maps);
     let (item_scripts, _) = maps.item_scripts(registry.slot(), &actions);
     let mut assets = maps.assets(registry.take()?);
     let loaded = maps.load(map_format, physics, &assets, &map_name)?;
@@ -208,6 +247,9 @@ fn run(
     if maps.project.is_some() {
         assets.watch()?;
     }
+    let visibility = reach
+        .is_finite()
+        .then(|| find_visibility(&loaded.map, &assets));
     let is_stopped = Arc::new(AtomicBool::new(false));
     let stop = is_stopped.clone();
     // Ctrl+C, and what systems send to end a program.
@@ -226,6 +268,9 @@ fn run(
         entity_types,
     };
     let mut server = game_server::Server::new(transport, physics, config)?;
+    if let Some(visibility) = visibility {
+        server.hide_unseen(visibility, reach);
+    }
     server.follow_player(hitboxes::Player::follow(&assets));
     server.set_item_scripts(item_scripts);
     server.set_actions(actions);

@@ -46,12 +46,14 @@ The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the add
 | Input packets | 120 at once, then 120 per second, for each player | |
 | Commands that run | 8 saved up, then 61 per second, for each player | |
 | Commands that wait | 16 for each player | |
+| Data that the server sends | 64 kB in any second, for each player | |
 | Packets handled in one update | | 2048 |
 
 - **Address** means one IPv4 address, or all IPv6 addresses with the same first 64 bits. Programs on the server's own computer may take every place. Computers at one home usually share an address when they play on a server elsewhere, and with IPv6 also on a server at that home. Whoever comes after the limit is told that the server is full. A player whose game crashed keeps their place for 10 seconds.
 - **Memory is fixed.** The limits on cookies, handshakes, greetings and joins use 4096 places each, chosen by a random hash of the address. Two addresses can share a place, and then share its limit.
 - **Impossible inputs are refused:** numbers that are not finite, a look beyond straight up or down, a speed out of range, and commands more than 10 seconds ahead.
 - **Repeated and reordered packets** have no effect. Commands are numbered and run once, and an old join cannot replace someone who is playing.
+- **Data for each player** includes what encryption, UDP and IPv4 add to each packet. Snapshots always go. What seldom changes comes next, such as texts, and then effects, sounds, things that fly and bursts: first those that the player was told least often, and among them the nearest. The rest gets another chance with the next snapshot.
 - **[Item scripts](item-scripts.md)** follow the clock of the server. Each command takes a tick, but never one that the server has not reached, so more commands don't make an item work faster. After a gap, it can catch up on 7 ticks, for packets that come in bunches. Only what the server counts is true: the numbers of a player's own computer are a guess, which each snapshot corrects.
 - **Going back in time** to what a player saw is limited to half a second, and never goes forward: see [Where a player saw the others](#where-a-player-saw-the-others).
 - **During a flood** the server looks for packets every millisecond instead of every tick, because the system keeps only a few hundred of them, or a handful of large ones. It does so until a second after the last burst of dropped packets.
@@ -66,6 +68,20 @@ Players see others a moment in the past: as long as packets take there and back,
 - **Whoever is hit** may have just reached cover: with 100 ms there and back, whoever aims still sees them where they were 0.2 seconds ago. This is the price for finding what players aim at.
 - **A changed client** can choose any moment in that half second, for each command. It can hit someone who took cover up to half a second ago, as a player with a slow connection can. It cannot choose where anyone was.
 
+## Who is told where others are
+
+Without a limit, a changed game could show players through walls. So `isotope-server` tells a player nothing about others who are behind walls: neither their place, nor what they do, hold or carry. When it starts, it finds out [what can be seen from where](architecture.md#drawing-only-what-can-be-seen), which takes some seconds at most, and the log says how long it took.
+
+- **Sooner rather than later:** it shows whoever could come into sight within 0.3 seconds, from how fast both move, and half a second longer than needed. So nobody appears late at a corner while packets take less than about 0.2 seconds there and back. Someone who starts from a stand right beside a corner is known to be fast only once their first packets arrive.
+- **By areas:** the server knows which parts of the map see each other, such as rooms, and not every line. A cheater still learns about players who are around the corner in a room that they see a part of. An open landscape with a few houses is almost one area, and hides few. Doors hide nobody, even while they are closed, and nor does anything that can be seen through.
+- **Cameras:** one that follows the player sees around corners, so the server counts from everywhere that the [cameras of the project](projects.md#project-settings) can get. A first person game keeps the most secret. If the server doesn't have a camera that the project names, it shows everyone and logs a warning.
+- **Materials:** the server finds out only once, when it starts, what is see-through. Restart it after changing the `transparency` of a [material](materials.md), or players behind new glass stay hidden. A material whose file is broken hides nobody.
+- **Open edges:** close to a side of the map that walls don't close completely, everyone sees a player.
+- **Steps:** the game of each player makes the sounds of the [animations](models.md#a-file-about-the-animations) of those it knows about. Of someone who is hidden and within 14 metres, the server sends the sounds and where they were, but not whose they are. A changed client could show those places.
+- **What still gives a place away:** sounds, things that fly and bursts are told to everyone near enough or to all, as they are without this. So are doors, lifts and all else that moves or breaks, buttons that are pressed, and [properties that entities share](view-scripts.md#what-the-server-shares). Nobody is told who carries a thing that they can't see, but that it is picked up, and where it is when it is put down or pushed. Everyone also knows whether anyone else plays.
+
+A server inside the game, for a game that someone plays alone or that the editor starts, hides nobody. A program of your own calls `Server::hide_unseen`.
+
 ## What the log says
 
 A wave of dropped packets gives one event, `dropped packets`, with its length in seconds and the number of packets for each reason. It is written when 5 seconds pass without any, or every 10 minutes while the wave goes on. Fewer than 100 packets are only a `debug` event. Packets that `net_noise` refuses count as `malformed`, whatever was wrong with them. The server never logs addresses, and nothing logs keys.
@@ -77,6 +93,7 @@ A wave of dropped packets gives one event, `dropped packets`, with its length in
 - Reading or changing the traffic, or acting for another player, even for someone who sees all of their packets.
 - A false server, for players who have the fingerprint or were on the real one before.
 - Moving or firing faster by sending more commands.
+- Seeing players through walls that hide whole rooms, on a dedicated server, [with some exceptions](#who-is-told-where-others-are).
 - Losing players to 100,000 junk packets per second, which the tests try.
 
 ## What it does not protect against

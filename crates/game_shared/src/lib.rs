@@ -24,6 +24,9 @@ pub const TICK_SECONDS: f32 = 1.0 / TICKS_PER_SECOND as f32;
 pub const MAX_REWIND: f64 = 0.5;
 /// How far from their eyes players can use things, in metres.
 pub const USE_REACH: f32 = 2.0;
+/// How far away the steps and other sounds in the animations of players can be heard, in
+/// metres.
+pub const STEP_RANGE: f32 = 14.0;
 pub const DEFAULT_PORT: u16 = 27500;
 
 /// When a tick was, in seconds.
@@ -49,6 +52,9 @@ impl Figure {
     /// Arms and legs stay within this, seen from `position`, also in the middle
     /// of a jump.
     pub const REACH: (Vec3, Vec3) = (Vec3::new(-1.0, -1.0, -0.5), Vec3::new(1.0, 1.0, 2.3));
+    /// How far a thing that a player holds or that flies may reach from its origin, in
+    /// metres.
+    pub const ITEM_REACH: f32 = 1.0;
 
     /// Where the model of the player is.
     pub fn place(&self) -> Mat4 {

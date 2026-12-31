@@ -512,7 +512,7 @@ fn nothing_is_pushed_through_a_wall_in_random_rooms() {
 #[test]
 fn what_many_players_carry_does_not_hide_that_a_door_opens() {
     use std::fmt::Write;
-    let count = game_shared::protocol::MAX_MOTIONS;
+    let count = 7;
     let mut map = String::from(
         "entity door name odd move \"0 0 3\" wait -1
         box min 6 -1 0 max 6.2 1 3 texture a entity odd

@@ -648,6 +648,20 @@ end"#,
         },
     ),
     example(
+        "share",
+        r#"state("charge", 100, "How full it is, in percent")
+share("charge")
+
+function activated(self)
+	set(self, "charge", get(self, "charge") - 10)
+end"#,
+        |after| {
+            let shared = after.world.shared();
+            let [shared] = shared[..] else { return false };
+            (shared.entity, shared.property) == ("sample", "charge") && shared.value == &90.0.into()
+        },
+    ),
+    example(
         "show",
         r#"-- Two lamps in the same place, one of them lit.
 function activated(self)

@@ -150,6 +150,8 @@ fn wander_everywhere(manner: Manner) -> Vec<Vec<f32>> {
         for camera in [&FOLLOW, &SHOULDER] {
             let distances = wander(physics.as_ref(), from, camera, i as u32, manner);
             let longest = distances.iter().copied().fold(0.0, f32::max);
+            let furthest = camera.reach - 0.01..=camera.reach;
+            assert!(furthest.contains(&longest), "{}: {longest}", camera.name);
             let held_back = distances.iter().filter(|far| **far < longest * 0.8);
             println!(
                 "{} from {from}: {} held back",
@@ -604,7 +606,7 @@ fn a_game_can_add_replace_and_choose_cameras() {
     assert!(cameras.add(FOLLOW).is_err());
     let mine = CameraType {
         name: "follow",
-        create: SHOULDER.create,
+        ..SHOULDER
     };
     cameras.replace(mine).unwrap();
     let new = CameraType {
@@ -615,6 +617,8 @@ fn a_game_can_add_replace_and_choose_cameras() {
     cameras.add(new).unwrap();
     let some = cameras.only(&["mine", "follow"]).unwrap();
     assert_eq!(some.names(), ["mine", "follow"]);
+    assert_eq!(some.reach(), FOLLOW.reach);
+    assert_eq!(cameras.allowed(None).unwrap().reach(), 0.0);
     assert!(cameras.only(&[]).is_err() && cameras.only(&["other"]).is_err());
 }
 

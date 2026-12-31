@@ -15,7 +15,7 @@
 //!            <------------   Welcome, or Refused
 //! Input      ------------>
 //!            <------------   Snapshot, and Sounds, Effects, Texts, Items, Music,
-//!                         Flights and Bursts when there are any
+//!                         Flights, Bursts and Steps when there are any
 //! ```
 //!
 //! After that every packet carries a random session number, which someone who
@@ -25,6 +25,10 @@
 //! Every packet starts with two fixed bytes, the protocol version and its kind.
 //! That start, and the whole of `Hello` and `Refused`, must stay the same in
 //! every version, so that different versions can tell each other so.
+
+mod change;
+
+pub use change::{Change, Shared};
 
 use crate::MAX_REWIND;
 use crate::gait::Stride;
@@ -40,7 +44,7 @@ use world::{
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 21;
+pub const VERSION: u16 = 22;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -51,12 +55,14 @@ pub const MAX_NAME: usize = 64;
 /// Actions that only the game knows. Each has a bit in [`Given::actions`].
 pub const MAX_ACTIONS: usize = u16::BITS as usize;
 const MAX_ACTION_NAME: usize = 32;
-/// Movers in one snapshot. More would not fit beside a full server's players.
-pub const MAX_MOTIONS: usize = 7;
+/// Movers in one snapshot. There can be room for fewer.
+pub const MAX_MOTIONS: usize = 64;
+/// Values of entities in one snapshot. There can be room for fewer.
+pub const MAX_SHARED: usize = 64;
+/// Values of entities that a server shares at a time, and that a client keeps.
+pub const MAX_SHARED_VALUES: usize = 4096;
 /// Things in one snapshot that players carry.
 pub const MAX_CARRIED: usize = 8;
-/// Actions of players in one snapshot.
-pub const MAX_DOINGS: usize = 8;
 /// Stands for the player who gets a snapshot. Nobody else has this number.
 pub const YOU: u8 = u8::MAX;
 /// Pressed buttons in one snapshot, for the same reason.
@@ -67,6 +73,8 @@ pub const MAX_EFFECTS: usize = 5;
 pub const MAX_FLIGHTS: usize = 16;
 /// Bursts in one packet. A server sends several packets if there are more.
 pub const MAX_BURSTS: usize = 32;
+/// Steps in one packet. A server sends several packets if there are more.
+pub const MAX_STEPS: usize = 20;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToServer {
@@ -79,6 +87,9 @@ pub enum ToServer {
     },
     Input {
         session: u64,
+        /// The tick of the last snapshot that arrived, or 0. The server then sends what
+        /// has changed since.
+        seen: u32,
         /// The number of the last command. The ones before it count down.
         last: u32,
         commands: Vec<Given>,
@@ -160,6 +171,12 @@ pub enum ToClient {
         session: u64,
         bursts: Vec<ShownBurst>,
     },
+    /// The sounds in the animations of players whom this one doesn't see but can hear, each
+    /// in several packets too. At most [`MAX_STEPS`]. They don't say who it was.
+    Steps {
+        session: u64,
+        steps: Vec<Step>,
+    },
     /// The game is over for this player.
     Bye {
         session: u64,
@@ -224,13 +241,24 @@ impl Moment {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
     pub tick: u32,
+    /// The snapshot that the changes in `others` begin with, which this player said they
+    /// got. `None` if they begin with nothing.
+    pub base: Option<u32>,
     /// The last command that `you` includes.
     pub command: u32,
     pub you: PlayerState,
-    pub others: Vec<Other>,
-    /// How some of the map's movers move, each until a newer one arrives. Movers
-    /// that never left their place are not sent. `Motion::broke` tells what broke.
+    /// Nobody else is in the game, seen or not.
+    pub is_alone: bool,
+    /// The players that this one could see, by their ids. Whoever is missing can't be
+    /// seen, or left.
+    pub others: Vec<Change>,
+    /// How some of the map's movers move, each until a newer one arrives. They are
+    /// repeated until the player got them. Movers that never left their place are not
+    /// sent. `Motion::broke` tells what broke.
     pub motions: Vec<(u16, Motion)>,
+    /// Properties of entities that their types share, and which of them are gone, repeated
+    /// in the same way.
+    pub shared: Vec<Shared>,
     /// The movers that were pressed as buttons lately, and how many ticks before
     /// `tick`. Each comes in several snapshots, because packets get lost.
     pub presses: Vec<(u16, u8)>,
@@ -239,9 +267,9 @@ pub struct Snapshot {
     /// The movers that players carry, and the `Other::id` of each player, or `YOU`.
     /// They are not in the way of anyone.
     pub carried: Vec<(u16, u8)>,
-    /// What some of the players did last, such as waving. Who never did anything is
-    /// not sent, and more than fit take turns.
-    pub doings: Vec<Doing>,
+    /// What this player did last, such as waving, and how many snapshots ago it began, or
+    /// the most that fits.
+    pub doing: Option<(Act, u8)>,
     /// What this player holds, after `command`, if it has a script.
     pub item: Option<OwnItem>,
 }
@@ -256,13 +284,12 @@ pub struct OwnItem {
     pub taking: u8,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What a player does on top of moving. By default, they never did anything.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Doing {
-    /// `Other::id`, or `YOU`.
-    pub player: u8,
     pub act: Act,
-    /// How many snapshots before this one it began, or the most that fits.
-    pub ago: u8,
+    /// The tick at which it began.
+    pub begun: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -277,6 +304,25 @@ pub struct Other {
     /// The mover this player stands on.
     pub riding: Option<u16>,
     pub stride: Stride,
+    /// What the player did last.
+    pub doing: Doing,
+}
+
+impl Other {
+    /// What changes begin with for a player who was not seen before.
+    pub fn unknown(id: u8) -> Self {
+        Self {
+            id,
+            position: Vec3::ZERO,
+            yaw: Angle::default(),
+            pitch: Angle::default(),
+            ducked: false,
+            jumps: 0,
+            riding: None,
+            stride: Stride::default(),
+            doing: Doing::default(),
+        }
+    }
 }
 
 /// A direction in two bytes, which is exact to 0.003 degrees.
@@ -325,6 +371,18 @@ pub struct ShownBurst {
     pub burst: Burst,
 }
 
+/// A footstep, or another sound in the animation of a player. No other one has the same
+/// tick and number.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Step {
+    pub tick: u32,
+    pub number: u8,
+    /// Where the player was then.
+    pub place: Vec3,
+    /// As that of a [`Sound`].
+    pub name: String,
+}
+
 /// What became of something that flies.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Flight {
@@ -337,6 +395,14 @@ pub enum Flight {
     },
     /// Nobody sees it any more, from this tick and this many 256ths of a tick on.
     End { tick: u32, part: u8 },
+}
+
+/// The bytes that a mover takes in a snapshot.
+pub fn motion_size(motion: Motion) -> usize {
+    match motion.path() {
+        Some(_) => 35,
+        None => 15,
+    }
 }
 
 /// Why a packet was not understood.
@@ -660,6 +726,7 @@ const ITEMS: u8 = 136;
 const MUSIC: u8 = 137;
 const FLIGHTS: u8 = 138;
 const BURSTS: u8 = 139;
+const STEPS: u8 = 140;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -681,10 +748,11 @@ impl ToServer {
             Self::Join { nonce, token } => Writer::new(JOIN).u64(*nonce).u64(*token).0,
             Self::Input {
                 session,
+                seen,
                 last,
                 commands,
             } => {
-                let w = Writer::new(INPUT).u64(*session).u32(*last);
+                let w = Writer::new(INPUT).u64(*session).u32(*seen).u32(*last);
                 let w = w.u8(commands.len() as u8);
                 // One byte reaches back half a second from the last one, and the server
                 // goes no further.
@@ -742,7 +810,7 @@ impl ToServer {
                 token: r.u64()?,
             },
             INPUT => {
-                let (session, last) = (r.u64()?, r.u32()?);
+                let (session, seen, last) = (r.u64()?, r.u32()?, r.u32()?);
                 let count = r.count(MAX_COMMANDS)?;
                 let mut views = Vec::with_capacity(count);
                 if count > 0 {
@@ -778,6 +846,7 @@ impl ToServer {
                 }
                 Self::Input {
                     session,
+                    seen,
                     last,
                     commands,
                 }
@@ -819,25 +888,18 @@ impl ToClient {
                 let flags = u8::from(you.on_ground)
                     | u8::from(you.ducked) << 1
                     | u8::from(you.jump_held) << 2
-                    | u8::from(you.off_ladder) << 3;
+                    | u8::from(you.off_ladder) << 3
+                    | u8::from(snapshot.is_alone) << 4;
                 let w = Writer::new(SNAPSHOT).u64(*session);
-                let w = w.u32(snapshot.tick).u32(snapshot.command);
+                let w = w.u32(snapshot.tick).u32(snapshot.base.unwrap_or(0));
+                let w = w.u32(snapshot.command);
                 let w = w.vec3(you.position).vec3(you.velocity).u8(flags);
-                let w = w.u8(snapshot.others.len() as u8);
-                let w = snapshot.others.iter().fold(w, |w, o| {
-                    let flags =
-                        u8::from(o.ducked) | u8::from(o.riding.is_some()) << 1 | o.jumps << 2;
-                    let w = w.u8(o.id).vec3(o.position).angle(o.yaw).angle(o.pitch);
-                    let mut w = w.u8(flags);
-                    w.0.extend(o.stride.to_bytes());
-                    match o.riding {
-                        Some(mover) => w.u16(mover),
-                        None => w,
-                    }
-                });
+                let w = w.changes(&snapshot.others);
                 let w = w.u8(snapshot.motions.len() as u8);
                 let motions = snapshot.motions.iter();
                 let w = motions.fold(w, |w, (mover, motion)| w.u16(*mover).motion(*motion));
+                let w = w.u8(snapshot.shared.len() as u8);
+                let w = snapshot.shared.iter().fold(w, Writer::shared);
                 let w = w.u8(snapshot.presses.len() as u8);
                 let presses = snapshot.presses.iter();
                 let w = presses.fold(w, |w, (mover, ago)| w.u16(*mover).u8(*ago));
@@ -845,12 +907,10 @@ impl ToClient {
                 let w = w.u8(snapshot.carried.len() as u8);
                 let carried = snapshot.carried.iter();
                 let w = carried.fold(w, |w, (mover, by)| w.u16(*mover).u8(*by));
-                let w = w.u8(snapshot.doings.len() as u8);
-                let doings = snapshot.doings.iter();
-                let w = doings.fold(w, |w, doing| {
-                    let Act { action, number } = doing.act;
-                    w.u8(doing.player).u8(action).u8(number).u8(doing.ago)
-                });
+                let w = match snapshot.doing {
+                    Some((Act { action, number }, ago)) => w.u8(1).u8(action).u8(number).u8(ago),
+                    None => w.u8(0),
+                };
                 w.item(snapshot.item).0
             }
             Self::Sounds { session, sounds } => {
@@ -911,6 +971,14 @@ impl ToClient {
                 let w = Writer::new(BURSTS).u64(*session).u8(bursts.len() as u8);
                 bursts.iter().fold(w, Writer::burst).0
             }
+            Self::Steps { session, steps } => {
+                let w = Writer::new(STEPS).u64(*session).u8(steps.len() as u8);
+                let add = |w: Writer, step: &Step| {
+                    let w = w.u32(step.tick).u8(step.number);
+                    w.vec3(step.place).text(&step.name)
+                };
+                steps.iter().fold(w, add).0
+            }
             Self::Bye { session, reason } => {
                 let reason = match reason {
                     Farewell::Stopped => 0,
@@ -963,32 +1031,19 @@ impl ToClient {
                 }
             }
             SNAPSHOT => {
-                let (session, tick, command) = (r.u64()?, r.u32()?, r.u32()?);
+                let (session, tick) = (r.u64()?, r.u32()?);
+                let base = Some(r.u32()?).filter(|base| *base != 0);
+                let command = r.u32()?;
                 let (position, velocity) = (r.vec3()?, r.vec3()?);
-                let flags = r.flags(15)?;
-                let count = r.count(MAX_PLAYERS)?;
-                let mut others = Vec::with_capacity(count);
-                for _ in 0..count {
-                    let (id, position) = (r.u8()?, r.vec3()?);
-                    let (yaw, pitch) = (r.angle()?, r.angle()?);
-                    let flags = r.flags(15)?;
-                    let stride = Stride::from_bytes(r.array()?).ok_or(Invalid::Malformed)?;
-                    others.push(Other {
-                        id,
-                        position,
-                        yaw,
-                        pitch,
-                        ducked: flags & 1 != 0,
-                        jumps: flags >> 2,
-                        riding: (flags & 2 != 0).then(|| r.u16()).transpose()?,
-                        stride,
-                    });
-                }
+                let flags = r.flags(31)?;
+                let others = r.changes()?;
                 let count = r.count(MAX_MOTIONS)?;
                 let mut motions = Vec::with_capacity(count);
                 for _ in 0..count {
                     motions.push((r.u16()?, r.motion()?));
                 }
+                let count = r.count(MAX_SHARED)?;
+                let shared = (0..count).map(|_| r.shared()).collect::<Result<_, _>>()?;
                 let count = r.count(MAX_PRESSES)?;
                 let mut presses = Vec::with_capacity(count);
                 for _ in 0..count {
@@ -1008,30 +1063,28 @@ impl ToClient {
                 for _ in 0..count {
                     carried.push((r.u16()?, r.u8()?));
                 }
-                let count = r.count(MAX_DOINGS)?;
-                let mut doings = Vec::with_capacity(count);
-                for _ in 0..count {
-                    doings.push(Doing {
-                        player: r.u8()?,
-                        act: Act {
-                            action: r.u8()?,
-                            number: r.u8()?,
-                        },
-                        ago: r.u8()?,
-                    });
-                }
+                let doing = match r.flags(1)? {
+                    0 => None,
+                    _ => {
+                        let (action, number) = (r.u8()?, r.u8()?);
+                        Some((Act { action, number }, r.u8()?))
+                    }
+                };
                 Self::Snapshot {
                     session,
                     snapshot: Snapshot {
                         tick,
+                        base,
                         command,
                         you,
+                        is_alone: flags & 16 != 0,
                         others,
                         motions,
+                        shared,
                         presses,
                         usable,
                         carried,
-                        doings,
+                        doing,
                         item: r.item()?,
                     },
                 }
@@ -1124,6 +1177,25 @@ impl ToClient {
                 let bursts = (0..count).map(|_| r.burst()).collect::<Result<_, _>>()?;
                 Self::Bursts { session, bursts }
             }
+            STEPS => {
+                let session = r.u64()?;
+                let count = r.count(MAX_STEPS)?;
+                let mut steps = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let (tick, number, place) = (r.u32()?, r.u8()?, r.vec3()?);
+                    let name = r.text(Sound::MAX_NAME)?;
+                    if !is_name(name, Sound::MAX_NAME) {
+                        return Err(Invalid::Malformed);
+                    }
+                    steps.push(Step {
+                        tick,
+                        number,
+                        place,
+                        name: name.into(),
+                    });
+                }
+                Self::Steps { session, steps }
+            }
             SERVER_BYE => Self::Bye {
                 session: r.u64()?,
                 reason: match r.u8()? {
@@ -1169,6 +1241,7 @@ mod tests {
             ToServer::Join { nonce: 7, token: 9 },
             ToServer::Input {
                 session: u64::MAX,
+                seen: 5,
                 last: 100,
                 commands: (0..MAX_COMMANDS as u8).map(|n| given(command(n))).collect(),
             },
@@ -1186,6 +1259,13 @@ mod tests {
             jumps: id % 4,
             riding: Some(u16::from(id)),
             stride: Stride::from_bytes([id % 7, id, 1, 2]).unwrap(),
+            doing: Doing {
+                act: Act {
+                    action: 1,
+                    number: id,
+                },
+                begun: 3,
+            },
         };
         let motion = |id: u16| {
             let still = Motion::still(Vec3::new(0.0, -1.5, f32::from(id)));
@@ -1219,24 +1299,44 @@ mod tests {
                 session: 1,
                 snapshot: Snapshot {
                     tick: 5,
+                    base: Some(3),
                     command: 6,
                     you,
-                    others: (1..MAX_PLAYERS as u8).map(other).collect(),
-                    motions: (0..MAX_MOTIONS as u16).map(|id| (id, motion(id))).collect(),
+                    is_alone: true,
+                    others: (1..MAX_PLAYERS as u8)
+                        .map(|id| Change::new(None, &other(id)))
+                        .collect(),
+                    motions: (0..3).map(|id| (id, motion(id))).collect(),
+                    shared: Vec::new(),
                     presses: (0..MAX_PRESSES as u16).map(|id| (id, 200)).collect(),
                     usable: Some(3),
                     carried: (0..MAX_CARRIED as u16).map(|id| (id, YOU)).collect(),
-                    doings: (0..MAX_DOINGS as u8)
-                        .map(|id| Doing {
-                            player: id,
-                            act: Act {
-                                action: id,
-                                number: 200,
-                            },
-                            ago: 255,
-                        })
-                        .collect(),
+                    doing: Some((
+                        Act {
+                            action: 1,
+                            number: 200,
+                        },
+                        255,
+                    )),
                     item: Some(own_item()),
+                },
+            },
+            ToClient::Snapshot {
+                session: 1,
+                snapshot: Snapshot {
+                    tick: 5,
+                    base: None,
+                    command: 6,
+                    you,
+                    is_alone: false,
+                    others: Vec::new(),
+                    motions: (0..25).map(|id| (id, motion(id))).collect(),
+                    shared: vec![Shared::new("gate", "open", &true.into()).unwrap(); 10],
+                    presses: Vec::new(),
+                    usable: None,
+                    carried: Vec::new(),
+                    doing: None,
+                    item: None,
                 },
             },
             ToClient::Sounds {
@@ -1285,6 +1385,7 @@ mod tests {
             flights((0..MAX_FLIGHTS as u32).map(|_| flight()).collect()),
             flights(vec![Flight::End { tick: 7, part: 8 }]),
             bursts(MAX_BURSTS as u8),
+            steps(MAX_STEPS as u8),
             bye(Farewell::Stopped),
             bye(Farewell::Silent),
         ]
@@ -1411,6 +1512,42 @@ mod tests {
             assert!(ToClient::decode(&packet).is_err(), "{bad} at {at}");
         }
         assert!(ToClient::decode(&bursts(MAX_BURSTS as u8 + 1).encode()).is_err());
+    }
+
+    fn steps(count: u8) -> ToClient {
+        let step = |number| Step {
+            tick: 7,
+            number,
+            place: Vec3::new(1.0, -2.0, 3.0),
+            name: "s".repeat(Sound::MAX_NAME),
+        };
+        ToClient::Steps {
+            session: 1,
+            steps: (0..count).map(step).collect(),
+        }
+    }
+
+    #[test]
+    fn steps_that_no_server_can_hear_are_refused() {
+        let good = steps(1).encode();
+        // After the start of a packet, the session, the count, the tick and the number
+        // come the place, the length of the name and the name.
+        let place = 5 + 8 + 1 + 4 + 1;
+        let name = place + 12 + 1;
+        let with = |at: usize, bytes: &[u8]| {
+            let mut packet = good.clone();
+            packet[at..at + bytes.len()].copy_from_slice(bytes);
+            ToClient::decode(&packet)
+        };
+        assert!(with(name, b"b-2_c").is_ok());
+        for bad in [&b"../"[..], b"/", b"A", b"-", b"\xff"] {
+            assert_eq!(with(name, bad), Err(Invalid::Malformed), "{bad:?}");
+        }
+        for bad in [f32::NAN, 1e9] {
+            let packet = with(place, &bad.to_le_bytes());
+            assert_eq!(packet, Err(Invalid::Malformed), "{bad}");
+        }
+        assert!(ToClient::decode(&steps(MAX_STEPS as u8 + 1).encode()).is_err());
     }
 
     fn flights(flights: Vec<Flight>) -> ToClient {
@@ -1598,6 +1735,19 @@ mod tests {
     }
 
     #[test]
+    fn a_mover_takes_as_much_room_as_told() {
+        let still = Motion::still(Vec3::X);
+        for motion in [
+            still,
+            still.towards(5, Vec3::Z, 0.1),
+            Motion::broken(Vec3::X, 9),
+        ] {
+            let size = Writer(Vec::new()).u16(1).motion(motion).0.len();
+            assert_eq!(size, motion_size(motion));
+        }
+    }
+
+    #[test]
     fn a_moment_is_never_far_from_now() {
         // Before and after the numbers start again.
         for now in [0.7, 127.9, 128.1, 100_000.0] {
@@ -1616,6 +1766,7 @@ mod tests {
         let views = [-9.0, 0.02, 0.0].map(|away| Moment::new(128.0 + away));
         let packet = ToServer::Input {
             session: 1,
+            seen: 5,
             last: 3,
             commands: views
                 .map(|view| Given {
@@ -1644,6 +1795,7 @@ mod tests {
             };
             let input = ToServer::Input {
                 session: 1,
+                seen: 5,
                 last: 1,
                 commands: vec![given],
             };
@@ -1675,6 +1827,7 @@ mod tests {
         for bad in [f32::NAN, f32::INFINITY, 1e30] {
             let packet = ToServer::Input {
                 session: 1,
+                seen: 5,
                 last: 1,
                 commands: vec![given(Command {
                     yaw: bad,
@@ -1691,6 +1844,7 @@ mod tests {
         let decode = |command| {
             let packet = ToServer::Input {
                 session: 1,
+                seen: 5,
                 last: 1,
                 commands: vec![given(command)],
             };

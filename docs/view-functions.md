@@ -262,6 +262,31 @@ function draw()
 end
 ```
 
+## shared_value
+
+`shared_value(entity, property) -> value?`
+
+Reads a property of an entity, if its type shares it with `share` on the server.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | text | The name of the entity in the map |
+| `property` | text | The name of the property |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `value` | any value, optional | What the server said last. Nothing before that, and once the entity is gone |
+
+```luau
+-- Shows how full the entity `generator` is, whose type calls `share("charge")`.
+function draw()
+	local charge = shared_value("generator", "charge")
+	if charge then
+		draw_box("top right", 2 * charge, 10, 0, 40)
+	end
+end
+```
+
 ## shown_text
 
 `shown_text(place) -> text?`

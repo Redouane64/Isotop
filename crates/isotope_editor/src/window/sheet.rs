@@ -434,6 +434,7 @@ fn text_property(name: &str, description: &str) -> Property {
         description: description.into(),
         default: "".into(),
         role: Role::Setting,
+        shared: false,
         allows: Allows::default(),
     }
 }

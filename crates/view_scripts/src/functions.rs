@@ -355,6 +355,41 @@ fn know(list: &mut List) {
             Ok(vec![text.unwrap_or(Value::Nothing)])
         },
     );
+    list.add(
+        "shared_value",
+        "Reads a property of an entity, if its type shares it with `share` on the server.",
+        vec![
+            result("entity", Kind::Text, "The name of the entity in the map"),
+            result("property", Kind::Text, "The name of the property"),
+        ],
+        vec![
+            result(
+                "value",
+                Kind::Any,
+                "What the server said last. Nothing before that, and once the entity is gone",
+            )
+            .optional(),
+        ],
+        |host, inputs, _| {
+            let [Value::Text(entity), Value::Text(property)] = inputs else {
+                return unexpected();
+            };
+            let entity = host.known()?.shared.get(entity);
+            let value = entity.and_then(|properties| properties.get(property));
+            Ok(vec![value.map_or(Value::Nothing, to_script)])
+        },
+    );
+}
+
+fn to_script(value: &world::Value) -> Value {
+    match value {
+        world::Value::Bool(value) => Value::Bool(*value),
+        world::Value::Number(number) => Value::Number(*number),
+        world::Value::Text(text) => Value::Text(text.clone()),
+        world::Value::Vector(vector) => Value::Vector(*vector),
+        // Never shared.
+        world::Value::Entity(_) => Value::Nothing,
+    }
 }
 
 /// The keys and settings of the player, and what they do with them.

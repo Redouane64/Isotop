@@ -575,6 +575,7 @@ fn sending_more_commands_does_not_make_a_player_faster() {
             };
             player.send(ToServer::Input {
                 session,
+                seen: 0,
                 last,
                 commands: vec![
                     Given {

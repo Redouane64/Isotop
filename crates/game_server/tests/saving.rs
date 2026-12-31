@@ -123,6 +123,7 @@ impl Game {
             let view = Moment::new(0.0);
             let input = ToServer::Input {
                 session,
+                seen: 0,
                 last: self.last,
                 commands: vec![Given {
                     command,

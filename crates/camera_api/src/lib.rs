@@ -4,7 +4,8 @@
 //! The contract between the game and its cameras, such as the one at the
 //! player's eyes and the one that follows behind.
 //!
-//! A camera only decides what this player sees. The server knows nothing of it.
+//! A camera only decides what this player sees. All that a server knows of it is
+//! [`CameraType::reach`].
 //!
 //! A module adds a camera like this:
 //!
@@ -28,6 +29,7 @@
 //! let mut cameras = Cameras::default();
 //! cameras.add(CameraType {
 //!     name: "from_above",
+//!     reach: 5.0,
 //!     create: || Box::new(FromAbove),
 //! })?;
 //! # Ok::<(), String>(())
@@ -110,12 +112,17 @@ pub trait CameraMode {
 pub struct CameraType {
     /// What projects call it, such as `follow`.
     pub name: &'static str,
+    /// The furthest that this camera ever is from the player's eyes, in metres, or
+    /// `f32::INFINITY` without a limit. A server uses it to keep secret who is behind
+    /// walls, so if it is too short, others appear too late.
+    pub reach: f32,
     pub create: fn() -> Box<dyn CameraMode>,
 }
 
 /// The view through the player's own eyes.
 pub const FIRST_PERSON: CameraType = CameraType {
     name: "first_person",
+    reach: 0.0,
     create: || Box::new(FirstPerson),
 };
 
@@ -173,6 +180,17 @@ impl Cameras {
             true => Err("there has to be a camera".into()),
             false => Ok(Self(found)),
         }
+    }
+
+    /// Those that a project allows, of which it gives the names. That is first person
+    /// only unless it says otherwise, because its maps and rules may count on it.
+    pub fn allowed(&self, names: Option<Vec<&str>>) -> Result<Self, String> {
+        self.only(&names.unwrap_or(vec![FIRST_PERSON.name]))
+    }
+
+    /// The furthest that any of them ever is from the player's eyes, in metres.
+    pub fn reach(&self) -> f32 {
+        self.iter().map(|camera| camera.reach).fold(0.0, f32::max)
     }
 
     pub fn get(&self, name: &str) -> Option<&CameraType> {

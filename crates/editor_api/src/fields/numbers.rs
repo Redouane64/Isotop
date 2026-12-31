@@ -73,6 +73,7 @@ mod tests {
             description: String::new(),
             default: default.into(),
             role: Role::Setting,
+            shared: false,
             allows,
         }
     }

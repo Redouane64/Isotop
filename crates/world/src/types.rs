@@ -15,6 +15,9 @@ pub struct Property {
     pub default: Value,
     #[serde(skip_serializing_if = "Role::is_setting")]
     pub role: Role,
+    /// Players know its value, and scripts for their view can read it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub shared: bool,
     #[serde(skip_serializing_if = "Allows::is_anything")]
     pub allows: Allows,
 }
@@ -87,6 +90,9 @@ pub struct EntityType {
     needs_shapes: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     activatable: bool,
+    /// The first property to share that the type doesn't have.
+    #[serde(skip)]
+    missing: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     icon: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -103,6 +109,7 @@ impl EntityType {
             properties: Vec::new(),
             needs_shapes: false,
             activatable: false,
+            missing: None,
             icon: None,
             script: None,
             logic: None,
@@ -145,8 +152,19 @@ impl EntityType {
             description,
             default,
             role,
+            shared: false,
             allows: Allows::default(),
         });
+        self
+    }
+
+    /// Lets players know the value of a property added before, for the entities that have
+    /// a name. Without this, nothing of an entity but its shapes is sent.
+    pub fn shares(mut self, name: &str) -> Self {
+        match self.properties.iter_mut().find(|p| p.name == name) {
+            Some(property) => property.shared = true,
+            None => self.missing = self.missing.or(Some(name.into())),
+        }
         self
     }
 
@@ -288,6 +306,9 @@ impl EntityType {
         if self.name.is_empty() {
             return Some("it has no name".into());
         }
+        if let Some(name) = &self.missing {
+            return Some(format!("it shares {name:?}, but has no such property"));
+        }
         for (i, property) in self.properties.iter().enumerate() {
             let Property { name, default, .. } = property;
             if name.is_empty() {
@@ -301,6 +322,11 @@ impl EntityType {
             }
             if !default.is_finite() {
                 return Some(format!("the default of {name:?} is not finite"));
+            }
+            if property.shared && matches!(default, Value::Entity(_)) {
+                return Some(format!(
+                    "it shares {name:?}, but a reference to an entity means nothing to players"
+                ));
             }
             if let Some(problem) = property.allows.problem(default) {
                 return Some(format!("the property {name:?} can't be so: {problem}"));
