@@ -18,6 +18,8 @@
 //! Every script has a Luau of its own, with the part of the standard library
 //! that `sandbox.rs` lists.
 
+mod checks;
+mod reading;
 mod running;
 mod sandbox;
 mod values;
