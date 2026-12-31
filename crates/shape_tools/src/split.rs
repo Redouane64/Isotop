@@ -99,7 +99,7 @@ fn lines(shape: &ShapeLine, parts: &[Bounds]) -> Vec<String> {
 }
 
 /// The comment of a shape stays only in the first of its parts.
-fn with_comment(shape: &ShapeLine, mut lines: Vec<String>) -> Vec<String> {
+pub fn with_comment(shape: &ShapeLine, mut lines: Vec<String>) -> Vec<String> {
     if let Some(first) = lines.first_mut() {
         *first += &shape.text[shape.without_comment().len()..];
     }

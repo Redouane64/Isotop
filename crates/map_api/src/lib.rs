@@ -7,6 +7,8 @@
 //! of flat faces. The renderer's geometry and the walls that players bump into
 //! both come from them. World space is as in `render_api`: metres, +Z up.
 
+pub mod hull;
+
 use glam::{DMat3, DVec3, Vec3, Vec4};
 use std::borrow::Cow;
 use std::fmt;

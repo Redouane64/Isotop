@@ -26,12 +26,14 @@ pub enum Icon {
     Robot,
     Scissors,
     Undo,
+    /// A square with a mark on each corner.
+    VectorSquare,
 }
 
 impl Icon {
     pub(crate) const FAMILY: &str = "icons";
 
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Box,
         Self::Bricks,
         Self::Dots,
@@ -46,6 +48,7 @@ impl Icon {
         Self::Robot,
         Self::Scissors,
         Self::Undo,
+        Self::VectorSquare,
     ];
 
     /// Draw it with [`Icon::font`].
@@ -65,6 +68,7 @@ impl Icon {
             Self::Robot => '\u{e1bb}',
             Self::Scissors => '\u{e14e}',
             Self::Undo => '\u{e2a1}',
+            Self::VectorSquare => '\u{e67c}',
         }
     }
 

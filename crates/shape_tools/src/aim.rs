@@ -142,8 +142,18 @@ pub fn aimed_at(mouse: &Mouse, line: usize, at: Vec3) -> Option<(f32, Target)> {
     (off <= mouse.reach).then_some((off, target))
 }
 
+/// How far the mouse went, to compare it with `Mouse::reach`.
+pub fn way(from: At, to: At) -> f32 {
+    match (from, to) {
+        (At::Ray { direction: a, .. }, At::Ray { direction: b, .. }) => a.distance(b),
+        (At::Flat { point: a, .. }, At::Flat { point: b, .. }) => a.distance(b),
+        // It never goes from one view to another.
+        _ => 0.0,
+    }
+}
+
 /// The point of an edge that is closest to where the mouse points.
-fn closest([a, b]: [Vec3; 2], at: At) -> Vec3 {
+pub fn closest([a, b]: [Vec3; 2], at: At) -> Vec3 {
     let (start, direction) = match at {
         At::Flat { point, along } => (point, Vec3::AXES[along]),
         At::Ray { from, direction } => (from, direction),

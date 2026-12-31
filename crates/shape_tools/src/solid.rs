@@ -7,17 +7,16 @@
 use crate::aim::brushes;
 use crate::line::{ShapeLine, number, tidy};
 use glam::{DVec3, DVec4, Vec3};
+use map_api::hull::MAX_POINTS;
 use map_api::{Brush, Map, Paint, paint_axes};
 use std::f64::consts::PI;
 
-/// The most points that a `hull` takes.
-const MAX_CORNERS: usize = 32;
 /// Corners this close to a plane are on it, in metres.
-const NEAR: f64 = 1e-4;
+pub const NEAR: f64 = 1e-4;
 /// No part is thinner than this.
-const THIN: f64 = 1e-3;
+pub const THIN: f64 = 1e-3;
 /// A `hull` can't tell the sides at a shorter edge apart, because its corners are rounded.
-const SHORT: f64 = 5e-3;
+pub const SHORT: f64 = 5e-3;
 /// How far a direction in the text may be from that of its side, in radians.
 const NEAR_SIDE: f64 = PI / 180.0;
 const AXES: [(&str, DVec3); 6] = [
@@ -50,6 +49,8 @@ pub struct Look {
     /// As in `map_api::Paint`.
     pub u: DVec4,
     pub v: DVec4,
+    /// What the text of the shape calls it, if it can say something about it alone.
+    pub word: Option<String>,
 }
 
 /// The points `p` where `normal.dot(p) == distance`.
@@ -90,6 +91,7 @@ impl Solid {
                     texture: textures[texture].clone(),
                     u: u.as_dvec4(),
                     v: v.as_dvec4(),
+                    word: face.side.clone().map(Into::into),
                 }),
             }
         });
@@ -178,7 +180,7 @@ impl Solid {
     }
 
     /// Where a side looks, 1 long.
-    fn normal(&self, side: &Side) -> DVec3 {
+    pub fn normal(&self, side: &Side) -> DVec3 {
         let Some(first) = self.points(side).next() else {
             return DVec3::ZERO;
         };
@@ -191,7 +193,7 @@ impl Solid {
     /// The `hull` that takes the place of a shape, without its comment, or why there
     /// is none. Sides look as they did, as far as a `hull` can say that.
     pub fn line(&self, shape: &ShapeLine) -> Result<String, &'static str> {
-        if self.corners.len() > MAX_CORNERS {
+        if self.corners.len() > MAX_POINTS {
             return Err("A part would have more than 32 corners, and a hull can't.");
         }
         let new = self.sides.iter().filter(|side| side.look.is_none());
@@ -223,16 +225,20 @@ impl Solid {
         });
         Brush::from_outlines(outlines.collect())
             .map_err(|_| "A part would be too thin, or have too many sides. Cut elsewhere.")?;
-        let corners = solid.corners.iter().map(|p| {
+        Ok(shape.as_hull(&solid.corner_words(), &solid.side_words(shape)))
+    }
+
+    /// What the text has to say about the corners.
+    pub fn corner_words(&self) -> String {
+        let corners = self.corners.iter().map(|p| {
             let [x, y, z] = p.to_array().map(number);
             format!("  at {x} {y} {z}")
         });
-        let corners: String = corners.collect();
-        Ok(shape.as_hull(&corners, &solid.side_words(shape)))
+        corners.collect()
     }
 
     /// What the text has to say about single sides.
-    fn side_words(&self, shape: &ShapeLine) -> String {
+    pub fn side_words(&self, shape: &ShapeLine) -> String {
         let normals: Vec<DVec3> = self.sides.iter().map(|side| self.normal(side)).collect();
         let mut text = String::new();
         for (i, side) in self.sides.iter().enumerate() {
@@ -306,6 +312,12 @@ impl Solid {
     }
 }
 
+impl Side {
+    pub fn word(&self) -> Option<&str> {
+        self.look.as_ref()?.word.as_deref()
+    }
+}
+
 /// Corners in one plane, counter-clockwise, seen from where `normal` points to.
 fn around(all: &[DVec3], mut corners: Vec<usize>, normal: DVec3) -> Vec<usize> {
     let sum: DVec3 = corners.iter().map(|&i| all[i]).sum();
@@ -341,6 +353,26 @@ fn side_name(side: usize, normals: &[DVec3]) -> String {
     way.to_array().map(number).join(",")
 }
 
+/// The word that a side has already, if that still means it and no other. Otherwise
+/// another one.
+pub fn name_again(word: &str, side: usize, normals: &[DVec3]) -> String {
+    let axis = AXES.iter().find(|(name, _)| *name == word);
+    let numbers: Option<Vec<f64>> = word.split(',').map(|n| n.parse().ok()).collect();
+    let way = match (axis, numbers.as_deref()) {
+        (Some((_, axis)), _) => *axis,
+        (_, Some([x, y, z])) => DVec3::new(*x, *y, *z).normalize_or_zero(),
+        _ => return side_name(side, normals),
+    };
+    let off = way.distance(normals[side]);
+    let mut others = normals.iter().enumerate().filter(|(i, _)| *i != side);
+    let is_clear =
+        off < 2.0 * NEAR_SIDE && others.all(|(_, other)| other.distance(way) > 2.0 * off + NEAR);
+    match is_clear {
+        true => word.into(),
+        false => side_name(side, normals),
+    }
+}
+
 /// A corner of the map as it was probably written.
 fn tidy_near(p: Vec3) -> DVec3 {
     let exact = p.as_dvec3();
@@ -348,7 +380,7 @@ fn tidy_near(p: Vec3) -> DVec3 {
 }
 
 /// As few digits as keep sides flat. What is almost a number with four becomes that.
-fn few_digits(p: DVec3) -> DVec3 {
+pub fn few_digits(p: DVec3) -> DVec3 {
     let short = (p * 1e4).round() / 1e4;
     let long = (p * 1e5).round() / 1e5;
     let is_same = (short - p).abs().cmple(DVec3::splat(2e-6) + p.abs() * 1e-7);

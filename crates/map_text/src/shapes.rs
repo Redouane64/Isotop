@@ -6,6 +6,7 @@
 
 use crate::{DEFAULT_TILE, Mistake, Words, corners, curves, hull, need, texture_index};
 use glam::{Vec2, Vec3, Vec4};
+use map_api::hull::MAX_POINTS;
 use map_api::*;
 use std::borrow::Cow;
 
@@ -197,8 +198,8 @@ impl Kind {
                 "min" => options.min = Some(words.point("min")?),
                 "max" => options.max = Some(words.point("max")?),
                 "at" => {
-                    if options.points.len() == hull::MAX_POINTS {
-                        return Err(format!("a hull has up to {} points", hull::MAX_POINTS).into());
+                    if options.points.len() == MAX_POINTS {
+                        return Err(format!("a hull has up to {} points", MAX_POINTS).into());
                     }
                     options.points.push(words.point("at")?);
                 }

@@ -2,17 +2,19 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Tools for the window of the editor that build maps with the mouse: one draws
-//! boxes, one selects and changes shapes, one cuts them, and one gives them and their
+//! boxes, one selects and changes shapes, one cuts them, one moves their corners, and one gives them and their
 //! sides another texture.
 
 mod aim;
 mod boxes;
+mod corners;
 mod cut;
 mod group;
 mod light;
 mod line;
 mod owner;
 mod paint;
+mod reshape;
 mod select;
 mod solid;
 mod split;
@@ -58,6 +60,9 @@ impl Module for ShapeToolsModule {
             .push(Box::new(select::SelectTool::new(shared.clone())));
         tools.0.push(Box::new(boxes::BoxTool::new(shared.clone())));
         tools.0.push(Box::new(cut::CutTool::new(shared.clone())));
+        tools
+            .0
+            .push(Box::new(corners::CornersTool::new(shared.clone())));
         tools.0.push(Box::new(paint::PaintTool::new(shared)));
         Ok(())
     }

@@ -1748,6 +1748,104 @@ fn a_box_that_an_agent_changes_meanwhile_is_not_cut() {
 }
 
 #[test]
+fn an_edge_is_dragged_and_then_the_corners_behind_each_other() {
+    let line = "box min 1 1 0  max 3 2 1  texture crate  on +x tiles  # box";
+    let text = format!("{FLOOR}{line}\n");
+    let mut events = menu(3, "View", "2D views");
+    events.extend(left(10, on("Corners")));
+    events.extend(left(15, above([2.0, 1.5], false)));
+    // The edge at the right, not quite on the grid.
+    events.extend(drag(
+        20,
+        above([3.0, 1.4], false),
+        above([3.55, 1.5], false),
+    ));
+    let up = |p| above(p, true);
+    // Then both corners that are there.
+    events.extend(drag(40, up([3.5, 2.0]), up([3.05, 2.6])));
+    events.extend([
+        (60, key(Key::Control, true)),
+        (60, Event::Shortcut('Z')),
+        (61, key(Key::Control, false)),
+    ]);
+    // Not from the middle.
+    events.extend(drag(80, up([2.0, 1.5]), up([2.0, 2.5])));
+    let mut project = Project::with_map("corners", &text);
+    // The button is still held at frame 23.
+    let mut maps = Vec::new();
+    let mut says = Vec::new();
+    project.open(101, events, |project, frame, editor| {
+        if let Ok(folder) = std::env::var("PICTURES")
+            && [19, 23, 44, 59].contains(&frame)
+        {
+            save(&picture(editor), &format!("{folder}/corners-{frame}.png"));
+        }
+        if [23, 39, 59, 79, 100].contains(&frame) {
+            maps.push(project.map());
+        }
+        for text in [
+            "Let go to move 4 corners by 0.5 0 0 m.",
+            "Let go to move 2 corners by -0.5 0.5 0 m.",
+            "Start on a corner or an edge of the shape to move it.",
+        ] {
+            if editor.place_of(text).is_ok() && says.last() != Some(&text) {
+                says.push(text);
+            }
+        }
+    });
+    assert_eq!(says.len(), 3, "{says:?}");
+    assert_eq!(maps[0], text);
+    let wider = text.replace("max 3 2 1", "max 3.5 2 1");
+    assert_eq!(maps[1], wider);
+    let hull = maps[2].strip_prefix(FLOOR).unwrap();
+    let mut corners: Vec<_> = hull.split("  ").filter(|w| w.starts_with("at ")).collect();
+    corners.sort_unstable();
+    let expected = [
+        "at 1 1 0",
+        "at 1 1 1",
+        "at 1 2 0",
+        "at 1 2 1",
+        "at 3 2.5 0",
+        "at 3 2.5 1",
+        "at 3.5 1 0",
+        "at 3.5 1 1",
+    ];
+    assert_eq!(corners, expected);
+    assert!(
+        hull.contains("  texture crate  on 0.9,0.3,0 tiles  # box"),
+        "{hull}"
+    );
+    assert_eq!((&maps[3], &maps[4]), (&wider, &wider));
+}
+
+#[test]
+fn a_box_that_an_agent_changes_meanwhile_keeps_its_corners() {
+    let text = format!("{FLOOR}box min 1 1 0  max 3 2 1  texture crate\n");
+    let mut events = menu(3, "View", "2D views");
+    events.extend(left(10, on("Corners")));
+    events.extend(left(15, above([2.0, 1.5], false)));
+    events.extend(drag(20, above([3.0, 1.5], false), above([2.5, 1.5], false)));
+    // The button is held for two seconds more.
+    events.last_mut().unwrap().0 += 20;
+    for (test, new) in [
+        ("other", text.replace("tiles", "wall")),
+        ("same", text.replace("max 3 2 1", "max 3 2 2")),
+    ] {
+        let mut project = Project::with_map(&format!("corners-{test}"), &text);
+        project.open(60, events.clone(), |project, frame, _| {
+            if frame == 25 {
+                project.write_map(&new);
+            }
+        });
+        let expected = match test {
+            "other" => new.replace("max 3 2 1", "max 2.5 2 1"),
+            _ => new,
+        };
+        assert_eq!(project.map(), expected);
+    }
+}
+
+#[test]
 fn a_click_paints_the_side_under_the_pointer() {
     const BLOCK: &str = "box min 3 -1 0  max 4 1 3  texture tiles  turn 20  # a block";
     let mut project = Project::with_map("paint", &format!("{FLOOR}{BLOCK}\n"));

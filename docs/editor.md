@@ -298,6 +298,7 @@ Choose a tool in the [tool bar](#the-tool-bar), and click it again to put it awa
 | Make a door, a lift or a button of it | Click **Make entity**: see [below](#build-doors-lifts-and-buttons) |
 | Cut a shape in two | Choose **Cut**, click the shape if it is not selected yet, and drag a line across it in a 2D view. [More about it](#cut-at-any-angle) |
 | Slant a corner off | The same, with **Left** or **Right** next to **Keep**: only the part at that side of the line stays |
+| Move a corner or an edge | Choose **Corners**, click the shape if it is not selected yet, and drag one of the squares on its corners, or an edge. [More about it](#move-corners-and-edges) |
 | Delete it | Select it and press Delete, or Backspace |
 | Choose the grid | Click a size next to **Grid**. Sides go to its lines when you drag them. A shape moves by whole steps, so one that is off the grid stays as far off it. |
 
@@ -324,6 +325,21 @@ The cut goes along the line and straight into the view, through the whole shape,
 - The parts keep the texture and the entity. The new sides get the texture of the shape. A comment stays in the first line.
 - Textures go on across the cut without a jump, and sides with their own texture keep it. There are exceptions, because a `hull` can't say everything: `fit` stretches the texture over each part anew, and round sides and those of a shape with a `turn`, `pitch` or `roll` can get theirs straightened.
 - A cut that leaves an edge shorter than 5 mm is refused. Cut right through the corner, or further away from it.
+
+### Move corners and edges
+
+Every corner of the selected shape has a small square, in all views. The orange ones move, and all views show the new outline while you drag. Corners go to the grid. One that is off the grid stays so in a direction in which you move it by less than half a step.
+
+- In a 2D view, several corners are often behind each other. They all move together, so dragging a corner of a box from above moves its whole edge, and dragging an edge moves a whole side.
+- In the 3D view, only the corner or the edge under the pointer moves, along the ground. If you look almost straight ahead, it moves across your view instead, so also up and down.
+- Shift and a click chooses more corners, or takes one back. Then drag one of them, and all move. A click on a single corner chooses only that, and a click beside the shape none.
+
+A box stays a `box` while it can. Everything else becomes a [`hull`](maps.md#curves-and-free-shapes), which can't be resized with **Select** any more, but its corners can move again. The rest of the line stays, with these exceptions:
+
+- A side with a [texture, size or shift of its own](maps.md#textures-of-single-sides) keeps them, and the line then calls it by where it looks now. If it is no longer flat, it breaks into two, and both get them. If nothing is left of it, they are gone.
+- What was round or had a `turn`, `pitch` or `roll` changes as with a [cut](#cut-at-any-angle).
+
+No corner ever gets lost. If one would end up inside the shape, on one of its sides or at the place of another corner, the bottom of the window says so while you drag, the old outline stays, and letting go changes nothing. The same goes for a shape that would get flat. Spheres, most arches and shapes with more than 32 corners can't move theirs at all; give a cylinder 16 `sides` or fewer.
 
 ### Water and ladders
 

@@ -3,7 +3,7 @@
 
 //! Cuts shapes in two, at any angle.
 
-use crate::aim::{hits, towards_viewer};
+use crate::aim::{hits, towards_viewer, way};
 use crate::line::tidy;
 use crate::select::outline;
 use crate::solid::{Plane, Side, Solid};
@@ -55,12 +55,7 @@ struct Drawn {
 impl Drawn {
     fn drag(&mut self, to: At) {
         self.to = to;
-        let way = match (self.from, to) {
-            (At::Flat { point: a, .. }, At::Flat { point: b, .. }) => b - a,
-            (At::Ray { direction: a, .. }, At::Ray { direction: b, .. }) => b - a,
-            _ => return,
-        };
-        self.is_drag |= way.length() > self.reach;
+        self.is_drag |= way(self.from, to) > self.reach;
     }
 
     /// Where it cuts. None in the 3D view, where a line has no depth.

@@ -436,6 +436,19 @@ impl<'a> ShapeLine<'a> {
         new.collect()
     }
 
+    /// Repeats what a side has of its own for each side that it became, by their names.
+    /// If there is none, it is gone.
+    pub fn with_sides(&self, new: impl Fn(&str) -> Vec<String>) -> Vec<Edit> {
+        let sides = self.sides.iter().map(|OnSide { whole, side, .. }| {
+            let before = &self.text[whole.start..side.start];
+            let after = &self.text[side.end..whole.end];
+            let new = new(&self.text[side.clone()]).into_iter();
+            let new = new.map(|name| format!("{before}{name}{after}"));
+            (whole.clone(), new.collect())
+        });
+        sides.collect()
+    }
+
     /// A smaller box that was cut out of this one. Its sides inside the old box don't
     /// have what single sides had of their own.
     pub fn part(&self, min: Vec3, max: Vec3) -> String {

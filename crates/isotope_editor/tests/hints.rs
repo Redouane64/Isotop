@@ -327,7 +327,7 @@ fn whatever_modules_add_explains_itself() {
         library: &(),
         visible_marks: &(),
     };
-    assert_eq!(tools.0.len(), 5);
+    assert_eq!(tools.0.len(), 6);
     for tool in &tools.0 {
         assert!(tool.hint().len() > 20, "{} needs a hint", tool.name());
         assert!(
@@ -370,15 +370,16 @@ fn says(test: &str, events: Vec<(u32, Event)>, texts: &[(u32, &str)]) {
 #[test]
 fn choosing_a_tool_shows_what_to_do() {
     let mut events = Vec::new();
-    for (i, tool) in ["Box", "Select", "Cut", "Paint", "Place"]
+    for (i, tool) in ["Box", "Select", "Cut", "Corners", "Paint", "Place"]
         .into_iter()
         .enumerate()
     {
         events.extend(left(10 * i as u32 + 10, on(tool)));
     }
-    events.extend(left(60, on("Place")));
+    events.extend(left(70, on("Place")));
     let select = "Click a shape or a mark to select it. Shift and a click selects several.";
     let cut = "Click a shape to select it. Then drag a line across it in a 2D view.";
+    let corners = "Click a shape to select it. Then drag one of its corners or edges.";
     let paint = "Click a side to paint it with concrete. Shift and a click takes over another.";
     let place = "Click on a surface to place this: light. In a 2D view, click anywhere.";
     let texts = [
@@ -386,9 +387,10 @@ fn choosing_a_tool_shows_what_to_do() {
         (19, BOX),
         (29, select),
         (39, cut),
-        (49, paint),
-        (59, place),
-        (69, FLY),
+        (49, corners),
+        (59, paint),
+        (69, place),
+        (79, FLY),
     ];
     says("steps", events, &texts);
 }
