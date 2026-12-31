@@ -78,6 +78,7 @@ pub struct Place {
 impl Options {
     /// With the settings of the game, the player and this computer.
     pub fn with_settings(maps: Maps) -> Result<Self, project::Error> {
+        maps.unread_folder();
         let user_folder = project::user_folder();
         let settings = Settings::open(user_folder.as_deref(), maps.project.as_ref())?;
         let saves = user_folder.as_deref().zip(maps.project.as_ref());
@@ -337,7 +338,7 @@ impl Games {
             transport,
             server,
             companion,
-            weapons: self.maps.weapons().0,
+            weapons: Default::default(),
             // The server says which actions there are.
             item_scripts: self.maps.item_scripts(&self.languages, &[]).0,
         })
@@ -393,7 +394,6 @@ fn serve(
     let (entity_types, _) = maps.with_scripts(types, languages.clone());
     let (mut server, address) = local_server(network, physics, entity_types, map, loaded, players)?;
     server.follow_player(Player::follow(assets));
-    server.set_weapons(maps.weapons().0);
     let (_, controls, _) = controls::load(maps.project.as_ref(), Some(map));
     let actions: Vec<_> = controls.own().map(|name| name.to_string()).collect();
     server.set_item_scripts(maps.item_scripts(languages, &actions).0);

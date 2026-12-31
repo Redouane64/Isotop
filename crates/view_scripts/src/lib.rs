@@ -71,10 +71,6 @@ pub struct Known {
     pub speed: Vec3,
     /// What the player holds.
     pub item: Option<HeldItem>,
-    /// The name of the weapon.
-    pub weapon: Option<String>,
-    /// What is left in it, if it needs any.
-    pub ammunition: Option<Ammunition>,
     /// What the server keeps on the screen.
     pub texts: Vec<(ScreenPlace, ScreenText)>,
     /// All actions of the game, by name.
@@ -106,13 +102,6 @@ pub struct Pressed {
     pub is_held: bool,
     /// Since then.
     pub was_pressed: bool,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct Ammunition {
-    pub magazine: u16,
-    pub spare: u16,
-    pub is_reloading: bool,
 }
 
 /// Something that a script draws.

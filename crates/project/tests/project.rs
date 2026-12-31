@@ -211,6 +211,11 @@ fn errors_name_the_line_and_what_belongs_there() {
             vec!["unknown field `tree`", "`small_prop`"],
         ),
         (
+            "[models.held_weapon]",
+            7,
+            vec!["unknown field `held_weapon`", "`held_item`"],
+        ),
+        (
             "[models.character]\n\nbone = 1",
             9,
             vec!["unknown field `bone`", "`bones`"],
@@ -355,7 +360,7 @@ fn a_project_changes_only_the_budgets_it_names() {
     let engine = parse::<ProjectSettings>(VALID.as_bytes()).unwrap().models;
     let numbers = |b: project::Budget| [b.triangles, b.texture_size, b.bones];
     assert_eq!(numbers(changed.character), [50_000, 1024, 0]);
-    let others = |m: project::ModelBudgets| [m.small_prop, m.held_weapon, m.large_object];
+    let others = |m: project::ModelBudgets| [m.small_prop, m.held_item, m.large_object];
     assert_eq!(others(changed), others(engine));
 }
 
@@ -380,9 +385,9 @@ fn the_documents_give_the_limits_of_the_code() {
         ("| Small prop |", "small_prop", budgets.small_prop),
         ("| Character |", "character", budgets.character),
         (
-            "| Weapon in the player’s hands |",
-            "held_weapon",
-            budgets.held_weapon,
+            "| Item in the player’s hands |",
+            "held_item",
+            budgets.held_item,
         ),
         (
             "| Large object or vehicle |",
@@ -629,7 +634,6 @@ fn a_project_can_be_in_memory_and_its_files_win_over_packages() {
         ("scripts/b.luau", b"other b"),
         ("item-scripts/key.luau", b"other key"),
         ("item-scripts/torch.luau", b"other torch"),
-        ("weapons/club.toml", b"club"),
     ]);
     let project = open_from(Box::new(Embedded(own)), vec![package("extra", other)], &[]).unwrap();
     assert_eq!(project.read_start_map().unwrap(), b"own");
@@ -654,9 +658,6 @@ fn a_project_can_be_in_memory_and_its_files_win_over_packages() {
     ];
     assert_eq!(scripts, expected.map(|(a, b)| (a.into(), b.into())));
     assert!(errors.is_empty());
-    let (weapons, _) = project.read_weapons(100);
-    let club = "packages/extra.package/weapons/club.toml";
-    assert_eq!(weapons, [(club.into(), b"club".to_vec())]);
     let package_of = |name| project.package_of(name).map(|package| &**package);
     assert_eq!(package_of("scripts/a.luau"), Some("extra"));
     for name in ["scripts/b.luau", "maps/start.map", "scripts/none.luau"] {

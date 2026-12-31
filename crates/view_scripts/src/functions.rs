@@ -3,7 +3,7 @@
 
 //! What view scripts can call.
 
-use crate::{Ammunition, Form, Known, Pressed, Shape};
+use crate::{Form, Known, Pressed, Shape};
 use glam::{Vec2, Vec3, vec2};
 use requests::Request;
 use script_api::{Function, Functions, Kind, Line, Parameter, Value};
@@ -337,41 +337,6 @@ fn know(list: &mut List) {
             let value = values.find(|(other, _)| other == name);
             let value = value.map(|(_, value)| Value::Number((*value).into()));
             Ok(vec![value.unwrap_or(Value::Nothing)])
-        },
-    );
-    list.add(
-        "own_weapon",
-        "Tells which weapon this player has.",
-        vec![],
-        vec![result("name", Kind::Text, "Nothing without a weapon").optional()],
-        |host, _, _| {
-            let name = host.known()?.weapon.clone();
-            Ok(vec![name.map_or(Value::Nothing, Value::Text)])
-        },
-    );
-    list.add(
-        "own_ammunition",
-        "Tells what is left in the weapon of this player. Everything is nothing without a weapon \
-         that needs ammunition.",
-        vec![],
-        vec![
-            result("magazine", Kind::Number, "Shots until the next reload").optional(),
-            result("spare", Kind::Number, "Shots beside the magazine").optional(),
-            result("reloading", Kind::Bool, "Whether a reload goes on").optional(),
-        ],
-        |host, _, _| {
-            Ok(match host.known()?.ammunition {
-                Some(Ammunition {
-                    magazine,
-                    spare,
-                    is_reloading,
-                }) => vec![
-                    Value::Number(magazine.into()),
-                    Value::Number(spare.into()),
-                    Value::Bool(is_reloading),
-                ],
-                None => vec![Value::Nothing; 3],
-            })
         },
     );
     list.add(

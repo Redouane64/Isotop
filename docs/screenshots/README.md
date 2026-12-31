@@ -48,7 +48,7 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 |---|---|
 | ![](carrying.png) | ![](held-item.png) |
 
-**`weapon.png`**: a shot with the shotgun on the range of the test level. The glass and the crate behind it break, the target shows the damage, and the ammunition is at the lower right.
+**`weapon.png`**: a shotgun that the scripts of the test level build, on its range. The glass and the crate behind it break, the target shows the hits, and a view script draws what is left in the magazine at the lower right.
 
 ![](weapon.png)
 

@@ -123,29 +123,6 @@ function draw()
 end
 ```
 
-## own_ammunition
-
-`own_ammunition() -> magazine?, spare?, reloading?`
-
-Tells what is left in the weapon of this player. Everything is nothing without a weapon that needs ammunition.
-
-| Result | Value | Description |
-| --- | --- | --- |
-| `magazine` | number, optional | Shots until the next reload |
-| `spare` | number, optional | Shots beside the magazine |
-| `reloading` | yes or no, optional | Whether a reload goes on |
-
-```luau
-function draw()
-	local magazine, spare, reloading = own_ammunition()
-	if reloading then
-		draw_text("bottom", "Reloading")
-	elseif magazine then
-		draw_text("bottom", `{magazine} shots, and {spare} more`)
-	end
-end
-```
-
 ## own_item
 
 `own_item() -> name?`
@@ -215,22 +192,6 @@ function draw()
 	if charge then
 		draw_text("bottom", `{charge // 1} seconds of light`)
 	end
-end
-```
-
-## own_weapon
-
-`own_weapon() -> name?`
-
-Tells which weapon this player has.
-
-| Result | Value | Description |
-| --- | --- | --- |
-| `name` | text, optional | Nothing without a weapon |
-
-```luau
-function draw()
-	draw_text("bottom", own_weapon() or "no weapon")
 end
 ```
 

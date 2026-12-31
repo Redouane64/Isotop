@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Commands that read and change the texts of a project besides its maps: menus,
-//! controls, settings, translations, scripts, weapons and materials.
+//! controls, settings, translations, scripts and materials.
 
 use assets::{Importers, Material};
 use commands::{Command, Context, Error};
@@ -34,8 +34,8 @@ pub fn commands() -> [Command; 7] {
         Command::read_only(
             "list-files",
             "Lists the texts of a project besides its maps and groups: isotope.toml, \
-             settings.toml, and the menus, controls, texts, scripts, view scripts, weapons and \
-             materials.",
+             settings.toml, and the menus, controls, texts, scripts, item scripts, view \
+             scripts and materials.",
             list_files,
         ),
         Command::read_only(
@@ -337,7 +337,6 @@ fn check(file: &str, text: &str) -> Result<Result<(), project::Error>, Error> {
         "menus" => named(name).and_then(|()| Menu::read(bytes).map(drop)),
         "controls" => named(name).and_then(|()| Controls::read(bytes).map(drop)),
         "texts" => named(name).and_then(|()| texts::TranslationFile::read(bytes).map(drop)),
-        "weapons" => content::weapon(file, bytes).map(drop),
         "materials" => material(name, bytes, &registry.take().unwrap_or_default()),
         "scripts" | "item-scripts" | "view-scripts" => script(file, text, &mut registry),
         _ if file == ProjectSettings::FILE => project::parse::<ProjectSettings>(bytes).map(drop),

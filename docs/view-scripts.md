@@ -60,7 +60,7 @@ end
 
 A script names one of seven places: `top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` and `bottom right`. Texts and boxes lie at that edge or corner in a window of any size. `right` and `down` move them from there, so -30 for `down` is higher up. Lengths are in [units](interface.md) that are the same on every screen. At least 480 x 270 fit.
 
-The engine shows the ammunition at the bottom right, and `show_text` on the server uses the same places. Later things cover earlier ones, and files draw in the order of their names.
+`show_text` on the server uses the same places. Later things cover earlier ones, and files draw in the order of their names.
 
 ## Mistakes and limits
 

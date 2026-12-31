@@ -16,7 +16,6 @@ A project is the folder that holds a game. Everything in it is text or a common 
       scripts/          entity types, described in scripts.md
       item-scripts/     what items do in the hand, described in item-scripts.md
       view-scripts/     displays on the screen, described in view-scripts.md
-      weapons/          weapons, described in weapons.md
       menus/            screens with buttons and the like, described in menus.md
       controls/         actions and their usual keys, described in controls.md
       texts/            translations, described in translations.md
@@ -38,11 +37,11 @@ The [command line](commands.md) offers these:
 
 Creating needs a folder name that nothing has yet, so it never changes existing files. If it can't finish, it removes what it made. The name of the game is the name of the folder unless given. The license is "All rights reserved" unless given, because only the author can decide what others may do. Choose one such as `MIT` or `CC-BY-4.0` if others may reuse the project.
 
-`check-project` does not know the names of cameras. Playing the game checks them. [`compile-map`](maps.md) finds more mistakes in a map.
+`check-project` does not know the names of cameras. Playing the game checks them. [`compile-map`](maps.md) finds more mistakes in a map. Both say so if a project still has the folder `weapons` from older versions, which is no longer read: [item scripts](item-scripts.md) do its work.
 
 ### Upper and lower case
 
-Windows and macOS also find `Brick.png` by the name `brick.png`, and Linux does not. So that a game works everywhere, Isotope finds a file only by its exact name, on every system. `check-project` warns when a map, a group, a material, a model, a weapon or the settings name a file whose real name has other upper and lower case letters. It also lists maps, groups, materials and weapons that it can't read, because it can't check the names in them. It does not look into scripts.
+Windows and macOS also find `Brick.png` by the name `brick.png`, and Linux does not. So that a game works everywhere, Isotope finds a file only by its exact name, on every system. `check-project` warns when a map, a group, a material, a model or the settings name a file whose real name has other upper and lower case letters. It also lists maps, groups and materials that it can't read, because it can't check the names in them. It does not look into scripts.
 
 ## Play it
 
@@ -124,7 +123,7 @@ Each kind of model has a budget. A project can change any of these numbers, up t
 |---|---|---|---|
 | `[models.small_prop]` | 1500 | 512 | 16 |
 | `[models.character]` | 5000 | 1024 | 64 |
-| `[models.held_weapon]` | 5000 | 1024 | 64 |
+| `[models.held_item]` | 5000 | 1024 | 64 |
 | `[models.large_object]` | 10000 | 1024 | 64 |
 | Hard limit | 50000 | 2048 | 128 |
 
@@ -132,7 +131,7 @@ Each kind of model has a budget. A project can change any of these numbers, up t
 
 ### Model types
 
-`[model_types]` says which budget a model has: `small_prop`, `character`, `held_weapon` or `large_object`. A model that it does not name is a `small_prop`, except for `models/player.glb`, which is a `character`. [`reduce-model`](models.md#heavy-models) uses the type of the new file, or of the old one if only that is named.
+`[model_types]` says which budget a model has: `small_prop`, `character`, `held_item` or `large_object`. A model that it does not name is a `small_prop`, except for `models/player.glb`, which is a `character`. [`reduce-model`](models.md#heavy-models) uses the type of the new file, or of the old one if only that is named.
 
 ## Player and machine settings
 
@@ -167,7 +166,7 @@ This also holds while another program on the same computer swaps files for links
 
 `project::open` refuses a project with [packages](packages.md). `packages::open` also takes the endings of the program's scripting languages, and finds them.
 
-`project::open_from` does the same with a [source](assets.md#where-assets-come-from) instead of a folder, such as files built into the program, and with a list of packages. Every file has the same name there as in the folder. A file of the project replaces one of a package. Scripts and weapons are those of the project first, and then those of each package.
+`project::open_from` does the same with a [source](assets.md#where-assets-come-from) instead of a folder, such as files built into the program, and with a list of packages. Every file has the same name there as in the folder. A file of the project replaces one of a package. Scripts are those of the project first, and then those of each package.
 
     let files = Embedded(&[("isotope.toml", SETTINGS), ("maps/start.map", MAP)]);
     let project = project::open_from(Box::new(files), vec![], &modules)?;

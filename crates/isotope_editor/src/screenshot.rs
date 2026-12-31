@@ -36,7 +36,6 @@ use std::time::Duration;
 use texts::Translation;
 use ui::{Font, Ui};
 use view_scripts::{Pressed, ViewScripts};
-use weapons::Gun;
 use world::{ScreenPlace, ScreenText};
 
 pub const WIDTH: u32 = 1280;
@@ -366,8 +365,6 @@ struct Now {
     texts: Vec<(ScreenPlace, ScreenText)>,
     translation: Arc<Translation>,
     view_scripts: ViewScripts,
-    /// The weapon of the player, if it needs ammunition.
-    gun: Option<Gun>,
     /// What the project calls it.
     use_key: Option<controls::Key>,
     /// Whether the use key is held, if it reaches something.
@@ -394,7 +391,6 @@ impl Now {
             texts: Vec::new(),
             translation: loaded.texts.translation(&loaded.settings.language()),
             view_scripts: ViewScripts::default(),
-            gun: None,
             use_key: loaded.controls.key_that(Does::Use),
             usable: None,
             clock: Duration::ZERO,
@@ -418,7 +414,6 @@ impl Now {
         self.movers = game.session.movers(now);
         self.usable = game.session.usable().map(|_| game.command.use_key);
         self.texts = game.session.texts().to_vec();
-        self.gun = views::loaded_gun(&game.session);
         self.figure = game.session.own_figure(now, self.yaw);
     }
 }
@@ -485,10 +480,7 @@ fn take(
             if let (Some(key), Some(is_held)) = (now.use_key, now.usable) {
                 views::use_hint(ui, screen, &translation.translate(key.name()), is_held);
             }
-            let taken = now
-                .gun
-                .map_or(0.0, |gun| views::ammunition(ui, screen, &gun));
-            views::texts(ui, screen, &now.texts, translation, taken);
+            views::texts(ui, screen, &now.texts, translation, 0.0);
             views::shapes(ui, screen, now.view_scripts.shapes(), translation);
             if shot.camera.is_some() {
                 crosshair(ui, screen);

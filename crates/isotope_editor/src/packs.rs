@@ -228,7 +228,7 @@ pub fn problems<R: ReaderAt + Send + Sync + 'static>(
             "textures" => import::<Texture>(&assets, name),
             "models" if name.ending().eq_ignore_ascii_case("glb") => import::<Model>(&assets, name),
             // Checked below.
-            "scripts" | "item-scripts" | "view-scripts" | "weapons" => Ok(()),
+            "scripts" | "item-scripts" | "view-scripts" => Ok(()),
             // Only whether it is damaged.
             _ => assets
                 .read(file, MAX_FILE_BYTES)
@@ -242,7 +242,6 @@ pub fn problems<R: ReaderAt + Send + Sync + 'static>(
     problems.extend(maps.item_scripts(registry.slot(), &[]).1);
     problems.extend(view_scripts::load(&maps, None, registry.slot()).1);
     problems.extend(maps.entity_types(&mut registry).1);
-    problems.extend(maps.weapons().1);
     problems.retain(|problem| !is_from_package(&problem.file));
     Ok(problems)
 }

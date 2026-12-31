@@ -46,7 +46,6 @@ pub fn commands() -> [Command; 3] {
                     Topic::Translations => include_str!("../../../docs/translations.md"),
                     Topic::Projects => include_str!("../../../docs/projects.md"),
                     Topic::Saves => include_str!("../../../docs/saves.md"),
-                    Topic::Weapons => include_str!("../../../docs/weapons.md"),
                 };
                 Ok(Guide { text })
             },
@@ -77,7 +76,6 @@ enum Topic {
     Translations,
     Projects,
     Saves,
-    Weapons,
 }
 
 #[derive(Serialize, JsonSchema)]

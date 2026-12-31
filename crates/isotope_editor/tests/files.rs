@@ -179,7 +179,6 @@ fn picture(file: &std::path::Path) -> (u32, u32, Vec<u8>) {
 fn every_kind_of_file_is_read_as_the_game_reads_it() {
     let game = Game::new("kinds");
     let material = "texture = 'bricks'";
-    let weapon = "kind = 'melee'\nmodel = 'crowbar'";
     for (file, good, bad, line) in [
         (
             "menus/a.toml",
@@ -206,7 +205,6 @@ fn every_kind_of_file_is_read_as_the_game_reads_it() {
             2,
         ),
         ("materials/a.toml", material, "texture = 3", 1),
-        ("weapons/a.toml", weapon, "\n\nmodel = 3", 3),
         (
             "scripts/a.luau",
             "entity_type(\"beacon\", \"Blinks\")",

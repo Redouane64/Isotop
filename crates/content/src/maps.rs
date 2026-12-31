@@ -7,13 +7,10 @@ use map_api::{Format, Map, MapError};
 use modules::Registry;
 use project::{Error, Project, is_from_package};
 use script_api::{Languages, MAX_SOURCE_BYTES};
-use std::collections::{BTreeMap, BTreeSet};
-use weapons::Weapon;
-use world::{EntityTypes, is_name};
+use std::collections::BTreeSet;
+use world::EntityTypes;
 
 const START: &str = "room";
-/// Far more than the text file about a weapon needs.
-const MAX_WEAPON_BYTES: usize = 64 * 1024;
 
 /// The maps that a program plays: those of a project, or else the engine's own.
 #[derive(Debug, Default)]
@@ -96,32 +93,12 @@ impl Maps {
         (scripts, left_out_scripts(errors, mistakes))
     }
 
-    /// The weapons of the project, by name. One with a mistake is left out, which the
-    /// errors and the log explain.
-    pub fn weapons(&self) -> (BTreeMap<String, Weapon>, Vec<Error>) {
-        let Some(project) = &self.project else {
-            return Default::default();
-        };
-        let (files, mut errors) = project.read_weapons(MAX_WEAPON_BYTES);
-        let mut weapons = BTreeMap::new();
-        for (file, bytes) in files {
-            match weapon(&file, &bytes) {
-                Ok((name, weapon)) => {
-                    weapons.insert(name, weapon);
-                }
-                Err(error) => errors.push(Error { file, ..error }),
-            }
-        }
-        for Error {
-            file,
-            line,
-            message,
-            ..
-        } in &errors
-        {
-            tracing::warn!(weapon = file, line, error = message, "left out a weapon");
-        }
-        (weapons, errors)
+    /// Says so, also in the log, if the project has files in a folder that Isotope no longer
+    /// reads. Ask once for each start.
+    pub fn unread_folder(&self) -> Option<Error> {
+        let error = self.project.as_ref()?.unread_folder()?;
+        tracing::warn!(folder = error.file, "{}", error.message);
+        Some(error)
     }
 
     /// What a window that plays them is called.
@@ -180,25 +157,6 @@ pub fn left_out_scripts(mut errors: Vec<Error>, mistakes: Vec<script_api::Error>
         tracing::warn!(script = file, line, error = message, "left out a script");
     }
     errors
-}
-
-/// Reads `weapons/<name>.toml`, of the project or in a package.
-pub fn weapon(file: &str, bytes: &[u8]) -> Result<(String, Weapon), Error> {
-    let (_, name) = file.rsplit_once('/').unwrap_or(("", file));
-    let name = name.strip_suffix(".toml");
-    let name = name.filter(|name| is_name(name, weapons::MAX_NAME));
-    let name = name.ok_or_else(|| Error {
-        file: file.into(),
-        line: None,
-        message: format!(
-            "the name of a weapon needs small letters, digits, `-` and `_`, at most {}, and \
-             then `.toml`",
-            weapons::MAX_NAME
-        ),
-        fix: None,
-    })?;
-    let weapon = Weapon::read(bytes, game_shared::TICKS_PER_SECOND)?;
-    Ok((name.into(), weapon))
 }
 
 /// Reads the contents of a map and checks its spawns. `name` is for errors.

@@ -15,7 +15,7 @@ A name is the path from the project folder, written with `/` on every system: `t
 
 ## Where assets come from
 
-A program gives `Assets` a list of sources, and the first one that has a name wins, even if the file is broken there. [A project](projects.md#for-programs) reads its settings, maps, scripts and weapons from sources in the same way.
+A program gives `Assets` a list of sources, and the first one that has a name wins, even if the file is broken there. [A project](projects.md#for-programs) reads its settings, maps and scripts from sources in the same way.
 
 | Source | Holds |
 |---|---|

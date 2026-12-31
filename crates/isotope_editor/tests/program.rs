@@ -435,7 +435,6 @@ fn names_with_the_wrong_case_are_reported() {
     let map = "isotope-map 1\nspawn at 0 0 0\nbox min -1 -1 -1 max 1 1 0 texture wall\n\
         box min -1 -1 2 max 1 1 3 texture grass\nbox min -1 -1 4 max 1 1 5 texture lava\n\
         entity music name song track theme";
-    let weapon = "kind = \"melee\"\nmodel = \"axe\"\nsounds.fire = \"swing\"";
     for (file, text) in [
         ("maps/case.map", map),
         ("maps/broken.map", "isotope-map 1\nbax"),
@@ -447,9 +446,6 @@ fn names_with_the_wrong_case_are_reported() {
         ("music/Theme.ogg", ""),
         ("models/a.animations.toml", "share = [\"models/b.glb\"]"),
         ("models/B.glb", ""),
-        ("weapons/axe.toml", weapon),
-        ("models/axe.glb", ""),
-        ("sounds/Swing.wav", ""),
         ("controls/usual.toml", "[jump]\ndoes = \"jump\""),
         ("controls/broken.toml", "[jump]\n[jump]"),
     ] {
@@ -499,14 +495,35 @@ fn names_with_the_wrong_case_are_reported() {
             "models/b.glb",
             "models/B.glb",
         ),
-        case(
-            "weapons/axe.toml",
-            None,
-            "sounds/swing.wav",
-            "sounds/Swing.wav",
-        ),
     ];
     assert_eq!(warnings, expected);
+}
+
+#[test]
+fn a_folder_that_is_no_longer_read_is_reported_once() {
+    let agent = Agent::new("unread");
+    agent.create_game();
+    let old = agent.0.join("game/weapons");
+    fs::create_dir(&old).unwrap();
+    let commands = ["check-project", "compile-map"];
+    let warnings = |command| {
+        let done = agent.done(&[command, "--folder", "game"]);
+        done["warnings"].as_array().unwrap().clone()
+    };
+    // Older versions made it for every project, so an empty one means nothing.
+    for command in commands {
+        assert_eq!(warnings(command), [Value::Null; 0], "{command}");
+    }
+    for file in ["axe.toml", "bow.toml"] {
+        fs::write(old.join(file), "kind = \"melee\"").unwrap();
+    }
+    for command in commands {
+        let found = warnings(command);
+        assert_eq!(found.len(), 1, "{command}: {found:?}");
+        assert_eq!(found[0]["file"], "game/weapons");
+        let message = found[0]["message"].as_str().unwrap();
+        assert!(message.contains("docs/item-scripts.md"), "{message}");
+    }
 }
 
 #[test]
@@ -1313,12 +1330,12 @@ fn a_heavy_model_is_reduced_to_the_limits_of_its_type() {
     // The project can give it another type, and that type other limits.
     let settings = agent.0.join("game/isotope.toml");
     let mut text = fs::read_to_string(&settings).unwrap();
-    text += "\n[model_types]\n\"models/full.glb\" = \"held_weapon\"\n\
+    text += "\n[model_types]\n\"models/full.glb\" = \"held_item\"\n\
         \"models/light.glb\" = \"character\"\n\
-        [models.held_weapon]\ntriangles = 2000\n";
+        [models.held_item]\ntriangles = 2000\n";
     fs::write(&settings, text).unwrap();
     let done = agent.done(&reduce("models/full.glb", "game/models/new.glb"));
-    assert_eq!(done["model_type"], "held_weapon");
+    assert_eq!(done["model_type"], "held_item");
     let triangles = done["after"]["triangles"].as_u64().unwrap();
     assert!((1800..=2000).contains(&triangles), "{done}");
 

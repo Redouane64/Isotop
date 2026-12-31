@@ -236,7 +236,6 @@ fn a_project_that_would_not_work_for_others_is_not_packed() {
         ("item-scripts/bad.luau", b"\nfunction (", json!(2)),
         ("textures/bad.png", b"no picture", Value::Null),
         ("view-scripts/bad.luau", b"\nfunction (", json!(2)),
-        ("weapons/bad.toml", b"\nmagazine = true", json!(2)),
     ] {
         write(&small, file, bytes);
         let error = refused();
