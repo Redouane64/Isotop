@@ -419,7 +419,7 @@ fn a_full_or_silent_server_gives_a_clear_error() {
     game.server.close();
     assert!(matches!(
         a.update(game.now, STILL),
-        Err(SessionError::Closed)
+        Err(SessionError::Stopped)
     ));
 
     let network = Network::default();

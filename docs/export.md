@@ -44,7 +44,7 @@ The command refuses what [`build-package`](packages.md#build-one) refuses, such 
 
 The game opens with the project's `start_menu`, or else with its first map. It plays nothing but this project. Started from a terminal, it knows `--connect`, `--map`, `--renderer`, `--licenses` and `--help`; an exported server knows `--listen`, `--map`, `--players`, `--licenses` and `--help`.
 
-What belongs to one player, such as the log, is in the [folder of the player](projects.md#player-and-machine-settings), under `games`. A server keeps its key, `server.key`, in the folder where it is started.
+What belongs to one player, such as the [log](commands.md#logs-and-crash-reports), is in the [folder of the player](projects.md#player-and-machine-settings), under `games`. A server keeps its key, `server.key`, in the folder where it is started.
 
 `LICENSES.txt` and `--licenses` show the licenses of Isotope and of everything in the program, then the name, author and license of your game with your `LICENSE.txt`, and those of every package. The license of Isotope asks you to pass its notice on, so don't remove the file.
 
@@ -59,6 +59,7 @@ What belongs to one player, such as the log, is in the [folder of the player](pr
 - The icon is square, with 32, 64, 128, 256, 512 or 1024 pixels on each side. Use 1024: smaller sizes are made from it, and Windows takes at most 256.
 - On Windows, a game opens no black window for text, and so `--help` shows nothing. A server keeps that window.
 - On Linux and macOS, the program needs permission to run. Windows can't store it, so a game for them that is exported on Windows lacks it, and the command warns about that; run `chmod +x` on it on such a system before you pack it, or players have to. A ZIP file made on Windows loses it as well. A `.tar.gz` or ZIP that stores the permission keeps it.
+- On Linux, the game needs [some system libraries](../README.md#libraries), which most desktops have. If one is missing, it says which package to install.
 - On macOS, start a server from the terminal, with `Name.app/Contents/MacOS/Name`.
 - The same program, content, title, version, author and icon give the same bytes on every computer.
 - Content can have 2 GiB.
