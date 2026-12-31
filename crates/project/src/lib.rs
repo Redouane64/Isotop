@@ -9,7 +9,9 @@
 
 mod commands;
 mod create;
+mod files;
 mod groups;
+mod history;
 mod last_view;
 mod maps;
 mod names;
@@ -32,8 +34,8 @@ use packages::Part;
 
 pub use commands::{Warning, commands};
 pub use create::{FolderFile, NewProject, create};
+pub use history::{FileKind, Step, revision};
 pub use last_view::LastView;
-pub use maps::{Step, revision};
 pub use names::{FindUses, Use, Uses};
 pub use own_files::{lock_folder, replace_file};
 pub use packages::{FindPackages, PACKAGES, UsedPackage, is_from_package, package_file};
@@ -44,8 +46,8 @@ pub use settings::{
     parse, user_folder,
 };
 pub use values::{
-    Checked, FolderName, GroupPath, Line, MAX_MAP_PATH, MapPath, ModelPath, Number, PicturePath,
-    Rule, ShortName, ShortText, Version, number_within,
+    Checked, FilePath, FolderName, GroupPath, Line, MAX_MAP_PATH, MapPath, ModelPath, Number,
+    PicturePath, Rule, ShortName, ShortText, Version, number_within,
 };
 pub use window_layout::{SizedPart, WindowLayout, WindowPart};
 pub use workspace::{NewFile, Workspace};
@@ -139,7 +141,7 @@ pub fn open_with(
     modules: &[&str],
     packages: &FindPackages,
 ) -> Result<Project, Error> {
-    open_files(&find_folder(folder)?, modules, packages)
+    open_files(&find_folder(folder)?, None, modules, packages)
 }
 
 fn find_folder(folder: &Path) -> Result<Folder, Error> {
@@ -151,9 +153,20 @@ fn find_folder(folder: &Path) -> Result<Folder, Error> {
     })
 }
 
-fn open_files(files: &Folder, modules: &[&str], packages: &FindPackages) -> Result<Project, Error> {
-    let packages = packages(files, &read_settings(files)?)?;
-    let project = open_from(Box::new(files.clone()), packages, modules)?;
+/// As it would be if it had the file `changed`.
+fn open_files(
+    files: &Folder,
+    changed: Option<files::Changed>,
+    modules: &[&str],
+    packages: &FindPackages,
+) -> Result<Project, Error> {
+    let mut own: Vec<Box<dyn Source>> = vec![Box::new(files.clone())];
+    if let Some(changed) = changed {
+        own.insert(0, Box::new(changed));
+    }
+    let own = Sources::new(own);
+    let packages = packages(files, &read_settings(&own)?)?;
+    let project = open_from(Box::new(own), packages, modules)?;
     let dir = files.dir();
     let dir = dir.map_err(|error| Error::new(ProjectSettings::FILE, None, reason(&error)))?;
     for name in FOLDERS {

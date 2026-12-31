@@ -23,7 +23,7 @@ mod news;
 pub mod outlines;
 pub mod pieces;
 pub mod scene;
-mod screens;
+pub mod screens;
 pub mod session;
 mod shapes;
 mod sky;

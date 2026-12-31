@@ -160,7 +160,7 @@ pub fn left_out_scripts(mut errors: Vec<Error>, mistakes: Vec<script_api::Error>
 }
 
 /// Reads `weapons/<name>.toml`, of the project or in a package.
-fn weapon(file: &str, bytes: &[u8]) -> Result<(String, Weapon), Error> {
+pub fn weapon(file: &str, bytes: &[u8]) -> Result<(String, Weapon), Error> {
     let (_, name) = file.rsplit_once('/').unwrap_or(("", file));
     let name = name.strip_suffix(".toml");
     let name = name.filter(|name| is_name(name, weapons::MAX_NAME));

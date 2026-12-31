@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Saves pictures of the menus of a project, drawn as the game draws them.
+
+use std::time::Duration;
+
+use assets::Assets;
+use commands::{Command, Context, Error, Pictures};
+use controls::PlayerControls;
+use game_client::scene::camera;
+use game_client::screens::{Known, Screens};
+use glam::Vec3;
+use menus::{Save, State};
+use platform_api::{Event, Key};
+use project::{NewFile, ShortName, Workspace};
+use render_api::{Frame, Image, Renderer, Renderers, Target};
+use requests::Request;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use settings::Settings;
+use ui::Ui;
+
+use crate::command_line::wrong;
+use crate::maps::load_parts;
+use crate::screenshot::{HEIGHT, WIDTH, encode, open, ui_of};
+
+/// Of the menu, before the picture is taken, so that it can scroll to the focus.
+const FRAMES: usize = 3;
+/// What is behind the menu, instead of a game.
+const BEHIND: [f32; 3] = [0.12, 0.16, 0.2];
+
+pub fn commands() -> [Command; 1] {
+    [Command::changes_project(
+        "screenshot-menu",
+        "Saves a picture of a menu as a new PNG file, as the game shows it, with example saved \
+         games and the settings and keys that the game chose. Needs no graphics card.",
+        screenshot_menu,
+    )]
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct ScreenshotMenu {
+    /// Name of the project's folder.
+    folder: String,
+    /// The menu: main is the file menus/main.toml.
+    menu: String,
+    /// The new file, such as my-game/menu.png. Never replaces one.
+    output: String,
+    /// Width and height in pixels. 1280 and 720 unless given.
+    #[serde(default = "usual_size")]
+    #[schemars(inner(range(min = 100, max = 4096)))]
+    size: [u32; 2],
+    /// Which of the things that people can choose has the focus, in the order that the
+    /// Tab key takes. The first unless given.
+    #[serde(default = "first")]
+    #[schemars(range(min = 1, max = 1000))]
+    focus: usize,
+    /// Whether a game runs behind the menu, for parts that are only there then. Unless
+    /// given, only if isotope.toml names it as a pause_menu.
+    #[serde(default)]
+    playing: Option<bool>,
+    /// The only renderer to use, such as soft, which needs no graphics card. The one in
+    /// machine.toml unless given, or else the first that works.
+    #[serde(default)]
+    renderer: Option<String>,
+}
+
+fn usual_size() -> [u32; 2] {
+    [WIDTH, HEIGHT]
+}
+
+fn first() -> usize {
+    1
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Saved {
+    /// The new file.
+    output: String,
+    /// Whether the menu was drawn as if a game ran behind it.
+    playing: bool,
+    /// The renderer that drew it.
+    renderer: String,
+}
+
+fn screenshot_menu(context: &mut Context, input: ScreenshotMenu) -> Result<Saved, Error> {
+    let folder = &input.folder;
+    if !input.output.ends_with(".png") {
+        let expected = "a file name that ends in .png";
+        return Err(wrong("output", expected, "another name"));
+    }
+    let (maps, mut registry) = load_parts(context, Some(folder))?;
+    let Some(project) = &maps.project else {
+        return Err(Error::failed("there is no project"));
+    };
+    let in_folder = |error: project::Error| error.inside(folder);
+    let (menus, broken) = menus::load(Some(project));
+    let file = format!("menus/{}.toml", input.menu);
+    if let Some(broken) = broken.into_iter().find(|error| error.file == file) {
+        return Err(in_folder(broken).into());
+    }
+    let name = ShortName::new(&input.menu).filter(|name| menus.contains_key(&**name));
+    let Some(name) = name else {
+        let known: Vec<&str> = menus.keys().map(|name| &**name).collect();
+        let expected = match known.is_empty() {
+            true => "a menu, and the project has none".into(),
+            false => format!("one of the menus {}", known.join(", ")),
+        };
+        return Err(wrong("menu", &expected, &format!("{:?}", input.menu)));
+    };
+    let renderers: Renderers = registry.take().map_err(Error::failed)?;
+    let mut settings = Settings::open(None, Some(project)).map_err(in_folder)?;
+    settings.offer_renderers(renderers.0.iter().map(|renderer| renderer.name));
+    let (controls_name, controls, broken) = controls::load(Some(project), Some(maps.start()));
+    if let Some(broken) = broken {
+        return Err(in_folder(broken).into());
+    }
+
+    let [width, height] = input.size;
+    let target = Target::Offscreen { width, height };
+    let mut renderer = open(&renderers, input.renderer, target)?;
+    let is_playing = input.playing.unwrap_or_else(|| {
+        let mut maps = project.settings.all_play();
+        maps.any(|play| play.pause_menu.as_ref() == Some(&name))
+    });
+    let assets = maps.assets(registry.take().unwrap_or_default());
+    let mut screens = Screens::new(Box::new(move || menus.clone()));
+    let saves = examples(maps.start());
+    let names: Vec<_> = saves.iter().map(|save| save.name.clone()).collect();
+    screens.set_saves(saves);
+    for name in names {
+        screens.set_save_picture(name, example_picture());
+    }
+    screens.handle(&Request::Open(name));
+    let mut picture = Picture {
+        renderer: renderer.as_mut(),
+        ui: ui_of(&assets),
+        screens,
+        assets,
+        size: input.size,
+        is_playing,
+        settings,
+        controls: PlayerControls::new(controls, controls_name, None),
+    };
+    let image = picture.take(input.focus)?;
+    let bytes = encode(&image).map_err(Error::failed)?;
+    let file = NewFile {
+        input: "output".into(),
+        path: input.output.clone(),
+        bytes,
+    };
+    context
+        .get::<Workspace>()?
+        .write_new(std::slice::from_ref(&file))?;
+    if let Ok(shown) = context.get::<Pictures>() {
+        shown.add(file.path, file.bytes);
+    }
+    Ok(Saved {
+        output: input.output,
+        playing: is_playing,
+        renderer: renderer.info().backend.into(),
+    })
+}
+
+fn examples(map: &str) -> Vec<Save> {
+    let save = |i: u32| {
+        Some(Save {
+            name: ShortName::new(&format!("example-{i}"))?,
+            label: format!("Example {i}"),
+            time: format!("2026-01-0{} 18:30", 4 - i),
+            map: map.into(),
+            picture: None,
+        })
+    };
+    (1..=3).filter_map(save).collect()
+}
+
+/// From dark to light, so that people see its edges.
+fn example_picture() -> Image {
+    let (width, height) = (160, 90);
+    let pixels = (0..height).flat_map(|y| (0..width).map(move |x| (x + y) as u8 / 2 + 60));
+    Image {
+        width,
+        height,
+        rgba: pixels
+            .flat_map(|light| [light, light, light, 255])
+            .collect(),
+    }
+}
+
+struct Picture<'a> {
+    renderer: &'a mut dyn Renderer,
+    ui: Ui,
+    screens: Screens,
+    assets: Assets,
+    size: [u32; 2],
+    is_playing: bool,
+    settings: Settings,
+    controls: PlayerControls,
+}
+
+impl Picture<'_> {
+    fn take(&mut self, focus: usize) -> Result<Image, Error> {
+        for _ in 0..FRAMES {
+            self.frame()?;
+        }
+        let first = self.ui.focus().map(String::from);
+        for passed in 1..focus {
+            for pressed in [true, false] {
+                let key = Key::Tab;
+                self.ui.event(&Event::Key { key, pressed });
+            }
+            self.frame()?;
+            // It starts again after the last one, and a menu may have none at all.
+            if self.ui.focus() == first.as_deref() {
+                let most = if first.is_some() { passed } else { 0 };
+                let expected = format!("at most {most}, because no more can be chosen");
+                return Err(wrong("focus", &expected, &focus.to_string()));
+            }
+        }
+        for _ in 0..FRAMES {
+            self.frame()?;
+        }
+        self.renderer.capture().map_err(Error::failed)
+    }
+
+    fn frame(&mut self) -> Result<(), Error> {
+        let screen = self.ui.begin(self.size, 1.0);
+        let known = Known {
+            state: State {
+                is_playing: self.is_playing,
+                is_alone: self.is_playing,
+            },
+            loading: 0.6,
+            settings: &self.settings,
+            controls: &self.controls,
+        };
+        let (ui, assets) = (&mut self.ui, &self.assets);
+        let drawn = (self.screens).draw(ui, screen, self.renderer, assets, known, Duration::ZERO);
+        drawn.map_err(Error::failed)?;
+        let overlay = self.ui.finish(self.renderer).map_err(Error::failed)?;
+        let frame = Frame {
+            camera: camera(Vec3::ZERO, 0.0, 0.0),
+            area: None,
+            clear: BEHIND,
+            sky: None,
+            fog: None,
+            draws: &[],
+            overlay,
+        };
+        self.renderer.render(&frame).map_err(Error::failed)?;
+        self.screens.end_frame(&mut self.ui);
+        Ok(())
+    }
+}

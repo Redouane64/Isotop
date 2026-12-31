@@ -10,6 +10,7 @@ use cap_std::fs::{Dir, OpenOptions};
 
 use crate::commands::field;
 use crate::create::{FolderFile, write_folder};
+use crate::files::Changed;
 use crate::values::NewFilePath;
 use crate::{
     Error, FindPackages, FindUses, FolderName, Project, ProjectSettings, SettingsFile, Uses,
@@ -120,8 +121,25 @@ impl Workspace {
     /// Also returns the files of the project.
     pub fn open_files(&self, folder: &str) -> Result<(Project, Folder), commands::Error> {
         let files = self.find_files(folder)?;
-        let project = open_files(&files, &self.modules, &self.find_packages);
+        let project = self.open_as(&files, None);
         Ok((project.map_err(|error| error.inside(folder))?, files))
+    }
+
+    pub(crate) fn open_as(
+        &self,
+        files: &Folder,
+        changed: Option<Changed>,
+    ) -> Result<Project, Error> {
+        open_files(files, changed, &self.modules, &self.find_packages)
+    }
+
+    /// The same as [`find_files`](Self::find_files), but fails if it is no project.
+    pub(crate) fn find_project(&self, folder: &str) -> Result<Folder, commands::Error> {
+        let files = self.find_files(folder)?;
+        let file = ProjectSettings::FILE;
+        let found = files.find(file).map_err(|error| in_file(file, error));
+        found.map_err(|error| error.inside(folder))?;
+        Ok(files)
     }
 
     /// The folder of a project, which may not open.

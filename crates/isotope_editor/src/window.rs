@@ -48,7 +48,7 @@ use physics_api::PlayerState;
 use pictures::Pictures;
 use platform_api::{App, AppResult, Event, Flow, Key, MouseButton, Window};
 use play_menu::PlayMenu;
-use project::{LastView, MapPath, Project, WindowLayout, Workspace, revision};
+use project::{FileKind, LastView, MapPath, Project, WindowLayout, Workspace, revision};
 use properties::Properties;
 use question::Asked;
 use render_api::{Camera, Frame, Image, RenderError, Renderer, Renderers};
@@ -520,7 +520,7 @@ impl Editor {
         let workspace = self.context.get::<Workspace>()?;
         // It fails where nothing can be written, such as on a disk that is read-only.
         // The map can be seen all the same, and changing it says why it can't be.
-        let steps = workspace.map_steps(project, &shown.name);
+        let steps = workspace.steps(FileKind::Map, project, &shown.name);
         let is_new = replace(&mut shown.steps, steps.unwrap_or_default());
         let now = revision(&file);
         let are_scripts_new = replace(&mut shown.scripts, scripts);

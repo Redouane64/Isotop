@@ -1601,6 +1601,8 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "compile-map",
         "create-map",
         "create-project",
+        "delete-file",
+        "edit-file",
         "edit-map",
         "export-game",
         "inspect-package",
@@ -1608,24 +1610,30 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "list-assets",
         "list-commands",
         "list-entity-types",
+        "list-files",
         "list-groups",
         "list-maps",
         "list-materials",
         "list-packages",
         "list-projects",
         "place-group",
+        "read-file",
         "read-map",
+        "redo-file",
         "redo-map",
         "reduce-model",
         "remove-package",
         "run-game",
         "save-group",
         "screenshot",
+        "screenshot-menu",
         "screenshot-model",
         "show-guide",
         "show-licenses",
         "show-view",
+        "undo-file",
         "undo-map",
+        "write-file",
     ];
     assert_eq!(names, checked);
 
@@ -1787,6 +1795,15 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             let (map, group) = ("maps/start.map", "groups/a.group");
             mcp.refused(command, group_input(command, folder, map, group));
         }
+        // `tests/files.rs` has more of these.
+        mcp.refused("list-files", json!({ "folder": folder }));
+        for command in ["read-file", "undo-file", "redo-file"] {
+            mcp.refused(command, json!({ "folder": folder, "file": "isotope.toml" }));
+        }
+        let new = json!({ "folder": folder, "file": "texts/a.toml", "lines": [] });
+        mcp.refused("write-file", new);
+        let menu = json!({ "folder": folder, "menu": "a", "output": "game/b.png" });
+        mcp.refused("screenshot-menu", menu);
         mcp.refused("screenshot-model", look(folder, model, "game/b.png"));
         mcp.refused("reduce-model", reduce(folder, model, "game/b.glb"));
         mcp.refused("build-package", build(folder, "game/b.package"));

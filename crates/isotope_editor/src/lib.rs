@@ -7,10 +7,12 @@ mod blocks;
 pub mod command_line;
 mod edit;
 mod exports;
+mod files;
 mod groups;
 mod installs;
 mod library;
 mod maps;
+mod menu_picture;
 mod models;
 mod names;
 mod packs;
@@ -88,6 +90,7 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
     let own = own.chain(blocks::commands()).chain(packs::commands());
     let own = own.chain(installs::commands()).chain(groups::commands());
     let own = own.chain(library::commands()).chain(exports::commands());
+    let own = own.chain(files::commands()).chain(menu_picture::commands());
     for command in own.chain(view::commands()) {
         commands.register(command)?;
     }

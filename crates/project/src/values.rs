@@ -155,6 +155,30 @@ impl Rule for MapPathRule {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct FilePathRule;
+/// A text of a project besides its maps and groups, where the game looks for it.
+pub type FilePath = Checked<FilePathRule>;
+
+impl Rule for FilePathRule {
+    const EXPECTED: &str = "isotope.toml, settings.toml, a file such as \"menus/main.toml\" in \
+        the folder menus, controls, texts, weapons or materials, or a file in the folder scripts \
+        or view-scripts";
+
+    fn allows(text: &str) -> bool {
+        let is_known = match text.split_once('/') {
+            None => ["isotope.toml", "settings.toml"].contains(&text),
+            Some((_, name)) if name.contains('/') => false,
+            Some(("scripts" | "view-scripts", _)) => true,
+            Some(("menus" | "controls" | "texts" | "weapons" | "materials", name)) => {
+                name.ends_with(".toml")
+            }
+            Some(_) => false,
+        };
+        is_known && Name::new(text).is_ok()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct GroupPathRule;
 pub type GroupPath = Checked<GroupPathRule>;

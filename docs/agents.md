@@ -32,6 +32,7 @@ With `--json`, the program prints the address and secret as one line of JSON ins
 
 - Every command is a tool with the same name, inputs and results. `--mcp` can't be one, so an agent can't turn it on or open another project this way.
 - It can build and change maps: `show-guide`, `list-entity-types`, `list-materials` and `list-assets` say what a map can have, `read-map` and `edit-map` [change it](commands.md#change-a-map), and `undo-map` takes that back, also if you call it yourself.
+- It can do the same with menus, controls, settings, translations, scripts, weapons, materials and `isotope.toml`: [`read-file`, `write-file`, `edit-file` and `undo-file`](commands.md#change-menus-settings-and-scripts). `screenshot-menu` shows it what a menu looks like.
 - Screenshots come back as images, each after the name of its file and in the order of the result. They are also saved in the project.
 - It can see [what you see](#show-an-agent-what-you-mean) in the window of the editor.
 - Errors name the file, the line and the fix, as on the command line.
@@ -39,7 +40,7 @@ With `--json`, the program prints the address and secret as one line of JSON ins
 
 Commands reach only the open project. Everything else is refused, also through `..` or a link: other projects, new projects, and pictures outside the project's folder. The engine's own maps can be used too, because they are built into the program.
 
-A command that can't be undone runs only if you [allow it](#allow-or-refuse-a-command). `remove-package` needs it if something still uses the package, and commands of modules can need it too.
+A command that can't be undone runs only if you [allow it](#allow-or-refuse-a-command). `delete-file` always needs it, and `remove-package` if something still uses the package. Commands of modules can need it too.
 
 These limits hold for this connection. Many agents can also run programs and change files by themselves; what they may do there is up to the agent's own settings.
 
