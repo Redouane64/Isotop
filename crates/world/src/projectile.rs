@@ -89,7 +89,7 @@ impl Projectile {
         }
         let max = Self::MAX_SPEED;
         // A direction can be a little longer than 1.
-        if !(self.velocity.length() <= max * 1.001) {
+        if !(0.0..=max * 1.001).contains(&self.velocity.length()) {
             return Err(format!("it can fly at most {max} metres a second"));
         }
         let max = Self::MAX_DAMAGE;

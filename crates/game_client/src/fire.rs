@@ -11,10 +11,10 @@ use render_api::*;
 use std::f32::consts::PI;
 
 /// Of one explosion.
-const PIECES: usize = 40;
+const PIECES: usize = 80;
 /// How far they get and how large they are, as parts of the radius of the damage.
 const REACH: (f32, f32) = (0.05, 0.45);
-const SIZE: (f32, f32) = (0.08, 0.2);
+const SIZE: (f32, f32) = (0.03, 0.12);
 /// From the hottest to the coldest.
 const COLORS: [[u8; 3]; 3] = [[255, 244, 190], [255, 160, 40], [190, 60, 16]];
 
@@ -52,8 +52,8 @@ impl Fire {
             let size = radius * dice.between(SIZE.0, SIZE.1) * (1.0 - share);
             let turned = Quat::from_scaled_axis(dice.within(PI));
             // Those further out are colder.
-            let heat = share + reach / radius * way + dice.between(-0.15, 0.15);
-            let color = ((heat * 2.5) as usize).min(COLORS.len() - 1);
+            let heat = share + reach / radius * way + dice.between(-0.4, 0.4);
+            let color = ((heat * 2.0) as usize).min(COLORS.len() - 1);
             Draw {
                 mesh,
                 material: Material::Unlit {

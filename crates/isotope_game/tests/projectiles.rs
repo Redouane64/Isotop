@@ -128,8 +128,8 @@ fn a_player_sees_grenades_where_they_were_on_a_bad_connection() {
             .map(|seen| (seen.id.0, seen.position))
             .collect();
         for (id, seen) in &now {
-            let own = paths.iter().filter(|(other, _)| other == id);
-            let (_, path) = own.filter(|(_, p)| p.starts() <= ticks).last().unwrap();
+            let mut own = paths.iter().filter(|(other, _)| other == id);
+            let (_, path) = own.rfind(|(_, p)| p.starts() <= ticks).unwrap();
             compared += 1;
             wrong += usize::from(path.at(ticks).distance(*seen) > 0.03);
             // 13 metres a second, and nothing jumps.
