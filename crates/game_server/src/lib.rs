@@ -8,6 +8,7 @@ mod bursts;
 mod effects;
 mod flights;
 mod items;
+mod known;
 mod movers;
 mod saving;
 mod sight;
@@ -29,11 +30,12 @@ use game_shared::{
 use glam::Vec3;
 use hitboxes::{Body as PlayerBody, Hit};
 use item_scripts::{ItemScripts, ItemState};
+use known::{Known, Sent};
 use map_api::Map;
-use movers::Movers;
+use movers::{Moved, Movers};
 use net_api::limit::{Allowance, Limit, Rate, owner};
 use net_api::{MAX_PACKET, Transport};
-use physics_api::{Bounds, Command, PlayerState};
+use physics_api::{Bounds, Command, Motion, PlayerState};
 use saving::Newcomer;
 use sight::{Target, figure, targets, trace_targets};
 use siphasher::sip::SipHasher24;
@@ -205,6 +207,7 @@ struct Player {
     /// What the player does on top of moving. It begins with a snapshot, because
     /// clients know nothing about the ticks in between.
     acts: Acts,
+    known: Known,
     texts: Told<Vec<(ScreenPlace, ScreenText)>>,
     items: Told<Held>,
     music: Told<Option<Track>>,
@@ -550,6 +553,7 @@ impl Server {
             ToServer::Join { nonce, token } => self.join(from, nonce, token),
             ToServer::Input {
                 session,
+                seen,
                 last,
                 commands,
             } => {
@@ -561,6 +565,7 @@ impl Server {
                     return Err(Dropped::Excessive);
                 }
                 player.accept(last, commands)?;
+                player.known.confirm(seen);
                 player.last_heard = self.now;
                 player.playing = true;
                 Ok(())
@@ -676,6 +681,7 @@ impl Server {
             gait: None,
             // Others may still remember who had this place before.
             jumps: (self.joined % 4) as u8,
+            known: Known::default(),
             texts: Told::default(),
             items: Told::default(),
             music: Told::default(),
@@ -1032,6 +1038,10 @@ impl Server {
                 }
                 _ => Gait::new(self.body.animations(), footing, state.ducked, time),
             };
+            let doing = player.acts.last().map(|(act, begun)| Doing {
+                act,
+                begun: (begun * f64::from(TICKS_PER_SECOND)).round() as u32,
+            });
             let track = Rc::make_mut(&mut player.track);
             if track.len() == REMEMBERED {
                 track.pop_front();
@@ -1047,6 +1057,7 @@ impl Server {
                     jumps: player.jumps,
                     riding: riding.map(|(mover, _)| mover as u16),
                     stride: gait.stride(),
+                    doing: doing.unwrap_or_default(),
                 },
                 riding,
                 animations: gait.animations().clone(),
@@ -1063,7 +1074,7 @@ impl Server {
             .flatten()
             .filter_map(|player| Some(player.track.back()?.player))
             .collect();
-        let motions = self.movers.news(self.tick);
+        let moved: Vec<Moved> = self.movers.moved().collect();
         let presses = self.movers.presses(self.tick, &self.world);
         let players = self.players.iter().enumerate();
         let ids: Vec<(PlayerId, u8)> = players
@@ -1073,13 +1084,6 @@ impl Server {
             .movers
             .carried(&self.world)
             .filter_map(|(mover, by)| Some((mover, ids.iter().find(|(id, _)| *id == by)?.1)))
-            .collect();
-        let players = self.players.iter().enumerate();
-        let acts: Vec<(u8, Act, f64)> = players
-            .filter_map(|(id, player)| {
-                let (act, begun) = player.as_ref()?.acts.last()?;
-                Some((id as u8, act, begun))
-            })
             .collect();
         let usable: Vec<Option<u16>> = self
             .players
@@ -1100,23 +1104,39 @@ impl Server {
                 continue;
             }
             let others = everyone.iter().filter(|o| usize::from(o.id) != id);
+            let others: Vec<Other> = others.copied().collect();
+            let carried = carried_by(&carried, id as u8);
+            let base = player.known.base(self.tick);
+            let before = |id| base?.others.iter().find(|other| other.id == id);
+            let changes = others.iter().map(|now| Change::new(before(now.id), now));
+            let mut snapshot = Snapshot {
+                tick: self.tick,
+                base: base.map(|base| base.tick),
+                command: player.last_run,
+                you: player.state,
+                is_alone: everyone.len() == 1,
+                others: changes.collect(),
+                motions: Vec::new(),
+                shared: Vec::new(),
+                presses: presses.clone(),
+                usable: usable[id],
+                carried,
+                doing: player.last_doing(self.tick),
+                item: player.item.map(|state| OwnItem {
+                    state,
+                    taking: player.takings,
+                }),
+            };
+            player.add_motions(&mut snapshot, &moved);
+            player.known.send(Sent {
+                tick: self.tick,
+                others,
+                motions: snapshot.motions.iter().map(|(mover, _)| *mover).collect(),
+                shared: Vec::new(),
+            });
             let message = ToClient::Snapshot {
                 session: player.session,
-                snapshot: Snapshot {
-                    tick: self.tick,
-                    command: player.last_run,
-                    you: player.state,
-                    others: others.copied().collect(),
-                    motions: motions.clone(),
-                    presses: presses.clone(),
-                    usable: usable[id],
-                    carried: carried_by(&carried, id as u8),
-                    doings: doings(&acts, id as u8, self.tick),
-                    item: player.item.map(|state| OwnItem {
-                        state,
-                        taking: player.takings,
-                    }),
-                },
+                snapshot,
             };
             packets.push((player.address, message));
             let sounds = self.sounds.heard_by(player.id, player.state.eye());
@@ -1199,30 +1219,18 @@ fn carried_by(carried: &[(u16, u8)], player: u8) -> Vec<(u16, u8)> {
         .collect()
 }
 
-/// What players did last, for one of them: the newest first, their own among them,
-/// and the others in turns.
-fn doings(acts: &[(u8, Act, f64)], player: u8, tick: u32) -> Vec<Doing> {
-    let mut all: Vec<Doing> = acts
-        .iter()
-        .map(|(id, act, begun)| {
-            let ticks = (tick_time(tick) - begun) * f64::from(TICKS_PER_SECOND);
-            Doing {
-                player: if *id == player { YOU } else { *id },
-                act: *act,
-                ago: (ticks / f64::from(TICKS_PER_SNAPSHOT)).round() as u8,
-            }
-        })
-        .collect();
-    all.sort_by_key(|doing| doing.ago);
-    // Half of the room is for what is new.
-    let new = MAX_DOINGS / 2;
-    if all.len() > MAX_DOINGS {
-        let rest = &mut all[new..];
-        let turn = (tick / TICKS_PER_SNAPSHOT) as usize * (MAX_DOINGS - new);
-        rest.rotate_left(turn % rest.len());
-        all.truncate(MAX_DOINGS);
-    }
-    all
+/// Bytes that can still be added to a snapshot.
+fn room_in(snapshot: &Snapshot) -> usize {
+    let message = ToClient::Snapshot {
+        session: 0,
+        snapshot: snapshot.clone(),
+    };
+    MAX_PACKET.saturating_sub(message.encode().len())
+}
+
+/// Of a box from a point, in metres.
+fn distance(bounds: &Bounds, from: Vec3) -> f32 {
+    from.distance(from.max(bounds.min).min(bounds.max))
 }
 
 /// The point of a box that a look passes closest to, or almost, and a little
@@ -1280,6 +1288,48 @@ impl Player {
         if action != 0 || last.action != 0 {
             let number = last.number.wrapping_add(1);
             self.acts.begin(Act { action, number }, time);
+        }
+    }
+
+    /// As in [`Snapshot::doing`].
+    fn last_doing(&self, tick: u32) -> Option<(Act, u8)> {
+        let (act, begun) = self.acts.last()?;
+        let ticks = (tick_time(tick) - begun) * f64::from(TICKS_PER_SECOND);
+        Some((act, (ticks / f64::from(TICKS_PER_SNAPSHOT)).round() as u8))
+    }
+
+    /// Fills the room that is left with the movers that the player doesn't know about, the
+    /// nearest first. Those that are left out come nearer the longer they wait.
+    fn add_motions(&mut self, snapshot: &mut Snapshot, moved: &[Moved]) {
+        let tick = snapshot.tick;
+        let is_carried = |index: u16| snapshot.carried.iter().any(|(mover, _)| *mover == index);
+        let mut news: Vec<(f32, u16, Motion)> = Vec::new();
+        for Moved {
+            index,
+            motion,
+            bounds,
+        } in moved
+        {
+            if is_carried(*index) {
+                continue;
+            }
+            if let Some(waited) = self.known.motions.waits(index, motion, tick) {
+                let from = self.state.eye();
+                let away = bounds.map_or(0.0, |bounds| distance(&bounds, from));
+                let turns = 1 + waited / TICKS_PER_SNAPSHOT;
+                news.push((away / turns as f32, *index, *motion));
+            }
+        }
+        news.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut room = room_in(snapshot);
+        for (_, index, motion) in news.into_iter().take(MAX_MOTIONS) {
+            let told = motion.since(tick);
+            let Some(left) = room.checked_sub(motion_size(told)) else {
+                break;
+            };
+            room = left;
+            snapshot.motions.push((index, told));
+            self.known.motions.tell(index, motion, tick);
         }
     }
 

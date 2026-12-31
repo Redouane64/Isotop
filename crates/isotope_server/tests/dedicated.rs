@@ -222,6 +222,7 @@ fn a_flood_over_udp_does_not_interrupt_a_player() {
                 ];
                 ToServer::Input {
                     session,
+                    seen: 0,
                     last,
                     commands,
                 }

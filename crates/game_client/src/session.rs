@@ -49,6 +49,9 @@ const MAX_TRIP: Duration = Duration::from_secs(1);
 const PAUSE: Duration = Duration::from_secs(1);
 /// Commands to apply again to every snapshot, whatever the server confirms.
 const MAX_UNCONFIRMED: usize = 2 * TICKS_PER_SECOND as usize;
+/// Snapshots to remember, because later ones say what changed since one of them. A server
+/// goes back 30.
+const REMEMBERED: usize = 32;
 /// How far in the past other players are shown, in seconds. It covers one lost
 /// snapshot in a row and some unevenness.
 const VIEW_DELAY: f64 = 0.1;
@@ -135,6 +138,9 @@ struct World {
     last_command: u32,
     next_tick: Duration,
     snapshot_tick: u32,
+    /// The others in the last snapshots, by tick, oldest first.
+    seen: VecDeque<(u32, Vec<Other>)>,
+    is_alone: bool,
     /// The server's clock minus ours, in seconds.
     clock: f64,
     /// The moment at which the others were shown last, by the server's clock.
@@ -295,7 +301,7 @@ impl Session {
 
     /// Whether nobody else was in the game at the last word of the server.
     pub fn is_alone(&self) -> bool {
-        self.world.as_ref().is_none_or(|w| w.others.is_empty())
+        self.world.as_ref().is_none_or(|w| w.is_alone)
     }
 
     /// Whether the connection is so bad that the player cannot move for now.
@@ -443,6 +449,8 @@ impl Session {
                     last_command: 0,
                     next_tick: now,
                     snapshot_tick: 0,
+                    seen: VecDeque::new(),
+                    is_alone: true,
                     clock: 0.0,
                     shown: 0.0,
                     others: BTreeMap::new(),
@@ -926,6 +934,7 @@ impl World {
         let skip = self.commands.len().saturating_sub(MAX_COMMANDS);
         ToServer::Input {
             session: self.session,
+            seen: self.snapshot_tick,
             last: self.last_command,
             commands: self
                 .commands
@@ -951,7 +960,11 @@ impl World {
         if snapshot.tick <= self.snapshot_tick || snapshot.command > self.last_command {
             return; // Overtaken by a newer one, or nonsense.
         }
+        let Some(others) = self.others_in(&snapshot) else {
+            return;
+        };
         self.snapshot_tick = snapshot.tick;
+        self.is_alone = snapshot.is_alone;
         self.flights.forget(snapshot.tick);
         self.bursts.forget(snapshot.tick);
         self.usable = snapshot.usable.map(usize::from);
@@ -969,8 +982,12 @@ impl World {
             item: snapshot.item,
             hands_free: !carries,
         });
-        self.track(now, &snapshot);
-        self.act(now, &snapshot);
+        self.track(now, snapshot.tick, &others);
+        self.act(now, &snapshot, &others);
+        if self.seen.len() == REMEMBERED {
+            self.seen.pop_front();
+        }
+        self.seen.push_back((snapshot.tick, others));
 
         if self.commands.is_empty() {
             self.confirmed = now;
@@ -1013,6 +1030,19 @@ impl World {
         }
     }
 
+    /// The other players in a snapshot. `None` if it begins with one that never arrived.
+    fn others_in(&self, snapshot: &Snapshot) -> Option<Vec<Other>> {
+        let before = match snapshot.base {
+            Some(base) => &self.seen.iter().find(|(tick, _)| *tick == base)?.1[..],
+            None => &[],
+        };
+        let others = snapshot.others.iter().map(|change| {
+            let before = before.iter().find(|other| other.id == change.id);
+            change.apply(before)
+        });
+        Some(others.collect())
+    }
+
     /// Finds out what the script of the item does with all that the server has not
     /// confirmed.
     fn run_item_again(&mut self, now: Duration) {
@@ -1022,33 +1052,28 @@ impl World {
     }
 
     /// Hears what players do on top of moving.
-    fn act(&mut self, now: Duration, snapshot: &Snapshot) {
+    fn act(&mut self, now: Duration, snapshot: &Snapshot, others: &[Other]) {
+        if let (Some((act, ago)), Some(player)) = (snapshot.doing, &mut self.player) {
+            let ago = f64::from(u32::from(ago) * TICKS_PER_SNAPSHOT) * f64::from(TICK_SECONDS);
+            let time = tick_time(snapshot.command) - ago;
+            player.hear(act, time, snapshot.command);
+        }
         let shown = self.view_time(now);
-        let others = &self.others;
-        self.acts.retain(|id, _| others.contains_key(id));
-        for doing in &snapshot.doings {
-            let ago =
-                f64::from(u32::from(doing.ago) * TICKS_PER_SNAPSHOT) * f64::from(TICK_SECONDS);
-            match (doing.player, &mut self.player) {
-                (YOU, Some(player)) => {
-                    let time = tick_time(snapshot.command) - ago;
-                    player.hear(doing.act, time, snapshot.command);
-                }
-                (YOU, None) => {}
-                (id, _) if others.contains_key(&id) => {
-                    let acts = self.acts.entry(id).or_insert_with(|| Doings {
-                        told: shown,
-                        ..Doings::default()
-                    });
-                    acts.begin(doing.act, tick_time(snapshot.tick) - ago, shown);
-                }
-                _ => {}
+        self.acts
+            .retain(|id, _| others.iter().any(|other| other.id == *id));
+        for other in others {
+            if other.doing != Doing::default() {
+                let acts = self.acts.entry(other.id).or_insert_with(|| Doings {
+                    told: shown,
+                    ..Doings::default()
+                });
+                acts.begin(other.doing.act, tick_time(other.doing.begun), shown);
             }
         }
     }
 
-    fn track(&mut self, now: Duration, snapshot: &Snapshot) {
-        let time = tick_time(snapshot.tick);
+    fn track(&mut self, now: Duration, tick: u32, others: &[Other]) {
+        let time = tick_time(tick);
         let clock = time - now.as_secs_f64();
         if self.player.is_none() || (clock - self.clock).abs() > 0.25 {
             self.clock = clock;
@@ -1057,8 +1082,8 @@ impl World {
             self.clock += (clock - self.clock) * 0.1;
         }
         self.others
-            .retain(|id, _| snapshot.others.iter().any(|o| o.id == *id));
-        for other in &snapshot.others {
+            .retain(|id, _| others.iter().any(|o| o.id == *id));
+        for other in others {
             let riding = other.riding.map(usize::from);
             let riding = riding.and_then(|mover| Some((mover, self.movers.place(mover)?)));
             let track = self.others.entry(other.id).or_default();

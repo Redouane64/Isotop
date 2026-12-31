@@ -236,6 +236,7 @@ impl Game {
             };
             let input = ToServer::Input {
                 session: client.session.unwrap(),
+                seen: 0,
                 last: client.last,
                 commands: vec![given; commands],
             };

@@ -219,6 +219,7 @@ fn run_server(input: &[u8]) -> bool {
         last += 1;
         let input = ToServer::Input {
             session: 0,
+            seen: 0,
             last,
             commands: vec![given()],
         };

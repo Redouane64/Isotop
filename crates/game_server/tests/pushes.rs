@@ -46,6 +46,7 @@ fn endless_pushes_never_make_a_packet_that_cannot_be_read() {
                 // The last that the server hears of this player.
                 ToClient::Welcome { session, .. } => ToServer::Input {
                     session,
+                    seen: 0,
                     last: 0,
                     commands: vec![],
                 },

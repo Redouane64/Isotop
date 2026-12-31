@@ -126,6 +126,7 @@ impl Game {
             player.last += 1;
             let input = ToServer::Input {
                 session: player.session,
+                seen: 0,
                 last: player.last,
                 commands: vec![Given {
                     command: Command::default(),

@@ -156,6 +156,7 @@ impl Client {
         });
         let input = ToServer::Input {
             session: self.session,
+            seen: 0,
             last: self.last,
             commands: commands.collect(),
         };
@@ -192,6 +193,7 @@ fn a_short_press_of_an_own_action_counts_once_and_unknown_ones_never() {
         });
         client.send(&ToServer::Input {
             session: client.session,
+            seen: 0,
             last: client.last,
             commands: commands.collect(),
         });
@@ -252,6 +254,7 @@ fn forged_packets_cannot_keep_the_real_owner_of_an_address_out() {
             victim.send(&ToServer::Bye { session });
             victim.send(&ToServer::Input {
                 session,
+                seen: 0,
                 last: 500,
                 commands: vec![given(Command::default())],
             });
@@ -417,6 +420,7 @@ fn impossible_and_excessive_inputs_do_not_stop_the_player() {
         player.send(&input);
         player.send(&ToServer::Input {
             session: player.session,
+            seen: 0,
             last: u32::MAX,
             commands: vec![given(Command::default()); MAX_COMMANDS],
         });
@@ -514,6 +518,7 @@ fn a_hundred_thousand_junk_packets_a_second_do_not_disconnect_players() {
     damaged.truncate(40);
     let input = ToServer::Input {
         session: 12345,
+        seen: 0,
         last: 9,
         commands: vec![given(Command::default()); 9],
     };

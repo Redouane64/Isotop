@@ -200,14 +200,14 @@ fn whoever_blocks_a_door_stops_it() {
 #[test]
 fn everyone_learns_where_all_movers_are() {
     // Three times as many as fit in one snapshot, and all start at once.
-    let count = 30;
+    let count = 90;
     let all: String = (0..count)
         .map(|i| {
             let x = i as f32 * 0.5 - 8.0;
             format!(
                 "entity shuttle name s{i} move \"0 0 {}\" pause 0.5\n\
                  box min {x} 5 0 max {} 6 1 texture a entity s{i}\n",
-                1 + i,
+                1 + i % 30,
                 x + 0.4
             )
         })
