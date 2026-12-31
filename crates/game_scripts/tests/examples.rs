@@ -795,3 +795,22 @@ fn the_list_of_functions_is_up_to_date() {
         "run UPDATE_DOCS=1 cargo test -p game_scripts"
     );
 }
+
+/// Those in `docs/saves.md` have to load.
+#[test]
+fn the_scripts_about_saved_games_work() {
+    let text = include_str!("../../../docs/saves.md").replace('\r', "");
+    let scripts = text.split("```luau\n").skip(1);
+    let scripts: Vec<&str> = scripts.map(|s| s.split("```").next().unwrap()).collect();
+    let names: Vec<String> = (0..scripts.len()).map(|i| format!("{i}.luau")).collect();
+    let files: Vec<(&str, &str)> = names.iter().map(String::as_str).zip(scripts).collect();
+    let times = Times {
+        step: LONG,
+        call: LONG,
+    };
+    let (types, errors) = common::types(&files, times);
+    assert!(errors.is_empty(), "{errors:?}");
+    for name in ["checkpoint", "pit", "arrival"] {
+        assert!(types.get(name).is_some(), "{name}");
+    }
+}
