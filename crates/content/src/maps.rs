@@ -11,8 +11,7 @@ use weapons::Weapon;
 use world::{EntityTypes, is_name};
 
 const START: &str = "room";
-/// Files in the folder for weapons, and bytes in each.
-const MAX_WEAPONS: usize = 128;
+/// Far more than the text file about a weapon needs.
 const MAX_WEAPON_BYTES: usize = 64 * 1024;
 
 /// The maps that a program plays: those of a project, or else the engine's own.
@@ -83,7 +82,7 @@ impl Maps {
         let Some(project) = &self.project else {
             return Default::default();
         };
-        let (files, mut errors) = project.read_folder("weapons", MAX_WEAPONS, MAX_WEAPON_BYTES);
+        let (files, mut errors) = project.read_weapons(MAX_WEAPON_BYTES);
         let mut weapons = BTreeMap::new();
         for (file, bytes) in files {
             match weapon(&file, &bytes) {

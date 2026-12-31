@@ -189,11 +189,13 @@ struct Player {
     /// clients know nothing about the ticks in between.
     acts: Acts,
     texts: Told<Vec<(ScreenPlace, ScreenText)>>,
-    /// What everyone holds, and the name of the player's own weapon.
-    items: Told<(Vec<(u8, Item)>, Option<String>)>,
+    items: Told<Held>,
     music: Told<Option<Track>>,
     armed: Option<Armed>,
 }
+
+/// What everyone holds, and the name of the player's own weapon.
+type Held = (Vec<(u8, Item)>, Option<String>);
 
 /// What a line hit first.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -51,6 +51,8 @@ pub const FOLDERS: [&str; 8] = [
 /// Files in the folder for scripts. They share their memory, and each needs some
 /// before it does anything.
 pub const MAX_SCRIPTS: usize = 128;
+/// Files in the folder for weapons.
+const MAX_WEAPONS: usize = 128;
 
 /// Something wrong with a file, in words for whoever wrote it.
 #[derive(Clone, Debug, PartialEq)]
@@ -205,36 +207,38 @@ impl Project {
     /// their names, and what is wrong with the others. Names that start with a
     /// dot are left out.
     pub fn read_scripts(&self, max_bytes: usize) -> (Vec<(String, String)>, Vec<Error>) {
-        let (files, mut errors) = self.read_folder("scripts", MAX_SCRIPTS, max_bytes);
-        let mut scripts = Vec::new();
-        for (name, bytes) in files {
-            match String::from_utf8(bytes) {
-                Ok(text) => scripts.push((name, text)),
-                Err(_) => errors.push(Error::new(&name, None, "is not text in UTF-8")),
-            }
-        }
-        (scripts, errors)
+        self.read_folder("scripts", MAX_SCRIPTS, max_bytes, |bytes| {
+            String::from_utf8(bytes).map_err(|_| "is not text in UTF-8".to_string())
+        })
     }
 
-    /// The name and contents of each file directly in one of its folders, in the
-    /// same way.
-    pub fn read_folder(
+    /// The same for the folder for weapons, but as bytes.
+    pub fn read_weapons(&self, max_bytes: usize) -> (Vec<(String, Vec<u8>)>, Vec<Error>) {
+        self.read_folder("weapons", MAX_WEAPONS, max_bytes, Ok)
+    }
+
+    fn read_folder<T>(
         &self,
         folder: &str,
         max_files: usize,
         max_bytes: usize,
-    ) -> (Vec<(String, Vec<u8>)>, Vec<Error>) {
+        convert: fn(Vec<u8>) -> Result<T, String>,
+    ) -> (Vec<(String, T)>, Vec<Error>) {
         let names = match self.names_in(folder, max_files) {
             Ok(names) => names,
             Err(message) => return (Vec::new(), vec![Error::new(folder, None, message)]),
         };
+        let read = |name: &str| {
+            let bytes = Name::new(name).and_then(|name| self.files()?.read(&name, max_bytes));
+            convert(bytes.map_err(|error| error.to_string())?)
+        };
         let (mut files, mut errors) = (Vec::new(), Vec::new());
         for name in names {
-            match Name::new(&name).and_then(|name| self.files()?.read(&name, max_bytes)) {
-                Ok(bytes) => files.push((name, bytes)),
-                Err(error) => {
+            match read(&name) {
+                Ok(file) => files.push((name, file)),
+                Err(message) => {
                     let name = name.escape_debug().to_string();
-                    errors.push(Error::new(&name, None, error.to_string()));
+                    errors.push(Error::new(&name, None, message));
                 }
             }
         }
