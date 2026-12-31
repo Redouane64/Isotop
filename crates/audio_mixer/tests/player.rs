@@ -54,6 +54,13 @@ fn devices(rates: Vec<Option<u32>>) -> (Open, Receiver<Device>) {
     (Box::new(open), opened)
 }
 
+/// As at the start of a game, which sets the volumes.
+fn started(open: Open) -> Player {
+    let mut player = Player::start(open, RETRY).unwrap();
+    player.set_volume(Group::Effects, 1.0);
+    player
+}
+
 fn next(opened: &Receiver<Device>) -> Device {
     opened.recv_timeout(Duration::from_secs(20)).unwrap()
 }
@@ -87,7 +94,7 @@ fn play(player: &mut Player, samples: usize, repeat: bool) -> PlayingId {
 #[test]
 fn a_sound_plays_on_the_device_until_it_ends() {
     let (open, opened) = devices(vec![Some(48_000)]);
-    let mut player = Player::start(open, RETRY).unwrap();
+    let mut player = started(open);
     let device = next(&opened);
     assert_eq!(device.loudest(), 0.0);
     // 15 ms.
@@ -102,7 +109,7 @@ fn a_sound_plays_on_the_device_until_it_ends() {
 #[test]
 fn a_device_that_disappears_is_replaced_and_sounds_go_on() {
     let (open, opened) = devices(vec![Some(48_000), None, None, Some(24_000)]);
-    let mut player = Player::start(open, RETRY).unwrap();
+    let mut player = started(open);
     let first = next(&opened);
     let long = play(&mut player, 100, true);
     assert!(first.loudest() > 0.3);
@@ -128,7 +135,7 @@ fn a_device_that_disappears_is_replaced_and_sounds_go_on() {
 #[test]
 fn without_a_device_sounds_pass_unheard() {
     let (open, opened) = devices(vec![]);
-    let mut player = Player::start(open, RETRY).unwrap();
+    let mut player = started(open);
     let start = Instant::now();
     let long = play(&mut player, 100, true);
     let id = play(&mut player, 9_600, false);
@@ -139,11 +146,21 @@ fn without_a_device_sounds_pass_unheard() {
     assert!(opened.try_recv().is_err());
 }
 
+/// Commands without a game contain a player too.
+#[test]
+fn a_player_that_nobody_uses_opens_no_device() {
+    let (open, opened) = devices(vec![Some(48_000)]);
+    let player = Player::start(open, RETRY).unwrap();
+    std::thread::sleep(3 * RETRY);
+    drop(player);
+    assert!(opened.try_recv().is_err());
+}
+
 #[test]
 fn the_device_is_closed_with_the_player() {
     for wait in [Duration::ZERO, 3 * RETRY] {
         let (open, opened) = devices(vec![Some(48_000)]);
-        let player = Player::start(open, RETRY).unwrap();
+        let player = started(open);
         let device = next(&opened);
         std::thread::sleep(wait);
         assert!(device.is_open.load(Ordering::SeqCst));
@@ -163,7 +180,7 @@ fn a_device_that_is_stuck_does_not_keep_the_game_open() {
         let _ = freed.recv();
         Err("too late".into())
     };
-    let player = Player::start(Box::new(open), RETRY).unwrap();
+    let player = started(Box::new(open));
     is_stuck.recv_timeout(Duration::from_secs(20)).unwrap();
     let (closed, is_closed) = channel();
     std::thread::spawn(move || {
@@ -179,7 +196,7 @@ fn a_device_that_is_stuck_does_not_keep_the_game_open() {
 #[test]
 fn the_device_plays_on_while_a_long_sound_is_copied() {
     let (open, opened) = devices(vec![Some(48_000)]);
-    let mut player = Player::start(open, RETRY).unwrap();
+    let mut player = started(open);
     let device = next(&opened);
     let (played, stop) = (AtomicU32::new(0), AtomicBool::new(false));
     let long = vec![0; SoundData::MAX_SAMPLES];

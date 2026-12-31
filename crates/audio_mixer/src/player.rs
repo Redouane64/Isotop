@@ -73,11 +73,14 @@ impl Feed {
 /// disappear; the game notices nothing of that.
 pub struct Player {
     feed: Feed,
+    /// Until the first use.
+    unused: Option<Sender<()>>,
     thread: JoinHandle<()>,
 }
 
 impl Player {
-    /// After a failure, waits for `retry` before it opens the device again.
+    /// Opens the device when the game first sets a volume or has a sound, because many
+    /// commands never do. After a failure, waits for `retry` before the next attempt.
     pub fn start(open: Open, retry: Duration) -> Result<Self, Box<dyn Error + Send + Sync>> {
         let (sender, events) = mpsc::channel();
         let feed = Feed {
@@ -85,15 +88,33 @@ impl Player {
             events: sender,
         };
         let theirs = feed.clone();
+        let (unused, used) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("audio".into())
-            .spawn(move || run(open, &theirs, &events, retry))?;
-        Ok(Self { feed, thread })
+            .spawn(move || {
+                if used.recv().is_ok() {
+                    run(open, &theirs, &events, retry);
+                }
+            })?;
+        Ok(Self {
+            feed,
+            unused: Some(unused),
+            thread,
+        })
+    }
+
+    fn in_use(&mut self) -> &Feed {
+        if let Some(unused) = self.unused.take() {
+            // The thread waits until it is told, or until the player is closed.
+            let _ = unused.send(());
+        }
+        &self.feed
     }
 }
 
 impl Drop for Player {
     fn drop(&mut self) {
+        self.unused = None;
         let _ = self.feed.events.send(Event::Closed);
         // Then nobody reads streams any more.
         self.feed.mixer().stop_all();
@@ -193,7 +214,7 @@ impl Audio for Player {
     fn create_sound(&mut self, data: &SoundData) -> Result<SoundId, AudioError> {
         data.validate()?;
         let sound = Sound::copy(data);
-        let mut mixer = self.feed.mixer();
+        let mut mixer = self.in_use().mixer();
         let id = mixer.add(sound);
         let unused = mixer.take_unused();
         drop(mixer);
@@ -238,7 +259,7 @@ impl Audio for Player {
         let rate = stream.rate();
         SoundData::check_rate(rate)?;
         let room = source::room(rate);
-        let mut mixer = self.feed.mixer();
+        let mut mixer = self.in_use().mixer();
         let id = mixer.begin_stream(rate, room, group);
         let unused = mixer.take_unused();
         drop(mixer);
@@ -258,6 +279,6 @@ impl Audio for Player {
     }
 
     fn set_volume(&mut self, group: Group, volume: f32) {
-        self.feed.mixer().set_volume(group, volume);
+        self.in_use().mixer().set_volume(group, volume);
     }
 }
