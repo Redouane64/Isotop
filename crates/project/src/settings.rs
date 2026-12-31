@@ -184,6 +184,31 @@ pub struct PlayerSettings {
     pub mouse_sensitivity: f64,
     /// Shows the use key below the crosshair when it reaches something.
     pub use_hint: bool,
+    pub volume: Volume,
+}
+
+/// How loud everything is, from 0 to 1.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Volume {
+    /// Everything in the world.
+    #[serde(deserialize_with = "volume")]
+    pub effects: f64,
+    #[serde(deserialize_with = "volume")]
+    pub music: f64,
+    /// Such as the click of the use key.
+    #[serde(deserialize_with = "volume")]
+    pub interface: f64,
+}
+
+impl Default for Volume {
+    fn default() -> Self {
+        Self {
+            effects: 1.0,
+            music: 0.5,
+            interface: 1.0,
+        }
+    }
 }
 
 impl Default for PlayerSettings {
@@ -191,12 +216,17 @@ impl Default for PlayerSettings {
         Self {
             mouse_sensitivity: 3.0,
             use_hint: true,
+            volume: Volume::default(),
         }
     }
 }
 
 impl SettingsFile for PlayerSettings {
     const FILE: &str = "player.toml";
+}
+
+fn volume<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
+    number_within(deserializer, 0.0..=1.0)
 }
 
 fn sensitivity<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {

@@ -79,6 +79,7 @@ fn play(player: &mut Player, samples: usize, repeat: bool) -> PlayingId {
         group: Group::Effects,
         priority: 0,
         repeat,
+        muffled: 0.0,
     };
     player.play(&play).unwrap()
 }

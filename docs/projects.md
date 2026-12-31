@@ -9,6 +9,7 @@ A project is the folder that holds a game. Everything in it is text or a common 
       models/           Blender and glTF files, described in models.md
       textures/         pictures, described in assets.md
       sounds/           recordings, described in assets.md
+      music/            music, described in assets.md
       fonts/            interface.ttf, described in interface.md
       scripts/          entity types, described in scripts.md
       .gitignore        leaves out logs and Blender's backups
@@ -90,7 +91,7 @@ These are not part of a project, so sharing one reveals nothing about you, and a
 
 | File | Holds | Settings |
 |---|---|---|
-| `player.toml` | What a person likes, on any computer | `mouse_sensitivity`, from 0.1 to 20. It is 3 unless given. `use_hint = false` hides [the letter below the crosshair](maps.md#the-use-key) when something can be used. |
+| `player.toml` | What a person likes, on any computer | `mouse_sensitivity`, from 0.1 to 20. It is 3 unless given. `use_hint = false` hides [the letter below the crosshair](maps.md#the-use-key) when something can be used. Under `[volume]`, `effects`, `music` and `interface` go from 0 to 1. They are 1 unless given, and `music` is 0.5. |
 | `machine.toml` | What suits one computer | `renderer`, the only one to use: `gl`, or `soft`, which can only save pictures. Without it, the first that works is used. |
 
 They belong in `%APPDATA%\Isotope` on Windows, `~/Library/Application Support/Isotope` on macOS and `~/.config/isotope` on Linux, or in `isotope` under `$XDG_CONFIG_HOME` if that is set. The game reads both. The Isotope Editor reads `renderer` for its pictures.

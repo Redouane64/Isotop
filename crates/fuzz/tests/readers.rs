@@ -15,6 +15,22 @@ use syn::visit::{self, Visit};
 
 /// Functions that look like readers, and why nothing has to fuzz them.
 const NOT_READERS: &[(&str, &str)] = &[
+    (
+        "audio_mixer::Mixer::read_streams",
+        "leaves the file to music_ogg::Music",
+    ),
+    (
+        "audio_mixer::player::read",
+        "leaves the file to music_ogg::Music",
+    ),
+    (
+        "audio_mixer::source::Source::read",
+        "leaves the file to music_ogg::Music",
+    ),
+    (
+        "game_client::sounds::open_music",
+        "leaves the file to music_ogg::Music::open",
+    ),
     ("assets::cache::key", "adds up bytes, whatever they mean"),
     ("assets::engine_file::write", "writes our own files"),
     (

@@ -569,6 +569,7 @@ fn play_with(
         assets: assets::Assets::new(vec![], Default::default(), None),
         open_renderer: Box::new(render_soft::BACKEND.create),
         audio: Box::new(audio_silent::Silent::default()),
+        music: Default::default(),
         companion: Some(Box::new(move |now| {
             game.server.update(now);
             // Joins second, so the first player gets the first spawn.
@@ -723,6 +724,7 @@ fn client_on(map: &'static str, assets: Assets) -> Client {
         assets,
         open_renderer: Box::new(render_soft::BACKEND.create),
         audio: Box::new(audio_silent::Silent::default()),
+        music: Default::default(),
         companion: Some(Box::new(move |now| {
             server.update(now);
         })),

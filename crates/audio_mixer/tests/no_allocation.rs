@@ -30,6 +30,22 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
+/// Ends after two parts.
+struct Short(u32);
+
+impl Stream for Short {
+    fn rate(&self) -> u32 {
+        22_050
+    }
+    fn read(&mut self, out: &mut Vec<[i16; 2]>) {
+        if self.0 < 2 {
+            self.0 += 1;
+            out.extend([[1000; 2]; 200]);
+        }
+    }
+    fn rewind(&mut self) {}
+}
+
 #[test]
 fn mixing_neither_allocates_nor_frees() {
     let mut mixer = Mixer::new(48_000).unwrap();
@@ -40,6 +56,11 @@ fn mixing_neither_allocates_nor_frees() {
             rate: 22_050,
             samples: &[1000; 300],
         };
+        for _ in 0..3 {
+            let stream = Box::new(Short(0));
+            mixer.play_stream(stream, Group::Music, false).unwrap();
+        }
+        mixer.read_streams();
         let sound = mixer.create_sound(&data).unwrap();
         for i in 0..2 * MAX_VOICES {
             let play = Play {
@@ -49,6 +70,7 @@ fn mixing_neither_allocates_nor_frees() {
                 group: Group::Effects,
                 priority: round,
                 repeat: i % 2 == 0,
+                muffled: 0.0,
             };
             mixer.play(&play).unwrap();
         }

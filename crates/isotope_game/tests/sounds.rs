@@ -66,6 +66,15 @@ impl Audio for Recorder {
         }
     }
     /// The game calls this once a frame, so a frame's time passes here.
+    fn muffle(&mut self, _: PlayingId, _: f32) {}
+    fn play_stream(
+        &mut self,
+        _: Box<dyn Stream>,
+        _: Group,
+        _: bool,
+    ) -> Result<PlayingId, AudioError> {
+        Ok(PlayingId(0))
+    }
     fn set_listener(&mut self, listener: Listener) {
         let mut recording = self.0.lock().unwrap();
         recording.mixer.set_listener(listener);
@@ -192,6 +201,7 @@ fn listen_through(
         assets,
         open_renderer: Box::new(render_soft::BACKEND.create),
         audio: Box::new(Recorder(recording.clone())),
+        music: Default::default(),
         companion: Some(Box::new(move |now| {
             // Time stands still while the map loads.
             while now >= TICK * frame {

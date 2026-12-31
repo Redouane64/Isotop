@@ -13,6 +13,7 @@
 
 use glam::Vec3;
 use std::fmt;
+use std::sync::Arc;
 
 /// Ids are never reused within an audio system, so a stale id is always unknown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -38,15 +39,48 @@ impl SoundData<'_> {
 
     /// Backends call this before they use it.
     pub fn validate(&self) -> Result<(), AudioError> {
-        if self.rate == 0 || self.rate > Self::MAX_RATE {
-            return Err(AudioError::InvalidData("sample rate out of range"));
-        }
+        Self::check_rate(self.rate)?;
         if self.samples.is_empty() || self.samples.len() > Self::MAX_SAMPLES {
             return Err(AudioError::InvalidData("sound length out of range"));
         }
         Ok(())
     }
+
+    /// Backends call this for streams as well.
+    pub fn check_rate(rate: u32) -> Result<(), AudioError> {
+        match rate {
+            1..=Self::MAX_RATE => Ok(()),
+            _ => Err(AudioError::InvalidData("sample rate out of range")),
+        }
+    }
 }
+
+/// Makes its samples while it plays, such as music from a file. It works on a thread
+/// of its own, so it may take its time.
+pub trait Stream: Send {
+    /// Samples per second, up to `SoundData::MAX_RATE`.
+    fn rate(&self) -> u32;
+    /// Adds the next part, of any length, each sample for the left and right ear.
+    /// Adds nothing at its end.
+    fn read(&mut self, out: &mut Vec<[i16; 2]>);
+    /// The next part is the first again.
+    fn rewind(&mut self);
+}
+
+/// Reads a file, which can come from a stranger. An error says what is wrong with it.
+pub type OpenMusic = fn(Arc<[u8]>) -> Result<Box<dyn Stream>, String>;
+
+/// A type of file that holds music.
+#[derive(Clone, Copy)]
+pub struct MusicFormat {
+    /// How the names of its files end, such as `ogg`.
+    pub ending: &'static str,
+    pub open: OpenMusic,
+}
+
+/// Modules add theirs to it.
+#[derive(Clone, Default)]
+pub struct MusicFormats(pub Vec<MusicFormat>);
 
 /// What a player can set the volume of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +115,8 @@ pub struct Play {
     pub priority: u8,
     /// Starts again at its end until it is stopped.
     pub repeat: bool,
+    /// How much is in its way, from 0 for nothing to 1 for a wall.
+    pub muffled: f32,
 }
 
 /// Whose ears the sounds reach, normally at the camera.
@@ -121,6 +157,16 @@ pub trait Audio {
     fn is_playing(&self, id: PlayingId) -> bool;
     /// Like `stop`, does nothing if it has ended. Neither if it has no place.
     fn move_to(&mut self, id: PlayingId, position: Vec3);
+    /// Like `move_to`, but for `Play::muffled`.
+    fn muffle(&mut self, id: PlayingId, muffled: f32);
+    /// Music and the like, which nothing drops. It sounds the same wherever the
+    /// listener is. If it repeats, that is without a pause.
+    fn play_stream(
+        &mut self,
+        stream: Box<dyn Stream>,
+        group: Group,
+        repeat: bool,
+    ) -> Result<PlayingId, AudioError>;
     fn set_listener(&mut self, listener: Listener);
     /// 1 until it is set.
     fn set_volume(&mut self, group: Group, volume: f32);

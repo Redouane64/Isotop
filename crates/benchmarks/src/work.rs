@@ -532,6 +532,7 @@ pub fn sounds() -> Box<dyn FnMut()> {
             group: Group::Effects,
             priority: 0,
             repeat: true,
+            muffled: 0.0,
         };
         mixer.play(&play).unwrap();
     }

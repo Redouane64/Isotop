@@ -137,6 +137,8 @@ struct World {
     texts: (u32, Vec<(ScreenPlace, ScreenText)>),
     /// What each player holds, and the tick from which this is known.
     items: (u32, Vec<(u8, Item)>),
+    /// And what music plays.
+    music: (u32, Option<world::Track>),
 }
 
 struct Sent {
@@ -395,6 +397,7 @@ impl Session {
                     steps: VecDeque::new(),
                     texts: Default::default(),
                     items: Default::default(),
+                    music: Default::default(),
                 });
             }
             (ToClient::Snapshot { session, snapshot }, Some(world)) if session == world.session => {
@@ -437,6 +440,16 @@ impl Session {
                 Some(world),
             ) if session == world.session && tick >= world.items.0 => {
                 world.items = (tick, items);
+            }
+            (
+                ToClient::Music {
+                    session,
+                    tick,
+                    track,
+                },
+                Some(world),
+            ) if session == world.session && tick >= world.music.0 => {
+                world.music = (tick, track);
             }
             (ToClient::Bye { session }, Some(world)) if session == world.session => {
                 return Err(match world.is_waiting(now) {
@@ -512,6 +525,11 @@ impl Session {
     /// What logic on the server keeps on the screen of this player.
     pub fn texts(&self) -> &[(ScreenPlace, ScreenText)] {
         self.world.as_ref().map_or(&[], |world| &world.texts.1)
+    }
+
+    /// The music that plays now.
+    pub fn music(&self) -> Option<&world::Track> {
+        self.world.as_ref()?.music.1.as_ref()
     }
 
     /// What broke since the last call, and since this player joined.

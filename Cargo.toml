@@ -54,6 +54,7 @@ script_api = { path = "crates/script_api" }
 script_checks = { path = "crates/script_checks" }
 script_luau = { path = "crates/script_luau" }
 script_toy = { path = "crates/script_toy" }
+music_ogg = { path = "crates/music_ogg" }
 sound_wav = { path = "crates/sound_wav" }
 texture_png = { path = "crates/texture_png" }
 ui = { path = "crates/ui" }

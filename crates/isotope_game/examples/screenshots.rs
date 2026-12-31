@@ -87,6 +87,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         assets,
         open_renderer: Box::new(move |target| renderers.open(None, target)),
         audio: Box::new(audio_silent::Silent::default()),
+        music: Default::default(),
         companion: None,
         mouse_sensitivity: 3.0,
         use_hint: true,

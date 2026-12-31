@@ -1,0 +1,16 @@
+[package]
+name = "music_ogg"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.isotope]
+layer = "backend"
+
+[dependencies]
+audio_api.workspace = true
+lewton = "0.10.2"
+ogg = "0.8.0"
+modules.workspace = true

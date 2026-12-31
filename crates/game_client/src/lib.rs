@@ -25,7 +25,7 @@ mod water;
 
 use animations::Look;
 use assets::Assets;
-use audio_api::Audio;
+use audio_api::{Audio, MusicFormats};
 use camera_api::{Aim, Cameras, Placement, Player};
 use cameras::Chosen;
 use content::Found;
@@ -81,6 +81,8 @@ pub struct Config {
     pub assets: Assets,
     pub open_renderer: OpenRenderer,
     pub audio: Box<dyn Audio>,
+    /// The types of files that music can have.
+    pub music: MusicFormats,
     pub companion: Option<Companion>,
     /// On the scale that Half-Life uses, where 3 is usual.
     pub mouse_sensitivity: f32,
@@ -131,7 +133,7 @@ impl Client {
         )?;
         session.set_animations(Look::load(&config.assets).animations);
         Ok(Self {
-            sounds: Sounds::new(config.audio, &config.assets)?,
+            sounds: Sounds::new(config.audio, config.music, &config.assets)?,
             assets: Arc::new(config.assets),
             session,
             open_renderer: config.open_renderer,
@@ -380,19 +382,24 @@ impl App for Client {
                 views::texts(&mut self.ui, screen, self.session.texts());
                 self.effects.draw_messages(&mut self.ui, screen, now);
                 // The player hears with their own ears, whatever the camera does.
-                self.sounds.listen(eye, self.yaw);
+                if let Some(physics) = self.session.physics() {
+                    self.sounds.listen(eye, self.yaw, physics, now);
+                }
+                self.sounds.play_music(&self.assets, self.session.music())?;
                 if let Some((map, movers)) = self.session.machines() {
-                    self.sounds.follow(map, movers)?;
+                    self.sounds.follow(self.session.physics(), map, movers)?;
                 }
                 for sound in self.session.take_sounds() {
-                    self.sounds.play(&self.assets, &sound)?;
+                    self.sounds
+                        .play(self.session.physics(), &self.assets, &sound)?;
                 }
                 for (sound, at) in self.session.take_steps(now) {
-                    self.sounds.step(&self.assets, &sound, at)?;
+                    self.sounds
+                        .step(self.session.physics(), &self.assets, &sound, at)?;
                 }
                 let made_of = |texture| scene.made_of(texture);
                 for (kind, at) in self.pieces.follow(&mut self.session, now, made_of) {
-                    self.sounds.shatter(kind, at)?;
+                    self.sounds.shatter(self.session.physics(), kind, at)?;
                 }
                 let camera = self.effects.camera(eye, &placement, now);
                 let [width, height] = self.size.map(|n| n as f32);

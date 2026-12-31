@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use crate::held::Item;
+use crate::music::Track;
 use crate::noticing::Noticed;
 use crate::screen::Screens;
 use crate::{
@@ -71,6 +72,7 @@ pub struct World {
     pub(crate) effects: Vec<(Effect, Option<PlayerId>)>,
     pub(crate) screens: Screens,
     pub(crate) held: BTreeMap<PlayerId, Item>,
+    pub(crate) music: Option<Track>,
     pub(crate) doings: Vec<(PlayerId, Option<String>)>,
     /// What broke during the last step.
     broken: HashSet<EntityId>,
@@ -105,6 +107,7 @@ impl World {
             effects: Vec::new(),
             screens: Screens::default(),
             held: BTreeMap::new(),
+            music: None,
             doings: Vec::new(),
             broken: HashSet::new(),
             ridden: None,

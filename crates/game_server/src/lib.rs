@@ -37,7 +37,7 @@ use std::time::Duration;
 use told::Told;
 use world::{
     Body, EntityId, EntityTypes, Item, MAX_PUSH, MapEntity, MapWarnings, PlayerId, ScreenPlace,
-    ScreenText, SharedPhysics, World,
+    ScreenText, SharedPhysics, Track, World,
 };
 
 /// A client that stays silent for this long is gone.
@@ -171,6 +171,7 @@ struct Player {
     texts: Told<Vec<(ScreenPlace, ScreenText)>>,
     /// What everyone holds.
     items: Told<Vec<(u8, Item)>>,
+    music: Told<Option<Track>>,
 }
 
 /// A player as others see them, since the last snapshot.
@@ -529,6 +530,7 @@ impl Server {
             seen: None,
             texts: Told::default(),
             items: Told::default(),
+            music: Told::default(),
         });
         tracing::info!(player = index, players = self.player_count(), "joined");
         self.welcome(from, nonce, session, spawn.yaw);
@@ -911,6 +913,14 @@ impl Server {
                     session: player.session,
                     tick: self.tick,
                     texts,
+                };
+                packets.push((player.address, message));
+            }
+            if let Some(track) = player.music.news(self.tick, self.world.music().cloned()) {
+                let message = ToClient::Music {
+                    session: player.session,
+                    tick: self.tick,
+                    track,
                 };
                 packets.push((player.address, message));
             }

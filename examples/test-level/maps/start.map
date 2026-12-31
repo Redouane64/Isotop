@@ -222,6 +222,11 @@ light at -12.8 0 5.2  color 255 90 60  brightness 3  radius 8  toward -13.4 0 0 
 entity rack  name rack  item wrench
 box min -26 -0.4 1.1  max -25.92 0.4 1.6   texture stripes fit  entity rack
 
+# Turns the music on, which is off at first, and off again.
+entity music  name theme  track theme  on false
+entity button  name music-switch  target theme  touch false  use true
+box min -26 0.8 1.1  max -25.92 1.2 1.5   texture lamp fit  entity music-switch
+
 # ---- West tunnel: from the bunker to the pump room, 2.4 metres high ----
 
 box min -24.4 -12.8 -0.5  max -21.6 -5.4 0   texture floor

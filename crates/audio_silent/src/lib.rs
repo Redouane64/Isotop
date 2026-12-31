@@ -70,6 +70,24 @@ impl Audio for Silent {
     }
 
     fn move_to(&mut self, _id: PlayingId, _position: Vec3) {}
+    fn muffle(&mut self, _id: PlayingId, _muffled: f32) {}
+
+    fn play_stream(
+        &mut self,
+        stream: Box<dyn Stream>,
+        _group: Group,
+        repeat: bool,
+    ) -> Result<PlayingId, AudioError> {
+        SoundData::check_rate(stream.rate())?;
+        self.last_playing += 1;
+        let id = PlayingId(self.last_playing);
+        if repeat {
+            // No sound has this id.
+            self.repeating.insert(id, SoundId(0));
+        }
+        Ok(id)
+    }
+
     fn set_listener(&mut self, _listener: Listener) {}
     fn set_volume(&mut self, _group: Group, _volume: f32) {}
 }

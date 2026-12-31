@@ -13,14 +13,16 @@
 
 mod device;
 mod player;
+mod source;
 
 pub use device::MixerModule;
 pub use player::{Feed, Open, Player};
+use source::Source;
 
 use audio_api::*;
 use glam::Vec3;
-use std::collections::HashMap;
-use std::f32::consts::FRAC_PI_4;
+use std::collections::{HashMap, VecDeque};
+use std::f32::consts::{FRAC_PI_4, SQRT_2, TAU};
 use std::sync::Arc;
 
 /// How many sounds play at once. Those that were dropped or stopped fade out in
@@ -34,6 +36,14 @@ const MAX_RATE: u32 = 768_000;
 
 /// Louder samples are pressed together, so that none is above 1.
 const LIMIT_FROM: f32 = 0.8;
+
+/// What a wall leaves of a sound: tones up to about this many a second, and this much
+/// of their volume.
+const MUFFLED_HERTZ: f32 = 500.0;
+const MUFFLED_VOLUME: f32 = 0.6;
+
+/// Seconds of a stream that wait to be heard.
+const WAITING: u32 = 1;
 
 #[derive(Clone)]
 struct Sound {
@@ -52,10 +62,22 @@ enum State {
     Ended,
 }
 
+/// To be freed: the samples of sounds and of streams.
+type Unused = (Vec<Arc<[i16]>>, Vec<VecDeque<[i16; 2]>>);
+
+/// The next samples of a stream.
+struct Queue {
+    samples: VecDeque<[i16; 2]>,
+    /// Nothing more will come.
+    is_complete: bool,
+}
+
 struct Voice {
     id: PlayingId,
     play: Play,
+    /// For a stream, this only has the rate.
     sound: Sound,
+    stream: Option<Queue>,
     state: State,
     /// Where it is in the samples, and how far it goes for each one that comes
     /// out in this step. The low 32 bits are the fraction.
@@ -66,6 +88,10 @@ struct Voice {
     volume: [f32; 2],
     target: [f32; 2],
     slope: [f32; 2],
+    /// How much of each new sample comes through, which is 1 if nothing is in the way,
+    /// and what came through last.
+    open: f32,
+    passed: f32,
 }
 
 pub struct Mixer {
@@ -74,6 +100,11 @@ pub struct Mixer {
     /// Destroyed, but maybe still fading out. They are kept so that `mix` never
     /// frees memory, which could take long.
     destroyed: Vec<Arc<[i16]>>,
+    /// Of streams that have ended, for the same reason.
+    emptied: Vec<VecDeque<[i16; 2]>>,
+    no_samples: Arc<[i16]>,
+    /// Of streams that nobody else reads.
+    sources: Vec<Source>,
     voices: Vec<Voice>,
     listener: Listener,
     volumes: [f32; Group::COUNT],
@@ -89,6 +120,9 @@ impl Mixer {
             rate: 0,
             sounds: HashMap::new(),
             destroyed: Vec::new(),
+            emptied: Vec::new(),
+            no_samples: Arc::new([]),
+            sources: Vec::new(),
             // In one step, all can be replaced while others still fade out.
             voices: Vec::with_capacity(3 * MAX_VOICES),
             listener: Listener::default(),
@@ -135,11 +169,20 @@ impl Mixer {
     fn begin_step(&mut self) {
         let length = self.rate / STEPS_PER_SECOND;
         self.left_in_step = length as usize;
-        self.voices
-            .retain(|v| !matches!(v.state, State::Fading | State::Ended));
+        let emptied = &mut self.emptied;
+        self.voices.retain_mut(|voice| {
+            let is_over = matches!(voice.state, State::Fading | State::Ended);
+            if is_over && let Some(queue) = voice.stream.take() {
+                emptied.push(queue.samples);
+            }
+            !is_over
+        });
         for voice in &mut self.voices {
             voice.advance = (u64::from(voice.sound.rate) << 32) / u64::from(self.rate);
             voice.volume = voice.target;
+            let muffled = unit(voice.play.muffled);
+            let wall = 1.0 - (-TAU * MUFFLED_HERTZ / self.rate as f32).exp();
+            voice.open = 1.0 + (wall - 1.0) * muffled;
             voice.target = heard(&voice.play, &self.listener, &self.volumes);
             match voice.state {
                 State::New => {
@@ -173,10 +216,100 @@ impl Mixer {
     }
 
     /// Hands over what was destroyed and has faded out, to be freed.
-    fn take_unused(&mut self) -> Vec<Arc<[i16]>> {
-        self.destroyed
-            .extract_if(.., |s| Arc::strong_count(s) == 1)
-            .collect()
+    fn take_unused(&mut self) -> Unused {
+        let unused = self.destroyed.extract_if(.., |s| Arc::strong_count(s) == 1);
+        let unused: Vec<_> = unused.collect();
+        let room = Vec::with_capacity(self.streams());
+        (unused, std::mem::replace(&mut self.emptied, room))
+    }
+
+    fn streams(&self) -> usize {
+        self.voices.iter().filter(|v| v.stream.is_some()).count()
+    }
+
+    /// A stream whose samples come with `push`. They must have room in `samples`.
+    fn begin_stream(&mut self, rate: u32, samples: VecDeque<[i16; 2]>, group: Group) -> PlayingId {
+        // So that `mix` finds room for each.
+        self.emptied.reserve(self.streams() + 1);
+        let play = Play {
+            sound: SoundId(0),
+            place: None,
+            // A sound without a place has only a part of its power in each ear.
+            volume: 1.0,
+            group,
+            priority: u8::MAX,
+            repeat: false,
+            muffled: 0.0,
+        };
+        let sound = Sound {
+            rate,
+            samples: Arc::clone(&self.no_samples),
+        };
+        let stream = Queue {
+            samples,
+            is_complete: false,
+        };
+        self.begin(play, sound, Some(stream))
+    }
+
+    fn begin(&mut self, play: Play, sound: Sound, stream: Option<Queue>) -> PlayingId {
+        self.last_playing += 1;
+        let id = PlayingId(self.last_playing);
+        self.voices.push(Voice {
+            id,
+            play,
+            sound,
+            stream,
+            state: State::New,
+            at: 0,
+            advance: 0,
+            volume: [0.0; 2],
+            target: [0.0; 2],
+            slope: [0.0; 2],
+            open: 1.0,
+            passed: 0.0,
+        });
+        self.make_room();
+        id
+    }
+
+    fn stop_all(&mut self) {
+        self.voices.retain_mut(Voice::stop);
+    }
+
+    fn queue(&mut self, id: PlayingId) -> Option<&mut Queue> {
+        let mut playing = self.voices.iter_mut().filter(|v| v.is_playing());
+        playing.find(|v| v.id == id)?.stream.as_mut()
+    }
+
+    /// How many samples a stream has room for. `None` if it has ended or was stopped.
+    fn wanted(&mut self, id: PlayingId) -> Option<usize> {
+        let samples = &self.queue(id)?.samples;
+        Some(samples.capacity() - samples.len())
+    }
+
+    /// Adds samples, at most as many as wanted.
+    fn push(&mut self, id: PlayingId, samples: &[[i16; 2]], is_complete: bool) {
+        if let Some(queue) = self.queue(id) {
+            queue.samples.extend(samples);
+            queue.is_complete = is_complete;
+        }
+    }
+
+    /// Reads the next second of each stream. [`Player`] does so by itself. Without this,
+    /// streams are silent.
+    pub fn read_streams(&mut self) {
+        let mut sources = std::mem::take(&mut self.sources);
+        sources.retain_mut(|source| {
+            let Some(wanted) = self.wanted(source.id) else {
+                return false;
+            };
+            let is_complete = source.read(wanted);
+            self.push(source.id, source.next(wanted), is_complete);
+            source.drop_next(wanted);
+            !is_complete
+        });
+        self.sources = sources;
     }
 
     /// Drops the least important voice if there are too many.
@@ -216,20 +349,20 @@ impl Audio for Mixer {
     fn play(&mut self, play: &Play) -> Result<PlayingId, AudioError> {
         let sound = self.sounds.get(&play.sound);
         let sound = sound.cloned().ok_or(AudioError::UnknownSound(play.sound))?;
-        self.last_playing += 1;
-        let id = PlayingId(self.last_playing);
-        self.voices.push(Voice {
-            id,
-            play: *play,
-            sound,
-            state: State::New,
-            at: 0,
-            advance: 0,
-            volume: [0.0; 2],
-            target: [0.0; 2],
-            slope: [0.0; 2],
-        });
-        self.make_room();
+        Ok(self.begin(*play, sound, None))
+    }
+
+    /// Call [`Mixer::read_streams`] at least once a second.
+    fn play_stream(
+        &mut self,
+        stream: Box<dyn Stream>,
+        group: Group,
+        repeat: bool,
+    ) -> Result<PlayingId, AudioError> {
+        let rate = stream.rate();
+        SoundData::check_rate(rate)?;
+        let id = self.begin_stream(rate, source::room(rate), group);
+        self.sources.push(Source::new(id, stream, repeat));
         Ok(id)
     }
 
@@ -245,6 +378,12 @@ impl Audio for Mixer {
         let voice = self.voices.iter_mut().find(|v| v.id == id);
         if let Some(place) = voice.and_then(|v| v.play.place.as_mut()) {
             place.position = position;
+        }
+    }
+
+    fn muffle(&mut self, id: PlayingId, muffled: f32) {
+        if let Some(voice) = self.voices.iter_mut().find(|v| v.id == id) {
+            voice.play.muffled = muffled;
         }
     }
 
@@ -281,6 +420,9 @@ impl Voice {
 
     /// Reads between two samples along a straight line.
     fn add_to(&mut self, out: &mut [[f32; 2]]) {
+        if self.stream.is_some() {
+            return self.add_stream_to(out);
+        }
         let samples = &*self.sound.samples;
         let end = (samples.len() as u64) << 32;
         // What comes after the last sample.
@@ -298,6 +440,8 @@ impl Voice {
             let from = f32::from(samples[index]);
             let to = f32::from(*samples.get(index + 1).unwrap_or(&after));
             let sample = (from + (to - from) * part) / 32768.0;
+            self.passed += (sample - self.passed) * self.open;
+            let sample = self.passed;
             *left += sample * self.volume[0];
             *right += sample * self.volume[1];
             self.volume[0] += self.slope[0];
@@ -307,9 +451,40 @@ impl Voice {
     }
 }
 
+impl Voice {
+    fn add_stream_to(&mut self, out: &mut [[f32; 2]]) {
+        let Some(queue) = &mut self.stream else {
+            return;
+        };
+        for out in out {
+            while self.at >> 32 > 0 && queue.samples.pop_front().is_some() {
+                self.at -= 1 << 32;
+            }
+            let Some(from) = queue.samples.front().filter(|_| self.at >> 32 == 0) else {
+                if queue.is_complete {
+                    self.state = State::Ended;
+                }
+                // Or the next samples are late, and it waits for them.
+                return;
+            };
+            let to = queue.samples.get(1).unwrap_or(from);
+            let part = self.at as u32 as f32 / (1_u64 << 32) as f32;
+            for side in 0..2 {
+                let (from, to) = (f32::from(from[side]), f32::from(to[side]));
+                let sample = (from + (to - from) * part) / 32768.0;
+                // Unlike a single channel, two are not shared between the ears.
+                out[side] += sample * self.volume[side] * SQRT_2;
+                self.volume[side] += self.slope[side];
+            }
+            self.at += self.advance;
+        }
+    }
+}
+
 /// The volume of a sound in the left and right ear.
 fn heard(play: &Play, listener: &Listener, groups: &[f32; Group::COUNT]) -> [f32; 2] {
     let mut volume = unit(play.volume) * unit(groups[play.group as usize]);
+    volume *= 1.0 + (MUFFLED_VOLUME - 1.0) * unit(play.muffled);
     // From -1 on the left to 1 on the right.
     let mut side = 0.0;
     if let Some(Place { position, range }) = play.place {

@@ -14,7 +14,7 @@
 //! Join       ------------>
 //!            <------------   Welcome, or Refused
 //! Input      ------------>
-//!            <------------   Snapshot, and Sounds, Effects, Texts and Items when
+//!            <------------   Snapshot, and Sounds, Effects, Texts, Items and Music when
 //!                         there are any
 //! ```
 //!
@@ -32,7 +32,7 @@ use glam::Vec3;
 use net_api::MAX_PACKET;
 use physics_api::{Command, Motion, PlayerState};
 use std::f32::consts::{FRAC_PI_2, PI};
-use world::{Effect, EffectKind, Item, MAX_SOUNDS, ScreenPlace, ScreenText, Sound};
+use world::{Effect, EffectKind, Item, MAX_SOUNDS, ScreenPlace, ScreenText, Sound, Track};
 
 /// Raise this whenever packets, movement or game rules change.
 pub const VERSION: u16 = 14;
@@ -123,6 +123,12 @@ pub enum ToClient {
         session: u64,
         tick: u32,
         items: Vec<(u8, Item)>,
+    },
+    /// What plays now. The one with the latest tick counts.
+    Music {
+        session: u64,
+        tick: u32,
+        track: Option<Track>,
     },
     Bye {
         session: u64,
@@ -414,6 +420,7 @@ const SOUNDS: u8 = 133;
 const EFFECTS: u8 = 134;
 const TEXTS: u8 = 135;
 const ITEMS: u8 = 136;
+const MUSIC: u8 = 137;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -609,6 +616,14 @@ impl ToClient {
                 let items = items.iter();
                 items.fold(w, |w, (id, item)| w.u8(*id).text(item.name())).0
             }
+            Self::Music {
+                session,
+                tick,
+                track,
+            } => {
+                let name = track.as_ref().map_or("", Track::name);
+                Writer::new(MUSIC).u64(*session).u32(*tick).text(name).0
+            }
             Self::Bye { session } => Writer::new(SERVER_BYE).u64(*session).0,
         }
     }
@@ -780,6 +795,14 @@ impl ToClient {
                     items,
                 }
             }
+            MUSIC => Self::Music {
+                session: r.u64()?,
+                tick: r.u32()?,
+                track: match r.text(Track::MAX_NAME)? {
+                    "" => None,
+                    name => Some(Track::new(name).map_err(|_| Invalid::Malformed)?),
+                },
+            },
             SERVER_BYE => Self::Bye { session: r.u64()? },
             _ => return Err(Invalid::Malformed),
         };
@@ -901,6 +924,16 @@ mod tests {
                 items: (0..MAX_PLAYERS as u8)
                     .map(|id| (id, Item::new(&"i".repeat(Item::MAX_NAME)).unwrap()))
                     .collect(),
+            },
+            ToClient::Music {
+                session: 1,
+                tick: 7,
+                track: Some(Track::new(&"m".repeat(Track::MAX_NAME)).unwrap()),
+            },
+            ToClient::Music {
+                session: 1,
+                tick: 8,
+                track: None,
             },
             ToClient::Bye { session: 3 },
         ]

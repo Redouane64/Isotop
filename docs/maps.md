@@ -342,6 +342,19 @@ Players press E to use the `button`, `door` or `lift` that they look at, if it s
 
 Everything that moves is heard when it starts and stops, and so is a `button` that reacts, if the project has [the files for it](assets.md#sounds). A map can't choose other sounds, but [scripts](scripts.md#an-alarm) can.
 
+### Music
+
+    entity music  name theme  track theme  on false
+
+Everyone hears `music/theme.ogg`, a [file of the project](assets.md#music), again and again. Activating the entity, for example with a button, turns it on or off. With several of them, the one that was turned on last plays. A script can change `track` and `on` with `set`.
+
+| Property | Default | Meaning |
+|---|---|---|
+| `track` | `theme` | The file in the folder `music`, without `.ogg`: small letters, digits, `-` and `_`, at most 32 |
+| `on` | `true` | Whether it plays |
+
+A player who joins hears it from the beginning, so not everyone is at the same place in it.
+
 ## Sizes that matter to players
 
 | What | Metres |
