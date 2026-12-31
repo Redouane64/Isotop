@@ -143,6 +143,12 @@ impl Contents {
         see_through.collect()
     }
 
+    /// How many triangles each of `Map::models` has. The list ends early if the map uses
+    /// too many files, because the game leaves out the others.
+    pub fn model_triangles(&self) -> Vec<usize> {
+        self.props.triangles().collect()
+    }
+
     /// The files of materials, textures and models that have a problem, and what it is.
     /// No file comes twice.
     pub fn problems(&self) -> Vec<(&str, Error)> {

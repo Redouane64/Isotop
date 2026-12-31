@@ -64,6 +64,10 @@ pub fn commands() -> [Command; 5] {
 /// Warnings about pairs of shapes that flicker. A last one counts the others.
 const MAX_FLICKERS: usize = 20;
 
+/// Of all models that a map places. With more, compiling it gives a warning. The game
+/// has no limit, but draws all that are in view in every frame.
+const MANY_TRIANGLES: usize = 2_000_000;
+
 /// A map, wherever it comes from.
 pub struct Loaded {
     /// The name that errors and results use.
@@ -273,6 +277,8 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
         }
     }));
     warnings.extend(flickers(&loaded.file, map, &contents));
+    let triangles = contents.model_triangles();
+    warnings.extend(many_triangles(&loaded.file, &map.models, &triangles));
     warnings.extend(skipped.first.iter().map(|warning| Warning {
         file: loaded.file.clone(),
         line: map.entities[warning.entity].line,
@@ -308,6 +314,34 @@ pub fn other_problems<'a>(map: &Map, contents: &'a Contents) -> Vec<(&'a str, as
     let mut problems = contents.problems();
     problems.retain(|(file, _)| used.contains(*file) || !unused.contains(*file));
     problems
+}
+
+/// Says if models have too many triangles together, and which one adds the most.
+/// `triangles` are those of each model.
+fn many_triangles(file: &str, models: &[PlacedModel], triangles: &[usize]) -> Option<Warning> {
+    let all: usize = triangles.iter().sum();
+    if all <= MANY_TRIANGLES {
+        return None;
+    }
+    // By name: the first place, how many there are, and their triangles.
+    let mut files: BTreeMap<&str, (&PlacedModel, usize, usize)> = BTreeMap::new();
+    for (model, count) in models.iter().zip(triangles) {
+        let (_, places, sum) = files.entry(&model.name).or_insert((model, 0, 0));
+        *places += 1;
+        *sum += count;
+    }
+    let (first, places, sum) = files.into_values().max_by_key(|(.., sum)| *sum)?;
+    let times = if places == 1 { "place" } else { "places" };
+    Some(Warning {
+        file: file.into(),
+        line: first.line,
+        message: format!(
+            "the models of this map have {all} triangles together, and more than \
+             {MANY_TRIANGLES} can make the game slow. {} adds the most: {sum} in {places} {times}",
+            first.file()
+        ),
+        fix: Some("place fewer, or make a lighter one with reduce-model".into()),
+    })
 }
 
 /// Says which shapes flicker, the worst first.
@@ -352,4 +386,33 @@ pub fn flickers(file: &str, map: &Map, contents: &Contents) -> Vec<Warning> {
 pub fn rounded(position: Vec3) -> [f64; 3] {
     let round = |n: f32| (f64::from(n) * 1000.0).round() / 1000.0;
     position.to_array().map(round)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn too_many_triangles_name_the_model_that_adds_the_most() {
+        let map = "isotope-map 1\nspawn at 0 0 0\nmodel tree at 0 0 0\nmodel grass at 1 0 0\n\
+                   model grass at 2 0 0\nmodel gone at 3 0 0";
+        let models = map_text::parse(map.as_bytes()).unwrap().models;
+        let warning = |triangles: &[usize]| many_triangles("maps/a.map", &models, triangles);
+        assert!(warning(&[900_000, 550_000, 550_000, 0]).is_none());
+
+        let found = warning(&[900_000, 550_001, 550_000, 0]).unwrap();
+        assert_eq!((&*found.file, found.line), ("maps/a.map", Some(4)));
+        assert_eq!(
+            found.message,
+            "the models of this map have 2000001 triangles together, and more than 2000000 can \
+             make the game slow. models/grass.glb adds the most: 1100001 in 2 places"
+        );
+        let fix = "place fewer, or make a lighter one with reduce-model";
+        assert_eq!(found.fix.as_deref(), Some(fix));
+
+        // The game leaves out what comes after too many files.
+        let found = warning(&[2_000_001]).unwrap();
+        assert_eq!(found.line, Some(3));
+        assert!(found.message.ends_with("2000001 in 1 place"));
+    }
 }

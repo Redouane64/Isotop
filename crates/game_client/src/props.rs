@@ -105,6 +105,15 @@ impl Props {
         Some(textures.map(|texture| texture.rgba.len()).sum())
     }
 
+    /// How many triangles each place draws, in the order of `Map::models`.
+    pub fn triangles(&self) -> impl Iterator<Item = usize> {
+        let looks = self.looks.iter().map(|look| look.get());
+        let triangles = looks.map(|look| look.model.as_ref().map_or(0, |model| model.triangles()));
+        let triangles: Vec<usize> = triangles.collect();
+        let places = self.places.iter();
+        places.map(move |place| triangles.get(place.file).copied().unwrap_or(0))
+    }
+
     /// The files that have a problem, and what it is.
     pub fn problems(&self) -> impl Iterator<Item = (&str, Error)> {
         let files = self.names.iter().zip(&self.looks);

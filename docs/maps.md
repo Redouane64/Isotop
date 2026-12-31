@@ -145,7 +145,7 @@ The tool **Paint** of the editor [writes them](editor.md#line-up-a-texture). All
 - **Animations** don't play. It stays as the file shows it at rest.
 - **Changes while you play:** a new version of the file shows within about a second. What players bump into and the shadow stay as they were until the map is opened again. Until then, someone who joins needs the old file, unless the new one stops players in the same places.
 - **A missing or broken file** doesn't stop the map from loading. The model shows nothing and stops nobody, and `compile-map` lists it with its line. Only a player start that stands on a model needs it.
-- **Limits:** a map can place 2,048 models, from 256 different files. Their textures count with [those of the map](#limits).
+- **Limits:** a map can place 2,048 models, from 256 different files. Their textures count with [those of the map](#limits). `compile-map` warns if all placed models have more than 2,000,000 triangles together, each place counted, and names the model that adds the most. Place fewer, or make a lighter one with [`reduce-model`](models.md#heavy-models).
 
 ## Sky
 
