@@ -24,10 +24,19 @@ const DRAW: &str = "draw";
 const STEP: Duration = Duration::from_nanos(1_000_000_000 / 60);
 /// Bytes for each script.
 const MEMORY: usize = 4 << 20;
-/// To load all scripts, before the game starts.
+/// To load all scripts, before the game starts. Each gets an equal part.
 const LOAD_TIME: Duration = Duration::from_secs(2);
 /// Texts and boxes of all scripts together. Each gets an equal part.
 const MAX_SHAPES: usize = 256;
+/// Bytes of all texts together, in equal parts too. The time limits don't include
+/// what it takes to draw them.
+const MAX_TEXT: usize = 4096;
+/// A script that makes a mistake or reaches a limit rests before it goes on, and twice
+/// as long each time. It is never turned off for good, because the computer may just
+/// have been busy. This many doublings make 4096 steps, about a minute.
+const MAX_DOUBLINGS: u32 = 12;
+/// Without a rest for this long, the next one is short again.
+const FORGOTTEN_AFTER: Duration = Duration::from_secs(60);
 
 /// How long a picture waits for scripts.
 #[derive(Clone, Copy, Debug)]
@@ -91,8 +100,7 @@ pub enum Form {
 /// The scripts of a project that run beside the picture.
 #[derive(Default)]
 pub struct ViewScripts {
-    functions: Functions<Host>,
-    times: Times,
+    shared: Shared,
     host: Host,
     scripts: Vec<Running>,
     /// The script that comes first in the next step.
@@ -101,10 +109,23 @@ pub struct ViewScripts {
     next: Duration,
 }
 
+/// What all scripts have in common.
+#[derive(Default)]
+struct Shared {
+    languages: Languages,
+    functions: Functions<Host>,
+    times: Times,
+}
+
 struct Running {
     file: String,
-    /// `None` after a mistake or a limit.
+    source: String,
+    /// `None` after a limit, until it is loaded again.
     script: Option<Script>,
+    /// How often it had to rest lately.
+    stops: u32,
+    /// When its last rest ends.
+    rests_until: Duration,
     /// What it drew last.
     shapes: Vec<Shape>,
 }
@@ -129,33 +150,24 @@ impl ViewScripts {
         times: Times,
     ) -> (Self, Vec<Error>) {
         let mut new = Self {
-            functions: functions(),
-            times,
+            shared: Shared {
+                languages: languages.clone(),
+                functions: functions(),
+                times,
+            },
             ..Default::default()
         };
-        let start = Instant::now();
+        let time = LOAD_TIME / files.len().max(1) as u32;
         let mut errors = Vec::new();
         for (file, source) in files {
-            let limits = Limits {
-                time: LOAD_TIME.saturating_sub(start.elapsed()),
-                memory: MEMORY,
-            };
-            let mut engine = new.functions.on(&mut new.host);
-            let loaded = languages.load(&file, &source, limits, &mut engine);
-            drop(engine);
-            match loaded {
-                Ok(mut script) if script.defines(DRAW) => {
-                    script.set_time_limit(times.call);
-                    new.scripts.push(Running {
-                        file,
-                        script: Some(script),
-                        shapes: Vec::new(),
-                    });
-                }
-                Ok(_) => errors.push(Error {
+            match new.shared.load(&file, &source, time, &mut new.host) {
+                Ok(script) => new.scripts.push(Running {
                     file,
-                    line: None,
-                    problem: Problem::Failed(format!("it needs a function `{DRAW}`")),
+                    source,
+                    script: Some(script),
+                    stops: 0,
+                    rests_until: Duration::ZERO,
+                    shapes: Vec::new(),
                 }),
                 Err(error) => errors.push(error),
             }
@@ -163,32 +175,54 @@ impl ViewScripts {
         (new, errors)
     }
 
+    /// Whether [`Self::run`] would do anything now.
+    pub fn is_due(&self, now: Duration) -> bool {
+        now >= self.next && !self.scripts.is_empty()
+    }
+
     /// Lets the scripts draw anew if it is time for that. Call it for every picture.
     /// Whoever finds no time left comes first in the next step.
     pub fn run(&mut self, known: Known, now: Duration) {
-        if now < self.next {
+        if !self.is_due(now) {
             return;
         }
         self.next = (self.next + STEP).max(now);
         self.host.begin(known, now);
+        let Shared {
+            functions, times, ..
+        } = &self.shared;
         let start = Instant::now();
         let count = self.scripts.len();
         for place in 0..count {
-            if place > 0 && start.elapsed() >= self.times.step {
+            if place > 0 && start.elapsed() >= times.step {
                 break;
             }
             let running = &mut self.scripts[self.turn];
             self.turn = (self.turn + 1) % count;
+            if now < running.rests_until {
+                continue;
+            }
             let Some(script) = &mut running.script else {
+                // It draws in the next step, so that this one doesn't take longer.
+                let (file, source) = (&running.file, &running.source);
+                match self.shared.load(file, source, times.call, &mut self.host) {
+                    Ok(script) => running.script = Some(script),
+                    Err(error) => running.rest(&error, now),
+                }
                 continue;
             };
-            self.host.begin_script(&running.file, MAX_SHAPES / count);
-            let result = script.call(DRAW, &[], &mut self.functions.on(&mut self.host));
-            running.shapes = mem::take(&mut self.host.shapes);
-            if let Err(error) = result {
-                tracing::warn!(%error, "a view script is turned off until the game starts again");
-                running.script = None;
-                running.shapes.clear();
+            self.host
+                .begin_script(&running.file, MAX_SHAPES / count, MAX_TEXT / count);
+            let result = script.call(DRAW, &[], &mut functions.on(&mut self.host));
+            match result {
+                Ok(_) => running.shapes = mem::take(&mut self.host.shapes),
+                Err(error) => {
+                    // A limit has ended it. After a mistake it still knows its variables.
+                    if !script.defines(DRAW) {
+                        running.script = None;
+                    }
+                    running.rest(&error, now);
+                }
             }
         }
     }
@@ -201,5 +235,49 @@ impl ViewScripts {
     /// The names of the sounds that scripts have played since the last call.
     pub fn take_sounds(&mut self) -> Vec<String> {
         mem::take(&mut self.host.sounds)
+    }
+}
+
+impl Shared {
+    fn load(
+        &self,
+        file: &str,
+        source: &str,
+        time: Duration,
+        host: &mut Host,
+    ) -> Result<Script, Error> {
+        let limits = Limits {
+            time,
+            memory: MEMORY,
+        };
+        let known = host.known.take();
+        let loaded = (self.languages).load(file, source, limits, &mut self.functions.on(host));
+        host.known = known;
+        let mut script = loaded?;
+        if !script.defines(DRAW) {
+            return Err(Error {
+                file: file.into(),
+                line: None,
+                problem: Problem::Failed(format!("it needs a function `{DRAW}`")),
+            });
+        }
+        script.set_time_limit(self.times.call);
+        Ok(script)
+    }
+}
+
+impl Running {
+    fn rest(&mut self, error: &Error, now: Duration) {
+        let forgotten = now > self.rests_until + FORGOTTEN_AFTER;
+        self.stops = if forgotten { 1 } else { self.stops + 1 };
+        self.rests_until = now + STEP * (1 << self.stops.min(MAX_DOUBLINGS));
+        // The first rest is too short to see, but later ones would show old news.
+        if self.stops > 1 {
+            self.shapes.clear();
+        }
+        // Ever more rarely, so that it does not fill the log.
+        if self.stops.is_power_of_two() {
+            tracing::warn!(%error, times = self.stops, "a view script rests for a while");
+        }
     }
 }

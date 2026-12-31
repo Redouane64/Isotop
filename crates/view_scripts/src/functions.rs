@@ -6,12 +6,16 @@
 use crate::{Ammunition, Form, Known, Shape};
 use glam::{Vec2, Vec3, vec2};
 use script_api::{Function, Functions, Kind, Line, Parameter, Value};
+use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 use std::time::Duration;
 use world::{ScreenPlace, ScreenText, Sound, is_name};
 
 /// New sounds in one step, for all scripts together.
 const MAX_SOUNDS: usize = 4;
+/// Different ones in one game. Each is a file that the game keeps, and the sounds of the
+/// server need room too.
+const MAX_SOUND_NAMES: usize = 32;
 /// Bytes of a line for the log.
 const MAX_LINE: usize = 1024;
 /// Lines in the log for all scripts together, in a minute.
@@ -29,13 +33,17 @@ const PLACES: &str =
 #[derive(Default)]
 pub struct Host {
     /// `None` while scripts are loaded.
-    known: Option<Known>,
+    pub(crate) known: Option<Known>,
     now: Duration,
     /// Of the script that runs.
     file: String,
     pub(crate) shapes: Vec<Shape>,
     max_shapes: usize,
+    /// Bytes of text that this script can still draw.
+    text_left: usize,
     pub(crate) sounds: Vec<String>,
+    /// All that were ever played.
+    sound_names: BTreeSet<String>,
     /// Lines in the log, in this minute.
     lines: usize,
     minute: u64,
@@ -49,10 +57,11 @@ impl Host {
         self.sounds.clear();
     }
 
-    pub(crate) fn begin_script(&mut self, file: &str, max_shapes: usize) {
+    pub(crate) fn begin_script(&mut self, file: &str, max_shapes: usize, max_text: usize) {
         self.file = file.into();
         self.shapes.clear();
         self.max_shapes = max_shapes;
+        self.text_left = max_text;
     }
 
     fn known(&self) -> Result<&Known, String> {
@@ -61,9 +70,27 @@ impl Host {
     }
 
     fn draw(&mut self, shape: Shape) {
-        if self.shapes.len() < self.max_shapes {
+        let bytes = match &shape.form {
+            Form::Text { text, .. } => text.as_str().len(),
+            Form::Box { .. } => 0,
+        };
+        if self.shapes.len() < self.max_shapes && bytes <= self.text_left {
+            self.text_left -= bytes;
             self.shapes.push(shape);
         }
+    }
+
+    fn play(&mut self, name: &str) {
+        if self.sounds.len() == MAX_SOUNDS {
+            return;
+        }
+        if !self.sound_names.contains(name) {
+            if self.sound_names.len() == MAX_SOUND_NAMES {
+                return;
+            }
+            self.sound_names.insert(name.into());
+        }
+        self.sounds.push(name.into());
     }
 
     fn write_log(&mut self, text: &str, line: Option<usize>) {
@@ -298,8 +325,8 @@ fn engine(list: &mut List) {
     );
     list.add(
         "play_sound",
-        "Plays a sound that only this player hears. Only 4 new ones are heard in a step, and none \
-         without its file.",
+        "Plays a sound that only this player hears. Only 4 new ones are heard in a step, 32 \
+         different ones in a game, and none without its file.",
         vec![input(
             "name",
             Kind::Text,
@@ -316,9 +343,7 @@ fn engine(list: &mut List) {
                     "the name of a sound needs small letters, digits, `-` and `_`, at most {max}"
                 ));
             }
-            if host.sounds.len() < MAX_SOUNDS {
-                host.sounds.push(name.clone());
-            }
+            host.play(name);
             Ok(vec![])
         },
     );

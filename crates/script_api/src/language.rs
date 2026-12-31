@@ -3,6 +3,7 @@
 
 use crate::{Engine, Value};
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// Longer scripts are refused before a language sees them.
@@ -145,9 +146,9 @@ impl Error {
     }
 }
 
-/// The languages in a program. Each language's module adds its own.
-#[derive(Default)]
-pub struct Languages(Vec<Box<dyn Language>>);
+/// The languages in a program. Each language's module adds its own. A clone shares them.
+#[derive(Clone, Default)]
+pub struct Languages(Vec<Arc<dyn Language>>);
 
 impl Languages {
     pub fn register(&mut self, language: Box<dyn Language>) -> Result<(), String> {
@@ -158,7 +159,7 @@ impl Languages {
                 "{a} and {b} both read files that end with .{ending}"
             ));
         }
-        self.0.push(language);
+        self.0.push(language.into());
         Ok(())
     }
 
