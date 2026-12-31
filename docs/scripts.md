@@ -50,6 +50,8 @@ A script defines one type. The part outside its functions describes the type, an
 | `player_hit(self, victim, shooter, damage, part)` | A player hit another with a weapon, wherever this entity is, or something that flies hit one. `shooter` is `nil` if nobody launched that, and can have left. `part` is `head`, `chest`, `stomach`, `arms` or `legs`, or `body` for what flies or explodes. The pellets that hit the same part count as one hit. |
 | `flight_hit(self, flight, place, entity, player)` | Something that this entity owns hit something. `flight` is the number that [`launch`](script-functions.md#launch) returned. `entity` and `player` say what it hit, and both are `nil` for the map itself. One that bounces can hit many times. |
 | `flight_ended(self, flight, place)` | Something that this entity owns flies no more: it hit something, its time was over, it left the map, or newer ones took its place. If a hit ended it, `flight_hit` comes first. |
+| `struck(self, player, strength)` | Something gave it a blow with [`strike`](script-functions.md#strike). `player` is `nil` if no player was behind it, and can have left. Blows of the same player in one step count as one, with their strength added up. Whatever calls `shot` also calls this. |
+| `told(self, message, ...)` | A script [told](script-functions.md#tell) everyone a message, with the values that follow. See [Messages](#messages). |
 | `changed(self)` | Another script has changed one of its properties with `set` |
 | `timer(self)` | The time given to `set_timer` is over |
 | `tick(self)` | At every step of the game, 60 times a second. Leave it out if one of the others is enough, because it takes time even when nothing happens. |
@@ -57,6 +59,35 @@ A script defines one type. The part outside its functions describes the type, an
 [Functions for scripts](script-functions.md) lists everything that they can call.
 
 **Keep what an entity has to remember in its properties**, with `state`, not in variables of the script. All entities of a type share the variables, and they are lost when the script starts again.
+
+## Messages
+
+Scripts tell each other what happens in the game with `tell`, and hear it with `told`. What a message means is up to them. Here, a gong tells who rang it, and a scoreboard in a file of its own counts:
+
+```luau
+entity_type("gong", "Rings when a player uses it")
+needs_shapes()
+
+function used(self)
+	tell("rung", user(self), 1)
+end
+```
+
+```luau
+entity_type("scoreboard", "Shows how often a gong was rung")
+state("points", 0, "All of them so far")
+
+function told(self, message, player, points)
+	if message == "rung" then
+		set(self, "points", get(self, "points") + points)
+		show_text("top", `Points: {get(self, "points")}`)
+	end
+end
+```
+
+Every entity with `told` hears each message once, in the order in which they were sent: entities that have not had their turn yet in the same step, and the others in the next. Whoever tells something hears it too. An entity that was created later does not. Messages that have not been heard are not part of a saved game.
+
+A message has a name and up to 8 values: numbers, texts, `true` or `false`, vectors, entities, players or `nil`. A player can have left by the time it is heard, and an entity can be gone, so ask `is_playing` or `exists` if you wait.
 
 ## An alarm
 
@@ -93,7 +124,7 @@ box min 2 -2.2 0.9 max 2.2 -2 1.1 texture metal entity alarm
 
 ## Players
 
-Scripts get players from `players`, `trace` and `user`, which tells who used or activated an entity. A player is not an entity: `name(player)` is a mistake, and `player_place(self)` too. Scripts learn nothing about the person or the computer behind a player.
+Scripts get players from `players`, `trace`, `player_trace`, `told` and `user`, which tells who used or activated an entity. A player is not an entity: `name(player)` is a mistake, and `player_place(self)` too. Scripts learn nothing about the person or the computer behind a player.
 
 A player can leave at any time. Then `is_playing` returns false, and never true again, even if the same person comes back. The other functions fail for that player. Properties can't keep players, because these are gone when a saved game is loaded.
 
@@ -144,10 +175,12 @@ The server never waits long for scripts:
 - **After the rest**, the call that was stopped is made again, twice at most, but not `tick`. What else happened meanwhile, such as a press, is told then. So a door doesn't stay half open. A call can be stopped anywhere, so let functions change what the entity remembers last, after `move_to` and `set_timer`.
 - **Memory:** all scripts share 128 MB in equal parts, of at most 8 MB. Too much counts like too much time.
 - **The world:** a text can have 1024 bytes, a type 32 properties, and a project 128 scripts, together with those of its [packages](packages.md#who-wins). Scripts can't create more entities when there are 4096.
+- **Messages:** the last 1024 wait for entities that have not heard them, and older ones are lost. A name has at most 64 bytes, and a text in a message 256. An entity that answers messages with messages hears its own answers in the next step.
+- **Blows:** 1024 in a step, of scripts and everything else together. More are left out.
 - **Sounds:** 8 new ones in a step for all scripts together. More are left out.
 - **Effects:** each player gets the last 5 flashes, shakes and messages of the last third of a second, and sees at most 3 flashes in a second.
 - **Texts that stay:** 150 bytes in 6 lines for each of the six places.
-- **Lines:** `trace` counts like any other time. A line of 10 metres takes some microseconds, but one across a map with thousands of shapes can take 0.3 milliseconds. Keep them short.
+- **Lines:** `trace` and `player_trace` count like any other time. A line of 10 metres takes some microseconds, but one across a map with thousands of shapes can take 0.3 milliseconds. Keep them short.
 - **The log:** 100 lines a minute for all scripts together.
 
 Some functions have limits of their own, because Luau can't interrupt them:

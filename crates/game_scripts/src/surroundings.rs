@@ -4,12 +4,12 @@
 //! What scripts can find out about players and the space around them, and how they
 //! reach players.
 
-use crate::functions::{Host, List, steps, text, unexpected};
+use crate::functions::{Host, List, steps, text, to_world, unexpected};
 use glam::Vec3;
 use script_api::{Kind, MAX_LIST, Parameter, Value};
 use world::{
-    Burst, Effect, EntityId, Item, Player, PlayerId, Projectile, Reached, ScreenPlace, ScreenText,
-    Sound,
+    Burst, Detail, Effect, EntityId, Item, Message, Player, PlayerId, Projectile, Reached,
+    ScreenPlace, ScreenText, Sound, Trace,
 };
 
 /// How far away a sound is heard unless the script says so, as for doors.
@@ -19,6 +19,8 @@ const SOUND_RANGE: f64 = 22.0;
 const MAX_LINE: f32 = map_api::MAX_COORDINATE;
 /// How far `reach` can look, in metres.
 const MAX_RADIUS: f32 = 50.0;
+/// Of one call. All that hits an entity in a step is added up.
+const MAX_STRENGTH: f64 = 1_000_000.0;
 
 impl Host {
     fn player(&self, id: PlayerId) -> Result<&Player, String> {
@@ -55,6 +57,7 @@ pub fn define(list: &mut List) {
     players(list);
     riders(list);
     space(list);
+    each_other(list);
     flight(list);
     screen(list);
 }
@@ -335,7 +338,7 @@ fn players(list: &mut List) {
     );
     list.while_running(
         "user",
-        "Tells which player used, touched, shot or activated an entity last, also through a button or \
+        "Tells which player used, touched, struck or activated an entity last, also through a button or \
          other entities in between.",
         vec![input("entity", Kind::Entity, "Which one")],
         vec![
@@ -425,15 +428,71 @@ fn space(list: &mut List) {
             if from.abs().max(to.abs()).max_element() > MAX_LINE {
                 return Err(format!("a line can't go further than {MAX_LINE} metres"));
             }
-            let Some(hit) = host.world.trace(*from, *to) else {
-                return Ok(vec![Value::Nothing; 4]);
+            Ok(found(host.world.trace(*from, *to)))
+        },
+    );
+    list.while_running(
+        "player_trace",
+        "Follows a straight line from the eyes of a player to the first thing it hits, as `trace` \
+         does. But the other players are where this player saw them, up to half a second ago, \
+         because it takes time until news get to a player and back. So it hits whom they aimed \
+         at. It never hits the player themselves.",
+        vec![
+            input("player", Kind::Player, "From whose eyes"),
+            place(
+                "direction",
+                "Where to, with any length but 0, such as from `player_look`",
+            ),
+            input(
+                "distance",
+                Kind::Number,
+                "How far in metres, more than 0 and up to 1000",
+            ),
+        ],
+        vec![
+            place("place", "Where it hits. Nothing if it gets to its end").optional(),
+            place(
+                "surface",
+                "Straight out of the surface, with a length of 1. For a player, back along the \
+                 line",
+            )
+            .optional(),
+            input(
+                "entity",
+                Kind::Entity,
+                "Whose shapes it hits, if they have one",
+            )
+            .optional(),
+            input("player", Kind::Player, "Whom it hits").optional(),
+            input(
+                "part",
+                Kind::Text,
+                "What of the player's body: `head`, `chest`, `stomach`, `arms` or `legs`",
+            )
+            .optional(),
+        ],
+        |host, inputs| {
+            let [
+                Value::Player(player),
+                Value::Vector(direction),
+                Value::Number(distance),
+            ] = inputs
+            else {
+                return unexpected();
             };
-            Ok(vec![
-                Value::Vector(hit.place),
-                Value::Vector(hit.normal),
-                hit.entity.map_or(Value::Nothing, Value::Entity),
-                hit.player.map_or(Value::Nothing, Value::Player),
-            ])
+            host.player(*player)?;
+            if !(*distance > 0.0 && *distance <= MAX_LINE.into()) {
+                return Err(format!(
+                    "`distance` must be more than 0 and up to {MAX_LINE} metres"
+                ));
+            }
+            let direction = direction.try_normalize();
+            let direction = direction.ok_or("`direction` points nowhere")?;
+            let by = direction * *distance as f32;
+            let hit = host.world.trace_as_seen_by(*player, by);
+            let part = hit.and_then(|hit| hit.part);
+            let part = part.map_or(Value::Nothing, |part| Value::Text(part.into()));
+            Ok([found(hit), vec![part]].concat())
         },
     );
     list.while_running(
@@ -529,6 +588,102 @@ fn space(list: &mut List) {
             };
             host.world
                 .play_sound(Sound::new(sound, place, distance as f32)?);
+            Ok(vec![])
+        },
+    );
+}
+
+/// What `trace` returns.
+fn found(hit: Option<Trace>) -> Vec<Value> {
+    let Some(hit) = hit else {
+        return vec![Value::Nothing; 4];
+    };
+    vec![
+        Value::Vector(hit.place),
+        Value::Vector(hit.normal),
+        hit.entity.map_or(Value::Nothing, Value::Entity),
+        hit.player.map_or(Value::Nothing, Value::Player),
+    ]
+}
+
+/// What entities do to each other, whatever their types.
+fn each_other(list: &mut List) {
+    let input = Parameter::new;
+    let value = |name| {
+        let what = "Any value but a list. A text can have 256 bytes";
+        input(name, Kind::Any, what).optional()
+    };
+    list.while_running(
+        "tell",
+        "Tells something to every entity whose script has a function `told`, also to this one. \
+         That gets the message and the values, once and in order, in this step or the next. The \
+         last 1024 messages wait for whoever has not heard them.",
+        vec![
+            input(
+                "message",
+                Kind::Text,
+                "What the scripts of the game call it, in 1 to 64 bytes",
+            ),
+            value("a"),
+            value("b"),
+            value("c"),
+            value("d"),
+            value("e"),
+            value("f"),
+            value("g"),
+            value("h"),
+        ],
+        vec![],
+        |host, inputs| {
+            let [Value::Text(message), values @ ..] = inputs else {
+                return unexpected();
+            };
+            let given = values.iter().rposition(|value| *value != Value::Nothing);
+            let given = &values[..given.map_or(0, |last| last + 1)];
+            let details = given.iter().map(|value| match value {
+                Value::Player(player) => Ok(Detail::Player(*player)),
+                Value::List(_) => Err("a message can't hold a list".to_string()),
+                value => to_world(value).map(Detail::Value),
+            });
+            let details: Result<Vec<Detail>, String> = details.collect();
+            host.world.tell(Message::new(message, details?)?);
+            Ok(vec![])
+        },
+    );
+    list.while_running(
+        "strike",
+        "Gives an entity a blow. Its script hears of it with `struck`, a `breakable` breaks, and a \
+         `pushable` gets the push. 1024 blows count in a step.",
+        vec![
+            input("entity", Kind::Entity, "Which one"),
+            input(
+                "strength",
+                Kind::Number,
+                "What that means is up to the game, from 0 to 1000000. Nothing breaks from 0",
+            ),
+            input(
+                "push",
+                Kind::Vector,
+                "Speed that it gets, in metres per second. None unless given",
+            )
+            .optional(),
+            input("player", Kind::Player, "Who is behind it, if anyone").optional(),
+        ],
+        vec![],
+        |host, inputs| {
+            let [Value::Entity(id), Value::Number(strength), push, player] = inputs else {
+                return unexpected();
+            };
+            host.world.type_of(*id).map_err(text)?;
+            if !(0.0..=MAX_STRENGTH).contains(strength) {
+                return Err(format!("`strength` must be from 0 to {MAX_STRENGTH}"));
+            }
+            let push = match push {
+                Value::Vector(push) => *push,
+                _ => Vec3::ZERO,
+            };
+            let player = host.optional_player(player)?;
+            host.world.strike(*id, *strength as f32, push, player);
             Ok(vec![])
         },
     );

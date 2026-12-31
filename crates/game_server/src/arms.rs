@@ -3,10 +3,10 @@
 
 //! The weapons of the players: when they fire, and what they hit.
 
+use crate::sight::{part_name, trace_targets};
 use crate::{Player, Server};
 use game_shared::protocol::OwnGun;
 use glam::Vec3;
-use hitboxes::BodyPart;
 use physics_api::Command;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -117,7 +117,7 @@ impl Server {
             let by = direction * range;
             let wall = self.physics.borrow().trace(from, by);
             let free = wall.map_or(1.0, |wall| wall.share);
-            let hit = self.trace_targets(&targets, from, from + by);
+            let hit = trace_targets(&self.body, &targets, from, from + by);
             if let Some(found) = hit.filter(|found| found.hit.share < free) {
                 let (victim, part) = (found.player, part_name(found.hit.part));
                 match (hits.iter_mut()).find(|hit| (hit.victim, hit.part) == (victim, part)) {
@@ -172,16 +172,5 @@ impl Server {
                 tracing::debug!(%error, "nothing was launched");
             }
         }
-    }
-}
-
-/// As scripts and `player.hitboxes.toml` call it.
-fn part_name(part: BodyPart) -> &'static str {
-    match part {
-        BodyPart::Head => "head",
-        BodyPart::Chest => "chest",
-        BodyPart::Stomach => "stomach",
-        BodyPart::Arms => "arms",
-        BodyPart::Legs => "legs",
     }
 }

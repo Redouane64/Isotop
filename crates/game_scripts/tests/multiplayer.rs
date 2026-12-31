@@ -222,6 +222,29 @@ fn the_tutorial_works_for_every_player() {
 }
 
 #[test]
+fn the_scripts_that_tell_each_other_something_work() {
+    let text = include_str!("../../../docs/scripts.md").replace("\r\n", "\n");
+    let (_, text) = text.split_once("## Messages").unwrap();
+    let mut blocks = text.split("```luau\n").skip(1);
+    let mut block = || blocks.next().unwrap().split_once("```").unwrap().0;
+    let scripts = [("gong.luau", block()), ("scoreboard.luau", block())];
+    let map = format!(
+        "{ROOM}\nentity scoreboard
+        box min 1 -0.5 0 max 1.5 0.5 2 texture a entity gong
+        entity gong name gong"
+    );
+    let mut game = Game::with(&scripts, &map);
+    game.play(1.0, false);
+    for _ in 0..2 {
+        game.play(0.5, true);
+        game.play(0.5, false);
+    }
+    for player in 0..2 {
+        assert_eq!(game.read(player, ScreenPlace::Top), "Points: 2");
+    }
+}
+
+#[test]
 fn a_player_who_joins_later_sees_the_same() {
     let script = "entity_type('wall', 'x')
         property('goes', false, 'Whether it is removed')

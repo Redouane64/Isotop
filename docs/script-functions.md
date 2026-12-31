@@ -639,6 +639,41 @@ function used(self)
 end
 ```
 
+## player_trace
+
+`player_trace(player, direction, distance) -> place?, surface?, entity?, player?, part?`
+
+Follows a straight line from the eyes of a player to the first thing it hits, as `trace` does. But the other players are where this player saw them, up to half a second ago, because it takes time until news get to a player and back. So it hits whom they aimed at. It never hits the player themselves.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | From whose eyes |
+| `direction` | vector | Where to, with any length but 0, such as from `player_look` |
+| `distance` | number | How far in metres, more than 0 and up to 1000 |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `place` | vector, optional | Where it hits. Nothing if it gets to its end |
+| `surface` | vector, optional | Straight out of the surface, with a length of 1. For a player, back along the line |
+| `entity` | entity, optional | Whose shapes it hits, if they have one |
+| `player` | player, optional | Whom it hits |
+| `part` | text, optional | What of the player's body: `head`, `chest`, `stomach`, `arms` or `legs` |
+
+```luau
+function used(self)
+	-- What the player points at, if it is close.
+	local player = user(self)
+	if player then
+		local hit, surface, entity, other, part = player_trace(player, player_look(player), 3)
+		if other then
+			show_message(`You can reach their {part}`, 2, player)
+		elseif entity == self then
+			show_message("You can reach it", 2, player)
+		end
+	end
+end
+```
+
 ## player_water
 
 `player_water(player) -> feet, eyes, liquid?`
@@ -1023,6 +1058,66 @@ function used(self)
 end
 ```
 
+## strike
+
+`strike(entity, strength, push?, player?)`
+
+Gives an entity a blow. Its script hears of it with `struck`, a `breakable` breaks, and a `pushable` gets the push. 1024 blows count in a step.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | Which one |
+| `strength` | number | What that means is up to the game, from 0 to 1000000. Nothing breaks from 0 |
+| `push` | vector, optional | Speed that it gets, in metres per second. None unless given |
+| `player` | player, optional | Who is behind it, if anyone |
+
+```luau
+state("left", 3, "How much it can still take")
+
+function used(self)
+	strike(self, 2, vector.zero, user(self))
+	strike(self, 1)
+end
+
+function struck(self, player, strength)
+	set(self, "left", get(self, "left") - strength)
+	if get(self, "left") <= 0 then
+		shatter(self)
+	end
+end
+```
+
+## tell
+
+`tell(message, a?, b?, c?, d?, e?, f?, g?, h?)`
+
+Tells something to every entity whose script has a function `told`, also to this one. That gets the message and the values, once and in order, in this step or the next. The last 1024 messages wait for whoever has not heard them.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `message` | text | What the scripts of the game call it, in 1 to 64 bytes |
+| `a` | any value, optional | Any value but a list. A text can have 256 bytes |
+| `b` | any value, optional | Any value but a list. A text can have 256 bytes |
+| `c` | any value, optional | Any value but a list. A text can have 256 bytes |
+| `d` | any value, optional | Any value but a list. A text can have 256 bytes |
+| `e` | any value, optional | Any value but a list. A text can have 256 bytes |
+| `f` | any value, optional | Any value but a list. A text can have 256 bytes |
+| `g` | any value, optional | Any value but a list. A text can have 256 bytes |
+| `h` | any value, optional | Any value but a list. A text can have 256 bytes |
+
+```luau
+function used(self)
+	tell("goal", user(self), 3)
+end
+
+-- Every script can have this function, also in other files.
+function told(self, message, player, points)
+	if message == "goal" and player then
+		show_message(`{points} points for you`, 4, player)
+	end
+end
+```
+
 ## time
 
 `time() -> seconds`
@@ -1080,7 +1175,7 @@ end
 
 `user(entity) -> player?`
 
-Tells which player used, touched, shot or activated an entity last, also through a button or other entities in between.
+Tells which player used, touched, struck or activated an entity last, also through a button or other entities in between.
 
 | Input | Value | Description |
 | --- | --- | --- |

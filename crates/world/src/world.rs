@@ -3,6 +3,7 @@
 
 use crate::explosion::{Blow, Exploded, Hit};
 use crate::held::Item;
+use crate::messages::Messages;
 use crate::music::Track;
 use crate::noticing::Noticed;
 use crate::projectile::{FlightNews, Projectiles};
@@ -10,7 +11,7 @@ use crate::screen::Screens;
 use crate::weapons::Hits;
 use crate::{
     Body, Burst, Effect, EntityId, EntityType, EntityTypes, Error, MAX_WARNINGS, Player, PlayerId,
-    SharedPhysics, Sound, Value,
+    SharedPhysics, Sight, Sound, Value,
 };
 use glam::Vec3;
 use std::{
@@ -53,8 +54,12 @@ pub(crate) struct Entity {
     pub(crate) noticed: Noticed,
     /// Who hit it since its logic asked, if a player did, and how much damage that did.
     pub(crate) shots: Vec<(Option<PlayerId>, f32)>,
+    /// The same, for logic that asks for strikes.
+    pub(crate) strikes: Vec<(Option<PlayerId>, f32)>,
     /// How many of the hits at players it has heard of.
     pub(crate) hits_heard: u64,
+    /// The same for messages.
+    pub(crate) messages_heard: u64,
     /// What hit it since its logic asked.
     pub(crate) blow: Blow,
     pub(crate) flight_news: FlightNews,
@@ -80,7 +85,9 @@ impl Entity {
             changed: false,
             noticed: Noticed::default(),
             shots: Vec::new(),
+            strikes: Vec::new(),
             hits_heard: 0,
+            messages_heard: 0,
             blow: Blow::default(),
             flight_news: FlightNews::default(),
         }
@@ -125,6 +132,7 @@ pub struct World {
     steps: u64,
     players: Vec<Player>,
     pub(crate) physics: Option<SharedPhysics>,
+    pub(crate) sight: Option<Box<dyn Sight>>,
     pub(crate) sounds: Vec<Sound>,
     pub(crate) effects: Vec<(Effect, Option<PlayerId>)>,
     pub(crate) bursts: Vec<Burst>,
@@ -135,6 +143,7 @@ pub struct World {
     pub(crate) armed: BTreeMap<PlayerId, String>,
     pub(crate) armings: Vec<PlayerId>,
     pub(crate) player_hits: Hits,
+    pub(crate) messages: Messages,
     /// What entities play. Only the last one is heard.
     pub(crate) music: Vec<(EntityId, Track)>,
     pub(crate) doings: Vec<(PlayerId, Option<String>)>,
@@ -172,6 +181,7 @@ impl World {
             steps: 0,
             players: Vec::new(),
             physics: None,
+            sight: None,
             sounds: Vec::new(),
             effects: Vec::new(),
             bursts: Vec::new(),
@@ -181,6 +191,7 @@ impl World {
             armed: BTreeMap::new(),
             armings: Vec::new(),
             player_hits: Hits::default(),
+            messages: Messages::default(),
             music: Vec::new(),
             doings: Vec::new(),
             projectiles: Projectiles::default(),
@@ -227,6 +238,7 @@ impl World {
         let entity_type = &self.types.list[type_index];
         slot.entity = Some(Entity {
             hits_heard: self.player_hits.count,
+            messages_heard: self.messages.count,
             ..Entity::new(type_index, entity_type, self.next_order)
         });
         self.by_order.insert(self.next_order, id);
