@@ -111,8 +111,12 @@ impl Acts {
             if end <= start {
                 continue;
             }
-            let length = if action.repeats { action.seconds } else { 0.0 };
-            for event in &action.events {
+            let length = if action.repeats() {
+                action.seconds
+            } else {
+                0.0
+            };
+            for event in action.events() {
                 let count = crate::times(event.at, length, start - begun, end - begun).count();
                 found.extend(std::iter::repeat_n(event.sound.as_str(), count));
             }

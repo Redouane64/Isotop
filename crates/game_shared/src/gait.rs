@@ -273,7 +273,7 @@ impl Animations {
         for (clip, [from, to], is_best) in self.playback.ways(start, end) {
             let shown = self.set.way(clip.name);
             let length = if clip.repeats { shown.seconds } else { 0.0 };
-            for event in &shown.events {
+            for event in shown.events() {
                 for second in animations::times(event.at, length, from, to) {
                     let share = ((second - from) / (to - from)).clamp(0.0, 1.0);
                     if is_best(share) {

@@ -58,7 +58,8 @@ pub struct Move {
     fade: f64,
     /// Other fades, from the moves with these positions in [`MOVES`].
     fade_from: [Option<f64>; MOVES.len()],
-    pub events: Vec<Event>,
+    /// Those of the animation if the text file doesn't say.
+    events: Option<Vec<Event>>,
 }
 
 /// Something that happens at a moment of an animation.
@@ -77,10 +78,11 @@ pub struct Action {
     animation: String,
     /// It moves only these bones and those that hang on them. All if empty.
     bones: Vec<String>,
-    /// Whether it goes on until something else ends it.
-    pub repeats: bool,
+    /// As the animation does if the text file doesn't say.
+    repeats: Option<bool>,
     fade: f64,
-    pub events: Vec<Event>,
+    /// The same.
+    events: Option<Vec<Event>>,
     seconds: f64,
     /// For each bone of the skeleton, whether it moves it.
     moves: Vec<bool>,
@@ -120,7 +122,7 @@ impl Default for AnimationSet {
             speed,
             fade: FADE,
             fade_from: [None; MOVES.len()],
-            events: Vec::new(),
+            events: None,
         });
         Self {
             moves,
@@ -142,25 +144,30 @@ impl AnimationSet {
         &self.shared
     }
 
-    /// The names of the sounds that its events play.
+    /// The names of the sounds that its events play. Those that only the model knows are
+    /// there after [`Self::fit`].
     pub fn sounds(&self) -> impl Iterator<Item = &str> {
-        let moves = self.moves.iter().flat_map(|shown| &shown.events);
-        let actions = self.actions.iter().flat_map(|action| &action.events);
+        let moves = self.moves.iter().flat_map(Move::events);
+        let actions = self.actions.iter().flat_map(Action::events);
         moves.chain(actions).map(|event| event.sound.as_str())
     }
 
-    /// Takes the lengths of the animations from the model. Returns what it lacks.
+    /// Takes from the model how long the animations are, and what the text file doesn't
+    /// say: whether they repeat, and their events. Returns what the model lacks.
     pub fn fit(&mut self, skeleton: &Skeleton) -> Vec<String> {
         let mut missing = Vec::new();
         let find = |name: &str| skeleton.animations.iter().find(|a| a.name == name);
         let length = |animation: &Animation| f64::from(animation.seconds());
         for shown in &mut self.moves {
             // Without it, the model stands still, which the documentation says.
-            if let Some(seconds) = find(&shown.animation).map(length)
-                && seconds > 0.0
-            {
+            let Some(animation) = find(&shown.animation) else {
+                continue;
+            };
+            let seconds = length(animation);
+            if seconds > 0.0 {
                 shown.seconds = seconds;
             }
+            shown.events.get_or_insert_with(|| file::events(animation));
         }
         for action in &mut self.actions {
             let Some(animation) = find(&action.animation) else {
@@ -169,6 +176,8 @@ impl AnimationSet {
                 continue;
             };
             action.seconds = length(animation);
+            action.repeats.get_or_insert(animation.repeats);
+            action.events.get_or_insert_with(|| file::events(animation));
             let named = |name: &String| skeleton.bones.iter().any(|bone| bone.name == *name);
             let unknown = action.bones.iter().filter(|name| !named(name));
             missing.extend(unknown.map(|name| format!("the bone \"{name}\"")));
@@ -231,7 +240,7 @@ impl AnimationSet {
             let Some(animation) = animations.find(|a| a.name == action.animation) else {
                 continue;
             };
-            let second = match action.repeats && action.seconds > 0.0 {
+            let second = match action.repeats() && action.seconds > 0.0 {
                 true => act.seconds.rem_euclid(action.seconds),
                 false => act.seconds,
             };
@@ -245,11 +254,26 @@ impl AnimationSet {
     }
 }
 
+impl Move {
+    pub fn events(&self) -> &[Event] {
+        self.events.as_deref().unwrap_or_default()
+    }
+}
+
 impl Action {
+    /// Whether it goes on until something else ends it.
+    pub fn repeats(&self) -> bool {
+        self.repeats.unwrap_or(false)
+    }
+
+    pub fn events(&self) -> &[Event] {
+        self.events.as_deref().unwrap_or_default()
+    }
+
     /// How long it takes, without the time in which it fades out. `None` if it goes on
     /// until something else ends it.
     pub fn ends_after(&self) -> Option<f64> {
-        (!self.repeats).then(|| (self.seconds - self.fade).max(0.0))
+        (!self.repeats()).then(|| (self.seconds - self.fade).max(0.0))
     }
 }
 
@@ -427,6 +451,69 @@ mod tests {
             (set.fade("idle", "run"), set.fade("walk", "run")),
             (0.05, FADE)
         );
+    }
+
+    /// With animations that repeat and have events with these names.
+    fn skeleton(animations: &[(&str, &[&str])]) -> Skeleton {
+        let animations = animations.iter().map(|(name, events)| Animation {
+            name: (*name).into(),
+            repeats: true,
+            events: (events.iter())
+                .map(|name| assets::Event {
+                    at: 0.5,
+                    name: (*name).into(),
+                })
+                .collect(),
+            tracks: Vec::new(),
+            shapes: Vec::new(),
+        });
+        Skeleton {
+            animations: animations.collect(),
+            ..Skeleton::still()
+        }
+    }
+
+    fn sounds(events: &[Event]) -> Vec<&str> {
+        events.iter().map(|event| event.sound.as_str()).collect()
+    }
+
+    #[test]
+    fn the_model_says_what_the_file_leaves_out() {
+        let mut set = set("[moves.run]\nspeed = 6\n[moves.jump]\nevents = []\n\
+             [actions.saw]\n[actions.cut]\nanimation = \"saw\"\nrepeats = false\n\
+             events = [{ at = 0.1, sound = \"snip\" }]");
+        let saw: &[&str] = &["rasp"];
+        let step: &[&str] = &["step"];
+        let model = [("saw", saw), ("run", step), ("jump", step), ("walk", step)];
+        let missing = set.fit(&skeleton(&model));
+        assert_eq!(missing, [""; 0]);
+        let [cut, saw] = set.actions() else {
+            panic!("two actions")
+        };
+        assert_eq!((saw.repeats(), cut.repeats()), (true, false));
+        assert_eq!(saw.events()[0].at, 0.5);
+        assert_eq!(
+            (sounds(saw.events()), sounds(cut.events())),
+            (vec!["rasp"], vec!["snip"])
+        );
+        let ways = ["run", "walk", "jump", "idle"].map(|name| set.way(name).events().len());
+        assert_eq!(ways, [1, 1, 0, 0]);
+        assert_eq!(
+            set.sounds().collect::<Vec<_>>(),
+            ["step", "step", "snip", "rasp"]
+        );
+        assert_eq!(set.action_number("run"), None);
+    }
+
+    #[test]
+    fn markers_that_can_be_no_sound_play_nothing() {
+        let mut events = vec!["Step", "../step", "", "step"];
+        events.extend(["more"; MAX_EVENTS]);
+        let mut set = AnimationSet::default();
+        set.fit(&skeleton(&[("run", &events)]));
+        let mut expected = vec!["more"; MAX_EVENTS];
+        expected[0] = "step";
+        assert_eq!(sounds(set.way("run").events()), expected);
     }
 
     #[test]
