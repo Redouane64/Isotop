@@ -2169,21 +2169,21 @@ box min 2.286 28.743 12.261  max 2.311 28.773 12.631  texture m0 tile 1.6
 cylinder min 1.876 28.393 12.391  max 2.156 28.503 12.501  texture m0 tile 1.6  along x  sides 12
 
 # ======== Windows, supply crates and sandbags, made by tools/make_props.py ========
-entity fragile  name front-pane-1
+entity fragile  name front-pane-1  knock knock-glass  last_knock crack-glass
 box min 14.73 -1.442 8.778  max 17.07 -1.412 11.076  texture window-glass tile 1.5  entity front-pane-1
-entity fragile  name front-pane-2
+entity fragile  name front-pane-2  knock knock-glass  last_knock crack-glass
 box min 17.07 -1.442 8.778  max 19.41 -1.412 11.076  texture window-glass tile 1.5  entity front-pane-2
-entity fragile  name front-pane-3
+entity fragile  name front-pane-3  knock knock-glass  last_knock crack-glass
 box min -23.471 -1.442 8.778  max -20.42 -1.412 11.076  texture window-glass tile 1.5  entity front-pane-3
-entity fragile  name front-pane-4
+entity fragile  name front-pane-4  knock knock-glass  last_knock crack-glass
 box min -16.969 -1.442 8.778  max -13.918 -1.412 11.076  texture window-glass tile 1.5  entity front-pane-4
-entity fragile  name west-pane-1
+entity fragile  name west-pane-1  knock knock-glass  last_knock crack-glass
 box min -16.367 11.479 8.778  max -16.337 13.818 11.076  texture window-glass tile 1.5  entity west-pane-1
-entity fragile  name west-pane-2
+entity fragile  name west-pane-2  knock knock-glass  last_knock crack-glass
 box min -16.367 13.818 8.778  max -16.337 16.156 11.076  texture window-glass tile 1.5  entity west-pane-2
-entity fragile  name east-pane-1
+entity fragile  name east-pane-1  knock knock-glass  last_knock crack-glass
 box min 13.105 14.518 8.778  max 15.444 14.548 11.076  texture window-glass tile 1.5  entity east-pane-1
-entity fragile  name east-pane-2
+entity fragile  name east-pane-2  knock knock-glass  last_knock crack-glass
 box min 15.444 14.518 8.778  max 17.782 14.548 11.076  texture window-glass tile 1.5  entity east-pane-2
 entity fragile  name rear-west-1  speed 9  holds "rear-west-3"
 box min -16.07 -63.57 0.913  max -15.13 -62.63 1.713  texture crate-boards fit entity rear-west-1 turn 4

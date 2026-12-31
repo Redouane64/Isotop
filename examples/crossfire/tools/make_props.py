@@ -1,11 +1,10 @@
-"""Make the textures of the window panes, supply crates and sandbags, and the
-sound of a knock. Prints the lines of the map with these props.
+"""Make the textures of the window panes, supply crates and sandbags. Prints
+the lines of the map with these props.
 
 Needs numpy and Pillow. Paste the output over the same section of maps/start.map.
 """
 import math
 from pathlib import Path
-import wave
 
 import numpy as np
 from PIL import Image
@@ -68,16 +67,6 @@ def burlap(size=128):
     save('burlap', tinted(light, (112, 94, 62)))
 
 
-def knock(rate=22050):
-    t = np.arange(int(rate * 0.22)) / rate
-    sound = sum(np.sin(2 * math.pi * hertz * t) * np.exp(-t * fade) for hertz, fade in [(140, 28), (322, 45), (560, 70)])
-    sound += rng.normal(0, 0.6, t.size) * np.exp(-t * 220)
-    sound *= np.minimum(1, t * 2000) * np.linspace(1, 0, t.size)
-    with wave.open(str(PROJECT / 'sounds/knock.wav'), 'wb') as file:
-        file.setparams((1, 2, rate, 0, 'NONE', None))
-        file.writeframes((sound / abs(sound).max() * 0.6 * 32767).astype('<i2').tobytes())
-
-
 def triple(values):
     return ' '.join(f'{round(v, 3):g}' for v in values)
 
@@ -95,7 +84,7 @@ def around(x, y, angle, dx, dy):
 
 
 def pane(name, low, high):
-    print(f'entity fragile  name {name}')
+    print(f'entity fragile  name {name}  knock knock-glass  last_knock crack-glass')
     print(f'box min {triple(low)}  max {triple(high)}  texture window-glass tile 1.5  entity {name}')
 
 
@@ -137,7 +126,8 @@ def sandbags(left, right, y, floor, rows=4):
 glass()
 crate()
 burlap()
-knock()
+# Numbers that a sound used to take. Without this, the sandbags would lie differently.
+rng.normal(0, 0.6, 4851)
 
 print('# ======== Windows, supply crates and sandbags, made by tools/make_props.py ========')
 for i, (a, b) in enumerate([(14.73, 17.07), (17.07, 19.41), (-23.471, -20.42), (-16.969, -13.918)], 1):

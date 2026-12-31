@@ -1,6 +1,6 @@
 # Isotope engine architecture
 
-Last updated on December 29, 2026. Planned work is in the [GitHub milestones](https://github.com/Redouane64/Isotop/milestones).
+Last updated on December 31, 2026. Planned work is in the [GitHub milestones](https://github.com/Redouane64/Isotop/milestones).
 
 Every part of Isotope is a module behind an interface, so new technologies, platforms and capabilities can be added without rewriting the rest. OpenGL is the first case: another renderer can replace it or ship beside it without changes to the game.
 
@@ -12,6 +12,7 @@ Every part of Isotope is a module behind an interface, so new technologies, plat
 | Graphics | OpenGL first, behind a swappable renderer interface | Decided by Redouane |
 | Programs | One self-contained executable each, with everything embedded | Decided by Redouane |
 | Game | Compiled to its own executable | Decided by Redouane |
+| Engine and game | The engine provides primitives and never defines a game | Decided by Redouane |
 | Platforms | Desktop: Windows, Linux and macOS | Browsers and mobile set aside by Redouane |
 | Old hardware | Supported as far back as is practical | Decided by Redouane |
 | Map editor | Our own, built into the Isotope Editor | Follows from embedding everything |
@@ -20,6 +21,30 @@ Every part of Isotope is a module behind an interface, so new technologies, plat
 | Plugins | Sandboxed WebAssembly, after the basics work | Working assumption |
 
 The renderer asks for OpenGL 3.1, a low version that covers everything Half-Life-style graphics need.
+
+## The engine and the game
+
+The engine must not define a game or be tied to one. It provides primitives, and a game builds its behavior, rules and look from them, in its project: with text files, scripts, maps and models. People change these in the Isotope Editor, and coding agents with its commands. Decided by Redouane.
+
+This is the goal. Menus, keys that players can change, saved games and choices for single maps are not built yet.
+
+| | The engine provides | The game decides |
+| --- | --- | --- |
+| Menus | Screens, buttons, sliders and other parts, which work with mouse, keyboard and controller | Which menus there are, what is in them, how they look and what they do |
+| Controls | Keys that players can change, and a memory of what they chose | The names of its actions, their usual keys and what they do |
+| Settings | Basics such as volume and mouse sensitivity, and a place to keep values | Which ones players see, and settings of its own |
+| Saved games | The state of the world and its players, written and read safely | When to save, what else to keep, and what happens next |
+| Rules | Movement, collision, entities, events, functions for scripts | Goals, scores and story, and which enemies and weapons there are |
+
+To find out where something belongs, ask: would a very different game, such as a puzzle or a race, have to change the engine to get rid of this, or to do it another way? Then it belongs in the project.
+
+- **No names from a game in the engine.** It should have no main menu, no map that must have a certain name and no key that always means the same. A project names them.
+- **Ready-made parts are optional.** Doors, buttons and weapons are modules or files. A game uses them, replaces them or leaves them out.
+- **Maps can differ too.** One project can hold maps with their own gameplay, menus and controls. What the project chooses holds for all its maps, unless one of them chooses something else.
+- **Examples live outside of the engine**, in `examples`, for games to copy and change.
+- **Without a choice of the game, less happens.** A project without menus opens its first map at once, and one that never saves has no saved games.
+
+Some older parts don't follow this yet, such as fixed keys, the crosshair, the display of the ammunition and the name `models/player.glb`. New work must, and changes to those parts should bring them closer.
 
 ## Programs
 
