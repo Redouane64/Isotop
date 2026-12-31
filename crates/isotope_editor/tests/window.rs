@@ -1536,7 +1536,8 @@ fn several_things_are_moved_saved_and_placed_again() {
         above([1.75, 1.25], false),
         above([0.75, 1.25], false),
     ));
-    events.extend(left(45, on("Group")));
+    events.extend(left(41, on("More actions")));
+    events.extend(left(45, on("Name of a group")));
     events.extend("desk".chars().map(|c| (49, Event::Typed(c))));
     events.extend(left(51, on("Save group")));
     events.extend(left(60, on("Place")));
@@ -2532,15 +2533,18 @@ fn a_pool_with_a_ladder_is_made_of_boxes() {
     let mut events = menu(3, "View", "2D views");
     events.extend(left(10, on("Select")));
     events.extend(left(15, above([2.0, 0.5], false)));
-    events.extend(left(20, on("Make water")));
+    events.extend(left(20, on("More actions")));
+    events.extend(left(24, on("Make water")));
     // It is still selected, and is no box any more.
     events.extend(left(35, on("Hollow")));
-    events.extend(left(40, on("Make ladder")));
-    events.extend(left(45, on("Make entity")));
+    events.extend(left(39, on("More actions")));
+    events.extend(left(43, on("Make ladder")));
+    events.extend(left(47, on("Make entity")));
     // Not in the middle, where an arrow is in front of the edge.
     events.extend(drag(55, up([3.0, -0.5]), up([4.0, -0.5])));
     events.extend(left(70, up([-1.75, 0.0])));
-    events.extend(left(75, on("Make ladder")));
+    events.extend(left(75, on("More actions")));
+    events.extend(left(79, on("Make ladder")));
     events.extend(left(90, on("Turn left")));
     events.extend(undo(105));
     events.extend(undo(115));

@@ -193,7 +193,7 @@ fn the_wheel_shows_the_rest_of_what_a_tool_offers() {
     let wheel = |dy| Event::Scrolled { dx: 0.0, dy };
     events.extend((31..40).map(|at| (at, wheel(-200.0))));
     let mut places = Vec::new();
-    let mut group = 0.0;
+    let mut between = 0.0;
     project.open(60, events, |_, frame, editor| match frame {
         29 => {
             keep(editor, "options-29");
@@ -204,7 +204,7 @@ fn the_wheel_shows_the_rest_of_what_a_tool_offers() {
         59 => {
             keep(editor, "options-59");
             assert!(self::x(editor, FIRST_OPTION) < 0.0);
-            group = self::x(editor, "Save group") - self::x(editor, "Hollow");
+            between = self::x(editor, "Turn left") - self::x(editor, "Hollow");
             let last = self::x(editor, LAST_OPTION);
             assert!((0.0..500.0).contains(&last), "{last}");
             places.push(editor.place_of("Maps").unwrap());
@@ -212,6 +212,6 @@ fn the_wheel_shows_the_rest_of_what_a_tool_offers() {
         _ => {}
     });
     assert_eq!(places[0], places[1]);
-    // The field between them is as wide as in a large window.
-    assert!(group > 140.0, "{group}");
+    // The menu and the angle between them are as wide as in a large window.
+    assert!(between > 200.0, "{between}");
 }

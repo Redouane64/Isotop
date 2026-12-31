@@ -732,7 +732,7 @@ impl Editor {
                     shown.known = known;
                     shown.files.view_scripts = view_scripts;
                     let (revision, text) = (shown.revision.clone(), shown.text.clone());
-                    self.take_map(map, revision, text);
+                    self.take_map(map, revision, text, false);
                     let shown = &mut self.shown;
                     shown.changed = changed;
                     shown.warnings = mistakes.into_iter().map(Warning::from).collect();

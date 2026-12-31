@@ -292,8 +292,8 @@ fn default_layout() -> WindowLayout {
         },
     };
     let lists = WindowPart::Column(vec![
-        tabs(0.2, "Maps"),
-        tabs(0.3, "Entities"),
+        tabs(0.15, "Maps"),
+        tabs(0.35, "Entities"),
         tabs(0.5, "Properties"),
     ]);
     let sized = |size, part| SizedPart { size, part };

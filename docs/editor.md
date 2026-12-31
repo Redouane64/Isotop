@@ -286,7 +286,7 @@ Choose **Select** in the tool bar. Then use the [marks](#invisible-things).
 | Move it | Drag its mark. It moves by whole steps of the grid that you choose next to **Grid**. |
 | Copy it | Select it and click **Copy**. The copy is placed next to it, towards +X, and is selected. |
 | Turn a player start | Select it and drag **Angle**, or click it to write one. 0 looks towards +X, and 90 towards +Y. |
-| Make water or a ladder of a box | Select it and click **Make water** or **Make ladder**: see [below](#water-and-ladders) |
+| Make water or a ladder of a box | Select it and click **More actions**, **Make water** or **Make ladder**: see [below](#water-and-ladders) |
 | Delete it | Select it and press Delete, or Backspace |
 
 - In the 3D view, it moves along the ground. If you look almost straight ahead, it moves up, down and sideways instead.
@@ -321,7 +321,7 @@ Choose **Select**, click the first thing, and then hold Shift and click others: 
 A group is a part of a map in a file of its own, such as a table with a lamp, or a door with its button. You can place it in every map of the project.
 
 1. Select what belongs to it. A shape of an entity brings the entity, but its other shapes only if they are selected too, or if the [whole entity](#all-shapes-of-an-entity) is.
-2. Write a name in the field **Group** and click **Save group**. This makes a file such as `groups/table.group`. If there is one with this name, it stays, and the bottom of the window says so.
+2. Click **More actions**, write a name for the group and click **Save group**. This makes a file such as `groups/table.group`. If there is one with this name, it stays, and the bottom of the window says so.
 3. Choose **Place**, and choose the group from the list. It is at the end, and the search finds all groups with `saved`.
 4. Click where the middle of its lower side goes.
 
@@ -417,8 +417,8 @@ No other corner ever gets lost. If one would end up inside the shape, on one of 
 
 The tool **Select** also moves, resizes, copies, turns and deletes [water](maps.md#water) and [ladders](maps.md#ladders), alone or [together with other things](#change-several-things-together), and saves them in a [group](#use-something-again). There are two ways to make one: write its line in the map, or draw a box in its place, select it and click a button. Undo brings the box back.
 
-- **Make water** keeps the texture of the box and its `tile`. What water can't have, such as textures of single sides, is left out. For `liquid`, `drag` and `current`, change the line in the map.
-- **Make ladder** makes a place where players climb. Nobody sees it, so it has no texture, and the rails and rungs are boxes of their own. People climb it along its thinnest side, towards +X or +Y. The arrow of its [mark](#invisible-things) shows that. If it is the wrong way, click **Turn left** twice.
+- **More actions**, **Make water** keeps the texture of the box and its `tile`. What water can't have, such as textures of single sides, is left out. For `liquid`, `drag` and `current`, change the line in the map.
+- **More actions**, **Make ladder** makes a place where players climb. Nobody sees it, so it has no texture, and the rails and rungs are boxes of their own. People climb it along its thinnest side, towards +X or +Y. The arrow of its [mark](#invisible-things) shows that. If it is the wrong way, click **Turn left** twice.
 
 In the 3D view, a click selects them in this order, and another click at the same place goes on to the next one:
 

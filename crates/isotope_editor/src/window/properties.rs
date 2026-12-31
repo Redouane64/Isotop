@@ -15,6 +15,7 @@ use editor_api::{Icon, Open};
 use map_api::{Entity, Map};
 use project::revision;
 use serde_json::{Value as Json, json};
+use shape_tools::alter::renamed;
 use std::sync::{Arc, Weak};
 use ui_egui::egui::{self, Align, Layout, Rect, RichText, Role, WidgetInfo};
 use world::Value;
@@ -199,11 +200,11 @@ impl Properties {
         self.note(map, text, edits, false);
     }
 
-    /// Stays with the same lines in another version of the map. Returns what is lost if
+    /// Stays with the same lines in another version of the map, where `again` finds them. Returns what is lost if
     /// one is gone.
-    fn follow(&mut self, old: (&Map, &str), new: (&Map, &str)) -> Option<String> {
+    fn follow(&mut self, again: impl Fn(usize) -> Option<usize>) -> Option<String> {
         let found = self.lines.iter().zip(std::mem::take(&mut self.before));
-        let found = found.map(|(line, before)| Some((find_line_again(*line, old, new)?, before)));
+        let found = found.map(|(line, before)| Some((again(*line)?, before)));
         if let Some(found) = found.collect::<Option<Vec<_>>>() {
             (self.lines, self.before) = found.into_iter().unzip();
             return None;
@@ -398,16 +399,29 @@ impl Shown {
 }
 
 impl Editor {
-    /// Shows another version of the open map, with the same entity.
-    pub(super) fn take_map(&mut self, map: Arc<Map>, revision: String, text: String) {
+    /// Shows another version of the open map, with the same entity. `keeps_lines` is
+    /// whether everything is still on its line, so nobody has to search for it.
+    pub(super) fn take_map(
+        &mut self,
+        map: Arc<Map>,
+        revision: String,
+        text: String,
+        keeps_lines: bool,
+    ) {
         let shown = &mut self.shown;
         if let Some(old) = &shown.map {
             let entity = shown.entity;
             let on_line = |line| entity_on(old, line) == entity;
             shown.follows_line |= shown.line.is_some_and(on_line);
-            shown.entity = entity.and_then(|i| find_again(&old.entities, i, &map.entities));
+            shown.entity = match keeps_lines {
+                true => entity.filter(|i| *i < map.entities.len()),
+                false => entity.and_then(|i| find_again(&old.entities, i, &map.entities)),
+            };
             let versions = ((&**old, &*shown.map_text), (&*map, &*text));
-            let again = |line: usize| find_line_again(line, versions.0, versions.1);
+            let again = |line: usize| match keeps_lines {
+                true => Some(line),
+                false => find_line_again(line, versions.0, versions.1),
+            };
             let line = shown.line.and_then(again);
             shown.selection = shown.selection.iter().copied().filter_map(again).collect();
             shown.line = match shown.entity {
@@ -417,7 +431,7 @@ impl Editor {
                 }
                 None => line.filter(|_| entity.is_none()),
             };
-            if let Some(lost) = shown.properties.follow(versions.0, versions.1) {
+            if let Some(lost) = shown.properties.follow(again) {
                 shown.refused = Some(lost);
             }
         }
@@ -493,6 +507,7 @@ impl Editor {
     fn write(&mut self, change: &Change) -> Result<(), (String, bool)> {
         let value = change.value.clone().map_err(|problem| (problem, false))?;
         let mut is_gone = false;
+        let types = self.shown.known.types.clone();
         let done = self.edit_newest(|file, map| {
             let lines: Vec<&str> = file.lines().collect();
             let mut edits = Vec::new();
@@ -517,6 +532,15 @@ impl Editor {
                         "Someone else changed this to {now} meanwhile. Do it again to replace \
                          that, or press Escape in the field to keep it."
                     ));
+                }
+                if let (Some(new), [_], "name") = (&value, &change.lines[..], &*change.row)
+                    && map.entities.iter().any(|entity| entity.line == Some(line))
+                {
+                    // What means it by its name has to follow, or the map breaks.
+                    let all = renamed((map, file), line, new, &types)?.into_iter();
+                    let all = all.filter(|(line, new)| lines.get(line - 1) != Some(&&**new));
+                    let edit = |(line, new)| json!({ "line": line, "remove": 1, "insert": [new] });
+                    return Ok(all.map(edit).collect());
                 }
                 let new = changed(map, old, &change.row, value.as_deref())?;
                 edits.push(json!({ "line": line, "remove": 1, "insert": [new] }));
@@ -561,6 +585,8 @@ impl Editor {
         if edits.is_empty() {
             return Ok(());
         }
+        let is_replaced = |edit: &Json| edit["remove"] == 1 && edit["insert"][0].is_string();
+        let keeps_lines = edits.iter().all(is_replaced);
         let input = json!({
             "folder": project,
             "map": name,
@@ -585,7 +611,7 @@ impl Editor {
             if let Some(old) = &self.shown.map {
                 self.shown.known.follow(old, &map);
             }
-            self.take_map(Arc::new(map), revision, text);
+            self.take_map(Arc::new(map), revision, text, keeps_lines);
         }
         self.work = None;
         self.shown.revision.clear();
