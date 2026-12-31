@@ -284,6 +284,11 @@ fn the_project_wins_and_packages_that_do_not_fit_are_refused() {
     // With a material of its own, the project wins as usual.
     write(&agent, "game/materials/moss.toml", "texture = \"moss\"\n");
     assert_eq!(install(&agent, "moss").0, 0);
+    // Another name, also on Windows, which finds this file by the name `fern.png`.
+    write(&agent, "game/textures/Fern.png", "never read here");
+    let material = ("materials/fern.toml", "texture = \"crate\"\n");
+    package(&agent, "fern", "1.0.0", &[material]);
+    assert_eq!(install(&agent, "fern").0, 0);
 }
 
 #[test]
@@ -440,4 +445,41 @@ fn assets_are_listed_with_where_they_come_from_and_whether_they_are_used() {
     assert_eq!(many["assets"].as_array().unwrap().len(), 1000);
     let (code, error) = agent.json(&["list-assets", "--folder", "gone"]);
     assert_eq!((code, &error["error"]), (1, &json!("failed")), "{error}");
+}
+
+#[test]
+fn files_that_cannot_be_read_are_mistakes_and_hide_nothing_else() {
+    let agent = Agent::new("installs-unreadable");
+    agent.create_game();
+    package(&agent, "props", "1.0.0", PROPS);
+    assert_eq!(install(&agent, "props").0, 0);
+    let broken = |name: &str| {
+        let path = agent.0.join("game").join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, b"play_sound(\"click\") -- \xff").unwrap();
+    };
+    broken("scripts/bell.luau");
+    broken("view-scripts/bell.luau");
+    // Longer than a map may be.
+    let map = fs::File::create(agent.0.join("game/maps/long.map")).unwrap();
+    map.set_len(1 << 30).unwrap();
+
+    let expected = [
+        "maps/long.map",
+        "scripts/bell.luau",
+        "view-scripts/bell.luau",
+    ];
+    let mistakes = agent.done(&["list-assets", "--folder", "game"])["mistakes"].take();
+    let files = mistakes
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["file"].as_str().unwrap());
+    let in_game = expected.map(|file| format!("game/{file}"));
+    assert_eq!(files.collect::<Vec<_>>(), in_game);
+
+    let (_, error) = agent.json(&["remove-package", "--folder", "game", "--package", "props"]);
+    assert_eq!(error["error"], "needs_confirmation", "{error}");
+    let error = error.to_string();
+    assert!(expected.iter().all(|file| error.contains(file)), "{error}");
 }

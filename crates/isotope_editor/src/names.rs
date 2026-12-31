@@ -86,6 +86,12 @@ pub fn find_uses(project: Project) -> Result<Uses, Error> {
     for (name, weapon) in weapons {
         in_weapon(&mut uses, &format!("weapons/{name}.toml"), &weapon);
     }
+    if let Some(project) = &maps.project {
+        let (_, mistakes) = project.read_scripts(MAX_SOURCE_BYTES);
+        uses.mistakes.extend(mistakes);
+        let (_, mistakes) = project.read_view_scripts(MAX_SOURCE_BYTES);
+        uses.mistakes.extend(mistakes);
+    }
     Ok(uses)
 }
 
@@ -204,7 +210,8 @@ pub fn find_words(
         }
     };
     for file in map_names {
-        if let Ok(map) = (format.parse)(&project.read_map(&file)?) {
+        let bytes = project.read_map(&file).ok();
+        if let Some(Ok(map)) = bytes.map(|bytes| (format.parse)(&bytes)) {
             in_entities(&file, &map);
         }
     }

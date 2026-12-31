@@ -9,6 +9,8 @@ use crate::maps::load_parts;
 use assets::{Asset, Assets, Name, Source, Sources, Stamp, Texture};
 use commands::{Context, Error};
 use editor_api::{Library, MapMaterial};
+use packages::LOCK;
+use project::{MAX_SETTINGS_BYTES, Workspace};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -164,6 +166,8 @@ struct Reader {
     project: String,
     news: Sender<News>,
     materials: Option<Result<Vec<MapMaterial>, String>>,
+    /// The lock file, because files in packages have no stamps.
+    lock: Option<Vec<u8>>,
     /// `None` while they can't be listed.
     files: Option<(Sources, Assets)>,
     made: HashMap<String, Made>,
@@ -184,6 +188,7 @@ impl Reader {
             project,
             news,
             materials: None,
+            lock: None,
             files: None,
             made: HashMap::new(),
             shown: Names::new(),
@@ -215,9 +220,12 @@ impl Reader {
             };
             match newer {
                 Ok(newer) => {
-                    wanted = newer;
-                    // The window has forgotten the others.
-                    self.shown.retain(|name| wanted.contains(name));
+                    // Of what people scrolled past meanwhile, nothing is made.
+                    for newer in std::iter::once(newer).chain(asks.try_iter()) {
+                        wanted = newer;
+                        // The window has forgotten the others.
+                        self.shown.retain(|name| wanted.contains(name));
+                    }
                 }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return Err(Closed),
@@ -226,19 +234,28 @@ impl Reader {
     }
     /// Reads the names again. Sends them, and starts afresh, if they have changed.
     fn list(&mut self) -> Result<(), Closed> {
+        // Before opening, so that a change in between is noticed.
+        let lock = self.read_lock();
         let opened = self.open();
         let (materials, files) = match opened {
             Ok((materials, files)) => (Ok(materials), Some(files)),
             Err(error) => (Err(error.to_string()), None),
         };
-        if self.materials.as_ref() == Some(&materials) {
+        if self.materials.as_ref() == Some(&materials) && self.lock == lock {
             return Ok(());
         }
+        self.lock = lock;
         self.materials = Some(materials.clone());
         self.files = files;
         self.made.clear();
         self.shown.clear();
         self.send(News::Materials(materials))
+    }
+
+    fn read_lock(&self) -> Option<Vec<u8>> {
+        let files = self.context.get::<Workspace>().ok()?;
+        let files = files.find_files(&self.project).ok()?;
+        files.read_path(LOCK, MAX_SETTINGS_BYTES).ok()
     }
 
     fn open(&self) -> Result<(Vec<MapMaterial>, (Sources, Assets)), Error> {
@@ -305,5 +322,94 @@ impl Made {
             files,
             image: Arc::new(ColorImage::from_rgba_unmultiplied(size, rgba)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use packages::{Change, Package};
+    use std::fs;
+
+    const MAP: &str = "isotope-map 1\nspawn at 0 0 0\nbox min -4 -4 -1  max 4 4 0  texture bark\n";
+
+    /// Creates the project `game` in a workspace of its own.
+    fn workspace(test: &str) -> PathBuf {
+        let name = format!("isotope-pictures-{test}-{}", std::process::id());
+        let workspace = std::env::temp_dir().join(name);
+        create(&workspace.join("game"), "1.0.0");
+        workspace
+    }
+
+    fn create(folder: &Path, version: &str) {
+        fs::create_dir_all(folder.join("maps")).unwrap();
+        fs::write(folder.join("maps/start.map"), MAP).unwrap();
+        let settings = format!(
+            "format = 1\nname = \"props\"\nversion = \"{version}\"\nauthor = \"A\"\n\
+             license = \"MIT\"\nengine = \"0.1.0\"\nstart_map = \"maps/start.map\"\n"
+        );
+        fs::write(folder.join("isotope.toml"), settings).unwrap();
+    }
+
+    fn reader(workspace: &Path) -> (Reader, Receiver<News>) {
+        let (sender, news) = channel();
+        let context = crate::context(workspace.into());
+        (Reader::new(context, "game".into(), sender), news)
+    }
+
+    fn pictures(news: &Receiver<News>) -> Vec<(String, Arc<ColorImage>)> {
+        let pictures = news.try_iter().filter_map(|news| match news {
+            News::Picture(name, image) => Some((name, image)),
+            News::Materials(materials) => materials.map(|_| None).unwrap(),
+        });
+        pictures.collect()
+    }
+
+    #[test]
+    fn another_version_of_a_package_gives_new_pictures() {
+        let workspace = workspace("package");
+        let install = |version: &str, texture: &str| {
+            let folder = workspace.join(version);
+            create(&folder, version);
+            fs::create_dir_all(folder.join("materials")).unwrap();
+            let material = format!("texture = \"{texture}\"\n");
+            fs::write(folder.join("materials/bark.toml"), material).unwrap();
+            let bytes: Arc<[u8]> = packages::build(&folder, &[]).unwrap().bytes.into();
+            let package = Package::from_bytes(bytes.clone(), &[]).unwrap();
+            let name = package.description.name.clone();
+            let game = assets::Folder::open(&workspace.join("game")).unwrap();
+            let mut change = Change::new(&game).unwrap();
+            change.check(package, &bytes, &[]).unwrap();
+            change.install(&name, bytes).unwrap();
+        };
+        let (mut reader, news) = reader(&workspace);
+        let mut show = || {
+            assert!(reader.list().is_ok() && reader.show("bark").is_ok());
+            pictures(&news)
+        };
+        install("1.0.0", "crate");
+        let first = show();
+        assert_eq!(first.len(), 1);
+        assert!(show().is_empty());
+        install("2.0.0", "metal");
+        let second = show();
+        assert_eq!(second.len(), 1);
+        assert!(first[0].1 != second[0].1, "it still shows the old package");
+        fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[test]
+    fn what_was_scrolled_past_is_not_read() {
+        let workspace = workspace("scrolled");
+        let (mut reader, news) = reader(&workspace);
+        let (sender, asks) = channel();
+        for name in ["bricks", "crate", "metal"] {
+            sender.send(Names::from([name.into()])).unwrap();
+        }
+        drop(sender);
+        assert!(reader.run(&asks).is_err());
+        let names: Vec<_> = pictures(&news).into_iter().map(|(name, _)| name).collect();
+        assert_eq!(names, ["metal"]);
+        fs::remove_dir_all(workspace).unwrap();
     }
 }
