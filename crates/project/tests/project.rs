@@ -497,7 +497,7 @@ fn a_project_that_is_not_complete_is_refused() {
     assert!(check().contains("folder does not exist"));
     let folder = game_with(&temp, "maps/start.map", "maps/gone.map");
     assert!(
-        check().contains("line 11: \"maps/gone.map\": does not exist"),
+        check().contains("line 14: \"maps/gone.map\": does not exist"),
         "{}",
         check()
     );
@@ -533,7 +533,8 @@ fn errors_say_how_to_fix_the_mistake() {
     assert_eq!((&*file, line), ("game/isotope.toml", None));
     assert!(fix.contains("create-project"), "{fix}");
 
-    let settings = game_with(&temp, "0.1.0", "0.1").join("isotope.toml");
+    let settings =
+        game_with(&temp, "version = \"0.1.0\"", "version = \"0.1\"").join("isotope.toml");
     let (file, line, fix) = check();
     assert_eq!((&*file, line), ("game/isotope.toml", Some(6)));
     assert_eq!(fix, "write three numbers such as \"1.0.0\"");

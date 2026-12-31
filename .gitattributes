@@ -2,3 +2,5 @@
 crates/*/licenses.txt text eol=lf
 # Tests look for whole lines in them.
 *.luau text eol=lf
+# Tests compare every byte.
+*.package binary

@@ -190,6 +190,11 @@ impl Languages {
         })
     }
 
+    /// What the names of scripts end with, after a dot.
+    pub fn file_endings(&self) -> impl Iterator<Item = &'static str> {
+        self.0.iter().map(|language| language.file_ending())
+    }
+
     fn get(&self, ending: &str) -> Option<&dyn Language> {
         let mut languages = self.0.iter().map(|language| &**language);
         languages.find(|language| language.file_ending() == ending)

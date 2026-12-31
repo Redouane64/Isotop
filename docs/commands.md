@@ -29,6 +29,8 @@ Then play it with `isotope-game --project my-game`.
 | `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch`, or with a `--camera` of the game. It can [play the map first](#pictures-of-a-game-that-plays) and take several pictures. [Scrolling materials](materials.md) move with `--time`. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
 | `screenshot-model` | Checks a [model](models.md) of a project and saves a picture of it as a new PNG file, from any side with `--facing` and `--pitch`, and in the middle of an animation with `--animation` and `--at`. `--hitboxes` shows and lists its [hitboxes](models.md#hitboxes) |
 | `reduce-model` | Makes a lighter copy of a [heavy model](models.md#heavy-models), within the limits of its type, and gives the numbers before and after |
+| `build-package` | Packs a project into one new [`.package` file](packages.md#build-one), to share it |
+| `inspect-package` | Says what a [package](packages.md#inspect-one) is, what it needs, which files are in it and what is wrong with them, without unpacking it |
 | `show-licenses` | Shows the [licenses](#licenses) of everything in this program |
 | `list-commands` | Lists every command of this program, with all inputs and results |
 

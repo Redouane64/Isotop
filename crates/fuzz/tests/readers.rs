@@ -75,6 +75,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the file to model_gltf::import_source",
     ),
     (
+        "isotope_editor::packs::problems",
+        "leaves the files to their formats, importers and languages",
+    ),
+    (
         "assets::live::Entry::reload",
         "only looks whether the file can be read",
     ),

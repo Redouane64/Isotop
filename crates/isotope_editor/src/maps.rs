@@ -191,15 +191,15 @@ struct Compiled {
 }
 
 #[derive(Serialize, JsonSchema)]
-struct Warning {
-    /// The map, a script, or a material or texture that the map uses.
-    file: String,
+pub struct Warning {
+    /// The map, a script, or another file such as a material.
+    pub file: String,
     /// Line in the file, if it is known.
-    line: Option<usize>,
+    pub line: Option<usize>,
     /// What is wrong.
-    message: String,
+    pub message: String,
     /// What to do about it, if that is known.
-    fix: Option<String>,
+    pub fix: Option<String>,
 }
 
 fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> {

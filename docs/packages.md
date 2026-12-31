@@ -2,7 +2,27 @@
 
 A package is one file with the content of a [project](projects.md): maps, materials, models, textures, sounds, music, scripts and weapons. Others can use it in their own projects, on any system.
 
-The crate `packages` builds and reads this file. Commands to build, inspect and install packages will follow.
+The crate `packages` builds and reads this file. A command to install packages will follow.
+
+## Build one
+
+    isotope-editor build-package --folder city-props --output city-props.package
+
+The name of the new file must end in `.package`, and the command never replaces a file. The result lists the files in the package, its size, and the files that were [left out](#which-files-go-in). Nothing is written if something would not work for others:
+
+- Anything that `check-project` refuses, such as a missing author or license
+- No `engine` setting, or one that is newer than this version of Isotope. `create-project` writes this setting.
+- A map with a mistake, or without room for a player to appear
+- A model, texture or material that the engine refuses, such as a model above the [hard limit](projects.md#model-budgets). The smaller budgets of a project don't count here, because games use such models too.
+- A script or a weapon that a game would leave out. To find out, the scripts are loaded in their sandbox.
+
+Sounds, music, and the text files beside models are not checked, and neither is whether a map names a material that is missing. `compile-map` reports the latter.
+
+## Inspect one
+
+    isotope-editor inspect-package --package city-props.package
+
+This shows the description, the needed packages and the files with their sizes. `problems` lists files that are damaged, and what the list above would refuse. Nothing is unpacked. A file that is no package at all, or that breaks the rules [below](#safety), is an error instead.
 
 ## What a package is made from
 
@@ -23,7 +43,7 @@ Every project can become a package. Its `isotope.toml` is also the description o
 |---|---|
 | `name` | Must also work as the name of a folder: up to 64 characters, without slashes or other special characters |
 | `version`, `author`, `license` | As in every project. Without one of them, nothing is built. |
-| `engine` | Must be there. The oldest version of Isotope that can use the package. |
+| `engine` | Must be there, and `create-project` writes it. The oldest version of Isotope that can use the package. |
 | `packages` | The packages that this one needs, each with its exact version. May be left out. |
 | `start_map` | Must exist. It is a good place to show what is in the package. |
 
