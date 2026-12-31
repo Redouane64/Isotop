@@ -8,6 +8,9 @@ use world::{MAX_SOUNDS, PlayerId, Sound, World};
 
 /// Ticks for which packets repeat that something can be heard.
 pub const REPEATED: u32 = 20;
+/// Packets with sounds for one player at once. It is enough for the first shots of
+/// everyone in a full game.
+const MAX_PACKETS: usize = 4;
 
 /// What players could hear lately, newest first, and with which command a player caused
 /// it.
@@ -40,13 +43,14 @@ impl Sounds {
         self.0.push_front((played, by));
     }
 
-    /// What to tell a player with their ears here.
+    /// What to tell a player with their ears here, newest first. It can need several
+    /// packets of [`MAX_SOUNDS`].
     pub fn heard_by(&self, id: PlayerId, ears: Vec3) -> Vec<Played> {
         let near = |(played, _): &&(Played, _)| {
             let sound = &played.sound;
             sound.place().distance(ears) < sound.range()
         };
-        let near = self.0.iter().filter(near).take(MAX_SOUNDS);
+        let near = self.0.iter().filter(near).take(MAX_PACKETS * MAX_SOUNDS);
         let told = near.map(|(played, by)| Played {
             command: by.filter(|(player, _)| *player == id).map(|(_, n)| n),
             ..played.clone()

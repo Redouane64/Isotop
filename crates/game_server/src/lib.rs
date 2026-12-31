@@ -41,8 +41,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use told::Told;
 use world::{
-    Body, EntityId, EntityTypes, Item, MAX_PUSH, MapEntity, MapWarnings, PlayerId, ScreenPlace,
-    ScreenText, SharedPhysics, Track, World,
+    Body, EntityId, EntityTypes, Item, MAX_PUSH, MAX_SOUNDS, MapEntity, MapWarnings, PlayerId,
+    ScreenPlace, ScreenText, SharedPhysics, Track, World,
 };
 
 /// A client that stays silent for this long is gone.
@@ -988,9 +988,12 @@ impl Server {
             };
             packets.push((player.address, message));
             let sounds = self.sounds.heard_by(player.id, player.state.eye());
-            if !sounds.is_empty() {
-                let session = player.session;
-                packets.push((player.address, ToClient::Sounds { session, sounds }));
+            for sounds in sounds.chunks(MAX_SOUNDS) {
+                let message = ToClient::Sounds {
+                    session: player.session,
+                    sounds: sounds.to_vec(),
+                };
+                packets.push((player.address, message));
             }
             let effects = self.effects.shown_to(player.id);
             if !effects.is_empty() {
