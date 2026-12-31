@@ -44,12 +44,14 @@ mod map_scripts;
 mod marks;
 mod names;
 
-pub use choose::{choose_material, pick_material};
+pub use choose::{choose_material, choose_model, pick_material};
 pub use files::{FilePicture, FileText, Files, PictureOf, TextFile};
 pub use gizmo::{Eye, Form, Gizmo, GizmoKind, Motion, Part, Piece, towards_viewer};
 pub use handle::{Handle, Home};
 pub use icon_of::{icon_of, makes_sound};
-pub use library::{ChosenTexture, Details, Library, MapMaterial};
+pub use library::{
+    ChosenModel, ChosenTexture, Details, Library, MapMaterial, MapModel, ModelDetails,
+};
 pub use map_scripts::{MapScript, map_scripts};
 pub use marks::{Kind, Mark, Thing, VisibleMarks, marks, place};
 pub use names::new_name;

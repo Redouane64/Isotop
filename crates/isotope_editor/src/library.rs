@@ -41,6 +41,13 @@ pub fn materials(project: Option<&Project>) -> Result<BTreeMap<String, Origin>, 
     Ok(found)
 }
 
+/// Every model that a map can place.
+pub fn models(project: Option<&Project>) -> Result<BTreeMap<String, Origin>, project::Error> {
+    let mut found = project.map_or(Ok(BTreeMap::new()), |project| Kind::Model.files(project))?;
+    found.retain(|name, _| map_text::is_model_name(name));
+    Ok(found)
+}
+
 fn own_textures() -> BTreeMap<String, Origin> {
     OWN_TEXTURES
         .map(|name| (name.into(), Origin::default()))

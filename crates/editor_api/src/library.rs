@@ -26,6 +26,27 @@ pub struct Details {
     pub problem: Option<String>,
 }
 
+/// What can follow `model` in a map.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MapModel {
+    /// Such as `furniture/chair`.
+    pub name: String,
+    pub file: String,
+    /// The package that the file is in.
+    pub package: Option<String>,
+}
+
+/// What is known about a model once its file has been read.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ModelDetails {
+    /// The corners of the box around it at rest, seen from its origin, in metres.
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    pub triangles: usize,
+    /// Why it can't be shown.
+    pub problem: Option<String>,
+}
+
 /// What maps of the open project can name. It is read beside the window, only while
 /// something in view asks for it in every frame, and follows the files.
 pub trait Library {
@@ -47,6 +68,31 @@ pub trait Library {
 
     /// Comes with the picture, so ask for that in the same frame.
     fn details(&self, _material: &str) -> Option<&Details> {
+        None
+    }
+
+    /// Sorted by name. `None` until they have been read.
+    fn models(&self) -> Option<&[MapModel]> {
+        None
+    }
+
+    /// Why the models can't be listed.
+    fn models_problem(&self) -> Option<&str> {
+        None
+    }
+
+    /// As [`Self::picture`], but of a model at rest.
+    fn model_picture(&self, _model: &str) -> Option<SizedTexture> {
+        None
+    }
+
+    /// As [`Self::preview`].
+    fn model_preview(&self, model: &str) -> Option<SizedTexture> {
+        self.model_picture(model)
+    }
+
+    /// As [`Self::details`].
+    fn model_details(&self, _model: &str) -> Option<&ModelDetails> {
         None
     }
 }
@@ -78,6 +124,21 @@ impl Default for ChosenTexture {
 }
 
 impl ChosenTexture {
+    pub fn get(&self) -> String {
+        self.0.borrow().clone()
+    }
+
+    pub fn set(&self, name: &str) {
+        *self.0.borrow_mut() = name.into();
+    }
+}
+
+/// The model that people place next, empty until they choose one. Modules share it as they
+/// do [`ChosenTexture`].
+#[derive(Clone, Default)]
+pub struct ChosenModel(Rc<RefCell<String>>);
+
+impl ChosenModel {
     pub fn get(&self) -> String {
         self.0.borrow().clone()
     }

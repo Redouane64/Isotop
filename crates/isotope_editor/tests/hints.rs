@@ -27,11 +27,7 @@ const WITHOUT: &[(&str, &str, &str)] = &[
         "ui",
         "holds the menus, and is no control itself",
     ),
-    (
-        "cell",
-        "allocate_exact_size",
-        "gets its tooltip in `pick_material`",
-    ),
+    ("cell", "allocate_exact_size", "gets its tooltip in `pick`"),
     ("show", "interact", "a whole 2D view"),
     (
         "ui",

@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The materials of the project with small pictures, for whatever shows them. A thread
-//! reads the files, one at a time, and only while something asks for them.
+//! The materials and models of the project with small pictures, for whatever shows them. A
+//! thread reads the files, one at a time, and only while something asks for them.
 
 use crate::library;
 use crate::maps::load_parts;
-use crate::small_pictures::Small;
+use crate::small_pictures::{Small, small_model};
 use assets::{Assets, Material, Name, Source, Sources, Stamp, Transparency};
 use commands::{Context, Error};
-use editor_api::{Details, Library, MapMaterial};
+use editor_api::{Details, Library, MapMaterial, MapModel, ModelDetails};
 use packages::LOCK;
 use project::{MAX_SETTINGS_BYTES, Workspace};
+use render_api::Renderers;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -29,23 +30,44 @@ const CHECK: Duration = Duration::from_millis(500);
 /// Small pictures that the thread keeps, for when people scroll back. Each has up to 16 KiB.
 const MAX_KEPT: usize = 1024;
 
-/// The name of a material, and `SMALL` or `LARGE`.
-type Key = (String, u32);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum What {
+    Material,
+    Model,
+}
+
+/// The name of one, and `SMALL` or `LARGE`.
+type Key = (What, String, u32);
 type Keys = BTreeSet<Key>;
 
 #[derive(Clone)]
 struct Picture {
     image: Arc<ColorImage>,
-    details: Details,
+    about: About,
+}
+
+#[derive(Clone)]
+enum About {
+    Material(Details),
+    Model(ModelDetails),
+}
+
+/// What there is, or why it can't be listed.
+#[derive(Clone, PartialEq)]
+struct Names {
+    materials: Result<Vec<MapMaterial>, String>,
+    /// On their own, so that too many models hide no materials.
+    models: Result<Vec<MapModel>, String>,
 }
 
 #[derive(Default)]
 pub struct Pictures {
     work: Option<Work>,
-    materials: Option<Vec<MapMaterial>>,
-    problem: Option<String>,
+    names: Option<Names>,
+    /// Why nothing more comes from the thread.
+    stopped: Option<&'static str>,
     /// Of those in `wanted`, as far as they are ready.
-    shown: HashMap<Key, (TextureHandle, Details)>,
+    shown: HashMap<Key, (TextureHandle, About)>,
     /// What the thread was asked for last.
     wanted: Keys,
     /// What came from the thread since the last frame.
@@ -61,39 +83,76 @@ struct Work {
 }
 
 enum News {
-    Materials(Result<Vec<MapMaterial>, String>),
+    Names(Names),
     Picture(Key, Picture),
 }
 
 impl Library for Pictures {
     fn materials(&self) -> Option<&[MapMaterial]> {
         self.is_in_view.set(true);
-        self.materials.as_deref()
+        self.names.as_ref()?.materials.as_deref().ok()
     }
 
     fn problem(&self) -> Option<&str> {
-        self.problem.as_deref()
+        self.problem_with(|names| names.materials.as_ref().err())
     }
 
     fn picture(&self, material: &str) -> Option<SizedTexture> {
-        self.ask(material, SMALL)
+        self.ask(What::Material, material, SMALL)
     }
 
     fn preview(&self, material: &str) -> Option<SizedTexture> {
-        let small = self.ask(material, SMALL);
-        self.ask(material, LARGE).or(small)
+        let small = self.ask(What::Material, material, SMALL);
+        self.ask(What::Material, material, LARGE).or(small)
     }
 
     fn details(&self, material: &str) -> Option<&Details> {
-        let (_, details) = self.shown.get(&(material.into(), SMALL))?;
-        Some(details)
+        match self.about(What::Material, material)? {
+            About::Material(details) => Some(details),
+            About::Model(_) => None,
+        }
+    }
+
+    fn models(&self) -> Option<&[MapModel]> {
+        self.is_in_view.set(true);
+        self.names.as_ref()?.models.as_deref().ok()
+    }
+
+    fn models_problem(&self) -> Option<&str> {
+        self.problem_with(|names| names.models.as_ref().err())
+    }
+
+    fn model_picture(&self, model: &str) -> Option<SizedTexture> {
+        self.ask(What::Model, model, SMALL)
+    }
+
+    fn model_preview(&self, model: &str) -> Option<SizedTexture> {
+        let small = self.ask(What::Model, model, SMALL);
+        self.ask(What::Model, model, LARGE).or(small)
+    }
+
+    fn model_details(&self, model: &str) -> Option<&ModelDetails> {
+        match self.about(What::Model, model)? {
+            About::Model(details) => Some(details),
+            About::Material(_) => None,
+        }
     }
 }
 
 impl Pictures {
-    fn ask(&self, material: &str, size: u32) -> Option<SizedTexture> {
+    fn problem_with(&self, of: impl Fn(&Names) -> Option<&String>) -> Option<&str> {
+        let problem = self.names.as_ref().and_then(of);
+        self.stopped.or(problem.map(String::as_str))
+    }
+
+    fn about(&self, what: What, name: &str) -> Option<&About> {
+        let (_, about) = self.shown.get(&(what, name.into(), SMALL))?;
+        Some(about)
+    }
+
+    fn ask(&self, what: What, name: &str, size: u32) -> Option<SizedTexture> {
         self.is_in_view.set(true);
-        let key = (material.into(), size);
+        let key = (what, name.into(), size);
         let shown = self.shown.get(&key);
         let picture = shown.map(|(handle, _)| SizedTexture::from_handle(handle));
         self.asked.borrow_mut().insert(key);
@@ -105,12 +164,7 @@ impl Pictures {
         let mut is_new = false;
         while let Some(work) = &self.work {
             match work.news.try_recv() {
-                Ok(News::Materials(materials)) => {
-                    (self.materials, self.problem) = match materials {
-                        Ok(materials) => (Some(materials), None),
-                        Err(problem) => (None, Some(problem)),
-                    };
-                }
+                Ok(News::Names(names)) => self.names = Some(names),
                 Ok(News::Picture(key, picture)) => {
                     // The others are no longer in view.
                     if self.wanted.contains(&key) {
@@ -120,8 +174,8 @@ impl Pictures {
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     let stopped =
-                        "reading the materials failed; close what shows them and open it again";
-                    is_new |= self.problem.replace(stopped.into()).as_deref() != Some(stopped);
+                        "reading the pictures failed; close what shows them and open it again";
+                    is_new |= self.stopped.replace(stopped).is_none();
                     break;
                 }
             }
@@ -133,8 +187,8 @@ impl Pictures {
     /// Before a frame.
     pub fn upload(&mut self, context: &egui::Context) {
         for (key, picture) in self.new.drain(..) {
-            let handle = context.load_texture(&key.0, picture.image, TextureOptions::LINEAR);
-            self.shown.insert(key, (handle, picture.details));
+            let handle = context.load_texture(&key.1, picture.image, TextureOptions::LINEAR);
+            self.shown.insert(key, (handle, picture.about));
         }
     }
 
@@ -166,9 +220,11 @@ impl Pictures {
     /// Whether something that is in view is not ready yet.
     pub fn is_loading(&self) -> bool {
         let is_ready = |key: &Key| self.shown.contains_key(key);
+        let has_files = |names: &Names| names.materials.is_ok();
         self.work.is_some()
-            && self.problem.is_none()
-            && (self.materials.is_none() || !self.wanted.iter().all(is_ready))
+            && self.stopped.is_none()
+            && self.names.as_ref().is_none_or(has_files)
+            && (self.names.is_none() || !self.wanted.iter().all(is_ready))
     }
 }
 
@@ -193,14 +249,20 @@ struct Reader {
     context: Context,
     project: String,
     news: Sender<News>,
-    materials: Option<Result<Vec<MapMaterial>, String>>,
+    names: Option<Names>,
     /// The lock file, because files in packages have no stamps.
     lock: Option<Vec<u8>>,
     /// `None` while they can't be listed.
-    files: Option<(Sources, Assets)>,
+    files: Option<Files>,
     made: HashMap<Key, Made>,
     /// Those of `made` that the window has.
     shown: Keys,
+}
+
+struct Files {
+    sources: Sources,
+    assets: Assets,
+    renderers: Renderers,
 }
 
 /// A picture, and the files that it was made from.
@@ -215,7 +277,7 @@ impl Reader {
             context,
             project,
             news,
-            materials: None,
+            names: None,
             lock: None,
             files: None,
             made: HashMap::new(),
@@ -232,7 +294,7 @@ impl Reader {
                 listed = Some(Instant::now());
             }
             let mut newer = None;
-            for key in &wanted {
+            for key in self.in_order(&wanted) {
                 self.show(key)?;
                 newer = asks.try_recv().ok();
                 if newer.is_some() {
@@ -241,7 +303,7 @@ impl Reader {
             }
             let is_full = self.made.len() > MAX_KEPT;
             self.made
-                .retain(|key, _| wanted.contains(key) || (key.1 == SMALL && !is_full));
+                .retain(|key, _| wanted.contains(key) || (key.2 == SMALL && !is_full));
             let newer = match newer {
                 Some(newer) => Ok(newer),
                 None => asks.recv_timeout(CHECK),
@@ -260,24 +322,43 @@ impl Reader {
             }
         }
     }
-    /// Reads the names again. Sends them, and starts afresh, if they have changed.
+    /// Reads the names again. Sends them if they have changed, and starts afresh if the
+    /// packages have. `show` notices changes of the other files.
     fn list(&mut self) -> Result<(), Closed> {
         // Before opening, so that a change in between is noticed.
         let lock = self.read_lock();
         let opened = self.open();
-        let (materials, files) = match opened {
-            Ok((materials, files)) => (Ok(materials), Some(files)),
-            Err(error) => (Err(error.to_string()), None),
+        let (names, files) = match opened {
+            Ok((names, files)) => (names, Some(files)),
+            Err(error) => {
+                let (materials, models) = (Err(error.to_string()), Err(error.to_string()));
+                (Names { materials, models }, None)
+            }
         };
-        if self.materials.as_ref() == Some(&materials) && self.lock == lock {
+        if self.names.as_ref() == Some(&names) && self.lock == lock {
             return Ok(());
         }
-        self.lock = lock;
-        self.materials = Some(materials.clone());
+        if self.lock != lock {
+            self.lock = lock;
+            self.made.clear();
+            self.shown.clear();
+        }
+        self.names = Some(names.clone());
         self.files = files;
-        self.made.clear();
-        self.shown.clear();
-        self.send(News::Materials(materials))
+        self.send(News::Names(names))
+    }
+
+    /// Large models last, so that the others don't wait for them.
+    fn in_order<'a>(&self, wanted: &'a Keys) -> Vec<&'a Key> {
+        let bytes = |(what, name, _): &Key| {
+            let sources = &self.files.as_ref()?.sources;
+            let file = Name::new(&model_file(name)).ok()?;
+            let (_, bytes) = sources.stamp(&file).filter(|_| *what == What::Model)?;
+            Some(bytes)
+        };
+        let mut keys = Vec::from_iter(wanted);
+        keys.sort_by_cached_key(|key| bytes(key).unwrap_or_default());
+        keys
     }
 
     fn read_lock(&self) -> Option<Vec<u8>> {
@@ -286,7 +367,7 @@ impl Reader {
         files.read_path(LOCK, MAX_SETTINGS_BYTES).ok()
     }
 
-    fn open(&self) -> Result<(Vec<MapMaterial>, (Sources, Assets)), Error> {
+    fn open(&self) -> Result<(Names, Files), Error> {
         let (maps, mut registry) = load_parts(&self.context, Some(&self.project))?;
         let project = maps.project.as_ref();
         let materials = library::materials(project)?.into_iter();
@@ -295,26 +376,43 @@ impl Reader {
             file: origin.file,
             package: origin.package,
         });
+        let models = library::models(project).map(|models| {
+            let models = models.into_iter().map(|(name, origin)| MapModel {
+                file: origin.file.unwrap_or_else(|| model_file(&name)),
+                name,
+                package: origin.package,
+            });
+            models.collect()
+        });
+        let names = Names {
+            materials: Ok(materials.collect()),
+            models: models.map_err(|error| error.to_string()),
+        };
         let sources = project.map(|project| project.files().clone());
         let sources = sources.unwrap_or_else(|| Sources::new(Vec::new()));
         // Nothing follows the files, so each picture is only in memory while it is made.
         let assets = maps.assets(registry.take().unwrap_or_default());
-        Ok((materials.collect(), (sources, assets)))
+        let files = Files {
+            sources,
+            assets,
+            renderers: registry.take().unwrap_or_default(),
+        };
+        Ok((names, files))
     }
 
     /// Sends a picture that the window does not have, or whose files have changed.
     fn show(&mut self, key: &Key) -> Result<(), Closed> {
-        let Some((sources, assets)) = &self.files else {
+        let Some(files) = &self.files else {
             return Ok(());
         };
-        let is_same = |(file, stamp): &(Name, _)| sources.stamp(file) == *stamp;
+        let is_same = |(file, stamp): &(Name, _)| files.sources.stamp(file) == *stamp;
         let made = self.made.get(key);
         let made = made.filter(|made| made.files.iter().all(is_same));
         let picture = match made {
             Some(_) if self.shown.contains(key) => return Ok(()),
             Some(made) => made.picture.clone(),
             None => {
-                let made = Made::new(key, sources, assets);
+                let made = Made::new(key, files);
                 let picture = made.picture.clone();
                 self.made.insert(key.clone(), made);
                 picture
@@ -330,7 +428,33 @@ impl Reader {
 }
 
 impl Made {
-    fn new((name, limit): &Key, sources: &Sources, assets: &Assets) -> Self {
+    fn new((what, name, limit): &Key, files: &Files) -> Self {
+        match what {
+            What::Material => Self::of_material(name, *limit, &files.sources, &files.assets),
+            What::Model => Self::of_model(name, *limit, files),
+        }
+    }
+
+    fn of_model(name: &str, limit: u32, files: &Files) -> Self {
+        let file = model_file(name);
+        // Before reading, so that a change in between is noticed.
+        let stamp = Name::new(&file).ok().map(|name| {
+            let stamp = files.sources.stamp(&name);
+            (name, stamp)
+        });
+        let (image, details) = small_model(&files.renderers, &files.assets, &file, limit);
+        let size = [image.width, image.height].map(|n| n as usize);
+        let image = ColorImage::from_rgba_unmultiplied(size, &image.rgba);
+        Self {
+            files: stamp.into_iter().collect(),
+            picture: Picture {
+                image: Arc::new(image),
+                about: About::Model(details),
+            },
+        }
+    }
+
+    fn of_material(name: &str, limit: u32, sources: &Sources, assets: &Assets) -> Self {
         // Before reading, so that a change in between is noticed.
         let stamp = |file: String| {
             let name = Name::new(&file).ok()?;
@@ -341,18 +465,22 @@ impl Made {
         let found = content::material(assets, name);
         let material = found.get();
         files.extend(stamp(format!("textures/{}.png", material.texture)));
-        let small = Small::new(assets, &found, *limit);
+        let small = Small::new(assets, &found, limit);
         let size = [small.width, small.height].map(|n| n as usize);
         let picture = Picture {
             image: Arc::new(ColorImage::from_rgba_unmultiplied(size, &small.rgba)),
-            details: Details {
+            about: About::Material(Details {
                 size: small.full_size,
                 special: special(material),
                 problem: small.problem,
-            },
+            }),
         };
         Self { files, picture }
     }
+}
+
+fn model_file(name: &str) -> String {
+    format!("models/{name}.glb")
 }
 
 /// What people can't see in a small picture that doesn't move.
@@ -406,13 +534,13 @@ mod tests {
     }
 
     fn small(name: &str) -> Key {
-        (name.into(), SMALL)
+        (What::Material, name.into(), SMALL)
     }
 
     fn pictures(news: &Receiver<News>) -> Vec<(Key, Picture)> {
         let pictures = news.try_iter().filter_map(|news| match news {
             News::Picture(key, picture) => Some((key, picture)),
-            News::Materials(materials) => materials.map(|_| None).unwrap(),
+            News::Names(names) => names.materials.map(|_| None).unwrap(),
         });
         pictures.collect()
     }
@@ -465,7 +593,7 @@ mod tests {
         assert!(reader.run(&asks).is_err());
         let names: Vec<_> = pictures(&news)
             .into_iter()
-            .map(|((name, _), _)| name)
+            .map(|((_, name, _), _)| name)
             .collect();
         assert_eq!(names, ["metal"]);
         fs::remove_dir_all(workspace).unwrap();
@@ -494,7 +622,10 @@ mod tests {
         assert!(reader.list().is_ok());
         let mut details = |name: &str| {
             assert!(reader.show(&small(name)).is_ok());
-            pictures(&news).remove(0).1.details
+            match pictures(&news).remove(0).1.about {
+                About::Material(details) => details,
+                About::Model(_) => panic!("{name} is a model"),
+            }
         };
         let slime = details("slime");
         assert_eq!(
@@ -514,6 +645,113 @@ mod tests {
             let problem = details(name).problem.unwrap();
             assert!(problem.contains(file), "{name}: {problem}");
         }
+        fs::remove_dir_all(workspace).unwrap();
+    }
+
+    const DRUM: &[u8] = include_bytes!("../../../../test-files/models/drum.glb");
+    const PLAYER: &[u8] = include_bytes!("../../../../test-files/models/player.glb");
+
+    fn model(name: &str) -> Key {
+        (What::Model, name.into(), SMALL)
+    }
+
+    fn write_model(folder: &Path, name: &str, bytes: &[u8]) {
+        let file = folder.join(model_file(name));
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, bytes).unwrap();
+    }
+
+    /// The picture of a model, if there is a new one.
+    fn seen(reader: &mut Reader, news: &Receiver<News>, name: &str) -> Option<Picture> {
+        assert!(reader.list().is_ok() && reader.show(&model(name)).is_ok());
+        pictures(news).pop().map(|(_, picture)| picture)
+    }
+
+    fn details(picture: &Picture) -> &ModelDetails {
+        match &picture.about {
+            About::Model(details) => details,
+            About::Material(_) => panic!("it is a material"),
+        }
+    }
+
+    #[test]
+    fn models_are_listed_with_those_of_folders_and_packages() {
+        let workspace = workspace("models");
+        let (game, package) = (workspace.join("game"), workspace.join("props"));
+        write_model(&game, "yard/drum", DRUM);
+        // A map can't name it.
+        write_model(&game, "two words", DRUM);
+        create(&package, "1.0.0");
+        write_model(&package, "crates/metal", DRUM);
+        let bytes: Arc<[u8]> = packages::build(&package, &[]).unwrap().bytes.into();
+        let package = Package::from_bytes(bytes.clone(), &[]).unwrap();
+        let name = package.description.name.clone();
+        let game = assets::Folder::open(&game).unwrap();
+        let mut change = Change::new(&game).unwrap();
+        change.check(package, &bytes, &[]).unwrap();
+        change.install(&name, bytes).unwrap();
+
+        let (mut reader, news) = reader(&workspace);
+        assert!(seen(&mut reader, &news, "crates/metal").is_some());
+        let models = reader.names.unwrap().models.unwrap();
+        let [metal, drum] = &models[..] else {
+            panic!("{models:?}");
+        };
+        assert_eq!((&*metal.name, &*drum.name), ("crates/metal", "yard/drum"));
+        assert!(metal.package.is_some() && drum.package.is_none());
+        assert_eq!(drum.file, "models/yard/drum.glb");
+        fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[test]
+    fn pictures_of_models_follow_their_files() {
+        let workspace = workspace("changed-model");
+        let game = workspace.join("game");
+        write_model(&game, "thing", DRUM);
+        let (mut reader, news) = reader(&workspace);
+        let drum = seen(&mut reader, &news, "thing").unwrap();
+        assert_eq!(drum.image.resolution(), [SMALL as usize; 2]);
+        let first = drum.image.pixels()[0];
+        let count = drum.image.pixels().iter().filter(|p| **p != first).count();
+        assert!(count > 400, "only {count} pixels show the drum");
+        assert!(details(&drum).problem.is_none() && details(&drum).triangles > 0);
+
+        // Another model changes nothing.
+        write_model(&game, "other", DRUM);
+        assert!(seen(&mut reader, &news, "thing").is_none());
+
+        // One with a skeleton is shown at rest.
+        write_model(&game, "thing", PLAYER);
+        let player = seen(&mut reader, &news, "thing").unwrap();
+        assert!(player.image != drum.image && details(&player).problem.is_none());
+        assert!((1.5..2.2).contains(&details(&player).max[2]));
+
+        for (bytes, reason) in [(Some("no model"), "models/thing.glb"), (None, "not exist")] {
+            let file = game.join("models/thing.glb");
+            match bytes {
+                Some(bytes) => fs::write(file, bytes).unwrap(),
+                None => fs::remove_file(file).unwrap(),
+            }
+            let broken = seen(&mut reader, &news, "thing").unwrap();
+            let problem = details(&broken).problem.as_ref().unwrap();
+            assert!(problem.contains(reason), "{problem}");
+        }
+        fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[test]
+    fn a_large_model_comes_after_the_others() {
+        let workspace = workspace("large-model");
+        let game = workspace.join("game");
+        write_model(&game, "a", &[0; 1_000_000]);
+        write_model(&game, "b", DRUM);
+        let (mut reader, _news) = reader(&workspace);
+        assert!(reader.list().is_ok());
+        let wanted = Keys::from([model("a"), model("b"), small("crate")]);
+        assert_eq!(
+            reader.in_order(&wanted),
+            [&small("crate"), &model("b"), &model("a")]
+        );
         fs::remove_dir_all(workspace).unwrap();
     }
 }
