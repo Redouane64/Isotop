@@ -14,7 +14,7 @@ isotope-map 1
 #     OFFICES 1+2       NORTH YARD     TANKS|
 #              |  crane, containers    BASIN|
 #              stairs === WALKWAY ======+--------------+
-#     +---------+  RANGE below it       | CONTROL ROOM |
+#     +---------+  TOOL STORE below     | CONTROL ROOM |
 #     | BUNKER gate        YARD         | above, STORE |
 #     |         |          stairs      door  and lift  |
 #  +-----+   +--+         [LOOKOUT]     +-----+   +----+
@@ -24,9 +24,10 @@ isotope-map 1
 #        +--------------+        +----------------+
 # to 8 at the walkway. Weapons hang in the bunker, to try on the range. The walkway and the control room are 3.2 metres high.
 
-ambient 24 26 32
-sky color 150 180 225  brightness 1.6
-sun direction -0.5 0.55 -0.75  color 255 226 180  brightness 2.6
+# Late evening: the last light in the west, and a faint moon instead of the sun.
+ambient 9 11 18
+sky color 70 95 165  brightness 0.3  top 7 10 28  horizon 74 56 82
+sun direction -0.5 0.55 -0.75  color 150 180 235  brightness 0.3
 
 # ---- Player starts: eight, out of sight of each other ----
 
@@ -55,7 +56,7 @@ box min -14.8 2 -2     max -14 8.5 8    texture concrete
 box min -14.8 -2 3     max -14 2 8      texture concrete
 box min -14.8 -2 -2    max -14 2 0      texture floor
 
-# What is left of the north wall stops shots on the range.
+# What is left of the north wall is behind the tool store.
 box min -8 8 0  max 3 8.5 3          texture concrete
 
 
@@ -205,10 +206,9 @@ box min 12.7 5.5 2.35  max 13.3 5.54 2.40  texture plate
 box min 12.7 5.5 2.65  max 13.3 5.54 2.70  texture plate
 box min 12.7 5.5 2.95  max 13.3 5.54 3.00  texture plate
 
-# ---- Range: below the walkway, x -8 to 1, with the stairs to stop what misses ----
+# ---- Tool store: below the walkway, x -8 to 1 ----
 
-# An empty lane to try weapons in: players shoot to the west from behind the stripes.
-box min 1 5.7 0       max 1.1 7.9 0.02     texture stripes tile 1
+# A shelf, and a table for a break. The small crates can be carried.
 box min -4.6 6.6 2.94  max -3.8 7.2 3      texture lamp
 light at -4.2 6.9 2.6  color 255 226 184  brightness 2  radius 8
 
@@ -279,16 +279,11 @@ box min -14 -12.8 -0.3    max -13.6 -11.4 0  texture floor
 box min -12.2 -12.8 -0.3  max -11.8 -11.4 0  texture floor
 box min -13.6 -12.8 -0.3  max -12.2 -12.4 0  texture floor
 box min -13.6 -11.4 0     max -12.2 -11.34 0.02  texture stripes tile 1
-box min -24.4 -12.8 2.4   max -21.6 -8 2.8 texture concrete
-box min -21.6 -12.8 2.4   max -4.4 -9.6 2.8  texture concrete
 box min -24.4 -12.8 0     max -24 -11.4 2.4  texture bricks tile 1.2
 box min -24.4 -10 0       max -24 -8 2.4     texture bricks tile 1.2
 box min -22 -9.6 0        max -21.6 -8 2.4   texture bricks tile 1.2
 box min -22 -10 0         max -4.4 -9.6 2.4  texture bricks tile 1.2
 box min -24 -12.8 0       max -4.4 -12.4 2.4 texture bricks tile 1.2
-box min -23.4 -9.4 2.34   max -22.6 -9 2.4   texture lamp
-box min -16.4 -11.4 2.34  max -15.6 -11 2.4  texture lamp
-box min -8.4 -11.4 2.34   max -7.6 -11 2.4   texture lamp
 light at -23 -9.2 2  color 255 226 184  brightness 1.8  radius 8
 light at -16 -11.2 2  color 255 226 184  brightness 1.8  radius 8
 light at -8 -11.2 2  color 255 226 184  brightness 1.8  radius 8
@@ -326,15 +321,11 @@ light at 0 -12 3.2  color 130 170 230  brightness 2.6  radius 10
 
 box min 4.4 -15.4 -0.5   max 19.8 -12.2 0    texture floor
 box min 17 -12.2 -0.5    max 19.8 -5 0       texture floor
-box min 4.4 -15.4 2.4    max 19.8 -12.2 2.8  texture concrete
-box min 17 -12.2 2.4     max 19.8 -8 2.8     texture concrete
 box min 4.4 -15.4 0      max 19.8 -15 2.4    texture bricks tile 1.2
 box min 4.4 -12.6 0      max 17.4 -12.2 2.4  texture bricks tile 1.2
 box min 17 -12.2 0       max 17.4 -8 2.4     texture bricks tile 1.2
 box min 19.4 -15 0       max 19.8 -11.4 2.4  texture bricks tile 1.2
 box min 19.4 -10 0       max 19.8 -8 2.4     texture bricks tile 1.2
-box min 9.6 -14 2.34     max 10.4 -13.6 2.4  texture lamp
-box min 18 -9.6 2.34     max 18.8 -9.2 2.4   texture lamp
 light at 10 -13.8 2  color 255 226 184  brightness 1.8  radius 9
 light at 18.4 -9.4 2  color 255 226 184  brightness 1.8  radius 9
 
@@ -391,8 +382,8 @@ entity pushable  name shelf-crate
 box min 18.5 4.6 3.2   max 19.5 5.6 4.2     texture crate fit  entity shelf-crate
 box min 17.4 6.9 5.1   max 20.6 8 5.2       texture planks
 
-# The window breaks when someone leans on it, and leaves a way down to the yard.
-entity breakable  name window  touch true
+# The window breaks when someone runs into it or shoots it, and leaves a way down to the yard.
+entity fragile  name window  knock click
 box min 14.44 1.9 4.2  max 14.5 4.9 6.1    texture glass tile 2  entity window
 
 # Closes and opens the gate of the bunker, which can be seen from the window.
@@ -491,7 +482,9 @@ box min 11.3 -7.23 -1  max 11.5 -6.27 -0.8  texture plate
 entity train  name shunter  first rail-east  speed 4  runs true
 entity stop   name rail-east  move "47.2 0 0"  next rail-west  wait 15  target "signal-1-stop signal-1-go signal-2-stop signal-2-go signal-3-stop signal-3-go signal-4-stop signal-4-go signal-5-stop signal-5-go signal-6-stop signal-6-go signal-7-stop signal-7-go signal-8-stop signal-8-go signal-9-stop signal-9-go signal-10-stop signal-10-go signals-red"
 entity stop   name rail-west  move "-15 0 0"   next rail-east  wait 15  target "signal-1-stop signal-1-go signal-2-stop signal-2-go signal-3-stop signal-3-go signal-4-stop signal-4-go signal-5-stop signal-5-go signal-6-stop signal-6-go signal-7-stop signal-7-go signal-8-stop signal-8-go signal-9-stop signal-9-go signal-10-stop signal-10-go signals-red"
-entity relay  name signals-red  delay 11  target "signal-1-stop signal-1-go signal-2-stop signal-2-go signal-3-stop signal-3-go signal-4-stop signal-4-go signal-5-stop signal-5-go signal-6-stop signal-6-go signal-7-stop signal-7-go signal-8-stop signal-8-go signal-9-stop signal-9-go signal-10-stop signal-10-go"
+entity relay  name signals-red  delay 11  target "signal-1-stop signal-1-go signal-2-stop signal-2-go signal-3-stop signal-3-go signal-4-stop signal-4-go signal-5-stop signal-5-go signal-6-stop signal-6-go signal-7-stop signal-7-go signal-8-stop signal-8-go signal-9-stop signal-9-go signal-10-stop signal-10-go edge-west edge-east"
+entity platform_edge  name edge-west  train shunter  from -40  to -24.8
+entity platform_edge  name edge-east  train shunter  from 20.2  to 36  riders true
 # The wagon, with a deck to ride on.
 box min -21.2 -7.6 0.22  max -18.2 -5.9 0.42  texture deck entity shunter
 box min -21.2 -7.6 0.42  max -21.1 -5.9 0.56  texture stripes tile 1 entity shunter
@@ -568,22 +561,22 @@ light at 15.8 -6.5 3.57  color 255 170 100  brightness 2  radius 8
 box min 17.8 -6.7 4.01  max 19 -6.3 4.07  texture lamp
 light at 18.4 -6.5 3.57  color 255 170 100  brightness 2  radius 8
 # Signals: the yard, the pump room, both mouths, both crossings, and both halls.
-cylinder min 1.795 -8 1.87  max 1.845 -7.95 1.97  texture metal  sides 8
-cylinder min 1.795 -8 2.29  max 1.845 -7.95 2.6  texture metal  sides 8
-cylinder min 1.63 -8 1.51  max 2.01 -7.95 1.89  texture metal along y  sides 16
-cylinder min 1.665 -7.95 1.545  max 1.975 -7.91 1.855  texture metal along y  sides 16
-sphere min 1.695 -7.955 1.575  max 1.945 -7.705 1.825  texture plate sides 10
+cylinder min 1.795 -8 2.82  max 1.845 -7.95 2.92  texture metal  sides 8
+cylinder min 1.795 -8 3.24  max 1.845 -7.95 3.55  texture metal  sides 8
+cylinder min 1.63 -8 2.46  max 2.01 -7.95 2.84  texture metal along y  sides 16
+cylinder min 1.665 -7.95 2.495  max 1.975 -7.91 2.805  texture metal along y  sides 16
+sphere min 1.695 -7.955 2.525  max 1.945 -7.705 2.775  texture plate sides 10
 entity signal_bulb  name signal-1-go
-sphere min 1.68 -7.97 1.56  max 1.96 -7.685 1.84  texture concrete sides 12 entity signal-1-go
-arch min 1.625 -8 1.505  max 2.015 -7.7 1.895  texture metal  along y  from 10 to 170  thickness 0.02  sides 8
-light at 1.82 -7.25 1.7  color 20 255 60  brightness 60  radius 1.3  toward 1.82 -8 1.7  cone 27
-cylinder min 1.63 -8 1.93  max 2.01 -7.95 2.31  texture metal along y  sides 16
-cylinder min 1.665 -7.95 1.965  max 1.975 -7.91 2.275  texture metal along y  sides 16
-sphere min 1.695 -7.955 1.995  max 1.945 -7.705 2.245  texture plate sides 10
+sphere min 1.68 -7.97 2.51  max 1.96 -7.685 2.79  texture concrete sides 12 entity signal-1-go
+arch min 1.625 -8 2.455  max 2.015 -7.7 2.845  texture metal  along y  from 10 to 170  thickness 0.02  sides 8
+light at 1.82 -7.25 2.65  color 20 255 60  brightness 60  radius 1.3  toward 1.82 -8 2.65  cone 27
+cylinder min 1.63 -8 2.88  max 2.01 -7.95 3.26  texture metal along y  sides 16
+cylinder min 1.665 -7.95 2.915  max 1.975 -7.91 3.225  texture metal along y  sides 16
+sphere min 1.695 -7.955 2.945  max 1.945 -7.705 3.195  texture plate sides 10
 entity signal_bulb  name signal-1-stop  lit true
-sphere min 1.68 -7.97 1.98  max 1.96 -7.685 2.26  texture concrete sides 12 entity signal-1-stop
-arch min 1.625 -8 1.925  max 2.015 -7.7 2.315  texture metal  along y  from 10 to 170  thickness 0.02  sides 8
-light at 1.82 -7.25 2.12  color 255 20 10  brightness 60  radius 1.3  toward 1.82 -8 2.12  cone 27
+sphere min 1.68 -7.97 2.93  max 1.96 -7.685 3.21  texture concrete sides 12 entity signal-1-stop
+arch min 1.625 -8 2.875  max 2.015 -7.7 3.265  texture metal  along y  from 10 to 170  thickness 0.02  sides 8
+light at 1.82 -7.25 3.07  color 255 20 10  brightness 60  radius 1.3  toward 1.82 -8 3.07  cone 27
 cylinder min -2.26 -4.6 0  max -2.14 -4.48 2.7  texture metal sides 10
 cylinder min -2.225 -4.65 1.97  max -2.175 -4.6 2.07  texture metal  sides 8
 cylinder min -2.225 -4.65 2.39  max -2.175 -4.6 2.7  texture metal  sides 8
@@ -633,70 +626,70 @@ entity signal_bulb  name signal-4-stop  lit true
 sphere min 13.685 -4.42 2.08  max 13.97 -4.14 2.36  texture concrete sides 12 entity signal-4-stop
 arch min 13.7 -4.475 2.025  max 14 -4.085 2.415  texture metal  along x  from 10 to 170  thickness 0.02  sides 8
 light at 13.25 -4.28 2.22  color 255 20 10  brightness 60  radius 1.3  toward 14 -4.28 2.22  cone 27
-cylinder min 16.595 -8 1.77  max 16.645 -7.95 1.87  texture metal  sides 8
-cylinder min 16.595 -8 2.19  max 16.645 -7.95 2.5  texture metal  sides 8
-cylinder min 16.43 -8 1.41  max 16.81 -7.95 1.79  texture metal along y  sides 16
-cylinder min 16.465 -7.95 1.445  max 16.775 -7.91 1.755  texture metal along y  sides 16
-sphere min 16.495 -7.955 1.475  max 16.745 -7.705 1.725  texture plate sides 10
+cylinder min 17.4 -9.105 1.77  max 17.45 -9.055 1.87  texture metal  sides 8
+cylinder min 17.4 -9.105 2.19  max 17.45 -9.055 2.5  texture metal  sides 8
+cylinder min 17.4 -9.27 1.41  max 17.45 -8.89 1.79  texture metal along x  sides 16
+cylinder min 17.45 -9.235 1.445  max 17.49 -8.925 1.755  texture metal along x  sides 16
+sphere min 17.445 -9.205 1.475  max 17.695 -8.955 1.725  texture plate sides 10
 entity signal_bulb  name signal-5-go
-sphere min 16.48 -7.97 1.46  max 16.76 -7.685 1.74  texture concrete sides 12 entity signal-5-go
-arch min 16.425 -8 1.405  max 16.815 -7.7 1.795  texture metal  along y  from 10 to 170  thickness 0.02  sides 8
-light at 16.62 -7.25 1.6  color 20 255 60  brightness 60  radius 1.3  toward 16.62 -8 1.6  cone 27
-cylinder min 16.43 -8 1.83  max 16.81 -7.95 2.21  texture metal along y  sides 16
-cylinder min 16.465 -7.95 1.865  max 16.775 -7.91 2.175  texture metal along y  sides 16
-sphere min 16.495 -7.955 1.895  max 16.745 -7.705 2.145  texture plate sides 10
+sphere min 17.43 -9.22 1.46  max 17.715 -8.94 1.74  texture concrete sides 12 entity signal-5-go
+arch min 17.4 -9.275 1.405  max 17.7 -8.885 1.795  texture metal  along x  from 10 to 170  thickness 0.02  sides 8
+light at 18.15 -9.08 1.6  color 20 255 60  brightness 60  radius 1.3  toward 17.4 -9.08 1.6  cone 27
+cylinder min 17.4 -9.27 1.83  max 17.45 -8.89 2.21  texture metal along x  sides 16
+cylinder min 17.45 -9.235 1.865  max 17.49 -8.925 2.175  texture metal along x  sides 16
+sphere min 17.445 -9.205 1.895  max 17.695 -8.955 2.145  texture plate sides 10
 entity signal_bulb  name signal-5-stop  lit true
-sphere min 16.48 -7.97 1.88  max 16.76 -7.685 2.16  texture concrete sides 12 entity signal-5-stop
-arch min 16.425 -8 1.825  max 16.815 -7.7 2.215  texture metal  along y  from 10 to 170  thickness 0.02  sides 8
-light at 16.62 -7.25 2.02  color 255 20 10  brightness 60  radius 1.3  toward 16.62 -8 2.02  cone 27
-cylinder min 16.595 -5.05 1.77  max 16.645 -5 1.87  texture metal  sides 8
-cylinder min 16.595 -5.05 2.19  max 16.645 -5 2.5  texture metal  sides 8
-cylinder min 16.43 -5.05 1.41  max 16.81 -5 1.79  texture metal along y  sides 16
-cylinder min 16.465 -5.09 1.445  max 16.775 -5.05 1.755  texture metal along y  sides 16
-sphere min 16.495 -5.295 1.475  max 16.745 -5.045 1.725  texture plate sides 10
+sphere min 17.43 -9.22 1.88  max 17.715 -8.94 2.16  texture concrete sides 12 entity signal-5-stop
+arch min 17.4 -9.275 1.825  max 17.7 -8.885 2.215  texture metal  along x  from 10 to 170  thickness 0.02  sides 8
+light at 18.15 -9.08 2.02  color 255 20 10  brightness 60  radius 1.3  toward 17.4 -9.08 2.02  cone 27
+cylinder min 16.795 -4.6 1.97  max 16.845 -4.55 2.07  texture metal  sides 8
+cylinder min 16.795 -4.6 2.39  max 16.845 -4.55 2.7  texture metal  sides 8
+cylinder min 16.63 -4.6 1.61  max 17.01 -4.55 1.99  texture metal along y  sides 16
+cylinder min 16.665 -4.55 1.645  max 16.975 -4.51 1.955  texture metal along y  sides 16
+sphere min 16.695 -4.555 1.675  max 16.945 -4.305 1.925  texture plate sides 10
 entity signal_bulb  name signal-6-go
-sphere min 16.48 -5.315 1.46  max 16.76 -5.03 1.74  texture concrete sides 12 entity signal-6-go
-arch min 16.425 -5.3 1.405  max 16.815 -5 1.795  texture metal  along y  from 10 to 170  thickness 0.02  sides 8
-light at 16.62 -5.75 1.6  color 20 255 60  brightness 60  radius 1.3  toward 16.62 -5 1.6  cone 27
-cylinder min 16.43 -5.05 1.83  max 16.81 -5 2.21  texture metal along y  sides 16
-cylinder min 16.465 -5.09 1.865  max 16.775 -5.05 2.175  texture metal along y  sides 16
-sphere min 16.495 -5.295 1.895  max 16.745 -5.045 2.145  texture plate sides 10
+sphere min 16.68 -4.57 1.66  max 16.96 -4.285 1.94  texture concrete sides 12 entity signal-6-go
+arch min 16.625 -4.6 1.605  max 17.015 -4.3 1.995  texture metal  along y  from 10 to 170  thickness 0.02  sides 8
+light at 16.82 -3.85 1.8  color 20 255 60  brightness 60  radius 1.3  toward 16.82 -4.6 1.8  cone 27
+cylinder min 16.63 -4.6 2.03  max 17.01 -4.55 2.41  texture metal along y  sides 16
+cylinder min 16.665 -4.55 2.065  max 16.975 -4.51 2.375  texture metal along y  sides 16
+sphere min 16.695 -4.555 2.095  max 16.945 -4.305 2.345  texture plate sides 10
 entity signal_bulb  name signal-6-stop  lit true
-sphere min 16.48 -5.315 1.88  max 16.76 -5.03 2.16  texture concrete sides 12 entity signal-6-stop
-arch min 16.425 -5.3 1.825  max 16.815 -5 2.215  texture metal  along y  from 10 to 170  thickness 0.02  sides 8
-light at 16.62 -5.75 2.02  color 255 20 10  brightness 60  radius 1.3  toward 16.62 -5 2.02  cone 27
-cylinder min -21.205 -8 1.77  max -21.155 -7.95 1.87  texture metal  sides 8
-cylinder min -21.205 -8 2.19  max -21.155 -7.95 2.5  texture metal  sides 8
-cylinder min -21.37 -8 1.41  max -20.99 -7.95 1.79  texture metal along y  sides 16
-cylinder min -21.335 -7.95 1.445  max -21.025 -7.91 1.755  texture metal along y  sides 16
-sphere min -21.305 -7.955 1.475  max -21.055 -7.705 1.725  texture plate sides 10
+sphere min 16.68 -4.57 2.08  max 16.96 -4.285 2.36  texture concrete sides 12 entity signal-6-stop
+arch min 16.625 -4.6 2.025  max 17.015 -4.3 2.415  texture metal  along y  from 10 to 170  thickness 0.02  sides 8
+light at 16.82 -3.85 2.22  color 255 20 10  brightness 60  radius 1.3  toward 16.82 -4.6 2.22  cone 27
+cylinder min -22.05 -9.105 1.77  max -22 -9.055 1.87  texture metal  sides 8
+cylinder min -22.05 -9.105 2.19  max -22 -9.055 2.5  texture metal  sides 8
+cylinder min -22.05 -9.27 1.41  max -22 -8.89 1.79  texture metal along x  sides 16
+cylinder min -22.09 -9.235 1.445  max -22.05 -8.925 1.755  texture metal along x  sides 16
+sphere min -22.295 -9.205 1.475  max -22.045 -8.955 1.725  texture plate sides 10
 entity signal_bulb  name signal-7-go
-sphere min -21.32 -7.97 1.46  max -21.04 -7.685 1.74  texture concrete sides 12 entity signal-7-go
-arch min -21.375 -8 1.405  max -20.985 -7.7 1.795  texture metal  along y  from 10 to 170  thickness 0.02  sides 8
-light at -21.18 -7.25 1.6  color 20 255 60  brightness 60  radius 1.3  toward -21.18 -8 1.6  cone 27
-cylinder min -21.37 -8 1.83  max -20.99 -7.95 2.21  texture metal along y  sides 16
-cylinder min -21.335 -7.95 1.865  max -21.025 -7.91 2.175  texture metal along y  sides 16
-sphere min -21.305 -7.955 1.895  max -21.055 -7.705 2.145  texture plate sides 10
+sphere min -22.315 -9.22 1.46  max -22.03 -8.94 1.74  texture concrete sides 12 entity signal-7-go
+arch min -22.3 -9.275 1.405  max -22 -8.885 1.795  texture metal  along x  from 10 to 170  thickness 0.02  sides 8
+light at -22.75 -9.08 1.6  color 20 255 60  brightness 60  radius 1.3  toward -22 -9.08 1.6  cone 27
+cylinder min -22.05 -9.27 1.83  max -22 -8.89 2.21  texture metal along x  sides 16
+cylinder min -22.09 -9.235 1.865  max -22.05 -8.925 2.175  texture metal along x  sides 16
+sphere min -22.295 -9.205 1.895  max -22.045 -8.955 2.145  texture plate sides 10
 entity signal_bulb  name signal-7-stop  lit true
-sphere min -21.32 -7.97 1.88  max -21.04 -7.685 2.16  texture concrete sides 12 entity signal-7-stop
-arch min -21.375 -8 1.825  max -20.985 -7.7 2.215  texture metal  along y  from 10 to 170  thickness 0.02  sides 8
-light at -21.18 -7.25 2.02  color 255 20 10  brightness 60  radius 1.3  toward -21.18 -8 2.02  cone 27
-cylinder min -21.205 -5.45 1.77  max -21.155 -5.4 1.87  texture metal  sides 8
-cylinder min -21.205 -5.45 2.19  max -21.155 -5.4 2.5  texture metal  sides 8
-cylinder min -21.37 -5.45 1.41  max -20.99 -5.4 1.79  texture metal along y  sides 16
-cylinder min -21.335 -5.49 1.445  max -21.025 -5.45 1.755  texture metal along y  sides 16
-sphere min -21.305 -5.695 1.475  max -21.055 -5.445 1.725  texture plate sides 10
+sphere min -22.315 -9.22 1.88  max -22.03 -8.94 2.16  texture concrete sides 12 entity signal-7-stop
+arch min -22.3 -9.275 1.825  max -22 -8.885 2.215  texture metal  along x  from 10 to 170  thickness 0.02  sides 8
+light at -22.75 -9.08 2.02  color 255 20 10  brightness 60  radius 1.3  toward -22 -9.08 2.02  cone 27
+cylinder min -21.405 -5 1.97  max -21.355 -4.95 2.07  texture metal  sides 8
+cylinder min -21.405 -5 2.39  max -21.355 -4.95 2.7  texture metal  sides 8
+cylinder min -21.57 -5 1.61  max -21.19 -4.95 1.99  texture metal along y  sides 16
+cylinder min -21.535 -4.95 1.645  max -21.225 -4.91 1.955  texture metal along y  sides 16
+sphere min -21.505 -4.955 1.675  max -21.255 -4.705 1.925  texture plate sides 10
 entity signal_bulb  name signal-8-go
-sphere min -21.32 -5.715 1.46  max -21.04 -5.43 1.74  texture concrete sides 12 entity signal-8-go
-arch min -21.375 -5.7 1.405  max -20.985 -5.4 1.795  texture metal  along y  from 10 to 170  thickness 0.02  sides 8
-light at -21.18 -6.15 1.6  color 20 255 60  brightness 60  radius 1.3  toward -21.18 -5.4 1.6  cone 27
-cylinder min -21.37 -5.45 1.83  max -20.99 -5.4 2.21  texture metal along y  sides 16
-cylinder min -21.335 -5.49 1.865  max -21.025 -5.45 2.175  texture metal along y  sides 16
-sphere min -21.305 -5.695 1.895  max -21.055 -5.445 2.145  texture plate sides 10
+sphere min -21.52 -4.97 1.66  max -21.24 -4.685 1.94  texture concrete sides 12 entity signal-8-go
+arch min -21.575 -5 1.605  max -21.185 -4.7 1.995  texture metal  along y  from 10 to 170  thickness 0.02  sides 8
+light at -21.38 -4.25 1.8  color 20 255 60  brightness 60  radius 1.3  toward -21.38 -5 1.8  cone 27
+cylinder min -21.57 -5 2.03  max -21.19 -4.95 2.41  texture metal along y  sides 16
+cylinder min -21.535 -4.95 2.065  max -21.225 -4.91 2.375  texture metal along y  sides 16
+sphere min -21.505 -4.955 2.095  max -21.255 -4.705 2.345  texture plate sides 10
 entity signal_bulb  name signal-8-stop  lit true
-sphere min -21.32 -5.715 1.88  max -21.04 -5.43 2.16  texture concrete sides 12 entity signal-8-stop
-arch min -21.375 -5.7 1.825  max -20.985 -5.4 2.215  texture metal  along y  from 10 to 170  thickness 0.02  sides 8
-light at -21.18 -6.15 2.02  color 255 20 10  brightness 60  radius 1.3  toward -21.18 -5.4 2.02  cone 27
+sphere min -21.52 -4.97 2.08  max -21.24 -4.685 2.36  texture concrete sides 12 entity signal-8-stop
+arch min -21.575 -5 2.025  max -21.185 -4.7 2.415  texture metal  along y  from 10 to 170  thickness 0.02  sides 8
+light at -21.38 -4.25 2.22  color 255 20 10  brightness 60  radius 1.3  toward -21.38 -5 2.22  cone 27
 cylinder min -24.85 -8.705 2.27  max -24.8 -8.655 2.37  texture metal  sides 8
 cylinder min -24.85 -8.705 2.69  max -24.8 -8.655 3  texture metal  sides 8
 cylinder min -24.85 -8.87 1.91  max -24.8 -8.49 2.29  texture metal along x  sides 16
@@ -755,17 +748,17 @@ box min -4 -8 3.8  max 4 -5 4  texture deck
 box min -4 -5.02 3.72  max 4 -4.98 3.8  texture stripes tile 1
 box min -4.1 -8 7  max 4.1 -4.9 7.2  texture plate
 box min -4 -8 4  max -3.96 -5 4.9  texture concrete
-entity breakable  name pane-1  touch true
+entity fragile  name pane-1  knock click
 box min -4 -8 4.9  max -3.96 -5 7  texture glass tile 2 entity pane-1
 box min 3.96 -8 4  max 4 -5 4.9  texture concrete
-entity breakable  name pane-2  touch true
+entity fragile  name pane-2  knock click
 box min 3.96 -8 4.9  max 4 -5 7  texture glass tile 2 entity pane-2
 box min -2.8 -5.04 4  max 4 -5 4.9  texture concrete
-entity breakable  name pane-3  touch true
+entity fragile  name pane-3  knock click
 box min -2.8 -5.04 4.9  max -0.6 -5 7  texture glass tile 2 entity pane-3
-entity breakable  name pane-4  touch true
+entity fragile  name pane-4  knock click
 box min -0.5 -5.04 4.9  max 1.7 -5 7  texture glass tile 2 entity pane-4
-entity breakable  name pane-5  touch true
+entity fragile  name pane-5  knock click
 box min 1.8 -5.04 4.9  max 3.9 -5 7  texture glass tile 2 entity pane-5
 box min -3.96 -5.04 6.4  max -2.8 -5 7  texture plate
 box min -0.6 -5.1 4  max -0.5 -5.01 7  texture metal
@@ -955,9 +948,9 @@ box min -14.8 14 2.2  max -14 15.5 8  texture concrete
 box min -14.8 15.5 0  max -14 15.8 8  texture concrete
 box min -14.8 15.8 2.2  max -14 17 8  texture concrete
 box min -14.8 17 0  max -14 24.4 8  texture concrete
-entity breakable  name pane-6  touch true
+entity fragile  name pane-6  knock click
 box min -14.78 11.4 1  max -14.02 12.9 2.2  texture glass tile 2 entity pane-6
-entity breakable  name pane-7  touch true
+entity fragile  name pane-7  knock click
 box min -14.78 14 1  max -14.02 15.5 2.2  texture glass tile 2 entity pane-7
 entity door  name office-1  move "0 -1.12 0"  speed 2.5  wait 3  touch true  use true
 box min -14.46 9.8 0  max -14.34 11 2.2  texture door fit entity office-1
@@ -970,7 +963,7 @@ box min -20 13.2 0  max -14.8 13.6 1  texture concrete
 box min -20 13.2 2.2  max -14.8 13.6 3  texture concrete
 box min -20 13.2 1  max -19 13.6 2.2  texture concrete
 box min -16.2 13.2 1  max -14.8 13.6 2.2  texture concrete
-entity breakable  name pane-8  touch true
+entity fragile  name pane-8  knock click
 box min -19 13.22 1  max -16.2 13.58 2.2  texture glass tile 2 entity pane-8
 box min -18 11.1 2.94  max -16.8 11.5 3  texture lamp
 light at -17.4 11.3 2.5  color 255 226 184  brightness 2.2  radius 8
@@ -1026,9 +1019,9 @@ box min 4.4 24 4  max 5.8 24.4 8  texture concrete
 box min 5.8 24 4  max 8.8 24.4 5.2  texture concrete
 box min 5.8 24 6.4  max 8.8 24.4 8  texture concrete
 box min 8.8 24 4  max 14.5 24.4 8  texture concrete
-entity breakable  name pane-9  touch true
+entity fragile  name pane-9  knock click
 box min -9.2 24.02 5.2  max -6.2 24.38 6.4  texture glass tile 2 entity pane-9
-entity breakable  name pane-10  touch true
+entity fragile  name pane-10  knock click
 box min 5.8 24.02 5.2  max 8.8 24.38 6.4  texture glass tile 2 entity pane-10
 entity door    name garage-1  move "0 0 2.4"  speed 1.5  wait -1
 entity button  name garage-1-out  target garage-1  touch false  use true
@@ -1171,15 +1164,15 @@ entity button  name elevator-below  target elevator  use true
 entity button  name elevator-above  target elevator  use true
 entity button  name elevator-inside  target elevator  touch false  use true
 box min 11.66 22.06 0  max 13.54 23.94 0.1  texture deck fit entity elevator
-entity breakable  name pane-11  touch true
+entity fragile  name pane-11  knock click
 box min 13.6 22 0  max 13.64 24 3.7  texture glass tile 2 entity pane-11
-entity breakable  name pane-12  touch true
+entity fragile  name pane-12  knock click
 box min 13.6 22 3.7  max 13.64 24 7.4  texture glass tile 2 entity pane-12
-entity breakable  name pane-13  touch true
+entity fragile  name pane-13  knock click
 box min 11.6 22.1 0  max 11.64 24 3.8  texture glass tile 2 entity pane-13
-entity breakable  name pane-14  touch true
+entity fragile  name pane-14  knock click
 box min 11.7 22 2.4  max 13.6 22.04 4.9  texture glass tile 2 entity pane-14
-entity breakable  name pane-15  touch true
+entity fragile  name pane-15  knock click
 box min 11.7 22 4.9  max 13.6 22.04 7.4  texture glass tile 2 entity pane-15
 box min 11.6 21.96 0  max 11.7 22.1 7.4  texture metal
 box min 13.56 21.96 0  max 13.7 22 7.4  texture metal
@@ -1207,7 +1200,7 @@ box min -0.2 24.4 4  max 0.2 29.6 5  texture concrete
 box min -0.2 24.4 6.2  max 0.2 29.6 7  texture concrete
 box min -0.2 24.4 5  max 0.2 25.6 6.2  texture concrete
 box min -0.2 28.4 5  max 0.2 29.6 6.2  texture concrete
-entity breakable  name pane-16  touch true
+entity fragile  name pane-16  knock click
 box min -0.18 25.6 5  max 0.18 28.4 6.2  texture glass tile 2 entity pane-16
 box min -5.5 26.8 6.94  max -4.3 27.2 7  texture lamp
 light at -4.9 27 6.5  color 255 226 184  brightness 2.4  radius 9
@@ -1415,3 +1408,145 @@ entity pushable  name load-69  carry true
 box min 29.3 -13.3 0.42  max 29.9 -12.7 1.02  texture crate fit entity load-69
 entity pushable  name load-70  carry true
 box min 24.1 -11.7 0.42  max 24.7 -11.1 1.02  texture crate fit entity load-70
+
+# ---- Outdoor lamps, for the night ----
+
+# Floodlights on the walls and the crane, and small lamps above doors.
+box min -14 4.56 5.2  max -13.7 4.64 5.28  texture metal
+box min -13.7 4.3 5.16  max -13.45 4.9 5.32  texture metal
+box min -13.67 4.34 5.13  max -13.48 4.86 5.16  texture lamp fit
+light at -13.57 4.6 5.03  color 255 186 110  brightness 11  radius 14  toward -9.5 3 0  cone 84
+box min 13.7 -3.24 5.2  max 14 -3.16 5.28  texture metal
+box min 13.45 -3.5 5.16  max 13.7 -2.9 5.32  texture metal
+box min 13.48 -3.46 5.13  max 13.67 -2.94 5.16  texture lamp fit
+light at 13.57 -3.2 5.03  color 255 186 110  brightness 11  radius 14  toward 8.5 -1.5 0  cone 84
+box min -9.54 -8 5.4  max -9.46 -7.7 5.48  texture metal
+box min -9.8 -7.7 5.36  max -9.2 -7.45 5.52  texture metal
+box min -9.76 -7.67 5.33  max -9.24 -7.48 5.36  texture lamp fit
+light at -9.5 -7.57 5.23  color 255 186 110  brightness 11  radius 14  toward -9.5 -3.5 0  cone 84
+box min 8.46 -8 5.4  max 8.54 -7.7 5.48  texture metal
+box min 8.2 -7.7 5.36  max 8.8 -7.45 5.52  texture metal
+box min 8.24 -7.67 5.33  max 8.76 -7.48 5.36  texture lamp fit
+light at 8.5 -7.57 5.23  color 255 186 110  brightness 11  radius 14  toward 8 -3.5 0  cone 84
+box min -14 13.41 5.2  max -13.7 13.49 5.28  texture metal
+box min -13.7 13.15 5.16  max -13.45 13.75 5.32  texture metal
+box min -13.67 13.19 5.13  max -13.48 13.71 5.16  texture lamp fit
+light at -13.57 13.45 5.03  color 255 186 110  brightness 11  radius 14  toward -9 14 0  cone 84
+box min 13.7 20.76 5.6  max 14 20.84 5.68  texture metal
+box min 13.45 20.5 5.56  max 13.7 21.1 5.72  texture metal
+box min 13.48 20.54 5.53  max 13.67 21.06 5.56  texture lamp fit
+light at 13.57 20.8 5.43  color 255 186 110  brightness 11  radius 14  toward 8 19 0  cone 84
+box min 13.7 11.56 5.8  max 14 11.64 5.88  texture metal
+box min 13.45 11.3 5.76  max 13.7 11.9 5.92  texture metal
+box min 13.48 11.34 5.73  max 13.67 11.86 5.76  texture lamp fit
+light at 13.57 11.6 5.63  color 190 215 255  brightness 11  radius 14  toward 9.5 11 0  cone 84
+box min -5.04 16.8 7.2  max -4.96 17.1 7.28  texture metal
+box min -5.3 16.55 7.16  max -4.7 16.8 7.32  texture metal
+box min -5.26 16.58 7.13  max -4.74 16.77 7.16  texture lamp fit
+light at -5 16.67 7.03  color 255 186 110  brightness 11  radius 14  toward -5 13 0  cone 84
+box min 2.96 16.8 7.2  max 3.04 17.1 7.28  texture metal
+box min 2.7 16.55 7.16  max 3.3 16.8 7.32  texture metal
+box min 2.74 16.58 7.13  max 3.26 16.77 7.16  texture lamp fit
+light at 3 16.67 7.03  color 255 186 110  brightness 11  radius 14  toward 3 12.5 0  cone 84
+box min -7.04 17.7 7.2  max -6.96 18 7.28  texture metal
+box min -7.3 18 7.16  max -6.7 18.25 7.32  texture metal
+box min -7.26 18.03 7.13  max -6.74 18.22 7.16  texture lamp fit
+light at -7 18.13 7.03  color 255 186 110  brightness 11  radius 14  toward -7 21 0  cone 84
+box min 4.56 17.7 7.2  max 4.64 18 7.28  texture metal
+box min 4.3 18 7.16  max 4.9 18.25 7.32  texture metal
+box min 4.34 18.03 7.13  max 4.86 18.22 7.16  texture lamp fit
+light at 4.6 18.13 7.03  color 255 186 110  brightness 11  radius 14  toward 4.6 21 0  cone 84
+box min -14 10.36 2.75  max -13.7 10.44 2.83  texture metal
+box min -13.7 10.1 2.71  max -13.45 10.7 2.87  texture metal
+box min -13.67 10.14 2.68  max -13.48 10.66 2.71  texture lamp fit
+light at -13.57 10.4 2.58  color 255 186 110  brightness 5  radius 6  toward -13 10.4 0  cone 130
+box min -14 16.36 2.75  max -13.7 16.44 2.83  texture metal
+box min -13.7 16.1 2.71  max -13.45 16.7 2.87  texture metal
+box min -13.67 16.14 2.68  max -13.48 16.66 2.71  texture lamp fit
+light at -13.57 16.4 2.58  color 255 186 110  brightness 5  radius 6  toward -13 16.4 0  cone 130
+box min -4.64 23.7 6.75  max -4.56 24 6.83  texture metal
+box min -4.9 23.45 6.71  max -4.3 23.7 6.87  texture metal
+box min -4.86 23.48 6.68  max -4.34 23.67 6.71  texture lamp fit
+light at -4.6 23.57 6.58  color 255 186 110  brightness 5  radius 6  toward -4.6 22.8 0  cone 130
+box min 3.76 23.7 6.75  max 3.84 24 6.83  texture metal
+box min 3.5 23.45 6.71  max 4.1 23.7 6.87  texture metal
+box min 3.54 23.48 6.68  max 4.06 23.67 6.71  texture lamp fit
+light at 3.8 23.57 6.58  color 255 186 110  brightness 5  radius 6  toward 3.8 22.8 0  cone 130
+
+# ---- Vaults of the tunnels that people walk through ----
+
+# Where two of them meet there is a lintel, 2.4 metres high like the doorways.
+arch min -21.8 -12.65 1.45  max -4.2 -9.75 3.35  texture bricks  along x  from 0 to 180  thickness 0.25  sides 10 tile 1.2
+arch min -24.25 -12.6 1.45  max -21.75 -8.2 3.35  texture bricks  along y  from 0 to 180  thickness 0.25  sides 10 tile 1.2
+arch min 4.2 -15.25 1.45  max 17.2 -12.35 3.35  texture bricks  along x  from 0 to 180  thickness 0.25  sides 10 tile 1.2
+arch min 17.15 -15.2 1.45  max 19.65 -8.2 3.35  texture bricks  along y  from 0 to 180  thickness 0.25  sides 10 tile 1.2
+box min -22 -12.4 2.4  max -21.6 -10 3.4  texture bricks tile 1.2
+box min -24.4 -12.8 2.4  max -21.6 -12.4 3.4  texture bricks tile 1.2
+box min -24.4 -8.4 2.4  max -21.6 -8 3.4  texture bricks tile 1.2
+box min -24.4 -11.4 2.4  max -24 -10 3.4  texture bricks tile 1.2
+box min 17 -15 2.4  max 17.4 -12.6 3.4  texture bricks tile 1.2
+box min 17 -15.4 2.4  max 19.8 -15 3.4  texture bricks tile 1.2
+box min 17 -8.4 2.4  max 19.8 -8 3.4  texture bricks tile 1.2
+box min 19.4 -11.4 2.4  max 19.8 -10 3.4  texture bricks tile 1.2
+box min -16.4 -11.4 3  max -15.6 -11 3.06  texture lamp
+box min -8.4 -11.4 3  max -7.6 -11 3.06  texture lamp
+box min 9.6 -14 3  max 10.4 -13.6 3.06  texture lamp
+box min -23.2 -10.6 3  max -22.8 -9.8 3.06  texture lamp
+box min 18.2 -11 3  max 18.6 -10.2 3.06  texture lamp
+
+# ---- More lamps for the night ----
+
+# Below the lookout, for whoever crosses the rails.
+box min -0.6 -6.95 3.74  max 0.6 -6.55 3.8  texture lamp
+light at 0 -6.75 3.3  color 255 226 184  brightness 1.6  radius 7
+# In the channel, under water.
+box min -9.95 -8 -3.1  max -9.25 -7.94 -2.9  texture lamp fit
+light at -9.6 -7.6 -3  color 110 230 210  brightness 3  radius 7
+box min -6.95 -8 -3.1  max -6.25 -7.94 -2.9  texture lamp fit
+light at -6.6 -7.6 -3  color 110 230 210  brightness 3  radius 7
+box min 6.85 -8 -3.1  max 7.55 -7.94 -2.9  texture lamp fit
+light at 7.2 -7.6 -3  color 110 230 210  brightness 3  radius 7
+box min 9.85 -8 -3.1  max 10.55 -7.94 -2.9  texture lamp fit
+light at 10.2 -7.6 -3  color 110 230 210  brightness 3  radius 7
+# Red ones on the highest points.
+cylinder min -12.32 17.28 7.5  max -12.08 17.52 7.6  texture metal sides 10
+sphere min -12.33 17.27 7.58  max -12.07 17.53 7.84  texture concrete  sides 10
+light at -12.2 17.4 8.25  color 255 25 12  brightness 12  radius 4
+cylinder min 7.48 17.28 7.5  max 7.72 17.52 7.6  texture metal sides 10
+sphere min 7.47 17.27 7.58  max 7.73 17.53 7.84  texture concrete  sides 10
+light at 7.6 17.4 8.25  color 255 25 12  brightness 12  radius 4
+cylinder min 11.68 16.48 5.5  max 11.92 16.72 5.6  texture metal sides 10
+sphere min 11.67 16.47 5.58  max 11.93 16.73 5.84  texture concrete  sides 10
+light at 11.8 16.6 6.25  color 255 25 12  brightness 12  radius 4
+cylinder min 8.48 18.88 3.9  max 8.72 19.12 4  texture metal sides 10
+sphere min 8.47 18.87 3.98  max 8.73 19.13 4.24  texture concrete  sides 10
+light at 8.6 19 4.65  color 255 25 12  brightness 12  radius 4
+
+# ---- Tool store: below the walkway ----
+
+box min -7.2 7.2 0  max -7.14 7.9 2.2  texture plate
+box min -4.86 7.2 0  max -4.8 7.9 2.2  texture plate
+box min -7.14 7.2 0.12  max -4.86 7.9 0.18  texture planks tile 1
+box min -7.14 7.2 1.1  max -4.86 7.9 1.16  texture planks tile 1
+box min -7.14 7.2 2.1  max -4.86 7.9 2.16  texture planks tile 1
+entity pushable  name load-71  carry true
+box min -7 7.25 0.18  max -6.4 7.85 0.78  texture crate fit entity load-71
+entity pushable  name load-72  carry true
+box min -6.1 7.25 0.18  max -5.5 7.85 0.78  texture crate fit entity load-72
+entity pushable  name load-73  carry true
+box min -6.7 7.25 1.16  max -6.1 7.85 1.76  texture crate fit entity load-73
+entity pushable  name load-74  carry true
+box min -5.65 7.3 1.16  max -5.15 7.8 1.66  texture crate fit entity load-74
+box min -3.6 6.6 0.72  max -1.8 7.4 0.8  texture planks tile 1
+box min -3.5 6.7 0  max -3.4 7.3 0.72  texture plate
+box min -2 6.7 0  max -1.9 7.3 0.72  texture plate
+box min -3.5 6.1 0.36  max -1.9 6.42 0.44  texture planks tile 1
+box min -3.3 6.16 0  max -3.2 6.36 0.36  texture plate
+box min -2.2 6.16 0  max -2.1 6.36 0.36  texture plate
+box min -3.5 7.55 0.36  max -1.9 7.87 0.44  texture planks tile 1
+box min -3.3 7.61 0  max -3.2 7.81 0.36  texture plate
+box min -2.2 7.61 0  max -2.1 7.81 0.36  texture plate
+entity pushable  name load-75  carry true
+box min -1.25 7.05 0  max -0.55 7.75 0.7  texture crate fit entity load-75
+entity pushable  name load-76  carry true
+box min -1.25 7.15 0.7  max -0.75 7.65 1.2  texture crate fit entity load-76
