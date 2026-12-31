@@ -13,7 +13,7 @@ use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::{Key as Logical, KeyCode, ModifiersState, PhysicalKey};
+use winit::keyboard::{Key as Logical, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::window::{CursorGrabMode, Fullscreen, WindowId};
 
@@ -241,11 +241,17 @@ impl ApplicationHandler for Runner<'_> {
                     }
                     return;
                 }
-                if let Some(key) = key(code) {
+                let is_new = pressed && !self.held_before_focus.contains(&code);
+                // Alone, Alt opens menus. AltGr is for typing.
+                let is_meant = |key: &Key| {
+                    *key != Key::Alt
+                        || event.logical_key != Logical::Named(NamedKey::AltGraph)
+                            && (is_new || !pressed)
+                };
+                if let Some(key) = key(code).filter(is_meant) {
                     self.send(event_loop, Event::Key { key, pressed });
                 }
                 let letter = shortcut(self.modifiers, code, &event.key_without_modifiers());
-                let is_new = pressed && !self.held_before_focus.contains(&code);
                 let Some(letter) = letter.filter(|_| is_new) else {
                     return;
                 };

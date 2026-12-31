@@ -199,13 +199,28 @@ impl<'a> ShapeLine<'a> {
 
     /// What `min` and `max` say.
     pub fn corners(&self) -> Option<(DVec3, DVec3)> {
-        // The last one counts.
-        let last = |name| {
-            let mut points = self.points.iter().rev();
-            let point = points.find(|(other, ..)| *other == name);
-            point.map(|(_, _, point)| *point)
-        };
-        last(Name::Min).zip(last(Name::Max))
+        self.point(Name::Min).zip(self.point(Name::Max))
+    }
+
+    /// The last one counts.
+    fn point(&self, name: Name) -> Option<DVec3> {
+        let mut points = self.points.iter().rev();
+        let (_, _, point) = points.find(|(other, ..)| *other == name)?;
+        Some(*point)
+    }
+
+    /// Where a spotlight is, and the place that it points to.
+    pub fn spot(&self) -> Option<(Vec3, Vec3)> {
+        let (at, toward) = self.point(Name::At).zip(self.point(Name::Toward))?;
+        Some((at.as_vec3(), toward.as_vec3()))
+    }
+
+    /// Lets a spotlight point at another place.
+    pub fn pointed_at(&self, place: Vec3) -> String {
+        self.replaced(self.with_points(|name, point| match name {
+            Name::Toward => tidy(place),
+            _ => point,
+        }))
     }
 
     /// Every point of a `hull`.

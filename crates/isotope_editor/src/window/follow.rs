@@ -8,6 +8,7 @@
 use super::links::Known;
 use super::look::Bounds;
 use crate::maps::{Loaded, Quality, flickers, load};
+use assets::Assets;
 use commands::Error;
 use game_client::loading::Contents;
 use map_api::{Brush, Map};
@@ -59,6 +60,8 @@ pub struct Work {
     news: Receiver<News>,
     /// Of the light that is being calculated.
     percent: Arc<AtomicU32>,
+    /// It shows a change that is not in the file yet, and only once.
+    pub is_draft: bool,
 }
 
 impl Work {
@@ -70,6 +73,48 @@ impl Work {
         new: HashSet<usize>,
         last_light: LastLight,
     ) -> Result<Self, Error> {
+        Self::spawn(false, move |news, on_progress| {
+            prepare(
+                workspace,
+                project,
+                map,
+                &new,
+                &last_light,
+                news,
+                on_progress,
+            )
+        })
+    }
+
+    /// Shows the light that a map would have with this `text`, as soon as possible.
+    pub fn draft(
+        workspace: PathBuf,
+        project: String,
+        map: String,
+        text: String,
+        last_light: LastLight,
+    ) -> Result<Self, Error> {
+        Self::spawn(true, move |news, on_progress| {
+            let context = crate::context(workspace);
+            let loaded = load(&context, Some(project), Some(map));
+            let assets = loaded.map_err(|error| error.to_string())?.assets;
+            let map = map_text::parse(text.as_bytes()).map_err(|error| error.to_string())?;
+            let contents = match relit(&map, &assets, &last_light, on_progress) {
+                Some(contents) => contents,
+                None => {
+                    let settings = Settings::in_background(map_build::Quality::Draft);
+                    Contents::load(&map, &assets, settings, on_progress)?
+                }
+            };
+            let _ = news.send(News::Contents(Box::new(contents), Quality::Preview));
+            Ok(())
+        })
+    }
+
+    fn spawn(
+        is_draft: bool,
+        prepare: impl FnOnce(&Sender<News>, &dyn Fn(f32) -> bool) -> Result<(), String> + Send + 'static,
+    ) -> Result<Self, Error> {
         let (sender, news) = channel();
         let percent = Arc::new(AtomicU32::new(0));
         let shown = Arc::downgrade(&percent);
@@ -79,22 +124,17 @@ impl Work {
             shown.map(show).is_some()
         };
         let work = move || {
-            let done = prepare(
-                workspace,
-                project,
-                map,
-                &new,
-                &last_light,
-                &sender,
-                on_progress,
-            );
-            if let Err(error) = done {
+            if let Err(error) = prepare(&sender, &on_progress) {
                 let _ = sender.send(News::Failed(error));
             }
         };
         let thread = std::thread::Builder::new().name("loading".into());
         thread.spawn(work).map_err(Error::failed)?;
-        Ok(Self { news, percent })
+        Ok(Self {
+            news,
+            percent,
+            is_draft,
+        })
     }
 
     pub fn percent(&self) -> u32 {
@@ -120,7 +160,7 @@ fn prepare(
     new: &HashSet<usize>,
     last_light: &LastLight,
     news: &Sender<News>,
-    on_progress: impl Fn(f32) -> bool,
+    on_progress: &dyn Fn(f32) -> bool,
 ) -> Result<(), String> {
     let context = crate::context(workspace);
     let load = || load(&context, Some(project.clone()), Some(map.clone()));
@@ -149,13 +189,7 @@ fn prepare(
         known: Known::new(entity_types, &map),
         map: map.clone(),
     });
-    let last_light = || last_light.lock().unwrap_or_else(PoisonError::into_inner);
-    let before = last_light().clone();
-    let moved = before.and_then(|before| {
-        let Settings { threads, .. } = Settings::in_background(Default::default());
-        Contents::relight(&map, &assets, &before, threads, &on_progress).ok()
-    });
-    let left = match moved {
+    let left = match relit(&map, &assets, last_light, on_progress) {
         Some(contents) => {
             let _ = news.send(News::Contents(Box::new(contents), Quality::Preview));
             &[Quality::Full][..]
@@ -170,14 +204,28 @@ fn prepare(
             // the processor draws it.
             settings.threads = settings.threads.div_ceil(2);
         }
-        let contents = Contents::load(&map, &assets, settings, &on_progress)?;
-        *last_light() = Some(Arc::new(contents.lit(&map, light)));
+        let contents = Contents::load(&map, &assets, settings, on_progress)?;
+        let lit = Arc::new(contents.lit(&map, light));
+        *last_light.lock().unwrap_or_else(PoisonError::into_inner) = Some(lit);
         if let Quality::Full = quality {
             let _ = news.send(News::Warnings(warnings(&file, &map, &contents)));
         }
         let _ = news.send(News::Contents(Box::new(contents), quality));
     }
     Ok(())
+}
+
+/// The last light with other lamps. None if more than those has changed.
+fn relit(
+    map: &Map,
+    assets: &Assets,
+    last_light: &LastLight,
+    on_progress: &dyn Fn(f32) -> bool,
+) -> Option<Contents> {
+    let before = last_light.lock().unwrap_or_else(PoisonError::into_inner);
+    let before = before.clone()?;
+    let Settings { threads, .. } = Settings::in_background(Default::default());
+    Contents::relight(map, assets, &before, threads, on_progress).ok()
 }
 
 fn warnings(file: &str, map: &Map, contents: &Contents) -> Vec<Warning> {

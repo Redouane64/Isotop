@@ -289,7 +289,9 @@ pub fn instructions(project: &str) -> String {
          name the file and line, and how to fix it. To change a map, use read-map, then \
          edit-map with the revision, then compile-map and screenshot. undo-map takes changes \
          back. show-guide, list-entity-types and list-materials say what a map can have. No \
-         other command replaces a file."
+         other command replaces a file. When the person says here, this, that wall or what I'm \
+         looking at, call show-view first: it shows what they see in the window of the editor, \
+         with the lines of the map there."
     )
 }
 

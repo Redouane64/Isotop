@@ -18,6 +18,12 @@ pub struct WindowLayout {
     /// Whether the map is also shown from three more sides.
     #[serde(default)]
     pub has_2d_views: bool,
+    /// Whether the 3D view is without all marks of what players never see.
+    #[serde(default)]
+    pub hides_marks: bool,
+    /// The kinds of marks that are hidden even if the others are not.
+    #[serde(default)]
+    pub hidden_marks: Vec<String>,
     /// Has the map once, and no panel twice.
     #[serde(deserialize_with = "window")]
     pub window: WindowPart,

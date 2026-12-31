@@ -7,7 +7,7 @@ use crate::command_line::wrong;
 use crate::maps::{Loaded, Quality, load, rounded};
 use crate::play::{Game, Move, Place, check_actions};
 use camera_api::{Cameras, Placement, Player};
-use commands::{Context, Error, Picture, Pictures};
+use commands::{Context, Error, Pictures};
 use content::Found;
 use controls::Does;
 use game_client::crosshair;
@@ -304,13 +304,12 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
         also.push(taken);
     }
     context.get::<Workspace>()?.write_new(&files)?;
-    if let Ok(shown) = context.get_mut::<Pictures>() {
+    if let Ok(shown) = context.get::<Pictures>() {
         // The result starts with the last one.
         files.rotate_right(1);
-        shown.0.extend(files.into_iter().map(|file| Picture {
-            name: file.path,
-            png: file.bytes,
-        }));
+        for file in files {
+            shown.add(file.path, file.bytes);
+        }
     }
     let last = also.pop();
     Ok(Saved {

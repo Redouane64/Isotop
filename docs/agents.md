@@ -22,7 +22,7 @@ Other agents have a settings file, usually with a part like this:
       }
     }
 
-You can also tick **Let agents connect** in [the window of the editor](editor.md). The terminal where you started it then shows the same text, and the window shows every change that an agent makes.
+You can also tick **Agents**, **Let agents connect** in [the window of the editor](editor.md). The terminal where you started it then shows the same text, and the window shows every change that an agent makes.
 
 Press Ctrl+C to turn it off, or untick the box. The next time, the address and the secret are new, so connect the agent again. In Claude Code, run `claude mcp remove isotope` first.
 
@@ -33,6 +33,7 @@ With `--json`, the program prints the address and secret as one line of JSON ins
 - Every command is a tool with the same name, inputs and results. `--mcp` can't be one, so an agent can't turn it on or open another project this way.
 - It can build and change maps: `show-guide`, `list-entity-types`, `list-materials` and `list-assets` say what a map can have, `read-map` and `edit-map` [change it](commands.md#change-a-map), and `undo-map` takes that back, also if you call it yourself.
 - Screenshots come back as images, each after the name of its file and in the order of the result. They are also saved in the project.
+- It can see [what you see](#show-an-agent-what-you-mean) in the window of the editor.
 - Errors name the file, the line and the fix, as on the command line.
 - Commands run one at a time.
 
@@ -41,6 +42,19 @@ Commands reach only the open project. Everything else is refused, also through `
 A command that can't be undone runs only if you [allow it](#allow-or-refuse-a-command). `remove-package` needs it if something still uses the package, and commands of modules can need it too.
 
 These limits hold for this connection. Many agents can also run programs and change files by themselves; what they may do there is up to the agent's own settings.
+
+## Show an agent what you mean
+
+If you connected the agent in [the window of the editor](editor.md), fly to a place and say "make this wall higher" or "put a lamp here". With `show-view`, the agent gets a picture of the 3D view as it is on your screen, and the same facts as text:
+
+- the project, the map and its revision
+- where the camera is and where it looks, which `screenshot` takes as `position`, `facing` and `pitch`
+- what you selected, what is in the middle of the picture, and what is under the mouse pointer, each with its line in the map. What is met also has its point and its distance.
+- whether the picture shows the newest version of the map, and whether its light is final
+
+The surest way to say what you mean is to [select it](editor.md), or to have it in the middle: the pointer moves away when you go and write to the agent. With `with_2d_views`, the picture also has the 2D views, if they are on.
+
+The picture has what is drawn over the map, such as the selection. It never has panels, menus, questions, other windows or the rest of the screen. An agent sees nothing once **Let agents connect** is off, and nothing through `--mcp`, which has no window. If the window is minimised, or too small to show the map, the agent gets an error that says so.
 
 ## Allow or refuse a command
 
@@ -76,3 +90,5 @@ The crate `mcp` implements version 2026-07-28 of the [specification](https://mod
 It has no connection over standard input and output, where the agent starts the program itself. Then the agent would turn it on and not you, and it could not use what you have open. An agent that may start programs can use the [command line](commands.md) directly.
 
 To let agents see the pictures that a command makes, add them to `commands::Pictures` if that is in the context, in the order of the result.
+
+Agents of the window run on a thread of their own. `view.rs` in `crates/isotope_editor/src` has the command `show-view`, which sends the window a request and waits for a few seconds. The window answers in its next frame, with `window/seen.rs`.

@@ -1624,6 +1624,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "screenshot-model",
         "show-guide",
         "show-licenses",
+        "show-view",
         "undo-map",
     ];
     assert_eq!(names, checked);

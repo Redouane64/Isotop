@@ -196,11 +196,27 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ## Interface
 
-**`editor.png`**: the window of the editor with its tools, the properties of the crate that is selected in the list, and the 2D views, where that crate is orange.
+**`editor.png`**: the window of the editor with the tool **Box** and what it offers, and the 2D views.
 
 ![](editor.png)
 
-**`editor-assets.png`**: the panel **Assets** with a picture of every material, and the tool **Select** with a crate that can become an entity.
+**`editor-menu.png`**: the menu **View**.
+
+![](editor-menu.png)
+
+**`editor-marks.png`**: marks for what players never see: lights, player starts, two ladders, and a trigger that is selected.
+
+![](editor-marks.png)
+
+**`editor-light.png`**: a spotlight that is selected, its values, and where it shines. The square turns it.
+
+![](editor-light.png)
+
+**`editor-textures.png`**: choosing a texture for **Box**, with a larger preview of the one under the pointer.
+
+![](editor-textures.png)
+
+**`editor-assets.png`**: the panel **Assets**, and the tool **Select** with a crate.
 
 ![](editor-assets.png)
 

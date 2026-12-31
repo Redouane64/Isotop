@@ -180,6 +180,8 @@ fn run(input: &[u8]) -> bool {
     if let Some(WindowLayout {
         closed: _,
         has_2d_views: _,
+        hides_marks: _,
+        hidden_marks: _,
         window,
     }) = &layout
     {
