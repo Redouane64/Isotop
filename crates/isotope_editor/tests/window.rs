@@ -1690,6 +1690,59 @@ fn a_block_becomes_a_house_beside_a_wall() {
     assert_eq!(new(6), with(&[front, back]));
 }
 
+/// Agents get what people get: also the same names, comments and order of lines.
+#[test]
+fn change_things_makes_the_same_map_as_the_buttons_and_tools() {
+    let shapes = "entity door  name house\nbox min -3.5 1 0  max -0.5 3 3  texture bricks  \
+                  entity house  # home\nbox min 1 1 0  max 3 2.5 2.5  texture crate  # crate\n";
+    let text = format!("{FLOOR}{shapes}# the end\n");
+    let on_shape = |tool, x| {
+        let mut events = menu(3, "View", "2D views");
+        events.extend(left(10, on(tool)));
+        events.extend(left(15, above([x, 1.75], false)));
+        events
+    };
+    let click = |x, button| [on_shape("Select", x), left(25, on(button))].concat();
+    let across = drag(25, above([2.0, 0.5], false), above([2.0, 2.9], false));
+    let choose = [on_shape("Select", 2.0), make(25, "lift")].concat();
+    let cases = [
+        (
+            click(-2.0, "Hollow"),
+            json!({ "lines": [6], "hollow": 0.5 }),
+        ),
+        (
+            click(-2.0, "Copy"),
+            json!({ "lines": [6], "copy": { "by": [3, 0, 0] } }),
+        ),
+        (
+            click(2.0, "Copy"),
+            json!({ "lines": [7], "copy": { "by": [2, 0, 0] } }),
+        ),
+        (
+            [on_shape("Cut", 2.0), across].concat(),
+            json!({ "lines": [7], "cut": { "axis": "x", "through": [2, 0, 0] } }),
+        ),
+        (
+            choose,
+            json!({ "lines": [7], "make_entity": { "type": "lift" } }),
+        ),
+    ];
+    for (i, (events, step)) in cases.into_iter().enumerate() {
+        let name = format!("same-{i}");
+        let mut project = Project::with_map(&name, &text);
+        let by_hand = project.maps_at(&[45], events, &name).remove(0);
+        assert_ne!(by_hand, text, "{step}");
+        project.write_map(&text);
+        let map = json!({ "folder": "game", "map": "maps/test.map" });
+        let revision = project.run("read-map", map)["revision"].clone();
+        let input = json!({
+            "folder": "game", "map": "maps/test.map", "revision": revision, "steps": [step],
+        });
+        project.run("change-things", input);
+        assert_eq!(project.map(), by_hand, "{step}");
+    }
+}
+
 #[test]
 fn a_slanted_line_cuts_a_corner_off() {
     let line = "box min 1 1 0  max 3 2 1  texture crate  # box";
