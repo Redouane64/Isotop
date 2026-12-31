@@ -10,7 +10,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use crate::folder::Folder;
-use crate::run::{Ended, run};
+use crate::run::{Ended, Input, run};
 use crate::{Blender, Problem};
 
 /// The oldest that the script is tested with.
@@ -152,7 +152,13 @@ fn ask(program: &Path) -> Result<Version, String> {
     let mut command = Command::new(program);
     command.arg("--version");
     let limit = Duration::from_secs(60);
-    match run(command, &folder, limit, &AtomicBool::new(false)) {
+    match run(
+        command,
+        Input::Nothing,
+        &folder,
+        limit,
+        &AtomicBool::new(false),
+    ) {
         Err(error) => Err(error.to_string()),
         Ok((Ended::Itself, output)) => output
             .lines()

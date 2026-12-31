@@ -11,8 +11,10 @@ It writes `model.glb` and `report.json`. It must work in Blender 4.0 and later.
 
 import json
 import os
+import shutil
 import struct
 import sys
+import threading
 import traceback
 
 import bpy
@@ -31,9 +33,14 @@ TIMED = {"BUILD", "CLOTH", "DYNAMIC_PAINT", "EXPLODE", "MESH_CACHE", "MESH_SEQUE
          "SOFT_BODY", "WAVE"}
 # The same for nodes of Geometry Nodes.
 TIMED_NODES = {"GeometryNodeInputSceneTime", "GeometryNodeSimulationInput"}
-# Modifiers that only look where another object is, not at its shape.
-PLACE_ONLY = {"ARRAY", "BEVEL", "CAST", "DISPLACE", "MIRROR", "NORMAL_EDIT", "SCREW", "SIMPLE_DEFORM",
+# Modifiers that stay the same if only the shape of another object changes.
+PLACE_ONLY = {"ARRAY", "BEVEL", "CAST", "DATA_TRANSFER", "DISPLACE", "MIRROR", "NORMAL_EDIT", "SCREW", "SIMPLE_DEFORM",
               "UV_PROJECT", "UV_WARP", "WARP"}
+# As many as the engine takes: `MAX_SHAPES` in `assets::Skeleton`.
+MAX_KEYS = 512
+MAX_WARNINGS = 100
+
+OR_PACK = "or pack it into the Blender file (File > External Data > Pack Resources)"
 
 warnings = []
 
@@ -86,8 +93,9 @@ def full_path(item):
 
 
 def remove_outside(project):
-    """Forgets libraries and recorded shapes that are not in the project."""
-    paths = [(item, full_path(item)) for group in (bpy.data.libraries, bpy.data.cache_files) for item in group]
+    """Forgets libraries, recorded shapes and volumes that are not in the project."""
+    groups = {"Library": bpy.data.libraries, "CacheFile": bpy.data.cache_files, "Volume": bpy.data.volumes}
+    paths = [(item, full_path(item)) for group in groups.values() for item in group if item.filepath]
     # Some modifiers of Blender are in files of its own.
     own = bpy.utils.system_resource("DATAFILES")
     paths = [(item, path) for item, path in paths if not is_inside(path, own)]
@@ -99,10 +107,9 @@ def remove_outside(project):
     for name, group, path in [(i.name, i.bl_rna.identifier, path) for i, path in outside]:
         warn(f"“{file_name(path)}” is outside the project, so nothing from it is in the model: "
              "put it into the project, or append its contents instead of linking them")
-        group = bpy.data.libraries if group == "Library" else bpy.data.cache_files
-        item = group.get(name)
+        item = groups[group].get(name)
         if item:
-            group.remove(item)
+            groups[group].remove(item)
 
 
 def file_name(path):
@@ -117,6 +124,24 @@ def make_all_local():
     for obj in bpy.data.objects:
         if obj.override_library:
             obj.make_local(clear_liboverride=True)
+
+
+def remove_readers(project):
+    """Forgets modifiers and nodes that read files of their own, whose text or shape
+    would become part of the model."""
+    for obj in bpy.data.objects:
+        for modifier in [m for m in obj.modifiers if m.type == "MESH_CACHE"]:
+            path = bpy.path.abspath(modifier.filepath)
+            if modifier.filepath and not is_inside(path, project):
+                warn(f"“{file_name(path)}”, which moves “{obj.name}”, is outside the project, so it is left out: "
+                     "put it into the project")
+                obj.modifiers.remove(modifier)
+    for tree in bpy.data.node_groups:
+        # Other nodes can calculate the path.
+        for node in [n for n in tree.nodes if n.bl_idname.startswith("GeometryNodeImport")]:
+            warn(f"The node {node.bl_label} in “{tree.name}” is left out, because it could read any file of this "
+                 "computer: apply its modifier")
+            tree.nodes.remove(node)
 
 
 # ---- What is shown ----
@@ -294,7 +319,10 @@ def action_extras(action, owners):
     start, end = frames_of(action)
     events = []
     for marker in sorted(action.pose_markers, key=lambda m: m.frame):
-        if start <= marker.frame <= end:
+        if not marker.name or not marker.name.isprintable():
+            warn(f"A marker at frame {marker.frame} of the action “{action.name}” is left out, because its name is "
+                 "empty or has characters that nobody can see: rename it")
+        elif start <= marker.frame <= end:
             events.append({"at": (marker.frame - start) / frame_rate(), "name": marker.name})
         else:
             warn(f"The marker “{marker.name}” is left out, because it is before the start or after the end "
@@ -409,7 +437,10 @@ def simulations(obj):
 
 def leave_disk_caches(shown, folder):
     """Simulations can keep their results beside the file, so work with a copy."""
-    if any(m.point_cache.use_disk_cache for obj in shown for m in simulations(obj)):
+    caches = [m.point_cache for obj in shown for m in simulations(obj)]
+    caches += [system.point_cache for obj in shown for system in obj.particle_systems]
+    world = bpy.context.scene.rigidbody_world
+    if any(cache.use_disk_cache for cache in caches + ([world.point_cache] if world else [])):
         bpy.ops.wm.save_as_mainfile(filepath=os.path.join(folder, "copy.blend"), relative_remap=True)
 
 
@@ -439,6 +470,12 @@ def points_of(obj):
     return points.reshape(-1, 3) @ matrix[:3, :3].T + matrix[:3, 3]
 
 
+def ranges_of(mover, actions):
+    """The first and last frames to record: of each action, or else of the scene."""
+    scene = bpy.context.scene
+    return [frames_of(action) for action in actions[mover]] if mover else [(scene.frame_start, scene.frame_end)]
+
+
 def record(shown, actions):
     """Turns motion that no bone makes into shape keys, one for each frame. Returns
     the name of the mesh and its animations, each with the frames of its keys."""
@@ -455,13 +492,19 @@ def record(shown, actions):
         own = [a for a in actions.get(mover, []) if curves_for(mover, a)]
         groups.setdefault((mover if own else None), []).append(obj)
 
+    lengths = {mover: sum(end - start + 1 for start, end in ranges_of(mover, actions)) for mover in groups}
+    count = sum(length * (1 if mover else len(groups[mover])) for mover, length in lengths.items())
+    if count > MAX_KEYS:
+        names = ", ".join(f"“{obj.name}”" for obj in live)
+        raise Stop(f"The motion of {names} would take {count} recorded frames, but a model can have {MAX_KEYS}",
+                   "shorten the scene or the actions, or remove the simulation from some of them")
+
     recorded = []
     for mover, group in groups.items():
         frames = {obj: [] for obj in group}
         bases = {}
         active = mover and mover.animation_data.action
-        for action in actions[mover] if mover else [None]:
-            start, end = frames_of(action) if action else (scene.frame_start, scene.frame_end)
+        for action, (start, end) in zip(actions[mover] if mover else [None], ranges_of(mover, actions)):
             if mover:
                 for bone in mover.pose.bones:
                     bone.matrix_basis.identity()
@@ -573,40 +616,45 @@ def apply_modifiers(shown):
 
 
 def prepare_pictures(shown, project):
-    """Leaves out what is not in the project. Returns the materials that lost a picture."""
+    """Forgets what is not in the project, also for modifiers. Returns the materials that lost a picture."""
+    names = {slot.material: obj.name for obj in reversed(shown) for slot in obj.material_slots if slot.material}
+    for material, name in names.items():
+        if any(is_animated(owner) for owner in (material, material.node_tree) if owner):
+            warn(f"The material “{material.name}” changes over time, but the model always looks the same: "
+                 "remove the animation, or move parts with other materials instead")
+    owners = {}
+    for material in bpy.data.materials:
+        for node in nodes_of(material.node_tree):
+            owners.setdefault(getattr(node, "image", None), []).append(material)
     lost = set()
-    for obj in shown:
-        for material in (slot.material for slot in obj.material_slots):
-            if material is None or material in lost:
-                continue
-            if any(is_animated(owner) for owner in (material, material.node_tree) if owner):
-                warn(f"The material “{material.name}” changes over time, but the model always looks the same: "
-                     "remove the animation, or move parts with other materials instead")
-            for node in nodes_of(material.node_tree):
-                image = getattr(node, "image", None)
-                if not isinstance(image, bpy.types.Image) or image.source == "GENERATED" or image.is_dirty:
-                    continue
-                name = file_name(image.filepath) or image.name
-                inside = image.packed_file or is_inside(full_path(image), project)
-                if not inside:
-                    problem = ("is outside the project", "put it into the project")
-                elif not image.size[0]:
-                    problem = ("is missing or damaged", "put it back")
-                else:
-                    as_png(image, name)
-                    continue
-                node.image = None
-                lost.add(material)
-                warn(f"The picture “{name}” of “{obj.name}” {problem[0]}, so it is left out: {problem[1]}, "
-                     "or pack it into the Blender file (File > External Data > Pack Resources)")
+    for image, users in bpy.data.user_map(subset=set(bpy.data.images)).items():
+        if image.source == "GENERATED" or image.is_dirty:
+            continue
+        name = file_name(image.filepath) or image.name
+        if image.source not in ("FILE", "VIEWER"):
+            problem = ("is a film, a sequence or made of tiles", "use a single picture")
+        elif not image.packed_file and not is_inside(full_path(image), project):
+            problem = ("is outside the project", f"put it into the project, {OR_PACK}")
+        elif image in owners and not image.size[0]:
+            problem = ("is missing or damaged", f"put it back, {OR_PACK}")
+        else:
+            if image in owners:
+                as_png(image, name)
+            continue
+        materials = owners.get(image, [])
+        lost.update(materials)
+        # Nobody misses a picture that artists only look at, such as a drawing behind the model.
+        used_by = [names.get(m, m.name) for m in materials]
+        used_by += [user.name for user in users if isinstance(user, (bpy.types.Texture, bpy.types.GeometryNodeTree))]
+        if used_by:
+            warn(f"The picture “{name}” of “{used_by[0]}” {problem[0]}, so it is left out: {problem[1]}")
+        bpy.data.images.remove(image)
     return lost
 
 
 def as_png(image, name):
     """The exporter keeps JPEG and WebP, which the engine can't read. It goes by
     the name, and converts whatever is not what the name says."""
-    if image.source != "FILE":
-        return
     if not image.packed_file:
         image.pack()
     image.filepath_raw = "//" + os.path.splitext(name)[0] + ".png"
@@ -615,7 +663,7 @@ def as_png(image, name):
 # ---- The glTF file ----
 
 
-def export(path):
+def export(path, has_actions):
     bpy.context.scene.render.fps_base = 1  # The exporter calculates with it the wrong way round.
     options = dict(
         filepath=path,
@@ -631,6 +679,8 @@ def export(path):
         export_try_sparse_sk=False,
         export_pointclouds=False,
         export_yup=True,
+        # Without actions, the model stays as the artist posed it.
+        export_rest_position_armature=has_actions,
     )
     known = bpy.ops.export_scene.gltf.get_rna_type().properties
     bpy.ops.export_scene.gltf(**{name: value for name, value in options.items() if name in known})
@@ -699,6 +749,21 @@ class Glb:
         if merged:
             self.json["animations"] = list(merged.values())
 
+    def remove_other_motion(self):
+        """The engine moves only bones and shapes."""
+        bones = {bone for skin in self.json.get("skins", []) for bone in skin["joints"]}
+        for animation in self.json.get("animations", []):
+            channels = animation["channels"]
+            other = {c["target"]["node"] for c in channels if c["target"]["path"] != "weights"} - bones
+            for node in sorted(other):
+                warn(f"“{self.json['nodes'][node]['name']}” stays where it is in “{animation['name']}”, because only "
+                     "bones can move parts of a model: use an armature, or let the game move the whole model")
+            animation["channels"] = [c for c in channels if c["target"]["node"] not in other
+                                     or c["target"]["path"] == "weights"]
+        self.json["animations"] = [a for a in self.json.get("animations", []) if a["channels"]]
+        if not self.json["animations"]:
+            del self.json["animations"]
+
     def add_recorded(self, mesh_name, keys, animations, rate):
         """Each frame is shown alone at its time, and mixed with the next one in between."""
         meshes = [i for i, mesh in enumerate(self.json.get("meshes", [])) if mesh["name"] == mesh_name]
@@ -743,6 +808,11 @@ def check_materials(glb, shown, lost):
                      "converted: bake it into a picture")
 
 
+def nothing():
+    return Stop("The file shows nothing that can be a model",
+                "add a mesh, make it visible in the scene that opens first, and save the file")
+
+
 def convert(file, project, folder):
     if np is None:
         raise Stop("This Blender can't write glTF files, because it has no NumPy",
@@ -750,21 +820,21 @@ def convert(file, project, folder):
     open_file(file)
     remove_outside(project)
     make_all_local()
+    remove_readers(project)
     if bpy.context.object and bpy.context.object.mode != "OBJECT":
         bpy.ops.object.mode_set(mode="OBJECT")
     shown = shown_objects()
     show_armatures(shown)
+    lost = prepare_pictures(shown, project)  # Before a modifier can use them.
     check_objects(shown)
     if not any(obj.type in SHAPES for obj in shown):
-        raise Stop("The file shows nothing that can be a model",
-                   "add a mesh, make it visible in the scene that opens first, and save the file")
+        raise nothing()
     check_drivers(shown)
     leave_disk_caches(shown, folder)
     actions = prepare_actions(shown)
     recorded = record(shown, actions)
     for new, old, *_ in recorded:
         shown[shown.index(old)] = new
-    lost = prepare_pictures(shown, project)
     apply_modifiers(shown)
     extras = {}
     for action in dict.fromkeys(a for own in actions.values() for a in own):
@@ -772,11 +842,14 @@ def convert(file, project, folder):
 
     rate, factor = frame_rate(), bpy.context.scene.render.fps_base
     path = os.path.join(folder, "model.glb")
-    export(path)
+    export(path, bool(actions))
     glb = Glb(path)
+    if not glb.json.get("meshes"):  # Modifiers can leave no points.
+        raise nothing()
     if factor != 1:
         glb.correct_times(factor)
     glb.merge_animations()
+    glb.remove_other_motion()
     for _, _, mesh, keys, animations in recorded:
         glb.add_recorded(mesh, keys, animations, rate)
     for animation in glb.json.get("animations", []):
@@ -786,8 +859,19 @@ def convert(file, project, folder):
     glb.write(path)
 
 
+def end_with_parent(folder):
+    """The input closes when the program that started Blender is gone, however it ended."""
+    def wait():
+        os.read(0, 1)
+        shutil.rmtree(folder, ignore_errors=True)
+        os._exit(1)
+
+    threading.Thread(target=wait, daemon=True).start()
+
+
 def main():
     file, project, folder = sys.argv[sys.argv.index("--") + 1:]
+    end_with_parent(folder)
     problem = details = None
     try:
         convert(file, project, folder)
@@ -799,6 +883,9 @@ def main():
                    "fix": "remove what was changed last, or update Blender; the log has the details"}
         details = traceback.format_exc()
     with open(os.path.join(folder, "report.json"), "w", encoding="utf-8") as report:
+        more = len(warnings) - MAX_WARNINGS
+        if more > 0:
+            warnings[MAX_WARNINGS:] = [f"There are {more} more warnings: correct these first"]
         json.dump({"warnings": warnings, "problem": problem, "details": details}, report)
 
 

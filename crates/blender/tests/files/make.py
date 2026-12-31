@@ -295,6 +295,84 @@ def libraries():
         scene.collection.objects.link(bpy.data.objects[thing])
 
 
+def private():
+    """Pictures and a text outside the project, which modifiers bring into the model."""
+    picture = save_picture(os.path.join(outside, "secret.png"), "PNG")
+    add_material(add_box("Paint"), picture)
+    painted = bpy.data.objects["Paint"]
+    painted.data.materials.clear()
+    texture = bpy.data.textures.new("Bumps", "IMAGE")
+    texture.image = bpy.data.images.load(os.path.join(outside, "secret.png"), check_existing=False)
+    texture.image.name = "bumps"
+    painted.modifiers.new("Displace", "DISPLACE").texture = texture
+
+    def add_nodes(obj):
+        tree = bpy.data.node_groups.new(obj.name, "GeometryNodeTree")
+        for direction in ("INPUT", "OUTPUT"):
+            tree.interface.new_socket("Geometry", in_out=direction, socket_type="NodeSocketGeometry")
+        obj.modifiers.new("Nodes", "NODES").node_group = tree
+        return tree, tree.nodes.new("NodeGroupInput").outputs[0], tree.nodes.new("NodeGroupOutput").inputs[0]
+
+    tree, start, end = add_nodes(painted)
+    paint = tree.nodes.new("GeometryNodeSetMaterial")
+    paint.inputs["Material"].default_value = bpy.data.materials["Paint"]
+    tree.links.new(start, paint.inputs[0])
+    tree.links.new(paint.outputs[0], end)
+
+    if hasattr(bpy.types, "GeometryNodeImportText"):  # Blender 5.
+        with open(os.path.join(outside, "secret.txt"), "w") as file:
+            file.write("secret")
+        tree, _, end = add_nodes(add_box("Letters"))
+        read, write, join = (tree.nodes.new("GeometryNode" + name)
+                             for name in ("ImportText", "StringToCurves", "RealizeInstances"))
+        fill = tree.nodes.new("GeometryNodeFillCurve")
+        read.inputs[0].default_value = file.name
+        tree.links.new(read.outputs[0], write.inputs["String"])
+        for a, b in ((write, join), (join, fill)):
+            tree.links.new(a.outputs[0], b.inputs[0])
+        tree.links.new(fill.outputs[0], end)
+
+
+def add_bent(name):
+    """A box on a bone that is turned."""
+    armature = add_armature(name, [("spine", (0, 0, 0), (0, 0, 1), "", True)])
+    box = add_box(name + " box", 0.3, 0.8)
+    box.vertex_groups.new(name="spine").add(list(range(8)), 1, "REPLACE")
+    box.parent = armature
+    box.modifiers.new("Armature", "ARMATURE").object = armature
+    armature.pose.bones["spine"].rotation_mode = "XYZ"
+    armature.pose.bones["spine"].rotation_euler.x = 1
+    return armature, box
+
+
+def statue():
+    """An artist posed it without any action."""
+    _, box = add_bent("Statue")
+    look("", [box], 1, 1)
+
+
+def clothes():
+    """They get their weights from the body, which bones move. A door moves without bones,
+    and a marker has a name that no sound can have."""
+    armature, body = add_bent("Body")
+    shirt = add_box("Shirt", 0.35, 0.8)
+    shirt.parent = armature
+    copy = shirt.modifiers.new("Weights", "DATA_TRANSFER")
+    copy.object, copy.use_vert_data, copy.data_types_verts = body, True, {"VGROUP_WEIGHTS"}
+    shirt.vertex_groups.new(name="spine")
+    shirt.modifiers.new("Armature", "ARMATURE").object = armature
+    nod = add_action(armature, "nod", "spine", "rotation_euler", [(1, (0, 0, 0)), (12, (1, 0, 0))])
+    nod.pose_markers.new("step\n").frame = 3
+    look("nod", [body, shirt], 1, 12)
+    door = add_box("Door", 0.1, 5)
+    add_action(door, "open", None, "location", [(1, (0, 0, 0)), (12, (1, 0, 0))])
+
+
+def long():
+    add_cloth(add_grid("Flag", 2))
+    scene.frame_end = 513
+
+
 def nothing():
     scene.collection.objects.link(bpy.data.objects.new("Nothing", None))
 

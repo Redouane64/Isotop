@@ -22,7 +22,7 @@ use serde::Deserialize;
 
 pub use find::{Version, find};
 use folder::Folder;
-use run::{Ended, run};
+use run::{Ended, Input, run};
 
 /// What Blender runs. It writes the model and a [`Report`] into a folder.
 const SCRIPT: &str = include_str!("convert.py");
@@ -126,7 +126,7 @@ impl Blender {
         command.arg(&script).arg("--");
         command.arg(&file).arg(&project).arg(folder.path());
 
-        let ended = run(command, &folder, self.time_limit, cancel);
+        let ended = run(command, Input::Open, &folder, self.time_limit, cancel);
         let (ended, output) = ended.map_err(|e| {
             Problem::new(
                 format!("Blender can't be started: {e}"),
