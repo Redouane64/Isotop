@@ -5,12 +5,14 @@
 //! or where a door goes. The meaning of its values decides which it gets.
 
 use crate::COLOR;
-use crate::aim::{aimed_at, box_edges, brushes, edges, towards_viewer, way};
+use crate::aim::{aimed_at, box_edges, brushes, edges, way};
 use crate::change::{Says, Thing, angle_text, things};
 use crate::group::bounds;
 use crate::line::{ShapeLine, number};
 use editor_api::egui::Color32;
-use editor_api::{At, Gizmo, GizmoKind, Handle, Home, Line, Motion, Mouse, Open, Part};
+use editor_api::{
+    At, Gizmo, GizmoKind, Handle, Home, Line, Motion, Mouse, Open, Part, towards_viewer,
+};
 use glam::{DVec3, Vec3};
 use map_api::{MAX_COORDINATE, Map};
 use std::collections::BTreeSet;
