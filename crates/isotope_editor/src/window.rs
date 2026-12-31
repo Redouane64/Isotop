@@ -25,7 +25,7 @@ use map_api::{Entity, Map};
 use modules::Registry;
 use physics_api::PlayerState;
 use platform_api::{App, AppResult, Event, Flow, Key, MouseButton, Window};
-use project::{Workspace, revision};
+use project::{LastView, MapPath, Workspace, revision};
 use render_api::{Frame, Image, RenderError, Renderer, Renderers};
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -55,6 +55,11 @@ pub struct Editor {
     free: egui::Rect,
     pointer: egui::Pos2,
     look: Look,
+    /// Where to look once the map is there, if not from its spawn.
+    last: Option<Look>,
+    /// Where the camera was at the last check, and what the project keeps of that.
+    rested: Option<LastView>,
+    kept: Option<LastView>,
     views: Views,
     held: HashSet<Key>,
     frame_at: Option<Duration>,
@@ -129,7 +134,11 @@ impl Editor {
     ) -> Result<Self, Error> {
         let mut context = crate::context(workspace.clone());
         context.get_mut::<Workspace>()?.limit_to(&project)?;
-        let name = maps_of(&context, Some(&project))?.start().to_string();
+        let last = context.get::<Workspace>()?.last_view(&project);
+        let name = match &last {
+            Some(view) => view.map.to_string(),
+            None => maps_of(&context, Some(&project))?.start().to_string(),
+        };
         Ok(Self {
             commands,
             context,
@@ -140,6 +149,9 @@ impl Editor {
             free: egui::Rect::NOTHING,
             pointer: egui::Pos2::ZERO,
             look: Look::default(),
+            last: last.as_ref().map(Look::again),
+            rested: None,
+            kept: last,
             views: Views::default(),
             held: HashSet::new(),
             frame_at: None,
@@ -211,6 +223,22 @@ impl Editor {
         Ok(())
     }
 
+    /// Lets the next window open at the same map and place, once the camera rests.
+    fn keep_view(&mut self) -> Result<(), Error> {
+        let shown = &self.shown;
+        let map = MapPath::new(&shown.name).filter(|_| shown.map.is_some());
+        let view = map.map(|map| self.look.to_keep(map));
+        if view.is_some() && view == self.rested && view != self.kept {
+            self.kept = view.clone();
+            if let Some(view) = &view {
+                let workspace = self.context.get::<Workspace>()?;
+                workspace.keep_view(&shown.project, view)?;
+            }
+        }
+        self.rested = view;
+        Ok(())
+    }
+
     /// Shows what is ready of the new version. The old one stays until then.
     fn follow(&mut self) -> AppResult<()> {
         while let Some(news) = self.work.as_ref().and_then(Work::news) {
@@ -221,7 +249,9 @@ impl Editor {
                     changed,
                     mistakes,
                 } => {
-                    if shown.map.is_none()
+                    if let Some(last) = self.last.take() {
+                        self.look = last;
+                    } else if shown.map.is_none()
                         && let Some(spawn) = map.spawns.first()
                     {
                         let eyes = PlayerState::at(spawn.position).eye_height();
@@ -325,6 +355,7 @@ impl Editor {
             Ask::RunWith(Request { command, input }) => self.run(&command, input),
             Ask::Open(name) => {
                 self.work = None;
+                self.last = None;
                 if let (Some(old), Some(renderer)) = (self.scene.take(), &mut self.renderer) {
                     old.destroy(renderer.as_mut());
                 }
@@ -426,6 +457,9 @@ impl App for Editor {
                 self.shown.revision.clear();
                 self.shown.preparing = None;
                 self.work = None;
+            }
+            if let Err(error) = self.keep_view() {
+                tracing::warn!(%error, "the next window will open elsewhere");
             }
         }
         self.follow()?;

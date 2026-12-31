@@ -10,7 +10,9 @@
 
 mod commands;
 mod create;
+mod last_view;
 mod maps;
+mod private;
 mod settings;
 mod values;
 mod workspace;
@@ -24,6 +26,7 @@ use assets::{Folder, Name, Source};
 
 pub use commands::commands;
 pub use create::{NewProject, create};
+pub use last_view::LastView;
 pub use maps::{Step, revision};
 pub use settings::{
     Budget, HARD_LIMIT, MachineSettings, ModelBudgets, ModelType, PlayerSettings, ProjectSettings,

@@ -43,6 +43,8 @@ The name of each view also says how far apart the lines of its grid are. Every t
 
 Undo refuses if the map was changed in another way since, such as in a text editor, so that this work is not lost.
 
+If the editor or the computer stops suddenly, there is nothing to save or repair. The file of the map always holds a complete version, at worst without what was changed in the last seconds, and undo still works. The window opens again at the map and the place where you left it.
+
 The window can't build maps with the mouse yet, or change properties.
 
 ## For developers

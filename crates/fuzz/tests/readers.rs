@@ -102,6 +102,11 @@ const NOT_READERS: &[(&str, &str)] = &[
         "copies files as they are",
     ),
     (
+        "project::maps::Workspace::map_steps",
+        "adds up bytes, whatever they mean",
+    ),
+    ("project::private::Writer::write", "writes our own files"),
+    (
         "project::maps::Workspace::step_map",
         "copies files as they are",
     ),

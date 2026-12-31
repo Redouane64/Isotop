@@ -831,6 +831,55 @@ fn changes_of_a_map_are_undone_one_by_one() {
     assert_eq!(now(), text(6));
 }
 
+#[test]
+fn a_change_that_was_cut_off_does_not_stop_undo() {
+    let temp = Temp::new("cut-off");
+    let folder = game_with(&temp, "maps/start.map", "maps/start.map");
+    let workspace = Workspace::new(temp.to_path_buf(), Vec::new());
+    let map = "maps/start.map";
+    let change = |old: &[u8], to: &[u8]| {
+        workspace
+            .change_map("game", map, &revision(old), to)
+            .unwrap();
+    };
+    let step = |step| workspace.step_map("game", map, step);
+    let steps = || workspace.map_steps("game", map).unwrap();
+    let history = folder.join(".isotope/history/maps%2Fstart.map");
+    let keep = |name: &str, follows: &[u8], old: &[u8]| {
+        fs::write(history.join(format!("{name}-{}", revision(follows))), old).unwrap();
+    };
+    let start = fs::read(folder.join(map)).unwrap();
+    change(&start, b"one");
+
+    // Stopped before the change itself, and in the middle of a file.
+    keep("undo/000002", b"two", b"one");
+    fs::write(folder.join(".isotope/new"), "tw").unwrap();
+    assert_eq!(steps(), (1, 0));
+    assert_eq!(step(Step::Undo).unwrap(), start);
+    assert_eq!(steps(), (0, 1));
+
+    // Stopped after undoing, before the version that was used is gone.
+    keep("undo/000001", b"one", &start);
+    assert_eq!(steps(), (0, 1));
+    let error = step(Step::Undo).unwrap_err().to_string();
+    assert!(error.contains("nothing to undo"), "{error}");
+    assert_eq!(step(Step::Redo).unwrap(), b"one");
+    assert_eq!(step(Step::Undo).unwrap(), start);
+    assert_eq!(steps(), (0, 1));
+    assert_eq!(step(Step::Redo).unwrap(), b"one");
+
+    // Stopped after a change, before what was undone earlier is gone.
+    keep("redo/000001", b"earlier", b"other");
+    assert_eq!(steps().1, 0);
+    let error = step(Step::Redo).unwrap_err().to_string();
+    assert!(error.contains("nothing to redo"), "{error}");
+
+    // Someone else's change is still a reason to refuse.
+    fs::write(folder.join(map), "by hand").unwrap();
+    let error = step(Step::Undo).unwrap_err().to_string();
+    assert!(error.contains("another way"), "{error}");
+}
+
 #[cfg(unix)]
 #[test]
 fn old_versions_of_maps_cannot_lead_out_of_a_project() {
@@ -851,6 +900,13 @@ fn old_versions_of_maps_cannot_lead_out_of_a_project() {
     assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
 
     fs::remove_file(&private).unwrap();
+    fs::create_dir(&private).unwrap();
+    symlink(outside.join("made"), private.join("lock")).unwrap();
+    let changed = workspace.change_map("game", map, &revision(&old), b"new");
+    changed.unwrap_err();
+    assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+
+    fs::remove_file(private.join("lock")).unwrap();
     let secret = temp.join("secret");
     fs::write(&secret, "secret").unwrap();
     let undo = private.join("history/maps%2Fstart.map/undo");

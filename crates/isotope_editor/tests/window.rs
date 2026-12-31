@@ -292,6 +292,57 @@ fn the_right_button_looks_around_and_keys_fly() {
     assert_eq!(difference(flown, end), 0);
 }
 
+#[test]
+fn a_new_window_opens_where_the_last_one_was() {
+    let mut project = Project::new("again");
+    let lines: Vec<_> = MAP.lines().collect();
+    let other = json!({ "folder": "game", "map": "maps/other.map", "lines": lines });
+    project.run("create-map", other);
+    let [x, y] = MIDDLE;
+    let right = |pressed| Event::MouseButton {
+        button: MouseButton::Right,
+        pressed,
+    };
+    // The first map in the list, which is not the start map.
+    let mut events = click(5, 60.0, 58.0, MouseButton::Left);
+    events.extend([
+        (20, Event::PointerMoved { x, y }),
+        (21, right(true)),
+        (21, Event::MouseMoved { dx: 300.0, dy: 9.0 }),
+        (21, key(Key::Letter('W'), true)),
+        (25, right(false)),
+    ]);
+    let mut pictures = Vec::new();
+    // Nothing tells the window that it ends, as if it was stopped.
+    project.open(40, events, |_, frame, editor| {
+        if [4, 39].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+    });
+    let file = project.workspace.join("game/.isotope/last-view.toml");
+    let kept = fs::read_to_string(&file).unwrap();
+    assert!(kept.contains("\"maps/other.map\""), "{kept}");
+
+    let mut reopen = |text: &str| {
+        fs::write(&file, text).unwrap();
+        let mut again = None;
+        project.open(10, Vec::new(), |_, frame, editor| {
+            if frame == 9 {
+                again = Some(picture(editor));
+            }
+        });
+        again.unwrap()
+    };
+    let [start, left] = &pictures[..] else {
+        panic!("{} pictures", pictures.len());
+    };
+    assert!(difference(start, left) > 5000);
+    assert_eq!(difference(&reopen(&kept), left), 0);
+    let gone = kept.replace("other", "gone");
+    assert_eq!(difference(&reopen(&gone), start), 0);
+    assert_eq!(difference(&reopen(&kept[..kept.len() / 2]), start), 0);
+}
+
 /// How many pixels of a part of the picture have about this color.
 fn count(image: &Image, [left, top, right, bottom]: [usize; 4], color: [u8; 3]) -> usize {
     let places = (top..bottom).flat_map(|y| (left..right).map(move |x| (x, y)));

@@ -3,9 +3,10 @@
 
 //! The camera of the window, which flies through walls.
 
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use map_api::{Brush, Map};
 use platform_api::Key;
+use project::{LastView, MapPath};
 use std::collections::HashSet;
 use std::f32::consts::TAU;
 use std::time::Duration;
@@ -40,6 +41,27 @@ impl Look {
             eye,
             yaw,
             ..Self::default()
+        }
+    }
+
+    pub fn again(view: &LastView) -> Self {
+        Self {
+            eye: DVec3::new(view.x, view.y, view.z).as_vec3(),
+            yaw: view.yaw as f32,
+            pitch: (view.pitch as f32).clamp(-MAX_PITCH, MAX_PITCH),
+            is_on: false,
+        }
+    }
+
+    pub fn to_keep(&self, map: MapPath) -> LastView {
+        let DVec3 { x, y, z } = self.eye.as_dvec3();
+        LastView {
+            map,
+            x,
+            y,
+            z,
+            yaw: self.yaw.rem_euclid(TAU).into(),
+            pitch: self.pitch.into(),
         }
     }
 

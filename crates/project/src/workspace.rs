@@ -89,9 +89,8 @@ impl Workspace {
         Ok(())
     }
 
-    /// Returns where the file is.
-    fn write_one(&self, file: &NewFile) -> Result<PathBuf, commands::Error> {
-        let NewFile { input, path, bytes } = file;
+    /// Where a command may make a file. Nothing is there yet.
+    pub(crate) fn new_place(&self, input: &str, path: &str) -> Result<PathBuf, commands::Error> {
         let path: NewFilePath = field(input, path)?;
         let fail = |message: String| Error::new(&path, None, message);
         let (folder, inside) = match &self.project {
@@ -111,9 +110,19 @@ impl Workspace {
         })?;
         let place = parent.join(name);
         // Refuses links too, wherever they lead.
+        match fs::symlink_metadata(&place) {
+            Ok(_) => Err(exists(&path).into()),
+            Err(_) => Ok(place),
+        }
+    }
+
+    /// Returns where the file is.
+    fn write_one(&self, file: &NewFile) -> Result<PathBuf, commands::Error> {
+        let NewFile { input, path, bytes } = file;
+        let place = self.new_place(input, path)?;
+        let fail = |message: String| Error::new(path, None, message);
         let mut file = File::create_new(&place).map_err(|error| match error.kind() {
-            ErrorKind::AlreadyExists => fail("already exists, and is left as it is".into())
-                .with_fix("choose another name, or delete the file first"),
+            ErrorKind::AlreadyExists => exists(path),
             _ => fail(reason(&error)),
         })?;
         file.write_all(bytes).map_err(|error| {
@@ -123,6 +132,11 @@ impl Workspace {
         })?;
         Ok(place)
     }
+}
+
+fn exists(file: &str) -> Error {
+    Error::new(file, None, "already exists, and is left as it is")
+        .with_fix("choose another name, or delete the file first")
 }
 
 fn outside(file: &str, project: &FolderName) -> Error {
