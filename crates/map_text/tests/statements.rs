@@ -187,7 +187,7 @@ fn the_parser_takes_every_choice_and_nothing_else() {
             let raw = raw(line, setting, &value);
             // Such as a `min` above the `max`.
             let is_range = |error: String| {
-                let is_whole = |new: &String| read_value(new, "entity").as_deref() == Some("a#b");
+                let is_whole = error.contains("must be a whole number");
                 is_whole
                     || ["must be from", "must be at most"]
                         .iter()
