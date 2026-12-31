@@ -732,11 +732,7 @@ impl Editor {
                     shown.known = known;
                     shown.files.view_scripts = view_scripts;
                     let (revision, text) = (shown.revision.clone(), shown.text.clone());
-                    for line in std::mem::take(&mut shown.selection) {
-                        let line = marks::follow_line(line, &shown.map_text, &text);
-                        shown.selection.extend(line);
-                    }
-                    self.take_map(map, revision, text);
+                    self.take_map(map, revision, text, false);
                     let shown = &mut self.shown;
                     shown.changed = changed;
                     shown.warnings = mistakes.into_iter().map(Warning::from).collect();
@@ -1395,7 +1391,6 @@ impl Shown {
             Some(entity) => self.known.arrows(&map, Some(entity), SELECTED),
             None => Vec::new(),
         };
-        let mut handles = Vec::new();
         let mut in_front = InFront::default();
         let sight = Sight::new(camera, whole);
         let view = ui.interact(rest, ui.scope_id().with("3D"), Sense::click_and_drag());
@@ -1410,11 +1405,12 @@ impl Shown {
             }
             asks.extend(requests.into_iter().map(Ask::RunWith));
             tool.draw(&open, &mut lines);
-            tool.handles(&open, &mut handles);
             in_front = InFront {
                 gizmo: tool.gizmo(&open),
                 label: tool.label(&open),
+                ..InFront::default()
             };
+            tool.handles(&open, &mut in_front.handles);
             let is_click = |mouse: &Mouse| matches!(mouse.action, Action::Press | Action::Release);
             let is_clicked = mouse.iter().any(is_click);
             let line = tool.selected(&open);
@@ -1482,13 +1478,8 @@ impl Shown {
                 painter.line_segment(ends, Stroke::new(LINE, line.color));
             }
         }
-        for editor_api::Handle { at, color } in handles {
-            if let Some(at) = sight.point(at) {
-                guides::handle(&painter, at, color);
-            }
-            for canvas in &canvases {
-                canvas.point(at, |painter, at| guides::handle(painter, at, color));
-            }
+        for handle in &in_front.handles {
+            guides::draw_handle(handle, &painter, &sight, &canvases);
         }
         in_front.draw(ui, &painter, &sight, &canvases, pointer);
         if let Some(note) = &self.note

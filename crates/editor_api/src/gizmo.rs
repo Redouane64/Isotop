@@ -90,7 +90,7 @@ pub enum Form {
 }
 
 /// How long an arrow is, in units of `Mouse::reach`.
-const SIZE: f32 = 18.0;
+pub(crate) const SIZE: f32 = 18.0;
 /// How far from the middle of a line the pointer still finds it, in the same units.
 const WIDE: f32 = 1.6;
 
@@ -252,9 +252,7 @@ impl Gizmo {
                 let way = self.at - eye;
                 (way.try_normalize()?, way.length(), Some(eye))
             }
-            // Those from the right and from above look down their axis.
-            Eye::Far(1) => (Vec3::Y, 1.0, None),
-            Eye::Far(along) => (-Vec3::AXES[along], 1.0, None),
+            Eye::Far(along) => (-towards_viewer(along), 1.0, None),
         };
         Some(Shown {
             gizmo: self,
@@ -461,12 +459,20 @@ impl Shown<'_> {
     }
 }
 
+/// A 2D view along an axis looks from above, from the right or from the front, which is
+/// towards -Y.
+pub fn towards_viewer(along: usize) -> Vec3 {
+    match along {
+        1 => Vec3::NEG_Y,
+        _ => Vec3::AXES[along],
+    }
+}
+
 /// A place under the pointer, and the way from the viewer to there.
 fn ray(at: At) -> (Vec3, Vec3) {
     match at {
         At::Ray { from, direction } => (from, direction),
-        At::Flat { point, along: 1 } => (point, Vec3::Y),
-        At::Flat { point, along } => (point, -Vec3::AXES[along]),
+        At::Flat { point, along } => (point, -towards_viewer(along)),
     }
 }
 

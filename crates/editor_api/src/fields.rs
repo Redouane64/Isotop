@@ -65,7 +65,7 @@ impl<'a> Row<'a> {
 
     /// Three for a vector. Empty where things don't agree, or if there is no value.
     fn parts(&self) -> Vec<String> {
-        let default = written(&self.property.default);
+        let default = self.property.default.written();
         let text = match self.value {
             // Of three numbers, some can be the same everywhere.
             Some(value) if self.is_mixed && !value.contains(KEPT) => "",
@@ -78,7 +78,7 @@ impl<'a> Row<'a> {
 
     /// What a step starts from if the field is empty.
     fn start(&self, part: usize) -> Option<f64> {
-        let default = written(&self.property.default);
+        let default = self.property.default.written();
         let texts = [self.value.unwrap_or_default(), &default];
         let mut numbers = texts
             .iter()
@@ -155,17 +155,6 @@ enum Next {
 struct Held {
     key: Key,
     next: f64,
-}
-
-/// As a map writes it.
-fn written(value: &Value) -> String {
-    match value {
-        Value::Bool(value) => value.to_string(),
-        Value::Number(value) => value.to_string(),
-        Value::Text(value) => value.clone(),
-        Value::Vector(value) => format!("{} {} {}", value.x, value.y, value.z),
-        Value::Entity(_) => String::new(),
-    }
 }
 
 fn split(property: &Property, text: &str) -> Vec<String> {
@@ -339,7 +328,7 @@ impl Table {
     }
 
     fn reset(&mut self, ui: &Ui, row: &Row) {
-        self.change(row, split(row.property, &written(&row.property.default)));
+        self.change(row, split(row.property, &row.property.default.written()));
         if let Some(draft) = self.drafts.get_mut(&row.property.name) {
             draft.next = Some(Next::Reset);
         }
@@ -360,7 +349,7 @@ impl Table {
             _ => next(row, &draft.parts, draft.written.is_some()),
         };
         let was_tried = std::mem::take(&mut draft.is_tried);
-        let default = written(&row.property.default);
+        let default = row.property.default.written();
         let (change, shown) = match next {
             Next::Write(text) => (Change::Write(text.clone()), text),
             Next::Reset => (Change::Reset, default),

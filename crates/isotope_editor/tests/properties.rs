@@ -244,3 +244,34 @@ fn each_kind_of_thing_has_its_rows() {
         assert!(is_there, "{name}");
     }
 }
+
+#[test]
+fn shapes_and_links_follow_a_new_name() {
+    let text = format!("{ROOM}entity button  name bell  target \"hall bell\"\n");
+    let mut project = Project::with_map("properties-name", &text);
+    let mut events = left(5, on("door hall"));
+    events.extend(write(15, on("name: value"), "gate"));
+    events.extend(press(23, Key::Enter));
+    // It is still selected.
+    events.extend(write(35, on("wait: value"), "7"));
+    events.extend(press(43, Key::Enter));
+    let (map, refused) = play(&mut project, events, "name");
+    assert_eq!(refused, "");
+    let expected = text
+        .replace(
+            "name hall  move \"0 0 2\"",
+            "name gate  move \"0 0 2\"  wait 7",
+        )
+        .replace("entity hall", "entity gate")
+        .replace("\"hall bell\"", "\"gate bell\"");
+    assert_eq!(map, expected);
+    project.run(
+        "undo-map",
+        json!({ "folder": "game", "map": "maps/test.map" }),
+    );
+    project.run(
+        "undo-map",
+        json!({ "folder": "game", "map": "maps/test.map" }),
+    );
+    assert_eq!(project.map(), text);
+}

@@ -20,7 +20,7 @@ pub enum Name {
 }
 
 /// What has one word after it, and matters to a tool.
-const VALUES: [&str; 17] = [
+const VALUES: [&str; 18] = [
     "turn",
     "pitch",
     "roll",
@@ -36,6 +36,7 @@ const VALUES: [&str; 17] = [
     "wrap",
     "facing",
     "radius",
+    "cone",
     "thickness",
     "scale",
 ];

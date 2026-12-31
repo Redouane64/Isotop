@@ -437,6 +437,11 @@ fn nothing_is_written_if_a_later_step_fails_and_errors_say_what_is_possible() {
         ),
         (json!({ "names": ["hall"] }), "does 0", "make_entity"),
         (
+            json!({ "names": ["hall"], "set": { "name": "a\u{7}b" } }),
+            "control characters",
+            "",
+        ),
+        (
             json!({ "names": ["hall"], "delete": true, "release": true }),
             "does 2",
             "",
@@ -584,4 +589,52 @@ fn an_agent_places_turns_and_changes_models() {
         (gone["warnings"].as_array(), gone["solved"].as_array()),
         (Some(&vec![]), Some(&vec![]))
     );
+}
+
+#[test]
+fn one_change_can_reach_more_places_than_edit_map_takes_edits() {
+    let game = Game::new("many-places");
+    let lines = "box min 1 1 0  max 2 2 1  texture crate\n# another\n".repeat(1100);
+    game.write(&(MAP.to_owned() + &lines));
+    let read = game.done("read-map", json!({ "to": 1 }));
+    let crates: Vec<usize> = (0..1100).map(|i| 11 + 2 * i).collect();
+    let input = json!({
+        "revision": read["revision"],
+        "steps": [{ "lines": crates, "set": { "texture": "metal" } }],
+        "only_try": true,
+    });
+    let tried = game.done("change-things", input);
+    assert_eq!(tried["steps"][0].as_array().unwrap().len(), 1100);
+    // The answer stays short, whatever changes.
+    assert_eq!(tried["lines"].as_array().unwrap().len(), 100);
+    assert!(tried.to_string().len() < 20_000);
+}
+
+#[test]
+fn errors_keep_the_numbers_in_the_name_of_an_entity() {
+    let game = Game::new("name-with-line");
+    game.write(&format!("{MAP}entity relay  name \"mine 5 gate\"\n"));
+    let read = game.done("read-map", json!({ "to": 1 }));
+    let input = json!({
+        "revision": read["revision"],
+        "steps": [{ "lines": [4], "delete": true }, { "lines": [11], "set": { "sped": 1 } }],
+    });
+    let (_, error) = game.call("change-things", input);
+    let message = error["message"].as_str().unwrap();
+    assert!(
+        message.contains("relay \"mine 5 gate\" on line 11: "),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_map_that_is_missing_says_how_to_find_the_right_one() {
+    let game = Game::new("missing-map");
+    for command in ["read-map", "list-things", "undo-map"] {
+        let input = json!({ "folder": "game", "map": "maps/none.map" });
+        let (code, error) = game.agent.json(&[command, "--input", &input.to_string()]);
+        assert_eq!((code, &error["message"]), (1, &json!("does not exist")));
+        let fix = error["fix"].as_str().unwrap();
+        assert!(fix.contains("list-maps"), "{command}: {error}");
+    }
 }

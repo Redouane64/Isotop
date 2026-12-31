@@ -189,7 +189,7 @@ pub fn axes(lines: &BTreeSet<usize>, text: &str, axes: Axes) -> [Vec3; 3] {
 }
 
 /// The text of the only line, if there is only one.
-fn single<'a>(lines: &BTreeSet<usize>, text: &'a str) -> Option<&'a str> {
+pub fn single<'a>(lines: &BTreeSet<usize>, text: &'a str) -> Option<&'a str> {
     let line = lines.first().filter(|_| lines.len() == 1)?;
     text.lines().nth(line.checked_sub(1)?)
 }
@@ -330,13 +330,13 @@ impl Step {
 }
 
 /// Something on a line of the map.
-struct Thing<'a> {
-    shape: ShapeLine<'a>,
+pub struct Thing<'a> {
+    pub shape: ShapeLine<'a>,
     /// What the map read there, and what the game knows about it.
-    entity: Option<(&'a Entity, &'a [Property])>,
+    pub entity: Option<(&'a Entity, &'a [Property])>,
 }
 
-fn things<'a>(
+pub fn things<'a>(
     lines: &BTreeSet<usize>,
     (map, text): (&'a Map, &'a str),
     types: &'a EntityTypes,
@@ -370,7 +370,7 @@ fn things<'a>(
 
 /// What a value of an entity says about places and directions.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Says {
+pub enum Says {
     /// A corner of its area.
     Corner,
     Place,
@@ -470,7 +470,7 @@ impl Thing<'_> {
                     value.trim().parse::<f64>().ok().filter(|n| n.is_finite())
                 });
                 if let (Some(old), How::Turn(degrees, _)) = (facing, &step.how) {
-                    let [new] = within_a_circle([old + degrees]);
+                    let new = self.facing(*i, old + degrees);
                     if (new - old).abs() > NEAR {
                         edits.extend(shape.with_value(*i, &angle_text(new)));
                     }
@@ -515,7 +515,7 @@ impl Thing<'_> {
                     }
                 }
                 (Value::Number(old), Says::Facing, How::Turn(degrees, _)) => {
-                    let [new] = within_a_circle([old + degrees]);
+                    let new = allowed_angle(property, old + degrees);
                     edits.push(shape.with_new(&property.name, &angle_text(new)));
                 }
                 _ => {}
@@ -524,8 +524,17 @@ impl Thing<'_> {
         Ok(shape.replaced(edits))
     }
 
+    /// The angle for this value.
+    fn facing(&self, value: usize, angle: f64) -> f64 {
+        let property = self.entity.and_then(|(entity, known)| {
+            let (name, _) = entity.properties.get(value)?;
+            known.iter().find(|property| property.name == *name)
+        });
+        property.map_or(angle, |property| allowed_angle(property, angle))
+    }
+
     /// Which of its values matter here, by their numbers in the line.
-    fn values(&self) -> Vec<(usize, Says)> {
+    pub fn values(&self) -> Vec<(usize, Says)> {
         let Some((entity, known)) = self.entity else {
             return Vec::new();
         };
@@ -554,7 +563,7 @@ impl Thing<'_> {
     }
 
     /// Directions that its line leaves out, so that it has those of its type.
-    fn defaults(&self) -> impl Iterator<Item = (&Property, Says)> {
+    pub fn defaults(&self) -> impl Iterator<Item = (&Property, Says)> {
         let entity = self.entity.into_iter();
         entity.flat_map(|(entity, known)| {
             let is_written = |name: &str| entity.properties.iter().any(|(other, _)| other == name);
@@ -564,6 +573,15 @@ impl Thing<'_> {
             others.filter(|(_, says)| *says != Says::Place)
         })
     }
+}
+
+/// The same angle, within the range of its property if that has one.
+fn allowed_angle(property: &Property, angle: f64) -> f64 {
+    let [angle] = within_a_circle([angle]);
+    let (min, max) = (property.allows.min, property.allows.max);
+    let same = [angle, angle + 360.0, angle - 360.0];
+    let fits = |angle: &f64| min.is_none_or(|n| *angle >= n) && max.is_none_or(|n| *angle <= n);
+    same.into_iter().find(fits).unwrap_or(angle)
 }
 
 fn meaning(property: &Property) -> Option<Says> {
@@ -821,7 +839,7 @@ fn with_angle(shape: &ShapeLine, name: &str, old: f64, new: f64) -> Vec<Edit> {
 }
 
 /// With four digits if it is almost that.
-fn angle_text(angle: f64) -> String {
+pub fn angle_text(angle: f64) -> String {
     let short = (angle * 1e4).round() / 1e4;
     number(if (short - angle).abs() < 2e-6 {
         short
@@ -1327,6 +1345,52 @@ mod tests {
             "min 2 0 0 max 3 1 1 texture a entity",
         );
         assert_eq!(moved, expected);
+    }
+
+    #[test]
+    fn a_direction_stays_in_the_range_of_its_property() {
+        let turret = EntityType::new("turret", "")
+            .property("aim", 10.0, "")
+            .means(Meaning::Facing)
+            .range(0.0, 360.0);
+        let mut types = EntityTypes::default();
+        types.register(turret).unwrap();
+        for (line, expected) in [
+            ("entity turret origin \"0 0 0\"", "aim 280"),
+            ("entity turret origin \"0 0 0\" aim 90", "aim 0"),
+            ("entity turret origin \"0 0 0\" aim 45", "aim 315"),
+        ] {
+            let text = format!("{START}{line}\n");
+            let (map, lines) = (parse(&text), BTreeSet::from([3]));
+            let right = turn(Vec3::Z, -90.0);
+            let new = changed(&lines, (&map, &text), &types, &right, Vec3::ZERO).unwrap();
+            assert!(new[&3].ends_with(expected), "{new:?}");
+        }
+    }
+
+    #[test]
+    fn many_small_turns_near_straight_up_add_up() {
+        // Turning and rolling are almost the same there, and exactly at 90 degrees.
+        for pitch in ["90", "-90", "89.99999", "89.999", "-89.9999999"] {
+            let line = format!("box min 0 0 0 max 3 2 1 texture a turn 20 pitch {pitch} roll 7");
+            let mut text = format!("{START}{line}\n");
+            let mut exact = rotation(angles(&ShapeLine::new(&line).unwrap()).unwrap());
+            for i in 0..300 {
+                let axis = [Vec3::Z, Vec3::Y, Vec3::X, Vec3::NEG_Y][i % 4];
+                let by = 0.01 + 0.37 * (i % 7) as f64;
+                let around = Vec3::new(1.5, 1.0, 0.5);
+                text = change_all(&text, &[3], turn(axis, by), around).unwrap();
+                exact = DMat3::from_axis_angle(axis.as_dvec3(), by.to_radians()) * exact;
+                let shape = ShapeLine::new(text.lines().nth(2).unwrap()).unwrap();
+                let now = rotation(angles(&shape).unwrap());
+                assert!(now.abs_diff_eq(exact, 1e-5), "{pitch}, turn {i}: {text}");
+                let (min, max) = shape.corners().unwrap();
+                assert!(
+                    (max - min).abs_diff_eq(DVec3::new(3.0, 2.0, 1.0), 2e-5),
+                    "{text}"
+                );
+            }
+        }
     }
 
     #[test]

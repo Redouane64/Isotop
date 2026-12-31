@@ -124,9 +124,9 @@ Each step chooses things in one way:
 | `add` | Adds things at the end of the map, and chooses nothing: whole lines, or such as `{ "kind": "light", "values": { "at": [0, 0, 2.8], "radius": 8 } }` and `{ "kind": "entity", "type": "relay", "values": { "name": "later" } }` |
 
 - `rotate` and `scale` keep the middle in its place, or the point `around`. A single model turns and grows around its origin instead of its middle. With `"axes": "own"`, x, y and z are those of a single shape or model that is turned.
-- The answer is that of `edit-map`. Also, `steps` has the lines that the things of each step have now, `lines` what the first 100 changed and new lines say, and `gone` the lines that were deleted. The number `edit` in `inserted` counts changed places of the map, not steps.
+- The answer has the `revision`, `warnings` and `solved` of `edit-map`. Also, `steps` has the lines that the things of each step have now, `lines` what the first 100 changed and new lines say, and `gone` the first 100 lines that were deleted.
 - A [model](maps.md#models) can do all that shapes can, except `hollow`, `cut` and `side`. It only grows evenly, so use `scale` with one number. `set` changes its file with `model`, and `add` places one: `{ "kind": "model", "values": { "model": "furniture/chair", "at": [1, 2, 0] } }`.
-- `--only-try` changes nothing and gives the same answer, with a `preview`.
+- `--only-try` changes nothing and gives the same answer.
 - Use `edit-map` to write lines yourself, such as many new shapes with comments.
 
 ## Change menus, settings and scripts

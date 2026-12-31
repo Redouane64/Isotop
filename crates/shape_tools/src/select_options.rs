@@ -9,8 +9,13 @@ use crate::line::ShapeLine;
 use crate::owner::{Owner, owners};
 use crate::split::hollowed;
 use crate::volume::{is_volume, ladder, water};
-use editor_api::egui::{Button, DragValue, Response, RichText, Role, ScrollArea, Ui, WidgetInfo};
+use editor_api::egui::containers::menu::{MenuButton, MenuConfig};
+use editor_api::egui::{
+    Button, DragValue, PopupCloseBehavior, Response, RichText, Role, ScrollArea, TextEdit, Ui,
+    WidgetInfo,
+};
 use editor_api::{Icon, Open, Request};
+use serde_json::json;
 use std::collections::BTreeMap;
 
 /// A small button with only an icon. Its name is for screen readers.
@@ -106,8 +111,8 @@ pub fn choose_owner(
     menu.response.on_hover_text(MAKE_ENTITY);
 }
 
-/// The buttons for a single shape.
-pub fn change_shape(
+/// The buttons that turn a single shape.
+pub fn turn(
     ui: &mut Ui,
     shared: &mut Shared,
     open: &Open,
@@ -123,6 +128,15 @@ pub fn change_shape(
             requests.push(shared.replace(open, line, &[new]));
         }
     }
+}
+
+pub fn hollow(
+    ui: &mut Ui,
+    shared: &mut Shared,
+    open: &Open,
+    (line, shape): (usize, &ShapeLine),
+    requests: &mut Vec<Request>,
+) {
     let room = hollowed(shape, shared.grid);
     let button = ui.add_enabled(room.is_ok(), Button::new("Hollow"));
     let button = button.on_hover_text("Makes a room, with walls as thick as the grid");
@@ -157,9 +171,52 @@ pub fn make_volume(
         let button = ui.add_enabled(new.is_ok(), Button::new(name));
         let button = button.on_hover_text(hint);
         match new {
-            Ok(new) if button.clicked() => requests.push(shared.replace(open, line, &[new])),
+            Ok(new) if button.clicked() => {
+                requests.push(shared.replace(open, line, &[new]));
+                ui.close();
+            }
             Ok(_) => {}
             Err(why) => drop(button.on_disabled_hover_text(why)),
         }
+    }
+}
+
+/// A menu for what people need less often, so that the rest fits into a narrow window.
+pub fn more(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    // Otherwise a click into its field would close it.
+    let config = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+    let (button, _) = MenuButton::new("More actions").config(config).ui(ui, add);
+    button.on_hover_text("Makes water, a ladder or a group of what is selected");
+}
+
+/// `name` is what people wrote so far.
+pub fn save_group(
+    ui: &mut Ui,
+    name: &mut String,
+    open: &Open,
+    lines: &[usize],
+    requests: &mut Vec<Request>,
+) {
+    let field = TextEdit::singleline(name)
+        .hint_text("Name of a group")
+        .desired_width(120.0);
+    let field = ui.add(field);
+    field.on_hover_text("A name for what is selected, to save it as a group");
+    let button = ui.add_enabled(!name.is_empty(), Button::new("Save group"));
+    let hint = "Saves what is selected under this name. The tool Place can then add it to any \
+                map of the project.";
+    let button = button.on_disabled_hover_text("Write a name for the group first");
+    if button.on_hover_text(hint).clicked() {
+        requests.push(Request {
+            command: "save-group".into(),
+            input: json!({
+                "folder": open.folder,
+                "map": open.map_name,
+                "revision": open.revision,
+                "lines": lines,
+                "group": format!("groups/{name}.group"),
+            }),
+        });
+        ui.close();
     }
 }

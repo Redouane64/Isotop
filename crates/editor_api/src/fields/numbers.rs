@@ -40,7 +40,7 @@ pub fn step(property: &Property, text: &str) -> f64 {
     if is_color(property) || property.allows.meaning == Some(Meaning::Facing) {
         return 1.0;
     }
-    let default = super::written(&property.default);
+    let default = property.default.written();
     let words = default.split_whitespace().chain(text.split_whitespace());
     let mut numbers = words.filter_map(|word| word.parse::<f64>().ok());
     let is_whole = numbers.clone().all(|number| number.fract() == 0.0);

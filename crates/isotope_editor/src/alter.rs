@@ -8,7 +8,7 @@ mod draft;
 mod steps;
 
 use crate::command_line::wrong;
-use crate::edit::{self, Edited, read_version};
+use crate::edit::{self, Outcome, read_version};
 use crate::edited::Line;
 use crate::maps::load_parts;
 use commands::{Command, Context, Error};
@@ -273,7 +273,7 @@ struct NewThing {
 #[derive(Serialize, JsonSchema)]
 struct ThingsChanged {
     #[serde(flatten)]
-    edited: Edited,
+    outcome: Outcome,
     /// For each step, the lines that its things have now. Without those that it deleted.
     steps: Vec<Vec<usize>>,
     /// What the changed and new lines say now. The first 100.
@@ -334,7 +334,7 @@ fn change_things(context: &mut Context, input: ChangeThings) -> Result<ThingsCha
     let only_try = input.only_try || edits.is_empty();
     let edited = edit::change(context, folder, map, &old, edits, only_try)?;
     Ok(ThingsChanged {
-        edited,
+        outcome: edited.outcome,
         steps: made.iter().map(|things| draft.lines_of(things)).collect(),
         lines: draft.new_lines().take(MAX_SHOWN).collect(),
         gone: draft.gone().take(MAX_SHOWN).collect(),

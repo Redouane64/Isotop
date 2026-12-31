@@ -11,7 +11,7 @@ use commands::{Command, Context, Error};
 use project::split_package;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use world::{Meaning, Role, Value};
+use world::{Meaning, Role};
 
 pub fn commands() -> [Command; 3] {
     [
@@ -184,7 +184,7 @@ impl From<&world::Property> for Property {
                 true => "names of entities, separated by spaces",
                 false => property.default.kind(),
             },
-            default: written(&property.default),
+            default: property.default.written(),
             is_links,
             choices: choices.collect(),
             unit: allows.unit.clone(),
@@ -193,17 +193,6 @@ impl From<&world::Property> for Property {
             step: allows.step,
             meaning: allows.meaning.map(Meaning::name),
         }
-    }
-}
-
-/// As a map writes it.
-pub fn written(value: &Value) -> String {
-    match value {
-        Value::Bool(value) => value.to_string(),
-        Value::Number(value) => value.to_string(),
-        Value::Text(value) => value.clone(),
-        Value::Vector(value) => format!("{} {} {}", value.x, value.y, value.z),
-        Value::Entity(_) => String::new(),
     }
 }
 

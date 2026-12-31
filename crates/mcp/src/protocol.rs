@@ -315,7 +315,7 @@ fn tool(command: &CommandInfo) -> Value {
     let mut tool = json!({
         "name": command.name,
         "description": description,
-        "inputSchema": command.input_schema,
+        "inputSchema": brief(&command.input_schema, false),
         "annotations": {
             "readOnlyHint": command.effect == Effect::ReadOnly,
             "destructiveHint": command.effect == Effect::NeedsConfirmation,
@@ -323,9 +323,47 @@ fn tool(command: &CommandInfo) -> Value {
         },
     });
     if is_object(&command.result_schema) {
-        tool["outputSchema"] = command.result_schema.clone();
+        tool["outputSchema"] = brief(&command.result_schema, true);
     }
     tool
+}
+
+/// The schema without what a model doesn't need, because agents read those of all commands
+/// at the start. The limits of an input stay, as errors would only say them later.
+fn brief(schema: &Value, is_result: bool) -> Value {
+    let Value::Object(schema) = schema else {
+        return schema.clone();
+    };
+    let is_needed = |(name, value): &(&String, &Value)| match name.as_str() {
+        "format" => false,
+        "default" => !value.is_null(),
+        "additionalProperties" => !is_result || value.is_object(),
+        "minimum" | "maximum" | "minItems" | "maxItems" => !is_result,
+        _ => true,
+    };
+    let of_all = |parts: &Value| match parts {
+        Value::Array(parts) => parts.iter().map(|part| brief(part, is_result)).collect(),
+        Value::Object(parts) => {
+            let parts = parts.iter();
+            let parts = parts.map(|(name, part)| (name.clone(), brief(part, is_result)));
+            Value::Object(parts.collect())
+        }
+        other => other.clone(),
+    };
+    let new = schema.iter().filter(is_needed).map(|(name, value)| {
+        let value = match name.as_str() {
+            "items" | "additionalProperties" => brief(value, is_result),
+            "properties" | "oneOf" | "anyOf" => of_all(value),
+            // Its lines are only those of the source.
+            "description" => match value.as_str() {
+                Some(text) => text.replace('\n', " ").into(),
+                None => value.clone(),
+            },
+            _ => value.clone(),
+        };
+        (name.clone(), value)
+    });
+    Value::Object(new.collect())
 }
 
 /// Older versions allow no other structured results.

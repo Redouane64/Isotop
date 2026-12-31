@@ -4,7 +4,7 @@
 //! How each row looks, and what its control does.
 
 use super::numbers::{is_color, limits, step};
-use super::{Held, REPEAT, REST, Row, Table, repaint_in, written};
+use super::{Held, REPEAT, REST, Row, Table, repaint_in};
 use crate::choose::material_button;
 use crate::{Icon, Open};
 use egui::collapsing_header::paint_default_icon;
@@ -293,7 +293,7 @@ impl Table {
         let how = "Click to choose something else.";
         let button = ui.add(button).on_hover_ui(|ui| about(ui, row, how));
         if button.clicked() {
-            self.choose(ui, row, written(&row.property.default));
+            self.choose(ui, row, row.property.default.written());
         }
         self.see(&button, row, "value").0
     }
@@ -754,7 +754,7 @@ fn facts(row: &Row) -> Vec<String> {
 
 /// With its unit. None if it is empty.
 fn default_text(property: &Property) -> Option<String> {
-    let text = written(&property.default);
+    let text = property.default.written();
     let text = match (&property.default, text.as_str()) {
         (_, "") => return None,
         (Value::Bool(true), _) => "on".into(),

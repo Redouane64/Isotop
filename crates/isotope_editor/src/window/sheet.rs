@@ -19,7 +19,7 @@ use ui_egui::egui::Color32;
 use world::{Allows, EntityType, Error, Meaning, Property, Role, Value};
 
 /// The titles of the groups, in their order. The first one needs none.
-pub const GROUPS: [&str; 7] = ["", "Place", "Shape", "Look", "Behavior", "Links", SIDES];
+pub const GROUPS: [&str; 7] = ["", "Place", "Shape", "Look", "Links", "Behavior", SIDES];
 pub const SIDES: &str = "Sides";
 /// What people call a statement, and its icon. Others have the icon with their own name, or
 /// that of a box.
@@ -90,7 +90,7 @@ impl Cell {
         if self.value.is_some() || self.automatic.is_some() {
             return self.value.clone();
         }
-        Some(written(&self.property.default))
+        Some(self.property.default.written())
     }
 
     /// Of a vector, the numbers that both have, and `KEPT` for the others.
@@ -427,17 +427,6 @@ impl Names {
     }
 }
 
-/// As a map writes it.
-fn written(value: &Value) -> String {
-    match value {
-        Value::Bool(value) => value.to_string(),
-        Value::Number(value) => value.to_string(),
-        Value::Text(value) => value.clone(),
-        Value::Vector(value) => format!("{} {} {}", value.x, value.y, value.z),
-        Value::Entity(_) => String::new(),
-    }
-}
-
 fn text_property(name: &str, description: &str) -> Property {
     Property {
         name: name.into(),
@@ -450,7 +439,11 @@ fn text_property(name: &str, description: &str) -> Property {
 
 /// What a map can choose for an entity of this type.
 fn settings(known: Option<&EntityType>) -> Vec<Property> {
-    let name = text_property("name", "What shapes, links and scripts call it");
+    let name = text_property(
+        "name",
+        "What shapes, links and scripts call it. If you change it, its shapes and links follow, but \
+         not scripts.",
+    );
     let own = known.map_or(&[][..], |known| known.properties());
     let own = own.iter().filter(|p| p.role != Role::State).cloned();
     std::iter::once(name).chain(own).collect()
@@ -528,7 +521,7 @@ pub fn filled(line: &str, name: &str, value: &str, default: &Value) -> String {
     if !matches!(default, Value::Vector(_)) || !value.contains(KEPT) {
         return value.into();
     }
-    let old = read(line, name).unwrap_or_else(|| written(default));
+    let old = read(line, name).unwrap_or_else(|| default.written());
     let words = value.split_whitespace().zip(old.split_whitespace());
     let words = words.map(|(new, old)| if new == KEPT { old } else { new });
     words.collect::<Vec<_>>().join(" ")

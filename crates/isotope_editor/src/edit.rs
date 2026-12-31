@@ -282,14 +282,21 @@ struct EditMap {
 #[derive(Serialize, JsonSchema)]
 pub struct Edited {
     #[serde(flatten)]
-    changed: Changed,
-    /// Whether the map was changed. Not if only_try was given.
-    written: bool,
+    pub outcome: Outcome,
     /// Where the new lines are. Edits that only remove lines are left out.
     inserted: Vec<Inserted>,
     /// What would change. Only there with only_try.
     #[serde(skip_serializing_if = "Option::is_none")]
     preview: Option<Preview>,
+}
+
+/// What every change of a map tells, whoever chose its lines.
+#[derive(Serialize, JsonSchema)]
+pub struct Outcome {
+    #[serde(flatten)]
+    changed: Changed,
+    /// Whether the map was changed. Not if only_try was given.
+    written: bool,
     /// Problems with entities and textures that the map did not have before, with
     /// their new lines. Only the first 20 of the entities are compared.
     warnings: Vec<Warning>,
@@ -319,6 +326,7 @@ fn edit_map(context: &mut Context, input: EditMap) -> Result<Edited, Error> {
         edits,
         only_try,
     } = input;
+    few_enough(&edits)?;
     let old = read_version(context, FileKind::Map, &folder, &map, &revision)?;
     change(context, &folder, &map, &old, edits, only_try)
 }
@@ -368,12 +376,14 @@ pub fn change(
         workspace.change(FileKind::Map, folder, map, &old, now.as_bytes())?;
     }
     Ok(Edited {
-        changed: changed(workspace, folder, map, now.as_bytes())?,
-        written: !only_try,
+        outcome: Outcome {
+            changed: changed(workspace, folder, map, now.as_bytes())?,
+            written: !only_try,
+            warnings: new,
+            solved,
+        },
         inserted: applied.inserted(),
         preview: only_try.then(|| applied.preview(old)),
-        warnings: new,
-        solved,
     })
 }
 
@@ -392,14 +402,20 @@ pub struct Part {
     pub new: Range<usize>,
 }
 
+pub fn few_enough(edits: &[Edit]) -> Result<(), Error> {
+    match edits.len() > MAX_EDITS {
+        true => {
+            let expected = format!("at most {MAX_EDITS} edits");
+            Err(wrong("edits", &expected, &edits.len().to_string()))
+        }
+        false => Ok(()),
+    }
+}
+
 /// Leaves every other line as it is, with its end.
 pub fn apply(text: &str, edits: Vec<Edit>) -> Result<Applied, Error> {
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let end = line_end(text);
-    if edits.len() > MAX_EDITS {
-        let expected = format!("at most {MAX_EDITS} edits");
-        return Err(wrong("edits", &expected, &edits.len().to_string()));
-    }
     let mut placed: Vec<(usize, Range<usize>, Vec<String>)> = Vec::new();
     for (i, edit) in edits.into_iter().enumerate() {
         single_lines(&format!("edits[{i}].insert"), &edit.insert)?;

@@ -37,6 +37,7 @@ mod choose;
 pub mod fields;
 mod files;
 mod gizmo;
+mod handle;
 mod icon_of;
 mod library;
 mod map_scripts;
@@ -45,7 +46,8 @@ mod names;
 
 pub use choose::{choose_material, pick_material};
 pub use files::{FilePicture, FileText, Files, PictureOf, TextFile};
-pub use gizmo::{Eye, Form, Gizmo, GizmoKind, Motion, Part, Piece};
+pub use gizmo::{Eye, Form, Gizmo, GizmoKind, Motion, Part, Piece, towards_viewer};
+pub use handle::{Handle, Home};
 pub use icon_of::{icon_of, makes_sound};
 pub use library::{ChosenTexture, Details, Library, MapMaterial};
 pub use map_scripts::{MapScript, map_scripts};
@@ -242,13 +244,6 @@ pub enum At {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Line {
     pub ends: [Vec3; 2],
-    pub color: egui::Color32,
-}
-
-/// A small square at a place in the map.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Handle {
-    pub at: Vec3,
     pub color: egui::Color32,
 }
 

@@ -3,7 +3,6 @@
 
 //! What is in a map, as data, and the command that lists it. `find.rs` says what is where.
 
-use crate::blocks::written;
 use crate::command_line::wrong;
 use crate::find::{Space, corners_of, overlaps};
 use crate::links::links;
@@ -580,7 +579,7 @@ impl<'a> Lister<'a> {
             let known = known.filter(|_| self.details).into_iter();
             for property in known.flat_map(|known| known.properties()) {
                 if property.role != Role::State && !values.contains_key(&property.name) {
-                    let default = written(&property.default);
+                    let default = property.default.written();
                     defaults.insert(property.name.clone(), default.into());
                 }
             }
@@ -597,7 +596,7 @@ impl<'a> Lister<'a> {
             } else if let Some(what) = setting.automatic.filter(|_| self.details) {
                 automatic.insert(name, what.into());
             } else if self.details {
-                defaults.insert(name, written(&property.default).into());
+                defaults.insert(name, property.default.written().into());
             }
         }
     }
