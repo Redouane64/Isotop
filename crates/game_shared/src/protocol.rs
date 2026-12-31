@@ -33,10 +33,10 @@ pub use change::{Change, Shared};
 use crate::MAX_REWIND;
 use crate::gait::Stride;
 use animations::Act;
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use item_scripts::{ItemState, MAX_VALUES, Turn};
 use net_api::MAX_PACKET;
-use physics_api::{Command, Motion, PlayerState};
+use physics_api::{Command, Faces, Follow, Line, Motion, PlayerState, Pose, Way};
 use std::f32::consts::{FRAC_PI_2, PI};
 use world::{
     Burst, Effect, EffectKind, Item, MAX_SOUNDS, Path, ProjectileId, ScreenPlace, ScreenText,
@@ -44,7 +44,9 @@ use world::{
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 23;
+pub const VERSION: u16 = 24;
+/// In the first byte of a motion.
+const TURNED: u8 = 0x80;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -399,10 +401,19 @@ pub enum Flight {
 
 /// The bytes that a mover takes in a snapshot.
 pub fn motion_size(motion: Motion) -> usize {
-    match motion.path() {
-        Some(_) => 35,
-        None => 15,
-    }
+    let (size, pose) = match motion.way() {
+        Way::Still(pose) => (15, pose),
+        Way::Line(line) => (35, line.from),
+        Way::Turn(turn) => (43, turn.base),
+        Way::Follow(_) => return 50,
+        Way::Broken { pose, .. } => (19, pose),
+    };
+    size + if is_turned(pose) { 28 } else { 0 }
+}
+
+/// Whether a pose is more than a distance.
+fn is_turned(pose: Pose) -> bool {
+    pose != Pose::from(pose.place())
 }
 
 /// Why a packet was not understood.
@@ -442,6 +453,10 @@ impl Writer {
         self
     }
     fn f32(mut self, v: f32) -> Self {
+        self.0.extend(v.to_le_bytes());
+        self
+    }
+    fn f64(mut self, v: f64) -> Self {
         self.0.extend(v.to_le_bytes());
         self
     }
@@ -494,11 +509,36 @@ impl Writer {
         }
         w
     }
+    /// The first byte has the kind of the way, and whether its pose is turned.
     fn motion(self, motion: Motion) -> Self {
-        let w = self.vec3(motion.end());
-        match motion.path() {
-            Some((from, start, ticks)) => w.u8(1).vec3(from).u32(start).u32(ticks),
-            None => w.u8(0),
+        let kind = |w: Self, kind, pose| {
+            let is_turned = is_turned(pose);
+            let w = w.u8(kind | if is_turned { TURNED } else { 0 });
+            let w = w.vec3(pose.place());
+            if !is_turned {
+                return w;
+            }
+            let [x, y, z, w_] = pose.turn().to_array();
+            w.f32(x).f32(y).f32(z).f32(w_).vec3(pose.pivot())
+        };
+        match motion.way() {
+            Way::Still(pose) => kind(self, 0, pose),
+            Way::Line(line) => {
+                let w = kind(self, 1, line.from).vec3(line.to);
+                w.u32(line.start).u32(line.ticks)
+            }
+            Way::Turn(turn) => {
+                let w = kind(self, 2, turn.base).vec3(turn.axis);
+                let w = w.f32(turn.from).f32(turn.to);
+                w.u32(turn.start).f32(turn.speed)
+            }
+            Way::Follow(follow) => {
+                let w = self.u8(3).u16(follow.path).f64(follow.home);
+                let w = w.f64(follow.from).f64(follow.to).u32(follow.start);
+                let w = w.f32(follow.enter).f32(follow.speed).f32(follow.gain);
+                w.f32(follow.axles).u8(follow.faces as u8)
+            }
+            Way::Broken { pose, tick } => kind(self, 4, pose).u32(tick),
         }
     }
     fn flight(self, (id, flight): &(ProjectileId, Flight)) -> Self {
@@ -555,9 +595,17 @@ impl<'a> Reader<'a> {
             Err(Invalid::Malformed)
         }
     }
+    /// Only for what is checked later. It can be infinite, or no number.
+    fn any(&mut self) -> Result<f32, Invalid> {
+        Ok(f32::from_le_bytes(self.array()?))
+    }
+    /// The same.
+    fn f64(&mut self) -> Result<f64, Invalid> {
+        Ok(f64::from_le_bytes(self.array()?))
+    }
     /// The number of a script, which may be larger.
     fn finite(&mut self) -> Result<f32, Invalid> {
-        let v = f32::from_le_bytes(self.array()?);
+        let v = self.any()?;
         v.is_finite().then_some(v).ok_or(Invalid::Malformed)
     }
     /// How fast to walk. The one value that is out of range is -128.
@@ -629,13 +677,54 @@ impl<'a> Reader<'a> {
         Ok(Some(OwnItem { state, taking }))
     }
     fn motion(&mut self) -> Result<Motion, Invalid> {
-        let to = self.vec3()?;
-        let motion = if self.flags(1)? != 0 {
-            Motion::new(self.vec3()?, to, self.u32()?, self.u32()?)
-        } else {
-            Some(Motion::still(to)).filter(|m| m.end() == to)
+        let kind = self.u8()?;
+        let has_turn = kind & TURNED != 0;
+        let way = match kind & !TURNED {
+            0 => Way::Still(self.pose(has_turn)?),
+            1 => Way::Line(Line {
+                from: self.pose(has_turn)?,
+                to: self.vec3()?,
+                start: self.u32()?,
+                ticks: self.u32()?,
+            }),
+            2 => Way::Turn(physics_api::Turn {
+                base: self.pose(has_turn)?,
+                axis: self.vec3()?,
+                from: self.finite()?,
+                to: self.any()?,
+                start: self.u32()?,
+                speed: self.f32()?,
+            }),
+            3 if !has_turn => Way::Follow(Follow {
+                path: self.u16()?,
+                home: self.f64()?,
+                from: self.f64()?,
+                to: self.f64()?,
+                start: self.u32()?,
+                enter: self.f32()?,
+                speed: self.f32()?,
+                gain: self.f32()?,
+                axles: self.f32()?,
+                faces: *(Faces::ALL.get(usize::from(self.u8()?))).ok_or(Invalid::Malformed)?,
+            }),
+            4 => Way::Broken {
+                pose: self.pose(has_turn)?,
+                tick: self.u32()?,
+            },
+            _ => return Err(Invalid::Malformed),
         };
-        motion.ok_or(Invalid::Malformed)
+        Motion::checked(way).ok_or(Invalid::Malformed)
+    }
+    fn pose(&mut self, has_turn: bool) -> Result<Pose, Invalid> {
+        let place = self.vec3()?;
+        let (turn, pivot) = match has_turn {
+            true => (
+                Quat::from_xyzw(self.f32()?, self.f32()?, self.f32()?, self.f32()?),
+                self.vec3()?,
+            ),
+            false => (Quat::IDENTITY, Vec3::ZERO),
+        };
+        Pose::new(place, turn, pivot).ok_or(Invalid::Malformed)
     }
     fn flight(&mut self) -> Result<(ProjectileId, Flight), Invalid> {
         let id = ProjectileId(self.u32()?);
@@ -1213,6 +1302,7 @@ impl ToClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glam::EulerRot;
 
     fn given(command: Command) -> Given {
         let view = Moment::new(3.0 + f64::from(command.side) / 60.0);
@@ -1268,10 +1358,10 @@ mod tests {
             },
         };
         let motion = |id: u16| {
-            let still = Motion::still(Vec3::new(0.0, -1.5, f32::from(id)));
+            let place = Pose::from(Vec3::new(0.0, -1.5, f32::from(id)));
             match id {
-                0 => still,
-                _ => still.towards(100, Vec3::Z * 3.0, 0.1),
+                0 => Motion::still(place),
+                _ => Motion::line(place, Vec3::Z * 3.0, 100, 0.1),
             }
         };
         let you = PlayerState {
@@ -1736,14 +1826,89 @@ mod tests {
 
     #[test]
     fn a_mover_takes_as_much_room_as_told() {
-        let still = Motion::still(Vec3::X);
-        for motion in [
-            still,
-            still.towards(5, Vec3::Z, 0.1),
-            Motion::broken(Vec3::X, 9),
-        ] {
+        for motion in motions() {
             let size = Writer(Vec::new()).u16(1).motion(motion).0.len();
-            assert_eq!(size, motion_size(motion));
+            assert_eq!(size, motion_size(motion), "{motion:?}");
+        }
+    }
+
+    /// Every kind of way, turned and not.
+    fn motions() -> Vec<Motion> {
+        let turn = Quat::from_euler(EulerRot::ZYX, 1.0, -0.4, 0.2);
+        let turned = Pose::new(Vec3::X, turn, Vec3::new(5.0, 6.0, 7.0)).unwrap();
+        let mut motions = Vec::new();
+        for pose in [Pose::from(Vec3::X), turned, Pose::HOME.around(Vec3::Y)] {
+            motions.push(Motion::still(pose));
+            motions.push(Motion::line(pose, Vec3::Z, 5, 0.1));
+            motions.push(Motion::broken(pose, 9));
+            for to in [-2.0, 1e30, f32::NEG_INFINITY] {
+                let turn = physics_api::Turn {
+                    base: pose,
+                    axis: Vec3::new(1.0, 2.0, 3.0),
+                    from: 0.5,
+                    to,
+                    start: 7,
+                    speed: 0.02,
+                };
+                motions.push(Motion::turning(turn).unwrap());
+            }
+        }
+        for faces in Faces::ALL {
+            for to in [900_000.25, f64::INFINITY] {
+                motions.push(Motion::from(Follow {
+                    path: 300,
+                    home: 1.0 / 3.0,
+                    from: 200_000.1,
+                    to,
+                    start: 11,
+                    enter: 0.03,
+                    speed: 0.2,
+                    gain: 0.001,
+                    axles: 4.5,
+                    faces,
+                }));
+            }
+        }
+        motions
+    }
+
+    #[test]
+    fn every_way_to_move_survives_the_trip() {
+        for motion in motions() {
+            let bytes = Writer(Vec::new()).motion(motion).0;
+            let mut reader = Reader(&bytes);
+            assert_eq!(reader.motion(), Ok(motion));
+            assert!(reader.0.is_empty());
+            for length in 0..bytes.len() {
+                assert!(Reader(&bytes[..length]).motion().is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn ways_that_nothing_can_go_are_refused() {
+        let bytes = |motion| Writer(Vec::new()).motion(motion).0;
+        let turned = Pose::new(Vec3::X, Quat::from_rotation_z(1.0), Vec3::ZERO).unwrap();
+        let still = bytes(Motion::still(turned));
+        // The place, a turn that is not 1 long, and the pivot.
+        for at in [1, 25, 29] {
+            let mut bad = still.clone();
+            bad[at..at + 4].copy_from_slice(&90_000f32.to_le_bytes());
+            assert!(Reader(&bad).motion().is_err(), "{at}");
+        }
+        for motion in motions() {
+            let good = bytes(motion);
+            for kind in [5, 0x43, 0x83] {
+                let bad = [&[kind], &good[1..]].concat();
+                assert!(Reader(&bad).motion().is_err());
+            }
+            if let Way::Follow(_) = motion.way() {
+                let faces = good.len() - 1;
+                let bad = [&good[..faces], &[3]].concat();
+                assert!(Reader(&bad).motion().is_err());
+                let bad = [&good[..3], &f64::NAN.to_le_bytes(), &good[11..]].concat();
+                assert!(Reader(&bad).motion().is_err());
+            }
         }
     }
 
