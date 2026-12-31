@@ -119,7 +119,7 @@ pub fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
     let start = place(&game);
     let mut after = Vec::new();
     for held in &input.moves {
-        game.play(held, |_, _| ())?;
+        game.play(held, |_, _, _| ())?;
         after.push(place(&game));
     }
     Ok(Played {
@@ -189,11 +189,11 @@ impl Game {
         })
     }
 
-    /// `after_tick` gets the session and the time after every tick.
+    /// `after_tick` gets the session, what the player did and the time after every tick.
     pub fn play(
         &mut self,
         held: &Move,
-        mut after_tick: impl FnMut(&mut Session, Duration),
+        mut after_tick: impl FnMut(&mut Session, &Command, Duration),
     ) -> Result<(), Error> {
         self.command = Command {
             forward: (held.forward * 127.0) as i8,
@@ -210,7 +210,7 @@ impl Game {
             self.server.update(self.now);
             let updated = self.session.update(self.now, self.command);
             updated.map_err(Error::failed)?;
-            after_tick(&mut self.session, self.now);
+            after_tick(&mut self.session, &self.command, self.now);
             if let Some(player) = self.session.player() {
                 self.player = *player;
             }

@@ -37,6 +37,7 @@ pub static TARGETS: &[Target] = &[
     models::MODEL,
     models::HITBOXES,
     models::ANIMATIONS,
+    models::ITEM,
     sounds::WAV,
     sounds::SOUND,
     sounds::MUSIC,

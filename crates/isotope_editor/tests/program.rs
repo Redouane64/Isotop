@@ -641,6 +641,45 @@ fn a_picture_shows_the_effects_that_the_player_sees() {
 }
 
 #[test]
+fn a_player_sees_what_they_hold_the_same_way_every_time() {
+    let agent = Agent::new("holds");
+    agent.create_game();
+    let text = "isotope-map 1\nambient 128 128 128\nspawn at 0 0 0\n\
+        box min -9 -9 -1 max 9 9 0 texture tiles\nentity giver";
+    fs::write(agent.0.join("game/maps/start.map"), text).unwrap();
+    let script = "entity_type('giver', 'Lets players hold things')
+    function tick(self)
+        for _, player in players() do player_hold(player, 'wrench') end
+    end";
+    fs::create_dir_all(agent.0.join("game/scripts")).unwrap();
+    fs::write(agent.0.join("game/scripts/giver.luau"), script).unwrap();
+    let wrench = include_bytes!("../../../examples/test-level/models/wrench.glb");
+    fs::create_dir_all(agent.0.join("game/models")).unwrap();
+    fs::write(agent.0.join("game/models/wrench.glb"), wrench).unwrap();
+    let take = |name: &str| {
+        let moves = r#"[{ "seconds": 0.5, "forward": 1 }, { "seconds": 0.05, "facing": 40 }]"#;
+        let output = format!("{name}.png");
+        let also = json!([
+            { "after": 0, "output": format!("{name}-before.png") },
+            { "after": 1, "output": format!("{name}-ahead.png") },
+        ]);
+        let args = ["screenshot", "--folder", "game", "--renderer", "soft"];
+        let rest = ["--output", &output, "--moves", moves, "--also"];
+        agent.done(&[&args[..], &rest, &[&also.to_string()]].concat());
+        ["-before", "-ahead", ""].map(|end| agent.picture(&format!("{name}{end}.png")))
+    };
+    let pictures = take("first");
+    assert!(pictures == take("second"));
+    // The handle is the only red thing here.
+    let red = pictures.map(|picture| {
+        let is_red = |p: &&[u8; 4]| p[0] > 40 && p[1] < p[0] / 2;
+        picture.as_chunks::<4>().0.iter().filter(is_red).count()
+    });
+    assert_eq!(red[0], 0);
+    assert!(red[1] > 5000 && red[2] > 5000, "{red:?}");
+}
+
+#[test]
 fn a_player_is_seen_from_elsewhere_and_breaks_things() {
     let agent = Agent::new("breaks");
     agent.create_game();

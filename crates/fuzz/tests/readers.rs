@@ -140,6 +140,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the files to animations::AnimationSet::change and to the importer",
     ),
     (
+        "game_client::item_file::ItemPlace::load",
+        "leaves the file to game_client::item_file::ItemPlace::parse",
+    ),
+    (
         "hitboxes::Body::with_file",
         "leaves the file to hitboxes::Body::change",
     ),
