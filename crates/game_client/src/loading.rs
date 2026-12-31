@@ -6,7 +6,7 @@
 
 use crate::sky::Backdrop;
 use animations::Look;
-use assets::{Assets, Error, Material, Texture, Transparency};
+use assets::{Assets, Error, Material, Name, Texture, Transparency};
 use content::Found;
 use map_api::{Brush, Map, Volume};
 use map_build::{Level, Lit, Quality, Settings};
@@ -71,6 +71,12 @@ impl Contents {
     /// What `relight` needs later. `map` and `quality` are those that were loaded.
     pub fn lit(&self, map: &Map, quality: Quality) -> Lit {
         Lit::new(map, &looks(&self.surfaces), quality, &self.level)
+    }
+
+    /// The file with the light, for an exported game. `map` and `settings` are those that
+    /// were loaded.
+    pub fn light_file(&self, map: &Map, settings: Settings) -> (Name, Vec<u8>) {
+        map_build::light_file(map, &looks(&self.surfaces), settings, &self.level)
     }
 
     fn load_with(

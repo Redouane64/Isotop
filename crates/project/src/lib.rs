@@ -31,7 +31,7 @@ use assets::{Folder, Name, Source, Sources};
 use packages::Part;
 
 pub use commands::{Warning, commands};
-pub use create::{NewProject, create};
+pub use create::{FolderFile, NewProject, create};
 pub use last_view::LastView;
 pub use maps::{Step, revision};
 pub use names::{FindUses, Use, Uses};
@@ -44,8 +44,8 @@ pub use settings::{
     parse, user_folder,
 };
 pub use values::{
-    Checked, FolderName, GroupPath, Line, MAX_MAP_PATH, MapPath, ModelPath, Number, Rule,
-    ShortName, ShortText, Version, number_within,
+    Checked, FolderName, GroupPath, Line, MAX_MAP_PATH, MapPath, ModelPath, Number, PicturePath,
+    Rule, ShortName, ShortText, Version, number_within,
 };
 pub use window_layout::{SizedPart, WindowLayout, WindowPart};
 pub use workspace::{NewFile, Workspace};

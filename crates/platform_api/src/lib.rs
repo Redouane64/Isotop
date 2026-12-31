@@ -175,6 +175,17 @@ pub struct WindowOptions {
     pub title: String,
     pub width: u32,
     pub height: u32,
+    /// Not every system shows it.
+    pub icon: Option<Icon>,
+}
+
+/// A small square picture.
+#[derive(Clone, Debug)]
+pub struct Icon {
+    /// Its width and height, in pixels.
+    pub size: u32,
+    /// From top to bottom.
+    pub rgba: Vec<u8>,
 }
 
 #[derive(Debug)]

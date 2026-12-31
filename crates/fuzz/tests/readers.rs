@@ -37,6 +37,20 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     ("assets::cache::key", "adds up bytes, whatever they mean"),
     ("assets::engine_file::write", "writes our own files"),
+    ("assets::live::derived_file", "writes our own files"),
+    ("map_build::file::light_file", "writes our own files"),
+    (
+        "game_client::loading::Contents::light_file",
+        "writes our own files",
+    ),
+    (
+        "packages::content::build_content",
+        "copies files as they are, and leaves the settings to project::settings::parse",
+    ),
+    (
+        "isotope_editor::exports::read_program",
+        "leaves the file to programs::inspect",
+    ),
     (
         "assets::importer::Importer::new",
         "takes the function that reads",

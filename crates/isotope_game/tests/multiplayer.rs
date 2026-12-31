@@ -607,6 +607,7 @@ fn play_with(
         title: String::new(),
         width: 160,
         height: 90,
+        icon: None,
     };
     Box::new(platform).run(options, &mut client).unwrap();
     let picture = client.capture().unwrap().unwrap();

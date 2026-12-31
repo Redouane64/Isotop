@@ -128,7 +128,7 @@ impl<'a> Change<'a> {
     /// Adds the package that [`check`](Self::check) accepted.
     pub fn install(self, name: &FolderName, bytes: Arc<[u8]>) -> Result<(), Error> {
         if bytes.len() as u64 > MAX_BYTES {
-            return Err(too_large());
+            return Err(too_large(MAX_BYTES));
         }
         let version = &self.lock.packages[name].version;
         let settings = change_settings(&self.settings, name, Some(version))?;

@@ -41,6 +41,7 @@ fn play(options: Options, escape: &[u32]) -> Client {
         title: String::new(),
         width: 160,
         height: 90,
+        icon: None,
     };
     platform.run(window, &mut client).unwrap();
     client

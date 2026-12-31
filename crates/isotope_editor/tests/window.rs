@@ -153,6 +153,7 @@ impl Project {
             title: String::new(),
             width: 1280,
             height: 720,
+            icon: None,
         };
         Box::new(platform).run(options, &mut watched).unwrap();
     }
@@ -2203,6 +2204,7 @@ fn the_final_light_can_be_stopped() {
         title: String::new(),
         width: 1280,
         height: 720,
+        icon: None,
     };
     Box::new(platform).run(options, &mut app).unwrap();
     let states = app.states;

@@ -100,6 +100,7 @@ fn play(
         title: String::new(),
         width: 160,
         height: 90,
+        icon: None,
     };
     platform.run(window, &mut client).unwrap();
     client

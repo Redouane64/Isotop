@@ -67,6 +67,12 @@ impl Platform for Winit {
     }
 }
 
+fn icon(icon: Icon) -> Option<winit::window::Icon> {
+    let made = winit::window::Icon::from_rgba(icon.rgba, icon.size, icon.size);
+    made.inspect_err(|error| tracing::warn!(%error, "the window has no icon"))
+        .ok()
+}
+
 struct Desktop {
     window: Arc<winit::window::Window>,
     captured: bool,
@@ -161,6 +167,7 @@ impl ApplicationHandler for Runner<'_> {
         let size = LogicalSize::new(self.options.width, self.options.height);
         let attributes = winit::window::Window::default_attributes()
             .with_title(&self.options.title)
+            .with_window_icon(self.options.icon.take().and_then(icon))
             .with_inner_size(size);
         let window = match event_loop.create_window(attributes) {
             Ok(window) => window,
