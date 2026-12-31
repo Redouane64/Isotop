@@ -56,6 +56,7 @@ To try something out, use the test level in `examples/test-level`. It has an ope
 | `model NAME` | A model from a file, such as a barrel, [described below](#models). `at X Y Z` is required. |
 | `ladder` | A place where players climb, [described below](#ladders). `min X Y Z`, `max X Y Z` and `facing` are required. |
 | `water` | A place full of water, [described below](#water). `min X Y Z`, `max X Y Z` and `texture NAME` are required, and `tile SIZE` is as for a box. |
+| `path NAME` | A smooth way through the map, such as for rails, [described below](#paths). |
 | `entity TYPE` | Something that a module of the game brings to life. Any number of properties may follow, each a name and a value. |
 
 All these shapes also take:
@@ -232,6 +233,20 @@ A `ladder` is the space in front of the rungs, where a player holds on. It is no
 - It must be at least 1 cm in each direction, never moves and can't belong to an entity.
 
 A game asks `map_api::under_water` whether a point is under water, and how deep. The server and the clients get the same answer.
+
+## Paths
+
+    path rails  at 0 0 0  at 20 0 0 radius 8  at 20 16 0 radius 8  at 40 16 2
+    path loop   at 0 0 0  at 10 0 0  at 10 10 0  at 0 10 0  closed
+
+A `path` is a way through the map. It goes straight from each `at X Y Z` to the next, and every corner is rounded with a part of a circle. **Paths change nothing by themselves yet**: nobody sees them, and nothing follows one so far.
+
+- Each path has a name of its own, with up to 64 letters, digits, `-` and `_`. An entity may have the same name.
+- It cuts the corners, so it doesn't touch the points in the middle, only those without a corner. Points can be at any height, and the bends then go up or down too.
+- `radius`, after a point, is the radius of the bend there, from 0.01 to 1,000 metres. Without it, the bend is as large as fits if it takes up to half of the way to each of the two points beside it.
+- A bend with a `radius` can take more than half, as long as the bends beside it leave room. A right angle takes as many metres of the way on both sides as its radius. So the points in the middle of `rails` must be at least 16 metres apart. If a bend doesn't fit, the error says which radius would.
+- `closed` leads from the last point back to the first, which also becomes a bend. Such a path needs at least 3 points, and others 2. Don't repeat the first point.
+- Points next to each other must be at least 1 cm apart. A path can't turn by more than 175 degrees at a point: use two points beside each other to turn around.
 
 ## Hidden rooms and leaks
 
@@ -437,10 +452,10 @@ A group is a part of a map that is used more than once. It is a file in the fold
     entity door  name flap  move "0 0 0.3"
     box min 0.5 -0.5 0.8  max 1 0.5 0.85  texture planks  entity flap
 
-After the first line, it has the same lines as a map, but only shapes, models, water, ladders, lights, player starts and entities. A shape or model can only belong to an entity in the same file. A file can have up to 1 MiB, and the limits below apply too.
+After the first line, it has the same lines as a map, but only shapes, models, water, ladders, lights, player starts, paths and entities. A shape or model can only belong to an entity in the same file. A file can have up to 1 MiB, and the limits below apply too.
 
-[The editor](editor.md#use-something-again) and [commands](commands.md#use-a-part-of-a-map-again) save groups and place them. They then copy the lines into the map, move them, and give entities names that are still free. A map doesn't mention the groups that it was made with, and the game never reads them.
+[The editor](editor.md#use-something-again) and [commands](commands.md#use-a-part-of-a-map-again) save groups and place them. They then copy the lines into the map, move them, and give entities and paths names that are still free. A map doesn't mention the groups that it was made with, and the game never reads them.
 
 ## Limits
 
-4 MB a file, 8,192 shapes, 2,048 models from 256 files, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together with those of models (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 256 ladders and waters together, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take more than about a minute of one processor core to calculate. That is known after a few seconds. The server logs the first 20 warnings about entities, and how many there were.
+4 MB a file, 8,192 shapes, 2,048 models from 256 files, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together with those of models (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 256 ladders and waters together, 256 paths with 4,096 points together, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take more than about a minute of one processor core to calculate. That is known after a few seconds. The server logs the first 20 warnings about entities, and how many there were.

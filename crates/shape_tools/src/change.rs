@@ -26,6 +26,7 @@ const QUARTERS: &str = "can only turn around Z, by 90, 180 or 270 degrees";
 const TURNED: &str = "is turned, so it can't be scaled along only one axis of the map. Scale it alone \
      along its own axes, or all three axes alike";
 const EVENLY: &str = "is a model, so it can only be scaled along all three axes alike";
+const BENDS: &str = "has round bends, so it can only be scaled along all three axes alike";
 const IDLE: &str = "has nothing that this changes";
 const UPRIGHT: &str = "can only turn around Z, because it faces a direction seen from above";
 
@@ -352,7 +353,7 @@ pub fn things<'a>(
                 shape.corners().is_some()
             }
             "model" => shape.at().is_some(),
-            "hull" | "light" | "spawn" => true,
+            "hull" | "light" | "spawn" | "path" => true,
             "entity" => entities.contains_key(&Some(line)),
             _ => false,
         };
@@ -403,6 +404,7 @@ impl Thing<'_> {
                 has(Says::Corner)
             }
             "light" | "hull" => false,
+            "path" => return matches!(step.how, How::Scale(None)).then_some(BENDS),
             "model" if angles(&self.shape).is_none() => return Some(NO_NUMBERS),
             "model" => return matches!(step.how, How::Scale(None)).then_some(EVENLY),
             _ => {
@@ -454,6 +456,7 @@ impl Thing<'_> {
             }
             "hull" => return changed_hull(shape, step, at),
             "model" => changed_model(shape, step)?,
+            "path" => changed_path(shape, step)?,
             _ => return changed_box(shape, step),
         };
         checked(shape.replaced(edits))
@@ -621,6 +624,15 @@ fn changed_light(
         true => Err("would be at the place that it shines at"),
         false => Ok(edits),
     }
+}
+
+fn changed_path(shape: &ShapeLine, step: &Step) -> Result<Vec<Edit>, &'static str> {
+    let mut edits = shape.with_points(|_, p| step.written(p));
+    if let How::Scale(Some(by)) = step.how {
+        let new = |old| few_digits(DVec3::splat(old * by)).x;
+        edits.extend(shape.with_radii(new).ok_or(NO_NUMBERS)?);
+    }
+    Ok(edits)
 }
 
 /// It turns and grows around its own origin, which moves as any other point.
@@ -1394,6 +1406,32 @@ mod tests {
     }
 
     #[test]
+    fn a_path_moves_turns_and_scales_with_its_bends() {
+        let text = START.to_owned()
+            + "path at at 0 0 0 at 8 0 1 radius 4 at 8 8.5 1 radius 4.5 at 0 8.5 1";
+        let changed = |change| {
+            let new = change_all(&text, &[3], change, Vec3::ZERO).unwrap();
+            new.lines().nth(2).unwrap().to_owned()
+        };
+        assert_eq!(
+            changed(Change::Move(Vec3::X)),
+            "path at at 1 0 0 at 9 0 1 radius 4 at 9 8.5 1 radius 4.5 at 1 8.5 1"
+        );
+        assert_eq!(
+            changed(turn(Vec3::Z, 90.0)),
+            "path at at 0 0 0 at 0 8 1 radius 4 at -8.5 8 1 radius 4.5 at -8.5 0 1"
+        );
+        assert_eq!(
+            changed(scale([2.0; 3], Axes::World)),
+            "path at at 0 0 0 at 16 0 2 radius 8 at 16 17 2 radius 9 at 0 17 2"
+        );
+        // Both bends use up all of the way between them, and still fit after rounding.
+        for degrees in 1..90 {
+            changed(turn(Vec3::new(1.0, 2.0, 3.0), f64::from(degrees)));
+        }
+    }
+
+    #[test]
     fn what_a_map_cannot_have_is_refused() {
         let tilt = turn(Vec3::X, 90.0);
         const BOX: &str = "box min 0 0 0 max 1 1 1 texture a";
@@ -1411,6 +1449,11 @@ mod tests {
             (BOX, scale([1.0, 1.0, 0.005], Axes::Own), "1 cm"),
             (BOX, scale([f32::MAX; 3], Axes::Own), "1000 m"),
             (TURNED_BOX, scale([1.0, 2.0, 1.0], Axes::World), "is turned"),
+            (
+                "path a at 0 0 0 at 1 0 0",
+                scale([1.0, 2.0, 1.0], Axes::World),
+                "alike",
+            ),
             (
                 "hull at 0 0 0 at 1 0 0 at 0 1 0 at 0 0 1 texture a",
                 scale([1.0, 1.0, 0.005], Axes::Own),
