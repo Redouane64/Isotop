@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use assets::{Name, Source};
+use assets::{Folder, Name, Source};
 
 use crate::{Error, Project, ProjectSettings, SettingsFile, is_from_package};
 
@@ -37,13 +37,18 @@ impl Uses {
     }
 }
 
-/// Reads the names in maps, materials and other files. The program knows their formats.
-pub type FindUses = fn(Project) -> Result<Uses, commands::Error>;
+/// Reads the names in maps, materials and other files, whose formats the program knows.
+/// The folder is that of the project.
+pub type FindUses = fn(Project, &Folder) -> Result<Uses, commands::Error>;
 
 pub const SAME_CASE: &str = "use the same upper and lower case in both";
 
 /// What `check-project` warns about. Nobody can repair the files of a package there.
-pub fn check(project: Project, find: FindUses) -> Result<Vec<Error>, commands::Error> {
+pub fn check(
+    project: Project,
+    folder: &Folder,
+    find: FindUses,
+) -> Result<Vec<Error>, commands::Error> {
     let files = project.files().clone();
     let own = project.clone();
     let is_own = |file: &str| !is_from_package(file) && own.package_of(file).is_none();
@@ -51,7 +56,7 @@ pub fn check(project: Project, find: FindUses) -> Result<Vec<Error>, commands::E
     for name in project.settings.model_names() {
         found.add(ProjectSettings::FILE, None, name.into());
     }
-    let Uses { uses, mistakes } = find(project)?;
+    let Uses { uses, mistakes } = find(project, folder)?;
     found.uses.extend(uses);
 
     let mut real_names = HashMap::new();

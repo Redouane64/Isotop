@@ -41,8 +41,8 @@ pub use settings::{
     PlayerSettings, ProjectSettings, SettingsFile, cache_folder, load, parse, user_folder,
 };
 pub use values::{
-    Checked, FolderName, GroupPath, Line, MAX_MAP_PATH, MapPath, ModelPath, Number, Rule, Version,
-    number_within,
+    Checked, FolderName, GroupPath, Line, MAX_MAP_PATH, MapPath, ModelPath, Number, ProgramPath,
+    Rule, Version, number_within,
 };
 pub use window_layout::{SizedPart, WindowLayout, WindowPart};
 pub use workspace::{NewFile, Workspace};

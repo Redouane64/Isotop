@@ -77,6 +77,7 @@ Try new features in `examples/test-level`, whether they can be seen or not. Its 
 - `render_gl` must work on OpenGL 3.1. Check with `MESA_GL_VERSION_OVERRIDE=3.1 MESA_GLSL_VERSION_OVERRIDE=140 cargo test -p isotope_editor`.
 - Client and server must move players in exactly the same way. Raise `VERSION` in `game_shared::protocol` when packets, movement or game rules change.
 - Raise the version in `RECIPE` in `crates/map_build/src/file.rs` when a map would get other triangles, light or areas. Otherwise players keep the old ones from their cache.
+- Raise `IMPORTER` in `crates/isotope_editor/src/import.rs` when a Blender file would become another model. Otherwise projects keep the old ones.
 - What a player can see must never disappear. After a change to `map_visibility`, run `RAYS=100 cargo test --release -p map_visibility`, which looks a hundred times as often as usual.
 - Treat maps, models, packets and scripts as hostile: check sizes and indices, and return an error instead of panicking. Every function that reads outside data needs a [fuzz target](docs/fuzzing.md).
 - Report what happens with `tracing` events, not `println!`, and put values in fields: `tracing::info!(map, "map loaded")`. Never log personal data.

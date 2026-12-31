@@ -4,7 +4,7 @@
 use glam::{Mat3, Mat4, Vec3};
 
 use crate::rest::Rest;
-use crate::{Asset, Material, Mistake, Skeleton, Skin, Texture, Transparency};
+use crate::{Asset, Material, Mistake, Offset, Skeleton, Skin, Texture, Transparency};
 
 /// Something with a shape, such as a chair. In metres, with +Z up.
 #[derive(Clone, Debug, PartialEq)]
@@ -12,7 +12,7 @@ pub struct Model {
     /// One for each material.
     pub meshes: Vec<Mesh>,
     pub textures: Vec<Texture>,
-    /// None if it never moves.
+    /// None if nothing can move or change its points.
     pub skeleton: Option<Skeleton>,
 }
 
@@ -24,10 +24,12 @@ pub struct Mesh {
     /// Which of `Model::textures` it shows.
     pub texture: u32,
     pub transparency: Transparency,
-    /// Where they are while no bone moves them.
+    /// Where they are while no bone or shape moves them.
     pub points: Vec<Point>,
     /// One for each of `points` if the model has a skeleton, or else empty.
     pub skins: Vec<Skin>,
+    /// For each of `Skeleton::shapes`, the points that it moves, in order.
+    pub shapes: Vec<Vec<Offset>>,
     /// Each names three of `points`, counter-clockwise seen from the front.
     pub triangles: Vec<[u32; 3]>,
 }
@@ -53,6 +55,9 @@ impl Model {
     pub const MAX_MATERIALS: usize = 64;
     /// Of all textures together, as many as two of the largest have.
     pub const MAX_PIXELS: u64 = 2 * (Texture::MAX_SIZE as u64).pow(2);
+    /// Of all shapes together. A cloth of 3,000 points, recorded for 10 seconds with
+    /// 30 pictures a second.
+    pub const MAX_OFFSETS: usize = 1_000_000;
     /// Metres from its origin, in every direction.
     pub const MAX_POSITION: f32 = 1000.0;
     /// How often a texture may repeat.
@@ -87,9 +92,10 @@ impl Model {
         if let Some(skeleton) = &skeleton {
             skeleton.check()?;
         }
-        let bones = skeleton.as_ref().map(|skeleton| skeleton.bones.len());
+        let shapes = meshes.iter().flat_map(|mesh| &mesh.shapes);
+        Self::check_offsets(shapes.map(Vec::len).sum())?;
         for mesh in &meshes {
-            mesh.check(textures.len(), bones)?;
+            mesh.check(textures.len(), skeleton.as_ref())?;
         }
         Ok(Self {
             meshes,
@@ -110,6 +116,20 @@ impl Model {
         few_triangles(count, Self::MAX_SOURCE_TRIANGLES, fix)
     }
 
+    /// Importers call this before they make room for more of them.
+    pub fn check_offsets(count: usize) -> Result<(), Mistake> {
+        match count <= Self::MAX_OFFSETS {
+            true => Ok(()),
+            false => Err(Mistake::with_fix(
+                format!(
+                    "has shape keys that move more than {} points together",
+                    Self::MAX_OFFSETS
+                ),
+                "use fewer points or shape keys, or record a cloth for a shorter time",
+            )),
+        }
+    }
+
     pub fn triangles(&self) -> usize {
         self.meshes.iter().map(|mesh| mesh.triangles.len()).sum()
     }
@@ -127,6 +147,20 @@ impl Model {
                 "make its pictures smaller",
             )),
         }
+    }
+
+    /// What it looks like while nothing moves it, as a model without a skeleton.
+    pub fn at_rest(&self) -> Self {
+        let mut model = self.clone();
+        if let Some(skeleton) = model.skeleton.take() {
+            let shapes = skeleton.resting_shapes();
+            for mesh in &mut model.meshes {
+                mesh.points = mesh.shaped(&shapes);
+                mesh.shapes.clear();
+                mesh.skins.clear();
+            }
+        }
+        model
     }
 
     /// The smallest and the largest corner of the box around it.
@@ -155,9 +189,40 @@ fn few_triangles(count: usize, max: usize, fix: &str) -> Result<(), Mistake> {
 }
 
 impl Mesh {
-    /// Its points where bones move them. `bones` are from `Skeleton::matrices`.
-    pub fn bent(&self, bones: &[Mat4]) -> Vec<Point> {
-        let points = self.points.iter().zip(&self.skins);
+    /// Its points where shapes move them, before any bone does. `shapes` are from
+    /// `Pose::shapes`.
+    pub fn shaped(&self, shapes: &[f32]) -> Vec<Point> {
+        let mut points = self.points.clone();
+        let mut touched = vec![false; points.len()];
+        for (offsets, &weight) in self.shapes.iter().zip(shapes) {
+            if weight == 0.0 {
+                continue;
+            }
+            for offset in offsets {
+                let point = &mut points[offset.point as usize];
+                let add = |to: [f32; 3], by: [f32; 3]| Vec3::from(to) + Vec3::from(by) * weight;
+                point.position = add(point.position, offset.position).into();
+                point.normal = add(point.normal, offset.normal).into();
+                touched[offset.point as usize] = true;
+            }
+        }
+        let moved = points.iter_mut().zip(&self.points).zip(touched);
+        for ((point, before), _) in moved.filter(|(_, touched)| *touched) {
+            let normal = Vec3::from(point.normal);
+            let length = normal.length();
+            // Two sides that cancel each other out leave only rounding.
+            point.normal = match length > 1e-6 {
+                true => (normal / length).into(),
+                false => before.normal,
+            };
+        }
+        points
+    }
+
+    /// Its points where shapes and then bones move them. Both are from the same
+    /// `Pose`: `matrices` and `shapes`.
+    pub fn bent(&self, bones: &[Mat4], shapes: &[f32]) -> Vec<Point> {
+        let points = self.shaped(shapes).into_iter().zip(&self.skins);
         let bent = points.map(|(point, skin)| {
             let bones = skin.bones.map(|bone| bones[usize::from(bone)]);
             let shares = skin.weights.map(|w| f32::from(w) / f32::from(Skin::WHOLE));
@@ -167,7 +232,41 @@ impl Mesh {
         bent.collect()
     }
 
-    fn check(&self, textures: usize, bones: Option<usize>) -> Result<(), Mistake> {
+    /// Makes the last triangle look flat, also while a shape moves it. Nothing
+    /// else may use its three points, which are the last ones.
+    pub fn flatten(&mut self) {
+        let (Some(first), Some(corners)) =
+            (self.points.len().checked_sub(3), self.triangles.last())
+        else {
+            return;
+        };
+        let places = corners.map(|i| Vec3::from(self.points[i as usize].position));
+        let flat = |[a, b, c]: [Vec3; 3]| (b - a).cross(c - a).try_normalize();
+        let Some(normal) = flat(places) else {
+            return;
+        };
+        for point in &mut self.points[first..] {
+            point.normal = normal.into();
+        }
+        for offsets in &mut self.shapes {
+            let from = offsets.partition_point(|offset| (offset.point as usize) < first);
+            let mut moves = [Vec3::ZERO; 3];
+            for offset in offsets.drain(from..) {
+                moves[offset.point as usize - first] = offset.position.into();
+            }
+            let moved = [0, 1, 2].map(|i| places[i] + moves[corners[i] as usize - first]);
+            let lean = flat(moved).map_or(Vec3::ZERO, |moved| moved - normal);
+            let new = moves.into_iter().zip(first as u32..);
+            let new = new.map(|(position, point)| Offset {
+                point,
+                position: position.into(),
+                normal: lean.into(),
+            });
+            offsets.extend(new.filter(Offset::is_visible));
+        }
+    }
+
+    fn check(&self, textures: usize, skeleton: Option<&Skeleton>) -> Result<(), Mistake> {
         if !Material::is_name(&self.material) {
             return Err("has a material with a name that is not allowed".into());
         }
@@ -181,10 +280,16 @@ impl Mesh {
         if self.points.len() > corners.len() {
             return Err("has points that no triangle uses".into());
         }
-        if self.skins.len() != bones.map_or(0, |_| self.points.len()) {
+        if self.skins.len() != skeleton.map_or(0, |_| self.points.len()) {
             return Err("has a skeleton that does not fit its points".into());
         }
-        let bones = bones.unwrap_or(0);
+        let (bones, shapes) = skeleton.map_or((0, 0), |s| (s.bones.len(), s.shapes.len()));
+        if self.shapes.len() != shapes {
+            return Err("has a mesh that does not fit its shape keys".into());
+        }
+        for offsets in &self.shapes {
+            Offset::check_all(offsets, self.points.len())?;
+        }
         for skin in &self.skins {
             if skin.bones.iter().any(|&bone| usize::from(bone) >= bones) {
                 return Err("has a point that follows a bone that does not exist".into());
@@ -201,15 +306,7 @@ impl Mesh {
 impl Point {
     /// With a normal that stays at right angles to the surface.
     pub fn moved(&self, by: &Mat4) -> Self {
-        let turn = Mat3::from_mat4(*by);
-        let normals = Mat3::from_cols(
-            turn.y_axis.cross(turn.z_axis),
-            turn.z_axis.cross(turn.x_axis),
-            turn.x_axis.cross(turn.y_axis),
-        );
-        // In a mirror, they would point into the surface.
-        let side = if turn.determinant() < 0.0 { -1.0 } else { 1.0 };
-        let normal = normals * Vec3::from(self.normal) * side;
+        let normal = normals(by) * Vec3::from(self.normal);
         Self {
             position: by.transform_point3(self.position.into()).into(),
             normal: normal.try_normalize().unwrap_or(Vec3::Z).into(),
@@ -218,8 +315,6 @@ impl Point {
     }
 
     fn check(&self) -> Result<(), Mistake> {
-        // Also refuses what is not a number.
-        let within = |numbers: &[f32], max| numbers.iter().all(|n| n.abs() <= max);
         if !within(&self.position, Model::MAX_POSITION) {
             return Err(Mistake::with_fix(
                 format!(
@@ -245,15 +340,33 @@ impl Point {
     }
 }
 
+/// What moves normals while `by` moves the surface. They don't keep their length.
+pub(crate) fn normals(by: &Mat4) -> Mat3 {
+    let turn = Mat3::from_mat4(*by);
+    let normals = Mat3::from_cols(
+        turn.y_axis.cross(turn.z_axis),
+        turn.z_axis.cross(turn.x_axis),
+        turn.x_axis.cross(turn.y_axis),
+    );
+    // In a mirror, they would point into the surface.
+    let side = if turn.determinant() < 0.0 { -1.0 } else { 1.0 };
+    normals * side
+}
+
+/// Not if one of them is not a number.
+pub(crate) fn within(numbers: &[f32], max: f32) -> bool {
+    numbers.iter().all(|n| n.abs() <= max)
+}
+
 impl Asset for Model {
     const KIND: &'static str = "model";
-    const FORMAT: u32 = 3;
+    const FORMAT: u32 = 4;
     /// Enough for the largest one with its textures and animations.
-    const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
+    const MAX_FILE_BYTES: usize = 96 * 1024 * 1024;
 
     /// The textures, each after its length, the number of bones, with the skeleton
     /// if there are any, and the meshes, each after its name, its transparency,
-    /// its texture and how much of it there is.
+    /// its texture and how much of it there is, and with what each shape moves.
     fn encode(&self) -> Vec<u8> {
         let mut bytes = Vec::new();
         let number = |bytes: &mut Vec<u8>, n: usize| bytes.extend((n as u32).to_le_bytes());
@@ -284,6 +397,10 @@ impl Asset for Model {
             }
             let corners = mesh.triangles.as_flattened().iter();
             bytes.extend(corners.flat_map(|corner| corner.to_le_bytes()));
+            for offsets in &mesh.shapes {
+                number(&mut bytes, offsets.len());
+                offsets.iter().for_each(|offset| offset.encode(&mut bytes));
+            }
         }
         bytes
     }
@@ -320,6 +437,8 @@ impl Asset for Model {
             });
             let corners = rest.take(triangles, 12)?.as_chunks::<4>().0;
             let triangles = corners.as_chunks().0.iter();
+            let shapes = skeleton.as_ref().map_or(0, |s| s.shapes.len());
+            let shapes = (0..shapes).map(|_| Offset::decode_all(&mut rest));
             meshes.push(Mesh {
                 material,
                 transparency: match transparency {
@@ -331,6 +450,7 @@ impl Asset for Model {
                 texture,
                 points: points.collect(),
                 skins: skins.collect(),
+                shapes: shapes.collect::<Result<_, String>>()?,
                 triangles: triangles.map(|t| t.map(u32::from_le_bytes)).collect(),
             });
         }
@@ -372,6 +492,7 @@ impl Asset for Model {
             transparency: Transparency::None,
             points,
             skins: Vec::new(),
+            shapes: Vec::new(),
             triangles,
         };
         Self::new(vec![mesh], vec![Texture::placeholder()], None).expect("it is a cube")
@@ -430,6 +551,9 @@ mod tests {
             bones: vec![bone("low", None, 0.0), bone("high", Some(0), 1.0)],
             animations: vec![Animation {
                 name: "nod".into(),
+                repeats: false,
+                events: Vec::new(),
+                shapes: Vec::new(),
                 tracks: vec![
                     track(
                         Values::Rotation(vec![Quat::IDENTITY, quarter]),
@@ -440,6 +564,7 @@ mod tests {
                     track(Values::Scale(vec![Vec3::ONE]), &[0.5], true),
                 ],
             }],
+            shapes: Vec::new(),
             attachments: vec![Attachment {
                 name: "hat".into(),
                 bone: 1,
@@ -457,8 +582,8 @@ mod tests {
         let model = with_bones();
         let skeleton = model.skeleton.as_ref().unwrap();
         let mesh = &model.meshes[0];
-        assert_eq!(mesh.bent(&skeleton.matrices(None, 0.0)), mesh.points);
-        let bent = mesh.bent(&skeleton.matrices(Some(&skeleton.animations[0]), 1.0));
+        assert_eq!(mesh.bent(&skeleton.matrices(None, 0.0), &[]), mesh.points);
+        let bent = mesh.bent(&skeleton.matrices(Some(&skeleton.animations[0]), 1.0), &[]);
         for (old, new) in mesh.points.iter().zip(bent) {
             let (old_at, old_normal) = (Vec3::from(old.position), Vec3::from(old.normal));
             let (at, normal) = (Vec3::from(new.position), Vec3::from(new.normal));

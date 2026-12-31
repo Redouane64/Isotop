@@ -4,7 +4,8 @@
 mod heavier;
 
 use assets::{
-    Asset, Bone, Importers, Mesh, Model, Point, Skeleton, Skin, Texture, Transform, Transparency,
+    Asset, Bone, Importers, Mesh, Model, Offset, Point, Shape, Skeleton, Skin, Texture, Transform,
+    Transparency,
 };
 use glam::{Mat4, Vec2, Vec3};
 use heavier::heavier;
@@ -105,7 +106,7 @@ fn a_quarter_of_a_million_triangles_become_a_usable_character() {
         poses.push(skeleton.matrices(Some(animation), middle));
     }
     for (at, bones) in poses.iter().enumerate() {
-        let (before, after) = (old.bent(bones), new.bent(bones));
+        let (before, after) = (old.bent(bones, &[]), new.bent(bones, &[]));
         let sample = |points: &[Point], mesh, on: &[Point]| {
             let step = points.len() / 300;
             let points = points.iter().step_by(step);
@@ -172,6 +173,7 @@ fn ball(rows: u32, flat: bool) -> Model {
             transparency: Transparency::None,
             points,
             skins: Vec::new(),
+            shapes: Vec::new(),
             triangles: corners.as_chunks().0.to_vec(),
         }
     };
@@ -253,21 +255,82 @@ fn a_straight_limb_can_still_bend() {
     };
     limb.skeleton = Some(Skeleton {
         bones: vec![bone("upper"), bone("lower")],
+        shapes: Vec::new(),
         animations: Vec::new(),
         attachments: Vec::new(),
     });
     let light = reduce(&limb, 800).unwrap();
     let bones = [Mat4::IDENTITY, Mat4::from_rotation_x(1.2)];
     let (old, new) = (&limb.meshes[0], &light.meshes[0]);
-    let after = new.bent(&bones);
+    let after = new.bent(&bones, &[]);
     let gone = old
-        .bent(&bones)
+        .bent(&bones, &[])
         .iter()
         .step_by(7)
         .map(|p| off(p, new, &after).0)
         .collect();
     let gone = most(gone);
     assert!(gone < 0.01, "{gone} m");
+}
+
+/// It lies flat, so nothing but the shapes shows where it needs points. Waves run
+/// through one half of it.
+#[test]
+fn a_flat_cloth_can_still_fold() {
+    const SIDE: u32 = 60;
+    let mut cloth = ball(4, false);
+    cloth.meshes.truncate(1);
+    let mesh = &mut cloth.meshes[0];
+    let places = (0..=SIDE).flat_map(|y| (0..=SIDE).map(move |x| [x, y]));
+    let points = places.map(|place| {
+        let [x, y] = place.map(|n| n as f32 / SIDE as f32);
+        Point {
+            position: [x, y, 0.0],
+            normal: [0.0, 0.0, 1.0],
+            uv: [0.0; 2],
+        }
+    });
+    mesh.points = points.collect();
+    mesh.skins = vec![Skin::one(0); mesh.points.len()];
+    let squares = (0..SIDE).flat_map(|y| (0..SIDE).map(move |x| y * (SIDE + 1) + x));
+    let triangles = squares.flat_map(|at| {
+        let up = at + SIDE + 1;
+        [[at, at + 1, up + 1], [at, up + 1, up]]
+    });
+    mesh.triangles = triangles.collect();
+    let mut skeleton = Skeleton::still();
+    for frame in 0..20 {
+        skeleton.shapes.push(Shape {
+            name: format!("cloth {frame}"),
+            rest: 0.0,
+        });
+        let offsets = mesh.points.iter().zip(0..).map(|(at, point)| {
+            let [x, ..] = at.position;
+            let height = 0.1 * (0.5 - x).max(0.0);
+            let (sin, cos) = (x * 40.0 + frame as f32 / 3.0).sin_cos();
+            Offset {
+                point,
+                position: [0.0, 0.0, height * sin],
+                normal: [-height * 40.0 * cos, 0.0, 0.0],
+            }
+        });
+        mesh.shapes.push(offsets.collect());
+    }
+    cloth.skeleton = Some(skeleton);
+    let light = reduce(&cloth, 400).unwrap();
+    let (old, new) = (&cloth.meshes[0], &light.meshes[0]);
+    // It is still smooth, so its triangles share points.
+    assert!(new.points.len() < new.triangles.len());
+    let mut gone = Vec::new();
+    for frame in 0..20 {
+        let mut weights = [0.0; 20];
+        weights[frame] = 1.0;
+        let after = new.shaped(&weights);
+        let before = old.shaped(&weights).into_iter().step_by(7);
+        gone.extend(before.map(|p| off(&p, new, &after).0));
+    }
+    let gone = most(gone);
+    assert!(gone < 0.005, "{gone} m");
 }
 
 #[test]
@@ -335,10 +398,67 @@ fn a_model_that_would_lose_its_shape_is_refused() {
     assert_eq!(reduce(&light, 12), Ok(light));
 }
 
+/// One shape lifts the ball by its height, and the other touches one half only.
+#[test]
+fn points_that_stay_keep_their_shapes() {
+    for flat in [false, true] {
+        let mut ball = ball(40, flat);
+        let mut skeleton = Skeleton::still();
+        for name in ["lift", "side"] {
+            skeleton.shapes.push(Shape {
+                name: name.into(),
+                rest: 0.0,
+            });
+        }
+        ball.skeleton = Some(skeleton);
+        for (index, mesh) in ball.meshes.iter_mut().enumerate() {
+            mesh.skins = vec![Skin::one(0); mesh.points.len()];
+            let offsets = |normal, by: fn([f32; 3]) -> [f32; 3]| {
+                let points = mesh.points.iter().zip(0..);
+                let all = points.map(|(at, point)| Offset {
+                    point,
+                    position: by(at.position),
+                    normal,
+                });
+                all.collect::<Vec<_>>()
+            };
+            let mut side = offsets([0.0; 3], |[x, ..]| [x, 0.0, 1.0]);
+            side.retain(|_| index == 0);
+            mesh.shapes = vec![offsets([0.0, 0.0, 0.5], |[.., z]| [0.0, 0.0, z]), side];
+        }
+        let light = reduce(&ball, 600).unwrap();
+        assert!(light.triangles() <= 600 && light.skeleton == ball.skeleton);
+        for (index, mesh) in light.meshes.iter().enumerate() {
+            let moved = mesh.shaped(&[1.0, 1.0]);
+            for (point, moved) in mesh.points.iter().zip(&moved) {
+                let [x, y, z] = point.position;
+                let expected = match index {
+                    0 => [x + x, y, z + z + 1.0],
+                    _ => [x, y, z + z],
+                };
+                let far = Vec3::from(moved.position).distance(expected.into());
+                assert!(far < 1e-5, "{flat} {index}: {point:?} {moved:?}");
+            }
+            let lifted = mesh.shaped(&[1.0, 0.0]);
+            for corners in mesh.triangles.iter().filter(|_| flat) {
+                let [a, b, c] = corners.map(|i| lifted[i as usize]);
+                let [p, q, r] = [a, b, c].map(|point| Vec3::from(point.position));
+                let normal = (q - p).cross(r - p).normalize();
+                assert!(normal.distance(a.normal.into()) < 1e-3);
+            }
+            if !flat {
+                let leans = mesh.shapes[0].iter().map(|offset| offset.normal);
+                assert_eq!(leans.len(), mesh.points.len());
+                assert!(leans.into_iter().all(|lean| lean == [0.0, 0.0, 0.5]));
+            }
+        }
+    }
+}
+
 #[test]
 fn a_written_model_is_read_as_it_was() {
     let model = player();
-    let again = model_gltf::import(&model_gltf::write(&model), &importers()).unwrap();
+    let again = model_gltf::import(&model_gltf::write(&model, None), &importers()).unwrap();
     assert_eq!(again.textures, model.textures);
     assert_eq!(again.triangles(), model.triangles());
     let (old, new) = (
@@ -347,8 +467,8 @@ fn a_written_model_is_read_as_it_was() {
     );
     assert_eq!(new.animations.len(), old.animations.len());
     let same = |a: Vec<Mat4>, b: Vec<Mat4>| {
-        let points = model.meshes[0].bent(&a).into_iter();
-        for (a, b) in points.zip(again.meshes[0].bent(&b)) {
+        let points = model.meshes[0].bent(&a, &[]).into_iter();
+        for (a, b) in points.zip(again.meshes[0].bent(&b, &[])) {
             let far = Vec3::from(a.position).distance(b.position.into());
             assert!(far < 1e-4 && a.uv == b.uv, "{a:?} {b:?}");
             assert!(Vec3::from(a.normal).distance(b.normal.into()) < 1e-3);

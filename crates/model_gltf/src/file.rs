@@ -3,11 +3,13 @@
 
 //! The container, and the numbers in it.
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
 
-use assets::Mistake;
-use serde::Deserialize;
-use serde::de::IgnoredAny;
+use assets::{Mistake, Model};
+use serde::de::{DeserializeOwned, IgnoredAny};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// The description takes up to 100 times as much memory once it is read. Even for
 /// the most detailed model, a few hundred kB are enough.
@@ -60,6 +62,8 @@ pub struct Node {
     pub children: Vec<usize>,
     pub mesh: Option<usize>,
     pub skin: Option<usize>,
+    /// How much of each shape shows, instead of what the mesh says.
+    pub weights: Option<Vec<f32>>,
     pub camera: Option<usize>,
     /// Such as a light.
     #[serde(default)]
@@ -84,6 +88,7 @@ pub struct Animation {
     pub channels: Vec<Channel>,
     #[serde(default)]
     pub samplers: Vec<Sampler>,
+    pub extras: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -108,6 +113,8 @@ pub struct Sampler {
 #[derive(Deserialize)]
 pub struct Mesh {
     pub primitives: Vec<Primitive>,
+    pub weights: Option<Vec<f32>>,
+    pub extras: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -117,7 +124,15 @@ pub struct Primitive {
     pub material: Option<usize>,
     pub mode: Option<u32>,
     #[serde(default)]
-    pub targets: Vec<IgnoredAny>,
+    pub targets: Vec<Target>,
+}
+
+/// How far a shape moves the points and their normals.
+#[derive(Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub struct Target {
+    pub position: Option<usize>,
+    pub normal: Option<usize>,
 }
 
 #[derive(Default, Deserialize)]
@@ -196,7 +211,26 @@ struct Accessor {
     count: u32,
     #[serde(rename = "type")]
     shape: String,
-    sparse: Option<IgnoredAny>,
+    sparse: Option<Sparse>,
+}
+
+/// Numbers that replace some of the others, which are 0 if there are none.
+#[derive(Deserialize)]
+struct Sparse {
+    count: u32,
+    indices: SparsePart,
+    values: SparsePart,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SparsePart {
+    buffer_view: usize,
+    #[serde(default)]
+    byte_offset: u32,
+    /// Only of the indices.
+    #[serde(default)]
+    component_type: u32,
 }
 
 /// A whole .glb file.
@@ -215,41 +249,18 @@ pub struct Elements<'a> {
     stride: usize,
 }
 
+/// How far a shape moves each point, or its normal.
+pub struct Offsets<'a> {
+    all: Option<Elements<'a>>,
+    /// Which points, in order, and what they have instead.
+    some: Option<(Elements<'a>, Elements<'a>)>,
+}
+
 impl<'a> File<'a> {
     pub fn read(file: &'a [u8]) -> Result<Self, Mistake> {
-        let not_glb = || Mistake::with_fix("is not a glTF Binary file", EXPORT_AGAIN);
-        let (header, _) = file.split_first_chunk::<12>().ok_or_else(not_glb)?;
-        let [magic, version, length] = [0, 1, 2].map(|i| header.as_chunks::<4>().0[i]);
-        if &magic != b"glTF" {
-            return Err(not_glb());
-        }
-        let version = u32::from_le_bytes(version);
-        if version != 2 {
-            let message = format!("is glTF {version}, but only glTF 2 can be read");
-            return Err(Mistake::with_fix(message, EXPORT_AGAIN));
-        }
-        let cut_short = || Mistake::with_fix("is cut short", EXPORT_AGAIN);
-        let file = file.get(..u32::from_le_bytes(length) as usize);
-        let rest = file.and_then(|file| file.get(12..)).ok_or_else(cut_short)?;
-        let (kind, json, rest) = chunk(rest).ok_or_else(cut_short)?;
-        if kind != b"JSON" {
-            return Err("does not start with its description".into());
-        }
-        if json.len() > MAX_JSON_BYTES {
-            return Err(Mistake::with_fix(
-                format!("has a description of more than {MAX_JSON_BYTES} bytes"),
-                "split it into several models",
-            ));
-        }
+        let (json, data) = parts(file)?;
         let document = serde_json::from_slice(json)
             .map_err(|error| format!("is damaged: {}", printable(&error.to_string())))?;
-        let data = match rest {
-            [] => &[],
-            _ => match chunk(rest).ok_or_else(cut_short)? {
-                (b"BIN\0", data, _) => data,
-                _ => &[],
-            },
-        };
         Ok(Self { document, data })
     }
 
@@ -303,6 +314,18 @@ impl<'a> File<'a> {
                 EXPORT_AGAIN,
             ));
         };
+        self.list(view, accessor.byte_offset, component, shape, accessor.count)
+    }
+
+    /// Numbers from a place in a view on.
+    fn list(
+        &self,
+        view: usize,
+        start: u32,
+        component: u32,
+        shape: &str,
+        count: u32,
+    ) -> Result<Elements<'a>, Mistake> {
         let (bytes, view) = self.view(view)?;
         let parts = match shape {
             "SCALAR" => 1,
@@ -313,8 +336,8 @@ impl<'a> File<'a> {
         };
         let size = parts * component_bytes(component);
         let stride = view.byte_stride.map_or(size, |stride| stride as usize);
-        let count = accessor.count as usize;
-        let bytes = bytes.get(accessor.byte_offset as usize..);
+        let count = count as usize;
+        let bytes = bytes.get(start as usize..);
         let needed = count.saturating_sub(1).checked_mul(stride);
         let needed = needed.and_then(|bytes| bytes.checked_add(size));
         match (bytes, needed) {
@@ -328,6 +351,68 @@ impl<'a> File<'a> {
             }
             _ => Err("refers to data past its end".into()),
         }
+    }
+
+    /// Of a shape, for a part with `count` points. Those that it leaves out don't
+    /// move.
+    pub fn offsets(&self, index: Option<usize>, count: usize) -> Result<Offsets<'a>, Mistake> {
+        let Some(index) = index else {
+            return Ok(Offsets {
+                all: None,
+                some: None,
+            });
+        };
+        let accessor = get(&self.document.accessors, index, "an accessor")?;
+        if accessor.shape != "VEC3" || accessor.component_type != F32 || accessor.normalized {
+            return Err("has numbers of a type that is not allowed there".into());
+        }
+        if accessor.count as usize != count {
+            return Err("has a shape key that does not fit its points".into());
+        }
+        let list = |view, start| self.list(view, start, F32, "VEC3", accessor.count);
+        let all = accessor.buffer_view.map(|v| list(v, accessor.byte_offset));
+        let some = accessor.sparse.as_ref().map(|s| self.sparse(s));
+        Ok(Offsets {
+            all: all.transpose()?,
+            some: some.transpose()?,
+        })
+    }
+
+    fn sparse(&self, sparse: &Sparse) -> Result<(Elements<'a>, Elements<'a>), Mistake> {
+        let Sparse {
+            count,
+            indices,
+            values,
+        } = sparse;
+        let component = indices.component_type;
+        if ![U8, U16, U32].contains(&component) {
+            return Err("has numbers of a type that is not allowed there".into());
+        }
+        let start = indices.byte_offset;
+        Ok((
+            self.list(indices.buffer_view, start, component, "SCALAR", *count)?,
+            self.list(values.buffer_view, values.byte_offset, F32, "VEC3", *count)?,
+        ))
+    }
+
+    /// How many numbers of a list replace others. `Offsets` finds only those that
+    /// are in order.
+    pub fn check_sparse(&self, index: usize) -> Result<usize, Mistake> {
+        let accessor = get(&self.document.accessors, index, "an accessor")?;
+        let Some(sparse) = &accessor.sparse else {
+            return Ok(0);
+        };
+        Model::check_offsets(sparse.count as usize)?;
+        let (indices, _) = self.sparse(sparse)?;
+        let mut next = 0;
+        for at in 0..indices.count {
+            let [index] = indices.whole::<1>(at)?;
+            if index < next || index >= accessor.count {
+                return Err("has a shape key whose points are out of order".into());
+            }
+            next = index.saturating_add(1);
+        }
+        Ok(indices.count)
     }
 
     /// The ending that a file with this picture would have, and the picture.
@@ -384,6 +469,96 @@ impl Elements<'_> {
             _ => u32::from_le_bytes(bytes.as_chunks().0[i]),
         }))
     }
+}
+
+/// The description and what accessors and pictures refer to.
+fn parts(file: &[u8]) -> Result<(&[u8], &[u8]), Mistake> {
+    let not_glb = || Mistake::with_fix("is not a glTF Binary file", EXPORT_AGAIN);
+    let (header, _) = file.split_first_chunk::<12>().ok_or_else(not_glb)?;
+    let [magic, version, length] = [0, 1, 2].map(|i| header.as_chunks::<4>().0[i]);
+    if &magic != b"glTF" {
+        return Err(not_glb());
+    }
+    let version = u32::from_le_bytes(version);
+    if version != 2 {
+        let message = format!("is glTF {version}, but only glTF 2 can be read");
+        return Err(Mistake::with_fix(message, EXPORT_AGAIN));
+    }
+    let cut_short = || Mistake::with_fix("is cut short", EXPORT_AGAIN);
+    let file = file.get(..u32::from_le_bytes(length) as usize);
+    let rest = file.and_then(|file| file.get(12..)).ok_or_else(cut_short)?;
+    let (kind, json, rest) = chunk(rest).ok_or_else(cut_short)?;
+    if kind != b"JSON" {
+        return Err("does not start with its description".into());
+    }
+    if json.len() > MAX_JSON_BYTES {
+        return Err(Mistake::with_fix(
+            format!("has a description of more than {MAX_JSON_BYTES} bytes"),
+            "split it into several models",
+        ));
+    }
+    let data = match rest {
+        [] => &[],
+        _ => match chunk(rest).ok_or_else(cut_short)? {
+            (b"BIN\0", data, _) => data,
+            _ => &[],
+        },
+    };
+    Ok((json, data))
+}
+
+impl Offsets<'_> {
+    pub fn at(&self, point: usize) -> Result<[f32; 3], Mistake> {
+        if let Some((indices, values)) = &self.some {
+            let (mut low, mut high) = (0, indices.count);
+            while low < high {
+                let middle = low + (high - low) / 2;
+                match (indices.whole::<1>(middle)?[0] as usize).cmp(&point) {
+                    Ordering::Less => low = middle + 1,
+                    Ordering::Equal => return values.floats(middle),
+                    Ordering::Greater => high = middle,
+                }
+            }
+        }
+        let all = self.all.as_ref().map(|all| all.floats(point));
+        Ok(all.transpose()?.unwrap_or_default())
+    }
+}
+
+/// What the engine itself wrote into something of the file. Other programs put
+/// theirs beside it.
+pub fn own_extras<T: DeserializeOwned>(extras: Option<&Value>) -> Result<Option<T>, Mistake> {
+    let own = extras.and_then(|extras| extras.get("isotope"));
+    let own = own.map(|own| serde_json::from_value(own.clone()));
+    own.transpose().map_err(|error| {
+        let error = printable(&error.to_string());
+        format!("has something for this engine that is damaged: {error}").into()
+    })
+}
+
+/// Who made a file, so that only its maker replaces it.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct Mark {
+    /// Which version of the source it is from, such as a hash of a .blend file.
+    pub source: String,
+    /// The version of what made it.
+    pub importer: u32,
+}
+
+/// The mark in a .glb file, without reading the model. `None` if it has none or is
+/// damaged.
+pub fn mark(file: &[u8]) -> Option<Mark> {
+    #[derive(Deserialize)]
+    struct Marked {
+        asset: Asset,
+    }
+    #[derive(Deserialize)]
+    struct Asset {
+        extras: Option<Value>,
+    }
+    let (json, _) = parts(file).ok()?;
+    let marked: Marked = serde_json::from_slice(json).ok()?;
+    own_extras(marked.asset.extras.as_ref()).ok()?
 }
 
 /// Its type, its content and what follows.

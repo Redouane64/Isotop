@@ -211,7 +211,11 @@ fn broken_files_are_refused_with_a_reason() {
         (at("indices"), json!(0), "a type that is not allowed"),
         (at("attributes"), json!({}), "without positions"),
         (at("mode"), json!(1), "only separate triangles"),
-        (at("targets"), json!([{}]), "shape keys"),
+        (
+            at("targets"),
+            json!([{ "POSITION": 9 }]),
+            "an accessor that does not exist",
+        ),
         ("/nodes/0/mesh".into(), json!(1), "a mesh that does not"),
         ("/nodes/0/mesh".into(), json!(-1), "is damaged"),
         ("/nodes/0/skin".into(), json!(0), "a skeleton that does not"),
@@ -241,7 +245,11 @@ fn broken_files_are_refused_with_a_reason() {
             json!(4294967295u32),
             "past",
         ),
-        ("/accessors/0/sparse".into(), json!({}), "sparse"),
+        (
+            "/accessors/0/sparse".into(),
+            json!({ "count": 1, "indices": { "bufferView": 0 }, "values": { "bufferView": 0 } }),
+            "sparse",
+        ),
         ("/bufferViews/0/byteStride".into(), json!(4), "past its end"),
         (
             "/bufferViews/0/byteLength".into(),

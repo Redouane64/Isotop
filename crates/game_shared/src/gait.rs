@@ -198,6 +198,14 @@ impl Animations {
         new
     }
 
+    /// The model changed, and with it how long everything takes. What plays goes on at
+    /// the same step.
+    pub fn use_set(&mut self, set: &Arc<AnimationSet>) {
+        let time = self.times.1;
+        let clip = self.playback.clip();
+        *self = Self::start(set, clip, self.landed, self.rounds, time);
+    }
+
     /// The next one, up to `time`, when the server decided on `stride`.
     pub fn next(&self, stride: Stride, time: f64) -> Self {
         let ago = |ticks: u8| time - f64::from(ticks) / f64::from(TICKS_PER_SECOND);
@@ -265,7 +273,7 @@ impl Animations {
         for (clip, [from, to], is_best) in self.playback.ways(start, end) {
             let shown = self.set.way(clip.name);
             let length = if clip.repeats { shown.seconds } else { 0.0 };
-            for event in &shown.events {
+            for event in shown.events() {
                 for second in animations::times(event.at, length, from, to) {
                     let share = ((second - from) / (to - from)).clamp(0.0, 1.0);
                     if is_best(share) {
@@ -399,6 +407,11 @@ impl Gait {
         };
         let found = CLIPS.iter().find(|clip| clip.name == name);
         *found.expect("they are all there")
+    }
+
+    /// The same as [`Animations::use_set`].
+    pub fn use_set(&mut self, set: &Arc<AnimationSet>) {
+        self.animations.use_set(set);
     }
 
     pub fn animations(&self) -> &Animations {

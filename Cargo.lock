@@ -279,6 +279,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "blender"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "glam",
+ "libc",
+ "model_gltf",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "block-buffer"
 version = "0.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1232,6 +1245,7 @@ name = "game_server"
 version = "0.1.0"
 dependencies = [
  "animations",
+ "assets",
  "game_shared",
  "getrandom 0.3.4",
  "glam",
@@ -1595,6 +1609,7 @@ dependencies = [
  "audio_mixer",
  "audio_silent",
  "base64",
+ "blender",
  "camera_api",
  "cameras",
  "commands",
@@ -1641,6 +1656,7 @@ dependencies = [
  "script_luau",
  "serde",
  "serde_json",
+ "sha2",
  "shape_tools",
  "sound_wav",
  "syn 2.0.119",

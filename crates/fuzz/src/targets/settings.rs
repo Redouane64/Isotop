@@ -155,6 +155,9 @@ fn run(input: &[u8]) -> bool {
     if let Some(renderer) = machine.as_ref().and_then(|m| m.renderer.as_ref()) {
         check_line(renderer);
     }
+    if let Some(program) = machine.as_ref().and_then(|m| m.blender.as_ref()) {
+        assert!(std::path::Path::new(&**program).is_absolute());
+    }
     let view = read::<LastView>(input);
     if let Some(LastView {
         map,

@@ -1,20 +1,23 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The bones of a model and how they move.
+//! The bones of a model, how they move, and how its shapes change.
 
 use std::collections::HashSet;
 
 use glam::{Mat4, Quat, Vec3, Vec4};
 
 use crate::rest::Rest;
-use crate::{Mistake, Pose};
+use crate::shapes::check_weights;
+use crate::{Mistake, Pose, Shape, ShapeTrack};
 
 /// What moves the points of a model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Skeleton {
     /// Each comes after its parent.
     pub bones: Vec<Bone>,
+    /// Other shapes that the points can take, which no bone needs to move.
+    pub shapes: Vec<Shape>,
     pub animations: Vec<Animation>,
     pub attachments: Vec<Attachment>,
 }
@@ -60,8 +63,23 @@ pub struct Skin {
 pub struct Animation {
     /// Unique in its skeleton.
     pub name: String,
+    /// Whether it starts again after its end. False unless its author said so.
+    pub repeats: bool,
+    /// What happens during it, such as a step.
+    pub events: Vec<Event>,
     /// At most one for each part of each bone. The rest stays as in `Bone::rest`.
     pub tracks: Vec<Track>,
+    /// At most one for each shape. The others stay as in `Shape::rest`.
+    pub shapes: Vec<ShapeTrack>,
+}
+
+/// A moment of an animation.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Event {
+    /// In seconds from the start of the animation.
+    pub at: f32,
+    /// Can come up again in the same animation.
+    pub name: String,
 }
 
 /// How one part of a bone's transform changes.
@@ -113,8 +131,20 @@ impl Skin {
 impl Animation {
     /// How long it takes, in seconds.
     pub fn seconds(&self) -> f32 {
-        let ends = self.tracks.iter().filter_map(|track| track.times.last());
-        ends.copied().fold(0.0, f32::max)
+        let bones = self.tracks.iter().map(|track| &track.times);
+        let all = bones.chain(self.shapes.iter().map(|track| &track.times));
+        all.filter_map(|times| times.last())
+            .copied()
+            .fold(0.0, f32::max)
+    }
+
+    /// Every time at which any shape has a weight, in order.
+    pub fn shape_times(&self) -> Vec<f32> {
+        let times = self.shapes.iter().flat_map(|track| &track.times);
+        let mut times: Vec<f32> = times.copied().collect();
+        times.sort_unstable_by(f32::total_cmp);
+        times.dedup();
+        times
     }
 }
 
@@ -123,27 +153,60 @@ impl Skeleton {
     pub const MAX_BONES: usize = 128;
     pub const MAX_ANIMATIONS: usize = 256;
     /// Of all animations together. Six minutes of 60 bones that turn, with 24
-    /// values a second.
+    /// values a second. Every time of a shape counts once for each shape of the
+    /// model, as glTF files have it.
     pub const MAX_KEYS: usize = 500_000;
     pub const MAX_SECONDS: f32 = 3600.0;
     pub const MAX_ATTACHMENTS: usize = 128;
+    /// A cloth has one for each picture of its recording.
+    pub const MAX_SHAPES: usize = 512;
+    /// How much of a shape can show, also of its opposite. As in Blender.
+    pub const MAX_WEIGHT: f32 = 10.0;
+    /// In each animation.
+    pub const MAX_EVENTS: usize = 256;
     const MAX_NAME_BYTES: usize = u8::MAX as usize;
+
+    /// For a model without bones whose shapes change: a single one that never moves.
+    pub fn still() -> Self {
+        Self {
+            bones: vec![Bone {
+                name: "(still)".into(),
+                parent: None,
+                rest: Transform::NONE,
+                to_bone: Mat4::IDENTITY,
+            }],
+            shapes: Vec::new(),
+            animations: Vec::new(),
+            attachments: Vec::new(),
+        }
+    }
 
     /// With an animation of this skeleton, as it is after that many seconds:
     /// before its start and after its end, it stands still.
     pub fn pose(&self, animation: Option<&Animation>, seconds: f32) -> Pose {
-        let mut pose: Vec<_> = self.bones.iter().map(|bone| bone.rest).collect();
+        let mut bones: Vec<_> = self.bones.iter().map(|bone| bone.rest).collect();
+        let mut shapes = self.resting_shapes();
         for track in animation.iter().flat_map(|animation| &animation.tracks) {
-            if let Some(bone) = pose.get_mut(usize::from(track.bone)) {
+            if let Some(bone) = bones.get_mut(usize::from(track.bone)) {
                 track.apply(seconds, bone);
             }
         }
-        Pose(pose)
+        for track in animation.iter().flat_map(|animation| &animation.shapes) {
+            if let Some(weight) = shapes.get_mut(track.shape as usize) {
+                *weight = track.at(seconds);
+            }
+        }
+        Pose { bones, shapes }
+    }
+
+    /// How much of each shape shows while no animation moves it, for `Mesh::shaped`.
+    pub fn resting_shapes(&self) -> Vec<f32> {
+        self.shapes.iter().map(|shape| shape.rest).collect()
     }
 
     /// Adds the animations of another skeleton, except those that this one has
     /// itself. Its bones must hang together in the same way, but can have other
-    /// lengths, and it may lack some.
+    /// lengths, and it may lack some. It may also lack shapes.
     pub fn share(&mut self, from: &Self) -> Result<(), Mistake> {
         let mut own: Vec<Option<u8>> = Vec::with_capacity(from.bones.len());
         for bone in &from.bones {
@@ -186,9 +249,20 @@ impl Skeleton {
                 }
                 Some(track)
             });
+            let shapes = animation.shapes.iter().filter_map(|track| {
+                let name = &from.shapes[track.shape as usize].name;
+                let shape = self.shapes.iter().position(|shape| shape.name == *name)?;
+                Some(ShapeTrack {
+                    shape: shape as u32,
+                    ..track.clone()
+                })
+            });
             added.push(Animation {
                 name: animation.name.clone(),
+                repeats: animation.repeats,
+                events: animation.events.clone(),
                 tracks: tracks.collect(),
+                shapes: shapes.collect(),
             });
         }
         let mut new = self.clone();
@@ -226,6 +300,31 @@ impl Skeleton {
         }
     }
 
+    /// Importers call this before they make room for more of them.
+    pub fn check_shapes(count: usize) -> Result<(), Mistake> {
+        match count <= Self::MAX_SHAPES {
+            true => Ok(()),
+            false => Err(Mistake::with_fix(
+                format!("has more than {} shape keys", Self::MAX_SHAPES),
+                "use fewer, or record a cloth for a shorter time or with fewer pictures a second",
+            )),
+        }
+    }
+
+    /// The same for the events of one animation.
+    pub fn check_events(count: usize) -> Result<(), Mistake> {
+        match count <= Self::MAX_EVENTS {
+            true => Ok(()),
+            false => Err(Mistake::with_fix(
+                format!(
+                    "has an animation with more than {} events",
+                    Self::MAX_EVENTS
+                ),
+                "leave out some of its markers",
+            )),
+        }
+    }
+
     /// Importers call this before they make room for the values.
     pub fn check_keys(count: usize) -> Result<(), Mistake> {
         match count <= Self::MAX_KEYS {
@@ -255,8 +354,14 @@ impl Skeleton {
             ));
         }
         check_names("animations", self.animations.iter().map(|a| &a.name))?;
-        let tracks = || self.animations.iter().flat_map(|a| &a.tracks);
-        Self::check_keys(tracks().map(|track| track.times.len()).sum())?;
+        Self::check_shapes(self.shapes.len())?;
+        check_names("shape keys", self.shapes.iter().map(|shape| &shape.name))?;
+        let rest: Vec<f32> = self.shapes.iter().map(|shape| shape.rest).collect();
+        check_weights(&rest)?;
+        let tracks = self.animations.iter().flat_map(|a| &a.tracks);
+        let bones: usize = tracks.map(|track| track.times.len()).sum();
+        let times = self.animations.iter().map(|a| a.shape_times().len());
+        Self::check_keys(bones + times.sum::<usize>() * self.shapes.len())?;
         for animation in &self.animations {
             let mut seen = HashSet::new();
             for track in &animation.tracks {
@@ -264,6 +369,21 @@ impl Skeleton {
                 if !seen.insert((track.bone, track.values.kind())) {
                     return Err("has an animation that moves a bone in two ways at once".into());
                 }
+            }
+            let mut seen = HashSet::new();
+            for track in &animation.shapes {
+                track.check(self.shapes.len())?;
+                if !seen.insert(track.shape) {
+                    let message = "has an animation that moves a shape key in two ways at once";
+                    return Err(message.into());
+                }
+            }
+            Self::check_events(animation.events.len())?;
+            for event in &animation.events {
+                if !(0.0..=Self::MAX_SECONDS).contains(&event.at) {
+                    return Err("has an event at a moment that is not allowed".into());
+                }
+                check_name("an event", &event.name)?;
             }
         }
         Self::check_attachments(self.attachments.len())?;
@@ -282,9 +402,10 @@ impl Skeleton {
         Ok(())
     }
 
-    /// The bones, each with its name, parent, place and matrix, the animations,
-    /// each with its name and tracks, and the attachment points, each with its
-    /// name, bone and place.
+    /// The bones, each with its name, parent, place and matrix, the shapes, the
+    /// animations, each with its name, whether it repeats, the tracks of bones and
+    /// of shapes, and the events, and the attachment points, each with its name,
+    /// bone and place.
     pub(crate) fn encode(&self, bytes: &mut Vec<u8>) {
         let name = |bytes: &mut Vec<u8>, name: &str| {
             bytes.push(name.len() as u8);
@@ -304,9 +425,15 @@ impl Skeleton {
             transform(bytes, &bone.rest);
             floats(bytes, &bone.to_bone.to_cols_array());
         }
+        bytes.extend((self.shapes.len() as u32).to_le_bytes());
+        for shape in &self.shapes {
+            name(bytes, &shape.name);
+            floats(bytes, &[shape.rest]);
+        }
         bytes.extend((self.animations.len() as u32).to_le_bytes());
         for animation in &self.animations {
             name(bytes, &animation.name);
+            bytes.push(animation.repeats.into());
             bytes.extend((animation.tracks.len() as u32).to_le_bytes());
             for track in &animation.tracks {
                 bytes.extend([track.bone, track.step.into(), track.values.kind()]);
@@ -320,6 +447,19 @@ impl Skeleton {
                         values.iter().for_each(|v| floats(bytes, &v.to_array()));
                     }
                 }
+            }
+            bytes.extend((animation.shapes.len() as u32).to_le_bytes());
+            for track in &animation.shapes {
+                bytes.extend(track.shape.to_le_bytes());
+                bytes.push(track.step.into());
+                bytes.extend((track.times.len() as u32).to_le_bytes());
+                floats(bytes, &track.times);
+                floats(bytes, &track.weights);
+            }
+            bytes.extend((animation.events.len() as u32).to_le_bytes());
+            for event in &animation.events {
+                floats(bytes, &[event.at]);
+                name(bytes, &event.name);
             }
         }
         bytes.extend((self.attachments.len() as u32).to_le_bytes());
@@ -342,32 +482,40 @@ impl Skeleton {
         let bones = bones.collect::<Result<_, String>>()?;
         // Short ones take far more memory than their place in the file.
         let count = rest.number()?;
+        Self::check_shapes(count).map_err(|mistake| mistake.message)?;
+        let shapes = (0..count).map(|_| {
+            Ok(Shape {
+                name: rest.name()?,
+                rest: number(rest)?,
+            })
+        });
+        let shapes = shapes.collect::<Result<_, String>>()?;
+        let count = rest.number()?;
         if count > Self::MAX_ANIMATIONS {
             return Err("has too many animations".into());
         }
         let mut animations = Vec::new();
         for _ in 0..count {
             let name = rest.name()?;
+            let repeats = flag(rest)?;
             let mut tracks = Vec::new();
             let count = rest.number()?;
             if count > Self::MAX_BONES * Values::KINDS {
                 return Err("has an animation with too many parts".into());
             }
             for _ in 0..count {
-                let head = rest.take(3, 1)?;
+                let bone = rest.take(1, 1)?[0];
+                let step = flag(rest)?;
+                let kind = rest.take(1, 1)?[0];
                 let count = rest.number()?;
                 if count == 0 {
                     return Err("has an animation without values".into());
                 }
                 tracks.push(Track {
-                    bone: head[0],
-                    step: match head[1] {
-                        0 => false,
-                        1 => true,
-                        _ => return Err("has an animation of an unknown kind".into()),
-                    },
-                    times: rest.floats(count)?.into_iter().map(|[n]| n).collect(),
-                    values: match head[2] {
+                    bone,
+                    step,
+                    times: numbers(rest, count)?,
+                    values: match kind {
                         0 => Values::Position(vectors(rest, count)?),
                         1 => {
                             let values = rest.floats(count)?.into_iter();
@@ -378,7 +526,39 @@ impl Skeleton {
                     },
                 });
             }
-            animations.push(Animation { name, tracks });
+            let count = rest.number()?;
+            Self::check_shapes(count).map_err(|mistake| mistake.message)?;
+            let mut shapes = Vec::new();
+            for _ in 0..count {
+                let shape = rest.number()? as u32;
+                let step = flag(rest)?;
+                let count = rest.number()?;
+                if count == 0 {
+                    return Err("has an animation without values".into());
+                }
+                shapes.push(ShapeTrack {
+                    shape,
+                    step,
+                    times: numbers(rest, count)?,
+                    weights: numbers(rest, count)?,
+                });
+            }
+            let count = rest.number()?;
+            Self::check_events(count).map_err(|mistake| mistake.message)?;
+            let events = (0..count).map(|_| {
+                Ok(Event {
+                    at: number(rest)?,
+                    name: rest.name()?,
+                })
+            });
+            let events = events.collect::<Result<_, String>>()?;
+            animations.push(Animation {
+                name,
+                repeats,
+                events,
+                tracks,
+                shapes,
+            });
         }
         let count = rest.number()?;
         Self::check_attachments(count).map_err(|mistake| mistake.message)?;
@@ -391,6 +571,7 @@ impl Skeleton {
         });
         Ok(Self {
             bones,
+            shapes,
             animations,
             attachments: attachments.collect::<Result<_, String>>()?,
         })
@@ -408,6 +589,22 @@ fn transform(rest: &mut Rest) -> Result<Transform, String> {
     })
 }
 
+fn number(rest: &mut Rest) -> Result<f32, String> {
+    Ok(rest.floats::<1>(1)?[0][0])
+}
+
+fn numbers(rest: &mut Rest, count: usize) -> Result<Vec<f32>, String> {
+    Ok(rest.floats(count)?.into_iter().map(|[n]| n).collect())
+}
+
+fn flag(rest: &mut Rest) -> Result<bool, String> {
+    match rest.take(1, 1)?[0] {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err("has an animation of an unknown kind".into()),
+    }
+}
+
 fn vectors(rest: &mut Rest, count: usize) -> Result<Vec<Vec3>, String> {
     let values = rest.floats(count)?.into_iter();
     Ok(values.map(Vec3::from_array).collect())
@@ -420,10 +617,7 @@ fn is_rotation(rotation: Quat) -> bool {
 fn check_names<'a>(what: &str, names: impl Iterator<Item = &'a String>) -> Result<(), Mistake> {
     let mut seen = HashSet::new();
     for name in names {
-        let length = 1..=Skeleton::MAX_NAME_BYTES;
-        if !length.contains(&name.len()) || name.contains(char::is_control) {
-            return Err(format!("has {what} with a name that is not allowed").into());
-        }
+        check_name(what, name)?;
         if !seen.insert(name) {
             return Err(Mistake::with_fix(
                 format!("has two {what} with the name {name}"),
@@ -432,6 +626,52 @@ fn check_names<'a>(what: &str, names: impl Iterator<Item = &'a String>) -> Resul
         }
     }
     Ok(())
+}
+
+fn check_name(what: &str, name: &str) -> Result<(), Mistake> {
+    let length = 1..=Skeleton::MAX_NAME_BYTES;
+    match length.contains(&name.len()) && !name.contains(char::is_control) {
+        true => Ok(()),
+        false => Err(format!("has {what} with a name that is not allowed").into()),
+    }
+}
+
+/// `count` is how many values the times are for.
+pub(crate) fn check_times(times: &[f32], count: usize) -> Result<(), Mistake> {
+    if times.is_empty() || times.len() != count {
+        return Err("has an animation without a time for each value".into());
+    }
+    let allowed = 0.0..=Skeleton::MAX_SECONDS;
+    if times.iter().any(|time| !allowed.contains(time)) {
+        return Err(Mistake::with_fix(
+            format!(
+                "has an animation longer than {} seconds",
+                Skeleton::MAX_SECONDS
+            ),
+            "make it shorter",
+        ));
+    }
+    match times.is_sorted_by(|a, b| a < b) {
+        true => Ok(()),
+        false => Err("has an animation whose times are out of order".into()),
+    }
+}
+
+/// The positions of the times before and after a second, and how far it is on the way
+/// from one to the other.
+pub(crate) fn moment(times: &[f32], step: bool, seconds: f32) -> (usize, usize, f32) {
+    // The first one that is still to come.
+    let next = times.partition_point(|&time| time <= seconds);
+    let from = next.saturating_sub(1);
+    let to = match step {
+        true => from,
+        false => next.min(times.len() - 1),
+    };
+    let share = match to > from {
+        true => (seconds - times[from]) / (times[to] - times[from]),
+        false => 0.0,
+    };
+    (from, to, share)
 }
 
 impl Track {
@@ -448,40 +688,11 @@ impl Track {
         if !allowed {
             return Err("has an animation with a number that is not allowed".into());
         }
-        let times = &self.times;
-        if times.is_empty() || times.len() != count {
-            return Err("has an animation without a time for each value".into());
-        }
-        if times
-            .iter()
-            .any(|time| !(0.0..=Skeleton::MAX_SECONDS).contains(time))
-        {
-            return Err(Mistake::with_fix(
-                format!(
-                    "has an animation longer than {} seconds",
-                    Skeleton::MAX_SECONDS
-                ),
-                "make it shorter",
-            ));
-        }
-        match times.is_sorted_by(|a, b| a < b) {
-            true => Ok(()),
-            false => Err("has an animation whose times are out of order".into()),
-        }
+        check_times(&self.times, count)
     }
 
     fn apply(&self, seconds: f32, bone: &mut Transform) {
-        // The first one that is still to come.
-        let next = self.times.partition_point(|&time| time <= seconds);
-        let from = next.saturating_sub(1);
-        let to = match self.step {
-            true => from,
-            false => next.min(self.times.len() - 1),
-        };
-        let share = match to > from {
-            true => (seconds - self.times[from]) / (self.times[to] - self.times[from]),
-            false => 0.0,
-        };
+        let (from, to, share) = moment(&self.times, self.step, seconds);
         match &self.values {
             Values::Position(values) => bone.position = values[from].lerp(values[to], share),
             Values::Rotation(values) => bone.rotation = turn(values[from], values[to], share),
@@ -550,8 +761,12 @@ mod tests {
             bones: vec![bone("upper", None, 0.0), bone("lower", Some(0), 1.0)],
             animations: vec![Animation {
                 name: "wave".into(),
+                repeats: false,
+                events: Vec::new(),
                 tracks,
+                shapes: Vec::new(),
             }],
+            shapes: Vec::new(),
             attachments: vec![Attachment {
                 name: "hand".into(),
                 bone: 1,

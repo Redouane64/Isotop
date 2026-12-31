@@ -5,19 +5,23 @@
 
 use std::collections::HashMap;
 
-use assets::{Mesh, Model, Skeleton, Skin, Texture, Transform, Transparency, Values};
+use assets::{
+    Animation, Mesh, Model, Offset, Skeleton, Skin, Texture, Transform, Transparency, Values,
+};
 use glam::Vec3;
 use serde_json::{Value, json};
 
 use crate::FROM_GLTF;
-use crate::file::{F32, U8, U16, U32};
+use crate::file::{F32, Mark, U8, U16, U32};
+use crate::skeleton::{Facts, Moment};
 
-/// The whole file. What `import` left out of the original is not in it.
-pub fn write(model: &Model) -> Vec<u8> {
+/// The whole file. What `import` left out of the original is not in it. `mark` says
+/// what made it, for [`crate::mark`].
+pub fn write(model: &Model, mark: Option<&Mark>) -> Vec<u8> {
     let mut data = Data::default();
     // Everything is inside one object, which turns it to the axes of glTF.
     let bones = model.skeleton.as_ref().map_or(&[][..], |s| &s.bones);
-    let node_of = |bone: usize| bone + 2;
+    let node_of = |bone: usize| MESH_NODE + 1 + bone;
     let attachments = model.skeleton.as_ref();
     let attachments = attachments.map_or(&[][..], |s| &s.attachments);
     let children = |parent: Option<u8>| {
@@ -27,7 +31,7 @@ pub fn write(model: &Model) -> Vec<u8> {
         own.map(|(index, _)| node_of(index)).collect::<Vec<_>>()
     };
     let to_gltf = FROM_GLTF.inverse().to_cols_array();
-    let inside = [vec![1], children(None)].concat();
+    let inside = [vec![MESH_NODE], children(None)].concat();
     let mut nodes = vec![
         json!({ "name": "model", "matrix": to_gltf, "children": inside }),
         json!({ "name": "mesh", "mesh": 0 }),
@@ -44,6 +48,13 @@ pub fn write(model: &Model) -> Vec<u8> {
 
     let meshes = model.meshes.iter().enumerate();
     let primitives: Vec<_> = meshes.map(|(at, mesh)| data.primitive(at, mesh)).collect();
+    let mut mesh = json!({ "primitives": primitives });
+    let shapes = model.skeleton.as_ref().map_or(&[][..], |s| &s.shapes);
+    if !shapes.is_empty() {
+        let names: Vec<_> = shapes.iter().map(|shape| &shape.name).collect();
+        mesh["extras"] = json!({ "targetNames": names });
+        mesh["weights"] = shapes.iter().map(|shape| shape.rest).collect();
+    }
     let materials: Vec<_> = model.meshes.iter().map(material).collect();
     let images: Vec<_> = model.textures.iter().map(|t| data.image(t)).collect();
     let textures: Vec<_> = (0..images.len()).map(|i| json!({ "source": i })).collect();
@@ -51,13 +62,16 @@ pub fn write(model: &Model) -> Vec<u8> {
         "asset": { "version": "2.0", "generator": "Isotope" },
         "scene": 0,
         "scenes": [{ "nodes": [0] }],
-        "meshes": [{ "primitives": primitives }],
+        "meshes": [mesh],
         "materials": materials,
         "textures": textures,
         "images": images,
     });
+    if let Some(mark) = mark {
+        document["asset"]["extras"] = json!({ "isotope": mark });
+    }
     if let Some(skeleton) = &model.skeleton {
-        nodes[1]["skin"] = 0.into();
+        nodes[MESH_NODE]["skin"] = 0.into();
         let joints: Vec<_> = (0..bones.len()).map(node_of).collect();
         let matrices = bones.iter().map(|bone| bone.to_bone.to_cols_array());
         let matrices = data.list("MAT4", F32, bytes(matrices));
@@ -71,6 +85,33 @@ pub fn write(model: &Model) -> Vec<u8> {
     document["bufferViews"] = data.views.into();
     document["buffers"] = json!([{ "byteLength": data.bytes.len() }]);
     glb(document.to_string().into_bytes(), &data.bytes)
+}
+
+/// The object that has all points.
+const MESH_NODE: usize = 1;
+
+/// How much of every shape of the model shows, at times that all have in common,
+/// and whether it changes in steps. glTF has no other way to say it.
+fn weights(animation: &Animation, skeleton: &Skeleton) -> (bool, Vec<f32>, Vec<f32>) {
+    let mut times = animation.shape_times();
+    let step = animation.shapes.iter().all(|track| track.step);
+    if !step {
+        // Beside others that change slowly, a step is as short as possible.
+        let steps = animation.shapes.iter().filter(|track| track.step);
+        let steps = steps.flat_map(|track| &track.times[1..]);
+        times.extend(steps.map(|time| time.next_down()));
+        times.sort_unstable_by(f32::total_cmp);
+        times.dedup();
+    }
+    let weights = times.iter().flat_map(|&time| {
+        let mut weights: Vec<_> = skeleton.shapes.iter().map(|shape| shape.rest).collect();
+        for track in &animation.shapes {
+            weights[track.shape as usize] = track.at(time);
+        }
+        weights
+    });
+    let weights = weights.collect();
+    (step, times, weights)
 }
 
 fn node(name: &str, place: &Transform) -> Value {
@@ -209,11 +250,89 @@ impl Data {
         }
         let corners = mesh.triangles.as_flattened().iter();
         let corners = corners.flat_map(|corner| corner.to_le_bytes()).collect();
-        json!({
+        let mut primitive = json!({
             "attributes": attributes,
             "indices": self.list("SCALAR", U32, corners),
             "material": material,
-        })
+        });
+        if !mesh.shapes.is_empty() {
+            primitive["targets"] = self.targets(mesh);
+        }
+        primitive
+    }
+
+    /// One for each shape of the model, because all parts need the same ones.
+    fn targets(&mut self, mesh: &Mesh) -> Value {
+        // In a single view, so that the description stays short.
+        let mut data = Vec::new();
+        let view = self.views.len();
+        // For all shapes that don't touch this mesh.
+        let mut nothing = None;
+        let targets = mesh.shapes.iter().map(|offsets| {
+            if let (true, Some(nothing)) = (offsets.is_empty(), nothing) {
+                return json!({ "POSITION": nothing });
+            }
+            let count = mesh.points.len();
+            let position = self.offsets(offsets, count, |offset| offset.position, view, &mut data);
+            // The points that it leaves out stay where they are.
+            let still = (offsets.len() < count).then_some(Vec3::ZERO);
+            let all = offsets.iter().map(|offset| offset.position.into());
+            let all = all.chain(still);
+            let min = all.clone().fold(Vec3::INFINITY, Vec3::min);
+            let max = all.fold(Vec3::NEG_INFINITY, Vec3::max);
+            self.accessors[position]["min"] = json!(min.to_array());
+            self.accessors[position]["max"] = json!(max.to_array());
+            let mut target = json!({ "POSITION": position });
+            if offsets.is_empty() {
+                nothing = Some(position);
+            }
+            if offsets.iter().any(|offset| offset.normal != [0.0; 3]) {
+                let normal = self.offsets(offsets, count, |offset| offset.normal, view, &mut data);
+                target["NORMAL"] = normal.into();
+            }
+            target
+        });
+        let targets = targets.collect();
+        self.view(&data);
+        targets
+    }
+
+    /// A list for `points` points inside a view, whose bytes are in `data`.
+    fn offsets(
+        &mut self,
+        offsets: &[Offset],
+        points: usize,
+        value: fn(&Offset) -> [f32; 3],
+        view: usize,
+        data: &mut Vec<u8>,
+    ) -> usize {
+        let values = offsets.iter().map(value);
+        let mut accessor = json!({
+            "componentType": F32,
+            "count": points,
+            "type": "VEC3",
+        });
+        // Each one of a short list also needs its number.
+        if offsets.len() * 16 >= points * 12 {
+            let mut all = vec![[0.0; 3]; points];
+            for offset in offsets {
+                all[offset.point as usize] = value(offset);
+            }
+            accessor["bufferView"] = view.into();
+            accessor["byteOffset"] = data.len().into();
+            data.extend(bytes(all.into_iter()));
+        } else if !offsets.is_empty() {
+            let indices = data.len();
+            data.extend(offsets.iter().flat_map(|offset| offset.point.to_le_bytes()));
+            accessor["sparse"] = json!({
+                "count": offsets.len(),
+                "indices": { "bufferView": view, "byteOffset": indices, "componentType": U32 },
+                "values": { "bufferView": view, "byteOffset": data.len() },
+            });
+            data.extend(bytes(values));
+        }
+        self.accessors.push(accessor);
+        self.accessors.len() - 1
     }
 
     fn image(&mut self, texture: &Texture) -> Value {
@@ -236,18 +355,21 @@ impl Data {
         let view = self.views.len();
         // Most bones have values at the same times.
         let mut known: HashMap<Vec<u8>, usize> = HashMap::new();
+        let mut add_times = |lists: &mut Self, data: &mut Vec<u8>, times: &[f32]| {
+            let written = bytes(times.iter().map(|time| [*time]));
+            *known.entry(written).or_insert_with_key(|written| {
+                let input = lists.part(view, data.len(), "SCALAR", F32, written.len());
+                data.extend(written);
+                lists.accessors[input]["min"] = json!([times.first()]);
+                lists.accessors[input]["max"] = json!([times.last()]);
+                input
+            })
+        };
         let mut animations = Vec::new();
         for animation in &skeleton.animations {
             let (mut channels, mut samplers) = (Vec::new(), Vec::new());
             for track in &animation.tracks {
-                let times = bytes(track.times.iter().map(|time| [*time]));
-                let input = *known.entry(times).or_insert_with_key(|times| {
-                    let input = self.part(view, data.len(), "SCALAR", F32, times.len());
-                    data.extend(times);
-                    self.accessors[input]["min"] = json!([track.times.first()]);
-                    self.accessors[input]["max"] = json!([track.times.last()]);
-                    input
-                });
+                let input = add_times(self, &mut data, &track.times);
                 let vectors = |all: &[Vec3]| bytes(all.iter().map(Vec3::to_array));
                 let (path, shape, values) = match &track.values {
                     Values::Position(all) => ("translation", "VEC3", vectors(all)),
@@ -268,11 +390,38 @@ impl Data {
                 }
                 samplers.push(sampler);
             }
-            animations.push(json!({
+            if !animation.shapes.is_empty() {
+                let (step, times, weights) = weights(animation, skeleton);
+                let input = add_times(self, &mut data, &times);
+                let weights = bytes(weights.into_iter().map(|weight| [weight]));
+                let output = self.part(view, data.len(), "SCALAR", F32, weights.len());
+                data.extend(weights);
+                channels.push(json!({
+                    "sampler": samplers.len(),
+                    "target": { "node": MESH_NODE, "path": "weights" },
+                }));
+                let interpolation = if step { "STEP" } else { "LINEAR" };
+                samplers.push(json!({
+                    "input": input, "output": output, "interpolation": interpolation,
+                }));
+            }
+            let mut written = json!({
                 "name": animation.name,
                 "channels": channels,
                 "samplers": samplers,
-            }));
+            });
+            if animation.repeats || !animation.events.is_empty() {
+                let events = animation.events.iter().map(|event| Moment {
+                    at: event.at,
+                    name: event.name.clone(),
+                });
+                let facts = Facts {
+                    repeats: animation.repeats,
+                    events: events.collect(),
+                };
+                written["extras"] = json!({ "isotope": facts });
+            }
+            animations.push(written);
         }
         self.view(&data);
         animations.into()

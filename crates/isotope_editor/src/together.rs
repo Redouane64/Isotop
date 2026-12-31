@@ -109,7 +109,7 @@ fn serve(
         max_players: plan.players,
     };
     let hosted = host(&mut registry, &slow, &plan.maps, game);
-    let (mut server, address, pitch) = hosted.map_err(|error| error.to_string())?;
+    let (mut server, address, pitch, _assets) = hosted.map_err(|error| error.to_string())?;
     // Whoever waits for this is there until it comes.
     let _ = ready.send((address, pitch));
 

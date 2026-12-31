@@ -5,11 +5,14 @@
 
 use std::collections::{HashMap, HashSet};
 
-use assets::{Animation, Attachment, Bone, Mistake, Skeleton, Skin, Track, Transform, Values};
+use assets::{
+    Animation, Attachment, Bone, Event, Mistake, Skeleton, Skin, Track, Transform, Values,
+};
 use glam::{Mat4, Quat, Vec3, Vec4};
+use serde::{Deserialize, Serialize};
 
 use crate::file::{self, EXPORT_AGAIN, Elements, F32, File, Node, Primitive, U8, U16, get};
-use crate::shape_keys;
+use crate::shapes::Shapes;
 
 /// How far numbers may be off that should be the same, compared with their size.
 const ROUNDING: f32 = 1e-3;
@@ -156,31 +159,43 @@ impl Rig {
     /// Adds a bone for everything that hangs on none.
     pub fn add_still(&mut self) -> Result<u8, Mistake> {
         Skeleton::check_bones(self.bones.len() + 1)?;
-        self.bones.push(Bone {
-            name: "(still)".into(),
-            parent: None,
-            rest: Transform::NONE,
-            to_bone: Mat4::IDENTITY,
-        });
+        self.bones.extend(Skeleton::still().bones);
         Ok(self.bones.len() as u8 - 1)
     }
 
-    pub fn animations(&self, file: &File) -> Result<Vec<Animation>, Mistake> {
-        let mut keys = 0;
-        let animations = file.document.animations.iter().enumerate();
-        let animations = animations.map(|(index, animation)| {
+    /// `shapes` keeps none of its tracks.
+    pub fn animations(&self, file: &File, shapes: Shapes) -> Result<Vec<Animation>, Mistake> {
+        let Shapes {
+            mut keys, tracks, ..
+        } = shapes;
+        let animations = file.document.animations.iter().zip(tracks).enumerate();
+        let animations = animations.map(|(index, (animation, mut shapes))| {
             let channels = animation.channels.iter();
+            // `Shapes` has read the others.
+            let channels =
+                channels.filter(|c| c.target.path != "weights" || c.target.node.is_none());
             let tracks = channels.map(|channel| self.track(file, animation, channel, &mut keys));
             let mut tracks = tracks.collect::<Result<Vec<_>, _>>()?;
             // Blender starts at the time of the first frame, which is not 0.
-            let starts = tracks.iter().map(|track| track.times[0]);
-            let start = starts.fold(f32::INFINITY, f32::min);
-            for time in tracks.iter_mut().flat_map(|track| &mut track.times) {
+            let bones = tracks.iter_mut().map(|track| &mut track.times);
+            let all = bones.chain(shapes.iter_mut().map(|track| &mut track.times));
+            let mut times: Vec<_> = all.collect();
+            let start = times.iter().map(|times| times[0]);
+            let start = start.fold(f32::INFINITY, f32::min);
+            for time in times.iter_mut().flat_map(|times| times.iter_mut()) {
                 *time -= start;
             }
+            let facts = file::own_extras::<Facts>(animation.extras.as_ref())?;
+            let Facts { repeats, events } = facts.unwrap_or_default();
+            let events = events.into_iter();
             Ok(Animation {
                 name: file::name_or(animation.name.as_deref(), "animation", index),
+                repeats,
+                events: events
+                    .map(|Moment { at, name }| Event { at, name })
+                    .collect(),
                 tracks,
+                shapes,
             })
         });
         animations.collect()
@@ -195,9 +210,6 @@ impl Rig {
         keys: &mut usize,
     ) -> Result<Track, Mistake> {
         let path = channel.target.path.as_str();
-        if path == "weights" {
-            return Err(shape_keys());
-        }
         let bone = channel.target.node.and_then(|node| self.nodes.get(&node));
         let bone = *bone.ok_or_else(|| {
             Mistake::with_fix(
@@ -205,22 +217,7 @@ impl Rig {
                 "let a bone move it, or export the model again without that animation",
             )
         })?;
-        let sampler = get(
-            &animation.samplers,
-            channel.sampler,
-            "a part of an animation",
-        )?;
-        let step = match sampler.interpolation.as_deref() {
-            None | Some("LINEAR") => false,
-            Some("STEP") => true,
-            Some("CUBICSPLINE") => {
-                return Err(Mistake::with_fix(
-                    "has an animation with curves (CUBICSPLINE)",
-                    format!("{EXPORT_AGAIN}, with Animation > Sampling Animations turned on"),
-                ));
-            }
-            Some(_) => return Err("has an animation of an unknown kind".into()),
-        };
+        let (step, sampler) = sampler(animation, channel)?;
         let times = file.elements(sampler.input, "SCALAR", &[F32])?;
         let shape = if path == "rotation" { "VEC4" } else { "VEC3" };
         let values = file.elements(sampler.output, shape, &[F32])?;
@@ -256,6 +253,40 @@ impl Rig {
             times: times.collect::<Result<_, Mistake>>()?,
             values,
         })
+    }
+}
+
+/// What the engine wants to know about an animation, but glTF has no place for.
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Facts {
+    pub repeats: bool,
+    pub events: Vec<Moment>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct Moment {
+    /// In seconds from the start of the animation, whatever time the file gives
+    /// its first key.
+    pub at: f32,
+    pub name: String,
+}
+
+/// Where the values of a channel are, and whether they change in steps.
+pub fn sampler<'a>(
+    animation: &'a file::Animation,
+    channel: &file::Channel,
+) -> Result<(bool, &'a file::Sampler), Mistake> {
+    let what = "a part of an animation";
+    let sampler = get(&animation.samplers, channel.sampler, what)?;
+    match sampler.interpolation.as_deref() {
+        None | Some("LINEAR") => Ok((false, sampler)),
+        Some("STEP") => Ok((true, sampler)),
+        Some("CUBICSPLINE") => Err(Mistake::with_fix(
+            "has an animation with curves (CUBICSPLINE)",
+            format!("{EXPORT_AGAIN}, with Animation > Sampling Animations turned on"),
+        )),
+        Some(_) => Err("has an animation of an unknown kind".into()),
     }
 }
 

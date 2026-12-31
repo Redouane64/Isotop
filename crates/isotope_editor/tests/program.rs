@@ -960,6 +960,49 @@ fn a_model_can_be_looked_at() {
     assert!(height(&swayed) < height(&saved) - 0.1, "{swayed}");
     assert!(agent.picture("game/still.png") != agent.picture("game/sway.png"));
 
+    // This one rests half as high again, until an animation ends that.
+    let mut importers = modules::assemble(&[&texture_png::PngModule]).unwrap();
+    let mut high = model_gltf::import(plant, &importers.take().unwrap()).unwrap();
+    let skeleton = high.skeleton.as_mut().unwrap();
+    skeleton.shapes.push(assets::Shape {
+        name: "high".into(),
+        rest: 1.0,
+    });
+    skeleton.animations = vec![assets::Animation {
+        name: "sink".into(),
+        repeats: false,
+        events: Vec::new(),
+        tracks: Vec::new(),
+        shapes: vec![assets::ShapeTrack {
+            shape: 0,
+            step: false,
+            times: vec![0.0, 1.0],
+            weights: vec![1.0, 0.0],
+        }],
+    }];
+    for mesh in &mut high.meshes {
+        let points = mesh.points.iter().zip(0..);
+        let offsets = points.map(|(at, point)| assets::Offset {
+            point,
+            position: [0.0, 0.0, at.position[2] / 2.0],
+            normal: [0.0; 3],
+        });
+        mesh.shapes = vec![offsets.filter(assets::Offset::is_visible).collect()];
+    }
+    fs::write(models.join("high.glb"), model_gltf::write(&high, None)).unwrap();
+    let rests = agent.done(&args("models/high.glb", "game/high.png"));
+    assert!(
+        (height(&rests) - height(&saved) * 1.5).abs() < 0.01,
+        "{rests}"
+    );
+    let sink = [
+        &args("models/high.glb", "game/sunk.png")[..],
+        &["--animation", "sink", "--at", "1"],
+    ];
+    let sunk = agent.done(&sink.concat());
+    assert!((height(&sunk) - height(&saved)).abs() < 0.01, "{sunk}");
+    assert!(agent.picture("game/sunk.png") != agent.picture("game/high.png"));
+
     // Without `hitboxes`, there are none in the result.
     assert_eq!(swayed["hitboxes"], json!([]));
     let boxes = args("models/plant.glb", "game/boxes.png");
@@ -1021,7 +1064,7 @@ fn a_heavy_model_is_reduced_to_the_limits_of_its_type() {
     let mut importers = modules::assemble(&[&texture_png::PngModule]).unwrap();
     let importers = importers.take().unwrap();
     let heavy = heavier::heavier(&model_gltf::import(player, &importers).unwrap(), 10);
-    let heavy = model_gltf::write(&heavy);
+    let heavy = model_gltf::write(&heavy, None);
     fs::write(models.join("full.glb"), &heavy).unwrap();
     fs::write(models.join("light.glb"), player).unwrap();
     let reduce = |model: &'static str, output: &'static str| {
@@ -1508,6 +1551,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "create-map",
         "create-project",
         "edit-map",
+        "import-models",
         "inspect-package",
         "install-package",
         "list-assets",
@@ -1669,6 +1713,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         for command in [
             "check-project",
             "compile-map",
+            "import-models",
             "list-entity-types",
             "list-groups",
             "list-maps",
@@ -1711,6 +1756,8 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "models/../../other/models/drum.glb",
     ] {
         mcp.refused("screenshot-model", look("game", other, "game/b.png"));
+        let blend = other.replace(".glb", ".blend");
+        mcp.refused("import-models", json!({ "folder": "game", "model": blend }));
         mcp.refused("reduce-model", reduce("game", other, "game/b.glb"));
     }
     mcp.refused("create-project", json!({ "folder": "new", "author": "x" }));

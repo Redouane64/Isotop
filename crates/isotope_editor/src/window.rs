@@ -15,6 +15,7 @@ mod links;
 mod look;
 mod marks;
 mod menus;
+mod models;
 mod pictures;
 mod play_menu;
 mod properties;
@@ -24,6 +25,7 @@ mod seen;
 mod tool;
 mod views;
 
+use crate::import::{Convert, convert};
 use crate::maps::{Quality, maps_of};
 use crate::screenshot::open;
 use crate::serve::{Assemble, Session, serve};
@@ -43,6 +45,7 @@ use map_api::{Entity, Map, Mover};
 use marks::Marks;
 use mcp::Question;
 use menus::Menus;
+use models::Models;
 use modules::Registry;
 use physics_api::PlayerState;
 use pictures::Pictures;
@@ -132,6 +135,8 @@ pub struct Editor {
     /// This program, which can also play.
     program: PathBuf,
     trial: Option<Trial>,
+    /// What Blender does.
+    convert: Arc<Convert>,
 }
 
 /// What the panels say.
@@ -193,6 +198,7 @@ struct Shown {
     menus: Menus,
     pictures: Pictures,
     marks: Marks,
+    models: Models,
 }
 
 /// What modules add.
@@ -241,6 +247,8 @@ enum Ask {
     Show2dViews(bool),
     ShowMarks(bool),
     ResetLayout,
+    /// Those of Blender files that wait for it.
+    ImportModels,
     LetAgentsConnect(bool),
 }
 
@@ -252,6 +260,7 @@ struct Opened {
     last: Option<LastView>,
     docking: Docking,
     marks: Marks,
+    models: Models,
 }
 
 impl Opened {
@@ -263,10 +272,16 @@ impl Opened {
             last: None,
             docking: Docking::new(None, std::iter::empty()),
             marks: Marks::default(),
+            models: Models::default(),
         }
     }
 
-    fn new(workspace: PathBuf, project: &str, added: &Panels) -> Result<Self, Error> {
+    fn new(
+        workspace: PathBuf,
+        project: &str,
+        added: &Panels,
+        convert: &Arc<Convert>,
+    ) -> Result<Self, Error> {
         let mut context = crate::context(workspace);
         context.get_mut::<Workspace>()?.limit_to(project)?;
         let last = context.get::<Workspace>()?.last_view(project);
@@ -276,12 +291,14 @@ impl Opened {
             None => maps_of(&context, Some(project))?.start().to_string(),
         };
         let names = added.0.iter().map(|panel| panel.name());
+        let files = context.get::<Workspace>()?.find_files(project)?;
         Ok(Self {
             context,
             map,
             last,
             docking: Docking::new(layout.as_ref(), names),
             marks: Marks::new(layout.as_ref()),
+            models: Models::start(files, convert.clone())?,
         })
     }
 }
@@ -300,6 +317,7 @@ impl Editor {
         project: Option<String>,
         workspace: PathBuf,
     ) -> Result<Self, Error> {
+        let convert: Arc<Convert> = Arc::new(convert);
         let added = Added {
             panels: registry.take().unwrap_or_default(),
             menu: registry.take().unwrap_or_default(),
@@ -313,8 +331,9 @@ impl Editor {
             last,
             docking,
             marks,
+            models,
         } = match &project {
-            Some(project) => Opened::new(workspace.clone(), project, &added.panels)?,
+            Some(project) => Opened::new(workspace.clone(), project, &added.panels, &convert)?,
             None => Opened::nothing(workspace.clone()),
         };
         Ok(Self {
@@ -379,6 +398,7 @@ impl Editor {
                 menus: Menus::default(),
                 pictures: Pictures::default(),
                 marks,
+                models,
             },
             scene: None,
             work: None,
@@ -390,7 +410,18 @@ impl Editor {
             is_away: false,
             program: std::env::current_exe().unwrap_or_default(),
             trial: None,
+            convert,
         })
+    }
+
+    /// Imports Blender files with something else than Blender, for tests.
+    pub fn import_with(&mut self, convert: Arc<Convert>) -> Result<(), Error> {
+        self.convert = convert;
+        if let Some(project) = &self.shown.project {
+            let files = self.context.get::<Workspace>()?.find_files(project)?;
+            self.shown.models = Models::start(files, self.convert.clone())?;
+        }
+        Ok(())
     }
 
     /// Plays with another program than this one, for tests.
@@ -440,6 +471,16 @@ impl Editor {
         self.shown.doing()
     }
 
+    /// What the bottom of the window says about models from Blender files.
+    pub fn imports(&self) -> Vec<String> {
+        let models = &self.shown.models;
+        let done = models.done().map(String::from);
+        let problems = models.problems().into_iter();
+        let mut lines: Vec<_> = problems.map(|(_, line)| line).collect();
+        lines.extend(done.into_iter().chain(models.importing()));
+        lines
+    }
+
     /// The last picture, for tests and coding agents.
     pub fn capture(&mut self) -> Option<Result<Image, RenderError>> {
         self.renderer.as_mut().map(|renderer| renderer.capture())
@@ -469,6 +510,7 @@ impl Editor {
         }
         is_new |= self.follow_trial();
         is_new |= self.shown.pictures.follow();
+        is_new |= self.shown.models.follow();
         Ok(self.follow()? || is_new)
     }
 
@@ -768,7 +810,8 @@ impl Editor {
 
     /// Leaves everything as it is if that fails.
     fn open_project(&mut self, window: &mut dyn Window, project: String) -> AppResult<()> {
-        let opened = Opened::new(self.shown.workspace.clone(), &project, &self.added.panels);
+        let workspace = self.shown.workspace.clone();
+        let opened = Opened::new(workspace, &project, &self.added.panels, &self.convert);
         let opened = match opened {
             Ok(opened) => opened,
             Err(error) => {
@@ -785,6 +828,7 @@ impl Editor {
         (self.rested, self.kept) = (None, opened.last);
         self.docking = opened.docking;
         self.shown.marks = opened.marks;
+        self.shown.models = opened.models;
         (self.rested_layout, self.kept_layout) = (None, self.layout());
         self.shown.maps.clear();
         self.shown.project = Some(project);
@@ -884,6 +928,7 @@ impl Editor {
             Ask::Show2dViews(wanted) => self.docking.has_2d_views = wanted,
             Ask::ShowMarks(wanted) => self.shown.marks.are_hidden = !wanted,
             Ask::ResetLayout => self.docking.reset(),
+            Ask::ImportModels => self.shown.models.import_waiting(),
             Ask::LetAgentsConnect(wanted) => self.let_agents_connect(wanted)?,
         }
         Ok(())
