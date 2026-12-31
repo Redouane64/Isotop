@@ -279,7 +279,7 @@ fn shift_still_counts_after_looking_around() {
     ];
     project.open(40, events, |project, frame, _| {
         let has_box = project.map().contains("texture crate");
-        assert_eq!(has_box, frame < 10 || frame >= 30, "frame {frame}");
+        assert_eq!(has_box, !(10..30).contains(&frame), "frame {frame}");
     });
 }
 
