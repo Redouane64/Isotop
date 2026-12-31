@@ -420,6 +420,7 @@ fn take(
     let overlay = ui.finish(renderer).map_err(Error::failed)?;
     let frame = Frame {
         camera,
+        area: None,
         clear: [0.0; 3],
         sky: scene.sky,
         fog: scene.fog(camera.position),

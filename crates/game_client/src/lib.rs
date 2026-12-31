@@ -432,6 +432,7 @@ impl App for Client {
         renderer.render(&Frame {
             camera,
             fog: self.scene.as_ref().and_then(|s| s.fog(camera.position)),
+            area: None,
             clear: [0.0; 3],
             sky: self.scene.as_ref().and_then(|scene| scene.sky),
             draws: &draws,

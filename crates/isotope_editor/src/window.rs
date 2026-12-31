@@ -5,8 +5,10 @@
 //! it. `docs/editor.md` explains it to people.
 
 mod added;
+mod flat;
 mod follow;
 mod look;
+mod views;
 
 use crate::maps::{Quality, maps_of};
 use crate::screenshot::open;
@@ -19,7 +21,7 @@ use game_client::scene::{Scene, camera};
 use game_client::view::View;
 use glam::Vec3;
 use look::{Bounds, Look};
-use map_api::Map;
+use map_api::{Entity, Map};
 use modules::Registry;
 use physics_api::PlayerState;
 use platform_api::{App, AppResult, Event, Flow, Key, MouseButton, Window};
@@ -33,7 +35,8 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 use ui_egui::Egui;
-use ui_egui::egui::{self, Panel, RichText, ScrollArea};
+use ui_egui::egui::{self, Align, Layout, Panel, RichText, ScrollArea};
+use views::Views;
 
 /// How often to look whether the map has changed.
 const CHECK: Duration = Duration::from_millis(250);
@@ -48,10 +51,11 @@ pub struct Editor {
     renderer: Option<Box<dyn Renderer>>,
     egui: Egui,
     size: [u32; 2],
-    /// The part of the window that no panel covers, in pixels.
+    /// The part of the window that shows the map in 3D, in pixels.
     free: egui::Rect,
     pointer: egui::Pos2,
     look: Look,
+    views: Views,
     held: HashSet<Key>,
     frame_at: Option<Duration>,
     checked_at: Option<Duration>,
@@ -136,6 +140,7 @@ impl Editor {
             free: egui::Rect::NOTHING,
             pointer: egui::Pos2::ZERO,
             look: Look::default(),
+            views: Views::default(),
             held: HashSet::new(),
             frame_at: None,
             checked_at: None,
@@ -222,6 +227,7 @@ impl Editor {
                         let eyes = PlayerState::at(spawn.position).eye_height();
                         self.look = Look::from(spawn.position + Vec3::Z * eyes, spawn.yaw);
                     }
+                    self.views.follow(&map);
                     shown.map = Some(map);
                     // Of a file that changed meanwhile, this is too old, so edits are refused.
                     shown.map_revision = shown.revision.clone();
@@ -322,6 +328,7 @@ impl Editor {
                 if let (Some(old), Some(renderer)) = (self.scene.take(), &mut self.renderer) {
                     old.destroy(renderer.as_mut());
                 }
+                self.views.clear();
                 let shown = &mut self.shown;
                 shown.name = name;
                 shown.revision.clear();
@@ -336,6 +343,7 @@ impl Editor {
             Ask::LookAt(bounds) => {
                 if let Some(map) = &self.shown.map {
                     self.look.at(map, bounds);
+                    self.views.look_at(bounds);
                 }
             }
             Ask::LetAgentsConnect(wanted) => self.let_agents_connect(wanted)?,
@@ -427,18 +435,35 @@ impl App for Editor {
         let renderer = renderer.as_mut();
         let mut asks = Vec::new();
         let (shown, free, scale) = (&mut self.shown, &mut self.free, window.scale());
+        let (views, look) = (&mut self.views, &self.look);
         let overlay = self.egui.show(renderer, self.size, scale, now, |ui| {
-            shown.panels(ui, &mut asks);
-            *free = ui.available_rect_before_wrap() * scale;
+            shown.panels(ui, &mut asks, &mut views.are_on);
+            let mut rest = ui.available_rect_before_wrap();
+            if let Some(map) = shown.map.clone().filter(|_| views.are_on) {
+                let clicked;
+                (rest, clicked) = views.show(ui, &map, look, shown.entity);
+                if let Some(entity) = clicked {
+                    shown.select(entity, &map, &mut asks);
+                }
+            }
+            *free = rest * scale;
         })?;
         let camera = camera(self.look.eye, self.look.yaw, self.look.pitch);
-        let [width, height] = self.size.map(|n| n as f32);
-        let view = View::new(&camera, width / height);
+        let area = self.views.are_on.then(|| {
+            let egui::Rect { min, max } = self.free;
+            [min.x, min.y, max.x, max.y].map(|n| n.round() as u32)
+        });
+        let [width, height] = area.map_or(self.size, |[left, top, right, bottom]| {
+            // Panels can cover everything in a tiny window.
+            [(left, right), (top, bottom)].map(|(from, to)| to.saturating_sub(from).max(1))
+        });
+        let view = View::new(&camera, width as f32 / height as f32);
         let scene = self.scene.as_ref();
         let draws = scene.map_or_else(Vec::new, |scene| scene.draws(Some(&view), &[], &[], now));
         renderer.render(&Frame {
             camera,
             fog: scene.and_then(|scene| scene.fog(camera.position)),
+            area,
             clear: [0.02; 3],
             sky: scene.and_then(|scene| scene.sky),
             draws: &draws,
@@ -457,11 +482,14 @@ impl App for Editor {
 }
 
 impl Shown {
-    fn panels(&mut self, ui: &mut egui::Ui, asks: &mut Vec<Ask>) {
+    fn panels(&mut self, ui: &mut egui::Ui, asks: &mut Vec<Ask>, has_views: &mut bool) {
         Panel::top("actions").show(ui, |ui| {
             ui.horizontal(|ui| {
                 self.actions(ui, asks);
                 self.added.menu(ui);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.checkbox(has_views, "2D views");
+                });
             });
         });
         Panel::bottom("state").show(ui, |ui| self.state(ui));
@@ -567,21 +595,33 @@ impl Shown {
         list.show_rows(ui, height, map.entities.len(), |ui, rows| {
             for i in rows {
                 let entity = &map.entities[i];
-                let mut properties = entity.properties.iter();
-                let name = properties.find(|(name, _)| name == "name");
-                let text = match name {
-                    Some((_, name)) => format!("{} {name}", entity.type_name),
-                    None => entity.type_name.clone(),
-                };
                 let is_open = self.entity == Some(i);
-                if ui.selectable_label(is_open, RichText::new(text)).clicked() {
-                    self.entity = (!is_open).then_some(i);
-                    let mover = map.movers.iter().find(|mover| mover.entity == i);
-                    if let Some(mover) = mover.filter(|_| !is_open) {
-                        asks.push(Ask::LookAt(mover.bounds()));
+                let text = RichText::new(title(entity));
+                if ui.selectable_label(is_open, text).clicked() {
+                    if is_open {
+                        self.entity = None;
+                    } else {
+                        self.select(i, map, asks);
                     }
                 }
             }
         });
+    }
+
+    fn select(&mut self, entity: usize, map: &Map, asks: &mut Vec<Ask>) {
+        self.entity = Some(entity);
+        let mover = map.movers.iter().find(|mover| mover.entity == entity);
+        if let Some(mover) = mover {
+            asks.push(Ask::LookAt(mover.bounds()));
+        }
+    }
+}
+
+/// What the list and the 2D views call an entity.
+fn title(entity: &Entity) -> String {
+    let mut properties = entity.properties.iter();
+    match properties.find(|(name, _)| name == "name") {
+        Some((_, name)) => format!("{} {name}", entity.type_name),
+        None => entity.type_name.clone(),
     }
 }

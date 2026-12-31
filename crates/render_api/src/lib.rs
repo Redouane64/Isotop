@@ -377,6 +377,9 @@ impl Fog {
 
 pub struct Frame<'a> {
     pub camera: Camera,
+    /// Where in the picture to show what the camera sees: left, top, right and
+    /// bottom in pixels. `None` is everywhere. The overlay is not limited to it.
+    pub area: Option<[u32; 4]>,
     /// What is seen where nothing is drawn, without a sky. With fog, that is its
     /// color instead.
     pub clear: [f32; 3],
@@ -446,6 +449,16 @@ impl Overlay {
 }
 
 impl<'a> Frame<'a> {
+    /// The left and top edge of `area`, and its width and height. It is always
+    /// inside a picture of this size and at least one pixel large.
+    pub fn area_in(&self, width: u32, height: u32) -> [u32; 4] {
+        let [left, top, right, bottom] = self.area.unwrap_or([0, 0, width, height]);
+        let (left, top) = (left.min(width - 1), top.min(height - 1));
+        let (right, bottom) = (right.min(width), bottom.min(height));
+        let size = |from, to: u32| to.saturating_sub(from).max(1);
+        [left, top, size(left, right), size(top, bottom)]
+    }
+
     /// The color of the picture before anything is drawn.
     pub fn background(&self) -> [f32; 3] {
         self.fog.map_or(self.clear, |fog| fog.color)
@@ -652,6 +665,7 @@ mod tests {
                 near: 0.1,
                 far: 10.0,
             },
+            area: None,
             clear: [0.0; 3],
             sky: None,
             fog: None,
@@ -709,6 +723,7 @@ mod tests {
                     near: 0.1,
                     far: 10.0,
                 },
+                area: None,
                 clear: [0.0; 3],
                 sky: None,
                 fog: None,

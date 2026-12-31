@@ -292,6 +292,90 @@ fn the_right_button_looks_around_and_keys_fly() {
     assert_eq!(difference(flown, end), 0);
 }
 
+/// How many pixels of a part of the picture have about this color.
+fn count(image: &Image, [left, top, right, bottom]: [usize; 4], color: [u8; 3]) -> usize {
+    let places = (top..bottom).flat_map(|y| (left..right).map(move |x| (x, y)));
+    let is_near = |&(x, y): &(usize, usize)| {
+        let i = (y * image.width as usize + x) * 4;
+        (0..3).all(|c| image.rgba[i + c].abs_diff(color[c]) < 30)
+    };
+    places.filter(is_near).count()
+}
+
+#[test]
+fn the_map_appears_from_three_more_sides() {
+    const ABOVE: [usize; 4] = [770, 60, 1270, 350];
+    const FRONT: [usize; 4] = [250, 390, 750, 660];
+    const RIGHT: [usize; 4] = [770, 390, 1270, 660];
+    const WORLD: [u8; 3] = [158, 162, 170];
+    const ENTITY: [u8; 3] = [80, 170, 255];
+    const SELECTED: [u8; 3] = [255, 135, 50];
+    /// In the view from above.
+    const DOOR: [f32; 2] = [930.0, 117.0];
+    let mut project = Project::new("views");
+    project.add("entity stop  name far  origin \"7 4 1\"");
+    let mut events = click(10, 1262.0, 14.0, MouseButton::Left);
+    events.extend(click(20, DOOR[0], DOOR[1], MouseButton::Left));
+    // The wheel, and then a pull.
+    events.push((40, Event::Scrolled { dx: 0.0, dy: 200.0 }));
+    events.push((
+        60,
+        Event::MouseButton {
+            button: MouseButton::Left,
+            pressed: true,
+        },
+    ));
+    events.push((
+        61,
+        Event::PointerMoved {
+            x: DOOR[0] + 60.0,
+            y: DOOR[1] + 50.0,
+        },
+    ));
+    events.push((
+        62,
+        Event::MouseButton {
+            button: MouseButton::Left,
+            pressed: false,
+        },
+    ));
+    events.extend(click(70, 1262.0, 14.0, MouseButton::Left));
+    let mut pictures = Vec::new();
+    project.open(81, events, |_, frame, editor| {
+        if [9, 19, 39, 59, 69, 80].contains(&frame) {
+            pictures.push(picture(editor));
+        }
+    });
+    if let Ok(folder) = std::env::var("PICTURES") {
+        for (i, image) in pictures.iter().enumerate() {
+            save(image, &format!("{folder}/views-{i}.png"));
+        }
+    }
+    let [alone, four, selected, zoomed, pulled, end] = &pictures[..] else {
+        panic!("{} pictures", pictures.len());
+    };
+    for view in [ABOVE, FRONT, RIGHT] {
+        assert_eq!(count(alone, view, ENTITY), 0);
+        assert!(count(four, view, WORLD) > 300);
+        assert!(count(four, view, ENTITY) > 50);
+        assert_eq!(count(four, view, SELECTED), 0);
+        assert!(count(selected, view, SELECTED) > 50);
+    }
+    // Only the view with the pointer moves.
+    assert!(count(zoomed, ABOVE, SELECTED) > count(selected, ABOVE, SELECTED) * 3 / 2);
+    assert_eq!(
+        count(zoomed, FRONT, SELECTED),
+        count(selected, FRONT, SELECTED)
+    );
+    let before = [770, 60, 1270, 140];
+    assert!(count(zoomed, before, SELECTED) > 50);
+    assert_eq!(count(pulled, before, SELECTED), 0);
+    assert!(count(pulled, ABOVE, SELECTED) > 50);
+    // The click also moved the camera, as one in the list does.
+    assert!(difference(alone, end) > 5000);
+    assert_eq!(count(end, FRONT, SELECTED), 0);
+}
+
 #[test]
 fn agents_can_only_connect_while_the_box_is_ticked() {
     let mut project = Project::new("agents");

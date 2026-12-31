@@ -64,7 +64,7 @@ pub use error::Error;
 pub use glam::Vec3;
 pub use held::Item;
 pub use links::MAX_LINKED;
-pub use map::{MAX_WARNINGS, MapEntity, MapWarning, MapWarnings};
+pub use map::{MAX_WARNINGS, MapEntity, MapWarning, MapWarnings, parse_vector};
 pub use music::Track;
 pub use players::{Player, PlayerId};
 pub use screen::{ScreenPlace, ScreenText};

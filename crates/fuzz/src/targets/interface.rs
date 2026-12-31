@@ -50,6 +50,7 @@ fn draw(font: Option<Font>, texts: &[&str]) {
     };
     let frame = Frame {
         camera,
+        area: None,
         clear: [0.0; 3],
         sky: None,
         fog: None,

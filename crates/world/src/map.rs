@@ -159,7 +159,8 @@ impl World {
     }
 }
 
-fn parse_vector(text: &str) -> Option<Vec3> {
+/// Three numbers with spaces between them, as maps write a position.
+pub fn parse_vector(text: &str) -> Option<Vec3> {
     let mut parts = text.split_whitespace().map(|part| part.parse().ok());
     let vector = Vec3::new(parts.next()??, parts.next()??, parts.next()??);
     parts.next().is_none().then_some(vector)

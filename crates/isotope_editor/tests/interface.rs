@@ -43,6 +43,7 @@ fn draw(
     let overlay = ui.finish(renderer).unwrap();
     let frame = Frame {
         camera: camera(Vec3::ZERO, 0.0, 0.0),
+        area: None,
         clear: [0.2; 3],
         sky: None,
         fog: None,
@@ -365,6 +366,7 @@ fn renderers_refuse_overlays_that_make_no_sense() {
             change(&mut overlay);
             renderer.render(&Frame {
                 camera: camera(Vec3::ZERO, 0.0, 0.0),
+                area: None,
                 clear: [0.0; 3],
                 sky: None,
                 fog: None,

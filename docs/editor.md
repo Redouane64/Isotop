@@ -22,13 +22,32 @@ The window follows the file of the map. Whoever changes it, a coding agent, a [c
 | Open a panel that a module adds | Tick it under **Panels**. The button is there only if a module adds one. |
 | Look at an entity | Click it in the list. That shows its properties, and moves the camera to it if it has shapes. |
 
+Tick **2D views** at the top right to see the map from three more sides next to the 3D view: from above, from the front and from the right. They show the outlines of all shapes, also of those behind others.
+
+| To | Do this |
+|---|---|
+| Move a view | Drag it |
+| Zoom | Turn the mouse wheel. What is under the pointer stays there. |
+| Select an entity | Click one of its shapes or its mark, as in the list. If several are there, the smallest comes first, and another click selects the next one. |
+
+| Colour | What it is |
+|---|---|
+| Gray | Shapes of the world, water and ladders |
+| Blue | Shapes of entities, and the areas of triggers. An entity without shapes has a square with its name, if it has a place: the property `origin`, or `min` and `max`. |
+| Orange | The selected entity |
+| Green | Where players start, and where they look |
+| Yellow | Lights |
+| Pink | The camera of the 3D view, and where it looks |
+
+The name of each view also says how far apart the lines of its grid are. Every tenth line is brighter, and the lines through 0 are the brightest.
+
 Undo refuses if the map was changed in another way since, such as in a text editor, so that this work is not lost.
 
 The window can't build maps with the mouse yet, or change properties.
 
 ## For developers
 
-`crates/isotope_editor/src/window.rs` is the window. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen.
+`crates/isotope_editor/src/window.rs` is the window. It changes maps only by calling commands, so whatever a button does, an agent can do too. `crates/isotope_editor/tests/window.rs` uses it without a screen. In `window/`, `flat.rs` turns a map into the lines of a 2D view, once for each version, and `views.rs` draws them.
 
 ### Panels of modules
 
