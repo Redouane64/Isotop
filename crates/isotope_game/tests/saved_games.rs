@@ -552,7 +552,10 @@ end
         assert_eq!(shell.take_told(), None);
         let session = shell.client().session().unwrap();
         if let Some((_, text)) = session.texts().first() {
-            let text = (session.map_name().unwrap().to_string(), text.to_string());
+            let text = (
+                session.map_name().unwrap().to_string(),
+                text.as_str().to_string(),
+            );
             if texts.last() != Some(&text) {
                 texts.push(text);
             }
@@ -560,7 +563,7 @@ end
     });
     let expected = [
         ("start", 8),
-        ("start", 7),
+        // With 7, the map changed before anyone saw it.
         ("cellar", 6),
         ("cellar", 5),
         ("cellar", 6),

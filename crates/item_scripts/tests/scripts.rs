@@ -71,7 +71,7 @@ fn keys_count_only_with_free_hands_and_after_they_were_let_go() {
 #[test]
 fn a_client_uses_the_numbers_that_its_server_gives_to_the_actions() {
     let mut scripts = scripts(&[("item", KEYS)]);
-    let mut state = scripts.start("item", 0, 0).unwrap();
+    let mut state = scripts.start("item", 1, 0).unwrap();
     // Also of actions that only one of them has.
     scripts.set_actions(&["bark", "light", "fire"].map(String::from));
     let mut sees = |held| {
