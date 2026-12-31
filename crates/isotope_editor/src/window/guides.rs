@@ -22,7 +22,7 @@ const SUN_HEAD: f32 = 0.3;
 /// Width of the rings that say how far a lamp shines, in points.
 const THIN: f32 = 1.5;
 /// How far the handle of a spotlight goes from its middle, in points.
-const HANDLE: f32 = 5.0;
+pub const HANDLE: f32 = 5.0;
 
 pub struct Guides {
     color: Color32,
