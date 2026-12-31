@@ -1,62 +1,78 @@
-# The keys of the engine, and one action that only this game knows.
+# The keys of the engine with buttons of a controller, one action that only this game
+# knows, and what its menu does too.
 # https://github.com/Redouane64/Isotop/blob/main/docs/controls.md explains them.
 
 [forward]
 label = "Forward"
-keys = ["W"]
+keys = ["W", "controller up"]
 does = "forward"
 
 [back]
 label = "Back"
-keys = ["S"]
+keys = ["S", "controller down"]
 does = "back"
 
 [left]
 label = "Left"
-keys = ["A"]
+keys = ["A", "controller left"]
 does = "left"
 
 [right]
 label = "Right"
-keys = ["D"]
+keys = ["D", "controller right"]
 does = "right"
 
 [walk]
 label = "Walk slowly"
-keys = ["Shift"]
+keys = ["Shift", "controller left shoulder"]
 does = "walk"
 
 [jump]
 label = "Jump"
-keys = ["Space"]
+keys = ["Space", "controller south"]
 does = "jump"
 
 [duck]
 label = "Duck"
-keys = ["Control"]
+keys = ["Control", "controller east"]
 does = "duck"
 
 [use]
 label = "Use"
-keys = ["E"]
+keys = ["E", "controller west"]
 does = "use"
 
 [fire]
 label = "Fire"
-keys = ["mouse left"]
+keys = ["mouse left", "controller right trigger"]
 does = "fire"
 
 [reload]
 label = "Reload"
-keys = ["R"]
+keys = ["R", "controller north"]
 does = "reload"
 
 [next-camera]
 label = "Change the camera"
-keys = ["V"]
+keys = ["V", "controller right stick"]
 does = "next-camera"
 
 # scripts/hands.luau does this.
 [put-away]
 label = "Put away what you hold"
-keys = ["Q"]
+keys = ["Q", "controller right shoulder"]
+
+[quick-save]
+label = "Quick save"
+keys = ["F5", "controller select"]
+request = "save quick"
+
+[quick-load]
+label = "Load the last"
+keys = ["F9"]
+request = "load"
+
+[pause]
+label = "Pause"
+keys = ["controller start"]
+request = "open pause"

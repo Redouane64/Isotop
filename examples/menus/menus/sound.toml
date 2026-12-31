@@ -1,0 +1,37 @@
+like = "main"
+pauses = true
+
+[[panels]]
+width = 400
+gap = 3
+fill = "#0f151eee"
+
+[[panels.parts]]
+kind = "text"
+text = "Sound"
+style = { size = 20, color = "#e6b873" }
+
+[[panels.parts]]
+kind = "setting"
+text = "Volume"
+setting = "volume"
+
+[[panels.parts]]
+kind = "setting"
+text = "Effects"
+setting = "volume-effects"
+
+[[panels.parts]]
+kind = "setting"
+text = "Music"
+setting = "volume-music"
+
+[[panels.parts]]
+kind = "setting"
+text = "Menus and signals"
+setting = "volume-interface"
+
+[[panels.parts]]
+kind = "button"
+text = "Back"
+does = "back"

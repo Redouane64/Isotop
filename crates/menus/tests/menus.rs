@@ -14,6 +14,7 @@ use ui::Ui;
 
 struct Game {
     state: State,
+    is_trying_settings: bool,
     saves: Vec<Save>,
     waiting: Option<String>,
     sound: bool,
@@ -49,6 +50,10 @@ impl Context for Game {
             },
             _ => return None,
         })
+    }
+
+    fn is_trying_settings(&self) -> bool {
+        self.is_trying_settings
     }
 
     fn action(&self, name: &str) -> Option<Action> {
@@ -126,6 +131,7 @@ impl Player {
             menus: Menus::new(files.iter().map(read).collect()),
             game: Game {
                 state: State::default(),
+                is_trying_settings: false,
                 saves: Vec::new(),
                 waiting: None,
                 sound: false,
@@ -506,7 +512,16 @@ fn what_follows_a_request_waits_for_the_program() {
 
 #[test]
 fn parts_show_only_when_something_is_so() {
-    let conditions = ["playing", "not playing", "has save", "alone"];
+    let conditions = [
+        "playing",
+        "not playing",
+        "has save",
+        "alone",
+        "no save",
+        "has save one",
+        "no save one",
+        "trying settings",
+    ];
     let parts = conditions.map(|when| {
         let shown = button(when, "'quit'");
         format!("{shown}when = '{when}'\n{shown}enabled_when = '{when}'\n")
@@ -514,12 +529,13 @@ fn parts_show_only_when_something_is_so() {
     let file = format!("[[panels]]\ncolumns = 2\n{}", parts.concat());
     let mut player = Player::new(&[("a", &file)]);
     // All that Tab reaches.
-    let mut reach = |state, saves| {
+    let mut reach = |state, is_trying_settings, saves| {
         player.game.state = state;
+        player.game.is_trying_settings = is_trying_settings;
         player.game.saves = saves;
         player.frame();
         let mut found = Vec::new();
-        for _ in 0..8 {
+        for _ in 0..16 {
             player.key(Key::Tab);
             let id = player
                 .ui
@@ -537,9 +553,48 @@ fn parts_show_only_when_something_is_so() {
         is_playing: true,
         is_alone,
     };
-    assert_eq!(reach(State::default(), vec![]), [2, 3]);
-    assert_eq!(reach(playing(false), vec![]), [0, 1]);
-    assert_eq!(reach(playing(true), vec![save("one")]), [0, 1, 4, 5, 6, 7]);
+    let nothing = State::default();
+    assert_eq!(reach(nothing, false, vec![]), [2, 3, 8, 9, 12, 13]);
+    let found = reach(playing(false), false, vec![]);
+    assert_eq!(found, [0, 1, 8, 9, 12, 13]);
+    let found = reach(playing(true), false, vec![save("one")]);
+    assert_eq!(found, [0, 1, 4, 5, 6, 7, 10, 11]);
+    let found = reach(nothing, true, vec![save("two")]);
+    assert_eq!(found, [2, 3, 4, 5, 12, 13, 14, 15]);
+}
+
+#[test]
+fn a_menu_takes_over_the_look_that_it_does_not_have() {
+    let own = "[style]\nsize = 30\n[background]\ncolor = '#102030'\n[sounds]\nmove = 'tick'\n";
+    let whole = |more: &str| format!("{more}[[panels]]\n{0}{0}", button("Play", "'play'"));
+    let other = whole("[style]\nsize = 9\n");
+    let picture = |files: &[(&str, &str)]| {
+        let mut player = Player::new(files);
+        let screen = player.ui.begin(SIZE, 1.0);
+        player.menus.draw(&mut player.ui, screen, &player.game);
+        let overlay = player.ui.finish(player.renderer.as_mut()).unwrap();
+        format!("{:?}", overlay.vertices)
+    };
+    let wanted = picture(&[("a", &whole(own))]);
+    let like = |name| whole(&format!("like = '{name}'\n"));
+    assert_eq!(picture(&[("a", &like("b")), ("b", &whole(own))]), wanted);
+    let step = [("a", &*like("b")), ("b", &like("c")), ("c", &whole(own))];
+    assert_eq!(picture(&step), wanted);
+    assert_ne!(
+        picture(&[("a", &whole("like = 'b'\n[style]\n")), ("b", &whole(own))]),
+        wanted
+    );
+    // Neither one that is missing nor a circle does any harm.
+    let plain = picture(&[("a", &whole(""))]);
+    assert_eq!(picture(&[("a", &like("b"))]), plain);
+    assert_eq!(picture(&[("a", &like("b")), ("b", &like("a"))]), plain);
+    assert_ne!(picture(&[("a", &like("b")), ("b", &other)]), plain);
+
+    let mut player = Player::new(&[("a", &like("b")), ("b", &whole(own))]);
+    player.frame();
+    player.key(Key::Down);
+    player.frame();
+    assert_eq!(player.did(), [Did::Heard(name("tick"))]);
 }
 
 #[test]
@@ -700,6 +755,16 @@ fn mistakes_have_a_line_and_say_what_belongs_there() {
         ),
         (format!("{start}when = 'late'"), Some(5), "not playing"),
         (
+            format!("{start}when = 'no save /'"),
+            Some(5),
+            "no save NAME",
+        ),
+        (
+            format!("{start}when = 'has saved'"),
+            Some(5),
+            "has save NAME",
+        ),
+        (
             "[[panels]]\n[[panels.parts]]\n".into(),
             Some(2),
             "`progress`",
@@ -719,7 +784,8 @@ fn mistakes_have_a_line_and_say_what_belongs_there() {
 
 #[test]
 fn what_is_missing_is_found_with_its_line() {
-    let file = "music = 'song'\nsounds.move = 'tick'\nbackground.picture = 'sky'\n[[panels]]
+    let file = "like = 'd'
+music = 'song'\nsounds.move = 'tick'\nbackground.picture = 'sky'\n[[panels]]
         parts = [
             { kind = 'button', text = 'a', does = ['open b', 'play maps/x.map'] },
             { kind = 'button', text = 'a', does = ['open a', 'press run'] },
@@ -738,21 +804,23 @@ fn what_is_missing_is_found_with_its_line() {
     assert_eq!(
         found(|needed| !matches!(needed, Needed::Menu(_))),
         [
-            "menus/a.toml, line 11: there is no menus/c.toml",
-            "menus/a.toml, line 6: there is no menus/b.toml",
+            "menus/a.toml, line 12: there is no menus/c.toml",
+            "menus/a.toml, line 7: there is no menus/b.toml",
+            "menus/a.toml: there is no menus/d.toml",
         ]
     );
     assert_eq!(
         found(|needed| { !matches!(needed, Needed::Action(_) | Needed::Map(_) | Needed::Menu(_)) }),
         [
-            "menus/a.toml, line 10: the game has no action `jump`",
-            "menus/a.toml, line 11: there is no menus/c.toml",
-            "menus/a.toml, line 6: there is no maps/x.map",
-            "menus/a.toml, line 6: there is no menus/b.toml",
-            "menus/a.toml, line 7: the game has no action `run`",
+            "menus/a.toml, line 11: the game has no action `jump`",
+            "menus/a.toml, line 12: there is no menus/c.toml",
+            "menus/a.toml, line 7: there is no maps/x.map",
+            "menus/a.toml, line 7: there is no menus/b.toml",
+            "menus/a.toml, line 8: the game has no action `run`",
+            "menus/a.toml: there is no menus/d.toml",
         ]
     );
-    assert_eq!(found(|_| false).len(), 10);
+    assert_eq!(found(|_| false).len(), 11);
 }
 
 #[test]
@@ -768,7 +836,7 @@ fn the_examples_in_the_documentation_are_valid() {
         }
     }
     examples.retain(|example| !example.is_empty());
-    let [pause, saves, plain] = &examples[..] else {
+    let [pause, saves, new, plain] = &examples[..] else {
         panic!("there are other examples: {examples:#?}");
     };
     let mut player = Player::new(&[("a", pause), ("load", "[[panels]]")]);
@@ -777,6 +845,6 @@ fn the_examples_in_the_documentation_are_valid() {
     player.find(By::Keyboard, "menu a 0 1");
     player.choose(By::Keyboard);
     assert!(!player.menus.is_open());
-    menu(&format!("[[panels]]\n{saves}"));
+    menu(&format!("[[panels]]\n{saves}{new}"));
     menu(&format!("{plain}[[panels]]"));
 }

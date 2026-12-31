@@ -29,11 +29,16 @@ use ui::{Rect, Ui};
 use draw::{Painter, Run};
 use file::{Condition, Panel, Question};
 
+/// How many menus one can take its look from, each `like` the next.
+const MAX_LIKE: usize = 8;
+
 /// What menus show of the game and the program around them.
 pub trait Context {
     fn state(&self) -> State;
     /// `None` shows it as something that can't be changed.
     fn setting(&self, name: &str) -> Option<Setting>;
+    /// Whether a setting goes back by itself unless the person keeps it.
+    fn is_trying_settings(&self) -> bool;
     fn action(&self, name: &str) -> Option<Action>;
     /// The action that gets the next key that the person presses. Menus should get no
     /// events meanwhile.
@@ -127,7 +132,7 @@ impl Menus {
     /// `menus` by name, without the folder and the ending.
     pub fn new(menus: BTreeMap<String, Menu>) -> Self {
         Self {
-            menus,
+            menus: with_looks(menus),
             ..Default::default()
         }
     }
@@ -135,7 +140,7 @@ impl Menus {
     /// Uses these from now on, and closes what is open.
     pub fn replace(&mut self, menus: BTreeMap<String, Menu>) {
         self.open.clear();
-        self.menus = menus;
+        self.menus = with_looks(menus);
     }
 
     pub fn is_open(&self) -> bool {
@@ -279,12 +284,11 @@ impl Menus {
         let focus = own_focus(ui);
         let is_moved = self.last_focus.is_some() && focus.is_some() && self.last_focus != focus;
         self.last_focus = focus;
-        let sound = match (chose, is_moved) {
-            (true, _) => &menu.sounds.choose,
-            (_, true) => &menu.sounds.moved,
-            _ => &None,
-        };
-        did.extend(sound.clone().map(Did::Heard));
+        let sound = menu.sounds.as_ref().and_then(|sounds| match chose {
+            true => sounds.choose.clone(),
+            false => sounds.moved.clone().filter(|_| is_moved),
+        });
+        did.extend(sound.map(Did::Heard));
 
         if let Some(Run { does, question }) = run {
             open.asking = question.map(|question| Asking {
@@ -313,10 +317,31 @@ impl Menus {
     }
 }
 
+/// Fills in what menus leave to those that they are `like`.
+fn with_looks(menus: BTreeMap<String, Menu>) -> BTreeMap<String, Menu> {
+    let mut whole = menus.clone();
+    for (name, menu) in &mut whole {
+        let mut like = menu.like.clone();
+        // Not forever, if they name each other in a circle.
+        for _ in 0..MAX_LIKE {
+            let Some(other) = like else { break };
+            let Some(other) = menus.get(&*other) else {
+                tracing::warn!(menu = name, like = &*other, "there is no such menu");
+                break;
+            };
+            menu.follow(other);
+            like = other.like.clone();
+        }
+    }
+    whole
+}
+
 /// The question and its two answers, as a panel like any other.
 fn ask(menu: &Menu, question: Question, does: Vec<Request>) -> Panel {
     let Question { asks, yes, no } = question;
-    menu.question.with_parts([
+    let mut look = menu.question.clone().unwrap_or_default();
+    look.fill.get_or_insert(file::Color([16, 18, 22, 255]));
+    look.with_parts([
         file::Kind::Text(asks),
         file::Kind::Button {
             text: yes,
@@ -332,11 +357,17 @@ fn ask(menu: &Menu, question: Question, does: Vec<Request>) -> Panel {
 }
 
 impl Condition {
-    fn holds(self, context: &dyn Context) -> bool {
+    fn holds(&self, context: &dyn Context) -> bool {
+        let is_saved = |name: &Option<ShortName>| {
+            let mut saves = context.saves().iter();
+            saves.any(|save| name.as_ref().is_none_or(|name| save.name == *name))
+        };
         match self {
             Self::Playing => context.state().is_playing,
             Self::NotPlaying => !context.state().is_playing,
-            Self::HasSave => !context.saves().is_empty(),
+            Self::HasSave(name) => is_saved(name),
+            Self::NoSave(name) => !is_saved(name),
+            Self::TryingSettings => context.is_trying_settings(),
             Self::Alone => context.state().is_alone,
         }
     }

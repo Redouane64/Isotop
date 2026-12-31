@@ -1,0 +1,115 @@
+# The first thing that people see. Every other menu is `like` this one, so its colors,
+# sizes and sounds are the only ones to change.
+# https://github.com/Redouane64/Isotop/blob/main/docs/menus.md explains this file.
+
+# The game shines through a little when a menu lies over it.
+[background]
+color = "#1b2433d8"
+
+[style]
+size = 16
+padding = 4
+color = "#d8dde4"
+fill = "#ffffff0d"
+focused = { color = "#1a1712", fill = "#e6b873" }
+held = { color = "#1a1712", fill = "#f6d8a6" }
+disabled = { color = "#d8dde455", fill = "#ffffff06" }
+
+[question]
+width = 300
+padding = 18
+fill = "#0d1219"
+border = "#e6b873"
+
+# An evening sky behind the menu, made of boxes. Pictures would need less text: see
+# `picture` in [background].
+
+[[panels]]
+at = "bottom"
+margin = [0, 0]
+width = 4000
+height = 170
+fill = "#1f2a3c"
+
+[[panels]]
+at = "bottom"
+margin = [0, 0]
+width = 4000
+height = 118
+fill = "#293449"
+
+[[panels]]
+at = "bottom"
+margin = [0, 0]
+width = 4000
+height = 74
+fill = "#3b4154"
+
+[[panels]]
+at = "bottom"
+margin = [0, 0]
+width = 4000
+height = 40
+fill = "#5b4f59"
+
+[[panels]]
+at = "bottom"
+margin = [0, 0]
+width = 4000
+height = 20
+fill = "#8d6a5b"
+
+[[panels]]
+at = "left"
+margin = [0, 0]
+width = 208
+height = 4000
+fill = "#0f151e"
+
+# The menu itself.
+
+[[panels]]
+at = "left"
+margin = [0, 0]
+width = 208
+gap = 3
+
+[[panels.parts]]
+kind = "text"
+text = "Your game"
+style = { size = 26, color = "#e6b873" }
+
+[[panels.parts]]
+kind = "button"
+text = "Continue"
+does = "load"
+when = "has save"
+
+[[panels.parts]]
+kind = "button"
+text = "New game"
+does = "play"
+
+[[panels.parts]]
+kind = "button"
+text = "Load game"
+does = "open load"
+when = "has save"
+
+[[panels.parts]]
+kind = "button"
+text = "Settings"
+does = "open settings"
+
+[[panels.parts]]
+kind = "button"
+text = "Credits"
+does = "open credits"
+
+[[panels.parts]]
+kind = "button"
+text = "Quit"
+does = "quit"
+asks = "Quit the game?"
+yes = "Quit"
+no = "Stay"

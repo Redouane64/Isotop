@@ -16,7 +16,7 @@ A project is the folder that holds a game. Everything in it is text or a common 
       scripts/          entity types, described in scripts.md
       view-scripts/     displays on the screen, described in view-scripts.md
       weapons/          weapons, described in weapons.md
-      menus/            screens with buttons and the like
+      menus/            screens with buttons and the like, described in menus.md
       controls/         actions and their usual keys, described in controls.md
       texts/            translations
       packages/         the work of others that the game uses, described in packages.md
@@ -79,7 +79,7 @@ To give it to others, [export it](export.md). Without `--project`, both play the
 | `engine` | The oldest version of Isotope that can use the project, as three numbers. Only a [package](packages.md) must have it. `create-project` writes the version that made the project. |
 | `packages` | A table with the [packages](packages.md) that the project needs and their exact versions, such as `wood = "2.0.1"`. [`install-package`](packages.md#use-one) writes it. May be left out. |
 | `cameras` | The cameras that players can choose from with V, or [another key](controls.md): `first_person`, `follow` behind the player, and `shoulder`, which is closer and to the right. The game starts with the first one, so `["follow"]` is third person only. A module can add others. It is first person only unless given. |
-| `start_menu` | The menu to show before any game runs, without the folder and the ending. Without it, the start map opens at once. |
+| `start_menu` | The [menu](menus.md) to show before any game runs, without the folder and the ending. `examples/menus` has some [to start from](menus.md#start-from-the-example). Without it, the start map opens at once. |
 | `play` | [What holds while a map is open](#choices-for-all-maps-or-one). May be left out. |
 | `maps` | The same for single maps. May be left out. |
 | `texture_size` | Largest width and height of a texture in a map, in pixels, from 1 to 2048. [Larger ones are reduced](assets.md#textures). It is 2048 unless given. |

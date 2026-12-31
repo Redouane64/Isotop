@@ -5,8 +5,8 @@ use glam::{Vec2, vec2};
 use requests::Request;
 use ui::{Align, Color, Rect, Response, TextStyle, Ui, untrusted};
 
-use crate::file::{Kind, Menu, Panel, Part, Question, Step};
-use crate::style::{Look, State};
+use crate::file::{Background, Kind, Menu, Panel, Part, Question, Step};
+use crate::style::{Look, State, StyleFile};
 use crate::{Context, Did, Picture, Save, Setting, Value};
 
 /// Between the name of a setting and its value, and between a picture and its text.
@@ -26,7 +26,9 @@ pub struct Run {
 pub struct Painter<'a> {
     ui: &'a mut Ui,
     context: &'a dyn Context,
-    menu: &'a Menu,
+    background: Option<&'a Background>,
+    /// Of the whole menu.
+    style: StyleFile,
     screen: Rect,
     /// People can use what is drawn. It is not while a question lies above.
     pub is_live: bool,
@@ -41,7 +43,8 @@ impl<'a> Painter<'a> {
         Self {
             ui,
             context,
-            menu,
+            background: menu.background.as_ref(),
+            style: menu.style.unwrap_or_default(),
             screen,
             is_live: true,
             did: Vec::new(),
@@ -52,7 +55,9 @@ impl<'a> Painter<'a> {
 
     /// The picture keeps its shape and covers the whole screen. The color lies behind it.
     pub fn background(&mut self) {
-        let background = &self.menu.background;
+        let Some(background) = self.background else {
+            return;
+        };
         if let Some(color) = background.color {
             self.ui.fill(self.screen, color.0);
         }
@@ -67,7 +72,7 @@ impl<'a> Painter<'a> {
 
     pub fn panel(&mut self, panel: &Panel, offset: &mut f32, ids: &str) {
         let context = self.context;
-        if panel.when.is_some_and(|when| !when.holds(context)) {
+        if panel.when.as_ref().is_some_and(|when| !when.holds(context)) {
             return;
         }
         let units = |n: Option<u32>, usual: f32| n.map_or(usual, |n| n as f32);
@@ -90,7 +95,7 @@ impl<'a> Painter<'a> {
         let gaps = gap * (columns - 1) as f32;
         let column = ((inner - gaps) / columns as f32).max(1.0);
 
-        let is_shown = |part: &Part| part.when.is_none_or(|when| when.holds(context));
+        let is_shown = |part: &Part| part.when.as_ref().is_none_or(|when| when.holds(context));
         let parts = panel.parts.0.iter().map(|part| part.get_ref()).enumerate();
         let parts: Vec<_> = parts.filter(|(_, part)| is_shown(part)).collect();
         let mut rows = Vec::new();
@@ -123,7 +128,8 @@ impl<'a> Painter<'a> {
         // The interface lends itself to what is drawn in the area.
         let Self {
             context,
-            menu,
+            background,
+            style,
             screen,
             is_live,
             ..
@@ -131,8 +137,15 @@ impl<'a> Painter<'a> {
         let (did, run, chose) = (&mut self.did, &mut self.run, &mut self.chose);
         let draw = |ui: &mut Ui, whole: Rect| {
             let mut painter = Painter {
+                ui,
+                context,
+                background,
+                style,
+                screen,
                 is_live,
-                ..Painter::new(ui, context, menu, screen)
+                did: Vec::new(),
+                run: None,
+                chose: false,
             };
             let mut top = whole.min.y;
             for (row, height) in rows {
@@ -165,9 +178,8 @@ impl<'a> Painter<'a> {
             return;
         }
         let [r, g, b, a] = self
-            .menu
             .style
-            .look(&self.menu.style, false, State::Normal)
+            .look(&self.style, false, State::Normal)
             .text
             .color;
         let share = height / content;
@@ -182,7 +194,7 @@ impl<'a> Painter<'a> {
             part.kind,
             Kind::Text(_) | Kind::Picture { .. } | Kind::Space(_)
         );
-        part.style.look(&self.menu.style, is_box, state)
+        part.style.look(&self.style, is_box, state)
     }
 
     fn height(&mut self, part: &Part, width: f32) -> f32 {
@@ -581,7 +593,9 @@ impl<'a> Painter<'a> {
 }
 
 fn is_enabled(part: &Part, context: &dyn Context) -> bool {
-    part.enabled_when.is_none_or(|when| when.holds(context))
+    part.enabled_when
+        .as_ref()
+        .is_none_or(|when| when.holds(context))
 }
 
 /// Without a box, a text starts where the panel does.

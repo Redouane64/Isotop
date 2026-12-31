@@ -89,7 +89,7 @@ A value that a game's setting can't have is left out, and the log says so. In `p
 
 `text-size`, `full-screen` and `renderer` could leave someone with a screen that they can't use. So a change of one of these in a menu is only tried out: it applies at once, but unless the player [keeps](menus.md#what-buttons-do) it, it goes back after 15 seconds. It isn't stored before that, so it is also gone after a crash. Changing a second one ends the first trial.
 
-A game that offers them needs a button with `does = "keep settings"`. For `renderer`, the trial only gives time to think, because the new one is first used after a restart.
+A game that offers them needs a button with `does = "keep settings"`. With [`when = "trying settings"`](menus.md#only-sometimes), it is only there meanwhile. For `renderer`, the trial only gives time to think, because the new one is first used after a restart.
 
 ## For programs
 

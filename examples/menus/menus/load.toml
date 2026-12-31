@@ -1,0 +1,39 @@
+like = "main"
+pauses = true
+
+[[panels]]
+width = 340
+gap = 3
+fill = "#0f151eee"
+
+[[panels.parts]]
+kind = "text"
+text = "Load game"
+style = { size = 20, color = "#e6b873" }
+
+# From the start menu, there is nothing to lose.
+[[panels.parts]]
+kind = "saves"
+does = "load"
+empty = "Nothing is saved yet."
+when = "not playing"
+
+[[panels.parts]]
+kind = "saves"
+does = "load"
+empty = "Nothing is saved yet."
+asks = "Load this game? What you have not saved is lost."
+yes = "Load"
+no = "Go on playing"
+when = "playing"
+
+[[panels.parts]]
+kind = "button"
+text = "Delete a saved game"
+does = "open delete"
+when = "has save"
+
+[[panels.parts]]
+kind = "button"
+text = "Back"
+does = "back"

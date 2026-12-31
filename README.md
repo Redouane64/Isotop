@@ -15,7 +15,7 @@ This is an early start: players on a dedicated server see each other walk around
 
     cargo run --release -p isotope_game -- --project examples/showcase
 
-`examples/test-level` is a small level with one of everything that works, to try new features in. `examples/game-modes` has two [game modes](docs/scripts.md#game-modes) made of scripts.
+`examples/test-level` is a small level with one of everything that works, to try new features in. `examples/game-modes` has two [game modes](docs/scripts.md#game-modes) made of scripts, and `examples/menus` has [menus](docs/menus.md#start-from-the-example) for your own game.
 
 On Linux, building it needs a C and a C++ compiler, `pkg-config` and the headers of ALSA:
 

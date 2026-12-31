@@ -25,20 +25,19 @@ const MAX_TEXT: usize = 2000;
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Menu {
+    /// Another menu, which says everything about the look and the sounds that this one
+    /// leaves out.
+    pub(crate) like: Option<ShortName>,
     #[serde(default)]
     pub(crate) pauses: bool,
     #[serde(default = "yes")]
     pub(crate) escape_closes: bool,
-    #[serde(default)]
-    pub(crate) background: Background,
+    pub(crate) background: Option<Background>,
     pub(crate) music: Option<ShortName>,
-    #[serde(default)]
-    pub(crate) sounds: Sounds,
-    #[serde(default)]
-    pub(crate) style: StyleFile,
+    pub(crate) sounds: Option<Sounds>,
+    pub(crate) style: Option<StyleFile>,
     /// How questions look. It has no parts.
-    #[serde(default)]
-    pub(crate) question: Panel,
+    pub(crate) question: Option<Panel>,
     pub(crate) panels: Few<Panel, MAX_PANELS>,
     /// Where each line of the file starts, in bytes.
     #[serde(skip)]
@@ -118,15 +117,43 @@ impl Place {
 }
 
 /// Something that is so or not while a menu is open.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(try_from = "String")]
 pub enum Condition {
     Playing,
-    #[serde(rename = "not playing")]
     NotPlaying,
-    #[serde(rename = "has save")]
-    HasSave,
     Alone,
+    /// Any saved game, or the one with this name.
+    HasSave(Option<ShortName>),
+    NoSave(Option<ShortName>),
+    TryingSettings,
+}
+
+impl TryFrom<String> for Condition {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, String> {
+        let save = |name: &str| match name.strip_prefix(' ') {
+            Some(name) => ShortName::new(name).map(Some),
+            None => name.is_empty().then_some(None),
+        };
+        let condition = match text.as_str() {
+            "playing" => Some(Self::Playing),
+            "not playing" => Some(Self::NotPlaying),
+            "alone" => Some(Self::Alone),
+            "trying settings" => Some(Self::TryingSettings),
+            _ => match (text.strip_prefix("has save"), text.strip_prefix("no save")) {
+                (Some(name), _) => save(name).map(Self::HasSave),
+                (_, Some(name)) => save(name).map(Self::NoSave),
+                _ => None,
+            },
+        };
+        condition.ok_or_else(|| {
+            "nothing can be so, expected `playing`, `not playing`, `alone`, `has save`, \
+             `has save NAME`, `no save`, `no save NAME` or `trying settings`"
+                .into()
+        })
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -527,12 +554,14 @@ impl Menu {
         if menu.panels.0.is_empty() {
             return Err(mistake("a menu without panels is empty", "add [[panels]]"));
         }
-        if !menu.question.parts.0.is_empty() {
+        if menu
+            .question
+            .as_ref()
+            .is_some_and(|q| !q.parts.0.is_empty())
+        {
             let message = "[question] only says how questions look, so it has no parts";
             return Err(mistake(message, "use asks, yes and no of a button"));
         }
-        let night = Color([16, 18, 22, 255]);
-        menu.question.fill.get_or_insert(night);
         let ends = file.iter().enumerate().filter(|(_, b)| **b == b'\n');
         menu.lines = [0].into_iter().chain(ends.map(|(at, _)| at + 1)).collect();
         Ok(menu)
@@ -540,12 +569,26 @@ impl Menu {
 
     /// The pictures that it shows: files in the folder `textures`, without the ending.
     pub fn pictures(&self) -> impl Iterator<Item = &str> {
-        let background = self.background.picture.as_deref();
+        let background = self.background.as_ref();
+        let background = background.and_then(|background| background.picture.as_deref());
         let parts = self.parts().filter_map(|part| match &part.get_ref().kind {
             Kind::Picture { name, .. } => Some(name.as_str()),
             _ => None,
         });
         background.into_iter().chain(parts)
+    }
+
+    /// Takes over what this menu doesn't say itself.
+    pub(crate) fn follow(&mut self, other: &Self) {
+        fn fill<T: Clone>(own: &mut Option<T>, other: &Option<T>) {
+            if own.is_none() {
+                own.clone_from(other);
+            }
+        }
+        fill(&mut self.background, &other.background);
+        fill(&mut self.sounds, &other.sounds);
+        fill(&mut self.style, &other.style);
+        fill(&mut self.question, &other.question);
     }
 
     pub(crate) fn settings(&self) -> impl Iterator<Item = &ShortName> {

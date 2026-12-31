@@ -9,7 +9,7 @@ use crate::file::Color;
 
 /// What a menu or one of its parts says about its look. The rest comes from the menu,
 /// and then from here.
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, expecting = "a table")]
 pub struct StyleFile {
     size: Option<Number<6, 200>>,

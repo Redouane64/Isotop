@@ -1,0 +1,19 @@
+# Shown until the map is there.
+
+like = "main"
+
+[[panels]]
+at = "bottom"
+margin = [0, 40]
+width = 300
+padding = 0
+
+[[panels.parts]]
+kind = "text"
+text = "Loading"
+style = { align = "center" }
+
+[[panels.parts]]
+kind = "progress"
+height = 4
+style = { color = "#e6b873" }

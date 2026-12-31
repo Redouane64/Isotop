@@ -27,11 +27,14 @@ impl Menu {
     /// Everything that it names, with the lines of its parts.
     pub fn needs(&self) -> Vec<(Option<usize>, Needed<'_>)> {
         let mut needs = Vec::new();
-        let picture = self.background.picture.as_deref();
+        needs.extend(self.like.as_deref().map(Needed::Menu));
+        let background = self.background.as_ref();
+        let picture = background.and_then(|background| background.picture.as_deref());
         needs.extend(picture.map(Needed::Picture));
         needs.extend(self.music.as_deref().map(Needed::Music));
-        let sounds = [&self.sounds.moved, &self.sounds.choose];
-        needs.extend(sounds.into_iter().flatten().map(|name| Needed::Sound(name)));
+        let sounds = self.sounds.iter();
+        let sounds = sounds.flat_map(|sounds| [&sounds.moved, &sounds.choose]);
+        needs.extend(sounds.flatten().map(|name| Needed::Sound(name)));
         let mut needs: Vec<_> = needs.into_iter().map(|needed| (None, needed)).collect();
         for part in self.parts() {
             let line = Some(self.line(part));
