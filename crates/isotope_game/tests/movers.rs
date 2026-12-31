@@ -9,7 +9,8 @@ use game_shared::TICKS_PER_SECOND;
 use glam::Vec3;
 use isotope_game::local_server;
 use net_memory::Network;
-use physics_api::{Command, PlayerState};
+use physics_api::{Command, Motion, PlayerState, Pose, Turn};
+use std::f32::consts::{PI, TAU};
 use std::net::SocketAddr;
 use std::time::Duration;
 use world::{EntityType, EntityTypes};
@@ -41,11 +42,12 @@ fn shuttles() -> EntityTypes {
                     let far: Vec3 = world.get(id, "move")?;
                     let notice: f64 = world.get(id, "notice")?;
                     let per_tick = speed * world.step_length().as_secs_f64();
+                    let here = world.pose(id)?;
                     let motion = &mut world.body_mut(id)?.motion;
                     let rested = now.checked_sub((pause * 60.0) as u32);
                     if rested.is_some_and(|tick| motion.has_arrived(tick)) {
-                        let to = if motion.end() == far { Vec3::ZERO } else { far };
-                        *motion = motion.towards(now + notice as u32, to, per_tick as f32);
+                        let to = if here.place() == far { Vec3::ZERO } else { far };
+                        *motion = Motion::line(here, to, now + notice as u32, per_tick as f32);
                     }
                     Ok(())
                 }),
@@ -104,7 +106,7 @@ impl Game {
     fn place(&self, name: &str) -> Vec3 {
         let world = self.server.world();
         let entity = world.find(name).next().unwrap();
-        world.body(entity).unwrap().motion.at(world.tick())
+        world.pose(entity).unwrap().place()
     }
 }
 
@@ -137,7 +139,7 @@ fn ride(lift: &str) -> f32 {
         };
         game.step(&mut [(&mut a, walk), (&mut b, STILL)]);
         let eye = a.eye(game.now).unwrap();
-        let floor = a.movers(game.now)[0].z + 0.2;
+        let floor = a.movers(game.now)[0].place().z + 0.2;
         largest_rise = largest_rise.max((eye.z - before.z).abs());
         largest_gap = largest_gap.max((eye.z - 1.6256 - floor).abs());
         // The other player rides as well, and must not sink into the floor.
@@ -192,7 +194,7 @@ fn whoever_blocks_a_door_stops_it() {
     assert!((2.1..2.2).contains(&stopped), "{stopped}");
     let own = a.player().unwrap();
     assert!((own.position.x - 0.5936).abs() < 0.01, "{own:?}");
-    let seen = a.movers(game.now)[0].x;
+    let seen = a.movers(game.now)[0].place().x;
     assert!((seen - stopped).abs() < 0.01, "{seen} is not {stopped}");
     assert!(largest_jump < 0.12, "the view jumped by {largest_jump} m");
 }
@@ -226,7 +228,7 @@ fn everyone_learns_where_all_movers_are() {
         let seen = session.movers(game.now);
         assert_eq!(seen.len(), count);
         for (i, seen) in seen.iter().enumerate() {
-            let server = game.place(&format!("s{i}"));
+            let (seen, server) = (seen.place(), game.place(&format!("s{i}")));
             // It is shown where the server will have it 0.2 seconds later.
             assert!(seen.distance(server) < 0.6, "s{i}: {seen} is not {server}");
         }
@@ -279,7 +281,7 @@ fn a_jump_on_a_train_lands_on_the_same_place_of_it() {
         if tick > 60 {
             largest_jump = largest_jump.max(eye.distance(before));
             // Both on the screen, where the newest command counts, and on the server.
-            let floor = a.movers(game.now)[0] + Vec3::Z * 0.2;
+            let floor = a.movers(game.now)[0].place() + Vec3::Z * 0.2;
             let own = eye - Vec3::Z * 1.6256 - floor;
             let server = game.server.world().players()[0].state.position;
             let off = server - game.place("train") - Vec3::Z * 0.2;
@@ -390,7 +392,7 @@ fn a_train_is_smooth_around_its_corners() {
         if tick > 60 {
             largest_jump = largest_jump.max(eye.distance(before));
             furthest = furthest.max(eye.y);
-            let floor = a.movers(game.now)[0] + Vec3::Z * 0.2;
+            let floor = a.movers(game.now)[0].place() + Vec3::Z * 0.2;
             let feet = eye - Vec3::Z * 1.6256;
             assert!(feet.distance(floor) < 0.02, "{feet} is not at {floor}");
         }
@@ -425,7 +427,7 @@ fn a_floor_that_breaks_lets_players_fall() {
         game.step(&mut [(&mut a, STILL), (&mut late, STILL)]);
     }
     for session in [&a, &late] {
-        assert!(session.movers(game.now)[0].length() > 1000.0);
+        assert!(session.movers(game.now)[0].is_gone());
     }
 }
 
@@ -756,4 +758,69 @@ fn entities_know_when_the_last_player_lets_go() {
         game.step(&mut [(&mut b, idle)]);
     }
     assert_eq!(count(&game), [3.0, 2.0]);
+}
+
+/// A round floor that turns without an end.
+fn turntables() -> EntityTypes {
+    let mut types = EntityTypes::default();
+    let turntable = EntityType::new("turntable", "").logic(|world, id| {
+        if world.tick() == 60 {
+            let turn = Turn {
+                base: Pose::HOME,
+                axis: Vec3::Z,
+                from: 0.0,
+                to: f32::INFINITY,
+                start: 75,
+                speed: 0.01,
+            };
+            world.body_mut(id)?.motion = Motion::turning(turn).unwrap();
+        }
+        Ok(())
+    });
+    types.register(turntable).unwrap();
+    types
+}
+
+/// The shorter way from one angle to another.
+fn between(from: f32, to: f32) -> f32 {
+    (to - from + PI).rem_euclid(TAU) - PI
+}
+
+#[test]
+fn who_stands_on_a_turntable_keeps_looking_at_the_same_part_of_it() {
+    let map = "spawn at 0.1 0 0.2\nspawn at -1 0 0.2
+        box min -3 -3 0 max 3 3 0.2 texture a entity turntable
+        entity turntable name turntable";
+    let mut game = Game::new(far_away(), turntables(), map);
+    let (mut a, mut b) = (game.session(), game.session());
+    let mut look = STILL;
+    let mut turned = 0.0;
+    let mut largest = 0.0f32;
+    let mut started = None;
+    for tick in 0..400 {
+        game.step(&mut [(&mut a, look), (&mut b, STILL)]);
+        // The picture can change several times in a tick.
+        for part in 0..3 {
+            let now = game.now + Duration::from_millis(5) * part;
+            let turn = a.take_turn(now);
+            assert!((0.0..0.011).contains(&turn), "{turn} at {tick}");
+            look.yaw += turn;
+            turned += turn;
+            let Some(table) = a.movers(now).first().map(|table| table.yaw()) else {
+                continue;
+            };
+            if tick > 100 {
+                let start = *started.get_or_insert(between(table, look.yaw));
+                let away = between(start, between(table, look.yaw));
+                largest = largest.max(away.abs());
+            }
+        }
+    }
+    assert!(turned > 3.0, "{turned}");
+    assert!(largest < 0.002, "{largest}");
+    // Others see them turn with it too.
+    let table = b.movers(game.now)[0].yaw();
+    let seen = b.figures(game.now)[0].yaw;
+    let away = between(started.unwrap(), between(table, seen));
+    assert!(away.abs() < 0.02, "{away}");
 }

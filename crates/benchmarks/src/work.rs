@@ -336,7 +336,7 @@ pub fn resting() -> Box<dyn FnMut()> {
         let world = server.world();
         let place = |name: &str| {
             let id = world.find(name).next().unwrap();
-            world.body(id).unwrap().motion.at(world.tick())
+            world.pose(id).unwrap().place()
         };
         (place("still"), place("rider"), place("pushed"))
     };

@@ -16,7 +16,7 @@ use isotope_game::local_server;
 use map_api::Map;
 use map_build::{Quality, Settings};
 use net_memory::Network;
-use physics_api::{Command, Motion};
+use physics_api::{Command, Pose};
 use render_api::{Material, Renderer, Target, TextureId};
 use std::time::Duration;
 use world::{EntityId, EntityTypes, World};
@@ -128,12 +128,12 @@ impl Game {
     /// How far something is from where the map puts it, for the server.
     fn moved(&self, name: &str) -> Vec3 {
         let (world, id) = self.entity(name);
-        world.body(id).unwrap().motion.at(world.tick())
+        world.pose(id).unwrap().place()
     }
 
     /// The same for the player.
     fn seen(&self) -> Vec3 {
-        self.session.movers(self.now)[0]
+        self.session.movers(self.now)[0].place()
     }
 }
 
@@ -276,7 +276,7 @@ fn a_model_breaks_into_pieces_that_look_like_it() {
         assert!(at.distance(place) < 0.01, "{at}");
     }
     assert!(studio.models(&game).is_empty());
-    assert_eq!(game.seen(), Motion::gone().end());
+    assert_eq!(game.seen(), Pose::GONE.place());
     let pieces = studio.scene.piece_draws(None, &game.pieces);
     assert!(pieces.len() >= 12);
     assert_eq!(pieces.len(), game.pieces.iter().count());
@@ -350,7 +350,7 @@ fn entities_without_anything_solid_harm_nobody() {
                 Some(_) => game.entity("thing"),
                 None => continue,
             };
-            let place = world.body(thing).unwrap().motion.at(world.tick());
+            let place = world.pose(thing).unwrap().place();
             assert!(
                 place.is_finite() && place.z > -1.1,
                 "{entity} {model}: {place}"

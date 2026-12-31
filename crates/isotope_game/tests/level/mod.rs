@@ -171,7 +171,7 @@ impl Game {
     pub fn moved(&self, name: &str) -> f32 {
         let world = self.server.world();
         let entity = world.find(name).next().unwrap();
-        world.body(entity).unwrap().motion.at(world.tick()).length()
+        world.pose(entity).unwrap().place().length()
     }
 
     /// Whether it is gone, for good or until it is whole again.

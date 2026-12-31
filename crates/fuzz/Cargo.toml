@@ -40,6 +40,7 @@ net_memory.workspace = true
 net_noise.workspace = true
 net_udp.workspace = true
 packages.workspace = true
+paths.workspace = true
 physics_api.workspace = true
 physics_classic.workspace = true
 png.workspace = true

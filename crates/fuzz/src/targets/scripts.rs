@@ -366,8 +366,8 @@ fn run_in_world(input: &[u8]) -> bool {
                 _ => {}
             }
         }
-        if let Ok(body) = world.body(id) {
-            assert!(body.motion.at(world.tick()).is_finite());
+        if let Ok(pose) = world.pose(id) {
+            assert!(pose.place().is_finite());
         }
     }
     errors.is_empty()

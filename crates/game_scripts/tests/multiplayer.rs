@@ -316,7 +316,7 @@ fn everyone_sees_a_thing_break_once_where_it_was() {
     game.play(1.5, false);
     let breaks = game.players.iter_mut().map(|player| {
         let breaks = player.take_breaks();
-        breaks.iter().map(|broken| broken.place).collect()
+        breaks.iter().map(|broken| broken.pose.place()).collect()
     });
     let breaks: Vec<Vec<Vec3>> = breaks.collect();
     // Who joins later only sees that it is gone.
@@ -675,6 +675,7 @@ box min 1 -1 0 max 1.2 1 2 texture a entity first"
     let check = |game: &Game| {
         for player in &game.players {
             for seen in player.movers(game.now) {
+                let seen = seen.place();
                 assert!(seen == Vec3::ZERO || seen == far, "{seen}");
             }
         }

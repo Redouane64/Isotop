@@ -9,6 +9,7 @@ use game_client::scene::{Figure, Scene, camera};
 use game_shared::gait::IDLE;
 use glam::{Mat4, Vec3};
 use modules::assemble;
+use physics_api::Pose;
 use render_api::*;
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::PI;
@@ -159,20 +160,20 @@ box min 8 -9 -5 max 9 9 5 texture metal";
     for backend in backends() {
         let mut renderer = open(Some(backend.name)).unwrap();
         let scene = load(renderer.as_mut(), map);
-        let mut picture = |movers: &[Vec3]| {
+        let mut picture = |movers: &[Pose]| {
             let draws = scene.draws(None, &[], movers, Duration::ZERO);
             draw(renderer.as_mut(), camera(Vec3::ZERO, 0.0, 0.0), &draws).unwrap();
             renderer.capture().unwrap()
         };
         let closed = picture(&[]);
         // Not every driver draws the same frame twice without any difference.
-        let percent = difference(&closed, &picture(&[Vec3::ZERO]));
+        let percent = difference(&closed, &picture(&[Pose::HOME]));
         assert!(percent < 0.5, "{}: {percent}% differs", backend.name);
-        let open = picture(&[Vec3::Z * 20.0]);
+        let open = picture(&[(Vec3::Z * 20.0).into()]);
         let percent = difference(&closed, &open);
         assert!(percent > 50.0, "{}: only {percent}% changed", backend.name);
         // Both show the wall.
-        let percent = difference(&open, &picture(&[Vec3::Y * 20.0]));
+        let percent = difference(&open, &picture(&[(Vec3::Y * 20.0).into()]));
         assert!(percent < 0.5, "{}: {percent}% differs", backend.name);
     }
 }
@@ -260,7 +261,7 @@ fn draw_with(
     map: &str,
     files: &[(&'static str, Vec<u8>)],
     camera: Camera,
-    (movers, time): (&[Vec3], Duration),
+    (movers, time): (&[Pose], Duration),
 ) -> Image {
     let mut registry = assemble(isotope_editor::MODULES).unwrap();
     let files = Files(files.iter().cloned().collect());
@@ -695,7 +696,7 @@ box min 1 -0.1 0 max 4 0.1 3 texture concrete";
         for i in 0..=24 {
             // The eye goes along, and sees only the door.
             let way = Vec3::Y * i as f32 * 0.5;
-            let draws = scene.draws(None, &[], &[way], Duration::ZERO);
+            let draws = scene.draws(None, &[], &[way.into()], Duration::ZERO);
             let eye = camera(way + Vec3::new(-0.8, -6.0, 1.5), PI, 0.0);
             draw(renderer.as_mut(), eye, &draws).unwrap();
             let image = renderer.capture().unwrap();
@@ -779,7 +780,7 @@ fn blended_surfaces_mix_from_far_to_near() {
                     &map(order),
                     &files,
                     camera,
-                    (&[red], Duration::ZERO),
+                    (&[red.into()], Duration::ZERO),
                 );
                 let middle = &image.rgba[(180 * 640 + 320) * 4..][..4];
                 let close = expected

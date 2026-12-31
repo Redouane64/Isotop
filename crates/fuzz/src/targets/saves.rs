@@ -12,7 +12,7 @@ use item_scripts::Turn;
 use mechanisms::MechanismsModule;
 use net_api::{MAX_PACKET, Transport};
 use net_memory::{Endpoint, Network};
-use physics_api::{Motion, PlayerState};
+use physics_api::{Faces, Follow, Motion, PlayerState, Pose};
 use project::{Line, ShortName, Version};
 use saves::{Info, Picture};
 use sha2::{Digest, Sha256};
@@ -39,7 +39,12 @@ entity train name train first one
 entity stop name one next two
 entity stop name two move \"2 0 0\" next one
 entity relay name relay target crate
-entity own name own friend door";
+entity own name own friend door
+box min 0 4 0 max 1 5 1 texture a entity fan
+entity button name fan
+box min 4 4 0 max 5 5 1 texture a entity wagon
+entity button name wagon
+path rails at 4 4 0 at 8 4 0 at 8 8 0";
 
 pub const WORLD: Target = Target {
     name: "saved_world",
@@ -203,6 +208,30 @@ fn used_world() -> World {
     world.write(ScreenPlace::Top, Some(text), Some(PLAYER));
     let body = world.body_mut(button).unwrap();
     body.motion = Motion::new(Vec3::ZERO, Vec3::Z, 0, 1).unwrap();
+    let turn = physics_api::Turn {
+        base: Pose::HOME.around(Vec3::new(0.5, 4.5, 0.0)),
+        axis: Vec3::Z,
+        from: 0.0,
+        to: f32::INFINITY,
+        start: 5,
+        speed: 0.02,
+    };
+    let fan = find(&world, "fan");
+    world.body_mut(fan).unwrap().motion = Motion::turning(turn).unwrap();
+    let follow = Follow {
+        path: 0,
+        home: 0.0,
+        from: 0.0,
+        to: 6.0,
+        start: 5,
+        enter: 0.0,
+        speed: 0.05,
+        gain: 0.001,
+        axles: 0.5,
+        faces: Faces::Sides,
+    };
+    let wagon = find(&world, "wagon");
+    world.body_mut(wagon).unwrap().motion = follow.into();
     let own = world.create("own").unwrap();
     world.set(own, "text", "é").unwrap();
     world.set(own, "friend", find(&world, "crate")).unwrap();

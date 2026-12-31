@@ -7,11 +7,13 @@ use assets::{Assets, Error, Folder, Mesh, Model, Point, Texture, Transparency};
 use game_client::loading::Contents;
 use game_client::scene::{Scene, Statistics, camera};
 use game_client::view::View;
-use glam::{Vec3, vec3};
+use glam::{Quat, Vec3, vec3};
 use isotope_game::MODULES;
 use map_build::{Quality, Settings};
+use physics_api::Pose;
 use render_api::*;
 use std::collections::HashSet;
+use std::f32::consts::FRAC_PI_2;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -251,7 +253,7 @@ entity a name a
 entity b name b
 model block at 9 -1 0 entity b";
     let scene = studio.scene(map);
-    let shown = |view: Option<&View>, movers: &[Vec3]| {
+    let shown = |view: Option<&View>, movers: &[Pose]| {
         let draws = scene.draws(view, &[], movers, Duration::ZERO);
         let models = draws.iter().filter_map(|draw| match draw.material {
             Material::Model { light, .. } => {
@@ -263,23 +265,47 @@ model block at 9 -1 0 entity b";
         models.collect::<Vec<_>>()
     };
     let view = view();
-    let triangles = |movers: &[Vec3]| scene.statistics(&view, movers).drawn_triangles;
+    let triangles = |movers: &[Pose]| scene.statistics(&view, movers).drawn_triangles;
     // Hidden at first, and then in front of the eye.
     let [(home, dark)] = shown(None, &[])[..] else {
         panic!("not one model");
     };
     assert_eq!(home, vec3(9.0, -1.0, 0.0));
     assert!(shown(Some(&view), &[]).is_empty());
-    let movers = [vec3(-9.0, 0.0, 0.0)];
+    let movers = [vec3(-9.0, 0.0, 0.0).into()];
     let [(place, lit)] = shown(Some(&view), &movers)[..] else {
         panic!("not one model");
     };
     assert_eq!(place, vec3(0.0, -1.0, 0.0));
     assert!(lit > 1.5 * dark, "{lit} {dark}");
     assert_eq!(triangles(&movers), triangles(&[]) + BLOCK);
-    let gone = [physics_api::Motion::gone().end()];
+    let gone = [Pose::GONE];
     assert!(shown(Some(&view), &gone).is_empty());
     assert_eq!(triangles(&gone), triangles(&[]));
+}
+
+#[test]
+fn a_model_of_an_entity_shows_where_that_turned_it() {
+    let mut studio = Studio::new("turned");
+    studio.write("plank.glb", block(vec3(0.2, 3.0, 0.2), RED));
+    // It lies along Y, and begins just left of what the picture shows.
+    let scene = studio.scene("entity a name a\nmodel plank at -2.5 1 1 entity a");
+    let turned = |angle| {
+        let turn = Quat::from_rotation_z(angle);
+        Pose::new(Vec3::ZERO, turn, vec3(-2.5, 1.0, 1.0)).unwrap()
+    };
+    let (ahead, behind) = (turned(-FRAC_PI_2), turned(FRAC_PI_2));
+    let draws = scene.draws(None, &[], &[ahead], Duration::ZERO);
+    let is_model = |draw: &&Draw| matches!(draw.material, Material::Model { .. });
+    let model = draws.iter().find(is_model).unwrap();
+    let end = model.transform.transform_point3(Vec3::Y * 3.0);
+    assert!(end.distance(vec3(0.5, 1.0, 1.0)) < 1e-5, "{end}");
+    let view = view();
+    let triangles = |movers: &[Pose]| scene.statistics(&view, movers).drawn_triangles;
+    let nothing = triangles(&[Pose::GONE]);
+    assert_eq!(triangles(&[]), nothing);
+    assert_eq!(triangles(&[ahead]), nothing + BLOCK);
+    assert_eq!(triangles(&[behind]), nothing);
 }
 
 #[test]

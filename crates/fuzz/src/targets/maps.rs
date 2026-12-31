@@ -917,7 +917,7 @@ pub const PHYSICS: Target = Target {
                 physics.move_player(&mut player, &command, &[], 1.0 / 60.0);
                 for mover in 0..map.movers.len().min(4) {
                     let to = Vec3::new(0.02, 0.01, 0.03) * (mover as f32 - 1.5) * i as f32;
-                    physics.move_mover(mover, to, &mut [&mut player]);
+                    physics.move_mover(mover, to.into(), &mut [&mut player]);
                 }
                 physics.ridden(&player);
                 physics.looked_at(player.eye(), command.direction() * 2.0);
