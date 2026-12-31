@@ -71,6 +71,13 @@ struct Effort {
 impl Effort {
     fn new(quality: Quality) -> Self {
         match quality {
+            Quality::Draft => Self {
+                spacing: [1.0; 3],
+                work: [5e6, 1e7, 1e7],
+                shadow: [2, 4],
+                block: 4,
+                bounces: &[24],
+            },
             Quality::Preview => Self {
                 spacing: [0.5; 3],
                 work: [2e7, 1e8, 1e8],

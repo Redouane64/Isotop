@@ -9,7 +9,7 @@ mod edit;
 mod hull;
 mod shapes;
 
-pub use edit::with_property;
+pub use edit::{kind, option, with_option, with_property};
 
 use glam::Vec3;
 use map_api::*;

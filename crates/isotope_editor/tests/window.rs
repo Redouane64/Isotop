@@ -872,7 +872,8 @@ fn links_are_lines_and_a_broken_one_leads_to_its_entity() {
             .count()
     };
     assert!(blue(start) > 20, "{}", blue(start));
-    let problems = [0, 290, 230, 360];
+    // Above what the list says about ambient light, once it has room for that.
+    let problems = [0, 290, 230, 335];
     let white = |image| count(image, problems, [200, 200, 200]);
     assert!(white(start) > 50);
     assert_eq!(white(repaired), 0);
