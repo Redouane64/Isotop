@@ -35,12 +35,14 @@
 
 mod choose;
 mod files;
+mod icon_of;
 mod library;
 mod marks;
 mod names;
 
 pub use choose::{choose_material, pick_material};
 pub use files::{FilePicture, FileText, Files, PictureOf, TextFile};
+pub use icon_of::{icon_of, makes_sound};
 pub use library::{ChosenTexture, Details, Library, MapMaterial};
 pub use marks::{Kind, Mark, Thing, VisibleMarks, marks, place};
 pub use names::new_name;

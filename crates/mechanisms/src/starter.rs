@@ -15,6 +15,7 @@ pub fn button() -> EntityType {
         "button",
         "Activates others when a player touches or uses it",
     ))
+    .with_icon("button")
     .property("wait", 1.0, WAIT)
     .unit("s", 0.5)
     .property("touch", true, "Players start it by touching it")
@@ -37,6 +38,7 @@ pub fn trigger() -> EntityType {
         "trigger",
         "Activates others when a player enters an area that nobody is in",
     ))
+    .with_icon("trigger")
     .property("min", Vec3::ZERO, "The lowest corner of the area")
     .unit("m", 0.25)
     .means(Meaning::Place)
@@ -58,6 +60,7 @@ pub fn relay() -> EntityType {
         "relay",
         "Activates others some time after something activates it",
     ))
+    .with_icon("link")
     .property("wait", 0.0, WAIT)
     .unit("s", 0.5)
     .activatable()

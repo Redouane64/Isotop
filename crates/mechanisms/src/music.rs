@@ -10,6 +10,7 @@ pub fn music() -> EntityType {
         "music",
         "Plays a file again and again for everyone. Activating it turns it on or off",
     )
+    .with_icon("music")
     .property(
         "track",
         "theme",
