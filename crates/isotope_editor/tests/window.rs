@@ -2197,3 +2197,54 @@ fn a_texture_is_chosen_by_its_picture() {
     assert_eq!(pixels(3), [one, 0]);
     assert_eq!(pixels(4), [0, one]);
 }
+
+#[test]
+fn a_pool_with_a_ladder_is_made_of_boxes() {
+    const POOL: &str = "box min 1 -1 0  max 3 2 1  texture metal  tile 1  # pool";
+    const RUNGS: &str = "box min -2 -1 0  max -1.5 1 2  texture crate";
+    let mut project = Project::with_map("pool", &format!("{FLOOR}{POOL}\n{RUNGS}\n"));
+    let up = |p| above(p, true);
+    let undo = |at| {
+        [
+            (at, key(Key::Control, true)),
+            (at, Event::Shortcut('Z')),
+            (at + 1, key(Key::Control, false)),
+        ]
+    };
+    let mut events = menu(3, "View", "2D views");
+    events.extend(left(10, on("Select")));
+    events.extend(left(15, above([2.0, 0.5], false)));
+    events.extend(left(20, on("Make water")));
+    // It is still selected, and is no box any more.
+    events.extend(left(35, on("Hollow")));
+    events.extend(left(40, on("Make ladder")));
+    events.extend(left(45, on("Make entity")));
+    events.extend(drag(55, up([3.0, 0.5]), up([4.0, 0.5])));
+    events.extend(left(70, up([-1.75, 0.0])));
+    events.extend(left(75, on("Make ladder")));
+    events.extend(left(90, on("Turn left")));
+    events.extend(undo(105));
+    events.extend(undo(115));
+    events.extend(left(130, on("Paint")));
+    events.extend(left(135, up([2.0, 0.5])));
+
+    let frames = [34, 54, 69, 89, 104, 114, 129, 150];
+    let maps = project.maps_at(&frames, events, "pool");
+    let new = |i: usize| {
+        let lines = maps[i].strip_prefix(FLOOR).expect("the floor");
+        lines.lines().collect::<Vec<_>>()
+    };
+    let water = "water min 1 -1 0  max 3 2 1  texture metal  tile 1  # pool";
+    assert_eq!(new(0), [water, RUNGS]);
+    assert_eq!(new(1), new(0));
+    let wide = &*water.replace("max 3", "max 4");
+    assert_eq!(new(2), [wide, RUNGS]);
+    let ladder = "ladder min -2 -1 0  max -1.5 1 2  facing 0";
+    assert_eq!(new(3), [wide, ladder]);
+    let turned = "ladder min -3 0 0  max -1 0.5 2  facing 90";
+    assert_eq!(new(4), [wide, turned]);
+    assert_eq!(new(5), [wide, ladder]);
+    assert_eq!(new(6), [wide, RUNGS]);
+    let painted = &*wide.replace("texture metal", "texture concrete");
+    assert_eq!(new(7), [painted, RUNGS]);
+}

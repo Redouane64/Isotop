@@ -20,9 +20,9 @@ enum Name {
 }
 
 /// What has one word after it, and matters to a tool.
-const VALUES: [&str; 13] = [
+const VALUES: [&str; 14] = [
     "turn", "pitch", "roll", "along", "sides", "top", "from", "to", "rises", "drops", "tile",
-    "tile-v", "wrap",
+    "tile-v", "wrap", "facing",
 ];
 
 pub struct ShapeLine<'a> {
@@ -44,6 +44,8 @@ pub struct ShapeLine<'a> {
     fits: Vec<Range<usize>>,
     /// Both numbers after each `shift`.
     shifts: Vec<[Range<usize>; 2]>,
+    /// The three numbers after each `current`.
+    currents: Vec<[Range<usize>; 3]>,
     /// The same for the value of each property of an entity.
     properties: Vec<Range<usize>>,
 }
@@ -90,12 +92,13 @@ impl<'a> ShapeLine<'a> {
                 owners: Vec::new(),
                 fits: Vec::new(),
                 shifts: Vec::new(),
+                currents: Vec::new(),
                 properties: properties.into_iter().map(|(_, value)| value).collect(),
             });
         }
         let (mut points, mut values) = (Vec::new(), Vec::new());
         let (mut texture, mut sides, mut owners) = (None, Vec::new(), Vec::new());
-        let (mut fits, mut shifts) = (Vec::new(), Vec::new());
+        let (mut fits, mut shifts, mut currents) = (Vec::new(), Vec::new(), Vec::new());
         loop {
             let start = words.at;
             let Some(word) = words.next() else {
@@ -126,6 +129,7 @@ impl<'a> ShapeLine<'a> {
                         }
                         "fit" => fits.push(start..words.at),
                         "shift" => shifts.push([words.next()?, words.next()?]),
+                        "current" => currents.push([words.next()?, words.next()?, words.next()?]),
                         _ if VALUES.contains(&other) => values.push((other, words.next()?)),
                         _ => {}
                     }
@@ -151,6 +155,7 @@ impl<'a> ShapeLine<'a> {
             owners,
             fits,
             shifts,
+            currents,
             properties: Vec::new(),
         })
     }
@@ -240,6 +245,10 @@ impl<'a> ShapeLine<'a> {
     /// The same if what is around it moves too. A spotlight then keeps its direction.
     pub fn moved_with_others(&self, by: Vec3) -> String {
         self.replaced(self.with_points(|_, point| point + tidy(by)))
+    }
+
+    pub fn has_owner(&self) -> bool {
+        !self.owners.is_empty()
     }
 
     /// Says that the shape belongs to the entity with this name, or to none.
@@ -360,6 +369,11 @@ impl<'a> ShapeLine<'a> {
         let changed = (0..2).filter(|&i| old.is_none_or(|old| old[i] != new[i]));
         let edits = changed.map(|i| (places[i].clone(), number(new[i])));
         self.replaced(edits.collect())
+    }
+
+    /// Where the numbers of each `current` of water are written.
+    pub fn currents(&self) -> &[[Range<usize>; 3]] {
+        &self.currents
     }
 
     /// Calls each side that has its own texture by another name.

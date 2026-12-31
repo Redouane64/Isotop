@@ -6,7 +6,7 @@
 use crate::line::ShapeLine;
 use glam::Vec3;
 
-const NO_BOX: &str = "Only a box without turn, pitch or roll can do this";
+pub const NO_BOX: &str = "Only a box without turn, pitch or roll can do this";
 
 type Bounds = (Vec3, Vec3);
 

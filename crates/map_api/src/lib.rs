@@ -148,6 +148,8 @@ impl Mover {
 /// An upright box that is no shape itself, but changes how players move in it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Volume {
+    /// Where it is in the file, if the file has lines.
+    pub line: Option<usize>,
     pub min: Vec3,
     pub max: Vec3,
     pub kind: VolumeKind,
@@ -205,9 +207,14 @@ impl Liquid {
 impl Volume {
     /// The space of water as a shape, to light and draw it. `None` for others.
     pub fn water(&self) -> Option<Brush> {
-        let VolumeKind::Water { paint, .. } = self.kind else {
-            return None;
-        };
+        match self.kind {
+            VolumeKind::Water { paint, .. } => self.shape(paint),
+            VolumeKind::Ladder { .. } => None,
+        }
+    }
+
+    /// Its space as a shape, with this paint on all sides. `None` if it is too thin.
+    pub fn shape(&self, paint: Paint) -> Option<Brush> {
         let sides = [
             (Vec3::X, self.max.x, self.min.x),
             (Vec3::Y, self.max.y, self.min.y),
@@ -659,6 +666,7 @@ mod tests {
     #[test]
     fn water_goes_on_where_another_begins() {
         let water = |min: [f32; 3], max: [f32; 3]| Volume {
+            line: None,
             min: min.into(),
             max: max.into(),
             kind: VolumeKind::Water {
@@ -673,6 +681,7 @@ mod tests {
             },
         };
         let ladder = Volume {
+            line: None,
             min: Vec3::splat(-9.0),
             max: Vec3::splat(9.0),
             kind: VolumeKind::Ladder { facing: Vec3::X },

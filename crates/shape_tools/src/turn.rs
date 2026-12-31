@@ -110,12 +110,36 @@ impl ShapeLine<'_> {
         } {
             edits.extend(self.set("along", other));
         }
+        if self.kind == "ladder" {
+            let facing = self.number("facing", 0.0)? + quarter(to_left);
+            let [facing] = within_a_circle([facing]);
+            edits.extend(self.set("facing", &number(facing)));
+        }
+        for [x, y, _] in self.currents() {
+            let [old_x, old_y] = [x, y].map(|place| &self.text[place.clone()]);
+            let (new_x, new_y) = match to_left {
+                true => (negated(old_y)?, old_x.into()),
+                false => (old_y.into(), negated(old_x)?),
+            };
+            edits.extend([(x.clone(), new_x), (y.clone(), new_y)]);
+        }
         Some(edits)
     }
 }
 
 fn quarter(to_left: bool) -> f64 {
     if to_left { 90.0 } else { -90.0 }
+}
+
+/// With all of its digits. None if it is no number.
+fn negated(number: &str) -> Option<String> {
+    if number.parse::<f64>().ok()? == 0.0 {
+        return Some(number.into());
+    }
+    Some(match number.strip_prefix('-') {
+        Some(rest) => rest.into(),
+        None => format!("-{}", number.trim_start_matches('+')),
+    })
 }
 
 /// The same angles, which a map can have only from -360 to 360.
@@ -241,6 +265,16 @@ mod tests {
                 "arch min 0 0 0 max 1 1 1 from 0 to 180 thickness 0.1 texture a",
                 "arch min 0 0 0 max 1 1 1 from 90 to 270 thickness 0.1 texture a",
                 "arch min 0 0 0 max 1 1 1 from -90 to 90 thickness 0.1 texture a",
+            ),
+            (
+                "ladder min 0 0 0 max 2 1 3 facing 270 # up",
+                "ladder min 0.5 -0.5 0 max 1.5 1.5 3 facing 0 # up",
+                "ladder min 0.5 -0.5 0 max 1.5 1.5 3 facing 180 # up",
+            ),
+            (
+                "water min 0 0 0 max 1 1 1 current 1.50 -0.25 2 texture current",
+                "water min 0 0 0 max 1 1 1 current 0.25 1.50 2 texture current",
+                "water min 0 0 0 max 1 1 1 current -0.25 -1.50 2 texture current",
             ),
             (
                 "box min 0 0 0 max 2 1 1 texture turn turn 270 entity \"turn 1\"",

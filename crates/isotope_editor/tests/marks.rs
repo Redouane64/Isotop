@@ -109,7 +109,7 @@ fn everything_with_a_place_and_no_shape_has_a_mark() {
         let mut expected = Vec::new();
         for (i, line) in text.lines().enumerate() {
             let has_mark = match line.split_whitespace().next() {
-                Some("light" | "spawn") => true,
+                Some("light" | "spawn" | "ladder") => true,
                 Some("entity") => line.contains(" origin ") || line.contains(" min "),
                 _ => false,
             };
@@ -156,9 +156,12 @@ fn a_click_on_a_mark_selects_it_without_a_tool() {
     assert!(count(&after, PANEL, [255, 0, 255]) > 100);
 
     let start = on_screen(Vec3::new(6.0, -3.0, 0.5));
-    let [before, after] = pictures(&mut project, start, "marks-start");
-    assert!(ring(&after, start) > 30);
-    assert!(text(&after) > text(&before) + 50);
+    let ladder = on_screen(Vec3::new(8.25, -0.5, 1.5));
+    for (at, name) in [(start, "marks-start"), (ladder, "marks-ladder")] {
+        let [before, after] = pictures(&mut project, at, name);
+        assert!(ring(&after, at) > 30);
+        assert!(text(&after) > text(&before) + 50);
+    }
 
     let middle = on_screen(Vec3::new(8.0, 2.0, 1.25));
     let edge = on_screen(Vec3::new(7.0, 1.6, 2.0));

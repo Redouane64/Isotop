@@ -142,6 +142,7 @@ const NOT_READERS: &[(&str, &str)] = &[
         "shape_tools::aim::hits",
         "takes a checked map, and only adds and multiplies",
     ),
+    ("shape_tools::aim::hits_with_water", "the same"),
     (
         "shape_tools::select::outline",
         "leaves the line to shape_tools::ShapeLine",

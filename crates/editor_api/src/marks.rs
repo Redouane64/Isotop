@@ -149,7 +149,7 @@ pub fn marks(map: &Map) -> Vec<Mark> {
     let ladders = ladders.filter(|(_, volume)| matches!(volume.kind, VolumeKind::Ladder { .. }));
     let ladders = ladders.map(|(i, volume)| Mark {
         thing: Thing::Ladder(i),
-        line: None,
+        line: volume.line,
         bounds: (volume.min, volume.max),
     });
     let sun = map.sun.zip(map.spawns.first()).map(|(sun, spawn)| {

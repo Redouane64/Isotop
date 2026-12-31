@@ -416,7 +416,7 @@ fn check_alignment(text: &str, map: &Map) {
     }
 }
 
-/// Each light, player start and entity with a place gets to another one, and the rest of
+/// Each light, player start, ladder and entity with a place gets to another one, and the rest of
 /// the map stays.
 fn check_marks(text: &str, map: &Map) {
     const BY: Vec3 = Vec3::new(1.0, 0.0, -0.1);
@@ -425,7 +425,7 @@ fn check_marks(text: &str, map: &Map) {
         let is_area = matches!(mark.kind(map, &types), Kind::Area | Kind::Ladder);
         assert_eq!(is_area, mark.has_size(), "{mark:?}");
     }
-    // The sun follows the first player start, and ladders have no line.
+    // The sun follows the first player start.
     let marks = |map: &Map| -> Vec<Mark> {
         let all = marks(map).into_iter();
         all.filter(|mark| mark.line.is_some()).collect()
@@ -437,7 +437,8 @@ fn check_marks(text: &str, map: &Map) {
         let line = &mut lines[mark.line.unwrap() - 1];
         *line = ShapeLine::new(line).expect("a place").moved(BY);
         let (min, max) = mark.bounds;
-        if is_far(min) || is_far(max) {
+        let is_ladder = matches!(mark.thing, Thing::Ladder(_));
+        if is_far(min) || is_far(max) || is_ladder && is_extreme(mark.bounds) {
             continue;
         }
         let moved = match map_text::parse(lines.join("\n").as_bytes()) {
@@ -488,13 +489,14 @@ fn check_owners(text: &str, map: &Map) {
     }
 }
 
-/// Turned to either side, each shape is as wide as it was deep.
+/// Turned to either side, each shape, water and ladder is as wide as it was deep.
 fn check_turns(map: &Map, text: &str, shapes: &[Option<ShapeLine>]) {
     let bounds = |map: &Map| {
         let mut all: BTreeMap<usize, (Vec3, Vec3)> = BTreeMap::new();
-        for brush in all_brushes(map) {
-            let (min, max) = brush.bounds();
-            let line = all.entry(brush.line.unwrap()).or_insert((min, max));
+        let volumes = map.volumes.iter().map(|v| (v.line, (v.min, v.max)));
+        let shapes = all_brushes(map).map(|b| (b.line, b.bounds()));
+        for (line, (min, max)) in shapes.chain(volumes) {
+            let line = all.entry(line.unwrap()).or_insert((min, max));
             *line = (line.0.min(min), line.1.max(max));
         }
         all
@@ -510,7 +512,8 @@ fn check_turns(map: &Map, text: &str, shapes: &[Option<ShapeLine>]) {
             Ok(turned) => bounds(&turned),
             Err(error) => {
                 let line = error.line.unwrap();
-                let is_box = lines[line - 1].trim_start().starts_with("box");
+                let kind = lines[line - 1].split_whitespace().next();
+                let is_box = matches!(kind, Some("box" | "ladder" | "water"));
                 assert!(!is_box || is_extreme(before[&line]), "{error}");
                 continue;
             }
