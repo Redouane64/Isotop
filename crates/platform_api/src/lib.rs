@@ -8,8 +8,10 @@
 //! implements [`App`] and hands it to [`Platform::run`].
 
 use render_api::Target;
+use std::cell::RefCell;
 use std::error::Error;
 use std::fmt;
+use std::rc::Rc;
 use std::time::Duration;
 
 /// A key by its position, named after the US layout, so that WASD is in the
@@ -59,16 +61,36 @@ pub enum MouseButton {
     Forward,
 }
 
-/// What menus need of a game controller. `South` and `East` are the lower and
-/// the right one of the four buttons under the right thumb.
+/// The buttons of a game controller by their place, because each maker has other names
+/// for them. The one in the middle that opens the menu of the system is not among them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ControllerButton {
+    /// The directional pad.
     Up,
     Down,
     Left,
     Right,
+    /// The four under the right thumb: the lower, right, left and upper one.
     South,
     East,
+    West,
+    North,
+    LeftShoulder,
+    RightShoulder,
+    /// Pulled about halfway.
+    LeftTrigger,
+    RightTrigger,
+    /// Pressing the stick itself down.
+    LeftStick,
+    RightStick,
+    Start,
+    Select,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ControllerStick {
+    Left,
+    Right,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -97,6 +119,13 @@ pub enum Event {
     Controller {
         button: ControllerButton,
         pressed: bool,
+    },
+    /// Where a stick is, whenever that changes. Positive is right and down. It is never
+    /// further than 1 from the middle, and exactly 0 near it.
+    ControllerStick {
+        stick: ControllerStick,
+        x: f32,
+        y: f32,
     },
     /// Where the pointer is, in pixels from the top left corner of the window.
     /// Not sent while the mouse is captured.
@@ -205,6 +234,31 @@ impl fmt::Display for PlatformError {
 }
 
 impl Error for PlatformError {}
+
+/// Reads game controllers. Several act as one.
+pub trait ControllerReader {
+    /// What happened since the last call. The platform calls it in every frame, so it must
+    /// not wait for anything. While no window of the program has the focus, it returns
+    /// nothing.
+    fn poll(&mut self, has_focus: bool) -> Vec<Event>;
+}
+
+/// The readers that a program includes. All copies are the same list, so a platform
+/// can take one before the other modules have added theirs.
+#[derive(Clone, Default)]
+pub struct ControllerReaders(Rc<RefCell<Vec<Box<dyn ControllerReader>>>>);
+
+impl ControllerReaders {
+    pub fn add(&self, reader: Box<dyn ControllerReader>) {
+        self.0.borrow_mut().push(reader);
+    }
+
+    /// See [`ControllerReader::poll`].
+    pub fn poll(&self, has_focus: bool) -> Vec<Event> {
+        let mut readers = self.0.borrow_mut();
+        readers.iter_mut().flat_map(|r| r.poll(has_focus)).collect()
+    }
+}
 
 pub trait Platform {
     /// Returns when the app asks to exit or fails. macOS may end the program

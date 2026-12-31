@@ -4,15 +4,19 @@
 //! What the player holds and presses, and the actions that this means.
 
 use controls::{Does, Effect, PlayerControls};
-use platform_api::{ControllerButton, Event, Key, MouseButton};
+use glam::Vec2;
+use platform_api::{ControllerButton, ControllerStick, Event, Key, MouseButton};
 use project::ShortName;
 use requests::Request;
 use std::collections::{BTreeSet, HashSet};
+use std::time::Duration;
 
 /// How far the wheel turns for one press, in pixels: about one of its steps.
 const NOTCH: f32 = 49.0;
 /// Nobody presses more keys than this between two frames.
 const MAX_REQUESTS: usize = 16;
+/// The view jumps no further than this after a frame that took long.
+const LONGEST_TURN: Duration = Duration::from_millis(100);
 
 /// The game's own actions, one bit for each by its number in [`controls::Effect::Own`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -68,6 +72,16 @@ pub(crate) fn key_of(event: &Event) -> Option<(controls::Key, bool)> {
                 ControllerButton::Right => "controller right",
                 ControllerButton::South => "controller south",
                 ControllerButton::East => "controller east",
+                ControllerButton::West => "controller west",
+                ControllerButton::North => "controller north",
+                ControllerButton::LeftShoulder => "controller left shoulder",
+                ControllerButton::RightShoulder => "controller right shoulder",
+                ControllerButton::LeftTrigger => "controller left trigger",
+                ControllerButton::RightTrigger => "controller right trigger",
+                ControllerButton::LeftStick => "controller left stick",
+                ControllerButton::RightStick => "controller right stick",
+                ControllerButton::Start => "controller start",
+                ControllerButton::Select => "controller select",
             };
             (name.into(), pressed)
         }
@@ -85,6 +99,11 @@ pub(crate) struct Keys {
     requests: Vec<Request>,
     /// How far the wheel turned since it last pressed something.
     turned: f32,
+    /// Where the sticks of the controller are. Positive is right and down.
+    left_stick: Vec2,
+    right_stick: Vec2,
+    /// When [`Keys::turn`] was last called.
+    looked_at: Option<Duration>,
 }
 
 impl Keys {
@@ -172,6 +191,27 @@ impl Keys {
         self.tapped.clear();
     }
 
+    pub fn push_stick(&mut self, stick: ControllerStick, at: Vec2) {
+        match stick {
+            ControllerStick::Left => self.left_stick = at,
+            ControllerStick::Right => self.right_stick = at,
+        }
+    }
+
+    /// How much of the full speed the left stick asks for: forward and to the right.
+    pub fn walk(&self) -> [f32; 2] {
+        [-self.left_stick.y, self.left_stick.x]
+    }
+
+    /// How far the right stick turned the view since the last frame, to the right and
+    /// down. Pushed all the way for a second, it is 1.
+    pub fn turn(&mut self, now: Duration) -> Vec2 {
+        let last = self.looked_at.replace(now).unwrap_or(now);
+        let time = now.saturating_sub(last).min(LONGEST_TURN);
+        // Halfway is only a quarter as fast, for aiming.
+        self.right_stick * self.right_stick.length() * time.as_secs_f32()
+    }
+
     pub fn end_game(&mut self) {
         self.tapped.clear();
         self.requests.clear();
@@ -181,6 +221,8 @@ impl Keys {
         self.held.clear();
         self.tapped.clear();
         self.turned = 0.0;
+        self.left_stick = Vec2::ZERO;
+        self.right_stick = Vec2::ZERO;
     }
 
     pub fn take_requests(&mut self) -> Vec<Request> {
@@ -227,7 +269,10 @@ mod tests {
         let mouse = mouse.into_iter().chain([Mouse::Forward]);
         events.extend(mouse.map(|button| Event::MouseButton { button, pressed }));
         let pad = [Pad::Up, Pad::Down, Pad::Left, Pad::Right, Pad::South];
-        let pad = pad.into_iter().chain([Pad::East]);
+        let pad = pad.into_iter().chain([Pad::East, Pad::West, Pad::North]);
+        let pad = pad.chain([Pad::LeftShoulder, Pad::RightShoulder]);
+        let pad = pad.chain([Pad::LeftTrigger, Pad::RightTrigger]);
+        let pad = pad.chain([Pad::LeftStick, Pad::RightStick, Pad::Start, Pad::Select]);
         events.extend(pad.map(|button| Event::Controller { button, pressed }));
         events.extend([9.0, -9.0].map(|dy| Event::Scrolled { dx: 0.0, dy }));
 
@@ -311,5 +356,22 @@ mod tests {
         assert_eq!(keys.turn_wheel(-30.0), None);
         assert_eq!(keys.turn_wheel(-30.0), Some(key("wheel down")));
         assert_eq!(keys.turn_wheel(-30.0), None);
+    }
+
+    #[test]
+    fn the_right_stick_turns_the_view_for_as_long_as_it_is_held() {
+        let at = Duration::from_millis;
+        let mut keys = Keys::default();
+        // Time that passed before does not count.
+        assert_eq!(keys.turn(at(5000)), Vec2::ZERO);
+        keys.push_stick(ControllerStick::Right, Vec2::new(1.0, 0.0));
+        assert!((keys.turn(at(5050)) - Vec2::new(0.05, 0.0)).length() < 1e-6);
+        assert_eq!(keys.turn(at(5050)), Vec2::ZERO);
+        // The game stood still for a while.
+        assert!((keys.turn(at(9000)) - Vec2::new(0.1, 0.0)).length() < 1e-6);
+        keys.push_stick(ControllerStick::Right, Vec2::new(0.0, -0.5));
+        assert!((keys.turn(at(9100)) - Vec2::new(0.0, -0.025)).length() < 1e-6);
+        keys.release_all();
+        assert_eq!(keys.turn(at(9200)), Vec2::ZERO);
     }
 }

@@ -10,6 +10,8 @@ use crate::known::{Home, Kind, Known};
 pub mod name {
     pub const MOUSE_SENSITIVITY: &str = "mouse-sensitivity";
     pub const INVERT_MOUSE: &str = "invert-mouse";
+    pub const CONTROLLER_SENSITIVITY: &str = "controller-sensitivity";
+    pub const INVERT_CONTROLLER: &str = "invert-controller";
     /// Everything that is heard.
     pub const VOLUME: &str = "volume";
     pub const VOLUME_EFFECTS: &str = "volume-effects";
@@ -49,6 +51,18 @@ pub fn settings() -> Vec<Known> {
             Kind::Switch,
             Value::Switch(usual.invert_mouse),
             "invert_mouse",
+        ),
+        player(
+            CONTROLLER_SENSITIVITY,
+            number(0.1, 10.0, 0.1),
+            Value::Number(usual.controller_sensitivity),
+            "controller_sensitivity",
+        ),
+        player(
+            INVERT_CONTROLLER,
+            Kind::Switch,
+            Value::Switch(usual.invert_controller),
+            "invert_controller",
         ),
         volume(VOLUME, usual.volume.all, "all"),
         volume(VOLUME_EFFECTS, usual.volume.effects, "effects"),

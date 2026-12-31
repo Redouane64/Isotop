@@ -5,7 +5,12 @@
 
 use crate::Rect;
 use glam::{Vec2, vec2};
-use platform_api::{ControllerButton, Event, Key, MouseButton};
+use platform_api::{ControllerButton, ControllerStick, Event, Key, MouseButton};
+use std::time::Duration;
+
+/// How long the stick of a controller is held before it moves the focus again.
+const REPEATS_AFTER: Duration = Duration::from_millis(400);
+const REPEATS_EVERY: Duration = Duration::from_millis(120);
 
 /// What happened to something that can have the focus.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -65,6 +70,29 @@ pub struct Input {
     /// The focus moved to something that may be out of sight.
     is_moved: bool,
     is_shift_down: bool,
+    /// Where the left stick of the controller is held, as the button that does the same.
+    pushed: Option<ControllerButton>,
+    repeats_at: Option<Duration>,
+}
+
+/// Where a stick is pushed, if that is far enough. `before` holds a little longer, so that
+/// a hand that isn't steady moves the focus only once.
+fn way(at: Vec2, before: Option<ControllerButton>) -> Option<ControllerButton> {
+    use ControllerButton::{Down, Left, Right, Up};
+    let along = |button| match button {
+        Up => -at.y,
+        Down => at.y,
+        Left => -at.x,
+        _ => at.x,
+    };
+    if let Some(before) = before
+        && along(before) > 0.4
+    {
+        return Some(before);
+    }
+    let ways = [Up, Down, Left, Right].into_iter();
+    ways.max_by(|a, b| along(*a).total_cmp(&along(*b)))
+        .filter(|way| along(*way) > 0.6)
 }
 
 impl Input {
@@ -106,20 +134,21 @@ impl Input {
             Event::Controller {
                 button,
                 pressed: true,
-            } => match button {
-                ControllerButton::Up => self.go(Vec2::NEG_Y),
-                ControllerButton::Down => self.go(Vec2::Y),
-                ControllerButton::Left if self.has_focus(Kind::Steps) => {
-                    self.edits.push(Edit::Left);
+            } => self.controller(button),
+            Event::ControllerStick {
+                stick: ControllerStick::Left,
+                x,
+                y,
+            } => {
+                let pushed = way(vec2(x, y), self.pushed);
+                if pushed != self.pushed {
+                    self.pushed = pushed;
+                    self.repeats_at = None;
+                    if let Some(button) = pushed {
+                        self.controller(button);
+                    }
                 }
-                ControllerButton::Right if self.has_focus(Kind::Steps) => {
-                    self.edits.push(Edit::Right);
-                }
-                ControllerButton::Left => self.go(Vec2::NEG_X),
-                ControllerButton::Right => self.go(Vec2::X),
-                ControllerButton::South => self.chosen = self.focus.clone(),
-                ControllerButton::East => self.is_back = true,
-            },
+            }
             Event::Typed(c) if self.is_typing() => self.edits.push(match c {
                 '\u{8}' => Edit::Backspace,
                 c => Edit::Type(c),
@@ -128,8 +157,35 @@ impl Input {
             Event::FocusLost => {
                 self.held = None;
                 self.is_shift_down = false;
+                self.pushed = None;
             }
             _ => {}
+        }
+    }
+
+    fn controller(&mut self, button: ControllerButton) {
+        match button {
+            ControllerButton::Up => self.go(Vec2::NEG_Y),
+            ControllerButton::Down => self.go(Vec2::Y),
+            ControllerButton::Left if self.has_focus(Kind::Steps) => self.edits.push(Edit::Left),
+            ControllerButton::Right if self.has_focus(Kind::Steps) => {
+                self.edits.push(Edit::Right);
+            }
+            ControllerButton::Left => self.go(Vec2::NEG_X),
+            ControllerButton::Right => self.go(Vec2::X),
+            ControllerButton::South => self.chosen = self.focus.clone(),
+            ControllerButton::East => self.is_back = true,
+            _ => {}
+        }
+    }
+
+    /// Goes on while the stick of the controller is held.
+    pub fn repeat(&mut self, now: Duration) {
+        let Some(button) = self.pushed else { return };
+        let at = *self.repeats_at.get_or_insert(now + REPEATS_AFTER);
+        if now >= at {
+            self.controller(button);
+            self.repeats_at = Some(now + REPEATS_EVERY);
         }
     }
 

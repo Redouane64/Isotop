@@ -8,6 +8,7 @@ use crate::input::{Edit, Kind, Response};
 use crate::{Align, Color, Rect, TextStyle, Ui};
 use glam::{Vec2, vec2};
 use platform_api::Event;
+use std::time::Duration;
 use unicode_bidi::{BidiClass, Direction, bidi_class, get_base_direction};
 
 const FILL: Color = [32, 36, 44, 230];
@@ -21,6 +22,13 @@ impl Ui {
     /// Pass every event that is not for something else, such as walking.
     pub fn event(&mut self, event: &Event) {
         self.input.event(event);
+    }
+
+    /// Lets the focus move on while the stick of a controller is held. Call it before
+    /// each frame, with a time that only moves forward. Without it, the stick moves the
+    /// focus once for each push.
+    pub fn repeat(&mut self, now: Duration) {
+        self.input.repeat(now);
     }
 
     /// Makes a box something that can have the focus, and says what happened to

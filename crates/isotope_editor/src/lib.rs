@@ -39,6 +39,7 @@ pub const MODULES: &[&dyn Module] = &[
     #[cfg(feature = "soft")]
     &render_soft::SoftModule,
     &platform_winit::WinitModule,
+    &controllers::ControllersModule,
     // The commands also work on servers, where Linux has no library for sound.
     #[cfg(target_os = "linux")]
     &audio_silent::SilentModule,

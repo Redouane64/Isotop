@@ -14,6 +14,7 @@ pub const MODULES: &[&dyn Module] = &[
     #[cfg(feature = "soft")]
     &render_soft::SoftModule,
     &platform_winit::WinitModule,
+    &controllers::ControllersModule,
     &audio_mixer::MixerModule,
     &net_udp::UdpModule,
     &net_noise::NoiseModule,

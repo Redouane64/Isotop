@@ -34,7 +34,7 @@ An action has a name of up to 32 small letters, digits, `-` and `_`. A file can 
 
 An action has `does` or `request`, or neither. One with neither is the game's own, and a game can have 16 of these.
 
-> **Not connected yet:** the game reads these files, but nothing carries out requests so far, scripts are not told about a game's own actions, and no menu shows or changes keys. No program gets presses from a controller yet either.
+> **Not connected yet:** the game reads these files, but nothing carries out requests so far, scripts are not told about a game's own actions, and no menu shows or changes keys.
 
 ## What the engine does
 
@@ -59,13 +59,39 @@ Keys of the keyboard go by their place, named after the US layout. So `W`, `A`, 
 | Function | `F1` to `F12`, except `F3` and `F11` |
 | Numeric pad | `numpad 0` to `numpad 9`, `numpad +`, `numpad -`, `numpad *`, `numpad /`, `numpad .`, `numpad enter` |
 | Mouse | `mouse left`, `mouse right`, `mouse middle`, `mouse back`, `mouse forward`, `wheel up`, `wheel down` |
-| Controller | `controller up`, `down`, `left`, `right`, `south`, `east` |
+| Controller | `controller` and [a button](#controllers), such as `controller south` |
 
 In TOML, write the backslash in single quotes: `'\'`.
 
 No action can have Escape, because it must always free the mouse. F3 shows the [debug view](interface.md), and F11 switches full screen on some systems.
 
 While the mouse is free, the first click only catches it again. Each step of the wheel presses its key once.
+
+## Controllers
+
+The buttons go by their place, because each maker has other names for them:
+
+| Names | |
+|---|---|
+| `controller up`, `down`, `left`, `right` | The directional pad |
+| `controller south`, `east`, `west`, `north` | The four under the right thumb: the lower, right, left and upper one |
+| `controller left shoulder`, `right shoulder` | |
+| `controller left trigger`, `right trigger` | Pressed when they are pulled halfway |
+| `controller left stick`, `right stick` | Pressing the stick itself down |
+| `controller start`, `select` | The two small ones in the middle |
+
+The button with the sign of the maker stays with the system. The keys of the engine have no buttons of a controller, so a game that wants them needs a file of controls.
+
+The sticks need no action. The left one moves the player, slower if it is pushed less far, and `walk` slows it down too. The right one looks around, as fast as the [settings](settings.md#settings-of-the-engine) `controller-sensitivity` and `invert-controller` say. Near the middle, they do nothing.
+
+Controllers can come and go while the game runs, and several act as one. While another window is in use, they do nothing.
+
+The crate `controllers` reads them:
+
+- **Windows and macOS:** the library `gilrs`, which knows the layouts of many controllers.
+- **Linux:** a small reader of our own, for `/dev/input`. `gilrs` links the system library `libudev` there, so a game would not start without it. The common controllers of Xbox, PlayStation, Nintendo and Steam have drivers in Linux that all speak the same way, so no list of layouts is needed. An old one that Linux only knows as a joystick doesn't work.
+
+> **Not tried yet:** all of this is only tested with made-up input. Nobody has used it with a real controller on any system.
 
 ## What players change
 

@@ -23,7 +23,9 @@ mod macos;
 /// Pixels for each step of a wheel, about three lines of text.
 const LINE: f32 = 50.0;
 
-struct Winit;
+struct Winit {
+    controllers: ControllerReaders,
+}
 
 pub struct WinitModule;
 
@@ -38,7 +40,8 @@ impl Module for WinitModule {
     }
 
     fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
-        registry.provide::<Box<dyn Platform>>(Box::new(Winit))
+        let controllers = registry.slot::<ControllerReaders>().clone();
+        registry.provide::<Box<dyn Platform>>(Box::new(Winit { controllers }))
     }
 }
 
@@ -54,6 +57,7 @@ impl Platform for Winit {
         let mut runner = Runner {
             options,
             app,
+            controllers: self.controllers,
             window: None,
             modifiers: ModifiersState::empty(),
             held_before_focus: HashSet::new(),
@@ -126,6 +130,7 @@ impl Window for Desktop {
 struct Runner<'a> {
     options: WindowOptions,
     app: &'a mut dyn App,
+    controllers: ControllerReaders,
     window: Option<Desktop>,
     modifiers: ModifiersState,
     /// Keys that were already down when the window got the focus.
@@ -307,6 +312,12 @@ impl ApplicationHandler for Runner<'_> {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if event_loop.exiting() {
+            return;
+        }
+        for event in self.controllers.poll(self.has_focus) {
+            self.send(event_loop, event);
+        }
         if event_loop.exiting() {
             return;
         }

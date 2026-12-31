@@ -28,7 +28,11 @@ const KEYS: &[&str] = &[
     "mouse left", "mouse right", "mouse middle", "mouse back", "mouse forward",
     "wheel up", "wheel down",
     "controller up", "controller down", "controller left", "controller right",
-    "controller south", "controller east",
+    "controller south", "controller east", "controller west", "controller north",
+    "controller left shoulder", "controller right shoulder",
+    "controller left trigger", "controller right trigger",
+    "controller left stick", "controller right stick",
+    "controller start", "controller select",
 ];
 
 impl Key {

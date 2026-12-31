@@ -4,8 +4,9 @@
 //! A menu that a person uses with the mouse, the keyboard or a controller alone.
 
 use glam::{Vec2, vec2};
-use platform_api::{ControllerButton, Event, Key, MouseButton};
+use platform_api::{ControllerButton, ControllerStick, Event, Key, MouseButton};
 use render_api::{Renderer, Target};
+use std::time::Duration;
 use ui::{Rect, Ui};
 
 struct Menu {
@@ -163,6 +164,30 @@ fn a_menu_works_with_a_controller_alone() {
     }
     let chosen = menu.chosen();
     assert_eq!(chosen, ["play", "quit", "help", "play", "back"]);
+}
+
+#[test]
+fn a_stick_moves_the_focus_and_goes_on_while_it_is_held() {
+    let mut menu = Menu::new();
+    let mut push = |x, y, millis| {
+        let stick = ControllerStick::Left;
+        menu.ui.repeat(Duration::from_millis(millis));
+        menu.send(&[Event::ControllerStick { stick, x, y }]);
+        menu.controller(ControllerButton::South);
+        menu.chosen().pop().unwrap()
+    };
+    assert_eq!(push(0.1, 0.5, 1000), "play");
+    // The hand shakes a little.
+    assert_eq!(push(0.1, 0.7, 1000), "name");
+    assert_eq!(push(0.2, 0.5, 1010), "name");
+    assert_eq!(push(0.1, 0.8, 1300), "name");
+    assert_eq!(push(0.1, 0.8, 1500), "quit");
+    assert_eq!(push(1.0, 0.1, 1510), "help");
+    assert_eq!(push(-1.0, 0.1, 1520), "quit");
+    assert_eq!(push(0.0, 0.0, 1530), "quit");
+    assert_eq!(push(0.0, -1.0, 1540), "name");
+    assert_eq!(push(0.0, -1.0, 1541), "name");
+    assert_eq!(push(0.0, -1.0, 1950), "play");
 }
 
 #[test]

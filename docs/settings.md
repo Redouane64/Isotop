@@ -12,6 +12,8 @@ They apply at once, while the game runs, except for `renderer`.
 |---|---|---|---|---|
 | `mouse-sensitivity` | How far the mouse turns the view | 0.1 to 20 | 3 | `mouse_sensitivity` |
 | `invert-mouse` | Moving the mouse up looks down | on or off | off | `invert_mouse` |
+| `controller-sensitivity` | How fast the right stick of a [controller](controls.md#controllers) turns the view. 1 is a sixth of a full turn in a second. | 0.1 to 10 | 3 | `controller_sensitivity` |
+| `invert-controller` | Pushing that stick up looks down | on or off | off | `invert_controller` |
 | `volume` | Changes all of the other volumes | 0 to 1 | 1 | `all` under `[volume]` |
 | `volume-effects` | What happens in the world | 0 to 1 | 1 | `effects` under `[volume]` |
 | `volume-music` | Music | 0 to 1 | 0.5 | `music` under `[volume]` |

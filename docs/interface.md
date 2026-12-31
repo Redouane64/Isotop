@@ -27,7 +27,9 @@ Pass the events of the platform to `ui.event`. A menu then works with each of th
 |---|---|---|---|
 | Mouse | Point at it | Left button | |
 | Keyboard | Arrow keys, Tab, Shift+Tab | Enter, Space | Escape |
-| Controller | Directional pad | Lower button | Right button |
+| Controller | Directional pad, left stick | Lower button | Right button |
+
+Call `ui.repeat(now)` before each frame, and the focus moves on while the stick is held.
 
 `ui.is_back()` says whether someone asked to go back. `ui.set_focus("name")` moves the focus, such as to the text field of a chat that just opened.
 
@@ -41,7 +43,6 @@ The loading screen, the crosshair and the debug view have nothing to choose, so 
 
 Not there yet:
 
-- **Controllers.** `platform_api` has the events and the interface understands them, but `platform_winit` doesn't send them: winit has no controllers. The usual library, `gilrs`, needs the system library `libudev` on Linux, and Isotope should run without installing anything.
 - **Input methods**, which write Chinese, Japanese and Korean.
 - **Selecting, copying and pasting** in text fields.
 
