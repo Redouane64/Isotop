@@ -186,7 +186,7 @@ What `focused`, `held` or `disabled` leaves out stays as usual. So a menu of pla
 
 ## Translations
 
-Any text can be a key instead, which the translations of the game will replace.
+Every text can have [translations](translations.md), and so can the names of actions, keys and choices. A menu with the setting `language` lets players choose one.
 
 ## For the engine
 

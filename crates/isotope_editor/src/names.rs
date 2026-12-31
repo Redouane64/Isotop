@@ -119,6 +119,7 @@ pub fn find_uses(project: Project) -> Result<Uses, Error> {
             &registry.take().unwrap_or_default(),
         );
         in_choices(&mut uses, project);
+        uses.mistakes.extend(crate::texts::check(project));
     }
     Ok(uses)
 }

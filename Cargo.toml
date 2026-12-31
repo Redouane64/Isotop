@@ -69,6 +69,7 @@ music_ogg = { path = "crates/music_ogg" }
 settings = { path = "crates/settings" }
 shape_tools = { path = "crates/shape_tools" }
 sound_wav = { path = "crates/sound_wav" }
+texts = { path = "crates/texts" }
 texture_png = { path = "crates/texture_png" }
 ui = { path = "crates/ui" }
 ui_egui = { path = "crates/ui_egui" }

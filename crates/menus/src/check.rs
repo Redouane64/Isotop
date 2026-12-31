@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use project::Error;
 use requests::Request;
 
-use crate::file::{Kind, Menu, Step};
+use crate::file::{Kind, Menu, Question, Step};
 
 /// Something that a menu names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +60,41 @@ impl Menu {
             }));
         }
         needs
+    }
+
+    /// Everything in it that people read, with the lines of its parts.
+    pub fn texts(&self) -> Vec<(usize, &str)> {
+        let mut texts = Vec::new();
+        for part in self.parts() {
+            let line = self.line(part);
+            let mut add = |text| texts.push((line, String::as_str(text)));
+            let question = match &part.get_ref().kind {
+                Kind::Text(text) | Kind::Setting { text, .. } => {
+                    add(text);
+                    &None
+                }
+                Kind::Button { text, question, .. } => {
+                    add(text);
+                    question
+                }
+                Kind::Key { text, waiting, .. } => {
+                    text.iter().for_each(&mut add);
+                    add(waiting);
+                    &None
+                }
+                Kind::Saves {
+                    question, empty, ..
+                } => {
+                    empty.iter().for_each(&mut add);
+                    question
+                }
+                Kind::Picture { .. } | Kind::Space(_) | Kind::Progress(_) => &None,
+            };
+            if let Some(Question { asks, yes, no }) = question {
+                [asks, yes, no].into_iter().for_each(&mut add);
+            }
+        }
+        texts
     }
 }
 

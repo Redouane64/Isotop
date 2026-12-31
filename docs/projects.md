@@ -18,7 +18,7 @@ A project is the folder that holds a game. Everything in it is text or a common 
       weapons/          weapons, described in weapons.md
       menus/            screens with buttons and the like
       controls/         actions and their usual keys, described in controls.md
-      texts/            translations
+      texts/            translations, described in translations.md
       packages/         the work of others that the game uses, described in packages.md
       .gitignore        leaves out logs and Blender's backups
       .gitattributes    lets Git convert line ends between systems
@@ -33,7 +33,7 @@ The [command line](commands.md) offers these:
 |---|---|---|
 | `list-projects` | | Lists the folders of your projects, also of those with mistakes |
 | `create-project` | `folder` and `author`; `name` and `license` if wanted | Creates a project with a map to walk around in |
-| `check-project` | `folder` | Checks the settings, the folders and that the start map exists, and warns about mistakes in [menus](menus.md) and [keys](controls.md) and [about names](#upper-and-lower-case) |
+| `check-project` | `folder` | Checks the settings, the folders and that the start map exists, and warns about mistakes in [menus](menus.md) and [keys](controls.md), missing [translations](translations.md) and [about names](#upper-and-lower-case) |
 
 Creating needs a folder name that nothing has yet, so it never changes existing files. If it can't finish, it removes what it made. The name of the game is the name of the folder unless given. The license is "All rights reserved" unless given, because only the author can decide what others may do. Choose one such as `MIT` or `CC-BY-4.0` if others may reuse the project.
 
@@ -79,6 +79,7 @@ To give it to others, [export it](export.md). Without `--project`, both play the
 | `engine` | The oldest version of Isotope that can use the project, as three numbers. Only a [package](packages.md) must have it. `create-project` writes the version that made the project. |
 | `packages` | A table with the [packages](packages.md) that the project needs and their exact versions, such as `wood = "2.0.1"`. [`install-package`](packages.md#use-one) writes it. May be left out. |
 | `cameras` | The cameras that players can choose from with V, or [another key](controls.md): `first_person`, `follow` behind the player, and `shoulder`, which is closer and to the right. The game starts with the first one, so `["follow"]` is third person only. A module can add others. It is first person only unless given. |
+| `language` | The language that the game is written in, such as `"en"`, for a game with [translations](translations.md). May be left out. |
 | `start_menu` | The menu to show before any game runs, without the folder and the ending. Without it, the start map opens at once. |
 | `play` | [What holds while a map is open](#choices-for-all-maps-or-one). May be left out. |
 | `maps` | The same for single maps. May be left out. |

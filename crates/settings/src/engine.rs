@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use project::PlayerSettings;
+use texts::{ORIGINAL, ORIGINAL_NAME};
 
 use crate::Value;
 use crate::known::{Home, Kind, Known};
@@ -27,6 +28,8 @@ pub mod name {
 
 /// The renderer that stands for the first one that works.
 pub const AUTOMATIC: &str = "automatic";
+/// What people read for it.
+pub const AUTOMATIC_NAME: &str = "Automatic";
 
 /// [`PlayerSettings`] has the same limits, and a test compares them.
 pub fn settings() -> Vec<Known> {
@@ -88,8 +91,8 @@ pub fn settings() -> Vec<Known> {
         ),
         player(
             LANGUAGE,
-            Kind::Text,
-            Value::Text(usual.language.to_string()),
+            Kind::Choice(vec![(ORIGINAL.into(), ORIGINAL_NAME.into())]),
+            Value::Text(ORIGINAL.into()),
             "language",
         ),
         Known::new(
@@ -101,7 +104,7 @@ pub fn settings() -> Vec<Known> {
         ),
         Known::new(
             RENDERER,
-            Kind::Choice(vec![(AUTOMATIC.into(), "Automatic".into())]),
+            Kind::Choice(vec![(AUTOMATIC.into(), AUTOMATIC_NAME.into())]),
             Value::Text(AUTOMATIC.into()),
             Machine,
             &["renderer"],

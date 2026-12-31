@@ -32,6 +32,7 @@ With `--json`, the program prints the address and secret as one line of JSON ins
 
 - Every command is a tool with the same name, inputs and results. `--mcp` can't be one, so an agent can't turn it on or open another project this way.
 - It can build and change maps: `show-guide`, `list-entity-types`, `list-materials` and `list-assets` say what a map can have, `read-map` and `edit-map` [change it](commands.md#change-a-map), and `undo-map` takes that back, also if you call it yourself.
+- It can translate a game: [`list-texts`](translations.md#find-what-is-missing) says what is missing.
 - Screenshots come back as images, each after the name of its file and in the order of the result. They are also saved in the project.
 - It can see [what you see](#show-an-agent-what-you-mean) in the window of the editor.
 - Errors name the file, the line and the fix, as on the command line.

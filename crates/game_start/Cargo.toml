@@ -32,6 +32,7 @@ requests.workspace = true
 saves.workspace = true
 script_api.workspace = true
 settings.workspace = true
+texts.workspace = true
 tracing.workspace = true
 view_scripts.workspace = true
 world.workspace = true

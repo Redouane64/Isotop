@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use crate::saver::Saver;
+use crate::says::*;
 use crate::{Games, Options, OwnServer, prepare};
 use game_client::Client;
 use game_client::session::SessionError;
@@ -14,7 +15,9 @@ use requests::Request;
 use saves::Listed;
 use std::collections::BTreeMap;
 use std::error::Error;
+use std::fmt;
 use std::time::{Duration, SystemTime};
+use texts::Text;
 use world::Ask;
 
 /// The game as a program runs it: a client, and whatever the game asks for with keys,
@@ -126,16 +129,16 @@ impl Shell {
         match list.transpose() {
             Ok(list) => list.unwrap_or_default(),
             Err(why) => {
-                self.tell(format!("The saved games can't be listed: {why}."));
+                self.tell(failed(CANT_LIST, why));
                 Vec::new()
             }
         }
     }
 
-    fn tell(&mut self, text: String) {
+    fn tell(&mut self, text: Text) {
         tracing::warn!("{text}");
-        self.client.tell(text.clone());
-        self.told = Some(text);
+        self.told = Some(text.to_string());
+        self.client.tell(text);
     }
 
     /// Gives the menus the saved games that there are now, once one of them is open.
@@ -152,7 +155,7 @@ impl Shell {
                     pictures.extend(info.picture.map(|picture| (name.clone(), picture)));
                     (ago(info.saved), info.map.to_string())
                 }
-                Err(why) => (why.to_string(), String::new()),
+                Err(why) => (why.to_string().into(), String::new()),
             };
             menus::Save {
                 label: name.to_string(),
@@ -173,12 +176,12 @@ impl Shell {
         match request {
             Request::Play(map) => {
                 if let Err(why) = self.play(map.as_ref()) {
-                    self.tell(format!("The game can't start: {why}."));
+                    self.tell(failed(CANT_START, why));
                 }
             }
             Request::Join(server) => match self.games.join(&mut self.client, &server) {
                 Ok(()) => self.playing = Playing::Joined,
-                Err(why) => self.tell(format!("Joining the server failed: {why}.")),
+                Err(why) => self.tell(failed(CANT_JOIN, why)),
             },
             Request::Leave if self.leave() => {}
             // Without a menu, there is nothing to go back to.
@@ -192,7 +195,7 @@ impl Shell {
                     saver.delete(name);
                     self.has_new_saves = true;
                 }
-                None => self.tell(format!("Nothing can be deleted: {NO_PLACE}.")),
+                None => self.tell(failed(CANT_DELETE, NO_PLACE).with("name", &*name)),
             },
             for_client => tracing::debug!(?for_client, "the client has to do this"),
         }
@@ -230,7 +233,7 @@ impl Shell {
                 Ask::Save(name) => {
                     match ShortName::new(&name) {
                         Some(name) => self.save(name),
-                        None => self.tell(format!("The game can't be saved as {name:?}.")),
+                        None => self.tell(failed(CANT_SAVE_AS, WRONG_NAME).with("name", name)),
                     }
                     false
                 }
@@ -238,14 +241,14 @@ impl Shell {
                     None => self.load(None),
                     Some(Ok(name)) => self.load(Some(name)),
                     Some(Err(name)) => {
-                        self.tell(format!("There is no saved game {name:?}."));
+                        self.tell(failed(CANT_LOAD_NAME, saves::Error::Missing).with("name", name));
                         false
                     }
                 },
                 Ask::ChangeMap { map, place } => {
                     let changed = self.change_map(&map, place.as_deref());
                     if let Err(why) = &changed {
-                        self.tell(format!("The game can't go on in {map:?}: {why}."));
+                        self.tell(failed(CANT_CHANGE_MAP, why).with("map", &map));
                     }
                     changed.is_ok()
                 }
@@ -272,14 +275,14 @@ impl Shell {
 
     fn save(&mut self, name: ShortName) {
         if let Err(why) = self.start_saving(name) {
-            self.tell(format!("The game can't be saved: {why}."));
+            self.tell(failed(CANT_SAVE, why));
         }
     }
 
     /// The file is written beside the game. What goes wrong there is told later.
     fn start_saving(&mut self, name: ShortName) -> Result<(), Box<dyn Error>> {
         let game = match &self.playing {
-            Playing::Nothing => return Err("no game is running".into()),
+            Playing::Nothing => return Err(NOT_PLAYING.into()),
             Playing::Joined => return Err(NOT_ALONE.into()),
             Playing::Alone(game) => game,
         };
@@ -311,11 +314,12 @@ impl Shell {
     /// Returns whether another game runs now. Otherwise the present one goes on.
     fn load(&mut self, name: Option<ShortName>) -> bool {
         self.finish_saving();
-        let what = name.as_ref().map(|name| format!(" {:?}", &**name));
-        let loaded = self.start_saved(name);
+        let loaded = self.start_saved(name.clone());
         if let Err(why) = &loaded {
-            let what = what.unwrap_or_default();
-            self.tell(format!("The saved game{what} can't be loaded: {why}."));
+            self.tell(match name {
+                Some(name) => failed(CANT_LOAD_NAME, why).with("name", &*name),
+                None => failed(CANT_LOAD, why),
+            });
         }
         loaded.is_ok()
     }
@@ -369,20 +373,21 @@ impl Shell {
     }
 }
 
-const NOT_ALONE: &str = "this only works for someone who plays alone";
-const NO_PLACE: &str = "there is no place for saved games";
+/// `text` has the changing part `why`.
+pub fn failed(text: &'static str, why: impl fmt::Display) -> Text {
+    Text::new(text).with_text("why", why.to_string())
+}
 
 /// How long ago that was, as a person says it.
-fn ago(time: SystemTime) -> String {
+fn ago(time: SystemTime) -> Text {
     let minutes = time.elapsed().unwrap_or_default().as_secs() / 60;
-    let (count, unit) = match minutes {
-        0 => return "just now".into(),
-        1..60 => (minutes, "minute"),
-        60..1440 => (minutes / 60, "hour"),
-        _ => (minutes / 1440, "day"),
+    let (count, one, more) = match minutes {
+        0 => return JUST_NOW.into(),
+        1..60 => (minutes, MINUTE_AGO, MINUTES_AGO),
+        60..1440 => (minutes / 60, HOUR_AGO, HOURS_AGO),
+        _ => (minutes / 1440, DAY_AGO, DAYS_AGO),
     };
-    let end = if count == 1 { "" } else { "s" };
-    format!("{count} {unit}{end} ago")
+    Text::new(if count == 1 { one } else { more }).with("count", count)
 }
 
 fn to_image(picture: &saves::Picture) -> Image {
@@ -440,7 +445,7 @@ impl App for Shell {
             Ok(Flow::Continue) => {}
             Ok(Flow::Exit) => return Ok(Flow::Exit),
             Err(error) if error.is::<SessionError>() && self.leave() => {
-                self.tell(format!("The game has ended: {error}."));
+                self.tell(failed(HAS_ENDED, error));
             }
             Err(error) => return Err(error),
         }

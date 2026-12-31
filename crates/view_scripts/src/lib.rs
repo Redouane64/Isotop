@@ -18,7 +18,9 @@ use script_api::{Error, Functions, Languages, Limits, MAX_SOURCE_BYTES, Problem,
 use settings::Value;
 use std::collections::BTreeMap;
 use std::mem;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+use texts::Translation;
 use world::{ScreenPlace, ScreenText};
 
 /// The function of a script that the engine calls.
@@ -77,6 +79,8 @@ pub struct Known {
     pub actions: BTreeMap<String, Action>,
     /// What the player chose, or else the game or the engine, by the names of the settings.
     pub settings: BTreeMap<String, Value>,
+    /// What this player reads instead of the texts of the game.
+    pub translation: Arc<Translation>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]

@@ -14,5 +14,6 @@ assets.workspace = true
 project.workspace = true
 serde.workspace = true
 serde_spanned.workspace = true
+texts.workspace = true
 toml_edit.workspace = true
 tracing.workspace = true

@@ -27,9 +27,12 @@ use project::{MachineSettings, NewFile, Workspace};
 use render_api::{Frame, Image, Renderer, Renderers, Target};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use settings::{Value, name};
 use std::collections::HashSet;
 use std::mem;
+use std::sync::Arc;
 use std::time::Duration;
+use texts::Translation;
 use ui::{Font, Ui};
 use view_scripts::{Pressed, ViewScripts};
 use weapons::Gun;
@@ -82,6 +85,10 @@ pub struct Screenshot {
     /// is coarse and much faster.
     #[serde(default)]
     quality: Quality,
+    /// Shows texts in this language of the project, such as de, or as they are
+    /// written unless given.
+    #[serde(default)]
+    language: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -181,6 +188,15 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
 
     let mut loaded = load(context, input.folder, input.map)?;
     check_actions(&input.moves, &loaded.controls)?;
+    if let Some(language) = input.language {
+        let set = loaded
+            .settings
+            .set(name::LANGUAGE, Value::Text(language.clone()));
+        if set.is_err() {
+            let languages: Vec<_> = loaded.texts.languages().map(|(code, _)| code).collect();
+            return Err(wrong("language", &languages.join(" or "), &language));
+        }
+    }
     let cameras: Cameras = loaded.registry.take().unwrap_or_default();
     for (field, _, shot) in &shots {
         let field = field.replace("output", "camera");
@@ -280,7 +296,9 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
                             was_pressed,
                         }
                     });
-                    if let Some(known) = views::known(session, actions, &loaded.settings) {
+                    let settings = &loaded.settings;
+                    if let Some(known) = views::known(session, actions, settings, &now.translation)
+                    {
                         now.view_scripts.run(known, time);
                         is_new = false;
                     }
@@ -337,6 +355,7 @@ struct Now {
     flights: Shown,
     effects: Effects,
     texts: Vec<(ScreenPlace, ScreenText)>,
+    translation: Arc<Translation>,
     view_scripts: ViewScripts,
     /// The weapon of the player, if it needs ammunition.
     gun: Option<Gun>,
@@ -364,6 +383,7 @@ impl Now {
             flights: Shown::default(),
             effects: Effects::default(),
             texts: Vec::new(),
+            translation: loaded.texts.translation(&loaded.settings.language()),
             view_scripts: ViewScripts::default(),
             gun: None,
             use_key: loaded.controls.key_that(Does::Use),
@@ -452,18 +472,20 @@ fn take(
         Some(_) => camera(position, yaw, pitch),
         None => {
             now.effects.draw_flash(ui, screen, now.clock);
+            let translation = &now.translation;
             if let (Some(key), Some(is_held)) = (now.use_key, now.usable) {
-                views::use_hint(ui, screen, key.name(), is_held);
+                views::use_hint(ui, screen, &translation.translate(key.name()), is_held);
             }
             let taken = now
                 .gun
                 .map_or(0.0, |gun| views::ammunition(ui, screen, &gun));
-            views::texts(ui, screen, &now.texts, taken);
-            views::shapes(ui, screen, now.view_scripts.shapes());
+            views::texts(ui, screen, &now.texts, translation, taken);
+            views::shapes(ui, screen, now.view_scripts.shapes(), translation);
             if shot.camera.is_some() {
                 crosshair(ui, screen);
             }
-            now.effects.draw_messages(ui, screen, now.clock);
+            now.effects
+                .draw_messages(ui, screen, now.clock, translation);
             now.effects.camera(now.eye, &placement, now.clock)
         }
     };

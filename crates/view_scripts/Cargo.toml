@@ -17,6 +17,7 @@ project.workspace = true
 requests.workspace = true
 script_api.workspace = true
 settings.workspace = true
+texts.workspace = true
 tracing.workspace = true
 world.workspace = true
 

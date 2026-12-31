@@ -77,7 +77,7 @@ impl Context for Game {
         })
     }
 
-    fn translate<'a>(&self, text: &'a str) -> Cow<'a, str> {
+    fn translate<'a>(&'a self, text: &'a str) -> Cow<'a, str> {
         text.into()
     }
 }

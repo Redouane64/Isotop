@@ -10,6 +10,7 @@ use script_api::{Function, Functions, Kind, Line, Parameter, Value};
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 use std::time::Duration;
+use texts::{fill, placeholders};
 use world::{ScreenPlace, ScreenText, Sound, is_name};
 
 /// New sounds in one step, for all scripts together.
@@ -383,7 +384,7 @@ fn choices(list: &mut List) {
             input(
                 "key",
                 Kind::Text,
-                "Such as `G` or `mouse right`. Nothing if it has none",
+                "Such as `G` or `mouse right`, translated. Nothing if it has none",
             )
             .optional(),
         ],
@@ -394,8 +395,59 @@ fn choices(list: &mut List) {
             let actions = &host.known()?.actions;
             let action = actions.get(&**name);
             let action = action.ok_or_else(|| unknown("action", name, actions.keys()))?;
-            let key = action.key.map(|key| Value::Text(key.name().into()));
+            let translation = &host.known()?.translation;
+            let name = action.key.map(|key| translation.translate(key.name()));
+            let key = name.map(|name| Value::Text(name.into()));
             Ok(vec![key.unwrap_or(Value::Nothing)])
+        },
+    );
+    list.add(
+        "translate",
+        "Returns a text in the language of this player, or as it is if the game has no \
+         translation of it. `draw_text` does this by itself for texts without changing parts.",
+        vec![
+            input("text", Kind::Text, "Such as `{count} of {all} coins`"),
+            input(
+                "values",
+                Kind::List(&Kind::Any),
+                "Numbers and texts for its changing parts, in the order that `text` has them in",
+            )
+            .optional(),
+        ],
+        vec![input("text", Kind::Text, "What to show")],
+        |host, inputs, _| {
+            let [Value::Text(text), values] = inputs else {
+                return unexpected();
+            };
+            let values = match values {
+                Value::List(values) => values.as_slice(),
+                _ => &[],
+            };
+            let mut names: Vec<&str> = Vec::new();
+            for name in placeholders(text) {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            if names.len() != values.len() {
+                return Err(format!(
+                    "`text` has {} changing parts, but there are {} values",
+                    names.len(),
+                    values.len()
+                ));
+            }
+            let values = values.iter().map(|value| match value {
+                Value::Number(number) => Ok(number.to_string()),
+                Value::Text(text) => Ok(text.clone()),
+                _ => Err("`values` can only have numbers and texts".to_string()),
+            });
+            let values: Vec<String> = values.collect::<Result<_, _>>()?;
+            let shown = host.known()?.translation.translate(text);
+            let shown = fill(&shown, |name| {
+                let place = names.iter().position(|other| *other == name)?;
+                Some(values[place].clone())
+            });
+            Ok(vec![Value::Text(shown)])
         },
     );
     list.add(

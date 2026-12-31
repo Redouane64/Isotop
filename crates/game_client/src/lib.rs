@@ -67,6 +67,7 @@ use std::net::SocketAddr;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
+use texts::{Text, Texts};
 use ui::{Font, Ui};
 use view::View;
 use view_scripts::ViewScripts;
@@ -83,6 +84,10 @@ const MAX_PITCH: f32 = 89.0 * PI / 180.0;
 const DEBUG_KEY: Key = Key::Function(3);
 /// Nobody asks for more between two frames.
 const MAX_REQUESTS: usize = 64;
+const NO_ACTION: &str = "The game has no such action.";
+const FIXED_KEYS: &str = "The keys of \"{action}\" can't be changed.";
+/// All that the client itself says, for whoever translates a game.
+pub const OWN_TEXTS: [&str; 3] = [views::LOADING, NO_ACTION, FIXED_KEYS];
 const RUN: i8 = 127;
 const WALK: i8 = 50;
 
@@ -101,6 +106,8 @@ pub type LoadControls = Box<dyn Fn(Option<&str>) -> PlayerControls>;
 /// Loads the menus of the game, by name. This happens again whenever the first one opens,
 /// so that a change of their files shows.
 pub type LoadMenus = Box<dyn Fn() -> BTreeMap<String, Menu>>;
+/// Loads the translations of the game, as often as the menus.
+pub type LoadTexts = Box<dyn Fn() -> Texts>;
 /// Says what the game chose for a map, by the name a server gives, or for all maps.
 pub type LoadPlay = Box<dyn Fn(Option<&str>) -> Play>;
 
@@ -120,6 +127,7 @@ pub struct Config {
     pub load_view_scripts: LoadViewScripts,
     pub load_controls: LoadControls,
     pub load_menus: LoadMenus,
+    pub load_texts: LoadTexts,
     /// See [`Client::open_start_menu`].
     pub start_menu: Option<ShortName>,
     pub load_play: LoadPlay,
@@ -219,7 +227,7 @@ impl Client {
         let mut ui = Ui::new();
         ui.set_font(font.get().clone());
         let mut sounds = Sounds::new(config.audio, config.music, &config.assets)?;
-        let chosen = Choices::new(config.settings, &mut sounds);
+        let chosen = Choices::new(config.settings, config.load_texts, &mut sounds);
         Ok(Self {
             title: config.title,
             physics: config.physics,
@@ -310,8 +318,8 @@ impl Client {
     }
 
     /// Shows a text above everything else, for some seconds or until the person presses
-    /// something. The game can translate it.
-    pub fn tell(&mut self, text: impl Into<String>) {
+    /// something. The player reads the translation that the game has, if any.
+    pub fn tell(&mut self, text: impl Into<Text>) {
         self.screens.tell(text.into());
     }
 
@@ -487,6 +495,7 @@ impl Client {
         };
         if is_open {
             self.keys.release_all();
+            self.chosen.read_texts();
         }
         let looking = !is_open && !self.is_away;
         match self.scene() {
@@ -703,6 +712,7 @@ impl Client {
             loading: 0.0,
             settings: &self.chosen.settings,
             controls: &self.keys.controls,
+            translation: &self.chosen.translation,
         };
         let renderer = renderer.as_mut();
         let ui = &mut self.ui;
@@ -729,7 +739,7 @@ impl Client {
             return;
         };
         if let Err(refused) = self.change_key(&action, key) {
-            self.tell(refused.to_string());
+            self.tell(self::refused(&refused));
         }
     }
 
@@ -807,22 +817,33 @@ impl Client {
                 {
                     // At once, before the server knows of the key.
                     let is_held = self.keys.is_on(Does::Use);
-                    views::use_hint(&mut self.ui, screen, key.name(), is_held);
+                    let key = self.chosen.translation.translate(key.name());
+                    views::use_hint(&mut self.ui, screen, &key, is_held);
                 }
                 let gun = views::loaded_gun(&game.session);
                 let taken = gun.map_or(0.0, |gun| views::ammunition(&mut self.ui, screen, &gun));
-                views::texts(&mut self.ui, screen, game.session.texts(), taken);
+                let translation = &self.chosen.translation;
+                views::texts(
+                    &mut self.ui,
+                    screen,
+                    game.session.texts(),
+                    translation,
+                    taken,
+                );
                 if game.view_scripts.is_due(now) {
                     let (actions, settings) = (self.keys.take_known(), &self.chosen.settings);
-                    if let Some(known) = views::known(&game.session, actions, settings) {
+                    if let Some(known) = views::known(&game.session, actions, settings, translation)
+                    {
                         game.view_scripts.run(known, now);
                     }
                     let room = MAX_REQUESTS.saturating_sub(self.asked.len());
                     let asked = game.view_scripts.take_requests();
                     self.asked.extend(asked.into_iter().take(room));
                 }
-                views::shapes(&mut self.ui, screen, game.view_scripts.shapes());
-                game.effects.draw_messages(&mut self.ui, screen, now);
+                let shapes = game.view_scripts.shapes();
+                views::shapes(&mut self.ui, screen, shapes, translation);
+                game.effects
+                    .draw_messages(&mut self.ui, screen, now, translation);
                 // The player hears with their own ears, whatever the camera does.
                 if let Some(physics) = game.session.physics() {
                     self.sounds.listen(eye, self.yaw, physics, now);
@@ -878,7 +899,8 @@ impl Client {
                 if let Some(loading) = &game.loading
                     && !self.screens.menus().is_open()
                 {
-                    views::loading(&mut self.ui, screen, loading.progress());
+                    let translation = &self.chosen.translation;
+                    views::loading(&mut self.ui, screen, loading.progress(), translation);
                 }
                 (scene::camera(Vec3::ZERO, 0.0, 0.0), Vec::new())
             }
@@ -894,6 +916,7 @@ impl Client {
             },
             settings: &self.chosen.settings,
             controls: &self.keys.controls,
+            translation: &self.chosen.translation,
         };
         let did = self.screens.draw(
             &mut self.ui,
@@ -918,6 +941,14 @@ impl Client {
         })?;
         renderer.present()?;
         Ok(did)
+    }
+}
+
+/// Why an action can't get a key, for the player.
+fn refused(refused: &Refused) -> Text {
+    match refused {
+        Refused::NoAction => NO_ACTION.into(),
+        Refused::Fixed(action) => Text::new(FIXED_KEYS).with("action", &**action),
     }
 }
 

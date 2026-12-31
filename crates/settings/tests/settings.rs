@@ -144,6 +144,7 @@ fn a_mistake_names_its_line_and_what_belongs_there() {
         ("\n[text-size]\nto = 3", 3, "0.75 to 2"),
         ("[use-hint]\nusual = 1", 2, "true or false"),
         ("[renderer]\nusual = 'soft'", 2, "computer"),
+        ("[language]\nchoices = { a = 'A' }", 2, "folder texts"),
         ("a = 1", 1, "a table"),
     ] {
         let error = GameSettings::read(file.as_bytes()).err();
@@ -340,4 +341,23 @@ fn everybody_sees_each_change_once() {
     settings.update(seconds(15.0));
     assert_eq!(settings.changed(&mut one), ["text-size"]);
     assert_eq!(settings.changed(&mut two).len(), settings.list().count());
+}
+
+#[test]
+fn the_choices_of_the_language_come_from_the_game() {
+    let temp = Temp::new("language");
+    temp.write("player.toml", "language = 'de'");
+    let mut settings = Settings::open(Some(&temp.user()), None).unwrap();
+    // This game has no German, but another one may.
+    let original = Setting::Choice {
+        value: "original".into(),
+        choices: vec![("original".into(), "Original".into())],
+    };
+    assert_eq!(settings.get("language"), Some(original.clone()));
+    settings.offer_languages(&texts::Texts::default());
+    assert_eq!(settings.get("language"), Some(original));
+    assert!(settings.set("language", text("de")).is_err());
+    settings.set("volume", Value::Number(0.5)).unwrap();
+    settings.save();
+    assert!(temp.read("player.toml").starts_with("language = 'de'"));
 }

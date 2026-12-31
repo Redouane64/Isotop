@@ -91,7 +91,7 @@ Tells which key does something now, to write it on the screen.
 
 | Result | Value | Description |
 | --- | --- | --- |
-| `key` | text, optional | Such as `G` or `mouse right`. Nothing if it has none |
+| `key` | text, optional | Such as `G` or `mouse right`, translated. Nothing if it has none |
 
 ```luau
 function draw()
@@ -300,6 +300,31 @@ Tells how long the game has been running on this computer.
 function draw()
 	if time() % 1 < 0.5 then
 		draw_text("top", "Hurry")
+	end
+end
+```
+
+## translate
+
+`translate(text, values?) -> text`
+
+Returns a text in the language of this player, or as it is if the game has no translation of it. `draw_text` does this by itself for texts without changing parts.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `text` | text | Such as `{count} of {all} coins` |
+| `values` | list, optional | Numbers and texts for its changing parts, in the order that `text` has them in |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `text` | text | What to show |
+
+```luau
+-- The parts can have another order in the language of the player.
+function draw()
+	local magazine, spare = own_ammunition()
+	if magazine then
+		draw_text("bottom", translate("{left} shots, {spare} spare", { magazine, spare }))
 	end
 end
 ```

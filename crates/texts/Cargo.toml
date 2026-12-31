@@ -1,0 +1,17 @@
+[package]
+name = "texts"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.isotope]
+layer = "core"
+
+[dependencies]
+assets.workspace = true
+project.workspace = true
+serde.workspace = true
+serde_spanned.workspace = true
+tracing.workspace = true

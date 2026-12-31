@@ -24,6 +24,8 @@ const MAX_MESSAGE: usize = 500;
 /// shares nothing about the person or their computer.
 pub trait SettingsFile: DeserializeOwned {
     const FILE: &str;
+    /// Larger files are refused.
+    const MAX_BYTES: usize = MAX_BYTES;
     /// The settings that must be there, and what belongs in them.
     const REQUIRED: &[(&str, &str)] = &[];
 }
@@ -50,6 +52,8 @@ pub struct ProjectSettings {
     #[serde(default)]
     pub modules: Vec<Spanned<Line>>,
     pub(crate) cameras: Option<Spanned<Vec<Spanned<Line>>>>,
+    /// The one that its texts are written in, such as `en`. The game may have others.
+    pub language: Option<ShortName>,
     /// The menu to show before any game runs. Without it, the first map opens.
     pub start_menu: Option<ShortName>,
     #[serde(default)]
@@ -250,7 +254,8 @@ pub struct PlayerSettings {
     /// From the top of the picture to the bottom, in degrees.
     #[serde(deserialize_with = "field_of_view")]
     pub field_of_view: f64,
-    /// A name that the translations of a game have. Empty if the game should choose.
+    /// The name of a file with translations, or empty for the language of the system. Not
+    /// every game has it.
     pub language: ShortText,
     /// Shows the use key below the crosshair when it reaches something.
     pub use_hint: bool,
@@ -411,8 +416,9 @@ pub fn parse<S: SettingsFile>(bytes: &[u8]) -> Result<S, Error> {
     let fail = |at: Option<usize>, message: &str| {
         Error::new(S::FILE, at.map(|at| line_at(bytes, at)), message)
     };
-    if bytes.len() > MAX_BYTES {
-        return Err(fail(None, &format!("is larger than {MAX_BYTES} bytes")));
+    if bytes.len() > S::MAX_BYTES {
+        let max = S::MAX_BYTES;
+        return Err(fail(None, &format!("is larger than {max} bytes")));
     }
     let text = std::str::from_utf8(bytes)
         .map_err(|error| fail(Some(error.valid_up_to()), "this is not UTF-8 text"))?;

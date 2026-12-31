@@ -533,9 +533,11 @@ impl<'a> Painter<'a> {
         let style = at_start(&look.text);
         let first = area.cut_top(self.line_height("", &style, 1.0));
         let label = untrusted(&save.label, MAX_LABEL);
+        let context = self.context;
+        let time = (save.time).translated(&|text| context.translate(text).into());
         let details = format!(
             "{} · {}",
-            untrusted(&save.time, MAX_LABEL),
+            untrusted(&time, MAX_LABEL),
             untrusted(&save.map, MAX_LABEL)
         );
         self.ui.clip(first, |ui| ui.text(first, &label, &style));

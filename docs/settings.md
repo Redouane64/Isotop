@@ -21,7 +21,7 @@ They apply at once, while the game runs, except for `renderer`.
 | `use-hint` | Shows [the letter below the crosshair](maps.md#the-use-key) | on or off | on | `use_hint` |
 | `text-size` | How much larger texts and everything else on the screen are than [the system asks for](interface.md#sizes) | 0.75 to 2 | 1 | `text_size` |
 | `field-of-view` | How much of the world is in the picture, in degrees from top to bottom. 69 is 101 from side to side on a screen of 16:9. | 50 to 90 | 69 | `field_of_view` |
-| `language` | A text for the [translations](menus.md#translations) to come. Nothing uses it yet. | up to 100 characters | empty | `language` |
+| `language` | Which [translation](translations.md) of the game its texts have. What a player chooses holds in every game with this language. | the languages of the game | [that of the system](translations.md#which-language-a-player-reads) if the game has it | `language` |
 | `full-screen` | Fills the screen. The keys for it, such as F11, change this setting too, so the game opens the way it was left. | on or off | off | `full_screen` |
 | `renderer` | What draws the picture. **It changes with the next start of the game**, so a menu should say that. | `automatic`, or the name of one in the program | `automatic` | `renderer` |
 
@@ -48,7 +48,7 @@ If the renderer that someone chose doesn't work, the game starts with the first 
     to = 2
     step = 0.1
 
-The name has up to 32 small letters, digits, `-` and `_`.
+The name has up to 32 small letters, digits, `-` and `_`. Labels can have [translations](translations.md).
 
 | Setting | Value | Without it |
 |---|---|---|
@@ -71,11 +71,7 @@ A table with the name of one of the engine's settings changes it for this game. 
     to = 10
     step = 0.5
 
-    [language]
-    usual = "en"
-    choices = { en = "English", de = "Deutsch" }
-
-`from` and `to` can only allow less than the engine does. What the player chose stays stored as it is: if it is outside, this game takes the nearest number that it allows. `usual` holds only for players who have chosen nothing. `renderer` can only have a label, because it depends on the computer.
+`from` and `to` can only allow less than the engine does. What the player chose stays stored as it is: if it is outside, this game takes the nearest number that it allows. `usual` holds only for players who have chosen nothing. `renderer` and `language` can only have a label, because they depend on the computer and on [the translations](translations.md).
 
 ## Where choices are stored
 

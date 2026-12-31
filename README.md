@@ -69,6 +69,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `script_api` | Interface for scripting languages: `script_luau` runs [Luau](docs/scripts.md), `script_checks` tests a language, `script_toy` is one for tests |
 | `project` | The [folder and settings](docs/projects.md) of a game |
 | `settings` | What [players choose](docs/settings.md), by name, and where it is stored |
+| `texts` | The [translations](docs/translations.md) of a game |
 | `saves` | The [files of saved games](docs/saves.md) |
 | `packages` | Puts a project into [one file](docs/packages.md) to share, and such files into other projects |
 | `programs` | Puts the content of a game into [ready-made programs](docs/export.md) for Windows, Linux and macOS |

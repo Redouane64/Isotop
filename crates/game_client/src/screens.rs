@@ -16,6 +16,7 @@ use project::ShortName;
 use render_api::{Image, RenderError, Renderer, TextureData, TextureId, Wrap};
 use requests::Request;
 use settings::Settings;
+use texts::{Text, Translation};
 use ui::{Rect, Ui};
 
 use crate::loading::MAX_TEXTURE_BYTES;
@@ -51,7 +52,7 @@ struct Shown {
 }
 
 struct Message {
-    text: String,
+    text: Text,
     /// `None` until it was on the screen.
     end: Option<Duration>,
 }
@@ -62,6 +63,7 @@ pub struct Known<'a> {
     pub loading: f32,
     pub settings: &'a Settings,
     pub controls: &'a PlayerControls,
+    pub translation: &'a Translation,
 }
 
 impl Screens {
@@ -144,7 +146,7 @@ impl Screens {
         None
     }
 
-    pub fn tell(&mut self, text: String) {
+    pub fn tell(&mut self, text: Text) {
         self.message = Some(Message { text, end: None });
     }
 
@@ -185,7 +187,8 @@ impl Screens {
         let did = self.menus.draw(ui, screen, &view);
         if let Some(Message { text, end }) = &mut self.message {
             // It can name something that a stranger wrote.
-            let text = ui::untrusted(&view.translate(text), MAX_MESSAGE);
+            let text = text.translated(&|text| view.translate(text).into());
+            let text = ui::untrusted(&text, MAX_MESSAGE);
             views::message(ui, screen, &text);
             let end = *end.get_or_insert(now + MESSAGE_TIME);
             if now >= end {
@@ -297,7 +300,8 @@ impl Context for View<'_> {
     fn action(&self, name: &str) -> Option<Action> {
         let name = ShortName::new(name)?;
         let action = self.known.controls.now().get(&name)?;
-        let keys: Vec<_> = action.keys.iter().map(|key| key.name()).collect();
+        let keys = action.keys.iter().map(|key| self.translate(key.name()));
+        let keys: Vec<_> = keys.collect();
         Some(Action {
             label: action.label.clone(),
             key: keys.join(", "),
@@ -328,8 +332,7 @@ impl Context for View<'_> {
         })
     }
 
-    /// The translations of the game are still to come.
-    fn translate<'a>(&self, text: &'a str) -> Cow<'a, str> {
-        text.into()
+    fn translate<'a>(&'a self, text: &'a str) -> Cow<'a, str> {
+        self.known.translation.translate(text)
     }
 }

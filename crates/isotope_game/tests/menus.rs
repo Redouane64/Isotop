@@ -296,8 +296,12 @@ const MODULES: &[&dyn Module] = &[
 
 impl Person {
     fn new(temp: &Temp) -> Self {
+        Self::with(temp.options())
+    }
+
+    fn with(options: Options) -> Self {
         let mut registry = modules::assemble(MODULES).unwrap();
-        let (client, games) = prepare(&mut registry, temp.options(), |_| {}).unwrap();
+        let (client, games) = prepare(&mut registry, options, |_| {}).unwrap();
         let mut person = Self {
             client,
             games,
@@ -794,4 +798,120 @@ fn a_script_of_events_can_use_menus() {
     platform.run(window, &mut client).unwrap();
     let player = client.session().unwrap().player().unwrap();
     assert!(player.position.z > 0.1, "the menu made it jump");
+}
+
+/// Everything that the menu below shows, in English and in German.
+const TEXTS: [[&str; 2]; 8] = [
+    ["Sound", "Klang"],
+    ["Hop", "Hüpfen"],
+    ["Blood", "Blut"],
+    ["much", "viel"],
+    ["{count} minutes ago", "vor {count} Minuten"],
+    ["\"{name}\" is gone: {why}", "{why}: \"{name}\""],
+    ["Space", "Leertaste"],
+    ["mouse left", "linke Maustaste"],
+];
+
+/// The same game, written in one of the two languages.
+fn game_written_in(language: usize, name: &str) -> Temp {
+    let temp = Temp::new(name);
+    let settings = temp.0.join("game/isotope.toml");
+    let text = fs::read_to_string(&settings).unwrap();
+    let text = format!("start_menu = 'main'\n{text}\n[play]\ncontrols = 'usual'\n");
+    fs::write(settings, text).unwrap();
+    let [sound, hop, blood, much, ..] = TEXTS.map(|text| text[language]);
+    let menu = format!(
+        "[[panels]]
+gap = 0
+width = 460
+parts = [
+ {{ kind = 'text', text = '{sound}' }},
+ {{ kind = 'key', action = 'jump' }},
+ {{ kind = 'setting', text = '{blood}', setting = 'blood' }},
+ {{ kind = 'saves', does = 'load' }},
+]"
+    );
+    temp.write("menus/main.toml", &menu);
+    let controls =
+        format!("[jump]\nlabel = '{hop}'\nkeys = ['Space', 'mouse left']\ndoes = 'jump'");
+    temp.write("controls/usual.toml", &controls);
+    let setting = format!("[blood]\nusual = 'much'\nchoices = {{ much = '{much}' }}");
+    temp.write("settings.toml", &setting);
+    temp
+}
+
+fn write_german(temp: &Temp, texts: &[[&str; 2]]) {
+    let texts = texts.iter();
+    let texts: Vec<_> = texts.map(|[a, b]| format!("'{a}' = '{b}'")).collect();
+    let file = format!("name = 'Deutsch'\n[texts]\n{}", texts.join("\n"));
+    temp.write("texts/de.toml", &file);
+}
+
+/// Shows the start menu with a saved game, and a message above. `texts` are in the
+/// language of the game.
+fn start_in(temp: &Temp, system: &str, texts: [&'static str; 8]) -> Person {
+    let mut person = Person::with(Options {
+        language: Some(system.into()),
+        ..temp.options()
+    });
+    assert!(person.client.open_start_menu());
+    let [_, _, _, much, ago, gone, ..] = texts;
+    person.client.set_saves(vec![menus::Save {
+        name: ShortName::new("quick").unwrap(),
+        // Not a text of the game, but what somebody wrote.
+        label: "Sound".into(),
+        time: texts::Text::new(ago).with("count", 5),
+        map: "Start".into(),
+        picture: None,
+    }]);
+    let gone = texts::Text::new(gone).with("name", "Sound");
+    person.client.tell(gone.with_text("why", much));
+    person.frames(2);
+    person
+}
+
+/// A game that is translated to German looks like one that is written in it.
+#[test]
+fn everything_changes_with_the_language_while_a_menu_is_open() {
+    let [english, german] = [0, 1].map(|language| {
+        let temp = game_written_in(language, &format!("written-{language}"));
+        if language == 1 {
+            // Only the names of keys come from the engine.
+            write_german(&temp, &TEXTS[6..]);
+        }
+        start_in(&temp, "de", TEXTS.map(|text| text[language]))
+            .picture()
+            .rgba
+    });
+    assert!(english != german);
+
+    let temp = game_written_in(0, "both");
+    write_german(&temp, &TEXTS);
+    let start = |system| start_in(&temp, system, TEXTS.map(|text| text[0]));
+    let mut person = start("de-at");
+    assert!(person.picture().rgba == german, "as the system wants it");
+    for (language, picture) in [("original", &english), ("de", &german)] {
+        let value = settings::Value::Text(language.into());
+        let settings = person.client.settings_mut();
+        settings.set("language", value).unwrap();
+        person.frames(2);
+        assert!(person.picture().rgba == *picture, "{language}");
+    }
+    person.client.settings_mut().save();
+    let mut person = start("en");
+    assert!(person.picture().rgba == german, "as the player wants it");
+}
+
+#[test]
+fn a_changed_translation_shows_when_a_menu_opens() {
+    let temp = game_written_in(0, "changed");
+    write_german(&temp, &TEXTS);
+    let mut person = start_in(&temp, "de", TEXTS.map(|text| text[0]));
+    let before = person.picture().rgba;
+    write_german(&temp, &[["Sound", "Ton"]]);
+    person.client.leave();
+    person.frame();
+    person.client.open_start_menu();
+    person.frames(2);
+    assert!(person.picture().rgba != before);
 }

@@ -4,12 +4,15 @@
 //! Writes saved games beside the running one, because a slow disk would stop the
 //! picture.
 
+use crate::says::*;
+use crate::shell::failed;
 use project::ShortName;
 use render_api::Image;
 use saves::{Folder, Info, Picture};
 use std::io;
 use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
 use std::thread::{Builder, JoinHandle};
+use texts::Text;
 
 /// More have to wait, because each needs memory.
 const MAX_WAITING: usize = 4;
@@ -29,7 +32,7 @@ pub struct Saver {
     folder: Folder,
     jobs: Option<SyncSender<Job>>,
     /// What went wrong with each job, if anything.
-    done: Receiver<Option<String>>,
+    done: Receiver<Option<Text>>,
     running: usize,
     thread: Option<JoinHandle<()>>,
 }
@@ -71,7 +74,7 @@ impl Saver {
     }
 
     /// What went wrong since the last call.
-    pub fn problems(&mut self) -> Vec<String> {
+    pub fn problems(&mut self) -> Vec<Text> {
         let mut problems = Vec::new();
         for problem in self.done.try_iter() {
             self.running -= 1;
@@ -81,7 +84,7 @@ impl Saver {
     }
 
     /// Waits until everything is done. Also returns what went wrong.
-    pub fn finish(&mut self) -> Vec<String> {
+    pub fn finish(&mut self) -> Vec<Text> {
         let mut problems = Vec::new();
         while self.running > 0 {
             match self.done.recv() {
@@ -91,7 +94,7 @@ impl Saver {
                 }
                 Err(_) => {
                     self.running = 0;
-                    problems.push("Saving has crashed. The log says more.".into());
+                    problems.push(SAVING_CRASHED.into());
                 }
             }
         }
@@ -116,7 +119,7 @@ impl Drop for Saver {
     }
 }
 
-fn work(folder: &Folder, jobs: &Receiver<Job>, tell: &Sender<Option<String>>) {
+fn work(folder: &Folder, jobs: &Receiver<Job>, tell: &Sender<Option<Text>>) {
     for job in jobs {
         let done = match job {
             Job::Write {
@@ -127,10 +130,11 @@ fn work(folder: &Folder, jobs: &Receiver<Job>, tell: &Sender<Option<String>>) {
             } => {
                 info.picture = seen.as_ref().and_then(smaller);
                 let done = folder.write(&name, &info, &state);
-                done.map_err(|why| format!("The game can't be saved as {:?}: {why}.", &*name))
+                done.map_err(|why| failed(CANT_SAVE_AS, why).with("name", &*name))
             }
-            Job::Delete(name) => (folder.delete(&name))
-                .map_err(|why| format!("The saved game {:?} can't be deleted: {why}.", &*name)),
+            Job::Delete(name) => {
+                (folder.delete(&name)).map_err(|why| failed(CANT_DELETE, why).with("name", &*name))
+            }
         };
         if tell.send(done.err()).is_err() {
             return;

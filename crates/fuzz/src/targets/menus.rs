@@ -160,7 +160,7 @@ fn save(name: &str) -> Save {
     Save {
         name: ShortName::new(name).unwrap(),
         label: "\u{202e}a\nb".into(),
-        time: String::new(),
+        time: "a".into(),
         map: "a".into(),
         picture: Some(PICTURE),
     }
@@ -221,7 +221,7 @@ impl Context for Game {
         Some(PICTURE)
     }
 
-    fn translate<'a>(&self, text: &'a str) -> Cow<'a, str> {
+    fn translate<'a>(&'a self, text: &'a str) -> Cow<'a, str> {
         text.into()
     }
 }
