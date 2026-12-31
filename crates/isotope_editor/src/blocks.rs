@@ -189,7 +189,6 @@ fn list_materials(context: &Context, input: Of) -> Result<MaterialList, Error> {
         }
     }
     let assets = maps.assets(registry.take().unwrap_or_default());
-    let assets = assets.map_err(Error::failed)?;
     let materials = names.into_iter().map(|(name, file)| {
         let found = content::material(&assets, &name);
         let material = found.get();

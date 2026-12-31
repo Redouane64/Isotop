@@ -119,7 +119,7 @@ pub fn load(
         map,
         checksum,
         physics,
-        assets: assets.map_err(Error::failed)?,
+        assets,
         entity_types,
         weapons,
         mistakes,

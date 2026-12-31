@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::settings::MAX_BYTES;
-use crate::{Error, Project, SettingsFile, Workspace, parse, read_inside, reason};
+use crate::{Error, SettingsFile, Workspace, parse, read_inside, reason};
 
 pub const PRIVATE: &str = ".isotope";
 
@@ -29,9 +29,9 @@ pub struct Writer {
 }
 
 impl Writer {
-    pub fn new(project: &Project) -> Result<Self, String> {
+    pub fn new(project: &Path) -> Result<Self, String> {
         let alone = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
-        let folder = make_folder(&project.folder, PRIVATE)?;
+        let folder = make_folder(project, PRIVATE)?;
         let path = folder.join("lock");
         // A project from a stranger could have a link here.
         if fs::symlink_metadata(&path).is_ok_and(|found| !found.is_file()) {
@@ -79,9 +79,9 @@ impl Writer {
 impl Workspace {
     /// `None` if there is nothing that can be used.
     pub(crate) fn kept<S: SettingsFile>(&self, folder: &str) -> Option<S> {
-        let project = self.open(folder).ok()?;
+        let (_, place) = self.open_place(folder).ok()?;
         let file = format!("{PRIVATE}/{}", S::FILE);
-        parse(&read_inside(&project.folder, &file, MAX_BYTES).ok()?).ok()
+        parse(&read_inside(&place, &file, MAX_BYTES).ok()?).ok()
     }
 
     pub(crate) fn keep<S: SettingsFile>(
@@ -89,9 +89,9 @@ impl Workspace {
         folder: &str,
         text: &str,
     ) -> Result<(), commands::Error> {
-        let project = self.open(folder)?;
+        let (_, project) = self.open_place(folder)?;
         let written = Writer::new(&project).and_then(|writer| {
-            let place = project.folder.join(PRIVATE).join(S::FILE);
+            let place = project.join(PRIVATE).join(S::FILE);
             writer.write(&place, text.as_bytes())
         });
         written.map_err(|message| Error::new(S::FILE, None, message).inside(folder))?;

@@ -105,7 +105,7 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
     let map_name = options.map.unwrap_or_else(|| maps.start().into());
     let (map, map_checksum) = maps.load(map_format, physics, &map_name)?;
     let (entity_types, _) = maps.entity_types(&mut registry);
-    let assets = maps.assets(registry.take()?)?;
+    let assets = maps.assets(registry.take()?);
     let transport = network
         .open(options.listen)
         .map_err(|e| format!("cannot listen on {}: {e}", options.listen))?;

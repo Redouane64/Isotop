@@ -713,7 +713,7 @@ fn a_map_that_is_replaced_leaves_nothing_in_the_renderer() {
             .unwrap()
             .take()
             .unwrap();
-        let assets = maps.assets(importers).unwrap();
+        let assets = maps.assets(importers);
         let map = map_text::parse(&maps.read(map).unwrap()).unwrap();
         let settings = map_build::Settings::new(map_build::Quality::Preview);
         let contents = Contents::load(&map, &assets, settings, |_| true).unwrap();

@@ -2,12 +2,12 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use crate::importer::Importers;
-use crate::source::{Source, Stamp};
+use crate::source::{Source, Sources};
 use crate::{Asset, Cache, Error, Mistake, Name, cache, engine_file};
 
 /// Everything needed to load an asset, on any thread.
 pub struct Loader {
-    pub sources: Vec<Box<dyn Source>>,
+    pub sources: Sources,
     pub importers: Importers,
     pub cache: Option<Cache>,
     /// Largest width and height of a picture.
@@ -15,19 +15,6 @@ pub struct Loader {
 }
 
 impl Loader {
-    /// From the first source that has it, even if it is broken there: using
-    /// the next one would hide the mistake.
-    pub fn read(&self, name: &Name, max: usize) -> Result<Vec<u8>, Error> {
-        let files = self.sources.iter().map(|source| source.read(name, max));
-        let mut found = files.skip_while(|file| *file == Err(Error::Missing));
-        found.next().unwrap_or(Err(Error::Missing))
-    }
-
-    /// Of every source, because a file can appear in an earlier one.
-    pub fn stamps(&self, name: &Name) -> Vec<Option<Stamp>> {
-        self.sources.iter().map(|s| s.stamp(name)).collect()
-    }
-
     /// Returns the asset and its engine file.
     pub fn load<T: Asset>(&self, name: &Name) -> Result<(T, Vec<u8>), Error> {
         let (mut asset, mut file): (T, _) = self.convert(name)?;
@@ -40,7 +27,7 @@ impl Loader {
     /// As its importer made it, whatever the limits are, because the cache does
     /// not depend on them.
     fn convert<T: Asset>(&self, name: &Name) -> Result<(T, Vec<u8>), Error> {
-        let file = self.read(name, T::MAX_FILE_BYTES)?;
+        let file = self.sources.read(name, T::MAX_FILE_BYTES)?;
         if engine_file::is_engine_file(&file) {
             return Ok((engine_file::read(&file)?, file));
         }

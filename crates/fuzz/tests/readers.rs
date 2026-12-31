@@ -82,7 +82,11 @@ const NOT_READERS: &[(&str, &str)] = &[
         "assets::loader::Loader::cached",
         "leaves what it finds to assets::engine_file::read",
     ),
-    ("assets::loader::Loader::read", "copies files as they are"),
+    (
+        "assets::loader::Loader::convert",
+        "leaves the file to an importer or to assets::engine_file::read",
+    ),
+    ("assets::source::Sources::read", "copies files as they are"),
     ("assets::source::read_file", "copies files as they are"),
     (
         "content::maps::parse",
@@ -199,6 +203,10 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "project::read",
         "leaves the file to project::settings::parse or map_text",
+    ),
+    (
+        "project::open_from",
+        "leaves the settings to project::settings::parse",
     ),
     ("project::Project::read_map", "leaves the map to map_text"),
     (

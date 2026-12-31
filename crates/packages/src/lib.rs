@@ -16,7 +16,7 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
 
-use assets::{Name, Source, Stamp};
+use assets::{Entry, Name, Source, Stamp, list_names};
 use project::{Error, FolderName, Line, ProjectSettings, SettingsFile, Version};
 use rawzip::{CompressionMethod, RECOMMENDED_BUFFER_SIZE, ZipArchive, ZipArchiveEntryWayfinder};
 
@@ -133,6 +133,10 @@ impl<R: ReaderAt + Send + Sync> Source for Package<R> {
 
     fn stamp(&self, _: &Name) -> Option<Stamp> {
         None
+    }
+
+    fn list(&self, folder: &Name, max: usize) -> Result<Vec<Entry>, assets::Error> {
+        list_names(self.files().map(|(name, _)| name.as_str()), folder, max)
     }
 }
 
