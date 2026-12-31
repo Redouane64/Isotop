@@ -46,6 +46,9 @@ mod map_module {
         /// Shape of the roof.
         #[serde(default)]
         roof: Option<Roof>,
+        /// Size of the cellar.
+        #[serde(default)]
+        cellar: Option<Size>,
     }
 
     fn one() -> u8 {
@@ -240,7 +243,7 @@ fn valid_input_changes_the_state_and_uses_defaults() {
     let (commands, mut context) = setup();
     let input = json!({
         "name": "attic", "size": { "width": 4, "depth": 4 }, "walls": { "north": "wood" },
-        "light": { "kind": "lamp", "power": 2 }, "doors": [1, 2.5]
+        "light": { "kind": "lamp", "power": 2 }, "doors": [1, 2.5], "cellar": null
     });
     let call = Call {
         command: "add-room",
@@ -274,6 +277,14 @@ fn wrong_input_names_the_field_and_the_expected_value() {
         problems(json!({ "size": { "width": 1, "depth": 1, "height": 1 } })),
         [problem(
             "size.height",
+            "only the fields width, depth",
+            "an unknown field"
+        )]
+    );
+    assert_eq!(
+        problems(json!({ "cellar": { "width": 1, "depth": 1, "deep": 1 } })),
+        [problem(
+            "cellar.deep",
             "only the fields width, depth",
             "an unknown field"
         )]

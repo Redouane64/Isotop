@@ -94,7 +94,10 @@ fn prepare(schema: &mut Value, path: &str, variant: bool) -> Result<(), String> 
             "{path}: a flattened enum is not supported; make it a normal field"
         ));
     }
-    if schema.get("type").is_some_and(|t| t == "object") {
+    // An optional struct has the types "object" and "null".
+    let is_object =
+        |t: &Value| t == "object" || t.as_array().is_some_and(|t| t.contains(&json!("object")));
+    if schema.get("type").is_some_and(is_object) {
         schema.entry("additionalProperties").or_insert(json!(false));
     }
     let range = match schema.get("format").and_then(Value::as_str) {
