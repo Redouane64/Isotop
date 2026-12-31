@@ -98,6 +98,7 @@ toml_edit = { version = "0.25", features = ["serde"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3.20", features = ["env-filter", "json"] }
 unicode-bidi = "0.3"
+unicode-normalization = "0.1"
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 zeno = "0.3"
 

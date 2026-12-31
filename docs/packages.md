@@ -62,7 +62,7 @@ A package can come from a stranger. Opening one checks its list and its descript
 
 - More than 10,000 files, a file above 64 MiB, or a package above 512 MiB
 - Names that lead outside the package or that some system can't have, by the [rules for assets](assets.md#names)
-- Two files whose names are the same, or differ only by upper and lower case, and a file with the name of a folder
+- Two files whose names are the same, or differ only by upper and lower case or by how an accent is stored, and a file with the name of a folder
 - Files of any other kind or in any other folder
 - Anything that is not in the format above
 
