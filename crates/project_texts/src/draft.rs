@@ -3,7 +3,15 @@
 
 use editor_api::FileText;
 
-/// A file as people see it in the panel, with what they wrote and did not save yet.
+/// A mistake or a warning.
+#[derive(Debug, PartialEq)]
+pub struct Note {
+    pub text: String,
+    /// Of this file, where it is.
+    pub line: Option<usize>,
+}
+
+/// A file as people see it in its tab, with what they wrote and did not save yet.
 #[derive(Default)]
 pub struct Draft {
     /// The version that `saved` is from.
@@ -11,14 +19,14 @@ pub struct Draft {
     saved: String,
     pub text: String,
     /// Why the last command for it changed nothing.
-    pub mistake: Option<String>,
+    pub mistake: Option<Note>,
     /// What doesn't work yet in the version that was saved last.
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Note>,
 }
 
 impl Draft {
     /// Of a file that was written a moment ago.
-    pub fn saved(&mut self, text: String, revision: String, warnings: Vec<String>) {
+    pub fn saved(&mut self, text: String, revision: String, warnings: Vec<Note>) {
         (self.saved, self.revision) = (text, revision);
         (self.mistake, self.warnings) = (None, warnings);
     }
@@ -26,6 +34,10 @@ impl Draft {
     pub fn is_changed(&self) -> bool {
         // The file always gets an end of the line at its end.
         !self.text.lines().eq(self.saved.lines())
+    }
+
+    pub fn has_notes(&self) -> bool {
+        self.mistake.is_some() || !self.warnings.is_empty()
     }
 
     pub fn revision(&self) -> &str {

@@ -5,7 +5,7 @@ use editor_api::egui::text::{LayoutJob, TextFormat};
 use editor_api::egui::{Color32, FontId, TextStyle, Ui};
 use highlight_api::{Highlighters, Part, Span};
 
-/// Finds the colors of the text in the panel, once for each change.
+/// Finds the colors of the text in a tab, once for each change.
 pub struct Colors {
     highlighters: Highlighters,
     file: String,

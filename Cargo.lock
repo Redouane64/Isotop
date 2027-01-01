@@ -3242,6 +3242,7 @@ dependencies = [
  "commands",
  "editor_api",
  "highlight_api",
+ "map_api",
  "modules",
  "project",
  "serde_json",
