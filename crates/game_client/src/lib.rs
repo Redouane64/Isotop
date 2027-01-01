@@ -49,6 +49,7 @@ mod turning;
 pub mod versions;
 pub mod view;
 pub mod views;
+mod watching;
 mod water;
 pub mod wireframe;
 
@@ -99,6 +100,7 @@ use versions::LastVersions;
 use view::View;
 use view_scripts::ViewScripts;
 use views::{DebugView, Shows};
+use watching::Watching;
 use wireframe::Wireframe;
 use world::PlayerName;
 
@@ -106,6 +108,7 @@ pub use keys::{OwnActions, pressed_key};
 pub use performance::SaveReport;
 pub use sounds::{open_music, own_sounds};
 pub use views::{Notice, crosshair};
+pub use watching::{Replayed, Seen};
 
 /// Straight up would leave "forward" undefined.
 const MAX_PITCH: f32 = 89.0 * PI / 180.0;
@@ -212,6 +215,8 @@ struct Present {
     effects: Effects,
     hands: Hands,
     showing: InGame,
+    /// If this is a recorded game.
+    watching: Option<Watching>,
 }
 
 pub struct Client {
@@ -285,11 +290,13 @@ struct Clock {
 }
 
 impl Clock {
-    fn follow(&mut self, now: Duration, stands_still: bool) -> Duration {
+    /// With a `pace` of 1, it goes as fast as the one of the platform.
+    fn follow(&mut self, now: Duration, pace: f32) -> Duration {
         let passed = now.saturating_sub(std::mem::replace(&mut self.last, now));
-        if !stands_still {
-            self.time += passed;
-        }
+        self.time += match pace {
+            1.0 => passed,
+            _ => passed.mul_f32(pace),
+        };
         self.time
     }
 }
@@ -400,6 +407,7 @@ impl Client {
             effects: Effects::default(),
             hands: Hands::default(),
             showing: InGame::default(),
+            watching: None,
         });
         let menu = (self.load_play)(None).loading_menu;
         self.screens.show_only(menu.as_ref(), true);
@@ -737,6 +745,8 @@ impl Client {
             self.ask(request);
         }
         match does.filter(|_| self.scene().is_some()) {
+            Some(Does::NextCamera) if self.next_watched() => {}
+            _ if self.watching().is_some() => {}
             Some(Does::Use) => self.sounds.use_key()?,
             Some(Does::NextCamera) => self.camera.next(),
             _ => {}
@@ -791,6 +801,11 @@ impl Client {
     /// and how others would see them. `None` until there is something to see.
     fn see(&mut self, now: Duration) -> Option<(Vec3, Placement, Figure)> {
         self.scene()?;
+        if let Some(placement) = self.watch_now(now) {
+            let session = &self.game.as_ref()?.session;
+            let figure = session.own_figure(now, self.yaw, self.pitch)?;
+            return Some((placement.position, placement, figure));
+        }
         let session = &self.game.as_ref()?.session;
         let figure = session.own_figure(now, self.yaw, self.pitch)?;
         let player = Player {
@@ -800,7 +815,9 @@ impl Client {
             pitch: self.pitch,
         };
         let placement = match session.controlled_camera(now) {
-            Some(position) => self.camera.stand_at(position, [self.yaw, self.pitch], now),
+            Some(position) => self
+                .camera
+                .stand_at(position, [self.yaw, self.pitch], now, true),
             None => self.camera.place(&player, session.physics()?, now),
         };
         Some((player.eye, placement, figure))
@@ -835,6 +852,9 @@ impl Client {
     }
 
     fn command(&self) -> Command {
+        if self.watching().is_some() {
+            return Command::default();
+        }
         // Nobody should walk before they can see.
         let on = |does| self.scene().is_some() && self.keys.is_on(does);
         let speed = if on(Does::Walk) { WALK } else { RUN };
@@ -1071,7 +1091,15 @@ impl Client {
         let real_time = now;
         let waits = |game: &Present| game.companion.is_some() && game.loading.is_some();
         let stands_still = is_paused || self.game.as_ref().is_some_and(waits);
-        let now = self.clock.follow(now, stands_still);
+        let time = self.clock.time;
+        let game = self.game.as_mut();
+        let pace = match game.and_then(|game| game.watching.as_mut()) {
+            _ if stands_still => 0.0,
+            Some(watching) => watching.pace(time),
+            None => 1.0,
+        };
+        let now = self.clock.follow(now, pace);
+        self.fly(real_time);
         let mut board = self.begin_shapes(now);
         let did = board.collect(|| self.play_frame(window, [now, real_time], is_paused));
         if let Some(game) = &mut self.game {
@@ -1090,8 +1118,8 @@ impl Client {
         if let Some(game) = &mut self.game {
             // Nobody should do anything before they can see.
             let held = match game.scene {
-                Some(_) => self.keys.own_names(),
-                None => Vec::new(),
+                Some(_) if game.watching.is_none() => self.keys.own_names(),
+                _ => Vec::new(),
             };
             game.session.hold(&held);
         }
@@ -1107,9 +1135,12 @@ impl Client {
             let beside = vec2(self.yaw - command.yaw, self.pitch - command.pitch);
             game.session.look_beside(beside);
             game.session.update(now, command)?;
-            self.yaw = (self.yaw + game.session.take_turn(now)).rem_euclid(TAU);
+            let turn = game.session.take_turn(now);
             let pitch = game.session.take_pitch(self.pitch);
-            self.pitch = pitch.clamp(-MAX_PITCH, MAX_PITCH);
+            if game.watching.is_none() {
+                self.yaw = (self.yaw + turn).rem_euclid(TAU);
+                self.pitch = pitch.clamp(-MAX_PITCH, MAX_PITCH);
+            }
             if game.session.last_command() != last || game.session.is_waiting(now) {
                 self.keys.end_taps();
             }
@@ -1143,7 +1174,7 @@ impl Client {
             (Some(scene), Some((eye, placement, own_figure))) => {
                 game.effects.follow(&mut game.session, now);
                 game.effects.draw_flash(&mut self.ui, screen, now);
-                let is_free = !self.screens.menus().is_open();
+                let is_free = !self.screens.menus().is_open() && game.watching.is_none();
                 if is_free && game.play.crosshair != Some(false) {
                     views::crosshair(&mut self.ui, screen);
                 }
@@ -1160,7 +1191,7 @@ impl Client {
                 }
                 let translation = &self.chosen.translation;
                 views::texts(&mut self.ui, screen, game.session.texts(), translation);
-                if game.view_scripts.is_due(now) {
+                if game.watching.is_none() && game.view_scripts.is_due(now) {
                     let (actions, settings) = (self.keys.take_known(), &self.chosen.settings);
                     if let Some(known) = views::known(&game.session, actions, settings, translation)
                     {
@@ -1217,6 +1248,9 @@ impl Client {
                 game.hands.follow(item, self.yaw, self.pitch, now);
                 let held = scene.held_draws(&game.hands, &own_figure, eye, &placement, &camera);
                 figures.extend(placement.shows_player.then_some(own_figure));
+                if game.watching.is_some() {
+                    watching::hide_watched(&mut figures, eye);
+                }
                 scene.set_time(now);
                 let lamps = game.session.lamps();
                 scene.set_light(renderer.as_mut(), &lamps, &movers)?;
@@ -1299,6 +1333,9 @@ impl Client {
                 real_time,
             )?,
         };
+        if let Some(watching) = game.watching.as_ref().filter(|_| progress == 1.0) {
+            watching.draw(&mut self.ui, screen, real_time);
+        }
         self.debug_view.count_frame(real_time);
         self.debug_view.draw(
             &mut self.ui,
@@ -1446,6 +1483,7 @@ impl App for Client {
                 return Ok(Flow::Exit);
             }
             _ if self.game.is_none() => {}
+            _ if self.in_replay(&event) => {}
             Event::Key {
                 key: Key::Escape,
                 pressed: true,

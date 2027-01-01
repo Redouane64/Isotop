@@ -161,6 +161,7 @@ impl Shell {
         let names_game = options.is_trial
             || options.map.is_some()
             || options.connect.is_some()
+            || options.replay.is_some()
             || options.local_server.is_some();
         let (mut client, games) = prepare(registry, options, {
             let on_renderer = on_renderer.clone();
@@ -355,6 +356,7 @@ impl Shell {
         let options = Options {
             connect: None,
             map: None,
+            replay: None,
             messages: self.messages.clone(),
             ..(visits.home)()?
         };

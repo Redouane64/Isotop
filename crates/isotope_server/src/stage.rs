@@ -6,7 +6,7 @@
 use crate::MODULES;
 use assets::Assets;
 use content::{LiveScripts, Loaded, Maps, ScriptWatch};
-use game_server::{Config, Server, SetupError};
+use game_server::{About, Config, Server, SetupError};
 use item_scripts::ItemScripts;
 use map_api::Map;
 use map_visibility::Visibility;
@@ -14,6 +14,7 @@ use net_api::Transport;
 use script_api::Languages;
 use std::collections::BTreeMap;
 use std::error::Error;
+use std::path::PathBuf;
 use std::time::Instant;
 use world::{EntityTypes, Value};
 
@@ -29,6 +30,16 @@ pub struct Stage {
     pub players: usize,
     /// Whether scripts that change are taken over.
     pub is_live: bool,
+    /// Where each map that is played gets a file with all that happened.
+    pub recording: Option<Recording>,
+}
+
+/// What to record.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Recording {
+    pub folder: PathBuf,
+    /// Whether the names of players and what they write belong to it.
+    pub has_texts: bool,
 }
 
 /// The part of a map that takes longest to prepare. It can be done while a game goes on.
@@ -52,6 +63,8 @@ struct Look {
     visibility: Option<Visibility>,
     item_scripts: ItemScripts,
     actions: Vec<String>,
+    /// See [`Maps::rules_checksum`]. Only for a recording.
+    rules: u64,
 }
 
 impl Stage {
@@ -86,6 +99,10 @@ impl Stage {
         let types = registry.take().unwrap_or_default();
         let languages = registry.take().unwrap_or_default();
         let (entity_types, scripts) = self.maps.with_live_scripts(types, languages, watch);
+        let rules = match self.recording {
+            Some(_) => self.maps.rules_checksum(&actions),
+            None => 0,
+        };
         Ok(Scene {
             name,
             loaded,
@@ -95,6 +112,7 @@ impl Stage {
                 visibility,
                 item_scripts,
                 actions,
+                rules,
             },
         })
     }
@@ -104,10 +122,12 @@ impl Stage {
         &self,
         scene: Scene,
         transport: Box<dyn Transport>,
-    ) -> Result<(Server, Option<LiveScripts>), SetupError> {
+    ) -> Result<(Server, Option<LiveScripts>), Box<dyn Error>> {
         let config = self.config(scene.name, &scene.loaded, scene.entity_types);
         let mut server = Server::new(transport, self.physics, config)?;
+        let rules = scene.look.rules;
         self.dress(&mut server, scene.look);
+        self.record(&mut server, rules)?;
         Ok((server, scene.scripts))
     }
 
@@ -121,8 +141,21 @@ impl Stage {
     ) -> Result<Option<LiveScripts>, SetupError> {
         let config = self.config(scene.name, &scene.loaded, scene.entity_types);
         server.change_map_keeping(self.physics, config, kept)?;
+        let rules = scene.look.rules;
         self.dress(server, scene.look);
+        if let Err(error) = self.record(server, rules) {
+            tracing::warn!(%error, "this map goes on without a recording");
+        }
         Ok(scene.scripts)
+    }
+
+    fn record(&self, server: &mut Server, content: u64) -> Result<(), Box<dyn Error>> {
+        let Some(Recording { folder, has_texts }) = &self.recording else {
+            return Ok(());
+        };
+        let has_talk = *has_texts;
+        server.record_in(folder, About { content, has_talk })?;
+        Ok(())
     }
 
     fn config<'a>(

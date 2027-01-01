@@ -1267,20 +1267,20 @@ impl Session {
         let Some(world) = &self.world else {
             return Vec::new();
         };
-        let time = world.view_time(now);
-        let movers = world.movers.view(world.left(now));
-        let tracks = world.others.iter();
-        tracks
-            .filter_map(|(id, track)| {
-                let acts = world.acts.get(id);
-                let acting = acts.map_or_else(Vec::new, |acts| acts.acts.at(&world.set, time));
-                Some(Figure {
-                    acting,
-                    item: world.item(*id),
-                    ..between(track, time, &movers)?
-                })
-            })
-            .collect()
+        world.figures(now, world.others.iter()).collect()
+    }
+
+    /// The numbers of the other players, the lowest first.
+    pub(crate) fn others(&self) -> impl Iterator<Item = u8> {
+        let worlds = self.world.iter();
+        worlds.flat_map(|world| world.others.keys().copied())
+    }
+
+    /// One of [`figures`](Self::figures).
+    pub(crate) fn figure(&self, other: u8, now: Duration) -> Option<Figure> {
+        let world = self.world.as_ref()?;
+        let track = world.others.get_key_value(&other);
+        world.figures(now, track.into_iter()).next()
     }
 
     /// The sounds of what happened in the animations of players since the last call,
@@ -1581,6 +1581,24 @@ impl World {
                 .map(|sent| sent.given)
                 .collect(),
         }
+    }
+
+    fn figures<'a>(
+        &self,
+        now: Duration,
+        tracks: impl Iterator<Item = (&'a u8, &'a Track)>,
+    ) -> impl Iterator<Item = Figure> {
+        let time = self.view_time(now);
+        let movers = self.movers.view(self.left(now));
+        tracks.filter_map(move |(id, track)| {
+            let acts = self.acts.get(id);
+            let acting = acts.map_or_else(Vec::new, |acts| acts.acts.at(&self.set, time));
+            Some(Figure {
+                acting,
+                item: self.item(*id),
+                ..between(track, time, &movers)?
+            })
+        })
     }
 
     /// The other players, as last heard.

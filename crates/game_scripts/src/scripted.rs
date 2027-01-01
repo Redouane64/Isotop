@@ -80,6 +80,8 @@ pub struct Scripted {
 struct Running {
     /// `None` while it rests.
     script: Option<Script>,
+    /// Since the script was loaded.
+    is_seeded: bool,
     /// How often it reached a limit lately.
     stops: u32,
     /// The step in which its last rest ends.
@@ -115,6 +117,7 @@ impl Scripted {
             type_name: entity_type.name().into(),
             running: Mutex::new(Running {
                 script: Some(script),
+                is_seeded: false,
                 stops: 0,
                 rests_until: 0,
                 unfinished: Vec::new(),
@@ -183,6 +186,14 @@ impl Scripted {
             return Ok(());
         };
         let start = Instant::now();
+        if !std::mem::replace(&mut running.is_seeded, true) {
+            // Not the same numbers as another script.
+            let name = self.type_name.bytes();
+            let seed = name.fold(world.random_state(), |seed, byte| {
+                (seed ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+            });
+            script.seed_random(seed ^ seed >> 32);
+        }
         let mut host = Host::running(
             world,
             &mut state.log,
@@ -240,7 +251,10 @@ impl Scripted {
         }
         let start = Instant::now();
         match self.shared.load(&self.file, self.shared.call_time) {
-            Ok((script, _)) => running.script = Some(script),
+            Ok((script, _)) => {
+                running.script = Some(script);
+                running.is_seeded = false;
+            }
             Err(error) => self.rest(running, &error, step),
         }
         turns.spend(start.elapsed());

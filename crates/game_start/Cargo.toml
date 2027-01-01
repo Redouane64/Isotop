@@ -30,6 +30,7 @@ packages.workspace = true
 physics_api.workspace = true
 platform_api.workspace = true
 project.workspace = true
+recordings.workspace = true
 render_api.workspace = true
 requests.workspace = true
 saves.workspace = true

@@ -21,6 +21,7 @@ mod packages;
 mod packets;
 mod programs;
 mod questions;
+mod recordings;
 mod restricted_scripts;
 mod saves;
 mod scripts;
@@ -43,6 +44,7 @@ pub static TARGETS: &[Target] = &[
     saves::WORLD,
     saves::SERVER,
     saves::FILE,
+    recordings::RECORDING,
     assets::PNG,
     assets::JPEG,
     assets::TEXTURE,

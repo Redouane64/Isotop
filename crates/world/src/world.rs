@@ -550,6 +550,12 @@ impl World {
         self.random = seed;
     }
 
+    /// Changes with every random number. Two worlds that are in the same state here get the
+    /// same ones from now on.
+    pub fn random_state(&self) -> u64 {
+        self.random
+    }
+
     /// A random number from 0 up to, but not including, 1. Good enough for a
     /// game, but not for secrets.
     pub fn random(&mut self) -> f64 {

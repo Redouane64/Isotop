@@ -132,13 +132,19 @@ pub const SERVER: Target = Target {
 };
 
 /// Someone joins, and the world runs for a moment.
-fn play(server: &mut Server, client: &mut Connected) {
+pub(super) fn play(server: &mut Server, client: &mut Connected) {
+    join(server, client, 0);
+    assert_eq!(server.player_count(), 1);
+}
+
+/// The same from this tick on.
+pub(super) fn join(server: &mut Server, client: &mut Connected, start: u32) {
     let (client, address) = client;
     let hello = ToServer::Hello { nonce: 1 };
     client.send(*address, &hello.encode()).unwrap();
     let mut buffer = [0; MAX_PACKET];
-    for tick in 0..8 {
-        server.update(Duration::from_secs(tick) / 60);
+    for tick in start..start + 8 {
+        server.update(Duration::from_secs(tick.into()) / 60);
         while let Some((size, _)) = client.receive(&mut buffer).unwrap() {
             // Nobody has to be able to read the snapshots of a world of nonsense.
             if let Ok(ToClient::Challenge { nonce, token }) = ToClient::decode(&buffer[..size]) {
@@ -152,13 +158,12 @@ fn play(server: &mut Server, client: &mut Connected) {
             }
         }
     }
-    assert_eq!(server.player_count(), 1);
 }
 
 /// Someone who can join a server, and its address.
-type Connected = (Endpoint, SocketAddr);
+pub(super) type Connected = (Endpoint, SocketAddr);
 
-fn new_server() -> (Server, Connected) {
+pub(super) fn new_server() -> (Server, Connected) {
     let config = Config {
         map: &map_text::parse(MAP).unwrap(),
         map_name: "saved".into(),

@@ -48,6 +48,7 @@ platform_api.workspace = true
 platform_winit.workspace = true
 programs.workspace = true
 project.workspace = true
+recordings.workspace = true
 script_api.workspace = true
 script_process.workspace = true
 render_gl = { workspace = true, optional = true }

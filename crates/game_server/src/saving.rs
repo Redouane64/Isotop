@@ -12,6 +12,7 @@ use glam::Vec3;
 use item_scripts::{MAX_VALUES, Turn};
 use map_api::MAX_SWITCHED;
 use physics_api::{Bounds, PlayerState};
+use recordings::Event;
 use std::collections::BTreeMap;
 use std::f32::consts::FRAC_PI_2;
 use std::fmt;
@@ -335,6 +336,7 @@ impl Server {
         for (lamp, saved) in self.lamps.0.iter_mut().zip(lamps.0) {
             *lamp = saved;
         }
+        self.recorder.add(|| Event::Restored(saved.into()));
         let Some(mut player) = player else {
             return Ok(());
         };
@@ -409,13 +411,24 @@ impl Server {
         self.world.hold(id, player.held);
         newcomer.item = player.item;
         self.expect(newcomer);
+        // Only a player alone can arrive.
+        if let Ok(saved) = self.save() {
+            self.recorder.add(|| Event::Restored(saved));
+            let next = self.next_spawn as u16;
+            self.recorder.add(|| Event::NextSpawn(next));
+        }
         Ok(())
     }
 
     /// Keeps a value for the logic, such as one from a saved game. See
     /// [`World::keep`](world::World::keep).
     pub fn keep(&mut self, name: &str, value: Value) -> Result<(), world::Error> {
-        self.world.keep(name, Some(value))
+        self.world.keep(name, Some(value.clone()))?;
+        self.recorder.add(|| Event::Keep {
+            name: name.into(),
+            value,
+        });
+        Ok(())
     }
 
     fn check_new(&self) -> Result<(), SaveError> {

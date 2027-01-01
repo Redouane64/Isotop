@@ -6,11 +6,13 @@
 
 use crate::abuse::Dropped;
 use crate::mutes::Someone;
+use crate::replaying::WATCHER;
 use crate::{Player, Server};
 use game_shared::TICKS_PER_SECOND;
 use game_shared::protocol::*;
 use net_api::MAX_PACKET;
 use net_api::limit::{Allowance, Rate};
+use recordings::Event;
 use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -197,6 +199,10 @@ impl Server {
             TalkAsk::Say { channel, text } => {
                 // Whoever is muted isn't told, or they would only try something else.
                 if !self.moderation.mutes.is_muted(by) {
+                    let players = self.players.iter();
+                    let mut players = players.map(|p| p.as_ref().is_some_and(|p| p.id == by.id));
+                    let place = players.position(|is_author| is_author);
+                    self.recorder.say(place, &channel, &text);
                     self.world.add_said(Said {
                         player: by.id,
                         channel,
@@ -260,11 +266,22 @@ impl Server {
     /// Tells logic what players are called, before it sees someone new.
     pub(crate) fn list_players(&mut self) {
         let is_time = self.tick.is_multiple_of(LISTED);
-        for player in self.players.iter().flatten() {
+        for (place, player) in self.players.iter_mut().enumerate() {
+            let Some(player) = player else { continue };
             if is_time || self.world.listed(player.id).is_none() {
+                let delay = player.delay.seconds();
+                // In a replay, the recording says it.
+                let delay = (delay * 1000.0) as u16;
+                if self.replay.is_none() && delay != player.listed_delay {
+                    player.listed_delay = delay;
+                    self.recorder.add(|| Event::Delay {
+                        place: place as u8,
+                        delay,
+                    });
+                }
                 let listed = Listed {
                     name: player.name.clone(),
-                    delay: player.delay.seconds(),
+                    delay: f32::from(player.listed_delay) / 1000.0,
                 };
                 self.world.set_listed(player.id, listed);
             }
@@ -309,7 +326,7 @@ impl Server {
     pub(crate) fn look_at_rows(&mut self) {
         let world = &self.world;
         let rows = self.players.iter().map(|player| {
-            let player = player.as_ref()?;
+            let player = player.as_ref().filter(|player| player.id != WATCHER)?;
             let row = Row {
                 number: player.id.to_bits() as u32,
                 name: player.name.clone(),

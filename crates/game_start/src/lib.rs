@@ -6,6 +6,7 @@
 
 mod crash;
 mod password;
+mod replay;
 mod saver;
 mod says;
 mod servers;
@@ -20,7 +21,7 @@ use content::{LiveScripts, Maps, ScriptWatch};
 use controls::PlayerControls;
 use diagnostics::Messages;
 use game_client::{Client, Companion, LoadMap, SaveReport, ScriptFiles};
-use game_server::{Config, Server};
+use game_server::{About, Config, Server};
 use glam::Vec3;
 use hitboxes::Player;
 use map_api::{Format, Map};
@@ -28,6 +29,7 @@ use modules::{NotRegistered, Registry};
 use net_api::call::{Call, Line};
 use net_api::{LocalNetwork, Network, OnlineNetwork, SecureConnections, Transport};
 use project::ConsoleSettings;
+use recordings::Recording;
 use render_api::{Info, RenderError, Renderer, Renderers, Target};
 use saves::Folder;
 use script_api::Languages;
@@ -40,6 +42,7 @@ use std::rc::Rc;
 use world::EntityTypes;
 
 pub use crash::UntoldCrash;
+pub use replay::doubts;
 pub use says::own_texts;
 pub use servers::find_servers;
 pub use shell::Shell;
@@ -82,6 +85,13 @@ pub struct Options {
     pub is_trial: bool,
     /// Where to start instead of a spawn when playing alone, if there is room.
     pub place: Option<Place>,
+    /// A folder that gets a file for each game that the player plays alone, from which it can
+    /// run again.
+    pub record: Option<PathBuf>,
+    /// Whether the name of the player and what they write belong to it.
+    pub record_texts: bool,
+    /// A recorded game to watch instead.
+    pub replay: Option<Recording>,
     /// Stores what the performance view measured. Without it, nothing does.
     pub save_report: Option<SaveReport>,
     /// The log of this program, for the console.
@@ -276,7 +286,10 @@ pub fn prepare(
         secure: registry.take(),
         user_folder: options.user_folder,
         allows_cheats,
+        record: options.record,
+        record_texts: options.record_texts,
         first: First {
+            replay: options.replay,
             connect: options.connect,
             password: options.password,
             local_server: options.local_server,
@@ -329,11 +342,14 @@ pub struct Games {
     user_folder: Option<PathBuf>,
     /// Of someone who plays alone.
     allows_cheats: bool,
+    record: Option<PathBuf>,
+    record_texts: bool,
     first: First,
 }
 
 /// What the options ask for.
 struct First {
+    replay: Option<Recording>,
     connect: Option<String>,
     password: String,
     local_server: Option<SocketAddr>,
@@ -345,13 +361,22 @@ impl Games {
     /// Starts what the options ask for. Returns the server if the player is alone.
     pub fn first(&self, client: &mut Client) -> Result<Option<OwnServer>, Box<dyn Error>> {
         let First {
+            replay,
             connect,
             password,
             local_server,
             map,
             place,
         } = &self.first;
-        if let Some(server) = local_server {
+        if let Some(folder) = &self.record {
+            // Better now than after an hour of playing.
+            let made = std::fs::create_dir_all(folder);
+            made.map_err(|error| format!("the folder for recordings can't be made: {error}"))?;
+        }
+        if let Some(recording) = replay {
+            self.replay(client, recording.clone())?;
+            Ok(None)
+        } else if let Some(server) = local_server {
             let OnlineNetwork(network) = found(&self.online)?;
             let transport = network.open(ANY_LOCAL)?;
             self.enter(client, (transport, *server), password.clone(), None)?;
@@ -398,6 +423,15 @@ impl Games {
             serve(own, network.as_ref(), &self.maps, watch, loaded, game)?;
         server.allow_cheats(self.allows_cheats);
         prepare(&mut server)?;
+        if let Some(folder) = &self.record {
+            let content = self
+                .maps
+                .rules_checksum(&actions(&self.maps, server.map().0));
+            let has_talk = self.record_texts;
+            if let Err(error) = server.record_in(folder, About { content, has_talk }) {
+                tracing::warn!(%error, "this game goes on without a recording");
+            }
+        }
         let server = Rc::new(RefCell::new(server));
         let running = Rc::clone(&server);
         let companion: Companion = Box::new(move |now| {
@@ -524,14 +558,19 @@ fn serve(
     let (entity_types, live) = maps.with_live_scripts(types, languages.clone(), watch);
     let (mut server, address) = local_server(network, physics, entity_types, map, loaded, players)?;
     server.follow_player(Player::follow(assets));
-    let (_, controls, _) = controls::load(maps.project.as_ref(), Some(map));
-    let actions: Vec<_> = controls.own().map(|name| name.to_string()).collect();
+    let actions = actions(maps, map);
     server.set_item_scripts(maps.item_scripts(languages, &actions).0);
     server.set_actions(actions);
     if let Some(place) = game.place {
         server.start_first(place.eye, place.yaw, place.pitch);
     }
     Ok((server, address, live))
+}
+
+/// The names of those that only the game knows, on this map.
+fn actions(maps: &Maps, map: &str) -> Vec<String> {
+    let (_, controls, _) = controls::load(maps.project.as_ref(), Some(map));
+    controls.own().map(|name| name.to_string()).collect()
 }
 
 /// Takes over the scripts that have changed. Call it before each update of the server.

@@ -108,6 +108,10 @@ pub trait Program: Send {
     /// Replaces [`Limits::time`] for later calls.
     fn set_time_limit(&mut self, time: Duration);
 
+    /// Random numbers that the language itself has are the same from now on for the same
+    /// seed, unless the script has chosen its own. A language without any has nothing to do.
+    fn seed_random(&mut self, _seed: u64) {}
+
     /// Runs a function of the script. A program that reached a limit is dropped
     /// without another call.
     fn call(
@@ -354,6 +358,14 @@ impl Script {
     pub fn set_time_limit(&mut self, time: Duration) {
         if let Some(program) = &mut self.program {
             program.set_time_limit(time);
+        }
+    }
+
+    /// Starts the random numbers of the language itself anew, so that a game can be played
+    /// again just as it was. By default, nobody can foresee them.
+    pub fn seed_random(&mut self, seed: u64) {
+        if let Some(program) = &mut self.program {
+            program.seed_random(seed);
         }
     }
 

@@ -202,10 +202,18 @@ fn run(
         physics: registry.take()?,
         format: registry.take()?,
         players: options.players,
+        recording: options.recording,
         is_live: is_project && !is_exported,
         maps,
         assets,
     };
+    if stage
+        .recording
+        .as_ref()
+        .is_some_and(|recording| recording.has_texts)
+    {
+        tracing::warn!("the names of players and what they write are recorded, so tell them");
+    }
     let scene = stage.finish(stage.load(&first)?)?;
     let is_stopped = Arc::new(AtomicBool::new(false));
     let stop = is_stopped.clone();

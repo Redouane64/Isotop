@@ -538,6 +538,15 @@ impl Moment {
         (parts / Self::PARTS).clamp(now - MAX_REWIND, now)
     }
 
+    /// For [`from_bits`](Self::from_bits), such as in a file.
+    pub fn to_bits(self) -> u16 {
+        self.0
+    }
+
+    pub const fn from_bits(bits: u16) -> Self {
+        Self(bits)
+    }
+
     /// Up to an earlier one, or the most or least that fits.
     fn since(self, earlier: Self) -> u8 {
         let parts = self.0.wrapping_sub(earlier.0) as i16;

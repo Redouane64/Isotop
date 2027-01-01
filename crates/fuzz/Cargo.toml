@@ -55,6 +55,7 @@ project.workspace = true
 render_api.workspace = true
 render_soft.workspace = true
 requests.workspace = true
+recordings.workspace = true
 saves.workspace = true
 schemars.workspace = true
 script_api.workspace = true
