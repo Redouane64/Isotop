@@ -117,6 +117,8 @@ impl Server {
             carried: Vec::new(),
             doing: None,
             item: None,
+            control: None,
+            tilt: None,
         };
         let session = SESSION;
         self.send(&ToClient::Snapshot { session, snapshot }, is_lost);

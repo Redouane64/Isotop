@@ -7,6 +7,7 @@ mod file;
 mod looks;
 mod objects;
 mod shapes;
+mod sides;
 mod skeleton;
 mod write;
 
@@ -16,7 +17,7 @@ use assets::{
     Asset, Importer, Importers, Look, Material, Mesh, Mistake, Model, Offset, Point, Skeleton,
     Skin, Texture, Transparency,
 };
-use file::{AlphaMode, EXPORT_AGAIN, File, Primitive, U8, U16, U32, get, printable};
+use file::{AlphaMode, EXPORT_AGAIN, File, Primitive, TextureInfo, U8, U16, U32, get, printable};
 pub use file::{Mark, Weight, mark};
 use glam::{Mat3, Mat4, Vec3, Vec4};
 use looks::Looks;
@@ -41,7 +42,7 @@ impl Module for GltfModule {
 
     fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
         // After raising it, also raise that of the importer in `model_reduce`.
-        let importer = Importer::with_others("gltf", 7, &["glb"], import);
+        let importer = Importer::with_others("gltf", 8, &["glb"], import);
         Ok(registry.slot::<Importers>().add(importer)?)
     }
 }
@@ -166,7 +167,13 @@ fn read(file: &[u8], importers: &Importers, texture_size: Option<u32>) -> Result
             builder.add(primitive, matrix, &follow, keys)?;
         }
     }
-    let meshes = builder.meshes.into_values().collect();
+    let mut meshes: Vec<_> = builder.meshes.into_values().collect();
+    for mesh in &mut meshes {
+        if mesh.colors.iter().all(|color| *color == WHITE) {
+            mesh.colors = Vec::new();
+        }
+    }
+    sides::leave_out(&mut meshes);
     let textures = builder.textures;
     let mut animations = file.document.animations.iter();
     let skeleton = match rig.bones.is_empty() {
@@ -355,6 +362,9 @@ fn check_looked(count: usize) -> Result<(), Mistake> {
     }
 }
 
+/// Changes nothing that is multiplied with it.
+const WHITE: [u8; 4] = [255; 4];
+
 /// What happens to the alpha of a picture.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Alpha {
@@ -416,7 +426,7 @@ impl Builder<'_> {
         let attribute = |name: &str| primitive.attributes.get(name);
         let normals = attribute("NORMAL").map(|&index| file.vectors(index, "VEC3"));
         let normals = normals.transpose()?;
-        let picture = material.and_then(|material| material.base().1);
+        let picture = material.and_then(file::Material::placed);
         let uvs = attribute(&format!(
             "TEXCOORD_{}",
             picture.map_or(0, |picture| picture.set())
@@ -424,6 +434,16 @@ impl Builder<'_> {
         let uvs = uvs.map(|&index| file.vectors(index, "VEC2"));
         let uvs = uvs.transpose()?;
         let moved = picture.and_then(|picture| picture.extensions.place.as_ref());
+        let colors = attribute("COLOR_0").map(|&index| file.colors(index));
+        let colors = colors.transpose()?;
+        // Other parts with this material may have none.
+        let has_colors = colors.is_some() || !mesh.colors.is_empty();
+        if has_colors {
+            mesh.colors.resize(mesh.points.len(), WHITE);
+        }
+        // Alpha means nothing there, also in glass. It would only take memory.
+        let is_opaque =
+            material.is_none_or(|material| matches!(material.alpha_mode, AlphaMode::Opaque));
         let corners = primitive.indices;
         let corners = corners.map(|index| file.elements(index, "SCALAR", &[U8, U16, U32]));
         let corners = corners.transpose()?;
@@ -480,6 +500,14 @@ impl Builder<'_> {
                 };
                 *new = mesh.points.len() as u32;
                 mesh.points.push(point.moved(&place));
+                if has_colors {
+                    let color = colors.as_ref().map(|colors| colors.at(index));
+                    let mut color = color.transpose()?.map_or(WHITE, looks::curved);
+                    if is_opaque {
+                        color[3] = 255;
+                    }
+                    mesh.colors.push(color);
+                }
                 self.looked += targets.len();
                 check_looked(self.looked)?;
                 for (shape, positions, normals) in &targets {
@@ -531,21 +559,20 @@ impl Builder<'_> {
                 glow: looks::glow(material),
             },
         };
-        let [r, g, b, a] = match moving {
-            Some(moving) if moving.has_color => [1.0; 4],
-            _ => looks::color(material),
+        let color = match moving {
+            Some(moving) if moving.has_color => WHITE,
+            _ => looks::curved(looks::color(material)),
         };
-        // As pictures have them, and not in proportion to light.
-        let byte = |n: f32| (n.clamp(0.0, 1.0) * 255.0).round() as u8;
-        let curve = |n: f32| byte(libm::powf(n.clamp(0.0, 1.0), 1.0 / 2.2));
-        let color = [curve(r), curve(g), curve(b), byte(a)];
-        let picture = match material.base().1 {
-            None => None,
-            Some(info) => {
-                let texture = get(&self.file.document.textures, info.index, "a texture")?;
-                Some(texture.source.ok_or("has a picture of an unknown type")?)
-            }
+        let textures = &self.file.document.textures;
+        let picture = |info: &TextureInfo| {
+            let texture = get(textures, info.index, "a texture")?;
+            let source = texture.source;
+            source.ok_or_else(|| Mistake::from("has a picture of an unknown type"))
         };
+        let base = material.base().1.map(picture).transpose()?;
+        let glows = look.glow != [0.0; 3] || moving.is_some_and(|m| self.looks.glows(m.look));
+        let glow = material.emissive_texture.as_ref().filter(|_| glows);
+        let glow = glow.map(picture).transpose()?;
         let has_moving_color = moving.is_some_and(|moving| moving.has_color);
         let alpha = match (material.alpha_mode, material.alpha_cutoff) {
             (AlphaMode::Opaque, _) if material.transmission() > 0.0 => Alpha::Ignore,
@@ -555,9 +582,12 @@ impl Builder<'_> {
             }
             _ => Alpha::Keep,
         };
+        let texture = self.texture(base, color, alpha)?;
+        // As many materials have their picture, so that both can be the same.
+        let glow = glow.map(|glow| self.texture(Some(glow), WHITE, Alpha::Keep));
         Ok(Mesh {
             material: name(material.name.as_deref()),
-            texture: self.texture(picture, color, alpha)?,
+            texture,
             transparency: match material.alpha_mode {
                 AlphaMode::Opaque if material.transmission() > 0.0 => Transparency::Blended,
                 AlphaMode::Opaque => Transparency::None,
@@ -565,6 +595,10 @@ impl Builder<'_> {
                 AlphaMode::Blend => Transparency::Blended,
             },
             look,
+            glow_texture: glow.transpose()?,
+            // `sides` leaves it out again where nobody would see it.
+            both_sides: material.double_sided,
+            colors: Vec::new(),
             moving_look: moving.map(|moving| moving.look),
             points: Vec::new(),
             skins: Vec::new(),
@@ -653,7 +687,7 @@ fn cut(alpha: u8, cutoff: f32) -> u8 {
 }
 
 fn tinted(texture: Texture, color: [u8; 4]) -> Result<Texture, Mistake> {
-    if color == [255; 4] {
+    if color == WHITE {
         return Ok(texture);
     }
     changed(texture, |pixel| {

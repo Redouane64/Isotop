@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+use crate::control::Control;
 use crate::held::Item;
 use crate::light::Lights;
 use crate::messages::{Message, Messages};
@@ -145,6 +146,7 @@ pub struct World {
     pub(crate) bursts: Vec<Burst>,
     pub(crate) screens: Screens,
     pub(crate) held: BTreeMap<PlayerId, Item>,
+    pub(crate) controls: BTreeMap<PlayerId, Control>,
     pub(crate) holdings: BTreeSet<PlayerId>,
     pub(crate) actions: Vec<String>,
     pub(crate) messages: Messages<Message>,
@@ -202,6 +204,7 @@ impl World {
             bursts: Vec::new(),
             screens: Screens::default(),
             held: BTreeMap::new(),
+            controls: BTreeMap::new(),
             holdings: BTreeSet::new(),
             actions: Vec::new(),
             messages: Messages::default(),
@@ -273,6 +276,9 @@ impl World {
         self.by_order.remove(&order);
         self.music.retain(|(other, _)| *other != id);
         self.shines.remove(&id);
+        if let Some(player) = self.controller(id) {
+            self.end_control(player);
+        }
         let slot = &mut self.slots[id.index as usize];
         slot.entity = None;
         // A slot that has used every generation is retired, so no id ever repeats.
@@ -511,6 +517,7 @@ impl World {
             .keep(|id| players.iter().any(|player| player.id == id));
         let is_there = |id: &PlayerId| players.iter().any(|player| player.id == *id);
         self.held.retain(|id, _| is_there(id));
+        self.controls.retain(|id, _| is_there(id));
         self.talk.keep(is_there);
     }
 

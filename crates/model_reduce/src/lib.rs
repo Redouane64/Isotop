@@ -23,11 +23,17 @@ const BONES: f32 = 2.0;
 /// Found with three cloths and a face. Less loses the ends of a smile, and more
 /// loses the shape that a cloth has at rest.
 const SHAPES: f32 = 4.0;
+/// Found with stripes, patches, a circle and soft colors on a sheet with a hill. Less loses
+/// the patches, and more flattens the hill or finds no result.
+const COLORS: f32 = 0.25;
 /// A normal, a place on the texture, and what stands for the bones and shapes.
 const NUMBERS: usize = 3 + 2 + BONE_NUMBERS + SHAPE_NUMBERS;
 const BONE_NUMBERS: usize = 15;
 /// As many as the simplifier has room for.
 const SHAPE_NUMBERS: usize = 12;
+/// Red, green, blue and alpha. A model with colors has them in place of the last numbers
+/// for shapes.
+const COLOR_NUMBERS: usize = 4;
 
 /// How far the shape may move, compared with its size, before the model counts
 /// as impossible to reduce.
@@ -38,7 +44,7 @@ const MAX_ERROR: f32 = 0.1;
 const MAX_CROWDS: u64 = 50_000_000;
 
 /// Leaves out points until at most `triangles` are left. Those that stay keep
-/// their places, normals, places on the texture, weights and shape keys exactly.
+/// their places, normals, places on the texture, colors, weights and shape keys exactly.
 pub fn reduce(model: &Model, triangles: usize) -> Result<Model, Mistake> {
     let count = model.triangles();
     if count <= triangles {
@@ -148,10 +154,12 @@ impl<'a> Whole<'a> {
                     (*shape, offset.position.map(bits), normal.map(bits))
                 });
                 let moves: Vec<_> = moves.collect();
+                let color = mesh.colors.get(at);
                 let same = (
                     point.position.map(bits),
                     normal.map(bits),
                     point.uv.map(bits),
+                    color,
                     skin,
                     moves,
                 );
@@ -183,7 +191,16 @@ impl<'a> Whole<'a> {
         let largest = points().flat_map(|(_, point, _)| point.uv);
         let largest = largest.fold(1.0, |max: f32, n| max.max(n.abs()));
         let positions: Vec<f32> = points().flat_map(|(_, point, _)| point.position).collect();
-        let shapes = self.shape_numbers();
+        let has_colors = self.model.meshes.iter().any(|mesh| !mesh.colors.is_empty());
+        let shape_numbers = SHAPE_NUMBERS - if has_colors { COLOR_NUMBERS } else { 0 };
+        let mut shapes = self.shape_numbers(shape_numbers);
+        let has_shapes = shapes.as_flattened().iter().any(|&n| n != 0.0);
+        if has_colors {
+            for (numbers, &(mesh, at)) in shapes.iter_mut().zip(&self.points) {
+                let color = color_of(&self.model.meshes[mesh], at);
+                numbers[shape_numbers..].copy_from_slice(&color);
+            }
+        }
         let numbers = points()
             .zip(&shapes)
             .flat_map(|((_, point, skin), shapes)| {
@@ -197,8 +214,9 @@ impl<'a> Whole<'a> {
         weights[..3].fill(NORMALS);
         weights[3..5].fill(UVS);
         // Without shapes, the simplifier leaves their numbers out.
-        let has_shapes = shapes.as_flattened().iter().any(|&n| n != 0.0);
-        weights[NUMBERS - SHAPE_NUMBERS..].fill(if has_shapes { SHAPES } else { 0.0 });
+        let (shapes, colors) = weights[NUMBERS - SHAPE_NUMBERS..].split_at_mut(shape_numbers);
+        shapes.fill(if has_shapes { SHAPES } else { 0.0 });
+        colors.fill(COLORS);
         let mut left = vec![0; self.corners.len()];
         let count = simplify_with_attributes(
             &mut left,
@@ -224,8 +242,8 @@ impl<'a> Whole<'a> {
     /// For each point, numbers that differ about as much as its places in all
     /// shapes do from those of another. As with bones, each shape has its own mix
     /// of -1 and 1 for each direction. The main directions of all movement, which
-    /// take longer to find, were not better.
-    fn shape_numbers(&self) -> Vec<[f32; SHAPE_NUMBERS]> {
+    /// take longer to find, were not better. Only the first `count` numbers are used.
+    fn shape_numbers(&self, count: usize) -> Vec<[f32; SHAPE_NUMBERS]> {
         let moves = || self.points.iter().map(|&(mesh, at)| &self.moves[mesh][at]);
         let positions = (0..self.points.len() as u32).map(|index| self.point(index).1.position);
         let (low, high) = positions.fold((Vec3::MAX, Vec3::MIN), |(low, high), position| {
@@ -241,12 +259,12 @@ impl<'a> Whole<'a> {
         let each = moves().map(Vec::len).sum::<usize>() as f32 / moved.max(1) as f32;
         // Everything can be at one place.
         let size = size.max(f32::MIN_POSITIVE);
-        let share = 1.0 / (size * (each * SHAPE_NUMBERS as f32).sqrt());
+        let share = 1.0 / (size * (each * count as f32).sqrt());
         let numbers = moves().map(|moves| {
             let mut numbers = [0.0; SHAPE_NUMBERS];
             for (shape, offset) in moves {
                 let mix = scrambled(*shape as u64);
-                for (i, number) in numbers.iter_mut().enumerate() {
+                for (i, number) in numbers[..count].iter_mut().enumerate() {
                     for (axis, by) in offset.position.into_iter().enumerate() {
                         let plus = mix >> (i * 3 + axis) & 1 == 1;
                         *number += if plus { by * share } else { -by * share };
@@ -263,6 +281,7 @@ impl<'a> Whole<'a> {
             material: mesh.material.clone(),
             points: Vec::new(),
             skins: Vec::new(),
+            colors: Vec::new(),
             shapes: vec![Vec::new(); mesh.shapes.len()],
             triangles: Vec::new(),
             ..*mesh
@@ -280,6 +299,7 @@ impl<'a> Whole<'a> {
                     mesh.skins.extend(skin);
                     let new = mesh.points.len() as u32 - 1;
                     let (index, at) = self.points[corner as usize];
+                    mesh.colors.extend(self.model.meshes[index].colors.get(at));
                     for &(shape, offset) in &self.moves[index][at] {
                         mesh.shapes[shape].push(Offset {
                             point: new,
@@ -301,6 +321,12 @@ impl<'a> Whole<'a> {
         meshes.retain(|mesh| !mesh.triangles.is_empty());
         meshes
     }
+}
+
+/// The color of a point, from 0 to 1. White without colors.
+fn color_of(mesh: &Mesh, point: usize) -> [f32; COLOR_NUMBERS] {
+    let color = mesh.colors.get(point).unwrap_or(&[255; COLOR_NUMBERS]);
+    color.map(|n| f32::from(n) / 255.0)
 }
 
 /// Bits that look random and are the same on every system: SplitMix64.

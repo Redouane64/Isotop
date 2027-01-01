@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use crate::FROM_GLTF;
 use crate::file::{F32, Mark, U8, U16, U32};
-use crate::looks::{COLOR_PATH, GLOW_PATH, POINTER, STRENGTH};
+use crate::looks::{COLOR_PATH, GLOW_PATH, POINTER, STRENGTH, linear};
 use crate::skeleton::{Facts, Moment};
 
 /// The whole file. What `import` left out of the original is not in it. `mark` says
@@ -204,6 +204,12 @@ fn material(mesh: &Mesh, strength: f32, model: &Model) -> Value {
     if look.glow != Look::PLAIN.glow {
         material["emissiveFactor"] = json!(look.glow.map(|n| n / strength));
     }
+    if let Some(texture) = mesh.glow_texture {
+        material["emissiveTexture"] = json!({ "index": texture });
+    }
+    if mesh.both_sides {
+        material["doubleSided"] = true.into();
+    }
     if strength > 1.0 {
         material["extensions"] = json!({ STRENGTH: { "emissiveStrength": strength } });
     }
@@ -291,6 +297,11 @@ impl Data {
             "NORMAL": self.list("VEC3", F32, normals),
             "TEXCOORD_0": self.list("VEC2", F32, uvs),
         });
+        if !mesh.colors.is_empty() {
+            // Dark ones are too close together for whole numbers of 16 bits.
+            let colors = bytes(mesh.colors.iter().map(|color| linear(*color)));
+            attributes["COLOR_0"] = self.list("VEC4", F32, colors).into();
+        }
         if !mesh.skins.is_empty() {
             let bones = mesh.skins.iter().flat_map(|skin| skin.bones).collect();
             let weights = mesh.skins.iter().flat_map(|skin: &Skin| skin.weights);

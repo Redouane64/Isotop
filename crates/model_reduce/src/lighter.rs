@@ -55,7 +55,7 @@ impl Module for LighterModule {
     fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
         // Raise the version also with that of the importer in `model_gltf`, which reads the
         // model.
-        let importer = Importer::with_others("lighter", 4, &["glb"], import);
+        let importer = Importer::with_others("lighter", 5, &["glb"], import);
         Ok(registry.slot::<Importers>().add(importer)?)
     }
 }
@@ -66,7 +66,7 @@ fn import(file: &[u8], importers: &Importers) -> Result<Lighter, Mistake> {
 }
 
 /// Two versions with fewer triangles, which look the same from far away. Their points keep
-/// their weights and shape keys. Leaves out a version that would look different, and both
+/// their colors, weights and shape keys. Leaves out a version that would look different, and both
 /// if finding out would take too long.
 pub fn lighter(model: &Model) -> Lighter {
     let count = model.triangles();

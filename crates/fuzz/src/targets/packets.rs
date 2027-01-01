@@ -17,8 +17,8 @@ use std::cell::RefCell;
 use std::net::Ipv4Addr;
 use std::time::Duration;
 use world::{
-    Burst, Channel, Columns, Effect, Item, Light, Path, PlayerName, ProjectileId, ScreenPlace,
-    ScreenText, Shine, Sound, TalkText,
+    Burst, Channel, Columns, Effect, Item, Light, LookLimits, Path, PlayerName, ProjectileId,
+    ScreenPlace, ScreenText, Shine, Sound, TalkText,
 };
 
 const MAX_LEN: usize = MAX_PACKET + 50;
@@ -327,6 +327,11 @@ pub fn to_client() -> Vec<ToClient> {
                 },
                 3,
             )),
+            control: (others > 1).then_some(Controlling {
+                camera: Some(((others > 2).then_some(3), Vec3::Y)),
+                limits: LookLimits::new(Vec3::NEG_X, 1.0, 0.5),
+            }),
+            tilt: (others > 1).then_some((others, Angle::new(0.5))),
             item: (others > 0).then_some(OwnItem {
                 state: ItemState {
                     start: 1,

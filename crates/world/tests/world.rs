@@ -671,3 +671,46 @@ fn nobody_can_be_put_outside_every_map_or_into_someone_else() {
     assert!(world.put_player(a, to(Vec3::X * 5.5)));
     assert!(!world.put_player(a, to(Vec3::X * 9.5)));
 }
+
+#[test]
+fn a_view_from_elsewhere_stays_while_the_player_turns() {
+    use physics_api::PlayerState;
+    use std::f32::consts::FRAC_PI_2;
+    use world::{Arrival, LookLimits, Player, View};
+    let mut world = world([door()]);
+    let camera = world.create("door").unwrap();
+    let id = PlayerId::from_bits(1);
+    let mut player = Player::new(id, PlayerState::at(Vec3::ZERO), Vec3::X);
+    player.state.velocity = Vec3::X;
+    world.set_players(vec![player]);
+    let view = View {
+        camera: Some(Vec3::Z),
+        limits: LookLimits::new(Vec3::NEG_X, 0.5, 0.5),
+    };
+    assert!(world.control(id, camera, view).unwrap());
+    let arrival = Arrival {
+        feet: Vec3::ONE,
+        yaw: Some(FRAC_PI_2),
+        keeps_speed: true,
+    };
+    assert!(world.put_player(id, arrival));
+    let looks = |world: &World, way: Vec3| {
+        let direction = world.player(id).unwrap().direction;
+        assert!(direction.distance(way) < 1e-5, "{direction}, not {way}");
+    };
+    looks(&world, Vec3::NEG_X);
+    let velocity = world.player(id).unwrap().state.velocity;
+    assert!(velocity.distance(Vec3::Y) < 1e-5, "{velocity}");
+
+    // Without a place for the view, they get their own look back at once, and only once.
+    let own = View::default();
+    assert!(world.control(id, camera, own).unwrap());
+    looks(&world, Vec3::Y);
+    let arrival = Arrival {
+        yaw: Some(0.0),
+        ..arrival
+    };
+    assert!(world.put_player(id, arrival));
+    world.end_control(id);
+    looks(&world, Vec3::X);
+}

@@ -103,6 +103,7 @@ impl Shapes {
                 *id = renderer.create_model_mesh(&ModelMeshData {
                     vertices: &vertices,
                     indices: &indices,
+                    colors: &[],
                 })?;
             }
         }

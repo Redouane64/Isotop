@@ -447,6 +447,8 @@ impl Lines<'_> {
 struct Now {
     eye: Vec3,
     yaw: f32,
+    /// What the player sees instead, while a script lets them see from elsewhere.
+    elsewhere: Option<Placement>,
     /// How long textures have been scrolling.
     time: Duration,
     movers: Vec<Pose>,
@@ -480,6 +482,7 @@ impl Now {
         Ok(Self {
             eye: spawn.position + Vec3::Z * PlayerState::at(spawn.position).eye_height(),
             yaw: spawn.yaw,
+            elsewhere: None,
             time,
             movers: Vec::new(),
             lamps: Vec::new(),
@@ -512,6 +515,13 @@ impl Now {
         self.clock = now;
         self.eye = game.session.eye(now).unwrap_or(self.eye);
         self.yaw = game.command.yaw;
+        let camera = game.session.controlled_camera(now);
+        self.elsewhere = camera.map(|position| Placement {
+            position,
+            yaw: game.command.yaw,
+            pitch: game.command.pitch,
+            shows_player: true,
+        });
         self.movers = game.session.shown_movers(now);
         self.lamps = game.session.lamps();
         self.lights = (game.session).lights(now, [game.command.yaw, game.command.pitch]);
@@ -573,7 +583,8 @@ fn take(
     placement: Option<Placement>,
 ) -> Result<(Vec<u8>, Taken), Error> {
     let Player { yaw, pitch, .. } = now.player(shot);
-    let placement = placement.unwrap_or(Placement {
+    let elsewhere = now.elsewhere.filter(|_| shot.position.is_none());
+    let placement = elsewhere.or(placement).unwrap_or(Placement {
         position: shot.position.map_or(now.eye, Vec3::from),
         yaw,
         pitch,

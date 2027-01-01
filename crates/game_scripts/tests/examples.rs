@@ -553,6 +553,67 @@ end"#,
         |after| after.says("feet at 0, eyes at 1"),
     ),
     example(
+        "player_control",
+        r#"-- A camera that a player looks through, until they press the use key again.
+function used(self)
+	local player = user(self)
+	if not player then
+		return
+	elseif player_controls(player) == self then
+		player_control(player)
+	else
+		local facing = vector.create(0, -1, 0)
+		local lens = place(self) + facing
+		if player_control(player, self, lens, facing, 60, 30) then
+			log("looks through the camera")
+		end
+	end
+end"#,
+        |after| after.says("looks through the camera"),
+    ),
+    example(
+        "player_controls",
+        r#"function used(self)
+	local player = user(self)
+	if player and not player_controls(player) then
+		player_control(player, self)
+		if player_controls(player) == self then
+			log("has the controls")
+		end
+	end
+end"#,
+        |after| after.says("has the controls"),
+    ),
+    example(
+        "controller",
+        r#"function used(self)
+	local player = controller(self)
+	if player then
+		show_message(`{player_name(player)} sits here`, 2, user(self))
+	elseif player_control(assert(user(self)), self) then
+		log("sits down")
+	end
+end"#,
+        |after| after.says("sits down"),
+    ),
+    example(
+        "player_wish",
+        r#"-- A crane that the keys for walking move.
+function used(self)
+	player_control(assert(user(self)), self)
+end
+
+function tick(self)
+	local player = controller(self)
+	if player then
+		local forward, right = player_wish(player)
+		log(`wants {forward} ahead and {right} aside`)
+		move_to(self, offset(self) + vector.create(right, forward, 0), 2)
+	end
+end"#,
+        |after| after.says("wants 0 ahead and 0 aside"),
+    ),
+    example(
         "player_water",
         r#"function tick(self)
 	for _, player in players() do

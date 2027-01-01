@@ -13,6 +13,7 @@
 use crate::LoadMap;
 use crate::burst::{Bursts, SeenBurst};
 use crate::carried_lights::{CarriedLights, HeardLight};
+use crate::control::Controls;
 use crate::flights::{Flights, Projectile};
 use crate::glide::Glide;
 use crate::health::{Connection, Second, session_of};
@@ -32,7 +33,7 @@ use game_shared::health::{Health, Types};
 use game_shared::protocol::*;
 use game_shared::seen::{self, Seen};
 use game_shared::{MapGround, TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, tick_time};
-use glam::{Quat, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use item_scripts::{ItemScripts, Kick, Turn};
 use map_api::{MAX_COORDINATE, Map};
 use net_api::slow::{Endpoint, Faults};
@@ -247,6 +248,11 @@ struct World {
     /// What each player holds, and the tick from which this is known.
     items: (u32, Vec<(u8, Item)>),
     own_item: Items,
+    controls: Controls,
+    /// What the camera has beside the eyes now, and had at the last confirmed command, as in
+    /// `Controls`.
+    beside: Vec2,
+    confirmed_beside: Vec2,
     /// What music plays, and the tick from which this is known.
     music: (u32, Option<world::Track>),
     /// How each of `Map::switched` shines, and the tick from which this is known.
@@ -275,6 +281,8 @@ struct Sent {
     number: u32,
     given: Given,
     at: Duration,
+    /// What the camera had beside the eyes then.
+    beside: Vec2,
 }
 
 /// Whose sound it is.
@@ -422,6 +430,14 @@ impl Session {
     /// [`say`](Self::say) does.
     pub fn mute(&mut self, player: u32, is_muted: bool) -> bool {
         self.ask(TalkAsk::Mute { player, is_muted })
+    }
+
+    pub(crate) fn controls(&self) -> Option<&Controls> {
+        self.world.as_ref().map(|world| &world.controls)
+    }
+
+    pub(crate) fn controls_mut(&mut self) -> Option<&mut Controls> {
+        self.world.as_mut().map(|world| &mut world.controls)
     }
 
     fn ask(&mut self, ask: TalkAsk) -> bool {
@@ -776,6 +792,9 @@ impl Session {
                     texts: Default::default(),
                     items: Default::default(),
                     own_item,
+                    controls: Controls::default(),
+                    beside: Vec2::ZERO,
+                    confirmed_beside: Vec2::ZERO,
                     music: Default::default(),
                     lights: CarriedLights::default(),
                     flights: Flights::default(),
@@ -982,7 +1001,15 @@ impl Session {
         Some(player.eye.at(world.left(now)))
     }
 
-    /// How far to turn the player to the left, in radians, because what they stand on has
+    /// Tells what the look of the camera has beside the one of the next command, to the left
+    /// and up, in radians. Without this, it is nothing.
+    pub fn look_beside(&mut self, beside: Vec2) {
+        if let Some(world) = &mut self.world {
+            world.beside = beside;
+        }
+    }
+
+    /// How far to turn the camera to the left, in radians, because what they stand on has
     /// turned on the screen since the last call, or because the server put them somewhere.
     /// The commands that [`update`](Self::update) sends already count what is still to come.
     pub fn take_turn(&mut self, now: Duration) -> f32 {
@@ -1469,6 +1496,7 @@ impl World {
             self.turned = (self.turned.0 + turn, turn);
             let given = Command {
                 yaw: command.yaw + self.turned.0 - self.put.1,
+                pitch: self.controls.tilt().unwrap_or(command.pitch),
                 ..command
             };
             // The player aimed at what was on the screen before this command.
@@ -1481,9 +1509,11 @@ impl World {
                     actions: self.held,
                 },
                 at: now,
+                beside: self.beside,
             });
             // With the same rounding as on the server.
             let command = turned(given, self.put.1);
+            let moves = self.controls.allow(command, &player.state);
             self.movers.advance_view();
             let before = player.state;
             for other in others.iter_mut() {
@@ -1492,7 +1522,7 @@ impl World {
             let obstacles = obstacles(others);
             player.touched =
                 self.physics
-                    .move_player(&mut player.state, &command, &obstacles, TICK_SECONDS);
+                    .move_player(&mut player.state, &moves, &obstacles, TICK_SECONDS);
             player.advance_view(&before);
             let state = &player.state;
             let footing = Footing::find(self.physics.as_ref(), state, &obstacles);
@@ -1589,7 +1619,7 @@ impl World {
             tick: snapshot.tick,
             command: snapshot.command,
             item: snapshot.item,
-            hands_free: !carries,
+            hands_free: !carries && snapshot.control.is_none(),
         });
         self.lose_sight(now, &others);
         self.track(now, snapshot.tick, &others);
@@ -1606,12 +1636,23 @@ impl World {
         while let Some(sent) = self.commands.pop_front_if(is_confirmed) {
             self.confirmed = now;
             self.trip = now.saturating_sub(sent.at).min(MAX_TRIP);
+            self.confirmed_beside = sent.beside;
             self.told_yaw = sent.given.command.yaw;
+        }
+        let (control, tilt) = (snapshot.control, snapshot.tilt);
+        let aside = (self.controls).hear(control, tilt, self.confirmed_beside);
+        // The camera turns away from what was given before.
+        self.confirmed_beside += aside;
+        for sent in &mut self.commands {
+            sent.beside += aside;
+            // As the server takes it.
+            let pitch = &mut sent.given.command.pitch;
+            *pitch = self.controls.tilt().unwrap_or(*pitch);
         }
         let was_put = snapshot.jumps != self.put.0;
         // The shorter way around.
         let turn = (snapshot.turned - self.put.1 + PI).rem_euclid(TAU) - PI;
-        self.turned.0 += turn;
+        self.turned.0 += turn + aside.x;
         self.put = (snapshot.jumps, snapshot.turned);
         self.turn(now, angles);
         let mut state = snapshot.you;
@@ -1625,6 +1666,7 @@ impl World {
             }
             let obstacles = obstacles(&others);
             let command = turned(sent.given.command, self.put.1);
+            let command = self.controls.allow(command, &state);
             self.physics
                 .move_player(&mut state, &command, &obstacles, TICK_SECONDS);
         }

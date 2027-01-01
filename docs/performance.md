@@ -72,6 +72,8 @@ To see how long 32 characters of 5,000 triangles and 64 bones take with each ren
 
 On a shared 4-core Linux machine without a graphics card, in January 2027, a picture with OpenGL took 2.8 ms without such lights, 3.4 ms with one, 4.5 ms with 4 and 5.8 ms with 8. That is the most they can cost there, because every light reached every pixel. Nobody has measured it on a graphics card yet.
 
+`time_of_backs` draws 500 columns of 5,000 triangles, once with the [backs of their triangles](models.md#both-sides-of-thin-parts). On the same machine, that took 295 ms instead of 193 ms with OpenGL, and 541 ms instead of 389 ms with `soft`: about half as long again. This is why an import leaves out backs that nobody can see, so closed models cost what they did before, whatever Blender asks for.
+
 ## Scripts from a server
 
 Scripts that came with a game from a server run in [a restricted process](multiplayer-security.md#scripts-from-a-server). This is what `examples/test-level` took in January 2027, on a shared 4-core Linux machine, each as the median and as the slowest of 100:
