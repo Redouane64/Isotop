@@ -58,7 +58,7 @@ use world::{
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 34;
+pub const VERSION: u16 = 35;
 /// In the first byte of a motion.
 const TURNED: u8 = 0x80;
 /// Instead of the first byte of a motion, for something that follows another mover.
@@ -83,6 +83,8 @@ pub const MAX_SHARED_VALUES: usize = 4096;
 pub const MAX_CARRIED: usize = 8;
 /// Stands for the player who gets a snapshot. Nobody else has this number.
 pub const YOU: u8 = u8::MAX;
+/// In a packet, instead of the number of a player.
+const NOBODY: u8 = u8::MAX;
 /// Pressed buttons in one snapshot, for the same reason.
 pub const MAX_PRESSES: usize = 4;
 /// Effects in one packet. More messages of the greatest length would not fit.
@@ -373,8 +375,8 @@ pub enum ToClient {
         session: u64,
         bursts: Vec<ShownBurst>,
     },
-    /// The sounds in the animations of players whom this one doesn't see but can hear, each
-    /// in several packets too. At most [`MAX_STEPS`]. They don't say who it was.
+    /// The sounds in the animations of players whom this one can hear, but doesn't see or may
+    /// not have seen yet, each in several packets too. At most [`MAX_STEPS`].
     Steps {
         session: u64,
         steps: Vec<Step>,
@@ -736,6 +738,10 @@ pub enum Holder {
 pub struct Step {
     pub tick: u32,
     pub number: u8,
+    /// The `Other::id` of the player, if they are in the snapshot of this tick. A client that
+    /// got that one and another with them before knows this step already. `None` for someone
+    /// who is out of sight, because nobody may know who it is.
+    pub by: Option<u8>,
     /// Where the player was then.
     pub place: Vec3,
     /// As that of a [`Sound`].
@@ -1869,7 +1875,8 @@ impl ToClient {
             Self::Steps { session, steps } => {
                 let w = Writer::new(STEPS).u64(*session).u8(steps.len() as u8);
                 let add = |w: Writer, step: &Step| {
-                    let w = w.u32(step.tick).u8(step.number);
+                    let by = step.by.unwrap_or(NOBODY);
+                    let w = w.u32(step.tick).u8(step.number).u8(by);
                     w.vec3(step.place).text(&step.name)
                 };
                 steps.iter().fold(w, add).0
@@ -2233,7 +2240,11 @@ impl ToClient {
                 let count = r.count(MAX_STEPS)?;
                 let mut steps = Vec::with_capacity(count);
                 for _ in 0..count {
-                    let (tick, number, place) = (r.u32()?, r.u8()?, r.vec3()?);
+                    let (tick, number, by) = (r.u32()?, r.u8()?, r.u8()?);
+                    if by != NOBODY && usize::from(by) >= MAX_PLAYERS {
+                        return Err(Invalid::Malformed);
+                    }
+                    let place = r.vec3()?;
                     let name = r.text(Sound::MAX_NAME)?;
                     if !is_name(name, Sound::MAX_NAME) {
                         return Err(Invalid::Malformed);
@@ -2241,6 +2252,7 @@ impl ToClient {
                     steps.push(Step {
                         tick,
                         number,
+                        by: (by != NOBODY).then_some(by),
                         place,
                         name: name.into(),
                     });
@@ -3178,6 +3190,7 @@ mod tests {
         let step = |number| Step {
             tick: 7,
             number,
+            by: number.checked_sub(1),
             place: Vec3::new(1.0, -2.0, 3.0),
             name: "s".repeat(Sound::MAX_NAME),
         };
@@ -3190,9 +3203,10 @@ mod tests {
     #[test]
     fn steps_that_no_server_can_hear_are_refused() {
         let good = steps(1).encode();
-        // After the start of a packet, the session, the count, the tick and the number
-        // come the place, the length of the name and the name.
-        let place = 5 + 8 + 1 + 4 + 1;
+        // After the start of a packet, the session, the count, the tick, the number and the
+        // player come the place, the length of the name and the name.
+        let by = 5 + 8 + 1 + 4 + 1;
+        let place = by + 1;
         let name = place + 12 + 1;
         let with = |at: usize, bytes: &[u8]| {
             let mut packet = good.clone();
@@ -3207,6 +3221,8 @@ mod tests {
             let packet = with(place, &bad.to_le_bytes());
             assert_eq!(packet, Err(Invalid::Malformed), "{bad}");
         }
+        assert!(with(by, &[MAX_PLAYERS as u8 - 1]).is_ok());
+        assert_eq!(with(by, &[MAX_PLAYERS as u8]), Err(Invalid::Malformed));
         assert!(ToClient::decode(&steps(MAX_STEPS as u8 + 1).encode()).is_err());
     }
 

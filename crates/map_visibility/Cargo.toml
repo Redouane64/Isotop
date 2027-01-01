@@ -19,5 +19,6 @@ assets.workspace = true
 game_client.workspace = true
 game_shared.workspace = true
 map_text.workspace = true
+physics_api.workspace = true
 render_api.workspace = true
 render_soft.workspace = true
