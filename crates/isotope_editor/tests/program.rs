@@ -2108,6 +2108,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "reduce-model",
         "remove-package",
         "rename-file",
+        "replay-game",
         "run-game",
         "save-group",
         "screenshot",
@@ -2127,6 +2128,18 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
     assert_eq!(names, checked);
     let (_, crashes) = mcp.call("show-crash-reports", json!({}));
     assert_eq!(crashes["folder"], json!(agent.log_folder()));
+
+    // One that it may read is only no recorded game.
+    let replay = |file: &str| json!({ "file": file, "folder": "game" });
+    let found = mcp.refused("replay-game", replay("game/isotope.toml"));
+    assert!(found.to_string().contains("recorded game"), "{found}");
+    for file in ["other/isotope.toml", "game/../other/isotope.toml"] {
+        let refused = mcp.refused("replay-game", replay(file));
+        assert!(
+            !refused.to_string().contains("a recorded game"),
+            "{refused}"
+        );
+    }
 
     let drum = include_bytes!("../../../test-files/models/drum.glb");
     for folder in ["game", "other"] {

@@ -65,13 +65,19 @@ impl Chosen {
         placement
     }
 
-    /// The same for a view that the game puts somewhere else. It shows the player too.
-    pub fn stand_at(&mut self, at: Vec3, [yaw, pitch]: [f32; 2], now: Duration) -> Placement {
+    /// The same for a view that the game puts somewhere else.
+    pub fn stand_at(
+        &mut self,
+        at: Vec3,
+        [yaw, pitch]: [f32; 2],
+        now: Duration,
+        shows_player: bool,
+    ) -> Placement {
         let placement = Placement {
             position: at,
             yaw,
             pitch,
-            shows_player: true,
+            shows_player,
         };
         self.last = Some(Last {
             at: now,

@@ -26,6 +26,10 @@ key-folder = "keys"
 [administration]
 password = "a much longer secret"
 
+[recording]
+folder = "recordings"
+texts = true
+
 [rules]
 round-minutes = 15
 friendly-fire = false
@@ -46,9 +50,11 @@ greeting = "Welcome!"
 | `visible` | `false` keeps the server out of the lists of people who look for one. Whoever knows its address can still join. See [what these lists show](multiplayer-security.md#who-asks-without-joining) | `true` | |
 | `key-folder` | Where the server's key is, in `server.key`, and its [bans](#bans), in `bans.toml` | your own folder for Isotope, or for the exported game | `--key-folder` |
 | `password` under `[administration]` | Whoever knows it can run the server [from elsewhere](#from-elsewhere). 8 to 64 bytes | nobody can | |
+| `folder` under `[recording]` | Each map that is played gets a file there, from which [the game can run again](recordings.md). It has no names, texts or addresses of players. | nothing is recorded | `--record` |
+| `texts` under `[recording]` | `true` records the names of players and what they write too. Tell them before they play | `false` | `--record-texts` |
 | `[rules]` | [Rules](#rules) of the game | the game decides | |
 
-An option on the command line wins over the file. `project` and `key-folder` start at the folder of the file, so the server finds them wherever you start it from.
+An option on the command line wins over the file. `project`, `key-folder` and the `folder` of recordings start at the folder of the file, so the server finds them wherever you start it from.
 
 The server doesn't start with a mistake in the file. It names the line and says what belongs there. It reads the file only once, so restart it after a change.
 

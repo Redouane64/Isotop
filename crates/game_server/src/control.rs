@@ -30,11 +30,13 @@ impl Player {
     }
 
     /// The client has the snapshot of the tick `seen`, and knew that when it gave the
-    /// command `last`.
-    pub(crate) fn confirm_tilt(&mut self, seen: u32, last: u32) {
-        if self.knows_tilt == u32::MAX && seen >= self.tilted {
+    /// command `last`. Returns whether this is news.
+    pub(crate) fn confirm_tilt(&mut self, seen: u32, last: u32) -> bool {
+        let is_news = self.knows_tilt == u32::MAX && seen >= self.tilted;
+        if is_news {
             self.knows_tilt = last;
         }
+        is_news
     }
 
     /// How far up a command looks, unless the client didn't know of the tilt yet.

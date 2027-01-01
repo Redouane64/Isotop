@@ -91,7 +91,7 @@ impl Server {
         swap(&mut next.orders, &mut self.orders);
         swap(&mut next.downloads, &mut self.downloads);
         swap(&mut next.wave, &mut self.wave);
-        next.allows_cheats = self.allows_cheats;
+        next.allow_cheats(self.allows_cheats);
         next.malformed = self.malformed;
         next.flood_until = self.flood_until;
         next.now = self.now;

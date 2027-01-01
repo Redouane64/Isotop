@@ -32,6 +32,7 @@ mod point;
 mod reduce;
 mod references;
 mod renames;
+mod replays;
 mod rides;
 mod screenshot;
 mod script_names;
@@ -118,7 +119,8 @@ struct Licenses {
 pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
     let mut commands: Commands = registry.take().unwrap_or_default();
     let own = project::commands().into_iter();
-    let own = own.chain(maps::commands()).chain(edit::commands());
+    let own = own.chain(maps::commands()).chain([replays::command()]);
+    let own = own.chain(edit::commands());
     let own = own.chain(alter::commands());
     let own = own.chain(blocks::commands()).chain(packs::commands());
     let own = own.chain(installs::commands()).chain(groups::commands());

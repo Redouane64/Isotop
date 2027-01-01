@@ -25,6 +25,8 @@ mod next_map;
 mod orders;
 mod outbox;
 mod passwords;
+mod recording;
+mod replaying;
 mod rows;
 mod saving;
 mod sharing;
@@ -72,6 +74,9 @@ use orders::Orders;
 use outbox::Outbox;
 use paths::Paths;
 use physics_api::{Bounds, Command, Motion, Physics, PlayerState, Way};
+use recording::Recorder;
+use recordings::Event;
+use replaying::{NOBODY, Replay};
 use rows::{RowNews, Rows};
 use saving::Newcomer;
 use sharing::Sharing;
@@ -101,6 +106,8 @@ pub use downloads::Download;
 pub use items::ItemLuggage;
 pub use moderation::{Ban, BanError, PlayerInfo, TextError};
 pub use orders::Order;
+pub use recording::{About, RecordError};
+pub use replaying::{Difference, Differs, Progress, ReplayError, doubts};
 pub use saving::{SaveError, Traveler, Traveling};
 
 /// A client that stays silent for this long is gone.
@@ -258,6 +265,8 @@ struct Player {
     talk: Talk,
     rows: Rows,
     delay: Delay,
+    /// What logic knows of it, in milliseconds.
+    listed_delay: u16,
     connection: Connection,
     showing: Showing,
     /// The tick at which they were told the delays of all players.
@@ -349,6 +358,10 @@ pub struct Server {
     now: Duration,
     /// When the next tick is due. `None` until the first update.
     next_tick: Option<Duration>,
+    /// Of the random numbers of the world.
+    seed: u64,
+    recorder: Recorder,
+    replay: Option<Replay>,
 }
 
 impl Server {
@@ -371,7 +384,8 @@ impl Server {
         let mut password_key = [0; 16];
         getrandom::fill(&mut password_key).map_err(SetupError::Random)?;
         let mut world = World::new(config.entity_types, TICK);
-        world.seed_random(getrandom::u64().map_err(SetupError::Random)?);
+        let seed = getrandom::u64().map_err(SetupError::Random)?;
+        world.seed_random(seed);
         create_entities(&mut world, config.map);
         let shared: SharedPhysics = Rc::new(RefCell::new((physics.create)(config.map)));
         world.set_physics(shared.clone());
@@ -428,6 +442,9 @@ impl Server {
             tick: 0,
             now: Duration::ZERO,
             next_tick: None,
+            seed,
+            recorder: Recorder::default(),
+            replay: None,
         })
     }
 
@@ -440,6 +457,7 @@ impl Server {
 
     /// Says what the players look like. Until then, they are simple figures.
     pub fn set_player_body(&mut self, body: impl Into<Arc<PlayerBody>>) {
+        self.stop_recording_changed();
         self.body = body.into();
         for player in self.players.iter_mut().flatten() {
             player.acts.forget();
@@ -475,7 +493,12 @@ impl Server {
         name: &str,
         value: Option<world::Value>,
     ) -> Result<(), world::Error> {
-        self.world.set_rule(name, value)
+        self.world.set_rule(name, value.clone())?;
+        self.recorder.add(|| Event::Rule {
+            name: name.into(),
+            value,
+        });
+        Ok(())
     }
 
     /// Lets the first player look from here, or stand on the floor if that is less than
@@ -498,6 +521,7 @@ impl Server {
                 pitch: pitch.clamp(-FRAC_PI_2, FRAC_PI_2),
             };
             self.spawns.insert(0, start);
+            self.recorder.add(|| Event::Start { eye, yaw, pitch });
         }
         has_room
     }
@@ -610,12 +634,17 @@ impl Server {
             tracing::warn!(late = ?(now - next), "the server cannot keep up");
             next = now;
         }
-        if self.expected.is_some() {
+        if self.expected.is_some() && self.replay.is_none() {
             next = now + TICK;
         }
         while next <= now {
             let asked = self.world.asks().len();
+            if !self.feed() {
+                next = now + TICK;
+                break;
+            }
             self.run_tick();
+            self.finish_tick();
             next += TICK;
             if self.world.asks().len() > asked {
                 // Before anything else happens. The next call makes up for it.
@@ -633,6 +662,7 @@ impl Server {
     /// Lets changed types, such as those of a changed script, take the place of those with
     /// their names, or adds them. See [`World::change_type`].
     pub fn change_entity_types(&mut self, types: Vec<EntityType>) {
+        self.stop_recording_changed();
         for entity_type in types {
             if let Err(error) = self.world.change_type(entity_type) {
                 tracing::warn!(%error, "a type of entity stays as it was");
@@ -648,6 +678,7 @@ impl Server {
 
     /// Tells everyone that the server is closing.
     pub fn close(&mut self) {
+        self.dismiss_watcher();
         for index in 0..self.players.len() {
             self.dismiss(index, Farewell::Stopped);
         }
@@ -659,6 +690,9 @@ impl Server {
     }
 
     fn send_packet(&mut self, to: SocketAddr, packet: &[u8]) {
+        if to == NOBODY {
+            return;
+        }
         if self.transport.send(to, packet).is_err() {
             self.wave.count(Dropped::Unsent, self.now);
         }
@@ -700,6 +734,13 @@ impl Server {
     }
 
     fn handle(&mut self, from: SocketAddr, message: ToServer) -> Result<(), Dropped> {
+        let message = match &self.replay {
+            Some(_) => match self.handle_watcher(from, message)? {
+                Some(message) => message,
+                None => return Ok(()),
+            },
+            None => message,
+        };
         match message {
             ToServer::Hello { nonce } => {
                 let token = self.token(from, nonce, self.token_period());
@@ -783,8 +824,21 @@ impl Server {
                 if !player.inputs.take(INPUTS, self.now) {
                     return Err(Dropped::Excessive);
                 }
+                let before = player.last_received;
                 player.accept(last, commands)?;
-                player.confirm_tilt(seen, last);
+                for &(number, given) in player.queue.iter().filter(|(n, _)| *n > before) {
+                    self.recorder.add(|| Event::Command {
+                        place: index as u8,
+                        number,
+                        given,
+                    });
+                }
+                if player.confirm_tilt(seen, last) {
+                    self.recorder.add(|| Event::KnowsPitch {
+                        place: index as u8,
+                        number: last,
+                    });
+                }
                 player.known.confirm(seen);
                 player.delay.confirm(seen, self.now);
                 player.last_heard = self.now;
@@ -803,6 +857,12 @@ impl Server {
                     return Err(Dropped::Unknown);
                 };
                 let result = player.cheats.accept(number, cheat, self.now);
+                if let (Ok(None), Some(cheat)) = (&result, &player.cheats.waiting) {
+                    self.recorder.add(|| Event::Cheat {
+                        place: index as u8,
+                        cheat: cheat.clone(),
+                    });
+                }
                 if let Ok(Some(answer)) = result {
                     self.answer_cheat(&mut player, answer);
                 }
@@ -913,17 +973,45 @@ impl Server {
             return Ok(());
         }
         let session = u64::from_le_bytes(session);
+        let look = self.seat(index, (from, nonce, session), name);
+        tracing::info!(player = index, players = self.player_count(), "joined");
+        self.welcome(from, nonce, session, look);
+        Ok(())
+    }
+
+    /// Lets someone play at this place, which is free. Returns how they look.
+    fn seat(
+        &mut self,
+        index: usize,
+        (address, nonce, session): (SocketAddr, u64, u64),
+        name: Option<PlayerName>,
+    ) -> [f32; 2] {
         let newcomer = self.expected.take().unwrap_or_else(|| {
             self.joined += 1;
             Newcomer::new(PlayerId::from_bits(self.joined), self.choose_spawn())
         });
+        let has_name = name.is_some();
+        let player = self.new_player(&newcomer, (address, nonce, session), name);
+        self.moderation.mutes.joined(player.someone());
+        self.recorder.join(index, has_name.then_some(&player.name));
+        self.players[index] = Some(player);
+        self.gone.forget(address);
+        [newcomer.yaw, newcomer.pitch]
+    }
+
+    fn new_player(
+        &self,
+        newcomer: &Newcomer,
+        (address, nonce, session): (SocketAddr, u64, u64),
+        name: Option<PlayerName>,
+    ) -> Player {
         let item = self.unpack_item(newcomer.id, newcomer.item.as_ref());
         let players = self.players.iter().flatten();
         let taken: Vec<&PlayerName> = players.map(|player| &player.name).collect();
         let name = talk::free_name(name, &taken);
-        let player = Player {
+        Player {
             id: newcomer.id,
-            address: from,
+            address,
             nonce,
             session,
             name,
@@ -953,6 +1041,7 @@ impl Server {
             talk: Talk::new(self.now),
             rows: Rows::default(),
             delay: Delay::default(),
+            listed_delay: 0,
             connection: Connection::new(self.types.clone(), self.now),
             showing: Showing::new(self.now),
             delays_told: self.tick,
@@ -970,13 +1059,7 @@ impl Server {
             outbox: Outbox::new(self.now),
             item,
             takings: 0,
-        };
-        self.moderation.mutes.joined(player.someone());
-        self.players[index] = Some(player);
-        self.gone.forget(from);
-        tracing::info!(player = index, players = self.player_count(), "joined");
-        self.welcome(from, nonce, session, [newcomer.yaw, newcomer.pitch]);
-        Ok(())
+        }
     }
 
     /// Whether one address, or one customer's part of IPv6, already has as many
@@ -1045,6 +1128,7 @@ impl Server {
 
     fn remove(&mut self, index: usize, reason: &'static str) {
         if let Some(player) = self.players[index].take() {
+            self.recorder.add(|| Event::Left(index as u8));
             self.release(player.using);
             self.moderation.mutes.left(player.address);
             self.remember_name(&player);
@@ -1058,6 +1142,10 @@ impl Server {
     }
 
     fn drop_silent(&mut self) {
+        if self.replay.is_some() {
+            // The recording says who left.
+            return;
+        }
         for index in 0..self.players.len() {
             let silent = self.players[index]
                 .as_ref()
@@ -1441,8 +1529,9 @@ impl Server {
         let cameras = cameras.filter_map(|p| Some((p.id, self.camera_bounds(p)?)));
         let cameras: BTreeMap<PlayerId, Bounds> = cameras.collect();
         let Some(sightlines) = &mut self.sightlines else {
-            return (0..self.players.len())
-                .map(|viewer| !(1 << viewer))
+            return (0..self.players.len() as u32)
+                // A watcher has the place after all others.
+                .map(|viewer| !1u32.checked_shl(viewer).unwrap_or(0))
                 .collect();
         };
         let carried = self.movers.carried(&self.world);
@@ -1497,6 +1586,19 @@ impl Server {
 
     fn send_snapshots(&mut self) {
         self.look_at_players();
+        if self.replay.is_none() {
+            return self.send_to(0);
+        }
+        // Nobody else is there to get any.
+        if let Some(watcher) = self.take_watcher() {
+            self.players.push(Some(watcher));
+            self.send_to(self.players.len() - 1);
+            self.put_watcher_back();
+        }
+    }
+
+    /// Tells the players from this place on.
+    fn send_to(&mut self, first: usize) {
         self.look_at_rows();
         let delays = self.delays();
         let everyone: Vec<Other> = self
@@ -1542,7 +1644,7 @@ impl Server {
             .collect();
         let shines = self.lamps.shines(&self.world);
         let lights = self.lights.now(&self.world, &self.movers, &ids, &eyes);
-        for (id, player) in self.players.iter_mut().enumerate() {
+        for (id, player) in self.players.iter_mut().enumerate().skip(first) {
             let Some(player) = player else { continue };
             let index = id;
             if !player.playing && self.now.saturating_sub(player.last_heard) > HEAD_START {
@@ -1567,7 +1669,7 @@ impl Server {
                 you: player.state,
                 jumps: player.jumps,
                 turned: player.turned,
-                is_alone: everyone.len() == 1,
+                is_alone: everyone.len() == 1 || first > 0,
                 others: changes.collect(),
                 motions: Vec::new(),
                 shared: Vec::new(),

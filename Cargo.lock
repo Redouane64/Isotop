@@ -1359,6 +1359,7 @@ dependencies = [
  "png",
  "programs",
  "project",
+ "recordings",
  "render_api",
  "render_soft",
  "requests",
@@ -1451,6 +1452,7 @@ dependencies = [
  "physics_api",
  "physics_classic",
  "project",
+ "recordings",
  "script_api",
  "script_luau",
  "script_toy",
@@ -1484,6 +1486,7 @@ dependencies = [
  "physics_api",
  "physics_classic",
  "pushables",
+ "recordings",
  "script_api",
  "script_luau",
  "siphasher",
@@ -1532,6 +1535,7 @@ dependencies = [
  "physics_api",
  "platform_api",
  "project",
+ "recordings",
  "render_api",
  "requests",
  "saves",
@@ -2000,6 +2004,7 @@ dependencies = [
  "project",
  "project_texts",
  "pushables",
+ "recordings",
  "render_api",
  "render_gl",
  "render_soft",
@@ -2081,6 +2086,7 @@ dependencies = [
  "programs",
  "project",
  "pushables",
+ "recordings",
  "render_api",
  "render_gl",
  "render_soft",
@@ -3602,6 +3608,16 @@ dependencies = [
  "once_cell",
  "smallvec",
  "yoke",
+]
+
+[[package]]
+name = "recordings"
+version = "0.1.0"
+dependencies = [
+ "game_shared",
+ "glam",
+ "physics_api",
+ "world",
 ]
 
 [[package]]

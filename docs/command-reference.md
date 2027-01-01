@@ -1222,6 +1222,38 @@ Changes the project.
 | `warnings[].message` | text | What is wrong. |
 | `warnings[].fix` | text or null | What to do about it, if that is known. |
 
+## replay-game
+
+Plays a recorded game again without a window, faster than real time, and says whether it goes on as it did, or else the first moment that is different. Recordings come from isotope-game and isotope-server with --record.
+
+Read-only.
+
+| Input | Value | Default | Description |
+| --- | --- | --- | --- |
+| `file` | text | required | The file, such as recordings/start-2027-01-31-183000.recording. |
+| `folder` | text or null | `null` | Name of the project's folder that the game belongs to. The engine's own maps unless given. |
+| `must_match` | true or false | `false` | Fail if anything is different, such as in an automatic test. |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `map` | text | The map that was played. |
+| `seconds` | a number | How long the game was. |
+| `recorded_with` | text | The version of the engine that recorded it. |
+| `recorded_on` | text | The system that recorded it. |
+| `difference` | an object or null | The first moment that is different, if there is one. |
+| `difference.seconds` | a number | From the start of the game. |
+| `difference.tick` | a whole number from 0 to 4294967295 | Ticks from the start of the game. The first one is 1. |
+| `difference.what` | "players" or "world" | What is different then. |
+| `farthest` | a number or null | How far a player was at most from where they were in the recording, in metres. This is compared once a second. Missing if someone else was there. |
+| `texts_left_out` | a whole number from 0 to 4294967295 | Texts of players that the recording leaves out. Scripts may have read them. |
+| `names_left_out` | a whole number from 0 to 4294967295 | Players whose names the recording leaves out. They have other ones now, which scripts may have read. |
+| `doubts` | a list (each: text) | What is not as it was for the recording, and can make a difference. |
+| `warnings` | a list (each: an object) | Mistakes in the files of the project. |
+| `warnings[].file` | text | The map, a script, or another file such as a material. |
+| `warnings[].line` | a whole number of at least 0 or null | Line in the file, if it is known. |
+| `warnings[].message` | text | What is wrong. |
+| `warnings[].fix` | text or null | What to do about it, if that is known. |
+
 ## run-game
 
 Plays a map without a window, faster than real time, and says where the player got and what happened: which entities were activated, moved, came to rest, broke or were removed, which scripts failed, and what they wrote with log.

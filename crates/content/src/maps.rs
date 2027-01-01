@@ -131,6 +131,20 @@ impl Maps {
         (files, errors)
     }
 
+    /// Of everything besides the map that decides how a game goes on: the scripts of the
+    /// server and of items, and the names of the actions that they know.
+    pub fn rules_checksum(&self, actions: &[String]) -> u64 {
+        let (types, _) = self.script_files();
+        let types = types.into_iter().map(|file| (file.name, file.source));
+        let actions = actions.iter().map(|name| (name.clone(), String::new()));
+        let mut text = String::new();
+        for (name, source) in types.chain(self.item_files().0).chain(actions) {
+            // So that nothing can move from one to the next.
+            text += &format!("{name}\n{}\n{source}", source.len());
+        }
+        game_shared::checksum(text.as_bytes())
+    }
+
     /// Says so, also in the log, if the project has files in a folder that Isotope no longer
     /// reads. Ask once for each start.
     pub fn unread_folder(&self) -> Option<Error> {

@@ -78,6 +78,7 @@ platform_winit.workspace = true
 png.workspace = true
 programs.workspace = true
 project.workspace = true
+recordings.workspace = true
 project_texts.workspace = true
 body_poses.workspace = true
 pushables.workspace = true

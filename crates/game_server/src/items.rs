@@ -67,6 +67,7 @@ impl Server {
     /// [`ItemScripts::reload`] does. What players hold goes on. If its script has other
     /// states now, they get it anew, with the numbers whose names are still there.
     pub fn reload_item_scripts(&mut self, files: Vec<(String, String)>) -> Vec<Error> {
+        self.stop_recording_changed();
         let pack = |player: &Option<Player>| ItemLuggage::pack(self, player.as_ref()?);
         let before: Vec<_> = self.players.iter().map(pack).collect();
         let errors = self.item_scripts.reload(files);

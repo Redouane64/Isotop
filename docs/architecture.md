@@ -455,7 +455,7 @@ Every program has the same logging and diagnostics built in: the Isotope Editor,
 | [Performance view](performance-view.md) | Frame time split by module, memory, and what is being drawn | First version built |
 | [Network view](network-view.md) | Delay, lost packets, corrections and traffic per player | First version built |
 | [Debug drawing](debug-shapes.md) | Collision shapes, hitboxes, skeletons, triggers, lights and paths shown in the world, and what modules and scripts draw | First version built |
-| Session recording | Player input saved so that a bug can be played again | Planned |
+| [Recorded games](recordings.md) | What came into a game, from which it runs again just as it was, to watch or as a test | First version built |
 
 - **A second process** reports crashes outside of Rust, because nothing in a crashed program can be trusted. It is the same program, started once more, and only waits. The crashed program sends it what failed, the calls that led there and the last messages. If that hangs, the second process ends it after 10 seconds and uses what arrived.
 - **Scripts and plugins** log through the same system, with their file and line.

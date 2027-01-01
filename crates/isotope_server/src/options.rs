@@ -3,6 +3,7 @@
 
 //! What whoever runs the server wants, from the command line and from a file.
 
+use crate::stage::Recording;
 use game_shared::protocol::{MAX_PASSWORD, MAX_PLAYERS, MAX_SERVER_NAME};
 use packages::Content;
 use project::{Checked, Line, MapPath, Number, Rule, SettingsFile, ShortName};
@@ -43,6 +44,9 @@ isotope-server --administer HOST[:PORT][#FINGERPRINT] [--password-file FILE] [CO
                          don't have the project and download it (default 1000). They
                          get all maps and everything else in it but the folders scripts
                          and groups. 0 offers nothing
+  --record FOLDER        keep a file of each map that is played, from which the game can
+                         run again. It has no names, texts or addresses of players
+  --record-texts         record their names and what they write too. Tell them before
   --licenses             show the licenses of everything in this program
 
 Keep the server's key secret, and take it along when you move the server, or
@@ -66,6 +70,9 @@ const EXPORTED_HELP: &str =
   --key-folder FOLDER    where the server's key is, in server.key (default: your own
                          folder for this game)
   --cheats               let players cheat, such as going anywhere at once
+  --record FOLDER        keep a file of each map that is played, from which the game can
+                         run again. It has no names, texts or addresses of players
+  --record-texts         record their names and what they write too. Tell them before
   --licenses             show the licenses of everything in this program
 
 Keep the server's key secret, and take it along when you move the server, or
@@ -95,6 +102,7 @@ pub struct Options {
     pub is_visible: bool,
     pub key_folder: Option<PathBuf>,
     pub administration_password: Option<String>,
+    pub recording: Option<Recording>,
     /// For the scripts of the game.
     pub rules: BTreeMap<String, Value>,
 }
@@ -136,6 +144,8 @@ struct Arguments {
     key_folder: Option<PathBuf>,
     cheats: bool,
     downloads: Option<u32>,
+    record: Option<PathBuf>,
+    record_texts: bool,
 }
 
 /// `content` is the game of an exported server.
@@ -162,6 +172,10 @@ pub fn options(
                 given.cheats = true;
                 continue;
             }
+            "--record-texts" => {
+                given.record_texts = true;
+                continue;
+            }
             _ => {}
         }
         let mut value = || args.next().ok_or(format!("{name} needs a value"));
@@ -175,6 +189,7 @@ pub fn options(
             "--project" if content.is_none() => given.project = Some(value()?.into()),
             "--map" => given.map = Some(value()?),
             "--key-folder" => given.key_folder = Some(value()?.into()),
+            "--record" => given.record = Some(value()?.into()),
             "--downloads" if content.is_none() => {
                 let v = value()?;
                 given.downloads = Some(v.parse().map_err(|_| wrong(&v, "a whole number"))?);
@@ -192,11 +207,16 @@ pub fn options(
             _ => return Err(format!("unknown option {name:?}\n\n{}", help()).into()),
         }
     }
+    let has_texts = given.record_texts;
     let file = match &given.settings {
         Some(path) => read(path, content.is_some())?,
         None => File::default(),
     };
-    Ok(Asked::Serve(Box::new(combine(given, file))))
+    let options = combine(given, file);
+    if options.recording.is_none() && has_texts {
+        return Err("--record-texts needs --record and a folder".into());
+    }
+    Ok(Asked::Serve(Box::new(options)))
 }
 
 /// The command line wins over the file.
@@ -214,6 +234,10 @@ fn combine(given: Arguments, file: File) -> Options {
     });
     let in_file = file.project.map(|path| beside(path.into_inner()));
     let maps = file.maps.iter().map(|map| map.to_string());
+    let record_in = file.recording.folder.map(beside);
+    let has_texts = given.record_texts || file.recording.texts;
+    let recording = given.record.or(record_in);
+    let recording = recording.map(|folder| Recording { folder, has_texts });
     let rules = file.rules.into_iter();
     Options {
         name: file.name.as_deref().unwrap_or_default().into(),
@@ -235,6 +259,7 @@ fn combine(given: Arguments, file: File) -> Options {
         is_visible: file.visible.unwrap_or(true),
         key_folder: given.key_folder.or(file.key_folder.map(beside)),
         administration_password: file.administration.password.map(|password| password.0),
+        recording,
         rules: rules
             .map(|(name, value)| (name.to_string(), value.0))
             .collect(),
@@ -259,6 +284,7 @@ struct File {
     visible: Option<bool>,
     key_folder: Option<PathBuf>,
     administration: Administration,
+    recording: RecordingTable,
     rules: BTreeMap<ShortName, RuleValue>,
 }
 
@@ -267,6 +293,14 @@ struct File {
 struct Administration {
     /// It opens everything, so it can't be too easy to guess.
     password: Option<Password<8>>,
+}
+
+/// Whether and where to record.
+#[derive(Default, serde::Deserialize)]
+#[serde(default, deny_unknown_fields, expecting = "a table")]
+struct RecordingTable {
+    folder: Option<PathBuf>,
+    texts: bool,
 }
 
 impl SettingsFile for File {
@@ -457,6 +491,11 @@ mod tests {
         assert_eq!(options.key_folder, Some(folder.0.join("keys")));
         let administration = options.administration_password.as_deref();
         assert_eq!(administration, Some("a much longer secret"));
+        let recording = Recording {
+            folder: folder.0.join("recordings"),
+            has_texts: true,
+        };
+        assert_eq!(options.recording, Some(recording));
         let rules: [(&str, Value); 3] = [
             ("friendly-fire", false.into()),
             ("greeting", "Welcome!".into()),
@@ -471,7 +510,7 @@ mod tests {
         let folder = Folder::new("wins", &documented());
         let arguments = [
             "--players 20 --players-per-address 5 --listen 127.0.0.1:1 --project other",
-            "--map maps/c.map --downloads 0 --key-folder here",
+            "--map maps/c.map --downloads 0 --key-folder here --record there",
         ];
         let arguments: Vec<&str> = arguments.iter().flat_map(|a| a.split(' ')).collect();
         let options = folder.options(&arguments).unwrap();
@@ -484,6 +523,7 @@ mod tests {
         assert_eq!(options.map.as_deref(), Some("maps/c.map"));
         assert_eq!(options.downloads, 0);
         assert_eq!(options.key_folder, Some("here".into()));
+        assert_eq!(options.recording.unwrap().folder, Path::new("there"));
     }
 
     #[test]
@@ -497,6 +537,7 @@ mod tests {
             assert!(options.is_visible);
             assert!(options.name.is_empty() && !options.cheats && options.rules.is_empty());
             assert!(options.password.is_none() && options.administration_password.is_none());
+            assert_eq!(options.recording, None);
             assert!(options.project.is_none() && options.key_folder.is_none());
         }
     }
@@ -524,6 +565,8 @@ mod tests {
             ("key-folder = true", "expected path"),
             ("administration = 1", "expected a table"),
             ("[administration]\nuser = 'a'", "unknown field `user`"),
+            ("recording = 'a'", "expected a table"),
+            ("[recording]\nfolders = 'a'", "unknown field `folders`"),
             ("[rules]\nRound = 1", "small letters"),
             ("[rules]\nround = inf", "a number, true, false or a text"),
             ("[rules]\nround = [1]", "a number, true, false or a text"),

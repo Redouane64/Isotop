@@ -9,6 +9,7 @@ use game_shared::protocol::{Cheat, CheatAnswer, ToClient};
 use glam::Vec3;
 use net_api::limit::{Allowance, Rate};
 use physics_api::{Bounds, PlayerState};
+use recordings::Event;
 use std::time::Duration;
 use world::EntityId;
 
@@ -23,7 +24,7 @@ const CHEATS: Rate = Rate {
 pub struct Cheats {
     /// Of the last one. Those with a lower number are old.
     number: u32,
-    waiting: Option<Cheat>,
+    pub waiting: Option<Cheat>,
     answer: Option<CheatAnswer>,
     packets: Allowance,
 }
@@ -65,6 +66,7 @@ impl Server {
     /// because clients are told only then.
     pub fn allow_cheats(&mut self, allowed: bool) {
         self.allows_cheats = allowed;
+        self.recorder.add(|| Event::AllowCheats(allowed));
     }
 
     /// Does what a player asked for, if this is allowed. `others` are where the other

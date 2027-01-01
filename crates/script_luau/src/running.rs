@@ -4,12 +4,13 @@
 use crate::values::{Refused, to_engine, to_script};
 use crate::{reading, sandbox};
 use mlua::chunk::ChunkMode;
-use mlua::{Function, Lua, MultiValue, VmState, ffi};
+use mlua::{Function, Lua, MultiValue, Table, VmState, ffi};
 use script_api::{Engine, Fault, Limits, Problem, Program, Value};
 use std::any::Any;
 use std::cell::Cell;
 use std::ffi::c_int;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -38,6 +39,10 @@ pub struct Running {
     /// The `xpcall` of Luau, and what it does with an error.
     protect: Function,
     explain: Function,
+    /// Of Luau, whatever the script made of `math`.
+    randomseed: Function,
+    /// The script has chosen its own numbers.
+    has_seed: Arc<AtomicBool>,
 }
 
 /// What a call leaves behind for its end.
@@ -121,6 +126,15 @@ impl Running {
         let lua = sandbox::create()?;
         let protect = lua.globals().get("xpcall")?;
         let throw: Function = lua.globals().get("error")?;
+        let math: Table = lua.globals().get("math")?;
+        let randomseed: Function = math.get("randomseed")?;
+        let has_seed = Arc::new(AtomicBool::new(false));
+        let (chosen, seed) = (has_seed.clone(), randomseed.clone());
+        let choose = lua.create_function(move |_, inputs: MultiValue| {
+            chosen.store(true, Relaxed);
+            seed.call::<()>(inputs)
+        })?;
+        math.set("randomseed", choose)?;
 
         let shared = state.clone();
         let explain = lua.create_function(move |lua, error: mlua::Value| {
@@ -172,6 +186,8 @@ impl Running {
             run,
             protect,
             explain,
+            randomseed,
+            has_seed,
         })
     }
 
@@ -276,6 +292,14 @@ impl Program for Running {
 
     fn set_time_limit(&mut self, time: Duration) {
         self.limits.time = time;
+    }
+
+    fn seed_random(&mut self, seed: u64) {
+        if self.has_seed.load(Relaxed) {
+            return;
+        }
+        // It only sets a number, which can't fail.
+        let _ = self.randomseed.call::<()>(seed as i32);
     }
 
     fn call(
