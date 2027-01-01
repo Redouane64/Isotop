@@ -447,7 +447,9 @@ Every action in the engine is a named command with described inputs and results.
 
 Agents reach the commands in two ways, both built into the Isotope Editor: a [command line](commands.md) with machine-readable results, and [MCP](https://modelcontextprotocol.io), a common standard for connecting agents to tools. MCP also lets an agent work in the map a person has open, and its changes can be undone like any others.
 
-The connection through MCP is off until the user turns it on, accepts connections only from the same computer, and is limited to the open project’s folder. Games given to players do not contain it. [Connect a coding agent](agents.md) describes it. We wrote this small part ourselves: the official Rust SDK would add about 40 libraries and an async runtime to the editor, for a few messages.
+The user connects an agent once. It then starts a small helper, the same program with `--agent`, which finds the window of the editor and passes calls on to it. So the agent works on what the person has open, and nobody has to copy addresses. If no window has the project open, the helper runs the commands itself.
+
+A window lets agents in only after the user allowed it for that project. It accepts connections only from the same computer, and commands are limited to the folder of one project. Games given to players do not contain it. [Connect a coding agent](agents.md) describes it. We wrote this small part ourselves: the official Rust SDK would add about 40 libraries and an async runtime to the editor, for a few messages.
 
 ## Multiplayer and security
 

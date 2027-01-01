@@ -172,8 +172,9 @@ pub fn ask<T>(
     let Ok(Eyes(window)) = context.get::<Eyes>() else {
         return Err(failed(
             "there is no window to look at: this program has none that lets agents connect",
-            "ask the person to open the project with isotope-editor --edit, to tick Let agents \
-             connect there and to connect you to that; or use screenshot with a position",
+            "ask the person to open the project with isotope-editor --edit and to tick Let agents \
+             connect there, which an agent that was set up once then finds by itself; or use \
+             screenshot with a position",
         ));
     };
     let (answer, answered) = channel();

@@ -5,12 +5,15 @@
 
 use commands::Error;
 use diagnostics::Diagnostics;
+use isotope_editor::agents::setup::{self, Programs};
+use isotope_editor::agents::{self, helper::Options};
 use isotope_editor::command_line::{self, Answer, Asked};
 use isotope_editor::crashes::CrashReports;
 use isotope_editor::play_map::{join_play_map, play_map};
 use isotope_editor::serve::{Session, serve};
 use isotope_editor::terminal;
 use isotope_editor::window::Editor;
+use mcp::Server;
 use platform_api::{Platform, WindowOptions};
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -32,7 +35,13 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
         args.map_err(|_| command_line::wrong("arguments", "UTF-8 text", "something else"))?;
     let mut registry = modules::assemble(isotope_editor::MODULES).map_err(Error::failed)?;
     let mut commands = isotope_editor::commands(&mut registry).map_err(Error::failed)?;
-    for command in [play_map(), join_play_map()] {
+    let only_for_people = [
+        play_map(),
+        join_play_map(),
+        setup::show_agent_setup(),
+        setup::connect_claude_code(Programs::installed),
+    ];
+    for command in only_for_people {
         commands.register(command).map_err(Error::failed)?;
     }
     match command_line::parse(args, &commands, io::stdin())? {
@@ -54,20 +63,37 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
         } => {
             let diagnostics = start_log()?;
             let session = Session {
-                project,
+                project: project.clone(),
                 workspace,
-                json,
                 assemble: || modules::assemble(isotope_editor::MODULES),
                 window: None,
                 crashes: Some(CrashReports::new(diagnostics)),
             };
-            serve(
-                session,
-                &mut io::stdout(),
-                || {},
-                terminal::person(),
-                || true,
-            )?;
+            let invite = |server: &Server| {
+                let invitation =
+                    command_line::invitation(&project, &server.url(), server.secret(), json);
+                let mut terminal = io::stdout();
+                let written = terminal
+                    .write_all(invitation.as_bytes())
+                    .and_then(|()| terminal.flush());
+                written.map_err(|error| Error::failed(format!("cannot show the secret: {error}")))
+            };
+            serve(session, invite, terminal::person(), || true)?;
+            Ok(Answer::text(String::new()))
+        }
+        Asked::Agent => {
+            let diagnostics = start_log()?;
+            let no_folder = || Error::failed("the system does not say where your files belong");
+            let options = Options {
+                folder: agents::folder().ok_or_else(no_folder)?,
+                started_in: std::env::current_dir().map_err(Error::failed)?,
+                assemble: || modules::assemble(isotope_editor::MODULES),
+                crashes: Some(CrashReports::new(diagnostics)),
+            };
+            let ended = agents::helper::run(options, io::stdin().lock(), io::stdout());
+            // They would go on without their limits.
+            outside_program::end_everything();
+            ended?;
             Ok(Answer::text(String::new()))
         }
         Asked::Edit { project, workspace } => {
@@ -75,6 +101,9 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
             let platform: Box<dyn Platform> = registry.take().map_err(Error::failed)?;
             let mut editor = Editor::open(&mut registry, commands, project, workspace)?;
             editor.tell_about_crashes(CrashReports::new(diagnostics));
+            if let Some(folder) = agents::folder() {
+                editor.announce_in(folder);
+            }
             let window = WindowOptions {
                 title: "Isotope Editor".into(),
                 width: 1280,

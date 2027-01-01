@@ -211,6 +211,9 @@ impl Shown {
                         "Agents" => {
                             self.let_agents_connect().entry(ui, asks);
                             self.let_agents_point().entry(ui, asks);
+                            ui.separator();
+                            self.connect_claude_code().entry(ui, asks);
+                            self.copy_agent_setup().entry(ui, asks);
                         }
                         "Help" => {
                             controls(ui);
@@ -223,6 +226,7 @@ impl Shown {
                 });
             }
             let text = format!("Play: {}", self.play_menu.title());
+            let status = self.agents.to_string();
             let width = |text: &str| {
                 let text = WidgetText::from(text).into_galley(
                     ui,
@@ -232,14 +236,17 @@ impl Shown {
                 );
                 text.size().x + 2.0 * ui.spacing().button_padding.x
             };
-            let (play, agents) = (width(&text), width(self.agents));
+            let (play, agents) = (width(&text), width(&status));
             self.quick(ui, docking, play + agents, asks);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.reset_style();
                 // In a narrow window, it would cover the rest, which has it too.
                 if play <= ui.available_width() {
                     self.play_here().show(ui, Button::new(text), asks);
-                    ui.add(Label::new(RichText::new(self.agents).weak()).truncate());
+                    let status = ui.add(Label::new(RichText::new(status).weak()).truncate());
+                    if let Some(names) = self.agents.names() {
+                        status.on_hover_text(names);
+                    }
                 }
             });
         });

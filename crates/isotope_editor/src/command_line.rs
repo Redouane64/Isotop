@@ -14,6 +14,7 @@ const HELP: &str = "\
 isotope-editor [options] COMMAND [--INPUT VALUE]...
 isotope-editor [options] --edit [PROJECT]
 isotope-editor [options] --mcp PROJECT
+isotope-editor --agent
 
   --workspace FOLDER  the folder that holds your projects (default: this one)
   --input JSON        all of the command's input as one JSON object, or - to
@@ -27,6 +28,9 @@ isotope-editor [options] --mcp PROJECT
                       window lists them all and makes new ones
   --mcp PROJECT       let coding agents on this computer work in the project in
                       this folder, until you stop the program
+  --agent             for the settings of a coding agent, which starts this
+                      itself: finds the window of the editor, or works without
+                      one, and follows the project that is open
   --help              explain the command, or list them all
 
 Exit codes: 0 done, 1 the command failed, 2 the command or its input is wrong,
@@ -48,6 +52,8 @@ pub enum Asked {
         workspace: PathBuf,
         json: bool,
     },
+    /// To connect the agent that started this program to what is open.
+    Agent,
     /// To open the window, with a project if there is one.
     Edit {
         project: Option<String>,
@@ -85,7 +91,7 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
     let mut project = None;
     let mut edited = None;
     let mut fields = Map::new();
-    let (mut json, mut confirmed, mut help) = (false, false, false);
+    let (mut json, mut confirmed, mut help, mut agent) = (false, false, false, false);
     let mut until_input_ends = false;
     let mut args = args.into_iter().peekable();
     while let Some(arg) = args.next() {
@@ -106,6 +112,7 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
             "json" => Some(&mut json),
             "confirm" => Some(&mut confirmed),
             "help" => Some(&mut help),
+            "agent" if command.is_none() => Some(&mut agent),
             "until-input-ends" => Some(&mut until_input_ends),
             _ => None,
         };
@@ -140,7 +147,7 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
                 .insert(field, commands::read_value(schema, value))
                 .is_some(),
             (_, None) => {
-                let expected = "--workspace, --input, --edit, --mcp, --json, --confirm, \
+                let expected = "--workspace, --input, --edit, --mcp, --agent, --json, --confirm, \
                     --until-input-ends or --help before the name of the command, and its input \
                     after that";
                 return Err(wrong(&format!("--{name}"), expected, "another option"));
@@ -155,6 +162,19 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
             Some(info) => info.to_markdown(),
             None => overview(commands),
         }));
+    }
+    if agent {
+        let is_alone = command.is_none() && workspace.is_none() && whole_input.is_none();
+        if !is_alone
+            || json
+            || confirmed
+            || until_input_ends
+            || edited.is_some()
+            || project.is_some()
+        {
+            return Err(wrong("--agent", "nothing else beside it", "something"));
+        }
+        return Ok(Asked::Agent);
     }
     let workspace = workspace.unwrap_or_else(|| ".".into());
     if until_input_ends && (command.is_none() || whole_input.as_deref() == Some("-")) {
@@ -326,9 +346,8 @@ pub fn invitation(project: &str, url: &str, secret: &str, json: bool) -> String 
         "Coding agents on this computer can now work in the project {project}.\n\n\
          \x20 address  {url}\n\
          \x20 header   Authorization: Bearer {secret}\n\n\
-         For Claude Code, run this in another terminal, in the folder where you use it:\n\n\
-         \x20 claude mcp add --transport http isotope {url} --header \"Authorization: Bearer \
-         {secret}\"\n\n\
+         Claude Code needs neither: run isotope-editor connect-claude-code once instead, and it \
+         finds every project by itself.\n\n\
          Give the secret only to agents you trust. It works until you stop this program with \
          Ctrl+C.\n"
     )

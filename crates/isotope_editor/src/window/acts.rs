@@ -101,9 +101,9 @@ impl Shown {
     }
 
     pub(super) fn let_agents_connect(&self) -> Act<'static> {
-        let is_on = self.agents != NO_AGENTS;
-        let hint = "Lets coding agents work on this project. The terminal where you started the \
-                    editor says how to connect one.";
+        let is_on = self.agents != Status::Off;
+        let hint = "Lets coding agents on this computer work on this project, also the next time \
+                    that you open it";
         Act {
             is_on: Some(is_on),
             ..Act::new("Let agents connect", hint, Ask::LetAgentsConnect(!is_on))
@@ -119,7 +119,7 @@ impl Shown {
 
 impl Shown {
     pub(super) fn let_agents_point(&self) -> Act<'static> {
-        let are_away = self.agents == NO_AGENTS;
+        let are_away = self.agents == Status::Off;
         let hint = "Lets agents that are connected show you something in this window. It never \
                     changes the map, and the bottom of the window says when an agent did it.";
         let ask = Ask::LetAgentsPoint(!self.may_point);
@@ -128,6 +128,17 @@ impl Shown {
             ..Act::new("Let agents select and move the view", hint, ask)
         };
         act.unless(are_away, "Let agents connect first")
+    }
+
+    pub(super) fn connect_claude_code(&self) -> Act<'static> {
+        let hint = "Sets up Claude Code on this computer, once for all projects, and lets agents \
+                    connect to this one";
+        Act::new("Connect Claude Code", hint, Ask::ConnectClaudeCode)
+    }
+
+    pub(super) fn copy_agent_setup(&self) -> Act<'static> {
+        let hint = "Copies what other coding agents need in their settings, once for all projects";
+        Act::new("Copy settings for other agents", hint, Ask::CopyAgentSetup)
     }
 }
 

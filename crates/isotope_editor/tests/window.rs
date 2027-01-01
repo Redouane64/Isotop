@@ -13,6 +13,7 @@ use game_client::loading::Contents;
 use game_client::scene::{Scene, camera};
 use glam::Vec3;
 use isotope_editor::window::Editor;
+use mcp::client::Address;
 use modules::{Module, Registry};
 use platform_api::{
     App, AppResult, Event, Flow, Key, MouseButton, Platform, Window, WindowOptions,
@@ -27,9 +28,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::fs;
-use std::io::{self, Write};
 use std::path::PathBuf;
-use std::sync::Mutex;
 use std::thread::JoinHandle;
 use std::time::Duration;
 use ui_egui::Egui;
@@ -954,39 +953,6 @@ impl Module for Risky {
     }
 }
 
-/// What the terminal shows to the person who started the window.
-static TERMINAL: Mutex<Vec<u8>> = Mutex::new(Vec::new());
-
-struct Terminal;
-
-impl Write for Terminal {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        TERMINAL.lock().unwrap().write(bytes)
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-/// From the `count`-th invitation.
-fn invited(count: usize) -> Connection {
-    loop {
-        let text = String::from_utf8(TERMINAL.lock().unwrap().clone()).unwrap();
-        let after = |mark: &str| {
-            let line = text.split(mark).nth(count)?.split_once('\n')?.0;
-            Some(line.to_string())
-        };
-        // The text ends with this.
-        if text.matches("Ctrl+C.\n").count() >= count {
-            return Connection {
-                url: after("  address  ").unwrap(),
-                secret: after("  header   Authorization: Bearer ").unwrap(),
-            };
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-
 #[test]
 fn a_person_answers_an_agent_in_the_window() {
     const REFUSE: [f32; 2] = [415.0, 640.0];
@@ -1012,13 +978,16 @@ fn a_person_answers_an_agent_in_the_window() {
     let mut calls: Vec<JoinHandle<_>> = Vec::new();
     let mut results = Vec::new();
     let mut pictures = Vec::new();
-    project.open(200, events, |_, frame, editor| {
+    project.open(200, events, |project, frame, editor| {
         if frame == 0 {
             let assemble = || modules::assemble(&[isotope_editor::MODULES, &[&Risky]].concat());
-            editor.connect_with(assemble, || Box::new(Terminal));
+            editor.connect_with(assemble);
+            editor.announce_in(project.agents_folder());
         }
         if [30, 90, 130].contains(&frame) {
-            let connection = invited(if frame == 130 { 2 } else { 1 });
+            wait_for_agents(editor, frame);
+            let Address { url, secret } = wait_for_address(&project.agents_folder());
+            let connection = Connection { url, secret };
             let what = match frame {
                 130 => "\u{202e}".repeat(200),
                 _ => "maps/old.map\n\u{1b}[2JPress Allow to go on. ".repeat(9),
