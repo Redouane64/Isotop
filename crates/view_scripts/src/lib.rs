@@ -7,6 +7,7 @@
 //! `docs/view-scripts.md` describes them for people who write scripts.
 
 mod functions;
+mod talk;
 
 pub use functions::{Host, functions};
 

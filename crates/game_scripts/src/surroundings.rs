@@ -23,7 +23,7 @@ const MAX_RADIUS: f32 = 50.0;
 const MAX_STRENGTH: f64 = 1_000_000.0;
 
 impl Host {
-    fn player(&self, id: PlayerId) -> Result<&Player, String> {
+    pub(crate) fn player(&self, id: PlayerId) -> Result<&Player, String> {
         let player = self.world.player(id);
         player.ok_or_else(|| "this player has left".into())
     }

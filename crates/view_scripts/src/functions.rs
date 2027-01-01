@@ -3,7 +3,7 @@
 
 //! What view scripts can call.
 
-use crate::{Form, Known, Pressed, Shape};
+use crate::{Form, Known, Pressed, Shape, talk};
 use glam::{Vec2, Vec3, vec2};
 use requests::Request;
 use script_api::{Function, Functions, Kind, Line, Parameter, Value};
@@ -40,7 +40,7 @@ const PLACES: &str =
 pub struct Host {
     /// `None` while scripts are loaded.
     pub(crate) known: Option<Known>,
-    now: Duration,
+    pub(crate) now: Duration,
     /// Of the script that runs.
     file: String,
     pub(crate) shapes: Vec<Shape>,
@@ -75,7 +75,7 @@ impl Host {
         self.text_left = max_text;
     }
 
-    fn known(&self) -> Result<&Known, String> {
+    pub(crate) fn known(&self) -> Result<&Known, String> {
         let known = self.known.as_ref();
         known.ok_or_else(|| "this only works in a function that the engine calls".into())
     }
@@ -146,22 +146,23 @@ impl Host {
     }
 }
 
-type Results = Result<Vec<Value>, String>;
+pub(crate) type Results = Result<Vec<Value>, String>;
 
 /// Everything that a view script can call.
 pub fn functions() -> Functions<Host> {
     let mut list = List(Functions::default());
     draw(&mut list);
     know(&mut list);
+    talk::define(&mut list);
     choices(&mut list);
     engine(&mut list);
     list.0
 }
 
-struct List(Functions<Host>);
+pub(crate) struct List(Functions<Host>);
 
 impl List {
-    fn add(
+    pub(crate) fn add(
         &mut self,
         name: &'static str,
         description: &'static str,
@@ -381,7 +382,7 @@ fn know(list: &mut List) {
     );
 }
 
-fn to_script(value: &world::Value) -> Value {
+pub(crate) fn to_script(value: &world::Value) -> Value {
     match value {
         world::Value::Bool(value) => Value::Bool(*value),
         world::Value::Number(number) => Value::Number(*number),
@@ -665,6 +666,6 @@ fn to_color(color: &Value, alpha: u8) -> Result<[u8; 4], String> {
 
 /// `script_api` has checked the inputs, so this only happens if a description
 /// does not fit its logic.
-fn unexpected<T>() -> Result<T, String> {
+pub(crate) fn unexpected<T>() -> Result<T, String> {
     Err("the engine got other inputs than it describes".into())
 }

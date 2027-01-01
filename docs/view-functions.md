@@ -53,6 +53,41 @@ function draw()
 end
 ```
 
+## heard_text
+
+`heard_text(place) -> text?, from?, name?, channel?, seconds?`
+
+Reads one of the last texts that a script on the server sent to this player with `send_text`. Strangers can have written the text and the name, so be ready for anything: `draw_text` fails for more than 150 bytes, and `translate` for a text with `{` and `}` in it.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `place` | number | 1 for the newest, 2 for the one before it, and so on |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `text` | text, optional | One line of up to 200 bytes. Nothing if there are not so many |
+| `from` | number, optional | The number of who wrote it, who can have left. Nothing if the game said it |
+| `name` | text, optional | What they were called. Nothing if the game said it |
+| `channel` | text, optional | What the game calls this kind of text, such as `team`. Empty if it has no name |
+| `seconds` | number, optional | How long ago it arrived |
+
+```luau
+-- The newest text, for 5 seconds.
+function draw()
+	local text, from, name, channel, seconds = heard_text(1)
+	if text and seconds < 5 then
+		-- At most 150 bytes, and no half letters.
+		if #text > 150 then
+			text = text:sub(1, utf8.offset(text, 0, 151) - 1)
+		end
+		draw_text("bottom left", text, 0, -40, 16)
+		if name then
+			draw_text("bottom left", name, 0, -60, 16, vector.create(255, 220, 0))
+		end
+	end
+end
+```
+
 ## is_held
 
 `is_held(action) -> held`
@@ -75,6 +110,33 @@ function draw()
 	since = is_held("flare") and (since or time()) or nil
 	if since then
 		draw_box("bottom", 20 + 40 * (time() - since), 8)
+	end
+end
+```
+
+## is_muted
+
+`is_muted(number) -> muted`
+
+Tells whether this player wants no texts from another one. A menu can change that.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `number` | number | As in `players` |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `muted` | yes or no | False for someone who has left |
+
+```luau
+-- Names everyone whom this player doesn't want to hear.
+function draw()
+	local down = 0
+	for _, number in players() do
+		if is_muted(number) then
+			draw_text("top left", player_name(number), 0, down, 14)
+			down += 18
+		end
 	end
 end
 ```
@@ -136,6 +198,25 @@ Tells what this player holds.
 ```luau
 function draw()
 	draw_text("bottom", own_item() or "empty hands")
+end
+```
+
+## own_number
+
+`own_number() -> number?`
+
+Tells which of the `players` this one is.
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `number` | number, optional | Nothing until the server has told it |
+
+```luau
+function draw()
+	local own = own_number()
+	if own then
+		draw_text("bottom left", player_name(own))
+	end
 end
 ```
 
@@ -214,6 +295,99 @@ function draw()
 		play_sound("hum")
 	end
 	before = on
+end
+```
+
+## player_column
+
+`player_column(number, column) -> value?`
+
+Reads what a script on the server puts beside the name of a player with `set_column`, such as points.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `number` | number | As in `players` |
+| `column` | text | As in `set_column` |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `value` | any value, optional | A number, a text, or true or false. Nothing if the player has none, or has left |
+
+```luau
+-- Who has the most points, if `set_column(player, "points", 3)` was called on the server.
+function draw()
+	local best, most = nil, 0
+	for _, number in players() do
+		local points = player_column(number, "points") or 0
+		if points > most then
+			best, most = number, points
+		end
+	end
+	if best then
+		draw_text("top", player_name(best))
+	end
+end
+```
+
+## player_delay
+
+`player_delay(number) -> seconds?`
+
+Tells how long the connection of a player takes, there and back.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `number` | number | As in `players` |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `seconds` | number, optional | Nothing until it is known, and for someone who has left |
+
+```luau
+function draw()
+	local own = own_number()
+	local delay = own and player_delay(own)
+	if delay and delay > 0.2 then
+		draw_text("top right", `Slow connection: {math.round(delay * 1000)} ms`)
+	end
+end
+```
+
+## player_name
+
+`player_name(number) -> name?`
+
+Tells what a player is called. They chose it, so it can be anything.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `number` | number | As in `players` |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `name` | text, optional | One line of up to 32 bytes. Nothing for someone who has left |
+
+```luau
+function draw()
+	for i, number in players() do
+		draw_text("top left", player_name(number), 0, 18 * i, 14)
+	end
+end
+```
+
+## players
+
+`players() -> numbers`
+
+Lists everyone in the game, also those whom this player can't see. Each has a number, which nobody else gets later.
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `numbers` | list of numbers | The smallest first |
+
+```luau
+function draw()
+	draw_text("top right", `{#players()} players`)
 end
 ```
 

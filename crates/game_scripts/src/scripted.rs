@@ -245,6 +245,7 @@ const TICK: &str = "tick";
 /// These can happen more often than there are steps, so all of a step are told at once.
 const STRUCK: &str = "struck";
 const TOLD: &str = "told";
+const SAID: &str = "said";
 const FLIGHT_HIT: &str = "flight_hit";
 const FLIGHT_ENDED: &str = "flight_ended";
 
@@ -256,6 +257,7 @@ fn waiting(world: &World, id: EntityId, function: &str) -> Result<usize, world::
     match function {
         STRUCK => world.strikes_waiting(id),
         TOLD => world.messages_waiting(id),
+        SAID => world.said_waiting(id),
         FLIGHT_ENDED => world.flight_ends_waiting(id),
         FLIGHT_HIT => Ok(usize::MAX),
         _ => Ok(1),
@@ -267,7 +269,7 @@ type Happened = fn(&mut World, EntityId) -> Result<Option<Vec<Value>>, world::Er
 
 /// The functions that a script can define, and when they are called. Of several
 /// players who touch something in one step, each gets a step of their own.
-const EVENTS: [(&str, Happened); 15] = [
+const EVENTS: [(&str, Happened); 16] = [
     ("started", |world, id| Ok(alone(world.take_start(id)?))),
     ("changed", |world, id| Ok(alone(world.take_change(id)?))),
     ("arrived", |world, id| Ok(alone(world.take_arrival(id)?))),
@@ -307,6 +309,17 @@ const EVENTS: [(&str, Happened); 15] = [
             });
             let name = Value::Text(message.name().into());
             [name].into_iter().chain(values).collect()
+        }))
+    }),
+    (SAID, |world, id| {
+        let said = world.take_said(id)?;
+        Ok(said.map(|said| {
+            let (channel, text) = (said.channel.as_str(), said.text.as_str());
+            vec![
+                Value::Player(said.player),
+                Value::Text(channel.into()),
+                Value::Text(text.into()),
+            ]
         }))
     }),
     ("used", |world, id| {

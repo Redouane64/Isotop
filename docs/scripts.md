@@ -50,6 +50,7 @@ A script defines one type. The part outside its functions describes the type, an
 | `flight_ended(self, flight, place)` | Something that this entity owns flies no more: it hit something, its time was over, it left the map, or newer ones took its place. If a hit ended it, `flight_hit` comes first. |
 | `struck(self, player, strength)` | Something gave it a blow with [`strike`](script-functions.md#strike). `player` is `nil` if no player was behind it, and can have left. Blows of the same player in one step count as one, with their strength added up. |
 | `told(self, message, ...)` | A script [told](script-functions.md#tell) everyone a message, with the values that follow. See [Messages](#messages). |
+| `said(self, player, channel, text)` | A player wrote something, in a part of the kind `say` in a [menu](menus.md). `channel` is what the game calls this kind of text, and empty if that part names none. See [Players who write to each other](#players-who-write-to-each-other). |
 | `changed(self)` | Another script has changed one of its properties with `set` |
 | `timer(self)` | The time given to `set_timer` is over |
 | `tick(self)` | At every step of the game, 60 times a second. Leave it out if one of the others is enough, because it takes time even when nothing happens. |
@@ -146,7 +147,7 @@ box min 2 -2.2 0.9 max 2.2 -2 1.1 texture metal entity alarm
 
 ## Players
 
-Scripts get players from `players`, `trace`, `player_trace`, `told` and `user`, which tells who used or activated an entity. A player is not an entity: `name(player)` is a mistake, and `player_place(self)` too. Scripts learn nothing about the person or the computer behind a player.
+Scripts get players from `players`, `trace`, `player_trace`, `told`, `said` and `user`, which tells who used or activated an entity. A player is not an entity: `name(player)` is a mistake, and `player_place(self)` too. Of the person and the computer behind a player, scripts only learn the name that the player chose, with [`player_name`](script-functions.md#player_name), and how slow the connection is, with [`player_delay`](script-functions.md#player_delay).
 
 A player can leave at any time. Then `is_playing` returns false, and never true again, even if the same person comes back. The other functions fail for that player. Properties can't keep players, because players get another number when a saved game is loaded.
 
@@ -157,6 +158,68 @@ A player can leave at any time. Then `is_playing` returns false, and never true 
 [`reach`](script-functions.md#reach) finds who and what is near a place and not behind a wall, for example to push everyone around it.
 
 `show_text` keeps a text on the screen until it is replaced, such as a score or the time that is left. There are six places for it, along the top and the bottom. What one player gets covers the text for everyone in the same place, and whoever joins later sees it too.
+
+## Players who write to each other
+
+The engine gives nobody what a player writes. It calls `said` in the scripts of the game, and [`send_text`](script-functions.md#send_text) sends a text on to whom the script chooses. So without a script like this one, nobody gets any text. This one gives a text to everyone, or only to the team if the channel is `team`:
+
+```luau
+entity_type("chat", "Gives teams to players, and passes on what they write")
+
+-- "red" or "blue" for each player.
+local teams = {}
+
+local function choose_team(player)
+	local red, blue = 0, 0
+	for _, team in teams do
+		if team == "red" then
+			red += 1
+		else
+			blue += 1
+		end
+	end
+	teams[player] = if red > blue then "blue" else "red"
+	-- For lists of players.
+	set_column(player, "team", teams[player])
+end
+
+function tick(self)
+	for player in teams do
+		if not is_playing(player) then
+			teams[player] = nil
+		end
+	end
+	for _, player in players() do
+		if not teams[player] then
+			choose_team(player)
+		end
+	end
+end
+
+function said(self, player, channel, text)
+	if channel ~= "team" then
+		send_text(text, player)
+		return
+	end
+	local team = {}
+	for _, other in players() do
+		if teams[other] and teams[other] == teams[player] then
+			table.insert(team, other)
+		end
+	end
+	send_text(text, player, team, "team")
+end
+```
+
+Put one into the map, without shapes: `entity chat`.
+
+- **Players write** in a [menu](menus.md) with a part of the kind `say`, which also names the channel. A player can change their own game and write with any channel, so check it before you rely on it.
+- **They read** it in a [view script](view-scripts.md#chat-and-a-list-of-players) or a menu of the game. The engine shows nothing by itself.
+- **Who wrote it** is the second input of `send_text`, and never belongs into the text: players could write such a name themselves. Without this input, the game itself says the text, such as `send_text("The red team wins")`.
+- **Whoever wrote a text** only gets it if the script sends it to them too, as this one does.
+- **To nobody** is an empty list. `nil` in its place is everyone.
+
+[`set_column`](script-functions.md#set_column) puts a value beside the name of a player, such as the team here or points, for a list of players.
 
 ## Sharing values with players
 
@@ -262,6 +325,7 @@ The server never waits long for scripts:
 - **Memory:** all scripts share 128 MB in equal parts, of at most 8 MB. Too much counts like too much time.
 - **The world:** a text can have 1024 bytes, a type 32 properties, and a project 128 scripts, together with those of its [packages](packages.md#who-wins). Scripts can't create more entities when there are 4096.
 - **Messages:** the last 1024 wait for entities that have not heard them, and older ones are lost. A name has at most 64 bytes, and a text in a message 256. An entity that answers messages with messages hears its own answers in the next step.
+- **Texts of players:** the last 256 wait for `said`, and older ones are lost. Scripts can send 256 in a step, and more are left out.
 - **Blows:** 1024 in a step, of scripts and everything else together. More are left out.
 - **Sounds:** 8 new ones in a step for all scripts together. More are left out.
 - **Effects:** each player gets the last 5 flashes, shakes and messages of the last third of a second, and sees at most 3 flashes in a second.
