@@ -363,6 +363,7 @@ fn a_view_script_shows_a_shared_value() {
         BTreeMap::new(),
         &settings,
         &Arc::default(),
+        view_scripts::Screen::default(),
     );
     scripts.run(known.unwrap(), Duration::ZERO);
     let shapes: Vec<_> = scripts.shapes().collect();
