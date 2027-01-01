@@ -551,7 +551,7 @@ impl Editor {
                 if let (Some(new), [_], "path") = (&value, &change.lines[..], &*change.row)
                     && map.paths.iter().any(|path| path.line == Some(line))
                 {
-                    let all = renamed_path((map, file), line, new)?.into_iter();
+                    let all = renamed_path((map, file), line, new, &types)?.into_iter();
                     let edit = |(line, new)| json!({ "line": line, "remove": 1, "insert": [new] });
                     return Ok(all.map(edit).collect());
                 }

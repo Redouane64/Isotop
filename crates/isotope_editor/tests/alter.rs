@@ -758,3 +758,41 @@ fn an_agent_lays_rails_or_a_group_of_the_project_along_a_path() {
     assert!(pipe.trim().starts_with("sweep rails "), "{pipe}");
     assert_eq!(pipe.trim().lines().count(), 1, "{pipe}");
 }
+
+#[test]
+fn an_agent_puts_a_train_and_its_stops_on_a_path() {
+    let game = Game::new("put-on");
+    let text = game.after(json!([
+        { "add": [PATH.trim()] },
+        { "add": ["box min -2 3 7  max 2 5 8  texture metal", "entity stop  name end"] },
+        { "new": 1, "parts": "shapes", "make_entity": { "type": "train", "name": "tram" } },
+        { "names": ["tram"], "put_on": { "path": "rails", "height": 0.5 } },
+        { "names": ["end"], "set": { "at": [30, 9, 0] } },
+        { "names": ["end"], "put_on": { "path": "rails" } },
+    ]));
+    let new = text.strip_prefix(&format!("{MAP}{PATH}")).unwrap();
+    assert_eq!(
+        new,
+        "entity train  name tram  path rails\n\
+         box min -2 -1 5.5  max 2 1 6.5  texture metal  entity tram\n\
+         entity stop  name end  at \"20 9 5\"  path rails\n"
+    );
+
+    for (step, expected) in [
+        (
+            json!({ "names": ["hall"], "put_on": { "path": "rails" } }),
+            "the door on line 5 can't follow a path",
+        ),
+        (
+            json!({ "names": ["bell"], "put_on": { "path": "metro" } }),
+            "the map has rails",
+        ),
+        (
+            json!({ "paths": ["rails"], "put_on": { "path": "rails" } }),
+            "only entities can",
+        ),
+    ] {
+        let (message, _) = game.refused(json!([{ "add": [PATH.trim()] }, step]));
+        assert!(message.to_lowercase().contains(expected), "{message}");
+    }
+}

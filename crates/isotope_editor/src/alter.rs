@@ -31,7 +31,7 @@ pub fn commands() -> [Command; 1] {
         "Changes things of a map by the names of their entities, without calculating lines or \
          corners: sets values and materials, moves, turns, resizes, copies, deletes, hollows and \
          cuts, makes entities of shapes, links them, \
-         bends paths, lays rails and roads along them, and adds new things. Makes all steps in their \
+         bends paths, lays rails and roads along them, puts trains on them, and adds new things. Makes all steps in their \
          order as one change, or none. only_try shows what would happen. undo-map takes it \
          back. Example of steps: [{\"names\": [\"hall\"], \"grow\": [0.5, 0, 0]}, {\"names\": \
          [\"hall\"], \"side\": \"-y\", \"set\": {\"texture\": \"crate\"}}, {\"names\": [\"bell\"], \
@@ -111,6 +111,9 @@ struct Step {
     points: Option<Vec<PointChange>>,
     /// Only for paths: adds a ready set of lines that follow them, such as rails with sleepers.
     lay: Option<Lay>,
+    /// Puts trains and their shapes on a path, turned along it, and stops at the nearest place
+    /// on it. For shapes that are no entity yet, use make_entity before.
+    put_on: Option<PutOn>,
     /// true removes the things, and with a path what follows it.
     delete: bool,
     /// Makes rooms of boxes, with walls this thick in metres.
@@ -179,6 +182,16 @@ struct Lay {
     /// planks, a road concrete and tiles, and a tunnel concrete and bricks.
     #[serde(default)]
     materials: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct PutOn {
+    /// The name of the path. The entity gets it too. Its shapes go to the nearest place on it.
+    path: String,
+    /// How far their lower side is above the path, in metres. Unless given, they stand on what
+    /// lies along it, such as rails.
+    #[serde(default)]
+    height: Option<f32>,
 }
 
 #[derive(Clone, Copy, Deserialize, JsonSchema, PartialEq)]

@@ -355,8 +355,10 @@ impl File<'_> {
         }
 
         let name = new_path_name(self.map);
-        let new = renamed_path((self.map, self.text), line, &name).unwrap();
-        assert_eq!(new.len(), with_followers(self.map, &[line].into()).len());
+        let new = renamed_path((self.map, self.text), line, &name, self.types).unwrap();
+        // And entities that name it.
+        let followers = with_followers(self.map, &[line].into());
+        assert!(followers.iter().all(|line| new.contains_key(line)));
         let new = new.into_iter().map(|(line, text)| (line, vec![text]));
         let after = self.with(&new.collect(), &[]).1.unwrap();
         assert!(after.paths.iter().any(|path| path.name == name));

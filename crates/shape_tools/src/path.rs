@@ -4,12 +4,14 @@
 //! Changes the points of a path, for the window and for commands. Points count from 0
 //! here, and from 1 in messages, as those of `paths::Error` do.
 
+use crate::group::{Kind, kind};
 pub use crate::line::tidy;
 use crate::line::{ShapeLine, number};
 use glam::{DVec3, Vec3};
 use map_api::Map;
 use paths::{Path, Point};
 use std::collections::{BTreeMap, BTreeSet};
+use world::EntityTypes;
 
 /// What happens to a path.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,11 +101,12 @@ pub fn new_point(path: &Path, clicked: Vec3) -> (usize, DVec3) {
 }
 
 /// What lines say after the path on this line got another name. What follows it does so by
-/// the new one.
+/// the new one, and so do entities that name it, such as trains.
 pub fn renamed_path(
     (map, text): (&Map, &str),
     line: usize,
     new: &str,
+    types: &EntityTypes,
 ) -> Result<BTreeMap<usize, String>, String> {
     if map
         .paths
@@ -118,7 +121,37 @@ pub fn renamed_path(
         let shape = ShapeLine::new(texts.get(line.checked_sub(1)?)?)?;
         Some((line, shape.with_path_name(new)))
     });
-    Ok(changed.collect())
+    let mut changed: BTreeMap<usize, String> = changed.collect();
+    let mut naming = BTreeMap::<usize, Vec<(usize, String)>>::new();
+    let named = map.paths.iter().find(|path| path.line == Some(line));
+    for (line, property) in named
+        .iter()
+        .flat_map(|named| naming_path(map, &named.name, types))
+    {
+        let values = naming.entry(line).or_default();
+        values.push((property, new.to_owned()));
+    }
+    for (line, values) in naming {
+        if let Some(shape) = texts.get(line - 1).and_then(|text| ShapeLine::new(text)) {
+            changed.insert(line, shape.with_values(values));
+        }
+    }
+    Ok(changed)
+}
+
+/// The lines of entities that name a path, with the number of the property that does.
+fn naming_path<'a>(
+    map: &'a Map,
+    path: &'a str,
+    types: &'a EntityTypes,
+) -> impl Iterator<Item = (usize, usize)> + 'a {
+    map.entities.iter().flat_map(move |entity| {
+        let properties = entity.properties.iter().enumerate();
+        let naming = properties.filter(move |(_, (name, value))| {
+            value == path && matches!(kind(types, &entity.type_name, name), Some(Kind::Path))
+        });
+        naming.filter_map(|(i, _)| Some((entity.line?, i)))
+    })
 }
 
 /// These lines, and everything that follows a path on one of them.

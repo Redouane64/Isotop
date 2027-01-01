@@ -84,6 +84,22 @@ impl ShapeLine<'_> {
             .collect()
     }
 
+    /// How far the top of a shape that follows a path is above that, if it gets closer to its
+    /// middle than `side`, in metres.
+    pub fn top_on_path(&self, side: f64) -> Option<f64> {
+        let sides = self.sides_of_path().into_iter().map(f64::abs);
+        // A road is on both sides of the middle.
+        let lefts = self.sides_of_path();
+        let is_around = lefts.iter().any(|n| *n < 0.0) && lefts.iter().any(|n| *n > 0.0);
+        let is_near = is_around || sides.reduce(f64::min)? < side;
+        let ups = self
+            .ups
+            .iter()
+            .filter_map(|place| self.text[place.clone()].parse().ok());
+        ups.reduce(f64::max)
+            .filter(|_| is_near && self.kind != "repeat-model")
+    }
+
     pub fn with_sides_of_path(&self, new: impl Fn(f64) -> f64) -> String {
         let edits = self.lefts.iter().filter_map(|place| {
             let old: f64 = self.text[place.clone()].parse().ok()?;
