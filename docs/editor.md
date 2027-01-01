@@ -545,9 +545,9 @@ Its package is called `pulseaudio-utils` on Fedora, and `libpulse` on Arch Linux
 | Take back what was saved | Click **Undo save**, also after a change of an agent. **Redo save** makes it again. |
 | See a menu | Look beside its text, or below it in a narrow window. Drag the line between them to make one larger. The picture shows it as it was saved last. Choose another size of the screen there, or a language if the project has translations. |
 
-![The panel Files at the right, and a script in a tab beside the 3D view](screenshots/editor-files.png)
+![The panel Files at the right, and a script in a tab beside the 3D view](screenshots/editor-script.png)
 
-Scripts and entities lead to each other. Above the text of a script, **Used by** has a button for each entity of the open map whose type it defines. Click one to select the entity and see it in the map. If the row is too short, a button such as **+3** lists the others. For a view script, the row says whether it runs on this map in the game of each player. From an entity, the button beside **Script** in [Properties](#change-properties) opens its script. [`list-scripts`](commands.md) tells agents the same.
+Scripts and entities lead to each other. Above the text of a script, **Used by** has a button for each entity of the open map whose type it defines. Click one to select the entity and see it in the map. If the row is too short, a button such as **+3** lists the others. For a view script, the row says whether it runs on this map in the game of each player. From an entity, the button beside **Script** in [**Properties**](#change-an-entity) opens its script. [`list-scripts`](commands.md) tells agents the same.
 
 Files of [packages](packages.md) are in the folder **Packages**. You can read and copy them, but not change them. To replace a script of a package, make one that defines the same type. For other files, make one with the same name.
 

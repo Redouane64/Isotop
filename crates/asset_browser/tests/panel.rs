@@ -263,6 +263,8 @@ impl Window {
             groups: &[],
             library: &self.library,
             files: &(),
+            shown_file: None,
+            unsaved: &[],
             visible_marks: &(),
         };
         self.library.pictures.take();
