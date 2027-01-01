@@ -57,12 +57,16 @@ const MARGIN: f32 = 0.01;
 const REST_WAY: f32 = 0.005;
 const REST_TURN: f32 = 0.03;
 const REST_TIME: f32 = 0.5;
-/// What has been slower than this for long, in metres a second, is tired: every second, it
-/// may move and turn by this share more, up to the last, and still comes to rest. So a heap
-/// in which someone is squeezed doesn't tremble for ever.
+/// What has been slower than this for long, on average, in metres a second, is tired: every
+/// second, it may move and turn by this share more, up to the last, and still comes to
+/// rest. So a heap in which someone is squeezed doesn't tremble for ever.
 const TIRED_SPEED: f32 = 1.0;
 const TIRED_SHARE: f32 = 0.5;
 const MOST_TIRED: f32 = 6.0;
+/// After this many seconds, parts with less than this share of the weight no longer count: a
+/// hand that trembles because the arm is squeezed would keep the whole body awake.
+const TIRED_TIME: f32 = 3.0;
+const TIRED_WEIGHT: f32 = 0.04;
 /// The share of the spin that everything loses every second, as in thick air.
 const SPIN_LOSS: f32 = 0.5;
 /// The most that a speed usually grows in a step, in metres a second.
@@ -892,12 +896,19 @@ impl Item {
     /// Whether it has hardly moved for a while.
     fn is_still(&mut self, seconds: f32) -> bool {
         self.still += seconds;
-        self.slow = match self.speed < TIRED_SPEED {
+        let mass: f32 = self.pieces.iter().map(|piece| piece.mass).sum();
+        let speeds = self.pieces.iter().map(|piece| piece.speed() * piece.mass);
+        self.slow = match speeds.sum::<f32>() < TIRED_SPEED * mass {
             true => self.slow + seconds,
             false => 0.0,
         };
         let tired = (1.0 + TIRED_SHARE * self.slow).min(MOST_TIRED);
-        let has_moved = self.pieces.iter().any(|piece| {
+        let least = match self.slow > TIRED_TIME {
+            true => TIRED_WEIGHT * mass,
+            false => 0.0,
+        };
+        let mut heavy = self.pieces.iter().filter(|piece| piece.mass >= least);
+        let has_moved = heavy.any(|piece| {
             let (position, turn) = piece.rested;
             let way = piece.body.position.distance(position);
             // Half the sine of the angle, which needs no slow functions.

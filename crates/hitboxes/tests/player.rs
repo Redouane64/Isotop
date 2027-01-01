@@ -7,7 +7,7 @@ use assets::{Assets, Clip, Embedded, Importers, Model, Offset, Playing, Shape};
 use game_shared::Figure;
 use glam::{Mat4, Vec2, Vec3, Vec3Swizzles, Vec4, vec3};
 use hitboxes::{Body, BodyPart, Hit};
-use rigid_api::Limits;
+use rigid_api::{Around, Limits};
 use std::f32::consts::{PI, TAU};
 
 const PLAYER: &[u8] = include_bytes!("../../../test-files/models/player.glb");
@@ -350,6 +350,57 @@ fn the_default_player_becomes_a_ragdoll_of_a_person() {
                 assert!(off.abs() < 0.01, "{name}: {bone} turns aside by {off}");
                 let range = least - 0.02..most + 0.15;
                 assert!(range.contains(&bend), "{name}: {bone} bends by {bend}");
+            }
+        }
+    }
+}
+
+/// Arms are then far beyond what their joints allow, and some parts begin in the wall.
+#[test]
+fn the_default_player_falls_from_any_pose_without_coming_apart() {
+    let (_, body) = player();
+    let air = |_: Vec3| Around {
+        gain: Vec3::NEG_Z * 20.32,
+        ..Around::default()
+    };
+    for name in [
+        "hold",
+        "carry",
+        "throw",
+        "crouch_idle",
+        "run",
+        "jump",
+        "climb",
+    ] {
+        for side in 0..6 {
+            let mut rigid = (rigid_small::BACKEND.create)(&rigid_checks::room());
+            let way = Vec2::from_angle(side as f32).extend(0.0);
+            let fast = if name == "run" { 8.0 } else { 0.0 };
+            let figure = Figure {
+                // The wall is 11 centimetres from where their box could be.
+                position: vec3(3.7, 0.0, 0.0),
+                yaw: side as f32,
+                ..figure(name, side as f32 * 0.13)
+            };
+            let assembly = body.assembly(&figure, None, way * fast).unwrap();
+            let id = rigid.add(&assembly).unwrap();
+            let mut ticks = 0;
+            while !rigid.is_resting(id) {
+                rigid.step(1.0 / 60.0, &air);
+                ticks += 1;
+                assert!(ticks < 600, "{name} {side} never rests");
+                let parts = rigid.parts(id);
+                for joint in &assembly.joints {
+                    let ends =
+                        [0, 1].map(|i| parts[joint.parts[i]].place.apply(joint.frames[i].position));
+                    let apart = ends[0].distance(ends[1]);
+                    assert!(apart < 0.12, "{name} {side}: {apart} m apart at {ticks}");
+                }
+            }
+            for part in rigid.parts(id) {
+                let at = part.place.position;
+                let is_inside = at.xy().abs().max_element() < 4.0 && at.z > 0.0;
+                assert!(is_inside, "{name} {side}: {at}");
             }
         }
     }
