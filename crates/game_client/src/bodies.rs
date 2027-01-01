@@ -24,7 +24,7 @@ const MOMENTS: usize = 32;
 const LONGEST_WAY: u32 = 6;
 /// How long someone who stands up is on the way from how they lay, in seconds.
 const STANDING_UP: f32 = 0.3;
-/// How long the eye is on its way into the ragdoll, and back, in seconds.
+/// How long the eye is on its way into the ragdoll, in seconds. It goes back with the body.
 const EYE_MOVES: f32 = 0.15;
 /// A ragdoll is shown later than the player hears that they have fallen. If none comes for
 /// this long, in seconds, there is none.
@@ -288,15 +288,15 @@ impl Bodies {
         let since = now.saturating_sub(own.since).as_secs_f32();
         let lies = own.has_fallen.then(|| self.fallen(YOU, time)).flatten();
         // What nothing may be between, where the eye goes, and for how long it has gone.
-        let (from, to, seconds) = match lies {
+        let (from, to, seconds, takes) = match lies {
             Some((limp, began)) => {
                 let seconds = time - began.max(own.shown);
-                (limp.position, self.head(&limp), seconds as f32)
+                (limp.position, self.head(&limp), seconds as f32, EYE_MOVES)
             }
-            None if own.has_fallen => (standing, standing, since - PATIENCE),
-            None => (standing, standing, since),
+            None if own.has_fallen => (standing, standing, since - PATIENCE, EYE_MOVES),
+            None => (standing, standing, since, STANDING_UP),
         };
-        let share = smooth(seconds / EYE_MOVES);
+        let share = smooth(seconds / takes);
         match &own.before {
             Some((before, _)) if share <= 0.0 => *before,
             Some((before, _)) if share < 1.0 => {
