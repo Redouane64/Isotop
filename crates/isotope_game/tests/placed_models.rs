@@ -853,6 +853,29 @@ fn a_version_of_an_artist_plays_the_animation_with_the_same_name() {
     }
 }
 
+#[test]
+fn a_version_of_an_artist_shows_where_it_is_larger_than_the_model() {
+    let mut studio = Studio::new("own-larger");
+    studio.write("block.glb", block(Vec3::ONE, RED));
+    studio.write("block.far.glb", block(vec3(1.0, 9.0, 1.0), GREEN));
+    studio.write("slide.glb", swinging(&[SLIDE]));
+    studio.write("slide.far.glb", block(vec3(1.0, 9.0, 1.0), GREEN));
+    for name in ["block", "slide"] {
+        let empty = studio.scene_of(FIELD, "");
+        // The whole model is far to the right of what the camera sees.
+        let scene = studio.scene_of(FIELD, &format!("model {name} at 0 -11 1"));
+        let camera = camera(vec3(-8.0, 1.0, 1.6), 0.0, 0.0);
+        let view = View::new(&camera, 1.0);
+        assert!(view.shows((vec3(0.0, -3.0, 1.0), vec3(1.0, -2.0, 2.0))));
+        assert!(!view.shows((vec3(0.0, -11.0, 1.0), vec3(1.0, -8.0, 2.0))));
+        let [shown, floor] = [&scene, &empty].map(|scene| {
+            let draws = scene.draws(Some(&view), &[], &[], Duration::ZERO);
+            draws.len()
+        });
+        assert_eq!(shown, floor + 1, "{name}");
+    }
+}
+
 /// Knows what is not freed yet.
 struct Counting {
     renderer: Box<dyn Renderer>,

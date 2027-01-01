@@ -1550,6 +1550,21 @@ fn an_agent_places_models_alone_and_in_a_group() {
     let file = "models/yard/drum.farthest.glb";
     drum["lighter"] = json!([{ "triangles": 850 }, { "triangles": 60, "file": file }]);
     assert_eq!(listed(&all, "yard/drum"), drum);
+    // Games leave out what they make themselves if it has more triangles than that, and
+    // use it if the file is broken.
+    let lighter = || listed(&list(json!("model")), "yard/drum")["lighter"].clone();
+    let farthest = models.join("yard/drum.farthest.glb");
+    let far = models.join("yard/drum.far.glb");
+    fs::rename(&farthest, &far).unwrap();
+    let file = "models/yard/drum.far.glb";
+    assert_eq!(lighter(), json!([{ "triangles": 60, "file": file }]));
+    fs::write(&far, "no model").unwrap();
+    assert_eq!(
+        lighter(),
+        json!([{ "triangles": 850 }, { "triangles": 425 }])
+    );
+    fs::remove_file(&far).unwrap();
+    fs::write(&farthest, wrench).unwrap();
     assert_eq!(all["mistakes"][0]["file"], "game/models/broken.glb");
     let quick = listed(&list(Value::Null), "yard/drum");
     assert_eq!(quick["min"], Value::Null, "{quick}");

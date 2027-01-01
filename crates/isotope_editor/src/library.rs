@@ -445,19 +445,30 @@ fn lighter_sizes(
         return Vec::new();
     };
     let made = assets.load::<Lighter>(file).get();
-    let sizes = files.into_iter().zip(made.of(model));
-    let sizes = sizes.filter_map(|(file, made)| match exists(project, &file) {
+    let mut sizes: Vec<LighterSize> = Vec::new();
+    for (file, made) in files.into_iter().zip(made.of(model)) {
         // The list also has this file, with what is wrong with it.
-        true => read_model(assets, &file).ok().map(|model| LighterSize {
-            triangles: model.triangles(),
-            file: Some(file),
-        }),
-        false => made.map(|version| LighterSize {
-            triangles: version.triangles(),
-            file: None,
-        }),
-    });
-    sizes.collect()
+        let own = exists(project, &file).then(|| read_model(assets, &file).ok());
+        let size = match (own.flatten(), made) {
+            (Some(own), _) => LighterSize {
+                triangles: own.triangles(),
+                file: Some(file),
+            },
+            (None, Some(made)) => LighterSize {
+                triangles: made.triangles(),
+                file: None,
+            },
+            (None, None) => continue,
+        };
+        // Games use one that they make only if it is lighter than what comes before it.
+        let before = sizes
+            .last()
+            .map_or(model.triangles(), |last| last.triangles);
+        if size.file.is_some() || size.triangles < before {
+            sizes.push(size);
+        }
+    }
+    sizes
 }
 
 /// The folders for models, as deep as they go, because maps can name those inside too.
