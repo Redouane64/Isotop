@@ -8,7 +8,7 @@ use game_shared::protocol::Farewell;
 use net_api::Transport;
 use std::collections::BTreeMap;
 use std::io;
-use std::mem::{swap, take};
+use std::mem::swap;
 use std::net::SocketAddr;
 use world::Value;
 
@@ -75,21 +75,18 @@ impl Server {
             let _ = next.set_rule(name, Some(value.clone()));
         }
         let present = self.present();
-        let mut mutes = take(&mut self.moderation.mutes);
+        let mutes = &mut self.moderation.mutes;
         mutes.map_changes(&present, |address| self.gone.expects(address, self.now));
-        let mut left = take(&mut self.left);
         for index in 0..self.players.len() {
-            if let Some(player) = self.dismiss(index, Farewell::NextMap) {
+            if let Some(player) = &self.players[index] {
                 self.gone.add(player.address, player.session, self.now);
-                self.keep_luggage(player);
             }
+            self.dismiss(index, Farewell::NextMap);
         }
         // Their ids mean others there.
-        left.iter_mut().for_each(|gone| gone.id = None);
-        next.left = left;
+        self.left.iter_mut().for_each(|gone| gone.id = None);
+        swap(&mut next.left, &mut self.left);
         next.numbered = self.numbered;
-        // Only now, because whoever leaves for good forgets theirs.
-        self.moderation.mutes = mutes;
         swap(&mut next.gone, &mut self.gone);
         swap(&mut next.luggage, &mut self.luggage);
         swap(&mut next.transport, &mut self.transport);

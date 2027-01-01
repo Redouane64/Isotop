@@ -842,3 +842,54 @@ fn a_recording_of_the_next_map_needs_nothing_of_the_last_one() {
     let chat = world.ids().next().unwrap();
     assert_eq!(world.get::<String>(chat, "first").unwrap(), "Player 2");
 }
+
+#[test]
+fn whoever_leaves_to_download_the_map_has_ten_minutes() {
+    for (seconds, is_kept) in [(590, true), (610, false)] {
+        let (mut game, [a, b], old) = Game::with_a_waiting_text();
+        game.clients[a].session = 0;
+        assert!(game.go_on(b, "A", Some(old)));
+        // They have not played yet.
+        game.leave(b);
+        // Another connection of the same computer.
+        let endpoint = game.network.endpoint();
+        game.clients[b].address.set_port(endpoint.address().port());
+        game.clients[b].endpoint = endpoint;
+        game.now += Duration::from_secs(seconds);
+        assert_eq!(game.go_on(b, "A", Some(old)), is_kept);
+        game.step(20);
+        assert_eq!(game.texts(b).len(), usize::from(is_kept));
+    }
+}
+
+#[test]
+fn mutes_hold_after_a_download() {
+    let mut game = Game::new(Network::default());
+    let [housemate, me, bad] = [1, 2, 1].map(|host| game.join(host, "A"));
+    let number = game.number(bad);
+    game.mute(me, number, true);
+    assert!(game.server.mute(2, true));
+    game.change_map();
+    let all = [housemate, me, bad];
+    let old = all.map(|client| game.clients[client].session);
+    all.iter()
+        .for_each(|client| game.clients[*client].session = 0);
+    for (client, old) in all.into_iter().zip(old) {
+        assert!(game.go_on(client, "A", Some(old)));
+        game.leave(client);
+        let endpoint = game.network.endpoint();
+        let port = endpoint.address().port();
+        game.clients[client].address.set_port(port);
+        game.clients[client].endpoint = endpoint;
+        assert!(game.go_on(client, "A", Some(old)));
+        game.step(20);
+    }
+    assert!(game.heard_by(bad).is_empty());
+    assert_eq!(game.heard_by(housemate), all);
+    let rows = game.clients[me].rows.values();
+    let muted: Vec<u32> = rows
+        .filter(|row| row.is_muted)
+        .map(|row| row.number)
+        .collect();
+    assert_eq!(muted, [number]);
+}

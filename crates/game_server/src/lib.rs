@@ -1037,11 +1037,7 @@ impl Server {
             return Ok(());
         }
         if let Some(index) = same_address {
-            let removed = self.remove(index, "joined again");
-            // An old request that came late may have claimed what this one asks for.
-            if let Some(player) = removed.filter(|p| !p.playing && !p.claimed.is_empty()) {
-                self.keep_luggage(player);
-            }
+            self.remove(index, "joined again");
         }
         let free = self.players.iter().position(Option::is_none);
         let Some(index) = free.filter(|_| !self.has_enough_places(from)) else {
@@ -1074,7 +1070,7 @@ impl Server {
             self.joined += 1;
             Newcomer::new(
                 PlayerId::from_bits(self.joined),
-                self.choose_start(name.as_ref()),
+                self.choose_start(wanted.as_ref()),
             )
         });
         let luggage = previous.and_then(|previous| self.luggage.claim(address, previous));
@@ -1089,7 +1085,11 @@ impl Server {
         player.wanted = wanted;
         match luggage {
             Some(luggage) => {
-                player.number = luggage.owner.who.number;
+                let before = luggage.owner.who;
+                if before.address != address {
+                    self.moderation.mutes.moved(before.address, address);
+                }
+                player.number = before.number;
                 player.claimed = luggage.sessions;
                 player.talk = luggage.talk.unpack();
             }
@@ -1229,29 +1229,39 @@ impl Server {
     }
 
     /// Removes a player who doesn't expect it. Says so a few times, because packets
-    /// get lost. Returns who it was.
-    fn dismiss(&mut self, index: usize, reason: Farewell) -> Option<Player> {
-        let player = self.players[index].as_ref()?;
+    /// get lost.
+    fn dismiss(&mut self, index: usize, reason: Farewell) {
+        let Some(player) = &self.players[index] else {
+            return;
+        };
         let (address, session) = (player.address, player.session);
         for _ in 0..3 {
             self.send(address, &ToClient::Bye { session, reason });
         }
-        let reason = match reason {
+        let why = match reason {
             Farewell::Stopped => "server closed",
             Farewell::Silent => "timed out",
             Farewell::Kicked => "kicked",
             Farewell::Banned => "banned",
             Farewell::NextMap => "next map",
         };
-        self.remove(index, reason)
+        if reason != Farewell::NextMap {
+            self.remove(index, why);
+        } else if let Some(player) = self.take_out(index, why) {
+            self.keep_luggage(&player);
+        }
     }
 
-    /// Returns who it was.
-    fn remove(&mut self, index: usize, reason: &'static str) -> Option<Player> {
-        let player = self.players[index].take()?;
-        self.recorder.add(|| Event::Left(index as u8));
-        self.release(player.using);
-        self.falling.forget(player.id);
+    fn remove(&mut self, index: usize, reason: &'static str) {
+        let Some(player) = self.take_out(index, reason) else {
+            return;
+        };
+        if player.has_unopened_luggage() {
+            // They may only lack the map, or an old request came late that claimed what
+            // another one asks for.
+            self.keep_luggage(&player);
+            return;
+        }
         self.moderation.mutes.left(player.address);
         self.remember(Gone {
             who: player.someone(),
@@ -1259,6 +1269,14 @@ impl Server {
             name: player.name.clone(),
             numbered: self.numbered,
         });
+    }
+
+    /// Ends the game of a player, who can have things to come back to.
+    fn take_out(&mut self, index: usize, reason: &'static str) -> Option<Player> {
+        let player = self.players[index].take()?;
+        self.recorder.add(|| Event::Left(index as u8));
+        self.release(player.using);
+        self.falling.forget(player.id);
         tracing::info!(
             player = index,
             players = self.player_count(),

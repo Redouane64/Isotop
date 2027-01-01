@@ -449,12 +449,14 @@ fn two_maps(temp: &Temp) {
     let exit = "entity_type('exit', '')
 state('steps', 0, '')
 function started(self)
+	send_text('hello')
 	set_timer(self, 0.1)
 end
 function timer(self)
 	set(self, 'steps', get(self, 'steps') + 1)
 	if get(self, 'steps') == 5 then
 		keep('coins', 3)
+		send_text('goodbye')
 		change_map('maps/cellar.map', 'stairs')
 		save_game('auto')
 	end
@@ -490,6 +492,10 @@ fn a_script_saves_and_goes_on_in_another_map_with_what_it_keeps() {
         [3.0, -2.0, 0.0]
     );
     assert_eq!(session.texts()[0].1.as_str(), "coins: 3");
+    // The last one was still on its way when the map changed.
+    let heard = session.heard();
+    let heard: Vec<_> = heard.iter().map(|heard| heard.text.as_str()).collect();
+    assert_eq!(heard, ["hello", "goodbye"]);
     // Nothing is spent yet.
     assert_eq!(seen(&shell).unwrap().coins, Some(6.0));
 
@@ -510,6 +516,7 @@ fn a_script_saves_and_goes_on_in_another_map_with_what_it_keeps() {
     let session = shell.client().session().unwrap();
     assert_eq!(session.map_name(), Some("maps/cellar.map"));
     assert_eq!(session.texts()[0].1.as_str(), "coins: 3");
+    assert!(session.heard().is_empty());
 }
 
 /// Someone who plays alone has a new server with every map and every saved game.

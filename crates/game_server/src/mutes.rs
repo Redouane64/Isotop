@@ -125,6 +125,18 @@ impl Mutes {
         lists.for_each(|list| list.joined(someone));
     }
 
+    /// A player comes back from another address.
+    pub fn moved(&mut self, from: SocketAddr, to: SocketAddr) {
+        if let Some(list) = self.own.remove(&from) {
+            self.own.insert(to, list);
+        }
+        let lists = self.own.values_mut().chain([&mut self.by_server]);
+        for mute in lists.flat_map(|list| &mut list.0) {
+            let expected = mute.expected.iter_mut();
+            expected.filter(|a| **a == from).for_each(|a| *a = to);
+        }
+    }
+
     pub fn left(&mut self, address: SocketAddr) {
         self.own.remove(&address);
     }

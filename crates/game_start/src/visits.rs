@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use content::Maps;
 use game_client::Notice;
-use game_client::session::SessionError;
+use game_client::session::{Past, SessionError};
 use game_client::transfer::Transfer;
 use game_shared::protocol::Offer;
 use modules::Registry;
@@ -107,6 +107,8 @@ pub(crate) struct Visit {
     now: Duration,
     /// Why the player can't play there without it.
     why: Option<SessionError>,
+    /// What the player goes on from, if they already played on an earlier map.
+    past: Option<Past>,
 }
 
 enum Step {
@@ -129,7 +131,12 @@ struct Download {
 }
 
 impl Visit {
-    pub fn new(games: &Games, server: String, why: SessionError) -> Result<Self, Box<dyn Error>> {
+    pub fn new(
+        games: &Games,
+        server: String,
+        why: SessionError,
+        past: Option<Past>,
+    ) -> Result<Self, Box<dyn Error>> {
         let line = games.call(&server)?;
         Ok(Self {
             server: Visited {
@@ -139,11 +146,16 @@ impl Visit {
             now: Duration::ZERO,
             step: Step::Asking(Box::new(Transfer::ask(line.transport, line.address)?)),
             why: Some(why),
+            past,
         })
     }
 
     pub fn server(&self) -> &Visited {
         &self.server
+    }
+
+    pub fn take_past(&mut self) -> Option<Past> {
+        self.past.take()
     }
 
     /// The player wants the game. Just after it shows, a key can still be meant for what was

@@ -379,6 +379,8 @@ impl Shell {
         let user_folder = self.games.user_folder.as_deref();
         let options = visits.options(&mut registry, content, server, password, user_folder)?;
         let mut shell = Self::build(&mut registry, options, self.on_renderer.clone())?;
+        let past = self.visit.as_mut().and_then(Visit::take_past);
+        shell.client.go_on_from(past);
         // Leaving leads home, and not to a menu of this game.
         shell.start_menu = None;
         shell.is_visiting = true;
@@ -492,7 +494,12 @@ impl Shell {
         if !has_no_map {
             return Err(why.into());
         }
-        self.visit = Some(Visit::new(&self.games, server.clone(), why)?);
+        self.visit = Some(Visit::new(
+            &self.games,
+            server.clone(),
+            why,
+            self.client.past(),
+        )?);
         self.client.leave();
         Ok(())
     }
@@ -641,10 +648,16 @@ impl Shell {
         };
         let traveler = game.server.borrow().traveler()?;
         let played = game.played();
-        let arrive = |server: &mut Server| Ok(server.receive_traveler(traveler, place)?);
+        let (before, past) = (Rc::clone(&game.server), self.client.past());
+        let arrive = |server: &mut Server| {
+            server.receive_traveler(traveler, place)?;
+            server.expect_players_of(&before.borrow());
+            Ok(())
+        };
         let server = self
             .games
             .play_after(&mut self.client, Some(map), None, arrive)?;
+        self.client.go_on_from(past);
         self.playing = Playing::Alone(Alone::new(server, played));
         Ok(())
     }

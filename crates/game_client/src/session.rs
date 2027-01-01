@@ -24,7 +24,8 @@ use crate::news::News;
 use crate::scene::Figure;
 use crate::sharing::Sharing;
 use crate::showing::Asked;
-use crate::talk::{Past, Talk};
+pub use crate::talk::Past;
+use crate::talk::Talk;
 use crate::turning::Turning;
 use crate::{Companion, LoadMap};
 use animations::{Act, Acts, AnimationSet, Ground};
@@ -502,15 +503,27 @@ impl Session {
     /// For a [new session](Self::with) with the same server. The
     /// [faults](Self::set_faults) don't come along.
     pub fn into_contact(self) -> Contact {
-        let world = self.world.map(|world| Past {
-            session: world.session,
-            talk: world.talk,
-        });
+        let past = self.past();
         Contact {
             transport: self.transport.into_inner(),
             server: self.server,
-            past: world.or(self.past),
+            past,
         }
+    }
+
+    /// For a new session that goes on with the same server, but through another connection.
+    /// See [`go_on_from`](Self::go_on_from).
+    pub fn past(&self) -> Option<Past> {
+        let world = self.world.as_ref().map(|world| Past {
+            session: world.session,
+            talk: world.talk.clone(),
+        });
+        world.or(self.past.clone())
+    }
+
+    /// As with a [contact](Self::with) from that session. Call it before joining.
+    pub fn go_on_from(&mut self, past: Past) {
+        self.past = Some(past);
     }
 
     /// Makes the connection worse than it is, to test with, until this is called again.

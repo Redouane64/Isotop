@@ -39,6 +39,7 @@ const TEXTS: Rate = Rate {
 };
 
 /// The texts from and for one player.
+#[derive(Clone)]
 pub struct Talk {
     /// Of the last thing that the player asked for. Those with a lower number are old.
     asked: u32,

@@ -225,9 +225,7 @@ impl Server {
                 self.remove(place, "joined again");
                 self.seat(place, (NOBODY, 0, 0), name, None);
             }
-            Event::Left(place) => {
-                self.remove(place.into(), "left");
-            }
+            Event::Left(place) => self.remove(place.into(), "left"),
             Event::Command {
                 place,
                 number,

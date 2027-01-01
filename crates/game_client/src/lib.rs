@@ -83,7 +83,7 @@ use render_api::{Frame, Image, RenderError, Renderer, Target};
 use requests::Request;
 use scene::{Figure, Scene};
 use screens::{Known, Screens};
-use session::{Contact, Session, SessionError};
+use session::{Contact, Past, Session, SessionError};
 use settings::{Settings, name};
 use showing::{InGame, Showing};
 use sounds::Sounds;
@@ -282,7 +282,7 @@ pub struct Client {
 /// window of someone who plays alone. So nothing in them notices one. It also does while
 /// the map is loading, if the server is inside this program: the world then waits for
 /// whoever plays alone.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Clock {
     time: Duration,
     /// By the clock of the platform.
@@ -373,6 +373,8 @@ impl Client {
     pub fn follow(&mut self, before: &Self) {
         self.is_away = before.is_away;
         self.pointer = before.pointer;
+        // What the player goes on with has times by it.
+        self.clock = before.clock.clone();
         self.set_faults(before.faults);
         self.showing.follow(&before.showing);
         if let Some(pointer) = &self.pointer {
@@ -436,6 +438,20 @@ impl Client {
     /// through it. What the player wrote and read goes along.
     pub fn take_contact(&mut self) -> Option<Contact> {
         self.end_game().map(Session::into_contact)
+    }
+
+    /// What the player wrote and read in the present game, for
+    /// [`go_on_from`](Self::go_on_from).
+    pub fn past(&self) -> Option<Past> {
+        self.game.as_ref()?.session.past()
+    }
+
+    /// Goes on from there in the game that just began, which is on the same server or on one
+    /// that expects the player.
+    pub fn go_on_from(&mut self, past: Option<Past>) {
+        if let Some((game, past)) = self.game.as_mut().zip(past) {
+            game.session.go_on_from(past);
+        }
     }
 
     /// Ends the present game, if there is one, and closes all menus. The window stays.

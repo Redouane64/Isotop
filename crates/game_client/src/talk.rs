@@ -18,7 +18,7 @@ const MAX_ASKS: usize = 8;
 /// How long to wait for the server to take it before asking again.
 const REPEAT_ASK: Duration = Duration::from_millis(200);
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Talk {
     /// Scripts read both in every frame, and can keep them for a while.
     heard: Arc<Vec<HeardText>>,
@@ -45,10 +45,11 @@ pub struct Talk {
 }
 
 /// What a player takes along when they join the same server again for its next map.
-pub(crate) struct Past {
+#[derive(Clone)]
+pub struct Past {
     /// By this, the server knows them again.
-    pub session: u64,
-    pub talk: Talk,
+    pub(crate) session: u64,
+    pub(crate) talk: Talk,
 }
 
 impl Talk {
