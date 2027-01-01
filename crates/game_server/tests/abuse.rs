@@ -425,7 +425,8 @@ fn a_repeated_join_neither_ends_a_game_nor_starts_a_stream() {
     let answers = player.receive();
     assert!(answers.len() >= 14);
     for answer in answers {
-        assert!(matches!(answer, ToClient::Snapshot { .. }), "{answer:?}");
+        let is_usual = matches!(answer, ToClient::Snapshot { .. } | ToClient::Rows { .. });
+        assert!(is_usual, "{answer:?}");
     }
 
     let session = player.session;
@@ -448,7 +449,10 @@ fn a_repeated_join_neither_ends_a_game_nor_starts_a_stream() {
     let (snapshots, byes) = answers[1..].split_at(answers.len() - 4);
     assert_eq!(byes, vec![bye; 3]);
     // Only for the first second, and not until the server gives up.
-    assert!((27..=32).contains(&snapshots.len()), "{}", snapshots.len());
+    let snapshots = snapshots.iter();
+    let snapshots = snapshots.filter(|answer| matches!(answer, ToClient::Snapshot { .. }));
+    let count = snapshots.count();
+    assert!((27..=32).contains(&count), "{count}");
     assert_eq!(game.server.player_count(), 0);
 }
 

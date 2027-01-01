@@ -6,6 +6,7 @@
 mod abuse;
 mod bursts;
 mod cheats;
+mod delay;
 mod downloads;
 mod effects;
 mod flights;
@@ -13,16 +14,19 @@ mod items;
 mod known;
 mod moderation;
 mod movers;
+mod mutes;
 mod next_map;
 mod orders;
 mod outbox;
 mod passwords;
+mod rows;
 mod saving;
 mod sharing;
 mod sight;
 mod sightlines;
 mod sounds;
 mod steps;
+mod talk;
 mod told;
 
 use abuse::{Dropped, Wave};
@@ -30,6 +34,7 @@ use animations::{Act, Acts, AnimationSet};
 use assets::Live;
 use bursts::Bursts;
 use cheats::Cheats;
+use delay::Delay;
 use downloads::Downloads;
 use effects::Effects;
 use flights::Flights;
@@ -53,6 +58,7 @@ use orders::Orders;
 use outbox::Outbox;
 use paths::Paths;
 use physics_api::{Bounds, Command, Motion, Physics, PlayerState, Way};
+use rows::{RowNews, Rows};
 use saving::Newcomer;
 use sharing::Sharing;
 use sight::{Target, figure, targets, trace_targets};
@@ -69,10 +75,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 use steps::Unseen;
+use talk::{Gone, Talk};
 use told::Told;
 use world::{
     Actions, Ask, Body, EntityId, EntityType, EntityTypes, Item, MAX_PUSH, MapEntity, MapWarnings,
-    PlayerId, ScreenPlace, ScreenText, SharedPhysics, Track, World,
+    PlayerId, PlayerName, ScreenPlace, ScreenText, SharedPhysics, Track, World,
 };
 
 pub use downloads::Download;
@@ -197,6 +204,8 @@ struct Player {
     address: SocketAddr,
     nonce: u64,
     session: u64,
+    /// Nobody else here has it.
+    name: PlayerName,
     state: PlayerState,
     yaw: f32,
     pitch: f32,
@@ -223,6 +232,11 @@ struct Player {
     playing: bool,
     inputs: Allowance,
     cheats: Cheats,
+    talk: Talk,
+    rows: Rows,
+    delay: Delay,
+    /// The tick at which they were told the delays of all players.
+    delays_told: u32,
     /// How others saw this player in the last snapshots, oldest first.
     track: Rc<VecDeque<Seen>>,
     /// `None` until the first snapshot.
@@ -285,6 +299,8 @@ pub struct Server {
     players: Vec<Option<Player>>,
     /// How many have ever joined.
     joined: u64,
+    /// Those who left last.
+    gone: VecDeque<Gone>,
     greetings: Limit,
     joins: Limit,
     moderation: Moderation,
@@ -358,6 +374,7 @@ impl Server {
             secret,
             players: (0..config.max_players).map(|_| None).collect(),
             joined: 0,
+            gone: VecDeque::new(),
             greetings: Limit::new(GREETINGS, ALL_GREETINGS),
             joins: Limit::new(JOINS, ALL_JOINS),
             moderation: Moderation::new(password_key),
@@ -631,12 +648,17 @@ impl Server {
                 nonce,
                 token,
                 password,
-                name: _,
+                name,
             } => {
                 self.check_token(from, nonce, token)?;
-                self.join(from, nonce, &password)
+                self.join(from, nonce, &password, name)
             }
-            ToServer::Talk { session, .. } => self.find(from, session).map(|_| ()),
+            ToServer::Talk {
+                session,
+                heard,
+                listed,
+                ask,
+            } => self.talk(from, session, [heard, listed], ask),
             ToServer::Administer {
                 nonce,
                 token,
@@ -676,6 +698,7 @@ impl Server {
                 }
                 player.accept(last, commands)?;
                 player.known.confirm(seen);
+                player.delay.confirm(seen, self.now);
                 player.last_heard = self.now;
                 player.playing = true;
                 Ok(())
@@ -747,7 +770,13 @@ impl Server {
     }
 
     /// For someone whose token is valid.
-    fn join(&mut self, from: SocketAddr, nonce: u64, password: &str) -> Result<(), Dropped> {
+    fn join(
+        &mut self,
+        from: SocketAddr,
+        nonce: u64,
+        password: &str,
+        name: Option<PlayerName>,
+    ) -> Result<(), Dropped> {
         let mut players = self.players.iter();
         let same_address = players.position(|p| p.as_ref().is_some_and(|p| p.address == from));
         let same = same_address.and_then(|index| self.players[index].as_ref());
@@ -790,11 +819,15 @@ impl Server {
             Newcomer::new(PlayerId::from_bits(self.joined), self.choose_spawn())
         });
         let item = self.unpack_item(newcomer.id, newcomer.item.as_ref());
-        self.players[index] = Some(Player {
+        let players = self.players.iter().flatten();
+        let taken: Vec<&PlayerName> = players.map(|player| &player.name).collect();
+        let name = talk::free_name(name, &taken);
+        let player = Player {
             id: newcomer.id,
             address: from,
             nonce,
             session,
+            name,
             state: newcomer.state,
             yaw: newcomer.yaw,
             pitch: newcomer.pitch,
@@ -814,6 +847,10 @@ impl Server {
             playing: false,
             inputs: Allowance::new(INPUTS, self.now),
             cheats: Cheats::new(self.now),
+            talk: Talk::new(self.now),
+            rows: Rows::default(),
+            delay: Delay::default(),
+            delays_told: self.tick,
             track: Rc::default(),
             gait: None,
             // Others may still remember who had this place before.
@@ -826,7 +863,9 @@ impl Server {
             outbox: Outbox::new(self.now),
             item,
             takings: 0,
-        });
+        };
+        self.moderation.mutes.joined(player.someone());
+        self.players[index] = Some(player);
         tracing::info!(player = index, players = self.player_count(), "joined");
         self.welcome(from, nonce, session, [newcomer.yaw, newcomer.pitch]);
         Ok(())
@@ -899,6 +938,8 @@ impl Server {
     fn remove(&mut self, index: usize, reason: &'static str) {
         if let Some(player) = self.players[index].take() {
             self.release(player.using);
+            self.moderation.mutes.left(player.address);
+            self.remember_name(&player);
             tracing::info!(
                 player = index,
                 players = self.player_count(),
@@ -928,6 +969,7 @@ impl Server {
         self.tick = self.tick.wrapping_add(1);
         let players = self.players.iter().flatten().map(Player::for_logic);
         self.world.set_players(players.collect());
+        self.list_players();
         self.world.set_sight(Some(sight));
         self.world.step();
         // It shares what this tick will change.
@@ -1026,6 +1068,7 @@ impl Server {
             }
             self.players[index] = Some(player);
         }
+        self.hand_out_texts();
         if self.tick.is_multiple_of(TICKS_PER_SNAPSHOT) {
             self.send_snapshots();
         }
@@ -1290,6 +1333,8 @@ impl Server {
 
     fn send_snapshots(&mut self) {
         self.look_at_players();
+        self.look_at_rows();
+        let delays = self.delays();
         let everyone: Vec<Other> = self
             .players
             .iter()
@@ -1376,6 +1421,7 @@ impl Server {
             let (session, eye) = (player.session, player.state.eye());
             let outbox = &mut player.outbox;
             outbox.count(&message, self.now);
+            player.delay.sent(self.tick, self.now);
             packets.push((player.address, message));
             outbox.add_effects(session, &self.effects.shown_to(player.id));
             outbox.add_sounds(session, self.sounds.heard_by(player.id, eye));
@@ -1415,8 +1461,38 @@ impl Server {
                 };
                 outbox.add(message);
             }
+            if let Some((first, lines)) = player.talk.news(self.tick) {
+                let asked = player.talk.asked();
+                outbox.add(ToClient::Talked {
+                    session,
+                    asked,
+                    first,
+                    lines,
+                });
+            }
+            if let Some(RowNews { after, upto, rows }) = player.rows.news(self.tick) {
+                outbox.add(ToClient::Rows {
+                    session,
+                    after,
+                    upto,
+                    rows,
+                });
+            }
+            let waited = self.tick.wrapping_sub(player.delays_told);
+            if waited >= TICKS_PER_SECOND && !delays.is_empty() {
+                outbox.add(ToClient::Delays {
+                    session,
+                    tick: self.tick,
+                    delays: delays.clone(),
+                });
+            }
             for message in outbox.take(self.tick) {
                 match &message {
+                    ToClient::Talked { first, lines, .. } => {
+                        player.talk.sent(*first, lines.len(), self.tick);
+                    }
+                    ToClient::Rows { upto, .. } => player.rows.sent(*upto, self.tick),
+                    ToClient::Delays { .. } => player.delays_told = self.tick,
                     ToClient::Texts { .. } => player.texts.sent(),
                     ToClient::Items { .. } => player.items.sent(),
                     ToClient::Music { .. } => player.music.sent(),
