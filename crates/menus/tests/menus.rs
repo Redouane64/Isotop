@@ -7,7 +7,7 @@ use std::borrow::Cow;
 
 use glam::{Vec2, vec2};
 use menus::{Action, Context, Did, Menu, Menus, Needed, Picture, Save, Setting, State, Value};
-use platform_api::{ControllerButton, Event, Key, MouseButton};
+use platform_api::{Composing, ControllerButton, Event, Key, MouseButton, Window};
 use project::ShortName;
 use render_api::{Renderer, Target, TextureData, TextureId, Wrap};
 use ui::Ui;
@@ -1025,6 +1025,54 @@ fn nobody_can_write_more_than_is_sent() {
     player.key(Key::Enter);
     let cut = "a".to_string() + &"é".repeat(99);
     assert_eq!(player.did(), [said("team", &cut)], "one byte is no letter");
+}
+
+#[test]
+fn the_caret_stays_when_there_is_no_space_for_more() {
+    let mut player = Player::new(&[("a", CHAT)]);
+    player.write(&"é".repeat(100));
+    player.key(Key::Home);
+    for _ in 0..3 {
+        player.write("é");
+    }
+    // Nothing is before the caret.
+    player.write("\u{8}");
+    player.key(Key::Enter);
+    assert_eq!(player.did(), [said("team", &"é".repeat(100))]);
+}
+
+/// A window in which someone writes with an input method.
+struct Composes;
+
+impl Window for Composes {
+    fn target(&self) -> Target {
+        unreachable!()
+    }
+    fn scale(&self) -> f32 {
+        1.0
+    }
+    fn set_title(&mut self, _: &str) {}
+    fn capture_mouse(&mut self, _: bool) {}
+    fn composing(&self) -> Option<Composing> {
+        Some(Composing {
+            text: "ni".into(),
+            active: None,
+        })
+    }
+}
+
+#[test]
+fn the_hint_makes_room_for_an_input_method() {
+    let [[hint, composed], [empty, alone]] = ["text = 'Write', ", ""].map(|hint| {
+        let file = format!("[[panels]]\nparts = [{{ {hint}kind = 'say' }}]");
+        let mut player = Player::new(&[("a", &file)]);
+        let before = player.drawn();
+        player.ui.exchange(&mut Composes);
+        // The letters have other places in the texture, but there are as many.
+        [before, player.drawn()].map(|drawn| drawn.matches("position").count())
+    });
+    assert!(hint > empty);
+    assert_eq!(composed, alone);
 }
 
 const LIST: &str = "[[panels]]

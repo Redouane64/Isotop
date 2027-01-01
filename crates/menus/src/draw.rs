@@ -348,11 +348,8 @@ impl<'a> Painter<'a> {
                 let mut typed = self.typed.remove(id).unwrap_or_default();
                 let response = match is_live {
                     true => {
-                        let before = typed.clone();
                         let most = TalkText::MAX_BYTES;
-                        let response = self.ui.interact_text(id, rect, &mut typed, most);
-                        keep_short(&before, &mut typed, most);
-                        response
+                        self.ui.interact_short_text(id, rect, &mut typed, most)
                     }
                     false => Response::default(),
                 };
@@ -367,7 +364,8 @@ impl<'a> Painter<'a> {
                 let look = self.choosable_box(part, rect, response, is_enabled);
                 let area = rect.shrink(look.padding);
                 let style = at_start(&look.text);
-                if let Some(hint) = text.as_ref().filter(|_| typed.is_empty()) {
+                let is_empty = typed.is_empty() && !(response.is_focused && self.ui.is_composing());
+                if let Some(hint) = text.as_ref().filter(|_| is_empty) {
                     let [r, g, b, a] = style.color;
                     let color = [r, g, b, a / 2];
                     self.middle_text(
@@ -664,23 +662,6 @@ fn is_enabled(part: &Part, context: &dyn Context) -> bool {
     part.enabled_when
         .as_ref()
         .is_none_or(|when| when.holds(context))
-}
-
-/// Cuts off so much of what was just typed or pasted that the text has at most so many
-/// bytes. What was there `before` stays.
-fn keep_short(before: &str, typed: &mut String, max_bytes: usize) {
-    let Some(too_many) = typed.len().checked_sub(max_bytes) else {
-        return;
-    };
-    let same = |(a, b): &(char, char)| a == b;
-    let length = |(c, _): (char, char)| c.len_utf8();
-    let start = before.chars().zip(typed.chars()).take_while(same);
-    let start: usize = start.map(length).sum();
-    let (old, new) = (before[start..].chars(), typed[start..].chars());
-    let after: usize = old.rev().zip(new.rev()).take_while(same).map(length).sum();
-    let end = typed.len() - after;
-    let kept = typed.floor_char_boundary(end.saturating_sub(too_many));
-    typed.replace_range(kept..end, "");
 }
 
 /// Without a box, a text starts where the panel does.
