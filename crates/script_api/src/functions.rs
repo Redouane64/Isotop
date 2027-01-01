@@ -150,6 +150,11 @@ impl<C> Functions<C> {
         }
     }
 
+    /// All of them, sorted by name.
+    pub fn list(&self) -> &[Function] {
+        &self.described
+    }
+
     /// Documentation in Markdown. `example` returns what to show below the
     /// function with this name, because an example needs a certain language.
     pub fn to_markdown(&self, example: impl Fn(&str) -> String) -> String {
