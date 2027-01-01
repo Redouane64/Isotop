@@ -266,7 +266,80 @@ impl Mesh {
         }
     }
 
-    fn check(&self, textures: usize, skeleton: Option<&Skeleton>) -> Result<(), Mistake> {
+    /// How many there are, and then each after its name, its transparency, its texture and
+    /// how much of it there is, and with what each shape moves.
+    pub(crate) fn encode_all(meshes: &[Self], bytes: &mut Vec<u8>) {
+        let number = |bytes: &mut Vec<u8>, n: usize| bytes.extend((n as u32).to_le_bytes());
+        number(bytes, meshes.len());
+        for mesh in meshes {
+            bytes.push(mesh.material.len() as u8);
+            bytes.extend(mesh.material.bytes());
+            bytes.push(mesh.transparency as u8);
+            number(bytes, mesh.texture as usize);
+            number(bytes, mesh.points.len());
+            number(bytes, mesh.triangles.len());
+            let points = mesh.points.iter().flat_map(Point::numbers);
+            bytes.extend(points.flat_map(f32::to_le_bytes));
+            for skin in &mesh.skins {
+                bytes.extend(skin.bones);
+                bytes.extend(skin.weights.iter().flat_map(|w| w.to_le_bytes()));
+            }
+            let corners = mesh.triangles.as_flattened().iter();
+            bytes.extend(corners.flat_map(|corner| corner.to_le_bytes()));
+            for offsets in &mesh.shapes {
+                number(bytes, offsets.len());
+                offsets.iter().for_each(|offset| offset.encode(bytes));
+            }
+        }
+    }
+
+    /// Checks only what it takes to read them. `shapes` is how many the skeleton has, if
+    /// there is one.
+    pub(crate) fn decode_all(shapes: Option<usize>, rest: &mut Rest) -> Result<Vec<Self>, String> {
+        let mut meshes = Vec::new();
+        for _ in 0..few(rest)? {
+            let material = rest.name()?;
+            let transparency = rest.take(1, 1)?[0];
+            let texture = rest.number()? as u32;
+            let (points, triangles) = (rest.number()?, rest.number()?);
+            let skins = shapes.map_or(0, |_| points);
+            let points = rest.floats::<{ POINT_BYTES / 4 }>(points)?.into_iter();
+            let points = points.map(|[x, y, z, nx, ny, nz, u, v]| Point {
+                position: [x, y, z],
+                normal: [nx, ny, nz],
+                uv: [u, v],
+            });
+            let skins = rest.take(skins, SKIN_BYTES)?.as_chunks::<SKIN_BYTES>().0;
+            let skins = skins.iter().map(|&[a, b, c, d, ref weights @ ..]| Skin {
+                bones: [a, b, c, d],
+                weights: std::array::from_fn(|i| u16::from_le_bytes(weights.as_chunks().0[i])),
+            });
+            let corners = rest.take(triangles, 12)?.as_chunks::<4>().0;
+            let triangles = corners.as_chunks().0.iter();
+            let shapes = (0..shapes.unwrap_or_default()).map(|_| Offset::decode_all(rest));
+            meshes.push(Mesh {
+                material,
+                transparency: match transparency {
+                    0 => Transparency::None,
+                    1 => Transparency::CutOut,
+                    2 => Transparency::Blended,
+                    _ => return Err("has an unknown transparency".into()),
+                },
+                texture,
+                points: points.collect(),
+                skins: skins.collect(),
+                shapes: shapes.collect::<Result<_, String>>()?,
+                triangles: triangles.map(|t| t.map(u32::from_le_bytes)).collect(),
+            });
+        }
+        Ok(meshes)
+    }
+
+    pub(crate) fn check(
+        &self,
+        textures: usize,
+        skeleton: Option<&Skeleton>,
+    ) -> Result<(), Mistake> {
         if !Material::is_name(&self.material) {
             return Err("has a material with a name that is not allowed".into());
         }
@@ -365,8 +438,7 @@ impl Asset for Model {
     const MAX_FILE_BYTES: usize = 96 * 1024 * 1024;
 
     /// The textures, each after its length, the number of bones, with the skeleton
-    /// if there are any, and the meshes, each after its name, its transparency,
-    /// its texture and how much of it there is, and with what each shape moves.
+    /// if there are any, and the meshes.
     fn encode(&self) -> Vec<u8> {
         let mut bytes = Vec::new();
         let number = |bytes: &mut Vec<u8>, n: usize| bytes.extend((n as u32).to_le_bytes());
@@ -381,27 +453,7 @@ impl Asset for Model {
         if let Some(skeleton) = &self.skeleton {
             skeleton.encode(&mut bytes);
         }
-        number(&mut bytes, self.meshes.len());
-        for mesh in &self.meshes {
-            bytes.push(mesh.material.len() as u8);
-            bytes.extend(mesh.material.bytes());
-            bytes.push(mesh.transparency as u8);
-            number(&mut bytes, mesh.texture as usize);
-            number(&mut bytes, mesh.points.len());
-            number(&mut bytes, mesh.triangles.len());
-            let points = mesh.points.iter().flat_map(Point::numbers);
-            bytes.extend(points.flat_map(f32::to_le_bytes));
-            for skin in &mesh.skins {
-                bytes.extend(skin.bones);
-                bytes.extend(skin.weights.iter().flat_map(|w| w.to_le_bytes()));
-            }
-            let corners = mesh.triangles.as_flattened().iter();
-            bytes.extend(corners.flat_map(|corner| corner.to_le_bytes()));
-            for offsets in &mesh.shapes {
-                number(&mut bytes, offsets.len());
-                offsets.iter().for_each(|offset| offset.encode(&mut bytes));
-            }
-        }
+        Mesh::encode_all(&self.meshes, &mut bytes);
         bytes
     }
 
@@ -417,43 +469,8 @@ impl Asset for Model {
             bones if bones > Skeleton::MAX_BONES => return Err("has too many bones".into()),
             bones => Some(Skeleton::decode(bones, &mut rest)?),
         };
-        let mut meshes = Vec::new();
-        for _ in 0..few(&mut rest)? {
-            let material = rest.name()?;
-            let transparency = rest.take(1, 1)?[0];
-            let texture = rest.number()? as u32;
-            let (points, triangles) = (rest.number()?, rest.number()?);
-            let skins = skeleton.as_ref().map_or(0, |_| points);
-            let points = rest.floats::<{ POINT_BYTES / 4 }>(points)?.into_iter();
-            let points = points.map(|[x, y, z, nx, ny, nz, u, v]| Point {
-                position: [x, y, z],
-                normal: [nx, ny, nz],
-                uv: [u, v],
-            });
-            let skins = rest.take(skins, SKIN_BYTES)?.as_chunks::<SKIN_BYTES>().0;
-            let skins = skins.iter().map(|&[a, b, c, d, ref weights @ ..]| Skin {
-                bones: [a, b, c, d],
-                weights: std::array::from_fn(|i| u16::from_le_bytes(weights.as_chunks().0[i])),
-            });
-            let corners = rest.take(triangles, 12)?.as_chunks::<4>().0;
-            let triangles = corners.as_chunks().0.iter();
-            let shapes = skeleton.as_ref().map_or(0, |s| s.shapes.len());
-            let shapes = (0..shapes).map(|_| Offset::decode_all(&mut rest));
-            meshes.push(Mesh {
-                material,
-                transparency: match transparency {
-                    0 => Transparency::None,
-                    1 => Transparency::CutOut,
-                    2 => Transparency::Blended,
-                    _ => return Err("has an unknown transparency".into()),
-                },
-                texture,
-                points: points.collect(),
-                skins: skins.collect(),
-                shapes: shapes.collect::<Result<_, String>>()?,
-                triangles: triangles.map(|t| t.map(u32::from_le_bytes)).collect(),
-            });
-        }
+        let shapes = skeleton.as_ref().map(|skeleton| skeleton.shapes.len());
+        let meshes = Mesh::decode_all(shapes, &mut rest)?;
         if !rest.0.is_empty() {
             return Err("goes on after its end".into());
         }
