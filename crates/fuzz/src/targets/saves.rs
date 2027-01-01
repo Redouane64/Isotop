@@ -76,7 +76,10 @@ pub const WORLD: Target = Target {
 
 pub const SERVER: Target = Target {
     name: "saved_server",
-    readers: &["game_server::saving::Server::restore"],
+    readers: &[
+        "game_server::falling::Falling::read",
+        "game_server::saving::Server::restore",
+    ],
     shape: Shape::Packet,
     seeds: || {
         let (mut server, _) = new_server();
@@ -105,7 +108,7 @@ pub const SERVER: Target = Target {
             player: Some(player),
         };
         server.receive_traveler(traveler, None).unwrap();
-        vec![start, server.save().unwrap()]
+        vec![start, server.save().unwrap(), with_bodies()]
     },
     max_len: 256 << 10,
     max_memory: 64 << 20,
@@ -130,6 +133,26 @@ pub const SERVER: Target = Target {
         true
     },
 };
+
+/// Of someone who has just fallen and left a body behind.
+fn with_bodies() -> Vec<u8> {
+    let (mut server, mut client) = new_server();
+    let faller = EntityType::new("own", "").logic(|world, _| {
+        let player = world.players().first().map(|player| player.id);
+        if let Some(player) = player.filter(|player| world.fallen(*player).is_none()) {
+            world.leave_body(player, 9.0, Vec3::Y, None);
+            world.fall(player, Vec3::X, None);
+        }
+        Ok(())
+    });
+    server.change_entity_types(vec![faller]);
+    play(&mut server, &mut client);
+    assert_eq!(
+        server.world().fallen(PLAYER).map(|at| at.z > 0.0),
+        Some(true)
+    );
+    server.save().unwrap()
+}
 
 /// Someone joins, and the world runs for a moment.
 pub(super) fn play(server: &mut Server, client: &mut Connected) {
@@ -164,8 +187,9 @@ pub(super) fn join(server: &mut Server, client: &mut Connected, start: u32) {
 pub(super) type Connected = (Endpoint, SocketAddr);
 
 pub(super) fn new_server() -> (Server, Connected) {
+    let map = map_text::parse(MAP).unwrap();
     let config = Config {
-        map: &map_text::parse(MAP).unwrap(),
+        map: &map,
         map_name: "saved".into(),
         map_checksum: 0,
         max_players: 1,
@@ -176,6 +200,7 @@ pub(super) fn new_server() -> (Server, Connected) {
     let connected = (network.endpoint(), endpoint.address());
     let server = Server::new(Box::new(endpoint), physics_classic::BACKEND, config);
     let mut server = server.unwrap();
+    server.let_fall(rigid_small::BACKEND, &map);
     let script = "state('on', 0) state('new', 3) function step() end";
     server.set_item_scripts(item_scripts(&["torch", "lamp"], script, &[]));
     (server, connected)

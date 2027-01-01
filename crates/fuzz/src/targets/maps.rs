@@ -13,6 +13,7 @@ use map_visibility::{Visibility, hides};
 use path_tools::sets::{Options, Set};
 use physics_api::{Command, PlayerState};
 use render_api::Vertex;
+use rigid_api::{Around, Assembly, Moving, Place, Solid};
 use shape_tools::{Group, MAX_GROUP_BYTES, ShapeLine};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -1009,6 +1010,45 @@ fn check_level(level: &Level) {
     }
 }
 
+/// Lets something fall at the first spawns.
+fn fall(map: &Map) {
+    let mut rigid = (rigid_small::BACKEND.create)(map);
+    let part = |spawn: &Spawn| rigid_api::Part {
+        solids: vec![Solid::Box {
+            half: Vec3::new(0.2, 0.3, 0.5),
+            place: Place::HOME,
+        }],
+        mass: 50.0,
+        moving: Moving {
+            place: Place::at(spawn.position + Vec3::Z),
+            velocity: Vec3::X,
+            spin: Vec3::Y,
+        },
+    };
+    let spawns = map.spawns.iter().take(4);
+    let bodies = spawns.filter_map(|spawn| {
+        rigid.add(&Assembly {
+            parts: vec![part(spawn)],
+            ..Assembly::default()
+        })
+    });
+    let bodies: Vec<_> = bodies.collect();
+    for i in 0..60 {
+        for mover in 0..map.movers.len().min(4) {
+            let to = Vec3::new(0.02, 0.01, 0.03) * (mover as f32 - 1.5) * i as f32;
+            rigid.move_mover(mover, to.into());
+        }
+        rigid.step(1.0 / 60.0, &|_| Around {
+            gain: Vec3::NEG_Z * 20.0,
+            ..Around::default()
+        });
+    }
+    for body in bodies {
+        let parts = rigid.parts(body);
+        assert!(parts.iter().all(|part| part.place.is_finite()));
+    }
+}
+
 pub const PHYSICS: Target = Target {
     name: "map_physics",
     readers: &["physics_classic::Classic::new", "physics_api::check_spawns"],
@@ -1047,6 +1087,7 @@ pub const PHYSICS: Target = Target {
                 assert!(player.position.is_finite() && player.velocity.is_finite());
             }
         }
+        fall(&map);
         true
     },
 };

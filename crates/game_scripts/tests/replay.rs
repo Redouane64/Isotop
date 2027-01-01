@@ -24,11 +24,12 @@ use world::{Channel, PlayerName, TalkText, Value};
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / 60);
 
 /// Moves by chance, both that of the engine and that of Luau, pushes whoever comes near and
-/// does what players write.
+/// does what players write. Players fall by chance too, get up again and leave bodies behind.
 const IMP: &str = r#"
 entity_type("imp", "For tests")
 needs_shapes()
 state("seen", "", "What it read last")
+state("falls", 0, "How often someone has fallen")
 
 function tick(self)
 	local at = vector.create(random(-3, 3), math.random() * 3, 0)
@@ -38,6 +39,15 @@ function tick(self)
 	for _, player in players() do
 		if player_delay(player) > 0.02 and random(0, 1) < 0.02 then
 			push(player, vector.create(random(-3, 3), 0, 3))
+		end
+		if player_fallen(player) then
+			if random(0, 1) < 0.02 then
+				player_rise(player)
+			end
+		elseif random(0, 1) < 0.01 then
+			player_leave_body(player, 2, vector.create(0, random(-3, 3), 2))
+			player_fall(player, vector.create(random(-5, 5), 0, 3))
+			set(self, "falls", get(self, "falls") + 1)
 		end
 	end
 end
@@ -89,16 +99,19 @@ fn game(script: &str) -> Game {
     assert!(errors.is_empty(), "{errors:?}");
     let network = net_memory::Network::default();
     let any = "127.0.0.1:0".parse().unwrap();
+    let map = map_text::parse(MAP.as_bytes()).unwrap();
     let config = Config {
-        map: &map_text::parse(MAP.as_bytes()).unwrap(),
+        map: &map,
         map_name: "room".into(),
         map_checksum: 1,
         max_players: 3,
         entity_types: types,
     };
     let server = Server::new(network.open(any).unwrap(), physics_classic::BACKEND, config);
+    let mut server = server.unwrap();
+    server.let_fall(rigid_small::BACKEND, &map);
     Game {
-        server: server.unwrap(),
+        server,
         network,
         now: Duration::ZERO,
     }
@@ -195,6 +208,9 @@ fn a_recorded_game_ends_as_it_did() {
     assert_eq!((progress.farthest, progress.left_out), (0.0, 0));
     assert_eq!(progress.tick, seconds * 60);
     assert!(game.server.world().save() == world);
+    let imp = game.server.world().find("imp").next().unwrap();
+    let falls: f64 = game.server.world().get(imp, "falls").unwrap();
+    assert!(falls >= 3.0, "{falls}");
     let places = |game: &Game| -> Vec<Vec3> {
         let figures = game.server.figures();
         figures.map(|(_, figure)| figure.position).collect()

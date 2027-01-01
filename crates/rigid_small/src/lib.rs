@@ -69,6 +69,9 @@ const SPIN_LOSS: f32 = 0.5;
 const GAIN: f32 = 0.5;
 /// A mover that jumps farther pushes nothing.
 const MAX_PUSH_WAY: f32 = 1.0;
+/// Brushes near one shape that count. A map that has more in one place is made to take long,
+/// because each is compared with all others.
+const MAX_NEAR: usize = 128;
 /// Joints that are this far apart may have a wall between them.
 const TORN: f32 = 0.05;
 /// How deep a line from part to part has to be in a wall to count.
@@ -521,7 +524,8 @@ impl Small {
                     found(key(brush), shape.part, touch);
                 }
             }
-            let near = self.places.near(hull.min - margin, hull.max + margin);
+            let mut near = self.places.near(hull.min - margin, hull.max + margin);
+            near.truncate(MAX_NEAR);
             for &brush in &near {
                 if behind.clone().any(|(_, other, _)| *other == brush) {
                     continue;

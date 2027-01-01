@@ -126,6 +126,62 @@ fn entity_types_of_a_module_run_in_the_game() {
     assert_eq!(STEPS.load(Ordering::Relaxed), 19);
 }
 
+static FELL: AtomicU32 = AtomicU32::new(0);
+
+/// Lets every player fall, and counts for how many steps someone lies there.
+struct Faller;
+
+impl Module for Faller {
+    fn info(&self) -> Info {
+        Info {
+            name: "faller",
+            ..Counter.info()
+        }
+    }
+
+    fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        registry.provide(Format {
+            name: "falling",
+            parse: |bytes| {
+                let mut map = map_text::parse(bytes)?;
+                map.entities.push(Entity {
+                    line: None,
+                    type_name: "faller".into(),
+                    properties: Vec::new(),
+                });
+                Ok(map)
+            },
+        })?;
+        let faller = EntityType::new("faller", "Lets players fall").logic(|world, _| {
+            let Some(id) = world.players().first().map(|player| player.id) else {
+                return Ok(());
+            };
+            match world.fallen(id) {
+                Some(_) => _ = FELL.fetch_add(1, Ordering::Relaxed),
+                None => _ = world.fall(id, glam::Vec3::X, None),
+            }
+            Ok(())
+        });
+        Ok(registry.slot::<EntityTypes>().register(faller)?)
+    }
+}
+
+#[test]
+fn players_fall_only_in_programs_that_can_calculate_it() {
+    let run = |modules: &[&dyn Module]| {
+        let mut registry = assemble(modules).unwrap();
+        let mut client = start(&mut registry, Options::default(), |_| {}).unwrap();
+        let platform: Box<dyn Platform> = registry.take().unwrap();
+        platform.run(window(), &mut client).unwrap();
+        FELL.load(Ordering::Relaxed)
+    };
+    let mut modules = MODULES.to_vec();
+    modules[4] = &Faller;
+    assert_eq!(run(&modules), 0);
+    modules.push(&rigid_small::SmallModule);
+    assert!(run(&modules) > 5);
+}
+
 static PLAYED: AtomicU32 = AtomicU32::new(0);
 
 /// Counts what is played.
