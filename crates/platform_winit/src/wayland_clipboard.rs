@@ -210,7 +210,7 @@ impl State {
 }
 
 /// A panic elsewhere leaves nothing half done here.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -249,7 +249,7 @@ fn listen(
 }
 
 /// Waits until some of the files have something to read, or are closed.
-fn wait<const N: usize>(
+pub fn wait<const N: usize>(
     files: [BorrowedFd; N],
     patience: Option<Duration>,
 ) -> io::Result<[bool; N]> {
