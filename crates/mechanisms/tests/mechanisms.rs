@@ -1003,6 +1003,27 @@ fn something_that_moves_has_several_lights() {
 }
 
 #[test]
+fn an_editor_knows_the_lights_of_a_map_before_it_runs() {
+    let mut world = world(&format!(
+        "{CAR_LIGHTS}
+        entity moving_light name here origin \"1 2 3\"
+        entity moving_light name dark brightness 0"
+    ));
+    let names = ["front", "back", "here", "dark", "car"];
+    let at_rest = names.map(|name| world.light_at_rest(find(&world, name)).unwrap());
+    world.step();
+    assert_eq!(at_rest, names.map(|name| light_of(&world, name)));
+    assert_eq!(
+        at_rest.map(|light| light.is_some()),
+        [true, false, true, false, false]
+    );
+
+    let id = find(&world, "here");
+    world.set(id, "cone", 999.0).unwrap();
+    assert!(world.light_at_rest(id).is_err());
+}
+
+#[test]
 fn a_light_can_be_dimmed_until_it_is_dark() {
     let mut world = world("entity moving_light name light");
     world.step();

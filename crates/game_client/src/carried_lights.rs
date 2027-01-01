@@ -6,6 +6,7 @@
 use game_shared::protocol::{Holder, SeenLight, YOU};
 use game_shared::tick_time;
 use glam::{Quat, Vec3};
+use world::Light;
 
 /// A light of the server as it shines at a moment.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -18,6 +19,21 @@ pub struct HeardLight {
     pub color: Vec3,
     /// In metres.
     pub radius: f32,
+}
+
+impl HeardLight {
+    /// `at` and `turn` are of what carries the light, and `left` is the share of its
+    /// brightness that it still has.
+    pub fn new(light: &Light, (at, turn): (Vec3, Quat), left: f32) -> Self {
+        let color = Vec3::from(light.color().map(f32::from)) / 255.0;
+        let beam = light.beam();
+        Self {
+            place: at + turn * light.offset(),
+            direction: beam.map(|beam| (turn * beam.direction, beam.angle)),
+            color: color * color * light.brightness() * left,
+            radius: light.radius(),
+        }
+    }
 }
 
 /// What the server said last.
@@ -58,16 +74,7 @@ impl CarriedLights {
                 }
                 None => 1.0,
             };
-            let (at, turn) = holder(&seen.holder)?;
-            let light = &seen.light;
-            let color = Vec3::from(light.color().map(f32::from)) / 255.0;
-            let beam = light.beam();
-            Some(HeardLight {
-                place: at + turn * light.offset(),
-                direction: beam.map(|beam| (turn * beam.direction, beam.angle)),
-                color: color * color * light.brightness() * left,
-                radius: light.radius(),
-            })
+            Some(HeardLight::new(&seen.light, holder(&seen.holder)?, left))
         });
         lights.collect()
     }
@@ -76,7 +83,6 @@ impl CarriedLights {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use world::Light;
 
     fn seen(holder: Holder, since: u32, fades: Option<f32>) -> SeenLight {
         let light = Light::new([255, 0, 0], 2.0, 8.0).unwrap();

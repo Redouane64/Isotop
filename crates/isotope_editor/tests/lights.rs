@@ -283,3 +283,97 @@ fn an_agent_and_a_person_change_lights_at_once() {
     // Whoever comes second has to insist.
     assert_eq!(seen[2].0, closer(with("1")));
 }
+
+const DARK: &str = "isotope-map 1
+ambient 2 2 2
+spawn at 0 -2 0  facing 90
+box min -4 -3 -0.5  max 4 3 0  texture tiles
+box min -4 3 0  max 4 3.2 3  texture tiles
+";
+const GLOW: &str =
+    "entity moving_light  name glow  origin \"0 1.5 1.5\"  color \"255 0 0\"  brightness 3\n";
+
+#[test]
+fn the_light_of_an_entity_shines_in_the_3d_view_unless_it_is_off_or_wrong() {
+    let text = format!("{DARK}{GLOW}");
+    let mut project = Project::with_map("glow", &text);
+    let mut events = menu(2, "View", "2D views");
+    events.extend(menu(12, "View", "2D views"));
+    let mut counts = Vec::new();
+    project.open(90, events, |project, frame, editor| {
+        if [29, 49, 69, 89].contains(&frame) {
+            counts.push(red(&picture(editor)));
+        }
+        match frame {
+            30 => project.write_map(&text.replace("brightness 3", "brightness 3  on false")),
+            50 => project.write_map(&text.replace("name glow", "name glow  cone 999")),
+            70 => project.write_map(&text),
+            _ => {}
+        }
+    });
+    assert!(counts[0] > 5000, "{counts:?}");
+    assert_eq!(counts[1..3], [0, 0]);
+    assert_eq!(counts[3], counts[0]);
+}
+
+#[test]
+fn the_light_of_an_entity_is_seen_while_someone_changes_it() {
+    let text = format!("{DARK}{}", GLOW.replace("brightness 3", "brightness 0.1"));
+    let mut project = Project::with_map("glow-held", &text);
+    let mut events = menu(2, "View", "2D views");
+    events.extend(left(12, on("moving_light glow")));
+    // Makes room for the field.
+    events.extend(left(25, on("Place rows")));
+    events.extend(left(29, on("Look rows")));
+    events.extend(left(33, on("Links rows")));
+    events.extend(hold(40, BRIGHTNESS, 100.0));
+    // Escape leaves it as it was.
+    events.extend(press(55, Key::Escape));
+    let mut counts = Vec::new();
+    project.open(90, events, |project, frame, editor| {
+        if [39, 54, 89].contains(&frame) {
+            counts.push(red(&picture(editor)));
+            assert_eq!(project.map(), text, "{frame}");
+        }
+        assert_eq!(editor.refused(), None, "{frame}");
+    });
+    assert!(counts[1] > counts[0] + 5000, "{counts:?}");
+    assert_eq!(counts[2], counts[0]);
+}
+
+#[test]
+fn a_light_goes_along_with_a_door_that_the_slider_moves() {
+    let door = "box min -3 2.5 0  max -2 2.7 2  texture metal  entity slab\n\
+        entity door  name slab  move \"5 0 0\"\n";
+    let glow = GLOW.replace("0 1.5 1.5", "-2.5 2 1.5") + door;
+    let glow = glow.replace("name glow", "name glow  carrier slab  radius 2");
+    let text = format!("{DARK}{glow}");
+    let mut project = Project::with_map("glow-ride", &text);
+    let mut events = menu(2, "View", "2D views");
+    events.extend(left(12, on("door slab")));
+    let mut slide = left(40, beside("Ride", 40.0));
+    let release = slide.pop().unwrap().1;
+    let [x, y] = beside("Ride", 120.0);
+    slide.extend([(43, Event::PointerMoved { x, y }), (60, release)]);
+    events.extend(slide);
+    // The middle of what is red, from left to right.
+    let middle = |image: &Image| {
+        let [left, top, right, bottom] = IN_3D;
+        let pixels = (top..bottom).flat_map(|y| (left..right).map(move |x| (x, y)));
+        let is_red = |(x, y): &(usize, usize)| {
+            let i = (y * 1280 + x) * 4;
+            image.rgba[i] > 60 && image.rgba[i] / 2 > image.rgba[i + 1]
+        };
+        let found: Vec<_> = pixels.filter(is_red).map(|(x, _)| x).collect();
+        assert!(found.len() > 500, "{}", found.len());
+        found.iter().sum::<usize>() / found.len()
+    };
+    let mut middles = Vec::new();
+    project.open(80, events, |_, frame, editor| {
+        if [39, 58, 79].contains(&frame) {
+            middles.push(middle(&picture(editor)));
+        }
+    });
+    assert!(middles[1] > middles[0] + 50, "{middles:?}");
+    assert_eq!(middles[2], middles[0]);
+}

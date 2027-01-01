@@ -882,6 +882,52 @@ fn pictures_show_a_game_that_plays() {
 }
 
 #[test]
+fn a_picture_without_moves_shows_the_lights_of_entities() {
+    let agent = Agent::new("glow");
+    agent.create_game();
+    let shot = |name: &str, light: &str, more: &[&str]| {
+        let text = format!(
+            "isotope-map 1\nambient 2 2 2\nspawn at 5 -8 0\n\
+             box min -9 -9 -1 max 9 9 0 texture tiles\n\
+             box min -4 2 0 max 4 3 3 texture tiles entity wall\nentity door name wall\n\
+             entity moving_light origin \"0 1 1\" color \"255 0 0\" brightness 3 {light}"
+        );
+        fs::write(agent.0.join("game/maps/start.map"), text).unwrap();
+        let output = format!("{name}.png");
+        let args = ["screenshot", "--folder", "game", "--renderer", "soft"];
+        let place = [
+            "--position",
+            "[0, -3, 1.6]",
+            "--facing",
+            "90",
+            "--output",
+            &output,
+        ];
+        agent.done(&[&args[..], &place, more].concat());
+        agent.picture(&output)
+    };
+    let red = |picture: &[u8]| {
+        let pixels = picture.as_chunks::<4>().0.iter();
+        pixels.filter(|[r, g, ..]| *r > 60 && r / 2 > *g).count()
+    };
+    let on = shot("on", "", &[]);
+    assert!(red(&on) > 50_000, "{}", red(&on));
+    // Its carrier is where the map puts it, and so is the light.
+    assert!(shot("carried", "carrier wall", &[]) == on);
+    for (name, off) in [
+        ("off", "on false"),
+        ("dark", "radius 0.1"),
+        ("wrong", "cone 999"),
+    ] {
+        assert_eq!(red(&shot(name, off, &[])), 0, "{name}");
+    }
+    // A game that has just begun shows the same.
+    let moves = ["--moves", r#"[{ "seconds": 0 }]"#];
+    let (still, played) = (red(&on), red(&shot("played", "", &moves)));
+    assert!(still.abs_diff(played) < still / 10, "{still} and {played}");
+}
+
+#[test]
 fn a_picture_shows_what_is_invisible() {
     let agent = Agent::new("shapes");
     agent.create_game();

@@ -6,6 +6,7 @@
 
 use crate::play::TICK;
 use crate::rides::{Found, Ride, rides};
+use crate::still_lights::{StillLight, still_lights};
 use crate::things::bounds_of_lights;
 use editor_api::{Line, place};
 use glam::Vec3;
@@ -31,6 +32,8 @@ pub struct Known {
     riders: Vec<Rider>,
     rides: Vec<Ride>,
     paths: Paths,
+    /// Those that entities give before anything happens.
+    pub lights: Vec<StillLight>,
     /// Where trains go through shapes. It takes a moment, so it comes after the rest.
     pub found: Found,
     /// The entity, and what is wrong with it. The first ones, as `compile-map` says
@@ -72,6 +75,7 @@ impl Known {
             riders: riders(world.types(), map),
             rides: rides(&world, map),
             paths: world.paths().clone(),
+            lights: still_lights(&world),
             found: Found::default(),
             problems: problems.map(|w| (w.entity, w.error.to_string())).collect(),
             problem_count: warnings.total,
@@ -91,6 +95,7 @@ impl Known {
         self.found = Found::default();
         if old.movers.len() != new.movers.len() {
             self.rides.clear();
+            self.lights.retain(|light| !light.moves());
         }
         if old.entities.len() != new.entities.len() {
             self.rides.clear();
