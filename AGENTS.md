@@ -67,6 +67,10 @@ How to add them:
 
 Try new features in `examples/test-level`, whether they can be seen or not. Its map says what is where.
 
+## Change the documentation
+
+`crates/isotope_editor/tests/documentation.rs` reads the examples of every page as the programs do and follows all links. `crates/isotope_game/tests/guide.rs` does what the [getting-started guide](docs/getting-started.md) says, step by step. Use a `text` fence for map lines with types that only a game has. `command-reference.md`, `entity-types.md` and `map-statements.md` are made from the code: `UPDATE_DOCS=1 cargo test -p isotope_editor --test references` writes them.
+
 ## Rules
 
 - The engine never defines the game. It offers building blocks, and each game decides what they become. See [The engine and the game](docs/architecture.md#the-engine-and-the-game), and ask its question about everything you add: would a very different game have to change the engine to get rid of this, or to do it another way? If so, it belongs in the project.
@@ -79,6 +83,7 @@ Try new features in `examples/test-level`, whether they can be seen or not. Its 
 - Raise the version in `RECIPE` in `crates/map_build/src/file.rs` when a map would get other triangles, light or areas. Otherwise players keep the old ones from their cache.
 - Raise `IMPORTER` in `crates/isotope_editor/src/import.rs` when a Blender file would become another model. Otherwise projects keep the old ones.
 - What a player can see must never disappear. After a change to `map_visibility`, run `RAYS=100 cargo test --release -p map_visibility`, which looks a hundred times as often as usual.
+- Riders must never end up in a shape or beside their train. After a change to how players or movers move, run `MINUTES=30 cargo test --release -p isotope_game --test wagons`, which rides for 30 minutes instead of 2.
 - Treat maps, models, packets and scripts as hostile: check sizes and indices, and return an error instead of panicking. Every function that reads outside data needs a [fuzz target](docs/fuzzing.md).
 - Never write a test that depends on what is in `examples`, such as walking through a map or playing its scripts. Those maps are for prototyping and change all the time. Test the engine on a tiny map inside the test, such as one room with one lift, and take models and sounds from [`test-files`](test-files/README.md). A single test checks that every example map opens, and another enforces this rule.
 - Report what happens with `tracing` events, not `println!`, and put values in fields: `tracing::info!(map, "map loaded")`. Never log personal data.
@@ -124,6 +129,8 @@ By default, clients know nothing else of an entity. `shares` marks a property th
 Declare names of other entities with `links` and start them with `World::activate_linked`; types that react call `activatable`. `compile-map` then reports broken links by itself.
 
 To react to the use key, ask `World::take_press` and `World::take_release` in the logic. The server only reports what a player can reach. Let maps choose with a property called `use`, as doors do.
+
+Every type, property and choice of the engine needs a description. After a change to one, or to a statement of maps, `UPDATE_DOCS=1 cargo test -p isotope_editor --test references` writes the lists of [entity types](docs/entity-types.md) and [map statements](docs/map-statements.md).
 
 ## Add a renderer
 

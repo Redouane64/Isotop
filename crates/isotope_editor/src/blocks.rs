@@ -31,12 +31,18 @@ pub fn commands() -> [Command; 3] {
         ),
         Command::read_only(
             "show-guide",
-            "Explains how to write maps, materials, scripts, item scripts, view scripts, menus, \
-             controls, settings or translations, how games are saved, or lists all functions that \
-             scripts can call. The texts are long.",
+            "Explains how to make a whole small game (getting-started, the best one to begin \
+             with), how to write maps, materials, scripts, item scripts, view scripts, menus, \
+             controls, settings or translations, how games are saved and exported, what the \
+             commands do, or lists all functions that scripts can call. The texts are long. A \
+             link in them to scripts.md, for example, means the topic scripts.",
             |_, input: ShowGuide| {
                 let text = match input.topic {
+                    Topic::GettingStarted => include_str!("../../../docs/getting-started.md"),
+                    Topic::Commands => include_str!("../../../docs/commands.md"),
                     Topic::Maps => include_str!("../../../docs/maps.md"),
+                    Topic::MapStatements => include_str!("../../../docs/map-statements.md"),
+                    Topic::EntityTypes => include_str!("../../../docs/entity-types.md"),
                     Topic::Materials => include_str!("../../../docs/materials.md"),
                     Topic::Scripts => include_str!("../../../docs/scripts.md"),
                     Topic::ScriptFunctions => include_str!("../../../docs/script-functions.md"),
@@ -50,6 +56,7 @@ pub fn commands() -> [Command; 3] {
                     Topic::Translations => include_str!("../../../docs/translations.md"),
                     Topic::Projects => include_str!("../../../docs/projects.md"),
                     Topic::Saves => include_str!("../../../docs/saves.md"),
+                    Topic::Export => include_str!("../../../docs/export.md"),
                 };
                 Ok(Guide { text })
             },
@@ -66,7 +73,11 @@ struct ShowGuide {
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 enum Topic {
+    GettingStarted,
+    Commands,
     Maps,
+    MapStatements,
+    EntityTypes,
     Materials,
     Scripts,
     ScriptFunctions,
@@ -80,6 +91,7 @@ enum Topic {
     Translations,
     Projects,
     Saves,
+    Export,
 }
 
 #[derive(Serialize, JsonSchema)]

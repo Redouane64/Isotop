@@ -1,5 +1,7 @@
 # Map files
 
+This page explains maps with examples. Two others are complete lists: [all statements](map-statements.md) and [all entity types](entity-types.md).
+
 A map is a text file. This is a complete one:
 
     isotope-map 1
@@ -313,6 +315,7 @@ It also takes `texture`, `tile`, `tile-v`, `fit`, `shift` and `entity` as other 
 
 ### Sleepers and lamps
 
+    path rails          at 0 0 0  at 40 0 0
     repeat rails        every 5   min -0.1 2 0  max 0.1 2.2 3  texture concrete  from 10  to 30
     repeat-model rails  every 12  model lamp  at 0 2 0  turn 90
 
@@ -361,8 +364,10 @@ The 20 largest places are listed, and then how many more there are.
 
 ## Entities
 
-    entity relay  name both  target "hall cargo"  delay 1.5
-    entity sign  text "Up, \"slowly\""
+```text
+entity relay  name both  target "hall cargo"  delay 1.5
+entity sign  text "Up, \"slowly\""
+```
 
 Which types exist, and which properties they have, depends on the modules of the game. The engine brings those [below](#doors-lifts-trains-buttons-and-triggers). There is no `sign`, so that line is only an example.
 
@@ -487,7 +492,7 @@ With a `path`, a train follows a [path](#paths) through its bends and over its h
 | `path` | none | Name of the path |
 | `at` | `"0 0 0"` | A place near the path |
 
-**Room for players:** the box around a player never turns, so it needs more room in a wagon that stands at an angle. Make aisles and doors at least 1.2 metres wide. Keep bends wide and hills gentle where players stand: one that climbs more than 45 degrees lets them slide.
+**Room for players:** the box around a player never turns, so it needs more room in a wagon that stands at an angle. Riders for whom a corner gets too narrow step aside to the nearest place with room, up to 0.6 metres away. Make aisles and doors at least 1.2 metres wide. Keep bends wide and hills gentle where players stand: one that climbs more than 45 degrees lets them slide.
 
 #### Trains of several wagons
 
@@ -705,6 +710,8 @@ With the word `shadow`, a room behind this door is dark while it is closed, and 
 | Highest step that can be walked up | 0.45 |
 | Highest ledge that can be jumped onto | 1.1, or 1.5 by ducking in the air |
 | Steepest slope that can be walked up | 45 degrees |
+| Running speed | 8.1 in a second, and 2.7 when ducking |
+| Way to slide after running, until the player stands still | about 1.6 |
 
 Players slide down steeper slopes. Where such slopes meet and hold a player from several sides, the player can walk and jump as on a floor. A pit deeper than a jump still needs stairs or a ramp.
 

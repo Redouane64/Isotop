@@ -1508,15 +1508,26 @@ impl World {
         self.run_item_again(now);
         match &mut self.player {
             Some(player) => {
-                match was_put {
-                    true => player.appear(state),
+                // Also for someone who jumps.
+                let floor = self.physics.trace(state.eye(), Vec3::NEG_Z * 4.0);
+                let floor = floor.and_then(|floor| floor.mover);
+                let is_floor_there = self.movers.correct_view(&poses, floor);
+                let is_there = match was_put {
+                    true => {
+                        player.appear(state);
+                        true
+                    }
                     false => {
                         let metres = player.state.position.distance(state.position);
                         self.connection.corrected(metres);
-                        player.correct(state);
+                        player.correct(state)
                     }
+                };
+                // Or the player would be shown beside what they ride on.
+                if floor.is_some() && is_floor_there != is_there {
+                    player.appear(state);
+                    self.movers.show();
                 }
-                self.movers.correct_view(&poses);
             }
             None => {
                 let eye = Glide::new(Predicted::eye_of(&state));
@@ -1704,14 +1715,15 @@ impl Predicted {
         self.state = state;
     }
 
-    /// The server disagreed: be there at once, but let the view follow gently.
-    fn correct(&mut self, state: PlayerState) {
+    /// The server disagreed: be there at once, but let the view follow gently. Returns
+    /// whether that was too far for the view.
+    fn correct(&mut self, state: PlayerState) -> bool {
         let (before, after) = (Self::eye_of(&self.state), Self::eye_of(&state));
         self.feet.correct(self.state.position, state.position);
         self.state = state;
         if before.distance(after) > 0.001 {
             tracing::debug!(metres = before.distance(after), "position corrected");
         }
-        self.eye.correct(before, after);
+        self.eye.correct(before, after)
     }
 }

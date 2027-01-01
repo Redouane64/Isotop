@@ -71,7 +71,7 @@ A mistake, such as a setting that this page doesn't name, is reported with its l
 
 ## Start from the example
 
-`examples/menus` is a small project with everything that a game for one player usually needs: a start menu, a pause, settings with pages for sound, picture and controls, places to save in, loading, deleting and credits, and questions before anything is lost. Try it with `isotope-game --project examples/menus`.
+`examples/menus` is a small project with everything that a game for one player usually needs: a start menu, a pause, settings with pages for sound, picture and controls, places to save in, loading, deleting and credits, and questions before anything is lost. Try it with `isotope-game --project examples/menus`. If you only have the programs, [download the repository](https://github.com/Redouane64/Isotop/archive/refs/heads/main.zip) for its examples.
 
 **To have your own copy,** which is best if you want to change much, copy these into your project: the folders `menus` and `controls`, `settings.toml`, and `view-scripts/clock.luau`, which one of the settings is for.
 

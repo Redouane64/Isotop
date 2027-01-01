@@ -69,6 +69,9 @@ struct Mover {
     broke: u32,
     /// It was put somewhere else since `correct_view` was called last.
     jumped: bool,
+    /// Someone had no room, so it stays here until the server says how it goes on.
+    /// Going after the motion later, it could leap over a player.
+    waits: bool,
 }
 
 impl Movers {
@@ -132,6 +135,7 @@ impl Movers {
         self.tick = tick.saturating_add(1);
         for (i, mover) in self.list.iter_mut().enumerate() {
             mover.pose = mover.motion.at(tick, &self.paths);
+            mover.waits = false;
             let is_carried = self.carried.iter().any(|(carried, _)| *carried == i);
             physics.place_mover(i, if is_carried { Pose::GONE } else { mover.pose });
         }
@@ -162,7 +166,6 @@ impl Movers {
         let lead = self.leads.iter().min();
         let tick = lead.and_then(|lead| u32::try_from(lead + i64::from(command)).ok());
         self.tick = tick.unwrap_or(0).max(self.tick);
-        let mut blocked = Vec::new();
         for train in &self.trains {
             let mut moves = Vec::new();
             for &i in train {
@@ -170,11 +173,10 @@ impl Movers {
                 let to = mover.motion.at(self.tick, &self.paths);
                 if self.carried.iter().any(|(carried, _)| *carried == i) {
                     mover.pose = to;
-                } else if to != mover.pose {
+                } else if to != mover.pose && !mover.waits {
                     moves.push((i, to));
                 }
             }
-            // A mover that this player blocks waits for the server's decision.
             if !moves.is_empty() {
                 let is_moving = |mover| moves.iter().any(|(i, _)| *i == mover);
                 let riders = others
@@ -187,7 +189,9 @@ impl Movers {
                         self.list[i].pose = to;
                     }
                 } else {
-                    blocked.extend(moves.into_iter().map(|(i, _)| i));
+                    for (i, _) in moves {
+                        self.list[i].waits = true;
+                    }
                 }
             }
         }
@@ -195,7 +199,7 @@ impl Movers {
             if self.carried.iter().any(|(carried, _)| *carried == i) {
                 continue;
             }
-            let before = match blocked.contains(&i) {
+            let before = match mover.waits {
                 true => mover.pose,
                 false => mover.motion.at(self.tick.saturating_sub(1), &self.paths),
             };
@@ -250,7 +254,7 @@ impl Movers {
         self.list.iter().map(|mover| mover.pose).collect()
     }
 
-    /// Shows them where they are, for the first time.
+    /// Shows them where they are, without a glide.
     pub fn show(&mut self) {
         for mover in &mut self.list {
             mover.view = GlidingPose::new(mover.pose);
@@ -258,15 +262,19 @@ impl Movers {
     }
 
     /// Lets the view glide from these places to the corrected ones, unless something
-    /// jumped there.
-    pub fn correct_view(&mut self, before: &[Pose]) {
-        for (mover, before) in self.list.iter_mut().zip(before) {
-            if std::mem::take(&mut mover.jumped) {
+    /// jumped there. Returns whether the `floor` of the player is shown there at once.
+    pub fn correct_view(&mut self, before: &[Pose], floor: Option<usize>) -> bool {
+        let mut at_once = false;
+        for (i, (mover, before)) in self.list.iter_mut().zip(before).enumerate() {
+            let is_there = if std::mem::take(&mut mover.jumped) {
                 mover.view = GlidingPose::new(mover.pose);
+                true
             } else {
-                mover.view.correct(*before, mover.pose);
-            }
+                mover.view.correct(*before, mover.pose)
+            };
+            at_once |= is_there && floor == Some(i);
         }
+        at_once
     }
 
     pub fn pose(&self, mover: usize) -> Option<Pose> {
