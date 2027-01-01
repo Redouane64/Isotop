@@ -4,7 +4,8 @@
 //! Changes the points of a path, for the window and for commands. Points count from 0
 //! here, and from 1 in messages, as those of `paths::Error` do.
 
-use crate::line::{ShapeLine, number, tidy};
+pub use crate::line::tidy;
+use crate::line::{ShapeLine, number};
 use glam::{DVec3, Vec3};
 use map_api::Map;
 use paths::{Path, Point};

@@ -75,6 +75,23 @@ impl ShapeLine<'_> {
         self.replaced(all)
     }
 
+    /// How far to the left of its path each corner of what follows it is. Those to the right
+    /// are below 0.
+    pub fn sides_of_path(&self) -> Vec<f64> {
+        let lefts = self.lefts.iter();
+        lefts
+            .filter_map(|place| self.text[place.clone()].parse().ok())
+            .collect()
+    }
+
+    pub fn with_sides_of_path(&self, new: impl Fn(f64) -> f64) -> String {
+        let edits = self.lefts.iter().filter_map(|place| {
+            let old: f64 = self.text[place.clone()].parse().ok()?;
+            Some((place.clone(), number(new(old))))
+        });
+        self.replaced(edits.collect())
+    }
+
     /// Where the radius of a point is written.
     fn radius_of(&self, point: usize) -> Option<Range<usize>> {
         let start = self.points[point].1[2].end;

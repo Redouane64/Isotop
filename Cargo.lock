@@ -1832,6 +1832,8 @@ dependencies = [
  "net_memory",
  "net_udp",
  "packages",
+ "path_tools",
+ "paths",
  "physics_api",
  "physics_classic",
  "platform_api",
@@ -2995,6 +2997,21 @@ dependencies = [
  "redox_syscall 0.5.18",
  "smallvec",
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "path_tools"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "glam",
+ "map_api",
+ "map_text",
+ "modules",
+ "paths",
+ "serde_json",
+ "shape_tools",
+ "world",
 ]
 
 [[package]]

@@ -8,6 +8,7 @@
 use super::light;
 use super::links::Known;
 use super::marks::{color, color_of_light};
+use super::path_rows::{self, POINTS};
 use super::views::ENTITY;
 use super::{entity_on, title};
 use editor_api::fields::{KEPT, Row};
@@ -19,7 +20,9 @@ use ui_egui::egui::Color32;
 use world::{Allows, EntityType, Error, Meaning, Property, Role, Value};
 
 /// The titles of the groups, in their order. The first one needs none.
-pub const GROUPS: [&str; 7] = ["", "Place", "Shape", "Look", "Links", "Behavior", SIDES];
+pub const GROUPS: [&str; 8] = [
+    "", "Place", POINTS, "Shape", "Look", "Links", "Behavior", SIDES,
+];
 pub const SIDES: &str = "Sides";
 /// What people call a statement, and its icon. Others have the icon with their own name, or
 /// that of a box.
@@ -170,6 +173,8 @@ pub struct Source<'a> {
     /// Its file.
     pub text: &'a str,
     pub known: &'a Known,
+    /// The chosen point of a path, from 0.
+    pub point: Option<usize>,
 }
 
 impl Source<'_> {
@@ -347,6 +352,10 @@ impl Sheet {
             cell.names = names.with_shapes.clone();
         }
         cells.extend(cells_of_sides(text, settings));
+        let is_path = kind == "path";
+        if is_path {
+            cells.extend(path_rows::rows(text, source.point));
+        }
         let called = CALLED.iter().find(|(name, ..)| *name == kind);
         let own = || (kind, Icon::from_name(kind).unwrap_or(Icon::Box));
         let (mut title, mut icon) = called.map_or_else(own, |(_, title, icon)| (*title, *icon));
@@ -357,6 +366,7 @@ impl Sheet {
             }
             "spawn" => Some(color(Kind::PlayerStart)),
             "ladder" => Some(color(Kind::Ladder)),
+            "path" => Some(color(Kind::Path)),
             _ => None,
         };
         if kind == "light" && read_value(text, "toward").is_some() {
@@ -369,8 +379,14 @@ impl Sheet {
                 icon,
                 color,
                 title: title.into(),
-                name: String::new(),
-                note: format!("line {line}"),
+                name: match is_path {
+                    true => read_value(text, "path").unwrap_or_default(),
+                    false => String::new(),
+                },
+                note: match path_rows::length(source.map, line) {
+                    Some(length) => format!("{length}, line {line}"),
+                    None => format!("line {line}"),
+                },
                 hint: known.map_or("", |known| known.description).into(),
             },
             cells,
@@ -506,6 +522,9 @@ fn side_of<'a>(line: &str, name: &'a str) -> Option<(&'a str, &'a str)> {
 
 /// What a line says for the row with this name.
 pub fn read(line: &str, name: &str) -> Option<String> {
+    if let Some(value) = path_rows::read(line, name) {
+        return value;
+    }
     if let Some((wanted, what)) = side_of(line, name) {
         let side = sides(line).into_iter().find(|side| side.name == wanted)?;
         return match what {
@@ -531,6 +550,9 @@ pub fn filled(line: &str, name: &str, value: &str, default: &Value) -> String {
 
 /// The line with another value in a row. None takes it out.
 pub fn changed(map: &Map, line: &str, name: &str, value: Option<&str>) -> Result<String, String> {
+    if let Some(new) = path_rows::with(line, name, value) {
+        return new;
+    }
     if let Some((side, what)) = side_of(line, name) {
         return with_side(line, side, what, value);
     }
@@ -561,6 +583,7 @@ model yard/drum at 1 2 0  scale 2";
             map: &map,
             text: MAP,
             known: &known,
+            point: None,
         };
         Sheet::new(&source, lines).unwrap()
     }

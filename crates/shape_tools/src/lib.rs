@@ -32,9 +32,9 @@ pub use group::{Group, MAX_GROUP_BYTES, with_paths};
 pub use line::ShapeLine;
 
 use editor_api::egui::{Color32, Role, Ui, WidgetInfo};
-use editor_api::{ChosenTexture, Open, Request, Tools, choose_material};
+use editor_api::{ChosenTexture, Mouse, Open, Request, Tools, choose_material};
 use glam::Vec3;
-use map_api::MAX_COORDINATE;
+use map_api::{MAX_COORDINATE, Map};
 use modules::{Info, Module, RegisterError, Registry};
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -124,17 +124,7 @@ impl Shared {
 
     /// Returns whether people chose another one.
     fn choose_grid(&mut self, ui: &mut Ui) -> bool {
-        let old = self.grid;
-        ui.weak("Grid (m)");
-        for grid in GRIDS {
-            // Only the title has the unit, because this row must fit into a narrow window.
-            let choice = ui.selectable_value(&mut self.grid, grid, grid.to_string());
-            let is_on = self.grid == grid;
-            let name = format!("{grid} m");
-            choice.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, &name));
-            choice.on_hover_text("Sides and corners go to lines that are this far apart");
-        }
-        self.grid != old
+        choose_grid(ui, &mut self.grid)
     }
 
     fn choose_texture(&self, ui: &mut Ui, open: &Open) {
@@ -144,6 +134,28 @@ impl Shared {
             self.texture.set(&texture);
         }
     }
+}
+
+/// The buttons for the grid, in metres. Returns whether people chose another one.
+pub fn choose_grid(ui: &mut Ui, grid_now: &mut f32) -> bool {
+    let old = *grid_now;
+    ui.weak("Grid (m)");
+    for grid in GRIDS {
+        // Only the title has the unit, because this row must fit into a narrow window.
+        let choice = ui.selectable_value(grid_now, grid, grid.to_string());
+        let is_on = *grid_now == grid;
+        let name = format!("{grid} m");
+        choice.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, &name));
+        choice.on_hover_text("Sides and corners go to lines that are this far apart");
+    }
+    *grid_now != old
+}
+
+/// Where a ray of the 3D view meets the first shape or model, and the axis that its surface
+/// faces most.
+pub fn surface_under(map: &Map, mouse: &Mouse) -> Option<(Vec3, usize)> {
+    let hit = aim::hits_with_models(map, mouse).into_iter().next()?;
+    Some((hit.point, hit.surface().axis))
 }
 
 /// One change of the open map, which undo takes back at once.
