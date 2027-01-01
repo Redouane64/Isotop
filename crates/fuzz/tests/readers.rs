@@ -275,6 +275,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "asks the types of a world that the target `entities` also makes",
     ),
     (
+        "isotope_editor::still_lights::lights_of",
+        "asks the types of a world that the target `entities` also makes",
+    ),
+    (
         "isotope_editor::window::links::Known::arrows",
         "compares the names in a map that map_text::parse accepted",
     ),
