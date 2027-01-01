@@ -102,7 +102,8 @@ Each part has an interface, a first version we build now, and room for others la
 | Renderer | OpenGL, plus CPU for tests | Direct3D 11, Metal, Vulkan |
 | Platform | Windows, Linux, macOS | Browsers, phones, consoles |
 | Audio | Simple 3D sound | Other audio systems, reverb, voice chat |
-| Physics | Half-Life-style movement and collision | Ragdolls, vehicles, a full physics library |
+| Physics | Half-Life-style movement and collision | Vehicles, a full physics library |
+| [Ragdolls](#ragdolls) | A small simulation of our own, which a program can leave out | A physics library |
 | Scripting | Luau | Other languages, through WebAssembly |
 | Networking | Our own UDP protocol, encrypted with Noise | Relay services, WebSockets |
 | File formats | Our text maps, glTF models | Other map and model formats |
@@ -274,7 +275,29 @@ The basic interactions of a Half-Life-style game are part of the engine, so that
 
 The server decides what happens in all of them. What is only for show, such as broken pieces, is calculated on each player's computer and never sent.
 
-Objects break into ready-made pieces instead of cracking where they are hit. That looks right for this style, costs little and works well in multiplayer. The server only sends when and where something broke, as the last motion of its shapes. It repeats that like every motion, so a lost packet does no harm, and the time tells who joined later that it is old news. Pushed boxes stay upright. Freely turning objects and ragdolls come [later](https://github.com/Redouane64/Isotop/issues/74), as a separate physics module.
+Objects break into ready-made pieces instead of cracking where they are hit. That looks right for this style, costs little and works well in multiplayer. The server only sends when and where something broke, as the last motion of its shapes. It repeats that like every motion, so a lost packet does no harm, and the time tells who joined later that it is old news. Pushed boxes stay upright. [Limp bodies](models.md#ragdolls) turn freely, and a [module of its own](#ragdolls) calculates them.
+
+## Ragdolls
+
+`physics_api` moves players, in exactly the same way on the client and the server. What falls and turns freely is behind another interface, `rigid_api`, because it needs none of that: only the server calculates it, and the clients show what it says a moment later. So another computer may round differently, and a game without ragdolls can leave the module out.
+
+The module is `rigid_small`, which we wrote ourselves. We also built one with the library [Rapier](https://rapier.rs), and compared the two in January 2027, on a shared 4-core Linux machine with bodies of 11 parts:
+
+| | `rigid_small` | Rapier 0.36 |
+| --- | --- | --- |
+| A step with 1, 8 and 16 people who fall | 19, 215 and 495 µs | 44, 486 and 1,246 µs |
+| The slowest step with 16 | 1.3 ms | 2.8 ms |
+| In each program | Not measured, but no new library | 2.7 MB more |
+| To build | About 2,000 lines of our own | 23 more libraries |
+| Of the 12 shared checks, at first | Written along with them | 4 failed until it was tuned |
+
+Both pass all checks now. Ours is faster because it only does what ragdolls need: boxes and convex shapes, two kinds of joint, and a map that stands still except for its movers. Vehicles, ropes or hundreds of things would be a reason for a library, and the interface leaves room for that.
+
+**To add another implementation:**
+
+1. Create a crate in the layer `backend` that implements `rigid_api::Rigid`. The same calls must give exactly the same result on the same computer, or [recordings](recordings.md) don't stay true.
+2. Call `rigid_checks::check` with its `rigid_api::Backend` in a test. It tries towers, ragdolls on stairs, lifts, doors, water and numbers that make no sense.
+3. Add a module that gives the `Backend` to `Registry::provide`, and put it in place of `rigid_small::SmallModule` in the `MODULES` of the programs.
 
 ## Cameras
 

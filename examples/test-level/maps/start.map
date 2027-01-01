@@ -26,6 +26,8 @@ isotope-map 1
 #                               |      TRAIN LOOP       |
 #                               +-----------------------+
 # to 8 at the walkway. Weapons hang in the bunker, to try on the range. The walkway and the control room are 3.2 metres high.
+# To fall: step on the striped plate in the yard, west of the container, or stand near a
+# grenade. The button at the top of the walkway's stairs throws limp bodies down the stairs.
 
 # Late evening: the last light in the west, and a faint moon instead of the sun.
 ambient 9 11 18
@@ -127,6 +129,13 @@ box min -6.6 -1.6 0   max -5.6 -0.6 1      texture crate fit  entity yard-crate
 box min -8 -0.6 0     max -7.4 0 0.6      texture crate fit  entity yard-box
 box min 11.2 2.7 2    max 11.6 3.1 2.5     texture metal tile 1  entity yard-can
 
+# Whoever steps on this plate flies west, limp, and stands up when they want to walk.
+entity trip_plate  name yard-trip  push "-7 0 6"
+box min -5.2 3.7 0    max -4 4.9 0.06     texture stripes tile 0.6  entity yard-trip
+
+# Lets everyone who has fallen stand up again, also after a grenade.
+entity falling  name falling
+
 # ---- Channel: y -8 to -5, below the railway ----
 
 # The water is one step below the yard. On both sides of the crossing to the pump
@@ -204,6 +213,12 @@ entity mounted_gun  name walkway-gun  facing "0 -1 0"  pivot "2 6.05 4.45"
 cylinder min 1.94 5.99 3.2  max 2.06 6.11 4.38  texture metal  sides 8
 box min 1.92 5.85 4.38   max 2.08 6.35 4.52  texture plate fit  entity walkway-gun
 cylinder min 1.96 5.1 4.41  max 2.04 5.85 4.49  texture metal along y  sides 8  entity walkway-gun
+
+# The button at the top of the stairs throws a limp double of whoever presses it down
+# the stairs, with the use key. There can be 16.
+entity double  name stairs-double  push "-5 0 3"
+box min -7.7 5.64 4  max -7.3 5.72 4.36       texture stripes fit
+box min -7.6 5.72 4.08  max -7.4 5.78 4.28    texture lamp fit  entity stairs-double
 
 # The stairs.
 box min -12.0 5.6 0  max -11.6 8 0.32  texture deck

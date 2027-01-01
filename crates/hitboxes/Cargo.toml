@@ -21,6 +21,8 @@ serde.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rigid_checks.workspace = true
+rigid_small.workspace = true
 model_gltf.workspace = true
 modules.workspace = true
 texture_png.workspace = true

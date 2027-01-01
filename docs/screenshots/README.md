@@ -74,6 +74,10 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](weapon.png)
 
+**`ragdolls.png`**: limp bodies that a player of the test level has thrown down the stairs with a button. Each lies as it fell.
+
+![](ragdolls.png)
+
 **`flashlight.png`**: a light that moves with a player in a dark tunnel. Scripts of the test level switch it with a key and count its battery, at the bottom.
 
 ![](flashlight.png)

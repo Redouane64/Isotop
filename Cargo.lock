@@ -1828,6 +1828,8 @@ dependencies = [
  "physics_api",
  "project",
  "rigid_api",
+ "rigid_checks",
+ "rigid_small",
  "serde",
  "texture_png",
  "tracing",

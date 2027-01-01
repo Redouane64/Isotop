@@ -308,6 +308,53 @@ The 19 boxes of the default player cover its body in every animation, within 1 c
 
 The server and the players agree within 0.1 mm where another player's boxes are at the same time. If packets get lost, players see others move in a straight line between the snapshots that arrived. With a delay of 100 ms and 5% loss, that was more than 2 mm away from what the server knew at 1 of 18 snapshots, mostly by 1 to 5 cm. The worst was 45 cm at a foot, after two snapshots in a row were lost while someone changed from walking back to running. A turn of the mouse in a lost snapshot adds to that.
 
+## Ragdolls
+
+A ragdoll is a body that falls, rolls and hangs over edges by itself, as [its hitboxes](#hitboxes) and their joints let it. Nothing in the engine makes anyone fall: when it happens, what it means and how long it takes is up to the scripts of a game.
+
+![Limp bodies at the bottom of a staircase](screenshots/ragdolls.png)
+
+| Function | What it does |
+| --- | --- |
+| [`player_fall`](script-functions.md#player_fall) | Lets a player go limp, with a push to all of the body or a blow to one place. Their keys don't move them then, and others walk through them. |
+| [`player_fallen`](script-functions.md#player_fallen) | Tells whether someone lies there, and where |
+| [`player_rise`](script-functions.md#player_rise) | Lets them stand up, where there is room |
+| [`player_leave_body`](script-functions.md#player_leave_body) | Leaves a body that looks like the player and belongs to nobody, for up to 10 minutes |
+
+This trap throws whoever steps on it backward, and lets them stand up after 2 seconds:
+
+```luau
+entity_type("trap", "Throws players off their feet")
+needs_shapes()
+local fell_at = {}
+
+function stepped_on(self, player)
+	if player_fall(player, player_look(player) * -5 + vector.create(0, 0, 4)) then
+		fell_at[player] = time()
+	end
+end
+
+function tick(self)
+	for player, second in fell_at do
+		if not is_playing(player) or not player_fallen(player) then
+			fell_at[player] = nil
+		elseif time() > second + 2 then
+			-- Without room, it tries again in the next step.
+			player_rise(player)
+		end
+	end
+end
+```
+
+In `examples/test-level`, a striped plate in the yard throws players, grenades knock them over, and a button at the top of the stairs throws doubles of them down. `scripts/falling.luau` lets everyone stand up again.
+
+- **The module:** `rigid_small` calculates it, on the server. The engine's programs have it. In a program of your own without it, the functions return `false`, and all else goes on.
+- **What the player sees:** the view goes along with the head, but still turns only with the mouse. [Cameras](projects.md#project-settings) for third person show the body. Their own fall also comes from the server, so it begins later with a slow connection.
+- **How many:** every player can lie there, and 16 bodies that were left behind. With one more, the oldest goes. Bodies touch each other, but nobody can stand on them or is stopped by them.
+- **Doors and lifts** push and carry bodies, and no body ever stops them. On a lift that moves, a body is shown slightly late, so it can seem to sink in or to float a little.
+- **Only players:** models that the map places can't go limp yet.
+- **With [hidden players](multiplayer-security.md#who-is-told-where-others-are),** a player who lies behind a wall stays hidden. Bodies that were left behind are told to everyone.
+
 ## Attachment points
 
 An attachment point is a place that follows a bone, such as where a hand holds a tool. In Blender, add an empty, and make it the child of a bone: select the armature, choose the bone in Pose Mode, and use Object > Parent > Bone. Its name becomes the name of the point, and it keeps its direction and size. `screenshot-model` lists the points of a model. A model can have 128, all with different names.
