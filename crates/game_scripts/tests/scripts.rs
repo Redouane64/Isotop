@@ -14,7 +14,10 @@ use physics_api::{
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
-use world::{Detail, MapEntity, Message, Player, PlayerId, Sight, Sighted, Vec3, World};
+use world::{
+    Carrier, Detail, Light, LightOwner, MapEntity, Message, Player, PlayerId, Sight, Sighted, Vec3,
+    World,
+};
 
 /// For tests of something else than time.
 const NO_HURRY: Times = Times {
@@ -1229,6 +1232,95 @@ fn wrong_flights_bursts_and_places_are_mistakes() {
         let mistake = mistake(code);
         assert!(mistake.contains(why), "{code}: {mistake}");
     }
+}
+
+#[test]
+fn wrong_lights_are_mistakes() {
+    for (code, why) in [
+        ("set_light('hall', 5)", "player, entity or the number"),
+        ("set_light(vector.zero, 5)", "player, entity or the number"),
+        ("set_light(self, 5)", "no shapes"),
+        ("set_light(1.5, 5)", "no flight has this number"),
+        ("set_light(-1, 5)", "no flight has this number"),
+        ("set_light(0 / 0, 5)", ""),
+        ("set_light(7, 5)", "is gone"),
+        ("flash_light(true, 1, 5)", "or a vector"),
+        ("flash_light(vector.zero, 11, 5)", "to 10 seconds"),
+        ("flash_light(vector.zero, 1, 51)", "to 50 metres"),
+        ("flash_light(vector.zero, 1, 5, nil, 0)", "to 100"),
+        (
+            "flash_light(vector.zero, 1, 5, vector.create(0, 0, 256))",
+            "from 0 to 255",
+        ),
+        (
+            "flash_light(vector.zero, 1, 5, nil, 1, vector.create(0, 0, 101))",
+            "at most 100 metres",
+        ),
+        (
+            "set_light(1, 5, nil, nil, nil, vector.create(0, 0, 1))",
+            "needs an `angle`",
+        ),
+        ("set_light(1, 5, nil, nil, 171)", "to 170 degrees"),
+        ("set_light(1, 5, nil, nil, 9, vector.zero)", "nowhere"),
+        ("take_light('hall')", "player, entity or the number"),
+    ] {
+        let mistake = mistake(code);
+        assert!(!mistake.is_empty(), "{code}");
+        assert!(mistake.contains(why), "{code}: {mistake}");
+    }
+    assert_eq!(mistake("take_light(self) take_light(7)"), "");
+}
+
+#[test]
+fn a_script_gives_lights_to_what_flies_and_moves() {
+    let code = "if time() == 0 then
+            local flight = launch('ball', vector.zero, vector.create(0, 0, 9))
+            set_light(flight, 5)
+            flash_light(flight, 1, 5)
+            set_light(find('car'), 3, nil, nil, 40, vector.create(0, 2, 0))
+            set_light(find('car'), 4, nil, nil, 40, vector.create(0, 2, 0))
+        end";
+    let mut world = world(&[("test.luau", &at_every_tick(code))]);
+    let map = "isotope-map 1\nspawn at 0 0 0\nentity door name car\nentity test
+        box min 0 0 0 max 1 1 1 texture a entity car";
+    let map = map_text::parse(map.as_bytes()).unwrap();
+    assert_eq!(game_server::create_entities(&mut world, &map).total, 0);
+    world.step();
+    let car = world.find("car").next().unwrap();
+    let beam = Light::new([255; 3], 1.0, 4.0).unwrap();
+    let beam = beam.spot(40.0, Vec3::Y).unwrap();
+    let shining = world.light_of(LightOwner::Entity(car)).unwrap();
+    assert_eq!(
+        (shining.carrier, shining.light),
+        (Carrier::Entity(car), beam)
+    );
+    let flights = world.lights();
+    let flights = flights.filter(|shining| matches!(shining.carrier, Carrier::Flight(_)));
+    assert_eq!(flights.count(), 2);
+}
+
+/// The example in `docs/scripts.md`.
+#[test]
+fn a_key_switches_the_light_of_a_player() {
+    let text = include_str!("../../../docs/scripts.md").replace('\r', "");
+    let mut blocks = text.split("```luau\n").skip(1);
+    let block = blocks.find(|block| block.contains("\"player_lights\""));
+    let script = block.unwrap().split("```").next().unwrap();
+    let mut world = world(&[("lights.luau", script)]);
+    world.create("player_lights").unwrap();
+    world.set_actions(vec!["light".into()]);
+    let mut someone = player(1, [0.0; 3]);
+    for (pressed, is_lit) in [(0, false), (1, true), (0, true), (1, false), (1, true)] {
+        someone.actions.pressed = pressed;
+        world.set_players(vec![someone]);
+        world.step();
+        let light = world.light_of(LightOwner::Player(someone.id));
+        assert_eq!(light.is_some(), is_lit);
+    }
+    world.set_players(Vec::new());
+    world.step();
+    assert_eq!(world.lights().count(), 0);
+    assert!(world.happened().failed.is_empty());
 }
 
 /// Defines a type that writes down what it is told.

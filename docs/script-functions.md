@@ -308,6 +308,30 @@ function activated(self)
 end
 ```
 
+## flash_light
+
+`flash_light(carrier, seconds, radius, color?, brightness?, offset?)`
+
+Shows a light for a moment, which fades evenly and casts no shadows. 32 can be seen at once, and then the oldest ends.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `carrier` | any value | A place in the world where it stays, or what it moves along with, as for `set_light` |
+| `seconds` | number | Until it is dark again, up to 10 |
+| `radius` | number | Where its light ends, in metres, from 0.1 to 50 |
+| `color` | vector, optional | Red, green and blue from 0 to 255. White unless given |
+| `brightness` | number, optional | As for a [`light` of a map](maps.md#light), up to 100. 1 unless given |
+| `offset` | vector, optional | How far it is from the eyes of a player, in metres: forward, to the left and up, as they look. For an entity, from the middle of its shapes: along the axes of the map, and turning with them. For anything else, along these axes |
+
+```luau
+function used(self)
+	-- As bright sparks would.
+	local above = place(self) + vector.create(0, 0, 2)
+	burst(above, 1)
+	flash_light(above, 0.8, 10, vector.create(255, 220, 150), 5)
+end
+```
+
 ## flash_screen
 
 `flash_screen(color, seconds, player?)`
@@ -1494,6 +1518,33 @@ function tick(self)
 end
 ```
 
+## set_light
+
+`set_light(carrier, radius, color?, brightness?, angle?, direction?, offset?)`
+
+Gives something a light that moves along with it, until `take_light` or until it is gone. Each has one at most, so this replaces the last one. It casts no shadows. 64 can shine at once, counting each `moving_light` of the map, and one more is a mistake. Setting the same one again changes nothing.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `carrier` | any value | A player, an entity with shapes, or the number of a flight from `launch` |
+| `radius` | number | Where its light ends, in metres, from 0.1 to 50 |
+| `color` | vector, optional | Red, green and blue from 0 to 255. White unless given |
+| `brightness` | number, optional | As for a [`light` of a map](maps.md#light), up to 100. 1 unless given |
+| `angle` | number, optional | Makes it a spotlight, this wide from edge to edge: 1 to 170 degrees. It shines all around unless given |
+| `direction` | vector, optional | Where a spotlight points, with the axes of `offset`. Along the first one unless given, which for a player is where they look |
+| `offset` | vector, optional | How far it is from the eyes of a player, in metres: forward, to the left and up, as they look. For an entity, from the middle of its shapes: along the axes of the map, and turning with them. For anything else, along these axes |
+
+```luau
+function tick(self)
+	for _, player in players() do
+		if was_pressed(player, "flare") then
+			-- It shines where they look, from beside their head.
+			set_light(player, 20, vector.create(255, 240, 200), 4, 50, nil, vector.create(0, -0.3, 0))
+		end
+	end
+end
+```
+
 ## set_shine
 
 `set_shine(entity, pattern)`
@@ -1732,6 +1783,29 @@ function struck(self, player, strength)
 	if get(self, "left") <= 0 then
 		shatter(self)
 	end
+end
+```
+
+## take_light
+
+`take_light(carrier)`
+
+Takes away the light that `set_light` gave. Without one, nothing happens.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `carrier` | any value | As for `set_light` |
+
+```luau
+function used(self)
+	-- It glows red for a while.
+	set_light(self, 6, vector.create(255, 40, 20), 2)
+	set_timer(self, 0.3)
+end
+
+function timer(self)
+	take_light(self)
+	log("dark again")
 end
 ```
 

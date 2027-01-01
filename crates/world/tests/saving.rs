@@ -8,9 +8,9 @@ use paths::{Path, Paths, Point};
 use physics_api::{Bounds, Faces, Follow, Motion, PlayerState, Pose, Turn, Way};
 use std::time::Duration;
 use world::{
-    Ask, Body, Detail, EntityId, EntityType, EntityTypes, Error, Item, MAX_KEPT, MapEntity,
-    Message, Player, PlayerId, Projectile, ScreenPlace, ScreenText, Shine, Track, Value, Vec3,
-    World,
+    Ask, Body, Carrier, Detail, EntityId, EntityType, EntityTypes, Error, Item, Light, LightOwner,
+    MAX_KEPT, MapEntity, Message, Player, PlayerId, Projectile, ScreenPlace, ScreenText, Shine,
+    Track, Value, Vec3, World,
 };
 
 const PLAYER: PlayerId = PlayerId::from_bits(1);
@@ -638,6 +638,109 @@ fn lights_need_an_entity_that_they_belong_to() {
         let new = world.create("thing").unwrap();
         assert_eq!(world.shine(new), Shine::default());
     }
+}
+
+fn lamp() -> Light {
+    let light = Light::new([1, 2, 3], 41.5, 12.25).unwrap();
+    let light = light.spot(77.5, Vec3::new(1.0, 2.0, 3.0)).unwrap();
+    light.at(Vec3::new(0.0, 33.5, 0.0)).unwrap()
+}
+
+#[test]
+fn lights_that_move_go_on_shining() {
+    const OTHER: PlayerId = PlayerId::from_bits(2);
+    const BACK: PlayerId = PlayerId::from_bits(9);
+    let player = |id| Player::new(id, PlayerState::at(Vec3::ZERO), Vec3::X);
+    let mut before = new_world();
+    before.set_players(vec![player(PLAYER), player(OTHER)]);
+    before.step();
+    let [a, b, c] = ["a", "b", "c"].map(|name| find(&before, name));
+    let flying = before.launch(ball()).unwrap();
+    let place = Carrier::Place(Vec3::Y);
+    for (owner, carrier) in [
+        (LightOwner::Player(PLAYER), Carrier::Player(PLAYER)),
+        (LightOwner::Player(OTHER), place),
+        (LightOwner::Entity(a), Carrier::Entity(c)),
+        (LightOwner::Entity(b), Carrier::Player(OTHER)),
+        (LightOwner::Entity(c), Carrier::Flight(flying)),
+        (LightOwner::Flight(flying), place),
+    ] {
+        before.set_light(owner, carrier, lamp()).unwrap();
+    }
+    before.flash_light(place, lamp(), 9.0).unwrap();
+    assert_eq!(before.lights().count(), 7);
+
+    let saved = before.save_with(&[(PLAYER, None)]);
+    let mut after = new_world();
+    after.restore_with(&saved, &[BACK]).unwrap();
+    assert_eq!(after.save_with(&[(BACK, None)]), saved);
+    after.set_players(vec![player(BACK)]);
+    after.step();
+    assert_eq!(after.lights().count(), 2);
+    let own = after.light_of(LightOwner::Player(BACK)).unwrap();
+    assert_eq!((own.light, own.carrier), (lamp(), Carrier::Player(BACK)));
+    let old = before.light_of(LightOwner::Entity(a));
+    assert_eq!(old.unwrap().since, 1);
+    assert_eq!(after.light_of(LightOwner::Entity(a)), old);
+
+    // Whoever doesn't come back takes their light along.
+    let mut without = restored(&saved);
+    without.step();
+    assert_eq!(without.lights().count(), 1);
+}
+
+#[test]
+fn moving_lights_that_no_world_has_are_refused() {
+    let mut world = new_world();
+    let [a, b] = ["a", "b"].map(|name| find(&world, name));
+    let place = Carrier::Place(Vec3::X * 88.5);
+    for (id, carrier) in [(a, Carrier::Entity(b)), (b, place)] {
+        world
+            .set_light(LightOwner::Entity(id), carrier, lamp())
+            .unwrap();
+    }
+    let saved = world.save();
+    let refused = |old: &[u8], new: &[u8], why| {
+        let bad = replace(&saved, old, new);
+        assert_eq!(new_world().restore(&bad), Err(Error::BadSave(why)));
+    };
+    let wrong = "a moving light is wrong";
+    let far = [f32::NAN, 1e9].map(f32::to_le_bytes);
+    for far in far {
+        refused(&88.5f32.to_le_bytes(), &far, wrong);
+    }
+    // No player, and then an entity.
+    let who = |id: u64| [&[0, 0, 0, 0, 1], &id.to_le_bytes()[..]].concat();
+    let both = |owner, carrier| [who(owner), who(carrier)].concat();
+    let (good, no_one) = (
+        both(a.to_bits(), b.to_bits()),
+        "what has a moving light is wrong",
+    );
+    for bad in [b.to_bits() + 1, u64::MAX] {
+        refused(&good, &both(a.to_bits(), bad), no_one);
+        refused(&good, &both(bad, b.to_bits()), no_one);
+    }
+    // Each has one light at most.
+    refused(&good, &both(b.to_bits(), b.to_bits()), no_one);
+
+    // Only one light, so that its numbers are there once.
+    world.take_light(LightOwner::Entity(a));
+    let saved = world.save();
+    for (number, limit) in [
+        (41.5f32, 100.5),
+        (12.25, 50.5),
+        (33.5, 100.5),
+        (77.5, 170.5),
+    ] {
+        for bad in [f32::NAN, limit] {
+            let bad = replace(&saved, &number.to_le_bytes(), &bad.to_le_bytes());
+            assert_eq!(new_world().restore(&bad), Err(Error::BadSave(wrong)));
+        }
+    }
+    let place = 88.5f32.to_le_bytes();
+    let since = |tick: u32| [&place[..], &[0; 8], &tick.to_le_bytes()].concat();
+    let bad = replace(&saved, &since(0), &since(1));
+    assert_eq!(new_world().restore(&bad), Err(Error::BadSave(wrong)));
 }
 
 #[test]

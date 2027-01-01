@@ -205,6 +205,7 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
         fog: None,
         draws: &draws,
         overlay: &Overlay::default(),
+        lights: &[],
     };
     let image = renderer.render(&frame).and_then(|()| renderer.capture());
     let bytes = encode(&image.map_err(Error::failed)?).map_err(Error::failed)?;

@@ -149,6 +149,7 @@ impl Sparks {
                 ),
                 bones: &[],
                 vertices: &[],
+                lights: 0,
             })
         })
     }

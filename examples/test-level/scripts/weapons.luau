@@ -15,6 +15,11 @@ local RADIUS = 5
 local DAMAGE = 100 -- In the middle of an explosion, and less further away.
 local BLAST = 8 -- Speed that whoever is in the middle gets.
 
+-- What lights up the surroundings for a moment. Blows reach less far than any shot.
+local FIRE = vector.create(255, 200, 120)
+local MUZZLE = vector.create(0.9, -0.2, -0.2) -- From the eyes: forward, to the left and up.
+local BLOW = 2
+
 -- Who threw the grenades that still fly.
 local throwers = {}
 
@@ -30,6 +35,9 @@ local function scatter(look, degrees)
 end
 
 local function shoot(player, damage, distance, spread, pellets)
+	if distance > BLOW then
+		flash_light(player, 0.08, 8, FIRE, 5, MUZZLE)
+	end
 	-- Pellets that hit the same part of a player count as one. For `struck`, the engine
 	-- adds them up.
 	local hurt = {}
@@ -58,6 +66,8 @@ end
 
 local function explode(at, player)
 	burst(at, RADIUS * 0.45)
+	-- A little higher, because it can lie on the ground.
+	flash_light(at + vector.create(0, 0, 0.5), 0.4, 16, FIRE, 12)
 	shake_screen(at, 3, 0.8, RADIUS * 4)
 	play_sound("explosion", at, 100)
 

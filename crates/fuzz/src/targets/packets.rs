@@ -17,8 +17,8 @@ use std::cell::RefCell;
 use std::net::Ipv4Addr;
 use std::time::Duration;
 use world::{
-    Burst, Channel, Columns, Effect, Item, LookLimits, Path, PlayerName, ProjectileId, ScreenPlace,
-    ScreenText, Shine, Sound, TalkText,
+    Burst, Channel, Columns, Effect, Item, Light, LookLimits, Path, PlayerName, ProjectileId,
+    ScreenPlace, ScreenText, Shine, Sound, TalkText,
 };
 
 const MAX_LEN: usize = MAX_PACKET + 50;
@@ -455,6 +455,25 @@ pub fn to_client() -> Vec<ToClient> {
             shines: ["a", "mmnmmommommnonmmonqnmmo"]
                 .map(|letters| Shine::new(letters).unwrap())
                 .to_vec(),
+        },
+        ToClient::Lights {
+            session: 5,
+            tick: 6,
+            lights: [
+                (Holder::Place(Vec3::ONE), Some(0.5)),
+                (Holder::Player(YOU), None),
+                (Holder::Mover(1, Vec3::ONE), None),
+                (Holder::Flight(ProjectileId(1)), Some(2.0)),
+            ]
+            .map(|(holder, fades)| SeenLight {
+                light: Light::new([255, 200, 100], 2.0, 8.0)
+                    .and_then(|light| light.spot(40.0, Vec3::new(1.0, 2.0, 3.0)))
+                    .unwrap(),
+                holder,
+                since: 5,
+                fades,
+            })
+            .to_vec(),
         },
         ToClient::Flights {
             session: 5,
