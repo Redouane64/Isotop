@@ -97,9 +97,9 @@ impl Server {
         }
     }
 
-    fn snapshot(&mut self, tick: u32, place: Vec3, is_lost: bool) {
+    fn snapshot(&mut self, tick: u32, (place, jumps): (Vec3, u8), is_lost: bool) {
         let snapshot = Snapshot {
-            jumps: 0,
+            jumps,
             turned: 0.0,
             tick,
             base: None,
@@ -124,8 +124,11 @@ impl Server {
 }
 
 /// Plays for a while. Every tenth snapshot gets lost, and `place` says where the server has
-/// the player at a tick.
-fn play(place: impl Fn(u32) -> Vec3, mut each: impl FnMut(u32, &mut Session)) -> (Session, Server) {
+/// the player at a tick, and how often it put them somewhere at once.
+fn play(
+    place: impl Fn(u32) -> (Vec3, u8),
+    mut each: impl FnMut(u32, &mut Session),
+) -> (Session, Server) {
     let network = Network::default();
     let mut server = Server {
         endpoint: network.endpoint(),
@@ -171,7 +174,7 @@ fn play(place: impl Fn(u32) -> Vec3, mut each: impl FnMut(u32, &mut Session)) ->
 #[test]
 fn a_player_and_the_server_learn_how_good_the_connection_is() {
     // Half a metre to the side, once in a second.
-    let place = |tick: u32| Vec3::X * 0.5 * (tick / 60) as f32;
+    let place = |tick: u32| (Vec3::X * 0.5 * (tick / 60) as f32, 0);
     let (session, server) = play(place, |_, _| {});
     let health = session.health().unwrap();
     assert_eq!(health.delay, Some(Duration::from_secs_f32(0.12)));
@@ -203,7 +206,13 @@ fn a_player_and_the_server_learn_how_good_the_connection_is() {
 fn a_cheat_that_moves_the_player_is_no_correction() {
     let far = Vec3::new(20.0, 0.0, 0.0);
     let went = TICKS - 100;
-    let place = |tick| if tick < went { Vec3::ZERO } else { far };
+    let place = |tick| {
+        if tick < went {
+            (Vec3::ZERO, 0)
+        } else {
+            (far, 1)
+        }
+    };
     let (session, _) = play(place, |tick, session| {
         if tick == went {
             session.cheat(Cheat::GoTo(far)).unwrap();

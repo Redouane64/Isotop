@@ -227,7 +227,7 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - `--players` opens a window for each of up to 4 players. Closing the first one closes all.
 - `--delay` is how many milliseconds packets take to the server and back, up to 1000. The game handles them in steps, so it can be up to a sixtieth of a second more each way.
 - `--loss` is the percentage of packets that get lost each way, up to 50.
-- In a running game, the command `simulate-network` of the [console](console.md#the-connection) changes both for one player.
+- In a running game, the command `simulate-network` of the [console](console.md#the-connection) adds more of both for one player.
 - The server listens only on this computer. For players on others, use `isotope-server`.
 - `--until-input-ends` closes the game when its standard input ends. Programs that start it can use that, so that the game never outlives them.
 - `join-play-map` opens the windows of the other players. `play-map` runs it by itself.

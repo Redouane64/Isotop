@@ -92,7 +92,9 @@ impl Connection {
         self.losses.report(sent);
         self.lost_from_player = lost.map(|percent| f32::from(percent) / 100.0);
         let more = sent.wrapping_sub(self.reported.0);
-        self.present.has_losses |= more > self.arrived.wrapping_sub(self.reported.1);
+        // As in `Losses`, the first one is only to compare the next with.
+        self.present.has_losses |=
+            self.reported.0 != 0 && more > self.arrived.wrapping_sub(self.reported.1);
         self.reported = (sent, self.arrived);
     }
 
@@ -228,7 +230,7 @@ mod tests {
             ..good
         };
         assert_eq!(end(&mut connection, 2), bad);
-        assert_eq!(connection.health(None).lost_to_player, Some(1.0 / 3.0));
+        assert_eq!(connection.health(None).lost_to_player, Some(0.5));
         assert_eq!(connection.health(None).lost_from_player, Some(0.03));
         let silent = Second {
             delay: None,

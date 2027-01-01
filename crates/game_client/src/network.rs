@@ -11,6 +11,7 @@ use crate::session::Session;
 use crate::views::REFRESH;
 use game_shared::health::{Health, kilobytes};
 use glam::vec2;
+use net_api::slow::Faults;
 use std::time::Duration;
 use ui::{Align, Color, Rect, Ui};
 
@@ -20,6 +21,12 @@ const LOSSY: f32 = 0.01;
 const SLOW: Duration = Duration::from_millis(150);
 /// So many corrections in a second are no accident.
 const OFTEN: f32 = 2.0;
+
+/// What is clear without numbers. Without simulated faults, a local game has no connection
+/// that could be bad, only slow frames.
+const LOCAL: &str = "No connection: this game runs on this computer";
+const SILENT: &str = "Nothing arrives from the server";
+const UNHEARD: &str = "The server doesn't hear this player, who has to wait";
 
 const DELAY_COLOR: Color = COLORS[0];
 const LOSS_COLOR: Color = COLORS[1];
@@ -60,8 +67,17 @@ impl NetworkView {
             self.shown = session.health().map(|health| {
                 let seconds: Vec<_> = session.seconds().collect();
                 let is_silent = seconds.last().is_some_and(|second| second.is_silent);
+                let trouble = if is_local && session.faults() == Faults::default() {
+                    Some(LOCAL)
+                } else if is_silent {
+                    Some(SILENT)
+                } else if session.was_waiting() {
+                    Some(UNHEARD)
+                } else {
+                    None
+                };
                 Shown {
-                    verdict: verdict(&health, is_silent, is_local),
+                    verdict: trouble.unwrap_or_else(|| verdict(&health)),
                     health,
                     seconds,
                 }
@@ -117,18 +133,13 @@ fn color_of(line: usize) -> Option<Color> {
     }
 }
 
-/// What is wrong, in plain words. The worst comes first.
-fn verdict(health: &Health, is_silent: bool, is_local: bool) -> &'static str {
+/// What the numbers say about the connection, in plain words. The worst comes first.
+fn verdict(health: &Health) -> &'static str {
     let is_lossy = |lost: Option<f32>| lost.is_some_and(|lost| lost >= LOSSY);
-    if is_silent {
-        "Nothing arrives from the server"
-    } else if is_lossy(health.lost_to_player) || is_lossy(health.lost_from_player) {
+    if is_lossy(health.lost_to_player) || is_lossy(health.lost_from_player) {
         "The connection loses packets"
     } else if health.delay.is_some_and(|delay| delay >= SLOW) {
         "The connection is slow"
-    } else if is_local {
-        // Above it are connections that someone made bad to test with.
-        "No connection: this game runs on this computer"
     } else if health.delay.is_none() || health.lost_to_player.is_none() {
         "Not enough is known about the connection yet"
     } else if health.corrections >= OFTEN {
@@ -199,7 +210,7 @@ mod tests {
     #[test]
     fn one_sentence_says_what_is_wrong() {
         let says = |health: &Health, words: &str| {
-            let verdict = verdict(health, false, false);
+            let verdict = verdict(health);
             assert!(verdict.contains(words), "{verdict}");
         };
         says(&good(), "is good. If");
@@ -222,10 +233,6 @@ mod tests {
             ..good()
         };
         says(&corrected, "often corrects");
-        assert!(verdict(&good(), true, false).starts_with("Nothing arrives"));
-        assert!(verdict(&good(), false, true).starts_with("No connection"));
-        // Someone tests with a bad connection.
-        assert_eq!(verdict(&slow, false, true), "The connection is slow");
     }
 
     #[test]

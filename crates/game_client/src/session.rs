@@ -509,6 +509,17 @@ impl Session {
         self.world.as_ref().is_some_and(|w| w.is_waiting(now))
     }
 
+    /// Whether that was so at the last update.
+    pub(crate) fn was_waiting(&self) -> bool {
+        let world = self.world.as_ref();
+        world.is_some_and(|world| world.is_waiting(world.updated))
+    }
+
+    /// What [`set_faults`](Self::set_faults) got.
+    pub(crate) fn faults(&self) -> Faults {
+        self.transport.faults
+    }
+
     /// Says which of the game's own actions the player holds, from the next command on.
     /// The server's files count, so it hears nothing of those that it doesn't have.
     pub fn hold(&mut self, actions: &[&str]) {

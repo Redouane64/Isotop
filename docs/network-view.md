@@ -8,16 +8,19 @@ Press F3 three times while playing, with no menu open. The first time shows numb
 
 The connection is measured all the time, which costs next to nothing. So the graph also shows what happened before you opened the view. Times of frames are not measured while only this view is open.
 
+![](screenshots/network-view.png)
+
 ## Read it
 
 The sentence at the top says what is wrong:
 
 | Sentence | When |
 | --- | --- |
+| No connection: this game runs on this computer | The server is part of this program, as when you play alone, and nobody [simulates](#try-a-bad-connection) a bad connection |
 | Nothing arrives from the server | No packet arrived in the last second |
+| The server doesn't hear this player, who has to wait | Packets arrive, but the server has confirmed nothing for too long |
 | The connection loses packets | 1 % or more get lost, in either direction |
 | The connection is slow | Packets take 150 ms or more there and back |
-| No connection: this game runs on this computer | The server is part of this program, as when you play alone |
 | Not enough is known about the connection yet | The delay or the losses are not known, as just after joining |
 | The connection is good, but the server often corrects where the player is | 2 or more corrections in a second |
 | The connection is good. If the game stutters, look at the performance view (F3) | Nothing else is true |
@@ -47,7 +50,7 @@ Below that is what the traffic to the player is for, the largest first: the play
 
     isotope-editor play-map --folder my-game --delay 100 --loss 2
 
-This delays packets by 100 ms there and back and loses 2 % each way. The view should show about that, with a little more delay, because the game handles packets in steps. With `--delay 200`, the connection counts as slow. See [Several players](commands.md#several-players).
+This delays packets by 100 ms there and back and loses 2 % each way. The view should show about that, with a little more delay, because the game handles packets in steps. With `--delay 200`, the connection counts as slow. See [Several players](commands.md#several-players). In a running game, the [console](console.md#the-connection) has `simulate-network`.
 
 ## In a game of your own
 

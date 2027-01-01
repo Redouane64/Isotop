@@ -330,6 +330,7 @@ impl Client {
     pub fn follow(&mut self, before: &Self) {
         self.is_away = before.is_away;
         self.pointer = before.pointer;
+        self.set_faults(before.faults);
         if let Some(pointer) = &self.pointer {
             self.ui.event(pointer);
         }

@@ -316,8 +316,14 @@ impl Losses {
         if more == 0 || more > u32::MAX / 2 {
             return;
         }
+        // Some may have come before this end knew of the connection, so the first report is
+        // only what the next one is compared with.
+        let is_first = self.last.0 == 0;
         let arrived = self.arrived.wrapping_sub(self.last.1);
         self.last = (sent, self.arrived);
+        if is_first {
+            return;
+        }
         self.reports
             .push_back((more, i64::from(more) - i64::from(arrived)));
         if self.reports.len() > REPORTS {
@@ -325,7 +331,7 @@ impl Losses {
         }
     }
 
-    /// From 0 to 1. `None` before the first report.
+    /// From 0 to 1. `None` before the second report.
     pub fn share(&self) -> Option<f32> {
         // One that was overtaken is missing in one report and too many in the next.
         let sent: u64 = self.reports.iter().map(|(sent, _)| u64::from(*sent)).sum();
@@ -366,6 +372,8 @@ mod tests {
         ToClient::Snapshot {
             session: 1,
             snapshot: Snapshot {
+                jumps: 0,
+                turned: 0.0,
                 tick: 1,
                 base: None,
                 command: 1,
@@ -459,6 +467,14 @@ mod tests {
         };
         (0..20).for_each(|_| send(&mut losses, 5));
         assert_eq!(losses.share(), Some(0.2));
+        // What was sent before this end listened is not lost.
+        let mut late = Losses::default();
+        late.count();
+        late.report(30);
+        assert_eq!(late.share(), None);
+        late.count();
+        late.report(31);
+        assert_eq!(late.share(), Some(0.0));
         // An old report changes nothing.
         losses.report(100);
         assert_eq!(losses.share(), Some(0.2));
