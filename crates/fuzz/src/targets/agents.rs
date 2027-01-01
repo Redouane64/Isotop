@@ -8,6 +8,7 @@ use commands::{Command, Commands, Context};
 use mcp::http::{self, Guard, Request};
 use mcp::protocol;
 use mcp::question::Permission;
+use mcp::stdio::{self, Line};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -146,15 +147,23 @@ fn answer(input: &[u8]) -> bool {
         method,
         name,
     };
+    is_done(&request, &commands())
+}
+
+fn commands() -> Commands {
     let mut commands = Commands::default();
     let echo = Command::read_only("echo", "Returns its input.", |_, input: Text| Ok(input));
     let delete = |_: &mut Context, _: Text| -> Result<Text, _> { panic!("nobody confirmed it") };
     let delete = Command::needs_confirmation("delete", "Deletes.", delete);
     commands.register(echo).unwrap();
     commands.register(delete).unwrap();
+    commands
+}
 
+/// Checks the answer, and whether it is a result.
+fn is_done(request: &Request, commands: &Commands) -> bool {
     let context = &mut Context::default();
-    let reply = protocol::answer(&request, Permission::Unasked, "", &commands, context);
+    let reply = protocol::answer(request, Permission::Unasked, "", commands, context);
     assert!(!reply.crashed);
     // What the person sees of it.
     for line in reply.wanted.iter().flat_map(|wanted| &wanted.input) {
@@ -171,3 +180,43 @@ fn answer(input: &[u8]) -> bool {
     assert!(!done || (reply.status == 200 && !body["id"].is_null()));
     done
 }
+
+/// What an agent writes to the standard input of its helper.
+pub const LINES: Target = Target {
+    name: "mcp_lines",
+    readers: &["mcp::stdio::read", "mcp::stdio::to_request"],
+    shape: MESSAGE.shape,
+    seeds: || {
+        let line = |message: &str| message.replace('\n', " ");
+        let (call, hello) = (line(CALL), line(HELLO));
+        vec![
+            format!("{call}\n").into(),
+            format!("{hello}\r\n\n{NOTIFICATION}\r\n{LIST}").into(),
+        ]
+    },
+    max_len: 1_200_000,
+    max_memory: 256 << 20,
+    max_time: Duration::from_secs(10),
+    run: |mut input| {
+        let commands = commands();
+        let (mut count, mut done) = (0, false);
+        while let Some(line) = stdio::read(&mut input).unwrap() {
+            let Line::Message(message) = line else {
+                continue;
+            };
+            assert!(message.len() <= http::MAX_BODY && !message.contains(&b'\n'));
+            count += 1;
+            // Answers to a million tiny messages would only take long.
+            if count > 100 {
+                continue;
+            }
+            let request = stdio::to_request(message, Some("2025-11-25"));
+            let headers = [&request.version, &request.method, &request.name];
+            for header in headers.into_iter().flatten() {
+                assert!(header.bytes().all(|byte| byte.is_ascii_graphic()));
+            }
+            done |= is_done(&request, &commands);
+        }
+        done
+    },
+};

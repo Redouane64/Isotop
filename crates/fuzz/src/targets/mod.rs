@@ -70,6 +70,7 @@ pub static TARGETS: &[Target] = &[
     commands::INPUT,
     agents::HTTP,
     agents::MESSAGE,
+    agents::LINES,
     settings::SETTINGS,
     known_servers::KNOWN_SERVERS,
     game_settings::GAME_SETTINGS,

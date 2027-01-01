@@ -20,6 +20,8 @@ const CURRENT: &str = "2026-07-28";
 const OLDER: [&str; 2] = ["2025-11-25", "2025-06-18"];
 /// How long a client may keep the list of tools, in milliseconds.
 const KEEP: u64 = 60_000;
+/// Far more than any real name needs, and far less than `http` reads.
+const MAX_HEADER: usize = 1024;
 
 const PARSE_ERROR: i64 = -32700;
 pub const INVALID_REQUEST: i64 = -32600;
@@ -202,7 +204,10 @@ fn check_version(
         return Ok(false);
     }
     let Some(version) = request.version.as_deref() else {
-        return Err(mismatch("the header MCP-Protocol-Version is missing"));
+        return Err(mismatch(
+            "the version of the protocol is missing. Start with initialize, or repeat the version \
+             in each request: in _meta and, over HTTP, in the header MCP-Protocol-Version",
+        ));
     };
     if declared.is_some_and(|declared| declared != version) {
         return Err(mismatch(
@@ -247,6 +252,19 @@ fn decode(header: &str) -> Option<String> {
         None => Some(header.into()),
         Some(encoded) => String::from_utf8(BASE64_STANDARD.decode(encoded).ok()?).ok(),
     }
+}
+
+/// Whether clients can send it in a header as it is.
+pub(crate) fn fits_in_header(text: &str) -> bool {
+    text.len() <= MAX_HEADER && text.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
+/// The opposite of `decode`. `None` if the name is too long.
+pub(crate) fn encode(name: &str) -> Option<String> {
+    if fits_in_header(name) && !name.starts_with("=?base64?") {
+        return Some(name.into());
+    }
+    (name.len() <= MAX_HEADER).then(|| format!("=?base64?{}?=", BASE64_STANDARD.encode(name)))
 }
 
 fn versions() -> Vec<&'static str> {
