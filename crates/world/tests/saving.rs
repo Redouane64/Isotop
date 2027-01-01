@@ -472,6 +472,24 @@ fn a_game_keeps_a_few_small_values() {
 }
 
 #[test]
+fn rules_belong_to_the_server_and_not_to_a_saved_world() {
+    let mut world = new_world();
+    let without = world.save();
+    world.set_rule("minutes", Some(5.0.into())).unwrap();
+    assert!(world.save() == without && world.kept().is_empty());
+    world.restore(&without).unwrap();
+    assert_eq!(world.rule("minutes"), Some(&5.0.into()));
+    assert_eq!(world.rules().len(), 1);
+    let entity = find(&world, "a");
+    for (name, value) in [("A", 1.0.into()), ("a", entity.into())] {
+        let set = world.set_rule(name, Some(value));
+        assert!(matches!(set, Err(Error::BadRule(_))), "{name}");
+    }
+    world.set_rule("minutes", None).unwrap();
+    assert_eq!(world.rule("minutes"), None);
+}
+
+#[test]
 fn logic_can_only_ask_for_a_few_things_at_once() {
     let mut world = new_world();
     for _ in 0..3 {

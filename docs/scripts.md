@@ -200,6 +200,8 @@ Play them with `isotope-game --project examples/game-modes --map maps/hill.map`,
 
 What a mode remembers about players goes in a table of the script with the player as the key, as in both examples, because properties can't keep players. The table is lost when a script [takes too long](#limits) and starts again. Leave out those who have left, with `is_playing`.
 
+Whoever runs a server may want another game than you, such as longer rounds. Let them choose with [rules](servers.md#rules).
+
 ## Saving and other maps
 
 Scripts can save the game, load it again, start another map and keep values for the whole game. [Saved games](saves.md#in-scripts) explains how.

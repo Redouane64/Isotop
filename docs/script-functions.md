@@ -1041,6 +1041,32 @@ function used(self)
 end
 ```
 
+## server_rule
+
+`server_rule(name) -> value?`
+
+Tells what the owner of the server chose for a rule of the game, in the settings of the server under `[rules]`. The game gives each rule its name and its meaning. Nothing if the owner didn't set it, and always for someone who plays alone, so add the usual value with `or`. For a rule that can be `false`, compare with `nil` instead.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `name` | text | Up to 32 small letters, digits, `-` and `_` |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `value` | any value, optional | A number, true or false, or a text |
+
+```luau
+function activated(self)
+	local minutes = server_rule("round-minutes") or 10
+	set_timer(self, minutes * 60)
+	log(`the round takes {minutes} minutes`)
+end
+
+function timer(self)
+	log("the round is over")
+end
+```
+
 ## set
 
 `set(entity, property, value?)`
