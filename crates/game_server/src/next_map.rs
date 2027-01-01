@@ -31,7 +31,8 @@ impl Server {
     /// Tells everyone that another map comes, and begins with it. They can join again at
     /// once. If this fails, the game goes on as if nothing had happened.
     ///
-    /// Everything that is not about the map stays: who can join, the name, bans, mutes,
+    /// Everything that is not about the map stays: who can join, the name, what
+    /// [`introduce`](Self::introduce) says, bans, mutes,
     /// cheats, the download, orders, rules, the limits with what is used up of them, and what
     /// the game keeps with [`World::keep`](world::World::keep). What players held does not.
     ///
@@ -73,6 +74,7 @@ impl Server {
         swap(&mut next.greetings, &mut self.greetings);
         swap(&mut next.joins, &mut self.joins);
         swap(&mut next.moderation, &mut self.moderation);
+        swap(&mut next.introduction, &mut self.introduction);
         swap(&mut next.orders, &mut self.orders);
         swap(&mut next.downloads, &mut self.downloads);
         swap(&mut next.wave, &mut self.wave);

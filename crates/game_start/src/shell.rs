@@ -5,6 +5,7 @@ use crate::crash::Question;
 use crate::password::{Entered, Prompt};
 use crate::saver::Saver;
 use crate::says::*;
+use crate::servers;
 use crate::visits::{Visit, Visits, in_words};
 use crate::{Games, Options, OwnServer, prepare};
 use diagnostics::Messages;
@@ -19,6 +20,7 @@ use project::{Line, MapPath, ShortName};
 use render_api::{Image, Info};
 use requests::Request;
 use saves::Listed;
+use server_list::ServerList;
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
@@ -53,6 +55,8 @@ pub struct Shell {
     /// For the console of the player's own game.
     messages: Option<Messages>,
     visits: Option<Visits>,
+    /// Those that the player knows from their own game, also while visiting another.
+    servers: ServerList,
     /// The player has to answer it before anything else.
     crash: Option<Question>,
     /// What the options ask for, after that question.
@@ -79,6 +83,8 @@ struct Remote {
     /// nowhere.
     password: String,
     next_maps: Allowance,
+    /// It is in the list of servers.
+    is_remembered: bool,
 }
 
 impl Remote {
@@ -87,6 +93,7 @@ impl Remote {
             server,
             password,
             next_maps: Allowance::new(NEXT_MAPS, Duration::ZERO),
+            is_remembered: false,
         }
     }
 }
@@ -138,6 +145,9 @@ impl Shell {
         let visits = options.visits.take();
         let remote = Remote::new(options.connect.clone(), options.password.clone());
         let messages = options.messages.clone();
+        // Without a project, they belong to no game.
+        let folder = options.player_folder().or(options.user_folder.clone());
+        let servers = ServerList::open(folder.as_deref());
         let saver = options.saves.take().map(Saver::new).transpose()?;
         let project = options.maps.project.as_ref();
         let is_asked = !options.is_trial
@@ -171,6 +181,7 @@ impl Shell {
             on_renderer,
             messages,
             visits,
+            servers,
             crash,
             first: (!is_open).then_some(remote),
             visit: None,
@@ -378,6 +389,7 @@ impl Shell {
 
     fn turn_into(&mut self, mut other: Self, window: &mut dyn Window) -> AppResult<()> {
         other.visits = self.visits.take();
+        other.servers = std::mem::take(&mut self.servers);
         other.messages = self.messages.take();
         other.client.follow(&self.client);
         // This drops the old one first, so the window is free for another renderer.
@@ -563,6 +575,25 @@ impl Shell {
             _ => return Ok(None),
         }
         Ok(Some(Flow::Continue))
+    }
+
+    /// Shows servers in menus, and remembers the one where the player is now.
+    fn follow_servers(&mut self, now: Duration) {
+        if let Playing::Joined(remote) = &mut self.playing
+            && !remote.is_remembered
+            && let Some(address) = &remote.server
+            && let Some(session) = self.client.session()
+            && session.map_name().is_some()
+        {
+            let name = session.server_name().unwrap_or_default().to_string();
+            self.servers.remember(address, &name);
+            remote.is_remembered = true;
+        }
+        // The menus of a stranger must not look around in the network of the player.
+        if !self.is_visiting {
+            let (network, game) = (self.games.online.as_ref().ok(), self.games.maps.title());
+            servers::follow(&mut self.servers, &mut self.client, network, game, now);
+        }
     }
 
     /// What scripts have asked for in the last step of the world.
@@ -827,6 +858,7 @@ impl App for Shell {
             self.tell(problem);
         }
         self.show_saves();
+        self.follow_servers(now);
         self.hear_asks();
         let mut requests = self.client.take_requests().into_iter().peekable();
         while let Some(request) = requests.next() {

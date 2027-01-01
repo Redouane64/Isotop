@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 mod players;
+mod servers;
+mod table;
 
 use std::collections::BTreeMap;
 
@@ -35,7 +37,7 @@ pub struct Painter<'a> {
     /// Of the whole menu.
     style: StyleFile,
     screen: Rect,
-    /// What is in the fields to write to others, by their ids.
+    /// What is in the fields to type in, by their ids.
     typed: &'a mut BTreeMap<String, String>,
     /// People can use what is drawn. It is not while a question lies above.
     pub is_live: bool,
@@ -249,8 +251,9 @@ impl<'a> Painter<'a> {
                 }
             },
             // One line, however long the hint is.
-            Kind::Say { .. } => self.line_height("", &look.text, 1.0) + padding,
+            Kind::Say { .. } | Kind::Address(_) => self.line_height("", &look.text, 1.0) + padding,
             Kind::Players(players) => self.players_height(players, &look, inner),
+            Kind::Servers(servers) => self.servers_height(servers, &look, inner),
         }
     }
 
@@ -343,46 +346,76 @@ impl<'a> Painter<'a> {
                 text,
                 does,
             } => {
-                let is_enabled = is_enabled(part, context);
-                let is_live = is_enabled && self.is_live;
-                let mut typed = self.typed.remove(id).unwrap_or_default();
-                let response = match is_live {
-                    true => {
-                        let most = TalkText::MAX_BYTES;
-                        self.ui.interact_short_text(id, rect, &mut typed, most)
-                    }
-                    false => Response::default(),
-                };
-                if response.is_chosen {
-                    let text = TalkText::new(&std::mem::take(&mut typed));
-                    self.did.extend(text.map(|text| Did::Said {
+                let most = TalkText::MAX_BYTES;
+                self.field(part, rect, id, text.as_deref(), most, |painter, typed| {
+                    let text = TalkText::new(&std::mem::take(typed));
+                    painter.did.extend(text.map(|text| Did::Said {
                         channel: channel.clone(),
                         text,
                     }));
-                    self.run(does.clone(), &None);
-                }
-                let look = self.choosable_box(part, rect, response, is_enabled);
-                let area = rect.shrink(look.padding);
-                let style = at_start(&look.text);
-                let is_empty = typed.is_empty() && !(response.is_focused && self.ui.is_composing());
-                if let Some(hint) = text.as_ref().filter(|_| is_empty) {
-                    let [r, g, b, a] = style.color;
-                    let color = [r, g, b, a / 2];
-                    self.middle_text(
-                        area,
-                        &context.translate(hint),
-                        &TextStyle { color, ..style },
-                    );
-                }
-                match is_live {
-                    true => self.ui.edited_text(id, area, &typed, &style),
-                    false => self.middle_text(area, &typed, &style),
-                }
-                if !typed.is_empty() {
-                    self.typed.insert(id.into(), typed);
-                }
+                    painter.run(does.clone(), &None);
+                });
             }
+            Kind::Address(text) => {
+                let most = Request::MAX_ADDRESS;
+                self.field(part, rect, id, text.as_deref(), most, |painter, typed| {
+                    let address = typed.trim();
+                    if address.is_empty() {
+                        return;
+                    }
+                    match format!("join {address}").parse() {
+                        Ok(request) => {
+                            typed.clear();
+                            painter.run(vec![request], &None);
+                        }
+                        // The text stays, so that people can correct it.
+                        Err(_) => painter.did.push(Did::WrongAddress),
+                    }
+                });
+            }
+            Kind::Servers(servers) => self.servers(part, servers, rect, id),
             Kind::Players(players) => self.players(part, players, rect, id),
+        }
+    }
+
+    /// A line to type in, with at most so many bytes and a hint while it is empty. `enter`
+    /// gets the text when someone presses Enter, and leaves what stays in the field.
+    fn field(
+        &mut self,
+        part: &Part,
+        rect: Rect,
+        id: &str,
+        hint: Option<&str>,
+        most: usize,
+        enter: impl FnOnce(&mut Self, &mut String),
+    ) {
+        let context = self.context;
+        let is_enabled = is_enabled(part, context);
+        let is_live = is_enabled && self.is_live;
+        let mut typed = self.typed.remove(id).unwrap_or_default();
+        let response = match is_live {
+            true => self.ui.interact_short_text(id, rect, &mut typed, most),
+            false => Response::default(),
+        };
+        if response.is_chosen {
+            enter(self, &mut typed);
+        }
+        let look = self.choosable_box(part, rect, response, is_enabled);
+        let area = rect.shrink(look.padding);
+        let style = at_start(&look.text);
+        let is_empty = typed.is_empty() && !(response.is_focused && self.ui.is_composing());
+        if let Some(hint) = hint.filter(|_| is_empty) {
+            let [r, g, b, a] = style.color;
+            let color = [r, g, b, a / 2];
+            let hint = context.translate(hint);
+            self.middle_text(area, &hint, &TextStyle { color, ..style });
+        }
+        match is_live {
+            true => self.ui.edited_text(id, area, &typed, &style),
+            false => self.middle_text(area, &typed, &style),
+        }
+        if !typed.is_empty() {
+            self.typed.insert(id.into(), typed);
         }
     }
 

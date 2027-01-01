@@ -34,6 +34,7 @@ render_api.workspace = true
 requests.workspace = true
 saves.workspace = true
 script_api.workspace = true
+server_list.workspace = true
 settings.workspace = true
 texts.workspace = true
 tracing.workspace = true

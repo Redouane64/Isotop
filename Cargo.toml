@@ -77,6 +77,7 @@ script_luau = { path = "crates/script_luau" }
 script_process = { path = "crates/script_process" }
 script_toy = { path = "crates/script_toy" }
 music_ogg = { path = "crates/music_ogg" }
+server_list = { path = "crates/server_list" }
 settings = { path = "crates/settings" }
 shape_tools = { path = "crates/shape_tools" }
 sound_wav = { path = "crates/sound_wav" }
@@ -106,6 +107,7 @@ glow = "0.18"
 glutin = { version = "0.32.3", default-features = false, features = ["egl", "wgl", "x11", "wayland"] }
 harfrust = "0.16"
 httparse = "1"
+if-addrs = "0.16"
 khronos-egl = { version = "6", features = ["dynamic"] }
 libc = "0.2"
 libm = "0.2"

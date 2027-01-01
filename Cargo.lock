@@ -1331,6 +1331,7 @@ dependencies = [
  "script_process",
  "serde",
  "serde_json",
+ "server_list",
  "settings",
  "sha2",
  "shape_tools",
@@ -1489,6 +1490,7 @@ dependencies = [
  "requests",
  "saves",
  "script_api",
+ "server_list",
  "settings",
  "texts",
  "tracing",
@@ -1800,6 +1802,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "if-addrs"
+version = "0.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "66e27d2dfde140aa27f47efd755d684f7149e8144084b1ccca0c09870b1fca05"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2014,6 +2026,7 @@ dependencies = [
  "script_luau",
  "script_process",
  "serde_json",
+ "server_list",
  "settings",
  "sound_wav",
  "texts",
@@ -2641,6 +2654,7 @@ dependencies = [
 name = "net_udp"
 version = "0.1.0"
 dependencies = [
+ "if-addrs",
  "modules",
  "net_api",
 ]
@@ -3918,6 +3932,21 @@ checksum = "66cf8fedced2fcf12406bcb34223dffb92eaf34908ede12fed414c82b7f00b3e"
 dependencies = [
  "base16ct",
  "serde",
+]
+
+[[package]]
+name = "server_list"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "game_shared",
+ "getrandom 0.3.4",
+ "net_api",
+ "net_udp",
+ "project",
+ "serde",
+ "toml_edit",
+ "tracing",
 ]
 
 [[package]]

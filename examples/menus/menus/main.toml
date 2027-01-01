@@ -98,6 +98,11 @@ when = "has save"
 
 [[panels.parts]]
 kind = "button"
+text = "Play with others"
+does = "open servers"
+
+[[panels.parts]]
+kind = "button"
 text = "Settings"
 does = "open settings"
 
