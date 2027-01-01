@@ -150,6 +150,9 @@ pub fn describe(map: &Map, surfaces: &[Surface]) -> Vec<u8> {
             min,
             max,
             kind,
+            // Neither a force nor a current changes the light.
+            mover: _,
+            switch: _,
         } = volume;
         let VolumeKind::Water {
             paint,

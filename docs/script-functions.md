@@ -1686,6 +1686,25 @@ function timer(self)
 end
 ```
 
+## set_strength
+
+`set_strength(entity, strength, seconds?)`
+
+Changes how strong the wind, conveyors, jump pads and currents are that an entity switches. It begins a quarter of a second later, so that every player feels it at the same moment as they see it. To change it slowly, say how long it takes instead of calling this again and again. A `flow` and a `rotor` decide this themselves: activate them, or set the `strength` of a flow.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | One that forces or water of the map name |
+| `strength` | number | From -1 to 1: 1 is as strong as the map says, 0 is off, and less than 0 goes the other way |
+| `seconds` | number, optional | How long the change takes, from 0 to 600. 0 by default |
+
+```luau
+-- A fan that slows down over three seconds.
+function activated(self)
+	set_strength(self, 0, 3)
+end
+```
+
 ## set_timer
 
 `set_timer(entity, seconds?)`
@@ -1872,6 +1891,27 @@ state("uses", 0, "How often players have used it")
 
 function used(self)
 	set(self, "uses", get(self, "uses") + 1)
+end
+```
+
+## strength
+
+`strength(entity) -> strength`
+
+Tells how strong the forces and currents that an entity switches are now.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | One that forces or water of the map name |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `strength` | number | As for `set_strength`. 1 if nothing has changed it, also without any |
+
+```luau
+-- Turns a conveyor around.
+function activated(self)
+	set_strength(self, -strength(self))
 end
 ```
 

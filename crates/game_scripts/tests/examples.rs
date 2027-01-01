@@ -898,6 +898,22 @@ end"#,
         |after| after.world.shine(after.find("sample")) == Shine::dark(),
     ),
     example(
+        "set_strength",
+        r#"-- A fan that slows down over three seconds.
+function activated(self)
+	set_strength(self, 0, 3)
+end"#,
+        |after| after.world.strength(after.find("sample")).to() == 0.0,
+    ),
+    example(
+        "strength",
+        r#"-- Turns a conveyor around.
+function activated(self)
+	set_strength(self, -strength(self))
+end"#,
+        |after| after.world.strength(after.find("sample")).to() == -1.0,
+    ),
+    example(
         "show",
         r#"-- Two lamps in the same place, one of them lit.
 function activated(self)

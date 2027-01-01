@@ -14,8 +14,8 @@ use crate::strike::MAX_STRIKERS;
 use crate::{
     Blow, Body, Carrier, Control, Detail, EntityId, Error, FlightHit, Flying, Follows, Free, Item,
     Light, LightOwner, LookLimits, MAX_FLASHES, MAX_LIGHTS, MAX_PROJECTILES, Message, Path,
-    PlayerId, Projectile, ProjectileId, ScreenPlace, ScreenText, Shine, Shining, Sound, Track,
-    Value,
+    PlayerId, Projectile, ProjectileId, ScreenPlace, ScreenText, Shine, Shining, Sound, Strength,
+    Track, Value,
 };
 use glam::{Quat, Vec3};
 use paths::Paths;
@@ -24,7 +24,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::f32::consts::FRAC_PI_2;
 use std::mem;
 
-const VERSION: u32 = 10;
+const VERSION: u32 = 11;
 
 /// More than a year. Ticks have 32 bits, and calculations go beyond the present one.
 const MAX_STEPS: u64 = 1 << 31;
@@ -78,6 +78,14 @@ impl World {
         for (id, shine) in &self.shines {
             w.u64(id.to_bits());
             w.text(shine.letters());
+        }
+        w.count(self.strengths.len());
+        for (id, strength) in &self.strengths {
+            w.u64(id.to_bits());
+            w.f32(strength.from());
+            w.f32(strength.to());
+            w.u32(strength.start());
+            w.u32(strength.ticks().into());
         }
         let steady = self.lights.steady.iter();
         let lights: Vec<_> = steady
@@ -253,6 +261,14 @@ impl World {
             let wrong = |_| Error::BadSave("how its lights shine is wrong");
             Ok((id, shine.map_err(wrong)?))
         })?;
+        let strengths = r.list(|r| {
+            let id = EntityId::from_bits(r.u64()?);
+            let wrong = || Error::BadSave("how strong its forces are is wrong");
+            let (from, to, start) = (r.f32()?, r.f32()?, r.u32()?);
+            let ticks = u16::try_from(r.u32()?).map_err(|_| wrong())?;
+            let strength = Strength::new(from, to, start, ticks);
+            Ok((id, strength.map_err(|_| wrong())?))
+        })?;
         let too_many = Error::BadSave("it has too many moving lights");
         let most = MAX_LIGHTS - MAX_FLASHES;
         let lights = r.short_list(most, too_many, |r| r.carried_light(steps as u32))?;
@@ -370,6 +386,10 @@ impl World {
         if !(shines.iter()).all(|(id, _)| is_there(*id) && shining.insert(*id)) {
             return Err(Error::BadSave("the entity of its lights is wrong"));
         }
+        let mut switching = HashSet::new();
+        if !(strengths.iter()).all(|(id, _)| is_there(*id) && switching.insert(*id)) {
+            return Err(Error::BadSave("the entity of its forces is wrong"));
+        }
         let has_body = |id: EntityId| {
             let slot = slots.get(id.index as usize).filter(|_| is_there(id));
             slot.is_some_and(|slot| slot.entity.as_ref().is_some_and(|e| e.body.is_some()))
@@ -395,6 +415,7 @@ impl World {
         self.random = random;
         self.music = music;
         self.shines = shines.into_iter().collect();
+        self.strengths = strengths.into_iter().collect();
         self.lights = Lights {
             steady,
             ..Lights::default()

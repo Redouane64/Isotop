@@ -32,8 +32,8 @@ pub struct Group {
 }
 
 impl Group {
-    /// Makes the file of a group from these lines of a map. Shapes, models and lights bring
-    /// their entity, what follows a path brings the path, also an entity such as a train, and a
+    /// Makes the file of a group from these lines of a map. Shapes, models, lights and
+    /// forces bring their entities, what follows a path brings the path, also an entity such as a train, and a
     /// path what follows it.
     pub fn save(
         lines: &[usize],
@@ -47,7 +47,8 @@ impl Group {
             return Err(not_a_member(*line));
         }
         let mut lines = BTreeSet::from_iter(lines.iter().copied());
-        let owners = parts(map).filter(|(line, _)| is_on(*line, &lines));
+        let owners = parts(map).chain(switched(map));
+        let owners = owners.filter(|(line, _)| is_on(*line, &lines));
         let owners: Vec<_> = owners.filter_map(|(_, entity)| entity.line).collect();
         lines.extend(owners);
         lines.extend(paths_of_entities(map, &lines, types));
@@ -182,6 +183,8 @@ pub fn copies_with<'a>(
     let entities: HashMap<_, _> = entities.map(|entity| (entity.line, entity)).collect();
     let owners = parts(from).map(|(line, owner)| (line, name_of(&owner.properties)));
     let owners: HashMap<_, _> = owners.collect();
+    let switches = switched(from).map(|(line, switch)| (line, name_of(&switch.properties)));
+    let switches: HashMap<_, _> = switches.collect();
 
     let copy = |(i, line): (usize, &str)| {
         let Some(shape) = ShapeLine::new(line) else {
@@ -212,8 +215,14 @@ pub fn copies_with<'a>(
             return shape.with_values(new.collect());
         }
         let owner = owners.get(&Some(i)).copied().flatten();
-        match owner.and_then(|owner| names.get(owner)) {
+        let line = match owner.and_then(|owner| names.get(owner)) {
             Some(new) => shape.with_owner(Some(new)),
+            None => line,
+        };
+        let switch = switches.get(&Some(i)).copied().flatten();
+        let new = switch.and_then(|switch| names.get(switch));
+        match new.zip(ShapeLine::new(&line)) {
+            Some((new, shape)) => shape.with_switch(new),
             None => line,
         }
     };
@@ -338,7 +347,14 @@ fn paths_of_entities(map: &Map, lines: &BTreeSet<usize>, types: &EntityTypes) ->
     paths.filter_map(|path| path.line).collect()
 }
 
-/// The line of every shape, model and light that names an entity, and that entity.
+/// The line of every force and water that an entity switches, and that entity. They stay where
+/// they are when it moves.
+pub fn switched(map: &Map) -> impl Iterator<Item = (Option<usize>, &Entity)> {
+    let volumes = map.volumes.iter();
+    volumes.filter_map(|volume| Some((volume.line, &map.entities[volume.switch?])))
+}
+
+/// The line of every shape, model, light and force that belongs to an entity, and that entity.
 pub fn parts(map: &Map) -> impl Iterator<Item = (Option<usize>, &Entity)> {
     let shapes = map.movers.iter().flat_map(|mover| {
         let entity = &map.entities[mover.entity];
@@ -350,7 +366,11 @@ pub fn parts(map: &Map) -> impl Iterator<Item = (Option<usize>, &Entity)> {
     });
     let lights = map.lights.iter();
     let lights = lights.filter_map(|light| Some((light.line, &map.entities[light.entity?])));
-    shapes.chain(models).chain(lights)
+    let forces = map.volumes.iter().filter_map(|force| {
+        let mover = &map.movers[force.mover?];
+        Some((force.line, &map.entities[mover.entity]))
+    });
+    shapes.chain(models).chain(lights).chain(forces)
 }
 
 /// The box around all that these lines make. Of a model whose file nobody has loaded, it
@@ -483,6 +503,30 @@ mod tests {
         let group = read(&file).unwrap();
         let placed = group.placed(Vec3::new(2.0, 2.0, -2.0), &map(text), &types());
         assert_eq!(placed, text.lines().skip(2).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn what_moves_and_switches_a_force_goes_with_it() {
+        let text = "isotope-map 1\nspawn at 9 9 0\n\
+            entity door name fan\nentity flow name tap\nbox min 0 0 0 max 2 2 1 texture a entity fan\n\
+            force min 0 0 1 max 2 2 3 push 0 0 5 entity fan switch tap\n\
+            water min 0 0 -2 max 2 2 0 texture a switch tap # wet\n";
+        let save =
+            |lines: &[usize]| Group::save(lines, &map(text), text, map_text::FORMAT, &types());
+        // Water brings what switches it. A force has to come with a shape that takes it along.
+        assert_eq!(save(&[7]).unwrap().lines().count(), 3);
+        assert!(save(&[6]).unwrap_err().message.contains("no shapes"));
+        let placed = read(&save(&[5, 6, 7]).unwrap()).unwrap();
+        let placed = placed.placed(Vec3::X, &map(text), &types()).join("\n");
+        for expected in [
+            "entity door name fan-2",
+            "entity flow name tap-2",
+            "push 0 0 5 entity fan-2 switch tap-2",
+            "texture a switch tap-2 # wet",
+        ] {
+            assert!(placed.contains(expected), "{placed}");
+        }
+        map(&format!("{text}{placed}"));
     }
 
     #[test]

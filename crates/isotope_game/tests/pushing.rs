@@ -443,6 +443,34 @@ fn forces_move_crates() {
 }
 
 #[test]
+fn a_wind_that_begins_wakes_crates_and_its_own_crate_stays() {
+    let map = "spawn at -8 0 0
+        entity trigger min \"-9 -1 0\" max \"-7 1 2\" target \"belt\" delay 3
+        entity flow name belt on false
+        force min -5 -9 0 max 5 -7 0.2 carry 2 0 0 switch belt
+        entity pushable name carried
+        box min -5 -8.5 0 max -4 -7.5 1 texture a entity carried
+        water min -5 3 -1 max 9 9 0.9 texture a current 1 0 0 switch belt
+        entity pushable name floats
+        box min -4 5 0 max -3 6 1 texture a entity floats
+        entity pushable name blower
+        box min -4 0 0 max -3 1 1 texture a entity blower
+        force min -4 -1 0 max 1 2 1 push 8 0 0 entity blower
+        entity pushable name blown
+        box min -2 0 0 max -1 1 1 texture a entity blown";
+    let mut game = Game::new(Network::default(), 1, map);
+    game.run(1.0, |_, _| STILL);
+    assert!(game.sleeps("carried"));
+    assert!(game.moved("carried").x == 0.0 && game.moved("floats").x == 0.0);
+    game.run(6.0, |_, _| STILL);
+    assert!(game.moved("carried").x > 5.0, "{}", game.moved("carried"));
+    assert!(game.moved("floats").x > 2.0, "{}", game.moved("floats"));
+    // Nothing blows itself away, but it does blow others out of its wind.
+    assert!(game.moved("blower").x == 0.0 && game.sleeps("blower"));
+    assert!(game.moved("blown").x > 1.9, "{}", game.moved("blown"));
+}
+
+#[test]
 fn a_crate_leaves_a_fast_lift_on_a_jump_pad() {
     let map = "spawn at -8 0 0
         entity lift name lift move \"0 0 6\" speed 5

@@ -270,6 +270,7 @@ A place full of water, where players swim. Its upper side is the surface.
 | `liquid` | one of the choices below | `water` | What it is. Scripts can ask for it, and it decides how thick it is. |
 | `drag` | a number from 0.5 to 10 | 1 for water, 1.5 for slime and 3 for lava | How thick it is. Twice as much makes swimmers half as fast. |
 | `current` | 3 numbers from -5 to 5, in m/s | `0 0 0` | Where it carries players and pieces, and how fast. At most 5 metres a second in all. |
+| `switch` | a text | always as strong as it says | The name of the entity that decides how strong it is while the game runs, such as a flow or a fan. |
 
 Choices of `liquid`:
 
@@ -289,6 +290,8 @@ A place that changes how players and loose things move in it: wind, a conveyor, 
 | `throw` | 3 numbers from -50 to 50, in m/s | `0 0 0` | A jump pad: where it throws whatever touches it, and how fast. |
 | `carry` | 3 numbers from -10 to 10, in m/s | `0 0 0` | A conveyor: where it carries whatever stands on the ground, and how fast. Level, so the third number is 0. |
 | `gravity` | a number from 0 to 5 | `1` | How strong gravity is, compared to elsewhere. With half of it, players jump twice as high. |
+| `entity` | a text | stays where it is | The name of an entity with shapes that takes it along, such as a wagon or a lift. It turns with that too. |
+| `switch` | a text | always as strong as it says | The name of the entity that decides how strong it is while the game runs, such as a flow or a fan. |
 
 ## path
 

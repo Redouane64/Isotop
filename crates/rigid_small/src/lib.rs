@@ -130,6 +130,18 @@ struct Item {
     slow: f32,
     /// Those that came to rest together have the same number.
     resting: Option<u32>,
+    /// What acted on each part when it came to rest.
+    rested: Vec<Around>,
+}
+
+impl Item {
+    fn all_around(
+        &self,
+        around: &dyn Fn(AssemblyId, Vec3) -> Around,
+    ) -> impl Iterator<Item = Around> {
+        let pieces = self.pieces.iter();
+        pieces.map(|piece| around(self.id, piece.body.position))
+    }
 }
 
 struct Mover {
@@ -237,6 +249,16 @@ impl Small {
             }
             let mut shapes = item.shapes.iter().map(|s| (s.world.min, s.world.max));
             if shapes.any(|shape| are_near(space, shape)) {
+                self.wake(i);
+            }
+        }
+    }
+
+    /// Wind, or the current of water, can begin where something rests.
+    fn wake_changed(&mut self, around: &dyn Fn(AssemblyId, Vec3) -> Around) {
+        for i in 0..self.items.len() {
+            let item = &self.items[i];
+            if item.resting.is_some() && !item.all_around(around).eq(item.rested.iter().copied()) {
                 self.wake(i);
             }
         }
@@ -653,7 +675,7 @@ impl Small {
     }
 
     /// Lets groups of touching assemblies rest that have hardly moved for a while.
-    fn rest(&mut self, seconds: f32) {
+    fn rest(&mut self, seconds: f32, around: &dyn Fn(AssemblyId, Vec3) -> Around) {
         let mut groups: Vec<usize> = (0..self.items.len()).collect();
         fn first(groups: &[usize], mut i: usize) -> usize {
             while groups[i] != i {
@@ -677,6 +699,7 @@ impl Small {
                 let number = self.items[group].id.0;
                 let item = &mut self.items[i];
                 item.resting = Some(number);
+                item.rested = item.all_around(around).collect();
                 item.speed = 0.0;
                 for piece in &mut item.pieces {
                     (piece.body.velocity, piece.body.spin) = (Vec3::ZERO, Vec3::ZERO);
@@ -822,6 +845,7 @@ impl Item {
             still: 0.0,
             slow: 0.0,
             resting: None,
+            rested: Vec::new(),
         };
         let moving: Vec<Moving> = assembly.parts.iter().map(|part| part.moving).collect();
         item.set(&moving);
@@ -1067,13 +1091,14 @@ impl Rigid for Small {
             return;
         }
         self.start_movers(seconds);
+        self.wake_changed(around);
         if self.items.iter().any(|item| item.resting.is_none()) {
             let looks = self.looks(seconds);
             let short_steps = SHORT_STEPS.div_ceil(looks).max(2);
             for _ in 0..looks {
                 self.go_on(seconds / looks as f32, short_steps, around);
             }
-            self.rest(seconds);
+            self.rest(seconds, around);
         }
         for mover in &mut self.movers {
             if let Some(to) = mover.target.take() {

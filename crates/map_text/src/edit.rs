@@ -161,7 +161,7 @@ pub fn replaced<'a>(
 
 /// Whether a value of a statement is a name with any letters, which can have quotes.
 pub fn can_have_spaces(name: &str) -> bool {
-    ["entity", "animation"].contains(&name)
+    ["entity", "switch", "animation"].contains(&name)
 }
 
 /// Only what needs quotes gets them.
