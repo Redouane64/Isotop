@@ -1267,7 +1267,11 @@ fn backends_draw_the_new_rows_of_a_texture() {
         let new = picture(r.as_mut(), changed);
         assert!(difference(&old, &new) > 1.0, "{}", backend.name);
         let expected = picture(r.as_mut(), expected);
-        assert!(new.rgba == expected.rgba, "{}", backend.name);
+        // Apple's own renderer draws single pixels of even the same picture with a
+        // difference of 1. The new rows are 40 away from the old ones.
+        let mut bytes = new.rgba.iter().zip(&expected.rgba);
+        let is_same = bytes.all(|(a, b)| a.abs_diff(*b) <= 2);
+        assert!(is_same, "{}", backend.name);
 
         let with_smaller = TextureData {
             width: 2,
