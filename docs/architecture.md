@@ -309,7 +309,7 @@ Complex shader materials do not carry over, only their color and texture.
 | --- | --- | --- |
 | Skeleton | Walking, shooting | Read directly |
 | Shape keys | Faces, talking | Read directly |
-| Moving objects | Doors, lifts, machines, cameras | Read directly |
+| Moving objects | Doors, lifts, machines | Read directly: each becomes a bone |
 | Materials | Glowing or color-changing surfaces | Left out, and reported |
 | Cloth and soft bodies | Flags, curtains | Recorded frame by frame during import, as shape keys |
 | Fluids and other changing shapes | Splashes, explosions | Left out, and reported, because the number of points changes |

@@ -56,7 +56,7 @@ The Blender of Ubuntu also needs the package `python3-numpy`. One from Flatpak i
 - **What comes along:** all objects that the file shows when it is opened, with an armature that is hidden, and all actions that fit one of them. No settings are needed: the script chooses those of the exporter. Without any action, an armature stays as it was posed.
 - **Modifiers** are applied. On an object with shape keys they are left out, because Blender can't apply them there.
 - **Repeating:** an animation repeats if its action is set to Cyclic Animation, or if all its curves have the modifier Cycles.
-- **Motion** needs bones or shapes. An object that moves by itself, such as a door without an armature, stays where it is, and this is reported.
+- **Objects that move** without an armature, such as a door or a rotor, [do so in the game too](#objects-that-move), with everything that hangs on them. One that only follows others, with a constraint or a driver, needs an action of its own: use Object > Animation > Bake Action. Otherwise it stays where it is, and this is reported.
 - **Markers** of an action become events, with the same name.
 - **Cloth, soft bodies** and other modifiers that change a shape over time are recorded: each frame becomes a shape key. On an armature, this happens once for each of its actions, always from the first frame. Otherwise, it becomes an animation with the name of the object, over the frames of the scene. The number of points must stay the same. A model can have 512 such frames in all, and a file with more is refused at once. Every frame holds all points, so keep both low, and shade the object smooth: a flat one has about four times as many points.
 - **Pictures** become PNG. A film, a sequence or a picture made of tiles is left out.
@@ -109,10 +109,21 @@ The result also names the animations of the model and how long they take. This s
 
 `examples/showcase/models/plant.glb` is an example. For your own:
 
-- Use an armature, and give every point a weight for at least one bone. An object can also hang on a bone, as its child, or on none, if it stays where it is.
+- Use an armature, and give every point a weight for at least one bone. An object can also hang on a bone, as its child, or on none. It can [move by itself](#objects-that-move) too.
 - Each action becomes an animation with the same name. It starts at its first key, whatever its first frame is.
 - If you export it yourself, turn on Data > Armature > Export Deformation Bones Only. Then control bones are left out, and what they do is kept.
 - Also keep Animation > Sampling Animations turned on then, as it is unless you change it.
+
+### Objects that move
+
+A door, a lid or a wheel needs no armature: animate the location, rotation or scale of the object.
+
+- Each object that an animation moves becomes a bone with its name, or `lid_2` if another bone is called `lid`. Everything that hangs on it follows, also an armature or another object that moves. Objects that stay still together take one bone.
+- So these objects count with the bones against the limit of 128 and that of the [type](projects.md#model-types). Join objects that always move together (Object > Join).
+- An object that turns inside one with another scale on each axis takes two bones. It works, but applying that scale saves one.
+- Where the object is as you export it is where it is while nothing plays. It can have no size at first, and grow.
+- Each object can have an action of its own. One that several objects share is a single animation.
+- Cameras, lights and empties that carry nothing don't count, unless an empty hangs on a bone and is an [attachment point](#attachment-points). It can then move by itself too.
 
 ### Shape keys
 
@@ -219,7 +230,7 @@ In code, `Pose::attachment` finds a point by its name.
 
 ### Things to hold
 
-The game uses one point: what a player holds is drawn at `grip.R`. A script puts something there with [`player_hold`](script-functions.md#player_hold), which takes the name of any model in `models` without a skeleton. One with only [shape keys](#shape-keys) works too. The origin of that model is where the hand holds it, and its front is -Y. It should not reach more than 1 metre from there, or it can disappear at the edge of the picture. `examples/test-level` has a wrench on the wall of the bunker, behind the first player, with the script `scripts/rack.luau`. What an item does is up to its [script](item-scripts.md).
+The game uses one point: what a player holds is drawn at `grip.R`. A script puts something there with [`player_hold`](script-functions.md#player_hold), which takes the name of any model in `models`. Its animations don't play there yet, so it looks as at rest. The origin of that model is where the hand holds it, and its front is -Y. It should not reach more than 1 metre from there, or it can disappear at the edge of the picture. `examples/test-level` has a wrench on the wall of the bunker, behind the first player, with the script `scripts/rack.luau`. What an item does is up to its [script](item-scripts.md).
 
 Everyone else sees it, and the player too with a camera that shows them. In first person, it is at the lower right of the picture, without hands. It swings a little with the steps, follows quick turns a little late, moves up when it is taken and down when it is put away, and the [script of the item](item-functions.md#kick) can turn it for a moment or until it says otherwise. The light on it is that on the player, and it never goes into a wall.
 
@@ -288,12 +299,12 @@ The command says why, and what to do about it.
 - Pictures larger than 2048 x 2048, which `reduce-model` also makes smaller, or with more pixels together than two of those. The project's [`texture_size`](projects.md#project-settings) then makes them smaller, as for textures.
 - Pictures that are not PNG. JPEG is not supported yet.
 - Pictures that the material moves, turns or scales, with a Mapping node in Blender. Change the UV map instead.
-- More than 128 bones or 256 animations, more than 500,000 values in all animations together, and animations longer than an hour. Every key of a mesh with shape keys has a value for each of them.
+- More than 128 bones, counting [objects that move](#objects-that-move), or 256 animations, more than 500,000 values in all animations together, and animations longer than an hour. Every key of a mesh with shape keys has a value for each of them.
 - More than 512 shape keys, or shape keys that move more than 1,000,000 points together. Record a cloth for a shorter time, with fewer pictures a second or with fewer points.
 - Shape keys with values below -10 or above 10, and animations with more than 256 events
 - Two bones, two animations or two attachment points with the same name
-- A skeleton that is stretched, mirrored or slanted. Apply its scale in Blender. The same scale in all directions is fine.
+- A skeleton or a moving object that is slanted, because it is turned inside something with another scale on each axis. Apply that scale in Blender.
 - Curves between keys (`CUBICSPLINE`), which Blender only writes without Sampling Animations
-- Animations of anything else than bones and shape keys, such as an object that moves by itself. They are not left out silently, because the model would look wrong.
+- Animations of nothing that shows, such as only of a camera
 - Lines, loose points and triangle strips, compressed files, and files that need others beside them
 - Anything further than 1000 metres from the origin
