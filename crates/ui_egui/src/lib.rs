@@ -130,6 +130,8 @@ impl Egui {
             }
             Event::FocusLost => {
                 self.modifiers = Modifiers::NONE;
+                // The release may never come, and the next one is of another click.
+                egui::DragAndDrop::clear_payload(&self.context);
                 self.events
                     .push(egui::Event::ModifiersChanged(self.modifiers));
                 egui::Event::PointerGone

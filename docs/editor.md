@@ -258,6 +258,8 @@ A thin blue arrow leads from each entity to those that it names, such as from a 
 3. Click on a surface in the 3D view, or anywhere in a 2D view. White lines show the box around the model before you click, with a line on its ground that leads to its front.
 4. Click again for another one, or click **Model** again to put the tool away.
 
+You can also drag a model from a panel into a view and let go where it goes. The same lines show where that is, and **Turn**, **Scale** and **Solid** count too. The tool that you have chosen stays chosen. Let go over a panel or press Escape to place nothing. If a model can't be placed there, the bottom of the window says why.
+
 - **On a floor or on another model**, its lowest point stands on the surface. **At a wall**, it touches the wall from outside, as high as you click. **At a ceiling**, it hangs below.
 - Its origin goes to a grid of 0.25 metres along the surface.
 - A 2D view puts it as high or as deep as the last one, and at first where the first player start is.
