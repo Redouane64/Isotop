@@ -9,6 +9,8 @@ use std::time::Duration;
 
 /// On one board. More are left out.
 pub const MAX_SHAPES: usize = 4096;
+/// Of one owner in a view, as [`renew`] adds them.
+const MAX_OWNED: usize = 256;
 
 thread_local! {
     /// The one that collects now.
@@ -21,6 +23,8 @@ pub struct Board {
     views: BTreeSet<String>,
     shapes: Vec<Drawn>,
     now: Duration,
+    /// Those with shapes of a step before, as [`Board::go_on`] leaves them.
+    old: BTreeSet<String>,
 }
 
 #[derive(Debug)]
@@ -29,6 +33,8 @@ struct Drawn {
     shape: Shape,
     /// `None` is only until the next [`Board::begin`].
     until: Option<Duration>,
+    /// Who renews it, and when it was added.
+    owner: Option<(u64, Duration)>,
 }
 
 impl Board {
@@ -54,8 +60,20 @@ impl Board {
     /// frame is gone, and so is what has been there for long enough.
     pub fn begin(&mut self, now: Duration) {
         self.now = now;
+        self.old.clear();
         self.shapes
             .retain(|drawn| drawn.until.is_some_and(|until| now < until));
+    }
+
+    /// The same, for when nobody has looked at the board since the last step: what was drawn
+    /// for one step stays until something else is drawn for one step into the same view. So
+    /// whoever looks later finds the newest of each view, also if nothing draws every time.
+    pub fn go_on(&mut self, now: Duration) {
+        self.now = now;
+        self.shapes
+            .retain(|drawn| drawn.until.is_none_or(|until| now < until));
+        let once = self.shapes.iter().filter(|drawn| drawn.until.is_none());
+        self.old = once.map(|drawn| drawn.view.clone()).collect();
     }
 
     /// Gets what modules [`draw`] on this thread until `run` returns.
@@ -76,20 +94,59 @@ impl Board {
 
     /// Adds one, as [`draw`] does.
     pub fn draw(&mut self, view: &str, shape: Shape) {
-        self.add(view, shape, None);
+        self.add(view, shape, None, None);
     }
 
     /// Adds one, as [`keep`] does.
     pub fn keep(&mut self, view: &str, shape: Shape, time: Duration) {
-        self.add(view, shape, Some(self.now.saturating_add(time)));
+        self.add(view, shape, Some(self.now.saturating_add(time)), None);
     }
 
-    fn add(&mut self, view: &str, shape: Shape, until: Option<Duration>) {
-        if self.shapes.len() < MAX_SHAPES && self.is_on(view) && shape.is_finite() {
+    /// Adds some, as [`renew`] does.
+    pub fn renew(
+        &mut self,
+        view: &str,
+        owner: u64,
+        shapes: impl IntoIterator<Item = Shape>,
+        time: Duration,
+    ) {
+        if !self.is_on(view) {
+            return;
+        }
+        let (now, mut count) = (self.now, 0);
+        self.shapes.retain(|drawn| match drawn.owner {
+            Some((other, added)) if other == owner && drawn.view == view => {
+                count += usize::from(added == now);
+                added == now
+            }
+            _ => true,
+        });
+        let until = Some(now.saturating_add(time));
+        for shape in shapes.into_iter().take(MAX_OWNED.saturating_sub(count)) {
+            self.add(view, shape, until, Some((owner, now)));
+        }
+    }
+
+    fn add(
+        &mut self,
+        view: &str,
+        shape: Shape,
+        until: Option<Duration>,
+        owner: Option<(u64, Duration)>,
+    ) {
+        if !self.is_on(view) || !shape.is_finite() {
+            return;
+        }
+        if until.is_none() && self.old.remove(view) {
+            let is_old = |drawn: &Drawn| drawn.until.is_none() && drawn.view == view;
+            self.shapes.retain(|drawn| !is_old(drawn));
+        }
+        if self.shapes.len() < MAX_SHAPES {
             self.shapes.push(Drawn {
                 view: view.into(),
                 shape,
                 until,
+                owner,
             });
         }
     }
@@ -128,6 +185,17 @@ pub fn keep(view: &str, shape: Shape, time: Duration) {
     PRESENT.with_borrow_mut(|board| {
         if let Some(board) = board {
             board.keep(view, shape, time);
+        }
+    });
+}
+
+/// Shows shapes for this long, instead of those that the same owner had in this view before
+/// this step. So someone who does it all the time never fills the board. An owner has room
+/// for 256, and is any number.
+pub fn renew(view: &str, owner: u64, shapes: impl IntoIterator<Item = Shape>, time: Duration) {
+    PRESENT.with_borrow_mut(|board| {
+        if let Some(board) = board {
+            board.renew(view, owner, shapes, time);
         }
     });
 }
@@ -171,6 +239,52 @@ mod tests {
         assert_eq!(board.shapes().count(), 0);
         board.collect(|| draw("a", sphere()));
         board.show(["b".into()]);
+        assert_eq!(board.shapes().count(), 0);
+    }
+
+    #[test]
+    fn what_was_drawn_between_two_looks_stays() {
+        let mut board = board(&["a", "b"]);
+        let label = |text: &str| Shape::label(Vec3::ZERO, text);
+        let texts = |board: &Board| -> Vec<String> {
+            let all = board.shapes().map(|(view, shape)| match &shape.form {
+                crate::Form::Label { text, .. } => format!("{view} {text}"),
+                _ => panic!("no label"),
+            });
+            all.collect()
+        };
+        board.draw("a", label("1"));
+        board.draw("b", label("1"));
+        board.keep("b", label("kept"), SECOND * 9);
+        board.go_on(SECOND * 2);
+        board.draw("a", label("2"));
+        board.draw("a", label("3"));
+        board.keep("b", label("more"), SECOND * 9);
+        assert_eq!(texts(&board), ["b 1", "b kept", "a 2", "a 3", "b more"]);
+        board.go_on(SECOND * 3);
+        assert_eq!(texts(&board).len(), 5);
+        board.begin(SECOND * 4);
+        assert_eq!(texts(&board), ["b kept", "b more"]);
+    }
+
+    #[test]
+    fn an_owner_renews_only_what_is_theirs() {
+        let mut board = board(&["a", "b"]);
+        let some = |count| (0..count).map(|_| sphere());
+        board.renew("a", 1, some(2), SECOND * 5);
+        board.renew("a", 1, some(1), SECOND * 5);
+        board.renew("a", 2, some(1), SECOND * 5);
+        board.renew("b", 1, some(1), SECOND * 5);
+        board.keep("a", sphere(), SECOND * 5);
+        assert_eq!(board.shapes().count(), 6);
+        board.begin(SECOND * 2);
+        board.renew("a", 1, some(1), SECOND * 5);
+        assert_eq!(board.shapes().count(), 4);
+        for _ in 0..2 {
+            board.renew("a", 1, some(MAX_OWNED), SECOND * 5);
+        }
+        assert_eq!(board.shapes().count(), 3 + MAX_OWNED);
+        board.begin(SECOND * 7);
         assert_eq!(board.shapes().count(), 0);
     }
 
