@@ -196,6 +196,20 @@ impl File<'_> {
         })
     }
 
+    /// Whether an entity with these lines keeps a force that moves with it, but none of its
+    /// shapes. The parser refuses that, and says why.
+    fn has_force_alone(&self, is_kept: impl Fn(Option<usize>) -> bool) -> bool {
+        self.map.volumes.iter().any(|force| {
+            let Some(mover) = force.mover.filter(|_| is_kept(force.line)) else {
+                return false;
+            };
+            let shapes = self.map.movers[mover].brushes.iter().map(|b| b.line);
+            let mut shapes = shapes.chain(self.map.models_of(mover).map(|m| m.line));
+            let entity = &self.map.entities[self.map.movers[mover].entity];
+            is_kept(entity.line) && !shapes.any(&is_kept)
+        })
+    }
+
     fn check_changes(&self, lines: &BTreeSet<usize>, random: &mut Random) {
         let at = (self.map, self.text);
         let own = [Axes::World, Axes::Own][random.below(2)];
@@ -338,7 +352,8 @@ impl File<'_> {
             let is_far = by.abs().max_element() > 90.0 || !by.is_finite();
             let error = self.with(&BTreeMap::new(), &new).1.unwrap_err();
             let is_known = is_far
-                || self.has_extreme(lines)
+                || self.has_extreme(&whole)
+                || self.has_force_alone(|line| on(line, &whole))
                 || ["too many", "too long", "1000"]
                     .iter()
                     .any(|why| error.message.contains(why));
@@ -518,7 +533,8 @@ impl File<'_> {
         let after = match self.with(&new, &[]).1 {
             Ok(after) => after,
             Err(error) => {
-                let is_known = error.message.contains("too many");
+                let is_known = error.message.contains("too many")
+                    || self.has_force_alone(|other| other != Some(line));
                 return assert!(is_known, "{error}\n{new:?}");
             }
         };
