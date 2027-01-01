@@ -135,7 +135,9 @@ impl Server {
         if player.item.is_none() {
             return;
         }
-        let hands_free = self.carried(player.id).is_none();
+        // They are busy too with what the player controls.
+        let hands_free =
+            self.carried(player.id).is_none() && self.world.controlled(player.id).is_none();
         let (Some(state), Some(item)) = (&mut player.item, self.world.held(player.id)) else {
             return;
         };

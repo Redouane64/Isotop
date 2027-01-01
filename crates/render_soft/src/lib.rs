@@ -120,10 +120,25 @@ struct Corner {
     /// In the world, for `Frame::lights`. The normal can have any length.
     place: Vec3,
     normal: Vec3,
+    /// What the albedo is multiplied with, if `Paint::has_colors`.
+    color: Vec4,
+}
+
+impl Corner {
+    /// The same one, for who sees the back of its triangle.
+    fn seen_from_behind(self) -> Self {
+        Self {
+            light_uv: Vec2::new(1.0 - self.light_uv.x, self.light_uv.y),
+            normal: -self.normal,
+            ..self
+        }
+    }
 }
 
 struct Mesh {
     vertices: Vertices,
+    /// One for each vertex of a model, or none if all are white.
+    colors: Vec<[u8; 4]>,
     indices: Vec<u32>,
     pieces: Vec<Piece>,
     /// How many a draw needs.
@@ -136,7 +151,7 @@ impl Mesh {
             Vertices::Fixed(vertices) => size_of_val(&vertices[..]),
             Vertices::Model(vertices) => size_of_val(&vertices[..]),
         };
-        (vertices + size_of_val(&self.indices[..])) as u64
+        (vertices + size_of_val(&self.colors[..]) + size_of_val(&self.indices[..])) as u64
     }
 }
 
@@ -155,12 +170,16 @@ impl Vertices {
 }
 
 /// Where bones move a vertex, and its normal there, which stays at right angles
-/// to the surface.
-fn bent(vertex: &ModelVertex, bones: &[Mat4]) -> (Vec3, Vec3) {
+/// to the surface. In a mirror, the back of a triangle is outside. So normals stay
+/// outside there, but not if both sides show, because those of backs are turned around.
+fn bent(vertex: &ModelVertex, bones: &[Mat4], both_sides: bool) -> (Vec3, Vec3) {
     let shares = vertex.weights.map(|w| f32::from(w) / f32::from(u16::MAX));
     let parts = vertex.bones.into_iter().zip(shares);
     let by: Mat4 = parts.map(|(b, share)| bones[usize::from(b)] * share).sum();
-    let normal = turn_of(&by) * Vec3::from(vertex.normal);
+    let mut normal = turn_of(&by) * Vec3::from(vertex.normal);
+    if both_sides && by.determinant() < 0.0 {
+        normal = -normal;
+    }
     let position = by.transform_point3(vertex.position.into());
     (position, normal.try_normalize().unwrap_or(Vec3::Z))
 }
@@ -220,6 +239,7 @@ fn clip_near(tri: [Corner; 3]) -> Vec<Corner> {
                 light_uv: a.light_uv.lerp(b.light_uv, t),
                 place: a.place.lerp(b.place, t),
                 normal: a.normal.lerp(b.normal, t),
+                color: a.color.lerp(b.color, t),
             });
         }
     }
@@ -245,6 +265,9 @@ struct Paint<'a> {
     albedo: &'a Texture,
     light: Light<'a>,
     transparency: Transparency,
+    /// Whether the corners have colors that are not all white.
+    has_colors: bool,
+    both_sides: bool,
     /// Of water.
     wave: Option<f32>,
     /// Those of `Frame::lights` that shine on it.
@@ -275,8 +298,13 @@ enum Light<'a> {
         tint: Vec3,
         glow: Vec3,
     },
-    /// With the color and the glow of the material.
-    Model(ModelLight, Vec4, Vec3),
+    Model {
+        light: ModelLight,
+        /// Of the material.
+        color: Vec4,
+        glow: Vec3,
+        glow_map: Option<&'a Texture>,
+    },
 }
 
 struct Raster<'a> {
@@ -289,12 +317,12 @@ struct Raster<'a> {
 }
 
 impl Raster<'_> {
-    fn triangle(&mut self, tri: [Corner; 3], paint: &Paint) {
+    fn triangle(&mut self, mut tri: [Corner; 3], paint: &Paint) {
         let [left, top, width, height] = self.area;
         let start = Vec2::new(left as f32, top as f32);
         let size = Vec2::new(width as f32, height as f32);
         // x, y in pixels; z = depth; w = 1/w for perspective correction.
-        let p = tri.map(|c| {
+        let mut p = tri.map(|c| {
             let ndc = c.clip.truncate() / c.clip.w;
             let screen = Vec2::new(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * size + start;
             Vec4::new(screen.x, screen.y, ndc.z, 1.0 / c.clip.w)
@@ -314,13 +342,19 @@ impl Raster<'_> {
             }
         };
         let sides = [(1, 2), (2, 0), (0, 1)];
-        // A pixel exactly on an edge belongs to one of the two.
-        let has_edge = sides.map(|(a, b)| is_forward(p[a], p[b]));
         // Screen y points down, so counter-clockwise triangles have negative area.
-        let area = edge(p[0], p[1], p[2].x, p[2].y);
+        let mut area = edge(p[0], p[1], p[2].x, p[2].y);
+        if area > 0.0 && paint.both_sides {
+            // From here on, it is like the front of another triangle.
+            tri = [tri[0], tri[2], tri[1]].map(Corner::seen_from_behind);
+            p.swap(1, 2);
+            area = -area;
+        }
         if area >= 0.0 {
             return;
         }
+        // A pixel exactly on an edge belongs to one of the two.
+        let has_edge = sides.map(|(a, b)| is_forward(p[a], p[b]));
         // How the share of each corner, its w and its uv change along the screen.
         let along = sides.map(|(a, b)| p[a] - p[b]);
         let (mut w_right, mut w_down) = (0.0, 0.0);
@@ -358,8 +392,12 @@ impl Raster<'_> {
                 let (right, down) = (uv_right - uv * w_right, uv_down - uv * w_down);
                 let [uv, right, down] = paint.place(uv, right / sum, down / sum);
                 let mut color = paint.albedo.sample(uv, right, down);
-                if let Light::Model(_, by, _) = paint.light {
+                if let Light::Model { color: by, .. } = paint.light {
                     color *= by;
+                }
+                if paint.has_colors {
+                    let sum_of = tri[0].color * w[0] + tri[1].color * w[1] + tri[2].color * w[2];
+                    color *= sum_of / sum;
                 }
                 if paint.transparency == Transparency::CutOut && color.w < 0.5 {
                     continue;
@@ -375,7 +413,7 @@ impl Raster<'_> {
                         let light = lightmap.sample(mix(|c| c.light_uv), Vec2::ZERO, Vec2::ZERO);
                         light.truncate() * MAX_LIGHT * tint + glow
                     }
-                    Light::Model(light, ..) => {
+                    Light::Model { light, .. } => {
                         let faces = mix(|c| c.light_uv).x;
                         light.shadow + light.direct * faces * faces
                     }
@@ -395,7 +433,12 @@ impl Raster<'_> {
                     }
                 };
                 let glow = match paint.light {
-                    Light::Model(_, _, glow) => glow,
+                    Light::Model {
+                        glow,
+                        glow_map: Some(map),
+                        ..
+                    } => glow * map.sample(uv, right, down).truncate(),
+                    Light::Model { glow, .. } => glow,
                     _ => Vec3::ZERO,
                 };
                 rgb = (rgb * light + glow).min(Vec3::ONE);
@@ -433,6 +476,7 @@ impl Renderer for Soft {
         data.validate()?;
         Ok(self.add_mesh(Mesh {
             vertices: Vertices::Fixed(data.vertices.to_vec()),
+            colors: Vec::new(),
             indices: data.indices.to_vec(),
             pieces: data.measured(),
             bones: 0,
@@ -443,6 +487,7 @@ impl Renderer for Soft {
         let bones = data.validate()?;
         Ok(self.add_mesh(Mesh {
             vertices: Vertices::Model(data.vertices.to_vec()),
+            colors: data.colors.to_vec(),
             indices: data.indices.to_vec(),
             pieces: data.measured(),
             bones,
@@ -528,6 +573,8 @@ impl Renderer for Soft {
                 albedo: texture(albedo)?,
                 light,
                 transparency,
+                has_colors: false,
+                both_sides: false,
                 wave,
                 lights: Vec::new(),
                 fog_color: frame.background().into(),
@@ -584,11 +631,20 @@ impl Renderer for Soft {
                     albedo,
                     color,
                     glow,
+                    glow_map,
+                    both_sides,
                     transparency,
                     light,
                 } => {
-                    let light = Light::Model(light, color.into(), glow);
-                    let paint = paint(albedo, light, transparency, None)?;
+                    let light = Light::Model {
+                        light,
+                        color: color.into(),
+                        glow,
+                        glow_map: glow_map.map(texture).transpose()?,
+                    };
+                    let mut paint = paint(albedo, light, transparency, None)?;
+                    paint.has_colors = !mesh.colors.is_empty();
+                    paint.both_sides = both_sides;
                     (paint, 1.0, [0.0; 2])
                 }
             };
@@ -611,6 +667,7 @@ impl Renderer for Soft {
                         light_uv: v.light_uv.into(),
                         place: draw.transform.transform_point3(v.position.into()),
                         normal: turn * Vec3::from(v.normal),
+                        color: Vec4::ONE,
                     };
                     vertices[first..end].iter().map(corner).collect()
                 }
@@ -622,20 +679,23 @@ impl Renderer for Soft {
                     let bones = draw.bones.iter().map(|bone| draw.transform * bone);
                     let bones: Vec<_> = bones.collect();
                     let towards = match paint.light {
-                        Light::Model(light, ..) => light.towards,
+                        Light::Model { light, .. } => light.towards,
                         _ => Vec3::ZERO,
                     };
-                    let corner = |v: &ModelVertex| {
-                        let (position, normal) = bent(v, &bones);
+                    let corner = |(i, v): (usize, &ModelVertex)| {
+                        let (position, normal) = bent(v, &bones, paint.both_sides);
+                        let color = mesh.colors.get(first + i).copied().unwrap_or([255; 4]);
                         Corner {
                             clip: view_proj * position.extend(1.0),
                             uv: v.uv.into(),
                             light_uv: Vec2::new((normal.dot(towards) + 1.0) / 2.0, 0.0),
                             place: position,
                             normal,
+                            color: Vec4::from(color.map(f32::from)) / 255.0,
                         }
                     };
-                    vertices[first..end].iter().map(corner).collect()
+                    let vertices = vertices[first..end].iter().enumerate();
+                    vertices.map(corner).collect()
                 }
             };
             for tri in indices.as_chunks::<3>().0 {

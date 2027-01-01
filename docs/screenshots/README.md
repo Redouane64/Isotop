@@ -86,6 +86,10 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](moving-models.png)
 
+**`model-looks.png`**: a terminal with the colors of its points instead of a picture, a screen that glows where its picture says so, and a cloth whose back shows.
+
+![](model-looks.png)
+
 **`view-script.png`**: a view script of the test level shows the speed of the player at the lower left.
 
 ![](view-script.png)
@@ -343,6 +347,10 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 **`menu.png`**: buttons and a text field. The text field has the focus, and its caret follows the direction of the text.
 
 ![](menu.png)
+
+**`wall-camera.png`**: what a player sees who controls the camera on the wall of `test-level`, a script of that project.
+
+![](wall-camera.png)
 
 **`shape-edges.png`**: a corner of the engine's map `room`. Where the walls meet the ceiling, no pixel shows what is behind the map.
 

@@ -329,6 +329,8 @@ struct ShownFile {
     shown: Arc<PropLook>,
     /// For each of `PropLook::versions`, at the origin. Nothing without a model.
     draws: Vec<Vec<Draw<'static>>>,
+    /// The average color of the points of what `ShownProps::paint` returns.
+    color: [f32; 4],
     /// For each of `PropLook::bodies` and of its `acts`, where it is at
     /// `ShownProps::time`, once someone has seen that.
     posed: Vec<Vec<OnceCell<Posed>>>,
@@ -435,6 +437,7 @@ impl ShownProps {
             refused: 0,
             bytes,
             draws: Vec::new(),
+            color: [1.0; 4],
             posed: Vec::new(),
             vertices: Vec::new(),
         });
@@ -492,6 +495,8 @@ impl ShownProps {
             // Together, because versions share textures.
             destroy_draws(renderer, &file.draws.concat());
             file.draws = draws;
+            let first = new.versions.first().and_then(|v| new.meshes(v).first());
+            file.color = first.map_or([1.0; 4], average_color);
             let acts = new.bodies.first().map_or(0, |body| body.acts.len());
             file.posed = new.bodies.iter().map(|_| unknown(acts)).collect();
             file.vertices = new.versions.iter().map(|_| unknown(acts)).collect();
@@ -629,13 +634,26 @@ impl ShownProps {
     /// does not show.
     pub fn paint(&self, model: usize) -> Option<Material> {
         let shown = self.places.get(model)?;
-        Some(
-            self.files[shown.place.file]
-                .draws
-                .first()?
-                .first()?
-                .material,
-        )
+        let file = &self.files[shown.place.file];
+        let mut material = file.draws.first()?.first()?.material;
+        // What shows it has no colors of points.
+        if let Material::Model { color, .. } = &mut material {
+            *color = std::array::from_fn(|i| color[i] * file.color[i]);
+        }
+        Some(material)
+    }
+}
+
+/// Of its points. White if they have none.
+fn average_color(mesh: &Mesh) -> [f32; 4] {
+    let count = mesh.colors.len().max(1) as f32;
+    let share = |i: usize| -> f32 {
+        let all = mesh.colors.iter().map(|color| f32::from(color[i]));
+        all.sum::<f32>() / 255.0 / count
+    };
+    match mesh.colors[..] {
+        [] => [1.0; 4],
+        _ => [0, 1, 2, 3].map(share),
     }
 }
 
@@ -674,4 +692,20 @@ fn bounds(place: Mat4, [min, max]: [Vec3; 2]) -> (Vec3, Vec3) {
     let sides = [place.x_axis, place.y_axis, place.z_axis].map(|side| side.truncate().abs());
     let half = sides[0] * half.x + sides[1] * half.y + sides[2] * half.z;
     (middle - half, middle + half)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use assets::Asset;
+
+    #[test]
+    fn pieces_have_the_average_color_of_their_model() {
+        let mut mesh = Model::placeholder().meshes.remove(0);
+        assert_eq!(average_color(&mesh), [1.0; 4]);
+        mesh.colors = vec![[255, 0, 51, 255], [255, 255, 51, 255]];
+        let [red, green, blue, alpha] = average_color(&mesh);
+        assert_eq!([red, green, alpha], [1.0, 0.5, 1.0]);
+        assert!((blue - 0.2).abs() < 1e-6);
+    }
 }

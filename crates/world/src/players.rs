@@ -44,6 +44,9 @@ pub struct Player {
     /// Logic put them where they are now. The program that runs the world then takes over
     /// their `state` and `yaw`, before it adds the `push`.
     pub was_put: bool,
+    /// Logic turned their look. The program then takes over their `yaw` and
+    /// [`pitch`](Self::pitch).
+    pub was_turned: bool,
 }
 
 /// Where [`World::put_player`] puts someone.
@@ -77,6 +80,7 @@ impl Player {
             actions: Actions::default(),
             push: Vec3::ZERO,
             was_put: false,
+            was_turned: false,
         }
     }
 }
@@ -123,7 +127,13 @@ impl World {
         let Some(player) = self.players.iter_mut().find(|player| player.id == id) else {
             return false;
         };
-        let turn = yaw.map_or(0.0, |yaw| yaw % TAU - player.yaw);
+        // While they see from elsewhere, that view stays, and their own look turns.
+        let control = self.controls.get_mut(&id);
+        let before = control.and_then(|control| control.before.as_mut());
+        let sees_elsewhere = before.is_some();
+        let look = before.map_or(&mut player.yaw, |[yaw, _]| yaw);
+        let turn = yaw.map_or(0.0, |yaw| yaw % TAU - *look);
+        *look += turn;
         let turned = Quat::from_rotation_z(turn);
         let share = if keeps_speed { 1.0 } else { 0.0 };
         player.state = PlayerState {
@@ -133,9 +143,10 @@ impl World {
             ..PlayerState::at(feet)
         };
         player.push = turned * player.push * share;
-        player.direction = turned * player.direction;
-        player.wish = turned * player.wish;
-        player.yaw += turn;
+        if !sees_elsewhere {
+            player.direction = turned * player.direction;
+            player.wish = turned * player.wish;
+        }
         player.was_put = true;
         if let Some(ridden) = &self.ridden {
             ridden.borrow_mut().remove(&id);

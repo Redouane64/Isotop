@@ -164,7 +164,9 @@ pub struct Material {
     pub alpha_cutoff: Option<f32>,
     #[serde(default)]
     pub emissive_factor: [f32; 3],
-    pub emissive_texture: Option<IgnoredAny>,
+    pub emissive_texture: Option<TextureInfo>,
+    #[serde(default)]
+    pub double_sided: bool,
     #[serde(default)]
     pub extensions: MaterialExtensions,
 }
@@ -267,6 +269,15 @@ impl TextureInfo {
         place
             .and_then(|place| place.tex_coord)
             .unwrap_or(self.tex_coord)
+    }
+
+    /// Whether both pictures are read at the same place at every point.
+    pub fn is_where(&self, other: &Self) -> bool {
+        let place = |info: &Self| {
+            let place = info.extensions.place.as_ref();
+            place.map_or(([0.0; 2], 0.0, ones()), |p| (p.offset, p.rotation, p.scale))
+        };
+        self.set() == other.set() && place(self) == place(other)
     }
 }
 
@@ -380,6 +391,12 @@ pub struct Vectors<'a> {
     all: Option<Elements<'a>>,
     /// Which points, in order, and what they have instead.
     some: Option<(Elements<'a>, Elements<'a>)>,
+}
+
+/// The colors of points, in proportion to light.
+pub struct PointColors<'a> {
+    numbers: Vectors<'a>,
+    has_alpha: bool,
 }
 
 impl<'a> File<'a> {
@@ -532,6 +549,24 @@ impl<'a> File<'a> {
             count: accessor.count as usize,
             all: all.transpose()?,
             some: some.transpose()?,
+        })
+    }
+
+    /// Those of the points of a part, with or without an alpha.
+    pub fn colors(&self, index: usize) -> Result<PointColors<'a>, Mistake> {
+        let accessor = get(&self.document.accessors, index, "an accessor")?;
+        let is_share = match accessor.component_type {
+            U8 | U16 => accessor.normalized,
+            component => component == F32,
+        };
+        if !is_share {
+            return Err("has colors of a type that is not allowed there".into());
+        }
+        let has_alpha = accessor.shape == "VEC4";
+        let shape = if has_alpha { "VEC4" } else { "VEC3" };
+        Ok(PointColors {
+            numbers: self.vectors(index, shape)?,
+            has_alpha,
         })
     }
 
@@ -721,6 +756,22 @@ impl Vectors<'_> {
         }
         let all = self.all.as_ref().map(|all| all.floats(point));
         Ok(all.transpose()?.unwrap_or([0.0; N]))
+    }
+}
+
+impl PointColors<'_> {
+    pub fn at(&self, point: usize) -> Result<[f32; 4], Mistake> {
+        let color = match self.has_alpha {
+            true => self.numbers.at(point)?,
+            false => {
+                let [r, g, b] = self.numbers.at(point)?;
+                [r, g, b, 1.0]
+            }
+        };
+        match color.iter().all(|n| n.is_finite()) {
+            true => Ok(color),
+            false => Err("has a color that is not a number".into()),
+        }
     }
 }
 

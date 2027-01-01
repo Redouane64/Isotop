@@ -99,7 +99,7 @@ How light depends on what the model is for. Name its type in the project's `isot
       triangles: 261856
     ...
 
-- **Triangles:** points are left out, first where that changes the shape, the light, the texture, the bending and the shape keys least. Those that stay keep their place, their weights and their place on the texture exactly. The edges of materials and of the texture stay together. If too many triangles are left before a tenth of the size of the model would be lost, the command refuses.
+- **Triangles:** points are left out, first where that changes the shape, the light, the texture, the colors of points, the bending and the shape keys least. Those that stay keep their place, their color, their weights and their place on the texture exactly. The edges of materials and of the texture stay together. If too many triangles are left before a tenth of the size of the model would be lost, the command refuses.
 - **Textures:** halved until they fit.
 - **Bones, shape keys and animations:** kept. A model with too many bones is refused, because removing some could break its animations. A cloth that lies flat keeps points where it folds later.
 - **Within the limits:** no file is written, because the model can be used as it is.
@@ -114,7 +114,7 @@ Where a model is small in the picture, a player can't see all its triangles. So 
 - **Whether it looks the same** is checked with small pictures from six sides, and in the middle of up to three animations. On a screen with 1080 rows, its outline may seem to move by about one pixel. A version that fails is left out, and the one before is used instead.
 - **When one is drawn:** where the longest side of the model is so short in the picture that the outline moves by at most one pixel, and never above a quarter or a tenth of the height. What counts is the distance to the nearest point of the box that the model stays in. So a picture with more pixels, or with a narrower field of view, shows more detail.
 - **No flickering:** each place in the map remembers its version. It becomes lighter only 15% below the limit, and whole again at the limit itself.
-- **Kept:** the textures, the skeleton, the weights and the shape keys, so every animation plays as before. Models with fewer than 64 triangles have no lighter versions.
+- **Kept:** the textures and the glow, the colors of points, both sides, the skeleton, the weights and the shape keys, so every animation plays as before. Models with fewer than 64 triangles have no lighter versions.
 
 To make a version yourself, put it beside the model. Each name is enough alone, and replaces one version:
 
@@ -177,7 +177,9 @@ A lamp can blink, a sign can fade and glass can appear: animate the material in 
 - **The animation** has the name of the action, and repeats and has events as its action says. A driver works during every animation. If the file has no action at all, a driver that uses `frame` makes an animation with the name of the material, over the frames of the scene.
 - **Several actions** for one material: put the others on tracks of the Nonlinear Animation editor (Push Down). An action that nothing uses comes along only if it is clear which material it belongs to.
 - **While nothing plays,** a material looks as it does when you save the file.
-- **Glow** shows where there is no light, but lights up nothing around it. 1 is as bright as a screen can show, and more than 100 counts as 100. A glow with a picture is left out.
+- **Glow** shows where there is no light, but lights up nothing around it. 1 is as bright as a screen can show, and more than 100 counts as 100.
+- **Glow from a picture**, such as for a screen or the windows of a house: connect an Image Texture to **Emission Color**, and set **Emission Strength** above 0, where it starts. What is black in the picture does not glow. The strength can be animated, but not come from a picture. The engine reads this picture where it reads that of the color, so both need the same UV map and the same Mapping. Otherwise, the glow is left out.
+- **Colors of points** need no picture at all, which suits models with few triangles. Paint them in the mode **Vertex Paint**, add a **Color Attribute** node to the material, and connect its Color to **Base Color**, and its Alpha to **Alpha** if parts should be see-through. To multiply them with a picture or another color, put a **Mix Color** node in between, with the blend mode **Multiply** and the Factor 1. Colors that no material uses are left out, because Blender does not show them either.
 - A material whose alpha changes is blended.
 
 An action belongs to one thing before Blender 4.4, so a door and its lamp need one each there. Both [play at once](maps.md#models) in a map.
@@ -346,6 +348,20 @@ Edit `examples/test-level/models/player.blend` in Blender. Move the `foot_contro
 
     blender --background --python-exit-code 1 --python examples/test-level/models/player.py
 
+## Both sides of thin parts
+
+A leaf, a cloth or a sheet of paper can be a single layer of triangles. It shows from both sides, and each side has the light that falls on it. In Blender, that needs nothing. Turn on **Backface Culling** in the settings of the material to show only the front.
+
+Drawing backs takes time, and Blender asks for them in nearly every material. So the import leaves them out where nobody can see them:
+
+- **Closed parts**, such as a box, have their backs inside. All materials and objects of a model count together, so a bottle with a label in another material is closed too. Points have to be at exactly the same place. A part with a hole anywhere shows its backs.
+- **Triangles that have others for their back**, such as a poster with another picture behind it, would flicker.
+- **See-through parts that are closed**, such as a bottle of glass, show only their outside.
+
+Parts that are cut out show their backs even if they are closed, because one looks in through the holes. Something closed whose faces point inwards by mistake shows from outside, as in Blender. Shadows in maps are the same from both sides.
+
+[Performance](performance.md#why-it-counts-instructions) says what backs cost.
+
 ## What is read
 
 | In the file | In the engine |
@@ -353,10 +369,12 @@ Edit `examples/test-level/models/player.blend` in Blender. Move the `foot_contro
 | Objects, one inside the other | One model, with every object at its place |
 | Triangles, also in strips and fans | Separate triangles |
 | Normals | Smooth or flat shading. Without them, every triangle is flat. |
-| Base color and its picture, or the diffuse ones of older files (`KHR_materials_pbrSpecularGlossiness`) | The texture of the material. Only this picture, PNG or JPEG, is read. The metal parts of such older files look dark. |
+| Base color and its picture, or the diffuse ones of older files (`KHR_materials_pbrSpecularGlossiness`) | The texture of the material, from PNG or JPEG. The metal parts of such older files look dark. |
 | Where the material moves, turns or scales this picture, such as with a Mapping node in Blender | The same, unless it changes during an animation. The picture always repeats beyond its edges. |
 | Glass (`KHR_materials_transmission`, and the color of `KHR_materials_volume`) | See-through, unless the material has a picture of how much light goes through. Dark glass lets less through. |
-| Emissive factor, and its strength (`KHR_materials_emissive_strength`) | The glow of the material, unless it also has a picture for it |
+| Colors of points (`COLOR_0`) | Multiplied with the texture, as [colors of points](#colors-and-glow) |
+| Emissive factor, its picture, and its strength (`KHR_materials_emissive_strength`) | The [glow](#colors-and-glow) of the material. Left out if the file reads its picture at another place than that of the color. |
+| `doubleSided` | [Both sides](#both-sides-of-thin-parts), where people could see them |
 | Skeleton | Bones with their names, parents and resting places |
 | Weights | The four bones that each point follows most, with weights that make up a whole |
 | Shape keys (morph targets) | How far each moves the points and their normals, its name, and how much of it shows at rest |
@@ -366,9 +384,9 @@ Edit `examples/test-level/models/player.blend` in Blender. Move the `foot_contro
 | Alpha mode, and where something is cut out | None, cut out or blended, as in [materials](materials.md) |
 | Objects that the file hides (`KHR_node_visibility`) | Left out, with all inside, also if an animation would show them |
 | Name of a material | Kept. What is not a letter, digit, `-` or `_` becomes `_`: `Metal.001` is `Metal_001`. |
-| Cameras, lights, vertex colors, other pictures and settings of materials | Ignored |
+| Cameras, lights, further colors of points, other pictures and settings of materials | Ignored |
 
-Only the front of a triangle is drawn, whatever the file says. If something looks open, turn its faces around in Blender, or give it a second side.
+If something looks open, its file doesn't ask for both sides. Turn its faces around in Blender, or turn off Backface Culling.
 
 ## What is refused
 

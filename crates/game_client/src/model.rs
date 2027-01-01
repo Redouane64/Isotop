@@ -127,16 +127,22 @@ pub(crate) fn mesh_draws<'a>(
         let vertices = vertices(mesh, &mesh.shaped(&shapes));
         let mesh_id = renderer.create_model_mesh(&ModelMeshData {
             vertices: &vertices,
+            colors: &mesh.colors,
             indices: mesh.triangles.as_flattened(),
         })?;
-        let texture = textures.get(mesh.texture as usize);
+        let texture = |index: u32| {
+            let texture = textures.get(index as usize).copied();
+            texture.ok_or(RenderError::InvalidData("a mesh without its texture"))
+        };
         let (color, glow) = display(mesh.shown_look(&looks));
         Ok(Draw {
             mesh: mesh_id,
             material: Material::Model {
-                albedo: *texture.ok_or(RenderError::InvalidData("a mesh without its texture"))?,
+                albedo: texture(mesh.texture)?,
                 color,
                 glow,
+                glow_map: mesh.glow_texture.map(texture).transpose()?,
+                both_sides: mesh.both_sides,
                 transparency: transparency(mesh.transparency),
                 light,
             },

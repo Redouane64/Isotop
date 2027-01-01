@@ -4,6 +4,7 @@
 use glam::{Mat3, Mat4, Vec3};
 
 use crate::rest::Rest;
+use crate::skeleton::flag;
 use crate::{Asset, Look, Material, Mistake, Offset, Skeleton, Skin, Texture, Transparency};
 
 /// Something with a shape, such as a chair. In metres, with +Z up.
@@ -26,10 +27,20 @@ pub struct Mesh {
     pub transparency: Transparency,
     /// What its material does to the texture.
     pub look: Look,
+    /// Which of `Model::textures` the glow of its look is multiplied with, such as for the
+    /// windows of a house. Read at the same place as `texture`. None glows evenly.
+    pub glow_texture: Option<u32>,
+    /// Whether the backs of its triangles show too, lit as what they face. Importers leave it
+    /// out where nobody could see them, because it can take twice as long to draw.
+    pub both_sides: bool,
     /// Which of `Skeleton::looks` it shows instead of `look`.
     pub moving_look: Option<u8>,
     /// Where they are while no bone or shape moves them.
     pub points: Vec<Point>,
+    /// One for each of `points` if they have colors, or else empty. Red, green, blue and
+    /// alpha, which the texture is multiplied with. As pictures have them, and not in
+    /// proportion to light.
+    pub colors: Vec<[u8; 4]>,
     /// One for each of `points` if the model has a skeleton, or else empty.
     pub skins: Vec<Skin>,
     /// For each of `Skeleton::shapes`, the points that it moves, in order.
@@ -52,6 +63,7 @@ const POINT_BYTES: usize = 32;
 const SKIN_BYTES: usize = 12;
 /// In an engine file. There are never so many looks.
 const NO_LOOK: u8 = u8::MAX;
+const NO_TEXTURE: u32 = u32::MAX;
 
 impl Model {
     /// Hard limits, which no setting can raise.
@@ -59,6 +71,8 @@ impl Model {
     /// Importers can read a more detailed one, but only to reduce it.
     pub const MAX_SOURCE_TRIANGLES: usize = 1_000_000;
     pub const MAX_MATERIALS: usize = 64;
+    /// One picture for the color of each material, and one for its glow.
+    pub const MAX_TEXTURES: usize = 2 * Self::MAX_MATERIALS;
     /// Of all textures together, as many as two of the largest have.
     pub const MAX_PIXELS: u64 = 2 * (Texture::MAX_SIZE as u64).pow(2);
     /// Of all shapes together. A cloth of 3,000 points, recorded for 10 seconds with
@@ -88,7 +102,7 @@ impl Model {
     ) -> Result<Self, Mistake> {
         let triangles = meshes.iter().map(|mesh| mesh.triangles.len()).sum();
         Self::check_source_triangles(triangles)?;
-        if meshes.len() > Self::MAX_MATERIALS || textures.len() > Self::MAX_MATERIALS {
+        if meshes.len() > Self::MAX_MATERIALS || textures.len() > Self::MAX_TEXTURES {
             return Err(Mistake::with_fix(
                 format!("has more than {} materials", Self::MAX_MATERIALS),
                 "use the same material for more of its parts",
@@ -283,8 +297,9 @@ impl Mesh {
         }
     }
 
-    /// How many there are, and then each after its name, its transparency, its look, its
-    /// texture and how much of it there is, and with what each shape moves.
+    /// How many there are, and then each after its name, its transparency, its look, whether
+    /// both sides show, whether it has colors, its textures and how much of it there is, and
+    /// with what each shape moves.
     pub(crate) fn encode_all(meshes: &[Self], bytes: &mut Vec<u8>) {
         let number = |bytes: &mut Vec<u8>, n: usize| bytes.extend((n as u32).to_le_bytes());
         number(bytes, meshes.len());
@@ -294,11 +309,14 @@ impl Mesh {
             bytes.push(mesh.transparency as u8);
             mesh.look.encode(bytes);
             bytes.push(mesh.moving_look.unwrap_or(NO_LOOK));
+            bytes.extend([mesh.both_sides, !mesh.colors.is_empty()].map(u8::from));
             number(bytes, mesh.texture as usize);
+            number(bytes, mesh.glow_texture.unwrap_or(NO_TEXTURE) as usize);
             number(bytes, mesh.points.len());
             number(bytes, mesh.triangles.len());
             let points = mesh.points.iter().flat_map(Point::numbers);
             bytes.extend(points.flat_map(f32::to_le_bytes));
+            bytes.extend(mesh.colors.as_flattened());
             for skin in &mesh.skins {
                 bytes.extend(skin.bones);
                 bytes.extend(skin.weights.iter().flat_map(|w| w.to_le_bytes()));
@@ -316,12 +334,14 @@ impl Mesh {
     /// there is one.
     pub(crate) fn decode_all(shapes: Option<usize>, rest: &mut Rest) -> Result<Vec<Self>, String> {
         let mut meshes = Vec::new();
-        for _ in 0..few(rest)? {
+        for _ in 0..few(rest, Model::MAX_MATERIALS)? {
             let material = rest.name()?;
             let transparency = rest.take(1, 1)?[0];
             let look = Look::decode(rest)?;
             let moving_look = Some(rest.take(1, 1)?[0]).filter(|&look| look != NO_LOOK);
+            let (both_sides, has_colors) = (flag(rest)?, flag(rest)?);
             let texture = rest.number()? as u32;
+            let glow_texture = Some(rest.number()? as u32).filter(|&index| index != NO_TEXTURE);
             let (points, triangles) = (rest.number()?, rest.number()?);
             let skins = shapes.map_or(0, |_| points);
             let points = rest.floats::<{ POINT_BYTES / 4 }>(points)?.into_iter();
@@ -330,6 +350,7 @@ impl Mesh {
                 normal: [nx, ny, nz],
                 uv: [u, v],
             });
+            let colors = rest.take(if has_colors { points.len() } else { 0 }, 4)?;
             let skins = rest.take(skins, SKIN_BYTES)?.as_chunks::<SKIN_BYTES>().0;
             let skins = skins.iter().map(|&[a, b, c, d, ref weights @ ..]| Skin {
                 bones: [a, b, c, d],
@@ -349,7 +370,10 @@ impl Mesh {
                 look,
                 moving_look,
                 texture,
+                glow_texture,
+                both_sides,
                 points: points.collect(),
+                colors: colors.as_chunks().0.to_vec(),
                 skins: skins.collect(),
                 shapes: shapes.collect::<Result<_, String>>()?,
                 triangles: triangles.map(|t| t.map(u32::from_le_bytes)).collect(),
@@ -366,7 +390,10 @@ impl Mesh {
         if !Material::is_name(&self.material) {
             return Err("has a material with a name that is not allowed".into());
         }
-        if self.texture as usize >= textures {
+        let mut shown = [Some(self.texture), self.glow_texture]
+            .into_iter()
+            .flatten();
+        if shown.any(|texture| texture as usize >= textures) {
             return Err("has a material without its texture".into());
         }
         self.look.check()?;
@@ -383,6 +410,9 @@ impl Mesh {
         }
         if self.points.len() > corners.len() {
             return Err("has points that no triangle uses".into());
+        }
+        if !self.colors.is_empty() && self.colors.len() != self.points.len() {
+            return Err("has colors that do not fit its points".into());
         }
         if self.skins.len() != skeleton.map_or(0, |_| self.points.len()) {
             return Err("has a skeleton that does not fit its points".into());
@@ -464,7 +494,7 @@ pub(crate) fn within(numbers: &[f32], max: f32) -> bool {
 
 impl Asset for Model {
     const KIND: &'static str = "model";
-    const FORMAT: u32 = 5;
+    const FORMAT: u32 = 6;
     /// Enough for the largest one with its textures and animations.
     const MAX_FILE_BYTES: usize = 96 * 1024 * 1024;
 
@@ -491,7 +521,7 @@ impl Asset for Model {
     fn decode(bytes: &[u8]) -> Result<Self, String> {
         let mut rest = Rest(bytes);
         let mut textures = Vec::new();
-        for _ in 0..few(&mut rest)? {
+        for _ in 0..few(&mut rest, Self::MAX_TEXTURES)? {
             let length = rest.number()?;
             textures.push(Texture::decode(rest.take(length, 1)?)?);
         }
@@ -539,8 +569,11 @@ impl Asset for Model {
             texture: 0,
             transparency: Transparency::None,
             look: Look::PLAIN,
+            glow_texture: None,
+            both_sides: false,
             moving_look: None,
             points,
+            colors: Vec::new(),
             skins: Vec::new(),
             shapes: Vec::new(),
             triangles,
@@ -564,9 +597,9 @@ impl Asset for Model {
 
 /// How many textures or meshes follow. Checked before they are read, because
 /// millions of empty ones take far more memory than the file.
-fn few(rest: &mut Rest) -> Result<usize, String> {
+fn few(rest: &mut Rest, max: usize) -> Result<usize, String> {
     match rest.number()? {
-        count if count > Model::MAX_MATERIALS => Err("has too many materials".into()),
+        count if count > max => Err("has too many materials".into()),
         count => Ok(count),
     }
 }
@@ -722,7 +755,7 @@ mod tests {
     #[test]
     fn too_many_parts_are_refused_before_they_are_read() {
         let mut bytes = Model::placeholder().encode();
-        bytes[0] = 65;
+        bytes[0] = Model::MAX_TEXTURES as u8 + 1;
         assert!(Model::decode(&bytes).unwrap_err().contains("too many"));
         for start in [&[][..], &[0; 4], &[0; 8]] {
             let bytes = [start, &[129, 0, 0, 0]].concat();

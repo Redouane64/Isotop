@@ -12,6 +12,7 @@ pub mod carried_lights;
 mod changing_light;
 mod choices;
 mod console;
+mod control;
 pub mod effects;
 pub mod flights;
 mod glide;
@@ -798,7 +799,10 @@ impl Client {
             yaw: self.yaw,
             pitch: self.pitch,
         };
-        let placement = self.camera.place(&player, session.physics()?, now);
+        let placement = match session.controlled_camera(now) {
+            Some(position) => self.camera.stand_at(position, [self.yaw, self.pitch], now),
+            None => self.camera.place(&player, session.physics()?, now),
+        };
         Some((player.eye, placement, figure))
     }
 
@@ -807,6 +811,16 @@ impl Client {
         // Wrapping keeps the angle precise after many turns.
         self.yaw = (self.yaw - right).rem_euclid(TAU);
         self.pitch = (self.pitch - down).clamp(-MAX_PITCH, MAX_PITCH);
+    }
+
+    /// Keeps the look of someone who controls something within its limits.
+    fn limit_look(&mut self) {
+        if let Some(game) = &self.game
+            && game.session.is_controlling()
+        {
+            let (yaw, pitch) = game.session.limit_look(self.yaw, self.pitch);
+            (self.yaw, self.pitch) = (yaw.rem_euclid(TAU), pitch);
+        }
     }
 
     /// Looks in this direction, in radians as in maps. Without one of the two, that stays.
@@ -841,8 +855,15 @@ impl Client {
             duck: on(Does::Duck),
             use_key: on(Does::Use),
         };
+        let controls = self.session().is_some_and(Session::is_controlling);
         let aims = command.use_key || self.session().is_some_and(Session::uses_item);
-        match self.aim().filter(|_| aims) {
+        match self.aim().filter(|_| controls || aims) {
+            // They don't walk, and scripts get the keys as they are.
+            Some(aim) if controls => Command {
+                yaw: aim.yaw,
+                pitch: aim.pitch,
+                ..command
+            },
             Some(aim) => looking(command, aim.yaw, aim.pitch),
             None => command,
         }
@@ -850,7 +871,8 @@ impl Client {
 
     /// What is under the crosshair, for a camera that is not at the eyes.
     fn aim(&self) -> Option<Aim> {
-        let session = self.session()?;
+        // From elsewhere, the player looks where the view does.
+        let session = self.session().filter(|session| !session.sees_elsewhere())?;
         let eye = session.player()?.eye();
         self.camera.aim(eye, session.physics()?)
     }
@@ -1073,6 +1095,7 @@ impl Client {
             };
             game.session.hold(&held);
         }
+        self.limit_look();
         let command = self.command();
         if let Some(game) = &mut self.game
             && !is_paused
@@ -1081,14 +1104,19 @@ impl Client {
                 companion(now);
             }
             let last = game.session.last_command();
+            let beside = vec2(self.yaw - command.yaw, self.pitch - command.pitch);
+            game.session.look_beside(beside);
             game.session.update(now, command)?;
             self.yaw = (self.yaw + game.session.take_turn(now)).rem_euclid(TAU);
+            let pitch = game.session.take_pitch(self.pitch);
+            self.pitch = pitch.clamp(-MAX_PITCH, MAX_PITCH);
             if game.session.last_command() != last || game.session.is_waiting(now) {
                 self.keys.end_taps();
             }
             self.load(window)?;
             self.take_changed_scripts();
         }
+        self.limit_look();
         let is_alone = self.is_alone();
         let seen = self.see(now);
         let (Some(renderer), Some(game)) = (&mut self.renderer, &mut self.game) else {

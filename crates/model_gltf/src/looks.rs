@@ -99,6 +99,15 @@ impl Looks {
         Ok(new)
     }
 
+    /// Whether an animation ever lets this one glow.
+    pub fn glows(&self, look: u8) -> bool {
+        let mut tracks = self.tracks.iter().flatten().filter(|t| t.look == look);
+        tracks.any(|track| match &track.values {
+            LookValues::Glow(values) => values.as_flattened().iter().any(|n| *n != 0.0),
+            LookValues::Color(_) => false,
+        })
+    }
+
     fn values(
         &mut self,
         file: &File,
@@ -168,7 +177,7 @@ fn changes<'a>(
             let material = get(&document.materials, number, "a material")?;
             let is_left_out = match path {
                 COLOR_PATH => material.extensions.older.is_some(),
-                _ => material.emissive_texture.is_some(),
+                _ => !material.can_glow(),
             };
             if !shown.contains(&number) || is_left_out {
                 continue;
@@ -269,12 +278,26 @@ pub fn color(material: &Material) -> [f32; 4] {
     shown(material, material.base().0.unwrap_or([1.0; 4]))
 }
 
-/// None with a picture of it, because the engine has no place for that.
+/// Before any picture of it. None if the engine has no place for that picture.
 pub fn glow(material: &Material) -> [f32; 3] {
-    match material.emissive_texture {
-        Some(_) => [0.0; 3],
-        None => shining(material.emissive_factor, material.strength()),
+    match material.can_glow() {
+        true => shining(material.emissive_factor, material.strength()),
+        false => [0.0; 3],
     }
+}
+
+/// A color in proportion to light as pictures have it.
+pub fn curved([r, g, b, a]: [f32; 4]) -> [u8; 4] {
+    let byte = |n: f32| (n.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let curve = |n: f32| byte(libm::powf(n.clamp(0.0, 1.0), 1.0 / 2.2));
+    [curve(r), curve(g), curve(b), byte(a)]
+}
+
+/// What `curved` makes this color of.
+pub fn linear(color: [u8; 4]) -> [f32; 4] {
+    let [r, g, b, a] = color.map(|n| f32::from(n) / 255.0);
+    let line = |n: f32| libm::powf(n, 2.2);
+    [line(r), line(g), line(b), a]
 }
 
 /// A color that an animation changes. The engine cuts out what has an alpha below a
@@ -329,6 +352,20 @@ impl Material {
                 let colors = &self.pbr_metallic_roughness;
                 (colors.base_color_factor, colors.base_color_texture.as_ref())
             }
+        }
+    }
+
+    /// The picture that says where the others are at each point.
+    pub fn placed(&self) -> Option<&TextureInfo> {
+        self.base().1.or(self.emissive_texture.as_ref())
+    }
+
+    /// Points have a single place on all pictures. So there is no glow if its picture is
+    /// elsewhere than that of the color.
+    fn can_glow(&self) -> bool {
+        match (self.base().1, &self.emissive_texture) {
+            (Some(base), Some(glow)) => glow.is_where(base),
+            _ => true,
         }
     }
 

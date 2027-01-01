@@ -887,8 +887,8 @@ fn damaged_bytes_change_nothing() {
 fn a_save_has_only_so_many_players() {
     let saved = new_world().save();
     let with_players = |count: u32| {
-        // None uses or holds anything or has a text.
-        let players = vec![0; count as usize * (2 + ScreenPlace::ALL.len())];
+        // None uses, holds or controls anything or has a text.
+        let players = vec![0; count as usize * (3 + ScreenPlace::ALL.len())];
         [&saved[..4], &count.to_le_bytes(), &players, &saved[8..]].concat()
     };
     new_world().restore(&with_players(256)).unwrap();

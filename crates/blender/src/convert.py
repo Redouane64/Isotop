@@ -44,6 +44,8 @@ PLACE = ("location", "rotation", "scale", "delta_", "constraints")
 MAX_KEYS = 512
 MAX_WARNINGS = 100
 
+# The name of the colors of points that `prepare_colors` makes.
+COLORS = "Isotope colors"
 OR_PACK = "or pack it into the Blender file (File > External Data > Pack Resources)"
 
 warnings = []
@@ -708,20 +710,67 @@ def constant(socket, groups, read):
     return list(found.default_value)[:3] if found.type == "RGBA" else found.default_value
 
 
+def factors(socket, groups):
+    """The inputs whose values are multiplied with each other, or only this one."""
+    found, left = [], [(socket, groups)]
+    for _ in range(1000):  # Links can go in a circle.
+        if not left:
+            break
+        place = left.pop(0)
+        output, inner = source(*place)
+        node = output.node
+        inputs = []
+        if output.type != place[0].type:
+            pass  # A number in place of a color, or the other way round.
+        elif output.is_output and node.type == "MIX" and node.data_type == "RGBA" and node.blend_type == "MULTIPLY":
+            if constant(node.inputs[0], inner, []) == 1:
+                inputs = node.inputs[6:8]
+        elif output.is_output and node.type == "MATH" and node.operation == "MULTIPLY":
+            inputs = node.inputs[:2]
+        if inputs:
+            left += [(i, inner) for i in inputs]
+        else:
+            found.append(place)
+    return found
+
+
 def factor(socket, groups, read):
-    """The same, or what a picture is multiplied with."""
-    value = constant(socket, groups, read)
-    found, groups = source(socket, groups)
-    if value is not None or not found.is_output:
-        return value
-    node = found.node
-    inputs = []
-    if node.type == "MIX" and node.data_type == "RGBA" and node.blend_type == "MULTIPLY":
-        inputs = node.inputs[6:8]
-    elif node.type == "MATH" and node.operation == "MULTIPLY":
-        inputs = node.inputs[:2]
-    values = [value for value in (constant(i, groups, read) for i in inputs) if value is not None]
-    return values[0] if len(values) == 1 else None
+    """The same, or what a picture or the colors of points are multiplied with."""
+    values = [constant(*place, read) for place in factors(socket, groups)]
+    values = [value for value in values if value is not None]
+    return np.prod(values, axis=0).tolist() if values else None
+
+
+def reads_points(node):
+    return node.type == "VERTEX_COLOR" or node.type == "ATTRIBUTE" and node.attribute_type == "GEOMETRY"
+
+
+def point_colors(place, output="Color"):
+    """The name of the Color Attribute that an input shows, or None. An empty one is the active one."""
+    found, _ = source(*place)
+    if not found.is_output or not reads_points(found.node) or found.name != output:
+        return None
+    return found.node.layer_name if found.node.type == "VERTEX_COLOR" else found.node.attribute_name or None
+
+
+def kinds_of(material, place):
+    """Where the `factors` of a color come from."""
+    # What places a picture, such as a UV map, is not a color.
+    pictures = [node for node in nodes_of(material.node_tree) if node.type == "TEX_IMAGE"]
+    kinds = []
+    for part in factors(*place):
+        behind = [node for node, _ in before([part], pictures) if isinstance(node, bpy.types.Node)]
+        if constant(*part, []) is not None:
+            kinds.append("number")
+        elif point_colors(part) is not None:
+            kinds.append("points")
+        elif any(reads_points(node) for node in behind):
+            kinds.append("mixed points")
+        elif any(node in pictures and node.image for node in behind):
+            kinds.append("picture")
+        else:
+            kinds.append("nodes")
+    return kinds
 
 
 def shaders_of(material):
@@ -750,12 +799,18 @@ def look_of(material, read):
     color, alpha, glow, strength = look_inputs(material)
     if color:
         color, alpha = factor(*color, read), factor(*alpha, read)
-        # Then it is a picture.
+        # Then it is a picture or the colors of points.
         color = [*([1.0] * 3 if color is None else color), 1.0 if alpha is None else alpha]
         color = [min(max(n, 0.0), 1.0) for n in color]
     if glow:
-        glow, strength = constant(*glow, read), constant(*strength, read)
-        glow = None if glow is None or strength is None else [max(n * strength, 0.0) for n in glow]
+        own = []
+        kinds = set(kinds_of(material, glow))
+        color_of_glow, strength = factor(*glow, own), factor(*strength, own)
+        if kinds <= {"number", "picture"} and strength is not None:
+            read += own
+            glow = [max(n * strength, 0.0) for n in color_of_glow or [1.0] * 3]
+        else:
+            glow = None
     return color, glow
 
 
@@ -896,6 +951,118 @@ def apply_modifiers(shown):
             modifier.show_viewport = True
 
 
+def prepare_colors(shown):
+    """Gives each mesh the colors of its points that its materials show, and no others. Returns these materials.
+    The engine multiplies with the colors of each point, but Blender shows only those that a material uses."""
+    colored = {}
+    for material in materials_of(shown):
+        color, alpha = look_inputs(material)[:2] if has_nodes(material) else (None, None)
+        if color:
+            names = [[point_colors(place, output) for place in factors(*start)]
+                     for start, output in ((color, "Color"), (alpha, "Alpha"))]
+            names = [[name for name in own if name is not None] for own in names]
+            if any(names):
+                colored[material] = names
+    groups = {}
+    for obj in shown:
+        if obj.type == "MESH":
+            # Objects can share a mesh, but not the materials.
+            uses = [colored.get(slot.material) for slot in obj.material_slots]
+            same = groups.setdefault(obj.data, [])
+            own = next((group for group in same if group[0] == uses), None)
+            if own is None:
+                same.append(own := (uses, []))
+            own[1].append(obj)
+    for mesh, same in groups.items():
+        for uses, objects in same:
+            new = mesh if uses is same[-1][0] else mesh.copy()
+            for obj in objects:
+                obj.data = new
+            join_colors(objects[0], uses)
+    looks = {material.name: look_of(material, [])[0] for material in colored}
+    # The exporter of Blender 4.1 goes by the name in the material.
+    for material in colored:
+        for node in nodes_of(material.node_tree):
+            if node.type == "VERTEX_COLOR":
+                node.layer_name = COLORS
+            # Others can say where a picture is, as a UV map.
+            elif reads_points(node) and any(node.outputs[name].is_linked for name in ("Color", "Alpha")):
+                node.attribute_name = COLORS
+        if not colored[material][0]:
+            show_colors(material)
+    return looks
+
+
+def show_colors(material):
+    """The exporter writes no colors of points for a material that only has their alpha."""
+    shader, _ = look_inputs(material)[0]
+    tree = shader.id_data
+    node = tree.nodes.new("ShaderNodeVertexColor")
+    node.name = node.layer_name = COLORS
+    output = node.outputs["Color"]
+    if shader.is_linked:
+        mix = tree.nodes.new("ShaderNodeMix")
+        mix.data_type, mix.blend_type = "RGBA", "MULTIPLY"
+        mix.inputs[0].default_value = 1
+        tree.links.new(shader.links[0].from_socket, mix.inputs[6])
+        tree.links.new(output, mix.inputs[7])
+        output = mix.outputs[2]
+    tree.links.new(output, shader)
+
+
+def put_colors_back(materials):
+    """Otherwise, nobody sees any longer that an action changes the color."""
+    # Materials can share a group of nodes.
+    for node in dict.fromkeys(n for m in materials for n in nodes_of(m.node_tree) if n.name == COLORS):
+        if node.outputs["Color"].links[0].to_node.type != "MIX":
+            node.id_data.nodes.remove(node)
+
+
+def join_colors(obj, uses):
+    """Materials of a mesh can show different colors, but the engine reads only one for each point."""
+    mesh = obj.data
+    colors = np.ones((len(mesh.loops), 4), np.float32)
+    faces = np.empty(len(mesh.polygons), np.int32)
+    mesh.polygons.foreach_get("material_index", faces)
+    sizes = np.empty(len(mesh.polygons), np.int32)
+    mesh.polygons.foreach_get("loop_total", sizes)
+    material_of = np.repeat(faces, sizes)
+    for index, names in enumerate(uses):
+        corners = material_of == index
+        for part, own in zip((slice(0, 3), slice(3, 4)), names or ()):
+            for name in own if corners.any() else ():
+                values = corner_colors(mesh, name, sizes)
+                if values is None:
+                    warn(f"The material “{obj.material_slots[index].material.name}” uses the Color Attribute "
+                         f"“{name}”, but “{obj.name}” has none with this name, so it is left out: add it in the "
+                         "properties of the mesh, or correct the name in the material")
+                else:
+                    colors[corners, part] *= np.clip(values[corners, part], 0, 1)
+    while len(mesh.color_attributes):
+        mesh.color_attributes.remove(mesh.color_attributes[0])
+    if any(uses):
+        mesh.color_attributes.new(COLORS, "FLOAT_COLOR", "CORNER").data.foreach_set("color", colors.ravel())
+        mesh.color_attributes.render_color_index = mesh.color_attributes.active_color_index = 0
+
+
+def corner_colors(mesh, name, sizes):
+    """The colors of a mesh for each corner of its faces, or None if it has none with this name."""
+    index = mesh.color_attributes.render_color_index
+    if not name and 0 <= index < len(mesh.color_attributes):
+        name = mesh.color_attributes[index].name
+    attribute = mesh.attributes.get(name)
+    if attribute is None or attribute.data_type not in ("FLOAT_COLOR", "BYTE_COLOR"):
+        return None
+    values = np.empty(len(attribute.data) * 4, np.float32)
+    attribute.data.foreach_get("color", values)
+    values = values.reshape(-1, 4)
+    if attribute.domain == "POINT":
+        points = np.empty(len(mesh.loops), np.int32)
+        mesh.loops.foreach_get("vertex_index", points)
+        return values[points]
+    return np.repeat(values, sizes, axis=0) if attribute.domain == "FACE" else values
+
+
 def prepare_pictures(shown, project):
     """Forgets what is not in the project, also for modifiers. Returns the materials that lost a picture."""
     names = materials_of(shown)
@@ -960,6 +1127,10 @@ def export(path, bones_move):
         export_try_sparse_sk=False,
         export_pointclouds=False,
         export_yup=True,
+        # Those of `prepare_colors`. Blender 4.0 always exports them.
+        export_vertex_color="ACTIVE",
+        export_all_vertex_colors=False,
+        export_active_vertex_color_when_no_material=False,
         # Bones without actions stay as the artist posed them.
         export_rest_position_armature=bones_move,
     )
@@ -1013,6 +1184,19 @@ class Glb:
             start = self.json["bufferViews"][accessor["bufferView"]].get("byteOffset", 0) + accessor.get("byteOffset", 0)
             self.binary[start:start + times.nbytes] = times.astype("<f4").tobytes()
             accessor["min"], accessor["max"] = [float(times.min())], [float(times.max())]
+
+    def keep_colors(self, colored):
+        """Takes the colors of points out of what shows none of them. `colored` has for each material that does
+        what its colors are multiplied with, which the exporter doesn't always find."""
+        known = self.json.get("materials", [])
+        for primitive in (p for mesh in self.json["meshes"] for p in mesh["primitives"]):
+            material = known[primitive["material"]] if "material" in primitive else {}
+            if material.get("name") not in colored:
+                for name in [n for n in primitive["attributes"] if n.startswith("COLOR_")]:
+                    del primitive["attributes"][name]
+        for material in known:
+            if material.get("name") in colored:
+                material.setdefault("pbrMetallicRoughness", {})["baseColorFactor"] = colored[material["name"]]
 
     def merge_animations(self):
         """An action that moves several objects is one animation."""
@@ -1164,19 +1348,36 @@ class Glb:
             animation["samplers"].append(sampler)
 
 
-def check_materials(glb, shown, lost):
-    """Only a color or a picture comes through."""
+def check_materials(glb, materials, lost):
+    """Only numbers, pictures and the colors of points come through."""
     written = {m.get("name"): m for m in glb.json.get("materials", [])}
-    for obj in shown:
-        for material in (slot.material for slot in obj.material_slots):
-            if material is None or material in lost or material.name not in written:
-                continue
-            colors = [node.inputs["Base Color"] for node in nodes_of(material.node_tree)
-                      if node.type == "BSDF_PRINCIPLED"]
-            texture = written[material.name].get("pbrMetallicRoughness", {}).get("baseColorTexture")
-            if texture is None and any(color.is_linked for color in colors):
-                warn(f"The color of the material “{material.name}” on “{obj.name}” is made by nodes that can't be "
-                     "converted: bake it into a picture")
+    for material, name in materials.items():
+        own = written.get(material.name)
+        if own is None or not has_nodes(material):
+            continue
+        color, _, glow, strength = look_inputs(material)
+        kinds = kinds_of(material, color) if color else []
+        texture = own.get("pbrMetallicRoughness", {}).get("baseColorTexture")
+        if material in lost:
+            pass
+        elif "mixed points" in kinds:
+            warn(f"The material “{material.name}” on “{name}” mixes the colors of points in a way that can't be "
+                 "converted: connect the Color Attribute to Base Color, alone or through a Mix Color node with Multiply "
+                 "and a Factor of 1, or bake the color into a picture")
+        elif "nodes" in kinds or "picture" in kinds and texture is None:
+            warn(f"The color of the material “{material.name}” on “{name}” is made by nodes that can't be "
+                 "converted: bake it into a picture")
+        # Otherwise, all of it would glow.
+        if glow and "emissiveFactor" in own:
+            kinds = set(kinds_of(material, glow))
+            if (not kinds <= {"number", "picture"} or "picture" in kinds and "emissiveTexture" not in own
+                    or factor(*strength, []) is None):
+                own.pop("emissiveFactor")
+                own.pop("emissiveTexture", None)
+                if material not in lost:
+                    warn(f"The glow of the material “{material.name}” on “{name}” is made by nodes that can't be "
+                         "converted, so it is left out: connect a picture or a color to Emission Color, and give "
+                         "Emission Strength a number")
 
 
 def nothing():
@@ -1211,20 +1412,23 @@ def convert(file, project, folder):
     for new, old, *_ in recorded:
         shown[shown.index(old)] = new
     apply_modifiers(shown)
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    rests = {material: look_of(material.evaluated_get(depsgraph), []) for material in moving}
+    colored = prepare_colors(shown)
     extras = {}
     for action in dict.fromkeys(a for own in actions.values() for a in own):
         extras[action.name] = action_extras(action, [o for o, own in actions.items() if action in own])
 
-    rate, factor = frame_rate(), bpy.context.scene.render.fps_base
+    rate, fps_base = frame_rate(), bpy.context.scene.render.fps_base
     path = os.path.join(folder, "model.glb")
-    depsgraph = bpy.context.evaluated_depsgraph_get()
-    rests = {material: look_of(material.evaluated_get(depsgraph), []) for material in moving}
     export(path, any(moves_bones(owner, action) for owner, own in actions.items() for action in own))
+    put_colors_back(materials_of(shown))
     glb = Glb(path)
     if not glb.json.get("meshes"):  # Modifiers can leave no points.
         raise nothing()
-    if factor != 1:
-        glb.correct_times(factor)
+    if fps_base != 1:
+        glb.correct_times(fps_base)
+    glb.keep_colors(colored)
     glb.merge_animations()
     glb.remove_needless_motion()
     for _, _, mesh, keys, animations in recorded:
@@ -1234,7 +1438,7 @@ def convert(file, project, folder):
     for animation in glb.json.get("animations", []):
         if animation["name"] in extras:
             animation.setdefault("extras", {})["isotope"] = extras[animation["name"]]
-    check_materials(glb, shown, lost)
+    check_materials(glb, materials_of(shown), lost)
     glb.write(path)
 
 
