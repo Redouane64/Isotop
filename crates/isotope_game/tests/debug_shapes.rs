@@ -161,5 +161,5 @@ fn shapes_of_the_client_and_the_server_are_in_the_picture() {
     let mut person = Person::new(&folder, true);
     assert!(person.client.show_shapes("marks").is_err());
     assert_eq!(person.red(), 0);
-    std::fs::remove_dir_all(&parent).unwrap();
+    let _ = std::fs::remove_dir_all(&parent);
 }

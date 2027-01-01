@@ -294,7 +294,17 @@ fn a_new_project_can_be_played() {
         play(Some("maps/other.map")).unwrap_err(),
         "maps/other.map, line 2: there is no floor below this spawn"
     );
-    std::fs::remove_dir_all(parent).unwrap();
+    remove(&parent);
+}
+
+/// On Windows, a folder can't be removed while something looks into it, and the thread that
+/// follows changed files still does for a moment.
+fn remove(folder: &std::path::Path) {
+    let start = Instant::now();
+    while let Err(error) = std::fs::remove_dir_all(folder) {
+        assert!(start.elapsed() < Duration::from_secs(20), "{error}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// The last picture of a new game with this view script.
@@ -331,7 +341,7 @@ fn picture_with(name: &str, script: &str, [width, height]: [u32; 2]) -> render_a
     };
     platform.run(window, &mut client).unwrap();
     let picture = client.capture().unwrap().unwrap();
-    std::fs::remove_dir_all(parent).unwrap();
+    remove(&parent);
     picture
 }
 
@@ -433,7 +443,7 @@ fn a_project_chooses_its_cameras() {
     }
     let error = play("cameras = [\"from_above\"]", 0).unwrap_err();
     assert!(error.contains("no camera \"from_above\""), "{error}");
-    std::fs::remove_dir_all(parent).unwrap();
+    remove(&parent);
 }
 
 #[test]
@@ -511,7 +521,7 @@ fn a_changed_texture_appears_while_the_map_is_open() {
     };
     let fastest = (2..7).map(|size| change(100 + size as u8, size)).min();
     assert!(fastest < Some(Duration::from_secs(1)), "{fastest:?}");
-    std::fs::remove_dir_all(folder).unwrap();
+    remove(&folder);
 }
 
 #[test]
@@ -598,7 +608,7 @@ fn a_changed_material_appears_while_the_map_is_open() {
     wait_for(|color| color == [0; 3]);
     std::fs::remove_file(&file).unwrap();
     wait_for(is_placeholder);
-    std::fs::remove_dir_all(folder).unwrap();
+    remove(&folder);
 }
 
 /// What a wall hides is only left out for as long as the wall hides it.
@@ -643,7 +653,7 @@ fn a_wall_that_turns_to_glass_shows_the_room_behind_it() {
         std::thread::sleep(Duration::from_millis(5));
         scene.refresh(renderer.as_mut(), &assets).unwrap();
     }
-    std::fs::remove_dir_all(folder).unwrap();
+    remove(&folder);
 }
 
 /// Otherwise a project could open but not be played.
