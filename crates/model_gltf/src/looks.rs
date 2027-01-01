@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use assets::{Look, LookTrack, LookValues, Mistake, MovingLook, Skeleton};
 
 use crate::Place;
-use crate::file::{self, Animation, Channel, F32, File, Material, get};
+use crate::file::{self, AlphaMode, Animation, Channel, F32, File, Material, TextureInfo, get};
 use crate::shapes::free_name;
 use crate::skeleton::sampler;
 
@@ -105,7 +105,11 @@ impl Looks {
         let mut found = Vec::new();
         if let Some(channel) = channels.color {
             let color = Values::read(file, animation, channel, "VEC4", &mut self.keys)?;
-            let values = color.values.into_iter().map(clamp).collect();
+            let values = color
+                .values
+                .into_iter()
+                .map(|c| shown(material, c))
+                .collect();
             found.push((color.step, color.times, LookValues::Color(values)));
         }
         let mut read = |channel: Option<_>| {
@@ -158,7 +162,10 @@ fn changes<'a>(
             // Whatever is no number names none either.
             let number = material.parse().unwrap_or(usize::MAX);
             let material = get(&document.materials, number, "a material")?;
-            let is_left_out = path != COLOR_PATH && material.emissive_texture.is_some();
+            let is_left_out = match path {
+                COLOR_PATH => material.extensions.older.is_some(),
+                _ => material.emissive_texture.is_some(),
+            };
             if !shown.contains(&number) || is_left_out {
                 continue;
             }
@@ -255,12 +262,7 @@ impl Values<1> {
 
 /// As the engine multiplies a texture with it.
 pub fn color(material: &Material) -> [f32; 4] {
-    clamp(
-        material
-            .pbr_metallic_roughness
-            .base_color_factor
-            .unwrap_or([1.0; 4]),
-    )
+    shown(material, material.base().0.unwrap_or([1.0; 4]))
 }
 
 /// None with a picture of it, because the engine has no place for that.
@@ -271,8 +273,23 @@ pub fn glow(material: &Material) -> [f32; 3] {
     }
 }
 
-fn clamp(color: [f32; 4]) -> [f32; 4] {
-    color.map(|n| n.clamp(0.0, 1.0))
+/// The engine has no light that goes through something. Glass is see-through instead.
+fn shown(material: &Material, color: [f32; 4]) -> [f32; 4] {
+    /// At most, so that people still see it.
+    const CLEAR: f32 = 0.75;
+    let [mut r, mut g, mut b, a] = color.map(|n| n.clamp(0.0, 1.0));
+    let transmission = material.transmission();
+    let volume = material.extensions.volume.as_ref();
+    if let (true, Some([red, green, blue])) =
+        (transmission > 0.0, volume.and_then(|v| v.attenuation_color))
+    {
+        r *= red.clamp(0.0, 1.0);
+        g *= green.clamp(0.0, 1.0);
+        b *= blue.clamp(0.0, 1.0);
+    }
+    // Dark glass lets less light through.
+    let light = transmission * r.max(g).max(b);
+    [r, g, b, a * (1.0 - light * CLEAR)]
 }
 
 fn shining(glow: [f32; 3], strength: f32) -> [f32; 3] {
@@ -287,6 +304,31 @@ impl Channel {
 }
 
 impl Material {
+    /// Its color, and the picture that is multiplied with it.
+    pub fn base(&self) -> (Option<[f32; 4]>, Option<&TextureInfo>) {
+        match &self.extensions.older {
+            Some(older) => (older.diffuse_factor, older.diffuse_texture.as_ref()),
+            None => {
+                let colors = &self.pbr_metallic_roughness;
+                (colors.base_color_factor, colors.base_color_texture.as_ref())
+            }
+        }
+    }
+
+    /// 0 with a picture of it, because parts of it are often not glass at all, and
+    /// where its author already chose how much one sees through it.
+    pub fn transmission(&self) -> f32 {
+        match &self.extensions.transmission {
+            Some(light)
+                if light.transmission_texture.is_none()
+                    && matches!(self.alpha_mode, AlphaMode::Opaque) =>
+            {
+                light.transmission_factor.clamp(0.0, 1.0)
+            }
+            _ => 0.0,
+        }
+    }
+
     fn strength(&self) -> f32 {
         let strength = self.extensions.strength.as_ref();
         strength.map_or(1.0, |strength| strength.emissive_strength)

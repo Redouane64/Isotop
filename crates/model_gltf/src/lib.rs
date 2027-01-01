@@ -16,12 +16,13 @@ use assets::{
     Asset, Importer, Importers, Look, Material, Mesh, Mistake, Model, Offset, Point, Skeleton,
     Skin, Texture, Transparency,
 };
-use file::{AlphaMode, EXPORT_AGAIN, F32, File, Primitive, U8, U16, U32, get, printable};
+use file::{AlphaMode, EXPORT_AGAIN, File, Primitive, U8, U16, U32, get, printable};
 pub use file::{Mark, Weight, mark};
 use glam::{Mat3, Mat4, Vec3, Vec4};
 use looks::Looks;
 use modules::{Module, Provides, RegisterError, Registry};
 use objects::{Objects, bone_name};
+use serde_json::Value;
 use shapes::Shapes;
 use skeleton::{Follow, Rig, Weights};
 pub use write::write;
@@ -40,7 +41,7 @@ impl Module for GltfModule {
 
     fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
         // After raising it, also raise that of the importer in `model_reduce`.
-        let importer = Importer::with_others("gltf", 6, &["glb"], import);
+        let importer = Importer::with_others("gltf", 7, &["glb"], import);
         Ok(registry.slot::<Importers>().add(importer)?)
     }
 }
@@ -49,12 +50,40 @@ impl Module for GltfModule {
 /// of Blender again, which are also the engine's.
 const FROM_GLTF: Mat4 = Mat4::from_cols(Vec4::X, Vec4::Z, Vec4::NEG_Y, Vec4::W);
 
-/// Blender writes this for a Mapping node. Only refused where it changes a
-/// picture that is read.
-const MOVED_TEXTURE: &str = "KHR_texture_transform";
+/// What shows an object or hides it.
+const VISIBILITY: &str = "KHR_node_visibility";
+/// Places one mesh many times.
+const COPIES: &str = "EXT_mesh_gpu_instancing";
 
 /// A file with any other that it needs is refused.
-const EXTENSIONS: [&str; 3] = [MOVED_TEXTURE, looks::POINTER, looks::STRENGTH];
+const EXTENSIONS: [&str; 24] = [
+    looks::POINTER,
+    looks::STRENGTH,
+    VISIBILITY,
+    "KHR_materials_pbrSpecularGlossiness",
+    "KHR_mesh_quantization",
+    "KHR_texture_transform",
+    "KHR_materials_transmission",
+    // These say how a surface shines, or what is beside the model. The engine shows
+    // none of it, so the rest is read as without them.
+    "KHR_lights_punctual",
+    "KHR_materials_anisotropy",
+    "KHR_materials_clearcoat",
+    "KHR_materials_diffuse_transmission",
+    "KHR_materials_dispersion",
+    "KHR_materials_ior",
+    "KHR_materials_iridescence",
+    "KHR_materials_retroreflection",
+    "KHR_materials_scatter",
+    "KHR_materials_sheen",
+    "KHR_materials_specular",
+    "KHR_materials_unlit",
+    "KHR_materials_variants",
+    "KHR_materials_volume",
+    "KHR_materials_volume_scatter",
+    "KHR_xmp",
+    "KHR_xmp_json_ld",
+];
 
 /// Reads a model with its skeleton and animations. `importers` read the pictures in it.
 pub fn import(file: &[u8], importers: &Importers) -> Result<Model, Mistake> {
@@ -73,6 +102,22 @@ pub fn import_source(
     Model::new_source(meshes, textures, skeleton)
 }
 
+fn unknown(extension: &str) -> Mistake {
+    let (what, fix) = match extension {
+        "KHR_draco_mesh_compression" | "KHR_meshopt_compression" | "EXT_meshopt_compression" => {
+            ("is compressed", "without compression")
+        }
+        "EXT_texture_webp" => ("has WebP pictures", "with PNG or JPEG pictures"),
+        "KHR_texture_basisu" => ("has KTX2 pictures", "with PNG or JPEG pictures"),
+        _ => {
+            let message = format!("needs the glTF extension {}", printable(extension));
+            return Mistake::with_fix(message, format!("{EXPORT_AGAIN}, without it"));
+        }
+    };
+    let message = format!("{what}, which can't be read ({extension})");
+    Mistake::with_fix(message, format!("{EXPORT_AGAIN}, {fix}"))
+}
+
 type Parts = (Vec<Mesh>, Vec<Texture>, Option<Skeleton>);
 
 /// With a `texture_size`, only to reduce the model.
@@ -80,10 +125,7 @@ fn read(file: &[u8], importers: &Importers, texture_size: Option<u32>) -> Result
     let file = File::read(file)?;
     let mut required = file.document.extensions_required.iter();
     if let Some(extension) = required.find(|name| !EXTENSIONS.contains(&name.as_str())) {
-        return Err(Mistake::with_fix(
-            format!("needs the glTF extension {}", printable(extension)),
-            format!("{EXPORT_AGAIN}, without compression"),
-        ));
+        return Err(unknown(extension));
     }
     let (places, mut rig) = places(&file)?;
     let triangles = triangles(&file, &places)?;
@@ -166,10 +208,13 @@ fn places(file: &File) -> Result<(Vec<Place>, Rig), Mistake> {
     let (mut places, mut rig) = (Vec::new(), Rig::new(objects.joint_names(file)));
     // With the place of the parent in the world, its nearest bone, and its place
     // seen from there.
-    let start = |&node| (node, FROM_GLTF, None, FROM_GLTF);
+    let start = |&node| (node, FROM_GLTF, None, FROM_GLTF, true);
     let mut left: Vec<_> = scene.nodes.iter().map(start).collect();
-    while let Some((index, parent, mut bone, between)) = left.pop() {
+    while let Some((index, parent, mut bone, between, mut shown)) = left.pop() {
         let node = get(&document.nodes, index, "an object")?;
+        let visible = node.extensions.get(VISIBILITY);
+        let visible = visible.and_then(|visibility| visibility.get("visible"));
+        shown &= visible.and_then(Value::as_bool).unwrap_or(true);
         let is_moved = objects.moved.contains(&index);
         let is_joint = objects.joints.contains(&index);
         let own = match (is_moved, is_joint) {
@@ -188,13 +233,21 @@ fn places(file: &File) -> Result<(Vec<Place>, Rig), Mistake> {
         }
         if let Some(mesh) = node.mesh {
             get(&document.meshes, mesh, "a mesh")?;
-            places.push(Place {
-                node: index,
-                mesh,
-                skin: node.skin,
-                bone,
-                matrix,
-            });
+            if node.extensions.contains_key(COPIES) {
+                return Err(Mistake::with_fix(
+                    format!("has an object that stands for many copies ({COPIES})"),
+                    format!("{EXPORT_AGAIN}, with each copy as an object of its own"),
+                ));
+            }
+            if shown {
+                places.push(Place {
+                    node: index,
+                    mesh,
+                    skin: node.skin,
+                    bone,
+                    matrix,
+                });
+            }
         } else if objects.is_point(index, node)
             && let Some(bone) = bone
         {
@@ -205,7 +258,7 @@ fn places(file: &File) -> Result<(Vec<Place>, Rig), Mistake> {
             }
         }
         let children = node.children.iter();
-        left.extend(children.map(|&child| (child, matrix, bone, within)));
+        left.extend(children.map(|&child| (child, matrix, bone, within, shown)));
     }
     Ok((places, rig))
 }
@@ -231,21 +284,50 @@ fn triangles(file: &File, places: &[Place]) -> Result<usize, Mistake> {
 }
 
 fn triangles_of(file: &File, primitive: &Primitive) -> Result<usize, Mistake> {
-    const TRIANGLES: u32 = 4;
-    if primitive.mode.unwrap_or(TRIANGLES) != TRIANGLES {
-        return Err(Mistake::with_fix(
-            "has lines, loose points or strips, but only separate triangles can be read",
-            format!("{EXPORT_AGAIN}, without loose edges and points"),
-        ));
-    }
     let corners = match primitive.indices {
-        Some(indices) => file.elements(indices, "SCALAR", &[U8, U16, U32])?,
-        None => file.elements(position(primitive)?, "VEC3", &[F32])?,
+        Some(indices) => file.elements(indices, "SCALAR", &[U8, U16, U32])?.count,
+        None => file.vectors(position(primitive)?, "VEC3")?.count(),
     };
-    match corners.count {
-        0 => Err("has a part without triangles".into()),
-        count if count % 3 != 0 => Err("has a triangle without three corners".into()),
-        count => Ok(count / 3),
+    let order = Order::of(primitive)?;
+    match (corners, order) {
+        (0, _) => Err("has a part without triangles".into()),
+        (count, Order::Separate) if count.is_multiple_of(3) => Ok(count / 3),
+        (3.., Order::Strip | Order::Fan) => Ok(corners - 2),
+        _ => Err("has a triangle without three corners".into()),
+    }
+}
+
+/// Which corners make up a triangle.
+#[derive(Clone, Copy)]
+enum Order {
+    Separate,
+    /// Each triangle has the last two of the one before.
+    Strip,
+    /// All have the first corner.
+    Fan,
+}
+
+impl Order {
+    fn of(primitive: &Primitive) -> Result<Self, Mistake> {
+        match primitive.mode {
+            None | Some(4) => Ok(Self::Separate),
+            Some(5) => Ok(Self::Strip),
+            Some(6) => Ok(Self::Fan),
+            Some(_) => Err(Mistake::with_fix(
+                "has lines or loose points, but only triangles can be read",
+                format!("{EXPORT_AGAIN}, without loose edges and points"),
+            )),
+        }
+    }
+
+    fn corners(self, triangle: usize) -> [usize; 3] {
+        match self {
+            Self::Separate => [0, 1, 2].map(|i| triangle * 3 + i),
+            // Every second one would otherwise show its back.
+            Self::Strip if triangle % 2 == 1 => [triangle, triangle + 2, triangle + 1],
+            Self::Strip => [triangle, triangle + 1, triangle + 2],
+            Self::Fan => [triangle + 1, triangle + 2, 0],
+        }
     }
 }
 
@@ -276,9 +358,9 @@ struct Builder<'a> {
     /// By their materials in the file.
     meshes: BTreeMap<Option<usize>, Mesh>,
     textures: Vec<Texture>,
-    /// The texture for each picture in the file and the color that it is
-    /// multiplied with.
-    colored: HashMap<(Option<usize>, [u8; 4]), u32>,
+    /// The texture for each picture in the file, the color that it is multiplied
+    /// with, and the bits of the alpha where it is cut out.
+    colored: HashMap<(Option<usize>, [u8; 4], Option<u32>), u32>,
     /// Those that animations change.
     looks: &'a Looks,
     /// How many the model has.
@@ -315,14 +397,18 @@ impl Builder<'_> {
         let mesh = self.meshes.get_mut(&primitive.material);
         let mesh = mesh.expect("it was just added");
 
-        let positions = file.elements(position(primitive)?, "VEC3", &[F32])?;
+        let positions = file.vectors(position(primitive)?, "VEC3")?;
         let attribute = |name: &str| primitive.attributes.get(name);
-        let normals = attribute("NORMAL").map(|&index| file.elements(index, "VEC3", &[F32]));
+        let normals = attribute("NORMAL").map(|&index| file.vectors(index, "VEC3"));
         let normals = normals.transpose()?;
-        let picture = material.and_then(|m| m.pbr_metallic_roughness.base_color_texture.as_ref());
-        let uvs = attribute(&format!("TEXCOORD_{}", picture.map_or(0, |p| p.tex_coord)));
-        let uvs = uvs.map(|&index| file.elements(index, "VEC2", &[F32, U8, U16]));
+        let picture = material.and_then(|material| material.base().1);
+        let uvs = attribute(&format!(
+            "TEXCOORD_{}",
+            picture.map_or(0, |picture| picture.set())
+        ));
+        let uvs = uvs.map(|&index| file.vectors(index, "VEC2"));
         let uvs = uvs.transpose()?;
+        let moved = picture.and_then(|picture| picture.extensions.place.as_ref());
         let corners = primitive.indices;
         let corners = corners.map(|index| file.elements(index, "SCALAR", &[U8, U16, U32]));
         let corners = corners.transpose()?;
@@ -334,7 +420,7 @@ impl Builder<'_> {
 
         let targets = primitive.targets.iter().zip(shapes);
         let targets = targets.map(|(target, shape)| {
-            let of = |accessor| file.offsets(accessor, positions.count);
+            let of = |accessor| file.offsets(accessor, positions.count());
             Ok((*shape as usize, of(target.position)?, of(target.normal)?))
         });
         let targets = targets.collect::<Result<Vec<_>, Mistake>>()?;
@@ -343,11 +429,14 @@ impl Builder<'_> {
         let mirrored = Mat3::from_mat4(place).determinant() < 0.0;
         // Only the points that are used, at their new places.
         let mut known: HashMap<u32, u32> = HashMap::new();
-        let order = if mirrored { [0, 2, 1] } else { [0, 1, 2] };
-        for triangle in 0..corners.as_ref().map_or(positions.count, |c| c.count) / 3 {
+        let order = Order::of(primitive)?;
+        for triangle in 0..triangles_of(file, primitive)? {
+            let mut places = order.corners(triangle);
+            if mirrored {
+                places.swap(1, 2);
+            }
             let mut new = [0; 3];
-            for (new, i) in new.iter_mut().zip(order) {
-                let at = triangle * 3 + i;
+            for (new, at) in new.iter_mut().zip(places) {
                 let old = match &corners {
                     Some(corners) => corners.whole::<1>(at)?[0],
                     None => at as u32,
@@ -358,17 +447,21 @@ impl Builder<'_> {
                 }
                 let index = old as usize;
                 let normal = match &normals {
-                    Some(normals) => normals.floats(index)?,
+                    Some(normals) => normals.at(index)?,
                     None => [0.0, 0.0, 1.0],
                 };
                 if !Vec3::from(normal).is_finite() {
                     return Err("has a normal that is not a number".into());
                 }
-                let uv = uvs.as_ref().map(|uvs| uvs.floats(index)).transpose()?;
+                let uv = uvs
+                    .as_ref()
+                    .map(|uvs| uvs.at(index))
+                    .transpose()?
+                    .unwrap_or_default();
                 let point = Point {
-                    position: positions.floats(index)?,
+                    position: positions.at(index)?,
                     normal,
-                    uv: uv.unwrap_or_default(),
+                    uv: moved.map_or(uv, |moved| moved.moved(uv)),
                 };
                 *new = mesh.points.len() as u32;
                 mesh.points.push(point.moved(&place));
@@ -415,7 +508,6 @@ impl Builder<'_> {
     ) -> Result<Mesh, Mistake> {
         let plain = file::Material::default();
         let material = material.unwrap_or(&plain);
-        let colors = &material.pbr_metallic_roughness;
         let moving = index.and_then(|index| self.looks.materials.get(&index));
         let look = match moving {
             Some(moving) => self.looks.all[usize::from(moving.look)].rest,
@@ -432,23 +524,22 @@ impl Builder<'_> {
         let byte = |n: f32| (n.clamp(0.0, 1.0) * 255.0).round() as u8;
         let curve = |n: f32| byte(libm::powf(n.clamp(0.0, 1.0), 1.0 / 2.2));
         let color = [curve(r), curve(g), curve(b), byte(a)];
-        let picture = match &colors.base_color_texture {
+        let picture = match material.base().1 {
             None => None,
-            Some(info) if info.extensions.contains_key(MOVED_TEXTURE) => {
-                return Err(Mistake::with_fix(
-                    "has a picture that is moved, turned or scaled by its material",
-                    "remove the Mapping node in Blender, change the UV map instead, and export the model again",
-                ));
-            }
             Some(info) => {
                 let texture = get(&self.file.document.textures, info.index, "a texture")?;
                 Some(texture.source.ok_or("has a picture of an unknown type")?)
             }
         };
+        let cutoff = match material.alpha_mode {
+            AlphaMode::Mask => material.alpha_cutoff.filter(|cutoff| *cutoff != 0.5),
+            _ => None,
+        };
         Ok(Mesh {
             material: name(material.name.as_deref()),
-            texture: self.texture(picture, color)?,
+            texture: self.texture(picture, color, cutoff)?,
             transparency: match material.alpha_mode {
+                AlphaMode::Opaque if material.transmission() > 0.0 => Transparency::Blended,
                 AlphaMode::Opaque => Transparency::None,
                 AlphaMode::Mask => Transparency::CutOut,
                 AlphaMode::Blend => Transparency::Blended,
@@ -462,21 +553,36 @@ impl Builder<'_> {
         })
     }
 
-    fn texture(&mut self, picture: Option<usize>, color: [u8; 4]) -> Result<u32, Mistake> {
-        if let Some(&texture) = self.colored.get(&(picture, color)) {
+    fn texture(
+        &mut self,
+        picture: Option<usize>,
+        color: [u8; 4],
+        cutoff: Option<f32>,
+    ) -> Result<u32, Mistake> {
+        let key = (picture, color, cutoff.map(f32::to_bits));
+        if let Some(&texture) = self.colored.get(&key) {
             return Ok(texture);
         }
         let mut texture = match picture {
             None => Texture::new(1, 1, color.into())?,
             Some(index) => tinted(self.picture(index)?, color)?,
         };
+        if let Some(cutoff) = cutoff {
+            texture = changed(texture, |[_, _, _, alpha]| *alpha = cut(*alpha, cutoff))?;
+        }
         if let Some(size) = self.texture_size {
             texture.limit(size);
         }
         let index = self.textures.len() as u32;
         self.textures.push(texture);
-        Model::check_textures(&self.textures)?;
-        self.colored.insert((picture, color), index);
+        Model::check_textures(&self.textures).map_err(|mistake| match self.texture_size {
+            Some(_) => mistake,
+            None => Mistake::with_fix(
+                mistake.message,
+                "make a lighter model with the command reduce-model, or make the pictures smaller",
+            ),
+        })?;
+        self.colored.insert(key, index);
         Ok(index)
     }
 
@@ -506,17 +612,36 @@ impl Builder<'_> {
     }
 }
 
-fn tinted(mut texture: Texture, color: [u8; 4]) -> Result<Texture, Mistake> {
+/// The engine cuts out what has an alpha below a half. This moves another limit there.
+fn cut(alpha: u8, cutoff: f32) -> u8 {
+    let alpha = f32::from(alpha) / 255.0;
+    match alpha >= cutoff {
+        true if cutoff < 1.0 => {
+            let above = (alpha - cutoff.max(0.0)) / (1.0 - cutoff.max(0.0));
+            128 + (above * 127.0) as u8
+        }
+        true => 255,
+        false => ((alpha / cutoff * 127.0) as u8).min(127),
+    }
+}
+
+fn tinted(texture: Texture, color: [u8; 4]) -> Result<Texture, Mistake> {
     if color == [255; 4] {
         return Ok(texture);
     }
+    changed(texture, |pixel| {
+        for (value, by) in pixel.iter_mut().zip(color) {
+            *value = ((u16::from(*value) * u16::from(by) + 127) / 255) as u8;
+        }
+    })
+}
+
+fn changed(mut texture: Texture, change: impl Fn(&mut [u8; 4])) -> Result<Texture, Mistake> {
     // The smaller versions are made again.
     let bytes = texture.width as usize * texture.height as usize * 4;
     texture.rgba.truncate(bytes);
     for pixel in texture.rgba.as_chunks_mut::<4>().0 {
-        for (value, by) in pixel.iter_mut().zip(color) {
-            *value = ((u16::from(*value) * u16::from(by) + 127) / 255) as u8;
-        }
+        change(pixel);
     }
     Ok(Texture {
         reduced_from: texture.reduced_from,

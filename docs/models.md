@@ -323,8 +323,11 @@ Edit `examples/test-level/models/player.blend` in Blender. Move the `foot_contro
 | In the file | In the engine |
 |---|---|
 | Objects, one inside the other | One model, with every object at its place |
+| Triangles, also in strips and fans | Separate triangles |
 | Normals | Smooth or flat shading. Without them, every triangle is flat. |
-| Base color and its picture | The texture of the material. Only this picture is read. |
+| Base color and its picture, or the diffuse ones of older files (`KHR_materials_pbrSpecularGlossiness`) | The texture of the material. Only this picture, PNG or JPEG, is read. The metal parts of such older files look dark. |
+| Where the material moves, turns or scales this picture, such as with a Mapping node in Blender | The same, unless it changes during an animation. The picture always repeats beyond its edges. |
+| Glass (`KHR_materials_transmission`, and the color of `KHR_materials_volume`) | See-through, unless the material has a picture of how much light goes through. Dark glass lets less through. |
 | Emissive factor, and its strength (`KHR_materials_emissive_strength`) | The glow of the material, unless it also has a picture for it |
 | Skeleton | Bones with their names, parents and resting places |
 | Weights | The four bones that each point follows most, with weights that make up a whole |
@@ -332,7 +335,8 @@ Edit `examples/test-level/models/player.blend` in Blender. Move the `foot_contro
 | Animations | Position, rotation and scale of bones, the values of shape keys, and the [colors and glow](#colors-and-glow) of materials, which change in a straight line or in steps |
 | `extras.isotope` of an animation | [Whether it repeats, and its events](#whether-it-repeats-and-events) |
 | Empties on bones | [Attachment points](#attachment-points) |
-| Alpha mode | None, cut out or blended, as in [materials](materials.md) |
+| Alpha mode, and where something is cut out | None, cut out or blended, as in [materials](materials.md) |
+| Objects that the file hides (`KHR_node_visibility`) | Left out, with all inside |
 | Name of a material | Kept. What is not a letter, digit, `-` or `_` becomes `_`: `Metal.001` is `Metal_001`. |
 | Cameras, lights, vertex colors, other pictures and settings of materials | Ignored |
 
@@ -345,7 +349,6 @@ The command says why, and what to do about it.
 - More than 50,000 triangles or 64 materials. `reduce-model` makes [heavy models](#heavy-models) lighter.
 - Pictures larger than 2048 x 2048, which `reduce-model` also makes smaller, or with more pixels together than two of those. The project's [`texture_size`](projects.md#project-settings) then makes them smaller, as for textures.
 - Pictures that are neither PNG nor JPEG, such as WebP, and JPEG files that are damaged or of a rare kind, such as with arithmetic coding or 12 bits. Color profiles and the notes of cameras in a JPEG file are ignored. JPEG works only inside models: the pictures in [`textures`](assets.md#textures) are PNG.
-- Pictures that the material moves, turns or scales, with a Mapping node in Blender. Change the UV map instead.
 - More than 128 bones, counting [objects that move](#objects-that-move), or 256 animations, more than 500,000 values in all animations together, and animations longer than an hour. Every key of a mesh with shape keys has a value for each of them.
 - More than 512 shape keys, or shape keys that move more than 1,000,000 points together. Record a cloth for a shorter time, with fewer pictures a second or with fewer points.
 - Shape keys with values below -10 or above 10, and animations with more than 256 events
@@ -353,5 +356,6 @@ The command says why, and what to do about it.
 - A skeleton or a moving object that is slanted, because it is turned inside something with another scale on each axis. Apply that scale in Blender.
 - Curves between keys (`CUBICSPLINE`), which Blender only writes without Sampling Animations
 - Animations of nothing that shows, such as only of a camera
-- Lines, loose points and triangle strips, compressed files, and files that need others beside them
+- Lines and loose points
+- Files that are compressed (Draco, meshopt), with WebP or KTX2 pictures, with copies of one mesh (`EXT_mesh_gpu_instancing`), or that need others beside them
 - Anything further than 1000 metres from the origin

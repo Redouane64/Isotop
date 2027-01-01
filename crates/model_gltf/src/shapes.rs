@@ -134,7 +134,7 @@ impl Shapes {
     ) -> Result<Vec<ShapeTrack>, Mistake> {
         let (step, sampler) = sampler(animation, channel)?;
         let times = file.elements(sampler.input, "SCALAR", &[F32])?;
-        let weights = file.elements(sampler.output, "SCALAR", &[F32])?;
+        let weights = file.values(sampler.output, "SCALAR")?;
         if times.count == 0 || Some(weights.count) != times.count.checked_mul(count) {
             return Err("has an animation without a time for each value".into());
         }
