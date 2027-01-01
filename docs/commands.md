@@ -141,7 +141,7 @@ Each step chooses things in one way:
             { "radius": { "point": 2, "radius": 8 } },
             { "add": { "at": [40, 20, 2] } }
         ] },
-        { "paths": ["rails"], "lay": { "set": "rails", "width": 3, "materials": { "metal": "steel" } } }
+        { "paths": ["rails"], "lay": { "set": "rails", "width": 3, "materials": { "metal": "concrete" } } }
     ]'
 
 `points` has any number of these. The first point is 1, and each change counts the points as the one before left them.
