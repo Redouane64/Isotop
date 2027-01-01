@@ -68,7 +68,7 @@ To see how long 32 characters of 5,000 triangles and 64 bones take with each ren
 
     cargo test --release -p isotope_editor --test backends -- --ignored --nocapture time_of_32_characters
 
-`time_of_water` in its place compares a pool with the same pool without water, and with glass instead.
+`time_of_water` in its place compares a pool with the same pool without water, and with glass instead. `time_of_8000_panes` counts the draw calls for many panes of glass in two colors.
 
 ## Scripts from a server
 

@@ -41,6 +41,7 @@ impl Game {
                 corner(1.0, 1.0),
             ],
             indices: &[0, 1, 2, 0, 2, 3],
+            pieces: &[],
         };
         Self {
             wall: renderer.create_mesh(&wall).unwrap(),

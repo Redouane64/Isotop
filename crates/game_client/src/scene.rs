@@ -33,6 +33,7 @@ use render_api::*;
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::error::Error;
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 use world::Item;
@@ -119,7 +120,7 @@ struct ShownPart {
     /// What the light in the air means for it. `None` if it never moves.
     lit: Option<Lit>,
     lightmap: TextureId,
-    meshes: Vec<MeshId>,
+    mesh: MeshId,
 }
 
 impl ShownItem {
@@ -273,7 +274,7 @@ impl Scene {
                 .map(|_| Lit::new(&part, &lightmaps[part.page], &air));
             let (surface, _) = &shown[part.texture];
             parts.push(ShownPart {
-                meshes: create_meshes(
+                mesh: create_mesh(
                     renderer,
                     &part,
                     transparency(surface.material.get().transparency),
@@ -288,7 +289,7 @@ impl Scene {
         }
         let shown_sky = sky.as_ref().map(|sky| sky.show(renderer)).transpose()?;
         tracing::info!(
-            meshes = parts.iter().map(|p| p.meshes.len()).sum::<usize>(),
+            meshes = parts.len(),
             lightmaps = pages.len(),
             "map ready to draw"
         );
@@ -324,7 +325,7 @@ impl Scene {
         self.sparks.destroy(renderer);
         textures.extend(self.pages);
         for part in &self.parts {
-            meshes.extend(&part.meshes);
+            meshes.push(part.mesh);
         }
         destroy_draws(renderer, &self.figure);
         for item in self.items.values() {
@@ -366,16 +367,14 @@ impl Scene {
                 }
                 if new.transparency != old.transparency {
                     for shown in self.parts.iter_mut().filter(|s| s.part.texture == index) {
-                        let new = create_meshes(
+                        let new = create_mesh(
                             renderer,
                             &shown.part,
                             transparency(surface.material.get().transparency),
                             &self.waters,
                             &mut cuts,
                         )?;
-                        for old in std::mem::replace(&mut shown.meshes, new) {
-                            renderer.destroy_mesh(old);
-                        }
+                        renderer.destroy_mesh(std::mem::replace(&mut shown.mesh, new));
                     }
                 }
             }
@@ -687,14 +686,14 @@ impl Scene {
             let areas = shown.part.mover.is_none().then_some(&shown.part.areas);
             let bounds = moved_bounds(pose, shown.bounds);
             let lights = self.moving.on(bounds, areas, self.visibility.as_ref());
-            draws.extend(shown.meshes.iter().map(|&mesh| Draw {
-                mesh,
+            draws.push(Draw {
+                mesh: shown.mesh,
                 material,
                 transform,
                 bones: &[],
                 vertices: &[],
                 lights,
-            }));
+            });
         }
         let visible = view.and_then(|view| self.visible(view.eye));
         let may_show = |bounds| view.is_none_or(|view| self.may_show(view, visible, bounds));
@@ -930,25 +929,29 @@ pub(crate) fn transparency(transparency: assets::Transparency) -> Transparency {
     }
 }
 
-/// One mesh, or one for each face if it is blended, because renderers sort
-/// blended meshes by distance. Water cuts those, because each side of its surface
-/// has another place in that order.
-fn create_meshes(
+/// With a piece for each face if it is blended, because renderers sort those by
+/// distance. Water cuts them, because each side of its surface has another place in
+/// that order.
+fn create_mesh(
     renderer: &mut dyn Renderer,
     part: &Part,
     transparency: Transparency,
     waters: &Waters,
     cuts: &mut usize,
-) -> Result<Vec<MeshId>, RenderError> {
-    let mut create = |vertices: &[Vertex], indices: &[u32]| {
-        renderer.create_mesh(&MeshData { vertices, indices })
+) -> Result<MeshId, RenderError> {
+    let mut create = |vertices: &[Vertex], indices: &[u32], pieces: &[Range<u32>]| {
+        renderer.create_mesh(&MeshData {
+            vertices,
+            indices,
+            pieces,
+        })
     };
     if part.water.is_some() {
         let indices = water::both_sides(&part.indices);
-        return Ok(vec![create(&part.vertices, &indices)?]);
+        return create(&part.vertices, &indices, &[]);
     }
     if transparency != Transparency::Blended {
-        return Ok(vec![create(&part.vertices, &part.indices)?]);
+        return create(&part.vertices, &part.indices, &[]);
     }
     // All triangles of a face start at the same corner.
     let faces = part
@@ -964,12 +967,14 @@ fn create_meshes(
             None => waters.cut(vertices, cuts),
         }
     });
-    faces
-        .map(|vertices| {
-            let indices: Vec<_> = (0..vertices.len() as u32).collect();
-            create(&vertices, &indices)
-        })
-        .collect()
+    let (mut vertices, mut pieces) = (Vec::new(), Vec::new());
+    for face in faces.filter(|face| !face.is_empty()) {
+        let start = vertices.len() as u32;
+        vertices.extend(face);
+        pieces.push(start..vertices.len() as u32);
+    }
+    let indices: Vec<_> = (0..vertices.len() as u32).collect();
+    create(&vertices, &indices, &pieces)
 }
 
 pub(crate) fn create_texture(
@@ -1072,6 +1077,7 @@ pub(crate) fn create_cube(renderer: &mut dyn Renderer) -> Result<MeshId, RenderE
     renderer.create_mesh(&MeshData {
         vertices: &vertices,
         indices: &indices,
+        pieces: &[],
     })
 }
 

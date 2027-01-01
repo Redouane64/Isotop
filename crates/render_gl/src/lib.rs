@@ -169,10 +169,11 @@ struct Mesh {
     vao: glow::VertexArray,
     vertices: glow::Buffer,
     indices: glow::Buffer,
-    count: i32,
     vertex_count: usize,
     bytes: u64,
-    middle: Vec3,
+    pieces: Vec<Piece>,
+    /// What `indices` contains, to sort it. Empty for a single piece.
+    to_sort: Vec<u32>,
     /// How many a draw needs.
     bones: usize,
 }
@@ -354,6 +355,8 @@ pub struct GlRenderer {
     /// array that reads them. Each such draw fills the buffer again.
     own_vertices: glow::Buffer,
     own_vao: glow::VertexArray,
+    /// The indices of all pieces of a frame that are not drawn as they lie in their mesh.
+    sorted: glow::Buffer,
     overlay: OverlayPainter,
     sky: SkyPainter,
     /// Bound as the lightmap of unlit materials, so one shader serves both.
@@ -505,6 +508,7 @@ impl GlRenderer {
             gl.bind_buffer_base(glow::UNIFORM_BUFFER, 0, Some(bones));
             let own_vao = gl.create_vertex_array().map_err(device)?;
             let own_vertices = gl.create_buffer().map_err(device)?;
+            let sorted = gl.create_buffer().map_err(device)?;
             gl.bind_vertex_array(Some(own_vao));
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(own_vertices));
             MODEL_LAYOUT.apply(&gl);
@@ -521,6 +525,7 @@ impl GlRenderer {
                 bones,
                 own_vertices,
                 own_vao,
+                sorted,
                 overlay,
                 sky,
                 white,
@@ -562,10 +567,10 @@ impl GlRenderer {
         vertices: &[u8],
         layout: &Layout,
         indices: &[u32],
-        (middle, bones): (Vec3, usize),
+        (pieces, bones): (Vec<Piece>, usize),
     ) -> Result<MeshId, RenderError> {
         let gl = &self.gl;
-        let bytes: Vec<u8> = indices.iter().flat_map(|i| i.to_ne_bytes()).collect();
+        let bytes = index_bytes(indices);
         // SAFETY: callers checked the indices and chose the layout of the vertices.
         let mesh = unsafe {
             let vao = gl.create_vertex_array().map_err(device)?;
@@ -582,10 +587,13 @@ impl GlRenderer {
                 vao,
                 vertices: vertex_buffer,
                 indices: index_buffer,
-                count: indices.len() as i32,
                 vertex_count: vertices.len() / layout.stride as usize,
                 bytes: (vertices.len() + bytes.len()) as u64,
-                middle,
+                to_sort: match pieces.len() {
+                    1 => Vec::new(),
+                    _ => indices.to_vec(),
+                },
+                pieces,
                 bones,
             }
         };
@@ -604,6 +612,10 @@ impl GlRenderer {
             self.gl.delete_buffer(mesh.indices);
         }
     }
+}
+
+fn index_bytes(indices: &[u32]) -> Vec<u8> {
+    indices.iter().flat_map(|i| i.to_ne_bytes()).collect()
 }
 
 /// `Vertex` as native-endian floats, in the order of `MAP_LAYOUT`.
@@ -653,13 +665,13 @@ impl Renderer for GlRenderer {
     fn create_mesh(&mut self, data: &MeshData) -> Result<MeshId, RenderError> {
         data.validate()?;
         let vertices = vertex_bytes(data.vertices);
-        self.add_mesh(&vertices, &MAP_LAYOUT, data.indices, (data.middle(), 0))
+        self.add_mesh(&vertices, &MAP_LAYOUT, data.indices, (data.measured(), 0))
     }
 
     fn create_model_mesh(&mut self, data: &ModelMeshData) -> Result<MeshId, RenderError> {
         let bones = data.validate()?;
         let vertices = model_vertex_bytes(data.vertices);
-        let details = (data.middle(), bones);
+        let details = (data.measured(), bones);
         self.add_mesh(&vertices, &MODEL_LAYOUT, data.indices, details)
     }
 
@@ -739,7 +751,14 @@ impl Renderer for GlRenderer {
         };
         // The sky is one triangle that fills the picture.
         let sky = u64::from(frame.visible_sky().is_some());
-        let draw_calls = sky + (frame.draws.len() + frame.overlay.parts.len()) as u64;
+        let order = frame.in_order(|id| Some(&self.meshes.get(&id)?.pieces));
+        let draw_calls = sky + (runs(&order).count() + frame.overlay.parts.len()) as u64;
+        // What has several steps has several pieces, so its mesh is there.
+        let mut sorted = Vec::new();
+        for step in runs(&order).filter(|run| run.len() > 1).flatten() {
+            let indices = step.indices.start as usize..step.indices.end as usize;
+            sorted.extend_from_slice(&self.meshes[&step.draw.mesh].to_sort[indices]);
+        }
         let parts = frame.overlay.parts.iter();
         let mut triangles = sky + parts.map(|part| part.indices.len() as u64 / 3).sum::<u64>();
         let [r, g, b] = frame.background();
@@ -771,10 +790,20 @@ impl Renderer for GlRenderer {
                 gl.uniform_4_f32(shader.color.as_ref(), 1.0, 1.0, 1.0, 1.0);
                 gl.uniform_3_f32(shader.shine.as_ref(), 0.0, 0.0, 0.0);
             }
+            if !sorted.is_empty() {
+                // The vertex array keeps the buffer, and this one gets another before each use.
+                gl.bind_vertex_array(Some(self.own_vao));
+                gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(self.sorted));
+                let bytes = index_bytes(&sorted);
+                gl.buffer_data_u8_slice(glow::ELEMENT_ARRAY_BUFFER, &bytes, glow::STREAM_DRAW);
+            }
+            // How many of `sorted` were drawn.
+            let mut drawn = 0;
             // The program that got lights last, and which. Draws beside each other mostly
             // share them.
             let mut lit = None;
-            for draw in frame.in_order(|id| Some(self.meshes.get(&id)?.middle)) {
+            for run in runs(&order) {
+                let draw = run[0].draw;
                 let mesh = self
                     .meshes
                     .get(&draw.mesh)
@@ -910,8 +939,20 @@ impl Renderer for GlRenderer {
                     // The driver keeps the old contents for draws that still need them.
                     gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &vertices, glow::STREAM_DRAW);
                 }
-                triangles += mesh.count as u64 / 3;
-                gl.draw_elements(glow::TRIANGLES, mesh.count, glow::UNSIGNED_INT, 0);
+                let count: u32 = run.iter().map(|step| step.indices.len() as u32).sum();
+                triangles += u64::from(count) / 3;
+                let draw = |start: u32| {
+                    let (count, start) = (count as i32, start as i32 * 4);
+                    gl.draw_elements(glow::TRIANGLES, count, glow::UNSIGNED_INT, start);
+                };
+                if let [step] = run {
+                    draw(step.indices.start);
+                } else {
+                    gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(self.sorted));
+                    draw(drawn);
+                    gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(mesh.indices));
+                    drawn += count;
+                }
             }
             gl.bind_vertex_array(None);
             gl.viewport(0, 0, self.width, self.height);
@@ -1026,6 +1067,7 @@ impl Drop for GlRenderer {
             self.gl.delete_buffer(self.bones);
             self.gl.delete_vertex_array(self.own_vao);
             self.gl.delete_buffer(self.own_vertices);
+            self.gl.delete_buffer(self.sorted);
             self.gl.delete_framebuffer(self.framebuffer);
             self.gl.delete_renderbuffer(self.color);
             self.gl.delete_renderbuffer(self.depth);

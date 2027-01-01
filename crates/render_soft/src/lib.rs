@@ -125,7 +125,7 @@ struct Corner {
 struct Mesh {
     vertices: Vertices,
     indices: Vec<u32>,
-    middle: Vec3,
+    pieces: Vec<Piece>,
     /// How many a draw needs.
     bones: usize,
 }
@@ -432,7 +432,7 @@ impl Renderer for Soft {
         Ok(self.add_mesh(Mesh {
             vertices: Vertices::Fixed(data.vertices.to_vec()),
             indices: data.indices.to_vec(),
-            middle: data.middle(),
+            pieces: data.measured(),
             bones: 0,
         }))
     }
@@ -442,7 +442,7 @@ impl Renderer for Soft {
         Ok(self.add_mesh(Mesh {
             vertices: Vertices::Model(data.vertices.to_vec()),
             indices: data.indices.to_vec(),
-            middle: data.middle(),
+            pieces: data.measured(),
             bones,
         }))
     }
@@ -500,7 +500,9 @@ impl Renderer for Soft {
 
         // The sky is one triangle that fills the picture.
         let sky = u64::from(frame.visible_sky().is_some());
-        let draw_calls = sky + (frame.draws.len() + frame.overlay.parts.len()) as u64;
+        let order = frame.in_order(|id| Some(&self.meshes.get(&id)?.pieces));
+        // As if each run was one call, as it is on a GPU.
+        let draw_calls = sky + (runs(&order).count() + frame.overlay.parts.len()) as u64;
         let parts = frame.overlay.parts.iter();
         let mut triangles = sky + parts.map(|part| part.indices.len() as u64 / 3).sum::<u64>();
         let cam = &frame.camera;
@@ -530,7 +532,7 @@ impl Renderer for Soft {
                 fog: Fog::shares(frame.fog),
             })
         };
-        for draw in frame.in_order(|id| Some(self.meshes.get(&id)?.middle)) {
+        for Step { draw, indices } in order {
             let mesh = self
                 .meshes
                 .get(&draw.mesh)
@@ -592,6 +594,11 @@ impl Renderer for Soft {
             let lights = frame.lights.iter().enumerate();
             let lights = lights.filter(|(i, _)| bits & 1 << i != 0);
             paint.lights = lights.map(|(_, light)| *light).collect();
+            let indices = &mesh.indices[indices.start as usize..indices.end as usize];
+            triangles += indices.len() as u64 / 3;
+            // A piece needs few of the vertices.
+            let first = indices.iter().min().map_or(0, |&i| i as usize);
+            let end = indices.iter().max().map_or(0, |&i| i as usize + 1);
             let corners: Vec<_> = match &mesh.vertices {
                 Vertices::Fixed(vertices) => {
                     let mvp = view_proj * draw.transform;
@@ -603,7 +610,7 @@ impl Renderer for Soft {
                         place: draw.transform.transform_point3(v.position.into()),
                         normal: turn * Vec3::from(v.normal),
                     };
-                    vertices.iter().map(corner).collect()
+                    vertices[first..end].iter().map(corner).collect()
                 }
                 Vertices::Model(vertices) => {
                     let vertices = match draw.vertices {
@@ -626,12 +633,11 @@ impl Renderer for Soft {
                             normal,
                         }
                     };
-                    vertices.iter().map(corner).collect()
+                    vertices[first..end].iter().map(corner).collect()
                 }
             };
-            triangles += mesh.indices.len() as u64 / 3;
-            for tri in mesh.indices.as_chunks::<3>().0 {
-                let poly = clip_near(tri.map(|i| corners[i as usize]));
+            for tri in indices.as_chunks::<3>().0 {
+                let poly = clip_near(tri.map(|i| corners[i as usize - first]));
                 for i in 2..poly.len() {
                     raster.triangle([poly[0], poly[i - 1], poly[i]], &paint);
                 }
