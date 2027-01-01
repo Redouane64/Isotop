@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use assets::{Mistake, Model};
 use serde::de::{DeserializeOwned, IgnoredAny};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 /// The description takes up to 100 times as much memory once it is read. Even for
@@ -543,6 +543,35 @@ pub struct Mark {
     pub source: String,
     /// The version of what made it.
     pub importer: u32,
+    /// If the file is a lighter copy: how heavy the source was. A damaged one doesn't
+    /// change who made the file.
+    #[serde(
+        default,
+        deserialize_with = "if_whole",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub before: Option<Weight>,
+}
+
+impl Mark {
+    /// Whether the same source and importer made both.
+    pub fn is_up_to_date(&self, wanted: &Self) -> bool {
+        (&self.source, self.importer) == (&wanted.source, wanted.importer)
+    }
+}
+
+/// How heavy a model is. Files from strangers can say anything here.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+pub struct Weight {
+    pub triangles: u32,
+    /// Width or height of the largest texture, in pixels.
+    pub texture_size: u32,
+    pub bones: u32,
+}
+
+fn if_whole<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Weight>, D::Error> {
+    let value = Value::deserialize(value)?;
+    Ok(serde_json::from_value(value).ok())
 }
 
 /// The mark in a .glb file, without reading the model. `None` if it has none or is

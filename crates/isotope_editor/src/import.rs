@@ -10,7 +10,7 @@
 use crate::command_line::wrong;
 use crate::models::{Length, attachments, lengths};
 use crate::names::MAX_FILES;
-use crate::reduce::{Detail, Limit, NO_TYPE, fit, write};
+use crate::reduce::{Detail, NO_TYPE, Weight, fit, write};
 use assets::{Asset, EntryKind, Folder, Importers, Mistake, Model, Name, Source};
 use blender::Converted;
 use commands::{Command, Context, Error};
@@ -109,7 +109,7 @@ pub struct Made {
     /// What the model is for, as the project's settings say, or else small_prop.
     pub model_type: ModelType,
     /// The most that a model of this type may have.
-    pub limit: Limit,
+    pub limit: Weight,
     /// As Blender made it.
     pub before: Detail,
     /// The new file.
@@ -172,7 +172,7 @@ pub fn why_outdated(settings: &ProjectSettings, files: &Folder, name: &str) -> O
         let blend = BlendFile::new(files, name)?;
         Ok(match blend.present()? {
             None => Some("was not imported yet, so no game has the model"),
-            Some(mark) if mark != blend.mark(settings)? => {
+            Some(mark) if !mark.is_up_to_date(&blend.mark(settings)?) => {
                 Some("has changed since it was imported, or the limits of its type have")
             }
             Some(_) => None,
@@ -295,7 +295,7 @@ impl Importer {
                 fix: error.fix,
             })?;
             let mark = blend.mark(&settings)?;
-            if present.as_ref() == Some(&mark) {
+            if present.is_some_and(|present| present.is_up_to_date(&mark)) {
                 return Ok(None);
             }
             let made = self.make(&blend, &settings, &mark, cancel);
@@ -304,7 +304,7 @@ impl Importer {
             }
             let writer = Writer::new(&self.project).map_err(Mistake::from)?;
             // Otherwise, Blender could have read another version than the mark says.
-            if blend.mark(&settings)? != mark {
+            if !blend.mark(&settings)?.is_up_to_date(&mark) {
                 continue;
             }
             let (bytes, made) = made?;
@@ -348,7 +348,11 @@ impl Importer {
             warnings.push(NO_TYPE.into());
         }
         let model = lighter.as_ref().unwrap_or(&source);
-        let (bytes, model) = write(model, Some(mark), &self.importers).map_err(in_model)?;
+        let mark = Mark {
+            before: lighter.as_ref().map(|_| Weight::new(&source).into()),
+            ..mark.clone()
+        };
+        let (bytes, model) = write(model, Some(&mark), &self.importers).map_err(in_model)?;
         let made = Made {
             output: blend.model.to_string(),
             warnings,
@@ -479,6 +483,7 @@ impl<'a> BlendFile<'a> {
         Ok(Mark {
             source: hash.iter().map(|byte| format!("{byte:02x}")).collect(),
             importer: IMPORTER,
+            before: None,
         })
     }
 
@@ -634,6 +639,9 @@ mod tests {
         assert_eq!(game.outdated(), ["models/player.blend"]);
         let made = run(&importer).made.unwrap();
         assert_eq!(made.before.triangles, 1498);
+        let mark = model_gltf::mark(&game.read("models/player.glb")).unwrap();
+        let before = mark.before.unwrap();
+        assert_eq!((before.triangles, before.bones), (1498, 22));
         assert!((900..=1000).contains(&made.after.triangles), "{made:?}");
         assert_eq!(game.outdated(), [""; 0]);
 

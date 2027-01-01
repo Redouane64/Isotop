@@ -1528,6 +1528,13 @@ fn an_agent_places_models_alone_and_in_a_group() {
         "kind": "model", "name": "yard/drum", "file": "models/yard/drum.glb", "package": null,
         "used": false, "min": [-0.302, -0.302, 0.0], "max": [0.302, 0.302, 0.89],
         "triangles": 1216,
+        "limits": {
+            "model_type": "small_prop",
+            "limit": { "triangles": 1500, "texture_size": 512, "bones": 16 },
+            "now": { "triangles": 1216, "texture_size": 512, "bones": 0 },
+            "before": null,
+            "over": false,
+        },
     });
     assert_eq!(listed(&all, "yard/drum"), drum);
     assert_eq!(listed(&all, "broken")["min"], Value::Null);

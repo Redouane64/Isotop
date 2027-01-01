@@ -7,6 +7,7 @@ use crate::maps::rounded;
 use crate::names::{MAX_FILES, Word, find_uses, find_words};
 use crate::packs::mistake_in;
 use crate::sound_details::{music_details, sound_details};
+use crate::reduce::Limits;
 use assets::{Assets, EntryKind, Material, Model, Name, Source};
 use audio_api::MusicFormats;
 use commands::{Command, Context, Error};
@@ -131,7 +132,8 @@ pub fn commands() -> [Command; 1] {
         "Lists the materials, textures, models, sounds and music that a project can use: its \
          own, those of its packages and those of the engine. Says where each comes from and \
          whether anything uses it, and which files are named but missing. With the kind \
-         model, it also says how large each is, and with sound or music how long. A map places one with a line such as: model \
+         model, it also says how large each is and how it compares with the limits of its \
+         type, and with sound or music how long. A map places one with a line such as: model \
          NAME at 1 2 0.",
         list_assets,
     )]
@@ -141,9 +143,9 @@ pub fn commands() -> [Command; 1] {
 struct ListAssets {
     /// Name of the project's folder.
     folder: String,
-    /// Lists only this kind. All unless given. Only model gives the size of models, and
-    /// only sound and music the length of those, because all of them have to be read for
-    /// it.
+    /// Lists only this kind. All unless given. Only model gives the size and limits of
+    /// models, and only sound and music the length of those, because all of them have to be
+    /// read for it.
     #[serde(default)]
     kind: Option<Kind>,
     /// Lists only what has this text in its name, in upper or lower case.
@@ -282,6 +284,8 @@ struct Size {
     max: [f64; 3],
     /// Triangles of the model.
     triangles: usize,
+    /// How it compares with what the project's settings allow.
+    limits: Limits,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -330,7 +334,7 @@ fn list_assets(context: &Context, input: ListAssets) -> Result<AssetList, Error>
             let read = match kind {
                 Kind::Sound => length(sound_details(assets, &file)).map(|n| seconds = n),
                 Kind::Music => length(music_details(assets, music, &file)).map(|n| seconds = n),
-                _ => self::size(assets, &file).map(|found| size = Some(found)),
+                _ => self::size(&project, assets, &file).map(|found| size = Some(found)),
             };
             mistakes.extend(read.err());
         }
@@ -370,13 +374,21 @@ fn length(read: Result<SoundDetails, project::Error>) -> Result<Option<f64>, pro
     Ok((seconds > 0.0).then(|| (seconds * 1000.0).round() / 1000.0))
 }
 
-fn size(assets: &Assets, file: &str) -> Result<Size, project::Error> {
+fn size(project: &Project, assets: &Assets, file: &str) -> Result<Size, project::Error> {
     let handle = assets.load::<Model>(file);
     let model = handle.get();
     // Without a warning, a problem means that this is only the placeholder.
     if let (Some(problem), None) = (handle.problem(), assets::Asset::warning(&*model)) {
         return Err(mistake_in(file, problem));
     }
+    let read = |name| {
+        project
+            .files()
+            .read(&name, <Model as assets::Asset>::MAX_FILE_BYTES)
+    };
+    let bytes = Name::new(file).and_then(read);
+    let bytes = bytes.map_err(|error| mistake_in(file, error))?;
+    let limits = Limits::new(project, file, &bytes, &model);
     let model = match model.skeleton {
         // The others would only copy its pictures.
         Some(_) => Arc::new(model.at_rest()),
@@ -388,6 +400,7 @@ fn size(assets: &Assets, file: &str) -> Result<Size, project::Error> {
         min,
         max,
         triangles,
+        limits,
     })
 }
 
