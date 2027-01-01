@@ -244,6 +244,8 @@ for renderer in gl soft; do
         --position '[21, -1.4, 2.4]' --facing 158 --pitch -8 --time 1 >/dev/null
 done
 
+shot --output shape-edges.png --position '[1.34, 0.715, 3.976]' --facing 64.34 --pitch -8.19
+
 cd - >/dev/null
 for picture in "$work"/*.png; do
     name=docs/screenshots/$(basename "$picture")
