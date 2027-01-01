@@ -12,6 +12,7 @@ pub mod choose;
 pub mod helper;
 mod place;
 pub mod remembered;
+pub mod setup;
 
 use std::path::PathBuf;
 

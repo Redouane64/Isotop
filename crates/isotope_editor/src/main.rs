@@ -5,6 +5,7 @@
 
 use commands::Error;
 use diagnostics::Diagnostics;
+use isotope_editor::agents::setup::{self, Programs};
 use isotope_editor::agents::{self, helper::Options};
 use isotope_editor::command_line::{self, Answer, Asked};
 use isotope_editor::crashes::CrashReports;
@@ -34,7 +35,13 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
         args.map_err(|_| command_line::wrong("arguments", "UTF-8 text", "something else"))?;
     let mut registry = modules::assemble(isotope_editor::MODULES).map_err(Error::failed)?;
     let mut commands = isotope_editor::commands(&mut registry).map_err(Error::failed)?;
-    for command in [play_map(), join_play_map()] {
+    let only_for_people = [
+        play_map(),
+        join_play_map(),
+        setup::show_agent_setup(),
+        setup::connect_claude_code(Programs::installed),
+    ];
+    for command in only_for_people {
         commands.register(command).map_err(Error::failed)?;
     }
     match command_line::parse(args, &commands, io::stdin())? {
