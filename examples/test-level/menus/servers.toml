@@ -1,0 +1,39 @@
+# Servers to join, also those of other games, or any other by its address.
+
+like = "pause"
+pauses = true
+
+[[panels]]
+width = 460
+fill = "#000000d0"
+
+[[panels.parts]]
+kind = "text"
+text = "Choose a game to join"
+style = { size = 16, align = "start" }
+
+[[panels.parts]]
+kind = "servers"
+columns = ["name", "game", "players", "delay", "state"]
+titles = ["Server", "Game", "Players", "ms", "State"]
+other_games = true
+does = "join"
+empty = "Nobody plays nearby"
+style = { size = 16 }
+
+[[panels.parts]]
+kind = "address"
+text = "Or write an address"
+style = { size = 16 }
+
+[[panels.parts]]
+kind = "button"
+text = "Choose favorites"
+does = "open favorites"
+style = { size = 16 }
+
+[[panels.parts]]
+kind = "button"
+text = "Back"
+does = "back"
+style = { size = 16 }

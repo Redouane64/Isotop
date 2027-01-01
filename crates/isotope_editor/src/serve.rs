@@ -4,6 +4,7 @@
 //! Lets coding agents work in a project.
 
 use crate::command_line::{instructions, invitation};
+use crate::crashes::CrashReports;
 use crate::view::Eyes;
 use commands::{Commands, Context, Error};
 use mcp::{Crashed, Mcp, Question};
@@ -23,6 +24,8 @@ pub struct Session {
     pub assemble: Assemble,
     /// The window that agents may look at, if there is one.
     pub window: Option<Eyes>,
+    /// What `show-crash-reports` shows, if this program has a log.
+    pub crashes: Option<CrashReports>,
 }
 
 /// Shows in the `terminal` how to connect, calls `on_start`, and then answers
@@ -41,6 +44,7 @@ pub fn serve(
         json,
         assemble,
         window,
+        crashes,
     } = session;
     let prepare = || -> Result<(Registry, Commands, Context), Error> {
         let mut registry = assemble().map_err(Error::failed)?;
@@ -49,6 +53,9 @@ pub fn serve(
         context.get_mut::<Workspace>()?.limit_to(&project)?;
         if let Some(window) = &window {
             context.insert(window.clone());
+        }
+        if let Some(crashes) = &crashes {
+            context.insert(crashes.clone());
         }
         Ok((registry, commands, context))
     };

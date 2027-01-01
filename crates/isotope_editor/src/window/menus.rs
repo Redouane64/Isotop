@@ -212,7 +212,11 @@ impl Shown {
                             self.let_agents_connect().entry(ui, asks);
                             self.let_agents_point().entry(ui, asks);
                         }
-                        "Help" => controls(ui),
+                        "Help" => {
+                            controls(ui);
+                            ui.separator();
+                            self.show_crash_reports().entry(ui, asks);
+                        }
                         _ => {}
                     }
                     self.of_modules(ui, title, added, asks);

@@ -1,0 +1,35 @@
+# Servers on the same network, and those where the person was before. Games found in
+# another way can be joined by their address.
+
+like = "main"
+
+[[panels]]
+width = 520
+gap = 3
+fill = "#0f151eee"
+
+[[panels.parts]]
+kind = "text"
+text = "Play with others"
+style = { size = 20, color = "#e6b873" }
+
+[[panels.parts]]
+kind = "servers"
+columns = ["name", "map", "players", "delay", "state"]
+titles = ["Server", "Map", "Players", "ms", "State"]
+does = "join"
+empty = "Nobody plays nearby."
+
+[[panels.parts]]
+kind = "address"
+text = "Or write an address here"
+
+[[panels.parts]]
+kind = "button"
+text = "Choose favorites"
+does = "open favorites"
+
+[[panels.parts]]
+kind = "button"
+text = "Back"
+does = "back"

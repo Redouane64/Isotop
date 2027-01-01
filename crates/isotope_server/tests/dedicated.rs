@@ -6,8 +6,10 @@
 mod running;
 
 use game_client::session::{Session, SessionError};
+use game_shared::about::About;
 use game_shared::protocol::{Given, MAX_COMMANDS, Moment, ToClient, ToServer};
 use net_api::MAX_PACKET;
+use net_api::ask::{question, read_answer};
 use net_noise::ServerKey;
 use physics_api::Command as Input;
 use running::{Running, command, connect, connect_to, start};
@@ -124,6 +126,39 @@ fn players_can_cheat_only_if_whoever_starts_the_server_says_so() {
         drop(server);
         std::fs::remove_dir_all(folder).unwrap();
         assert_eq!(session.allows_cheats(), name == "cheats");
+    }
+}
+
+#[test]
+fn whoever_looks_for_servers_finds_those_that_want_it() {
+    for visible in [true, false] {
+        let name = format!("isotope-visible-{visible}-{}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        let settings = format!("name = 'Friday'\nvisible = {visible}");
+        std::fs::write(folder.join("server.toml"), settings).unwrap();
+        let arguments = ["--settings", "server.toml", "--key-folder", "."];
+        let (server, address) = start(SERVER.as_ref(), &folder, &arguments);
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let timeout = Duration::from_millis(100);
+        socket.set_read_timeout(Some(timeout)).unwrap();
+        let mut buffer = [0; MAX_PACKET];
+        // The first questions can come before the server tells anything.
+        let size = (0..if visible { 100 } else { 5 }).find_map(|_| {
+            socket.send_to(&question(7), address).unwrap();
+            socket.recv(&mut buffer).ok()
+        });
+        drop(server);
+        std::fs::remove_dir_all(folder).unwrap();
+        let about = size.map(|size| {
+            let (_, about) = read_answer(&buffer[..size]).unwrap();
+            About::decode(about).unwrap()
+        });
+        assert_eq!(about.is_some(), visible);
+        if let Some(about) = about {
+            assert_eq!((&*about.game, &*about.name), ("Isotope", "Friday"));
+            assert_eq!((about.players, about.places), (0, 16));
+        }
     }
 }
 

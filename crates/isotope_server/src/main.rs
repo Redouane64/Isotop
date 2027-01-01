@@ -228,6 +228,9 @@ fn run(
     // The transport is a secure one.
     server.set_administration_password(options.administration_password.as_deref());
     server.set_bans(bans.list()).map_err(bans::error)?;
+    if options.is_visible {
+        server.introduce(Some(stage.maps.title().into()));
+    }
     let mut desk = Desk::new(Host::new(
         options.name,
         options.maps,
@@ -275,6 +278,10 @@ fn start() -> Result<(), Box<dyn Error>> {
 }
 
 fn main() -> ExitCode {
+    // This same program, started once more, reports crashes that it can't report itself.
+    if let Some(code) = diagnostics::serve() {
+        return code;
+    }
     match start() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

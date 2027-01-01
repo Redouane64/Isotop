@@ -103,7 +103,8 @@ const MAX_REQUESTS: usize = 64;
 const NO_ACTION: &str = "The game has no such action.";
 const FIXED_KEYS: &str = "The keys of \"{action}\" can't be changed.";
 /// All that the client itself says, for whoever translates a game.
-pub const OWN_TEXTS: [&str; 3] = [views::LOADING, NO_ACTION, FIXED_KEYS];
+pub const OWN_TEXTS: [&str; 4] = [views::LOADING, NO_ACTION, FIXED_KEYS, WRONG_ADDRESS];
+const WRONG_ADDRESS: &str = "This is not the address of a server.";
 const RUN: i8 = 127;
 const WALK: i8 = 50;
 
@@ -242,6 +243,8 @@ pub struct Client {
     seen_before_menus: Option<Image>,
     /// What the game asked for, in this order.
     asked: VecDeque<Request>,
+    /// See [`Client::take_favored`].
+    favored: Vec<(String, bool)>,
     looking: bool,
     /// The person went to another window, and has pressed nothing in this one since.
     is_away: bool,
@@ -306,6 +309,7 @@ impl Client {
             has_menu: false,
             seen_before_menus: None,
             asked: VecDeque::new(),
+            favored: Vec::new(),
             game: None,
             faults: Faults::default(),
             clock: Clock::default(),
@@ -419,6 +423,23 @@ impl Client {
     /// [`set_save_picture`](Self::set_save_picture).
     pub fn set_saves(&mut self, saves: Vec<Save>) {
         self.screens.set_saves(saves);
+    }
+
+    /// The servers that menus list, in this order. Call it again whenever something about
+    /// them changes, as long as [`shows_servers`](Self::shows_servers).
+    pub fn set_servers(&mut self, servers: Vec<menus::Server>) {
+        self.screens.set_servers(servers);
+    }
+
+    /// Whether a list of servers is on the screen.
+    pub fn shows_servers(&self) -> bool {
+        self.screens.menus().shows_servers()
+    }
+
+    /// The addresses of servers that the person made their favorites since the last call, or
+    /// no longer wants to be.
+    pub fn take_favored(&mut self) -> Vec<(String, bool)> {
+        std::mem::take(&mut self.favored)
     }
 
     /// Call it after [`set_saves`](Self::set_saves), which forgets all pictures.
@@ -639,6 +660,11 @@ impl Client {
                         tracing::warn!("a player could not be muted or heard again");
                     }
                 }
+                Did::Favored {
+                    address,
+                    is_favorite,
+                } => self.favored.push((address, is_favorite)),
+                Did::WrongAddress => self.tell(WRONG_ADDRESS),
                 Did::Heard(sound) => self.sounds.play_menu(&self.assets, &sound)?,
             }
         }

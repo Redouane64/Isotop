@@ -5,7 +5,7 @@
 
 use crate::{Network, Secure, Server, Transport};
 use std::error::Error;
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
 use std::path::Path;
 
 /// A connection to a server that nobody has used yet.
@@ -59,6 +59,33 @@ pub fn call(
     })
 }
 
+/// Where a server is. This can take many seconds.
+pub fn find(server: &str, port: u16) -> Option<SocketAddr> {
+    resolve(without_fingerprint(server), port)
+        .ok()
+        .map(|(address, _)| address)
+}
+
+/// What [`Line::name`] is for this address, without looking for the server.
+pub fn full_name(server: &str, port: u16) -> String {
+    let host = without_fingerprint(server);
+    let is_ip = |host: &str| host.parse::<IpAddr>().is_ok();
+    let has_port = host.rsplit_once(':').is_some_and(|(name, port)| {
+        let is_whole = !name.contains(':') || name.ends_with(']') || is_ip(name);
+        is_whole && port.parse::<u16>().is_ok()
+    });
+    let name = match has_port {
+        true => host.into(),
+        false if host.contains(':') => format!("[{host}]:{port}"),
+        false => format!("{host}:{port}"),
+    };
+    name.to_lowercase()
+}
+
+fn without_fingerprint(server: &str) -> &str {
+    server.split_once('#').map_or(server, |(host, _)| host)
+}
+
 /// Accepts `name`, `name:port`, `1.2.3.4:port`, `::1` and `[::1]:port`. Also
 /// returns the name with its port, which is the same however it was written.
 fn resolve(host: &str, port: u16) -> Result<(SocketAddr, String), Box<dyn Error>> {
@@ -84,7 +111,7 @@ fn resolve(host: &str, port: u16) -> Result<(SocketAddr, String), Box<dyn Error>
 
 #[cfg(test)]
 mod tests {
-    use super::resolve;
+    use super::{full_name, resolve};
 
     /// Otherwise the key would be new again.
     #[test]
@@ -95,8 +122,10 @@ mod tests {
             ("127.0.0.1:5", "127.0.0.1:5"),
             ("::1", "[::1]:27500"),
             ("[::1]:27500", "[::1]:27500"),
+            ("[0:0::1]:5", "[0:0::1]:5"),
             ("LocalHost", "localhost:27500"),
         ] {
+            assert_eq!(full_name(&format!("{written}#ab"), 27500), name);
             assert_eq!(resolve(written, 27500).unwrap().1, name);
         }
     }

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use project::Error;
 use requests::Request;
 
-use crate::file::{Kind, Menu, Players, Question, Step};
+use crate::file::{Kind, Menu, Players, Question, Servers, Step};
 
 /// Something that a menu names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,7 +50,12 @@ impl Menu {
                         Step::SaveIt | Step::DeleteIt => None,
                     }))
                 }
-                Kind::Text(_) | Kind::Space(_) | Kind::Progress(_) | Kind::Players(_) => {}
+                Kind::Text(_)
+                | Kind::Space(_)
+                | Kind::Progress(_)
+                | Kind::Players(_)
+                | Kind::Servers(_)
+                | Kind::Address(_) => {}
             }
             needs.extend(asked.into_iter().filter_map(|request| {
                 let needed = match request {
@@ -91,12 +96,16 @@ impl Menu {
                     empty.iter().for_each(&mut add);
                     question
                 }
-                Kind::Say { text, .. } => {
+                Kind::Say { text, .. } | Kind::Address(text) => {
                     text.iter().for_each(&mut add);
                     &None
                 }
-                Kind::Players(Players { titles, empty, .. }) => {
-                    titles.iter().chain(empty).for_each(&mut add);
+                Kind::Players(Players { table, .. }) => {
+                    table.texts().for_each(&mut add);
+                    &None
+                }
+                Kind::Servers(Servers { table, .. }) => {
+                    table.texts().for_each(&mut add);
                     &None
                 }
                 Kind::Picture { .. } | Kind::Space(_) | Kind::Progress(_) => &None,

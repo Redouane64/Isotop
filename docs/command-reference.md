@@ -1333,7 +1333,7 @@ Changes the project.
 
 ## screenshot-menu
 
-Saves a picture of a menu as a new PNG file, as the game shows it, with example saved games and the settings and keys that the game chose. Needs no graphics card.
+Saves a picture of a menu as a new PNG file, as the game shows it, with example saved games and servers, and the settings and keys that the game chose. Needs no graphics card.
 
 Changes the project.
 
@@ -1394,6 +1394,21 @@ Changes the project.
 | `min` | a list of 3 items (each: a number) | The smallest corner of the box around it as shown, in metres. |
 | `max` | a list of 3 items (each: a number) | The largest corner of the box around it as shown, in metres. |
 | `warning` | text or null | What its author should know, although it works. |
+
+## show-crash-reports
+
+Says where the crash reports of the editor are, also of games that were tried out in it. Nothing is sent to anyone.
+
+Read-only.
+
+| Input | Value | Default | Description |
+| --- | --- | --- | --- |
+| `open` | true or false | `false` | Also opens the folder on the screen of the person. |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `folder` | text | Where the reports are, with the logs, and with the files of the game and the server. |
+| `reports` | a list (each: text) | The names of the files there that tell about crashes of the editor, or of a game that was tried out in it. The newest is first. |
 
 ## show-guide
 

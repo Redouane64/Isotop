@@ -39,6 +39,7 @@ The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the add
 | --- | --- | --- |
 | Cookies | 32 at once, then 10 per second | 1000 at once, then 10,000 per second |
 | Answers to greetings, also from another version | 32 at once, then 10 per second | 1000 at once, then 10,000 per second |
+| Answers to [whoever asks without joining](#who-asks-without-joining) | 32 at once, then 8 per second | 1000 at once, then 2000 per second |
 | Handshakes with a valid cookie | 16 at once, then 1 per second | 64 at once, then 32 per second |
 | Encrypted connections, until 20 seconds of silence | 32 | 1024 |
 | Joins with a valid token | 16 at once, then 1 per second | 64 at once, then 32 per second |
@@ -58,15 +59,27 @@ The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the add
 | Packets handled in one update | | 2048 |
 
 - **Address** means one IPv4 address, or all IPv6 addresses with the same first 64 bits. Programs on the server's own computer may take every place. Computers at one home usually share an address when they play on a server elsewhere, and with IPv6 also on a server at that home. Whoever comes after the limit is told that the server is full.
-- **Many players at one address,** such as in a school, need `Server::set_places_per_address`. For each of these places, it also makes room for two more joins and handshakes at once and one more connection, and joins and handshakes come back faster. The limits on cookies and greetings stay, because their receivers may be forged. So if 32 people without the password arrive at the same moment, the last ones are in after some seconds.
+- **Many players at one address,** such as in a school, need `Server::set_places_per_address`. For each of these places, it also makes room for two more joins and handshakes at once and one more connection, and joins and handshakes come back faster. The limits on cookies, greetings and questions stay, because their receivers may be forged. So if 32 people without the password arrive at the same moment, the last ones are in after some seconds.
 - **A player whose game crashed** keeps their place for 10 seconds.
-- **Memory is fixed.** The limits on cookies, handshakes, greetings, joins and downloads use 4096 places each, chosen by a random hash of the address. Two addresses can share a place, and then share its limit.
+- **Memory is fixed.** The limits on cookies, questions, handshakes, greetings, joins and downloads use 4096 places each, chosen by a random hash of the address. Two addresses can share a place, and then share its limit.
 - **Impossible inputs are refused:** numbers that are not finite, a look beyond straight up or down, a speed out of range, and commands more than 10 seconds ahead.
 - **Repeated and reordered packets** have no effect. Commands are numbered and run once, and an old join cannot replace someone who is playing.
 - **Data for each player** includes what encryption, UDP and IPv4 add to each packet. Snapshots always go. What seldom changes comes next, such as texts, and then effects, sounds, things that fly and bursts: first those that the player was told least often, and among them the nearest. The rest gets another chance with the next snapshot.
 - **[Item scripts](item-scripts.md)** follow the clock of the server. Each command takes a tick, but never one that the server has not reached, so more commands don't make an item work faster. After a gap, it can catch up on 7 ticks, for packets that come in bunches. Only what the server counts is true: the numbers of a player's own computer are a guess, which each snapshot corrects.
 - **Going back in time** to what a player saw is limited to half a second, and never goes forward: see [Where a player saw the others](#where-a-player-saw-the-others).
 - **During a flood** the server looks for packets every millisecond instead of every tick, because the system keeps only a few hundred of them, or a handful of large ones. It does so until a second after the last burst of dropped packets.
+
+## Who asks without joining
+
+A game can list servers before anyone joins one. To do so, it asks each server what it is, and `isotope-server` answers through the port of the game.
+
+- **Anyone who can reach the server learns** its name, the name of the game, the map, how many play, how many can, whether it has a password, and the version of its packets. It says nothing about who plays.
+- **Nothing of it is encrypted,** in neither direction, so don't write a secret into the name.
+- **The answer proves nothing.** Whoever answers can say anything. It is only for choosing a server: its key is checked when someone joins, as [always](#how-players-know-the-server).
+- **No answer is larger than its question,** which has 256 bytes, and answers are limited as above. So nobody gains by using the server to flood someone else.
+- **To answer nobody,** write `visible = false` into the [settings](servers.md#settings). This hides the server only from lists. Whoever tries its address still finds out that something is there, so use a password to keep strangers out.
+
+A program of your own answers only after `Server::introduce`.
 
 ## Who may join
 
