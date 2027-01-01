@@ -20,7 +20,7 @@ use std::net::SocketAddr;
 use std::time::{Duration, SystemTime};
 use world::{
     Detail, EntityType, EntityTypes, Item, Message, Player, PlayerId, Projectile, ScreenPlace,
-    ScreenText, Track, Value, Vec3, World,
+    ScreenText, Shine, Track, Value, Vec3, World,
 };
 
 const PLAYER: PlayerId = PlayerId::from_bits(1);
@@ -48,7 +48,9 @@ entity train name wagon path rails speed 5 axles 0.5 faces sides
 box min 4 6 0 max 5 7 1 texture a entity last
 entity follower name last leader wagon distance -1.25 faces everywhere
 entity stop path rails at \"6 4 0\" wait 0.1
-path rails at 4 4 0 at 8 4 0 at 8 8 0";
+path rails at 4 4 0 at 8 4 0 at 8 8 0
+light at 0 0 3 radius 5 entity own
+light at 0 0 4 radius 5 entity door";
 
 pub const WORLD: Target = Target {
     name: "saved_world",
@@ -212,6 +214,7 @@ fn used_world() -> World {
     }
     let track = Track::new("calm").unwrap();
     world.set_music(button, Some(track)).unwrap();
+    world.set_shine(button, Shine::new("mz").unwrap()).unwrap();
     let text = ScreenText::new("2 : 1").unwrap();
     world.write(ScreenPlace::Top, Some(text.clone()), None);
     world.write(ScreenPlace::Top, Some(text), Some(PLAYER));

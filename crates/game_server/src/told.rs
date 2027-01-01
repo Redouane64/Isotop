@@ -14,6 +14,11 @@ pub struct Told<T> {
 }
 
 impl<T: Clone + PartialEq> Told<T> {
+    /// The player knows this without being told.
+    pub fn knowing(last: T) -> Self {
+        Self { last, left: None }
+    }
+
     /// What to tell the player with the snapshot of this tick: everything, several
     /// times after a change and then once in a second, because packets get lost. It comes
     /// again until [`sent`](Self::sent) says that there was room for it.

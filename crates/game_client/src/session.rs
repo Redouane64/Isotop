@@ -229,6 +229,8 @@ struct World {
     own_item: Items,
     /// What music plays, and the tick from which this is known.
     music: (u32, Option<world::Track>),
+    /// How each of `Map::switched` shines, and the tick from which this is known.
+    lamps: Vec<(u32, world::Shine)>,
     flights: Flights,
     bursts: Bursts,
     sharing: Sharing,
@@ -640,6 +642,7 @@ impl Session {
                     actions,
                     held: 0,
                     physics: (self.physics.create)(&map),
+                    lamps: vec![Default::default(); map.switched().len()],
                     map: Arc::new(map),
                     confirmed: now,
                     // Joining takes two trips or more.
@@ -745,6 +748,20 @@ impl Session {
                 Some(world),
             ) if session == world.session && tick >= world.music.0 => {
                 world.music = (tick, track);
+            }
+            (
+                ToClient::Lamps {
+                    session,
+                    tick,
+                    first,
+                    shines,
+                },
+                Some(world),
+            ) if session == world.session => {
+                let lamps = world.lamps.iter_mut().skip(first.into());
+                for (lamp, shine) in lamps.zip(shines).filter(|(lamp, _)| tick >= lamp.0) {
+                    *lamp = (tick, shine);
+                }
             }
             (ToClient::Flights { session, flights }, Some(world)) if session == world.session => {
                 for (id, flight) in flights {
@@ -958,6 +975,17 @@ impl Session {
     /// The music that plays now.
     pub fn music(&self) -> Option<&world::Track> {
         self.world.as_ref()?.music.1.as_ref()
+    }
+
+    /// The share of their light that the lamps of the map give now, from 0 to 1, by position in
+    /// `Map::switched`. They flicker with the movers, which is the same for everyone.
+    pub fn lamps(&self) -> Vec<f32> {
+        let Some(world) = &self.world else {
+            return Vec::new();
+        };
+        let time = tick_time(world.movers.tick());
+        let lamps = world.lamps.iter();
+        lamps.map(|(_, shine)| shine.at(time)).collect()
     }
 
     /// Things that fly, where they should be drawn now.

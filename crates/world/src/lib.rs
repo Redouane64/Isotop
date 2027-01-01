@@ -65,6 +65,7 @@ mod players;
 mod projectile;
 mod reach;
 mod screen;
+mod shine;
 mod sound;
 mod strike;
 mod talk;
@@ -94,6 +95,7 @@ pub use players::{Actions, Arrival, Player, PlayerId};
 pub use projectile::{Ended, FlightHit, Flying, MAX_PROJECTILES, Path, Projectile, ProjectileId};
 pub use reach::Reached;
 pub use screen::{ScreenPlace, ScreenText};
+pub use shine::Shine;
 pub use sound::{MAX_SOUNDS, Sound, is_name};
 pub use strike::Blow;
 pub use talk::{

@@ -5,8 +5,10 @@
 
 use crate::pieces::{self, Frame};
 use crate::rays::Rays;
+use crate::sheets::LIFT;
 use crate::spread;
 use crate::surface::Surface;
+use crate::tree::Line;
 use crate::workers::TOO_CROWDED;
 use glam::Vec3;
 use map_api::{Brush, Light, Map};
@@ -41,6 +43,8 @@ pub struct Lamp {
     points: Vec<Vec3>,
     /// The areas that can see it. `None` for all of them.
     pub seen: Option<Areas>,
+    /// Who can change it, as a position in `Map::switched`.
+    pub switched: Option<usize>,
 }
 
 enum Kind {
@@ -77,26 +81,43 @@ pub fn all(
             reach: f32::INFINITY,
             points: points.take(MAX_POINTS).collect(),
             seen: None,
+            switched: None,
         }
     }));
     let is_lit = |light: &&Light| light.color != Vec3::ZERO;
+    let entities = map.switched();
+    let switched = |entity: usize| entities.binary_search(&entity).ok();
     for light in map.lights.iter().filter(is_lit) {
-        lamps.push(Lamp::new(light, solid, &mut work));
+        lamps.push(Lamp {
+            switched: light.entity.and_then(switched),
+            ..Lamp::new(light, solid, &mut work)
+        });
         if work > MAX_WORK {
             return Err(TOO_CROWDED);
         }
     }
     let mut faces = Vec::new();
-    for (i, brush) in map.brushes.iter().enumerate() {
+    // The shapes of whoever can change a light belong to the lamp.
+    let still = map.brushes.iter().map(|brush| (brush, None));
+    let moving = map.movers.iter().flat_map(|mover| {
+        let entity = Some(mover.entity);
+        mover.brushes.iter().map(move |brush| (brush, entity))
+    });
+    let all: Vec<(&Brush, Option<usize>)> = still.chain(moving).collect();
+    for (i, &(brush, entity)) in all.iter().enumerate() {
+        let switched = entity.and_then(switched);
+        if entity.is_some() && switched.is_none() {
+            continue;
+        }
         for (j, face) in brush.faces().iter().enumerate() {
             let shine = surfaces(face.paint.texture).shine();
             let area = pieces::area(face.corners(), face.plane.normal);
             if shine != Vec3::ZERO
-                && area <= LARGE
+                && (area <= LARGE || switched.is_some())
                 && faces.len() < MAX_PANELS
                 && !is_buried(brush, j, solid, &mut work)
             {
-                faces.push((i, j, shine));
+                faces.push((i, j, shine, switched));
             }
             if work > MAX_WORK {
                 return Err(TOO_CROWDED);
@@ -104,19 +125,33 @@ pub fn all(
         }
     }
     let mut size = PANEL;
+    // Faces are never joined, so there are at least as many as these.
+    let is_large = faces.iter().any(|(.., switched)| switched.is_some());
+    let is_enough = |size: f32| size > 2.0 * LARGE && !is_large;
+    // At least as many as the area needs, which can be far too many to try.
+    let areas = faces.iter().map(|&(i, j, ..)| {
+        let face = &all[i].0.faces()[j];
+        pieces::area(face.corners(), face.plane.normal)
+    });
+    let area: f32 = areas.sum();
+    while area / (size * size) > MAX_PANELS as f32 && !is_enough(size) {
+        size *= 1.5;
+    }
     let panels = loop {
         let panels: Vec<Lamp> = faces
             .iter()
-            .flat_map(|&(i, j, shine)| panels(&map.brushes[i], j, shine, size))
+            .flat_map(|&(i, j, shine, switched)| {
+                let panels = panels(all[i].0, j, shine, size).into_iter();
+                panels.map(move |panel| Lamp { switched, ..panel })
+            })
             .collect();
-        // Faces are never joined, so there are at least as many as these.
-        if panels.len() <= MAX_PANELS || size > 2.0 * LARGE {
+        if panels.len() <= MAX_PANELS || is_enough(size) {
             break panels;
         }
         size *= 1.5;
     };
     lamps.extend(panels);
-    let shining = faces.into_iter().map(|(i, j, _)| (i, j)).collect();
+    let shining = faces.into_iter().map(|(i, j, ..)| (i, j)).collect();
     Ok((lamps, shining))
 }
 
@@ -180,6 +215,7 @@ fn panels(brush: &Brush, face: usize, shine: Vec3, size: f32) -> Vec<Lamp> {
             reach,
             points: points.take(MAX_POINTS).collect(),
             seen: None,
+            switched: None,
             kind: Kind::Panel { normal, area, size },
         }
     };
@@ -195,6 +231,7 @@ impl Lamp {
             reach: light.radius,
             points: ball(light, solid, work),
             seen: None,
+            switched: None,
         }
     }
 
@@ -226,6 +263,11 @@ impl Lamp {
         self.middle.distance(place) < self.reach
     }
 
+    /// The same for a box.
+    pub fn may_reach_box(&self, min: Vec3, max: Vec3) -> bool {
+        self.middle.distance(self.middle.clamp(min, max)) < self.reach
+    }
+
     /// Whether any light may reach a flat shape in a box. The shape is in the
     /// plane with this normal and distance.
     pub fn may_reach(&self, min: Vec3, max: Vec3, normal: Vec3, distance: f32) -> bool {
@@ -237,6 +279,23 @@ impl Lamp {
                 near < self.reach && height > -self.size()
             }
         }
+    }
+
+    /// Whether its light may go through a box on the way to another one. Both are given by
+    /// their lowest and highest corner.
+    pub fn may_pass(&self, through: (Vec3, Vec3), to: (Vec3, Vec3)) -> bool {
+        let (middle, half) = ((to.0 + to.1) / 2.0, (to.1 - to.0) / 2.0);
+        let (from, size) = match self.kind {
+            Kind::Sun => {
+                let far = middle.distance(through.0).max(middle.distance(through.1));
+                (middle + self.points[0] * FAR, 2.0 * SUN_SIZE * far)
+            }
+            _ => (self.middle, self.size()),
+        };
+        let room = half.max(Vec3::splat(size)) + LIFT;
+        let line = Line::new(middle, from - middle);
+        let (enter, leave) = line.cross(through.0 - room, through.1 + room);
+        enter <= leave && leave >= 0.0 && enter <= 1.0
     }
 
     fn size(&self) -> f32 {

@@ -8,6 +8,7 @@
 mod air;
 pub mod burst;
 mod cameras;
+mod changing_light;
 mod choices;
 mod console;
 pub mod effects;
@@ -1090,6 +1091,7 @@ impl Client {
                 game.hands.follow(item, self.yaw, self.pitch, now);
                 let held = scene.held_draws(&game.hands, &own_figure, eye, &placement, &camera);
                 figures.extend(placement.shows_player.then_some(own_figure));
+                scene.set_light(renderer.as_mut(), &game.session.lamps(), &movers)?;
                 let scene = &*scene;
                 posed = scene.pose(&figures);
                 let mut draws = scene.draws(Some(&view), &posed, &movers, now);

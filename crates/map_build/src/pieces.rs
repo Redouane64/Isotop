@@ -36,6 +36,8 @@ pub struct Piece {
     pub face: usize,
     /// Counter-clockwise.
     pub corners: Vec<Vec3>,
+    /// The door that stands on it where the map puts it, as a position in `Scene::doors`.
+    pub under: Option<usize>,
 }
 
 /// The directions along a face. Faces in the same plane have the same ones, and
@@ -105,23 +107,9 @@ pub fn open_parts(
         if index == brush {
             continue;
         }
-        // Behind these, both the face and what is just above it are covered.
-        let mut sides: Vec<(Vec3, f32)> = Vec::new();
-        let mut touches = true;
-        for side in cover.faces() {
-            let (along, distance) = (side.plane.normal, side.plane.distance);
-            let slope = along.dot(normal);
-            let distance = distance - slope.max(0.0) * TOUCH;
-            if slope.abs() < 0.9999 {
-                sides.push((along, distance));
-            } else {
-                // It runs along the face, so it covers all of it or nothing.
-                touches &= along.dot(corners[0]) < distance + SAME;
-            }
-        }
-        if !touches {
+        let Some(sides) = covered(cover, corners[0], normal) else {
             continue;
-        }
+        };
         if open.len() >= MAX_OF_FACE || cuts.0 == 0 {
             break;
         }
@@ -132,6 +120,24 @@ pub fn open_parts(
         open = outside(open, &sides, normal, cuts);
     }
     open
+}
+
+/// The sides of a shape that stands on a face, or `None` if it does not touch its plane.
+/// Behind all of them, both the face and what is just above it are covered.
+pub fn covered(cover: &Brush, corner: Vec3, normal: Vec3) -> Option<Vec<(Vec3, f32)>> {
+    let mut sides: Vec<(Vec3, f32)> = Vec::new();
+    for side in cover.faces() {
+        let (along, distance) = (side.plane.normal, side.plane.distance);
+        let slope = along.dot(normal);
+        let distance = distance - slope.max(0.0) * TOUCH;
+        if slope.abs() < 0.9999 {
+            sides.push((along, distance));
+        } else if along.dot(corner) >= distance + SAME {
+            // It runs along the face, so it covers all of it or nothing.
+            return None;
+        }
+    }
+    Some(sides)
 }
 
 /// What is left of flat parts without what is behind all of the planes.
@@ -431,6 +437,7 @@ mod tests {
                 mover: None,
                 brush: 0,
                 face: 0,
+                under: None,
                 corners,
             })
             .collect();

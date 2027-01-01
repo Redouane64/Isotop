@@ -8,6 +8,7 @@
 use super::acts::Act;
 use super::entity_rows::{Item, Row, Source, Wanted, rows};
 use super::*;
+use crate::things::bounds_of_lights;
 use map_api::PlacedModel;
 use std::collections::HashMap;
 use std::sync::Weak;
@@ -233,11 +234,12 @@ fn row(ui: &mut egui::Ui, i: usize, row: &Row, is_selected: bool) -> Option<Clic
     })
 }
 
-/// Of an entity with its shapes, if the map gives it a place.
+/// Of an entity with its shapes, or else its lights, if the map gives it a place.
 fn bounds_of(map: &Map, entity: usize) -> Option<Bounds> {
     let mover = map.movers.iter().position(|mover| mover.entity == entity);
     mover
         .and_then(|mover| map.mover_bounds(mover))
+        .or_else(|| bounds_of_lights(map, entity))
         .or_else(|| place(&map.entities[entity]))
 }
 

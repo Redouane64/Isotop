@@ -78,7 +78,7 @@ In a narrow window, texts go first: point at an icon to read its name. If that i
 
 The final light of a large map takes a while. You can go on working meanwhile, and a new change starts it again.
 
-- If only lamps changed, you see them in their new place in less than a second in a map such as `examples/test-level`. Until the final light is ready, two things stay as they were: the light that other surfaces reflect, and the light on whatever moves.
+- If only lamps changed, and the map has no [lights that switch](maps.md#lamps) or doors with the word `shadow`, you see them in their new place in less than a second in a map such as `examples/test-level`. Until the final light is ready, two things stay as they were: the light that other surfaces reflect, and the light on whatever moves.
 - After any other change, a coarse light comes first.
 - The bottom of the window says how much of the final light is done. **Stop** ends the work, and the window then says that the light is not final. The next change starts it again, and so does opening the project again.
 - With the final light, **Warnings** at the bottom also lists shapes that flicker because their faces are in the same place. Click one to move the camera there. [`compile-map`](commands.md) lists the same ones, and says if the map is open to the outside.

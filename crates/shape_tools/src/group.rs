@@ -32,8 +32,8 @@ pub struct Group {
 }
 
 impl Group {
-    /// Makes the file of a group from these lines of a map. Shapes and models bring their
-    /// entity, what follows a path brings the path, also an entity such as a train, and a
+    /// Makes the file of a group from these lines of a map. Shapes, models and lights bring
+    /// their entity, what follows a path brings the path, also an entity such as a train, and a
     /// path what follows it.
     pub fn save(
         lines: &[usize],
@@ -47,7 +47,7 @@ impl Group {
             return Err(not_a_member(*line));
         }
         let mut lines = BTreeSet::from_iter(lines.iter().copied());
-        let owners = moving(map).filter(|(line, _)| is_on(*line, &lines));
+        let owners = parts(map).filter(|(line, _)| is_on(*line, &lines));
         let owners: Vec<_> = owners.filter_map(|(_, entity)| entity.line).collect();
         lines.extend(owners);
         lines.extend(paths_of_entities(map, &lines, types));
@@ -180,7 +180,7 @@ pub fn copies_with<'a>(
     own.for_each(|name| names.add(name, MAX_BASE));
     own_paths.for_each(|path| paths.add(&path.name, MAX_PATH_BASE));
     let entities: HashMap<_, _> = entities.map(|entity| (entity.line, entity)).collect();
-    let owners = moving(from).map(|(line, owner)| (line, name_of(&owner.properties)));
+    let owners = parts(from).map(|(line, owner)| (line, name_of(&owner.properties)));
     let owners: HashMap<_, _> = owners.collect();
 
     let copy = |(i, line): (usize, &str)| {
@@ -338,8 +338,8 @@ fn paths_of_entities(map: &Map, lines: &BTreeSet<usize>, types: &EntityTypes) ->
     paths.filter_map(|path| path.line).collect()
 }
 
-/// The line of everything that moves with an entity, and that entity.
-pub fn moving(map: &Map) -> impl Iterator<Item = (Option<usize>, &Entity)> {
+/// The line of every shape, model and light that names an entity, and that entity.
+pub fn parts(map: &Map) -> impl Iterator<Item = (Option<usize>, &Entity)> {
     let shapes = map.movers.iter().flat_map(|mover| {
         let entity = &map.entities[mover.entity];
         mover.brushes.iter().map(move |brush| (brush.line, entity))
@@ -348,7 +348,9 @@ pub fn moving(map: &Map) -> impl Iterator<Item = (Option<usize>, &Entity)> {
         let mover = &map.movers[model.mover?];
         Some((model.line, &map.entities[mover.entity]))
     });
-    shapes.chain(models)
+    let lights = map.lights.iter();
+    let lights = lights.filter_map(|light| Some((light.line, &map.entities[light.entity?])));
+    shapes.chain(models).chain(lights)
 }
 
 /// The box around all that these lines make. Of a model whose file nobody has loaded, it
@@ -614,6 +616,20 @@ mod tests {
         assert_eq!(placed, expected);
         let both = map(&(text.to_owned() + &placed.join("\n")));
         assert_eq!(both.models[2].mover, Some(1));
+    }
+
+    #[test]
+    fn a_light_brings_its_entity_and_follows_its_name() {
+        let text = "isotope-map 1\nspawn at 9 9 0\nentity lamp name hall\n\
+            light at 1 1 2 radius 4 entity hall # old\n";
+        let file = Group::save(&[4], &map(text), text, map_text::FORMAT, &types()).unwrap();
+        assert!(file.contains("entity lamp name hall\n"), "{file}");
+        let placed = read(&file).unwrap();
+        let placed = placed.placed(Vec3::X, &map(text), &types());
+        assert_eq!(placed[0], "entity lamp name hall-2");
+        assert!(placed[1].contains("entity hall-2"), "{placed:?}");
+        let both = map(&(text.to_owned() + &placed.join("\n")));
+        assert_eq!(both.lights[1].entity, Some(1));
     }
 
     #[test]

@@ -513,7 +513,7 @@ fn mistakes_in_round_shapes_and_hulls() {
         fix.starts_with("an arch has min, max, texture, along, from"),
         "{fix}"
     );
-    assert!(fix.ends_with("roll and entity"), "{fix}");
+    assert!(fix.ends_with("roll, entity and shadow"), "{fix}");
 }
 
 #[test]

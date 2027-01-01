@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::fs;
 use std::rc::Rc;
 
-const LAMP: &str = "entity_type('lamp', 'Shines')
+const LAMP: &str = "entity_type('lantern', 'Shines')
 icon('lightbulb')
 property('power', 60, 'How bright it is')
 range('power', 0, 100)
@@ -71,15 +71,15 @@ fn refused(project: &mut Project, command: &str, input: Value) -> Error {
 fn a_type_says_its_script_and_what_its_properties_allow() {
     let mut project = Project::new("scripts-types");
     install(&mut project, &[("scripts/light.luau", LAMP)]);
-    let own = LAMP.replace("'lamp'", "'torch'");
+    let own = LAMP.replace("'lantern'", "'torch'");
     write(&project, "scripts/fire.luau", &own);
     let list = project.run("list-entity-types", json!({ "folder": "game" }));
     let types = list["types"].as_array().unwrap();
     let find = |name: &str| types.iter().find(|t| t["name"] == name).unwrap();
     assert_eq!(
-        *find("lamp"),
+        *find("lantern"),
         json!({
-            "name": "lamp", "description": "Shines", "needs_shapes": false,
+            "name": "lantern", "description": "Shines", "needs_shapes": false,
             "can_be_activated": false, "icon": "lightbulb",
             "script": "scripts/light.luau", "package": "props",
             "properties": [
@@ -140,7 +140,7 @@ fn a_map_has_a_list_of_its_scripts() {
     fs::write(&settings, text + chosen).unwrap();
     // On the lines 9 and later.
     project.add("entity pillar  name left");
-    project.add("entity lamp");
+    project.add("entity lantern");
     project.add("entity pillar");
 
     let start = project.run("list-scripts", json!({ "folder": "game" }));
@@ -151,7 +151,7 @@ fn a_map_has_a_list_of_its_scripts() {
         start["scripts"],
         json!([
             {
-                "file": "scripts/light.luau", "package": "props", "type": "lamp",
+                "file": "scripts/light.luau", "package": "props", "type": "lantern",
                 "description": "Shines", "count": 1, "entities": [{ "line": 10 }],
             },
             {
@@ -221,7 +221,7 @@ fn a_file_of_a_package_can_be_read_and_not_changed() {
     let file = |file: &str| json!({ "folder": "game", "file": file });
     let read = project.run("read-file", file("scripts/light.luau"));
     assert_eq!(read["package"], "props");
-    assert_eq!(read["lines"][0]["text"], "entity_type('lamp', 'Shines')");
+    assert_eq!(read["lines"][0]["text"], "entity_type('lantern', 'Shines')");
     let view = project.run("read-file", file("view-scripts/speed.luau"));
     assert_eq!(view["package"], "props");
 
@@ -252,11 +252,11 @@ fn a_file_of_a_package_can_be_read_and_not_changed() {
 
     // What the message says to do.
     let mut own = file("scripts/mine.luau");
-    own["lines"] = json!(["entity_type('lamp', 'Mine')"]);
+    own["lines"] = json!(["entity_type('lantern', 'Mine')"]);
     project.run("write-file", own);
     let list = project.run("list-entity-types", json!({ "folder": "game" }));
     let mut types = list["types"].as_array().unwrap().iter();
-    let lamp = types.find(|t| t["name"] == "lamp").unwrap();
+    let lamp = types.find(|t| t["name"] == "lantern").unwrap();
     assert_eq!(lamp["script"], "scripts/mine.luau");
     let gone = refused(&mut project, "read-file", file("scripts/gone.luau"));
     assert!(
@@ -269,7 +269,7 @@ fn a_file_of_a_package_can_be_read_and_not_changed() {
 fn the_window_shows_a_script_of_a_package_for_reading() {
     let mut project = Project::new("scripts-panel");
     let wide = "very ".repeat(60);
-    let script = format!("entity_type('lamp', 'Shines')\n-- {wide}wide");
+    let script = format!("entity_type('lantern', 'Shines')\n-- {wide}wide");
     install(&mut project, &[("scripts/light.luau", &script)]);
     let shown: &str = (script + "\n").leak();
     let mut events = show_files(5);

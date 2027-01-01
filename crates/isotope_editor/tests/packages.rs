@@ -29,7 +29,7 @@ ambient 255 255 255
 spawn at 0 0 0
 box min -4 -4 -1  max 4 4 0  texture orange
 ";
-const SCRIPT: &str = "entity_type(\"lamp\", \"Does nothing yet\")\n";
+const SCRIPT: &str = "entity_type(\"lantern\", \"Does nothing yet\")\n";
 /// One orange pixel.
 const PICTURE: &[u8] =
     b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x01\0\0\0\x01\x08\x02\0\0\0\x90wS\xde\

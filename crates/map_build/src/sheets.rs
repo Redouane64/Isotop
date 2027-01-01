@@ -4,7 +4,7 @@
 //! Where on the pieces of a map light is calculated.
 
 use crate::pieces::{self, Frame, Piece};
-use crate::rays::Part;
+use crate::rays::{Part, Rays};
 use glam::{Vec2, Vec3};
 use map_api::Face;
 use map_visibility::{Areas, Visibility};
@@ -276,13 +276,15 @@ impl Sheet {
     /// Where to calculate the light that counts for a place on the plane. That is
     /// just above it, if the surface goes on there without anything in between,
     /// or else at the nearest edge of the piece. `None` if a shape covers it.
-    pub fn spot(&self, solid: &Part, place: Vec3, work: &mut u64) -> Option<Vec3> {
+    /// `doors` only keep it on its side.
+    pub fn spot(&self, solid: &Part, doors: &Rays, place: Vec3, work: &mut u64) -> Option<Vec3> {
         let lift = self.frame.normal * LIFT;
         let near = self.pull_inside(place);
         if near != place
             && self.piece.mover.is_none()
             && solid.has(place - lift, work)
             && !solid.is_blocked(near + lift, place + lift, work)
+            && (doors.is_empty() || !doors.is_blocked(near + lift, place + lift, work))
         {
             return Some(place + lift);
         }
@@ -375,6 +377,7 @@ mod tests {
                 brush: 0,
                 face: index,
                 corners,
+                under: None,
             })
             .map(|piece| Sheet::new(piece, &faces[index], [30.0; 3], &visibility))
             .collect();

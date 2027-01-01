@@ -7,7 +7,7 @@
 
 use crate::aim::brushes;
 use crate::change::{Change, changed, with_shapes};
-use crate::group::{bounds, moving};
+use crate::group::{bounds, parts};
 use crate::line::{ShapeLine, number, tidy};
 use crate::owner::{NewLines, Owner, moved_to};
 use glam::{Mat3, Quat, Vec2, Vec3};
@@ -87,7 +87,7 @@ pub fn put_on_path(
     if height.is_some_and(|height| !height.is_finite()) {
         return Err("The height must be a finite number.".into());
     }
-    let owners = moving(map).filter(|(line, _)| line.is_some_and(|line| lines.contains(&line)));
+    let owners = parts(map).filter(|(line, _)| line.is_some_and(|line| lines.contains(&line)));
     let owners: BTreeSet<usize> = owners.filter_map(|(_, entity)| entity.line).collect();
     let chosen = |entity: &&Entity| {
         let line = entity.line;
