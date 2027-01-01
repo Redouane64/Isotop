@@ -134,6 +134,18 @@ const NOT_READERS: &[(&str, &str)] = &[
         "writes what a Stream has read, whatever it is",
     ),
     (
+        "isotope_editor::agents::announce::parse",
+        "reads with serde_json what our own program wrote, in a folder that only its owner can change",
+    ),
+    (
+        "isotope_editor::agents::announce::read_small",
+        "copies bytes as they are, up to a limit",
+    ),
+    (
+        "isotope_editor::agents::remembered::recall",
+        "reads with serde_json what our own program wrote, in a folder that only its owner can change",
+    ),
+    (
         "isotope_editor::window::hearing::Measured::read",
         "counts what a Stream has read",
     ),
