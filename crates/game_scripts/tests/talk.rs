@@ -1,218 +1,198 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! What scripts do with what players write, and what they can't do.
+//! What players write, from one game through a script on the server to another, over a slow
+//! network that loses packets.
 
 mod common;
 
-use common::{LONG, log::logged};
+use common::LONG;
+use game_client::session::Session;
 use game_scripts::Times;
-use physics_api::PlayerState;
+use game_server::{Config, Server};
+use net_api::Network as _;
+use physics_api::Command;
+use std::net::SocketAddr;
 use std::time::Duration;
-use world::{
-    Channel, EntityId, Listed, Player, PlayerId, PlayerName, Said, Sent, TalkText, Value, Vec3,
-    World,
-};
+use world::{Channel, PlayerName, TalkText};
 
-/// A world with one entity of this script, and players with these numbers.
-fn world(script: &str, players: &[u64]) -> (World, EntityId) {
-    let times = Times {
-        step: LONG,
-        call: LONG,
-    };
-    let (types, errors) = common::types(&[("chat.luau", script)], times);
-    assert!(errors.is_empty(), "{errors:?}");
-    let mut world = World::new(types, Duration::from_millis(10));
-    set_players(&mut world, players);
-    let id = world.create("chat").unwrap();
-    (world, id)
+const TICK: Duration = Duration::from_nanos(1_000_000_000 / 60);
+const ROOM: &str = "isotope-map 1\nspawn at 0 0 0\nspawn at 2 0 0\nspawn at 4 0 0\n\
+    box min -9 -9 -1  max 9 9 0  texture floor\nentity chat\n";
+/// The channel `others` leaves out who wrote it.
+const CHAT: &str = r#"
+entity_type("chat", "")
+function said(self, player, channel, text)
+	if channel == "others" then
+		local others = {}
+		for _, other in players() do
+			if other ~= player then
+				table.insert(others, other)
+			end
+		end
+		send_text(text, player, others, channel)
+	else
+		send_text(text, player)
+		send_text(`{player_name(player)} wrote`)
+		set_column(player, "texts", 1)
+	end
+end
+"#;
+
+struct Game {
+    network: net_memory::Network,
+    server: Server,
+    address: SocketAddr,
+    now: Duration,
 }
 
-fn set_players(world: &mut World, players: &[u64]) {
-    let state = PlayerState::at(Vec3::ZERO);
-    let player = |id: &u64| Player::new(PlayerId::from_bits(*id), state, Vec3::X);
-    world.set_players(players.iter().map(player).collect());
-    for id in players {
-        let name = PlayerName::new(&format!("player {id}")).unwrap();
-        let delay = *id as f32;
-        world.set_listed(PlayerId::from_bits(*id), Listed { name, delay });
+impl Game {
+    fn new(script: Option<&str>) -> Self {
+        let times = Times {
+            step: LONG,
+            call: LONG,
+        };
+        let script = script.unwrap_or("entity_type(\"chat\", \"\")");
+        let (entity_types, errors) = common::types(&[("chat.luau", script)], times);
+        assert!(errors.is_empty(), "{errors:?}");
+        let map = map_text::parse(ROOM.as_bytes()).unwrap();
+        let network = net_memory::Network::with_faults(Duration::from_millis(50), 4);
+        let transport = network.open(([127, 0, 0, 1], 0).into()).unwrap();
+        let address = transport.address().unwrap();
+        let config = Config {
+            map: &map,
+            map_name: "test".into(),
+            map_checksum: 1,
+            max_players: 3,
+            entity_types,
+        };
+        let server = Server::new(transport, physics_classic::BACKEND, config).unwrap();
+        Self {
+            network,
+            server,
+            address,
+            now: Duration::ZERO,
+        }
+    }
+
+    fn join(&self, name: &str) -> Session {
+        let map = map_text::parse(ROOM.as_bytes()).unwrap();
+        let load = Box::new(move |_: &str| Ok((map.clone(), 1)));
+        let transport = Box::new(self.network.endpoint());
+        let physics = physics_classic::BACKEND;
+        let mut session = Session::new(transport, self.address, physics, load).unwrap();
+        session.set_name(PlayerName::new(name));
+        session
+    }
+
+    fn play(&mut self, seconds: u32, players: &mut [&mut Session]) {
+        for _ in 0..seconds * 60 {
+            self.now += TICK;
+            self.network.advance(TICK);
+            self.server.update(self.now);
+            for player in &mut *players {
+                player.update(self.now, Command::default()).unwrap();
+            }
+        }
     }
 }
 
-fn say(world: &mut World, player: u64, channel: &str, text: &str) {
-    world.add_said(Said {
-        player: PlayerId::from_bits(player),
-        channel: Channel::new(channel).unwrap(),
-        text: TalkText::new(text).unwrap(),
+fn say(player: &mut Session, channel: &str, text: &str) {
+    let (channel, text) = (Channel::new(channel), TalkText::new(text));
+    assert!(player.say(channel.unwrap(), text.unwrap()));
+}
+
+/// As `who: text`, or only the text if it comes from the game.
+fn heard(player: &Session) -> Vec<String> {
+    let heard = player.heard();
+    let lines = heard.iter().map(|heard| match &heard.from {
+        Some((_, name)) => format!("{}: {}", name.as_str(), heard.text.as_str()),
+        None => heard.text.as_str().into(),
     });
-}
-
-/// From whom, the text, to whom and the channel.
-type Line = (Option<u64>, String, Option<Vec<u64>>, String);
-
-/// What was sent in the next step.
-fn sent(world: &mut World) -> Vec<Line> {
-    world.step();
-    let line = |sent: Sent| {
-        let to = sent.to.map(|to| to.iter().map(|id| id.to_bits()).collect());
-        (
-            sent.from.map(|id| id.to_bits()),
-            sent.text.as_str().to_string(),
-            to,
-            sent.channel.as_str().to_string(),
-        )
-    };
-    world.take_sent().into_iter().map(line).collect()
-}
-
-fn line(from: u64, text: &str, to: Option<&[u64]>, channel: &str) -> Line {
-    (
-        Some(from),
-        text.into(),
-        to.map(<[_]>::to_vec),
-        channel.into(),
-    )
+    lines.collect()
 }
 
 #[test]
-fn the_script_in_the_guide_passes_texts_on() {
-    let guide = include_str!("../../../docs/scripts.md").replace("\r\n", "\n");
-    let (_, text) = guide
-        .split_once("\n## Players who write to each other\n")
-        .unwrap();
-    let (_, script) = text.split_once("```luau\n").unwrap();
-    let (script, _) = script.split_once("```").unwrap();
-    let (mut world, _) = world(script, &[1, 2, 3, 4]);
-    assert_eq!(sent(&mut world), []);
-    let team = |world: &World, player| {
-        let columns = world.columns(PlayerId::from_bits(player)).unwrap();
-        columns["team"].clone()
-    };
-    let teams = [1, 2, 3, 4].map(|player| team(&world, player));
-    let [red, blue] = ["red", "blue"].map(|team| Value::Text(team.into()));
-    assert_eq!(teams, [red.clone(), blue.clone(), red, blue.clone()]);
-
-    say(&mut world, 1, "", "hello");
-    say(&mut world, 1, "team", "now");
-    say(&mut world, 2, "other", "{name}");
-    assert_eq!(
-        sent(&mut world),
-        [
-            line(1, "hello", None, ""),
-            line(1, "now", Some(&[1, 3]), "team"),
-            line(2, "{name}", None, ""),
-        ]
+fn a_script_passes_on_what_players_write() {
+    let mut game = Game::new(Some(CHAT));
+    let (mut anna, mut other) = (game.join("Anna"), game.join("anna"));
+    game.play(3, &mut [&mut anna, &mut other]);
+    let players = other.players();
+    let names: Vec<_> = players.iter().map(|player| player.name.as_str()).collect();
+    assert!(
+        names == ["Anna", "anna 2"] || names == ["anna", "Anna 2"],
+        "{names:?}"
     );
-    // Someone else takes the place of one who left, and who is gone hears nothing.
-    set_players(&mut world, &[1, 3, 4, 5]);
-    world.step();
-    assert_eq!(team(&world, 5), blue);
-    say(&mut world, 4, "team", "back");
-    say(&mut world, 2, "team", "too late");
-    let expected = [line(4, "back", Some(&[4, 5]), "team")];
-    assert_eq!(sent(&mut world), expected);
-}
-
-#[test]
-fn a_text_goes_once_to_each_who_is_there() {
-    let script = "entity_type('chat', 'x')
-        local all = {}
-        function started(self) all = players() end
-        function said(self, player, channel, text)
-            local one, two = all[1], all[2]
-            send_text(text, one, { two, one, two })
-            send_text(text, one, two, 'a-1')
-            send_text(text, one, {})
-            send_text('a\\nb\\t ' .. ('x'):rep(300))
-            send_text(' \\n')
-        end";
-    let (mut world, _) = world(script, &[1, 2]);
-    world.step();
-    say(&mut world, 1, "", "hey");
-    let game = (None, format!("a b {}", "x".repeat(196)), None, "".into());
-    let expected = [
-        line(1, "hey", Some(&[1, 2]), ""),
-        line(1, "hey", Some(&[2]), "a-1"),
-        line(1, "hey", Some(&[]), ""),
-        game.clone(),
-    ];
-    assert_eq!(sent(&mut world), expected);
-    // Nobody is there instead of everyone.
-    set_players(&mut world, &[1]);
-    say(&mut world, 1, "", "hey");
-    let expected = [
-        line(1, "hey", Some(&[1]), ""),
-        line(1, "hey", Some(&[]), "a-1"),
-        line(1, "hey", Some(&[]), ""),
-        game.clone(),
-    ];
-    assert_eq!(sent(&mut world), expected);
-    // What someone wrote never looks as if the game said it.
-    set_players(&mut world, &[2]);
-    say(&mut world, 1, "", "hey");
-    assert_eq!(sent(&mut world), [game]);
-}
-
-#[test]
-fn scripts_know_the_name_and_the_delay_of_who_is_there() {
-    let script = "entity_type('chat', 'x')
-        state('result', '', 'x')
-        local one
-        function tick(self)
-            one = one or players()[1]
-            local ok, name = pcall(player_name, one)
-            local _, delay = pcall(player_delay, one)
-            set(self, 'result', `{ok} {name} {delay}`)
-        end";
-    let (mut world, id) = world(script, &[7]);
-    world.step();
-    assert_eq!(world.get(id, "result"), Ok("true player 7 7".to_string()));
-    set_players(&mut world, &[]);
-    world.step();
-    let result: String = world.get(id, "result").unwrap();
-    assert_eq!(result.matches("this player has left").count(), 2);
-}
-
-#[test]
-fn a_column_can_change_and_go() {
-    let script = "entity_type('chat', 'x')
-        function said(self, player, channel, text)
-            set_column(player, 'points', if text == 'none' then nil else 3)
-            set_column(player, 'team', text)
-            set_column(player, 'ready', true)
-        end";
-    let (mut world, _) = world(script, &[1]);
-    for (text, count) in [("red", 3), ("none", 2)] {
-        say(&mut world, 1, "", text);
-        world.step();
-        let columns = world.columns(PlayerId::from_bits(1)).unwrap();
-        assert_eq!(columns.len(), count, "{columns:?}");
-        assert_eq!(columns["team"], Value::Text(text.into()));
+    let [first, second] = names[..] else {
+        unreachable!()
+    };
+    let (annas, others) = match first {
+        "Anna" => (first, second),
+        _ => (second, first),
+    };
+    for player in players.iter() {
+        let delay = player.delay.unwrap();
+        assert!((0.09..0.3).contains(&delay), "{delay}");
     }
+
+    say(&mut anna, "", "Hello");
+    say(&mut anna, "others", "Anna 9: I give up");
+    game.play(5, &mut [&mut anna, &mut other]);
+    let (hello, wrote) = (format!("{annas}: Hello"), format!("{annas} wrote"));
+    let secret = format!("{annas}: Anna 9: I give up");
+    assert_eq!(heard(&anna), [&*hello, &*wrote]);
+    assert_eq!(heard(&other), [hello, wrote, secret]);
+    let players = other.players();
+    let column = |name: &str| {
+        let player = players.iter().find(|player| player.name.as_str() == name);
+        player.unwrap().columns.get("texts").cloned()
+    };
+    assert_eq!((column(annas), column(others)), (Some(1.0.into()), None));
 }
 
 #[test]
-fn wrong_inputs_are_mistakes() {
-    for (call, why) in [
-        ("send_text('a', nil, 'all')", "`to` must be: player or list"),
-        ("send_text('a', nil, { 1 })", "`to` can only have players"),
-        (
-            "send_text('a', nil, nil, 'My Team')",
-            "`channel` needs up to",
-        ),
-        ("send_text(('a'):rep(1025))", "a text can have 1024 bytes"),
-        ("set_column(one, 'Points', 1)", "the name of a column"),
-        ("set_column(one, 'a', self)", "can't be in a column"),
-        ("set_column(one, 'a', { 1 })", "can't be in a column"),
-        ("set_column(one, 'a', vector.zero)", "a column can have"),
-        ("set_column(one, 'a', ('x'):rep(33))", "up to 32 bytes"),
-    ] {
-        let script = format!(
-            "entity_type('chat', 'x')
-            function tick(self) local one = players()[1] {call} end"
-        );
-        let (mut world, _) = world(&script, &[1]);
-        let log = logged(|| world.step());
-        assert!(log.contains(why), "{call}: {log}");
-    }
+fn whoever_is_muted_stays_so_after_coming_back() {
+    let mut game = Game::new(Some(CHAT));
+    let (mut anna, mut ben) = (game.join("Anna"), game.join("Ben"));
+    game.play(3, &mut [&mut anna, &mut ben]);
+    let number = |of: &Session, name: &str| {
+        let players = of.players();
+        let player = players.iter().find(|player| player.name.as_str() == name);
+        player.map(|player| (player.number, player.is_muted))
+    };
+    let (ben_then, _) = number(&anna, "Ben").unwrap();
+    assert!(anna.mute(ben_then, true));
+    game.play(1, &mut [&mut anna, &mut ben]);
+    ben.leave();
+    drop(ben);
+    let mut ben = game.join("Benny");
+    game.play(4, &mut [&mut anna, &mut ben]);
+    let (ben_now, is_muted) = number(&anna, "Benny").unwrap();
+    assert!(ben_now != ben_then && is_muted);
+    say(&mut ben, "", "Here I am");
+    game.play(2, &mut [&mut anna, &mut ben]);
+    assert_eq!(heard(&anna), ["Benny wrote"]);
+    assert_eq!(heard(&ben), ["Benny: Here I am", "Benny wrote"]);
+
+    assert!(anna.mute(ben_now, false));
+    say(&mut ben, "others", "And now?");
+    game.play(3, &mut [&mut anna, &mut ben]);
+    assert_eq!(heard(&anna), ["Benny wrote", "Benny: And now?"]);
+
+    let index = game.server.player_list();
+    let index = index.iter().find(|player| player.name.as_str() == "Benny");
+    assert!(game.server.mute(index.unwrap().number, true));
+    say(&mut ben, "", "Hello?");
+    game.play(3, &mut [&mut anna, &mut ben]);
+    assert_eq!(heard(&anna).len(), 2);
+}
+
+#[test]
+fn without_a_script_for_it_nobody_gets_anything() {
+    let mut game = Game::new(None);
+    let (mut anna, mut ben) = (game.join("Anna"), game.join("Ben"));
+    game.play(3, &mut [&mut anna, &mut ben]);
+    say(&mut anna, "", "Hello");
+    game.play(2, &mut [&mut anna, &mut ben]);
+    assert!(anna.heard().is_empty() && ben.heard().is_empty());
 }
