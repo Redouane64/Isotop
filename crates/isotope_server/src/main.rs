@@ -223,7 +223,7 @@ fn run(
     server.set_name(options.name.clone())?;
     let password = server.set_password(options.password.as_deref());
     password.map_err(|error| format!("this can't be the password of players: {error}"))?;
-    server.set_places_per_address(Some(options.players_per_address));
+    server.set_places_per_address(options.players_per_address);
     // The transport is a secure one.
     server.set_administration_password(options.administration_password.as_deref());
     server.set_bans(bans.list()).map_err(bans::error)?;
