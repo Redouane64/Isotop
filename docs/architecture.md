@@ -315,7 +315,7 @@ Complex shader materials do not carry over, only their color and texture.
 | Fluids and other changing shapes | Splashes, explosions | Left out, and reported, because the number of points changes |
 | Calculated in the game | Aiming, feet on stairs, ragdolls | Made by engine modules, not in Blender |
 
-The recorded kinds use far more memory than skeletons, so they count against the limits below. For most splashes, smoke and explosions, the engine’s own particle effects will look better and cost less.
+Recorded shapes use far more memory than skeletons, so they count against the limits below. For most splashes, smoke and explosions, the engine’s own particle effects will look better and cost less.
 
 ### What the engine does with them
 
@@ -331,7 +331,7 @@ Such models play their animations again and again, by the clock that also moves 
 
 The crate `animations` holds what servers and clients agree on: [the text file](models.md#a-file-about-the-animations) with fades, layers and events. It calculates the pose, and the renderer moves the points of a model with up to 128 bones and lights it as a whole. Shape keys and recorded frames will follow.
 
-Each material of a model has a look: a color that its texture is multiplied with, and a glow that shows even in the dark. Animations can change both, such as for a lamp that blinks. They mix, lie over each other and are shared as shape keys are, and a look is found by the name of its material. The values are in proportion to light, as in glTF files, and only become those of the screen after they were mixed. The exporter of Blender leaves such animations out, so our import step asks Blender for the values in every frame, and writes them with the standard extension `KHR_animation_pointer`. A color that changes is kept apart from the texture, and one that stays is multiplied into it.
+Each material of a model has a look: a color that its texture is multiplied with, and a glow that shows even in the dark. Animations can change both, such as for a lamp that blinks. They mix, lie over each other and are shared as shape keys are, and a look is found by the name of its material. The values are in proportion to light, as in glTF files, and only become those of the screen after they were mixed. Not every exporter of Blender can write such animations, so our import step asks Blender for the values in every frame, and writes them with the standard extension `KHR_animation_pointer`. A color that changes is kept apart from the texture, and one that stays is multiplied into it.
 
 ### Keeping models light
 
