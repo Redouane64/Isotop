@@ -215,8 +215,9 @@ pub trait Rigid {
     /// Puts all parts somewhere else, as many as it has, and wakes it up.
     fn set_parts(&mut self, id: AssemblyId, parts: &[Moving]);
 
-    /// Changes the velocity of one part, as a blow at this point of the world does: what is
-    /// hit beside its middle also turns. Without a part, all get the same velocity.
+    /// Adds to the velocity of one part, as a blow at this point of the world does: the point
+    /// gets this much faster, and what is hit beside its middle also turns. Without a part,
+    /// all get the same velocity.
     fn push(&mut self, id: AssemblyId, part: Option<(usize, Vec3)>, velocity: Vec3);
 
     /// Whether it has come to rest. It then stays exactly as it is, until something moves it.
