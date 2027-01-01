@@ -69,8 +69,8 @@ const SPIN_LOSS: f32 = 0.5;
 const GAIN: f32 = 0.5;
 /// A mover that jumps farther pushes nothing.
 const MAX_PUSH_WAY: f32 = 1.0;
-/// Brushes near one shape that count. A map that has more in one place is made to take long,
-/// because each is compared with all others.
+/// Brushes near one shape or between two parts that count, and as many of movers. A map that
+/// has more in one place is made to take long, because each is compared with all others.
 const MAX_NEAR: usize = 128;
 /// Joints that are this far apart may have a wall between them.
 const TORN: f32 = 0.05;
@@ -482,12 +482,13 @@ impl Small {
             let known = behind.iter().filter(|(part, ..)| *part == from);
             let mut new: Vec<_> = known.map(|(_, brush, face)| (to, *brush, *face)).collect();
             let (min, max) = (start.min(goal).min(end), start.max(goal).max(end));
-            for brush in self.places.near(min, max) {
+            for brush in self.places.near(min, max).into_iter().take(MAX_NEAR) {
                 let hull = &self.brushes[brush];
                 let (one, other) = (hull.cut(start, end), hull.cut(end, goal));
                 let is_new = !new.iter().any(|(_, other, _)| *other == brush);
                 if let Some(face) = one.0.or(other.0)
                     && is_new
+                    && new.len() < MAX_NEAR
                     && one.1 + other.1 > THROUGH
                 {
                     new.push((to, brush, face));
@@ -559,6 +560,7 @@ impl Small {
         found: &mut dyn FnMut(usize, solve::Key, usize, Touch),
     ) {
         let item = &self.items[i];
+        let mut counts = vec![0; item.shapes.len()];
         for (m, mover) in self.movers.iter().enumerate() {
             let radius = mover.min.distance(mover.max) / 2.0;
             let speed = mover.velocity.length() + mover.spin.length() * radius + GAIN;
@@ -573,6 +575,10 @@ impl Small {
                 for (k, hull) in mover.world.iter().enumerate() {
                     if !are_near(space, (hull.min, hull.max)) {
                         continue;
+                    }
+                    counts[number] += 1;
+                    if counts[number] > MAX_NEAR {
+                        break;
                     }
                     let touch = collide::touch(hull, &shape.world, margin, &mut self.scratch);
                     if let Some(touch) = touch {
@@ -1028,5 +1034,35 @@ impl Rigid for Small {
                 mover.place(to);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use map_api::Mover;
+    use rigid_checks::{brush, person, room};
+
+    #[test]
+    fn a_map_with_far_too_much_in_one_place_takes_no_longer() {
+        let many = || (0..1000).map(|i| -3.0 - i as f32 * 1e-4);
+        let blocks = || many().map(|x| brush(Vec3::new(x, -3.0, 0.01), Vec3::new(-x, 3.0, 3.0)));
+        let mut map = room();
+        map.brushes.extend(blocks());
+        map.movers.push(Mover {
+            entity: 0,
+            brushes: blocks().collect(),
+            shadows: Vec::new(),
+        });
+        let mut small = Small::new(&map);
+        // One arm reaches into all of it.
+        let beside = person(Vec3::new(3.35, 0.0, 0.1), 0.0, Vec3::X);
+        small.add(&beside).unwrap();
+        small.step(1.0 / 60.0, &|_| Around::default());
+        let item = &small.items[0];
+        assert!(!item.behind.is_empty());
+        assert!(item.behind.len() <= item.pieces.len() * MAX_NEAR);
+        let most = item.shapes.len() * (2 * MAX_NEAR + item.shapes.len());
+        assert!(!small.contacts.is_empty() && small.contacts.len() <= most);
     }
 }
