@@ -454,6 +454,11 @@ impl Movers {
         Some(self.list[self.place(index)?].pose)
     }
 
+    /// Where all of them are, by their positions in `Map::movers`.
+    pub fn poses(&self) -> impl Iterator<Item = (usize, Pose)> {
+        self.list.iter().map(|mover| (mover.index, mover.pose))
+    }
+
     /// The entities that still have shapes, the box around them where the map puts them,
     /// and where they are now.
     pub fn places<'a>(

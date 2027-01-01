@@ -1874,6 +1874,7 @@ impl World {
                 player: *other,
                 riding,
                 animations,
+                limp: None,
             });
         }
     }

@@ -326,6 +326,9 @@ impl Game {
         let body = Body::load(&loaded.assets);
         let animations = Arc::clone(body.animations());
         server.set_player_body(body);
+        if let Ok(rigid) = loaded.registry.take() {
+            server.let_fall(rigid, &loaded.map);
+        }
         let [for_server, for_client] = std::mem::take(&mut loaded.item_scripts);
         server.set_item_scripts(for_server);
         server.set_actions(loaded.controls.own().map(|name| name.to_string()));

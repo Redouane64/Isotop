@@ -123,6 +123,7 @@ impl Server {
         // What the player carries comes along by itself.
         self.release(player.using.take());
         player.appear(state);
+        self.get_up(player.id);
         // Who saw them a moment ago must not learn where they are now.
         if let Some(sightlines) = &mut self.sightlines {
             sightlines.forget(player.id);

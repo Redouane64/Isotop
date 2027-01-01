@@ -44,7 +44,11 @@ impl SeenBody {
     pub fn between(&self, later: &Self, share: f32) -> (Vec3, Vec<Quat>) {
         let position = self.position.lerp(later.position, share);
         let turns = self.turns.iter().zip(&later.turns);
-        let turns = turns.map(|(from, to)| from.quat().slerp(to.quat(), share));
+        let turns = turns.map(|(from, to)| match from == to {
+            // What lies still stays so to the last digit.
+            true => from.quat(),
+            false => from.quat().slerp(to.quat(), share),
+        });
         (position, turns.collect())
     }
 }

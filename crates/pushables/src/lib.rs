@@ -212,8 +212,9 @@ fn has_something(world: &World, player: PlayerId) -> bool {
 fn carry(world: &mut World, id: EntityId, holder: PlayerId, pressed: bool) -> Result<(), Error> {
     let body = *world.body(id)?;
     let here = body.motion.end(world.paths()).place();
-    let Some(player) = world.player(holder).copied() else {
-        // Left. It appears once nobody else is in the way.
+    let player = world.player(holder).copied();
+    let Some(player) = player.filter(|_| world.fallen(holder).is_none()) else {
+        // Left, or fallen. It appears once nobody else is in the way.
         let body = world.body_mut(id)?;
         body.carried_by = None;
         body.jump(here);
@@ -257,7 +258,9 @@ fn wanted(world: &World, id: EntityId) -> Result<Vec3, Error> {
     };
     let Bounds { min, max } = world.bounds(id)?;
     let mut sum = Vec3::ZERO;
-    for player in world.players() {
+    let players = world.players().iter();
+    // Who lies there has no feet on the ground.
+    for player in players.filter(|player| world.fallen(player.id).is_none()) {
         if Some(player.id) == puller {
             sum += pull(player, min, max, speed * PULL);
             continue;

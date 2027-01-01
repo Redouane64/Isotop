@@ -8,7 +8,7 @@
 //! suddenly appear. So all of this counts more as seen than is.
 
 use game_shared::seen::Seen;
-use game_shared::{Figure, TICKS_PER_SECOND};
+use game_shared::{Figure, Limp, TICKS_PER_SECOND};
 use glam::Vec3;
 use map_visibility::Visibility;
 use physics_api::{Bounds, PlayerState, carried_reach};
@@ -21,6 +21,9 @@ const LEAD: f32 = 0.3;
 pub const LEAD_TICKS: u32 = (LEAD * TICKS_PER_SECOND as f32) as u32;
 /// Whoever was seen stays so for this many ticks, or they would flicker at a corner.
 const HOLD: u32 = TICKS_PER_SECOND / 2;
+
+/// How far the eyes of a body can be from its middle, in metres.
+const HEAD: f32 = 1.2;
 
 pub struct Sightlines {
     visibility: Visibility,
@@ -95,6 +98,24 @@ impl Someone {
             camera: None,
             body: soon(carried.into_iter().fold(body, around)),
             feet: soon(state.bounds()).min.z,
+        }
+    }
+
+    /// Their body lies, with its middle here. Their view may come from any part of it.
+    pub fn lying(self, middle: Option<Vec3>, velocity: Vec3) -> Self {
+        let Some(middle) = middle else { return self };
+        let around_it = |reach: f32| {
+            let soon = [middle, middle + velocity * LEAD];
+            let [a, b] = soon.map(|at| Bounds {
+                min: at - reach,
+                max: at + reach,
+            });
+            around(a, b)
+        };
+        Self {
+            eyes: around(self.eyes, around_it(HEAD)),
+            body: around(self.body, around_it(Limp::REACH)),
+            ..self
         }
     }
 
