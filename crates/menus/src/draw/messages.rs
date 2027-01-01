@@ -240,7 +240,11 @@ impl Painter<'_> {
         let mut reading = self.kept.readings.remove(id).unwrap_or_default();
         let width = (area.size().x - BAR - GAP).max(1.0);
         let shape = self.shape(messages, &look.text, width);
+        // Another window or scale breaks the lines anew. People stay as far in their message
+        // as they were.
+        let mut before = None;
         if reading.shape.as_ref() != Some(&shape) {
+            before = (reading.at).and_then(|(number, _)| reading.heights.get(&number).copied());
             reading.heights.clear();
         }
         let first = rows[0].number;
@@ -260,7 +264,16 @@ impl Painter<'_> {
                 let row = rows.partition_point(|row| row.number < number);
                 match rows.get(row) {
                     None => history.newest(),
-                    Some(row_there) if row_there.number == number => history.sight(row, hidden),
+                    Some(row_there) if row_there.number == number => {
+                        let hidden = match before.filter(|before| *before > 0.0) {
+                            Some(before) => {
+                                let height = history.height(row) - history.gap(row);
+                                height * (hidden / before).min(1.0)
+                            }
+                            None => hidden,
+                        };
+                        history.sight(row, hidden)
+                    }
                     // It is gone, so the one after it takes its place.
                     Some(_) => history.sight(row, 0.0),
                 }
@@ -380,12 +393,14 @@ impl Painter<'_> {
             } else {
                 State::Focused
             };
-            let look = self.look(part, state);
+            // With the box that other buttons of the menu have, so that its text can be read.
+            let look = part.style.look(self.style, true, state, self.ui);
             let radius = button.size().y / 2.0;
             // Also where its color lets something shine through, the texts behind it don't.
             self.ui.fill_round(button, radius, [0, 0, 0, 255]);
-            let fill = look.fill.unwrap_or(with_share(look.text.color, 0.2));
-            self.ui.fill_round(button, radius, fill);
+            if let Some(fill) = look.fill {
+                self.ui.fill_round(button, radius, fill);
+            }
             let middle = vec2(button.min.x + ARROW, button.min.y + radius);
             for side in [-1.0, 1.0] {
                 let from = middle + vec2(side * 4.0, -2.0);

@@ -295,7 +295,7 @@ Writing something also leads back to the newest.
 
 Nobody can look like someone else or like the game: names, texts, labels and what the game says each keep their own look, whatever someone writes, and only what people wrote has a name. So give `names` and `game` a look that texts don't have. Names and texts are never translated. Messages in Arabic start on the right, with their names.
 
-What a [muted](#the-list-of-players) player wrote is hidden, also what came before, and after they have left. It comes back when they are no longer muted.
+What a [muted](#the-list-of-players) player wrote is hidden, also what came before, and after they have left. It comes back when they are no longer muted. Only if they left and joined again in between, what they wrote before that stays hidden, because they have a new number.
 
 The times come from a clock that only runs with the game, so they show minutes and not the time of day.
 

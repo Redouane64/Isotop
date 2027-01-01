@@ -93,6 +93,7 @@ impl Context for Game {
 }
 
 struct Player {
+    size: [u32; 2],
     ui: Ui,
     renderer: Box<dyn Renderer>,
     menus: Menus,
@@ -110,6 +111,7 @@ impl Player {
         };
         let menu = Menu::read(file.as_bytes()).unwrap_or_else(|error| panic!("{error}\n{file}"));
         let mut player = Self {
+            size: SIZE,
             ui: Ui::new(),
             renderer: (render_soft::BACKEND.create)(target).unwrap(),
             menus: Menus::new([("a".to_string(), menu)].into()),
@@ -138,7 +140,7 @@ impl Player {
     }
 
     fn frame(&mut self) {
-        let screen = self.ui.begin(SIZE, 1.0);
+        let screen = self.ui.begin(self.size, 1.0);
         self.did
             .extend(self.menus.draw(&mut self.ui, screen, &self.game));
         let overlay = self.ui.finish(self.renderer.as_mut()).unwrap();
@@ -347,6 +349,75 @@ fn a_history_that_fits_cannot_be_moved() {
     player.key(Key::Up);
     assert_eq!(player.seen(), seen);
     assert_eq!(player.ui.focus(), Some(SAY));
+}
+
+#[test]
+fn whoever_reads_stays_there_in_a_window_of_another_size() {
+    // Wider than a small window.
+    let wide = file("")
+        .replace("width = 400", "width = 900")
+        .replace("padding = 0, color", "padding = 0, size = 30, color");
+    let mut player = Player::new(&wide, 0);
+    for _ in 0..30 {
+        player.hear();
+        player.game.texts.last_mut().unwrap().text = TalkText::new(&"Wide ".repeat(40)).unwrap();
+    }
+    player.size = [480, 270];
+    player.frame();
+    player.key(Key::Home);
+    // To the last lines of a message.
+    for _ in 0..1000 {
+        if player.seen().get(&5).is_some_and(|down| *down <= 30) {
+            break;
+        }
+        player.wheel(-5.0);
+    }
+    for width in [960, 480, 700] {
+        player.size = [width, 540];
+        player.frame();
+        let first = player.seen().into_iter().min_by_key(|(_, down)| *down);
+        assert!(matches!(first, Some((5, _))), "{width}: {first:?}");
+    }
+}
+
+#[test]
+fn the_button_to_the_newest_has_the_box_of_other_buttons() {
+    let style = "[style]\nfill = '#f1f2f3'\nfocused = { color = '#111213' }\n";
+    let mut player = Player::new(&format!("{style}{}", file("")), 60);
+    player.wheel(300.0);
+    assert!(player.has([0x11, 0x12, 0x13, 255]));
+    let button = player.all_in([0xf1, 0xf2, 0xf3, 255]);
+    // The field for writing is further down.
+    assert!(button.iter().any(|at| at[1] < 199.0));
+}
+
+#[test]
+fn no_size_is_too_small() {
+    for more in [
+        "",
+        "names_above = true\ntime = '{count}'",
+        "names = { size = 200 }",
+    ] {
+        for look in ["padding = 200", "padding = 0, corner = 200", "size = 200"] {
+            let file = file(more)
+                .replace("style = { padding = 0", &format!("style = {{ {look}"))
+                .replace(
+                    "color = '#000101'",
+                    "label = 'Long label', color = '#000101'",
+                );
+            for size in [[960, 540], [1, 1], [7, 300], [300, 7]] {
+                let mut player = Player::new(&file, 9);
+                player.size = size;
+                for key in [Key::PageUp, Key::Up, Key::Home, Key::PageDown, Key::End] {
+                    player.key(key);
+                    player.wheel(50.0);
+                    player.mouse(true);
+                    player.point(vec2(398.0, 20.0));
+                    player.mouse(false);
+                }
+            }
+        }
+    }
 }
 
 #[test]
