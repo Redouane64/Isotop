@@ -1477,7 +1477,7 @@ Changes the project.
 
 ## screenshot-menu
 
-Saves a picture of a menu as a new PNG file, as the game shows it, with example saved games and servers, and the settings and keys that the game chose. Needs no graphics card.
+Saves a picture of a menu as a new PNG file, as the game shows it, with example saved games, servers and messages, and the settings and keys that the game chose. Needs no graphics card.
 
 Changes the project.
 
@@ -1488,7 +1488,7 @@ Changes the project.
 | `output` | text | required | The new file, such as my-game/menu.png. Never replaces one. |
 | `size` | a list of 2 items (each: a whole number from 100 to 4096) | `[1280,720]` | Width and height in pixels. 1280 and 720 unless given. |
 | `focus` | a whole number from 1 to 1000 | `1` | Which of the things that people can choose has the focus, in the order that the Tab key takes. The first unless given. |
-| `playing` | true or false or null | `null` | Whether a game runs behind the menu, for parts that are only there then. Unless given, only if isotope.toml names it as a pause_menu. |
+| `playing` | true or false or null | `null` | Whether a game runs behind the menu, for parts that are only there then. Unless given, only if isotope.toml names it as a pause_menu. If false, there are no messages either, as before anyone wrote something. |
 | `language` | text or null | `null` | Shows texts in this language of the project, such as de, or as they are written unless given. |
 | `renderer` | text or null | `null` | The only renderer to use, such as soft, which needs no graphics card. The one in machine.toml unless given, or else the first that works. |
 

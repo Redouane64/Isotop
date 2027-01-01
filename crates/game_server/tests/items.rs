@@ -112,6 +112,7 @@ impl Client {
                         token,
                         password: String::new(),
                         name: None,
+                        previous: None,
                     };
                     self.endpoint.send(server, &join.encode()).unwrap();
                 }

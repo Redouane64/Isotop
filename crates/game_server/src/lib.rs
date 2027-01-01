@@ -20,6 +20,7 @@ mod items;
 mod known;
 mod lamps;
 mod lights;
+mod luggage;
 mod moderation;
 mod movers;
 mod mutes;
@@ -69,6 +70,7 @@ use item_scripts::{ItemScripts, ItemState};
 use known::{Known, Sent};
 use lamps::{Switches, ToldLamps};
 use lights::Lights;
+use luggage::AllLuggage;
 use map_api::Map;
 use map_visibility::Visibility;
 use moderation::Moderation;
@@ -231,11 +233,18 @@ struct Start {
 struct Player {
     /// For the logic of the world, which never sees an address.
     id: PlayerId,
+    /// For people and their games. It stays the same on the next maps, and nobody else gets
+    /// it.
+    number: u32,
     address: SocketAddr,
     nonce: u64,
     session: u64,
+    /// The sessions with which they claimed what belongs to them from the last map, or none.
+    claimed: Vec<u64>,
     /// Nobody else here has it.
     name: PlayerName,
+    /// The one that they asked for.
+    wanted: Option<PlayerName>,
     state: PlayerState,
     yaw: f32,
     pitch: f32,
@@ -353,8 +362,14 @@ pub struct Server {
     secret: [u8; 16],
     players: Vec<Option<Player>>,
     gone: AllGone,
-    /// How many have ever joined.
+    /// Of those who have not come back since the map changed.
+    luggage: AllLuggage,
+    /// How many have ever joined on this map.
     joined: u64,
+    /// The last number that a player got, on this map or an earlier one.
+    numbered: u32,
+    /// A player wrote something since the last tick.
+    has_said: bool,
     /// Those who left last.
     left: VecDeque<Gone>,
     greetings: Limit,
@@ -450,7 +465,10 @@ impl Server {
             secret,
             players: (0..config.max_players).map(|_| None).collect(),
             gone: AllGone::default(),
+            luggage: AllLuggage::default(),
             joined: 0,
+            numbered: 0,
+            has_said: false,
             left: VecDeque::new(),
             greetings: Limit::new(GREETINGS, ALL_GREETINGS),
             joins: Limit::new(JOINS, ALL_JOINS),
@@ -679,6 +697,7 @@ impl Server {
             self.flood_until = now + FLOOD_WATCH;
         }
         self.drop_silent();
+        self.drop_old_luggage();
         self.wave.report_if_over(now);
         let mut next = self.next_tick.unwrap_or(now);
         if now > next + TICK * MAX_CATCH_UP {
@@ -808,9 +827,10 @@ impl Server {
                 token,
                 password,
                 name,
+                previous,
             } => {
                 self.check_token(from, nonce, token)?;
-                self.join(from, nonce, &password, name)
+                self.join(from, nonce, &password, name, previous)
             }
             ToServer::Talk {
                 session,
@@ -992,6 +1012,7 @@ impl Server {
         nonce: u64,
         password: &str,
         name: Option<PlayerName>,
+        previous: Option<u64>,
     ) -> Result<(), Dropped> {
         let mut players = self.players.iter();
         let same_address = players.position(|p| p.as_ref().is_some_and(|p| p.address == from));
@@ -1030,28 +1051,55 @@ impl Server {
             return Ok(());
         }
         let session = u64::from_le_bytes(session);
-        let look = self.seat(index, (from, nonce, session), name);
+        let look = self.seat(index, (from, nonce, session), name, previous);
         tracing::info!(player = index, players = self.player_count(), "joined");
         self.welcome(from, nonce, session, look);
         Ok(())
     }
 
-    /// Lets someone play at this place, which is free. Returns how they look.
+    /// Lets someone play at this place, which is free. Returns how they look. With the
+    /// session that they had before the map changed, they go on as the same player.
     fn seat(
         &mut self,
         index: usize,
         (address, nonce, session): (SocketAddr, u64, u64),
-        name: Option<PlayerName>,
+        wanted: Option<PlayerName>,
+        previous: Option<u64>,
     ) -> [f32; 2] {
         let newcomer = self.expected.take().unwrap_or_else(|| {
             self.joined += 1;
             Newcomer::new(
                 PlayerId::from_bits(self.joined),
-                self.choose_start(name.as_ref()),
+                self.choose_start(wanted.as_ref()),
             )
         });
-        let has_name = name.is_some();
-        let player = self.new_player(&newcomer, (address, nonce, session), name);
+        let luggage = previous.and_then(|previous| self.luggage.claim(address, previous));
+        let same = luggage.as_ref().filter(|luggage| luggage.wanted == wanted);
+        let name = match same {
+            Some(luggage) => luggage.owner.name.clone(),
+            None => self.free_name(wanted.clone()),
+        };
+        // A replay knows nothing of the last map, nor which names are kept for others.
+        let playing = self.players.iter().flatten().map(|player| &player.name);
+        let usual = talk::free_name(None, &playing.collect::<Vec<_>>());
+        let has_name = wanted.is_some() || name != usual;
+        let mut player = self.new_player(&newcomer, (address, nonce, session), name);
+        player.wanted = wanted;
+        match luggage {
+            Some(luggage) => {
+                let before = luggage.owner.who;
+                if before.address != address {
+                    self.moderation.mutes.moved(before.address, address);
+                }
+                player.number = before.number;
+                player.claimed = luggage.sessions;
+                player.talk = luggage.talk.unpack();
+            }
+            None => {
+                self.numbered += 1;
+                player.number = self.numbered;
+            }
+        }
         self.moderation.mutes.joined(player.someone());
         self.recorder.join(index, has_name.then_some(&player.name));
         self.players[index] = Some(player);
@@ -1063,18 +1111,18 @@ impl Server {
         &self,
         newcomer: &Newcomer,
         (address, nonce, session): (SocketAddr, u64, u64),
-        name: Option<PlayerName>,
+        name: PlayerName,
     ) -> Player {
         let item = self.unpack_item(newcomer.id, newcomer.item.as_ref());
-        let players = self.players.iter().flatten();
-        let taken: Vec<&PlayerName> = players.map(|player| &player.name).collect();
-        let name = talk::free_name(name, &taken);
         Player {
             id: newcomer.id,
+            number: 0,
             address,
             nonce,
             session,
+            claimed: Vec::new(),
             name,
+            wanted: None,
             state: newcomer.state,
             yaw: newcomer.yaw,
             pitch: newcomer.pitch,
@@ -1136,6 +1184,9 @@ impl Server {
     }
 
     fn welcome(&mut self, to: SocketAddr, nonce: u64, session: u64, [yaw, pitch]: [f32; 2]) {
+        let index = self.find(to, session).ok();
+        let player = index.and_then(|index| self.players[index].as_ref());
+        let goes_on = player.is_some_and(|player| !player.claimed.is_empty());
         let message = ToClient::Welcome {
             nonce,
             session,
@@ -1145,6 +1196,7 @@ impl Server {
             yaw,
             pitch,
             allows_cheats: self.allows_cheats,
+            goes_on,
             actions: self.world.actions().to_vec(),
         };
         self.send(to, &message);
@@ -1188,30 +1240,52 @@ impl Server {
         for _ in 0..3 {
             self.send(address, &ToClient::Bye { session, reason });
         }
-        let reason = match reason {
+        let why = match reason {
             Farewell::Stopped => "server closed",
             Farewell::Silent => "timed out",
             Farewell::Kicked => "kicked",
             Farewell::Banned => "banned",
             Farewell::NextMap => "next map",
         };
-        self.remove(index, reason);
+        if reason != Farewell::NextMap {
+            self.remove(index, why);
+        } else if let Some(player) = self.take_out(index, why) {
+            self.keep_luggage(&player);
+        }
     }
 
     fn remove(&mut self, index: usize, reason: &'static str) {
-        if let Some(player) = self.players[index].take() {
-            self.recorder.add(|| Event::Left(index as u8));
-            self.release(player.using);
-            self.falling.forget(player.id);
-            self.moderation.mutes.left(player.address);
-            self.remember_name(&player);
-            tracing::info!(
-                player = index,
-                players = self.player_count(),
-                reason,
-                "left"
-            );
+        let Some(player) = self.take_out(index, reason) else {
+            return;
+        };
+        if player.has_unopened_luggage() {
+            // They may only lack the map, or an old request came late that claimed what
+            // another one asks for.
+            self.keep_luggage(&player);
+            return;
         }
+        self.forget_mutes_by(player.address);
+        self.remember(Gone {
+            who: player.someone(),
+            id: Some(player.id),
+            name: player.name.clone(),
+            numbered: self.numbered,
+        });
+    }
+
+    /// Ends the game of a player, who can have things to come back to.
+    fn take_out(&mut self, index: usize, reason: &'static str) -> Option<Player> {
+        let player = self.players[index].take()?;
+        self.recorder.add(|| Event::Left(index as u8));
+        self.release(player.using);
+        self.falling.forget(player.id);
+        tracing::info!(
+            player = index,
+            players = self.player_count(),
+            reason,
+            "left"
+        );
+        Some(player)
     }
 
     fn drop_silent(&mut self) {
@@ -1248,6 +1322,7 @@ impl Server {
         self.list_players();
         self.world.set_sight(Some(sight));
         self.world.step();
+        self.has_said = false;
         self.flows
             .apply(&self.world, self.physics.borrow_mut().as_mut());
         // It shares what this tick will change.

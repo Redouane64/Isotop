@@ -88,6 +88,7 @@ impl Pupil {
                         token,
                         password: password.into(),
                         name: None,
+                        previous: None,
                     });
                 }
                 Ok(ToClient::Refused { nonce, reason }) if nonce == self.nonce => {

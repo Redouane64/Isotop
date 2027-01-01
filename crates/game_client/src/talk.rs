@@ -12,16 +12,21 @@ use std::time::Duration;
 use world::{HeardText, ListedPlayer};
 
 /// How many texts to keep for the scripts and menus of the game.
-const KEPT: usize = 32;
+const KEPT: usize = 200;
 /// What the player asked for and the server has not taken yet.
 const MAX_ASKS: usize = 8;
 /// How long to wait for the server to take it before asking again.
 const REPEAT_ASK: Duration = Duration::from_millis(200);
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Talk {
     /// Scripts read both in every frame, and can keep them for a while.
     heard: Arc<Vec<HeardText>>,
+    /// How many came before those in `heard`.
+    forgotten: u64,
+    /// The numbers of everyone who is muted, also of those who left and whose texts are
+    /// still in `heard`.
+    muted: Arc<Vec<u32>>,
     players: Arc<Vec<ListedPlayer>>,
     /// The number of the last text that arrived.
     last_text: u32,
@@ -44,7 +49,29 @@ pub struct Talk {
     next_send: Duration,
 }
 
+/// What a player takes along when they join the same server again for its next map.
+#[derive(Clone)]
+pub struct Past {
+    /// By this, the server knows them again.
+    pub(crate) session: u64,
+    pub(crate) talk: Talk,
+}
+
 impl Talk {
+    /// On the next map, if the server still knows what this player heard and asked for. Who
+    /// plays there comes anew.
+    pub fn go_on(self) -> Self {
+        Self {
+            heard: self.heard,
+            forgotten: self.forgotten,
+            muted: self.muted,
+            last_text: self.last_text,
+            asks: self.asks,
+            taken: self.taken,
+            ..Self::default()
+        }
+    }
+
     /// Each text has the next number after the one before. The server drops the oldest if
     /// there are too many, so some numbers may never come.
     pub fn hear(&mut self, now: Duration, asked: u32, first: u32, lines: Vec<TalkLine>) {
@@ -74,7 +101,9 @@ impl Talk {
                 at: now,
             });
         }
-        heard.drain(..heard.len().saturating_sub(KEPT));
+        let old = heard.len().saturating_sub(KEPT);
+        heard.drain(..old);
+        self.forgotten += old as u64;
     }
 
     /// What changed about those who play since `after`.
@@ -88,6 +117,9 @@ impl Talk {
         self.is_old = true;
         for (place, row) in rows {
             let number = row.as_ref().map(|row| row.number);
+            if let Some(row) = &row {
+                self.set_muted(row.number, row.is_muted);
+            }
             let before = match row {
                 Some(row) => self.rows.insert(place, row),
                 None => self.rows.remove(&place),
@@ -96,6 +128,24 @@ impl Talk {
                 // It was that of someone else.
                 self.delays.remove(&place);
             }
+        }
+    }
+
+    fn set_muted(&mut self, number: u32, is_muted: bool) {
+        if self.muted.contains(&number) == is_muted {
+            return;
+        }
+        let (heard, rows) = (&self.heard, &self.rows);
+        let is_known = |number: &u32| {
+            let mut authors = heard.iter().filter_map(|heard| heard.from.as_ref());
+            rows.values().any(|row| row.number == *number)
+                || authors.any(|(author, _)| author == number)
+        };
+        let muted = Arc::make_mut(&mut self.muted);
+        // Whoever left without a text will never matter again.
+        muted.retain(|other| *other != number && is_known(other));
+        if is_muted {
+            muted.push(number);
         }
     }
 
@@ -111,6 +161,12 @@ impl Talk {
     pub fn ask(&mut self, ask: TalkAsk) -> bool {
         let has_room = self.asks.len() < MAX_ASKS;
         if has_room {
+            // The server tells it only of those who are there.
+            if let TalkAsk::Mute { player, is_muted } = ask
+                && !self.rows.values().any(|row| row.number == player)
+            {
+                self.set_muted(player, is_muted);
+            }
             self.asks.push_back(ask);
         }
         has_room
@@ -158,6 +214,16 @@ impl Talk {
     /// The last texts, the newest last.
     pub fn heard(&self) -> &Arc<Vec<HeardText>> {
         &self.heard
+    }
+
+    /// How many came before the first of [`Self::heard`] and are gone.
+    pub fn forgotten(&self) -> u64 {
+        self.forgotten
+    }
+
+    /// The numbers of everyone who is muted, also of those who have left.
+    pub fn muted(&self) -> &Arc<Vec<u32>> {
+        &self.muted
     }
 }
 
@@ -298,6 +364,29 @@ mod tests {
     }
 
     #[test]
+    fn who_was_muted_stays_so_after_leaving() {
+        let mut talk = Talk::default();
+        let muted = |number| {
+            let is_muted = true;
+            row(number).map(|row| Row { is_muted, ..row })
+        };
+        talk.hear(START, 0, 1, lines(&["from 3"]));
+        talk.list(0, 1, vec![(0, muted(3)), (1, muted(5)), (2, row(6))]);
+        assert_eq!(**talk.muted(), [3, 5]);
+        talk.list(1, 2, vec![(0, None), (1, None)]);
+        let mut talk = talk.go_on();
+        assert_eq!(**talk.muted(), [3, 5]);
+        // Nothing is left of 5, so nobody has to remember them.
+        talk.list(0, 1, vec![(0, muted(6))]);
+        assert_eq!(**talk.muted(), [3, 6]);
+        talk.list(1, 2, vec![(0, row(6))]);
+        assert_eq!(**talk.muted(), [3]);
+        let (player, is_muted) = (3, false);
+        assert!(talk.ask(TalkAsk::Mute { player, is_muted }));
+        assert!(talk.muted().is_empty());
+    }
+
+    #[test]
     fn a_hostile_server_fills_no_memory() {
         let mut talk = Talk::default();
         // It can't take what nobody asked for.
@@ -316,6 +405,7 @@ mod tests {
         talk.list(0, u32::MAX, vec![(0, row(1))]);
         assert_eq!(told(&mut talk, START), Some((u32::MAX, u32::MAX, None)));
         assert_eq!(talk.heard().len(), KEPT);
+        assert_eq!(talk.forgotten() as usize, 1000 * 16 + 1 - KEPT);
         assert_eq!(texts(&talk)[KEPT - 3..], ["x", "y", "y"]);
         assert_eq!(talk.players().len(), MAX_PLAYERS);
         assert_eq!(talk.delays.len(), MAX_PLAYERS);

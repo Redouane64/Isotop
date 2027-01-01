@@ -7,13 +7,13 @@ use std::borrow::Cow;
 use std::time::Duration;
 
 use crate::{Shape, Target};
-use menus::{Action, Context, Did, Menu, Menus, Picture, Save, Server, Setting, State};
+use menus::{Action, Context, Did, Heard, Menu, Menus, Picture, Save, Server, Setting, State};
 use platform_api::{Event, Key, MouseButton};
 use project::ShortName;
 use render_api::TextureId;
 use requests::Request;
 use ui::Ui;
-use world::{ListedPlayer, PlayerName, Value};
+use world::{Channel, HeardText, ListedPlayer, PlayerName, TalkText, Value};
 
 const LOOK: &str = "like = 'a'
 pauses = true
@@ -81,6 +81,22 @@ sort = 'points', does = 'mute', empty = 'a' },
 ]
 ";
 
+const MESSAGES: &str = "[style]
+font = 'a'
+corner = 200
+[[panels]]
+width = 90
+corner = 9
+parts = [
+ { kind = 'messages', height = 60, gap = 0, channels = [{ channel = '', label = 'a', \
+color = '#ffffff' }, { channel = 'team' }], names = { font = 'bold', size = 9, \
+color = '#ffffff' }, names_above = true, game = { font = 'a' }, time = '{count}a', \
+new = 'a{count}', empty = 'a' },
+ { kind = 'messages' },
+ { kind = 'say' },
+]
+";
+
 const SERVERS: &str = "[[panels]]
 width = 90
 parts = [
@@ -108,6 +124,9 @@ pub const MENU: Target = Target {
         "'players'",
         "'mute'",
         "'servers'",
+        "'messages'",
+        "'{count}'",
+        "channel = 'team'",
         "'address'",
         "'join'",
         "'favorite'",
@@ -128,7 +147,10 @@ pub const MENU: Target = Target {
         "\u{202e}",
         "\\n",
     ]),
-    seeds: || vec![LOOK.into(), PARTS.into(), PEOPLE.into(), SERVERS.into()],
+    seeds: || {
+        let all = [LOOK, PARTS, PEOPLE, MESSAGES, SERVERS];
+        all.map(Into::into).into()
+    },
     max_len: 8192,
     max_memory: 64 << 20,
     max_time: Duration::from_secs(5),
@@ -155,6 +177,7 @@ fn play(mut menus: Menus) {
         saves: ["a", "b"].map(save).into(),
         players: [1, 2, 3].map(player).into(),
         servers: [1, 2, 3].map(server).into(),
+        heard: (0..9).map(heard).collect(),
     };
     let mut ui = Ui::new();
     let target = render_api::Target::Offscreen {
@@ -173,12 +196,16 @@ fn play(mut menus: Menus) {
         ([480, 270], key(Key::Enter)),
         ([480, 270], Event::Typed('é')),
         ([480, 270], key(Key::Enter)),
+        ([480, 270], key(Key::PageUp)),
         ([1, 900], key(Key::Up)),
         ([960, 540], key(Key::Right)),
         ([960, 540], Event::PointerMoved { x: 480.0, y: 270.0 }),
         ([960, 540], Event::Scrolled { dx: 0.0, dy: -50.0 }),
         ([960, 540], button(true)),
         ([960, 540], button(false)),
+        ([960, 540], key(Key::Home)),
+        ([960, 540], key(Key::PageDown)),
+        ([960, 540], key(Key::Enter)),
     ] {
         ui.event(&event);
         let screen = ui.begin(size, 1.0);
@@ -222,6 +249,18 @@ fn player(number: u32) -> ListedPlayer {
     }
 }
 
+fn heard(number: u32) -> HeardText {
+    let text = "\u{5e8}W ".repeat(number as usize * 9 + 1);
+    let name = PlayerName::new(&text).filter(|_| !number.is_multiple_of(3));
+    let channel = if number.is_multiple_of(2) { "" } else { "team" };
+    HeardText {
+        from: name.map(|name| (number % 4, name)),
+        channel: Channel::new(channel).unwrap(),
+        text: TalkText::new(&text).unwrap(),
+        at: Duration::from_secs(u64::from(number) * 99),
+    }
+}
+
 fn server(number: u8) -> Server {
     let text = "\u{202e}\u{5e8}W\n".repeat(usize::from(number) * 5);
     Server {
@@ -254,6 +293,7 @@ struct Game {
     saves: Vec<Save>,
     players: Vec<ListedPlayer>,
     servers: Vec<Server>,
+    heard: Vec<HeardText>,
 }
 
 impl Context for Game {
@@ -303,6 +343,15 @@ impl Context for Game {
 
     fn servers(&self) -> &[Server] {
         &self.servers
+    }
+
+    fn heard(&self) -> Heard<'_> {
+        Heard {
+            texts: &self.heard,
+            forgotten: u64::from(u32::MAX),
+            muted: &[1],
+            now: Duration::MAX,
+        }
     }
 
     fn loading(&self) -> f32 {

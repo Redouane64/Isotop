@@ -24,6 +24,7 @@ use crate::news::News;
 use crate::scene::Figure;
 use crate::sharing::Sharing;
 use crate::showing::Asked;
+pub use crate::talk::Past;
 use crate::talk::Talk;
 use crate::turning::Turning;
 use crate::{Companion, LoadMap};
@@ -160,6 +161,25 @@ impl fmt::Display for SessionError {
 
 impl Error for SessionError {}
 
+/// A server that a session talked to. Another session can go on with it, which costs the
+/// server less than another connection.
+pub struct Contact {
+    pub transport: Box<dyn Transport>,
+    pub server: SocketAddr,
+    /// `None` if the player is not known there.
+    past: Option<Past>,
+}
+
+impl Contact {
+    pub fn new(transport: Box<dyn Transport>, server: SocketAddr) -> Self {
+        Self {
+            transport,
+            server,
+            past: None,
+        }
+    }
+}
+
 pub struct Session {
     transport: Endpoint,
     server: SocketAddr,
@@ -174,6 +194,8 @@ pub struct Session {
     started: Option<Duration>,
     next_send: Duration,
     world: Option<World>,
+    /// Until `world` has it.
+    past: Option<Past>,
     left: bool,
     animations: Arc<AnimationSet>,
     /// The body of the player model.
@@ -391,6 +413,21 @@ impl Session {
         physics: physics_api::Backend,
         load_map: LoadMap,
     ) -> Result<Self, getrandom::Error> {
+        Self::with(Contact::new(transport, server), physics, load_map)
+    }
+
+    /// As [`new`](Self::new). After [`SessionError::NextMap`], the player goes on writing and
+    /// reading where the last session ended, if it is soon. Use the same clock.
+    pub fn with(
+        contact: Contact,
+        physics: physics_api::Backend,
+        load_map: LoadMap,
+    ) -> Result<Self, getrandom::Error> {
+        let Contact {
+            transport,
+            server,
+            past,
+        } = contact;
         let mut nonce = [0; 8];
         getrandom::fill(&mut nonce)?;
         Ok(Self {
@@ -405,6 +442,7 @@ impl Session {
             started: None,
             next_send: Duration::ZERO,
             world: None,
+            past,
             left: false,
             animations: Arc::default(),
             body: Arc::default(),
@@ -424,10 +462,28 @@ impl Session {
         world.map_or_else(Arc::default, |w| Arc::clone(w.talk.players()))
     }
 
-    /// The last texts that arrived, the newest last.
+    /// The last texts that arrived, the newest last, also those from earlier maps of the
+    /// server.
     pub fn heard(&self) -> Arc<Vec<HeardText>> {
-        let world = self.world.as_ref();
-        world.map_or_else(Arc::default, |w| Arc::clone(w.talk.heard()))
+        self.talk()
+            .map_or_else(Arc::default, |talk| Arc::clone(talk.heard()))
+    }
+
+    /// How many texts came before the first of [`Self::heard`] and are gone.
+    pub fn forgotten_texts(&self) -> u64 {
+        self.talk().map_or(0, Talk::forgotten)
+    }
+
+    /// [`ListedPlayer::number`] of everyone whom this player muted, also of those who have
+    /// left since.
+    pub fn muted(&self) -> Arc<Vec<u32>> {
+        self.talk()
+            .map_or_else(Arc::default, |talk| Arc::clone(talk.muted()))
+    }
+
+    fn talk(&self) -> Option<&Talk> {
+        let past = self.past.as_ref().map(|past| &past.talk);
+        self.world.as_ref().map(|world| &world.talk).or(past)
     }
 
     /// Writes to others. Returns `false` without a game, or if too many still wait.
@@ -460,11 +516,30 @@ impl Session {
         self.password = password;
     }
 
-    /// What it talks through, and to whom. A new session can go on with both, which costs
-    /// the server less than another connection. The [faults](Self::set_faults) don't come
-    /// along.
-    pub fn into_connection(self) -> (Box<dyn Transport>, SocketAddr) {
-        (self.transport.into_inner(), self.server)
+    /// For a [new session](Self::with) with the same server. The
+    /// [faults](Self::set_faults) don't come along.
+    pub fn into_contact(self) -> Contact {
+        let past = self.past();
+        Contact {
+            transport: self.transport.into_inner(),
+            server: self.server,
+            past,
+        }
+    }
+
+    /// For a new session that goes on with the same server, but through another connection.
+    /// See [`go_on_from`](Self::go_on_from).
+    pub fn past(&self) -> Option<Past> {
+        let world = self.world.as_ref().map(|world| Past {
+            session: world.session,
+            talk: world.talk.clone(),
+        });
+        world.or(self.past.clone())
+    }
+
+    /// As with a [contact](Self::with) from that session. Call it before joining.
+    pub fn go_on_from(&mut self, past: Past) {
+        self.past = Some(past);
     }
 
     /// Makes the connection worse than it is, to test with, until this is called again.
@@ -650,6 +725,7 @@ impl Session {
                         token,
                         password: self.password.clone(),
                         name: self.name.clone(),
+                        previous: self.past.as_ref().map(|past| past.session),
                     },
                     None => ToServer::Hello { nonce },
                 });
@@ -778,6 +854,7 @@ impl Session {
                     yaw,
                     pitch,
                     allows_cheats,
+                    goes_on,
                     actions,
                 },
                 None,
@@ -794,6 +871,8 @@ impl Session {
                 let movers = Movers::new(map.movers.len(), map.numbered_paths());
                 let mut own_item = Items::default();
                 own_item.set_scripts(std::mem::take(&mut self.item_scripts));
+                // A server that doesn't know them gives the same numbers to others.
+                let past = self.past.take().filter(|_| goes_on);
                 self.world = Some(World {
                     connection: Connection::new(Types::of(&map), now),
                     session,
@@ -858,7 +937,7 @@ impl Session {
                         next_send: now,
                         answers: Vec::new(),
                     },
-                    talk: Talk::default(),
+                    talk: past.map_or_else(Talk::default, |past| past.talk.go_on()),
                 });
             }
             (

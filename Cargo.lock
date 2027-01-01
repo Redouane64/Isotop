@@ -1432,6 +1432,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ui",
+ "unicode-bidi",
  "view_scripts",
  "world",
 ]
@@ -4584,6 +4585,7 @@ dependencies = [
  "platform_api",
  "render_api",
  "render_soft",
+ "tracing",
  "unicode-bidi",
  "zeno",
 ]

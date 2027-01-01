@@ -7,7 +7,7 @@ use assets::{Asset, Assets, Embedded};
 use glam::Vec2;
 use modules::assemble;
 use std::sync::Arc;
-use ui::{Font, FontModule, TextStyle, Ui, import};
+use ui::{Face, Font, FontModule, TextStyle, Ui, import};
 
 const SANS: &[u8] = include_bytes!("../fonts/NotoSans.ttf");
 const ARABIC: &[u8] = include_bytes!("../fonts/NotoSansArabic.ttf");
@@ -51,6 +51,49 @@ fn a_font_of_the_project_replaces_the_engines_own() {
     // And the other way around.
     ui.set_font(load(ARABIC).0);
     assert_eq!(measure(&mut ui, "Hello").x, before.x);
+}
+
+#[test]
+fn a_project_can_bring_several_fonts() {
+    let mut ui = Ui::new();
+    let width = |ui: &mut Ui, name, text| {
+        ui.begin([1920, 1080], 1.0);
+        let face = ui.face(name)?;
+        let style = TextStyle {
+            face,
+            ..Default::default()
+        };
+        Some(ui.measure(text, &style, 1000.0).x)
+    };
+    let normal = width(&mut ui, Face::NORMAL_NAME, "Hello").unwrap();
+    let bold = width(&mut ui, Face::BOLD_NAME, "Hello").unwrap();
+    assert!(bold > normal);
+    assert_eq!(width(&mut ui, "title", "Hello"), None);
+
+    // The wrong way around, to see which one is used.
+    let bold_file = include_bytes!("../fonts/NotoSansBold.ttf");
+    ui.set_fonts([
+        ("bold".into(), load(SANS).0),
+        ("title".into(), load(bold_file).0),
+        ("arabic".into(), load(ARABIC).0),
+    ]);
+    assert_eq!(width(&mut ui, "bold", "Hello"), Some(normal));
+    assert_eq!(width(&mut ui, "title", "Hello"), Some(bold));
+    // What it lacks comes from the normal one.
+    assert_eq!(width(&mut ui, "arabic", "Hello"), Some(normal));
+
+    let many = (0..40).map(|i| (format!("f{i}"), load(SANS).0));
+    ui.set_fonts(many);
+    assert!(ui.face("f13").is_some() && ui.face("f14").is_none());
+    // A style from before doesn't fail.
+    let face = ui.face("f13").unwrap();
+    ui.set_font(load(SANS).0);
+    ui.begin([1920, 1080], 1.0);
+    let style = TextStyle {
+        face,
+        ..Default::default()
+    };
+    assert_eq!(ui.measure("Hello", &style, 1000.0).x, normal);
 }
 
 #[test]

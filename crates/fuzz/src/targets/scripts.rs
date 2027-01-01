@@ -14,7 +14,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use view_scripts::{Action, Form, HeldItem, Known, Pressed, Times, ViewScripts};
 use world::{
-    Body, EntityTypes, MAX_SOUNDS, MapEntity, Player, PlayerId, ScreenPlace, ScreenText, World,
+    Body, Channel, EntityTypes, HeardText, MAX_SOUNDS, MapEntity, Player, PlayerId, PlayerName,
+    ScreenPlace, ScreenText, TalkText, World,
 };
 
 const LIMITS: Limits = Limits {
@@ -406,6 +407,18 @@ if charge then draw_text ( "bottom left" , `{ own_item ( ) } { charge }` ) end
 local score = shown_text ( "top right" )
 if shared_value ( "generator" , "charge" ) == 7 then log ( "low" ) end
 if score then draw_text ( "top" , score , 0 , 40 , 48 , vector.create ( 255 , 220 , 0 ) ) end
+draw_text ( "top" , "Goal" , 0 , 0 , 30 , nil , "title" )
+draw_box ( "top" , 9 , 9 , 0 , 0 , nil , 1 , 4 )
+start_block ( "bottom left" , 300 , 0 , -20 , 4 , 200 )
+add_box ( vector.zero , 0.5 , 6 , 8 )
+for place = 2 , 1 , -1 do
+local text , from , name = heard_text ( place )
+if text then
+add_text ( name or "" , 14 , vector.create ( 255 , 220 , 0 ) , "bold" , 0.8 )
+add_part ( text )
+add_box ( )
+end
+end
 local speed = vector.magnitude ( own_speed ( ) + own_place ( ) )
 if before ~= charge then play_sound ( "few-left" ) end
 before = charge
@@ -433,6 +446,13 @@ pub const VIEW: Target = Target {
         "draw",
         "draw_text",
         "draw_box",
+        "start_block",
+        "start_block ( \"bottom\" , 300 )",
+        "add_text",
+        "add_part",
+        "add_box ( )",
+        "heard_text ( 1 )",
+        "\"bold\"",
         "own_item ( )",
         "own_state ( \"charge\" )",
         "own_place ( )",
@@ -473,6 +493,12 @@ fn run_beside_the_picture(input: &[u8]) -> bool {
         texts: vec![(ScreenPlace::TopRight, ScreenText::new("3 : 2").unwrap())],
         shared: Arc::new([("generator".into(), shared.into())].into()),
         actions: [("flare".into(), flare)].into(),
+        heard: Arc::new(vec![HeardText {
+            from: PlayerName::new("Zoë").map(|name| (1, name)),
+            channel: Channel::default(),
+            text: TalkText::new("مرحبا {a} hello").unwrap(),
+            at: Duration::ZERO,
+        }]),
         settings: [("volume".into(), settings::Value::Number(1.0))].into(),
         ..Default::default()
     };
@@ -483,11 +509,24 @@ fn run_beside_the_picture(input: &[u8]) -> bool {
         assert!(scripts.shapes().count() <= 256);
         for shape in scripts.shapes() {
             assert!(shape.offset.is_finite());
-            match shape.form {
-                Form::Text { size, .. } => assert!((8.0..=64.0).contains(&size)),
-                Form::Box { size } => assert!(size.is_finite() && size.min_element() >= 0.0),
+            match &shape.form {
+                Form::Text { size, .. } => assert!((8.0..=64.0).contains(size)),
+                Form::Box { size, corner } => {
+                    assert!(size.is_finite() && size.min_element() >= 0.0);
+                    assert!((0.0..=10_000.0).contains(corner));
+                }
+                Form::Block(block) => {
+                    let parts: Vec<_> = block.texts.iter().flat_map(|t| &t.parts).collect();
+                    assert!(parts.len() < 256);
+                    assert!(parts.iter().map(|part| part.text.len()).sum::<usize>() <= 8192);
+                    assert!(parts.iter().all(|part| (8.0..=64.0).contains(&part.size)));
+                    assert!(block.texts.iter().all(|text| !text.parts.is_empty()));
+                }
             }
         }
+        let mut ui = ui::Ui::new();
+        let screen = ui.begin([480, 270], 1.0);
+        game_client::views::shapes(&mut ui, screen, scripts.shapes(), &known.translation);
     }
     errors.is_empty()
 }

@@ -8,7 +8,7 @@ use game_shared::protocol::Farewell;
 use net_api::Transport;
 use std::collections::BTreeMap;
 use std::io;
-use std::mem::{swap, take};
+use std::mem::swap;
 use std::net::SocketAddr;
 use world::Value;
 
@@ -34,9 +34,10 @@ impl Server {
     /// once. If this fails, the game goes on as if nothing had happened.
     ///
     /// Everything that is not about the map stays: who can join, the name, what
-    /// [`introduce`](Self::introduce) says, bans, mutes,
-    /// cheats, the download, orders, rules, the limits with what is used up of them, and what
-    /// the game keeps with [`World::keep`](world::World::keep). What players held does not.
+    /// [`introduce`](Self::introduce) says, bans, mutes, numbers and names of players with
+    /// the texts that wait for them, cheats, the download, orders, rules, the limits with
+    /// what is used up of them, and what the game keeps with
+    /// [`World::keep`](world::World::keep). What players held does not.
     ///
     /// The rest is as in a new server, so call these again if you did at the start:
     /// [`hide_unseen`](Self::hide_unseen), [`follow_player`](Self::follow_player) or
@@ -60,6 +61,11 @@ impl Server {
         kept: Option<BTreeMap<String, Value>>,
     ) -> Result<(), SetupError> {
         let mut next = Self::new(Box::new(Nowhere), physics, config)?;
+        if self.has_said {
+            // The logic of this map still passes it on, to those for whom it was written.
+            self.run_tick();
+            self.finish_tick();
+        }
         for (name, value) in kept.as_ref().unwrap_or(self.world.kept()) {
             if let Err(error) = next.keep(name, value.clone()) {
                 tracing::warn!(name, %error, "a value is not kept on the next map");
@@ -70,7 +76,7 @@ impl Server {
             let _ = next.set_rule(name, Some(value.clone()));
         }
         let present = self.present();
-        let mut mutes = take(&mut self.moderation.mutes);
+        let mutes = &mut self.moderation.mutes;
         mutes.map_changes(&present, |address| self.gone.expects(address, self.now));
         for index in 0..self.players.len() {
             if let Some(player) = &self.players[index] {
@@ -78,9 +84,12 @@ impl Server {
             }
             self.dismiss(index, Farewell::NextMap);
         }
-        // Only now, because whoever leaves for good forgets theirs.
-        self.moderation.mutes = mutes;
+        // Their ids mean others there.
+        self.left.iter_mut().for_each(|gone| gone.id = None);
+        swap(&mut next.left, &mut self.left);
+        next.numbered = self.numbered;
         swap(&mut next.gone, &mut self.gone);
+        swap(&mut next.luggage, &mut self.luggage);
         swap(&mut next.transport, &mut self.transport);
         swap(&mut next.name, &mut self.name);
         swap(&mut next.secret, &mut self.secret);

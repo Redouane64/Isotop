@@ -47,6 +47,7 @@ fn endless_pushes_never_make_a_packet_that_cannot_be_read() {
                     token,
                     password: String::new(),
                     name: None,
+                    previous: None,
                 },
                 // The last that the server hears of this player.
                 ToClient::Welcome { session, .. } => ToServer::Input {

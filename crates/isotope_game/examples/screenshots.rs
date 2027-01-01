@@ -2,18 +2,19 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Saves the pictures in `docs/screenshots` that `isotope-editor screenshot`
-//! can't take, because they need the real game: `chat.png`, `console.png`,
+//! can't take, because they need the real game: `chat.png`, `chat-menu.png`,
+//! `chat-fading.png`, `console.png`,
 //! `crash-question.png`, `loading.png`, `multiplayer.png`, where six players are on one
 //! server, `players.png` and
 //! `performance-view.png`.
 //!
 //!     cargo run -p isotope_game --example screenshots -- \
-//!         examples/showcase examples/test-level FOLDER
+//!         examples/showcase examples/test-level examples/menus FOLDER
 
 use assets::Assets;
 use content::Maps;
 use game_client::scene::{Scene, camera};
-use game_client::session::Session;
+use game_client::session::{Contact, Session};
 use game_client::{Client, Config, Connection, LoadMap};
 use game_shared::TICKS_PER_SECOND;
 use glam::{Vec2, vec2, vec3};
@@ -39,6 +40,16 @@ const OTHERS: [(f32, f32); 5] = [
     (0.0, 185.0),
     (0.45, 10.0),
     (0.0, 160.0),
+];
+
+/// At which tick, which of the other players, in which channel, and what.
+type Says = (u32, usize, &'static str, &'static str);
+
+const SAYS: [Says; 4] = [
+    (60, 0, "", "Who takes the gate?"),
+    (80, 1, "", "We do. Hold the yard!"),
+    (100, 1, "team", "I am on the walkway"),
+    (120, 2, "team", "Cover me"),
 ];
 
 /// Remembers its title.
@@ -74,12 +85,14 @@ impl Window for NoWindow {
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut arguments = std::env::args().skip(1);
-    let mut folder = || arguments.next().ok_or("name a project and a folder");
-    let (showcase, test_level, folder) = (folder()?, folder()?, folder()?);
+    let mut folder = || arguments.next().ok_or("name three projects and a folder");
+    let (showcase, test_level, menus) = (folder()?, folder()?, folder()?);
+    let folder = folder()?;
     let folder = Path::new(&folder);
     players(&test_level, folder)?;
     performance_view(&test_level, folder)?;
     chat(&test_level, folder)?;
+    chat_menu(&menus, folder)?;
     network_view(&test_level, folder)?;
     console(&test_level, folder)?;
     crash_question(&test_level, folder)?;
@@ -128,8 +141,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     })?;
     client.join(Connection {
         password: String::new(),
-        transport: Box::new(network.endpoint()),
-        server: address,
+        contact: Contact::new(Box::new(network.endpoint()), address),
         companion: None,
         item_scripts: Default::default(),
     })?;
@@ -351,7 +363,7 @@ fn performance_view(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> 
 
 /// Someone who writes to their team and looks at the scores.
 fn chat(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
-    let picture = play_with_others(project, 260, |seen| match seen {
+    let picture = play_with_others(project, &SAYS, 260, |seen| match seen {
         180 => vec![Event::Key {
             key: Key::Tab,
             pressed: true,
@@ -361,13 +373,60 @@ fn chat(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
     save(&folder.join("chat.png"), &picture)
 }
 
+/// The last messages during the game, and the whole history once someone pressed T and wrote
+/// an answer.
+fn chat_menu(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
+    let says = [
+        (
+            90,
+            0,
+            "",
+            "Hello! Has anyone found the way into the old station?",
+        ),
+        (
+            190,
+            1,
+            "",
+            "There is a long way around the yard, past the wagons, and a short one \
+            through the tunnel. For that one of us needs a lamp.",
+        ),
+        (
+            280,
+            2,
+            "",
+            "مرحبا، أنا في الطريق. انتظروني عند الباب من فضلكم.",
+        ),
+        (350, 1, "", "We wait for you."),
+    ];
+    // Away from the others, who stand close to where everyone starts.
+    let turn = |seen| match seen {
+        10 => vec![Event::MouseMoved {
+            dx: -1400.0,
+            dy: -250.0,
+        }],
+        _ => Vec::new(),
+    };
+    let picture = play_with_others(project, &says, 400, turn)?;
+    save(&folder.join("chat-fading.png"), &picture)?;
+    let picture = play_with_others(project, &says, 480, |seen| match seen {
+        400 => press(Key::Letter('T')),
+        // In different frames, as people type.
+        410 => "I have a lamp!".chars().map(Event::Typed).collect(),
+        420 => press(Key::Enter),
+        // The field is empty again once the text was sent.
+        430 => "See you".chars().map(Event::Typed).collect(),
+        _ => turn(seen),
+    })?;
+    save(&folder.join("chat-menu.png"), &picture)
+}
+
 /// Someone whose connection gets worse.
 fn network_view(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
     let enter = |line: &str| {
         let typed = line.chars().map(Event::Typed);
         typed.chain(press(Key::Enter)).collect()
     };
-    let picture = play_with_others(project, 1500, |seen| match seen {
+    let picture = play_with_others(project, &SAYS, 1500, |seen| match seen {
         30..=32 => press(Key::Function(3)),
         40 | 960 => press(Key::Backquote),
         50 => enter("simulate-network 50 0"),
@@ -380,6 +439,7 @@ fn network_view(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
 /// Plays on a server with three others, who write something.
 fn play_with_others(
     project: &str,
+    says: &[Says],
     pictures: u32,
     events: impl FnMut(u32) -> Vec<Event>,
 ) -> Result<Image, Box<dyn Error>> {
@@ -404,18 +464,12 @@ fn play_with_others(
         other.set_name(PlayerName::new(name));
         others.push(other);
     }
-    let says = [
-        (60, 0, "", "Who takes the gate?"),
-        (80, 1, "", "We do. Hold the yard!"),
-        (100, 1, "team", "I am on the walkway"),
-        (120, 2, "team", "Cover me"),
-    ];
     let mut frame = 0;
     let mut run = || {
         frame += 1;
         let now = Duration::from_secs(1) * frame / TICKS_PER_SECOND;
         server.update(now);
-        for (at, who, channel, text) in says {
+        for &(at, who, channel, text) in says {
             if at == frame {
                 let (channel, text) = (Channel::new(channel), TalkText::new(text));
                 let (channel, text) = (channel.expect("valid"), text.expect("not empty"));

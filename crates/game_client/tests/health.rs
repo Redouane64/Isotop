@@ -70,6 +70,7 @@ impl Server {
                         pitch: 0.0,
                         allows_cheats: true,
                         actions: Vec::new(),
+                        goes_on: false,
                     };
                     self.send(&welcome, false);
                     let row = Row {

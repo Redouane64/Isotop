@@ -169,6 +169,7 @@ impl Effects {
                 size: 20.0,
                 color: [255, 255, 255, (share * 255.0) as u8],
                 align: Align::Center,
+                face: ui::Face::NORMAL,
             };
             let text = translation.translate(&message.what);
             let text = ui::untrusted(&text, Translation::MAX_CHARS);

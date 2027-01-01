@@ -3,7 +3,7 @@
 
 //! What players write to each other, and what everyone knows about those who play.
 
-use game_server::{Config, Server, Traveler, Traveling};
+use game_server::{About, Config, Server, Traveler, Traveling};
 use game_shared::TICKS_PER_SECOND;
 use game_shared::protocol::*;
 use glam::Vec3;
@@ -11,8 +11,12 @@ use map_api::Map;
 use net_api::{MAX_PACKET, Transport};
 use net_memory::{Endpoint, Network};
 use physics_api::Command;
+use recordings::Recording;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
+use std::io::{self, Write};
 use std::net::{Ipv4Addr, SocketAddr};
+use std::rc::Rc;
 use std::time::Duration;
 use world::{Channel, EntityType, EntityTypes, PlayerId, PlayerName, Sent, TalkText, Value};
 
@@ -99,6 +103,8 @@ struct Game {
     server: Server,
     now: Duration,
     ticks: u32,
+    /// For whoever joins next.
+    nonce: u64,
     clients: Vec<Client>,
 }
 
@@ -111,6 +117,7 @@ impl Game {
             server,
             now: Duration::ZERO,
             ticks: 0,
+            nonce: 1,
             clients: Vec::new(),
         }
     }
@@ -141,13 +148,20 @@ impl Game {
         client
     }
 
-    /// From the same address, as on another map.
+    /// From the same address, as someone whom the server doesn't know.
     fn join_again(&mut self, client: usize, name: &str) {
+        assert!(!self.go_on(client, name, None));
+        self.step(20);
+    }
+
+    /// From the same address, as on another map. Returns whether the server knows them by
+    /// this session.
+    fn go_on(&mut self, client: usize, name: &str, previous: Option<u64>) -> bool {
         let me = &mut self.clients[client];
-        (me.session, me.seen, me.last) = (0, 0, 0);
-        (me.heard, me.listed, me.asked) = (0, 0, 0);
+        (me.session, me.seen, me.last, me.listed) = (0, 0, 0, 0);
         me.rows.clear();
-        let hello = ToServer::Hello { nonce: 1 };
+        let mut is_known = false;
+        let hello = ToServer::Hello { nonce: self.nonce };
         let mut packet = hello;
         while self.clients[client].session == 0 {
             self.send(client, &packet);
@@ -162,14 +176,44 @@ impl Game {
                             token,
                             password: String::new(),
                             name: PlayerName::new(name),
+                            previous,
                         };
                     }
-                    ToClient::Welcome { session, .. } => me.session = session,
+                    ToClient::Welcome {
+                        session, goes_on, ..
+                    } => {
+                        me.session = session;
+                        is_known = goes_on;
+                        if !goes_on {
+                            (me.heard, me.asked) = (0, 0);
+                        }
+                    }
                     _ => {}
                 }
             }
         }
-        self.step(20);
+        is_known
+    }
+
+    fn change_map(&mut self) {
+        let next = self
+            .server
+            .change_map(physics_classic::BACKEND, config(&map()));
+        next.unwrap();
+    }
+
+    /// Two players, and the text "private" from the first that the second has not confirmed
+    /// when the map changes. Returns their places and the session of the second.
+    fn with_a_waiting_text() -> (Self, [usize; 2], u64) {
+        let mut game = Self::new(Network::default());
+        let [a, b] = [1, 2].map(|host| game.join(host, "A"));
+        game.clients[b].confirms = false;
+        game.say(a, "2", "private");
+        game.step(20);
+        game.change_map();
+        game.clients[b].confirms = true;
+        let old = game.clients[b].session;
+        (game, [a, b], old)
     }
 
     fn leave(&mut self, client: usize) {
@@ -615,4 +659,314 @@ fn joining_again_does_not_let_anyone_write_more() {
     let most = 8 + (game.ticks / TICKS_PER_SECOND) as usize;
     let count = game.texts(b).len();
     assert!(count <= most, "{count} of {most}");
+}
+
+#[test]
+fn only_the_same_player_gets_what_waits_for_them() {
+    let (mut game, [_, b], old) = Game::with_a_waiting_text();
+    // Someone else with the same address, who doesn't know the session.
+    for previous in [None, Some(old + 1)] {
+        assert!(!game.go_on(b, "A 2", previous));
+        game.step(20);
+        assert!(game.texts(b).is_empty());
+        assert_eq!(game.number(b), if previous.is_none() { 3 } else { 4 });
+        // Nor do they get the name.
+        assert_eq!(game.names(b), ["A 2 2"]);
+        game.leave(b);
+    }
+    // And someone who does, but with another address.
+    let stranger = game.join(3, "C");
+    game.leave(stranger);
+    assert!(!game.go_on(stranger, "C", Some(old)));
+
+    assert!(game.go_on(b, "A", Some(old)));
+    game.step(20);
+    assert_eq!(game.texts(b), ["private"]);
+    assert_eq!(game.number(b), 2);
+    assert!(game.names(b).contains(&"A 2"));
+    // Only once.
+    game.leave(b);
+    assert!(!game.go_on(b, "A", Some(old)));
+}
+
+#[test]
+fn texts_wait_for_half_a_minute() {
+    for (seconds, is_kept) in [(29, true), (31, false)] {
+        let (mut game, [_, b], old) = Game::with_a_waiting_text();
+        game.clients
+            .iter_mut()
+            .for_each(|client| client.session = 0);
+        game.step(seconds * TICKS_PER_SECOND);
+        assert_eq!(game.go_on(b, "A", Some(old)), is_kept);
+        game.step(20);
+        assert_eq!(game.texts(b).len(), usize::from(is_kept));
+    }
+}
+
+#[test]
+fn whoever_never_heard_of_a_map_in_between_goes_on_too() {
+    let (mut game, [_, b], old) = Game::with_a_waiting_text();
+    for _ in 0..8 {
+        // They don't even get the answer.
+        assert!(game.go_on(b, "A", Some(old)));
+        game.change_map();
+    }
+    // An old request to join comes late, and then the real one with what it knows.
+    let last = game.clients[b].session;
+    assert!(game.go_on(b, "A", Some(old)));
+    game.clients[b].session = 0;
+    game.step(3 * TICKS_PER_SECOND);
+    game.nonce += 1;
+    assert!(game.go_on(b, "A", Some(last)));
+    game.step(20);
+    assert_eq!(game.texts(b), ["private"]);
+}
+
+#[test]
+fn what_arrived_just_before_the_change_still_reaches_its_readers() {
+    let mut game = Game::new(Network::default());
+    let [a, b] = [1, 2].map(|host| game.join(host, "A"));
+    game.say(a, "2", "psst");
+    let talk = ToServer::Talk {
+        session: game.clients[a].session,
+        heard: 0,
+        listed: 0,
+        ask: Some((1, game.clients[a].asks[0].clone())),
+    };
+    game.send(a, &talk);
+    // Too soon for a tick.
+    game.server.update(game.now + Duration::from_micros(1));
+    game.change_map();
+    // On this map, they get the ids of each other.
+    for client in [b, a] {
+        let old = game.clients[client].session;
+        assert!(game.go_on(client, "A", Some(old)));
+    }
+    game.step(40);
+    assert_eq!(game.texts(b), ["psst"]);
+    assert!(game.texts(a).is_empty());
+}
+
+#[test]
+fn a_text_for_everyone_waits_for_those_who_are_still_on_the_way() {
+    let mut game = Game::new(Network::default());
+    let [a, b, c] = [1, 2, 3].map(|host| game.join(host, "A"));
+    let number = game.number(a);
+    game.mute(c, number, true);
+    game.change_map();
+    let old = [a, b, c].map(|client| game.clients[client].session);
+    [b, c]
+        .iter()
+        .for_each(|client| game.clients[*client].session = 0);
+    assert!(game.go_on(a, "A", Some(old[a])));
+    game.say(a, "", "hello");
+    // Only for themselves, which the others must not get.
+    game.say(a, "1", "private");
+    game.step(40);
+    for client in [b, c] {
+        assert!(game.go_on(client, "A", Some(old[client])));
+    }
+    game.step(40);
+    assert_eq!(game.texts(a), ["hello", "private"]);
+    assert_eq!(game.texts(b), ["hello"]);
+    assert!(game.texts(c).is_empty());
+}
+
+#[test]
+fn an_old_text_still_leads_to_who_wrote_it() {
+    let mut game = Game::new(Network::default());
+    let [gone, me, bad] = [1, 2, 3].map(|host| game.join(host, "A"));
+    let numbers = [gone, bad].map(|client| game.number(client));
+    game.leave(gone);
+    game.change_map();
+    // In another order, so that logic gives the same id to someone else.
+    for client in [bad, me] {
+        let old = game.clients[client].session;
+        assert!(game.go_on(client, "A", Some(old)));
+        game.step(20);
+    }
+    for number in numbers {
+        game.mute(me, number, true);
+    }
+    game.join_again(gone, "New");
+    assert_eq!(game.heard_by(gone), [gone, bad]);
+    assert_eq!(game.heard_by(bad), [gone, bad]);
+    assert_eq!(game.heard_by(me), [gone, me, bad]);
+}
+
+/// A file in memory.
+#[derive(Clone, Default)]
+struct File(Rc<RefCell<Vec<u8>>>);
+
+impl Write for File {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.borrow_mut().write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_recording_of_the_next_map_needs_nothing_of_the_last_one() {
+    let mut game = Game::new(Network::default());
+    let players = [1, 2, 3].map(|host| game.join(host, ["", "A", ""][host as usize - 1]));
+    game.change_map();
+    let (file, about) = (
+        File::default(),
+        About {
+            content: 0,
+            has_talk: true,
+        },
+    );
+    game.server.record(Box::new(file.clone()), about).unwrap();
+    // Logic remembers the name of the first, which the server would now choose for another.
+    for client in players.into_iter().rev() {
+        let old = game.clients[client].session;
+        assert!(game.go_on(client, ["", "A", ""][client], Some(old)));
+        game.say(client, "", "hello");
+        game.step(20);
+    }
+    assert_eq!(game.names(0), ["Player 2", "A", "Player 1"]);
+    game.step(2 * TICKS_PER_SECOND);
+    game.change_map();
+
+    let mut replay = Game::new(Network::default());
+    let bytes = file.0.take();
+    replay
+        .server
+        .replay(Recording::read(bytes).unwrap())
+        .unwrap();
+    replay.step(6 * TICKS_PER_SECOND);
+    let progress = replay.server.progress().unwrap();
+    assert!(progress.has_ended() && progress.tick > 2 * TICKS_PER_SECOND);
+    assert_eq!(progress.difference, None);
+    let world = replay.server.world();
+    let chat = world.ids().next().unwrap();
+    assert_eq!(world.get::<String>(chat, "first").unwrap(), "Player 2");
+}
+
+#[test]
+fn whoever_leaves_to_download_the_map_has_ten_minutes() {
+    for (seconds, is_kept) in [(590, true), (610, false)] {
+        let (mut game, [a, b], old) = Game::with_a_waiting_text();
+        game.clients[a].session = 0;
+        assert!(game.go_on(b, "A", Some(old)));
+        // They have not played yet.
+        game.leave(b);
+        // Another connection of the same computer.
+        let endpoint = game.network.endpoint();
+        game.clients[b].address.set_port(endpoint.address().port());
+        game.clients[b].endpoint = endpoint;
+        game.now += Duration::from_secs(seconds);
+        assert_eq!(game.go_on(b, "A", Some(old)), is_kept);
+        game.step(20);
+        assert_eq!(game.texts(b).len(), usize::from(is_kept));
+    }
+}
+
+#[test]
+fn mutes_hold_after_a_download() {
+    let mut game = Game::new(Network::default());
+    let [housemate, me, bad] = [1, 2, 1].map(|host| game.join(host, "A"));
+    let number = game.number(bad);
+    game.mute(me, number, true);
+    assert!(game.server.mute(2, true));
+    game.change_map();
+    let all = [housemate, me, bad];
+    let old = all.map(|client| game.clients[client].session);
+    all.iter()
+        .for_each(|client| game.clients[*client].session = 0);
+    for (client, old) in all.into_iter().zip(old) {
+        assert!(game.go_on(client, "A", Some(old)));
+        game.leave(client);
+        let endpoint = game.network.endpoint();
+        let port = endpoint.address().port();
+        game.clients[client].address.set_port(port);
+        game.clients[client].endpoint = endpoint;
+        assert!(game.go_on(client, "A", Some(old)));
+        game.step(20);
+    }
+    assert!(game.heard_by(bad).is_empty());
+    assert_eq!(game.heard_by(housemate), all);
+    let rows = game.clients[me].rows.values();
+    let muted: Vec<u32> = rows
+        .filter(|row| row.is_muted)
+        .map(|row| row.number)
+        .collect();
+    assert_eq!(muted, [number]);
+}
+
+#[test]
+fn mutes_hold_for_whoever_is_on_the_way_for_long() {
+    let mut game = Game::new(Network::default());
+    let all = [1, 1, 2].map(|host| game.join(host, "A"));
+    let [bad, housemate, other] = all;
+    assert!(game.server.mute(0, true));
+    let old = all.map(|client| game.clients[client].session);
+    for client in all {
+        game.clients[client].session = 0;
+    }
+    // Longer than it takes until someone counts as silent.
+    for _ in 0..2 {
+        game.change_map();
+        game.step(12 * TICKS_PER_SECOND);
+    }
+    for client in all {
+        assert!(game.go_on(client, "A", Some(old[client])));
+    }
+    assert!(game.heard_by(bad).is_empty());
+    assert_eq!(game.heard_by(housemate), [bad, housemate, other]);
+}
+
+#[test]
+fn a_stranger_with_the_address_of_someone_on_the_way_ends_no_mutes() {
+    let mut game = Game::new(Network::default());
+    let [bad, me, other] = [1, 2, 2].map(|host| game.join(host, "A"));
+    let number = game.number(bad);
+    game.mute(me, number, true);
+    assert!(game.server.mute(other, true));
+    let old = [bad, me, other].map(|client| game.clients[client].session);
+    game.change_map();
+    // Such as by a request to join that comes late.
+    game.clients[other].session = 0;
+    let asked = game.clients[me].asked;
+    assert!(!game.go_on(me, "B", None));
+    game.leave(me);
+    game.clients[me].asked = asked;
+    for client in [bad, me, other] {
+        assert!(game.go_on(client, "A", Some(old[client])));
+    }
+    assert_eq!(game.heard_by(bad), [bad, other]);
+    assert_eq!(game.heard_by(me), [bad, me, other]);
+    assert!(game.heard_by(other).is_empty());
+}
+
+#[test]
+fn a_recording_has_the_name_of_someone_new_beside_those_on_the_way() {
+    let mut game = Game::new(Network::default());
+    game.join(1, "");
+    game.change_map();
+    let file = File::default();
+    let about = About {
+        content: 0,
+        has_talk: true,
+    };
+    game.server.record(Box::new(file.clone()), about).unwrap();
+    game.clients[0].session = 0;
+    // The server still keeps the name "Player 1".
+    let new = game.join(2, "");
+    assert_eq!(game.names(new), ["Player 2"]);
+    game.step(2 * TICKS_PER_SECOND);
+    game.change_map();
+
+    let mut replay = Game::new(Network::default());
+    let recording = Recording::read(file.0.take()).unwrap();
+    replay.server.replay(recording).unwrap();
+    replay.step(4 * TICKS_PER_SECOND);
+    assert_eq!(replay.server.progress().unwrap().difference, None);
+    let world = replay.server.world();
+    let chat = world.ids().next().unwrap();
+    assert_eq!(world.get::<String>(chat, "first").unwrap(), "Player 2");
 }

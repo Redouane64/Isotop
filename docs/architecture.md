@@ -106,6 +106,7 @@ Each part has an interface, a first version we build now, and room for others la
 | [Ragdolls](#ragdolls) | A small simulation of our own, which a program can leave out | A physics library |
 | Scripting | Luau | Other languages, through WebAssembly |
 | Networking | Our own UDP protocol, encrypted with Noise | Relay services, WebSockets |
+| Chat | Carries texts in order and safely. The scripts of a game choose [who gets them](scripts.md#players-who-write-to-each-other), and its [menus](menus.md#what-others-wrote) and [view scripts](view-scripts.md#chat-and-a-list-of-players) how they look | Translation, voice chat |
 | File formats | Our text maps, glTF models | Other map and model formats |
 | Editor | Map editing | New tools, panels and importers |
 | Game | First-person shooter, with cameras for third person | Other cameras and kinds of game |

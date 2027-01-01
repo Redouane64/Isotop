@@ -63,3 +63,8 @@ request = "load quick"
 label = "Pause"
 keys = ["P", "controller start"]
 request = "open pause"
+
+[chat]
+label = "Write to others"
+keys = ["T"]
+request = "open chat"

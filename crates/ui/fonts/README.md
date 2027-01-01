@@ -1,13 +1,14 @@
 # Fonts
 
-Both are regular [Noto Sans](https://fonts.google.com/noto) by the Noto Project Authors, under the SIL Open Font License in [OFL.txt](OFL.txt). It allows changing them and putting them inside a program, free or paid. Each file also names its authors and license itself.
+All are [Noto Sans](https://fonts.google.com/noto) by the Noto Project Authors, under the SIL Open Font License in [OFL.txt](OFL.txt). It allows changing them and putting them inside a program, free or paid. Each file also names its authors and license itself.
 
 | File | Letters | Version |
 |---|---|---|
 | `NotoSans.ttf` | Latin with Vietnamese, Greek, Cyrillic, punctuation, currencies | 2.015 |
 | `NotoSansArabic.ttf` | Arabic, Persian, Urdu and other languages with this script | 2.013 |
+| `NotoSansBold.ttf`, `NotoSansArabicBold.ttf` | The same letters, but bold | 2.015 and 2.013 |
 
-Letters nobody needs were left out, which makes them 197 KB instead of 856 KB. This makes them again, with fonttools 4.69.1 and the files `NotoSans-Regular.ttf` and `NotoSansArabic-Regular.ttf` from `fonts/*/hinted/ttf` in [notofonts.github.io](https://github.com/notofonts/notofonts.github.io):
+Letters nobody needs were left out, which makes them 394 KB instead of 1749 KB, half of it for the bold ones. This makes them again, with fonttools 4.69.1 and the files `NotoSans-Regular.ttf` and `NotoSansArabic-Regular.ttf` from `fonts/*/hinted/ttf` in [notofonts.github.io](https://github.com/notofonts/notofonts.github.io):
 
     options='--no-hinting --name-IDs=* --notdef-outline --no-glyph-names --drop-tables+=gasp'
     pyftsubset NotoSans-Regular.ttf $options --output-file=NotoSans.ttf \
@@ -16,3 +17,5 @@ Letters nobody needs were left out, which makes them 197 KB instead of 856 KB. T
     pyftsubset NotoSansArabic-Regular.ttf $options --output-file=NotoSansArabic.ttf \
       --layout-features=ccmp,locl,mark,mkmk,kern,liga,calt,rlig,init,medi,fina,isol,curs \
       --unicodes=U+0020-0021,U+002C-002E,U+0030-003A,U+00A0,U+00AB,U+00BB,U+0600-06FF,U+0750-077F,U+200C-200D,U+2010-2011,U+25CC
+
+The bold ones are made in the same way from `NotoSans-Bold.ttf` and `NotoSansArabic-Bold.ttf`.

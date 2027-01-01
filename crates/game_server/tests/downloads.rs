@@ -154,6 +154,7 @@ impl Client {
                 token,
                 password: String::new(),
                 name: None,
+                previous: None,
             },
         );
         answers.remove(0)

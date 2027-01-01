@@ -27,7 +27,7 @@ fn reload(scripts: &mut ViewScripts, files: &[(&str, &str)]) -> Vec<String> {
 fn shown(scripts: &ViewScripts) -> Vec<&str> {
     let texts = scripts.shapes().filter_map(|shape| match &shape.form {
         Form::Text { text, .. } => Some(text.as_str()),
-        Form::Box { .. } => None,
+        _ => None,
     });
     texts.collect()
 }

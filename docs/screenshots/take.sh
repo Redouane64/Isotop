@@ -16,10 +16,10 @@ trap 'rm -r "$work"' EXIT
 player=crates/model_reduce/tests/heavier/player.glb
 target/debug/examples/heavy_model "$player" 4 "$work/heavy.glb"
 cp -r examples/crossfire examples/game-modes examples/menus examples/showcase examples/test-level "$work"
-target/debug/examples/screenshots examples/showcase examples/test-level "$work"
+target/debug/examples/screenshots examples/showcase examples/test-level examples/menus "$work"
 # The other players are out of sight, and the crosshair is in front of a wall.
 mkdir "$work/crosshair"
-target/debug/examples/screenshots examples/test-level examples/test-level "$work/crosshair"
+target/debug/examples/screenshots examples/test-level examples/test-level examples/menus "$work/crosshair"
 mv "$work/crosshair/multiplayer.png" "$work/crosshair.png"
 
 cd "$work"

@@ -16,6 +16,7 @@ mod console;
 mod control;
 pub mod effects;
 pub mod flights;
+pub mod fonts;
 mod glide;
 pub mod hands;
 mod health;
@@ -45,6 +46,7 @@ mod showing;
 mod sky;
 mod sounds;
 mod talk;
+mod text_blocks;
 pub mod transfer;
 mod turning;
 pub mod versions;
@@ -54,6 +56,7 @@ mod watching;
 mod water;
 pub mod wireframe;
 
+use crate::fonts::Fonts;
 use ::console::Console;
 use animations::Ground;
 use assets::Assets;
@@ -61,7 +64,7 @@ use audio_api::{Audio, MusicFormats};
 use camera_api::{Aim, Cameras, Placement, Player};
 use cameras::Chosen;
 use choices::Choices;
-use content::{Found, Mistakes};
+use content::Mistakes;
 use controls::{Does, PlayerControls, Refused};
 use effects::Effects;
 use flights::Shown;
@@ -73,8 +76,7 @@ use keys::Keys;
 use loading::Loading;
 use map_api::Map;
 use measurements::Recorder;
-use menus::{Did, Menu, Save, State};
-use net_api::Transport;
+use menus::{Did, Heard, Menu, Save, State};
 use net_api::slow::Faults;
 use physics_api::Command;
 use pieces::Pieces;
@@ -84,19 +86,18 @@ use render_api::{Frame, Image, RenderError, Renderer, Target};
 use requests::Request;
 use scene::{Figure, Scene};
 use screens::{Known, Screens};
-use session::{Session, SessionError};
+use session::{Contact, Past, Session, SessionError};
 use settings::{Settings, name};
 use showing::{InGame, Showing};
 use sounds::Sounds;
 use std::collections::{BTreeMap, VecDeque};
 use std::error::Error;
 use std::f32::consts::{PI, TAU};
-use std::net::SocketAddr;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 use texts::{Text, Texts};
-use ui::{Font, Ui};
+use ui::Ui;
 use versions::LastVersions;
 use view::View;
 use view_scripts::ViewScripts;
@@ -165,7 +166,7 @@ pub struct Config {
     pub title: String,
     pub physics: physics_api::Backend,
     pub load_map: LoadMap,
-    /// The materials and textures of maps, the font and the sounds.
+    /// The materials and textures of maps, the fonts and the sounds.
     pub assets: Assets,
     pub open_renderer: OpenRenderer,
     pub audio: Box<dyn Audio>,
@@ -192,8 +193,7 @@ pub struct Config {
 
 /// To the server of a game to join.
 pub struct Connection {
-    pub transport: Box<dyn Transport>,
-    pub server: SocketAddr,
+    pub contact: Contact,
     /// See [`Session::set_password`].
     pub password: String,
     pub companion: Option<Companion>,
@@ -246,7 +246,7 @@ pub struct Client {
     /// Of the picture, in pixels.
     size: [u32; 2],
     ui: Ui,
-    font: Found<Font>,
+    fonts: Fonts,
     debug_view: DebugView,
     showing: Showing,
     recorder: Recorder,
@@ -285,7 +285,7 @@ pub struct Client {
 /// window of someone who plays alone. So nothing in them notices one. It also does while
 /// the map is loading, if the server is inside this program: the world then waits for
 /// whoever plays alone.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Clock {
     time: Duration,
     /// By the clock of the platform.
@@ -317,10 +317,9 @@ impl Client {
     /// Without a game, the window stays black until [`Client::join`] or
     /// [`Client::open_start_menu`].
     pub fn new(config: Config) -> Result<Self, Box<dyn Error>> {
-        let own_font = (*Font::built_in()).clone();
-        let font = Found::new(&config.assets, Font::NAME.into(), Some(own_font));
+        let mut fonts = Fonts::new(&config.assets);
         let mut ui = Ui::new();
-        ui.set_font(font.get().clone());
+        fonts.refresh(&mut ui);
         let mut sounds = Sounds::new(config.audio, config.music, &config.assets)?;
         let chosen = Choices::new(config.settings, config.load_texts, &mut sounds);
         Ok(Self {
@@ -356,7 +355,7 @@ impl Client {
             renderer: None,
             size: [1; 2],
             ui,
-            font,
+            fonts,
             debug_view: DebugView::default(),
             showing: Showing::new(config.views),
             recorder: Recorder::default(),
@@ -376,6 +375,8 @@ impl Client {
     pub fn follow(&mut self, before: &Self) {
         self.is_away = before.is_away;
         self.pointer = before.pointer;
+        // What the player goes on with has times by it.
+        self.clock = before.clock.clone();
         self.set_faults(before.faults);
         self.showing.follow(&before.showing);
         if let Some(pointer) = &self.pointer {
@@ -392,7 +393,7 @@ impl Client {
     pub fn join(&mut self, game: Connection) -> Result<(), Box<dyn Error>> {
         let load_map = self.load_map.clone();
         let load_map: LoadMap = Box::new(move |name| load_map(name));
-        let mut session = Session::new(game.transport, game.server, self.physics, load_map)?;
+        let mut session = Session::with(game.contact, self.physics, load_map)?;
         // What the players look like is known once the scene is there.
         session.set_item_scripts(game.item_scripts);
         session.set_password(game.password);
@@ -436,9 +437,23 @@ impl Client {
     }
 
     /// Ends the present game, if there is one, but not its connection, to join again
-    /// through it.
-    pub fn take_connection(&mut self) -> Option<(Box<dyn Transport>, SocketAddr)> {
-        self.end_game().map(Session::into_connection)
+    /// through it. What the player wrote and read goes along.
+    pub fn take_contact(&mut self) -> Option<Contact> {
+        self.end_game().map(Session::into_contact)
+    }
+
+    /// What the player wrote and read in the present game, for
+    /// [`go_on_from`](Self::go_on_from).
+    pub fn past(&self) -> Option<Past> {
+        self.game.as_ref()?.session.past()
+    }
+
+    /// Goes on from there in the game that just began, which is on the same server or on one
+    /// that expects the player.
+    pub fn go_on_from(&mut self, past: Option<Past>) {
+        if let Some((game, past)) = self.game.as_mut().zip(past) {
+            game.session.go_on_from(past);
+        }
     }
 
     /// Ends the present game, if there is one, and closes all menus. The window stays.
@@ -1002,9 +1017,7 @@ impl Client {
             return Ok(Vec::new());
         };
         self.sounds.refresh()?;
-        if self.font.refresh() {
-            self.ui.set_font(self.font.get().clone());
-        }
+        self.fonts.refresh(&mut self.ui);
         let screen = self
             .ui
             .begin(self.size, window.scale() * self.chosen.text_size);
@@ -1015,6 +1028,7 @@ impl Client {
             controls: &self.keys.controls,
             translation: &self.chosen.translation,
             players: &[],
+            heard: Heard::default(),
         };
         let renderer = renderer.as_mut();
         let ui = &mut self.ui;
@@ -1216,9 +1230,7 @@ impl Client {
             game.session.set_body(&scene.body());
         }
         self.sounds.refresh()?;
-        if self.font.refresh() {
-            self.ui.set_font(self.font.get().clone());
-        }
+        self.fonts.refresh(&mut self.ui);
         let screen = self
             .ui
             .begin(self.size, window.scale() * self.chosen.text_size);
@@ -1250,7 +1262,9 @@ impl Client {
                 views::texts(&mut self.ui, screen, game.session.texts(), translation);
                 if game.watching.is_none() && game.view_scripts.is_due(now) {
                     let (actions, settings) = (self.keys.take_known(), &self.chosen.settings);
-                    if let Some(known) = views::known(&game.session, actions, settings, translation)
+                    let menu = self.screens.menus().open_names().last();
+                    if let Some(known) =
+                        views::known(&game.session, menu, actions, settings, translation)
                     {
                         game.view_scripts.run(known, now);
                     }
@@ -1357,6 +1371,7 @@ impl Client {
             }
         };
         let players = game.session.players();
+        let (texts, muted) = (game.session.heard(), game.session.muted());
         let known = Known {
             state: State {
                 is_playing: true,
@@ -1367,6 +1382,12 @@ impl Client {
             controls: &self.keys.controls,
             translation: &self.chosen.translation,
             players: &players,
+            heard: Heard {
+                texts: &texts,
+                forgotten: game.session.forgotten_texts(),
+                muted: &muted,
+                now,
+            },
         };
         // The console has the keyboard and the mouse, so a menu waits below it.
         let did = match console::open(&mut self.console) {

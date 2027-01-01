@@ -6,7 +6,7 @@
 
 mod running;
 
-use game_client::session::{Session, SessionError};
+use game_client::session::{Contact, Session, SessionError};
 use game_shared::protocol::Refusal;
 use physics_api::Command as Input;
 use running::{Running, command, connect};
@@ -188,15 +188,24 @@ fn play(
 }
 
 fn join(folder: &Folder, address: SocketAddr, password: &str) -> Result<Session, SessionError> {
+    let contact = Contact::new(connect(&folder.0, address), address);
+    join_through(contact, folder, password)
+}
+
+/// As the same player, if the contact comes from a session that the next map has ended.
+fn join_through(
+    contact: Contact,
+    folder: &Folder,
+    password: &str,
+) -> Result<Session, SessionError> {
     let game = folder.0.join("game");
     let load_map = move |name: &str| {
         let file = std::fs::read(game.join(name))?;
         let map = (map_text::FORMAT.parse)(&file)?;
         Ok((map, game_shared::checksum(&file)))
     };
-    let transport = connect(&folder.0, address);
     let physics = physics_classic::BACKEND;
-    let mut session = Session::new(transport, address, physics, Box::new(load_map)).unwrap();
+    let mut session = Session::with(contact, physics, Box::new(load_map)).unwrap();
     session.set_password(password.into());
     play(&mut session, |session| session.player().is_some())?;
     Ok(session)
@@ -358,18 +367,17 @@ fn players_follow_to_the_next_map_unless_it_is_broken() {
     let mut player = join(&folder, server.address, "").unwrap();
     assert_eq!(player.map_name(), Some("maps/a.map"));
 
-    let address = server.address;
-    let follow = |player: &mut Session| {
-        let error = play(player, |_| false).unwrap_err();
+    let follow = |mut player: Session| {
+        let error = play(&mut player, |_| false).unwrap_err();
         assert!(matches!(error, SessionError::NextMap), "{error}");
-        *player = join(&folder, address, "").unwrap();
+        join_through(player.into_contact(), &folder, "").unwrap()
     };
     server.type_line("next-map");
-    follow(&mut player);
+    player = follow(player);
     assert_eq!(player.map_name(), Some("maps/b.map"));
     // Around the end of the list.
     server.type_line("next-map");
-    follow(&mut player);
+    player = follow(player);
     assert_eq!(player.map_name(), Some("maps/a.map"));
 
     folder.write("game/maps/b.map", "isotope-map 1\n\nbax");

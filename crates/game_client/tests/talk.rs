@@ -61,6 +61,7 @@ fn a_player_has_a_name_and_talks() {
                             pitch: 0.0,
                             allows_cheats: false,
                             actions: Vec::new(),
+                            goes_on: false,
                         },
                         ToClient::Rows {
                             session: SESSION,

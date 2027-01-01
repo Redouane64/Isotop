@@ -258,6 +258,7 @@ Put one into the map, without shapes: `entity chat`.
 - **Who wrote it** is the second input of `send_text`, and never belongs into the text: players could write such a name themselves. Without this input, the game itself says the text, such as `send_text("The red team wins")`.
 - **Whoever wrote a text** only gets it if the script sends it to them too, as this one does.
 - **To nobody** is an empty list. `nil` in its place is everyone.
+- **When the map changes,** [no text is lost](multiplayer-security.md#when-the-map-changes). What a player wrote in the last moment can reach the scripts of the new map instead, which then choose who gets it. `players` leaves out those who are still on their way to this map. A text to `nil` waits for them, but one to a list of players doesn't.
 
 [`set_column`](script-functions.md#set_column) puts a value beside the name of a player, such as the team here or points, for a list of players.
 

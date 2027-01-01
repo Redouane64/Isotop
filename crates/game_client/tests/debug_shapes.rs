@@ -70,6 +70,7 @@ impl Game {
                         pitch: 0.0,
                         allows_cheats: self.allows_cheats,
                         actions: Vec::new(),
+                        goes_on: false,
                     },
                     ToServer::Show { session, views } => {
                         assert_eq!(session, SESSION);

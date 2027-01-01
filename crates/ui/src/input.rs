@@ -31,6 +31,22 @@ pub enum Kind {
     TextField,
     /// Takes the left and right keys, and those of the controller.
     Steps,
+    /// Takes the up and down keys as long as it can go that way. The mouse uses it without
+    /// taking the focus away from what someone writes in.
+    View {
+        up: bool,
+        down: bool,
+    },
+}
+
+/// How far a person wants to go in a view.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Travel {
+    /// Down, or up if they are negative.
+    pub steps: i32,
+    pub pages: i32,
+    /// To the start (-1) or the end (1).
+    pub end: i32,
 }
 
 /// A person did this to what has the focus.
@@ -84,10 +100,13 @@ pub struct Input {
     pub wheel: f32,
     /// Up (-1) or down (1), where there was nothing more to have the focus.
     pub beyond: f32,
+    pub travel: Travel,
+    /// The text field with the focus has nothing in it, so it doesn't need Home and End.
+    pub is_field_empty: bool,
     /// The focus moved to something that may be out of sight.
     is_moved: bool,
     is_shift_down: bool,
-    /// The arrow or Delete that was pressed last and is still held, and when it repeats.
+    /// The arrow, Delete or page key that was pressed last and is still held, and when it repeats.
     arrow: Option<(Event, Option<Duration>)>,
     /// Where the left stick of the controller is held, as the button that does the same.
     pushed: Option<ControllerButton>,
@@ -157,25 +176,32 @@ impl Input {
                 // Only when it moves, or it would take the focus from the keys. What
                 // is held keeps it, such as a slider.
                 if self.held.is_none()
-                    && let Some(id) = self.under_pointer()
+                    && let Some(item) = self.under_pointer()
+                    && !matches!(item.kind, Kind::View { .. })
                 {
-                    self.set_focus(id);
+                    self.set_focus(item.id.clone());
                 }
             }
             Event::MouseButton {
                 button: MouseButton::Left,
                 pressed,
             } => {
-                let under = self.under_pointer();
+                let under = self
+                    .under_pointer()
+                    .map(|item| (item.id.clone(), item.kind));
                 if pressed {
-                    self.held = under.clone();
-                    self.pressed = under.clone().map(|id| (id, self.pointer));
-                    if let Some(id) = under {
+                    let id = under.as_ref().map(|(id, _)| id.clone());
+                    self.held = id.clone();
+                    self.pressed = id.map(|id| (id, self.pointer));
+                    if let Some((id, kind)) = under
+                        && !matches!(kind, Kind::View { .. })
+                    {
                         self.set_focus(id);
                     }
                 } else if let Some(held) = self.held.take()
-                    && under.as_ref() == Some(&held)
-                    && !self.is_typing()
+                    && let Some((id, kind)) = under
+                    && id == held
+                    && kind != Kind::TextField
                 {
                     self.chosen = Some(held);
                 }
@@ -233,8 +259,12 @@ impl Input {
             Key::Right if !self.has_focus(Kind::Button) => self.move_to(Motion::Right),
             Key::Left => self.go(Vec2::NEG_X),
             Key::Right => self.go(Vec2::X),
-            Key::Home if self.is_typing() => self.move_to(Motion::Home),
-            Key::End if self.is_typing() => self.move_to(Motion::End),
+            Key::Home if self.needs_ends() => self.move_to(Motion::Home),
+            Key::End if self.needs_ends() => self.move_to(Motion::End),
+            Key::Home => self.travel.end = -1,
+            Key::End => self.travel.end = 1,
+            Key::PageUp => self.travel.pages -= 1,
+            Key::PageDown => self.travel.pages += 1,
             Key::Delete if self.is_typing() => self.edits.push(Edit::Delete),
             Key::Tab => self.step(if self.is_shift_down { -1 } else { 1 }),
             Key::Enter => self.chosen = self.focus.clone(),
@@ -242,6 +272,10 @@ impl Input {
             Key::Escape => self.is_back = true,
             _ => {}
         }
+    }
+
+    fn needs_ends(&self) -> bool {
+        self.is_typing() && !self.is_field_empty
     }
 
     fn move_to(&mut self, to: Motion) {
@@ -262,12 +296,22 @@ impl Input {
         self.focused().is_some_and(|i| self.items[i].kind == kind)
     }
 
+    pub fn is_in_view(&self) -> bool {
+        self.focused()
+            .is_some_and(|i| matches!(self.items[i].kind, Kind::View { .. }))
+    }
+
+    /// Whether the wheel is for the view under the pointer, and not for what is around it.
+    pub fn is_over_view(&self) -> bool {
+        let kind = self.under_pointer().map(|item| item.kind);
+        matches!(kind, Some(Kind::View { up, down }) if up || down)
+    }
+
     /// The last one drawn lies on top.
-    fn under_pointer(&self) -> Option<String> {
+    fn under_pointer(&self) -> Option<&Item> {
         let inside =
             |rect: &Rect| self.pointer.cmpge(rect.min).all() && self.pointer.cmplt(rect.max).all();
-        let item = self.items.iter().rfind(|item| inside(&item.seen))?;
-        Some(item.id.clone())
+        self.items.iter().rfind(|item| inside(&item.seen))
     }
 
     pub fn set_focus(&mut self, id: String) {
@@ -302,6 +346,17 @@ impl Input {
             self.beyond = direction.y;
             return;
         };
+        match self.items[at].kind {
+            Kind::View { up: true, .. } if direction.y < 0.0 => {
+                self.travel.steps -= 1;
+                return;
+            }
+            Kind::View { down: true, .. } if direction.y > 0.0 => {
+                self.travel.steps += 1;
+                return;
+            }
+            _ => {}
+        }
         let middle = |rect: &Rect| (rect.min + rect.max) / 2.0;
         let from = middle(&self.items[at].rect);
         let distance = |item: &Item| {
@@ -376,6 +431,7 @@ impl Input {
         self.edits.clear();
         self.wheel = 0.0;
         self.beyond = 0.0;
+        self.travel = Travel::default();
         if self.held.is_none() {
             self.pressed = None;
         }
@@ -387,13 +443,20 @@ impl Input {
     }
 }
 
-/// The press of an arrow, Delete or a direction of the controller, and whether this event
+/// The press of an arrow, Delete, a page key or a direction of the controller, and whether this event
 /// is it or its end.
 fn arrow(event: &Event) -> Option<(Event, bool)> {
     use ControllerButton as Pad;
     match *event {
         Event::Key {
-            key: key @ (Key::Up | Key::Down | Key::Left | Key::Right | Key::Delete),
+            key:
+                key @ (Key::Up
+                | Key::Down
+                | Key::Left
+                | Key::Right
+                | Key::Delete
+                | Key::PageUp
+                | Key::PageDown),
             pressed,
         } => Some((Event::Key { key, pressed: true }, pressed)),
         Event::Controller {

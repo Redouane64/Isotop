@@ -10,7 +10,7 @@ use std::time::Duration;
 use assets::{Assets, Error, Material, Texture};
 use content::Found;
 use controls::PlayerControls;
-use menus::{Action, Button, Context, Did, Menus, Picture, Save, Server, Setting, State};
+use menus::{Action, Button, Context, Did, Heard, Menus, Picture, Save, Server, Setting, State};
 use platform_api::{Event, Key};
 use project::ShortName;
 use render_api::{Image, RenderError, Renderer, TextureData, TextureId, Wrap};
@@ -68,6 +68,8 @@ pub struct Known<'a> {
     pub translation: &'a Translation,
     /// See [`Session::players`](crate::session::Session::players).
     pub players: &'a [ListedPlayer],
+    /// See [`Session::heard`](crate::session::Session::heard).
+    pub heard: Heard<'a>,
 }
 
 impl Screens {
@@ -342,6 +344,10 @@ impl Context for View<'_> {
 
     fn players(&self) -> &[ListedPlayer] {
         self.known.players
+    }
+
+    fn heard(&self) -> Heard<'_> {
+        self.known.heard
     }
 
     fn waiting_action(&self) -> Option<&str> {

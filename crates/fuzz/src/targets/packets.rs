@@ -132,6 +132,7 @@ pub fn to_server() -> Vec<ToServer> {
             token: 9,
             password: String::new(),
             name: PlayerName::new("Anna"),
+            previous: Some(5),
         },
         ToServer::Administer {
             nonce: 7,
@@ -363,6 +364,7 @@ pub fn to_client() -> Vec<ToClient> {
             pitch: 0.25,
             allows_cheats: true,
             actions: vec!["flare".into(), "open-map".into()],
+            goes_on: false,
         },
         // Before the snapshots, so that a client goes on with the item in them.
         ToClient::Items {

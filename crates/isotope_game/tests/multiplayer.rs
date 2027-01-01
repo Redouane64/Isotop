@@ -5,7 +5,7 @@
 //! that can be made as bad as a test needs.
 
 use assets::{Asset, Assets, Embedded, Importer, Importers, Mistake, Model, Texture};
-use game_client::session::{Session, SessionError};
+use game_client::session::{Contact, Session, SessionError};
 use game_client::{Client, Config, Connection, LoadMap};
 use game_server::Server;
 use game_shared::protocol::*;
@@ -514,6 +514,7 @@ impl Attacker {
             token,
             password: String::new(),
             name: None,
+            previous: None,
         });
         game.step(&mut []).unwrap();
         let welcome = self.answers().into_iter().find_map(|m| match m {
@@ -535,18 +536,21 @@ fn only_the_address_that_got_a_token_can_use_it() {
         token,
         password: String::new(),
         name: None,
+        previous: None,
     });
     honest.send(ToServer::Join {
         nonce: 1,
         token: token ^ 1,
         password: String::new(),
         name: None,
+        previous: None,
     });
     honest.send(ToServer::Join {
         nonce: 2,
         token,
         password: String::new(),
         name: None,
+        previous: None,
     });
     game.step(&mut []).unwrap();
     assert_eq!(game.server.player_count(), 0);
@@ -555,12 +559,14 @@ fn only_the_address_that_got_a_token_can_use_it() {
         token,
         password: String::new(),
         name: None,
+        previous: None,
     });
     honest.send(ToServer::Join {
         nonce: 1,
         token,
         password: String::new(),
         name: None,
+        previous: None,
     });
     game.step(&mut []).unwrap();
     assert_eq!(
@@ -732,8 +738,7 @@ fn play_with(
     client
         .join(Connection {
             password: String::new(),
-            transport,
-            server,
+            contact: Contact::new(transport, server),
             companion: Some(Box::new(move |now| {
                 game.server.update(now);
                 // Joins second, so the first player gets the first spawn.
@@ -995,8 +1000,7 @@ fn client_on(map: &'static str, assets: Assets) -> Client {
     client
         .join(Connection {
             password: String::new(),
-            transport: Box::new(network.endpoint()),
-            server: address,
+            contact: Contact::new(Box::new(network.endpoint()), address),
             companion: Some(Box::new(move |now| {
                 server.update(now);
                 server.next_tick()

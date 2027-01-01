@@ -160,7 +160,8 @@ pub fn context(workspace: PathBuf) -> Context {
         Workspace::new(workspace, modules::names(MODULES))
             .with_find_uses(|project, files| {
                 let outdated = import::outdated(&project.settings, files);
-                let unread = project.unread_folder();
+                let unread = project.unread_folder().into_iter();
+                let unread = unread.chain(project.font_mistakes());
                 let mut broken = names::check_scripts(&project)?;
                 let mut uses = names::find_uses(project.clone())?;
                 // Those that can't be read are in both.

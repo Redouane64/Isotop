@@ -37,6 +37,8 @@ For something that looks different, draw it yourself and call `ui.interact(id, r
 
 `ui.scroll(area, height, &mut offset, |ui, whole| ...)` shows a part of something taller than its place. The wheel moves it, and the keys bring what they choose into sight.
 
+Something that scrolls by itself, such as a long history of which only a part is laid out, asks `ui.interact_view` how far the wheel, the arrow keys, Page Up and Page Down went. The mouse uses it without taking the focus away from a text field.
+
 [Menus](menus.md) are made of these. Games describe them in files.
 
 The game passes events to `ui` only while a menu is open. The loading screen, the crosshair and the debug view have nothing to choose.
@@ -70,6 +72,16 @@ Any Unicode text can be drawn. Letters join, and Arabic runs from right to left,
 
 A letter that no font has shows as a box. The engine's fonts have Latin, Greek, Cyrillic and Arabic letters, but no Hebrew, Chinese, Japanese or Korean ones yet.
 
+### Several looks in one text
+
+`ui.parts` writes a text whose parts have their own font, size and color. They break into lines together:
+
+    ui.parts(area, &[
+        Part { text: &untrusted(name, 32), style: TextStyle { face: Face::BOLD, ..style } },
+        Part { text: ": ", style },
+        Part { text: &untrusted(message, 200), style },
+    ]);
+
 ### Text from other players
 
 Drawing any text is safe: control characters are left out, and nothing after 8192 characters is drawn. But a name could still pretend to be something else, by turning the direction of the text after it or by adding lines. Pass every part that comes from a player or a server through `untrusted` before you put it together with other text:
@@ -80,11 +92,19 @@ It returns one line of limited length that can't change the order of what is aro
 
 ## Fonts
 
-A project replaces the engine's font with a file of its own, `fonts/interface.ttf`. Letters that it lacks still come from the engine's fonts. While the game plays a project, a change to that file shows at once.
+A project replaces the engine's font with a file of its own, `fonts/interface.ttf`. Letters that it lacks still come from the engine's fonts. While the game plays a project, a change to a font shows at once, and so does a new one.
 
-The file must be a TrueType font (`.ttf`) of up to 8 MiB. Fonts with PostScript outlines, usually `.otf`, are refused, because we test only TrueType ones with hostile input. A broken font is reported in the log, and the engine's own is used instead.
+It can bring more of them. `fonts/bold.ttf` replaces the engine's bold letters, and any other file in the folder, such as `fonts/title.ttf`, is there under its name, here `title`. Letters that it lacks come from `interface.ttf`, and then from the engine's fonts. A game can have up to 16 fonts with these two, and the first ones by name count. A name has up to 32 small letters, digits, `-` and `_`. `check-project` lists fonts that are left out. Other files, such as the license of a font, can lie beside them. `ui.face("title")` finds one for a `TextStyle`, and [view scripts](view-scripts.md#blocks-of-texts) name them too. `Fonts` in `crates/game_client` loads them.
 
-The engine's fonts are part of the program, 197 KB in all, so nothing has to be installed. [Their page](../crates/ui/fonts/README.md) says where they are from, and has their license.
+Only a project has fonts, and [packages](packages.md) can't bring any, so the letters of a game never change because of one. Exported games and [downloads from servers](servers.md) contain those of the project.
+
+Each file must be a TrueType font (`.ttf`) of up to 8 MiB. Fonts with PostScript outlines, usually `.otf`, are refused, because we test only TrueType ones with hostile input. A broken font is reported in the log, and the engine's own is used instead.
+
+The engine's fonts are part of the program, 394 KB in all, of which the bold ones take 197 KB, so nothing has to be installed. [Their page](../crates/ui/fonts/README.md) says where they are from, and has their license.
+
+## Round corners
+
+`ui.fill_round` and `ui.frame_round` draw boxes and their edges with round corners, smooth at any scale. Without a radius, they draw the same as `ui.fill` and `ui.frame`.
 
 ## Crosshair
 
@@ -96,7 +116,7 @@ Scripts can [flash and shake the view and write messages](scripts.md#players). `
 
 ## Displays of a game
 
-[View scripts](view-scripts.md) of a project draw texts and boxes. `views::shapes` in `crates/game_client` shows them, below the messages and above everything else. That is how a game shows a score, a battery or [the shots that are left](weapons.md#the-parts). The engine has no such displays of its own.
+[View scripts](view-scripts.md) of a project draw texts, boxes and [blocks of texts](view-scripts.md#blocks-of-texts). `views::shapes` in `crates/game_client` shows them, below the messages and above everything else. That is how a game shows a score, a battery or [the shots that are left](weapons.md#the-parts). The engine has no such displays of its own.
 
 ## Debug view
 

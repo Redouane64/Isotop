@@ -8,6 +8,9 @@ sun direction -0.6 0.45 -0.6  color 255 214 170  brightness 2.4
 
 spawn at -5 -3 0  facing 25
 
+# Lets people write to each other: scripts/chat.luau.
+entity chat  name chat
+
 box min -8 -6 -0.4  max 8 6 0          texture tiles tile 2
 box min -8.4 -6.4 -0.4  max -8 6.4 3   texture bricks
 box min 8 -6.4 -0.4  max 8.4 6.4 3     texture bricks

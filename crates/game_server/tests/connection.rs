@@ -120,6 +120,7 @@ impl Game {
                             token,
                             password: String::new(),
                             name: None,
+                            previous: None,
                         };
                     }
                     ToClient::Welcome { session, .. } => self.session = session,

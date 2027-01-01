@@ -5,6 +5,7 @@
 
 use crate::{ANY_LOCAL, Games, Hosted, OwnServer, actions, found, serve};
 use content::Maps;
+use game_client::session::Contact;
 use game_client::{Client, Companion, Replayed, Seen};
 use game_server::Progress;
 use game_shared::TICKS_PER_SECOND;
@@ -65,7 +66,12 @@ impl Games {
             server.next_tick()
         });
         let transport = network.open(ANY_LOCAL)?;
-        self.enter(client, (transport, address), String::new(), Some(companion))?;
+        self.enter(
+            client,
+            Contact::new(transport, address),
+            String::new(),
+            Some(companion),
+        )?;
         client.watch(Box::new(Running(server)));
         Ok(())
     }

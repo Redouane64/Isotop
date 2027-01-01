@@ -540,6 +540,21 @@ fn a_folder_that_is_no_longer_read_is_reported_once() {
 }
 
 #[test]
+fn check_project_lists_fonts_that_no_script_can_name() {
+    let agent = Agent::new("fonts");
+    agent.create_game();
+    let fonts = agent.0.join("game/fonts");
+    fs::create_dir(&fonts).unwrap();
+    for file in ["title.ttf", "My Font.ttf"] {
+        fs::write(fonts.join(file), "").unwrap();
+    }
+    let done = agent.done(&["check-project", "--folder", "game"]);
+    let warnings = done["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(warnings[0]["file"], "game/fonts/My Font.ttf");
+}
+
+#[test]
 fn check_project_finds_what_is_wrong_with_menus() {
     let agent = Agent::new("menus");
     agent.create_game();
@@ -556,6 +571,7 @@ fn check_project_finds_what_is_wrong_with_menus() {
         { kind = 'key', action = 'dance' },
         { kind = 'button', text = 'a', does = ['open main', 'open other'] },
         { kind = 'button', text = 'a', does = 'play maps/start.map' },
+        { kind = 'messages', names = { font = 'bold' }, game = { font = 'titel' } },
     ]";
     fs::create_dir_all(game.join("menus")).unwrap();
     fs::write(game.join("menus/pause.toml"), pause).unwrap();
@@ -578,6 +594,7 @@ fn check_project_finds_what_is_wrong_with_menus() {
             "game/isotope.toml, 0: there is no controls/race.toml",
             "game/isotope.toml, 0: there is no menus/loading.toml",
             "game/menus/pause.toml, 0: there is no music/song.ogg",
+            "game/menus/pause.toml, 11: there is no fonts/titel.ttf",
             "game/menus/pause.toml, 6: the game has no setting `blood`",
             "game/menus/pause.toml, 8: the game has no action `dance`",
             "game/menus/pause.toml, 9: there is no menus/other.toml",

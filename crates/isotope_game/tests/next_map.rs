@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use std::{fs, io};
-use world::{EntityType, EntityTypes, Item, ScreenPlace, ScreenText};
+use world::{Channel, EntityType, EntityTypes, Item, ScreenPlace, ScreenText, Sent, TalkText};
 
 const FRAME: Duration = Duration::from_millis(16);
 /// Far more than it takes, for slow computers.
@@ -48,7 +48,8 @@ const MODULES: &[&dyn Module] = &[
     &GreeterModule,
 ];
 
-/// Has a type of entity that gives everyone a lamp, and writes something on their screens.
+/// Has a type of entity that gives everyone a lamp, writes something on their screens, and
+/// tells everyone the seconds of its map.
 struct GreeterModule;
 
 impl Module for GreeterModule {
@@ -67,6 +68,15 @@ impl Module for GreeterModule {
             let players: Vec<_> = world.players().iter().map(|player| player.id).collect();
             for player in players {
                 world.hold(player, Item::new("lamp").ok());
+            }
+            if world.steps().is_multiple_of(60) {
+                let seconds = world.steps() / 60;
+                world.send_text(Sent {
+                    from: None,
+                    channel: Channel::default(),
+                    text: TalkText::new(&seconds.to_string()).unwrap(),
+                    to: None,
+                });
             }
             Ok(())
         });
@@ -514,6 +524,11 @@ fn serve(temp: &Temp, gate: &Gate, map: &str) -> Hosting {
     let mut registry = modules::assemble(MODULES).unwrap();
     let mut hosting = host(&mut registry, gate, &maps, game).unwrap();
     let built = packages::build_download(&folder, &["luau"]).unwrap();
+    hosting.server.offer(download(built), 1_000_000);
+    hosting
+}
+
+fn download(built: packages::Download) -> Download {
     let offer = Offer {
         sha256: built.sha256,
         size: built.bytes.len() as u64,
@@ -523,8 +538,7 @@ fn serve(temp: &Temp, gate: &Gate, map: &str) -> Hosting {
         license: "MIT".into(),
     };
     let bytes = built.bytes.into();
-    hosting.server.offer(Download { offer, bytes }, 1_000_000);
-    hosting
+    Download { offer, bytes }
 }
 
 #[test]
@@ -796,6 +810,45 @@ fn a_player_follows_a_real_server_over_the_same_encrypted_connection() {
     assert!(game.now - before < Duration::from_secs(1));
     game.until_in(NEXT, 5.0);
     assert_eq!(game.online.opened.get(), 1);
+}
+
+#[test]
+fn texts_wait_for_whoever_downloads_the_next_map() {
+    let mut game = Played::encrypted("waiting");
+    fs::remove_file(game.temp.game("player").join(NEXT)).unwrap();
+    game.temp
+        .write("server", NEXT, &format!("{}\nentity greeter", map(5)));
+    let built = packages::build_download(&game.temp.game("server"), &["luau"]).unwrap();
+    let server = &mut game.server.as_mut().unwrap().server;
+    server.offer(download(built), 1_000_000);
+    game.until_asked();
+    game.type_in(PASSWORD);
+    game.press(Key::Enter);
+    game.until_in(START, 1.0);
+    (0..150).for_each(|_| game.frame());
+
+    let heard = |game: &Played| {
+        let heard = game.shell.client().session().unwrap().heard();
+        let seconds = heard
+            .iter()
+            .map(|heard| heard.text.as_str().parse().unwrap());
+        (seconds.collect::<Vec<u32>>(), heard[0].at)
+    };
+    let (before, first) = heard(&game);
+    assert!(before.len() >= 2, "{before:?}");
+    game.really_change_map(NEXT);
+    let question = game.until_asked();
+    assert!(question.contains("Download"), "{question}");
+    // They take longer than any change of maps.
+    (0..40 * 60).for_each(|_| game.frame());
+    game.press(Key::Enter);
+    game.until_in(NEXT, 5.0);
+    (0..60).for_each(|_| game.frame());
+    let (after, still_first) = heard(&game);
+    let (old, new) = after.split_at(before.len());
+    assert_eq!((old, still_first), (&*before, first));
+    assert!(new.len() > 30);
+    assert!(new.iter().copied().eq(0..new.len() as u32), "{new:?}");
 }
 
 #[test]

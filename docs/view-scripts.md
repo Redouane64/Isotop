@@ -75,43 +75,31 @@ end
 
 A view script can read [what a script on the server sent](scripts.md#players-who-write-to-each-other) to this player, and who plays. The engine shows neither by itself, and without a script on the server that passes texts on, nobody gets any. Players write their texts in a [menu](menus.md) with a part of the kind `say`.
 
-This shows each of the last 5 texts for 10 seconds, the newest at the bottom:
+The last 200 texts stay, also when the server goes on with another map. Who wrote an old one keeps their number there.
+
+This shows each of the last 10 texts for 10 seconds, the newest at the bottom:
 
 ```luau
--- Bytes in a row. A text can have 200, but `draw_text` takes at most 150.
-local ROW = 60
-
--- Never cuts a letter in two, which can have up to 4 bytes.
-local function rows(text)
-	local all = {}
-	while #text > ROW do
-		local next_row = utf8.offset(text, 0, ROW + 1)
-		table.insert(all, text:sub(1, next_row - 1))
-		text = text:sub(next_row)
-	end
-	table.insert(all, text)
-	return all
-end
-
 function draw()
-	local up = -20
-	for place = 1, 5 do
+	start_block("bottom left", 300, 0, 0, 4, 200)
+	-- The oldest first, because each text goes below the last one.
+	for place = 10, 1, -1 do
 		local text, from, name, channel, seconds = heard_text(place)
-		if not text or seconds > 10 then
-			break
-		end
-		local all = rows(text)
-		for i = #all, 1, -1 do
-			draw_text("bottom left", all[i], if from then 12 else 0, up, 14)
-			up -= 18
-		end
-		if from then
-			-- Anyone can have a name that ends with "(team)", but not its color.
-			local is_team = channel == "team"
-			local who = if is_team then `{name} (team)` else name
-			local color = if is_team then vector.create(120, 255, 120) else vector.create(255, 220, 0)
-			draw_text("bottom left", who, 0, up, 14, color)
-			up -= 18
+		if text and seconds < 10 then
+			-- Fades out in its last second.
+			local opacity = math.min(10 - seconds, 1)
+			if from then
+				-- Anyone can have a name that ends with "(team)", but not its color.
+				local is_team = channel == "team"
+				local who = if is_team then `{name} (team)` else name
+				local color = if is_team then vector.create(120, 255, 120) else vector.create(255, 220, 0)
+				add_text(who, 14, color, "bold", opacity)
+				add_part(" ")
+				add_part(text)
+			else
+				add_text(text, 14, vector.create(190, 190, 190), nil, opacity)
+			end
+			add_box(vector.zero, 0.5, 6)
 		end
 	end
 end
@@ -119,11 +107,11 @@ end
 
 ![](screenshots/chat.png)
 
-Strangers write the texts and choose their names, so a script has to be ready for anything:
+[The next part](#blocks-of-texts) explains the block. Strangers write the texts and choose their names, so a script has to be ready for anything:
 
-- **Long texts:** `draw_text` fails for more than 150 bytes, and then the script rests. So anyone could stop a script that draws whole texts.
-- **False names:** draw the name on its own, in a place or a color that no text can have. In one line with the text, `Anna: I give up` could come from anyone. What the game itself says has no name.
-- **Braces:** give a text or a name to [`translate`](view-functions.md#translate) only in its list of values, never as the text. `{` and `}` in it would be a mistake. `draw_text` takes them as they are, but shows the translation of a text that is the same as one of the game.
+- **Long texts:** `add_text` and `add_part` take any text. `draw_text` fails for more than 150 bytes, and then the script rests. So anyone could stop a script that draws whole texts with it.
+- **False names:** give the name a color or a font that no text can have, as here. If both look the same, `Anna: I give up` could come from anyone. What the game itself says has no name.
+- **Braces:** give a text or a name to [`translate`](view-functions.md#translate) only in its list of values, never as the text. `{` and `}` in it would be a mistake. The functions that show texts take them as they are, but show the translation of a text that is the same as one of the game.
 
 This one lists everyone with their points and the delay of their connection, as long as the player holds the key of [an own action](controls.md) called `players`:
 
@@ -150,6 +138,26 @@ end
 
 The points come from a script on the server: `set_column(player, "points", 3)`. `is_muted` tells whom this player doesn't want to hear.
 
+## Blocks of texts
+
+A script can't know how wide a text becomes, because that depends on the font and the language. So it hands its texts to a block, and the engine breaks the lines between words and stacks them:
+
+| Function | Does |
+|---|---|
+| [`start_block`](view-functions.md#start_block) | Starts a block at a place on the screen, with a width |
+| [`add_text`](view-functions.md#add_text) | Adds a text below the others |
+| [`add_part`](view-functions.md#add_part) | Goes on in the same lines with another size, color or font |
+| [`add_box`](view-functions.md#add_box) | Puts a box behind the last text, or behind the whole block if it has none yet |
+
+- **Where it grows:** a block at the top grows down, and one at the bottom grows up. The text that was added last is always the lowest.
+- **Too many texts:** with a height, the oldest texts that don't fit are left out whole. A block is never wider or higher than the screen. If even the newest text is higher, its end is cut off.
+- **Languages:** lines begin where reading starts: on the right if the first letter of the text is Arabic, or else on the left.
+- **Below menus:** everything that scripts draw lies below an open menu. [`open_menu`](view-functions.md#open_menu) tells which one it is, so that a script can hide what would show through.
+- **Strangers:** each text and part stays one line that the engine breaks. It can't turn what is around it or look like another part.
+- **Nothing to show:** texts without letters take no room, and a block without texts has no box.
+
+`draw_text`, `add_text` and `add_part` can name a [font](interface.md#fonts): `bold`, or a file of the project such as `fonts/title.ttf` as `title`.
+
 ## Places on the screen
 
 A script names one of seven places: `top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` and `bottom right`. Texts and boxes lie at that edge or corner in a window of any size. `right` and `down` move them from there, so -30 for `down` is higher up. Lengths are in [units](interface.md) that are the same on every screen. At least 480 x 270 fit.
@@ -167,7 +175,7 @@ A changed script [counts at once](scripts.md#change-a-script-while-you-play), wh
 - **Time:** all view scripts together get 2 milliseconds for a call of each. When these are over, the others wait for the next time and go first there, and what they drew stays. One call can take 4 milliseconds, and so can the part outside `draw` when a script starts again. [Pauses](scripts.md#limits) that the system makes count as little as on the server.
 - **Memory:** 4 MB for each script.
 - **Files:** 16 in a project.
-- **Drawing:** 256 texts and boxes, and 4096 bytes of text, both in equal parts for all scripts. Together, boxes can fill the screen twice. More are left out.
+- **Drawing:** 256 texts, parts, boxes and blocks, and 8192 bytes of text, both in equal parts for all scripts. Together, boxes can fill the screen twice. More are left out.
 - **Requests:** 4 in a second for all scripts together. More are left out.
 - **Sounds:** 4 new ones each time, and 32 different ones in a game, for all scripts together. When too many sounds play at once, these go first.
 - **The log:** 100 lines a minute for all scripts together.

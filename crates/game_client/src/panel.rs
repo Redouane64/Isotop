@@ -107,6 +107,7 @@ pub fn style(color: Color, align: Align) -> TextStyle {
         size: 12.0,
         color,
         align,
+        face: ui::Face::NORMAL,
     }
 }
 

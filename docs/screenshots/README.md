@@ -34,6 +34,14 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](chat.png)
 
+**`chat-fading.png`**: the last messages over the game, in `examples/menus`. They fade after a while. A [view script](../view-scripts.md#chat-and-a-list-of-players) draws them.
+
+![](chat-fading.png)
+
+**`chat-menu.png`**: the [whole chat](../menus.md) in the same game, after someone pressed T and wrote an answer.
+
+![](chat-menu.png)
+
 **`network-view.png`**: the [network view](../network-view.md) in the test level, on a connection that was made slower, and then lost packets too.
 
 ![](network-view.png)

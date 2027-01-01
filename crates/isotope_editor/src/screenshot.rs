@@ -12,13 +12,13 @@ use animations::Ground;
 use assets::Assets;
 use camera_api::{Cameras, Placement, Player};
 use commands::{Context, Error, Pictures};
-use content::Found;
 use controls::Does;
 use debug_shapes::{Board, MAX_VIEWS, Shape, Views};
 use game_client::carried_lights::HeardLight;
 use game_client::crosshair;
 use game_client::effects::Effects;
 use game_client::flights::Shown;
+use game_client::fonts::Fonts;
 use game_client::hands::Hands;
 use game_client::invisible::{Invisible, Moment};
 use game_client::loading::Contents;
@@ -42,7 +42,7 @@ use std::mem;
 use std::sync::Arc;
 use std::time::Duration;
 use texts::Translation;
-use ui::{Font, Ui};
+use ui::Ui;
 use view_scripts::{Pressed, ViewScripts};
 use world::{ScreenPlace, ScreenText};
 
@@ -481,8 +481,13 @@ impl Viewer {
                         was_pressed: is_new && is_held && !is_in(before, name),
                     }
                 });
-                let known =
-                    views::known(&seat.session, actions, &loaded.settings, &now.translation);
+                let known = views::known(
+                    &seat.session,
+                    None,
+                    actions,
+                    &loaded.settings,
+                    &now.translation,
+                );
                 if let Some(known) = known {
                     now.view_scripts.run(known, time);
                     *heard = Some(seat.done);
@@ -592,12 +597,10 @@ impl Photographer<'_> {
     }
 }
 
-/// With the font of the project.
+/// With the fonts of the project.
 pub fn ui_of(assets: &Assets) -> Ui {
     let mut ui = Ui::new();
-    let own_font = (*Font::built_in()).clone();
-    let font = Found::new(assets, Font::NAME.into(), Some(own_font));
-    ui.set_font(font.get().clone());
+    Fonts::new(assets).refresh(&mut ui);
     ui
 }
 

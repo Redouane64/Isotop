@@ -14,9 +14,36 @@ pub const OWN_FONTS: [&[u8]; 2] = [
     include_bytes!("../fonts/NotoSansArabic.ttf"),
 ];
 
-static BUILT_IN: LazyLock<[Arc<Font>; 2]> = LazyLock::new(|| {
-    OWN_FONTS.map(|file| Arc::new(Font::new(file.into()).expect("a built-in font is valid")))
-});
+/// The same letters, but bold.
+const OWN_BOLD_FONTS: [&[u8]; 2] = [
+    include_bytes!("../fonts/NotoSansBold.ttf"),
+    include_bytes!("../fonts/NotoSansArabicBold.ttf"),
+];
+
+type Own = LazyLock<[Arc<Font>; 2]>;
+
+static BUILT_IN: Own = LazyLock::new(|| OWN_FONTS.map(built_in));
+static BUILT_IN_BOLD: Own = LazyLock::new(|| OWN_BOLD_FONTS.map(built_in));
+
+fn built_in(file: &'static [u8]) -> Arc<Font> {
+    Arc::new(Font::new(file.into()).expect("a built-in font is valid"))
+}
+
+/// One of the fonts of a [`Ui`](crate::Ui), which [`Ui::face`](crate::Ui::face) finds by its
+/// name.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Face(pub(crate) u8);
+
+impl Face {
+    /// What everything is written with that asks for nothing else.
+    pub const NORMAL: Self = Self(0);
+    pub const BOLD: Self = Self(1);
+    /// More fonts than that are left out. Each can take megabytes.
+    pub const MAX: usize = 16;
+    /// The names of the two that are always there.
+    pub const NORMAL_NAME: &str = "interface";
+    pub const BOLD_NAME: &str = "bold";
+}
 
 /// Letters to write with, from a TrueType file.
 #[derive(Clone)]
@@ -71,6 +98,11 @@ impl Font {
     /// Every font of the engine, which together have all letters it can write.
     pub(crate) fn all_built_in() -> &'static [Arc<Self>] {
         &*BUILT_IN
+    }
+
+    /// The same for bold letters.
+    pub(crate) fn all_built_in_bold() -> &'static [Arc<Self>] {
+        &*BUILT_IN_BOLD
     }
 }
 

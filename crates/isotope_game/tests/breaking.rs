@@ -9,7 +9,7 @@ use assets::Assets;
 use audio_api::*;
 use game_client::pieces::{Kind, MAX_PIECES, Pieces};
 use game_client::scene::Scene;
-use game_client::session::Session;
+use game_client::session::{Contact, Session};
 use game_client::{Client, Config, Connection};
 use game_server::Server;
 use game_shared::TICKS_PER_SECOND;
@@ -429,8 +429,7 @@ fn the_game_shows_and_plays_what_breaks_also_without_sound_files() {
     client
         .join(Connection {
             password: String::new(),
-            transport: Box::new(game.network.endpoint()),
-            server: game.address,
+            contact: Contact::new(Box::new(game.network.endpoint()), game.address),
             companion: Some(Box::new(move |now| {
                 while game.now < now {
                     game.run(1.1 / 60.0);

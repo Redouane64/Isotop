@@ -6,6 +6,7 @@
 
 use camera_api::{Axes, CAMERA_HALF, CameraType, Cameras, FIRST_PERSON, Player, aim};
 use cameras::{CamerasModule, FOLLOW, SHOULDER};
+use game_client::session::Contact;
 use game_client::{Client, Config, Connection};
 use game_server::Server;
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, USE_REACH};
@@ -439,8 +440,7 @@ impl Played {
         client
             .join(Connection {
                 password: String::new(),
-                transport: Box::new(network.endpoint()),
-                server: address,
+                contact: Contact::new(Box::new(network.endpoint()), address),
                 companion: Some(Box::new(move |now| {
                     network.advance(TICK);
                     let mut server = companion.borrow_mut();
