@@ -740,6 +740,7 @@ fn play_with(
                 if second_player && now >= 20 * tick {
                     other.update(now, STILL).unwrap();
                 }
+                game.server.next_tick()
             })),
             item_scripts: Default::default(),
         })
@@ -998,11 +999,37 @@ fn client_on(map: &'static str, assets: Assets) -> Client {
             server: address,
             companion: Some(Box::new(move |now| {
                 server.update(now);
+                server.next_tick()
             })),
             item_scripts: Default::default(),
         })
         .unwrap();
     client
+}
+
+/// Frames of real screens come a little early or late, and some take twice as long.
+#[test]
+fn nobody_who_plays_alone_is_corrected_on_a_lift_when_frames_are_uneven() {
+    let map = "isotope-map 1\nspawn at 0 0 0.2\nbox min -9 -9 -1 max 9 9 0 texture a\n\
+        entity lift name lift move \"0 0 8\" speed 2 wait 0\n\
+        box min -2 -2 0 max 2 2 0.2 texture a entity lift";
+    let mut client = client_on(map, Assets::new(vec![], Default::default(), None));
+    let mut window = TestWindow::default();
+    client.start(&mut window).unwrap();
+    while client.is_loading() || client.session().unwrap().player().is_none() {
+        client.frame(&mut window, Duration::ZERO).unwrap();
+    }
+    let (mut time, mut highest) = (0, 0.0f32);
+    for frame in 1..600 {
+        time += if frame % 47 == 0 { 33_334 } else { 16_687 };
+        let now = Duration::from_micros(time + frame * 7919 % 4000);
+        client.frame(&mut window, now).unwrap();
+        let session = client.session().unwrap();
+        highest = highest.max(session.player().unwrap().position.z);
+        let corrections = session.health().unwrap().corrections;
+        assert_eq!(corrections, 0.0, "frame {frame}, {highest} m high");
+    }
+    assert!(highest > 7.0, "{highest}");
 }
 
 #[test]

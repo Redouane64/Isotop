@@ -129,8 +129,9 @@ pub type OpenRenderer = Box<dyn Fn(Target) -> Result<Box<dyn Renderer>, RenderEr
 /// Finds a map by the name a server gives, with its `game_shared::checksum`.
 /// Nothing is sent before it returns, so it must not take seconds.
 pub type LoadMap = Box<dyn Fn(&str) -> Result<(Map, u64), Box<dyn Error>>>;
-/// Something to run along with the client, such as a server for playing alone.
-pub type Companion = Box<dyn FnMut(Duration)>;
+/// Something to run along with the client, such as a server for playing alone. Returns when
+/// its next tick is due, so that both have theirs together.
+pub type Companion = Box<dyn FnMut(Duration) -> Option<Duration>>;
 /// Loads the scripts that run in this client while a map is open, by the name a server
 /// gives. The connection waits meanwhile, so it must not take many seconds.
 pub type LoadViewScripts = Box<dyn Fn(&str) -> ViewScripts>;
@@ -1136,13 +1137,13 @@ impl Client {
         if let Some(game) = &mut self.game
             && !is_paused
         {
-            if let Some(companion) = &mut game.companion {
-                companion(now);
-            }
             let last = game.session.last_command();
             let beside = vec2(self.yaw - command.yaw, self.pitch - command.pitch);
             game.session.look_beside(beside);
-            game.session.update(now, command)?;
+            match &mut game.companion {
+                Some(companion) => game.session.update_beside(now, command, companion)?,
+                None => game.session.update(now, command)?,
+            }
             let turn = game.session.take_turn(now);
             let pitch = game.session.take_pitch(self.pitch);
             if game.watching.is_none() {

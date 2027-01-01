@@ -26,7 +26,7 @@ pub use game_shared::Figure;
 use glam::{Mat4, Vec2, Vec3};
 use hitboxes::Player;
 use map_api::{Brush, Map};
-use map_build::{Air, PAGE_SIZE, Part, Quality, Rows, Settings};
+use map_build::{Air, PAGE_SIZE, Part, Quality, Reach, Rows, Settings};
 use map_visibility::{Areas, Visibility};
 use physics_api::{Bounds, DUCKED_HEIGHT, Pose, STANDING_HEIGHT};
 use render_api::*;
@@ -268,11 +268,14 @@ impl Scene {
         let figure = figure_of(renderer, &look)?;
         let waters = Waters::new(volumes, &level.parts.iter().collect::<Vec<_>>(), lightmaps);
         let mut cuts = water::MAX_CUTS;
+        let reach = changing
+            .as_ref()
+            .map(|_| Reach::new(&level.pages, &level.layers, &air));
         let mut parts = Vec::new();
         for part in level.parts {
             let lit = part
                 .mover
-                .map(|_| Lit::new(&part, &lightmaps[part.page], &air));
+                .map(|_| Lit::new(&part, &lightmaps[part.page], &air, reach.as_ref()));
             let (surface, _) = &shown[part.texture];
             parts.push(ShownPart {
                 mesh: create_mesh(
@@ -437,12 +440,13 @@ impl Scene {
         for ShownPart { part, lit, .. } in &mut self.parts {
             if let Some(lit) = lit {
                 let is_closed = part.mover.is_none_or(|mover| changing.is_closed(mover));
-                lit.relight(part, &lightmaps[part.page], &self.air, is_closed);
+                if lit.is_old(changing, is_closed) {
+                    lit.relight(part, &lightmaps[part.page], &self.air, is_closed);
+                }
             }
         }
         self.props.relight();
-        let parts: Vec<&Part> = self.parts.iter().map(|shown| &shown.part).collect();
-        self.waters.relight(&parts, lightmaps);
+        self.waters.relight(lightmaps);
         Ok(())
     }
 
@@ -581,6 +585,7 @@ impl Scene {
             if self.items.contains_key(item.name()) || self.items.len() == MAX_ITEMS {
                 continue;
             }
+            let _time = measurements::time("loading");
             let name = item.name().to_string();
             let file = assets.follow(&name, {
                 let name = name.clone();

@@ -60,7 +60,9 @@ impl Games {
         let server = Rc::new(RefCell::new(server));
         let running = Rc::clone(&server);
         let companion: Companion = Box::new(move |now| {
-            running.borrow_mut().update(now);
+            let mut server = running.borrow_mut();
+            server.update(now);
+            server.next_tick()
         });
         let transport = network.open(ANY_LOCAL)?;
         self.enter(client, (transport, address), String::new(), Some(companion))?;

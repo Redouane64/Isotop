@@ -10,7 +10,6 @@
 //! Other players are shown a moment in the past, between two known positions.
 //! Those on a lift are the exception: they are shown where the lift is.
 
-use crate::LoadMap;
 use crate::bodies::Bodies;
 use crate::burst::{Bursts, SeenBurst};
 use crate::carried_lights::{CarriedLights, HeardLight};
@@ -27,6 +26,7 @@ use crate::sharing::Sharing;
 use crate::showing::Asked;
 use crate::talk::Talk;
 use crate::turning::Turning;
+use crate::{Companion, LoadMap};
 use animations::{Act, Acts, AnimationSet, Ground};
 use debug_shapes::Shape;
 use game_shared::gait::{Animations, Footing, Gait};
@@ -81,6 +81,9 @@ impl std::fmt::Display for CheatError {
 
 /// Cheats that wait for their turn.
 const MAX_CHEATS: usize = 16;
+/// A server skips what it missed if it is later than so many ticks, and one in the same
+/// program has to do that together with the client.
+const MAX_CATCH_UP: u32 = 10;
 /// When a confirmation is overdue by this long, the player stops moving until it
 /// arrives. A packet only repeats commands for about as long, so the server would
 /// never hear of most that came later, and the player would jump back.
@@ -584,8 +587,39 @@ impl Session {
         }
     }
 
+    /// The same as [`update`](Self::update) for a server in the same program, which
+    /// `companion` updates. Both go through every tick one after the other, so that each
+    /// command arrives in time for the tick it was made for. A frame that comes early or late
+    /// would otherwise move what the player rides on by a tick more on one side.
+    pub(crate) fn update_beside(
+        &mut self,
+        now: Duration,
+        command: Command,
+        companion: &mut Companion,
+    ) -> Result<(), SessionError> {
+        let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
+        if let Some(world) = &mut self.world
+            && now > world.next_tick + tick * MAX_CATCH_UP
+        {
+            world.skip_to(now);
+        }
+        let first = self.world.as_ref().map(|world| world.next_tick);
+        let due = std::iter::successors(first, |at| Some(*at + tick));
+        for at in due.take_while(|at| *at < now).chain([now]) {
+            self.update(at, command)?;
+            let next = companion(at);
+            if let Some((world, next)) = self.world.as_mut().zip(next)
+                && next > at
+            {
+                world.next_tick = next;
+            }
+        }
+        Ok(())
+    }
+
     /// Call every frame, with a clock that starts anywhere.
     pub fn update(&mut self, now: Duration, command: Command) -> Result<(), SessionError> {
+        let _time = measurements::time("session");
         let started = *self.started.get_or_insert(now);
         if let Some(world) = &mut self.world {
             if now.saturating_sub(world.updated) > PAUSE {
@@ -1471,13 +1505,18 @@ impl World {
         now.saturating_sub(expected) > PATIENCE || self.commands.len() >= MAX_UNCONFIRMED
     }
 
+    /// The program was paused.
+    fn skip_to(&mut self, now: Duration) {
+        self.next_tick = now;
+        self.waited_after = Some(self.last_command);
+    }
+
     /// Moves the player for every tick that is due, and says what to send.
     fn run_ticks(&mut self, now: Duration, command: Command) -> Vec<ToServer> {
         (self.look, self.yaw) = (command.direction(), command.yaw);
         let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
         if now > self.next_tick + tick * MAX_COMMANDS as u32 {
-            self.next_tick = now; // The program was paused.
-            self.waited_after = Some(self.last_command);
+            self.skip_to(now);
         }
         let mut packets = Vec::new();
         self.own_item.begin(now);

@@ -39,7 +39,7 @@ mod workers;
 pub use air::{Air, Cube, SIDES};
 pub use file::{light, light_file};
 pub use flicker::{Flicker, flickers};
-pub use layers::{Layer, Mixer, Patch, Rows};
+pub use layers::{Layer, Mixer, Patch, Reach, Rows};
 pub use relight::Lit;
 pub use surface::Surface;
 

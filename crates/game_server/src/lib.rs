@@ -675,6 +675,12 @@ impl Server {
         waits.into_iter().flatten().fold(wait, Duration::min)
     }
 
+    /// When the next tick is due, by the clock of [`update`](Self::update). `None` before the
+    /// first one.
+    pub fn next_tick(&self) -> Option<Duration> {
+        self.next_tick
+    }
+
     /// Lets changed types, such as those of a changed script, take the place of those with
     /// their names, or adds them. See [`World::change_type`].
     pub fn change_entity_types(&mut self, types: Vec<EntityType>) {

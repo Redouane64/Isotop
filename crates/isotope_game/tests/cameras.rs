@@ -443,7 +443,9 @@ impl Played {
                 server: address,
                 companion: Some(Box::new(move |now| {
                     network.advance(TICK);
-                    companion.borrow_mut().update(now);
+                    let mut server = companion.borrow_mut();
+                    server.update(now);
+                    server.next_tick()
                 })),
                 item_scripts: Default::default(),
             })

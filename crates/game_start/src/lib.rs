@@ -442,6 +442,7 @@ impl Games {
             let mut server = running.borrow_mut();
             follow_scripts(&mut server, live.as_mut());
             server.update(now);
+            server.next_tick()
         });
         let transport = network.open(ANY_LOCAL)?;
         self.enter(client, (transport, address), String::new(), Some(companion))?;

@@ -201,6 +201,7 @@ fn play_with(
                 network.advance(now.saturating_sub(last));
                 last = now;
                 server.update(now);
+                server.next_tick()
             })),
             item_scripts: whistle(),
         })
