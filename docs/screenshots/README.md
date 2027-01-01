@@ -226,6 +226,14 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ## Interface
 
+**`curved-path.png`**: a train with wagons on a curved track over a hill, with a player in it, in `examples/test-level`.
+
+![](curved-path.png)
+
+**`swinging-door.png`**: a swinging door that a player has pushed open, on the way to that track.
+
+![](swinging-door.png)
+
 **`editor.png`**: the window of the editor with a crate that is selected, the arrows that move it, its properties, and the 2D views.
 
 ![](editor.png)
@@ -260,6 +268,10 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 ![](editor-corners.png)
 **`editor-paint.png`**: the tool **Paint**, lining up the texture of a single side.
 ![](editor-paint.png)
+**`editor-path.png`**: a path that is selected, with squares that move its points and bend it, and the rails and the train that follow it.
+
+![](editor-path.png)
+
 **`editor-textures.png`**: choosing a texture for **Box**, with a larger preview of the one under the pointer.
 
 ![](editor-textures.png)
