@@ -43,6 +43,7 @@ fn both_channels_and_the_whole_length_arrive() {
     let mut theme = Music::open(THEME.into()).unwrap();
     let samples = all(&mut theme);
     assert_eq!((theme.rate(), samples.len()), (32_000, 24 * 32_000));
+    assert_eq!(theme.length(), Some(24 * 32_000));
     assert!(
         samples
             .iter()
@@ -56,6 +57,8 @@ fn broken_files_are_refused_or_end_early() {
         assert!(Music::open(broken.into()).is_err());
     }
     let mut cut = Music::open(THEME[..THEME.len() / 2].into()).unwrap();
+    let said = cut.length().unwrap();
     let length = all(&mut cut).len();
+    assert!(said.abs_diff(length as u64) < 32_000, "{said} {length}");
     assert!((8 * 32_000..20 * 32_000).contains(&length), "{length}");
 }

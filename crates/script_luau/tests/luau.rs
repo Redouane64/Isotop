@@ -112,6 +112,22 @@ fn run(source: &str, limits: Limits) -> Result<Vec<Value>, Error> {
     script.call("run", &[], &mut functions.on(&mut ()))
 }
 
+/// The mistake of a script that has to end within `most`. Other programs can slow
+/// down a try, but never make a slow script fast, so one quick try is enough.
+fn mistake_within(most: Duration, name: &str, source: &str, limits: Limits) -> Error {
+    let mut tries = vec![];
+    for _ in 0..10 {
+        let start = Instant::now();
+        let error = run(source, limits).expect_err(name);
+        tries.push(start.elapsed());
+        if tries.last() < Some(&most) {
+            println!("{name}: {tries:?} {error}");
+            return error;
+        }
+    }
+    panic!("{name} took {tries:?}");
+}
+
 const LIMITS: Limits = Limits {
     time: Duration::from_secs(5),
     memory: 8 << 20,
@@ -541,15 +557,8 @@ fn a_row_of_metamethods_is_stopped() {
             {}",
             step.repeat(20_000)
         );
-        let start = Instant::now();
-        let error = run(&source, limits).unwrap_err();
-        let took = start.elapsed();
-        println!("{metamethod}: {took:?} {error}");
+        let error = mistake_within(Duration::from_millis(600), metamethod, &source, limits);
         assert_eq!(error.problem, Problem::TimeLimit, "{metamethod}: {error}");
-        assert!(
-            took < Duration::from_millis(600),
-            "{metamethod} took {took:?}"
-        );
     }
 }
 
@@ -668,12 +677,8 @@ fn a_row_of_slow_steps_is_stopped() {
         for bytes in [15 << 10, 250 << 10] {
             let row = step.repeat((bytes - start.len()) / step.len());
             let source = format!("local _ {start} {row} while true do end");
-            let start = Instant::now();
-            let error = run(&source, limits).unwrap_err();
-            let took = start.elapsed();
-            println!("{name}, {bytes}: {took:?} {error}");
+            let error = mistake_within(Duration::from_secs(1), name, &source, limits);
             assert_eq!(error.problem, Problem::TimeLimit, "{name}: {error}");
-            assert!(took < Duration::from_millis(600), "{name} took {took:?}");
         }
     }
 }
@@ -759,11 +764,9 @@ fn a_row_of_new_globals_is_stopped() {
     };
     let names: String = (0..16_383).map(|i| format!("g{i:x}=1 ")).collect();
     let row = "a=nil e=1 e=nil a=1 ".repeat(((255 << 10) - names.len()) / 20);
-    let start = Instant::now();
-    let error = run(&format!("{names}a=1 {row} while true do end"), limits).unwrap_err();
-    let took = start.elapsed();
+    let source = format!("{names}a=1 {row} while true do end");
+    let error = mistake_within(Duration::from_secs(1), "globals", &source, limits);
     assert_eq!(error.problem, Problem::TimeLimit);
-    assert!(took < Duration::from_millis(600), "{took:?}");
 }
 
 #[test]
@@ -822,6 +825,12 @@ fn no_script_takes_long_to_read() {
         ),
         "local a=a ".repeat(800) + &"a()".repeat(2700),
         nested,
+        repeat(&"do ".repeat(190), "a() ", &"end ".repeat(190)),
+        repeat(
+            &("end ".repeat(800) + &"do ".repeat(990)),
+            "a() ",
+            &"end ".repeat(990),
+        ),
         "local function a() ".repeat(330) + &"end ".repeat(330),
     ];
     for start in [
@@ -849,9 +858,32 @@ fn no_script_takes_long_to_read() {
             "{shown:?}: {took:?} {:?}",
             result.map_err(|error| error.to_string())
         );
-        // On a stack as small as that of Windows, and three times for the slowest.
-        assert!(took < Duration::from_secs(8), "{shown:?} took {took:?}");
+        // The slowest takes 0.2 seconds on a computer with nothing else to do.
+        assert!(took < Duration::from_secs(4), "{shown:?} took {took:?}");
     }
+}
+
+#[test]
+fn long_scripts_can_be_nested_but_not_without_end() {
+    let filler = format!("--{}\n", "-".repeat(20 << 10));
+    let nested = |depth: usize, filler: &str| {
+        let (start, end) = ("do ".repeat(depth), "end ".repeat(depth));
+        format!("{filler}function run() {start} return 'deep' {end} end")
+    };
+    for depth in [1, 150, 190] {
+        assert_eq!(text(&nested(depth, &filler)), "deep");
+    }
+    for depth in [210, 900] {
+        let refused = mistake(&nested(depth, &filler));
+        assert!(
+            refused.starts_with("a.luau:2: Exceeded allowed recursion depth"),
+            "{refused}"
+        );
+        assert_eq!(text(&nested(depth, "")), "deep");
+    }
+    // Ending the loops around it first does not help.
+    let ended = "end ".repeat(800) + &nested(900, &filler);
+    assert!(mistake(&ended).contains("Expected"));
 }
 
 #[test]

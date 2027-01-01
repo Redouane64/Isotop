@@ -60,6 +60,8 @@ pub struct Things {
     pub pulls: Vec<Pull>,
     /// Why the gizmo is not of the kind that people chose.
     pub refusal: Option<String>,
+    /// Whether they turn to the left and the right, seen from above.
+    pub turns: bool,
     /// Whether they turn only by 90, 180 or 270 degrees.
     pub only_quarters: bool,
     /// Whether they can move along other axes than those of the map.
@@ -116,6 +118,7 @@ impl Things {
             of: [open.folder, open.map_name, open.revision].map(String::from),
             label: label(open, map, &lines, size),
             has_own_axes: self::axes(&lines, open.text, Axes::Own) != Vec3::AXES,
+            turns: can.turns[2],
             only_quarters: can.only_quarters,
             pulls: pulls(open, &lines, &all, middle),
             settings,

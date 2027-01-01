@@ -22,9 +22,8 @@ impl Shown {
         Panel::top("menus").show(ui, |ui| {
             self.menu_bar(ui, asks, docking, &added.menu);
         });
-        Panel::top("tools").show(ui, |ui| self.ribbon(ui, docking, added, asks));
         if !added.tools.0.is_empty() {
-            Panel::top("options").show(ui, |ui| self.options(ui, added, asks));
+            Panel::top("tools").show(ui, |ui| self.ribbon(ui, added, asks));
         }
         Panel::bottom("state").show(ui, |ui| self.state(ui, asks, added));
     }
@@ -93,7 +92,7 @@ impl Shown {
             if let Some(importing) = self.models.importing() {
                 ui.strong(importing);
             }
-            let text = match added.chosen {
+            let text = match added.hand.taker.or(added.chosen) {
                 Some(i) => RichText::new(added.tools.0[i].next_step(&self.open())).strong(),
                 None => RichText::new(FLY).weak(),
             };

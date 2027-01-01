@@ -56,7 +56,9 @@ fn a_model_is_moved_turned_scaled_copied_and_deleted_with_the_mouse() {
         above([0.3, 0.3], false),
         above([1.3, -0.7], false),
     ));
-    events.extend(left(35, on("Turn left")));
+    events.extend(left(25, on("Turn by 15°")));
+    events.extend(left(29, on("90°")));
+    events.extend(left(35, on("Left 90°")));
     // A drag of the cube in the middle makes all of it larger or smaller.
     events.extend(press(53, Key::Letter('R')));
     events.extend(drag(55, up([1.0, -1.0]), up([1.7, -0.3])));
@@ -86,7 +88,7 @@ fn a_model_and_a_box_become_a_group_and_a_door() {
     events.push((20, key(Key::Shift, true)));
     events.extend(left(21, above([1.3, 1.3], false)));
     events.push((25, key(Key::Shift, false)));
-    events.extend(left(30, on("More actions")));
+    events.extend(left(30, on("More")));
     events.extend(left(35, on("Name of a group")));
     events.extend("desk".chars().map(|c| (39, Event::Typed(c))));
     events.extend(left(41, on("Save group")));

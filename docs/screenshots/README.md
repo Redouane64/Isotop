@@ -208,7 +208,7 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ## Interface
 
-**`editor.png`**: the window of the editor with a lift that is selected, the arrows that move it, its properties, and the 2D views.
+**`editor.png`**: the window of the editor with a crate that is selected, the arrows that move it, its properties, and the 2D views.
 
 ![](editor.png)
 
@@ -224,13 +224,17 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](editor-light.png)
 
-**`editor-turn.png`**: the rings that turn a crate, and the steps for the angle above.
+**`editor-turn.png`**: the rings that turn a crate, and the ribbon with what **Select** offers for it.
 
 ![](editor-turn.png)
 
 **`editor-script.png`**: the script that defines a rack, opened with **Open script**, in its colors and the font for code.
 
 ![](editor-script.png)
+
+**`editor-shapes.png`**: the tool **Box**, about to make an arch to walk through.
+
+![](editor-shapes.png)
 
 **`editor-cut.png`**: the tool **Cut**, about to cut a corner off at an angle.
 ![](editor-cut.png)
@@ -248,9 +252,11 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 |---|---|
 | ![](editor-models.png) | ![](editor-place-model.png) |
 
-**`editor-assets.png`**: the panel **Assets**, and the tool **Select** with a crate.
+**`editor-assets.png`, `editor-sounds.png`**: the panel **Assets** with a model, its hitboxes and its limits, and with the sounds of the test level.
 
-![](editor-assets.png)
+| | |
+|---|---|
+| ![](editor-assets.png) | ![](editor-sounds.png) |
 
 **`editor-files.png`**: the panel **Files** with the text of a menu in its colors, whose picture is below it.
 

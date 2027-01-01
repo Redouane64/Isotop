@@ -12,3 +12,7 @@ layer = "view"
 [dependencies]
 editor_api.workspace = true
 modules.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+world.workspace = true

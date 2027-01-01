@@ -11,17 +11,16 @@
 use crate::checks::{self, Refused};
 use mlua::chunk::Compiler;
 use std::thread;
-use std::time::{Duration, Instant};
 
 /// Longer scripts are not optimized. They run a little slower, but level 1 can take
 /// half a minute and hundreds of megabytes for a hostile one of 256 KB.
 const MAX_OPTIMIZED: usize = 16 << 10;
 
-/// Longer scripts that take more than this are refused. An ordinary one of 256 KB
-/// takes about 15 milliseconds, but hundreds of blocks inside each other a second.
-const MAX_TIME: Duration = Duration::from_millis(100);
-/// The computer may just have been busy, so only the fastest of these counts.
-const TRIES: usize = 3;
+/// Luau's compiler looks at a block again for each block around it, so a longer script
+/// can't have a thousand around each other. Luau's parser stops at 1000, and it finds
+/// these first. Each loop takes one level, so about 200 are left. Measuring the time
+/// instead would refuse good scripts on a busy computer.
+const LEVELS: usize = 800;
 
 /// Comments such as `--!optimize 2` count only before the first statement, so this
 /// one switches them off. It is in the first line, so lines keep their numbers.
@@ -45,17 +44,20 @@ pub fn read(source: &str) -> Result<Vec<u8>, String> {
     let compiler = Compiler::new().set_optimization_level(optimize.into());
     let source = format!("{START}{source}");
     let compile = || {
-        for _ in 0..TRIES {
-            let start = Instant::now();
-            let code = compiler.compile(&source);
-            if optimize || start.elapsed() <= MAX_TIME {
-                return code.map_err(|error| match error {
-                    mlua::Error::SyntaxError { message, .. } => format!("script:{message}"),
-                    other => other.to_string(),
-                });
+        if !optimize {
+            // Nothing may follow a `$`, so this is never more than parsed. A script that
+            // ends the loops itself is not valid without them.
+            let levels = "while a do ".repeat(LEVELS) + &source + "\n$";
+            if let Err(mlua::Error::SyntaxError { message, .. }) = compiler.compile(levels)
+                && message.contains("recursion depth")
+            {
+                return Err(format!("script:{message}"));
             }
         }
-        Err("it takes too long to read".into())
+        compiler.compile(&source).map_err(|error| match error {
+            mlua::Error::SyntaxError { message, .. } => format!("script:{message}"),
+            other => other.to_string(),
+        })
     };
     let code = thread::scope(|scope| {
         let builder = thread::Builder::new().stack_size(STACK);

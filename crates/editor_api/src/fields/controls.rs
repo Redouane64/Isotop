@@ -61,7 +61,7 @@ impl Table {
             false => "Click to show these rows",
         };
         let header = header.on_hover_text(hint);
-        // There can also be a button with this title, such as Place in the tool bar.
+        // There can also be a button with this title, such as Place in the ribbon.
         let called = format!("{title} rows");
         header
             .widget_info(|| WidgetInfo::selected(Kind::Button, ui.is_enabled(), is_open, &called));

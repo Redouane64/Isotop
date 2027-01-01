@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The tool bar with icons, and the row below it with what the chosen tool offers.
+//! The ribbon with the tools and what the chosen one offers, and the buttons beside the
+//! menus.
 
 mod editor;
 
@@ -11,19 +12,19 @@ use platform_api::Event;
 use render_api::Image;
 
 const TOOLS: [&str; 7] = ["Select", "Box", "Cut", "Corners", "Paint", "Place", "Model"];
-/// The rest, in their order.
+/// Beside the menus, in their order.
 const ACTS: [&str; 7] = [
     "Undo",
     "Redo",
+    "Play here",
     "2D views",
     "Show marks",
     "Look at the change",
-    "Play here",
     "Let agents connect",
 ];
 /// What the tool Select offers for a box, and in what order.
-const FIRST_OPTION: &str = "0.05 m";
-const LAST_OPTION: &str = "Line 5";
+const FIRST_OPTION: &str = "Move";
+const LAST_OPTION: &str = "Selected: box, line 5 (group)";
 /// Behind the tool that is chosen.
 const CHOSEN: [u8; 3] = [0, 92, 128];
 
@@ -86,7 +87,7 @@ fn choosing_a_tool_marks_it_and_moves_nothing() {
 }
 
 #[test]
-fn every_button_can_be_reached_in_a_narrow_window() {
+fn every_tool_can_be_reached_in_a_narrow_window() {
     for width in [1280, 900, 700, 500, 420, 250] {
         let mut project = Project::new(&format!("ribbon-{width}"));
         project.open(30, vec![resized(1, width)], |_, frame, editor| {
@@ -94,52 +95,53 @@ fn every_button_can_be_reached_in_a_narrow_window() {
                 return;
             }
             keep(editor, &format!("width-{width}"));
-            let mut last = 0.0;
-            let mut is_missing = false;
-            for text in TOOLS.iter().chain(&ACTS) {
-                let Ok([x, y]) = editor.place_of(text) else {
-                    is_missing = true;
-                    continue;
-                };
-                // Whole groups go, the last ones first.
-                assert!(!is_missing, "{text} at {width}");
-                assert!(x > last && x + 16.0 <= width as f32, "{text} at {width}");
-                assert!(y < TOP);
-                last = x;
-            }
+            // Whole groups go, the last ones first. The rest always fits.
+            let missing = |texts: &[&'static str], from: f32, to: f32| {
+                let mut last = from;
+                let mut missing = None;
+                for text in texts {
+                    let Ok([x, y]) = editor.place_of(text) else {
+                        missing.get_or_insert(*text);
+                        continue;
+                    };
+                    assert_eq!(missing, None, "{text} at {width}");
+                    assert!(x > last && x + 12.0 <= to, "{text} at {width}");
+                    assert!(y < TOP);
+                    last = x;
+                }
+                missing
+            };
+            let end = width as f32;
+            let is_missing = missing(&TOOLS, 0.0, end).is_some();
+            assert_eq!(is_missing, width < 420, "{width}");
             let more = editor.place_of("More").ok();
             assert_eq!(more.is_some(), is_missing, "{width}");
-            assert!(more.is_none_or(|[x, _]| x > last && x + 16.0 <= width as f32));
-            assert_eq!(is_missing, width < 700, "{width}");
+            assert!(more.is_none_or(|[x, _]| x + 16.0 <= end));
+            // Their menus have them too.
+            let help = editor.place_of("Help").unwrap()[0];
+            let is_missing = missing(&ACTS, help, end).is_some();
+            assert_eq!(is_missing, width < 500, "{width}");
         });
     }
 }
 
 #[test]
-fn buttons_without_a_place_are_in_a_menu() {
+fn tools_without_a_place_are_in_a_menu() {
     let mut project = Project::new("ribbon-more");
     let mut events = vec![resized(1, 250)];
-    events.extend(menu(10, "More", "2D views"));
-    events.extend(menu(30, "More", "Place"));
-    let mut seen = Vec::new();
-    project.open(50, events, |_, frame, editor| {
-        if [9, 14, 29, 34, 49].contains(&frame) {
+    events.extend(menu(10, "More", "Place"));
+    project.open(30, events, |_, frame, editor| {
+        if [9, 14, 29].contains(&frame) {
             keep(editor, &format!("more-{frame}"));
-            seen.push(picture(editor));
         }
         match frame {
             // The menu has all that is missing.
-            14 => {
-                for text in &ACTS[2..] {
-                    editor.place_of(text).unwrap();
-                }
-            }
+            14 => drop(editor.place_of("Model").unwrap()),
             // What the tool places.
-            49 => assert!(editor.place_of("light").is_ok()),
+            29 => assert!(editor.place_of("light").is_ok()),
             _ => {}
         }
     });
-    assert!(seen[0].rgba != seen[2].rgba, "the 2D views");
 }
 
 #[test]
@@ -188,30 +190,66 @@ fn the_wheel_shows_the_rest_of_what_a_tool_offers() {
     events.extend(left(10, on("Select")));
     // On the box in front of the camera.
     events.extend(left(20, [250.0, 360.0]));
-    let (x, y) = (250.0, OPTIONS);
-    events.push((30, Event::PointerMoved { x, y }));
+    events.push((
+        30,
+        Event::PointerMoved {
+            x: 400.0,
+            y: OPTIONS,
+        },
+    ));
     let wheel = |dy| Event::Scrolled { dx: 0.0, dy };
     events.extend((31..40).map(|at| (at, wheel(-200.0))));
     let mut places = Vec::new();
-    let mut between = 0.0;
     project.open(60, events, |_, frame, editor| match frame {
         29 => {
             keep(editor, "options-29");
-            assert!(self::x(editor, FIRST_OPTION) > 0.0);
-            assert!(self::x(editor, LAST_OPTION) > 500.0);
-            places.push(editor.place_of("Maps").unwrap());
+            assert!(x(editor, FIRST_OPTION) > 0.0);
+            assert!(x(editor, LAST_OPTION) > 500.0);
+            places.push(["Maps", "Box"].map(|text| editor.place_of(text).unwrap()));
         }
         59 => {
             keep(editor, "options-59");
-            assert!(self::x(editor, FIRST_OPTION) < 0.0);
-            between = self::x(editor, "Turn left") - self::x(editor, "Hollow");
-            let last = self::x(editor, LAST_OPTION);
+            assert!(x(editor, FIRST_OPTION) < x(editor, "Model"));
+            let last = x(editor, LAST_OPTION);
             assert!((0.0..500.0).contains(&last), "{last}");
-            places.push(editor.place_of("Maps").unwrap());
+            places.push(["Maps", "Box"].map(|text| editor.place_of(text).unwrap()));
         }
         _ => {}
     });
+    // The tools stay where they are.
     assert_eq!(places[0], places[1]);
-    // The menu and the angle between them are as wide as in a large window.
-    assert!(between > 200.0, "{between}");
+}
+
+#[test]
+fn what_is_selected_turns_by_the_chosen_step() {
+    let text = "isotope-map 1\nambient 90 90 90\nspawn at 0 0 0\n\
+        box min -4 -3 -0.5  max 8 8 0  texture tiles\n\
+        box min 3 -1 0  max 4 1 3  texture tiles\n\
+        cylinder min 6 6 0  max 7 7 3  texture tiles\n";
+    let mut project = Project::with_map("ribbon-turn", text);
+    let mut events = left(5, on("Select"));
+    events.extend(left(10, [700.0, 360.0]));
+    events.extend(left(20, on("Left 15°")));
+    events.extend(left(35, on("Turn by 15°")));
+    events.extend(left(40, on("45°")));
+    events.extend(left(50, on("Right 45°")));
+    events.extend(left(65, on("Turn by 45°")));
+    events.extend(left(70, on("5°")));
+    let mut maps = Vec::new();
+    project.open(75, events, |project, frame, editor| {
+        if [19, 34, 64].contains(&frame) {
+            keep(editor, &format!("turn-{frame}"));
+            maps.push(project.map());
+        }
+        if frame == 74 {
+            editor.place_of("Left 5°").unwrap();
+        }
+    });
+    let turned = |turn: &str| {
+        text.replace(
+            "max 4 1 3  texture tiles",
+            &format!("max 4 1 3  texture tiles  turn {turn}"),
+        )
+    };
+    assert_eq!(maps, [text.to_owned(), turned("15"), turned("-30")]);
 }

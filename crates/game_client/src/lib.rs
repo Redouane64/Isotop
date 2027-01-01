@@ -82,7 +82,7 @@ use views::{DebugView, Shows};
 
 pub use keys::{OwnActions, pressed_key};
 pub use performance::SaveReport;
-pub use sounds::own_sounds;
+pub use sounds::{open_music, own_sounds};
 pub use views::{Notice, crosshair};
 
 /// Straight up would leave "forward" undefined.
