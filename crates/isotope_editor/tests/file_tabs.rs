@@ -513,3 +513,105 @@ fn another_command_says_what_it_does_before_it_runs() {
         }
     });
 }
+
+#[test]
+fn undo_never_brings_back_the_text_of_another_project() {
+    let mut project = project("tabs-undo");
+    let other = json!({ "folder": "other", "author": "Ada" });
+    project.run("create-project", other);
+    let theirs = json!({ "folder": "other", "file": A, "lines": ["name = \"other\""] });
+    project.run("write-file", theirs);
+    let mut events = both();
+    events.extend(write_all(40, "name = \"new\""));
+    events.extend(menu(50, "File", "Open project"));
+    events.extend(left(62, on("other")));
+    events.extend(left(72, on("Don't save")));
+    events.extend(menu(85, "View", "Buttons"));
+    events.extend(left(97, on("Open texts/a.toml")));
+    events.extend(click(110, 500.0, 185.0, MouseButton::Left));
+    events.extend(shortcut(115, 'Z'));
+    events.extend(shortcut(120, 'S'));
+    play(
+        &mut project,
+        "tabs-undo",
+        130,
+        events,
+        |_, frame, editor| {
+            assert!(frame != 112 || has(editor, "name = \"other\"\n"));
+        },
+    );
+    let text = fs::read_to_string(project.workspace.join("other").join(A)).unwrap();
+    assert_eq!(text, "name = \"other\"\n");
+}
+
+#[test]
+fn a_file_with_unsaved_text_is_not_replaced_by_a_new_name() {
+    let mut project = project("tabs-replace");
+    project.write_file("texts/c.toml", OLD);
+    play(
+        &mut project,
+        "",
+        25,
+        menu(2, "View", "Buttons"),
+        |_, _, _| {},
+    );
+    let layout = project.workspace.join("game/.isotope/window-layout.toml");
+    let text = fs::read_to_string(&layout).unwrap();
+    let open = format!("open_files = [\"{A}\", \"texts/c.toml\"]");
+    fs::write(&layout, text.replace("open_files = []", &open)).unwrap();
+    let mut events = left(5, on("c.toml"));
+    events.extend(write_all(15, "name = \"mine\""));
+    events.extend(left(25, on("a.toml")));
+    events.extend(left(40, on("Rename")));
+    events.extend(left(50, on("c.toml")));
+    let at = |project: &mut Project, frame, editor: &mut Editor| match frame {
+        30 => fs::remove_file(project.workspace.join("game/texts/c.toml")).unwrap(),
+        48 => assert!(editor.refused().unwrap().contains("not saved")),
+        59 => assert!(has(editor, "name = \"mine\"")),
+        _ => {}
+    };
+    play(&mut project, "tabs-replace", 60, events, at);
+    assert_eq!(read(&project, A), OLD);
+}
+
+#[test]
+fn what_is_typed_right_before_closing_counts() {
+    let mut project = project("tabs-typed");
+    let mut events = both();
+    events.extend(click(40, 500.0, 185.0, MouseButton::Left));
+    events.extend([(50, Event::Typed('x')), (50, Event::CloseRequested)]);
+    play(
+        &mut project,
+        "tabs-typed",
+        60,
+        events,
+        |_, frame, editor| {
+            assert!(frame != 59 || has(editor, "Don't save"));
+        },
+    );
+}
+
+#[test]
+fn buttons_for_the_map_wait_until_it_can_be_seen() {
+    let mut project = project("tabs-buttons");
+    project.add("box min 3 3 0  max 4 4 1  texture crate");
+    let map = project.map();
+    let mut events = both();
+    events.extend(left(40, on("Undo")));
+    play(&mut project, "tabs-buttons", 55, events, |_, _, _| {});
+    assert_eq!(project.map(), map);
+    // The files are still open from before, and the panel too.
+    let mut events = left(10, on("Select"));
+    events.extend(left(20, on("door hall")));
+    events.extend(left(30, on("a.toml")));
+    play(
+        &mut project,
+        "tabs-options",
+        45,
+        events,
+        |_, frame, editor| {
+            assert!(frame != 28 || has(editor, "Copy"));
+            assert!(frame != 44 || has(editor, "Choose the tab 3D view to use the tool."));
+        },
+    );
+}

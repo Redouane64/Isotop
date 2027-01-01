@@ -32,7 +32,7 @@ impl<'a> Act<'a> {
     }
 
     fn unless(mut self, is_refused: bool, why: &'a str) -> Self {
-        self.refusal = is_refused.then_some(why);
+        self.refusal = self.refusal.or(is_refused.then_some(why));
         self
     }
 
@@ -58,6 +58,9 @@ impl<'a> Act<'a> {
     }
 }
 
+const BEHIND_FILE: &str = "This is for the map, which is behind a file. In the file, press Ctrl+Z \
+    or Ctrl+Y, or click Undo save or Redo save.";
+
 impl Shown {
     pub(super) fn undo(&self) -> Act<'static> {
         let hint = "Takes back the last change that was made with a command, also by an agent";
@@ -67,6 +70,7 @@ impl Shown {
         };
         let why = "No command has changed this map, or everything was taken back";
         act.unless(self.steps.0 == 0, why)
+            .unless(self.tabs.shown().is_some(), BEHIND_FILE)
     }
 
     pub(super) fn redo(&self) -> Act<'static> {
@@ -76,6 +80,7 @@ impl Shown {
             ..Act::new("Redo", hint, Ask::Run(REDO))
         };
         act.unless(self.steps.1 == 0, "Nothing was taken back")
+            .unless(self.tabs.shown().is_some(), BEHIND_FILE)
     }
 
     pub(super) fn look_at_the_change(&self) -> Act<'static> {

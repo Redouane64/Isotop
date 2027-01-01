@@ -6,6 +6,7 @@
 //! `question.rs`.
 
 use super::*;
+use project::{ProjectSettings, SettingsFile};
 use ui_egui::egui::{Button, Color32, Frame, Id, Modal, Modifiers};
 
 const WIDTH: f32 = 420.0;
@@ -223,7 +224,10 @@ impl Editor {
             input: request.input.clone(),
             confirmed,
         };
-        let result = self.commands.run(&mut self.context, call);
+        let result = match self.needs_saving(&request) {
+            Some(error) => Err(error),
+            None => self.commands.run(&mut self.context, call),
+        };
         if let Err(Error::NeedsConfirmation { reason, .. }) = &result
             && !confirmed
             && self.shown.dialog.is_none()
@@ -250,6 +254,24 @@ impl Editor {
             self.follow_file(&request);
         }
         self.show_result(&request.command, result);
+    }
+
+    /// Why a file can't get its new name yet. What is not saved would be lost, or be in
+    /// conflict with what the command writes there.
+    fn needs_saving(&self, request: &Request) -> Option<Error> {
+        file_of(request, "rename-file")?;
+        let to = request.input["to"].as_str();
+        let mut unsaved = self.unsaved().into_iter();
+        let file = unsaved.find(|file| {
+            let can_name_files = file == ProjectSettings::FILE || file.starts_with("menus/");
+            Some(&**file) == to || can_name_files
+        })?;
+        Some(Error::Failed {
+            message: "has text that is not saved, which the new name could change".into(),
+            file: Some(file),
+            line: None,
+            fix: Some("save it or close it first".into()),
+        })
     }
 
     /// The tab of a file follows what the person did to it.

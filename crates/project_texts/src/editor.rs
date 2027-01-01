@@ -11,7 +11,7 @@ use crate::text::{Code, text};
 use crate::users::users;
 use commands::Error;
 use editor_api::egui::{
-    Color32, CursorIcon, Frame, Label, Margin, Panel, RichText, ScrollArea, Sense, Ui,
+    Color32, CursorIcon, Frame, Id, Label, Margin, Panel, RichText, ScrollArea, Sense, Ui,
 };
 use editor_api::{FileEditor, FileText, Icon, Open, Request, TextFile};
 use serde_json::{Value, json};
@@ -28,6 +28,8 @@ pub(crate) struct TextEditor {
     folder: String,
     /// By file. What is not saved stays here, whatever else is shown.
     drafts: HashMap<String, Draft>,
+    /// How many drafts there were.
+    count: u64,
     picture: Picture,
     entity: Option<usize>,
 }
@@ -164,6 +166,7 @@ impl TextEditor {
             colors,
             folder: String::new(),
             drafts: HashMap::new(),
+            count: 0,
             picture: Picture::default(),
             entity: None,
         }
@@ -195,7 +198,10 @@ impl TextEditor {
             }
             return;
         }
-        let draft = self.drafts.entry(file.into()).or_default();
+        let draft = self.drafts.entry(file.into()).or_insert_with(|| {
+            self.count += 1;
+            Draft::new(self.count)
+        });
         let theirs = now.filter(|now| draft.follow(now));
         if is_there && !draft.is_changed() {
             draft.mistake = None;
@@ -237,8 +243,9 @@ impl TextEditor {
                 }
             });
         }
+        let id = Id::unique(("text of", draft.id));
         let mut code = Code(&mut draft.text);
-        saves |= text(ui, &mut self.colors, file, &mut code, line) && theirs.is_none();
+        saves |= text(ui, &mut self.colors, file, id, &mut code, line) && theirs.is_none();
         if saves && (draft.is_changed() || !is_there) {
             let revision = is_there.then_some(draft.revision());
             requests.push(write(open.folder, file, &draft.text, revision));
@@ -252,6 +259,7 @@ impl TextEditor {
             ui.label("Read only");
             path(ui, file);
         });
+        let id = Id::unique(("text of package", file));
         let instead = match file.starts_with("scripts/") {
             true => "make a script here that defines the same type",
             false => "make a file here with the same name",
@@ -263,7 +271,7 @@ impl TextEditor {
         self.picture.show(ui, open, file);
         match open.files.read(file) {
             Some(Ok(now)) => {
-                text(ui, &mut self.colors, file, &mut now.text.as_str(), None);
+                text(ui, &mut self.colors, file, id, &mut now.text.as_str(), None);
             }
             Some(Err(why)) => drop(ui.colored_label(ui.visuals().error_fg_color, why)),
             None => {}

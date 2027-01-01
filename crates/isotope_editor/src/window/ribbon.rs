@@ -32,6 +32,7 @@ const OPTIONS: f32 = 24.0;
 /// That row has room for this much, and scrolls if the window hasn't.
 const OPTIONS_WIDTH: f32 = 1264.0;
 
+const BEHIND_FILE: &str = "Choose the tab 3D view to use the tool.";
 const NO_TOOL: &str = "Choose a tool to see here what it offers.";
 const MORE: &str = "More: The buttons that don't fit into this window";
 
@@ -255,6 +256,11 @@ impl Shown {
                     ui.weak(NO_TOOL);
                     return;
                 };
+                // It would change what was selected before the file came to the front.
+                if self.tabs.shown().is_some() {
+                    ui.weak(BEHIND_FILE);
+                    return;
+                }
                 let mut requests = Vec::new();
                 added.tools.0[i].options(ui, &self.open(), &mut requests);
                 asks.extend(requests.into_iter().map(Ask::RunWith));

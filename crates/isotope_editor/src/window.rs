@@ -155,6 +155,9 @@ pub struct Editor {
     is_away: bool,
     /// What keys asked for since the last frame, which still has to take in what was written.
     pressed: Vec<Ask>,
+    /// Something was typed since the last frame, so there will be another one. Nobody can
+    /// say yet whether everything is saved.
+    has_typed: bool,
     /// The window closes after this frame.
     is_over: bool,
     /// This program, which can also play.
@@ -290,6 +293,7 @@ enum Ask {
     OpenFile(String),
     CloseFile(String),
     SaveFile(String),
+    CloseWindow,
     /// What the person answered to the question in the middle of the window.
     Answer(Answer),
     ListProjects,
@@ -496,6 +500,7 @@ impl Editor {
             is_alt_alone: false,
             is_away: false,
             pressed: Vec::new(),
+            has_typed: false,
             is_over: false,
             program: std::env::current_exe().unwrap_or_default(),
             trial: None,
@@ -1052,6 +1057,7 @@ impl Editor {
             }
             Ask::OpenFile(file) => self.open_file(&file),
             Ask::CloseFile(file) => self.ask_to_save(window, Then::CloseFile(file))?,
+            Ask::CloseWindow => self.ask_to_save(window, Then::CloseWindow)?,
             Ask::SaveFile(file) => drop(self.save_file(&file)),
             Ask::Answer(answer) => self.answer_dialog(window, answer)?,
             Ask::ListProjects => {
@@ -1200,6 +1206,10 @@ impl App for Editor {
             Event::CloseRequested => {
                 // While it asks already, this asks again. macOS can end the program without
                 // waiting for an answer, and then what was not saved is lost.
+                if self.has_typed {
+                    self.pressed.push(Ask::CloseWindow);
+                    return Ok(Flow::Continue);
+                }
                 self.ask_to_save(window, Then::CloseWindow)?;
                 return Ok(self.flow());
             }
@@ -1293,11 +1303,13 @@ impl App for Editor {
             }
             _ => {}
         }
+        self.has_typed |= matches!(event, Event::Typed(_) | Event::Key { pressed: true, .. });
         self.egui.event(&event);
         Ok(Flow::Continue)
     }
 
     fn frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow> {
+        self.has_typed = false;
         let passed = now.saturating_sub(self.frame_at.replace(now).unwrap_or(now));
         if self.look.is_on {
             self.look.fly(&self.held, passed);

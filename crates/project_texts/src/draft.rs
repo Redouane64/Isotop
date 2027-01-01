@@ -14,6 +14,8 @@ pub struct Note {
 /// A file as people see it in its tab, with what they wrote and did not save yet.
 #[derive(Default)]
 pub struct Draft {
+    /// No other draft has it, so that Ctrl+Z never brings back the text of another one.
+    pub id: u64,
     /// The version that `saved` is from.
     revision: String,
     saved: String,
@@ -25,6 +27,13 @@ pub struct Draft {
 }
 
 impl Draft {
+    pub fn new(id: u64) -> Self {
+        Self {
+            id,
+            ..Self::default()
+        }
+    }
+
     /// Of a file that was written a moment ago.
     pub fn saved(&mut self, text: String, revision: String, warnings: Vec<Note>) {
         (self.saved, self.revision) = (text, revision);

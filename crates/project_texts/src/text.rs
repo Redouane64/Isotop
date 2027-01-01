@@ -19,16 +19,17 @@ const GAP: f32 = 8.0;
 const MIN_DIGITS: usize = 3;
 const INDENT: &str = "    ";
 
+/// `id` is that of the field, which remembers the cursor and what can be taken back.
 /// Fills the rest of `ui`, and goes to `line` if there is one. Returns whether someone pressed
 /// Ctrl+S in it.
 pub(crate) fn text(
     ui: &mut Ui,
     colors: &mut Colors,
     file: &str,
+    id: Id,
     text: &mut dyn TextBuffer,
     line: Option<usize>,
 ) -> bool {
-    let id = Id::unique(("text of", file));
     let start = line.map(|line| CCursor::new(start_of(text.as_str(), line)));
     if let Some(start) = start {
         let mut state = TextEditState::load(ui.ctx(), id).unwrap_or_default();
@@ -47,9 +48,7 @@ pub(crate) fn text(
         ui.spacing_mut().item_spacing.x = 0.0;
         // Beside what scrolls, so that the numbers stay when it moves sideways.
         let (numbers, _) = ui.allocate_exact_size(size, Sense::hover());
-        let area = ScrollArea::both()
-            .id_salt(("area", file))
-            .auto_shrink(false);
+        let area = ScrollArea::both().id_salt(("area", id)).auto_shrink(false);
         let area = area.show(ui, |ui| {
             let mut layout = |ui: &Ui, text: &dyn TextBuffer, _: f32| {
                 let job = colors.layout(ui, file, text.as_str());

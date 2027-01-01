@@ -18,6 +18,8 @@ use editor_api::{Icon, Open, Panel, Request, TextFile, map_scripts};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
+const NOT_READ: &str =
+    "The map can't be read yet, or has a mistake. Choose All files to see every file.";
 const RENAME: &str = "rename-file";
 const COPY: &str = "copy-file";
 const DELETE: &str = "delete-file";
@@ -250,7 +252,7 @@ impl Explorer {
         };
         let used = open.files.used_by_map();
         if self.only_used && used.is_none() {
-            ui.weak("Reading the map");
+            ui.weak(NOT_READ);
             return;
         }
         let revealed = self.reveal(files);
