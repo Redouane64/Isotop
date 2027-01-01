@@ -373,8 +373,9 @@ fn on_a_server_the_player_stays_while_nobody_sees_their_window() {
     };
     let shell = Shell::new(&mut registry, options, |_| {}).unwrap();
     let frames = MINUTE.div_duration_f64(FRAME) as u32;
+    let unseen = 200..200 + frames;
     let platform = Interrupted {
-        unseen: vec![200..200 + frames],
+        unseen: vec![unseen],
         ..walking(FRAME, frames + 300)
     };
     let mut present = Vec::new();
