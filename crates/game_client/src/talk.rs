@@ -161,6 +161,12 @@ impl Talk {
     pub fn ask(&mut self, ask: TalkAsk) -> bool {
         let has_room = self.asks.len() < MAX_ASKS;
         if has_room {
+            // The server tells it only of those who are there.
+            if let TalkAsk::Mute { player, is_muted } = ask
+                && !self.rows.values().any(|row| row.number == player)
+            {
+                self.set_muted(player, is_muted);
+            }
             self.asks.push_back(ask);
         }
         has_room
@@ -375,6 +381,9 @@ mod tests {
         assert_eq!(**talk.muted(), [3, 6]);
         talk.list(1, 2, vec![(0, row(6))]);
         assert_eq!(**talk.muted(), [3]);
+        let (player, is_muted) = (3, false);
+        assert!(talk.ask(TalkAsk::Mute { player, is_muted }));
+        assert!(talk.muted().is_empty());
     }
 
     #[test]

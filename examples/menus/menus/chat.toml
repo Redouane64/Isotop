@@ -21,7 +21,7 @@ width = 420
 gap = 6
 padding = 10
 corner = 14
-fill = "#0c1118d8"
+fill = "#0c1118c8"
 
 [[panels.parts]]
 kind = "messages"
@@ -33,6 +33,8 @@ game = { color = "#8d99a8", size = 13 }
 time = "{count} min"
 new = "{count} new"
 empty = "Nobody has written anything yet."
+# The button that leads back to the newest, and the line around it while the keys move it.
+style = { padding = 8, focused = { color = "#1a1712", fill = "#e6b873" } }
 
 [[panels.parts]]
 kind = "say"

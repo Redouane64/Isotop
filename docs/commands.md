@@ -211,7 +211,7 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
     isotope-editor screenshot-menu --folder my-game --menu main --output my-game/main.png --size '[800, 600]' --focus 2
 
 - `--focus` says which of the things that people can choose has the focus, counted as the Tab key goes through them.
-- Behind the menu is a plain color. It has three example saved games and a few example servers, and settings and keys have the values that the game chose, whatever you changed for yourself.
+- Behind the menu is a plain color. It has three example saved games, a few example servers and, in a part of the kind `messages`, a few example messages. `--playing=false` leaves the messages out, as before anyone wrote something. Settings and keys have the values that the game chose, whatever you changed for yourself.
 - [Parts that are only there while playing](menus.md#only-sometimes) are shown with `--playing`. A `pause_menu` has them by itself, unless `--playing false` hides them.
 
 ## Press buttons in menus

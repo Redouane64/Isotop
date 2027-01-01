@@ -489,7 +489,10 @@ fn a_font_and_round_corners_come_from_the_menu_or_the_part() {
 #[ignore = "measures the time, for people"]
 fn long_histories_take_no_time() {
     let arabic = "مرحبا بكم في المحطة ".repeat(9);
-    for (name, text) in [("Latin", "Lorem ipsum dolor ".repeat(20)), ("Arabic", arabic)] {
+    for (name, text) in [
+        ("Latin", "Lorem ipsum dolor ".repeat(20)),
+        ("Arabic", arabic),
+    ] {
         let mut player = Player::new(&file("time = '{count} min'"), 0);
         for number in 0..KEPT {
             player.hear();
