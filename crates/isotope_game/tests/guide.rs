@@ -174,6 +174,11 @@ fn whoever_follows_the_guide_has_a_game() {
     assert_eq!(compiled[1]["warnings"], none);
     assert_eq!(answers_to("check-project")[0]["warnings"], none);
 
+    let pressed = &answers_to("try-menu")[0]["pressed"];
+    assert_eq!(pressed[0]["starts"], "maps/start.map");
+    let menus = [0, 1, 2, 3].map(|i| pressed[i]["then"]["menus"][0].as_str());
+    assert_eq!(menus, [None, Some("pause"), Some("pause"), Some("main")]);
+
     let played = answers_to("run-game")[0];
     assert_eq!(played["warnings"], none, "{played}");
     let events = played["events"].as_array().unwrap().iter();

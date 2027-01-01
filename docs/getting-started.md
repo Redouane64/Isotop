@@ -265,6 +265,29 @@ See whether everything fits together, and what the menu looks like:
 ./isotope-editor screenshot-menu --folder vault --menu main --output vault/menu.png
 ```
 
+`try-menu` presses the buttons, still without a window. Save these as `buttons.json`, beside the folder `vault`:
+
+```json
+{
+  "folder": "vault",
+  "press": ["Play", "Escape", "Leave", "Leave"]
+}
+```
+
+On Linux and macOS:
+
+```sh
+./isotope-editor try-menu --input - < buttons.json
+```
+
+In PowerShell on Windows:
+
+```powershell
+Get-Content buttons.json | ./isotope-editor try-menu --input -
+```
+
+`starts` has to say `maps/start.map` after **Play**. Escape opens the pause menu, the first **Leave** asks the question, and the second one answers it, so `main` is open again.
+
 ## 7. Play it
 
 ```sh

@@ -312,14 +312,13 @@ impl Drawing {
             let context = crate::context(workspace);
             let wanted = MenuPicture {
                 folder: &project,
-                menu: menu_of(&file).unwrap_or_default(),
+                menu: Some(menu_of(&file).unwrap_or_default()),
                 size,
-                focus: 1,
                 playing: None,
                 language,
                 renderer: Some(RENDERER.into()),
             };
-            let drawn = draw(&context, wanted).map(|drawn| {
+            let drawn = draw(&context, wanted, 1).map(|drawn| {
                 let Image {
                     width,
                     height,

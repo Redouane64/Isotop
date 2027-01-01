@@ -166,6 +166,156 @@ fn an_agent_makes_a_menu_and_looks_at_it() {
     assert_eq!(redone["revision"], changed["revision"]);
 }
 
+const START: &str = "
+[[panels]]
+parts = [
+    { kind = 'button', text = 'Play', does = 'play' },
+    { kind = 'button', text = 'Cellar', does = 'play maps/cellar.map' },
+    { kind = 'button', text = 'Options', does = 'open options' },
+    { kind = 'button', text = 'Go on', does = 'close', when = 'playing' },
+    { kind = 'button', text = 'Keep', does = 'keep settings', enabled_when = 'trying settings' },
+    { kind = 'button', text = 'Quit', does = 'quit', asks = 'Sure?', yes = 'Yes', no = 'No' },
+]";
+const PAUSE: &str = "
+[[panels]]
+parts = [
+    { kind = 'button', text = 'Go on', does = 'close' },
+    { kind = 'button', text = 'Save', does = ['save quick', 'open options'] },
+    { kind = 'button', text = 'Leave', does = ['leave', 'open main'], asks = 'Sure?', yes = 'Leave', no = 'Stay' },
+]";
+const OPTIONS: &str = "
+[[panels]]
+parts = [
+    { kind = 'saves', does = 'load' },
+    { kind = 'button', text = 'Back', does = 'back' },
+]";
+
+/// A project whose `main` is open at first, and `pause` while playing.
+fn game_with_menus(test: &str) -> Game {
+    let game = Game::new(test);
+    for (name, text) in [("main", START), ("pause", PAUSE), ("options", OPTIONS)] {
+        game.write(&format!("menus/{name}.toml"), text);
+    }
+    let file = game.path("isotope.toml");
+    let settings = fs::read_to_string(&file).unwrap();
+    let settings = format!("start_menu = 'main'\n{settings}\n[play]\npause_menu = 'pause'\n");
+    fs::write(file, settings).unwrap();
+    game
+}
+
+#[test]
+fn an_agent_presses_the_buttons_of_menus() {
+    let game = game_with_menus("press");
+    let example = ["Example 1", "Example 2", "Example 3", "Back"];
+    let main = ["Play", "Cellar", "Options", "Quit"];
+    let pause = ["Go on", "Save", "Leave"];
+    let none: &[&str] = &[];
+    let screen = |playing: bool, menus: &[&str], buttons: &[&str]| json!({ "playing": playing, "menus": menus, "buttons": buttons });
+    let steps = [
+        (
+            "Options",
+            json!(["open options"]),
+            screen(false, &["main", "options"], &example),
+        ),
+        ("Back", json!(["back"]), screen(false, &["main"], &main)),
+        ("Quit", json!([]), screen(false, &["main"], &["Yes", "No"])),
+        ("Escape", json!([]), screen(false, &["main"], &main)),
+        // The first menu stays.
+        ("Escape", json!(["back"]), screen(false, &["main"], &main)),
+        ("Play", json!(["play"]), screen(true, none, none)),
+        (
+            "Escape",
+            json!(["open pause"]),
+            screen(true, &["pause"], &pause),
+        ),
+        (
+            "Save",
+            json!(["save quick", "open options"]),
+            screen(true, &["pause", "options"], &example),
+        ),
+        (
+            "Example 2",
+            json!(["load example-2"]),
+            screen(true, none, none),
+        ),
+        (
+            "Escape",
+            json!(["open pause"]),
+            screen(true, &["pause"], &pause),
+        ),
+        ("Go on", json!(["close"]), screen(true, none, none)),
+        (
+            "Escape",
+            json!(["open pause"]),
+            screen(true, &["pause"], &pause),
+        ),
+        (
+            "Leave",
+            json!([]),
+            screen(true, &["pause"], &["Leave", "Stay"]),
+        ),
+        (
+            "Leave",
+            json!(["leave", "open main"]),
+            screen(false, &["main"], &main),
+        ),
+        ("Quit", json!([]), screen(false, &["main"], &["Yes", "No"])),
+        ("Yes", json!(["quit"]), screen(false, none, none)),
+    ];
+    let press: Vec<_> = steps.iter().map(|(button, ..)| *button).collect();
+    let tried = game.done("try-menu", json!({ "press": press }));
+    assert_eq!(tried["first"], screen(false, &["main"], &main));
+    let pressed = tried["pressed"].as_array().unwrap();
+    assert_eq!(pressed.len(), steps.len());
+    for ((button, requests, then), pressed) in steps.iter().zip(pressed) {
+        assert_eq!(pressed["button"], *button);
+        assert_eq!(pressed["requests"], *requests, "{button}");
+        assert_eq!(pressed["then"], *then, "{button}");
+        let starts = (*button == "Play").then_some("maps/start.map");
+        assert_eq!(pressed["starts"], json!(starts), "{button}");
+    }
+
+    // It can begin anywhere.
+    let tried = game.done("try-menu", json!({ "menu": "pause" }));
+    assert_eq!(tried["first"], screen(true, &["pause"], &pause));
+    let options = json!({ "menu": "options", "press": ["Back"] });
+    let tried = game.done("try-menu", options);
+    assert_eq!(tried["pressed"][0]["then"], screen(false, &["main"], &main));
+}
+
+#[test]
+fn a_button_that_cannot_work_is_an_error() {
+    let game = game_with_menus("press-wrong");
+    let error = |press: Value| {
+        game.refused("try-menu", json!({ "press": press }))
+            .to_string()
+    };
+    let missing = error(json!(["Options", "Back", "Cellar"]));
+    assert!(missing.contains("game/maps/cellar.map"), "{missing}");
+    fs::write(game.path("maps/cellar.map"), "isotope-map 1\nnonsense").unwrap();
+    let broken = error(json!(["Cellar"]));
+    assert!(
+        broken.contains("nonsense") && broken.contains("\"line\":2"),
+        "{broken}"
+    );
+
+    let unknown = error(json!(["Options", "Plya"]));
+    assert!(
+        unknown.contains("press[1]") && unknown.contains("Example 3"),
+        "{unknown}"
+    );
+    assert!(error(json!(["Keep"])).contains("gray"));
+    // Only there while playing.
+    assert!(!error(json!(["Go on"])).contains("gray"));
+    assert!(error(json!(["Play", "Play"])).contains("without a menu"));
+    assert!(error(json!(["Quit", "Yes", "Escape"])).contains("nothing more"));
+    assert!(error(json!(vec!["Options"; 101])).contains("at most 100"));
+    let none = game.refused("try-menu", json!({ "menu": "mian" }));
+    assert!(none.to_string().contains("main, options, pause"), "{none}");
+    let bare = Game::new("press-bare").refused("try-menu", json!({}));
+    assert!(bare.to_string().contains("start_menu"), "{bare}");
+}
+
 /// Its size and pixels.
 fn picture(file: &std::path::Path) -> (u32, u32, Vec<u8>) {
     let file = std::io::BufReader::new(fs::File::open(file).unwrap());
