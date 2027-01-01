@@ -489,6 +489,7 @@ impl Server {
     /// is until the next tick, or less during a flood or download and after logic has asked
     /// the program for something: see [`take_asks`](Self::take_asks).
     pub fn update(&mut self, now: Duration) -> Duration {
+        let _time = measurements::time("game_server");
         self.now = now;
         self.downloads.start_update();
         self.refresh();
@@ -515,6 +516,7 @@ impl Server {
             }
         }
         self.next_tick = Some(next);
+        measurements::set(measurements::ENTITIES, self.world.count() as u64);
         let flood_wait = (now < self.flood_until).then_some(FLOOD_WAIT);
         let waits = [flood_wait, self.downloads.pause()];
         let wait = next.saturating_sub(now);

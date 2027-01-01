@@ -4,6 +4,7 @@
 //! The command line of the Isotope Editor. `docs/commands.md` describes it.
 
 use commands::Error;
+use diagnostics::Diagnostics;
 use isotope_editor::command_line::{self, Answer, Asked};
 use isotope_editor::play_map::{join_play_map, play_map};
 use isotope_editor::serve::{Session, serve};
@@ -14,15 +15,14 @@ use std::ffi::OsString;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-fn start_log() -> Result<(), Error> {
-    diagnostics::init(diagnostics::Config {
+fn start_log() -> Result<Diagnostics, Error> {
+    let config = diagnostics::Config {
         program: "isotope-editor",
         version: env!("CARGO_PKG_VERSION"),
         user_folder: project::user_folder(),
         console: "warn",
-    })
-    .map_err(Error::failed)?;
-    Ok(())
+    };
+    diagnostics::init(config).map_err(Error::failed)
 }
 
 fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
@@ -37,8 +37,9 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
     match command_line::parse(args, &commands, io::stdin())? {
         Asked::Help(text) => Ok(Answer::text(text)),
         Asked::Run(request) => {
-            start_log()?;
+            let diagnostics = start_log()?;
             let mut context = isotope_editor::context(request.workspace.clone());
+            context.insert(diagnostics);
             Ok(command_line::run(&commands, &mut context, request))
         }
         Asked::Serve {

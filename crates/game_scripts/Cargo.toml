@@ -12,6 +12,7 @@ layer = "rules"
 [dependencies]
 glam.workspace = true
 map_api.workspace = true
+measurements.workspace = true
 physics_api.workspace = true
 project.workspace = true
 script_api.workspace = true

@@ -3,7 +3,8 @@
 
 //! Saves the pictures in `docs/screenshots` that `isotope-editor screenshot`
 //! can't take, because they need the real game: `loading.png`,
-//! `multiplayer.png`, where six players are on one server, and `players.png`.
+//! `multiplayer.png`, where six players are on one server, `players.png` and
+//! `performance-view.png`.
 //!
 //!     cargo run -p isotope_game --example screenshots -- \
 //!         examples/showcase examples/test-level FOLDER
@@ -15,10 +16,10 @@ use game_client::session::Session;
 use game_client::{Client, Config, Connection, LoadMap};
 use game_shared::TICKS_PER_SECOND;
 use glam::{Vec2, vec2, vec3};
-use isotope_game::{MODULES, load_map, local_server};
+use isotope_game::{MODULES, Options, Shell, load_map, local_server};
 use net_memory::Network;
 use physics_api::Command;
-use platform_api::{App, Window};
+use platform_api::{App, Event, Key, Window};
 use render_api::{Frame, Image, Overlay, Renderers, Target};
 use std::error::Error;
 use std::fs::File;
@@ -37,8 +38,19 @@ const OTHERS: [(f32, f32); 5] = [
 ];
 
 /// Remembers its title.
-#[derive(Default)]
-struct NoWindow(String);
+struct NoWindow {
+    title: String,
+    scale: f32,
+}
+
+impl Default for NoWindow {
+    fn default() -> Self {
+        Self {
+            title: String::new(),
+            scale: 2.0,
+        }
+    }
+}
 
 impl Window for NoWindow {
     fn target(&self) -> Target {
@@ -48,10 +60,10 @@ impl Window for NoWindow {
         }
     }
     fn scale(&self) -> f32 {
-        2.0
+        self.scale
     }
     fn set_title(&mut self, title: &str) {
-        self.0 = title.into();
+        self.title = title.into();
     }
     fn capture_mouse(&mut self, _: bool) {}
 }
@@ -62,6 +74,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let (showcase, test_level, folder) = (folder()?, folder()?, folder()?);
     let folder = Path::new(&folder);
     players(&test_level, folder)?;
+    performance_view(&test_level, folder)?;
 
     let project = project::open(showcase.as_ref(), &modules::names(MODULES))?;
 
@@ -99,6 +112,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         load_texts: Box::new(Default::default),
         start_menu: None,
         load_play: Box::new(|_| Default::default()),
+        save_report: None,
         cameras: Default::default(),
     })?;
     client.join(Connection {
@@ -146,7 +160,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             other.update(now, command)?;
         }
         if client.is_loading() {
-            let percent = window.0.strip_prefix("Isotope - loading ");
+            let percent = window.title.strip_prefix("Isotope - loading ");
             let percent = percent.and_then(|text| text.strip_suffix('%')?.parse().ok());
             if !is_loading_saved && percent.is_some_and(|percent: u32| percent >= 50) {
                 save(&folder.join("loading.png"), &capture(&mut client)?)?;
@@ -310,6 +324,49 @@ fn players(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
         overlay: &Overlay::default(),
     })?;
     save(&folder.join("players.png"), &renderer.capture()?)
+}
+
+/// Someone who plays alone and has pressed F3 twice.
+fn performance_view(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
+    let project = project::open(project.as_ref(), &modules::names(MODULES))?;
+    let mut registry = modules::assemble(MODULES)?;
+    let _: Box<dyn audio_api::Audio> = registry.take()?;
+    registry
+        .provide::<Box<dyn audio_api::Audio>>(Box::new(audio_silent::Silent::default()))
+        .map_err(|error| error.to_string())?;
+    let options = Options {
+        maps: Maps {
+            project: Some(project),
+        },
+        is_trial: true,
+        ..Default::default()
+    };
+    let mut shell = Shell::new(&mut registry, options, |_| {})?;
+    let mut window = NoWindow {
+        scale: 1.25,
+        ..Default::default()
+    };
+    shell.start(&mut window)?;
+    let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
+    let mut now = Duration::ZERO;
+    let mut seen = 0;
+    while seen < 200 {
+        now += tick;
+        shell.frame(&mut window, now)?;
+        // As a screen does it.
+        std::thread::sleep(Duration::from_millis(4));
+        if shell.client().placement().is_some() {
+            seen += 1;
+        }
+        if seen == 30 || seen == 31 {
+            let key = Key::Function(3);
+            for pressed in [true, false] {
+                shell.event(&mut window, Event::Key { key, pressed })?;
+            }
+        }
+    }
+    let picture = capture(shell.client_mut())?;
+    save(&folder.join("performance-view.png"), &picture)
 }
 
 fn capture(client: &mut Client) -> Result<Image, Box<dyn Error>> {

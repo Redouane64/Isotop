@@ -59,6 +59,8 @@ What this cannot see:
 - **The graphics card**, the sound device, and the time a player really waits for a picture.
 - Anything that these benchmarks do not do.
 
+To see which module of a game takes the time on your own computer, and which frames are slow, play one of its maps with [`measure-game`](commands.md#where-the-time-goes).
+
 `cargo bench -p world` does look at the time: it fails if 10,000 entities need more than 2 ms.
 
 To see how long 32 characters of 5,000 triangles and 64 bones take with each renderer, in 1280 x 720:

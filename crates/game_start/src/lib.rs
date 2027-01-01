@@ -14,7 +14,7 @@ use audio_api::Audio;
 use camera_api::Cameras;
 use content::Maps;
 use controls::PlayerControls;
-use game_client::{Client, Companion, LoadMap};
+use game_client::{Client, Companion, LoadMap, SaveReport};
 use game_server::{Config, Server};
 use glam::Vec3;
 use hitboxes::Player;
@@ -71,6 +71,8 @@ pub struct Options {
     pub is_trial: bool,
     /// Where to start instead of a spawn when playing alone, if there is room.
     pub place: Option<Place>,
+    /// Stores what the performance view measured. Without it, nothing does.
+    pub save_report: Option<SaveReport>,
 }
 
 /// Where someone looks from, and in which direction.
@@ -184,6 +186,7 @@ pub fn prepare(
             Some(project) => project.settings.play(map.unwrap_or_default()),
             None => project::Play::default(),
         }),
+        save_report: options.save_report,
         assets,
         open_renderer: Box::new(move |target| {
             let named = options.renderer.as_deref();

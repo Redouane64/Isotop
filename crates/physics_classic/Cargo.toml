@@ -13,6 +13,7 @@ layer = "backend"
 box_tree.workspace = true
 glam.workspace = true
 map_api.workspace = true
+measurements.workspace = true
 modules.workspace = true
 physics_api.workspace = true
 

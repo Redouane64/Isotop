@@ -244,6 +244,7 @@ impl ViewScripts {
         if !self.is_due(now) {
             return;
         }
+        let _time = measurements::time("view_scripts");
         self.next = (self.next + STEP).max(now);
         self.host.begin(known, now);
         let Shared {

@@ -173,6 +173,7 @@ How a setting looks depends on what it is. One that is on or off has a box. A nu
 | `press ACTION` | Presses the key of an action once |
 | `reset controls`, `reset settings` | Gives all keys, or all settings that a menu of the game shows, the values that the game chose |
 | `keep settings` | Keeps a setting that is [only being tried out](settings.md#settings-that-are-tried-out-first) |
+| `show performance` | Opens the [performance view](performance-view.md), or closes it |
 
 To make people confirm, add `asks` with the question, and `yes` and `no` with the two answers. `no` has the focus at first.
 
