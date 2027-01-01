@@ -1424,6 +1424,9 @@ impl App for Editor {
             [(left, right), (top, bottom)].map(|(from, to)| to.saturating_sub(from).max(1))
         });
         let view = View::new(&camera, width as f32 / height as f32);
+        if let Some(scene) = self.scene.as_mut().filter(|_| !is_hidden) {
+            scene.set_light(renderer, &[], &self.shown.poses())?;
+        }
         let scene = self.scene.as_ref().filter(|_| !is_hidden);
         self.is_moving = scene.is_some_and(|scene| scene.is_moving(&view));
         let draws = scene.map_or_else(Vec::new, |scene| {

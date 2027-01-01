@@ -23,26 +23,46 @@ pub(crate) struct ChangingLight {
     layers: Vec<(Option<usize>, Option<usize>)>,
     /// In the order of `Map::movers`.
     blockers: Vec<Blocker>,
+    /// For each of `Map::movers`, which lamp it is.
+    lamps: Vec<Option<usize>>,
+    /// How much light each lamp gives now.
+    shines: Vec<f32>,
 }
 
 impl ChangingLight {
     /// `None` if nothing changes the light. `shadows` are the shapes of each mover that block
-    /// it.
-    pub fn new(pages: &[Vec<u8>], layers: &[Layer], shadows: Vec<Vec<Brush>>) -> Option<Self> {
+    /// it, and `lamps` says which of them are lamps.
+    pub fn new(
+        pages: &[Vec<u8>],
+        layers: &[Layer],
+        shadows: Vec<Vec<Brush>>,
+        lamps: Vec<Option<usize>>,
+    ) -> Option<Self> {
         Some(Self {
             mixer: Mixer::new(pages, layers)?,
             layers: layers.iter().map(|l| (l.lamp, l.blocker)).collect(),
             blockers: shadows.into_iter().map(Blocker::new).collect(),
+            lamps,
+            shines: Vec::new(),
         })
     }
 
     /// The light for these lamps and movers, as for `Scene::set_light`. Returns which parts of
     /// the lightmaps changed, or `None` if nothing at all did.
-    pub fn set(&mut self, _air: &mut Air, lamps: &[f32], movers: &[Pose]) -> Option<Vec<Rows>> {
+    pub fn set(&mut self, air: &mut Air, lamps: &[f32], movers: &[Pose]) -> Option<Vec<Rows>> {
         let shares = self.shares(lamps, movers);
+        self.shines = lamps.to_vec();
         let changed = self.mixer.set(&shares);
-        // The air gets the same shares here. It can change without any lightmap.
-        (!changed.is_empty()).then_some(changed)
+        // It can change without any lightmap.
+        let is_air_new = air.set(&shares);
+        (is_air_new || !changed.is_empty()).then_some(changed)
+    }
+
+    /// The share of its glow that a mover shows now: less only for the shapes of a lamp.
+    pub fn glow(&self, mover: usize) -> f32 {
+        let lamp = self.lamps.get(mover).copied().flatten();
+        let shine = lamp.and_then(|lamp| self.shines.get(lamp));
+        shine.copied().unwrap_or(1.0)
     }
 
     pub fn lightmaps(&self) -> &[Vec<u8>] {
@@ -193,9 +213,9 @@ mod tests {
             layer(Some(1), Some(0)),
         ];
         let shapes = blocker(DOOR).shapes;
-        let light = ChangingLight::new(&[], &layers, vec![shapes.clone()]).unwrap();
+        let light = ChangingLight::new(&[], &layers, vec![shapes.clone()], vec![Some(1)]).unwrap();
         assert_eq!(light.shares(&[], &[]), [1.0, 0.0, 0.0]);
         assert_eq!(light.shares(&[1.0, 0.5], &[Pose::GONE]), [0.5, 1.0, 0.5]);
-        assert!(ChangingLight::new(&[], &[], vec![shapes]).is_none());
+        assert!(ChangingLight::new(&[], &[], vec![shapes], vec![None]).is_none());
     }
 }

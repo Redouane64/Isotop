@@ -37,7 +37,7 @@ pub struct Patch {
 
 /// A share of a layer is one of so many steps, so that a door that moves slowly doesn't
 /// change the light in every frame.
-const STEPS: f32 = 64.0;
+pub const STEPS: f32 = 64.0;
 
 /// Adds layers to the lightmaps of a level.
 pub struct Mixer {

@@ -220,6 +220,7 @@ impl Scene {
             sky,
             solid,
             shadows,
+            lamps,
             volumes,
             player,
         } = contents;
@@ -229,7 +230,7 @@ impl Scene {
             shown.push((surface, id));
         }
         let mut air = level.air;
-        let mut changing = ChangingLight::new(&level.pages, &level.layers, shadows);
+        let mut changing = ChangingLight::new(&level.pages, &level.layers, shadows, lamps);
         if let Some(changing) = &mut changing {
             changing.set(&mut air, &[], &[]);
         }
@@ -599,7 +600,10 @@ impl Scene {
             let look = surface.material.get();
             // The rest of whole pictures is enough, and stays exact for days.
             let offset = |speed: f32| -(time.as_secs_f64() * f64::from(speed)).fract() as f32;
-            let (albedo, lightmap, glow) = (*albedo, shown.lightmap, look.glow);
+            let (albedo, lightmap) = (*albedo, shown.lightmap);
+            let changing = self.changing.as_ref().zip(shown.part.mover);
+            let share = changing.map_or(1.0, |(changing, mover)| changing.glow(mover));
+            let glow = look.glow * share;
             let lit = shown.lit.as_ref().filter(|_| pose != Pose::HOME);
             let (tint, added) = lit.map_or((Vec3::ONE, Vec3::ZERO), |lit| lit.at(pose, &self.air));
             let (uv_scale, uv_offset) = (1.0 / look.scale, look.scroll.map(offset));

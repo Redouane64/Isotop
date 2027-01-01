@@ -34,6 +34,8 @@ pub struct Contents {
     pub(crate) solid: Vec<Brush>,
     /// For each of `Map::movers`, its shapes that block light.
     pub(crate) shadows: Vec<Vec<Brush>>,
+    /// For each of `Map::movers`, its position in `Map::switched` if it is a lamp.
+    pub(crate) lamps: Vec<Option<usize>>,
     pub(crate) volumes: Vec<Volume>,
     pub(crate) player: Live<Player>,
 }
@@ -131,9 +133,13 @@ impl Contents {
             let shapes = mover.shadows.iter();
             shapes.map(|&shape| mover.brushes[shape].clone()).collect()
         });
+        let switched = map.switched();
+        let lamps = map.movers.iter();
+        let lamps = lamps.map(|mover| switched.binary_search(&mover.entity).ok());
         Ok(Self {
             solid: solid.cloned().collect(),
             shadows: shadows.collect(),
+            lamps: lamps.collect(),
             volumes: map.volumes.clone(),
             surfaces,
             props,
