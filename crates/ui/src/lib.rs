@@ -33,7 +33,7 @@ pub use font::{Face, Font, FontModule, OWN_FONTS, import};
 pub use input::Response;
 pub use rect::Rect;
 pub use scroll::ViewMoves;
-pub use text::{Align, MAX_CHARS, starts_right, untrusted};
+pub use text::{Align, MAX_CHARS, missing_letters, starts_right, untrusted};
 
 use field::{Field, Outside};
 use glam::{Vec2, Vec4, vec2};
@@ -121,6 +121,113 @@ pub struct Ui {
     wanted: Option<Rect>,
 }
 
+/// Gives the fonts to a shaper, and returns the names of the faces after the first two.
+fn set_fonts(
+    shaper: &mut Shaper,
+    fonts: impl IntoIterator<Item = (String, Arc<Font>)>,
+) -> Vec<String> {
+    let (mut normal, mut bold) = (None, None);
+    let (mut names, mut others) = (Vec::new(), Vec::new());
+    for (name, font) in fonts {
+        match &*name {
+            Face::NORMAL_NAME => normal = Some(font),
+            Face::BOLD_NAME => bold = Some(font),
+            _ if others.len() + 2 == Face::MAX => {
+                tracing::warn!(font = name, "left out a font, because there are too many");
+            }
+            _ => {
+                names.push(name);
+                others.push(font);
+            }
+        }
+    }
+    shaper.set_fonts(normal, bold, others);
+    names
+}
+
+/// `faces` are the names of those after the first two.
+fn face(faces: &[String], name: &str) -> Option<Face> {
+    match name {
+        Face::NORMAL_NAME => Some(Face::NORMAL),
+        Face::BOLD_NAME => Some(Face::BOLD),
+        _ => {
+            let place = faces.iter().position(|face| face == name)?;
+            Some(Face(place as u8 + 2))
+        }
+    }
+}
+
+/// The scale of a frame for a window of so many pixels, where the platform says `scale`.
+fn scale_for(pixels: Vec2, scale: f32) -> f32 {
+    let largest = (pixels / MIN_SCREEN).min_element();
+    // Also when a platform reports nonsense.
+    scale.clamp(0.5, 8.0).min(largest).max(0.01)
+}
+
+/// In whole pixels, because letters are drawn for exactly one size.
+fn text_size(size: f32, scale: f32) -> u32 {
+    let size = (size * scale).round();
+    size.clamp(*TEXT_SIZES.start(), *TEXT_SIZES.end()) as u32
+}
+
+/// Tells how wide texts are where a [`Ui`] with the same fonts and scale draws them, for
+/// whoever has to know that without the `Ui` itself.
+pub struct Measurer {
+    shaper: Shaper,
+    /// The names of the faces after the first two.
+    faces: Vec<String>,
+}
+
+impl Default for Measurer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Measurer {
+    /// With the engine's own fonts.
+    pub fn new() -> Self {
+        Self {
+            shaper: Shaper::new(),
+            faces: Vec::new(),
+        }
+    }
+
+    /// As [`Ui::set_fonts`].
+    pub fn set_fonts(&mut self, fonts: impl IntoIterator<Item = (String, Arc<Font>)>) {
+        self.faces = set_fonts(&mut self.shaper, fonts);
+    }
+
+    /// As [`Ui::face`].
+    pub fn face(&self, name: &str) -> Option<Face> {
+        face(&self.faces, name)
+    }
+
+    /// Forgets the texts that nobody asked for since the last call. Call it now and then,
+    /// such as once for every frame.
+    pub fn next_frame(&mut self) {
+        self.shaper.next_frame();
+    }
+
+    /// The width of a text in units, as [`Ui::measure`] tells it for lines that are never
+    /// broken. `scale` is [`Ui::scale`] of the frame that draws the text.
+    pub fn width(&mut self, text: &str, size: f32, face: Face, scale: f32) -> f32 {
+        let scale = if scale.is_finite() {
+            scale.clamp(0.01, 8.0)
+        } else {
+            1.0
+        };
+        let letters = Letters {
+            size: text_size(size, scale),
+            face,
+        };
+        let block = self
+            .shaper
+            .block([(text, letters)], f32::INFINITY, Align::Start);
+        block.width / scale
+    }
+}
+
 impl Default for Ui {
     fn default() -> Self {
         Self::new()
@@ -155,45 +262,20 @@ impl Ui {
     /// Letters that a font lacks come from the normal one, and then from the engine's. Call
     /// it between two frames.
     pub fn set_fonts(&mut self, fonts: impl IntoIterator<Item = (String, Arc<Font>)>) {
-        let (mut normal, mut bold) = (None, None);
-        let (mut names, mut others) = (Vec::new(), Vec::new());
-        for (name, font) in fonts {
-            match &*name {
-                Face::NORMAL_NAME => normal = Some(font),
-                Face::BOLD_NAME => bold = Some(font),
-                _ if others.len() + 2 == Face::MAX => {
-                    tracing::warn!(font = name, "left out a font, because there are too many");
-                }
-                _ => {
-                    names.push(name);
-                    others.push(font);
-                }
-            }
-        }
-        self.shaper.set_fonts(normal, bold, others);
-        self.faces = names;
+        self.faces = set_fonts(&mut self.shaper, fonts);
         self.glyphs.clear();
     }
 
     /// The font with this name, if there is one.
     pub fn face(&self, name: &str) -> Option<Face> {
-        match name {
-            Face::NORMAL_NAME => Some(Face::NORMAL),
-            Face::BOLD_NAME => Some(Face::BOLD),
-            _ => {
-                let place = self.faces.iter().position(|face| face == name)?;
-                Some(Face(place as u8 + 2))
-            }
-        }
+        face(&self.faces, name)
     }
 
     /// Starts a frame with nothing on it. `scale` is what the platform says:
     /// 1.5 for 150%. Returns the whole screen.
     pub fn begin(&mut self, pixels: [u32; 2], scale: f32) -> Rect {
         let pixels = Vec2::from(pixels.map(|p| p as f32));
-        let largest = (pixels / MIN_SCREEN).min_element();
-        // Also when a platform reports nonsense.
-        self.scale = scale.clamp(0.5, 8.0).min(largest).max(0.01);
+        self.scale = scale_for(pixels, scale);
         self.clip = Rect::new(Vec2::ZERO, pixels);
         self.shaper.next_frame();
         self.glyphs.next_frame();
@@ -422,10 +504,8 @@ impl Ui {
         }
     }
 
-    /// In whole pixels, because letters are drawn for exactly one size.
     fn text_size(&self, style: &TextStyle) -> u32 {
-        let size = (style.size * self.scale).round();
-        size.clamp(*TEXT_SIZES.start(), *TEXT_SIZES.end()) as u32
+        text_size(style.size, self.scale)
     }
 
     fn to_pixels(&self, rect: Rect) -> Rect {

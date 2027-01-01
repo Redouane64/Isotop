@@ -6,8 +6,11 @@
 mod common;
 
 use common::{LONG, logged, scripts, with_errors};
+use glam::vec2;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
-use view_scripts::{Action, Form, HeldItem, Known, Pressed, Times, ViewScripts};
+use texts::TranslationFile;
+use view_scripts::{Action, Form, HeldItem, Known, Pressed, Screen, Times, ViewScripts};
 
 const GOOD: &str = "function draw() draw_text('top', 'good') end";
 const STEP: Duration = Duration::from_millis(17);
@@ -272,6 +275,8 @@ fn wrong_inputs_are_mistakes() {
         ("key_of('flair')", "\"flair\", only flare, jump"),
         ("setting('volumes')", "\"volumes\", only volume"),
         ("request('explode')", "a request is `open MENU`"),
+        ("text_width('a', 65)", "`size` must be from 8 to 64"),
+        ("text_width('a', 20, 'My Font')", "`font` needs"),
     ] {
         let mut scripts = scripts(&[&format!("function draw() {call} end")]);
         let log = logged(|| scripts.run(known(), Duration::ZERO));
@@ -451,4 +456,127 @@ fn parts_of_a_text_without_room_have_none_either() {
     assert!(block.texts[0].back.is_none());
     // With the block and the three others, as many as there can be.
     assert_eq!(parts(1).count(), 256 - 4);
+}
+
+/// The widths of the boxes that a script draws, which is how it tells numbers here.
+fn widths(scripts: &ViewScripts) -> Vec<f32> {
+    let widths = scripts.shapes().filter_map(|shape| match &shape.form {
+        Form::Box { size, .. } => Some(size.x),
+        _ => None,
+    });
+    widths.collect()
+}
+
+#[test]
+fn a_script_learns_the_size_of_the_window_as_it_is_now() {
+    let code = "function draw()
+        local width, height = screen_size()
+        draw_box('top', width, 1)
+        draw_box('top', height, 1)
+    end";
+    let mut scripts = scripts(&[code]);
+    scripts.run(Known::default(), Duration::ZERO);
+    assert_eq!(widths(&scripts), [480.0, 270.0]);
+    for (step, size) in [(1, vec2(1280.0, 720.0)), (2, vec2(640.5, 300.0))] {
+        let screen = Screen {
+            size,
+            ..Screen::default()
+        };
+        let known = Known {
+            screen,
+            ..Known::default()
+        };
+        scripts.run(known, STEP * step);
+        assert_eq!(widths(&scripts), [size.x, size.y]);
+    }
+    // Nonsense from a platform is no reason to fail.
+    let screen = Screen {
+        size: vec2(f32::NAN, f32::INFINITY),
+        ..Screen::default()
+    };
+    let known = Known {
+        screen,
+        ..Known::default()
+    };
+    let log = logged(|| scripts.run(known, STEP * 3));
+    assert_eq!(log, "");
+    assert_eq!(widths(&scripts), [0.0, 0.0]);
+}
+
+#[test]
+fn a_script_learns_how_wide_a_text_is_drawn() {
+    // What a stranger writes: far too long, with lines, and with what turns texts around.
+    let code = "local long = ('é'):rep(5000)
+    function draw()
+        for _, width in {
+            text_width('Hello'),
+            text_width('Hello', 20, 'bold'),
+            text_width('Hello', 40),
+            text_width('Hello', 20, 'title'),
+            text_width('Hello', 20, 'missing'),
+            text_width('  '),
+            text_width(''),
+            text_width('Hello\\nHello'),
+            text_width('Hello Hello'),
+            text_width(long),
+            text_width(('é'):rep(512)),
+            text_width('\\u{202e}Hello'),
+            text_width('Good day'),
+        } do
+            draw_box('top', width, 1)
+        end
+    end";
+    let mut scripts = scripts(&[code]);
+    let log = logged(|| scripts.run(Known::default(), Duration::ZERO));
+    assert_eq!(log, "");
+    let plain = widths(&scripts);
+    let [hello, bold, large, title, missing, blank, empty] = plain[..7] else {
+        panic!("{plain:?}");
+    };
+    // As an interface with the engine's fonts draws it.
+    let mut ui = ui::Ui::new();
+    ui.begin([480, 270], 1.0);
+    let style = ui::TextStyle {
+        size: 20.0,
+        ..Default::default()
+    };
+    assert_eq!(hello, ui.measure("Hello", &style, f32::INFINITY).x);
+    assert!(bold > hello && large > 1.8 * hello);
+    assert_eq!((title, missing), (hello, hello));
+    assert_eq!((blank, empty), (0.0, 0.0));
+    let [lines, spaced, long, cut, turned, day] = plain[7..] else {
+        panic!("{plain:?}");
+    };
+    // A text is one line, whatever is in it, and only its beginning counts.
+    assert_eq!(lines, spaced);
+    assert_eq!(long, cut);
+    assert_eq!(turned, hello);
+
+    // With a font of the game, a larger scale and another language.
+    let bold = include_bytes!("../../ui/fonts/NotoSansBold.ttf");
+    let font = Arc::new(ui::import(bold).unwrap());
+    let fonts = Arc::new(vec![("title".to_string(), font)]);
+    ui.set_fonts(fonts.iter().cloned());
+    ui.begin([1920, 1080], 1.5);
+    let file = "name = 'Deutsch'\n[texts]\n'Good day' = 'Guten Tag, wie geht es?'";
+    let translation = TranslationFile::read(file.as_bytes()).unwrap().translation;
+    let known = Known {
+        screen: Screen {
+            size: vec2(1280.0, 720.0),
+            scale: 1.5,
+            fonts,
+        },
+        translation: Arc::new(translation),
+        ..Known::default()
+    };
+    scripts.run(known, STEP);
+    let other = widths(&scripts);
+    let style = ui::TextStyle {
+        size: 20.0,
+        face: ui.face("title").unwrap(),
+        ..Default::default()
+    };
+    assert_eq!(other[3], ui.measure("Hello", &style, f32::INFINITY).x);
+    assert!(other[3] > other[0] && other[4] == other[0]);
+    assert!(other[12] > 1.5 * day, "{other:?}");
 }

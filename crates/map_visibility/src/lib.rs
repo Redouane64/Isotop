@@ -138,10 +138,18 @@ enum Place {
 }
 
 /// Whether a shape hides what is behind it. `see_through` says for each of the
-/// map's textures whether anything behind it can be seen.
+/// map's textures whether anything behind it can be seen. A shape that is never drawn
+/// hides nothing.
 pub fn hides(brush: &Brush, see_through: &[bool]) -> bool {
     let is_see_through = |face: &Face| see_through.get(face.paint.texture) == Some(&true);
-    !brush.faces().iter().any(is_see_through)
+    !brush.unseen && !brush.faces().iter().any(is_see_through)
+}
+
+/// The shapes of a map that never move and are drawn. For what can be seen from where,
+/// the others are not there at all: eyes look through them, and a room that only they
+/// close is still open.
+pub(crate) fn drawn(map: &Map) -> impl Iterator<Item = &Brush> {
+    map.brushes.iter().filter(|brush| !brush.unseen)
 }
 
 /// A place where the map is open to the outside: just inside the hole, on the
@@ -194,7 +202,7 @@ impl Visibility {
 
     /// Also finds what nobody ever sees.
     pub fn find(map: &Map, see_through: &[bool]) -> (Self, Unseen) {
-        let bounds = map.brushes.iter().map(Brush::bounds);
+        let bounds = drawn(map).map(Brush::bounds);
         let bounds = bounds.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
         let (min, max) = bounds.unwrap_or_default();
         let mut visibility = Self {
@@ -211,7 +219,7 @@ impl Visibility {
             return (visibility, unseen);
         };
         let (occluders, others): (Vec<&Brush>, Vec<&Brush>) =
-            (map.brushes.iter()).partition(|brush| hides(brush, see_through));
+            drawn(map).partition(|brush| hides(brush, see_through));
         let bounds = (min.as_dvec3(), max.as_dvec3());
         let split = split::split(bounds, &occluders, &others, &space);
         let mut leaves = Leaves::new(map, see_through, bounds, &split.nodes, split.areas);

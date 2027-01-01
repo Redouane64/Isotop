@@ -993,3 +993,31 @@ fn a_lamp_in_a_closed_model_lights_nothing_outside() {
     let bare = lit(&format!("light at 0 0 2 radius 10\n{GROUND}"));
     assert!(floor(&bare, 1.0, 1.0) > 0.01);
 }
+
+#[test]
+fn a_shape_that_nobody_sees_has_no_triangles_no_light_and_no_shadow() {
+    let usual = lit(ROOM);
+    // The shelf is there twice, and there is one on the floor and one of a door.
+    let more = lit(&format!(
+        "{ROOM}
+        box min -0.5 -0.5 1 max 0.5 0.5 1.2 texture shelf unseen
+        box min 2 2 0 max 3 3 2 texture shelf unseen
+        entity door name d
+        box min -3 -3 0 max -2 -2 2 texture shelf entity d unseen"
+    ));
+    let triangles = |level: &Level| -> Vec<usize> {
+        let parts = level.parts.iter();
+        parts.map(|part| part.indices.len()).collect()
+    };
+    assert_eq!(triangles(&more), triangles(&usual));
+    assert!(more.pages == usual.pages);
+    assert!(light_at(&more, Vec3::new(2.5, 2.5, 2.0), Vec3::Z).is_none());
+    assert!((floor(&more, 2.5, 2.5) - floor(&usual, 2.5, 2.5)).abs() < 1e-6);
+    // Without the shelf that is drawn, nothing is left of it.
+    let bare = ROOM.replace("texture shelf", "texture shelf unseen");
+    let bare = lit(&bare);
+    assert!(light_at(&bare, Vec3::new(0.0, 0.0, 1.2), Vec3::Z).is_none());
+    assert!(floor(&bare, 0.0, 0.0) > floor(&usual, 0.0, 0.0) + 0.2);
+    // A door that nobody sees and nothing else: it has no parts at all.
+    assert!(more.parts.iter().all(|part| part.mover.is_none()));
+}

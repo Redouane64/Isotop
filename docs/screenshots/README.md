@@ -371,3 +371,15 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 **`shape-edges.png`**: a corner of the engine's map `room`. Where the walls meet the ceiling, no pixel shows what is behind the map.
 
 ![](shape-edges.png)
+
+**`last-train-yard.png`**: the rail yard of `examples/last-train` at dusk, seen from the bridge: the walkway, the bunker on the left and the control room with its window on the right.
+
+![](last-train-yard.png)
+
+**`last-train-train.png`**: the train of Last Train at its station, with the lever of the track switch in front.
+
+![](last-train-train.png)
+
+**`last-train-crane.png`**: the crane yard of Last Train from the balcony, with the fuse on its tower.
+
+![](last-train-crane.png)

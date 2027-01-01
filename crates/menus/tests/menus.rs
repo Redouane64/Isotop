@@ -913,7 +913,7 @@ fn the_examples_in_the_documentation_are_valid() {
         }
     }
     examples.retain(|example| !example.is_empty());
-    let [pause, saves, new, chat, messages, list, find, plain] = &examples[..] else {
+    let [pause, saves, new, chat, messages, colors, list, find, plain] = &examples[..] else {
         panic!("there are other examples: {examples:#?}");
     };
     let mut player = Player::new(&[("a", pause), ("load", "[[panels]]")]);
@@ -925,6 +925,7 @@ fn the_examples_in_the_documentation_are_valid() {
     menu(&format!("[[panels]]\n{saves}{new}"));
     menu(&format!("{plain}[[panels]]"));
     menu(messages);
+    menu(&format!("[[panels]]\n{colors}"));
 
     let mut player = Player::new(&[("a", chat)]);
     player.write("hi");

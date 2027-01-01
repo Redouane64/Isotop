@@ -48,10 +48,16 @@ pub fn flickers(map: &Map, see_through: &[bool], visibility: &Visibility) -> Vec
     let mut work = 0;
     let mut found = Vec::new();
     'search: for (i, first) in map.brushes.iter().enumerate() {
+        if first.unseen {
+            continue;
+        }
         let (min, max) = first.bounds();
         let near = all.near(min - TOUCH, max + TOUCH);
         work += near.len();
-        for j in near.into_iter().filter(|j| *j > i) {
+        for j in near
+            .into_iter()
+            .filter(|j| *j > i && !map.brushes[*j].unseen)
+        {
             for (a, b) in same_planes(first, &map.brushes[j], &mut work) {
                 if work >= MAX_WORK {
                     break 'search;

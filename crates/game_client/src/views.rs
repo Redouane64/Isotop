@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use texts::{Text, Translation};
 use ui::{Align, Color, Cross, Face, Rect, TextStyle, Ui};
-use view_scripts::{Action, Form, HeldItem, Known, Pressed, Shape};
+use view_scripts::{Action, Form, HeldItem, Known, Pressed, Screen, Shape};
 use world::{ScreenPlace, ScreenText};
 
 /// How often the numbers change. Faster, nobody could read them.
@@ -217,6 +217,7 @@ pub fn known(
     actions: BTreeMap<String, Action>,
     settings: &Settings,
     translation: &Arc<Translation>,
+    screen: Screen,
 ) -> Option<Known> {
     let player = session.player()?;
     Some(Known {
@@ -236,6 +237,7 @@ pub fn known(
         heard: session.heard(),
         actions,
         translation: translation.clone(),
+        screen,
         settings: settings
             .list()
             .filter_map(|listed| Some((listed.name.into(), settings.value(listed.name)?)))

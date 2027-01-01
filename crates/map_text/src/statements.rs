@@ -351,6 +351,15 @@ fn shadow() -> Setting {
     .automatic("blocks light only if it belongs to no entity")
 }
 
+fn unseen() -> Setting {
+    flag(
+        "unseen",
+        Group::Behavior,
+        "Nobody sees the shape: it is not drawn, gets no light and casts no shadow. Players and everything else still stop at it. For the simple shapes inside a model with `solid none`, which can then be as large as the model. The editor shows its edges.",
+    )
+    .automatic("drawn with its texture")
+}
+
 fn sides(description: &str) -> Setting {
     let default = curves::DEFAULT_SIDES as f64;
     number("sides", default, Group::Shape, description)
@@ -460,7 +469,7 @@ fn all() -> Vec<Statement> {
             lay().to_vec(),
             turns("shape", "middle").to_vec(),
             entity("shape").to_vec(),
-            vec![shadow()],
+            vec![shadow(), unseen()],
         ]
         .concat(),
         repeats: &[],
@@ -589,7 +598,7 @@ fn all() -> Vec<Statement> {
         Statement {
             name: "hull",
             description: "The smallest shape without dents around 4 to 32 points, such as a rock.",
-            values: [vec![material()], lay().to_vec(), entity("shape").to_vec(), vec![shadow()]].concat(),
+            values: [vec![material()], lay().to_vec(), entity("shape").to_vec(), vec![shadow(), unseen()]].concat(),
             repeats: HULL,
             called: "a hull",
         },
@@ -751,7 +760,7 @@ fn sweep() -> Vec<Setting> {
         round.collect(),
         lay().to_vec(),
         entity("shape").to_vec(),
-        vec![shadow()],
+        vec![shadow(), unseen()],
     ]
     .concat()
 }
@@ -783,7 +792,7 @@ fn repeat_box() -> Vec<Setting> {
         own,
         lay().to_vec(),
         entity("shape").to_vec(),
-        vec![shadow()],
+        vec![shadow(), unseen()],
     ]
     .concat()
 }

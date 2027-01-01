@@ -10,9 +10,9 @@ Each model has its origin in the middle of its footprint, at the top of the rail
 at their bottom), and its front is -Y. The parts are written as `f` (forward), `l` (to the left)
 and `z` (up) in metres, and become x = l, y = -f at the end.
 
-The map stops players with plain boxes, which are 1 cm smaller than what is made here, so that
-they hide inside: decks at 0.8 above the rails, the engine's cab from f -3 to 0.4, its hood up to
-1.75, the open wagon's sides 0.9 high. Change both together.
+The map stops players with plain boxes, which are `unseen`: decks at 0.8 above the rails, the
+engine's cab from f -3 to 0.4, its hood up to 1.75 and 0.85 to each side, the open wagon's sides
+0.9 high. Change both together.
 
 The colors come from one small picture per model, with a tile for each kind of paint, multiplied
 with the colors of the points, which hold the soft shadows: darker in corners and below.
@@ -422,11 +422,13 @@ def glowing(color):
 
 WIDE = 1.21     # Half the width: 1 cm more than the boxes of the map.
 DECK = 0.81     # The top of the deck above the rails: also 1 cm more.
-UNDER = 0.29    # The bottom of the frame.
+UNDER = 0.52    # The bottom of the frame: a light beam, so that wheels, springs and axle boxes show below it.
+TANK = 0.3      # The top of what hangs between the wheels.
+HOOD = 0.85     # Half the width of the engine's hood, which leaves a walkway on each side.
 
 
 def underframe(model, half, axles, side, beam, top, lights=None):
-    """The frame as one deep beam all around, wheels, springs, buffers and hooks."""
+    """The frame as a light beam all around, wheels, axle boxes with springs, buffers and hooks."""
     model.box((-half, half), (-WIDE, WIDE), (UNDER, DECK),
               {"left": side, "right": side, "front": beam, "back": beam, "top": top, "bottom": "steel"}, cell=0.4)
     # A lip below the upper edge, which throws a little shadow.
@@ -438,14 +440,17 @@ def underframe(model, half, axles, side, beam, top, lights=None):
             model.cylinder(L, (axle, way * 0.75, 0.4), 0.4, 0.13, 16, "steel", tint=2.6, end_tint=1.0)
             model.cylinder(L, (axle, way * 0.70, 0.4), 0.44, 0.03, 16, "steel", tint=1.3)
             model.cylinder(L, (axle, way * 0.83, 0.4), 0.13, 0.05, 8, "rust")
-            # The axle box with its spring, on the beam, and the irons that guide it below.
-            outer = sorted((way * WIDE, way * (WIDE + 0.05)))
-            model.box((axle - 0.15, axle + 0.15), outer, (UNDER - 0.06, 0.5), "steel", tint=1.5, cell=1)
-            model.box((axle - 0.55, axle + 0.55), sorted((way * WIDE, way * (WIDE + 0.035))), (0.52, 0.56), "steel", tint=1.4, cell=1)
-            model.box((axle - 0.42, axle + 0.42), sorted((way * WIDE, way * (WIDE + 0.03))), (0.56, 0.595), "steel", tint=1.2, cell=1)
+            # The axle box outside of the wheel, its leaf spring above, the irons that hold the
+            # spring to the beam, and the guides of the box.
+            outer = sorted((way * 0.84, way * 0.99))
+            model.box((axle - 0.14, axle + 0.14), outer, (0.27, 0.5), "steel", tint=1.7, cell=1)
+            model.box((axle - 0.07, axle + 0.07), sorted((way * 0.99, way * 1.01)), (0.33, 0.45), "rust", cell=1)
+            spring = sorted((way * 0.87, way * 0.97))
+            model.box((axle - 0.5, axle + 0.5), spring, (0.5, 0.535), "steel", tint=1.4, cell=1)
+            model.box((axle - 0.36, axle + 0.36), spring, (0.535, 0.565), "steel", tint=1.2, cell=1)
             for end in (-1, 1):
-                model.box(sorted((axle + end * 0.55, axle + end * 0.61)), outer, (0.45, 0.64), "steel", tint=1.5, cell=1)
-                model.box(sorted((axle + end * 0.17, axle + end * 0.23)), sorted((way * 0.98, way * 1.03)), (0.1, UNDER), "steel", tint=1.4, cell=1)
+                model.box(sorted((axle + end * 0.47, axle + end * 0.53)), spring, (0.47, UNDER), "steel", tint=1.5, cell=1)
+                model.box(sorted((axle + end * 0.15, axle + end * 0.2)), sorted((way * 0.82, way * 1.0)), (0.2, UNDER), "steel", tint=1.3, cell=1)
     for end in (-1, 1):
         for way in (-1, 1):
             model.cylinder(F, (end * (half + 0.08), way * 0.85, 0.55), 0.06, 0.16, 8, "steel", tint=1.6, ends=False)
@@ -483,37 +488,37 @@ def engine():
         steps(model, 2.75, way)
         steps(model, -2.75, way)
     # Fuel tank and air tank between the wheels.
-    model.box((-0.75, 0.75), (-0.95, 0.95), (0.1, UNDER), "steel", tint=1.5, skip="top")
+    model.box((-0.75, 0.75), (-0.6, 0.6), (0.1, TANK + 0.1), "steel", tint=1.5)
     model.cylinder(F, (0, -1.02, 0.2), 0.09, 1.1, 8, "rust")
 
     # The hood.
     hood = 1.76
-    model.box((0.39, 3.01), (-1.11, 1.11), (DECK, hood), {"all": "orange", "top": "black", "back": "cream"}, skip="bottom", cell=0.35)
-    model.box((0.39, 3.02), (-1.125, 1.125), (hood - 0.1, hood + 0.015), "black", skip="bottom back", cell=0.8)
-    model.box((0.39, 3.02), (-1.12, 1.12), (DECK, DECK + 0.12), "black", skip="bottom back top", cell=0.8)
+    model.box((0.39, 3.01), (-HOOD, HOOD), (DECK, hood), {"all": "orange", "top": "black", "back": "cream"}, skip="bottom", cell=0.35)
+    model.box((0.39, 3.02), (-(HOOD + 0.015), (HOOD + 0.015)), (hood - 0.1, hood + 0.015), "black", skip="bottom back", cell=0.8)
+    model.box((0.39, 3.02), (-(HOOD + 0.01), (HOOD + 0.01)), (DECK, DECK + 0.12), "black", skip="bottom back top", cell=0.8)
     for way in (-1, 1):
-        side = sorted((way * 1.11, way * 1.125))
+        side = sorted((way * HOOD, way * (HOOD + 0.015)))
         model.box((1.05, 2.55), side, (1.02, 1.56), {"left": "grille", "right": "grille", "all": "black"}, cell=0.8)
         # Doors to the motor, as thin plates with hinges, and a handrail on posts.
         model.box((0.5, 0.95), side, (0.98, 1.6), "orange", tint=0.9, cell=0.8)
         for hinge in (1.1, 1.48):
-            model.box((0.5, 0.56), sorted((way * 1.125, way * 1.14)), (hinge, hinge + 0.05), "steel", tint=1.6, cell=1)
-        rail = sorted((way * 1.15, way * 1.18))
+            model.box((0.5, 0.56), sorted((way * (HOOD + 0.015), way * (HOOD + 0.03))), (hinge, hinge + 0.05), "steel", tint=1.6, cell=1)
+        rail = sorted((way * (HOOD + 0.04), way * (HOOD + 0.07)))
         model.box((0.46, 2.96), rail, (1.63, 1.66), "yellow", cell=0.7)
         for post in (0.5, 1.3, 2.1, 2.9):
-            model.box((post, post + 0.03), sorted((way * 1.11, way * 1.18)), (1.63, 1.655), "yellow", cell=1)
+            model.box((post, post + 0.03), sorted((way * HOOD, way * (HOOD + 0.07))), (1.63, 1.655), "yellow", cell=1)
     # The radiator in front, with the headlight in its middle.
-    model.box((3.01, 3.03), (-0.85, 0.85), (0.95, 1.62), {"front": "grille", "all": "black"}, cell=0.8)
+    model.box((3.01, 3.03), (-0.68, 0.68), (0.95, 1.62), {"front": "grille", "all": "black"}, cell=0.8)
     model.cylinder(F, (3.08, 0, 1.35), 0.2, 0.14, 14, "black", tint=1.6)
     model.cylinder(F, (3.1, 0, 1.35), 0.215, 0.03, 14, "steel", tint=3.5)
     model.lamp(F, (3.152, 0, 1.35), 0.165, 14, "warm")
     model.box((3.01, 3.035), (-0.45, 0.45), (1.64, 1.72), "hazard", cell=1)
     # Grab rails at the corners of the nose, and hatches on top.
     for way in (-1, 1):
-        model.cylinder(Z, (2.98, way * 1.165, 1.24), 0.018, 0.84, 6, "yellow")
-        model.box((2.93, 3.0), sorted((way * 0.9, way * 1.0)), (hood + 0.015, hood + 0.05), "steel", tint=1.6, cell=1)
+        model.cylinder(Z, (2.98, way * (HOOD + 0.055), 1.24), 0.018, 0.84, 6, "yellow")
+        model.box((2.93, 3.0), sorted((way * 0.65, way * 0.75)), (hood + 0.015, hood + 0.05), "steel", tint=1.6, cell=1)
     for at in (0.6, 1.45):
-        model.box((at, at + 0.7), (-0.8, 0.1), (hood + 0.015, hood + 0.035), "black", skip="bottom", tint=1.5, cell=1)
+        model.box((at, at + 0.7), (-0.7, 0.1), (hood + 0.015, hood + 0.035), "black", skip="bottom", tint=1.5, cell=1)
         model.box((at + 0.3, at + 0.4), (-0.02, 0.04), (hood + 0.035, hood + 0.06), "steel", tint=2.5, skip="bottom", cell=1)
     # Exhaust, a filler cap and a sand box on top.
     model.cylinder(Z, (2.25, 0.35, hood + 0.25), 0.075, 0.5, 10, "steel", tint=1.4)
@@ -521,7 +526,7 @@ def engine():
     model.cylinder(Z, (1.2, -0.4, hood + 0.03), 0.11, 0.06, 10, "yellow")
     model.box((2.5, 2.85), (-0.6, -0.1), (hood, hood + 0.09), "black", skip="bottom", tint=1.5, cell=1)
     # A pipe along the right side, above the deck.
-    model.cylinder(F, (1.7, -1.16, 0.93), 0.03, 2.4, 6, "rust")
+    model.cylinder(F, (1.7, -(HOOD + 0.05), 0.93), 0.03, 2.4, 6, "rust")
 
     # The cab: a low wall on the right, four posts and a roof.
     roof = 2.79
@@ -540,8 +545,10 @@ def engine():
     # The closed side has a window frame above its wall: a post, and a rail to lean on.
     model.box((-1.34, -1.26), (-WIDE, -1.1), (1.73, roof - 0.14), "orange", skip="top bottom", cell=0.6)
     model.box((-2.84, 0.24), (-1.1, -1.03), (1.7, 1.735), "bench", cell=0.8)
-    # In front, a bar in the middle of the window, and a wiper that stopped halfway.
-    model.box((0.29, 0.36), (-0.035, 0.035), (hood + 0.015, roof - 0.2), "orange", skip="top bottom", cell=0.6)
+    # In front, one wide window without a bar, so that the driver sees the track, and a wiper
+    # that stopped halfway. Beside the hood, the front of the cab is closed up to the window.
+    for way in (-1, 1):
+        model.box((0.33, 0.41), sorted((way * HOOD, way * 1.09)), (DECK, hood), {"all": "orange", "back": "cream", "top": "black"}, skip="bottom", cell=0.35)
     model.box((0.405, 0.42), (-0.62, -0.6), (hood + 0.05, hood + 0.5), "steel", tint=2, cell=1)
     model.box((-3.01, -2.84), (-1.04, 1.04), (roof - 0.14, roof), "orange", skip="top", cell=0.5)
     model.box((0.24, 0.41), (-1.04, 1.04), (roof - 0.2, roof), "orange", skip="top", cell=0.5)
@@ -589,7 +596,7 @@ def wagon_flat():
         model.box((-1.3, 1.3), sorted((way * 0.55, way * 0.6)), (0.12, 0.16), "steel", tint=1.5, cell=1.5)
         for end in (-1, 1):
             model.box(sorted((end * 1.3, end * 1.35)), sorted((way * 0.55, way * 0.6)), (0.12, UNDER), "steel", tint=1.5, cell=1)
-    model.box((-0.5, 0.5), (-0.4, 0.4), (0.13, UNDER), "steel", tint=1.4, skip="top")
+    model.box((-0.5, 0.5), (-0.4, 0.4), (0.13, TANK), "steel", tint=1.4)
     # The wheel of the hand brake, on one end.
     model.cylinder(F, (-half - 0.07, -0.55, 0.62), 0.14, 0.025, 10, "rust")
     model.cylinder(F, (-half - 0.03, -0.55, 0.62), 0.02, 0.06, 6, "steel", tint=2)
@@ -639,7 +646,7 @@ def wagon_open():
     for low in (1.36, 1.52):
         model.box((-2.44, 2.41), (-thick, -thick + 0.025), (low, low + 0.13), "bench", cell=0.6)
         model.box((-2.89, -2.865), (-thick + 0.03, thick), (low, low + 0.13), "bench", cell=0.6)
-    model.box((-0.5, 0.5), (-0.4, 0.4), (0.13, UNDER), "steel", tint=1.4, skip="top")
+    model.box((-0.5, 0.5), (-0.4, 0.4), (0.13, TANK), "steel", tint=1.4)
     model.save("wagon-open")
 
 

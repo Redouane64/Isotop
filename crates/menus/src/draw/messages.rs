@@ -483,8 +483,10 @@ impl Painter<'_> {
         let channel = messages.channel(heard);
         let color = channel.and_then(|channel| messages.channels[channel].color);
         let label = channel.and_then(|channel| shape.labels[channel].as_ref());
+        // The player's own color first, then that of the channel.
+        let own = (heard.from.as_ref()).and_then(|(number, _)| messages.name_color(*number));
         let name_style = TextStyle {
-            color: color.map_or(shape.name.color, |Color(color)| color),
+            color: own.or(color).map_or(shape.name.color, |Color(color)| color),
             ..shape.name
         };
         let text_style = match heard.from {

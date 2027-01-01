@@ -1,0 +1,6 @@
+# install-package and remove-package write this file. It belongs into Git, so that
+# everybody has the same packages.
+format = 1
+
+[packages]
+"Industrial props" = { version = "1.0.0", sha256 = "7f3627c5e76516cbfd7ef14ee325b24b58a8e478a67690a04be8dedb81f5553d" }

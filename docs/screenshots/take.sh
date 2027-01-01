@@ -15,7 +15,7 @@ work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 player=crates/model_reduce/tests/heavier/player.glb
 target/debug/examples/heavy_model "$player" 4 "$work/heavy.glb"
-cp -r examples/crossfire examples/game-modes examples/menus examples/showcase examples/test-level "$work"
+cp -r examples/crossfire examples/game-modes examples/menus examples/showcase examples/test-level examples/last-train "$work"
 target/debug/examples/screenshots examples/showcase examples/test-level examples/menus "$work"
 # The other players are out of sight, and the crosshair is in front of a wall.
 mkdir "$work/crosshair"
@@ -283,6 +283,11 @@ for renderer in gl soft; do
 done
 
 shot --output shape-edges.png --position '[1.34, 0.715, 3.976]' --facing 64.34 --pitch -8.19
+
+# Last Train: the yard from the bridge, the train at the station, and the crane from the balcony.
+shot --folder last-train --output last-train-yard.png --position '[0, -22, 2.2]' --facing 90 --pitch 2 --moves '[{"seconds":0.5}]'
+shot --folder last-train --output last-train-train.png --position '[16, -27.5, 2.6]' --facing 200 --pitch -8 --moves '[{"seconds":0.5}]'
+shot --folder last-train --output last-train-crane.png --position '[36, 21, 6.5]' --facing 150 --pitch -5 --moves '[{"seconds":0.5}]'
 
 cd - >/dev/null
 for picture in "$work"/*.png; do

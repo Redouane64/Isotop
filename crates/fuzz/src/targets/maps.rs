@@ -103,6 +103,7 @@ pub(super) const WORDS: Shape = Shape::Text(&[
     "door",
     "lamp",
     "shadow",
+    "unseen",
     "\"1 2 3\"",
     "origin",
     "\"",
@@ -130,7 +131,7 @@ sphere min -4 -4 0 max -3 -3 1 texture crate sides 4 sharp
 hull at 3 3 0 at 4 3 0 at 3 4 0 at 4 4 0 at 3.5 3.5 1 texture crate on -z floor shift-on 0,-0.89,0.45 1 0 tile-on -z 3
 wedge min 0 2 0 max 1 3 0.5 texture ramp rises -y turn -45 # over the floor
 box min 3 -3 0 max 3.5 -1 2 texture crate entity hall
-wedge min 3 -3 2 max 3.5 -1 3 texture ramp entity here rises -x entity hall
+wedge min 3 -3 2 max 3.5 -1 3 texture ramp entity here rises -x entity hall unseen
 ladder min -3.5 -1 0 max -3 0 2 facing -30
 ladder min -1 -1 0 max 1 1 3 facing 90
 force min -2 -2 0 max 2 2 1 push 1 0 30 throw 0 3 9 carry -2 0 0 gravity 0.5
@@ -141,7 +142,7 @@ path rails at 0 0 0 at 5 0 0 radius 1.5 at 5 4 1 at -3 4 1 radius 1
 path here closed at 0 0 0 at 3 0 0 at 3 3 0
 sweep rails min -0.3 0 max -0.2 0.1 texture crate sides 3 on +z ramp shift 0.5 0
 sweep here min 0.1 0.1 max 0.3 0.2 texture ramp tile 0.5 fit sharp entity hall
-repeat rails every 2 min -0.1 -0.4 0 max 0.1 0.4 0.1 texture crate tile-on -z 1 from 1 to 9.5
+repeat rails every 2 min -0.1 -0.4 0 max 0.1 0.4 0.1 texture crate tile-on -z 1 from 1 to 9.5 unseen
 repeat-model rails every 4 model barrel at 0 1 0 turn 90 scale 0.5 solid box
 entity crate name crate
 model barrel at 2 2 1 entity crate

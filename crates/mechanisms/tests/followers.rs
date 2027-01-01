@@ -336,6 +336,21 @@ fn a_map_hears_what_is_wrong_with_its_wagons() {
         with(&others),
         [r#"this follower and "one" are in each other by 3.0 m along the path "rails""#]
     );
+    // A load stands on its wagon, and a lamp hangs beside it. Neither is in it.
+    let load = |min: &str, max: &str| {
+        with(&format!(
+            "\nentity follower name load leader w0 distance 0
+            box min {min} max {max} texture a entity load"
+        ))
+    };
+    assert_eq!(load("41 -0.8 1", "43 0.8 3"), [""; 0]);
+    assert_eq!(load("41 1 0", "43 1.5 1"), [""; 0]);
+    assert_eq!(load("41 -1.5 0.2", "43 -1 0.8"), [""; 0]);
+    // But one that is sunk into it is.
+    assert_eq!(
+        load("41 -0.8 0.5", "43 0.8 2.5"),
+        [r#"this follower and "w0" are in each other by 2.0 m along the path "rails""#]
+    );
     // Around a short closed path, the last one comes before the first one.
     let round = "path rails at 0 0 0 radius 2 at 20 0 0 radius 2 at 20 4 0 radius 2 \
                  at 0 4 0 radius 2 closed";

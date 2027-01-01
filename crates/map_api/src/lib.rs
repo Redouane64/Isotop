@@ -528,6 +528,9 @@ impl Face {
 pub struct Brush {
     /// Where it is in the file, if the file has lines. One line can make several.
     pub line: Option<usize>,
+    /// Whether it is only there to be bumped into: nobody draws it, and it gets no light
+    /// and holds none back. Everything that moves still stops at it.
+    pub unseen: bool,
     faces: Vec<Face>,
     min: Vec3,
     max: Vec3,
@@ -619,6 +622,7 @@ impl Brush {
         }
         Ok(Self {
             line: None,
+            unseen: false,
             faces,
             min,
             max,

@@ -28,6 +28,8 @@ const PATH: Color32 = Color32::from_rgb(255, 120, 205);
 /// Of a model that can't be shown.
 const BROKEN: Color32 = Color32::from_rgb(255, 100, 90);
 const SHADOW: Color32 = Color32::from_black_alpha(130);
+/// Of the edges of a shape that players bump into but never see.
+const UNSEEN: Color32 = Color32::from_rgb(90, 220, 255);
 
 /// Half the width of a mark in points: at first, and far away.
 const LARGE: f32 = 9.0;
@@ -85,6 +87,9 @@ pub struct Marks {
     /// Those that stay hidden when the others are shown.
     hidden: Vec<Kind>,
     all: Vec<Shown>,
+    /// The edges of the shapes that the map calls `unseen`, where it puts them. Nothing
+    /// else shows them in the 3D view. A click between them selects the shape.
+    unseen: Vec<[Vec3; 2]>,
 }
 
 /// A mark with everything that does not change while the camera moves.
@@ -121,6 +126,7 @@ impl Marks {
             are_hidden: kept.is_some_and(|kept| kept.hides_marks),
             hidden: Kind::ALL.into_iter().filter(is_hidden).collect(),
             all: Vec::new(),
+            unseen: Vec::new(),
         }
     }
 
@@ -216,6 +222,7 @@ impl Marks {
             }
         };
         self.all = editor_api::marks(map).into_iter().map(shown).collect();
+        self.unseen = unseen_edges(map);
     }
 
     /// The furthest first.
@@ -257,6 +264,14 @@ impl Marks {
         is_selected: impl Fn(&Mark) -> bool,
         pointer: Option<Pos2>,
     ) {
+        if !self.are_hidden {
+            for ends in &self.unseen {
+                let color = UNSEEN.gamma_multiply(FAINT);
+                if let Some(ends) = sight.cut(&Line { ends: *ends, color }) {
+                    painter.line_segment(ends, Stroke::new(1.0, color));
+                }
+            }
+        }
         let seen = self.seen(sight);
         for seen in &seen {
             let mark = &seen.shown.mark;
@@ -307,6 +322,34 @@ impl VisibleMarks for Marks {
         let known = all.find(|shown| shown.mark.thing == mark.thing);
         !self.are_hidden && known.is_some_and(|shown| !self.hidden.contains(&shown.kind))
     }
+}
+
+/// Every edge of the shapes that are never drawn, once.
+fn unseen_edges(map: &Map) -> Vec<[Vec3; 2]> {
+    let moving = map.movers.iter().flat_map(|mover| &mover.brushes);
+    let mut edges = Vec::new();
+    for brush in map
+        .brushes
+        .iter()
+        .chain(moving)
+        .filter(|brush| brush.unseen)
+    {
+        let first = edges.len();
+        for face in brush.faces() {
+            let corners = face.corners();
+            for (i, &from) in corners.iter().enumerate() {
+                let to = corners[(i + 1) % corners.len()];
+                // The face on its other side has it the other way around.
+                let is_known = |edge: &[Vec3; 2]| {
+                    edge[0].distance_squared(to) < 1e-8 && edge[1].distance_squared(from) < 1e-8
+                };
+                if !edges[first..].iter().any(is_known) {
+                    edges.push([from, to]);
+                }
+            }
+        }
+    }
+    edges
 }
 
 /// Where a line of a map is in another version of it. None if it is gone.

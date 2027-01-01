@@ -122,7 +122,7 @@ Changes the project.
 
 ## check-project
 
-Checks a project's settings and folders, and that its start map exists. Warns about files that can't be read, scripts with mistakes or wrong names, names that differ from the file in upper and lower case, and Blender files whose models are missing or old.
+Checks a project's settings and folders, and that its start map exists. Warns about files that can't be read, scripts with mistakes or wrong names, names that differ from the file in upper and lower case, Blender files whose models are missing or old, and characters in the texts of menus, translations and scripts that no font has.
 
 Read-only.
 
@@ -410,6 +410,7 @@ Read-only.
 | `below.side` | text or null | The side of the thing there, such as +x, as before it was turned. |
 | `below.material` | text or null | The material there. |
 | `below.is_solid` | true or false | Whether it stops players. Water, ladders, forces, the areas of entities and models with solid none don't. |
+| `below.is_unseen` | true or false | Whether it is a shape that the map calls `unseen`: it stops players, but is not drawn. |
 | `above` | an object or null | The nearest solid thing above. |
 | `above.line` | a whole number of at least 0 | Its line in the map. |
 | `above.kind` | text | The first word of the line. |
@@ -425,6 +426,7 @@ Read-only.
 | `above.side` | text or null | The side of the thing there, such as +x, as before it was turned. |
 | `above.material` | text or null | The material there. |
 | `above.is_solid` | true or false | Whether it stops players. Water, ladders, forces, the areas of entities and models with solid none don't. |
+| `above.is_unseen` | true or false | Whether it is a shape that the map calls `unseen`: it stops players, but is not drawn. |
 | `room` | an object or null | How far one can go from here until something solid. Left out if the point is in something solid. |
 | `room.+x` | a number or null | East. |
 | `room.-x` | a number or null | West. |
@@ -458,6 +460,7 @@ Read-only.
 | `hits[].side` | text or null | The side of the thing there, such as +x, as before it was turned. |
 | `hits[].material` | text or null | The material there. |
 | `hits[].is_solid` | true or false | Whether it stops players. Water, ladders, forces, the areas of entities and models with solid none don't. |
+| `hits[].is_unseen` | true or false | Whether it is a shape that the map calls `unseen`: it stops players, but is not drawn. |
 | `things` | a list (each: an object) or null | For box: what is at least partly in it, in the order of the lines. |
 | `things[].line` | a whole number of at least 0 | Its line in the map. |
 | `things[].kind` | text | The first word of the line. |

@@ -10,6 +10,8 @@ use world::{Channel, HeardText};
 use super::{ChannelName, Color, Few, Text, missing};
 
 pub const MAX_CHANNELS: usize = 16;
+/// Colors for the names of players. More players than that share them.
+pub const MAX_NAME_COLORS: usize = 32;
 /// Of the part, if the file doesn't say it.
 const HEIGHT: f32 = 200.0;
 const GAP: f32 = 8.0;
@@ -25,6 +27,9 @@ pub struct Messages {
     /// The only ones to show. Without any, all are shown.
     pub channels: Vec<ShownChannel>,
     pub names: Writing,
+    /// Each player has one of them, by their number. Without any, names have the color of
+    /// their channel, or else that of `names`.
+    pub name_colors: Vec<Color>,
     pub names_above: bool,
     /// What the game itself says.
     pub game: Writing,
@@ -66,6 +71,7 @@ pub(super) struct MessagesFile {
     pub channels: Option<Few<ChannelFile, MAX_CHANNELS>>,
     pub gap: Option<f32>,
     pub names: Option<Writing>,
+    pub name_colors: Option<Few<Color, MAX_NAME_COLORS>>,
     pub names_above: Option<bool>,
     pub game: Option<Writing>,
     pub time: Option<Text>,
@@ -98,6 +104,16 @@ impl Messages {
         if (1..channels.len()).any(is_twin) {
             return Err("a channel is there twice, expected different ones".into());
         }
+        let name_colors = match file.name_colors {
+            None => Vec::new(),
+            Some(colors) if colors.0.is_empty() => {
+                return Err(missing(
+                    "name_colors",
+                    "a list of colors for the names of players, or leave it out",
+                ));
+            }
+            Some(colors) => colors.0,
+        };
         let counts = |field: &str, text: Option<Text>| match text {
             Some(Text(text)) if !texts::placeholders(&text).eq([COUNT]) => Err(format!(
                 "`{field}` has no place for the number, expected a text with {{{COUNT}}} once"
@@ -109,6 +125,7 @@ impl Messages {
             gap: file.gap.unwrap_or(GAP),
             channels,
             names: file.names.unwrap_or_default(),
+            name_colors,
             names_above: file.names_above.unwrap_or_default(),
             game: file.game.unwrap_or_default(),
             time: counts("time", file.time)?,
@@ -142,6 +159,16 @@ impl Messages {
     pub fn channel(&self, heard: &HeardText) -> Option<usize> {
         let mut channels = self.channels.iter();
         channels.position(|shown| shown.channel == heard.channel)
+    }
+
+    /// The color for the name of the player with this number, if names have colors of their
+    /// own: the one at the place that is left when the number is divided by how many colors
+    /// there are, counted from 0. So it is the same for everyone who has the same list,
+    /// and a view script can choose it in the same way.
+    pub fn name_color(&self, number: u32) -> Option<Color> {
+        let count = u32::try_from(self.name_colors.len()).ok()?;
+        let place = number.checked_rem(count)?;
+        self.name_colors.get(place as usize).copied()
     }
 
     /// Puts the number into a translated text of this part.

@@ -169,6 +169,9 @@ struct Hit {
     /// Whether it stops players. Water, ladders, forces, the areas of entities and models with
     /// solid none don't.
     is_solid: bool,
+    /// Whether it is a shape that the map calls `unseen`: it stops players, but is not drawn.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    is_unseen: bool,
 }
 
 fn find_in_map(context: &Context, input: FindInMap) -> Result<Answer, Error> {
@@ -513,6 +516,7 @@ impl Line {
             side,
             material: texture.cloned(),
             is_solid: is_solid(part.thing),
+            is_unseen: part.thing.brushes.iter().any(|brush| brush.unseen),
         }
     }
 }

@@ -4733,6 +4733,7 @@ dependencies = [
  "texts",
  "tracing",
  "tracing-subscriber",
+ "ui",
  "world",
 ]
 

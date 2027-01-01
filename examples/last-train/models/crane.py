@@ -8,9 +8,8 @@ Afterwards, import-models turns them into .glb files.
     blender --background --factory-startup --python-exit-code 1 --python examples/last-train/models/crane.py
 
 They fit the shapes of the entities `crane-bridge`, `crane-trolley` and `crane-hook` of the map:
-Each is a little larger than the shapes that the map gives its entity, so these are inside of
-it and nobody sees them.
-- The bridge spans 22.6 m along X. Its origin is in its middle, at the height of the top of
+The shapes that the map gives each entity are `unseen` and only stop players.
+- The bridge spans 22.6 m along X, as two girders with a gap of 0.3 m for the cable. Its origin is in its middle, at the height of the top of
   the rails, which its wheels touch 11 m to each side. The top of its girders is 1 m higher.
 - The trolley stands on the girders. Its origin is in its middle, at the top of the girders.
 - The hook has its origin in the middle of the bottom of its block, which sits on the load.
@@ -36,13 +35,17 @@ CABIN = (112, 124, 118)
 def bridge():
     new = Model("crane-bridge")
     half = 11.32
-    # One box girder, a little larger than the shape of the map, which is inside of it.
-    new.box((-half, -0.51, 0.3), (half, 0.51, 1.01), PAINT, cut=(18, 2, 2))
-    new.box((-half, -0.55, 0.96), (half, 0.55, 1.02), STEEL, cut=(18, 1, 1))
-    new.box((-half, -0.55, 0.26), (half, 0.55, 0.31), STEEL, cut=(18, 1, 1))
-    # A dark slot below and above, where the cables of the hook go through.
-    new.face([(-4.9, 0.09, 0.257), (4.9, 0.09, 0.257), (4.9, -0.09, 0.257), (-4.9, -0.09, 0.257)], BLACK, wear=0)
-    new.face([(-4.9, -0.09, 1.023), (4.9, -0.09, 1.023), (4.9, 0.09, 1.023), (-4.9, 0.09, 1.023)], BLACK, wear=0)
+    # Two box girders with a gap between them, where the cable of the hook hangs. The shape of
+    # the map is `unseen` and only stops players, so nothing of it shows in the gap.
+    for side in (-1, 1):
+        low, high = sorted((side * 0.16, side * 0.51))
+        new.box((-half, low, 0.3), (half, high, 1.01), PAINT, cut=(18, 1, 2))
+        low, high = sorted((side * 0.13, side * 0.55))
+        new.box((-half, low, 0.96), (half, high, 1.02), STEEL, cut=(18, 1, 1))
+        new.box((-half, low, 0.26), (half, high, 0.31), STEEL, cut=(18, 1, 1))
+    # Plates tie the girders together at the ends, beyond where the trolley goes.
+    for x in (-10.4, -8.2, -6.0, 6.0, 8.2, 10.4):
+        new.box((x - 0.15, -0.16, 0.4), (x + 0.15, 0.16, 0.9), STEEL)
     for end in (-1, 1):
         near, far = sorted((end * 5.3, end * 11.3))
         for side in (-1, 1):
