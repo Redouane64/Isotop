@@ -222,6 +222,34 @@ fn every_kind_begins_with_a_file_that_works() {
 }
 
 #[test]
+fn text_is_copied_from_one_field_into_another() {
+    let shortcuts = |at, letters: &[char]| {
+        let mut events = vec![(at, key(Key::Control, true))];
+        for &letter in letters {
+            events.push((at, key(Key::Letter(letter), true)));
+            events.push((at, Event::Shortcut(letter)));
+            events.push((at, key(Key::Letter(letter), false)));
+        }
+        events.push((at, key(Key::Control, false)));
+        events
+    };
+    let mut events = make_menu();
+    events.extend(write(50, on(FIRST), "second"));
+    events.extend(shortcuts(60, &['A', 'C', 'X']));
+    // Into the name of a new file.
+    events.extend(left(65, on("Name")));
+    events.extend(shortcuts(70, &['V', 'V']));
+    events.extend(left(75, on("Create")));
+    let made = |project: &Project| project.workspace.join("game/menus/secondsecond.toml");
+    let at = |project: &mut Project, frame, _: &mut Editor| match frame {
+        74 => assert!(!made(project).exists()),
+        94 => assert!(made(project).exists()),
+        _ => {}
+    };
+    run("files-paste", events, &[94], at);
+}
+
+#[test]
 fn texts_and_scripts_get_colors() {
     // What the panel gives texts in quotes. Edges of letters are mixed with what is behind.
     let quoted = |image: &Image| {

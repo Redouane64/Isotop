@@ -218,7 +218,7 @@ fn text_is_typed_where_the_caret_is() {
     let mut menu = Menu::new();
     menu.write("nobody listens");
     assert_eq!(menu.name, "ab");
-    menu.point(NAME);
+    menu.point(NAME + vec2(150.0, 0.0));
     menu.mouse(true);
     menu.mouse(false);
     menu.write("c d");

@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Buttons and text fields. A game that wants others draws them itself and asks
+//! Buttons, and the look of text fields. A game that wants others draws them itself and asks
 //! `Ui::interact` what happens to them.
 
-use crate::input::{Edit, Kind, Response};
+use crate::input::{Edit, Kind, Motion, Response};
 use crate::{Align, Color, Rect, TextStyle, Ui};
 use glam::{Vec2, vec2};
 use platform_api::Event;
 use std::time::Duration;
-use unicode_bidi::{BidiClass, Direction, bidi_class, get_base_direction};
 
 const FILL: Color = [32, 36, 44, 230];
 const FOCUS: Color = [217, 153, 51, 255];
@@ -64,9 +63,13 @@ impl Ui {
         if response.is_focused {
             for edit in self.input.take_edits() {
                 match edit {
-                    Edit::Left => steps -= 1,
-                    Edit::Right => steps += 1,
-                    Edit::Type(_) | Edit::Backspace => {}
+                    Edit::Move {
+                        to: Motion::Left, ..
+                    } => steps -= 1,
+                    Edit::Move {
+                        to: Motion::Right, ..
+                    } => steps += 1,
+                    _ => {}
                 }
             }
         }
@@ -80,7 +83,8 @@ impl Ui {
         Some([from, self.input.pointer()].map(|at| at / self.scale))
     }
 
-    /// Returns whether it was clicked or chosen.
+    /// Returns whether it was clicked or chosen. A label that is too long for the box
+    /// goes on in another line, and shrinks if there is no place for that.
     pub fn button(&mut self, id: &str, rect: Rect, label: &str) -> bool {
         let response = self.interact(id, rect);
         let (fill, color) = match response {
@@ -97,6 +101,8 @@ impl Ui {
             ..Default::default()
         };
         let area = rect.shrink(PADDING);
+        // A long one may come closer to the edge above and below, before it shrinks.
+        let style = self.fit(vec2(area.size().x, rect.size().y), label, &style);
         let height = self.measure(label, &style, area.size().x).y;
         let area = rect.place(vec2(0.5, 0.5), vec2(area.size().x, height));
         self.clip(rect, |ui| ui.text(area, label, &style));
@@ -120,61 +126,7 @@ impl Ui {
         response.is_chosen
     }
 
-    /// Lets the person change a line of text in this box, but draws nothing. It was
-    /// chosen if Enter was pressed.
-    pub fn interact_text(
-        &mut self,
-        id: &str,
-        rect: Rect,
-        text: &mut String,
-        max_chars: usize,
-    ) -> Response {
-        let response = self.add(id, Kind::TextField, rect);
-        let is_new = self.caret.as_ref().is_none_or(|(other, _)| other != id);
-        if response.is_focused {
-            let at = match &self.caret {
-                Some((_, at)) if !is_new => *at,
-                _ => text.len(),
-            };
-            // The game may have changed the text meanwhile.
-            let mut at = text.floor_char_boundary(at);
-            for edit in self.input.take_edits() {
-                change(text, &mut at, edit, max_chars);
-            }
-            self.caret = Some((id.into(), at));
-        } else if !is_new {
-            self.caret = None;
-        }
-        response
-    }
-
-    /// Draws the line of [`Ui::interact_text`], with the caret if it has the focus.
-    pub fn edited_text(&mut self, id: &str, rect: Rect, text: &str, style: &TextStyle) {
-        let caret = match &self.caret {
-            Some((focused, at)) if focused == id => Some(text.floor_char_boundary(*at)),
-            _ => None,
-        };
-        let size = self.measure(text, style, f32::INFINITY);
-        let inner = rect.place(vec2(0.5, 0.5), vec2(rect.size().x, size.y));
-        let at = caret.unwrap_or(0);
-        let at = self.shaper.caret(text, at, self.text_size(style)) / self.scale;
-        // Keeps the caret in sight if the text is too long. Otherwise, text from
-        // right to left starts on the right.
-        let mut hidden = (at + 1.0 - inner.size().x).max(0.0);
-        if get_base_direction(text) == Direction::Rtl {
-            hidden = hidden.min(size.x + 1.0 - inner.size().x);
-        }
-        let start = inner.min - vec2(hidden, 0.0);
-        self.clip(rect, |ui| {
-            ui.text(Rect::new(start, Vec2::INFINITY), text, style);
-            if caret.is_some() {
-                let caret = Rect::new(start + vec2(at, 0.0), vec2(1.0, size.y));
-                ui.fill(caret, style.color);
-            }
-        });
-    }
-
-    fn add(&mut self, id: &str, kind: Kind, rect: Rect) -> Response {
+    pub(crate) fn add(&mut self, id: &str, kind: Kind, rect: Rect) -> Response {
         let pixels = self.to_pixels(rect);
         let response = self.input.add(id, kind, pixels, pixels.overlap(&self.clip));
         if response.is_focused && self.input.is_moved() {
@@ -182,42 +134,4 @@ impl Ui {
         }
         response
     }
-}
-
-/// Changes text at the caret, which stays between two characters.
-fn change(text: &mut String, caret: &mut usize, edit: Edit, max_chars: usize) {
-    let before = text[..*caret].chars().next_back();
-    match edit {
-        Edit::Type(c) => {
-            if text.chars().count() < max_chars {
-                text.insert(*caret, c);
-                *caret += c.len_utf8();
-            }
-        }
-        Edit::Backspace => {
-            if let Some(c) = before {
-                *caret -= c.len_utf8();
-                text.remove(*caret);
-            }
-        }
-        // Over a letter together with its marks.
-        Edit::Left => {
-            for c in text[..*caret].chars().rev() {
-                *caret -= c.len_utf8();
-                if !is_mark(c) {
-                    break;
-                }
-            }
-        }
-        Edit::Right => {
-            let mut rest = text[*caret..].chars();
-            *caret += rest.next().map_or(0, char::len_utf8);
-            let marks = rest.take_while(|c| is_mark(*c));
-            *caret += marks.map(char::len_utf8).sum::<usize>();
-        }
-    }
-}
-
-fn is_mark(c: char) -> bool {
-    bidi_class(c) == BidiClass::NSM
 }
