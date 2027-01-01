@@ -363,7 +363,11 @@ fn broken_skeletons_are_refused_with_a_reason() {
             json!("weights"),
             "shape keys that nothing",
         ),
-        (format!("{channel}/target/path"), json!("pointer"), "a type"),
+        (
+            format!("{channel}/target/path"),
+            json!("pointer"),
+            "unknown",
+        ),
         (format!("{channel}/sampler"), json!(1), "a type"),
         (format!("{channel}/sampler"), json!(2), "does not exist"),
         (

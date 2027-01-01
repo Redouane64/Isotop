@@ -30,7 +30,7 @@ const MAX_MEMORY: usize = 2 * 64 * MIB + Texture::MAX_FILE_BYTES + 3 * Model::MA
 /// Two triangles with every attribute, in a stretched, mirrored and turned object
 /// inside another, and one without indices, normals or a material. Then a rig: a
 /// triangle that follows two bones in a turned object, with an animation of both, and
-/// of the first object, which has no bones.
+/// of the first object, which has no bones, and of the color and glow of materials.
 /// The triangles without normals and those of the rig also have shape keys.
 const DESCRIPTION: &str = r#"{ "asset" : { "version" : "2.0" , "extras" : { "isotope" : { "source" : "ab" , "importer" : 1 , "before" : { "triangles" : 9 , "texture_size" : 8 , "bones" : 1 } } } } , "scene" : 0 ,
 "scenes" : [ { "nodes" : [ 0 , 2 , 3 , 6 ] } ] ,
@@ -49,10 +49,14 @@ const DESCRIPTION: &str = r#"{ "asset" : { "version" : "2.0" , "extras" : { "iso
 { "sampler" : 1 , "target" : { "node" : 4 , "path" : "translation" } } ,
 { "sampler" : 1 , "target" : { "node" : 4 , "path" : "scale" } } ,
 { "sampler" : 0 , "target" : { "node" : 1 , "path" : "rotation" } } ,
-{ "sampler" : 2 , "target" : { "node" : 6 , "path" : "weights" } } ] , "samplers" : [
+{ "sampler" : 2 , "target" : { "node" : 6 , "path" : "weights" } } ,
+{ "sampler" : 0 , "target" : { "path" : "pointer" , "extensions" : { "KHR_animation_pointer" : { "pointer" : "/materials/0/pbrMetallicRoughness/baseColorFactor" } } } } ,
+{ "sampler" : 1 , "target" : { "path" : "pointer" , "extensions" : { "KHR_animation_pointer" : { "pointer" : "/materials/1/emissiveFactor" } } } } ,
+{ "sampler" : 3 , "target" : { "path" : "pointer" , "extensions" : { "KHR_animation_pointer" : { "pointer" : "/materials/1/extensions/KHR_materials_emissive_strength/emissiveStrength" } } } } ] , "samplers" : [
 { "input" : 7 , "output" : 8 , "interpolation" : "LINEAR" } ,
 { "input" : 7 , "output" : 9 , "interpolation" : "STEP" } ,
-{ "input" : 7 , "output" : 12 } ] ,
+{ "input" : 7 , "output" : 12 } ,
+{ "input" : 7 , "output" : 7 } ] ,
 "extras" : { "isotope" : { "repeats" : true , "events" : [ { "at" : 0.5 , "name" : "step" } ] } } } ] ,
 "meshes" : [
 { "primitives" : [ { "attributes" : { "POSITION" : 0 , "NORMAL" : 1 , "TEXCOORD_0" : 2 } , "indices" : 3 , "material" : 0 , "mode" : 4 } ,
@@ -62,7 +66,7 @@ const DESCRIPTION: &str = r#"{ "asset" : { "version" : "2.0" , "extras" : { "iso
 "weights" : [ 0 , 1 ] , "extras" : { "targetNames" : [ "smile" , "frown" ] } } ] ,
 "materials" : [
 { "name" : "Paint.001" , "alphaMode" : "BLEND" , "pbrMetallicRoughness" : { "baseColorFactor" : [ 1 , 0.5 , 0 , 0.5 ] , "baseColorTexture" : { "index" : 0 } } } ,
-{ "alphaMode" : "MASK" , "pbrMetallicRoughness" : { "baseColorTexture" : { "index" : 0 , "texCoord" : 1 } } } ] ,
+{ "alphaMode" : "MASK" , "emissiveFactor" : [ 1 , 0.5 , 0 ] , "extensions" : { "KHR_materials_emissive_strength" : { "emissiveStrength" : 2 } } , "pbrMetallicRoughness" : { "baseColorTexture" : { "index" : 0 , "texCoord" : 1 } } } ] ,
 "textures" : [ { "source" : 0 } ] ,
 "images" : [ { "bufferView" : 2 , "mimeType" : "image/png" } ] ,
 "accessors" : [

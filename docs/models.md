@@ -63,9 +63,10 @@ The Blender of Ubuntu also needs the package `python3-numpy`. One from Flatpak i
 - **Objects that move** without an armature, such as a door or a rotor, [do so in the game too](#objects-that-move), with everything that hangs on them. One that only follows others, with a constraint or a driver, needs an action of its own: use Object > Animation > Bake Action. Otherwise it stays where it is, and this is reported.
 - **Markers** of an action become events, with the same name.
 - **Cloth, soft bodies** and other modifiers that change a shape over time are recorded: each frame becomes a shape key. On an armature, this happens once for each of its actions, always from the first frame. Otherwise, it becomes an animation with the name of the object, over the frames of the scene. The number of points must stay the same. A model can have 512 such frames in all, and a file with more is refused at once. Every frame holds all points, so keep both low, and shade the object smooth: a flat one has about four times as many points.
+- **Materials that change** color or glow [do so in the game too](#colors-and-glow).
 - **Pictures** become PNG. A film, a sequence or a picture made of tiles is left out.
 - **Files outside the project** are left out: pictures that are not packed into the file, linked Blender files, volumes and recorded shapes. So are all nodes that import a file, such as Import Text. Otherwise, a file from a stranger could copy something private into the model. Blender still looks for linked files while it opens the file.
-- **Left out:** fluids, particles, rigid bodies, materials that change, and copies made with nodes. Each is reported with the name of the object and what to do about it.
+- **Left out:** fluids, particles, rigid bodies, pictures that a material moves, colors that change because nodes calculate them, and copies made with nodes. Each is reported with the name of the object and what to do about it.
 
 Blender runs without a window, without the settings and add-ons of the person, and in a temporary folder. The .blend file is only read. Scripts and drivers with Python in it never run. After 5 minutes, or when the program that started it is gone, Blender ends.
 
@@ -164,6 +165,22 @@ Shape keys move points without bones, such as a smile. Give a mesh some in Blend
 - Blender can write the actions of an armature and of shape keys as separate animations. To get a single one, export it yourself with Animation > Animation mode > Scene, without Split Animation by Object.
 
 A recorded cloth is the same: one shape key for each picture, each of which fades into the next. A model can have 512 shape keys, which together may move 1,000,000 points. That is enough for 10 seconds at 30 pictures a second of a cloth with 3,000 points. All points of a model, counted once for each shape key of their object, may be 32,000,000.
+
+### Colors and glow
+
+A lamp can blink, a sign can fade and glass can appear: animate the material in Blender.
+
+- **What counts:** Base Color, Alpha, Emission Color and Emission Strength of a Principled BSDF, also inside a group of nodes. Instead of typing them, you can link an RGB or Value node. An Emission shader works too. Base Color can also be a picture that is multiplied with a color, with a Mix node set to Multiply: the picture stays, and the color changes.
+- **What doesn't:** other changes of these, such as a picture that moves or a color from a Color Ramp, are left out and reported. Changes of something that the engine never shows, such as roughness, are left out without a word.
+- **The animation** has the name of the action, and repeats and has events as its action says. A driver works during every animation. If the file has no action at all, a driver that uses `frame` makes an animation with the name of the material, over the frames of the scene.
+- **Several actions** for one material: put the others on tracks of the Nonlinear Animation editor (Push Down). An action that nothing uses comes along only if it is clear which material it belongs to.
+- **While nothing plays,** a material looks as it does when you save the file.
+- **Glow** shows where there is no light, but lights up nothing around it. 1 is as bright as a screen can show, and more than 100 counts as 100. A glow with a picture is left out.
+- A material whose alpha changes is blended.
+
+An action belongs to one thing before Blender 4.4, so a door and its lamp need one each there. Both [play at once](maps.md#models) in a map.
+
+Another program can write the same with the glTF extension [`KHR_animation_pointer`](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_animation_pointer), for the base color, the emissive factor and the emissive strength of materials.
 
 ### Whether it repeats, and events
 
@@ -306,10 +323,11 @@ Edit `examples/test-level/models/player.blend` in Blender. Move the `foot_contro
 | Objects, one inside the other | One model, with every object at its place |
 | Normals | Smooth or flat shading. Without them, every triangle is flat. |
 | Base color and its picture | The texture of the material. Only this picture is read. |
+| Emissive factor, and its strength (`KHR_materials_emissive_strength`) | The glow of the material, unless it also has a picture for it |
 | Skeleton | Bones with their names, parents and resting places |
 | Weights | The four bones that each point follows most, with weights that make up a whole |
 | Shape keys (morph targets) | How far each moves the points and their normals, its name, and how much of it shows at rest |
-| Animations | Position, rotation and scale of bones, and the values of shape keys, which change in a straight line or in steps |
+| Animations | Position, rotation and scale of bones, the values of shape keys, and the [colors and glow](#colors-and-glow) of materials, which change in a straight line or in steps |
 | `extras.isotope` of an animation | [Whether it repeats, and its events](#whether-it-repeats-and-events) |
 | Empties on bones | [Attachment points](#attachment-points) |
 | Alpha mode | None, cut out or blended, as in [materials](materials.md) |

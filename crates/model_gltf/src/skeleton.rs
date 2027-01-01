@@ -12,6 +12,7 @@ use glam::{Mat4, Quat, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 
 use crate::file::{self, EXPORT_AGAIN, Elements, F32, File, Node, Primitive, U8, U16, get};
+use crate::looks::Looks;
 use crate::shapes::Shapes;
 
 /// How far numbers may be off that should be the same, compared with their size.
@@ -203,15 +204,19 @@ impl Rig {
         Ok(self.bones.len() as u8 - 1)
     }
 
-    /// `shapes` keeps none of its tracks.
-    pub fn animations(&self, file: &File, shapes: Shapes) -> Result<Vec<Animation>, Mistake> {
-        let Shapes {
-            mut keys, tracks, ..
-        } = shapes;
+    /// `looks` were read after `shapes`. Both keep none of their tracks.
+    pub fn animations(
+        &self,
+        file: &File,
+        shapes: Shapes,
+        looks: Looks,
+    ) -> Result<Vec<Animation>, Mistake> {
+        let mut keys = looks.keys;
+        let tracks = shapes.tracks.into_iter().zip(looks.tracks);
         let animations = file.document.animations.iter().zip(tracks).enumerate();
-        let animations = animations.map(|(index, (animation, mut shapes))| {
-            let channels = animation.channels.iter();
-            // `Shapes` has read the others.
+        let animations = animations.map(|(index, (animation, (mut shapes, mut looks)))| {
+            let channels = animation.channels.iter().filter(|c| !c.is_pointer());
+            // `Shapes` and `Looks` have read the others.
             let channels =
                 channels.filter(|c| c.target.path != "weights" || c.target.node.is_none());
             let tracks = channels.filter_map(|channel| {
@@ -219,12 +224,14 @@ impl Rig {
                 track.transpose()
             });
             let mut tracks = tracks.collect::<Result<Vec<_>, _>>()?;
-            if tracks.is_empty() && shapes.is_empty() && !animation.channels.is_empty() {
+            let is_empty = tracks.is_empty() && shapes.is_empty() && looks.is_empty();
+            if is_empty && !animation.channels.is_empty() {
                 return Ok(None); // It only moves what nobody sees, such as a camera.
             }
             // Blender starts at the time of the first frame, which is not 0.
             let bones = tracks.iter_mut().map(|track| &mut track.times);
             let all = bones.chain(shapes.iter_mut().map(|track| &mut track.times));
+            let all = all.chain(looks.iter_mut().map(|track| &mut track.times));
             let mut times: Vec<_> = all.collect();
             let start = times.iter().map(|times| times[0]);
             let start = start.fold(f32::INFINITY, f32::min);
@@ -242,7 +249,7 @@ impl Rig {
                     .collect(),
                 tracks,
                 shapes,
-                looks: Vec::new(),
+                looks,
             }))
         });
         animations.filter_map(Result::transpose).collect()
