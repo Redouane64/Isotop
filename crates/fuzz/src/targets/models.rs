@@ -6,8 +6,8 @@
 use crate::{Shape, Target};
 use animations::{Act, Acts, AnimationSet};
 use assets::{
-    Animation, Asset, Attachment, Bone, Event, Importers, Model, Offset, ShapeTrack, Skeleton,
-    Skin, Texture, Track, Transform, Values,
+    Animation, Asset, Attachment, Bone, Event, Importers, Look, LookTrack, LookValues, Model,
+    MovingLook, Offset, ShapeTrack, Skeleton, Skin, Texture, Track, Transform, Values,
 };
 use content::ModelOutline;
 use game_client::item_file::ItemPlace;
@@ -193,6 +193,7 @@ fn check(model: &Model) {
     }
     for mesh in &model.meshes {
         assert!((mesh.texture as usize) < model.textures.len());
+        check_look(mesh.look);
         for &corner in mesh.triangles.as_flattened() {
             assert!((corner as usize) < mesh.points.len());
         }
@@ -220,6 +221,7 @@ fn check(model: &Model) {
             let (bones, shapes) = (pose.matrices(skeleton), pose.shapes());
             assert!(shapes.iter().all(|weight| weight.abs() <= 10.0));
             for mesh in &model.meshes {
+                check_look(mesh.shown_look(pose.looks()));
                 assert_eq!(mesh.bent(&bones, shapes).len(), mesh.points.len());
                 for point in mesh.shaped(shapes) {
                     let normal = Vec3::from(point.normal).length();
@@ -230,7 +232,13 @@ fn check(model: &Model) {
     }
 }
 
-/// The placeholder on two bones and with a shape key, with an animation.
+fn check_look(look: Look) {
+    assert!(look.color.iter().all(|n| (0.0..=1.0).contains(n)));
+    assert!(look.glow.iter().all(|n| (0.0..=100.0).contains(n)));
+}
+
+/// The placeholder on two bones, with a shape key and a look that changes, with an
+/// animation.
 fn moving() -> Model {
     let mut model = Model::placeholder();
     model.limit(4);
@@ -251,6 +259,12 @@ fn moving() -> Model {
         track(false, Values::Rotation(vec![Quat::IDENTITY; 2])),
         track(false, Values::Scale(vec![Vec3::ONE; 2])),
     ];
+    let look = |step, values| LookTrack {
+        look: 0,
+        step,
+        times: vec![0.0, 1.0],
+        values,
+    };
     model.skeleton = Some(Skeleton {
         bones: vec![bone("low", None), bone("high", Some(0))],
         animations: vec![Animation {
@@ -267,10 +281,18 @@ fn moving() -> Model {
                 times: vec![0.0, 1.0],
                 weights: vec![0.0, 1.0],
             }],
+            looks: vec![
+                look(false, LookValues::Color(vec![[1.0; 4], [0.5; 4]])),
+                look(true, LookValues::Glow(vec![[0.0; 3], [2.0; 3]])),
+            ],
         }],
         shapes: vec![assets::Shape {
             name: "smile".into(),
             rest: 0.5,
+        }],
+        looks: vec![MovingLook {
+            material: "lamp".into(),
+            rest: Look::PLAIN,
         }],
         attachments: vec![Attachment {
             name: "hand".into(),
@@ -279,6 +301,7 @@ fn moving() -> Model {
         }],
     });
     for mesh in &mut model.meshes {
+        mesh.moving_look = Some(0);
         mesh.skins = vec![Skin::one(1); mesh.points.len()];
         mesh.shapes = vec![vec![Offset {
             point: 3,

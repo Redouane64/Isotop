@@ -269,7 +269,8 @@ enum Light<'a> {
         tint: Vec3,
         glow: Vec3,
     },
-    Model(ModelLight),
+    /// With the color and the glow of the material.
+    Model(ModelLight, Vec4, Vec3),
 }
 
 struct Raster<'a> {
@@ -350,7 +351,10 @@ impl Raster<'_> {
                 let uv = mix(|c| c.uv);
                 let (right, down) = (uv_right - uv * w_right, uv_down - uv * w_down);
                 let [uv, right, down] = paint.place(uv, right / sum, down / sum);
-                let color = paint.albedo.sample(uv, right, down);
+                let mut color = paint.albedo.sample(uv, right, down);
+                if let Light::Model(_, by, _) = paint.light {
+                    color *= by;
+                }
                 if paint.transparency == Transparency::CutOut && color.w < 0.5 {
                     continue;
                 }
@@ -365,12 +369,16 @@ impl Raster<'_> {
                         let light = lightmap.sample(mix(|c| c.light_uv), Vec2::ZERO, Vec2::ZERO);
                         light.truncate() * MAX_LIGHT * tint + glow
                     }
-                    Light::Model(light) => {
+                    Light::Model(light, ..) => {
                         let faces = mix(|c| c.light_uv).x;
                         light.shadow + light.direct * faces * faces
                     }
                 };
-                rgb = (rgb * light).min(Vec3::ONE);
+                let glow = match paint.light {
+                    Light::Model(_, _, glow) => glow,
+                    _ => Vec3::ZERO,
+                };
+                rgb = (rgb * light + glow).min(Vec3::ONE);
                 // `sum` is 1 / w, and w is the distance along the view.
                 let [near, more] = paint.fog;
                 rgb = rgb.lerp(paint.fog_color, (near + more / sum).min(1.0));
@@ -535,10 +543,13 @@ impl Renderer for Soft {
                 }
                 Material::Model {
                     albedo,
+                    color,
+                    glow,
                     transparency,
                     light,
                 } => {
-                    let paint = paint(albedo, Light::Model(light), transparency, None)?;
+                    let light = Light::Model(light, color.into(), glow);
+                    let paint = paint(albedo, light, transparency, None)?;
                     (paint, 1.0, [0.0; 2])
                 }
             };
@@ -560,7 +571,7 @@ impl Renderer for Soft {
                     let bones = draw.bones.iter().map(|bone| draw.transform * bone);
                     let bones: Vec<_> = bones.collect();
                     let towards = match paint.light {
-                        Light::Model(light) => light.towards,
+                        Light::Model(light, ..) => light.towards,
                         _ => Vec3::ZERO,
                     };
                     let corner = |v: &ModelVertex| {

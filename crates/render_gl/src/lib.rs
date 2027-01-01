@@ -76,6 +76,8 @@ in vec2 v_uv;
 in vec2 v_light;
 in float v_distance;
 uniform sampler2D u_albedo;
+uniform vec4 u_color;
+uniform vec3 u_shine; // Added after the light.
 uniform float u_min_alpha;
 uniform vec3 u_fog_color;
 uniform vec2 u_fog; // The share at the camera, and for each metre.
@@ -83,10 +85,10 @@ out vec4 o_color;
 vec2 place();
 vec3 light();
 void main() {
-    vec4 color = texture(u_albedo, place());
+    vec4 color = texture(u_albedo, place()) * u_color;
     if (color.a < u_min_alpha) discard;
     // Blending needs a color that a screen can show.
-    vec3 lit = min(color.rgb * light(), 1.0);
+    vec3 lit = min(color.rgb * light() + u_shine, 1.0);
     o_color = vec4(mix(lit, u_fog_color, min(u_fog.x + v_distance * u_fog.y, 1.0)), color.a);
 }";
 
@@ -187,6 +189,8 @@ struct Shader {
     glow: Option<glow::UniformLocation>,
     max_light: Option<glow::UniformLocation>,
     min_alpha: Option<glow::UniformLocation>,
+    color: Option<glow::UniformLocation>,
+    shine: Option<glow::UniformLocation>,
     towards: Option<glow::UniformLocation>,
     shadow: Option<glow::UniformLocation>,
     direct: Option<glow::UniformLocation>,
@@ -206,6 +210,8 @@ impl Shader {
             glow: uniform("u_glow"),
             max_light: uniform("u_max_light"),
             min_alpha: uniform("u_min_alpha"),
+            color: uniform("u_color"),
+            shine: uniform("u_shine"),
             towards: uniform("u_towards"),
             shadow: uniform("u_shadow"),
             direct: uniform("u_direct"),
@@ -611,6 +617,9 @@ impl Renderer for GlRenderer {
                 gl.uniform_3_f32(shader.fog_color.as_ref(), r, g, b);
                 let [near, more] = Fog::shares(frame.fog);
                 gl.uniform_2_f32(shader.fog.as_ref(), near, more);
+                // Only models change them.
+                gl.uniform_4_f32(shader.color.as_ref(), 1.0, 1.0, 1.0, 1.0);
+                gl.uniform_3_f32(shader.shine.as_ref(), 0.0, 0.0, 0.0);
             }
             for draw in frame.in_order(|id| Some(self.meshes.get(&id)?.middle)) {
                 let mesh = self
@@ -635,7 +644,14 @@ impl Renderer for GlRenderer {
                         [0.0; 2],
                         1.0,
                     ),
-                    Material::Model { albedo, light, .. } => {
+                    Material::Model {
+                        albedo,
+                        color: [r, g, b, a],
+                        glow,
+                        light,
+                        ..
+                    } => {
+                        gl.uniform_4_f32(shader.color.as_ref(), r, g, b, a);
                         // The bones include the transform, which the light needs.
                         mvp = view_proj;
                         let bones = bone_bytes(draw.bones, draw.transform);
@@ -645,6 +661,7 @@ impl Renderer for GlRenderer {
                             (&shader.towards, light.towards),
                             (&shader.shadow, light.shadow),
                             (&shader.direct, light.direct),
+                            (&shader.shine, glow),
                         ] {
                             gl.uniform_3_f32(uniform.as_ref(), value.x, value.y, value.z);
                         }

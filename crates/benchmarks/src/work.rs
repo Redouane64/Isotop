@@ -558,6 +558,8 @@ fn simple_model(_: &[u8]) -> Result<Model, Mistake> {
             material: "skin".into(),
             texture: 0,
             transparency: assets::Transparency::None,
+            look: assets::Look::PLAIN,
+            moving_look: None,
             points: [Vec3::ZERO, Vec3::X, Vec3::Z].map(point).to_vec(),
             skins: Vec::new(),
             shapes: Vec::new(),

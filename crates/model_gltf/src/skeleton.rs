@@ -196,6 +196,7 @@ impl Rig {
                     .collect(),
                 tracks,
                 shapes,
+                looks: Vec::new(),
             })
         });
         animations.collect()

@@ -11,7 +11,7 @@ use crate::reduce;
 use assets::{Animation, Asset, Assets, Live, Model};
 use commands::Context;
 use editor_api::{ModelParts, ModelView};
-use game_client::model::{BACKGROUND, camera_around, draws, shaped, still};
+use game_client::model::{BACKGROUND, camera_around, draws, shaped, show_look, still};
 use game_client::outlines::Outlines;
 use glam::Vec3;
 use hitboxes::Body;
@@ -410,11 +410,18 @@ impl Stage {
         };
 
         let drawn = self.drawn.as_mut()?;
-        let parts = drawn.draws.iter().zip(&shapes);
-        let mut draws = Vec::from_iter(parts.map(|(part, vertices)| Draw {
-            bones: &bones,
-            vertices,
-            ..*part
+        let parts = drawn.draws.iter().zip(&model.meshes).zip(&shapes);
+        let mut draws = Vec::from_iter(parts.map(|((part, mesh), vertices)| {
+            let mut material = part.material;
+            if let Some(pose) = &pose {
+                show_look(&mut material, mesh, pose.looks());
+            }
+            Draw {
+                material,
+                bones: &bones,
+                vertices,
+                ..*part
+            }
         }));
         if view.has_hitboxes {
             draws.extend(drawn.outlines.draws(&looks.body.places_in(pose.as_ref())));
@@ -661,6 +668,28 @@ mod tests {
             ..view()
         });
         assert!(!window.views.is_moving());
+    }
+
+    #[test]
+    fn an_animation_changes_how_it_looks() {
+        let renderers = modules::assemble(crate::MODULES).unwrap().take().unwrap();
+        let lamp = crate::models::tests::lamp();
+        let body = Body::new(&lamp);
+        let model = Arc::new(lamp);
+        let mut stage = Stage::new(&renderers, Arc::new(Looks { model, body }));
+        let animation = Some("light".into());
+        let light = ModelView {
+            animation,
+            ..view()
+        };
+        let mut middle = |view: &ModelView, seconds| {
+            let image = stage.picture(view, Duration::from_secs_f32(seconds));
+            image.pixels()[60 * 160 + 80].to_array()
+        };
+        assert_eq!(middle(&view(), 0.0), [0, 0, 0, 255]);
+        assert_eq!(middle(&light, 0.0), [0, 0, 0, 255]);
+        let [half, all] = [0.5, 0.999].map(|seconds| middle(&light, seconds)[0]);
+        assert!((180..=190).contains(&half) && all > 250, "{half} {all}");
     }
 
     #[test]

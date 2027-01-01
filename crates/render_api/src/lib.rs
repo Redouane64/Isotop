@@ -207,10 +207,15 @@ pub enum Material {
         /// From 0 to 1, where the waves are on their way to the next ones.
         wave: f32,
     },
-    /// The color of the albedo times `light`. For meshes from `create_model_mesh`,
-    /// which take no other material.
+    /// The albedo times `color` and `light`, plus `glow`, and at most white, before
+    /// fog. For meshes from `create_model_mesh`, which take no other material.
     Model {
         albedo: TextureId,
+        /// Red, green, blue and alpha from 0 to 1, as textures have them. `transparency`
+        /// means the alpha of the albedo times this one.
+        color: [f32; 4],
+        /// Red, green and blue, which neither the albedo nor the light changes.
+        glow: Vec3,
         transparency: Transparency,
         light: ModelLight,
     },
@@ -723,6 +728,8 @@ mod tests {
                 },
                 false => Material::Model {
                     albedo: TextureId(1),
+                    color: [1.0; 4],
+                    glow: Vec3::ZERO,
                     transparency: Transparency::Blended,
                     light: ModelLight {
                         towards: Vec3::Z,

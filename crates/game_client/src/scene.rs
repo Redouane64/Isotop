@@ -177,6 +177,8 @@ pub struct Posed {
     bones: Vec<Mat4>,
     /// How much of each shape of the model shows.
     shapes: Vec<f32>,
+    /// What its materials show.
+    looks: Vec<assets::Look>,
     /// From `model::shaped`, once it is known that the figure is in view.
     vertices: OnceCell<Vec<Vec<ModelVertex>>>,
     light: ModelLight,
@@ -500,7 +502,7 @@ impl Scene {
     pub fn pose(&self, figures: &[Figure]) -> Vec<Posed> {
         let _time = measurements::time("scene");
         let pose = |figure: &Figure| {
-            let (mut grip, mut shapes) = (None, Vec::new());
+            let (mut grip, mut shapes, mut looks) = (None, Vec::new(), Vec::new());
             Posed {
                 figure: figure.clone(),
                 bones: self.look.model.as_ref().map_or_else(Vec::new, |model| {
@@ -514,9 +516,11 @@ impl Scene {
                         grip = place.map(|place| figure.place() * place);
                     }
                     shapes = pose.shapes().to_vec();
+                    looks = pose.looks().to_vec();
                     pose.matrices(skeleton)
                 }),
                 shapes,
+                looks,
                 vertices: OnceCell::new(),
                 light: self.light_on(figure),
                 grip,
@@ -603,8 +607,10 @@ impl Scene {
                 let place = f.place();
                 let shaped = || crate::model::shaped(model, &posed.shapes);
                 let vertices = posed.vertices.get_or_init(shaped);
-                draws.extend(self.figure.iter().zip(vertices).map(|(part, vertices)| {
+                let parts = self.figure.iter().zip(&model.meshes).zip(vertices);
+                draws.extend(parts.map(|((part, mesh), vertices)| {
                     let mut material = part.material;
+                    crate::model::show_look(&mut material, mesh, &posed.looks);
                     if let Material::Model { light, .. } = &mut material {
                         *light = posed.light;
                     }
@@ -697,17 +703,26 @@ impl Scene {
         draws
     }
 
-    /// What broken pieces show, with the picture of a surface of the map.
-    fn piece_paint(&self, paint: Paint) -> Option<(TextureId, Transparency, Option<&Texture>)> {
+    /// What broken pieces show in this light, with the picture of a surface of the map.
+    fn piece_paint(&self, paint: Paint, lit: ModelLight) -> Option<(Material, Option<&Texture>)> {
         match paint {
             Paint::Texture(texture) => {
                 let (surface, albedo) = self.surfaces.get(texture)?;
-                let look = transparency(surface.material.get().transparency);
-                Some((*albedo, look, Some(surface.texture.get())))
+                let material = Material::Model {
+                    albedo: *albedo,
+                    color: [1.0; 4],
+                    glow: Vec3::ZERO,
+                    transparency: transparency(surface.material.get().transparency),
+                    light: lit,
+                };
+                Some((material, Some(surface.texture.get())))
             }
             Paint::Model(model) => {
-                let (albedo, look) = self.props.paint(model)?;
-                Some((albedo, look, None))
+                let mut material = self.props.paint(model)?;
+                if let Material::Model { light, .. } = &mut material {
+                    *light = lit;
+                }
+                Some((material, None))
             }
         }
     }
@@ -722,26 +737,31 @@ impl Scene {
             if view.is_some_and(|view| !self.may_show(view, visible, bounds)) {
                 continue;
             }
-            let Some((albedo, transparency, picture)) = self.piece_paint(piece.paint()) else {
+            let paint = self.piece_paint(piece.paint(), self.light(at));
+            let Some((mut material, picture)) = paint else {
                 continue;
             };
-            let mut light = self.light(at);
-            let (albedo, transparency) = match piece.kind() {
-                Kind::Glass => {
-                    let tint = picture.map_or(Vec3::ONE, tint);
-                    light.shadow *= tint;
-                    light.direct *= tint;
-                    (self.shapes.shard, Transparency::Blended)
-                }
-                _ => (albedo, transparency),
-            };
-            draws.push(Draw {
-                mesh: self.shapes.mesh(piece),
-                material: Material::Model {
+            if let (
+                Kind::Glass,
+                Material::Model {
                     albedo,
+                    color,
                     transparency,
                     light,
+                    ..
                 },
+            ) = (piece.kind(), &mut material)
+            {
+                let tint = picture.map_or(Vec3::ONE, tint);
+                light.shadow *= tint;
+                light.direct *= tint;
+                // A shard is as clear as its own picture.
+                color[3] = 1.0;
+                (*albedo, *transparency) = (self.shapes.shard, Transparency::Blended);
+            }
+            draws.push(Draw {
+                mesh: self.shapes.mesh(piece),
+                material,
                 transform: piece.transform(),
                 bones: &[Mat4::IDENTITY],
                 vertices: &[],

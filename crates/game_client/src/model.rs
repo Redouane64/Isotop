@@ -4,7 +4,7 @@
 //! Shows a single model, to look at it from all sides.
 
 use crate::scene::{create_texture, transparency};
-use assets::{Mesh, Model, Point, Skin};
+use assets::{Look, Mesh, Model, Point, Skin};
 use glam::{Mat4, Vec3};
 use render_api::*;
 
@@ -52,10 +52,31 @@ pub fn shaped(model: &Model, shapes: &[f32]) -> Vec<Vec<ModelVertex>> {
     meshes.collect()
 }
 
+/// The color and the glow that `Material::Model` needs. Textures have such values,
+/// which are not in proportion to light.
+fn display(look: Look) -> ([f32; 4], Vec3) {
+    let curve = |n: f32| libm::powf(n, 1.0 / 2.2);
+    let [r, g, b, alpha] = look.color;
+    let color = [curve(r), curve(g), curve(b), alpha];
+    (color, look.glow.map(curve).into())
+}
+
+/// Changes the material of a mesh to what it is now. `looks` are from `Pose::looks`.
+/// One whose look never moves stays as `draws` made it.
+pub fn show_look(material: &mut Material, mesh: &Mesh, looks: &[Look]) {
+    if mesh.moving_look.is_none() {
+        return;
+    }
+    if let Material::Model { color, glow, .. } = material {
+        (*color, *glow) = display(mesh.shown_look(looks));
+    }
+}
+
 /// Hands a model to the renderer, in a simple light that stays the same wherever
 /// the camera is. `bones` are from `still` or `Skeleton::matrices`. To show it
 /// again with others or somewhere else, change them in what this returns. Its shapes
-/// show as much as at rest, unless `vertices` are those from `shaped`.
+/// and looks are those at rest, unless `vertices` are from `shaped`, and `show_look`
+/// changes the materials, which are in the order of the meshes.
 pub fn draws<'a>(
     renderer: &mut dyn Renderer,
     model: &Model,
@@ -72,6 +93,7 @@ pub fn draws<'a>(
     let textures = textures.collect::<Result<Vec<_>, _>>()?;
     let skeleton = model.skeleton.as_ref();
     let shapes = skeleton.map_or_else(Vec::new, |skeleton| skeleton.resting_shapes());
+    let looks = skeleton.map_or_else(Vec::new, |skeleton| skeleton.resting_looks());
     let meshes = model.meshes.iter().map(|mesh| {
         let vertices = vertices(mesh, &mesh.shaped(&shapes));
         let mesh_id = renderer.create_model_mesh(&ModelMeshData {
@@ -79,10 +101,13 @@ pub fn draws<'a>(
             indices: mesh.triangles.as_flattened(),
         })?;
         let texture = textures.get(mesh.texture as usize);
+        let (color, glow) = display(mesh.shown_look(&looks));
         Ok(Draw {
             mesh: mesh_id,
             material: Material::Model {
                 albedo: *texture.ok_or(RenderError::InvalidData("a mesh without its texture"))?,
+                color,
+                glow,
                 transparency: transparency(mesh.transparency),
                 light,
             },

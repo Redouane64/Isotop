@@ -92,6 +92,7 @@ fn animation(name: &str, shape: u32) -> Animation {
             times: vec![0.0, 0.5],
             weights: vec![0.0, 1.0],
         }],
+        looks: Vec::new(),
     }
 }
 

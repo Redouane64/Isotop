@@ -3,7 +3,7 @@
 
 //! Models that a map places, as players see them.
 
-use assets::{Assets, Error, Folder, Mesh, Model, Point, Texture, Transparency};
+use assets::{Assets, Error, Folder, Look, Mesh, Model, Point, Texture, Transparency};
 use game_client::loading::Contents;
 use game_client::scene::{Scene, Statistics, camera};
 use game_client::view::View;
@@ -73,6 +73,8 @@ fn block(size: Vec3, color: [u8; 4]) -> Vec<u8> {
         material: "paint".into(),
         texture: 0,
         transparency: Transparency::None,
+        look: Look::PLAIN,
+        moving_look: None,
         points,
         skins: Vec::new(),
         shapes: Vec::new(),
