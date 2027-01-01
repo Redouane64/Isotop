@@ -7,12 +7,12 @@
 //! Tokens, sessions and nonces are random, so an input cannot contain them. The
 //! hostile side writes in what it was sent, as an attacker would.
 
-use super::packets::{command, given, to_client, to_server};
+use super::packets::{command, given, offer, to_client, to_server};
 use super::scripts::item_scripts;
 use crate::mutate::{Frame, frame, frames};
 use crate::{Shape, Target};
 use game_client::session::Session;
-use game_server::{Config, Server};
+use game_server::{Config, Download, Server};
 use game_shared::TICK_SECONDS;
 use game_shared::protocol::*;
 use map_api::Map;
@@ -102,6 +102,8 @@ pub const SERVER: Target = Target {
         };
         vec![
             from(0, 0..5),
+            // Asks for the download, before and after it joins.
+            [from(0, 0..1), from(0, 5..7), from(0, 1..3), from(0, 5..7)].concat(),
             // All at once, and one that is dropped for its silence.
             [
                 from(0, 0..2),
@@ -115,7 +117,7 @@ pub const SERVER: Target = Target {
         ]
     },
     max_len: 16 << 10,
-    max_memory: 1 << 20,
+    max_memory: 2 << 20,
     max_time: Duration::from_secs(10),
     run: run_server,
 };
@@ -154,6 +156,8 @@ impl Client {
                 | ToClient::Flights { .. }
                 | ToClient::Bursts { .. }
                 | ToClient::Steps { .. }
+                | ToClient::Offer { .. }
+                | ToClient::Piece { .. }
                 | ToClient::Bye { .. } => {}
             }
         }
@@ -162,7 +166,8 @@ impl Client {
     fn send(&mut self, to: SocketAddr, packet: &[u8]) {
         let mut packet = packet.to_vec();
         match packet.get(KIND) {
-            Some(1) => write(&mut packet, SECOND, self.token),
+            // Joining, and asking for the download.
+            Some(1 | 4 | 5) => write(&mut packet, SECOND, self.token),
             Some(2 | 3) => write(&mut packet, FIRST, self.session),
             _ => {}
         }
@@ -195,6 +200,9 @@ fn run_server(input: &[u8]) -> bool {
     let actions = ["flare", "open-map"].map(String::from);
     server.set_item_scripts(item_scripts(&["a"], ITEM_SCRIPT, &actions));
     server.set_actions(actions);
+    let offer = offer();
+    let bytes = vec![1; offer.size as usize].into();
+    server.offer(Download { offer, bytes }, 1 << 20);
     let mut now = Duration::ZERO;
     let mut fair = Client::new(&network);
     for message in &to_server()[..2] {

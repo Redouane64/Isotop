@@ -47,16 +47,29 @@ The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the add
 | Commands that run | 8 saved up, then 61 per second, for each player | |
 | Commands that wait | 16 for each player | |
 | Data that the server sends | 64 kB in any second, for each player | |
+| Requests for the [download](#downloads), with a valid token | 64 at once, then 200 per second | 512 at once, then 4000 per second |
+| Answers that say what can be downloaded | 8 at once, then 2 per second | 64 at once, then 32 per second |
+| Pieces of the download, of 1024 bytes | 128 at once, then 1000 per second | What the program chose, and 64 in one update |
 | Packets handled in one update | | 2048 |
 
 - **Address** means one IPv4 address, or all IPv6 addresses with the same first 64 bits. Programs on the server's own computer may take every place. Computers at one home usually share an address when they play on a server elsewhere, and with IPv6 also on a server at that home. Whoever comes after the limit is told that the server is full. A player whose game crashed keeps their place for 10 seconds.
-- **Memory is fixed.** The limits on cookies, handshakes, greetings and joins use 4096 places each, chosen by a random hash of the address. Two addresses can share a place, and then share its limit.
+- **Memory is fixed.** The limits on cookies, handshakes, greetings, joins and downloads use 4096 places each, chosen by a random hash of the address. Two addresses can share a place, and then share its limit.
 - **Impossible inputs are refused:** numbers that are not finite, a look beyond straight up or down, a speed out of range, and commands more than 10 seconds ahead.
 - **Repeated and reordered packets** have no effect. Commands are numbered and run once, and an old join cannot replace someone who is playing.
 - **Data for each player** includes what encryption, UDP and IPv4 add to each packet. Snapshots always go. What seldom changes comes next, such as texts, and then effects, sounds, things that fly and bursts: first those that the player was told least often, and among them the nearest. The rest gets another chance with the next snapshot.
 - **[Item scripts](item-scripts.md)** follow the clock of the server. Each command takes a tick, but never one that the server has not reached, so more commands don't make an item work faster. After a gap, it can catch up on 7 ticks, for packets that come in bunches. Only what the server counts is true: the numbers of a player's own computer are a guess, which each snapshot corrects.
 - **Going back in time** to what a player saw is limited to half a second, and never goes forward: see [Where a player saw the others](#where-a-player-saw-the-others).
 - **During a flood** the server looks for packets every millisecond instead of every tick, because the system keeps only a few hundred of them, or a handful of large ones. It does so until a second after the last burst of dropped packets.
+
+## Downloads
+
+A server can offer its game as one file, for players who don't have it. A program does so with `Server::offer`; without that, the server answers that it offers nothing. The code is in `crates/game_server/src/downloads.rs`.
+
+- **No place in the game is needed,** so a full server still lets others download. But every request needs a valid token, as joining does, so nobody can have the file sent to someone else's address. After at most 20 seconds, a client has to greet the server again for a new token.
+- **The server remembers nothing** about whoever downloads, apart from the limits. Each request names up to 64 pieces, and the client asks again for those that got lost.
+- **Whoever asks for too much** gets fewer pieces, which is normal for a client that finds out how fast it can go. Only too many requests count as dropped packets.
+- **Players come first.** One update sends at most 64 pieces, because a tick waits for them, and because the system's queue for sending holds only about 90 before it loses packets. While it sends pieces, the server looks for requests every 4 milliseconds. Pieces don't count as data for a player. The total has to be less than the server's connection can carry, or players lose packets.
+- **The file is public:** anyone who can reach the server can download it. SHA-256 tells the client whether the file is the one that was offered.
 
 ## Where a player saw the others
 
