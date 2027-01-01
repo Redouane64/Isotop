@@ -343,7 +343,7 @@ const FLY: &str = "Hold the right mouse button to look around, and fly with W A 
 const BOX: &str = "Drag from one corner to the other. In the 3D view, start on a surface.";
 /// In the 3D view.
 const FLOOR: [f32; 2] = [700.0, 560.0];
-const SKY: [f32; 2] = [1200.0, TOP + 36.0];
+const SKY: [f32; 2] = [1000.0, TOP + 36.0];
 
 /// Runs the events, and checks that the bottom of the window shows each text before that
 /// frame. Whatever it says, the state beside it must not move.

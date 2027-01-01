@@ -7,7 +7,7 @@
 mod editor;
 
 use commands::Call;
-use editor::{ABOVE, FRONT, IN_3D, RIGHT, TOP, aim, left, menu, on, save};
+use editor::{ABOVE, ENTITIES, FRONT, IN_3D, RIGHT, aim, left, menu, on, save};
 use editor_api::{
     Action, At, Line, MenuEntries, MenuEntry, Mouse, Open, Panel, Panels, Request, Tool, Tools,
     egui,
@@ -294,7 +294,7 @@ fn a_module_adds_a_panel_whose_button_runs_a_command() {
     events.extend(left(30, on("Add a box")));
     events.extend(left(50, on("Fail")));
     // Where people write, Ctrl+Z is not for the map.
-    events.extend(click(60, 1120.0, TOP + 132.0));
+    events.extend(click(60, 100.0, ENTITIES + 132.0));
     let key = |key, pressed| Event::Key { key, pressed };
     events.push((65, key(Key::Control, true)));
     events.push((65, Event::Shortcut('Z')));
@@ -344,7 +344,7 @@ fn drag(at: u32, from: [f32; 2], to: [f32; 2]) -> [(u32, Event); 5] {
 
 #[test]
 fn a_tool_of_a_module_gets_the_mouse_and_draws_in_every_view() {
-    const FLOOR: [[f32; 2]; 2] = [[950.0, 200.0], [1050.0, 300.0]];
+    const FLOOR: [[f32; 2]; 2] = [[750.0, 200.0], [850.0, 300.0]];
     let mut events = Vec::new();
     // Before it is chosen, the mouse does nothing there.
     events.extend(drag(5, [600.0, 500.0], [900.0, 600.0]));

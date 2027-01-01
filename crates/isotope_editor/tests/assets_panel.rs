@@ -53,6 +53,12 @@ fn keep(image: &Image, name: &str) {
 fn a_heavy_model_gets_a_lighter_copy_with_a_click() {
     let (mut project, folder) = project("assets-lighter");
     let mut events = models(left(25, on("drum")));
+    // The button is below its pictures.
+    let down = Event::Scrolled {
+        dx: 0.0,
+        dy: -300.0,
+    };
+    events.push((45, down));
     events.extend(left(50, on("Save a lighter copy")));
     events.extend(left(75, on("Sounds")));
     project.open(100, events, |_, frame, editor| {

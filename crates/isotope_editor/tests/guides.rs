@@ -47,7 +47,7 @@ fn purple(image: &Image, [left, top, right, bottom]: [usize; 4]) -> usize {
 /// lines are brighter.
 fn lit(image: &Image) -> usize {
     let places =
-        (IN_3D[3] - 50..IN_3D[3]).flat_map(|y| (510..700).map(move |x| (y * 1280 + x) * 4));
+        (IN_3D[3] - 50..IN_3D[3]).flat_map(|y| (440..620).map(move |x| (y * 1280 + x) * 4));
     let is_lit = |i: &usize| {
         let [r, g] = [0, 1].map(|c| image.rgba[i + c]);
         (60..200).contains(&r) && r > g + g / 4

@@ -382,8 +382,10 @@ fn keys_are_not_for_the_map_behind_a_file() {
     let before = project.map();
     let mut events = menu(2, "View", "Buttons");
     events.extend(left(10, on("Select")));
-    events.extend(left(15, on("door hall")));
-    events.extend(left(20, on("Open texts/a.toml")));
+    events.extend(left(13, on("Entities")));
+    events.extend(left(17, on("door hall")));
+    events.extend(left(21, on("Buttons")));
+    events.extend(left(25, on("Open texts/a.toml")));
     for (i, key) in [Key::Delete, Key::Backspace, Key::Letter('F')]
         .into_iter()
         .enumerate()
@@ -445,6 +447,7 @@ fn an_entity_of_a_file_is_shown_in_the_map() {
     let mut events = menu(2, "View", "Buttons");
     events.extend(left(12, on("Open settings.toml")));
     // A list does not take the file away.
+    events.extend(left(16, on("Entities")));
     events.extend(left(20, on("light 1")));
     events.extend(left(30, on("The door")));
     let mut eyes = Vec::new();
@@ -603,6 +606,7 @@ fn buttons_for_the_map_wait_until_it_can_be_seen() {
     assert_eq!(project.map(), map);
     // The files are still open from before, and the panel too.
     let mut events = left(10, on("Select"));
+    events.extend(left(15, on("Entities")));
     events.extend(left(20, on("door hall")));
     events.extend(left(30, on("a.toml")));
     play(

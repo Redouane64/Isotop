@@ -178,16 +178,23 @@ fn label(painter: &Painter, at: Pos2, text: &str, gizmo: Rect) {
 }
 
 /// Where a label goes: beside its place, but not in front of the gizmo, and never outside
-/// of the view.
+/// of the view. In a narrow view, it goes below the gizmo or above it.
 fn beside(at: Pos2, size: Vec2, gizmo: Rect, view: Rect) -> Rect {
     let from = |left: f32| Rect::from_min_size(pos2(left, at.y - size.y / 2.0), size);
     let mut place = from(at.x + GAP);
     if place.expand(GAP / 2.0).intersects(gizmo) {
         let right = from(gizmo.right() + GAP);
         let left = from(gizmo.left() - GAP - size.x);
-        place = match right.right() > view.right() && left.left() >= view.left() {
-            true => left,
-            false => right,
+        let down = |top: f32| Rect::from_min_size(pos2(at.x - size.x / 2.0, top), size);
+        let below = down(gizmo.bottom() + GAP);
+        place = if right.right() <= view.right() {
+            right
+        } else if left.left() >= view.left() {
+            left
+        } else if below.bottom() <= view.bottom() {
+            below
+        } else {
+            down(gizmo.top() - GAP - size.y)
         };
     }
     let corner = place.min.min(view.max - size).max(view.min);
@@ -224,6 +231,17 @@ mod tests {
     fn a_label_is_beside_the_gizmo_and_inside_the_view() {
         let view = Rect::from_min_max(pos2(0.0, 0.0), pos2(500.0, 300.0));
         let size = vec2(80.0, 20.0);
+        // Too narrow for both beside each other.
+        let narrow = Rect::from_min_max(pos2(0.0, 0.0), pos2(150.0, 300.0));
+        for y in [5.0, 150.0, 295.0] {
+            let at = pos2(50.0, y);
+            let gizmo = Rect::from_min_max(at - vec2(5.0, 90.0), at + vec2(90.0, 5.0));
+            let place = beside(at, size, gizmo, narrow);
+            assert!(
+                narrow.contains_rect(place) && !place.intersects(gizmo),
+                "{at}"
+            );
+        }
         for x in [10.0, 150.0, 250.0, 350.0, 440.0] {
             for y in [5.0, 150.0, 295.0] {
                 let at = pos2(x, y);

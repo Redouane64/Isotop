@@ -41,21 +41,31 @@ const BOTTOM_WITH_LINE: f32 = BOTTOM - 24.0;
 /// Between two of the views, and between two panels.
 const GAP: f32 = 2.0;
 
-/// Where the panels at the left begin, if the bar at the bottom has that line. They have
-/// 15, 35 and 50 hundredths of the height.
-pub const ENTITIES: f32 = TOP + GAP + 0.15 * (BOTTOM_WITH_LINE - TOP - 2.0 * GAP);
-pub const PROPERTIES: f32 = TOP + 2.0 * GAP + 0.5 * (BOTTOM_WITH_LINE - TOP - 2.0 * GAP);
+/// Where the list of entities begins, if the bar at the bottom has that line. The panel
+/// Maps above it has 20 hundredths of the height.
+pub const ENTITIES: f32 = TOP + GAP + 0.2 * (BOTTOM_WITH_LINE - TOP - GAP);
+
+/// The width of everything without the gaps beside the map.
+const ALL: f32 = 1280.0 - 2.0 * GAP;
+/// Where the map begins and ends. The panels at the left have 18 hundredths of the width,
+/// and Properties has 20.
+pub const MAP_LEFT: f32 = 0.18 * ALL + GAP;
+const MAP_RIGHT: f32 = 1280.0 - GAP - 0.2 * ALL;
+/// The width of a 2D view.
+const VIEW_WIDTH: f32 = (MAP_RIGHT - MAP_LEFT - GAP) / 2.0;
 
 const HALFWAY: usize = ((TOP + BOTTOM_WITH_LINE) / 2.0) as usize;
 /// What is surely inside of each view of the map, as left, top, right and bottom. With
 /// the 2D views, the one in 3D is as large as the others.
-pub const IN_3D: [usize; 4] = [240, TOP as usize + 6, 750, HALFWAY - 12];
-pub const ABOVE: [usize; 4] = [770, IN_3D[1], 1270, IN_3D[3]];
-pub const FRONT: [usize; 4] = [250, HALFWAY + 28, 750, 660];
-pub const RIGHT: [usize; 4] = [770, FRONT[1], 1270, FRONT[3]];
+pub const IN_3D: [usize; 4] = [240, TOP as usize + 6, 620, HALFWAY - 12];
+pub const ABOVE: [usize; 4] = [636, IN_3D[1], 1016, IN_3D[3]];
+pub const FRONT: [usize; 4] = [246, HALFWAY + 28, 620, 660];
+pub const RIGHT: [usize; 4] = [636, FRONT[1], 1016, FRONT[3]];
+/// What is surely inside of the panel Properties, below its tab.
+pub const PROPERTIES: [usize; 4] = [1028, TOP as usize + 26, 1278, 665];
 
 /// Of the part that no panel covers.
-pub const MIDDLE: [f32; 2] = [760.0, 360.0];
+pub const MIDDLE: [f32; 2] = [627.0, 360.0];
 
 pub struct Project {
     pub workspace: PathBuf,
@@ -303,7 +313,7 @@ pub fn assert_same_from(top: usize, a: &Image, b: &Image) {
 pub fn difference(a: &Image, b: &Image) -> usize {
     let mut count = 0;
     for y in TOP as usize..600 {
-        for x in 300..1280 {
+        for x in 300..1020 {
             let i = (y * a.width as usize + x) * 4;
             let far = |c: usize| a.rgba[i + c].abs_diff(b.rgba[i + c]) > 12;
             count += usize::from((0..3).any(far));
@@ -417,8 +427,8 @@ fn view_height(bottom: f32) -> f32 {
 pub fn above([x, y]: [f32; 2], has_line: bool) -> [f32; 2] {
     let bottom = if has_line { BOTTOM_WITH_LINE } else { BOTTOM };
     let middle = TOP + view_height(bottom) / 2.0;
-    let scale = 0.9 * view_height(BOTTOM) / 6.0;
-    [1018.5 + x * scale, middle - y * scale]
+    let scale = 0.9 * (view_height(BOTTOM) / 6.0).min(VIEW_WIDTH / 8.0);
+    [MAP_RIGHT - VIEW_WIDTH / 2.0 + x * scale, middle - y * scale]
 }
 
 /// The same in the view from the front, if the map goes from -0.5 to 0 in height, and with
@@ -426,7 +436,9 @@ pub fn above([x, y]: [f32; 2], has_line: bool) -> [f32; 2] {
 pub fn front([x, z]: [f32; 2]) -> [f32; 2] {
     let height = view_height(BOTTOM_WITH_LINE);
     let middle = TOP + height + GAP + height / 2.0;
-    [493.5 + x * 58.8, middle - (z + 0.25) * 58.8]
+    let scale = 0.9 * VIEW_WIDTH / 8.0;
+    let center = MAP_LEFT + VIEW_WIDTH / 2.0;
+    [center + x * scale, middle - (z + 0.25) * scale]
 }
 
 /// The pixel of a point of `MAP` in the view from above. It has warnings.
@@ -434,7 +446,10 @@ pub fn above_map([x, y]: [f32; 2]) -> [f32; 2] {
     let height = view_height(BOTTOM_WITH_LINE);
     let scale = 0.9 * height / 8.2;
     let middle = TOP + height / 2.0;
-    [1018.5 + (x - 4.0) * scale, middle - (y - 4.1) * scale]
+    [
+        MAP_RIGHT - VIEW_WIDTH / 2.0 + (x - 4.0) * scale,
+        middle - (y - 4.1) * scale,
+    ]
 }
 
 impl Project {

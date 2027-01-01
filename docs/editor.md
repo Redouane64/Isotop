@@ -186,7 +186,7 @@ While you write a value, turn the wheel or drag, the 3D view already shows the n
 
 ## Arrange the panels
 
-The map stays in the middle. Everything around it can move, also the panels that modules add.
+At first, **Maps** and **Entities** are left of the map, and **Properties** has the whole height at its right. Other panels, such as **Assets**, open in tabs beside **Entities**. The map stays in the middle. Everything around it can move, also the panels that modules add.
 
 | To | Do this |
 |---|---|
@@ -614,7 +614,7 @@ Its package is called `pulseaudio-utils` on Fedora, and `libpulse` on Arch Linux
 | Take back what was saved | Click **Undo save**, also after a change of an agent. **Redo save** makes it again. |
 | See a menu | Look beside its text, or below it in a narrow window. Drag the line between them to make one larger. The picture shows it as it was saved last. Choose another size of the screen there, or a language if the project has translations. |
 
-![The panel Files at the right, and a script in a tab beside the 3D view](screenshots/editor-script.png)
+![The panel Files, and a script in a tab beside the 3D view](screenshots/editor-script.png)
 
 Scripts and entities lead to each other. Above the text of a script, **Used by** has a button for each entity of the open map whose type it defines. Click one to select the entity and see it in the map. If the row is too short, a button such as **+3** lists the others. For a view script, the row says whether it runs on this map in the game of each player. From an entity, the button beside **Script** in [**Properties**](#change-an-entity) opens its script. [`list-scripts`](commands.md) tells agents the same.
 
@@ -632,7 +632,7 @@ Files of [packages](packages.md) are in the folder **Packages**. You can read an
 
 ## Add and remove packages
 
-**View**, **Packages** opens a panel with the [packages](packages.md) of the project: who made each one, its license, where it came from, what it needs, and what is wrong with it, if anything. At first, it is closed, in a tab beside **Assets** and **Files**.
+**View**, **Packages** opens a panel with the [packages](packages.md) of the project: who made each one, its license, where it came from, what it needs, and what is wrong with it, if anything. At first, it is closed. It opens in a tab beside **Entities**, like **Assets** and **Files**.
 
 | To | Do this |
 |---|---|
@@ -663,7 +663,7 @@ A new button needs a line in `crates/isotope_editor/tests/buttons.rs`, with its 
 
 A module can add them without changes to the window: see [Add a panel to the editor](../AGENTS.md#add-a-panel-to-the-editor) and [Add a menu entry or a tool to the editor](../AGENTS.md#add-a-menu-entry-or-a-tool-to-the-editor). A menu entry names its menu, and a menu that the window lacks appears. A tool names its icon and its group in the ribbon. Without that, it has building bricks as its icon and is in the group **Modules**. Click a tool to choose it, and again to put it away. Beside the tools, the ribbon has the groups that a tool adds in `options`, such as its grid. A tool can return a `Gizmo`, which is arrows, rings or cubes to drag, and a `label`, a few words beside a place in the map. All four views show both. The boxes and shapes come from such a module too, `crates/shape_tools`.
 
-Panels are closed at first, and open on the right. All three change things only by asking for commands. Those commands reach only the open project, and those that need a confirmation are refused. The bottom of the window shows the result or the error of the last command, whichever button it came from. A panel also gets it in `answer`.
+Panels are closed at first, and open in tabs beside **Entities**. If someone has arranged the window before a panel existed, it opens on the right. All three change things only by asking for commands. Those commands reach only the open project, and those that need a confirmation are refused. The bottom of the window shows the result or the error of the last command, whichever button it came from. A panel also gets it in `answer`.
 
 ### Why egui
 
