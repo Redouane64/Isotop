@@ -284,6 +284,7 @@ impl Sheet {
             let names = match (&property.default, property.role) {
                 (_, Role::Links) => names.activatable.clone(),
                 (Value::Entity(_), _) => names.all.clone(),
+                _ if names_path(&property) => names.paths.clone(),
                 _ => Rc::new([]),
             };
             Cell {
@@ -338,6 +339,10 @@ impl Sheet {
             // It is no text to copy, so the names in it need no quotes.
             automatic: setting.automatic.map(|what| what.replace('`', "")),
             value: read_value(text, &setting.property.name),
+            names: match names_path(&setting.property) {
+                true => names.paths.clone(),
+                false => Rc::new([]),
+            },
             ..Cell::new(setting.property.clone(), title_of(setting.group))
         });
         let mut cells: Vec<Cell> = light::rows(text, cells.collect());
@@ -381,12 +386,13 @@ impl Sheet {
     }
 }
 
-/// The names of the entities that a value can mean.
+/// The names of the entities and paths that a value can mean.
 struct Names {
     all: Rc<[String]>,
     /// Those that something can start.
     activatable: Rc<[String]>,
     with_shapes: Rc<[String]>,
+    paths: Rc<[String]>,
 }
 
 impl Names {
@@ -409,6 +415,7 @@ impl Names {
             all: named(&|_| true),
             activatable: named(&EntityType::is_activatable),
             with_shapes: named(&EntityType::does_need_shapes),
+            paths: source.map.paths.iter().map(|p| p.name.clone()).collect(),
         }
     }
 
@@ -417,6 +424,14 @@ impl Names {
         let named: Vec<&str> = match (&property.default, property.role) {
             (_, Role::Links) => text.split_whitespace().collect(),
             (Value::Entity(_), _) if !text.is_empty() => vec![text],
+            _ if names_path(property) => {
+                let is_known = text.is_empty() || self.paths.iter().any(|path| path == text);
+                let error = Error::UnknownPath {
+                    property: property.name.clone(),
+                    path: text.into(),
+                };
+                return (!is_known).then(|| error.to_string());
+            }
             _ => return property.value(text).err().map(|error| error.to_string()),
         };
         let is_missing = |name: &&str| !self.all.iter().any(|other| other == name);
@@ -426,6 +441,10 @@ impl Names {
         };
         Some(error.to_string())
     }
+}
+
+fn names_path(property: &Property) -> bool {
+    property.allows.meaning == Some(Meaning::Path)
 }
 
 fn text_property(name: &str, description: &str) -> Property {
@@ -456,7 +475,7 @@ fn group_of(property: &Property) -> &'static str {
         _ if property.name == "name" => "",
         _ if property.role == Role::Links => "Links",
         (Value::Entity(_), _) => "Links",
-        (_, Some(Meaning::Place | Meaning::Facing)) => "Place",
+        (_, Some(Meaning::Place | Meaning::Facing | Meaning::Path)) => "Place",
         (_, Some(Meaning::Material | Meaning::Color | Meaning::Model)) => "Look",
         _ => "Behavior",
     }
@@ -551,7 +570,11 @@ entity door  name hall  nonsense 1
 box min 5 0 0  max 6 1 1  texture a  entity hall
 entity button  name bell  target \"hall gone\"
 entity nobody  knows this
-model yard/drum at 1 2 0  scale 2";
+model yard/drum at 1 2 0  scale 2
+path rails at 0 0 0 at 9 0 0
+entity train  path rails
+entity stop  path road
+sweep rails  min 0 0  max 1 1  texture a";
 
     fn sheet(lines: &[usize]) -> Sheet {
         let map = map_text::parse(MAP.as_bytes()).unwrap();
@@ -619,6 +642,14 @@ model yard/drum at 1 2 0  scale 2";
         assert!(target.problem.as_ref().unwrap().contains("gone"));
         let nobody = sheet(&[10]);
         assert!(nobody.warning.is_some() && nobody.unknown[0].problem.is_none());
+    }
+
+    #[test]
+    fn the_name_of_a_path_is_one_of_those_in_the_map() {
+        let cell = |line: usize, name: &str| sheet(&[line]).cell(name).unwrap().clone();
+        assert!(cell(13, "path").problem.is_none() && *cell(13, "path").names == ["rails"]);
+        assert!(cell(14, "path").problem.unwrap().contains("road"));
+        assert_eq!(*cell(15, "sweep").names, ["rails"]);
     }
 
     #[test]

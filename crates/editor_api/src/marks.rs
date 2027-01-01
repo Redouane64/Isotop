@@ -186,7 +186,7 @@ pub fn place(entity: &Entity) -> Option<(Vec3, Vec3)> {
         let is_near = |p: &Vec3| p.abs().cmple(Vec3::splat(MAX_COORDINATE)).all();
         parse_vector(text).filter(is_near)
     };
-    if let Some(origin) = vector("origin") {
+    if let Some(origin) = vector("origin").or_else(|| vector("at")) {
         return Some((origin, origin));
     }
     let (a, b) = (vector("min")?, vector("max")?);

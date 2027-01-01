@@ -10,7 +10,7 @@ use editor_api::marks;
 use glam::Vec3;
 use map_api::{Brush, Entity, Format, Map, MapError, PlacedModel};
 use std::collections::{BTreeSet, HashMap, HashSet};
-use world::{EntityTypes, Role, Value};
+use world::{EntityTypes, Meaning, Role, Value};
 
 const FIRST_LINE: &str = "isotope-group 1";
 pub const MAX_GROUP_BYTES: usize = 1 << 20;
@@ -32,12 +32,13 @@ pub struct Group {
 
 impl Group {
     /// Makes the file of a group from these lines of a map. Shapes and models bring their
-    /// entity, and what follows a path brings the path.
+    /// entity, and what follows a path brings the path, also an entity such as a train.
     pub fn save(
         lines: &[usize],
         map: &Map,
         text: &str,
         format: Format,
+        types: &EntityTypes,
     ) -> Result<String, MapError> {
         let can_be_used = members(map);
         if let Some(line) = lines.iter().find(|line| !can_be_used.contains(line)) {
@@ -47,6 +48,7 @@ impl Group {
         let owners = moving(map).filter(|(line, _)| is_on(*line, &lines));
         let owners: Vec<_> = owners.filter_map(|(_, entity)| entity.line).collect();
         lines.extend(owners);
+        lines.extend(paths_of_entities(map, &lines, types));
         let lines = with_paths(map, &lines);
         let origin = bounds(map, &lines).map_or(Vec3::ZERO, |(min, max)| {
             let middle = ((min + max) / 2.0 / GRID).round() * GRID;
@@ -145,7 +147,7 @@ pub fn copies_with<'a>(
     let lines: BTreeSet<usize> = lines.iter().copied().collect();
     paths.new.clear();
     let own_paths = from.paths.iter().filter(|path| is_on(path.line, &lines));
-    own_paths.for_each(|path| paths.add(&path.name, MAX_PATH_BASE));
+    let is_own_path: HashSet<&str> = own_paths.clone().map(|path| path.name.as_str()).collect();
     let path_names = from.paths.iter().map(|path| (path.line, &path.name));
     let followers = from.followers.iter();
     let followers = followers.map(|f| (f.line, &from.paths[f.path].name));
@@ -161,6 +163,12 @@ pub fn copies_with<'a>(
             let outside: Vec<&str> = match kind(types, &entity.type_name, property) {
                 Some(Kind::Name) => vec![value],
                 Some(Kind::Links) => value.split_whitespace().collect(),
+                Some(Kind::Path) => {
+                    if !is_own_path.contains(value.as_str()) {
+                        paths.taken.insert(value.clone());
+                    }
+                    continue;
+                }
                 None => continue,
             };
             let outside = outside.into_iter().filter(|name| !is_own.contains(name));
@@ -168,6 +176,7 @@ pub fn copies_with<'a>(
         }
     }
     own.for_each(|name| names.add(name, MAX_BASE));
+    own_paths.for_each(|path| paths.add(&path.name, MAX_PATH_BASE));
     let entities: HashMap<_, _> = entities.map(|entity| (entity.line, entity)).collect();
     let owners = moving(from).map(|(line, owner)| (line, name_of(&owner.properties)));
     let owners: HashMap<_, _> = owners.collect();
@@ -188,6 +197,7 @@ pub fn copies_with<'a>(
             let new = values.filter_map(|(i, (property, value))| {
                 let new = match kind(types, &entity.type_name, property)? {
                     Kind::Name => names.get(value)?.to_owned(),
+                    Kind::Path => paths.get(value)?.to_owned(),
                     Kind::Links => {
                         let words = value.split_whitespace();
                         words.clone().find_map(|word| names.get(word))?;
@@ -215,6 +225,8 @@ pub enum Kind {
     Name,
     /// The names of any number of entities.
     Links,
+    /// The name of a path.
+    Path,
 }
 
 pub fn kind(types: &EntityTypes, type_name: &str, property: &str) -> Option<Kind> {
@@ -226,6 +238,7 @@ pub fn kind(types: &EntityTypes, type_name: &str, property: &str) -> Option<Kind
     match (property.role, &property.default) {
         (Role::Links, _) => Some(Kind::Links),
         (Role::Setting, Value::Entity(_)) => Some(Kind::Name),
+        (Role::Setting, _) if property.allows.meaning == Some(Meaning::Path) => Some(Kind::Path),
         _ => None,
     }
 }
@@ -303,6 +316,24 @@ pub fn name_of(properties: &[(String, String)]) -> Option<&str> {
 pub fn with_paths(map: &Map, lines: &BTreeSet<usize>) -> BTreeSet<usize> {
     let followed = lines.iter().filter_map(|line| map.followed_by(*line)?.line);
     followed.chain(lines.iter().copied()).collect()
+}
+
+/// The lines of the paths that the entities on these lines name.
+fn paths_of_entities(map: &Map, lines: &BTreeSet<usize>, types: &EntityTypes) -> Vec<usize> {
+    let entities = map.entities.iter().filter(|e| is_on(e.line, lines));
+    let named = entities.flat_map(|entity| {
+        let values = entity.properties.iter();
+        let is_path = |property: &str| {
+            let kind = kind(types, &entity.type_name, property);
+            matches!(kind, Some(Kind::Path))
+        };
+        let values = values.filter(move |(property, _)| is_path(property));
+        values.map(|(_, value)| value.as_str())
+    });
+    let named: HashSet<&str> = named.collect();
+    let paths = map.paths.iter();
+    let paths = paths.filter(|path| named.contains(path.name.as_str()));
+    paths.filter_map(|path| path.line).collect()
 }
 
 /// The line of everything that moves with an entity, and that entity.
@@ -392,6 +423,13 @@ mod tests {
         for new in [
             EntityType::new("trigger", "").links("target", ""),
             EntityType::new("stop", "").property("next", Value::Entity(None), ""),
+            EntityType::new("train", "")
+                .property("path", "", "")
+                .means(Meaning::Path),
+            EntityType::new("halt", "")
+                .property("path", "", "")
+                .means(Meaning::Path)
+                .property("at", Vec3::ZERO, ""),
         ] {
             types.register(new).unwrap();
         }
@@ -403,7 +441,7 @@ mod tests {
     }
 
     fn save(lines: &[usize]) -> Result<String, MapError> {
-        Group::save(lines, &map(MAP), MAP, map_text::FORMAT)
+        Group::save(lines, &map(MAP), MAP, map_text::FORMAT, &types())
     }
 
     fn read(file: &str) -> Result<Group, MapError> {
@@ -431,7 +469,7 @@ mod tests {
         let text = "isotope-map 1\nspawn at 9 9 0\n\
             water min 0 0 -2 max 4 4 0 current 1 0 0 texture a # deep\n\
             ladder min 1 3.5 -2 max 2 4 1 facing 90\n";
-        let file = Group::save(&[3, 4], &map(text), text, map_text::FORMAT).unwrap();
+        let file = Group::save(&[3, 4], &map(text), text, map_text::FORMAT, &types()).unwrap();
         let expected = "isotope-group 1\nwater min -2 -2 0 max 2 2 2 current 1 0 0 texture a # deep\n\
             ladder min -1 1.5 0 max 0 2 3 facing 90\n";
         assert_eq!(file, expected);
@@ -445,7 +483,7 @@ mod tests {
         let text = "isotope-map 1\nspawn at 9 9 0\n\
             path at at 0 0 1 at 8 0 1 radius 2 at 8 4 1 # rails\n\
             path loop-1 closed at 0 0 1 at 8 0 1 at 8 4 1\nentity at name at\n";
-        let file = Group::save(&[3, 4, 5], &map(text), text, map_text::FORMAT).unwrap();
+        let file = Group::save(&[3, 4, 5], &map(text), text, map_text::FORMAT, &types()).unwrap();
         let expected = "isotope-group 1\n\
             path at at -4 -2 0 at 4 -2 0 radius 2 at 4 2 0 # rails\n\
             path loop-1 closed at -4 -2 0 at 4 -2 0 at 4 2 0\nentity at name at\n";
@@ -481,7 +519,7 @@ mod tests {
             repeat rails every 2 min 0 0 0 max 1 1 1 texture a\n\
             repeat-model rails model at every 2 at 0 2 0\n\
             path rails at -4 0 0 at 4 0 0\nentity door name tram\n";
-        let file = Group::save(&[3, 4, 5], &map(text), text, map_text::FORMAT).unwrap();
+        let file = Group::save(&[3, 4, 5], &map(text), text, map_text::FORMAT, &types()).unwrap();
         // Only the path has a place.
         let expected = text.replace("-4 0 0 at 4 0 0", "-4.5 -0.5 0 at 3.5 -0.5 0");
         assert!(file.lines().skip(1).eq(expected.lines().skip(2)), "{file}");
@@ -510,11 +548,52 @@ mod tests {
     }
 
     #[test]
+    fn a_train_brings_its_path_into_a_group_and_shares_it_with_a_copy() {
+        let text = "isotope-map 1\nspawn at 9 9 0\n\
+            path rails at -4 0 0 at 4 0 0\npath other at 0 9 0 at 1 9 0\n\
+            entity train name rails path rails\nbox min -1 -1 0 max 1 1 1 texture a entity rails\n\
+            entity halt path rails at \"2 0 0\"\nentity halt path gone\n";
+        let save = |lines: &[usize]| {
+            Group::save(lines, &map(text), text, map_text::FORMAT, &types()).unwrap()
+        };
+        let file = save(&[6, 7, 8]);
+        assert_eq!(file.lines().count(), 6, "{file}");
+        let placed = read(&file).unwrap();
+        let placed = placed.placed(Vec3::X, &map(text), &types());
+        let expected = [
+            "path rails-2 at -3 0 0 at 5 0 0",
+            "entity train name rails-2 path rails-2",
+            "box min 0 -1 0 max 2 1 1 texture a entity rails-2",
+            "entity halt path rails-2 at \"3 0 0\"",
+            "entity halt path gone",
+        ];
+        assert_eq!(placed, expected);
+
+        let copied = |lines: &[usize]| {
+            let lines = BTreeSet::from_iter(lines.iter().copied());
+            crate::alter::copied(&lines, (&map(text), text), Vec3::X, 1, &types()).unwrap()
+        };
+        assert_eq!(
+            copied(&[5, 6, 7])[0],
+            "entity train name rails-2 path rails"
+        );
+        assert_eq!(copied(&[3, 5])[1], "entity train name rails-2 path rails-2");
+
+        // A new path doesn't get the name that someone is still looking for.
+        let text = "isotope-map 1\nspawn at 9 9 0\npath a at 0 0 0 at 4 0 0\n\
+            entity halt path a-2\n";
+        let map = map(text);
+        let lines = BTreeSet::from([3, 4]);
+        let new = crate::alter::copied(&lines, (&map, text), Vec3::X, 1, &types()).unwrap();
+        assert_eq!(new, ["path a-3 at 1 0 0 at 5 0 0", "entity halt path a-2"]);
+    }
+
+    #[test]
     fn models_can_be_in_a_group() {
         let text = "isotope-map 1\nspawn at 9 9 0\nentity door name \"big hall\"\n\
             model at at 2 2 1 turn 90 solid none entity \"big hall\" # leaf\n\
             model a/b scale 2 at 4 2 1\n";
-        let file = Group::save(&[4, 5], &map(text), text, map_text::FORMAT).unwrap();
+        let file = Group::save(&[4, 5], &map(text), text, map_text::FORMAT, &types()).unwrap();
         let expected = "isotope-group 1\nentity door name \"big hall\"\n\
             model at at -1 0 0 turn 90 solid none entity \"big hall\" # leaf\n\
             model a/b scale 2 at 1 0 0\n";

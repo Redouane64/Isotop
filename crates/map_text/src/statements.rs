@@ -625,6 +625,7 @@ fn on_path(name: &str) -> [Setting; 3] {
             Group::Place,
             "The name of the path that it follows.",
         )
+        .means(Meaning::Path)
         .required(),
         distance(
             "from",

@@ -13,6 +13,7 @@ use project::{FileKind, GroupPath, Project, Workspace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use shape_tools::{Group, MAX_GROUP_BYTES};
+use world::EntityTypes;
 
 pub fn commands() -> [Command; 3] {
     [
@@ -86,9 +87,10 @@ fn save_group(context: &mut Context, input: SaveGroup) -> Result<Saved, Error> {
     let text = read_version(context, FileKind::Map, folder, &input.map, &input.revision)?;
     let (_, mut registry) = load_parts(context, Some(folder))?;
     let format: Format = registry.take().map_err(Error::failed)?;
+    let types: EntityTypes = registry.take().map_err(Error::failed)?;
     let failed = |error| in_file(&input.map, error).inside(folder);
     let map = (format.parse)(text.as_bytes()).map_err(failed)?;
-    let file = Group::save(&input.lines, &map, &text, format).map_err(failed)?;
+    let file = Group::save(&input.lines, &map, &text, format, &types).map_err(failed)?;
     let workspace = context.get::<Workspace>()?;
     workspace.create_group(folder, &input.group, file.as_bytes())?;
     Ok(Saved {

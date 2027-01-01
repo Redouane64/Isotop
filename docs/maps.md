@@ -242,7 +242,7 @@ A game asks `map_api::under_water` whether a point is under water, and how deep.
     path rails  at 0 0 0  at 20 0 0 radius 8  at 20 16 0 radius 8  at 40 16 2
     path loop   at 0 0 0  at 10 0 0  at 10 10 0  at 0 10 0  closed
 
-A `path` is a way through the map. It goes straight from each `at X Y Z` to the next, and every corner is rounded with a part of a circle. Nobody sees it, but [rails, roads, tunnels](#rails-roads-and-tunnels), [sleepers and lamps](#sleepers-and-lamps) follow it, and change when it does.
+A `path` is a way through the map. It goes straight from each `at X Y Z` to the next, and every corner is rounded with a part of a circle. Nobody sees it, but [rails, roads, tunnels](#rails-roads-and-tunnels), [sleepers and lamps](#sleepers-and-lamps) and [trains](#trains-on-paths) follow it, and change when it does. [Scripts](script-functions.md#follow_path) can let any entity with shapes follow it.
 
 - Each path has a name of its own, with up to 64 letters, digits, `-` and `_`. An entity may have the same name.
 - It cuts the corners, so it doesn't touch the points in the middle, only those without a corner. Points can be at any height, and the bends then go up or down too.
@@ -351,7 +351,7 @@ A player who walks into this button, or [looks at it and presses the use key](#t
 |---|---|---|---|
 | `door` | Moves away when it is activated, waits, and returns | yes | yes |
 | `lift` | The same, but starts a quarter of a second later, so that everyone sees it start smoothly | yes | yes |
-| `train` | Goes from one `stop` to the next. Activating it starts it, or makes it stay at the next stop. | yes | yes |
+| `train` | Goes from one `stop` to the next, or [along a path](#trains-on-paths). Activating it starts it, or makes it stay at the next stop. | yes | yes |
 | `stop` | A place for trains | no | no |
 | `breakable` | [Breaks into pieces](#things-that-break) when it is activated, or something [strikes](script-functions.md#strike) it | yes | yes |
 | `pushable` | [A thing to push, pull, carry and throw](#things-to-push-and-carry) | yes | no |
@@ -400,9 +400,43 @@ Properties of `train`, `stop` and `breakable`:
 - Activating a door again while it is open makes it wait longer. While it closes, it opens again. While it opens, this changes nothing.
 - Whoever jumps or walks off a lift or train keeps its speed. A jump on a train that goes straight on ends where it began, and a lift that goes up throws a jump higher.
 - Players on a lift come along, also on the head of someone else, and players in the way are pushed. If someone has no room, the door or lift turns around, and a train waits a moment.
-- Trains don't turn. All of these pass through walls and through each other, so a door can disappear into the wall.
+- A train turns only [on a path](#trains-on-paths). All of these pass through walls and through each other, so a door can disappear into the wall.
 - `compile-map` lists targets that don't exist or can't be activated, and entities that need shapes and have none.
 - Things may activate each other in a circle. Each reacts once a tick at most.
+
+### Trains on paths
+
+    path rails  at 0 0 0 radius 10  at 30 0 0 radius 10  at 30 30 2 radius 10  at 0 30 0 radius 10  closed
+    entity train  name tram  path rails  speed 8  axles 3  runs true
+    box min 10 -1.2 0.4  max 16 1.2 0.6  texture metal  entity tram
+    entity stop  path rails  at "28 15 0"  wait 5  target bell
+    entity stop  path rails  at "0 15 0"   wait 5
+
+With a `path`, a train follows a [path](#paths) through its bends and over its hills, and turns with it. Its speed changes evenly when it starts and when it brakes.
+
+- **Where the map puts it:** at the place of the path that is nearest to the middle of its lower side. Draw the path at the height of the rails, and the shapes of the train above it. They must look along the path there, so a straight part is the best place. Everything keeps its distance from the path, so a train beside it stays beside it.
+- **Stops:** each `stop` with the same `path` and a place near it, `at`, is one of this train's. Their order is that along the path, so `first`, `next` and `move` mean nothing here. The train stops with its middle beside that place. A stop whose `wait` is 0 is passed without braking, but activates its `target`.
+- **Activating it** starts it. While it goes, it lets it stay at the next stop that it can still brake for, also one where it would not wait. If its path has no stops, it brakes at once, but gently.
+- **Around a path that is `closed`**, it goes on forever. At the end of another one, `ends` says what it does.
+- **If someone in its way has no room**, it stays where it is, and goes on by itself as soon as there is room.
+
+| Property of a `train` | Default | Meaning |
+|---|---|---|
+| `path` | none | Name of the path |
+| `speed` | 3 | Metres per second, up to 36 |
+| `gain` | 1 | How many metres per second faster it gets each second, and how many slower when it brakes, from 0.01 to 100 |
+| `faces` | `everywhere` | How it turns: `everywhere` also tilts it on hills, `sides` keeps it level, as a tram with a flat floor or a boat, and `nowhere` only moves it, as a gondola |
+| `axles` | 0 | How many metres there are between its two axles, which then both stay on the path, so that a long wagon turns smoothly. 0 is for its middle alone. |
+| `ends` | `stay` | At the end of the path, `stay` until it is activated, and then go back, or `return` by itself |
+
+| Property of a `stop` | Default | Meaning |
+|---|---|---|
+| `path` | none | Name of the path |
+| `at` | `"0 0 0"` | A place near the path |
+
+**Room for players:** the box around a player never turns, so it needs more room in a wagon that stands at an angle. Make aisles and doors at least 1.2 metres wide. Keep bends wide and hills gentle where players stand: one that climbs more than 45 degrees lets them slide.
+
+`compile-map` lists a `path` that doesn't exist, a train or a stop more than 5 metres away from its path, a path that is shorter than `axles`, and a bend whose radius is smaller than `axles`.
 
 ### Things that break
 
@@ -497,7 +531,7 @@ A group is a part of a map that is used more than once. It is a file in the fold
 
 After the first line, it has the same lines as a map, but only shapes, models, water, ladders, lights, player starts, paths, what follows them, and entities. A shape or model can only belong to an entity in the same file, and follow a path in it. A file can have up to 1 MiB, and the limits below apply too.
 
-[The editor](editor.md#use-something-again) and [commands](commands.md#use-a-part-of-a-map-again) save groups and place them. They then copy the lines into the map, move them, and give entities and paths names that are still free. A map doesn't mention the groups that it was made with, and the game never reads them.
+[The editor](editor.md#use-something-again) and [commands](commands.md#use-a-part-of-a-map-again) save groups and place them. They then copy the lines into the map, move them, and give entities and paths names that are still free. A train brings the path that it names into a group. A copy of it in the same map shares the path instead, unless you copy the path with it. A map doesn't mention the groups that it was made with, and the game never reads them.
 
 ## Limits
 
