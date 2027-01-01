@@ -220,7 +220,6 @@ impl Heavy {
 }
 
 /// The lighter copy of a model such as `furniture/chair`, or why there can't be one.
-#[allow(dead_code)] // Until window/model_view.rs draws it.
 pub fn lighter(files: &Project, name: &str) -> Result<Model, String> {
     Heavy::read(files, &format!("models/{name}.glb"))?.lighter()
 }
@@ -349,9 +348,4 @@ fn too_many_bones(bones: u32, model_type: ModelType, limit: &Budget) -> Mistake 
             project::HARD_LIMIT.bones
         ),
     )
-}
-
-/// TEMPORARY stub.
-pub fn lighter(_project: &project::Project, _name: &str) -> Result<Model, String> {
-    Err("not there yet".into())
 }

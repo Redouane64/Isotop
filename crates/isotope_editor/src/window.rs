@@ -1218,6 +1218,7 @@ impl App for Editor {
         let mut asked = self.agents.as_mut().and_then(|a| a.asked.as_mut());
         let camera = camera(look.eye, look.yaw, look.pitch);
         let (mut all_views, mut behind) = (egui::Rect::NOTHING, Vec::new());
+        self.egui.exchange(window);
         self.egui.show(renderer, size, scale, now, |ui| {
             shown.pictures.upload(ui.ctx());
             shown.files.upload(ui.ctx());

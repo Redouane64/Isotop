@@ -220,7 +220,7 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](editor-turn.png)
 
-**`editor-script.png`**: the script that defines a rack, opened with **Open script**.
+**`editor-script.png`**: the script that defines a rack, opened with **Open script**, in its colors and the font for code.
 
 ![](editor-script.png)
 
@@ -244,7 +244,7 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](editor-assets.png)
 
-**`editor-files.png`**: the panel **Files** with the text of a menu, whose picture is below it.
+**`editor-files.png`**: the panel **Files** with the text of a menu in its colors, whose picture is below it.
 
 ![](editor-files.png)
 

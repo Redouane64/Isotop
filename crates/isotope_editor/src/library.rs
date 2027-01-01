@@ -6,8 +6,8 @@
 use crate::maps::rounded;
 use crate::names::{MAX_FILES, Word, find_uses, find_words};
 use crate::packs::mistake_in;
-use crate::sound_details::{music_details, sound_details};
 use crate::reduce::Limits;
+use crate::sound_details::{music_details, sound_details};
 use assets::{Assets, EntryKind, Material, Model, Name, Source};
 use audio_api::MusicFormats;
 use commands::{Command, Context, Error};

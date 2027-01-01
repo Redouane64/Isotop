@@ -19,6 +19,7 @@
 //! // `ui.finish(renderer)` returns what `render_api::Frame` needs.
 //! ```
 
+mod field;
 mod font;
 mod glyphs;
 mod input;
@@ -32,6 +33,7 @@ pub use input::Response;
 pub use rect::Rect;
 pub use text::{Align, MAX_CHARS, untrusted};
 
+use field::{Field, Outside};
 use glam::{Vec2, Vec4, vec2};
 use glyphs::{Glyphs, PAGE_SIZE, WHITE};
 use input::Input;
@@ -97,8 +99,9 @@ pub struct Ui {
     /// For each part of the overlay.
     sources: Vec<Source>,
     input: Input,
-    /// The text field that has the focus, and where the next character goes.
-    caret: Option<(String, usize)>,
+    /// The text field that has the focus.
+    field: Option<Field>,
+    outside: Outside,
     /// What just got the focus and has to come into sight.
     wanted: Option<Rect>,
 }
@@ -119,7 +122,8 @@ impl Ui {
             overlay: Overlay::default(),
             sources: Vec::new(),
             input: Input::default(),
-            caret: None,
+            field: None,
+            outside: Outside::default(),
             wanted: None,
         }
     }
@@ -146,6 +150,7 @@ impl Ui {
         self.overlay.parts.clear();
         self.sources.clear();
         self.wanted = None;
+        self.outside.caret = None;
         Rect::new(Vec2::ZERO, pixels / self.scale)
     }
 
@@ -270,6 +275,21 @@ impl Ui {
     pub fn measure(&mut self, text: &str, style: &TextStyle, max_width: f32) -> Vec2 {
         let block = self.block(text, style, max_width);
         vec2(block.width, block.height) / self.scale
+    }
+
+    /// The same style with letters that are small enough for the text to fit into
+    /// `area`, on one line or several. Below half their size, nobody can read them, so
+    /// they don't become smaller than that.
+    pub fn fit(&mut self, area: Vec2, text: &str, style: &TextStyle) -> TextStyle {
+        let mut fitting = *style;
+        for share in [1.0, 0.9, 0.8, 0.7, 0.6, 0.5] {
+            fitting.size = style.size * share;
+            // An area that was made for the text can be off by a tiny bit.
+            if self.measure(text, &fitting, area.x).y <= area.y + 0.5 {
+                break;
+            }
+        }
+        fitting
     }
 
     /// Cuts off whatever `draw` draws outside of `rect`.

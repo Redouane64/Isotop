@@ -42,6 +42,7 @@ game_server.workspace = true
 game_shared.workspace = true
 game_start.workspace = true
 glam.workspace = true
+highlight_toml.workspace = true
 hitboxes.workspace = true
 item_scripts.workspace = true
 map_api.workspace = true

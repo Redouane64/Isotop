@@ -552,9 +552,8 @@ impl<'a> Painter<'a> {
             untrusted(&time, MAX_LABEL),
             untrusted(&save.map, MAX_LABEL)
         );
-        self.ui.clip(first, |ui| ui.text(first, &label, &style));
-        self.ui
-            .clip(area, |ui| ui.text(area, &details, &small(&style)));
+        self.middle_text(first, &label, &style);
+        self.middle_text(area, &details, &small(&style));
     }
 
     fn box_of(&mut self, rect: Rect, look: &Look) {
@@ -585,9 +584,10 @@ impl<'a> Painter<'a> {
         self.ui.fill(part, color);
     }
 
-    /// Halfway between the top and the bottom.
+    /// Halfway between the top and the bottom. It shrinks if there is no space for it.
     fn middle_text(&mut self, area: Rect, text: &str, style: &TextStyle) {
         let width = area.size().x.max(1.0);
+        let style = &self.ui.fit(vec2(width, area.size().y), text, style);
         let height = self.line_height(text, style, width);
         let place = area.place(vec2(0.0, 0.5), vec2(width, height));
         self.ui.clip(area, |ui| ui.text(place, text, style));

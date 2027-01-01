@@ -33,6 +33,8 @@ game_scripts = { path = "crates/game_scripts" }
 game_server = { path = "crates/game_server" }
 game_shared = { path = "crates/game_shared" }
 game_start = { path = "crates/game_start" }
+highlight_api = { path = "crates/highlight_api" }
+highlight_toml = { path = "crates/highlight_toml" }
 hitboxes = { path = "crates/hitboxes" }
 item_scripts = { path = "crates/item_scripts" }
 map_api = { path = "crates/map_api" }
@@ -80,6 +82,8 @@ ui_egui = { path = "crates/ui_egui" }
 view_scripts = { path = "crates/view_scripts" }
 world = { path = "crates/world" }
 alsa = "0.11"
+# Only text, without pictures.
+arboard = { version = "3.7", default-features = false }
 base64 = "0.23"
 cap-std = "4"
 cgl = "0.3"
@@ -118,6 +122,8 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3.20", features = ["env-filter", "json"] }
 unicode-bidi = "0.3"
 unicode-normalization = "0.1"
+# The version that winit uses, because both talk to the same connection.
+wayland-client = { version = "0.31", features = ["dlopen", "system"] }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 zeno = "0.3"
 

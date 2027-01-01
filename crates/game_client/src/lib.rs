@@ -1106,6 +1106,7 @@ impl App for Client {
         self.follow_menus(window);
         self.chosen.apply(window, &mut self.sounds, now);
         self.ui.repeat(now);
+        self.ui.exchange(window);
         let by = self.keys.turn(now);
         if self.scene().is_some() {
             let [turn, tilt] = self.chosen.controller_speed;

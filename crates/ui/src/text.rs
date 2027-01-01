@@ -42,8 +42,15 @@ pub enum Align {
 /// assert_eq!(ui::untrusted(name, 32), "\u{2068}bob admin\u{2069}");
 /// ```
 pub fn untrusted(text: &str, max_chars: usize) -> String {
+    let safe: String = one_line(text).take(max_chars).collect();
+    // These keep the order of the letters inside from reaching outside.
+    format!("\u{2068}{safe}\u{2069}")
+}
+
+/// What is left of any text in a single line, without what could disturb others.
+pub(crate) fn one_line(text: &str) -> impl Iterator<Item = char> {
     let mut marks = 0;
-    let allowed = |c: &char| {
+    let allowed = move |c: &char| {
         marks = match bidi_class(*c) {
             BidiClass::NSM => marks + 1,
             BidiClass::BN => marks, // Invisible, and so no way around the limit.
@@ -52,10 +59,7 @@ pub fn untrusted(text: &str, max_chars: usize) -> String {
         marks <= MAX_MARKS && !is_direction_change(*c)
     };
     let one_line = text.chars().map(|c| if is_break(c) { ' ' } else { c });
-    let safe = one_line.filter(|c| !c.is_control()).filter(allowed);
-    let safe: String = safe.take(max_chars).collect();
-    // These keep the order of the letters inside from reaching outside.
-    format!("\u{2068}{safe}\u{2069}")
+    one_line.filter(|c| !c.is_control()).filter(allowed)
 }
 
 fn is_break(c: char) -> bool {
@@ -298,6 +302,56 @@ impl Shaper {
         )
     }
 
+    /// The place in a single line of text that is nearest to `x`, which is counted from
+    /// the left end.
+    pub fn place_at(&self, text: &str, x: f32, size: u32) -> usize {
+        let bidi = ParagraphBidiInfo::new(text, None);
+        let line = self.line(&bidi, 0..text.len(), size as f32);
+        // Several letters can stand for one character, and several characters for one
+        // letter.
+        let mut starts: Vec<usize> = line.advances.iter().map(|a| a.at).collect();
+        starts.sort_unstable();
+        starts.dedup();
+        let (mut left, mut nearest) = (0.0, (f32::INFINITY, 0));
+        for advance in &line.advances {
+            let next = starts.partition_point(|&start| start <= advance.at);
+            let end = starts.get(next).copied().unwrap_or(text.len());
+            let right = left + advance.width;
+            let (first, last) = match advance.is_rtl {
+                true => (right, left),
+                false => (left, right),
+            };
+            for (at, side) in [(advance.at, first), (end, last)] {
+                let distance = (side - x).abs();
+                if distance < nearest.0 {
+                    nearest = (distance, at);
+                }
+            }
+            left = right;
+        }
+        nearest.1
+    }
+
+    /// Where the letters of a part of a single line are: the left and right side of each
+    /// piece. There are several if the direction changes.
+    pub fn sides(&self, text: &str, part: &Range<usize>, size: u32) -> Vec<(f32, f32)> {
+        let bidi = ParagraphBidiInfo::new(text, None);
+        let line = self.line(&bidi, 0..text.len(), size as f32);
+        let mut sides: Vec<(f32, f32)> = Vec::new();
+        let mut left = 0.0;
+        for advance in &line.advances {
+            let right = left + advance.width;
+            if part.contains(&advance.at) {
+                match sides.last_mut() {
+                    Some((_, end)) if *end == left => *end = right,
+                    _ => sides.push((left, right)),
+                }
+            }
+            left = right;
+        }
+        sides
+    }
+
     /// Splits text where the font or the script changes.
     fn segments(&self, text: &str, range: Range<usize>) -> Vec<Segment> {
         let mut segments: Vec<Segment> = Vec::new();
@@ -470,6 +524,38 @@ mod tests {
         assert_eq!(caret("حح", 4), 0.0);
         // Typing Arabic after "a " goes on at the left end of the Arabic part.
         assert!((caret("a حح", 6) - caret("a حح", 2)).abs() < 0.1);
+    }
+
+    #[test]
+    fn a_click_finds_the_place_of_the_caret() {
+        let shaper = Shaper::new();
+        for text in ["", "abc fi", "حح", "a حح b", "e\u{301}x", "لا"] {
+            for (at, _) in text.char_indices().chain([(text.len(), ' ')]) {
+                let x = shaper.caret(text, at, 20);
+                let found = shaper.place_at(text, x, 20);
+                assert!(text.is_char_boundary(found));
+                assert!(
+                    (shaper.caret(text, found, 20) - x).abs() < 0.1,
+                    "{text} {at}"
+                );
+            }
+            assert!(text.is_char_boundary(shaper.place_at(text, -50.0, 20)));
+        }
+        assert_eq!(shaper.place_at("abc", 1000.0, 20), 3);
+        assert_eq!(shaper.place_at("حح", 1000.0, 20), 0);
+    }
+
+    #[test]
+    fn a_part_can_lie_in_several_pieces() {
+        let shaper = Shaper::new();
+        assert_eq!(shaper.sides("abc", &(1..1), 20), []);
+        let [(left, right)] = shaper.sides("abc", &(1..2), 20)[..] else {
+            panic!("one letter is one piece");
+        };
+        assert_eq!(left, shaper.caret("abc", 1, 20));
+        assert_eq!(right, shaper.caret("abc", 2, 20));
+        // "a " and the first Arabic letter, which is the right one of the two.
+        assert_eq!(shaper.sides("a حح", &(0..4), 20).len(), 2);
     }
 
     #[test]
