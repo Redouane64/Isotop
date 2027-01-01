@@ -33,8 +33,9 @@ impl LighterVersion {
     }
 
     fn check(&self, before: usize, model: &Model) -> Result<(), String> {
-        if self.triangles() >= before {
-            return Err("is not lighter".into());
+        // Without any triangle, the model would disappear.
+        if !(1..before).contains(&self.triangles()) {
+            return Err("has too many triangles, or none".into());
         }
         let shapes = self.meshes.iter().flat_map(|mesh| &mesh.shapes);
         Model::check_offsets(shapes.map(Vec::len).sum()).map_err(|mistake| mistake.message)?;
@@ -244,6 +245,11 @@ mod tests {
         let mut same = lighter.clone();
         same.0[1] = same.0[0].clone();
         assert_eq!(triangles(&same, &model), [Some(6), None]);
+        let mut gone = lighter.clone();
+        let mesh = &mut gone.0[0].meshes[0];
+        (mesh.points, mesh.skins, mesh.triangles) = Default::default();
+        mesh.shapes[0].clear();
+        assert_eq!(triangles(&gone, &model), [None, Some(2)]);
     }
 
     #[test]
