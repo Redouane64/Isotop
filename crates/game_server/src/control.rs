@@ -9,7 +9,7 @@ use game_shared::protocol::{Angle, Controlling};
 use glam::Vec3;
 use physics_api::{Bounds, Command};
 use std::f32::consts::TAU;
-use world::{Control, standing};
+use world::{Control, EntityId, standing};
 
 /// A little around a camera, for what a client calculates with other roundings.
 const AROUND: f32 = 0.25;
@@ -21,10 +21,28 @@ impl Player {
         self.yaw = yaw;
     }
 
-    pub(crate) fn tilt_to(&mut self, pitch: f32) {
+    pub(crate) fn tilt_to(&mut self, pitch: f32, tick: u32) {
         let number = self.tilt.map_or(0, |(number, _)| number);
         self.tilt = Some((number.wrapping_add(1), Angle::new(pitch)));
+        self.tilted = tick;
+        self.knows_tilt = u32::MAX;
         self.pitch = pitch;
+    }
+
+    /// The client has the snapshot of the tick `seen`, and knew that when it gave the
+    /// command `last`.
+    pub(crate) fn confirm_tilt(&mut self, seen: u32, last: u32) {
+        if self.knows_tilt == u32::MAX && seen >= self.tilted {
+            self.knows_tilt = last;
+        }
+    }
+
+    /// How far up a command looks, unless the client didn't know of the tilt yet.
+    pub(crate) fn pitch_of(&self, number: u32, command: &Command) -> f32 {
+        match number < self.knows_tilt {
+            true => self.pitch,
+            false => command.pitch,
+        }
     }
 }
 
@@ -68,12 +86,19 @@ impl Server {
             limits,
             ..
         } = self.world.controlled(player.id)?;
-        let mover = self.world.body(*entity).ok();
-        let mover = mover.and_then(|body| u16::try_from(body.mover).ok());
         Some(Controlling {
-            camera: camera.map(|place| (mover, place)),
+            camera: camera.map(|place| (self.mover_of(*entity), place)),
             limits: *limits,
         })
+    }
+
+    /// The mover that this player controls.
+    pub(crate) fn controlled_mover(&self, player: &Player) -> Option<u16> {
+        self.mover_of(self.world.controlled(player.id)?.entity)
+    }
+
+    fn mover_of(&self, entity: EntityId) -> Option<u16> {
+        u16::try_from(self.world.body(entity).ok()?.mover).ok()
     }
 
     /// Around where the view of this player is and soon will be, if not at their eyes.

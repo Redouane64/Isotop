@@ -65,8 +65,9 @@ pub struct Control {
     /// goes along with them. `None` leaves the view to the player's own camera.
     pub camera: Option<Vec3>,
     pub limits: Option<LookLimits>,
-    /// Where the player looked before, if the view went somewhere else.
-    pub(crate) before: Option<[f32; 2]>,
+    /// Where the player looked before, in yaw and pitch, as long as the view is somewhere
+    /// else.
+    pub before: Option<[f32; 2]>,
 }
 
 /// For [`World::control`].
@@ -138,8 +139,13 @@ impl World {
             return Ok(false);
         };
         let look = [player.yaw, player.pitch()];
-        let before = goes_on.and_then(|control| control.before);
-        let before = before.or(camera.is_some().then_some(look));
+        let mut before = goes_on.and_then(|control| control.before);
+        if camera.is_some() {
+            before = before.or(Some(look));
+        } else if let Some(look) = before.take() {
+            // They see with their own eyes again.
+            player.look_to(look);
+        }
         if let Some(limits) = view.limits.filter(|_| goes_on.is_none()) {
             player.look_to([limits.yaw, limits.pitch]);
         }

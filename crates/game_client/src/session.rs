@@ -30,7 +30,7 @@ use game_shared::health::{Health, Types};
 use game_shared::protocol::*;
 use game_shared::seen::{self, Seen};
 use game_shared::{MapGround, TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, tick_time};
-use glam::{Quat, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use item_scripts::{ItemScripts, Kick, Turn};
 use map_api::{MAX_COORDINATE, Map};
 use net_api::slow::{Endpoint, Faults};
@@ -236,6 +236,10 @@ struct World {
     items: (u32, Vec<(u8, Item)>),
     own_item: Items,
     controls: Controls,
+    /// What the camera has beside the eyes now, and had at the last confirmed command, as in
+    /// `Controls`.
+    beside: Vec2,
+    confirmed_beside: Vec2,
     /// What music plays, and the tick from which this is known.
     music: (u32, Option<world::Track>),
     /// How each of `Map::switched` shines, and the tick from which this is known.
@@ -263,6 +267,8 @@ struct Sent {
     number: u32,
     given: Given,
     at: Duration,
+    /// What the camera had beside the eyes then.
+    beside: Vec2,
 }
 
 /// Whose sound it is.
@@ -768,6 +774,8 @@ impl Session {
                     items: Default::default(),
                     own_item,
                     controls: Controls::default(),
+                    beside: Vec2::ZERO,
+                    confirmed_beside: Vec2::ZERO,
                     music: Default::default(),
                     flights: Flights::default(),
                     bursts: Bursts::default(),
@@ -958,7 +966,15 @@ impl Session {
         Some(player.eye.at(world.left(now)))
     }
 
-    /// How far to turn the player to the left, in radians, because what they stand on has
+    /// Tells what the look of the camera has beside the one of the next command, to the left
+    /// and up, in radians. Without this, it is nothing.
+    pub fn look_beside(&mut self, beside: Vec2) {
+        if let Some(world) = &mut self.world {
+            world.beside = beside;
+        }
+    }
+
+    /// How far to turn the camera to the left, in radians, because what they stand on has
     /// turned on the screen since the last call, or because the server put them somewhere.
     /// The commands that [`update`](Self::update) sends already count what is still to come.
     pub fn take_turn(&mut self, now: Duration) -> f32 {
@@ -1370,6 +1386,7 @@ impl World {
             self.turned = (self.turned.0 + turn, turn);
             let given = Command {
                 yaw: command.yaw + self.turned.0 - self.put.1,
+                pitch: self.controls.tilt().unwrap_or(command.pitch),
                 ..command
             };
             // The player aimed at what was on the screen before this command.
@@ -1382,6 +1399,7 @@ impl World {
                     actions: self.held,
                 },
                 at: now,
+                beside: self.beside,
             });
             // With the same rounding as on the server.
             let command = turned(given, self.put.1);
@@ -1481,7 +1499,6 @@ impl World {
         self.is_alone = snapshot.is_alone;
         self.flights.forget(snapshot.tick);
         self.bursts.forget(snapshot.tick);
-        self.controls.hear(snapshot.control, snapshot.tilt);
         self.usable = snapshot.usable.map(usize::from);
         self.sharing.hear(&snapshot.shared);
         if let Some(last) = self.waited_after {
@@ -1513,11 +1530,22 @@ impl World {
         while let Some(sent) = self.commands.pop_front_if(is_confirmed) {
             self.confirmed = now;
             self.trip = now.saturating_sub(sent.at).min(MAX_TRIP);
+            self.confirmed_beside = sent.beside;
+        }
+        let (control, tilt) = (snapshot.control, snapshot.tilt);
+        let aside = (self.controls).hear(control, tilt, self.confirmed_beside);
+        // The camera turns away from what was given before.
+        self.confirmed_beside += aside;
+        for sent in &mut self.commands {
+            sent.beside += aside;
+            // As the server takes it.
+            let pitch = &mut sent.given.command.pitch;
+            *pitch = self.controls.tilt().unwrap_or(*pitch);
         }
         let was_put = snapshot.jumps != self.put.0;
         // The shorter way around.
         let turn = (snapshot.turned - self.put.1 + PI).rem_euclid(TAU) - PI;
-        self.turned.0 += turn;
+        self.turned.0 += turn + aside.x;
         self.put = (snapshot.jumps, snapshot.turned);
         let mut state = snapshot.you;
         let mut others = self.others_now();

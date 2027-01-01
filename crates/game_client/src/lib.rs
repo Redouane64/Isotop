@@ -55,7 +55,6 @@ use camera_api::{Aim, Cameras, Placement, Player};
 use cameras::Chosen;
 use choices::Choices;
 use content::{Found, Mistakes};
-use control::Beside;
 use controls::{Does, PlayerControls, Refused};
 use effects::Effects;
 use flights::Shown;
@@ -207,7 +206,6 @@ struct Present {
     flights: Shown,
     effects: Effects,
     hands: Hands,
-    beside: Beside,
     showing: InGame,
 }
 
@@ -396,7 +394,6 @@ impl Client {
             flights: Shown::default(),
             effects: Effects::default(),
             hands: Hands::default(),
-            beside: Beside::default(),
             showing: InGame::default(),
         });
         let menu = (self.load_play)(None).loading_menu;
@@ -853,8 +850,15 @@ impl Client {
             duck: on(Does::Duck),
             use_key: on(Does::Use),
         };
+        let controls = self.session().is_some_and(Session::is_controlling);
         let aims = command.use_key || self.session().is_some_and(Session::uses_item);
-        match self.aim().filter(|_| aims) {
+        match self.aim().filter(|_| controls || aims) {
+            // They don't walk, and scripts get the keys as they are.
+            Some(aim) if controls => Command {
+                yaw: aim.yaw,
+                pitch: aim.pitch,
+                ..command
+            },
             Some(aim) => looking(command, aim.yaw, aim.pitch),
             None => command,
         }
@@ -862,8 +866,8 @@ impl Client {
 
     /// What is under the crosshair, for a camera that is not at the eyes.
     fn aim(&self) -> Option<Aim> {
-        // Who controls something looks where the view does.
-        let session = self.session().filter(|session| !session.is_controlling())?;
+        // From elsewhere, the player looks where the view does.
+        let session = self.session().filter(|session| !session.sees_elsewhere())?;
         let eye = session.player()?.eye();
         self.camera.aim(eye, session.physics()?)
     }
@@ -1094,18 +1098,12 @@ impl Client {
                 companion(now);
             }
             let last = game.session.last_command();
+            let beside = vec2(self.yaw - command.yaw, self.pitch - command.pitch);
+            game.session.look_beside(beside);
             game.session.update(now, command)?;
-            let beside = [self.yaw - command.yaw, self.pitch - command.pitch];
-            let [aside, upward] = game.beside.follow(&game.session, beside);
-            let turn = aside + game.session.take_turn(now);
-            self.yaw = (self.yaw + turn).rem_euclid(TAU);
-            // At the start, the server means the look of the view.
-            self.pitch = match game.session.take_tilt() {
-                Some(pitch) if game.session.is_controlling() => pitch,
-                Some(pitch) => pitch + upward,
-                None => self.pitch + upward,
-            };
-            self.pitch = self.pitch.clamp(-MAX_PITCH, MAX_PITCH);
+            self.yaw = (self.yaw + game.session.take_turn(now)).rem_euclid(TAU);
+            let pitch = game.session.take_pitch(self.pitch);
+            self.pitch = pitch.clamp(-MAX_PITCH, MAX_PITCH);
             if game.session.last_command() != last || game.session.is_waiting(now) {
                 self.keys.end_taps();
             }

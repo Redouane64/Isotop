@@ -1076,6 +1076,10 @@ impl<'a> Reader<'a> {
             0 => None,
             _ => Some((self.u8()?, self.angle()?)),
         };
+        // The client sends it back in its commands.
+        if tilt.is_some_and(|(_, pitch)| pitch.radians().abs() > FRAC_PI_2) {
+            return Err(Invalid::Malformed);
+        }
         let control = Controlling { camera, limits };
         Ok(((flags & 1 != 0).then_some(control), tilt))
     }
@@ -2488,6 +2492,10 @@ mod tests {
             let read = read.unwrap().limits.unwrap();
             assert_eq!((read, tilt), (rounded(limits), None), "{middle}");
             assert_eq!(read.limit(3.0, 1.0), (3.0, 1.0));
+        }
+        for (pitch, is_possible) in [(FRAC_PI_2, true), (-FRAC_PI_2, true), (1.6, false)] {
+            let bytes = Writer(Vec::new()).control(None, Some((1, Angle::new(pitch))));
+            assert_eq!(Reader(&bytes.0).control().is_ok(), is_possible, "{pitch}");
         }
     }
 

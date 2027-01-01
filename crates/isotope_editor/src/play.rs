@@ -421,7 +421,7 @@ impl Game {
         let updated = self.session.update(self.now, self.command);
         updated.map_err(Error::failed)?;
         self.command.yaw += self.session.take_turn(self.end_of_tick());
-        self.command.pitch = self.session.take_tilt().unwrap_or(self.command.pitch);
+        self.command.pitch = self.session.take_pitch(self.command.pitch);
         self.limit_look();
         after_tick(&mut self.session, &self.command, self.now);
         if let Some(player) = self.session.player() {

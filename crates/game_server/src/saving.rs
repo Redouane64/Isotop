@@ -351,12 +351,18 @@ impl Server {
 
     /// What goes along when the game moves to another map.
     pub fn traveler(&self) -> Result<Traveler, SaveError> {
-        let player = self.lone_player()?.map(|player| Traveling {
-            held: self.world.held(player.id).cloned(),
-            item: player.item,
-            yaw: player.yaw,
-            pitch: player.pitch,
-            velocity: player.state.velocity,
+        let player = self.lone_player()?.map(|player| {
+            // What they control stays here, and so does a view from it.
+            let control = self.world.controlled(player.id);
+            let before = control.and_then(|control| control.before);
+            let [yaw, pitch] = before.unwrap_or([player.yaw, player.pitch]);
+            Traveling {
+                held: self.world.held(player.id).cloned(),
+                item: player.item,
+                yaw,
+                pitch,
+                velocity: player.state.velocity,
+            }
         });
         Ok(Traveler {
             kept: self.world.kept().clone(),

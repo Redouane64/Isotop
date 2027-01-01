@@ -54,6 +54,16 @@ function tick(self)
 end
 "#;
 
+/// Moves a little all the time.
+const LEAF: &str = r#"
+entity_type("leaf", "Moves in the wind")
+needs_shapes()
+
+function tick(self)
+	move_to(self, vector.create(math.random() * 0.1, 0, 0))
+end
+"#;
+
 /// Two rooms without a way between them. The camera hangs in the second one.
 const MAP: &str = "isotope-map 1
 box min -1 -1 -1 max 21 11 0 texture a
@@ -82,7 +92,10 @@ struct Game {
 
 impl Game {
     fn new(sees_itself: bool, players: usize) -> Self {
-        let map = format!("{MAP}{sees_itself}{SHAPE}");
+        Self::on(&format!("{MAP}{sees_itself}{SHAPE}"), players)
+    }
+
+    fn on(map: &str, players: usize) -> Self {
         let map = map_text::parse(map.as_bytes()).unwrap();
         // 100 ms both ways, and some packets get lost.
         let network = net_memory::Network::with_faults(Duration::from_millis(100), 2);
@@ -163,7 +176,8 @@ fn serve(network: &net_memory::Network, map: &Map) -> (Server, SocketAddr) {
         step: LONG,
         call: LONG,
     };
-    let (entity_types, errors) = common::types(&[("camera.luau", CAMERA)], times);
+    let (entity_types, errors) =
+        common::types(&[("camera.luau", CAMERA), ("leaf.luau", LEAF)], times);
     assert!(errors.is_empty(), "{errors:?}");
     let transport = network.open(([127, 0, 0, 1], 0).into()).unwrap();
     let address = transport.address().unwrap();
@@ -247,8 +261,8 @@ fn the_look_begins_in_the_middle_and_stays_within_its_limits() {
     play(&mut game, 0.1, TAKE, 20.0, 0.0);
     play(&mut game, 0.9, &[], 20.0, 0.0);
     assert!((yaw(&game) - 270.0).abs() < 0.1, "{}", yaw(&game));
-    assert_eq!(game.players[0].take_tilt(), Some(0.0));
-    assert_eq!(game.players[0].take_tilt(), None);
+    assert_eq!(game.players[0].take_pitch(1.0), 0.0);
+    assert_eq!(game.players[0].take_pitch(1.0), 1.0);
     // 30 degrees to the left are allowed, and not 90, whatever the client says.
     play(&mut game, 0.5, &[], 50.0, 0.1);
     assert!((yaw(&game) - 300.0).abs() < 0.1, "{}", yaw(&game));
@@ -266,7 +280,65 @@ fn the_look_begins_in_the_middle_and_stays_within_its_limits() {
     assert!(game.world().find("camera").next().is_none());
     assert!(!game.players[0].is_controlling());
     assert!((yaw(&game) - 20.0).abs() < 0.1, "{}", yaw(&game));
-    assert!(game.players[0].take_tilt().is_some());
+    assert_ne!(game.players[0].take_pitch(9.0), 9.0);
+}
+
+#[test]
+fn commands_on_their_way_do_not_tilt_the_look_back() {
+    let mut game = Game::new(true, 1);
+    let mut command = Command {
+        pitch: 0.4,
+        ..Command::default()
+    };
+    // Like a client, which looks where it is told.
+    let mut step = |game: &mut Game, held: &[&str]| {
+        game.step(held, command);
+        command.yaw += game.players[0].take_turn(game.now);
+        command.pitch = game.players[0].take_pitch(command.pitch);
+        game.world().players()[0].pitch()
+    };
+    for (pitch, before) in [(0.0, 0.4), (0.4, 0.0)] {
+        for _ in 0..30 {
+            step(&mut game, &[]);
+        }
+        let had = game.controller().is_some();
+        let mut ticks_after = 0;
+        for tick in 0..90 {
+            let is = step(&mut game, if tick < 6 { TAKE } else { &[] });
+            // The world hears of the look at the next tick.
+            let changed = game.controller().is_some() != had;
+            ticks_after += u32::from(changed);
+            let wanted = if ticks_after > 1 { pitch } else { before };
+            let close = (is - wanted).abs() < 0.001;
+            assert!(close || ticks_after == 1, "{is}, not {wanted}, at {tick}");
+        }
+        assert!(ticks_after > 30);
+    }
+}
+
+#[test]
+fn a_camera_far_away_moves_smoothly_among_much_that_moves_nearby() {
+    let mut map = format!("{MAP}true{SHAPE}");
+    for leaf in 0..80 {
+        let (x, y) = (1 + leaf % 8, 1 + leaf / 10);
+        map += &format!(
+            "\nentity leaf name leaf{leaf}
+box min {x} {y} 3 max {x}.2 {y}.2 3.2 texture a entity leaf{leaf}"
+        );
+    }
+    let mut game = Game::on(&map, 1);
+    game.take();
+    game.play(1.0, &[], running());
+    let mut still = 0;
+    let mut last = Vec3::ZERO;
+    for tick in 0..60 {
+        game.step(&[], running());
+        let camera = game.players[0].controlled_camera(game.now).unwrap();
+        still = if camera.x > last.x { 0 } else { still + 1 };
+        // As long as a few lost packets.
+        assert!(still < 8, "{still} at {tick}");
+        last = camera;
+    }
 }
 
 #[test]

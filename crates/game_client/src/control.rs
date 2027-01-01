@@ -5,12 +5,15 @@
 
 use crate::session::Session;
 use game_shared::protocol::{Angle, Controlling};
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use physics_api::{Command, PlayerState, Pose};
 use std::time::Duration;
 use world::standing;
 
-/// What the server said last about it.
+/// What the server said last about it. Cameras that are not at the eyes look another way
+/// than the eyes, which look at what is under the crosshair. The server knows only the look
+/// of the eyes, so this also keeps what the one of the camera has beside it: to the left and
+/// up, in radians.
 #[derive(Default)]
 pub struct Controls {
     control: Option<Controlling>,
@@ -18,16 +21,55 @@ pub struct Controls {
     number: Option<u8>,
     /// What the player doesn't know of it yet.
     tilt: Option<f32>,
+    /// How far up to turn the camera on top of that.
+    upward: f32,
+    /// What the camera had beside the eyes before the view went elsewhere.
+    kept: Option<Vec2>,
 }
 
 impl Controls {
-    pub fn hear(&mut self, control: Option<Controlling>, tilt: Option<(u8, Angle)>) {
+    /// `beside` is what the camera had beside the eyes at the last command that the server
+    /// knew. Returns how far the camera turns against the eyes.
+    pub fn hear(
+        &mut self,
+        control: Option<Controlling>,
+        tilt: Option<(u8, Angle)>,
+        beside: Vec2,
+    ) -> Vec2 {
+        let begins = self.control.is_none() && control.is_some();
         self.control = control;
-        if let Some((number, pitch)) = tilt
-            && self.number != Some(number)
-        {
-            (self.number, self.tilt) = (Some(number), Some(pitch.radians()));
+        let tilt = tilt.filter(|(number, _)| self.number != Some(*number));
+        let wanted = match (self.kept, self.sees_elsewhere()) {
+            (None, true) => {
+                self.kept = Some(beside);
+                Vec2::ZERO
+            }
+            (Some(kept), false) => {
+                self.kept = None;
+                kept
+            }
+            // The server means the look of the camera.
+            (None, false) if begins && tilt.is_some() => Vec2::ZERO,
+            _ => beside,
+        };
+        let by = wanted - beside;
+        match tilt {
+            Some((number, pitch)) => {
+                (self.number, self.tilt) = (Some(number), Some(pitch.radians()));
+                self.upward = wanted.y;
+            }
+            None => self.upward += by.y,
         }
+        by
+    }
+
+    /// How far up the eyes look if the player doesn't know yet that the server chose that.
+    pub fn tilt(&self) -> Option<f32> {
+        self.tilt
+    }
+
+    fn sees_elsewhere(&self) -> bool {
+        self.control.is_some_and(|control| control.camera.is_some())
     }
 
     /// How a command moves the player.
@@ -46,38 +88,15 @@ impl Controls {
     }
 }
 
-/// How a camera that is not at the eyes looks, apart from the eyes, which look at what is
-/// under the crosshair. The server knows only the look of the eyes.
-#[derive(Default)]
-pub struct Beside {
-    was_controlling: bool,
-    /// Kept while the player sees from elsewhere, for when they get their own view back.
-    kept: Option<[f32; 2]>,
-}
-
-impl Beside {
-    /// What to add to the look of the camera, if the server has just given the player
-    /// something to control or has ended that. `beside` is from before the server said so.
-    pub fn follow(&mut self, session: &Session, beside: [f32; 2]) -> [f32; 2] {
-        let was_controlling = self.was_controlling;
-        self.was_controlling = session.is_controlling();
-        match (was_controlling, self.was_controlling) {
-            (false, true) => {
-                let control = session.controls().and_then(|controls| controls.control);
-                let sees_elsewhere = control.is_some_and(|control| control.camera.is_some());
-                self.kept = sees_elsewhere.then_some(beside);
-                beside.map(|angle| -angle)
-            }
-            (true, false) => self.kept.take().unwrap_or_default(),
-            _ => [0.0; 2],
-        }
-    }
-}
-
 impl Session {
     /// Whether the player controls something, and so stands still.
     pub fn is_controlling(&self) -> bool {
         self.controls().is_some_and(|c| c.control.is_some())
+    }
+
+    /// Whether the player's view is not up to their own camera.
+    pub fn sees_elsewhere(&self) -> bool {
+        self.controls().is_some_and(Controls::sees_elsewhere)
     }
 
     /// Where the player's view is now, if that is not up to their own camera.
@@ -97,9 +116,12 @@ impl Session {
         controls.map_or((yaw, pitch), |controls| controls.limit(yaw, pitch))
     }
 
-    /// How far up the player looks from now on, if the server has chosen that since the last
-    /// call.
-    pub fn take_tilt(&mut self) -> Option<f32> {
-        self.controls_mut()?.tilt.take()
+    /// How far up the camera looks from now on, which is as far as now unless the server has
+    /// chosen that since the last call.
+    pub fn take_pitch(&mut self, now: f32) -> f32 {
+        let Some(controls) = self.controls_mut() else {
+            return now;
+        };
+        controls.tilt.take().unwrap_or(now) + std::mem::take(&mut controls.upward)
     }
 }
