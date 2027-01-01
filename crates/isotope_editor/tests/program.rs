@@ -874,7 +874,7 @@ fn a_picture_shows_what_is_invisible() {
     agent.create_game();
     let text = "isotope-map 1\nambient 128 128 128\nspawn at 0 0 0\n\
         box min -9 -9 -1 max 9 9 0 texture tiles\n\
-        entity trigger name zone min 2 -1 0.5 max 4 1 2.5";
+        entity trigger name zone min \"2 -1 0.5\" max \"4 1 2.5\"";
     fs::write(agent.0.join("game/maps/start.map"), text).unwrap();
     let args = ["screenshot", "--folder", "game", "--renderer", "soft"];
     let shot = |name: &str, more: &[&str]| {

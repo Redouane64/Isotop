@@ -8,7 +8,7 @@ Each view is switched on by its name:
 
 | View | What it shows |
 |---|---|
-| `collision` | What players bump into |
+| `collision` | What players bump into, and the room that each player takes |
 | `hitboxes` | [Where lines hit players](models.md#hitboxes): red is the head, orange the chest, yellow the stomach, green the arms and blue the legs |
 | `skeletons` | The bones of players |
 | `triggers` | Areas that do something to whoever enters them, such as triggers, water, ladders and forces |
