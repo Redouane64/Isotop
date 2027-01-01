@@ -264,6 +264,27 @@ function draw()
 end
 ```
 
+## open_menu
+
+`open_menu() -> name?`
+
+Tells which menu of the game is open. What scripts draw lies below it, so leave out what would disturb there.
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `name` | text, optional | Of its file, such as `pause` for `menus/pause.toml`. Nothing without one |
+
+```luau
+function draw()
+	if not open_menu() then
+		draw_text("bottom", "Press T to write")
+	end
+	if open_menu() == "map" then
+		draw_text("bottom", "You are here")
+	end
+end
+```
+
 ## own_item
 
 `own_item() -> name?`

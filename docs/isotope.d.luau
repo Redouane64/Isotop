@@ -324,6 +324,10 @@ declare function needs_shapes(): ()
 --- For: scripts
 declare function offset(entity: Entity): vector
 
+--- Tells which menu of the game is open. What scripts draw lies below it, so leave out what would disturb there.
+--- For: view-scripts
+declare function open_menu(): string?
+
 --- Tells what this player holds.
 --- For: view-scripts
 declare function own_item(): string?

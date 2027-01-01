@@ -213,6 +213,7 @@ pub fn actions(
 /// What scripts for the view may read. `None` until the player has appeared.
 pub fn known(
     session: &Session,
+    menu: Option<&str>,
     actions: BTreeMap<String, Action>,
     settings: &Settings,
     translation: &Arc<Translation>,
@@ -221,6 +222,7 @@ pub fn known(
     Some(Known {
         place: player.position,
         speed: player.velocity,
+        menu: menu.map(String::from),
         item: session.held().map(|item| HeldItem {
             name: item.name().into(),
             values: session.own_item().map_or_else(Vec::new, |(_, values)| {

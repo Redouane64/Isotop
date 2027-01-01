@@ -326,6 +326,24 @@ fn know(list: &mut List) {
         |host, _, _| Ok(vec![Value::Vector(host.known()?.speed)]),
     );
     list.add(
+        "open_menu",
+        "Tells which menu of the game is open. What scripts draw lies below it, so leave out \
+         what would disturb there.",
+        vec![],
+        vec![
+            result(
+                "name",
+                Kind::Text,
+                "Of its file, such as `pause` for `menus/pause.toml`. Nothing without one",
+            )
+            .optional(),
+        ],
+        |host, _, _| {
+            let menu = host.known()?.menu.clone();
+            Ok(vec![menu.map_or(Value::Nothing, Value::Text)])
+        },
+    );
+    list.add(
         "own_item",
         "Tells what this player holds.",
         vec![],

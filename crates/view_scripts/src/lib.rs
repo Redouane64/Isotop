@@ -78,6 +78,8 @@ pub struct Known {
     pub place: Vec3,
     /// In metres a second.
     pub speed: Vec3,
+    /// The menu of the game that lies over the screen, by name.
+    pub menu: Option<String>,
     /// What the player holds.
     pub item: Option<HeldItem>,
     /// What the server keeps on the screen.

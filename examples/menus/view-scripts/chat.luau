@@ -9,6 +9,9 @@ local DARK = vector.create(12, 17, 24)
 local STAYS = 8
 
 function draw()
+	if open_menu() then
+		return -- It could be the one with the history.
+	end
 	-- As wide as the texts in the menu, and right above the edge where it opens.
 	start_block("bottom left", 380, 8, -8, 8, 220)
 	for place = 6, 1, -1 do

@@ -481,8 +481,13 @@ impl Viewer {
                         was_pressed: is_new && is_held && !is_in(before, name),
                     }
                 });
-                let known =
-                    views::known(&seat.session, actions, &loaded.settings, &now.translation);
+                let known = views::known(
+                    &seat.session,
+                    None,
+                    actions,
+                    &loaded.settings,
+                    &now.translation,
+                );
                 if let Some(known) = known {
                     now.view_scripts.run(known, time);
                     *heard = Some(seat.done);

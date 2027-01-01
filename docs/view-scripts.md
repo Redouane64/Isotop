@@ -152,6 +152,7 @@ A script can't know how wide a text becomes, because that depends on the font an
 - **Where it grows:** a block at the top grows down, and one at the bottom grows up. The text that was added last is always the lowest.
 - **Too many texts:** with a height, the oldest texts that don't fit are left out whole. A block is never wider or higher than the screen. If even the newest text is higher, its end is cut off.
 - **Languages:** lines begin where reading starts: on the right if the first letter of the text is Arabic, or else on the left.
+- **Below menus:** everything that scripts draw lies below an open menu. [`open_menu`](view-functions.md#open_menu) tells which one it is, so that a script can hide what would show through.
 - **Strangers:** each text and part stays one line that the engine breaks. It can't turn what is around it or look like another part.
 - **Nothing to show:** texts without letters take no room, and a block without texts has no box.
 

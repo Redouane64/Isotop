@@ -1262,7 +1262,9 @@ impl Client {
                 views::texts(&mut self.ui, screen, game.session.texts(), translation);
                 if game.watching.is_none() && game.view_scripts.is_due(now) {
                     let (actions, settings) = (self.keys.take_known(), &self.chosen.settings);
-                    if let Some(known) = views::known(&game.session, actions, settings, translation)
+                    let menu = self.screens.menus().open_names().last();
+                    if let Some(known) =
+                        views::known(&game.session, menu, actions, settings, translation)
                     {
                         game.view_scripts.run(known, now);
                     }

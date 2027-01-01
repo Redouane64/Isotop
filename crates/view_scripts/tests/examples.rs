@@ -206,6 +206,18 @@ end"#,
         works: |after| after.log.contains("line=6 text=\"the first call\""),
     },
     Example {
+        function: "open_menu",
+        code: r#"function draw()
+	if not open_menu() then
+		draw_text("bottom", "Press T to write")
+	end
+	if open_menu() == "map" then
+		draw_text("bottom", "You are here")
+	end
+end"#,
+        works: |after| after.texts() == ["You are here"],
+    },
+    Example {
         function: "own_item",
         code: r#"function draw()
 	draw_text("bottom", own_item() or "empty hands")
@@ -443,6 +455,7 @@ fn run(example: &Example) -> After {
     let known = Known {
         place: vec3(1.0, 2.0, 3.5),
         speed: vec3(3.0, 4.0, 0.0),
+        menu: Some("map".into()),
         item: Some(HeldItem {
             name: "torch".into(),
             values: vec![("on".into(), 1.0), ("charge".into(), 42.5)],
