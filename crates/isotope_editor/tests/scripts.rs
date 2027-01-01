@@ -392,7 +392,7 @@ local function helper() return get end
 function used(self)
 	set(self, 'found', get(self, 'found') + 1)
 	if get(self, 'use') and get(self, 'timer') then helper() end
-	print(math.floor(1))
+	assert(math.floor(1))
 end
 function timer(self) end
 ";
@@ -427,10 +427,10 @@ end
         &mut project,
         &[("view-scripts/theirs.luau", "function draw() sparkle() end")],
     );
-    for (command, folder) in [("compile-map", "game/"), ("check-project", "")] {
+    for command in ["compile-map", "check-project"] {
         let found = about_scripts(&mut project, command);
         let about = |file: &str| {
-            let file = format!("{folder}{file}");
+            let file = format!("game/{file}");
             let found = found.iter().filter(|warning| warning["file"] == file);
             let found =
                 found.map(|w| (w["line"].as_u64(), w["message"].as_str(), w["fix"].as_str()));

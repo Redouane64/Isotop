@@ -2402,7 +2402,7 @@ fn list_texts_shows_what_a_language_lacks() {
     );
     write(
         "scripts/a.luau",
-        "function tick()\n show_text('top', 'Run!')\n log('Hidden')\nend",
+        "entity_type('a', 'Runs') function tick()\n show_text('top', 'Run!')\n log('Hidden')\nend",
     );
     let check = || {
         let checked = agent.done(&["check-project", "--folder", "game"]);
