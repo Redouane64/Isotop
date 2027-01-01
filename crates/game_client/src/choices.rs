@@ -74,6 +74,16 @@ impl Choices {
         self.translation = self.texts.translation(&self.settings.language());
     }
 
+    /// The window can be full from a game before this one, which says nothing about what
+    /// the player wants.
+    pub fn start(&mut self, window: &dyn Window) {
+        let is_full = window.is_full_screen();
+        self.full_screen = FullScreen {
+            asked: is_full,
+            seen: is_full,
+        };
+    }
+
     /// In every frame.
     pub fn apply(&mut self, window: &mut dyn Window, sounds: &mut Sounds, now: Duration) {
         self.settings.update(now);

@@ -4,7 +4,8 @@
 use crate::sets::{MAX_WIDTH, Options, SETS, Set};
 use editor_api::egui::{Color32, DragValue, Ui};
 use editor_api::{
-    Action, At, Icon, Key, Line, Mouse, Open, Request, Tool, choose_material, path_lines,
+    Action, At, Icon, Key, Line, Mouse, Open, Request, Ribbon, Tool, choose_material, drop_down,
+    path_lines,
 };
 use glam::Vec3;
 use map_api::{MAX_COORDINATE, Map, NamedPath};
@@ -180,7 +181,9 @@ impl DrawPath {
 
     /// The row with the sets, for the chosen path.
     fn lay(&mut self, ui: &mut Ui, open: &Open, requests: &mut Vec<Request>) {
-        let menu = ui.menu_button(short(&self.set).to_owned(), |ui| {
+        let hint = "What to lay along the path. Save a path with what follows it as a group to \
+                    have it here too.";
+        drop_down(ui, short(&self.set).to_owned().as_str(), hint, |ui| {
             let own = SETS.iter().map(|(name, _)| *name);
             for name in own.chain(open.groups.iter().map(String::as_str)) {
                 let hint = match name.ends_with(".group") {
@@ -194,10 +197,6 @@ impl DrawPath {
                 }
             }
         });
-        menu.response.on_hover_text(
-            "What to lay along the path. Save a path with what follows it as a group to have it \
-             here too.",
-        );
         let known = SETS.iter().find(|(name, _)| *name == self.set);
         if let Some(set) = known.and_then(|(_, text)| Set::new(text).ok()) {
             let mut width = self.options.width.unwrap_or_else(|| set.width());
@@ -359,28 +358,27 @@ impl Tool for DrawPath {
         Some((place, format!("{} m", (way * 100.0).round() / 100.0)))
     }
 
-    fn options(&mut self, ui: &mut Ui, open: &Open, requests: &mut Vec<Request>) {
-        choose_grid(ui, &mut self.grid);
+    fn options(&mut self, ribbon: &mut Ribbon, open: &Open, requests: &mut Vec<Request>) {
+        ribbon.group("Grid", |ui| choose_grid(ui, &mut self.grid, "Snap to"));
         let Some(map) = open.map.filter(|map| !map.paths.is_empty()) else {
             return;
         };
-        ui.separator();
-        let name = self.chosen(open).map(|path| path.name.as_str());
-        let menu = ui.menu_button(name.unwrap_or("Choose a path"), |ui| {
-            for path in &map.paths {
-                let choice = ui.selectable_label(path.name == self.chosen, &path.name);
-                if choice.on_hover_text("Chooses this path").clicked() {
-                    self.chosen = path.name.clone();
-                    ui.close();
+        ribbon.group("Lay along path", |ui| {
+            let name = self.chosen(open).map(|path| path.name.clone());
+            let hint = "The path to lay something along";
+            drop_down(ui, name.as_deref().unwrap_or("Choose a path"), hint, |ui| {
+                for path in &map.paths {
+                    let choice = ui.selectable_label(path.name == self.chosen, &path.name);
+                    if choice.on_hover_text("Chooses this path").clicked() {
+                        self.chosen = path.name.clone();
+                        ui.close();
+                    }
                 }
+            });
+            if name.is_some() {
+                self.lay(ui, open, requests);
             }
         });
-        let hint = "The path to lay something along";
-        menu.response.on_hover_text(hint);
-        if name.is_some() {
-            ui.weak("Lay along path");
-            self.lay(ui, open, requests);
-        }
     }
 
     fn delete(&mut self, open: &Open, _: &mut Vec<Request>) {

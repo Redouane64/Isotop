@@ -99,7 +99,7 @@ pub fn turned(world: &mut World, id: EntityId) -> Result<f64, Error> {
 pub fn tell(world: &mut World, id: EntityId, far: f64) -> Result<(), Error> {
     let turned: f64 = world.get(id, "turned")?;
     let is_away = is_near(turned, far);
-    if !is_away && !is_near(turned, 0.0) || is_away == world.get(id, "told")? {
+    if !is_away && !is_near(turned, 0.0) || is_away == world.get::<bool>(id, "told")? {
         return Ok(());
     }
     world.set(id, "told", is_away)?;

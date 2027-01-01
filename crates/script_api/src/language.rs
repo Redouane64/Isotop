@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::{Engine, Value};
+use crate::{Engine, Function, Value};
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
@@ -35,6 +35,27 @@ pub trait Language: Send + Sync {
         limits: Limits,
         engine: &mut dyn Engine,
     ) -> Result<Box<dyn Program>, Fault>;
+
+    /// A file from which code editors learn the functions of the engine, if there is
+    /// something like that for this language. One file is for all folders, because code
+    /// editors open a whole project.
+    fn definitions(&self, _folders: &[Callable]) -> Option<Definitions> {
+        None
+    }
+}
+
+/// What the scripts in one folder of a project can call.
+#[derive(Clone, Copy)]
+pub struct Callable<'a> {
+    pub folder: &'a str,
+    pub functions: &'a [Function],
+}
+
+/// See [`Language::definitions`].
+pub struct Definitions {
+    /// The name of the file, without a folder.
+    pub file: &'static str,
+    pub text: String,
 }
 
 /// A loaded script, as its language keeps it. Dropping it has to end everything
@@ -194,6 +215,13 @@ impl Languages {
     /// What the names of scripts end with, after a dot.
     pub fn file_endings(&self) -> impl Iterator<Item = &'static str> {
         self.0.iter().map(|language| language.file_ending())
+    }
+
+    /// Those of every language that has some.
+    pub fn definitions(&self, folders: &[Callable]) -> Vec<Definitions> {
+        let languages = self.0.iter();
+        let definitions = languages.filter_map(|language| language.definitions(folders));
+        definitions.collect()
     }
 
     fn get(&self, ending: &str) -> Option<&dyn Language> {

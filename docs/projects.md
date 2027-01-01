@@ -48,7 +48,7 @@ Windows and macOS also find `Brick.png` by the name `brick.png`, and Linux does 
     isotope-game --project my-game
     isotope-server --project my-game
 
-To give it to others, [export it](export.md). Without `--project`, both play the map that is built into them. To join a server, a player needs the same project, with the same files.
+To give it to others, [export it](export.md). Without `--project`, both play the map that is built into them. Whoever joins a server without having its map can [download the project from it](multiplayer-security.md#downloads). Start the server with `--downloads 0` if you don't want to give it away.
 
 To stop the server, press Ctrl+C, or send it `SIGTERM` on Linux and macOS. It then tells its players, whose games end at once with that reason. Don't just close its window on Windows, because that can end it before it tells them.
 
@@ -112,6 +112,7 @@ The engine has no menus and no gameplay of its own. The project says which of it
 | `view_scripts` | The only [view scripts](view-scripts.md) to run. Without it, all of them do. |
 | `crosshair` | `false` hides the crosshair of the engine, for a map without anything to aim at, or for a view script that draws another one |
 | `use_hint` | `false` hides the letter that shows what the use key reaches. Players can turn it off too. |
+| `debug_view` | `false` keeps F3 from showing players [how long frames take](performance-view.md). A game can still show that with a key or button of its own. |
 
 The first four are names of files in [`menus`](menus.md), [`controls`](controls.md) and `view-scripts`, without the folder and the ending. What a map doesn't choose comes from `[play]`.
 
@@ -144,7 +145,7 @@ These are not part of a project, so sharing one reveals nothing about you, and a
 
 [Settings](settings.md#settings-of-the-engine) says what each does, and which values it can have. The game writes to these files when a player changes a setting in it. A setting that doesn't belong there, or a wrong value, stops the game from starting.
 
-They belong in `%APPDATA%\Isotope` on Windows, `~/Library/Application Support/Isotope` on macOS and `~/.config/isotope` on Linux, or in `isotope` under `$XDG_CONFIG_HOME` if that is set. The Isotope Editor reads `renderer` for its pictures, and uses no other then. It also reads `blender`. The folder `games` in it has what belongs to one game, such as [the keys that a player changed](controls.md#what-players-change), [its own settings](settings.md#where-choices-are-stored) and [saved games](saves.md). The [logs](commands.md#logs-and-crash-reports) are there too.
+They belong in `%APPDATA%\Isotope` on Windows, `~/Library/Application Support/Isotope` on macOS and `~/.config/isotope` on Linux, or in `isotope` under `$XDG_CONFIG_HOME` if that is set. The Isotope Editor reads `renderer` for its pictures, and uses no other then. It also reads `blender`. The folder `games` in it has what belongs to one game, such as [the keys that a player changed](controls.md#what-players-change), [its own settings](settings.md#where-choices-are-stored) and [saved games](saves.md). `servers` has the same for [games that came from a server](multiplayer-security.md#downloads). The [logs](commands.md#logs-and-crash-reports) are there too.
 
 Write paths of Windows in single quotes, because `\` has a meaning in others:
 

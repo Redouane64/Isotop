@@ -979,6 +979,7 @@ impl Physics for Classic {
         others: &[Bounds],
         seconds: f32,
     ) -> Touched {
+        let _time = measurements::time("physics_classic");
         let here = player.bounds();
         // Enough for nearly every step. Longer ways are searched one by one.
         let margin = STEP_HEIGHT + GROUND_REACH + player.velocity.abs() * seconds;
@@ -1122,6 +1123,7 @@ impl Physics for Classic {
     }
 
     fn move_mover(&mut self, mover: usize, to: Pose, players: &mut [&mut PlayerState]) -> bool {
+        let _time = measurements::time("physics_classic");
         let Some(from) = self.movers.list.get(mover).map(|m| m.pose) else {
             return true;
         };

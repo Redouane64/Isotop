@@ -6,7 +6,9 @@
 mod editor;
 
 use editor::*;
-use platform_api::{Event, MouseButton};
+use editor_api::{ModelView, Open, Panel, Panels, Request, egui};
+use modules::{Info, Module, RegisterError, Registry};
+use platform_api::{App, Event, MouseButton};
 use render_api::Image;
 use std::fs;
 use std::time::Duration;
@@ -15,10 +17,10 @@ const PINK: [u8; 3] = [255, 0, 255];
 const GREEN: [u8; 3] = [0, 255, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
 
-/// The button that shows what is chosen, behind the sizes of the grid.
-const CHOSEN: [f32; 2] = [433.0, OPTIONS];
+/// The button that shows what is chosen, behind the shapes of the tool Box.
+const CHOSEN: [f32; 2] = [696.0, 52.0];
 /// The first picture of its list, as far from the button as the list places it.
-const FIRST: [f32; 2] = [CHOSEN[0] - 8.0, CHOSEN[1] + 77.0];
+const FIRST: [f32; 2] = [CHOSEN[0] - 52.0, CHOSEN[1] + 78.0];
 
 fn write_picture(project: &Project, name: &str, [r, g, b]: [u8; 3]) {
     let (width, height) = (200, 100);
@@ -150,7 +152,7 @@ fn the_list_fits_into_a_small_window() {
     let (width, height) = (640, 360);
     let mut events = vec![(1, Event::Resized { width, height })];
     events.extend(left(10, on("Box")));
-    events.extend(left(20, CHOSEN));
+    events.extend(left(20, on("concrete")));
     events.extend(typed(30, "nowhere"));
     project.open(40, events, |_, frame, editor| {
         if frame == 39 {
@@ -217,4 +219,69 @@ fn click_there(at: u32) -> Vec<(u32, Event)> {
     let button = MouseButton::Left;
     let press = |pressed| Event::MouseButton { button, pressed };
     vec![(at, press(true)), (at + 1, press(false))]
+}
+
+/// Shows a model that walks.
+struct Walker;
+
+impl Module for Walker {
+    fn info(&self) -> Info {
+        Info {
+            name: "walker",
+            version: env!("CARGO_PKG_VERSION"),
+            provides: &[],
+            needs: &[],
+        }
+    }
+
+    fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        registry.slot::<Panels>().0.push(Box::new(Self));
+        Ok(())
+    }
+}
+
+impl Panel for Walker {
+    fn name(&self) -> &str {
+        "Walker"
+    }
+
+    fn draw(&mut self, ui: &mut egui::Ui, open: &Open, _: &mut Vec<Request>) {
+        let view = ModelView {
+            model: "player".into(),
+            facing: 0.0,
+            pitch: 0.0,
+            zoom: 1.0,
+            animation: Some("walk".into()),
+            has_hitboxes: false,
+            is_lighter: false,
+            size: [150, 150],
+        };
+        if let Some(picture) = open.library.model_view(&view) {
+            ui.image(picture);
+        }
+    }
+}
+
+#[test]
+fn a_model_moves_in_a_panel() {
+    let mut project = Project::new("walker");
+    let models = project.workspace.join("game/models");
+    fs::create_dir_all(&models).unwrap();
+    let player = include_bytes!("../../../test-files/models/player.glb");
+    fs::write(models.join("player.glb"), player).unwrap();
+    let events = menu(2, "View", "Walker");
+    let (mut pictures, mut rests) = (Vec::new(), Vec::new());
+    project.open_adding(&[&Walker], Some("game"), 30, events, |_, frame, editor| {
+        if frame >= 20 {
+            std::thread::sleep(Duration::from_millis(100));
+            pictures.push(picture(editor));
+            let rest = editor.rest(Duration::from_millis(100) * frame).unwrap();
+            rests.push(rest);
+        }
+    });
+    keep(&pictures, "walker");
+    let changes = pictures.windows(2).filter(|two| two[0].rgba != two[1].rgba);
+    assert!(changes.count() >= 5);
+    let soon = Duration::from_millis(20);
+    assert!(rests.iter().all(|rest| *rest <= soon), "{rests:?}");
 }

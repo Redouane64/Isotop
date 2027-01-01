@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use editor_api::egui::containers::menu::{MenuButton, MenuConfig};
-use editor_api::egui::{Color32, PopupCloseBehavior, ScrollArea, TextEdit, Ui};
-use editor_api::{Action, At, Icon, Line, Mouse, Open, Request, Tool, new_name};
+use editor_api::egui::{Color32, ScrollArea, TextEdit};
+use editor_api::{Action, At, Icon, Line, Mouse, Open, Request, Ribbon, Tool, drop_down, new_name};
 use glam::Vec3;
 use map_api::{Brush, MAX_COORDINATE, Map, PlacedModel, Reach, Solid};
 use serde_json::json;
@@ -190,27 +189,26 @@ impl Tool for Place {
         }
     }
 
-    fn options(&mut self, ui: &mut Ui, open: &Open, _: &mut Vec<Request>) {
-        // Otherwise it would close when people click where they want to write.
-        let stays = PopupCloseBehavior::CloseOnClickOutside;
-        let menu = MenuButton::new(self.chosen.name());
-        let menu = menu.config(MenuConfig::new().close_behavior(stays));
-        let (button, _) = menu.ui(ui, |ui| {
-            let search = TextEdit::singleline(&mut self.search).hint_text("Search");
-            ui.add(search)
-                .on_hover_text("Write a part of the name or the description to find it");
-            let list = ScrollArea::vertical().max_height(300.0);
-            list.show(ui, |ui| {
-                for (what, description) in choices(open, &self.search) {
-                    let button = ui.selectable_label(what == self.chosen, what.name());
-                    if button.on_hover_text(description).clicked() {
-                        self.chosen = what;
-                        ui.close();
+    fn options(&mut self, ribbon: &mut Ribbon, open: &Open, _: &mut Vec<Request>) {
+        let name = self.chosen.name().to_owned();
+        let hint = "What a click places. Click here to choose something else.";
+        ribbon.group("What to place", |ui| {
+            drop_down(ui, &name, hint, |ui| {
+                let search = TextEdit::singleline(&mut self.search).hint_text("Search");
+                ui.add(search)
+                    .on_hover_text("Write a part of the name or the description to find it");
+                let list = ScrollArea::vertical().max_height(300.0);
+                list.show(ui, |ui| {
+                    for (what, description) in choices(open, &self.search) {
+                        let button = ui.selectable_label(what == self.chosen, what.name());
+                        if button.on_hover_text(description).clicked() {
+                            self.chosen = what;
+                            ui.close();
+                        }
                     }
-                }
+                });
             });
         });
-        button.on_hover_text("What a click places. Click here to choose something else.");
     }
 }
 

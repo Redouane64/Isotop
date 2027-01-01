@@ -25,7 +25,7 @@ use crate::{LoadMenus, keys, views};
 /// How long a message stays.
 const MESSAGE_TIME: Duration = Duration::from_secs(6);
 /// Characters of a message.
-const MAX_MESSAGE: usize = 300;
+pub(crate) const MAX_MESSAGE: usize = 300;
 /// Nobody does more between two frames.
 const MAX_EARLY: usize = 64;
 
@@ -176,6 +176,7 @@ impl Screens {
         known: Known,
         now: Duration,
     ) -> Result<Vec<Did>, RenderError> {
+        let _time = measurements::time("menus");
         self.follow_pictures(renderer, assets)?;
         self.follow_saves(renderer);
         let view = View {

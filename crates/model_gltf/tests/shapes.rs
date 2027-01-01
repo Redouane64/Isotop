@@ -3,7 +3,7 @@
 
 use assets::{Event, Importers, Mistake, Model, ShapeTrack};
 use glam::Vec3;
-use model_gltf::Mark;
+use model_gltf::{Mark, Weight};
 use serde_json::{Value, json};
 
 fn glb(description: &Value, data: &[u8]) -> Vec<u8> {
@@ -343,9 +343,10 @@ fn a_mark_says_who_made_a_file() {
     let mark = Mark {
         source: "0f".repeat(32),
         importer: 7,
+        before: None,
     };
     let file = model_gltf::write(&model, Some(&mark));
-    assert_eq!(model_gltf::mark(&file), Some(mark));
+    assert_eq!(model_gltf::mark(&file), Some(mark.clone()));
     assert_same(&model, &import(&file).unwrap());
     assert_eq!(model_gltf::mark(&model_gltf::write(&model, None)), None);
     assert_eq!(model_gltf::mark(&file[..file.len() - 1]), None);
@@ -356,6 +357,33 @@ fn a_mark_says_who_made_a_file() {
     ] {
         let asset = json!({ "asset": { "extras": extras } });
         assert_eq!(model_gltf::mark(&glb(&asset, &[])), None);
+    }
+
+    let before = Weight {
+        triangles: 9000,
+        texture_size: 2048,
+        bones: 3,
+    };
+    let lighter = Mark {
+        before: Some(before),
+        ..mark.clone()
+    };
+    let file = model_gltf::write(&model, Some(&lighter));
+    assert_eq!(model_gltf::mark(&file), Some(lighter.clone()));
+    assert!(lighter.is_up_to_date(&mark) && mark.is_up_to_date(&lighter));
+    // Damaged numbers don't change who made the file.
+    for before in [
+        json!(null),
+        json!("many"),
+        json!([]),
+        json!({ "triangles": 1 }),
+        json!({ "triangles": -1, "texture_size": 1, "bones": 1 }),
+        json!({ "triangles": 1e300, "texture_size": 1, "bones": 1 }),
+        json!({ "triangles": 1, "texture_size": u64::MAX, "bones": 1 }),
+    ] {
+        let own = json!({ "source": mark.source, "importer": 7, "before": before });
+        let asset = json!({ "asset": { "extras": { "isotope": own } } });
+        assert_eq!(model_gltf::mark(&glb(&asset, &[])), Some(mark.clone()));
     }
 }
 

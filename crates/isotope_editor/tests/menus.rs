@@ -83,7 +83,7 @@ fn the_keyboard_alone_takes_a_change_back() {
         events.push((5, Event::PointerMoved { x, y }));
         let mut in_bar = None;
         project.open(30, events, |project, frame, editor| {
-            // The menu has another one, in front of that in the tool bar.
+            // The menu has another one, in front of that beside the menus.
             let undo = editor.place_of("Undo").ok();
             match frame {
                 9 => in_bar = undo,

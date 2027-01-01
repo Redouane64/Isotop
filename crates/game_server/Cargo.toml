@@ -19,6 +19,7 @@ hitboxes.workspace = true
 item_scripts.workspace = true
 map_api.workspace = true
 map_visibility.workspace = true
+measurements.workspace = true
 net_api.workspace = true
 paths.workspace = true
 physics_api.workspace = true

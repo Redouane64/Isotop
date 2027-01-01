@@ -70,6 +70,7 @@ isotope_editor = { path = "../isotope_editor", default-features = false, feature
 map_api.workspace = true
 map_build.workspace = true
 map_visibility.workspace = true
+measurements.workspace = true
 menus.workspace = true
 net_api.workspace = true
 paths.workspace = true

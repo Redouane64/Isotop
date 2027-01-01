@@ -156,6 +156,24 @@ impl Settings {
         Ok(settings)
     }
 
+    /// Those of a game that a server gave to this player. What they chose for all games
+    /// applies too, but nothing that they do in this game changes it. What belongs to the
+    /// game is in `game_folder`.
+    pub fn open_visited(
+        user_folder: Option<&Path>,
+        game_folder: Option<&Path>,
+        project: &Project,
+    ) -> Result<Self, Error> {
+        let mut settings = Self::new(GameSettings::of(project)?);
+        settings.folders = Folders {
+            user: user_folder.map(Into::into),
+            game: game_folder.map(Into::into),
+        };
+        settings.folders.load(&mut settings.all)?;
+        settings.folders.user = None;
+        Ok(settings)
+    }
+
     /// The renderers that people can choose from, by the names in this program.
     /// Before this, there is only the choice of none.
     pub fn offer_renderers<'a>(&mut self, names: impl IntoIterator<Item = &'a str>) {

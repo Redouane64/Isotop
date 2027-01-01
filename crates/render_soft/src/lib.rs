@@ -50,6 +50,11 @@ struct Picture {
 }
 
 impl Texture {
+    fn bytes(&self) -> u64 {
+        let versions = self.versions.iter();
+        versions.map(|v| size_of_val(&v.pixels[..]) as u64).sum()
+    }
+
     fn size(&self) -> Vec2 {
         let first = &self.versions[0];
         Vec2::new(first.width as f32, first.height as f32)
@@ -121,6 +126,16 @@ struct Mesh {
     bones: usize,
 }
 
+impl Mesh {
+    fn bytes(&self) -> u64 {
+        let vertices = match &self.vertices {
+            Vertices::Fixed(vertices) => size_of_val(&vertices[..]),
+            Vertices::Model(vertices) => size_of_val(&vertices[..]),
+        };
+        (vertices + size_of_val(&self.indices[..])) as u64
+    }
+}
+
 enum Vertices {
     Fixed(Vec<Vertex>),
     Model(Vec<ModelVertex>),
@@ -157,6 +172,8 @@ struct Soft {
     depth: Vec<f32>,
     meshes: HashMap<MeshId, Mesh>,
     textures: HashMap<TextureId, Texture>,
+    mesh_bytes: u64,
+    texture_bytes: u64,
     next_id: u32,
 }
 
@@ -179,6 +196,8 @@ fn create(target: Target) -> Result<Box<dyn Renderer>, RenderError> {
         depth: vec![1.0; pixels],
         meshes: HashMap::new(),
         textures: HashMap::new(),
+        mesh_bytes: 0,
+        texture_bytes: 0,
         next_id: 1,
     }))
 }
@@ -207,6 +226,13 @@ impl Soft {
     fn id(&mut self) -> u32 {
         self.next_id += 1;
         self.next_id - 1
+    }
+
+    fn add_mesh(&mut self, mesh: Mesh) -> MeshId {
+        let id = MeshId(self.id());
+        self.mesh_bytes += mesh.bytes();
+        self.meshes.insert(id, mesh);
+        id
     }
 }
 
@@ -377,32 +403,22 @@ impl Renderer for Soft {
 
     fn create_mesh(&mut self, data: &MeshData) -> Result<MeshId, RenderError> {
         data.validate()?;
-        let id = MeshId(self.id());
-        self.meshes.insert(
-            id,
-            Mesh {
-                vertices: Vertices::Fixed(data.vertices.to_vec()),
-                indices: data.indices.to_vec(),
-                middle: data.middle(),
-                bones: 0,
-            },
-        );
-        Ok(id)
+        Ok(self.add_mesh(Mesh {
+            vertices: Vertices::Fixed(data.vertices.to_vec()),
+            indices: data.indices.to_vec(),
+            middle: data.middle(),
+            bones: 0,
+        }))
     }
 
     fn create_model_mesh(&mut self, data: &ModelMeshData) -> Result<MeshId, RenderError> {
         let bones = data.validate()?;
-        let id = MeshId(self.id());
-        self.meshes.insert(
-            id,
-            Mesh {
-                vertices: Vertices::Model(data.vertices.to_vec()),
-                indices: data.indices.to_vec(),
-                middle: data.middle(),
-                bones,
-            },
-        );
-        Ok(id)
+        Ok(self.add_mesh(Mesh {
+            vertices: Vertices::Model(data.vertices.to_vec()),
+            indices: data.indices.to_vec(),
+            middle: data.middle(),
+            bones,
+        }))
     }
 
     fn create_texture(&mut self, data: &TextureData) -> Result<TextureId, RenderError> {
@@ -413,22 +429,25 @@ impl Renderer for Soft {
             height: height.into(),
             pixels: rgba.as_chunks().0.to_vec(),
         });
-        self.textures.insert(
-            id,
-            Texture {
-                versions: versions.collect(),
-                wrap: data.wrap,
-            },
-        );
+        let texture = Texture {
+            versions: versions.collect(),
+            wrap: data.wrap,
+        };
+        self.texture_bytes += texture.bytes();
+        self.textures.insert(id, texture);
         Ok(id)
     }
 
     fn destroy_mesh(&mut self, id: MeshId) {
-        self.meshes.remove(&id);
+        if let Some(mesh) = self.meshes.remove(&id) {
+            self.mesh_bytes -= mesh.bytes();
+        }
     }
 
     fn destroy_texture(&mut self, id: TextureId) {
-        self.textures.remove(&id);
+        if let Some(texture) = self.textures.remove(&id) {
+            self.texture_bytes -= texture.bytes();
+        }
     }
 
     fn render(&mut self, frame: &Frame) -> Result<(), RenderError> {
@@ -437,6 +456,11 @@ impl Renderer for Soft {
         self.color.as_chunks_mut::<4>().0.fill(clear);
         self.depth.fill(1.0);
 
+        // The sky is one triangle that fills the picture.
+        let sky = u64::from(frame.visible_sky().is_some());
+        let draw_calls = sky + (frame.draws.len() + frame.overlay.parts.len()) as u64;
+        let parts = frame.overlay.parts.iter();
+        let mut triangles = sky + parts.map(|part| part.indices.len() as u64 / 3).sum::<u64>();
         let cam = &frame.camera;
         let area = frame.area_in(self.width, self.height);
         let aspect = area[2] as f32 / area[3] as f32;
@@ -550,6 +574,7 @@ impl Renderer for Soft {
                     vertices.iter().map(corner).collect()
                 }
             };
+            triangles += mesh.indices.len() as u64 / 3;
             for tri in mesh.indices.as_chunks::<3>().0 {
                 let poly = clip_near(tri.map(|i| corners[i as usize]));
                 for i in 2..poly.len() {
@@ -557,7 +582,12 @@ impl Renderer for Soft {
                 }
             }
         }
-        raster.overlay(frame.overlay, textures)
+        raster.overlay(frame.overlay, textures)?;
+        measurements::add(measurements::DRAW_CALLS, draw_calls);
+        measurements::add(measurements::TRIANGLES, triangles);
+        measurements::set_bytes(measurements::TEXTURE_MEMORY, self.texture_bytes);
+        measurements::set_bytes(measurements::MESH_MEMORY, self.mesh_bytes);
+        Ok(())
     }
 
     fn present(&mut self) -> Result<(), RenderError> {

@@ -40,6 +40,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "waits for controllers and leaves them to Device::read",
     ),
     (
+        "measurements::memory::used",
+        "reads what the system says about this program",
+    ),
+    (
         "blender::read_model",
         "leaves the file to model_gltf::import",
     ),
@@ -70,6 +74,26 @@ const NOT_READERS: &[(&str, &str)] = &[
         "game_client::sounds::open_music",
         "leaves the file to music_ogg::Music::open",
     ),
+    (
+        "audio_program::Playing::play_with",
+        "gives a program what a Stream has read",
+    ),
+    (
+        "audio_program::feed",
+        "writes what a Stream has read, whatever it is",
+    ),
+    (
+        "isotope_editor::window::hearing::Measured::read",
+        "counts what a Stream has read",
+    ),
+    (
+        "isotope_editor::window::model_view::Drawer::follow",
+        "leaves the files to Assets::load, reduce::lighter and Body::with_file",
+    ),
+    (
+        "isotope_editor::sound_details::music_details",
+        "leaves the file to music_ogg::Music::open",
+    ),
     ("assets::cache::key", "adds up bytes, whatever they mean"),
     ("assets::engine_file::write", "writes our own files"),
     ("assets::live::derived_file", "writes our own files"),
@@ -79,8 +103,20 @@ const NOT_READERS: &[(&str, &str)] = &[
         "writes our own files",
     ),
     (
-        "packages::content::build_content",
+        "packages::content::pack_content",
         "copies files as they are, and leaves the settings to project::settings::parse",
+    ),
+    (
+        "packages::downloads::Downloads::start",
+        "only adds up bytes, whatever they mean",
+    ),
+    (
+        "packages::downloads::Partial::add",
+        "copies and adds up bytes, whatever they mean",
+    ),
+    (
+        "packages::installed::add_up",
+        "adds up bytes, whatever they mean",
     ),
     (
         "isotope_editor::exports::read_program",
@@ -235,6 +271,22 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the file to model_gltf::import_source",
     ),
     (
+        "isotope_editor::reduce::Heavy::read",
+        "leaves the file to model_gltf::import_source",
+    ),
+    (
+        "isotope_editor::reduce::Limits::new",
+        "leaves the file to model_gltf::mark",
+    ),
+    (
+        "isotope_editor::library::size",
+        "leaves the file to model_gltf::import and model_gltf::mark",
+    ),
+    (
+        "isotope_editor::window::limits::Reader::run",
+        "leaves the file to model_gltf::import_source",
+    ),
+    (
         "isotope_editor::packs::problems",
         "leaves the files to their formats, importers and languages",
     ),
@@ -375,10 +427,6 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "project::history::revision",
         "adds up bytes, whatever they mean",
-    ),
-    (
-        "content::materials::Found::new",
-        "only looks whether there is a file",
     ),
     (
         "audio_mixer::player::run",
@@ -619,10 +667,6 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     (
         "packages::installed::Locked::new",
-        "adds up bytes, whatever they mean",
-    ),
-    (
-        "packages::installed::checksum",
         "adds up bytes, whatever they mean",
     ),
     (

@@ -158,6 +158,8 @@ version = "0.1.0"
 dependencies = [
  "editor_api",
  "modules",
+ "serde_json",
+ "world",
 ]
 
 [[package]]
@@ -197,6 +199,14 @@ dependencies = [
  "modules",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "audio_program"
+version = "0.1.0"
+dependencies = [
+ "audio_api",
+ "modules",
 ]
 
 [[package]]
@@ -1299,6 +1309,7 @@ dependencies = [
  "map_build",
  "map_text",
  "map_visibility",
+ "measurements",
  "menus",
  "modules",
  "net_api",
@@ -1313,6 +1324,7 @@ dependencies = [
  "script_api",
  "script_luau",
  "serde",
+ "serde_json",
  "settings",
  "texts",
  "tracing",
@@ -1360,6 +1372,7 @@ dependencies = [
  "map_api",
  "map_text",
  "map_visibility",
+ "measurements",
  "mechanisms",
  "modules",
  "net_api",
@@ -1408,6 +1421,7 @@ dependencies = [
  "menus",
  "modules",
  "net_api",
+ "packages",
  "physics_api",
  "platform_api",
  "project",
@@ -1795,6 +1809,7 @@ dependencies = [
  "assets",
  "audio_api",
  "audio_mixer",
+ "audio_program",
  "audio_silent",
  "base64",
  "blender",
@@ -1824,6 +1839,7 @@ dependencies = [
  "map_visibility",
  "material_toml",
  "mcp",
+ "measurements",
  "mechanisms",
  "menus",
  "model_gltf",
@@ -1900,6 +1916,7 @@ dependencies = [
  "map_text",
  "map_visibility",
  "material_toml",
+ "measurements",
  "mechanisms",
  "menus",
  "model_gltf",
@@ -1942,6 +1959,7 @@ name = "isotope_server"
 version = "0.1.0"
 dependencies = [
  "assets",
+ "audio_silent",
  "camera_api",
  "cameras",
  "commands",
@@ -1952,6 +1970,7 @@ dependencies = [
  "game_client",
  "game_server",
  "game_shared",
+ "game_start",
  "hitboxes",
  "isotope_editor",
  "map_api",
@@ -1962,17 +1981,24 @@ dependencies = [
  "model_gltf",
  "modules",
  "net_api",
+ "net_memory",
  "net_noise",
  "net_udp",
  "packages",
  "physics_api",
  "physics_classic",
+ "platform_api",
  "programs",
  "project",
  "pushables",
+ "render_api",
+ "render_soft",
+ "requests",
+ "saves",
  "script_api",
  "script_luau",
  "serde_json",
+ "settings",
  "texture_png",
  "tracing",
 ]
@@ -1981,6 +2007,7 @@ dependencies = [
 name = "item_scripts"
 version = "0.1.0"
 dependencies = [
+ "measurements",
  "modules",
  "script_api",
  "script_luau",
@@ -2317,6 +2344,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "measurements"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "mechanisms"
 version = "0.1.0"
 dependencies = [
@@ -2448,6 +2485,7 @@ dependencies = [
 name = "modules"
 version = "0.1.0"
 dependencies = [
+ "measurements",
  "serde_json",
  "tracing",
 ]
@@ -3061,6 +3099,7 @@ dependencies = [
  "glam",
  "map_api",
  "map_text",
+ "measurements",
  "modules",
  "physics_api",
 ]
@@ -3453,6 +3492,7 @@ dependencies = [
  "glutin",
  "khronos-egl",
  "libc",
+ "measurements",
  "modules",
  "render_api",
 ]
@@ -3462,6 +3502,7 @@ name = "render_soft"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "measurements",
  "modules",
  "render_api",
 ]
@@ -4345,6 +4386,7 @@ dependencies = [
  "controls",
  "game_scripts",
  "glam",
+ "measurements",
  "modules",
  "project",
  "requests",
@@ -4872,6 +4914,7 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "map_api",
+ "measurements",
  "paths",
  "physics_api",
  "serde",

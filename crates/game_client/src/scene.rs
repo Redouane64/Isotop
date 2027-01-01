@@ -318,6 +318,7 @@ impl Scene {
         renderer: &mut dyn Renderer,
         assets: &Assets,
     ) -> Result<(), RenderError> {
+        let _time = measurements::time("scene");
         let mut cuts = water::MAX_CUTS;
         for (index, (surface, id)) in self.surfaces.iter_mut().enumerate() {
             let old = surface.material.get().clone();
@@ -497,6 +498,7 @@ impl Scene {
 
     /// Moves every figure as its animations say, and finds the light on it.
     pub fn pose(&self, figures: &[Figure]) -> Vec<Posed> {
+        let _time = measurements::time("scene");
         let pose = |figure: &Figure| {
             let (mut grip, mut shapes) = (None, Vec::new());
             Posed {
@@ -542,6 +544,7 @@ impl Scene {
         movers: &[Pose],
         time: Duration,
     ) -> Vec<Draw<'a>> {
+        let _time = measurements::time("scene");
         let mut draws = Vec::new();
         for (shown, pose) in self.parts(view, movers) {
             let (surface, albedo) = &self.surfaces[shown.part.texture];

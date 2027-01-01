@@ -80,8 +80,8 @@ pub fn train() -> EntityType {
         "" => run(world, id),
         _ => ride::run(world, id),
     })
-    .check(checks::is_near_its_path)
-    .check(checks::fits_its_path)
+    .also_check(checks::is_near_its_path)
+    .also_check(checks::fits_its_path)
 }
 
 pub fn stop() -> EntityType {
@@ -122,7 +122,7 @@ pub fn stop() -> EntityType {
         .means(Meaning::Place)
         .state("distance", 0.0, "How far along the path it is")
         .logic(ride::measure)
-        .check(checks::is_near_the_path)
+        .also_check(checks::is_near_the_path)
 }
 
 fn run(world: &mut World, id: EntityId) -> Result<(), Error> {

@@ -116,7 +116,12 @@ pub(crate) fn placed<'a>(
 /// Looks in a direction from where the whole model is in the picture, if that is
 /// at least as wide as high.
 pub fn camera(model: &Model, yaw: f32, pitch: f32) -> Camera {
-    let [min, max] = model.bounds().map(Vec3::from);
+    camera_around(model.bounds(), yaw, pitch)
+}
+
+/// The same for whatever is in a box with these corners.
+pub fn camera_around(corners: [[f32; 3]; 2], yaw: f32, pitch: f32) -> Camera {
+    let [min, max] = corners.map(Vec3::from);
     // Even a flat or tiny one can't be nearer than the camera can see.
     let radius = ((max - min).length() / 2.0).max(0.001);
     let distance = radius / (FOV_Y / 2.0).sin() * 1.05;

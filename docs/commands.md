@@ -31,11 +31,13 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `list-groups`, `save-group`, `place-group` | List the [groups](maps.md#groups) of a project, save lines of a map as one, and [add one to a map](#use-a-part-of-a-map-again) |
 | `list-entity-types`, `list-materials` | List what a map can use: types of entities with their script, their properties and what these allow, and the names for `texture`, also those of the project's own scripts and files. [Agents that connect](agents.md#what-an-agent-can-do) can also get small pictures of materials. |
 | `list-scripts` | Lists the scripts that a map uses, each with its entities, the view scripts that run on it, the scripts that it doesn't use, and those with mistakes |
-| `list-assets` | Lists the materials, textures, models, sounds and music of a project, [where each comes from and whether anything uses it](#find-unused-and-missing-files). With `--kind model`, it also says how large each model is. |
+| `write-definitions` | Writes `isotope.d.luau` into a project, from which [code editors learn the functions](scripts.md#in-a-code-editor) that scripts can call |
+| `list-assets` | Lists the materials, textures, models, sounds and music of a project, [where each comes from and whether anything uses it](#find-unused-and-missing-files). With `--kind model`, it also says how large each model is and how it compares with its limits, and with `--kind sound` or `music` how long each lasts. |
 | `list-texts` | Lists the texts that players read, with their [translations](translations.md#find-what-is-missing), and which are missing |
 | `show-guide` | Shows the guide for `--topic maps`, `materials`, `scripts`, `item-scripts`, `view-scripts`, `menus`, `controls`, `settings`, `translations`, `saves` or `projects`, or all `script-functions`, `item-functions` or `view-functions` |
 | `compile-map` | Builds a map with its light, says what is in it, which lines make many shapes and how long that took, and lists what does not work in it, such as [models](maps.md#models) whose file is missing. `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
 | `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each and [what happened](#what-happened-in-a-game). `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. `screenshot` has the same input. |
+| `measure-game` | Plays a map with the same input and says [where the time and the memory go](#where-the-time-goes): how long each module needs for a frame, what was drawn, and which frames were the slowest |
 | `play-map` | Opens a window where a person [tries out a map](editor.md#try-out-the-map), also with `--start`. [Several people can play](#several-players), also with a bad connection. It is only on the command line, not for agents that connect, who have `run-game`. |
 | `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch`, or with a `--camera` of the game. It can [play the map first](#pictures-of-a-game-that-plays) and take several pictures. [Scrolling materials](materials.md) move with `--time`. `--language` shows texts in a [language](translations.md) of the project. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
 | `screenshot-menu` | Saves a [picture of a menu](#pictures-of-a-menu) as a new PNG file |
@@ -207,6 +209,8 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 
 - `--kind` is `material`, `texture`, `model`, `sound` or `music`, and `--contains` a part of the name, in upper or lower case. Without them, it lists everything directly in those folders, of the project and its packages, and the engine's own textures. Models can also be in folders inside of `models`, such as `furniture/chair`.
 - With `--kind model`, each model also has `min` and `max`, the corners of the box around it in metres, seen from its origin, and its number of `triangles`. All of them are read for that, so the first time can take a while. A [map places one](maps.md#models) with a line such as `model furniture/chair at 1 2 0`.
+- `limits` says how each model compares with what the [settings](projects.md#model-budgets) allow. It has the `model_type`, the `limit` of that type, and `now`, which is the file as it is, each with `triangles`, `texture_size` and `bones`. `over` is true if any of them is too high. Then [`reduce-model`](models.md#heavy-models) makes a lighter copy, except of a model with too many bones. `before` is what Blender gave, if `import-models` made the model lighter than that.
+- With `--kind sound` or `--kind music`, each also has `seconds`, how long it lasts, unless its file is broken.
 - `file` and `package` say where each comes from. Without a `package`, the file is the project's own, and without a `file`, it is part of the engine.
 - `used` is false if no map, group, material, model or script names it, and the game doesn't use it by itself either. A script can put a name together from parts, which is not noticed, so look into the scripts before you delete a file. A word in a script or an entity that is also the name of a file counts as a use.
 - `missing` lists files that are named but not there, with the file and the line that names them first. Names in scripts are not checked.
@@ -251,6 +255,46 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - These are the first 100 events, and `event_count` says how many there were. An entity that is started again and again counts once until that stops for a quarter of a second.
 - `warnings` lists scripts and other files that the game left out because of a mistake.
 - View scripts don't run. `screenshot` shows what they draw.
+
+## Where the time goes
+
+`measure-game` takes the same `--folder`, `--map`, `--start` and `--moves` as `run-game`, and plays them in the same client and with the same server as a real game, with its scripts, but without a window or sound:
+
+    isotope-editor measure-game --folder test-level --renderer soft --size '[320, 180]' --moves '[{ "seconds": 2, "forward": 1 }]' --json
+
+The result, shortened and with line breaks:
+
+```json
+{
+  "map": "test-level/maps/start.map",
+  "renderer": "soft",
+  "frames": 120,
+  "seconds": 6.303713421,
+  "frame": { "average": 52.531, "percentile_99": 54.335, "slowest": 55.501 },
+  "times": [
+    { "name": "soft", "average": 51.117, "percentile_99": 53.019, "slowest": 54.189 },
+    { "name": "game_scripts", "average": 0.619, "percentile_99": 0.757, "slowest": 0.842 },
+    { "name": "scene", "average": 0.358, "percentile_99": 0.425, "slowest": 0.452 }
+  ],
+  "counts": [
+    { "name": "Draw calls", "unit": "number", "average": 981.68, "most": 1068, "last": 965 },
+    { "name": "Memory", "unit": "bytes", "average": 95945454.93, "most": 96006144, "last": 96006144 }
+  ],
+  "slowest": [
+    { "at": 3.108449608, "took": 55.501, "times": { "game_scripts": 0.598, "soft": 54.189 } }
+  ],
+  "warnings": []
+}
+```
+
+- All times are milliseconds, except `seconds` and `at`. `frame` is a whole frame, and `times` has the part of each module. `percentile_99` means that only one frame in a hundred took longer.
+- `waiting` is the short time between two frames, because nothing waits for a screen here.
+- `counts` are what modules counted, and `slowest` has the 10 slowest frames, with the seconds since the first one.
+- Measuring starts when the player has seen the map for 10 frames, and pauses while a script opens another map. It is about the last 3600 frames, which are a minute of the game. If the game ends early, so does the report.
+- Each second of the game has 60 frames, drawn as fast as the computer can. With `gl`, that can be faster than real time. With `soft`, a large picture can need 20 seconds or more, so give short moves and a smaller `--size`. It is 1280 x 720 unless given.
+- With `gl`, the times are what the processor does. How long the graphics card draws isn't in them.
+- The controls of the game decide what a move can do: jumping, ducking, using and the game's own actions need a key that can be held down. The turn of the wheel can't.
+- The settings of the player don't count, only those that the project chose. Nothing is saved. `Memory` is all that this program uses, which is more than the game alone if an agent runs the command in the window of the editor.
 
 ## Pictures of a game that plays
 

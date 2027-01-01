@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -366,7 +366,7 @@ fn errors_name_the_file_the_line_and_a_fix() {
     let map = agent.0.join("game/maps/bad.map");
     fs::write(&map, "isotope-map 1\nspawn at 0 0 0\n\nbax min 0 0 0\n").unwrap();
     let in_map = ["--folder", "game", "--map", "maps/bad.map"];
-    for command in ["compile-map", "run-game"] {
+    for command in ["compile-map", "run-game", "measure-game"] {
         let error = agent.json(&[&[command], &in_map[..]].concat());
         let expected = json!({
             "error": "failed",
@@ -390,7 +390,7 @@ fn errors_name_the_file_the_line_and_a_fix() {
     let wall = "isotope-map 1\nspawn at 0 0 0\nbox min -9 -9 -1 max 9 9 0 texture tiles\n\n\
         spawn at 2 0 0 # by the wall\nbox min 2.4 -9 0 max 3 9 3 texture bricks";
     fs::write(&map, wall).unwrap();
-    for command in ["compile-map", "run-game"] {
+    for command in ["compile-map", "run-game", "measure-game"] {
         let error = agent.json(&[&[command], &in_map[..]].concat());
         let expected = json!({
             "error": "failed",
@@ -1528,12 +1528,33 @@ fn an_agent_places_models_alone_and_in_a_group() {
         "kind": "model", "name": "yard/drum", "file": "models/yard/drum.glb", "package": null,
         "used": false, "min": [-0.302, -0.302, 0.0], "max": [0.302, 0.302, 0.89],
         "triangles": 1216,
+        "limits": {
+            "model_type": "small_prop",
+            "limit": { "triangles": 1500, "texture_size": 512, "bones": 16 },
+            "now": { "triangles": 1216, "texture_size": 512, "bones": 0 },
+            "before": null,
+            "over": false,
+        },
     });
     assert_eq!(listed(&all, "yard/drum"), drum);
     assert_eq!(listed(&all, "broken")["min"], Value::Null);
     assert_eq!(all["mistakes"][0]["file"], "game/models/broken.glb");
     let quick = listed(&list(Value::Null), "yard/drum");
     assert_eq!(quick["min"], Value::Null, "{quick}");
+
+    // How long sounds and music last.
+    let test_files = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files");
+    for file in ["sounds/button.wav", "music/theme.ogg"] {
+        let to = agent.0.join("game").join(file);
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::copy(test_files.join(file), to).unwrap();
+    }
+    fs::write(agent.0.join("game/sounds/broken.wav"), "no sound").unwrap();
+    let sounds = list(json!("sound"));
+    assert_eq!(listed(&sounds, "button")["seconds"], 0.36);
+    assert_eq!(listed(&sounds, "broken")["seconds"], Value::Null);
+    assert_eq!(sounds["mistakes"][0]["file"], "game/sounds/broken.wav");
+    assert_eq!(listed(&list(json!("music")), "theme")["seconds"], 24.0);
 
     let map = "maps/cellar.map";
     let input = json!({ "folder": "game", "map": map, "lines": SMALL_MAP });
@@ -1936,6 +1957,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "list-scripts",
         "list-texts",
         "list-things",
+        "measure-game",
         "place-group",
         "read-file",
         "read-map",
@@ -1955,6 +1977,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "show-view",
         "undo-file",
         "undo-map",
+        "write-definitions",
         "write-file",
     ];
     assert_eq!(names, checked);
@@ -2109,8 +2132,10 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             "list-scripts",
             "list-texts",
             "list-things",
+            "measure-game",
             "read-map",
             "run-game",
+            "write-definitions",
         ] {
             mcp.refused(command, json!({ "folder": folder }));
         }

@@ -224,7 +224,8 @@ The interface is `crates/script_api`. [Luau](scripts.md) and a tiny test languag
 
 **What keeps the engine independent of Luau**
 
-- **One description of the script functions:** the engine describes each function once, with its inputs and results. Each language module builds its own version from that description, as do the documentation and the list for coding agents.
+- **One description of the script functions:** the engine describes each function once, with its inputs and results. Each language module builds its own version from that description, as do the documentation and the list for coding agents. `Language::definitions` makes a file for code editors of it.
+- **Scripts can change while a game runs:** `content::ScriptWatch` notices saved files, and `game_scripts`, `item_scripts` and `view_scripts` each have a `reload`, which keeps the old script after a mistake. `World::change_type` moves entities to a changed type.
 - **Plain data only:** scripts and the engine exchange numbers, text, positions, ids of entities and players, and lists of these, never Luau objects.
 - **State stays in the engine:** saved games and network messages hold engine data, not the inside of a script. `World::save` writes the state of all entities, and `World::restore` puts it into a new world of the same map, also after small changes to a script. What only counts for one step, such as sounds, is left out. `Server::save` adds the player, if one plays alone. `saves` keeps such bytes in [files](saves.md), and `game_start::Shell` writes and loads them when a menu, a key or a script asks for it.
 - **Shared tests:** every language module must pass the same tests, including attempts to escape the sandbox. A tiny test language checks the interface before we settle it.
@@ -422,7 +423,7 @@ The server decides everything, as in Half-Life. Clients send only their inputs, 
 - **Abusive traffic:** the server confirms an address before it keeps anything about a player, and limits what each address can make it do. [Security of multiplayer games](multiplayer-security.md) lists the limits.
 - **Hidden players:** the dedicated server tells players nothing about others who are behind walls, so that a changed client can't show them. [Who is told where others are](multiplayer-security.md#who-is-told-where-others-are) says how exact that is.
 - **Encryption:** everything between computers is encrypted with the Noise protocol, and players recognise a server by its key. A module wraps any transport, so another one can replace it. The same page says what this does not protect against.
-- **Downloads:** a server can send content and scripts, but never native code.
+- **Downloads:** a server can send its game to players who don't have it, but never native code. [Downloads](multiplayer-security.md#downloads) says how the player's own files stay safe. Scripts in it don't run on the player's computer before they have a process of their own.
 - **Scripts:** they get no file, network or system access, only the functions the engine offers.
 - **Limits:** each script has a memory cap and a time limit.
 
@@ -437,7 +438,7 @@ Every program has the same logging and diagnostics built in: the Isotope Editor,
 | Log | Messages with a level, a source module and named values, in the console and in a file | First version built |
 | Crash report | What failed and where, the system and graphics card, and the last 200 messages | First version built |
 | In-game console | Live messages and commands while playing | Planned |
-| Performance view | Frame time split by module, memory, and what is being drawn | Planned |
+| [Performance view](performance-view.md) | Frame time split by module, memory, and what is being drawn | First version built |
 | Network view | Delay, lost packets and traffic per player | Planned |
 | Debug drawing | Collision shapes, hitboxes, skeletons and paths shown in the world | [Hitboxes](models.md#hitboxes) built, only in pictures |
 | Session recording | Player input saved so that a bug can be played again | Planned |

@@ -704,11 +704,11 @@ impl<'a> ShapeLine<'a> {
     }
 }
 
-/// A new box, as people write it in a map.
-pub fn box_line(min: Vec3, max: Vec3, texture: &str) -> String {
+/// A new shape that has a box, as people write it in a map.
+pub fn shape_line(kind: &str, min: Vec3, max: Vec3, texture: &str) -> String {
     let point = |p: Vec3| tidy(p).to_array().map(number).join(" ");
     let (min, max) = (point(min), point(max));
-    format!("box min {min}  max {max}  texture {texture}")
+    format!("{kind} min {min}  max {max}  texture {texture}")
 }
 
 fn other_numbers(places: &[Range<usize>; 3], old: DVec3, new: DVec3) -> Vec<Edit> {
@@ -1089,7 +1089,7 @@ mod tests {
             Vec3::new(-0.0, 3.0 * 0.1, -4.0),
             Vec3::new(1.0, 500.1, 0.25),
         );
-        let line = box_line(min, max, "tiles");
+        let line = shape_line("box", min, max, "tiles");
         assert_eq!(line, "box min 0 0.3 -4  max 1 500.1 0.25  texture tiles");
     }
 }

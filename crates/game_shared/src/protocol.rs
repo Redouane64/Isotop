@@ -77,6 +77,12 @@ pub const MAX_FLIGHTS: usize = 16;
 pub const MAX_BURSTS: usize = 32;
 /// Steps in one packet. A server sends several packets if there are more.
 pub const MAX_STEPS: usize = 20;
+/// In one [`ToClient::Piece`].
+pub const PIECE_BYTES: usize = 1024;
+/// The largest game that a server can offer, as large as a package can be.
+pub const MAX_DOWNLOAD: u64 = 512 * 1024 * 1024;
+/// Bytes of each text in an [`Offer`].
+pub const MAX_OFFER_TEXT: usize = 200;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToServer {
@@ -86,6 +92,21 @@ pub enum ToServer {
     Join {
         nonce: u64,
         token: u64,
+    },
+    /// Asks for [`ToClient::Offer`], instead of joining.
+    AskOffer {
+        nonce: u64,
+        token: u64,
+    },
+    /// Asks for pieces of the game that the server offers. No place in the game is needed.
+    Fetch {
+        nonce: u64,
+        token: u64,
+        /// [`Offer::id`]. If the server offers something else, it answers with that.
+        id: u64,
+        first: u32,
+        /// The lowest bit stands for the piece `first`, and each one above for the next.
+        wanted: u64,
     },
     Input {
         session: u64,
@@ -179,6 +200,19 @@ pub enum ToClient {
         session: u64,
         steps: Vec<Step>,
     },
+    /// Which game the server offers for download, if any.
+    Offer {
+        nonce: u64,
+        offer: Option<Offer>,
+    },
+    Piece {
+        nonce: u64,
+        /// [`Offer::id`]
+        id: u64,
+        index: u32,
+        /// [`PIECE_BYTES`] of them, or fewer in the last piece.
+        bytes: Vec<u8>,
+    },
     /// The game is over for this player.
     Bye {
         session: u64,
@@ -190,6 +224,32 @@ pub enum ToClient {
 pub enum Refusal {
     Full,
     Version,
+}
+
+/// A game that players can download from the server, as one file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Offer {
+    pub sha256: [u8; 32],
+    /// In bytes, at most [`MAX_DOWNLOAD`].
+    pub size: u64,
+    /// What follows is only for people to read before they agree. Each has at most
+    /// [`MAX_OFFER_TEXT`] bytes.
+    pub name: String,
+    pub version: String,
+    pub author: String,
+    pub license: String,
+}
+
+impl Offer {
+    /// Tells two offers apart. It protects from mistakes, and `sha256` from attacks.
+    pub fn id(&self) -> u64 {
+        let [a, b, c, d, e, f, g, h, ..] = self.sha256;
+        u64::from_le_bytes([a, b, c, d, e, f, g, h])
+    }
+
+    pub fn pieces(&self) -> u32 {
+        self.size.div_ceil(PIECE_BYTES as u64) as u32
+    }
 }
 
 /// Why the server ends the game of a player.
@@ -779,6 +839,21 @@ impl<'a> Reader<'a> {
         self.0 = rest;
         std::str::from_utf8(text).map_err(|_| Invalid::Malformed)
     }
+    fn offer(&mut self) -> Result<Offer, Invalid> {
+        let (sha256, size) = (self.array()?, self.u64()?);
+        if !(1..=MAX_DOWNLOAD).contains(&size) {
+            return Err(Invalid::Malformed);
+        }
+        let mut text = || self.text(MAX_OFFER_TEXT).map(String::from);
+        Ok(Offer {
+            sha256,
+            size,
+            name: text()?,
+            version: text()?,
+            author: text()?,
+            license: text()?,
+        })
+    }
     fn end<T>(self, value: T) -> Result<T, Invalid> {
         if self.0.is_empty() {
             Ok(value)
@@ -803,6 +878,8 @@ const HELLO: u8 = 0;
 const JOIN: u8 = 1;
 const INPUT: u8 = 2;
 const CLIENT_BYE: u8 = 3;
+const ASK_OFFER: u8 = 4;
+const FETCH: u8 = 5;
 const REFUSED: u8 = 128;
 const CHALLENGE: u8 = 129;
 const WELCOME: u8 = 130;
@@ -816,6 +893,8 @@ const MUSIC: u8 = 137;
 const FLIGHTS: u8 = 138;
 const BURSTS: u8 = 139;
 const STEPS: u8 = 140;
+const OFFER: u8 = 141;
+const PIECE: u8 = 142;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -835,6 +914,17 @@ impl ToServer {
                 bytes
             }
             Self::Join { nonce, token } => Writer::new(JOIN).u64(*nonce).u64(*token).0,
+            Self::AskOffer { nonce, token } => Writer::new(ASK_OFFER).u64(*nonce).u64(*token).0,
+            Self::Fetch {
+                nonce,
+                token,
+                id,
+                first,
+                wanted,
+            } => {
+                let w = Writer::new(FETCH).u64(*nonce).u64(*token);
+                w.u64(*id).u32(*first).u64(*wanted).0
+            }
             Self::Input {
                 session,
                 seen,
@@ -897,6 +987,17 @@ impl ToServer {
             JOIN => Self::Join {
                 nonce: r.u64()?,
                 token: r.u64()?,
+            },
+            ASK_OFFER => Self::AskOffer {
+                nonce: r.u64()?,
+                token: r.u64()?,
+            },
+            FETCH => Self::Fetch {
+                nonce: r.u64()?,
+                token: r.u64()?,
+                id: r.u64()?,
+                first: r.u32()?,
+                wanted: r.u64()?,
             },
             INPUT => {
                 let (session, seen, last) = (r.u64()?, r.u32()?, r.u32()?);
@@ -1067,6 +1168,27 @@ impl ToClient {
                     w.vec3(step.place).text(&step.name)
                 };
                 steps.iter().fold(w, add).0
+            }
+            Self::Offer { nonce, offer } => {
+                let w = Writer::new(OFFER).u64(*nonce);
+                let Some(offer) = offer else {
+                    return w.u8(0).0;
+                };
+                let mut w = w.u8(1);
+                w.0.extend(offer.sha256);
+                let w = w.u64(offer.size).text(&offer.name).text(&offer.version);
+                w.text(&offer.author).text(&offer.license).0
+            }
+            Self::Piece {
+                nonce,
+                id,
+                index,
+                bytes,
+            } => {
+                let mut w = Writer::new(PIECE).u64(*nonce).u64(*id).u32(*index);
+                w = w.u16(bytes.len() as u16);
+                w.0.extend(bytes);
+                w.0
             }
             Self::Bye { session, reason } => {
                 let reason = match reason {
@@ -1285,6 +1407,27 @@ impl ToClient {
                 }
                 Self::Steps { session, steps }
             }
+            OFFER => Self::Offer {
+                nonce: r.u64()?,
+                offer: match r.flags(1)? {
+                    0 => None,
+                    _ => Some(r.offer()?),
+                },
+            },
+            PIECE => {
+                let (nonce, id, index) = (r.u64()?, r.u64()?, r.u32()?);
+                let length = usize::from(r.u16()?);
+                let bytes = std::mem::take(&mut r.0).to_vec();
+                if bytes.len() != length || !(1..=PIECE_BYTES).contains(&length) {
+                    return Err(Invalid::Malformed);
+                }
+                Self::Piece {
+                    nonce,
+                    id,
+                    index,
+                    bytes,
+                }
+            }
             SERVER_BYE => Self::Bye {
                 session: r.u64()?,
                 reason: match r.u8()? {
@@ -1336,6 +1479,14 @@ mod tests {
                 commands: (0..MAX_COMMANDS as u8).map(|n| given(command(n))).collect(),
             },
             ToServer::Bye { session: 3 },
+            ToServer::AskOffer { nonce: 7, token: 9 },
+            ToServer::Fetch {
+                nonce: 7,
+                token: 9,
+                id: 5,
+                first: 100,
+                wanted: 1 << 63 | 5,
+            },
         ]
     }
 
@@ -1476,6 +1627,16 @@ mod tests {
             flights(vec![Flight::End { tick: 7, part: 8 }]),
             bursts(MAX_BURSTS as u8),
             steps(MAX_STEPS as u8),
+            ToClient::Offer {
+                nonce: 7,
+                offer: None,
+            },
+            ToClient::Offer {
+                nonce: 7,
+                offer: Some(offer(MAX_DOWNLOAD)),
+            },
+            piece(1),
+            piece(PIECE_BYTES),
             bye(Farewell::Stopped),
             bye(Farewell::Silent),
         ]
@@ -1543,6 +1704,47 @@ mod tests {
         for flags in [1, ITEM_HELD, ITEM | 9] {
             let bytes = [&[flags], &good[1..], &good[1..]].concat();
             assert!(read(&bytes).is_err(), "{flags}");
+        }
+    }
+
+    fn offer(size: u64) -> Offer {
+        let text = |letter: &str| letter.repeat(MAX_OFFER_TEXT);
+        Offer {
+            sha256: std::array::from_fn(|i| i as u8),
+            size,
+            name: text("n"),
+            version: text("v"),
+            author: text("a"),
+            license: text("l"),
+        }
+    }
+
+    #[test]
+    fn games_and_pieces_that_no_server_can_offer_are_refused() {
+        let decode = |size| {
+            let offer = Some(offer(size));
+            ToClient::decode(&ToClient::Offer { nonce: 1, offer }.encode())
+        };
+        for size in [1, MAX_DOWNLOAD] {
+            decode(size).unwrap();
+        }
+        for size in [0, MAX_DOWNLOAD + 1, u64::MAX] {
+            assert_eq!(decode(size), Err(Invalid::Malformed));
+        }
+        let pieces = |size| offer(size).pieces();
+        assert_eq!([1, 1024, 1025].map(pieces), [1, 1, 2]);
+        for (length, is_good) in [(0, false), (1, true), (PIECE_BYTES, true), (1025, false)] {
+            let result = ToClient::decode(&piece(length).encode());
+            assert_eq!(result.is_ok(), is_good, "{length}");
+        }
+    }
+
+    fn piece(length: usize) -> ToClient {
+        ToClient::Piece {
+            nonce: 1,
+            id: 2,
+            index: 3,
+            bytes: vec![7; length],
         }
     }
 

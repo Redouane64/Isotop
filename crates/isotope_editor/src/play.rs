@@ -28,18 +28,18 @@ pub const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICKS_PER_SECOND
 pub struct RunGame {
     /// Name of the project's folder. The engine's own maps unless given.
     #[serde(default)]
-    folder: Option<String>,
+    pub folder: Option<String>,
     /// The map, such as maps/start.map. The one that opens first unless given.
     #[serde(default)]
-    map: Option<String>,
+    pub map: Option<String>,
     /// Where to start instead of a player start, such as to test one part of the map.
     #[serde(default)]
-    start: Option<Place>,
+    pub start: Option<Place>,
     /// What the player does, in this order. Stands still for 3 seconds unless
     /// given.
     #[serde(default = "stand_still")]
     #[schemars(length(min = 1, max = 100))]
-    moves: Vec<Move>,
+    pub moves: Vec<Move>,
 }
 
 /// Where to start. If a player has no room there, they appear at a player start.
@@ -90,29 +90,29 @@ pub struct Move {
     /// From -1, full speed backwards, to 1.
     #[serde(default)]
     #[schemars(range(min = -1.0, max = 1.0))]
-    forward: f32,
+    pub forward: f32,
     /// From -1, full speed to the left, to 1.
     #[serde(default)]
     #[schemars(range(min = -1.0, max = 1.0))]
-    side: f32,
+    pub side: f32,
     /// Direction in degrees, as in maps. As before unless given, and at first
     /// as the spawn faces.
     #[serde(default)]
     #[schemars(range(min = -360.0, max = 360.0))]
-    facing: Option<f32>,
+    pub facing: Option<f32>,
     /// How far up the player looks, in degrees. As before unless given.
     #[serde(default)]
     #[schemars(range(min = -89.0, max = 89.0))]
-    pitch: Option<f32>,
+    pub pitch: Option<f32>,
     /// Holds the key to jump.
     #[serde(default)]
-    jump: bool,
+    pub jump: bool,
     /// Holds the key to duck.
     #[serde(default)]
-    duck: bool,
+    pub duck: bool,
     /// Holds the key to use what the player looks at.
     #[serde(default, rename = "use")]
-    use_key: bool,
+    pub use_key: bool,
     /// Holds the keys of these actions that only the game knows, by their names in its
     /// controls.
     #[serde(default)]
@@ -166,19 +166,24 @@ pub fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
         game.play(held, |_, _, _| ())?;
         after.push(place(&game));
     }
-    let warnings = loaded.mistakes.into_iter().map(|error| match &folder {
-        Some(folder) => error.inside(folder).into(),
-        None => error.into(),
-    });
     let Events { first, count } = game.watcher.finish(game.server.world());
     Ok(Played {
         events: first,
         event_count: count,
-        warnings: warnings.collect(),
+        warnings: warnings(loaded.mistakes, folder.as_deref()),
         map: loaded.file,
         start,
         after,
     })
+}
+
+/// With the names of files from the folder around the project.
+pub fn warnings(mistakes: Vec<project::Error>, folder: Option<&str>) -> Vec<Warning> {
+    let warnings = mistakes.into_iter().map(|error| match folder {
+        Some(folder) => error.inside(folder).into(),
+        None => error.into(),
+    });
+    warnings.collect()
 }
 
 /// The game's own actions in the moves have to exist.

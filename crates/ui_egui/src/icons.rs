@@ -37,6 +37,8 @@ macro_rules! icons {
 
 // The name, and the number in the font.
 icons! {
+    /// A bow, for shapes that go over something.
+    Arch = "arch", '\u{e4c2}';
     Area = "area", '\u{e257}';
     Bomb = "bomb", '\u{e2ff}';
     Box = "box", '\u{e061}';
@@ -49,7 +51,9 @@ icons! {
     ChevronDown = "chevron-down", '\u{e06d}';
     ChevronRight = "chevron-right", '\u{e06f}';
     Cloud = "cloud", '\u{e088}';
+    Copy = "copy", '\u{e09e}';
     Crosshair = "crosshair", '\u{e0ac}';
+    Cylinder = "cylinder", '\u{e525}';
     Door = "door", '\u{e3d6}';
     Dots = "dots", '\u{e0b6}';
     Eye = "eye", '\u{e0ba}';
@@ -60,6 +64,8 @@ icons! {
     Grid = "grid", '\u{e4ff}';
     Hammer = "hammer", '\u{e0ec}';
     Heart = "heart", '\u{e0f2}';
+    /// A square of dashes, for what has nothing inside.
+    Hollow = "hollow", '\u{e1cb}';
     Key = "key", '\u{e0fd}';
     Ladder = "ladder", '\u{e63b}';
     /// Arrows up and down.
@@ -77,6 +83,8 @@ icons! {
     PinPlus = "pin-plus", '\u{e613}';
     Play = "play", '\u{e13c}';
     Pointer = "pointer", '\u{e1c3}';
+    Puzzle = "puzzle", '\u{e29c}';
+    Ramp = "ramp", '\u{e4ed}';
     Redo = "redo", '\u{e2a0}';
     Reset = "reset", '\u{e148}';
     Robot = "robot", '\u{e1bb}';
@@ -96,6 +104,8 @@ icons! {
     Tree = "tree", '\u{e408}';
     /// Footprints, for whatever notices players.
     Trigger = "trigger", '\u{e3b9}';
+    /// An arrow that turns clockwise. `Reset` turns the other way.
+    TurnRight = "turn-right", '\u{e149}';
     Undo = "undo", '\u{e2a1}';
     User = "user", '\u{e19f}';
     /// A square with a mark on each corner.

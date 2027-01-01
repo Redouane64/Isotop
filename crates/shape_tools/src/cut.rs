@@ -9,8 +9,7 @@ use crate::select::outline;
 use crate::solid::{Plane, Side, Solid};
 use crate::split::{Cut, cut};
 use crate::{COLOR, GROUP, Shared};
-use editor_api::egui::Ui;
-use editor_api::{Action, At, Icon, Line, Mouse, Open, Request, Tool, towards_viewer};
+use editor_api::{Action, At, Icon, Line, Mouse, Open, Request, Ribbon, Tool, towards_viewer};
 use glam::Vec3;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -250,26 +249,26 @@ impl Tool for CutTool {
         }
     }
 
-    fn options(&mut self, ui: &mut Ui, _: &Open, _: &mut Vec<Request>) {
-        self.shared.borrow_mut().choose_grid(ui);
-        ui.separator();
-        ui.weak("Keep");
-        for (keep, name, hint) in [
-            (Keep::Both, "Both", "Both parts stay"),
-            (
-                Keep::Left,
-                "Left",
-                "Only the part at the left of the line stays, seen from where you start it",
-            ),
-            (
-                Keep::Right,
-                "Right",
-                "Only the part at the right of the line stays, seen from where you start it",
-            ),
-        ] {
-            let choice = ui.selectable_value(&mut self.keep, keep, name);
-            choice.on_hover_text(hint);
-        }
+    fn options(&mut self, ribbon: &mut Ribbon, _: &Open, _: &mut Vec<Request>) {
+        self.shared.borrow_mut().grid_group(ribbon);
+        ribbon.group("Keep", |ui| {
+            for (keep, name, hint) in [
+                (Keep::Both, "Both", "Both parts stay"),
+                (
+                    Keep::Left,
+                    "Left",
+                    "Only the part at the left of the line stays, seen from where you start it",
+                ),
+                (
+                    Keep::Right,
+                    "Right",
+                    "Only the part at the right of the line stays, seen from where you start it",
+                ),
+            ] {
+                let choice = ui.selectable_value(&mut self.keep, keep, name);
+                choice.on_hover_text(hint);
+            }
+        });
     }
 }
 

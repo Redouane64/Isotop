@@ -15,6 +15,7 @@ asset_browser = { path = "crates/asset_browser" }
 assets = { path = "crates/assets" }
 audio_api = { path = "crates/audio_api" }
 audio_mixer = { path = "crates/audio_mixer" }
+audio_program = { path = "crates/audio_program" }
 audio_silent = { path = "crates/audio_silent" }
 blender = { path = "crates/blender" }
 box_tree = { path = "crates/box_tree" }
@@ -42,6 +43,7 @@ map_text = { path = "crates/map_text" }
 map_visibility = { path = "crates/map_visibility" }
 material_toml = { path = "crates/material_toml" }
 mechanisms = { path = "crates/mechanisms" }
+measurements = { path = "crates/measurements" }
 menus = { path = "crates/menus" }
 pushables = { path = "crates/pushables" }
 mcp = { path = "crates/mcp" }

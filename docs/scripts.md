@@ -210,7 +210,34 @@ The log names the file and the line, and `compile-map` lists what it finds witho
 
     scripts/pillar.luau:10: `set_timer`: `seconds` must be: number, not: text
 
-A script that can't be loaded is left out, so the map has no entities of its type. A mistake later ends only that call. A changed script is read when the game starts again.
+A script that can't be loaded is left out, so the map has no entities of its type. A mistake later ends only that call.
+
+## Change a script while you play
+
+Save a script, and the running game takes it over within about a second, also on a server that runs from a project folder. An exported game does not.
+
+- **Entities stay**, with their properties, by name. A property that is new gets its default. One that a map can choose and that still has its old default gets the new one. So does one that now holds another kind of value.
+- **Variables of the script start afresh**, and `started` is only called again if the old script had no such function.
+- **A mistake changes nothing:** the old script goes on, and the log says why. Save the file again once it is right.
+- **New scripts count too**, for entities that other scripts create. A deleted script goes on until the game starts again.
+- [Item scripts](item-scripts.md) and [view scripts](view-scripts.md) work the same way. Players keep their items, with the states whose names are still there. When you play on a server elsewhere, its own files decide what happens there.
+
+## In a code editor
+
+A code editor can know the functions of the engine, complete their names and report a wrong value before you play. This command writes what it needs into the file `isotope.d.luau` of your project:
+
+    isotope-editor write-definitions --folder my-game
+
+Use the command again after an update of Isotope. In Visual Studio Code, install the extension [Luau Language Server](https://github.com/JohnnyMorganz/luau-lsp), open the folder of the project and add this to its settings, in `.vscode/settings.json`:
+
+```json
+{
+	"luau-lsp.platform.type": "standard",
+	"luau-lsp.types.definitionFiles": { "@isotope": "isotope.d.luau" }
+}
+```
+
+The types `Entity` and `Player` can describe your own functions, as in `function used(self: Entity)`. The file has the functions for all three kinds of scripts, and the comment of each says in which folder it works. A code editor doesn't check that, but Isotope does.
 
 ## What a script can use
 
@@ -250,7 +277,7 @@ Between calls and loops, Luau would not notice that the time is over. So the eng
 Reading a script can't be interrupted, so these rules keep it short:
 
 - A script can have 256 KB. Those over 16 KB are not optimized, and run a little slower.
-- A script over 16 KB that takes more than 100 milliseconds to read is refused. An ordinary one of 256 KB takes about 15 milliseconds. Only hundreds of blocks inside each other take that long.
+- In a script over 16 KB, about 200 blocks can be inside each other. Each `elseif`, and each part of a long calculation, counts like a block.
 - Attributes, such as `@native`, and the character zero are refused. Comments such as `--!optimize 2` and `--!native` do nothing.
 
 The memory for reading is not counted. The worst script that we found took 54 MB for a moment.
