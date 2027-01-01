@@ -180,8 +180,6 @@ pub fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
             (follow.distance(soon) - place.at).abs() + speed * speed / 2.0 / gain.max(1e-9)
         });
         let way = way_to_stop(world, &place, &stops, going, shortest)?;
-        let faces: &str = world.get(id, "faces")?;
-        let faces = Faces::ALL.into_iter().find(|f| f.name() == faces);
         let fresh = Follow {
             path: number,
             home: world.get(id, "home")?,
@@ -192,9 +190,9 @@ pub fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
             speed: speed as f32,
             gain: gain as f32,
             axles: axles as f32,
-            faces: faces.unwrap_or_default(),
+            faces: Faces::named(world.get(id, "faces")?).unwrap_or_default(),
         };
-        let motion = follow.map_or(fresh, |old| redirected(old, fresh, now));
+        let motion = follow.map_or(fresh, |old| old.redirected(fresh, now));
         travelling = way > SAME;
         going &= travelling;
         if travelling {
@@ -245,24 +243,4 @@ fn way_to_stop(
         true => nearest.min(shortest),
         false => nearest,
     })
-}
-
-/// The motion of a train that is on its way and gets another goal. If it does not have to
-/// brake yet, it is the same until then, so nobody notices.
-fn redirected(old: Follow, fresh: Follow, now: u32) -> Follow {
-    let passed = now.saturating_sub(old.start);
-    let same = Follow {
-        to: fresh.to,
-        ..old
-    };
-    let is_same = (same.distance(passed) - old.distance(passed)).abs() < SAME
-        && (same.speed_at(passed) - old.speed_at(passed)).abs() < 1e-5;
-    match is_same {
-        true => same,
-        false => Follow {
-            start: now,
-            enter: old.speed_at(passed),
-            ..fresh
-        },
-    }
 }

@@ -10,6 +10,7 @@
 mod allowed;
 mod definition;
 mod functions;
+mod paths;
 mod saving;
 mod scripted;
 mod surroundings;

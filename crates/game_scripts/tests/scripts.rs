@@ -1299,3 +1299,130 @@ fn a_script_finds_whom_a_player_aims_at() {
         assert!(found.contains(expected), "{code}: {found}");
     }
 }
+
+/// Runs this code in the first step of something that is 2 m long and 10 m after the start
+/// of the path `rails`: 20 m ahead, a bend to the left with a radius of 5 m, and 20 m more.
+fn on_rails(code: &str) -> World {
+    let script = format!(
+        "entity_type('test', '') state('result', '', '') state('count', 0, '')
+        function started(self) {code} end
+        function arrived(self) set(self, 'count', get(self, 'count') + 1) end"
+    );
+    let mut world = world(&[("test.luau", &script)]);
+    let points = [(0.0, 0.0), (25.0, 0.0), (25.0, 25.0)].map(|(x, y)| paths::Point {
+        place: Vec3::new(x, y, 0.0),
+        radius: Some(5.0),
+    });
+    let rails = paths::Path::new(&points, false).unwrap();
+    world.set_paths([("rails".to_string(), rails)].into_iter().collect());
+    let bounds = Bounds {
+        min: Vec3::new(9.0, -1.0, 0.0),
+        max: Vec3::new(11.0, 1.0, 2.0),
+    };
+    world.create_from_map(&[MapEntity {
+        type_name: "test",
+        properties: vec![("name", "it")],
+        body: Some(world::Body::new(0, bounds)),
+    }]);
+    world.step();
+    world
+}
+
+#[test]
+fn scripts_know_the_paths_of_the_map() {
+    let result = |code: &str| -> String {
+        let world = on_rails(&format!("set(self, 'result', {code})"));
+        world
+            .get(world.find("it").next().unwrap(), "result")
+            .unwrap()
+    };
+    let checks = [
+        ("string.format('%.3f', path_length('rails'))", "47.854"),
+        ("tostring(path_place('rails', 4))", "4, 0, 0"),
+        ("tostring(select(2, path_place('rails', 99)))", "0, 1, 0"),
+        (
+            "tostring(path_nearest('rails', vector.create(7, 3, 1)))",
+            "7",
+        ),
+        ("tostring(path_distance(self, 'rails'))", "10"),
+        (
+            "select(2, pcall(path_length, 'road'))",
+            "the map has no path \"road\"",
+        ),
+    ];
+    for (code, expected) in checks {
+        let found = result(code);
+        assert!(found.contains(expected), "{code}: {found}");
+    }
+}
+
+#[test]
+fn a_script_lets_anything_follow_a_path() {
+    let mut world = on_rails("follow_path(self, 'rails', 5, nil, 2, 0.5)");
+    let id = world.find("it").next().unwrap();
+    let run = |world: &mut World, steps: u32| (0..steps).for_each(|_| world.step());
+    let distance = |world: &World| world.distance_on(id, 0).unwrap();
+    run(&mut world, 49);
+    assert_eq!(distance(&world), 10.0);
+    // 6.25 m to speed up and as many to slow down, in 5 s, and 25.354 m in between.
+    run(&mut world, 1006);
+    assert!(distance(&world) < 47.854);
+    run(&mut world, 3);
+    assert!((distance(&world) - 47.854).abs() < 1e-3);
+    let pose = world.pose(id).unwrap();
+    assert!((pose.yaw() - std::f32::consts::FRAC_PI_2).abs() < 1e-3);
+    let middle = pose.apply(Vec3::new(10.0, 0.0, 0.0));
+    assert!(
+        middle.distance(Vec3::new(25.0, 25.0, 0.0)) < 1e-3,
+        "{middle}"
+    );
+    assert_eq!(world.get::<f64>(id, "count"), Ok(1.0));
+}
+
+#[test]
+fn a_script_changes_its_mind_on_the_way_without_a_jerk() {
+    let script = "follow_path(self, 'rails', 5, 40, 2, 0, 'sides', 1)
+        set_timer(self, 2)
+        end
+        function timer(self)
+            set(self, 'result', `{path_distance(self, 'rails')}`)
+            follow_path(self, 'rails', 5, 30, 2, 0, 'sides', 1)";
+    let mut world = on_rails(script);
+    let id = world.find("it").next().unwrap();
+    let motion = |world: &World| world.body(id).unwrap().motion;
+    let first = motion(&world);
+    let (mut last, mut speed) = (world.distance_on(id, 0).unwrap(), 0.0);
+    for _ in 0..900 {
+        world.step();
+        let now = world.distance_on(id, 0).unwrap();
+        // 2 m/s more each second, in steps of 10 ms.
+        assert!((now - last - speed).abs() < 3.1e-4, "{now}");
+        (last, speed) = (now, now - last);
+    }
+    assert!((last - 30.0).abs() < 1e-6, "{last}");
+    let result: String = world.get(id, "result").unwrap();
+    assert!(result.parse::<f64>().unwrap() > 13.9, "{result}");
+    assert!(motion(&world) != first && motion(&world).time().unwrap().0 == first.time().unwrap().0);
+}
+
+#[test]
+fn a_path_refuses_what_makes_no_sense() {
+    for (code, expected) in [
+        ("follow_path(self, 'road', 5)", "no path"),
+        ("follow_path(self, 'rails', 5, 20, 1, 0, 'up')", "`nowhere`"),
+        ("follow_path(self, 'rails', 5, 20, 1, -1)", "negative"),
+        ("follow_path(find('nobody'), 'rails', 5)", "entity"),
+    ] {
+        let world = on_rails(&format!(
+            "set(self, 'result', select(2, pcall(function() {code} end)))"
+        ));
+        let id = world.find("it").next().unwrap();
+        let result: String = world.get(id, "result").unwrap();
+        assert!(result.contains(expected), "{code}: {result}");
+    }
+    // Numbers that are far too large do no harm.
+    let mut world = on_rails("follow_path(self, 'rails', 1e300, -1e300, 1e300, 1e300, nil, 1e300)");
+    world.step();
+    let id = world.find("it").next().unwrap();
+    assert!(world.pose(id).unwrap().place().is_finite());
+}

@@ -12,7 +12,7 @@ use item_scripts::Turn;
 use mechanisms::MechanismsModule;
 use net_api::{MAX_PACKET, Transport};
 use net_memory::{Endpoint, Network};
-use physics_api::{Faces, Follow, Motion, PlayerState, Pose};
+use physics_api::{Motion, PlayerState, Pose};
 use project::{Line, ShortName, Version};
 use saves::{Info, Picture};
 use sha2::{Digest, Sha256};
@@ -43,7 +43,8 @@ entity own name own friend door
 box min 0 4 0 max 1 5 1 texture a entity fan
 entity button name fan
 box min 4 4 0 max 5 5 1 texture a entity wagon
-entity button name wagon
+entity train name wagon path rails speed 5 axles 0.5 faces sides
+entity stop path rails at \"6 4 0\" wait 0.1
 path rails at 4 4 0 at 8 4 0 at 8 8 0";
 
 pub const WORLD: Target = Target {
@@ -198,7 +199,7 @@ fn used_world() -> World {
     world.press(button, PLAYER).unwrap();
     world.hold(PLAYER, Item::new("lamp").ok());
     world.strike(button, 1.0, Vec3::X, Some(PLAYER));
-    for name in ["door", "relay", "train"] {
+    for name in ["door", "relay", "train", "wagon"] {
         world.activate(find(&world, name)).unwrap();
     }
     let track = Track::new("calm").unwrap();
@@ -218,20 +219,6 @@ fn used_world() -> World {
     };
     let fan = find(&world, "fan");
     world.body_mut(fan).unwrap().motion = Motion::turning(turn).unwrap();
-    let follow = Follow {
-        path: 0,
-        home: 0.0,
-        from: 0.0,
-        to: 6.0,
-        start: 5,
-        enter: 0.0,
-        speed: 0.05,
-        gain: 0.001,
-        axles: 0.5,
-        faces: Faces::Sides,
-    };
-    let wagon = find(&world, "wagon");
-    world.body_mut(wagon).unwrap().motion = follow.into();
     let own = world.create("own").unwrap();
     world.set(own, "text", "é").unwrap();
     world.set(own, "friend", find(&world, "crate")).unwrap();

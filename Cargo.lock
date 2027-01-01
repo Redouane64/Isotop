@@ -1332,6 +1332,7 @@ dependencies = [
  "modules",
  "net_api",
  "net_memory",
+ "paths",
  "physics_api",
  "physics_classic",
  "project",

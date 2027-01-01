@@ -27,7 +27,8 @@ box min -9 -9 -1 max 9 9 0 texture a
 box min 8 -9 0 max 9 9 4 texture a
 water min -9 -9 0 max 9 9 0.5 texture a liquid slime
 entity door name gate speed 2
-box min 3 -1 0 max 3.2 1 2 texture a entity gate";
+box min 3 -1 0 max 3.2 1 2 texture a entity gate
+path rails at -2.5 0 0 at 2 0 0 radius 2 at 2 6 0";
 const SAMPLE: &str = "box min -3 -0.5 0 max -2 0.5 2 texture a entity sample";
 const PLAYER: PlayerId = PlayerId::from_bits(7);
 
@@ -101,6 +102,46 @@ choices("mode", "once always")"#,
             let choices = &after.allows("pieces").choices;
             choices.len() == 2 && choices[1].description == "Sharp and clear shards"
         },
+    ),
+    example(
+        "follow_path",
+        r#"function used(self)
+	-- To the middle of the path and not further, without a jerk.
+	follow_path(self, "rails", 2, path_length("rails") / 2, 4)
+end"#,
+        |after| after.offset("sample").x > 0.5,
+    ),
+    example(
+        "path_distance",
+        r#"function used(self)
+	-- Two metres further, wherever it is.
+	follow_path(self, "rails", 9, path_distance(self, "rails") + 2, 20)
+end"#,
+        |after| after.offset("sample").distance(Vec3::X * 2.0) < 0.01,
+    ),
+    example(
+        "path_length",
+        r#"function activated(self)
+	log(`the rails are {path_length("rails") // 1} metres long`)
+end"#,
+        |after| after.says("the rails are 9 metres long"),
+    ),
+    example(
+        "path_nearest",
+        r#"function activated(self)
+	local distance = path_nearest("rails", place(self))
+	log(`it is {distance // 1} metres from the start of the rails`)
+end"#,
+        |after| after.says("it is 0 metres from the start of the rails"),
+    ),
+    example(
+        "path_place",
+        r#"function activated(self)
+	-- Something without shapes can follow a path too, step by step.
+	local place, direction = path_place("rails", 1)
+	log(`one metre along the rails is {place}, and they lead to {direction}`)
+end"#,
+        |after| after.says("one metre along the rails is -1.5, 0, 0, and they lead to 1, 0, 0"),
     ),
     example(
         "range",

@@ -110,6 +110,10 @@ impl Faces {
     /// In the order of their numbers.
     pub const ALL: [Self; 3] = [Self::Nowhere, Self::Sides, Self::Everywhere];
 
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|faces| faces.name() == name)
+    }
+
     /// What maps and scripts call it.
     pub fn name(self) -> &'static str {
         match self {
@@ -479,6 +483,34 @@ impl Follow {
         let left = ride.faster + ride.even + ride.slower - passed;
         let speed = (ride.enter + ride.gain * passed).min(ride.gain * left);
         speed.clamp(0.0, ride.fastest) as f32
+    }
+
+    /// What something on its way does that is now told to go to another place, as `fresh`
+    /// says, in the same direction. If it does not have to brake yet, it is the same as
+    /// until now, so nobody notices. `fresh` begins where it is now.
+    pub fn redirected(self, fresh: Self, now: u32) -> Self {
+        let passed = now.saturating_sub(self.start);
+        let same = Self {
+            to: fresh.to,
+            ..self
+        };
+        let is_as_wanted = Self {
+            from: self.from,
+            start: self.start,
+            enter: self.enter,
+            ..fresh
+        } == same;
+        let (speed, far) = (self.speed_at(passed), self.distance(passed));
+        let is_same = (same.distance(passed) - far).abs() < 1e-3
+            && (same.speed_at(passed) - speed).abs() < 1e-5;
+        match is_as_wanted && is_same {
+            true => same,
+            false => Self {
+                start: now,
+                enter: speed,
+                ..fresh
+            },
+        }
     }
 
     /// Where it is at a distance on the path.
