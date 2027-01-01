@@ -15,7 +15,8 @@
 //!            <------------   Welcome, or Refused
 //! Input      ------------>
 //!            <------------   Snapshot, and Sounds, Effects, Texts, Items, Music,
-//!                         Lamps, Lights, Flights, Bursts and Steps when there are any
+//!                         Lamps, Lights, Bodies, Flights, Bursts and Steps when there
+//!                         are any
 //! Cheat      ------------>
 //!            <------------   CheatAnswer
 //! ```
@@ -35,9 +36,11 @@
 //! That start, and the whole of `Hello` and `Refused`, must stay the same in
 //! every version, so that different versions can tell each other so.
 
+mod bodies;
 mod change;
 mod talk;
 
+pub use bodies::{MAX_BODIES, SeenBody, SmallTurn, bodies_that_fit};
 pub use change::{Change, Shared};
 pub use talk::{Author, MAX_TALK_TEXTS, Row, TalkAsk, TalkLine};
 
@@ -58,7 +61,7 @@ use world::{
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 36;
+pub const VERSION: u16 = 37;
 /// In the first byte of a motion.
 const TURNED: u8 = 0x80;
 /// Instead of the first byte of a motion, for something that follows another mover.
@@ -364,6 +367,17 @@ pub enum ToClient {
         tick: u32,
         lights: Vec<SeenLight>,
     },
+    /// The ragdolls that this player should see now. Each packet says for itself which ones
+    /// those are, but they may be spread over several packets, and those that did not change
+    /// may be missing. For each number, the one with the latest tick counts.
+    Bodies {
+        session: u64,
+        tick: u32,
+        /// A bit for each [`SeenBody::number`]. What is not in it is gone.
+        all: u64,
+        /// As many as [`bodies_that_fit`]. Each is in `all`, and here at most once.
+        bodies: Vec<SeenBody>,
+    },
     /// What became of things that fly, each in several packets, because some get lost.
     /// At most [`MAX_FLIGHTS`].
     Flights {
@@ -570,6 +584,8 @@ pub struct Snapshot {
     /// 0 to a whole turn. Commands leave it out of their yaw and the server adds it, so that
     /// those turn too that were given before the player could know.
     pub turned: f32,
+    /// Whether this player is a ragdoll. Their commands then don't move them.
+    pub fallen: bool,
     /// Nobody else is in the game, seen or not.
     pub is_alone: bool,
     /// The players that this one could see, by their ids. Whoever is missing can't be
@@ -1533,6 +1549,7 @@ const DELAYS: u8 = 147;
 const LAMPS: u8 = 148;
 const SHAPES: u8 = 149;
 const LIGHTS: u8 = 150;
+const BODIES: u8 = 151;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -1871,9 +1888,12 @@ impl ToClient {
                 let w = w.u8(snapshot.carried.len() as u8);
                 let carried = snapshot.carried.iter();
                 let w = carried.fold(w, |w, (mover, by)| w.u16(*mover).u8(*by));
+                let fallen = u8::from(snapshot.fallen) << 1;
                 let w = match snapshot.doing {
-                    Some((Act { action, number }, ago)) => w.u8(1).u8(action).u8(number).u8(ago),
-                    None => w.u8(0),
+                    Some((Act { action, number }, ago)) => {
+                        w.u8(1 | fallen).u8(action).u8(number).u8(ago)
+                    }
+                    None => w.u8(fallen),
                 };
                 w.item(snapshot.item)
                     .control(snapshot.control, snapshot.tilt)
@@ -1946,6 +1966,15 @@ impl ToClient {
                 let w = Writer::new(LIGHTS).u64(*session).u32(*tick);
                 let w = w.u8(lights.len() as u8);
                 lights.iter().fold(w, Writer::light).0
+            }
+            Self::Bodies {
+                session,
+                tick,
+                all,
+                bodies,
+            } => {
+                let w = Writer::new(BODIES).u64(*session).u32(*tick);
+                w.bodies(*all, bodies).0
             }
             Self::Shapes {
                 session,
@@ -2171,7 +2200,8 @@ impl ToClient {
                 for _ in 0..count {
                     carried.push((r.u16()?, r.u8()?));
                 }
-                let doing = match r.flags(1)? {
+                let more = r.flags(3)?;
+                let doing = match more & 1 {
                     0 => None,
                     _ => {
                         let (action, number) = (r.u8()?, r.u8()?);
@@ -2189,6 +2219,7 @@ impl ToClient {
                         you,
                         jumps: flags >> 5 & 3,
                         turned,
+                        fallen: more & 2 != 0,
                         is_alone: flags & 16 != 0,
                         others,
                         motions,
@@ -2305,6 +2336,16 @@ impl ToClient {
                     session,
                     tick,
                     lights,
+                }
+            }
+            BODIES => {
+                let (session, tick) = (r.u64()?, r.u32()?);
+                let (all, bodies) = r.bodies()?;
+                Self::Bodies {
+                    session,
+                    tick,
+                    all,
+                    bodies,
                 }
             }
             SHAPES => {
@@ -2753,6 +2794,7 @@ mod tests {
                     you,
                     jumps: 3,
                     turned: TAU,
+                    fallen: true,
                     is_alone: true,
                     others: (1..MAX_PLAYERS as u8)
                         .map(|id| Change::new(None, &other(id)))
@@ -2787,6 +2829,7 @@ mod tests {
                     you,
                     jumps: 0,
                     turned: 0.0,
+                    fallen: true,
                     is_alone: false,
                     others: Vec::new(),
                     motions: (0..25)
@@ -2881,6 +2924,9 @@ mod tests {
                 fades: None,
             }]),
             lights(Vec::new()),
+            bodies::tests::full_packet(rigid_api::MAX_PARTS),
+            bodies::tests::full_packet(1),
+            bodies::tests::packet(1 << 47, Vec::new()),
             flights((0..MAX_FLIGHTS as u32).map(|_| flight()).collect()),
             flights(vec![Flight::End { tick: 7, part: 8 }]),
             bursts(MAX_BURSTS as u8),
