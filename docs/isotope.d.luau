@@ -45,6 +45,11 @@ declare function change_map(map: string, place: string?): ()
 --- For: scripts
 declare function choices(property: string, names: string, descriptions: { string }?): ()
 
+--- Tells who controls an entity.
+--- @param entity Which one
+--- For: scripts
+declare function controller(entity: Entity): Player?
+
 --- Adds an entity of any type to the world. It has no shapes, and runs from the next step on.
 --- @param type The name of the type
 --- @param name Its own name, if it needs one
@@ -359,6 +364,21 @@ declare function player_animate(player: Player, action: string?): ()
 --- For: view-scripts
 declare function player_column(number: number, column: string): any?
 
+--- Lets a player control an entity instead of themselves, such as a camera or a crane, until they leave, the entity is gone or a script ends it. They stand still meanwhile and hold nothing that reacts to keys. What the entity does is up to its script, with `player_look`, `player_wish`, `is_held` and `was_pressed`. The use key reaches the entity as `used`, wherever the player looks. Calling this again for the same entity only changes their view.
+--- @param player Which one
+--- @param entity What they control, instead of what they did before. Nothing ends it
+--- @param camera The place from where they see, which then moves and turns with the entity. The direction stays up to them. At the end, they look where they did before. Unless given, they see as always
+--- @param direction Where they look at first, and the middle of what the next two allow. As before unless given
+--- @param aside How far they can look to each side of it, in degrees. All around unless given
+--- @param upward The same up and down. As far as always unless given
+--- For: scripts
+declare function player_control(player: Player, entity: Entity?, camera: vector?, direction: vector?, aside: number?, upward: number?): boolean
+
+--- Tells what a player controls.
+--- @param player Which one
+--- For: scripts
+declare function player_controls(player: Player): Entity?
+
 --- Tells how long the connection of a player takes, there and back.
 --- @param player Which one
 --- For: scripts
@@ -414,6 +434,11 @@ declare function player_trace(player: Player, direction: vector, distance: numbe
 --- @param player Which one
 --- For: scripts
 declare function player_water(player: Player): (number, number, string?)
+
+--- Tells where a player wants to go with their keys, also while they can't.
+--- @param player Which one
+--- For: scripts
+declare function player_wish(player: Player): (number, number)
 
 --- Lists everyone who plays, or only those near a place.
 --- @param near A place in the world. The list then begins with whoever is closest to it
