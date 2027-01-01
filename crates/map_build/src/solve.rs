@@ -418,6 +418,8 @@ pub struct Solver<'a> {
     /// By shape and face.
     of_face: Vec<Vec<OfFace>>,
     pub sheets: Vec<Sheet>,
+    /// The corners that are drawn of each of them.
+    pub outlines: Vec<Vec<Vec3>>,
 }
 
 impl<'a> Solver<'a> {
@@ -454,6 +456,7 @@ impl<'a> Solver<'a> {
             roughly: 0.0,
             of_face: Vec::new(),
             sheets: Vec::new(),
+            outlines: Vec::new(),
         };
         solver.space()?;
         solver.cut()?;
@@ -627,7 +630,26 @@ impl<'a> Solver<'a> {
                 .collect()
         };
         self.of_face = of_face.into_iter().map(find).collect();
+        self.outlines = self.outlines();
         Ok(())
+    }
+
+    /// The corners of each sheet, and those of its neighbours on its edges. These can belong
+    /// to other shapes, but only to those that always stay where they are from this one.
+    fn outlines(&self) -> Vec<Vec<Vec3>> {
+        let mut pieces: Vec<Piece> = self.sheets.iter().map(|s| s.piece.clone()).collect();
+        let is_water = |piece: &Piece| self.scene.water(piece.brush).is_some();
+        pieces::join(&mut pieces, |a, b| {
+            a.mover == b.mover && is_water(a) == is_water(b)
+        });
+        let outlines = pieces.into_iter().zip(&self.sheets);
+        outlines
+            .map(|(joined, sheet)| match joined.corners.is_empty() {
+                // Its neighbours meet without it, but it has light, so it stays.
+                true => sheet.piece.corners.clone(),
+                false => joined.corners,
+            })
+            .collect()
     }
 
     fn sheets_of(&self, parts: &[Piece]) -> Vec<Sheet> {
@@ -638,8 +660,8 @@ impl<'a> Solver<'a> {
             let tiles = pieces::tiles(part.corners.clone(), &frame, spacing[0] * MAX_SIDE);
             pieces.extend(tiles.into_iter().map(|corners| Piece { corners, ..*part }));
         }
-        pieces::join(&mut pieces);
-        pieces.retain(|piece| piece.corners.len() >= 3);
+        pieces::join(&mut pieces, |a, b| a.brush == b.brush);
+        pieces.retain(|piece| !piece.corners.is_empty());
         let sheet = |piece: Piece| {
             let face = self.scene.face(&piece);
             Sheet::new(piece, face, spacing, self.visibility)

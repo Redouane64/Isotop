@@ -215,9 +215,10 @@ fn assemble(
     let pictures = solver
         .sheets
         .iter()
+        .zip(&solver.outlines)
         .zip(lights)
         .zip(added.into_iter().chain(std::iter::repeat_with(Vec::new)))
-        .filter_map(|((sheet, lights), added)| {
+        .filter_map(|(((sheet, outline), lights), added)| {
             let even = |light| vec![light; sheet.grid.width * sheet.grid.height];
             let (lights, added) = match (lights, sheet.piece.mover) {
                 (Some(lights), _) => (lights, added),
@@ -229,12 +230,13 @@ fn assemble(
                 }
                 (None, None) => return None, // Nobody can see it.
             };
-            Some((sheet, Picture::new(&lights, &added, sheet.grid.width)))
+            let picture = Picture::new(&lights, &added, sheet.grid.width);
+            Some((sheet, outline, picture))
         });
-    let mut pictures: Vec<(&Sheet, Picture)> = pictures.collect();
+    let mut pictures: Vec<(&Sheet, &Vec<Vec3>, Picture)> = pictures.collect();
     // They fill the pages best from the highest to the lowest. Those that change come
     // first, so that they share few pages.
-    pictures.sort_by_key(|(_, p)| (p.added.is_empty(), std::cmp::Reverse(p.height())));
+    pictures.sort_by_key(|(_, _, p)| (p.added.is_empty(), std::cmp::Reverse(p.height())));
 
     let mut level = Level {
         parts: Vec::new(),
@@ -246,7 +248,7 @@ fn assemble(
     let mut parts = HashMap::new();
     let mut shelf = Shelf::default();
     let mut patches = 0;
-    for (sheet, picture) in pictures {
+    for (sheet, outline, picture) in pictures {
         let (page, x, y) = shelf.place(picture.width, picture.height());
         if page == level.pages.len() {
             if page == MAX_PAGES {
@@ -297,14 +299,21 @@ fn assemble(
             level.parts.len() - 1
         });
         let corner = Vec2::new(x as f32, y as f32);
-        add_piece(&mut level.parts[part], sheet, face, corner, picture.is_even);
+        let part = &mut level.parts[part];
+        add_piece(part, sheet, outline.clone(), face, corner, picture.is_even);
     }
     Ok(level)
 }
 
-fn add_piece(part: &mut Part, sheet: &Sheet, face: &Face, corner: Vec2, is_even: bool) {
+fn add_piece(
+    part: &mut Part,
+    sheet: &Sheet,
+    mut corners: Vec<Vec3>,
+    face: &Face,
+    corner: Vec2,
+    is_even: bool,
+) {
     let first = part.vertices.len() as u32;
-    let mut corners = sheet.piece.corners.clone();
     let triangles = pieces::triangles(&mut corners);
     let last = Vec2::new(sheet.grid.width as f32, sheet.grid.height as f32) - 1.0;
     for position in corners {
