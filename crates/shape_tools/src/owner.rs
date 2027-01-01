@@ -6,6 +6,7 @@
 use crate::group::{self, bounds, moving};
 use crate::line::{ShapeLine, number, quoted};
 use editor_api::{Open, new_name};
+use glam::Vec3;
 use map_api::{Entity, Map};
 use serde_json::{Value as Json, json};
 use std::collections::{BTreeMap, HashMap};
@@ -78,7 +79,7 @@ pub fn moved_to(
         Owner::New(entity_type) => {
             let lines = shapes.keys().copied().collect();
             let (min, max) = bounds(map, &lines)?;
-            Some(entity_line(entity_type, new.as_deref()?, max.z - min.z))
+            Some(entity_line(entity_type, new.as_deref()?, min, max))
         }
         _ => None,
     };
@@ -113,21 +114,51 @@ pub fn moved_to(
 
 /// Whatever has a way to go, such as a door, goes up by its own height. Something flat,
 /// such as a lift, keeps the way of its type.
-fn entity_line(entity_type: &EntityType, name: &str, height: f32) -> String {
-    let type_name = entity_type.name();
-    let line = format!("entity {type_name}  name {}", quoted(name));
-    let mut properties = entity_type.properties().iter();
-    let moves = properties.any(|p| p.name == "move" && matches!(p.default, Value::Vector(_)));
-    match moves && height >= LOWEST_DOOR {
-        true => format!("{line}  move \"0 0 {}\"", number(height.into())),
-        false => line,
+///
+/// What swings on a hinge gets it at its edge, where people can take hold of it. Something
+/// small and upright, such as a lever, tips over instead. What turns around its center
+/// does so like a wheel, around its thinnest side.
+fn entity_line(entity_type: &EntityType, name: &str, min: Vec3, max: Vec3) -> String {
+    let line = format!("entity {}  name {}", entity_type.name(), quoted(name));
+    let size = max - min;
+    let has = |name: &str| {
+        let mut properties = entity_type.properties().iter();
+        properties.any(|p| p.name == name && matches!(p.default, Value::Vector(_)))
+    };
+    let write = |name: &str, value: Vec3| {
+        let [x, y, z] = value.to_array().map(|n| number(tidy(n)));
+        format!("  {name} \"{x} {y} {z}\"")
+    };
+    let is_high = size.z >= LOWEST_DOOR;
+    if has("move") && is_high {
+        return line + &write("move", Vec3::Z * size.z);
     }
+    if has("hinge") {
+        let middle = (min + max) / 2.0;
+        let foot = middle.with_z(min.z);
+        let is_lever = !is_high && size.z > size.x.max(size.y);
+        return match (is_lever, size.x >= size.y) {
+            (true, true) => line + &write("hinge", foot) + &write("axis", Vec3::Y),
+            (true, false) => line + &write("hinge", foot) + &write("axis", Vec3::X),
+            (false, true) => line + &write("hinge", foot.with_x(min.x)),
+            (false, false) => line + &write("hinge", foot.with_y(min.y)),
+        };
+    }
+    let thinnest = Vec3::AXES[size.min_position()];
+    if has("center") && has("axis") && thinnest != Vec3::Z {
+        return line + &write("axis", thinnest);
+    }
+    line
+}
+
+/// Without what rounding added.
+fn tidy(number: f32) -> f64 {
+    (f64::from(number) * 1e4).round() / 1e4
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::Vec3;
 
     const MAP: &str = "isotope-map 1\nspawn at 1 1 0\n\
         box min 0 0 0 max 1 0.2 2.4 texture a # left\n\
@@ -140,7 +171,15 @@ mod tests {
     fn types() -> EntityTypes {
         let mut types = EntityTypes::default();
         let door = EntityType::new("door", "").property("move", Vec3::Z, "");
-        for new in [door.needs_shapes(), EntityType::new("zone", "")] {
+        let lever = EntityType::new("lever", "").property("hinge", Vec3::ZERO, "");
+        let wheel = EntityType::new("wheel", "").property("center", Vec3::ZERO, "");
+        let wheel = wheel.property("axis", Vec3::Z, "");
+        for new in [
+            door.needs_shapes(),
+            EntityType::new("zone", ""),
+            lever,
+            wheel,
+        ] {
             types.register(new).unwrap();
         }
         types
@@ -195,6 +234,34 @@ mod tests {
             &format!("entity door  name door-2\n{flat}door-2"),
         );
         assert_eq!(give(MAP, &[9], door), expected);
+    }
+
+    #[test]
+    fn what_turns_gets_a_hinge_or_an_axis_that_fits_its_shape() {
+        for (kind, size, expected) in [
+            ("lever", "1.2 0.1 2.1", "  hinge \"0 0.05 0\""),
+            ("lever", "0.1 1.2 2.1", "  hinge \"0.05 0 0\""),
+            ("lever", "0.8 0.1 0.1", "  hinge \"0 0.05 0\""),
+            (
+                "lever",
+                "0.2 0.1 0.6",
+                "  hinge \"0.1 0.05 0\"  axis \"0 1 0\"",
+            ),
+            (
+                "lever",
+                "0.1 0.2 0.6",
+                "  hinge \"0.05 0.1 0\"  axis \"1 0 0\"",
+            ),
+            ("wheel", "1 0.1 1", "  axis \"0 1 0\""),
+            ("wheel", "0.1 1 1", "  axis \"1 0 0\""),
+            ("wheel", "1 1 0.1", ""),
+        ] {
+            let shape = format!("box min 0 0 0 max {size} texture a");
+            let map = format!("isotope-map 1\nspawn at 1 1 0\n{shape}\n");
+            let new = give(&map, &[3], |types| Owner::New(types.get(kind).unwrap()));
+            let line = format!("entity {kind}  name {kind}-1{expected}\n");
+            assert!(new.contains(&line), "{new}");
+        }
     }
 
     #[test]
