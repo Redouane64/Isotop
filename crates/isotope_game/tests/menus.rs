@@ -1014,7 +1014,11 @@ fn a_notice_lies_above_the_menu_until_a_game_begins() {
     let menu = person.picture().rgba;
     let notice = |lines: &[&'static str], progress| {
         let lines = lines.iter().map(|line| texts::Text::new(*line)).collect();
-        Some(Notice { lines, progress })
+        Some(Notice {
+            lines,
+            progress,
+            secret: None,
+        })
     };
     let mut pictures = vec![menu.clone()];
     let long = "Do you want to download this game, which has a very long name? ";

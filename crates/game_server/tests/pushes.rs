@@ -42,7 +42,11 @@ fn endless_pushes_never_make_a_packet_that_cannot_be_read() {
         let mut buffer = [0; MAX_PACKET];
         while let Some((size, _)) = client.receive(&mut buffer).unwrap() {
             let answer = match ToClient::decode(&buffer[..size]).unwrap() {
-                ToClient::Challenge { nonce, token } => ToServer::Join { nonce, token },
+                ToClient::Challenge { nonce, token } => ToServer::Join {
+                    nonce,
+                    token,
+                    password: String::new(),
+                },
                 // The last that the server hears of this player.
                 ToClient::Welcome { session, .. } => ToServer::Input {
                     session,

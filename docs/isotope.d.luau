@@ -408,6 +408,11 @@ declare function riders(entity: Entity): { Player }
 --- For: scripts
 declare function save_game(name: string): ()
 
+--- Tells what the owner of the server chose for a rule of the game, in the settings of the server under `[rules]`. The game gives each rule its name and its meaning. Nothing if the owner didn't set it, and always for someone who plays alone, so add the usual value with `or`. For a rule that can be `false`, compare with `nil` instead.
+--- @param name Up to 32 small letters, digits, `-` and `_`
+--- For: scripts
+declare function server_rule(name: string): any?
+
 --- Changes a property of any entity. It keeps its kind. Only the script of a type can change its state.
 --- @param entity Which one
 --- @param property The name of the property

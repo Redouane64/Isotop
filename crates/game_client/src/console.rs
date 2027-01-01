@@ -199,6 +199,7 @@ impl Client {
         let game = self.game.as_ref();
         let game = Game {
             map: session.and_then(|s| s.map_name()).map(String::from),
+            server: session.and_then(|s| s.server_name()).map(String::from),
             place: session.and_then(|s| s.player()).map(|p| p.position),
             look: [self.yaw, self.pitch],
             camera: self.camera().into(),

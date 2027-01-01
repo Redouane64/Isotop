@@ -3,6 +3,9 @@
 
 //! The dedicated server. It has no graphics, no sound and no window.
 
+mod options;
+mod remote;
+
 use assets::Assets;
 use camera_api::Cameras;
 use content::{Maps, ScriptWatch};
@@ -12,6 +15,7 @@ use map_api::Map;
 use map_visibility::Visibility;
 use modules::{Module, Registry};
 use net_api::{OnlineNetwork, SecureConnections};
+use options::{Asked, Options, options};
 use packages::Content;
 use programs::{Attached, Kind, Marker};
 use script_api::Languages;
@@ -45,117 +49,6 @@ const MODULES: &[&dyn Module] = &[
 
 /// Lets the editor recognise this program and attach a game to it.
 static PROGRAM: Marker = Marker::new(Kind::Server, env!("CARGO_PKG_VERSION"));
-
-/// `crates/modules/tests/licenses.rs` writes this file.
-const LICENSES: &str = include_str!("../licenses.txt");
-
-const HELP: &str = "\
-isotope-server [options]
-
-  --listen ADDRESS:PORT  where to wait for players (default 0.0.0.0:27500)
-  --project FOLDER       play the game in this folder instead of the built-in one
-  --map NAME             the map to play, such as maps/start.map in a project
-                         (default: the one that opens first)
-  --players NUMBER       how many may join (default 16)
-  --key-folder FOLDER    where the server's key is, in server.key (default: your own
-                         folder for Isotope)
-  --cheats               let players cheat, such as going anywhere at once
-  --downloads NUMBER     how many kB per second the server sends at most to players who
-                         don't have the project and download it (default 1000). They
-                         get all maps and everything else in it but the folders scripts
-                         and groups. 0 offers nothing
-  --licenses             show the licenses of everything in this program
-
-Keep the server's key secret, and take it along when you move the server, or
-players are warned.";
-
-/// For an exported server, after its name.
-const EXPORTED_HELP: &str =
-    "  --listen ADDRESS:PORT  where to wait for players (default 0.0.0.0:27500)
-  --map NAME             the map to play (default: the one that opens first)
-  --players NUMBER       how many may join (default 16)
-  --key-folder FOLDER    where the server's key is, in server.key (default: your own
-                         folder for this game)
-  --cheats               let players cheat, such as going anywhere at once
-  --licenses             show the licenses of everything in this program
-
-Keep the server's key secret, and take it along when you move the server, or
-players are warned.";
-
-struct Options {
-    listen: SocketAddr,
-    project: Option<PathBuf>,
-    map: Option<String>,
-    players: usize,
-    key_folder: Option<PathBuf>,
-    cheats: bool,
-    /// In kB per second.
-    downloads: u32,
-}
-
-enum Asked {
-    /// Only to print this.
-    Text(String),
-    Serve(Options),
-}
-
-fn options(
-    mut args: impl Iterator<Item = String>,
-    content: Option<&Content>,
-) -> Result<Asked, String> {
-    let help = || match content {
-        Some(content) => {
-            let (name, version) = (&*content.settings.name, &*content.settings.version);
-            format!("Server of {name} {version}\n\n{EXPORTED_HELP}")
-        }
-        None => HELP.into(),
-    };
-    let mut options = Options {
-        listen: ([0, 0, 0, 0], game_shared::DEFAULT_PORT).into(),
-        project: None,
-        map: None,
-        players: 16,
-        key_folder: None,
-        cheats: false,
-        downloads: 1000,
-    };
-    while let Some(name) = args.next() {
-        match name.as_str() {
-            "--help" => return Ok(Asked::Text(help())),
-            "--licenses" => {
-                let credits = content.map(Content::credits).unwrap_or_default();
-                return Ok(Asked::Text(format!("{LICENSES}{credits}")));
-            }
-            "--cheats" => {
-                options.cheats = true;
-                continue;
-            }
-            _ => {}
-        }
-        let mut value = || args.next().ok_or(format!("{name} needs a value"));
-        let wrong = |v: &str, needed| format!("{name} needs {needed}, not {v:?}");
-        match name.as_str() {
-            "--listen" => {
-                let v = value()?;
-                let needed = "an address and a port, such as 0.0.0.0:27500";
-                options.listen = v.parse().map_err(|_| wrong(&v, needed))?;
-            }
-            "--project" if content.is_none() => options.project = Some(value()?.into()),
-            "--map" => options.map = Some(value()?),
-            "--key-folder" => options.key_folder = Some(value()?.into()),
-            "--downloads" if content.is_none() => {
-                let v = value()?;
-                options.downloads = v.parse().map_err(|_| wrong(&v, "a whole number"))?;
-            }
-            "--players" => {
-                let v = value()?;
-                options.players = v.parse().map_err(|_| wrong(&v, "a whole number"))?;
-            }
-            _ => return Err(format!("unknown option {name:?}\n\n{}", help())),
-        }
-    }
-    Ok(Asked::Serve(options))
-}
 
 /// The game that is attached to this program, if any.
 fn content(script_endings: &[&str]) -> Result<Option<Content>, Box<dyn Error>> {
@@ -262,12 +155,18 @@ fn find_visibility(map: &Map, assets: &Assets) -> Visibility {
     visibility
 }
 
+/// A map that is missing must not end the server hours later.
+fn find_all(maps: &Maps, names: &[String]) -> Result<(), project::Error> {
+    names.iter().try_for_each(|name| maps.read(name).map(drop))
+}
+
 fn run(
     mut registry: Registry,
     options: Options,
     content: Option<Content>,
     script_endings: &[&str],
 ) -> Result<(), Box<dyn Error>> {
+    options.warn_about_readers();
     let key_folder = match options.key_folder {
         Some(folder) => folder,
         None => default_key_folder(content.as_ref())?,
@@ -287,7 +186,9 @@ fn run(
     let map_format: map_api::Format = registry.take()?;
     let OnlineNetwork(network) = registry.take()?;
     let SecureConnections(secure) = registry.take()?;
-    let map_name = options.map.unwrap_or_else(|| maps.start().into());
+    find_all(&maps, &options.maps)?;
+    let first = options.map.or_else(|| options.maps.first().cloned());
+    let map_name = first.unwrap_or_else(|| maps.start().into());
     let (_, controls, _) = controls::load(maps.project.as_ref(), Some(&map_name));
     let actions: Vec<_> = controls.own().map(|name| name.to_string()).collect();
     let reach = camera_reach(&registry.take().unwrap_or_default(), &maps);
@@ -336,6 +237,10 @@ fn run(
         tracing::warn!("players can cheat on this server");
         server.allow_cheats(true);
     }
+    for (name, value) in options.rules {
+        server.set_rule(&name, Some(value))?;
+    }
+    // Filled in when merged: name, password, players_per_address, administration_password.
     let start = Instant::now();
     let mut has_warned = false;
     while !is_stopped.load(Relaxed) {
@@ -363,6 +268,10 @@ fn start() -> Result<(), Box<dyn Error>> {
     let mut registry = modules::assemble(MODULES)?;
     let endings: Vec<_> = registry.slot::<Languages>().file_endings().collect();
     let content = content(&endings)?;
+    let mut args = std::env::args().skip(1).peekable();
+    if args.next_if_eq("--administer").is_some() {
+        return remote::run(args, registry, user_folder(content.as_ref()));
+    }
     let options = match options(std::env::args().skip(1), content.as_ref())? {
         Asked::Text(text) => return Ok(writeln!(std::io::stdout(), "{text}")?),
         Asked::Serve(options) => options,
@@ -373,7 +282,7 @@ fn start() -> Result<(), Box<dyn Error>> {
         user_folder: user_folder(content.as_ref()),
         console: "info",
     })?;
-    let result = run(registry, options, content, &endings);
+    let result = run(registry, *options, content, &endings);
     result.inspect_err(|error| tracing::error!(%error, "stopped"))
 }
 

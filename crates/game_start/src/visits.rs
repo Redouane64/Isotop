@@ -48,6 +48,7 @@ impl Visits {
         registry: &mut Registry,
         content: File,
         server: Visited,
+        password: String,
         user_folder: Option<&Path>,
     ) -> Result<Options, Box<dyn Error>> {
         let endings: Vec<_> = registry.slot::<Languages>().file_endings().collect();
@@ -62,6 +63,7 @@ impl Visits {
         let settings = Settings::open_visited(user_folder, game_folder.as_deref(), &project)?;
         Ok(Options {
             connect: Some(server.written),
+            password,
             // It has the keys of the servers.
             user_folder: user_folder.map(Into::into),
             game_folder,
@@ -249,9 +251,7 @@ impl Visit {
 
     pub fn question(&self) -> Option<String> {
         let is_open = matches!(self.step, Step::Offered(..));
-        let lines = is_open.then(|| self.notice().lines)?;
-        let lines: Vec<_> = lines.iter().map(Text::to_string).collect();
-        Some(lines.join("\n"))
+        is_open.then(|| in_words(&self.notice()))
     }
 
     /// What the player sees meanwhile.
@@ -284,8 +284,17 @@ impl Visit {
                 (lines, Some((done as f64 / offer.size as f64) as f32))
             }
         };
-        Notice { lines, progress }
+        Notice {
+            lines,
+            progress,
+            secret: None,
+        }
     }
+}
+
+pub(crate) fn in_words(notice: &Notice) -> String {
+    let lines: Vec<_> = notice.lines.iter().map(Text::to_string).collect();
+    lines.join("\n")
 }
 
 /// For people to read.

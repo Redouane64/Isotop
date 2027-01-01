@@ -122,6 +122,7 @@ impl Player {
             name: "example.org:27500",
             fingerprint,
             folder,
+            must_be_known: false,
         };
         Self {
             guest: Guest::new(Box::new(wire.clone()), server).unwrap(),
@@ -556,6 +557,28 @@ fn a_player_notices_a_false_server() {
 }
 
 #[test]
+fn a_server_that_must_be_known_gets_nothing_before_it_is() {
+    let folder = Folder::new("must-be-known");
+    let key = ServerKey::random().unwrap();
+    let fingerprint = key.fingerprint();
+    let mut game = Game::new(key);
+    let server = |fingerprint| Server {
+        address: SERVER,
+        name: "example.org:27500",
+        fingerprint,
+        folder: Some(&folder.0),
+        must_be_known: true,
+    };
+    let refused = Guest::new(Box::new(Wire::default()), server(None));
+    let refused = refused.err().unwrap().downcast::<Untrusted>().unwrap().0;
+    assert!(refused.contains("Add # and the fingerprint"), "{refused}");
+    // Anyone who visits it makes it known.
+    let mut player = Player::new(address(2, 5000), Some(&fingerprint), Some(&folder.0));
+    player.join(&mut game, b"first").unwrap();
+    assert!(Guest::new(Box::new(Wire::default()), server(None)).is_ok());
+}
+
+#[test]
 fn a_fingerprint_with_a_mistake_is_refused() {
     for wrong in ["", "12", &"g".repeat(32), &"1".repeat(33)] {
         let server = Server {
@@ -563,6 +586,7 @@ fn a_fingerprint_with_a_mistake_is_refused() {
             name: "a",
             fingerprint: Some(wrong),
             folder: None,
+            must_be_known: false,
         };
         assert!(Guest::new(Box::new(Wire::default()), server).is_err());
     }
@@ -619,6 +643,7 @@ fn huge_files_are_not_read() {
         name: "a",
         fingerprint: None,
         folder: Some(&folder.0),
+        must_be_known: false,
     };
     let error = Guest::new(Box::new(Wire::default()), server).err().unwrap();
     assert!(error.to_string().contains("too large"), "{error}");
