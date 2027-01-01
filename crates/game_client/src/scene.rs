@@ -5,11 +5,14 @@
 
 use crate::air::{self, Lit};
 use crate::burst::Sparks;
+use crate::carried_lights::HeardLight;
 use crate::changing_light::ChangingLight;
 use crate::flights::Shown;
 use crate::hands::Hands;
 use crate::item_file::ItemPlace;
 use crate::loading::{Contents, Surface};
+use crate::moving_lights::MovingLights;
+use crate::pictures::{Pictures, Room, Wish};
 use crate::pieces::{Kind, Paint, Pieces};
 use crate::props::ShownProps;
 use crate::shapes::Shapes;
@@ -30,12 +33,17 @@ use render_api::*;
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::error::Error;
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 use world::Item;
 
 pub struct Scene {
+    /// With what each shows, which is in `pictures`.
     surfaces: Vec<(Surface, TextureId)>,
+    pictures: Pictures,
+    /// For `pictures`, `props` and `backdrop`.
+    room: Room,
     parts: Vec<ShownPart>,
     /// The lightmaps.
     pages: Vec<TextureId>,
@@ -43,6 +51,8 @@ pub struct Scene {
     changing: Option<ChangingLight>,
     /// The light on all that moves.
     air: Air,
+    /// Lights that move themselves.
+    moving: MovingLights,
     /// What broken pieces look like.
     shapes: Shapes,
     /// What bursts look like.
@@ -110,7 +120,7 @@ struct ShownPart {
     /// What the light in the air means for it. `None` if it never moves.
     lit: Option<Lit>,
     lightmap: TextureId,
-    meshes: Vec<MeshId>,
+    mesh: MeshId,
 }
 
 impl ShownItem {
@@ -141,8 +151,15 @@ impl ShownItem {
         Ok(())
     }
 
-    fn draws<'a>(&self, place: Mat4, light: ModelLight) -> impl Iterator<Item = Draw<'a>> {
-        crate::model::placed(&self.draws, place, light)
+    /// `lights` is as for `Draw::lights`.
+    fn draws<'a>(
+        &self,
+        place: Mat4,
+        light: ModelLight,
+        lights: u8,
+    ) -> impl Iterator<Item = Draw<'a>> {
+        let draws = crate::model::placed(&self.draws, place, light);
+        draws.map(move |draw| Draw { lights, ..draw })
     }
 }
 
@@ -220,12 +237,11 @@ impl Scene {
             lamps,
             volumes,
             player,
+            mut room,
         } = contents;
-        let mut shown = Vec::new();
-        for surface in surfaces {
-            let id = create_texture(renderer, surface.texture.get())?;
-            shown.push((surface, id));
-        }
+        let wanted = surfaces.iter().map(|surface| surface.texture.get());
+        let (pictures, ids) = Pictures::new(renderer, wanted)?;
+        let shown: Vec<_> = surfaces.into_iter().zip(ids).collect();
         let mut air = level.air;
         let mut changing = ChangingLight::new(&level.pages, &level.layers, shadows, lamps);
         if let Some(changing) = &mut changing {
@@ -258,7 +274,7 @@ impl Scene {
                 .map(|_| Lit::new(&part, &lightmaps[part.page], &air));
             let (surface, _) = &shown[part.texture];
             parts.push(ShownPart {
-                meshes: create_meshes(
+                mesh: create_mesh(
                     renderer,
                     &part,
                     transparency(surface.material.get().transparency),
@@ -273,17 +289,20 @@ impl Scene {
         }
         let shown_sky = sky.as_ref().map(|sky| sky.show(renderer)).transpose()?;
         tracing::info!(
-            meshes = parts.iter().map(|p| p.meshes.len()).sum::<usize>(),
+            meshes = parts.len(),
             lightmaps = pages.len(),
             "map ready to draw"
         );
         Ok(Self {
             surfaces: shown,
+            pictures,
             parts,
             pages,
             changing,
-            props: ShownProps::new(renderer, props)?,
+            props: ShownProps::new(renderer, &mut room, props)?,
+            room,
             air,
+            moving: MovingLights::default(),
             shapes: Shapes::new(renderer)?,
             sparks: Sparks::new(renderer)?,
             figure,
@@ -300,13 +319,13 @@ impl Scene {
 
     /// Frees everything that the renderer keeps for it.
     pub fn destroy(self, renderer: &mut dyn Renderer) {
-        let mut textures: HashSet<_> = self.surfaces.iter().map(|(_, id)| *id).collect();
+        self.pictures.destroy(renderer);
+        let mut textures = HashSet::from([self.shapes.shard]);
         let mut meshes = self.shapes.meshes();
-        textures.insert(self.shapes.shard);
         self.sparks.destroy(renderer);
         textures.extend(self.pages);
         for part in &self.parts {
-            meshes.extend(&part.meshes);
+            meshes.push(part.mesh);
         }
         destroy_draws(renderer, &self.figure);
         for item in self.items.values() {
@@ -324,7 +343,8 @@ impl Scene {
     }
 
     /// Shows the newest version of every material, texture and model. The light of the
-    /// map stays as it was when the map was opened. Afterwards, [`Self::animations`] can be new.
+    /// map stays as it was when the map was opened. What needs more memory than
+    /// `loading::MAX_TEXTURE_BYTES` stays as it was, too. Afterwards, [`Self::animations`] can be new.
     pub fn refresh(
         &mut self,
         renderer: &mut dyn Renderer,
@@ -332,41 +352,45 @@ impl Scene {
     ) -> Result<(), RenderError> {
         let _time = measurements::time("scene");
         let mut cuts = water::MAX_CUTS;
-        for (index, (surface, id)) in self.surfaces.iter_mut().enumerate() {
+        let mut has_new_textures = false;
+        for (index, (surface, _)) in self.surfaces.iter_mut().enumerate() {
             let old = surface.material.get().clone();
-            let mut is_new_texture = false;
             if surface.material.refresh() {
                 let new = surface.material.get();
                 if new.texture != old.texture {
                     // This frame waits for a picture that nothing else uses.
                     surface.texture = content::texture(assets, new);
-                    is_new_texture = true;
+                    has_new_textures = true;
                 }
                 if new.is_see_through() && !old.is_see_through() {
                     self.visibility = None;
                 }
                 if new.transparency != old.transparency {
                     for shown in self.parts.iter_mut().filter(|s| s.part.texture == index) {
-                        let new = create_meshes(
+                        let new = create_mesh(
                             renderer,
                             &shown.part,
                             transparency(surface.material.get().transparency),
                             &self.waters,
                             &mut cuts,
                         )?;
-                        for old in std::mem::replace(&mut shown.meshes, new) {
-                            renderer.destroy_mesh(old);
-                        }
+                        renderer.destroy_mesh(std::mem::replace(&mut shown.mesh, new));
                     }
                 }
             }
-            if surface.texture.refresh() || is_new_texture {
-                let new = create_texture(renderer, surface.texture.get())?;
-                renderer.destroy_texture(std::mem::replace(id, new));
-            }
+            has_new_textures |= surface.texture.refresh();
+        }
+        if has_new_textures || self.pictures.may_fit_now(&self.room) {
+            let wishes = self.surfaces.iter_mut().map(|(surface, shown)| Wish {
+                picture: surface.texture.get(),
+                file: surface.texture.name(),
+                shown,
+            });
+            let wishes = wishes.collect();
+            self.pictures.refresh(renderer, &mut self.room, wishes)?;
         }
         if let Some(backdrop) = &mut self.backdrop
-            && backdrop.refresh(assets)
+            && backdrop.refresh(assets, &mut self.room)
         {
             let new = backdrop.show(renderer)?;
             let old = self.sky.replace(new).and_then(|sky| sky.panorama);
@@ -383,7 +407,7 @@ impl Scene {
         for item in self.items.values_mut() {
             item.refresh(renderer)?;
         }
-        self.props.refresh(renderer)
+        self.props.refresh(renderer, &mut self.room)
     }
 
     /// Mixes the light as it is now, once for each frame, before `draws`. `lamps` is the share
@@ -421,6 +445,24 @@ impl Scene {
         Ok(())
     }
 
+    /// Chooses which of the lights that move shine in the next picture of a view, before the
+    /// functions that return what to draw.
+    pub fn set_moving_lights(&mut self, heard: &[HeardLight], view: &View) {
+        let visible = self.visible(view.eye);
+        let may_show = |bounds| self.may_show(view, visible, bounds);
+        self.moving = MovingLights::new(heard, view.eye, may_show);
+    }
+
+    /// Those, for `Frame::lights`.
+    pub fn moving_lights(&self) -> &[Light] {
+        self.moving.list()
+    }
+
+    /// Which of them shine on something in a box.
+    fn lights_on(&self, bounds: (Vec3, Vec3)) -> u8 {
+        self.moving.on(bounds, None, self.visibility.as_ref())
+    }
+
     /// Those of the players. Figures have to use the same, or the numbers of their
     /// actions mean others here.
     pub fn animations(&self) -> Arc<AnimationSet> {
@@ -446,8 +488,8 @@ impl Scene {
     /// What an eye sees everything through while it is under water.
     pub fn fog(&self, eye: Vec3) -> Option<Fog> {
         let look = |texture: usize| {
-            let (surface, _) = &self.surfaces[texture];
-            (&**surface.material.get(), &**surface.texture.get())
+            let (surface, shown) = &self.surfaces[texture];
+            (&**surface.material.get(), &**self.pictures.get(*shown))
         };
         self.waters.fog(eye, look)
     }
@@ -642,17 +684,23 @@ impl Scene {
                 },
             };
             let transform = pose.matrix();
-            draws.extend(shown.meshes.iter().map(|&mesh| Draw {
-                mesh,
+            let areas = shown.part.mover.is_none().then_some(&shown.part.areas);
+            let bounds = moved_bounds(pose, shown.bounds);
+            let lights = self.moving.on(bounds, areas, self.visibility.as_ref());
+            draws.push(Draw {
+                mesh: shown.mesh,
                 material,
                 transform,
                 bones: &[],
                 vertices: &[],
-            }));
+                lights,
+            });
         }
         let visible = view.and_then(|view| self.visible(view.eye));
         let may_show = |bounds| view.is_none_or(|view| self.may_show(view, visible, bounds));
-        draws.extend(self.props.draws(view, movers, &self.air, time, may_show));
+        let lights_on = |bounds| self.lights_on(bounds);
+        let props = (self.props).draws(view, movers, &self.air, time, may_show, lights_on);
+        draws.extend(props);
         for posed in figures {
             let f = &posed.figure;
             // What someone holds can reach further than they do.
@@ -666,6 +714,7 @@ impl Scene {
             if !may_show(box_around) {
                 continue;
             }
+            let lights = self.lights_on(box_around);
             if let Some(model) = &self.look.model {
                 let place = f.place();
                 let shaped = || crate::model::shaped(model, &posed.shapes);
@@ -682,12 +731,13 @@ impl Scene {
                         transform: place,
                         bones: &posed.bones,
                         vertices,
+                        lights,
                         ..*part
                     }
                 }));
                 let item = f.item.as_ref().and_then(|item| self.items.get(item.name()));
                 if let (Some(item), Some(grip)) = (item, posed.grip) {
-                    draws.extend(item.draws(grip, posed.light));
+                    draws.extend(item.draws(grip, posed.light, lights));
                 }
                 continue;
             }
@@ -724,7 +774,8 @@ impl Scene {
         };
         let (playing, set) = (&figure.animations, &self.look.animations);
         let place = hands.place(camera, &item.place, item.bounds, playing, set);
-        item.draws(place, self.light_on(figure)).collect()
+        let lights = self.lights_on((eye - Figure::ITEM_REACH, eye + Figure::ITEM_REACH));
+        item.draws(place, self.light_on(figure), lights).collect()
     }
 
     fn light_on(&self, figure: &Figure) -> ModelLight {
@@ -755,7 +806,8 @@ impl Scene {
                 && may_show(at, Figure::ITEM_REACH)
             {
                 let place = Mat4::from_rotation_translation(*turned, at);
-                draws.extend(model.draws(place, self.light(at)));
+                let bounds = (at - Figure::ITEM_REACH, at + Figure::ITEM_REACH);
+                draws.extend(model.draws(place, self.light(at), self.lights_on(bounds)));
             }
         }
         for seen in &shown.bursts {
@@ -778,7 +830,7 @@ impl Scene {
                     transparency: transparency(surface.material.get().transparency),
                     light: lit,
                 };
-                Some((material, Some(surface.texture.get())))
+                Some((material, Some(self.pictures.get(*albedo))))
             }
             Paint::Model(model) => {
                 let mut material = self.props.paint(model)?;
@@ -828,6 +880,7 @@ impl Scene {
                 transform: piece.transform(),
                 bones: &[Mat4::IDENTITY],
                 vertices: &[],
+                lights: self.lights_on(bounds),
             });
         }
         draws
@@ -877,25 +930,29 @@ pub(crate) fn transparency(transparency: assets::Transparency) -> Transparency {
     }
 }
 
-/// One mesh, or one for each face if it is blended, because renderers sort
-/// blended meshes by distance. Water cuts those, because each side of its surface
-/// has another place in that order.
-fn create_meshes(
+/// With a piece for each face if it is blended, because renderers sort those by
+/// distance. Water cuts them, because each side of its surface has another place in
+/// that order.
+fn create_mesh(
     renderer: &mut dyn Renderer,
     part: &Part,
     transparency: Transparency,
     waters: &Waters,
     cuts: &mut usize,
-) -> Result<Vec<MeshId>, RenderError> {
-    let mut create = |vertices: &[Vertex], indices: &[u32]| {
-        renderer.create_mesh(&MeshData { vertices, indices })
+) -> Result<MeshId, RenderError> {
+    let mut create = |vertices: &[Vertex], indices: &[u32], pieces: &[Range<u32>]| {
+        renderer.create_mesh(&MeshData {
+            vertices,
+            indices,
+            pieces,
+        })
     };
     if part.water.is_some() {
         let indices = water::both_sides(&part.indices);
-        return Ok(vec![create(&part.vertices, &indices)?]);
+        return create(&part.vertices, &indices, &[]);
     }
     if transparency != Transparency::Blended {
-        return Ok(vec![create(&part.vertices, &part.indices)?]);
+        return create(&part.vertices, &part.indices, &[]);
     }
     // All triangles of a face start at the same corner.
     let faces = part
@@ -911,12 +968,14 @@ fn create_meshes(
             None => waters.cut(vertices, cuts),
         }
     });
-    faces
-        .map(|vertices| {
-            let indices: Vec<_> = (0..vertices.len() as u32).collect();
-            create(&vertices, &indices)
-        })
-        .collect()
+    let (mut vertices, mut pieces) = (Vec::new(), Vec::new());
+    for face in faces.filter(|face| !face.is_empty()) {
+        let start = vertices.len() as u32;
+        vertices.extend(face);
+        pieces.push(start..vertices.len() as u32);
+    }
+    let indices: Vec<_> = (0..vertices.len() as u32).collect();
+    create(&vertices, &indices, &pieces)
 }
 
 pub(crate) fn create_texture(
@@ -974,6 +1033,7 @@ fn figure(renderer: &mut dyn Renderer) -> Result<Vec<Draw<'static>>, RenderError
             transform: Mat4::from_translation(middle.into()) * Mat4::from_scale(size.into()),
             bones: &[],
             vertices: &[],
+            lights: 0,
         });
     }
     Ok(parts)
@@ -1018,6 +1078,7 @@ pub(crate) fn create_cube(renderer: &mut dyn Renderer) -> Result<MeshId, RenderE
     renderer.create_mesh(&MeshData {
         vertices: &vertices,
         indices: &indices,
+        pieces: &[],
     })
 }
 
@@ -1032,8 +1093,11 @@ pub(crate) fn add_box(vertices: &mut Vec<Vertex>, indices: &mut Vec<u32>, min: V
                 position[axis] = if is_max { max[axis] } else { min[axis] };
                 position[next] = a[next];
                 position[last] = b[last];
+                let mut normal = [0.0; 3];
+                normal[axis] = if is_max { 1.0 } else { -1.0 };
                 vertices.push(Vertex {
                     position,
+                    normal,
                     uv: [(axis as f32 + 0.5) / 3.0, 0.5],
                     light_uv: [0.0; 2],
                 });

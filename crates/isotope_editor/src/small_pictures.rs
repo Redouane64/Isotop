@@ -133,6 +133,7 @@ fn draw(renderers: &Renderers, model: &Model, limit: u32) -> Result<Image, Rende
         fog: None,
         draws: &draws,
         overlay: &Overlay::default(),
+        lights: &[],
     })?;
     let Image {
         width,

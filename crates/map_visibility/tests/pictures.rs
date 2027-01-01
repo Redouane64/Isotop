@@ -83,6 +83,7 @@ fn leaving_out_what_is_hidden_changes_no_picture() {
                         fog: scene.fog(eye),
                         draws,
                         overlay: &Default::default(),
+                        lights: &[],
                     };
                     renderer.render(&frame).unwrap();
                     renderer.capture().unwrap().rgba

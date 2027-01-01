@@ -327,6 +327,7 @@ fn add_piece(
         let light = (corner + place + 0.5) / PAGE_SIZE as f32;
         part.vertices.push(Vertex {
             position: position.into(),
+            normal: sheet.facing(position).into(),
             uv: [paint(face.paint.u), paint(face.paint.v)],
             light_uv: light.into(),
         });

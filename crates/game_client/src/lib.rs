@@ -8,6 +8,7 @@
 mod air;
 pub mod burst;
 mod cameras;
+pub mod carried_lights;
 mod changing_light;
 mod choices;
 mod console;
@@ -23,11 +24,13 @@ mod keys;
 pub mod loading;
 pub mod model;
 pub mod movers;
+mod moving_lights;
 mod network;
 mod news;
 pub mod outlines;
 mod panel;
 mod performance;
+mod pictures;
 pub mod pieces;
 mod props;
 pub mod scene;
@@ -984,6 +987,7 @@ impl Client {
             sky: None,
             draws: &[],
             overlay,
+            lights: &[],
         };
         show(renderer, &frame)?;
         Ok(did)
@@ -1105,7 +1109,7 @@ impl Client {
             (Some(_), _) => 1.0,
             (None, loading) => loading.as_ref().map_or(0.0, Loading::progress),
         };
-        let (camera, draws, fog, sky) = match (&mut game.scene, seen) {
+        let (camera, draws, fog, sky, lights) = match (&mut game.scene, seen) {
             (Some(scene), Some((eye, placement, own_figure))) => {
                 game.effects.follow(&mut game.session, now);
                 game.effects.draw_flash(&mut self.ui, screen, now);
@@ -1185,6 +1189,8 @@ impl Client {
                 scene.set_time(now);
                 let lamps = game.session.lamps();
                 scene.set_light(renderer.as_mut(), &lamps, &movers)?;
+                let heard = game.session.lights(now, [self.yaw, self.pitch]);
+                scene.set_moving_lights(&heard, &view);
                 let scene = &*scene;
                 let ground = game.session.map_ground(now);
                 let ground = ground.as_ref().map(|ground| ground as &dyn Ground);
@@ -1216,7 +1222,8 @@ impl Client {
                         wireframe::labels(&mut self.ui, screen, &camera, shapes());
                     }
                 }
-                (camera, draws, scene.fog(camera.position), scene.sky)
+                let fog = scene.fog(camera.position);
+                (camera, draws, fog, scene.sky, scene.moving_lights())
             }
             _ => {
                 // Whoever still waits for the map hears and sees nothing.
@@ -1233,7 +1240,8 @@ impl Client {
                 let scene = game.scene.as_ref();
                 let camera = scene::camera(Vec3::ZERO, 0.0, 0.0);
                 let fog = scene.and_then(|scene| scene.fog(camera.position));
-                (camera, Vec::new(), fog, scene.and_then(|scene| scene.sky))
+                let sky = scene.and_then(|scene| scene.sky);
+                (camera, Vec::new(), fog, sky, [].as_slice())
             }
         };
         let players = game.session.players();
@@ -1281,6 +1289,7 @@ impl Client {
             sky,
             draws: &draws,
             overlay,
+            lights,
         };
         show(renderer.as_mut(), &frame)?;
         if !self.has_menu && console::open(&mut self.console).is_none() {

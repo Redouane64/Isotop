@@ -6,7 +6,7 @@
 use mechanisms::MechanismsModule;
 use physics_api::{Motion, PlayerState};
 use std::time::Duration;
-use world::{EntityId, Player, PlayerId, Shine, Vec3, World};
+use world::{Carrier, EntityId, Light, LightOwner, Player, PlayerId, Shine, Vec3, World};
 
 const STEPS: u32 = 60;
 
@@ -934,25 +934,119 @@ fn a_teleporter_can_be_turned_off_and_on() {
     assert_eq!([is_sent(), is_sent(), is_sent()], [false, true, false]);
 }
 
+/// What is wrong with the entities of this map.
+fn warnings(entities: &str) -> Vec<String> {
+    let map = format!("isotope-map 1\nspawn at 0 0 0\n{entities}");
+    let map = map_text::parse(map.as_bytes()).unwrap();
+    let mut registry = modules::assemble(&[&MechanismsModule]).unwrap();
+    let mut world = World::new(registry.take().unwrap(), Duration::from_secs(1) / STEPS);
+    let warnings = game_server::create_entities(&mut world, &map).first;
+    warnings.iter().map(|w| w.error.to_string()).collect()
+}
+
 #[test]
 fn a_teleporter_must_lead_out_of_all_others() {
     let warnings = |exits: [&str; 2]| {
         let [a, b] = exits;
-        let map = format!(
-            "isotope-map 1\nspawn at 0 0 0
-            entity teleporter name a min \"0 0 0\" max \"1 1 1\" exit \"{a}\"
+        warnings(&format!(
+            "entity teleporter name a min \"0 0 0\" max \"1 1 1\" exit \"{a}\"
             entity teleporter name b min \"5 0 0\" max \"6 1 1\" exit \"{b}\""
-        );
-        let map = map_text::parse(map.as_bytes()).unwrap();
-        let mut registry = modules::assemble(&[&MechanismsModule]).unwrap();
-        let mut world = World::new(registry.take().unwrap(), Duration::from_secs(1) / STEPS);
-        let warnings = game_server::create_entities(&mut world, &map).first;
-        let warnings = warnings.iter().map(|w| w.error.to_string());
-        warnings.collect::<Vec<_>>()
+        ))
     };
     assert!(warnings(["6.5 0 0", "-0.5 0 0"]).is_empty());
     let found = warnings(["4.7 0 0", "5 0.5 -1"]);
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(found[0].contains("teleporter \"b\""), "{found:?}");
     assert!(found[1].contains("its own area"), "{found:?}");
+}
+
+const CAR_LIGHTS: &str = "box min 0 0 0 max 2 2 2 texture a entity car
+    entity door name car move \"0 0 2\"
+    entity moving_light name front origin \"2 1 1.5\" carrier car radius 6 cone 40 toward \"9 1 1.5\"
+    entity moving_light name back origin \"0 1 1\" carrier car color \"255 0 0\" brightness 2 on false";
+
+fn light_of(world: &World, name: &str) -> Option<(Carrier, Light)> {
+    let owner = LightOwner::Entity(find(world, name));
+    let shining = world.light_of(owner)?;
+    Some((shining.carrier, shining.light))
+}
+
+#[test]
+fn something_that_moves_has_several_lights() {
+    let mut world = world(CAR_LIGHTS);
+    world.step();
+    let car = Carrier::Entity(find(&world, "car"));
+    let front = Light::new([255; 3], 1.0, 6.0).unwrap();
+    let front = front.spot(40.0, Vec3::X).unwrap();
+    let front = front.at(Vec3::new(1.0, 0.0, 0.5)).unwrap();
+    assert_eq!(light_of(&world, "front"), Some((car, front)));
+    assert_eq!(light_of(&world, "back"), None);
+
+    activate(&mut world, "back");
+    activate(&mut world, "front");
+    world.step();
+    let back = Light::new([255, 0, 0], 2.0, 8.0).unwrap();
+    let back = back.at(Vec3::new(-1.0, 0.0, 0.0)).unwrap();
+    assert_eq!(light_of(&world, "back"), Some((car, back)));
+    assert_eq!(light_of(&world, "front"), None);
+
+    // It follows its properties, and goes out with what carries it.
+    let id = find(&world, "back");
+    world.set(id, "radius", 3.0).unwrap();
+    world.step();
+    assert_eq!(light_of(&world, "back").unwrap().1.radius(), 3.0);
+    world.remove(find(&world, "car")).unwrap();
+    world.step();
+    world.step();
+    assert_eq!(world.lights().count(), 0);
+    assert!(world.happened().failed.is_empty());
+}
+
+#[test]
+fn a_light_can_be_dimmed_until_it_is_dark() {
+    let mut world = world("entity moving_light name light");
+    world.step();
+    assert!(light_of(&world, "light").is_some());
+    let id = find(&world, "light");
+    for (brightness, is_lit) in [(0.0, false), (0.5, true)] {
+        world.set(id, "brightness", brightness).unwrap();
+        world.step();
+        assert_eq!(light_of(&world, "light").is_some(), is_lit);
+        assert!(world.happened().failed.is_empty());
+    }
+}
+
+#[test]
+fn a_light_without_a_carrier_stays_where_it_is() {
+    let mut world = world("entity moving_light name light origin \"1 2 3\"");
+    world.step();
+    let light = Light::new([255; 3], 1.0, 8.0).unwrap();
+    let here = Carrier::Place(Vec3::new(1.0, 2.0, 3.0));
+    assert_eq!(light_of(&world, "light"), Some((here, light)));
+}
+
+#[test]
+fn mistakes_in_moving_lights_are_found_in_the_map() {
+    for (more, why) in [
+        ("carrier relay", "no shapes"),
+        ("cone 40 toward \"1 2 3\"", "points nowhere"),
+        ("cone 171", "degrees"),
+        ("cone -1", "degrees"),
+        ("brightness 101", "brightness"),
+        ("brightness 0", ""),
+        ("radius 51", "radius"),
+        ("color \"0 0 256\"", "from 0 to 255"),
+        ("toward \"1 2 3\"", ""),
+    ] {
+        let found = warnings(&format!(
+            "entity relay name relay\nentity moving_light origin \"1 2 3\" {more}"
+        ));
+        match why {
+            "" => assert!(found.is_empty(), "{found:?}"),
+            _ => assert!(
+                found.len() == 1 && found[0].contains(why),
+                "{more}: {found:?}"
+            ),
+        }
+    }
 }

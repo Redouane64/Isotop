@@ -131,7 +131,7 @@ The game describes what to draw, and the renderer decides how. The interface sit
 - A short, fixed list of materials, such as lightmapped, unlit, model, sprite and water. A [material file](materials.md) sets their transparency, glow, scale and movement.
 - Smaller versions of each texture for surfaces far away, so that no driver makes its own
 - What lies flat on top, such as [text and menus](interface.md): triangles in pixels, with a texture and a color
-- One order for blended surfaces, from far to near and with whatever is on the other side of water behind it, which `Frame::in_order` gives to every renderer
+- One order for blended surfaces, face by face from far to near and with whatever is on the other side of water behind it, which `Frame::in_order` gives to every renderer
 - The sky, which `Frame::sky` describes by its colors, the sun and a picture around the horizon
 - Fog, which `Frame::fog` describes by its color and distances
 - Each frame: a camera and a list of things to draw
@@ -179,6 +179,8 @@ The crate `map_build` calculates the light of a map once and keeps it in lightma
 
 **Light that changes** is calculated in the same way, but kept apart. Light adds up, so each lamp that an entity switches gets a layer of its own, with its direct and its bounced light. So does the light that passes the place of a shape with the word `shadow`. A layer holds only the patches of the lightmaps that it reaches, and the same for the air. When a lamp or a door changes, the client adds the layers again, each times how much of it there is, and sends the changed rows to the renderer. So renderers know nothing of it, and a map without such lamps and doors costs nothing. The server sends how each lamp shines as a short pattern, and all programs read it at the tick that they show, so a flickering lamp needs no more packets.
 
+**Lights that move**, such as a lamp in a hand or a flash, can't be in a lightmap. Renderers add up to 8 of them at each pixel, all around or as a spotlight, with the same formula as for lamps of a map. They cast no shadows. The server knows which lights players, entities and what flies carry. It sends each player the 32 nearest when something changes, and clients move them along with what carries them. Of those, the 8 nearest that can show in the picture are drawn. Each thing in the picture is drawn only with the lights that reach it, and closed walls between the [areas of a map](#drawing-only-what-can-be-seen) hold them back. What gets none is drawn with the same shader as before, so a map without such lights costs nothing more.
+
 | Choice | Reason |
 | --- | --- |
 | The same rays from every point, not random ones | No noise, and light changes smoothly from point to point |
@@ -186,6 +188,7 @@ The crate `map_build` calculates the light of a map once and keeps it in lightma
 | Lightmaps hold the square root of light, up to 2 | Multiplying it with a picture is then close to what real light does, for free. The room above 1 lets the middle of a spotlight shine. |
 | Points further apart in large maps | The first start of an exported game must not take minutes. 96 places show in advance how much work a map is, which decides how far apart they are. When its surfaces are cut, up to 1,000 points for each kind of light show it more exactly, and a map that is too much is refused. |
 | A door lets through a share of its light, everywhere at once | A shadow whose edge moves along needs rays in every frame, or maps of shadows, which old graphics cards draw slowly |
+| Lights that move have no shadows | Each would need the map drawn again from where it is, which old graphics cards do slowly. Areas already keep most light out of other rooms. |
 | Glass colors light, and a fence weakens it evenly | Its wires are finer than the points of a lightmap |
 
 Rejected: tracing whole paths of light at random, which needs far more rays until the noise is gone, and calculating how much every pair of surfaces sees of each other, which takes too much memory in large maps.
@@ -265,7 +268,8 @@ The basic interactions of a Half-Life-style game are part of the engine, so that
 | Getting around | [Ladders](maps.md#ladders), [water and swimming](maps.md#water), [wind, conveyors and jump pads](maps.md#wind-conveyors-jump-pads-and-gravity), [teleporters](maps.md#teleporters) | Built |
 | Turning parts | Swinging doors, levers, wheels, and trains with wagons on curved paths | Built: [things that turn](maps.md#things-that-turn) and [trains on paths](maps.md#trains-on-paths) |
 | Examples of damage, built from scripts | [Health and pickups](https://github.com/Redouane64/Isotop/issues/39), [weapons](https://github.com/Redouane64/Isotop/issues/38), [explosions](https://github.com/Redouane64/Isotop/issues/124) | [Weapons and explosions built](weapons.md); health and pickups planned |
-| Feedback | [Flashlight](https://github.com/Redouane64/Isotop/issues/122), [bullet holes and marks](https://github.com/Redouane64/Isotop/issues/123), [particles](https://github.com/Redouane64/Isotop/issues/21), [surface sounds](https://github.com/Redouane64/Isotop/issues/34) | Planned |
+| Lights that move | On lifts, trains and players, for scripts and maps | [Built](maps.md#lights-that-move) |
+| Feedback | [Bullet holes and marks](https://github.com/Redouane64/Isotop/issues/123), [particles](https://github.com/Redouane64/Isotop/issues/21), [surface sounds](https://github.com/Redouane64/Isotop/issues/34) | Planned |
 | Level building blocks | [Locks and charging stations](https://github.com/Redouane64/Isotop/issues/125), [mounted guns](https://github.com/Redouane64/Isotop/issues/126), [scripted scenes](https://github.com/Redouane64/Isotop/issues/127) | Planned |
 
 The server decides what happens in all of them. What is only for show, such as broken pieces, is calculated on each player's computer and never sent.

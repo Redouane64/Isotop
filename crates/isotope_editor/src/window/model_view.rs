@@ -442,6 +442,7 @@ impl Stage {
                 fog: None,
                 draws: &draws,
                 overlay: &Overlay::default(),
+                lights: &[],
             },
         );
         // Only one message, however many pictures would follow.

@@ -183,7 +183,13 @@ shot --folder test-level --output weapon.png --start '{ "position": [-24.8, -4.1
     { "seconds": 0.55, "forward": 1, "facing": 20 },
     { "seconds": 0.6, "facing": 209, "pitch": -7 },
     { "seconds": 0.1, "actions": ["fire"] },
-    { "seconds": 3.23, "pitch": -3 }
+    { "seconds": 3.14, "pitch": -3 }
+]'
+# A light with a battery in the tunnel of the small railway, before its train comes.
+shot --folder test-level --output flashlight.png --start '{ "position": [20, -38.3, 1.7], "facing": 180 }' --moves '[
+    { "seconds": 0.4 },
+    { "seconds": 0.1, "actions": ["flashlight"] },
+    { "seconds": 15 }
 ]'
 # From the bunker through the yard, and halfway up.
 shot --folder test-level --output ladder.png --position '[11.2, 2.6, 2.75]' --facing 57 --pitch -3 --moves '[

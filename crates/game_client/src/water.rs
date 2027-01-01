@@ -185,6 +185,11 @@ fn between(a: &Vertex, b: &Vertex, level: f32) -> Vertex {
     let ([ax, ay, _], [bx, by, _]) = (a.position, b.position);
     Vertex {
         position: [mix(ax, bx), mix(ay, by), level],
+        // Close enough between two corners of one face.
+        normal: Vec3::from(a.normal)
+            .lerp(b.normal.into(), share)
+            .normalize_or_zero()
+            .into(),
         uv: pair(a.uv, b.uv),
         light_uv: pair(a.light_uv, b.light_uv),
     }
@@ -239,6 +244,7 @@ mod tests {
     fn a_cut_leaves_nothing_out() {
         let corner = |x: f32, z: f32| Vertex {
             position: [x, 0.0, z],
+            normal: [0.0, -1.0, 0.0],
             uv: [x, -z],
             light_uv: [x / 8.0, z / 8.0],
         };

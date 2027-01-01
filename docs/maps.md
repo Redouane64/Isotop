@@ -705,6 +705,31 @@ A `lamp` switches every [light](#light) that names it, here two at once. Activat
 - Lights can name up to 64 entities in a map. Each lamp takes memory of its own for every place that it reaches, so `radius` should be no larger than needed.
 - A light can also name an entity of another type, such as a door. It then stays on until a script calls [`set_shine`](script-functions.md#set_shine), and goes out when the entity is removed, for example because it breaks.
 
+### Lights that move
+
+    entity lift  name cabin  move "0 0 4"
+    box min 0 0 0  max 2 2 0.2  texture metal  entity cabin
+    entity moving_light  name bulb  carrier cabin  origin "1 1 2"  radius 6  brightness 3  color "255 220 170"
+    entity moving_light  name beam  carrier cabin  origin "2 1 1"  toward "9 1 0"  cone 50  radius 15  on false
+
+A `moving_light` moves along with its `carrier`, such as a lift, a door or a wagon of a train, and turns with it. This lift has two: one that shines all around, and a spotlight that is off at first. Activating one turns it on or off. A script can change all its properties with `set`.
+
+| Property | Default | Meaning |
+|---|---|---|
+| `origin` | `0 0 0` | Where the map puts it, just as it puts the shapes of the carrier |
+| `carrier` | none | An entity with shapes. Without one, the light stays where it is. When the carrier is removed, the light goes out. |
+| `color` | `255 255 255` | As for a [`light`](#light) |
+| `brightness` | 1 | As for a `light`, up to 100 |
+| `radius` | 8 | Where its light ends, from 0.1 to 50 metres |
+| `cone` | 0 | Angle of a spotlight in degrees, from edge to edge, up to 170. With 0, it shines all around. |
+| `toward` | `0 0 0` | The place that a spotlight points to, before anything moves |
+| `on` | `true` | Whether it shines |
+
+- **Use a [`light`](#light) for everything that stays in its place**, with a [`lamp`](#lamps) if it switches or flickers. It is calculated once, so it has soft shadows, lights up its surroundings through the surfaces around it, and costs nothing while people play. A `moving_light` is for what really moves.
+- **It casts no shadows**, and nothing passes its light on. Walls end it only roughly, so some of it can show on the other side. Keep `radius` small near thin walls.
+- **It costs frame rate.** Keep to a handful in view at once: only the 8 nearest count. A map and its scripts can have 64 that shine at the same time.
+- Scripts can also give lights [to players and to what flies](scripts.md#lights).
+
 ### Doors that hold light back
 
     entity door  name gate  move "0 0 2.4"
@@ -753,3 +778,5 @@ After the first line, it has the same lines as a map, but only shapes, models, w
 ## Limits
 
 4 MB a file, 8,192 shapes, 2,048 models from 256 files, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together with those of models (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 256 ladders, waters and forces together, 256 paths with 4,096 points together, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take more than about three minutes of one processor core to calculate. That is known within two seconds. The server logs the first 20 warnings about entities, and how many there were.
+
+Materials with the same texture share it, so it counts once. The limit for textures also holds when files change while someone plays: a picture or a model that would pass it is not shown. The old one stays, and the log names the file once for each change. The new one shows as soon as there is room.
