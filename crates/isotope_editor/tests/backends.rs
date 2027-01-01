@@ -8,6 +8,7 @@ use game_client::model;
 use game_client::scene::{Figure, Scene, camera};
 use game_shared::gait::IDLE;
 use glam::{Mat4, Vec3};
+use map_api::Brush;
 use modules::assemble;
 use physics_api::Pose;
 use render_api::*;
@@ -785,6 +786,56 @@ box min 1 -0.1 0 max 4 0.1 3 texture concrete";
     for picture in &pictures[1..] {
         let percent = difference(picture, &pictures[0]);
         assert!(percent < 0.5, "{percent}% differs");
+    }
+}
+
+/// Where shapes meet, no pixel shows what is behind the map. So nothing changes in a
+/// closed room when only the background does.
+#[test]
+fn a_closed_room_hides_what_is_behind_it() {
+    let map = content::map("room").unwrap();
+    let shapes = (map_text::FORMAT.parse)(map).unwrap().brushes;
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        let scene = load(renderer.as_mut(), map);
+        renderer.resize(320, 180).unwrap();
+        let draws = scene.draws(None, &[], &[], Duration::ZERO);
+        let mut picture = |camera: Camera, clear: [f32; 3]| {
+            let frame = Frame {
+                camera,
+                area: None,
+                clear,
+                sky: None,
+                fog: None,
+                draws: &draws,
+                overlay: &Overlay::default(),
+            };
+            renderer.render(&frame).unwrap();
+            renderer.capture().unwrap()
+        };
+        // Of 3000 places, `gl` had such pixels at one in 16, and `soft` only at two, which
+        // are among these.
+        for view in 1960..2024 {
+            let share = |step: f32| (view as f32 * step).fract();
+            let (x, y) = (share(0.618_034) * 15.0 - 7.5, share(0.414_214) * 11.0 - 5.5);
+            let place = Vec3::new(x, y, 0.3 + share(0.732_051) * 4.0);
+            let is_near = |brush: &Brush| {
+                let (min, max) = brush.bounds();
+                place.cmpge(min - 0.1).all() && place.cmple(max + 0.1).all()
+            };
+            if shapes.iter().any(is_near) {
+                continue; // It sees the shape from inside.
+            }
+            let view = camera(
+                place,
+                share(0.236_068) * 2.0 * PI,
+                share(0.645_751) * 1.2 - 0.9,
+            );
+            let [dark, bright] = [[0.0; 3], [1.0; 3]].map(|clear| picture(view, clear));
+            let pixels = [&dark, &bright].map(|image| image.rgba.as_chunks::<4>().0);
+            let strays = pixels[0].iter().zip(pixels[1]).filter(|(a, b)| a != b);
+            assert_eq!(strays.count(), 0, "{} from {view:?}", backend.name);
+        }
     }
 }
 
