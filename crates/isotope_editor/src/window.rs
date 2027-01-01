@@ -399,6 +399,7 @@ const FINAL_LIGHT: &str = "Preparing the final light";
 const DRAFT: &str = "Showing what you change";
 const STOPPED: &str = "Stopped before the final light";
 const NO_AGENTS: &str = "Agents can't connect.";
+const STARTING_AGENTS: &str = "Starting";
 
 impl Editor {
     /// Without a project, people first open or make one.
@@ -560,6 +561,11 @@ impl Editor {
     pub fn is_asking(&self) -> bool {
         let agents = self.agents.as_ref();
         agents.is_some_and(|agents| agents.asked.is_some())
+    }
+
+    /// Whether it was told to let agents connect, and they can't yet.
+    pub fn is_starting_agents(&self) -> bool {
+        self.agents.is_some() && self.shown.agents == STARTING_AGENTS
     }
 
     /// Remembers where everything is on the screen from now on, for tests.
@@ -922,7 +928,7 @@ impl Editor {
         };
         let thread = std::thread::Builder::new().name("agents".into());
         thread.spawn(work)?;
-        self.shown.agents = "Starting";
+        self.shown.agents = STARTING_AGENTS;
         self.agents = Some(Agents {
             goes_on,
             news,

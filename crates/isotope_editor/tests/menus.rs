@@ -181,6 +181,7 @@ fn nothing_covers_the_titles_in_a_narrow_window() {
         }
         let play = has(editor, "Play: 1 player");
         match frame {
+            9 => wait_for_agents(editor, frame),
             // Text at its full length would begin at the title of the last menu.
             19 => assert!(play && editor.place_of(connected).unwrap()[0] > 250.0 + 100.0),
             29 => assert!(!play),
