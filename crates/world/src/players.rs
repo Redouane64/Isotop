@@ -2,8 +2,10 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use crate::{EntityId, Error, World};
-use glam::Vec3;
-use physics_api::PlayerState;
+use glam::{Quat, Vec3};
+use map_api::MAX_COORDINATE;
+use physics_api::{BadStart, PlayerState};
+use std::f32::consts::TAU;
 
 /// Refers to someone who plays, from when they join until they leave, and never to
 /// anyone else. It says nothing about who they are or where they play from.
@@ -30,12 +32,28 @@ pub struct Player {
     pub state: PlayerState,
     /// Where they look, with a length of 1.
     pub direction: Vec3,
+    /// The same seen from above, in radians, which also counts for those who look straight
+    /// up or down.
+    pub yaw: f32,
     /// Where they want to walk, from their keys: level, and 1 long at full speed.
     pub wish: Vec3,
     pub actions: Actions,
     /// Speed that logic gives them. The program that runs the world adds it to
     /// their own after each step.
     pub push: Vec3,
+    /// Logic put them where they are now. The program that runs the world then takes over
+    /// their `state` and `yaw`, before it adds the `push`.
+    pub was_put: bool,
+}
+
+/// Where [`World::put_player`] puts someone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Arrival {
+    pub feet: Vec3,
+    /// Where they look then, seen from above, in radians. `None` leaves it as it is.
+    pub yaw: Option<f32>,
+    /// They go on as fast as before, and turn with their look. Otherwise they stand still.
+    pub keeps_speed: bool,
 }
 
 /// What a player does of the game's own actions, one bit for each, in the order of
@@ -54,9 +72,11 @@ impl Player {
             id,
             state,
             direction,
+            yaw: direction.y.atan2(direction.x),
             wish: Vec3::ZERO,
             actions: Actions::default(),
             push: Vec3::ZERO,
+            was_put: false,
         }
     }
 }
@@ -85,6 +105,52 @@ impl World {
     /// `None` once they have left.
     pub fn player(&self, id: PlayerId) -> Option<&Player> {
         self.players().iter().find(|player| player.id == id)
+    }
+
+    /// Puts a player somewhere at once, standing. Returns whether there was room: no shape
+    /// and no other player. Without room, nothing happens. Whatever runs later in this step
+    /// already finds them there.
+    pub fn put_player(&mut self, id: PlayerId, arrival: Arrival) -> bool {
+        let Arrival {
+            feet,
+            yaw,
+            keeps_speed,
+        } = arrival;
+        let is_in_map = feet.abs().cmple(Vec3::splat(MAX_COORDINATE)).all();
+        if !is_in_map || yaw.is_some_and(|yaw| !yaw.is_finite()) || !self.has_room(id, feet) {
+            return false;
+        }
+        let Some(player) = self.players.iter_mut().find(|player| player.id == id) else {
+            return false;
+        };
+        let turn = yaw.map_or(0.0, |yaw| yaw % TAU - player.yaw);
+        let turned = Quat::from_rotation_z(turn);
+        let share = if keeps_speed { 1.0 } else { 0.0 };
+        player.state = PlayerState {
+            velocity: turned * player.state.velocity * share,
+            // Or a held key would count as a new press.
+            jump_held: player.state.jump_held,
+            ..PlayerState::at(feet)
+        };
+        player.push = turned * player.push * share;
+        player.direction = turned * player.direction;
+        player.wish = turned * player.wish;
+        player.yaw += turn;
+        player.was_put = true;
+        if let Some(ridden) = &self.ridden {
+            ridden.borrow_mut().remove(&id);
+        }
+        true
+    }
+
+    /// Whether a player can stand there without being in anyone or anything else.
+    fn has_room(&self, id: PlayerId, feet: Vec3) -> bool {
+        let body = PlayerState::at(feet).bounds();
+        let mut others = self.players.iter().filter(|player| player.id != id);
+        !others.any(|other| other.state.bounds().overlaps(&body))
+            && self
+                .physics()
+                .is_none_or(|physics| physics.check_start(feet) != Err(BadStart::Blocked))
     }
 
     /// Whoever used, touched or activated an entity last, if it was a player who

@@ -16,7 +16,7 @@
 //! can look around with [`World::trace`] and make itself heard with
 //! [`World::play_sound`], or show players an [`Effect`] with [`World::show`].
 //! [`World::write`] leaves a text on their screens, such as a score. [`World::hold`]
-//! puts something into their hand. [`World::launch`] lets something fly, such as a
+//! puts something into their hand, and [`World::put_player`] puts them somewhere else. [`World::launch`] lets something fly, such as a
 //! ball, and [`World::take_flight_hit`] tells what it hit. [`World::strike`] gives an
 //! entity a blow, and [`World::reach_entities`] finds what is near a place. Entities of
 //! any type can [`World::tell`] each other something. [`World::ask`] is for what goes
@@ -89,7 +89,7 @@ pub use links::MAX_LINKED;
 pub use map::{MAX_WARNINGS, MapEntity, MapWarning, MapWarnings, parse_vector};
 pub use messages::{Detail, Message};
 pub use music::Track;
-pub use players::{Actions, Player, PlayerId};
+pub use players::{Actions, Arrival, Player, PlayerId};
 pub use projectile::{Ended, FlightHit, Flying, MAX_PROJECTILES, Path, Projectile, ProjectileId};
 pub use reach::Reached;
 pub use screen::{ScreenPlace, ScreenText};

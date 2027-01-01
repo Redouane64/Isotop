@@ -39,7 +39,7 @@ use glam::{Quat, Vec3};
 use item_scripts::{ItemState, MAX_VALUES, Turn};
 use net_api::MAX_PACKET;
 use physics_api::{Behind, Command, Faces, Follow, Line, Motion, PlayerState, Pose, Way};
-use std::f32::consts::{FRAC_PI_2, PI};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::fmt;
 use world::{
     Burst, Effect, EffectKind, Item, MAX_SOUNDS, Path, ProjectileId, ScreenPlace, ScreenText,
@@ -47,7 +47,7 @@ use world::{
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 25;
+pub const VERSION: u16 = 26;
 /// In the first byte of a motion.
 const TURNED: u8 = 0x80;
 /// Instead of the first byte of a motion, for something that follows another mover.
@@ -367,6 +367,12 @@ pub struct Snapshot {
     /// The last command that `you` includes.
     pub command: u32,
     pub you: PlayerState,
+    /// As in [`Other::jumps`], for this player.
+    pub jumps: u8,
+    /// How far this player was turned in all when they were put somewhere, in radians, from
+    /// 0 to a whole turn. Commands leave it out of their yaw and the server adds it, so that
+    /// those turn too that were given before the player could know.
+    pub turned: f32,
     /// Nobody else is in the game, seen or not.
     pub is_alone: bool,
     /// The players that this one could see, by their ids. Whoever is missing can't be
@@ -1218,11 +1224,17 @@ impl ToClient {
                     | u8::from(you.ducked) << 1
                     | u8::from(you.jump_held) << 2
                     | u8::from(you.off_ladder) << 3
-                    | u8::from(snapshot.is_alone) << 4;
+                    | u8::from(snapshot.is_alone) << 4
+                    | (snapshot.jumps & 3) << 5
+                    | u8::from(snapshot.turned != 0.0) << 7;
                 let w = Writer::new(SNAPSHOT).u64(*session);
                 let w = w.u32(snapshot.tick).u32(snapshot.base.unwrap_or(0));
                 let w = w.u32(snapshot.command);
                 let w = w.vec3(you.position).vec3(you.velocity).u8(flags);
+                let w = match snapshot.turned {
+                    0.0 => w,
+                    turned => w.f32(turned),
+                };
                 let w = w.changes(&snapshot.others);
                 let w = w.u8(snapshot.motions.len() as u8);
                 let motions = snapshot.motions.iter();
@@ -1401,7 +1413,14 @@ impl ToClient {
                 let base = Some(r.u32()?).filter(|base| *base != 0);
                 let command = r.u32()?;
                 let (position, velocity) = (r.vec3()?, r.vec3()?);
-                let flags = r.flags(31)?;
+                let flags = r.u8()?;
+                let turned = match flags & 128 {
+                    0 => 0.0,
+                    _ => r.f32()?,
+                };
+                if !(0.0..=TAU).contains(&turned) {
+                    return Err(Invalid::Malformed);
+                }
                 let others = r.changes()?;
                 let count = r.count(MAX_MOTIONS)?;
                 let mut motions = Vec::with_capacity(count);
@@ -1443,6 +1462,8 @@ impl ToClient {
                         base,
                         command,
                         you,
+                        jumps: flags >> 5 & 3,
+                        turned,
                         is_alone: flags & 16 != 0,
                         others,
                         motions,
@@ -1756,6 +1777,8 @@ mod tests {
                     base: Some(3),
                     command: 6,
                     you,
+                    jumps: 3,
+                    turned: TAU,
                     is_alone: true,
                     others: (1..MAX_PLAYERS as u8)
                         .map(|id| Change::new(None, &other(id)))
@@ -1782,6 +1805,8 @@ mod tests {
                     base: None,
                     command: 6,
                     you,
+                    jumps: 0,
+                    turned: 0.0,
                     is_alone: false,
                     others: Vec::new(),
                     motions: (0..25)
@@ -2287,6 +2312,20 @@ mod tests {
         }
         let bad = [&good[..23], &[3]].concat();
         assert!(Reader(&bad).course().is_err());
+    }
+
+    #[test]
+    fn a_player_is_turned_by_a_whole_turn_at_most() {
+        let all = to_client().into_iter();
+        let mut all = all.filter(|message| matches!(message, ToClient::Snapshot { .. }));
+        let mut message = all.next().unwrap();
+        for (by, is_fine) in [(0.0, true), (1.0, true), (-1.0, false), (7.0, false)] {
+            if let ToClient::Snapshot { snapshot, .. } = &mut message {
+                snapshot.turned = by;
+            }
+            let read = ToClient::decode(&message.encode());
+            assert_eq!(read.as_ref() == Ok(&message), is_fine, "{by}: {read:?}");
+        }
     }
 
     /// Every kind of way, turned and not.

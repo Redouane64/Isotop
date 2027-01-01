@@ -75,6 +75,8 @@ fn snapshot(tick: u32, command: u32, other: Option<&Other>) -> Snapshot {
         base: None,
         command,
         you: PlayerState::at(Vec3::ZERO),
+        jumps: 0,
+        turned: 0.0,
         is_alone: false,
         others: other
             .map(|other| Change::new(None, other))

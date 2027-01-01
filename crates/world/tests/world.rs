@@ -637,3 +637,37 @@ fn a_changed_type_keeps_what_its_entities_have() {
     let alarm = world.create("alarm").unwrap();
     assert_eq!(world.type_of(alarm).unwrap().name(), "alarm");
 }
+
+#[test]
+fn nobody_can_be_put_outside_every_map_or_into_someone_else() {
+    use physics_api::PlayerState;
+    use world::{Arrival, Player, PlayerId};
+    let mut world = World::new(EntityTypes::default(), Duration::from_millis(10));
+    let [a, b] = [1, 2].map(PlayerId::from_bits);
+    let player = |id, x| Player::new(id, PlayerState::at(Vec3::X * x), Vec3::X);
+    world.set_players(vec![player(a, 0.0), player(b, 5.0)]);
+    let to = |feet| Arrival {
+        feet,
+        yaw: None,
+        keeps_speed: false,
+    };
+    for feet in [
+        Vec3::X * f32::NAN,
+        Vec3::Z * f32::INFINITY,
+        Vec3::Y * 1e6,
+        Vec3::X * 5.5,
+    ] {
+        assert!(!world.put_player(a, to(feet)), "{feet}");
+    }
+    let nowhere = Arrival {
+        yaw: Some(f32::INFINITY),
+        ..to(Vec3::ONE)
+    };
+    assert!(!world.put_player(a, nowhere));
+    assert!(!world.put_player(PlayerId::from_bits(3), to(Vec3::ONE)));
+    assert_eq!(*world.player(a).unwrap(), player(a, 0.0));
+    // The place where someone is now counts, not the one before.
+    assert!(world.put_player(b, to(Vec3::X * 9.0)));
+    assert!(world.put_player(a, to(Vec3::X * 5.5)));
+    assert!(!world.put_player(a, to(Vec3::X * 9.5)));
+}
