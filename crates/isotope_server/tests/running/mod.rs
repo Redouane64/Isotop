@@ -37,6 +37,7 @@ pub fn command(program: &Path, folder: &Path) -> Command {
 }
 
 /// Starts the server and waits until it listens, on a port of its choice.
+#[allow(dead_code, reason = "not every test uses it")]
 pub fn start(program: &Path, folder: &Path, arguments: &[&str]) -> (Running, SocketAddr) {
     std::fs::create_dir_all(folder).unwrap();
     let child = command(program, folder)

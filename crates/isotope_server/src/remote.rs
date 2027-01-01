@@ -5,6 +5,7 @@
 
 mod conversation;
 
+use crate::terminal::printable;
 use conversation::{Conversation, Problem};
 use modules::Registry;
 use net_api::call::{Call, Line, call};
@@ -57,7 +58,7 @@ fn options(args: impl Iterator<Item = String>) -> Result<Options, String> {
     })
 }
 
-/// As `crates/console` reads it. The name of an input stays in front of the quotes.
+/// As `commands::line` reads it. The name of an input stays in front of the quotes.
 fn quoted(word: &str) -> String {
     if !word.is_empty() && !word.contains(|c: char| c.is_whitespace() || c == '"') {
         return word.into();
@@ -94,12 +95,6 @@ fn password(file: Option<&PathBuf>) -> Result<String, Box<dyn Error>> {
                 .into(),
         ),
     }
-}
-
-/// The names in an answer are from strangers, and must not control the terminal.
-fn printable(answer: &str) -> String {
-    let is_harmless = |c: &char| !c.is_control() || matches!(c, '\n' | '\t');
-    answer.chars().filter(is_harmless).collect()
 }
 
 fn ask(conversation: &mut Conversation, start: Instant, order: &str) -> Result<String, Problem> {
@@ -187,10 +182,5 @@ mod tests {
             command(&["--password-file", "f", "status"]).unwrap(),
             "status"
         );
-    }
-
-    #[test]
-    fn answers_cannot_control_the_terminal() {
-        assert_eq!(printable("a\x1b[2Jb\n\tc\r\u{9b}"), "a[2Jb\n\tc");
     }
 }

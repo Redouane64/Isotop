@@ -43,6 +43,8 @@ The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the add
 | Encrypted connections, until 20 seconds of silence | 32 | 1024 |
 | Joins with a valid token | 16 at once, then 1 per second | 64 at once, then 32 per second |
 | Wrong passwords of players | 5 at once, then 1 every 10 seconds | 100 at once, then 5 per second |
+| Wrong passwords for [commands](#commands-from-elsewhere), counted apart | 5 at once, then 1 every 10 seconds | 100 at once, then 5 per second |
+| Commands from elsewhere | One at a time, for each program that sends them | From 16 programs, and 512 bytes each |
 | Players | Half of the places, but at least 4, or what the program chose | What the server was started with, 32 at most |
 | Input packets | 120 at once, then 120 per second, for each player | |
 | Commands that run | 8 saved up, then 61 per second, for each player | |
@@ -67,13 +69,21 @@ The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the add
 
 ## Who may join
 
-A program can keep people out with the functions in `crates/game_server/src/moderation.rs`:
+`isotope-server` has [settings](servers.md#settings) and [commands](servers.md#commands) for this. A program of your own uses the functions in `crates/game_server/src/moderation.rs`:
 
 - **A password** for everyone: `Server::set_password`. Whoever sends none is told that the server has one, which doesn't count as a guess. After too many wrong ones from an address, even the right one has to wait. It travels encrypted, and the server only keeps a keyed hash of it.
-- **Bans** of an address, for a time or forever: `Server::ban`. They end the games of whoever plays from there, and keep that address from joining and downloading. A ban covers everyone who shares the address, and someone with a new address gets past it. The program has to keep the bans in a file, or they are gone after a restart. The server's own computer can't be banned.
+- **Bans** of an address, for a time or forever: `Server::ban`. They end the games of whoever plays from there, and keep that address from joining and downloading. A ban covers everyone who shares the address, and someone with a new address gets past it. `isotope-server` keeps the bans [in a file](servers.md#bans); in a program of your own, they are gone after a restart. The server's own computer can't be banned.
 - **Kicking** a player ends their game, but they can join again: `Server::kick`.
 
 All of this stays when the server goes on with another map, and so does what is used up of the limits.
+
+## Commands from elsewhere
+
+Whoever runs the server can [send it commands](servers.md#from-elsewhere) with a password of its own. This is off until the settings have one. The code is in `crates/game_server/src/orders.rs`.
+
+- **Whoever has this password** can do everything that the commands do, and sees the addresses of all players, which are personal data.
+- **Only over an encrypted connection,** and only to a server whose key is known. Nobody can send a command with a forged address, and a repeated packet doesn't run a command twice.
+- **Slow guesses:** the limits above count wrong passwords for each address. A long password makes guessing hopeless.
 
 ## The password of a server, for the player
 
@@ -142,7 +152,7 @@ A player can ask the server for two things that the rules of a game don't allow:
 
 ## What the log says
 
-A wave of dropped packets gives one event, `dropped packets`, with its length in seconds and the number of packets for each reason. It is written when 5 seconds pass without any, or every 10 minutes while the wave goes on. Fewer than 100 packets are only a `debug` event. Packets that `net_noise` refuses count as `malformed`, whatever was wrong with them. Each wrong password is a warning, without saying from whom. The server never logs addresses, and nothing logs keys or passwords.
+A wave of dropped packets gives one event, `dropped packets`, with its length in seconds and the number of packets for each reason. It is written when 5 seconds pass without any, or every 10 minutes while the wave goes on. Fewer than 100 packets are only a `debug` event. Packets that `net_noise` refuses count as `malformed`, whatever was wrong with them. Each wrong password is a warning, which says whether it was for playing or for administration, but not from whom. Commands of whoever runs the server are logged by their name, with whether they worked and came from elsewhere, but without their inputs. The server never logs addresses, and nothing logs keys or passwords.
 
 ## What this protects against
 

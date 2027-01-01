@@ -60,9 +60,10 @@ pub(crate) fn define(list: &mut List) {
     );
     list.while_running(
         "change_map",
-        "Ends this map after this step and starts another. The player takes along what they hold \
-         and what `keep` keeps. Everything else on the new map is new. Only for \
-         someone who plays alone.",
+        "Ends this map after this step and starts another. What `keep` keeps goes along, and so \
+         does what the player holds if they play alone. Everything else on the new map is new. On a \
+         server it changes the map for everyone, and if that fails, the game goes on and the \
+         server doesn't try this map again.",
         vec![
             input("map", Kind::Text, "Its file, such as `maps/next.map`"),
             input(
@@ -70,7 +71,7 @@ pub(crate) fn define(list: &mut List) {
                 Kind::Text,
                 "The name of an entity on that map. The player appears where its property `place` \
                  says, or else on top of its shapes, and goes on looking and moving the same way. \
-                 At a spawn unless given",
+                 At a spawn unless given, and always on a server for several players",
             )
             .optional(),
         ],
