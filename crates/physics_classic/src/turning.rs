@@ -180,6 +180,16 @@ impl Mover {
         })
     }
 
+    /// Whether a player is in one of its shapes, by more than rounding can add up to.
+    pub(crate) fn holds(&self, player: &PlayerState) -> bool {
+        let (middle, half) = self.box_of(player);
+        let mut hit = Hit::nothing();
+        for solid in self.solids() {
+            solid.sweep(middle, middle, half - 2.0 * GAP, &mut hit);
+        }
+        hit.stuck
+    }
+
     /// The middle of a player's box, as its shapes see it, and half its size.
     fn box_of(&self, player: &PlayerState) -> (Vec3, Vec3) {
         let Bounds { min, max } = player.bounds();
@@ -299,10 +309,7 @@ impl Classic {
                 let (last, next) = (pose((step - 1) as f32), pose(step as f32));
                 let start = moved.clone();
                 let shapes = &self.movers.list[mover];
-                let inside: Vec<bool> = start
-                    .iter()
-                    .map(|player| shapes.shape_around(player).is_some())
-                    .collect();
+                let inside: Vec<bool> = start.iter().map(|player| shapes.holds(player)).collect();
                 self.movers.list[mover].set_pose(next);
                 for &i in &order {
                     // Someone who is already inside must be able to get out.

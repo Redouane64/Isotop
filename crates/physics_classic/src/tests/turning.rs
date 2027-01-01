@@ -341,6 +341,23 @@ fn whoever_stands_on_a_head_turns_too() {
     }
 }
 
+/// Rounding leaves them up to half a millimetre in it, or a little more.
+#[test]
+fn whoever_is_barely_in_a_floor_still_goes_along() {
+    let raised = pose(Vec3::new(0.1, 0.0, 0.05), Quat::IDENTITY, Vec3::ZERO);
+    let tilted = pose(Vec3::ZERO, Quat::from_rotation_y(-0.05), Vec3::X * -4.0);
+    for depth in 0..20 {
+        for to in [raised, tilted] {
+            let mut world = world(TABLE);
+            let mut player = walk(&world, Vec3::new(2.0, 0.0, 0.3), STAND, 30);
+            let floor = player.position.z;
+            player.position.z -= GAP + depth as f32 * 1e-4;
+            tick(&mut world, to, &mut player, &STAND);
+            assert!(player.position.z > floor + 0.04, "{depth}: {player:?}");
+        }
+    }
+}
+
 #[test]
 fn someone_inside_does_not_stop_a_turn_and_can_get_out() {
     let mut world = world(TABLE);

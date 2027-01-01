@@ -598,14 +598,15 @@ impl Classic {
         };
         let start = player.position;
         // Someone who is already inside must be able to get out.
-        if inside(start) || !(inside(start - by) || rides) {
+        if self.movers.list[mover].holds(player) || !(inside(start - by) || rides) {
             return Some(*player);
         }
         let others = self.step(Some(mover));
         let hit = others.sweep(player, by);
         let position = start + by * hit.fraction;
-        // The mover is not there yet, so this looks where it was.
-        (!inside(position - by)).then_some(PlayerState {
+        // The mover is not there yet, so this looks where it was. Who goes all the way
+        // stays at the same place of it.
+        (hit.fraction == 1.0 || !inside(position - by)).then_some(PlayerState {
             position,
             ..*player
         })
@@ -1044,7 +1045,24 @@ impl Physics for Classic {
             true => self.velocity_below(player),
             false => Vec3::ZERO,
         };
-        let (_, mut frame) = find_ground(player, frame);
+        // It has not taken along someone in the air, who may be about to land on it. So
+        // look for the ground at the same place of it.
+        let gone_on = match player.on_ground {
+            true => Vec3::ZERO,
+            false => self.velocity_below(player).with_z(0.0),
+        };
+        let mut landing = PlayerState {
+            velocity: gone_on,
+            ..*player
+        };
+        if gone_on != Vec3::ZERO {
+            step.walk(&mut landing);
+        }
+        landing.velocity = player.velocity;
+        let (_, mut frame) = find_ground(&mut landing, frame);
+        if landing.on_ground || gone_on == Vec3::ZERO {
+            *player = landing;
+        }
         step.duck(player, command.duck);
 
         let wet = step.wet(player);
@@ -1809,6 +1827,24 @@ mod tests {
             let gone = place(&world, &player) - start;
             assert!(gone.length() < 0.01, "{gone} for {step}");
             assert!(player.velocity.length() < 0.01, "{player:?}");
+        }
+    }
+
+    #[test]
+    fn a_lift_takes_whoever_lands_along_at_once() {
+        for speed in [4.0, 20.0] {
+            let step = Vec3::X * speed * TICK;
+            let (mut world, mut player) = riding(step);
+            let place = |world: &Classic, player: &PlayerState| {
+                player.position - world.movers.list[0].pose.place()
+            };
+            let start = place(&world, &player);
+            // Near enough to the floor to be on it when the next tick begins.
+            player.position.z += 0.03;
+            (player.on_ground, player.velocity) = (false, Vec3::X * speed);
+            tick(&mut world, step, &mut player, &Command::default());
+            let gone = place(&world, &player) - start;
+            assert!(player.on_ground && gone.length() < 0.01, "{gone}");
         }
     }
 
