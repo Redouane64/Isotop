@@ -12,18 +12,19 @@ use crate::messages::{MAX_MESSAGES, Messages};
 use crate::projectile::{FlightNews, MAX_WAITING, is_in_map};
 use crate::strike::MAX_STRIKERS;
 use crate::{
-    Blow, Body, Carrier, Control, Detail, EntityId, Error, FlightHit, Flying, Follows, Item, Light,
-    LightOwner, LookLimits, MAX_FLASHES, MAX_LIGHTS, MAX_PROJECTILES, Message, Path, PlayerId,
-    Projectile, ProjectileId, ScreenPlace, ScreenText, Shine, Shining, Sound, Track, Value,
+    Blow, Body, Carrier, Control, Detail, EntityId, Error, FlightHit, Flying, Follows, Free, Item,
+    Light, LightOwner, LookLimits, MAX_FLASHES, MAX_LIGHTS, MAX_PROJECTILES, Message, Path,
+    PlayerId, Projectile, ProjectileId, ScreenPlace, ScreenText, Shine, Shining, Sound, Track,
+    Value,
 };
 use glam::{Quat, Vec3};
 use paths::Paths;
-use physics_api::{Behind, Faces, Follow, Line, Motion, Pose, Turn, Way};
+use physics_api::{Behind, Faces, Follow, Line, Motion, Pose, Tumble, Turn, Way};
 use std::collections::{BTreeMap, HashSet};
 use std::f32::consts::FRAC_PI_2;
 use std::mem;
 
-const VERSION: u32 = 9;
+const VERSION: u32 = 10;
 
 /// More than a year. Ticks have 32 bits, and calculations go beyond the present one.
 const MAX_STEPS: u64 = 1 << 31;
@@ -552,6 +553,7 @@ impl World {
             blocked: r.bool()?,
             loose: r.bool()?,
             carried_by: r.player()?,
+            free: r.option(Reader::free)?,
             pressed: r.option(Reader::u32)?,
             ..*self.body(id)?
         })
@@ -790,6 +792,14 @@ impl Writer {
                 self.pose(pose);
                 self.u32(tick);
             }
+            Way::Tumble(tumble) => {
+                self.bytes.push(5);
+                self.pose(tumble.from);
+                self.vec3(tumble.to);
+                (tumble.turn.to_array().into_iter()).for_each(|number| self.f32(number));
+                self.u32(tumble.start);
+                self.u32(tumble.ticks);
+            }
         }
     }
     fn follows(&mut self, follows: Follows) {
@@ -860,6 +870,12 @@ impl Writer {
         self.bool(body.blocked);
         self.bool(body.loose);
         self.player(body.carried_by);
+        self.option(body.free, |w, free| {
+            w.vec3(free.velocity);
+            w.vec3(free.spin);
+            w.bool(free.floats);
+            w.bool(free.rests);
+        });
         self.option(body.pressed, Self::u32);
     }
 }
@@ -1057,6 +1073,18 @@ impl<'a> Reader<'a> {
         let turn = Quat::from_xyzw(self.f32()?, self.f32()?, self.f32()?, self.f32()?);
         Pose::new(place, turn, self.vec3()?).ok_or(BAD_MOTION)
     }
+    fn free(&mut self) -> Result<Free, Error> {
+        let free = Free {
+            velocity: self.vec3()?,
+            spin: self.vec3()?,
+            floats: self.bool()?,
+            rests: self.bool()?,
+        };
+        let is_right = [free.velocity, free.spin]
+            .iter()
+            .all(|speed| speed.is_finite() && speed.abs().max_element() <= MAX_PUSH);
+        is_right.then_some(free).ok_or(BAD_MOTION)
+    }
     fn faces(&mut self) -> Result<Faces, Error> {
         let faces = Faces::ALL.get(usize::from(self.bytes(1)?[0]));
         faces.copied().ok_or(BAD_MOTION)
@@ -1127,6 +1155,13 @@ impl<'a> Reader<'a> {
                 pose: self.pose()?,
                 tick: self.u32()?,
             },
+            [5] => Way::Tumble(Tumble {
+                from: self.pose()?,
+                to: self.vec3()?,
+                turn: Quat::from_xyzw(self.f32()?, self.f32()?, self.f32()?, self.f32()?),
+                start: self.u32()?,
+                ticks: self.u32()?,
+            }),
             _ => return Err(BAD_MOTION),
         };
         Motion::checked(way).ok_or(BAD_MOTION)

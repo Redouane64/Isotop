@@ -39,6 +39,7 @@ mod sounds;
 mod steps;
 mod talk;
 mod told;
+mod tumbling;
 
 use abuse::{Dropped, Wave};
 use animations::{Act, Acts, AnimationSet};

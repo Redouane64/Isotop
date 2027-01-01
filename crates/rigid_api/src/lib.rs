@@ -23,6 +23,10 @@ pub const MAX_SPIN: f32 = 40.0;
 /// What rests moves by less than this from then on, in metres: not at all to the eye.
 pub const STILL: f32 = 0.001;
 
+/// How deep a mover is in what it squeezes against something else, in metres. Less is only how
+/// contacts give way.
+pub const SQUEEZED: f32 = 0.03;
+
 /// Where something is, and how it is turned.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Place {
@@ -223,15 +227,24 @@ pub trait Rigid {
     /// Whether it has come to rest. It then stays exactly as it is, until something moves it.
     fn is_resting(&self, id: AssemblyId) -> bool;
 
+    /// The mover that went deepest into an assembly in the last step, if it is in it by more
+    /// than [`SQUEEZED`]: nothing has room there, and that mover should stop.
+    fn squeezed_by(&self, id: AssemblyId) -> Option<usize>;
+
     /// Where a mover of the map, a position in `Map::movers`, gets to during the next step.
     /// It pushes what is in its way and carries what lies on it, and nothing stops it.
     /// [`Pose::GONE`] takes it away. One that jumps farther than 1 metre appears there without
     /// pushing. Movers start where the map puts them, and stay where they were put.
     fn move_mover(&mut self, mover: usize, to: Pose);
 
+    /// Lets an assembly pass through these movers from now on, besides its own, and no longer
+    /// through those of before. For movers that follow where it goes, such as what lies on it.
+    fn pass(&mut self, id: AssemblyId, movers: &[usize]);
+
     /// Goes on by `seconds`, which is the same each time. `around` says what acts on a part
-    /// whose center of mass is at a point. It is not asked about parts that rest.
-    fn step(&mut self, seconds: f32, around: &dyn Fn(Vec3) -> Around);
+    /// of an assembly, whose center of mass is at a point. It is not asked about parts that
+    /// rest.
+    fn step(&mut self, seconds: f32, around: &dyn Fn(AssemblyId, Vec3) -> Around);
 }
 
 /// What a module with such a simulation provides.

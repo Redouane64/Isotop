@@ -66,6 +66,8 @@ box min -10 -11 0 max 10 -10 4 texture a
 box min -10 10 0 max 10 11 4 texture a
 box min 3 3 0 max 4 4 1 texture a entity imp
 entity imp name imp
+entity pushable name crate turns true
+box min -0.5 1 1 max 0.3 1.8 1.8 texture a entity crate
 spawn at 0 0 0 facing 90
 spawn at 4 0 0 facing 180
 spawn at -4 0 0";
@@ -208,6 +210,10 @@ fn a_recorded_game_ends_as_it_did() {
     assert_eq!((progress.farthest, progress.left_out), (0.0, 0));
     assert_eq!(progress.tick, seconds * 60);
     assert!(game.server.world().save() == world);
+    let world = game.server.world();
+    let crate_id = world.find("crate").next().unwrap();
+    let pose = world.pose(crate_id).unwrap();
+    assert!(pose.is_turned() && pose.place().length() > 1.0, "{pose:?}");
     let imp = game.server.world().find("imp").next().unwrap();
     let falls: f64 = game.server.world().get(imp, "falls").unwrap();
     assert!(falls >= 3.0, "{falls}");
@@ -236,13 +242,15 @@ fn someone_else_can_watch() {
         watcher.update(game.now, Command::default()).unwrap();
         let shown = watcher.figures(game.now);
         most = most.max(shown.len());
-        if let [first, _] = &shown[..] {
+        // The bodies that are left behind come after the players.
+        if let Some(first) = shown.first() {
             // They are shown a moment late, and nobody is as fast as this.
             let mut places = game.server.figures().map(|(_, figure)| figure.position);
             assert!(places.any(|place| place.distance(first.position) < 3.0));
         }
     }
-    assert_eq!((most, watcher.players().len()), (2, 2));
+    assert!(most >= 2, "{most}");
+    assert_eq!(watcher.players().len(), 2);
     assert_eq!(game.server.progress().unwrap().difference, None);
 }
 

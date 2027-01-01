@@ -19,8 +19,8 @@ use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
 use std::time::{Duration, SystemTime};
 use world::{
-    Carrier, Detail, EntityType, EntityTypes, Item, Light, LightOwner, LookLimits, Message, Player,
-    PlayerId, Projectile, ScreenPlace, ScreenText, Shine, Track, Value, Vec3, View, World,
+    Carrier, Detail, EntityType, EntityTypes, Free, Item, Light, LightOwner, LookLimits, Message,
+    Player, PlayerId, Projectile, ScreenPlace, ScreenText, Shine, Track, Value, Vec3, View, World,
 };
 
 const PLAYER: PlayerId = PlayerId::from_bits(1);
@@ -278,6 +278,10 @@ fn used_world() -> World {
     };
     let fan = find(&world, "fan");
     world.body_mut(fan).unwrap().motion = Motion::turning(turn).unwrap();
+    world.body_mut(fan).unwrap().free = Some(Free {
+        spin: Vec3::Y,
+        ..Free::default()
+    });
     let own = world.create("own").unwrap();
     world.set(own, "text", "é").unwrap();
     world.set(own, "friend", find(&world, "crate")).unwrap();

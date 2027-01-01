@@ -36,6 +36,7 @@ pub fn check(backend: &Backend) {
     ragdolls_rest_on_steps_and_slopes(backend);
     a_lift_carries_what_lies_on_it(backend);
     a_closing_door_breaks_nothing(backend);
+    a_mover_to_pass_through_is_no_obstacle(backend);
     a_part_that_starts_inside_a_wall_gets_out_gently(backend);
     water_lets_it_float(backend);
     pushes_wake_it_up(backend);
@@ -184,7 +185,7 @@ pub fn person(feet: Vec3, yaw: f32, velocity: Vec3) -> Assembly {
     }
 }
 
-fn air(_: Vec3) -> Around {
+fn air(_: AssemblyId, _: Vec3) -> Around {
     Around {
         gain: GRAVITY,
         ..Around::default()
@@ -425,11 +426,15 @@ fn a_closing_door_breaks_nothing(backend: &Backend) {
     let person = person(Vec3::ZERO, 0.0, Vec3::ZERO);
     let id = rigid.add(&person).unwrap();
     run(rigid.as_mut(), SETTLED);
+    assert_eq!(rigid.squeezed_by(id), None);
+    let mut squeezes = false;
     for tick in 1..=150 {
         rigid.move_mover(0, Pose::from(Vec3::NEG_Z * tick as f32 / 60.0));
         rigid.step(SECONDS, &air);
         places(rigid.as_ref(), id);
+        squeezes |= rigid.squeezed_by(id) == Some(0);
     }
+    assert!(squeezes, "nobody can tell the door to stop");
     for tick in (0..150).rev() {
         rigid.move_mover(0, Pose::from(Vec3::NEG_Z * tick as f32 / 60.0));
         rigid.step(SECONDS, &air);
@@ -442,6 +447,22 @@ fn a_closing_door_breaks_nothing(backend: &Backend) {
         middle.abs().max_element() < 4.1,
         "a door threw it to {middle}"
     );
+}
+
+/// A box comes up through what stands on it, and not through the same thing later.
+fn a_mover_to_pass_through_is_no_obstacle(backend: &Backend) {
+    let map = with_mover(room(), Vec3::new(-1.0, -1.0, 1.0), Vec3::new(1.0, 1.0, 1.2));
+    let mut rigid = (backend.create)(&map);
+    let id = rigid
+        .add(&crate_at(Vec3::new(0.0, 0.0, 2.0), Vec3::splat(0.25)))
+        .unwrap();
+    for (movers, height) in [(&[][..], 1.45), (&[0][..], 0.25)] {
+        rigid.pass(id, movers);
+        rigid.push(id, None, Vec3::Z);
+        run(rigid.as_mut(), SETTLED);
+        let z = places(rigid.as_ref(), id)[0].position.z;
+        assert!((z - height).abs() < SUNK, "{z} is not {height}");
+    }
 }
 
 /// The arms of someone who stands at a wall can be in it.
@@ -475,7 +496,7 @@ fn water_lets_it_float(backend: &Backend) {
     let id = rigid
         .add(&crate_at(Vec3::Z * 0.5, Vec3::splat(0.2)))
         .unwrap();
-    let water = |at: Vec3| Around {
+    let water = |_, at: Vec3| Around {
         gain: if at.z < 2.0 { -GRAVITY * 0.3 } else { GRAVITY },
         drag: if at.z < 2.0 { 3.0 } else { 0.0 },
         current: Vec3::X * 0.5,

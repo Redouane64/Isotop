@@ -82,7 +82,7 @@ mod world;
 
 pub use allows::{Allows, Choice, Meaning};
 pub use asks::Ask;
-pub use body::Body;
+pub use body::{Body, Free};
 pub use burst::{Burst, MAX_BURSTS};
 pub use control::{Control, LookLimits, View, standing};
 pub use effect::{Effect, EffectKind};

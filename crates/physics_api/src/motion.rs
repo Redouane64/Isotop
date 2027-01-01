@@ -35,6 +35,7 @@ pub enum Way {
     Line(Line),
     Turn(Turn),
     Follow(Follow),
+    Tumble(Tumble),
     /// It broke here during this tick, and is gone since. It never forgets its past, so
     /// whoever hears of it late still learns when and where.
     Broken {
@@ -68,6 +69,20 @@ pub struct Turn {
     pub start: u32,
     /// Radians per tick, more than 0.
     pub speed: f32,
+}
+
+/// On a straight line while it also turns to another pose by the short way around, both at
+/// an even speed. This is how things go on that fall and turn freely.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tumble {
+    pub from: Pose,
+    /// The `place` of its pose at the end. The pivot stays the same.
+    pub to: Vec3,
+    /// 1 long.
+    pub turn: Quat,
+    pub start: u32,
+    /// Not 0.
+    pub ticks: u32,
 }
 
 /// Along a path of the map. It gains speed evenly, goes on, and slows down in time.
@@ -208,6 +223,10 @@ impl Motion {
                     && (MIN_TURN_PER_TICK..=MAX_TURN_PER_TICK).contains(&turn.speed)
             }
             Way::Follow(follow) => Self::from(follow).0 == way,
+            Way::Tumble(tumble) => {
+                let Tumble { from, to, turn, .. } = tumble;
+                tumble.ticks > 0 && Pose::new(to, turn, from.pivot()).is_some()
+            }
         };
         is_right.then_some(Self(way))
     }
@@ -260,6 +279,18 @@ impl Motion {
         }))
     }
 
+    /// Straight to another pose, in this many ticks. `None` if that is no time.
+    pub fn tumbling(from: Pose, to: Pose, start: u32, ticks: u32) -> Option<Self> {
+        let to = to.around(from.pivot());
+        Self::checked(Way::Tumble(Tumble {
+            from,
+            to: to.place(),
+            turn: to.turn(),
+            start,
+            ticks,
+        }))
+    }
+
     pub fn at(self, tick: u32, paths: &Paths) -> Pose {
         let passed = |start: u32| tick.saturating_sub(start);
         match self.0 {
@@ -275,6 +306,10 @@ impl Motion {
             }
             Way::Turn(turn) => turn.at(turn.angle(passed(turn.start))),
             Way::Follow(follow) => follow.at(follow.distance(passed(follow.start)), paths),
+            Way::Tumble(tumble) => {
+                let passed = passed(tumble.start).min(tumble.ticks);
+                tumble.at(passed as f32 / tumble.ticks as f32)
+            }
             Way::Broken { pose, tick: broke } => match tick < broke {
                 true => pose,
                 false => Pose::GONE,
@@ -295,6 +330,7 @@ impl Motion {
             Way::Line(line) => (line.start, line.ticks),
             Way::Turn(turn) => (turn.start, turn.ticks()),
             Way::Follow(follow) => (follow.start, follow.ticks()),
+            Way::Tumble(tumble) => (tumble.start, tumble.ticks),
             Way::Broken { tick, .. } => (tick.saturating_sub(1), 1),
         };
         Some((start, start.saturating_add(ticks)))
@@ -316,6 +352,7 @@ impl Motion {
             Way::Line(line) => line.from.place() != line.to,
             Way::Turn(turn) => turn.from != turn.to,
             Way::Follow(follow) => follow.from != follow.to,
+            Way::Tumble(tumble) => tumble.from != tumble.end(),
             Way::Broken { .. } => true,
         }
     }
@@ -340,6 +377,7 @@ impl Motion {
             }
             Way::Turn(turn) => turn.at(between(turn.from.into(), turn.to.into()) as f32),
             Way::Follow(follow) => follow.at(between(follow.from, follow.to), paths),
+            Way::Tumble(tumble) => tumble.at(share as f32),
         }
     }
 
@@ -373,6 +411,19 @@ impl Motion {
                 let distance = within(distance, follow.from, follow.to, round);
                 follow.at(distance, paths)
             }
+            Way::Tumble(tumble) => {
+                let from = tumble.from.place();
+                let way = tumble.to - from;
+                let share = if way.length_squared() > 1e-6 {
+                    let to = to.around(tumble.from.pivot()).place();
+                    (to - from).dot(way) / way.length_squared()
+                } else {
+                    // It only turns.
+                    let turned = |turn: Quat| tumble.from.turn().angle_between(turn);
+                    turned(to.turn()) / turned(tumble.turn).max(f32::MIN_POSITIVE)
+                };
+                tumble.at(share.clamp(0.0, 1.0))
+            }
         }
     }
 
@@ -394,7 +445,7 @@ impl Motion {
     /// The same from `tick` on, without a past that no longer matters. What is on a path
     /// stays there, for those that follow it.
     pub fn since(self, tick: u32, paths: &Paths) -> Self {
-        let has_end = matches!(self.0, Way::Line(_) | Way::Turn(_));
+        let has_end = matches!(self.0, Way::Line(_) | Way::Turn(_) | Way::Tumble(_));
         let is_past = has_end && self.has_arrived(tick);
         match is_past {
             true => Self::still(self.end(paths)),
@@ -431,6 +482,21 @@ impl Turn {
         }
         let turn = Quat::from_axis_angle(self.axis, angle) * self.base.turn();
         self.base.turned_to(turn.normalize())
+    }
+}
+
+impl Tumble {
+    fn end(self) -> Pose {
+        self.from.moved_to(self.to).turned_to(self.turn)
+    }
+
+    /// After a share of its way, from 0 to 1.
+    fn at(self, share: f32) -> Pose {
+        match share >= 1.0 {
+            true => self.end(),
+            false if share <= 0.0 => self.from,
+            false => self.from.lerp(self.end(), share),
+        }
     }
 }
 
@@ -905,12 +971,20 @@ mod tests {
             axles: 2.0,
             ..around()
         };
+        let tumble = |to, angle| {
+            let from = Pose::HOME.around(Vec3::Y);
+            let turn = Quat::from_axis_angle(Vec3::new(0.6, 0.0, 0.8), angle);
+            let to = Pose::new(to, turn, Vec3::Y).unwrap();
+            Motion::tumbling(from, to, 100, 300).unwrap()
+        };
         let motions = [
             Motion::line(Pose::HOME, Vec3::new(9.0, 3.0, 0.0), 100, 0.1),
             turn(0.0, FRAC_PI_2),
             turn(FRAC_PI_2, -3.0),
             turn(0.5, f32::INFINITY),
             turn(0.5, f32::NEG_INFINITY),
+            tumble(Vec3::new(9.0, 3.0, 0.0), 2.5),
+            tumble(Vec3::ZERO, 2.5),
             follow(10.0, 45.0).into(),
             follow(45.0, -30.0).into(),
             follow(30.0, f64::INFINITY).into(),
@@ -963,6 +1037,43 @@ mod tests {
             };
             let ahead = Motion::from(follow).end(&paths).turn() * Vec3::X;
             assert!((ahead.z.asin() - up).abs() < 1e-3, "{faces:?}: {ahead}");
+        }
+    }
+
+    #[test]
+    fn what_tumbles_goes_evenly_and_ends_exactly() {
+        let middle = Vec3::new(4.0, 1.0, 0.5);
+        let pose = |place, angle| Pose::new(place, Quat::from_rotation_x(angle), middle).unwrap();
+        let (from, to) = (pose(Vec3::X, 0.3), pose(Vec3::X * 3.0, 1.3));
+        let motion = Motion::tumbling(from, to, 100, 20).unwrap();
+        let at = |tick| motion.at(tick, &none());
+        assert_eq!((at(90), at(100)), (from, from));
+        assert_eq!((at(120), at(u32::MAX)), (to, to));
+        let half = at(110);
+        assert!((half.place().x - 2.0).abs() < 1e-5);
+        assert!(half.turn().angle_between(Quat::from_rotation_x(0.8)) < 1e-3);
+        assert!(!motion.has_arrived(119) && motion.has_arrived(120));
+        assert_eq!(motion.since(119, &none()), motion);
+        assert_eq!(motion.since(120, &none()), Motion::still(to));
+        // Another pivot is no other way.
+        let same = Motion::tumbling(from, to.around(Vec3::ZERO), 100, 20).unwrap();
+        let end = same.end(&none()).apply(Vec3::ONE);
+        assert!(end.distance(to.apply(Vec3::ONE)) < 1e-5);
+        assert_eq!(Motion::tumbling(from, to, 100, 0), None);
+        for (to, turn) in [
+            (Vec3::NAN, Quat::IDENTITY),
+            (Vec3::splat(1e9), Quat::IDENTITY),
+            (Vec3::X, Quat::from_xyzw(0.0, 0.0, 0.0, 0.0)),
+            (Vec3::X, Quat::IDENTITY * f32::NAN),
+        ] {
+            let way = Way::Tumble(Tumble {
+                from,
+                to,
+                turn,
+                start: 1,
+                ticks: 2,
+            });
+            assert_eq!(Motion::checked(way), None);
         }
     }
 
