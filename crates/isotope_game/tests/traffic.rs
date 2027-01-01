@@ -306,3 +306,42 @@ fn the_steps_of_someone_behind_a_wall_are_heard_from_there() {
         assert!(place.distance(vec3(8.0, -2.5, 0.0)) < 4.0, "{place}");
     }
 }
+
+/// Four trains brake at stops and go on, for players who have been there for a while.
+#[test]
+fn a_wagon_costs_nothing_once_players_know_it() {
+    let sent = |wagons: usize| {
+        let mut map = String::from(
+            "isotope-map 1\nspawn at 0 -4 0\nspawn at 9 -4 0\n\
+             box min -99 -9 -1 max 99 40 0 texture a\n",
+        );
+        for train in 0..4 {
+            let (y, back) = (train * 10, train * 10 + 6);
+            map += &format!(
+                "path p{train} at 0 {y} 0 radius 3 at 80 {y} 0 radius 3 at 80 {back} 0 radius 3 \
+                 at 0 {back} 0 radius 3 closed\n\
+                 entity stop path p{train} at \"40 {back} 0\" wait 1\n\
+                 entity train name t{train} path p{train} speed 9 gain 4 runs true\n\
+                 box min 70 {y} 0.1 max 74 {} 1 texture a entity t{train}\n",
+                y + 1
+            );
+            for wagon in 1..=wagons {
+                let (name, x) = (format!("t{train}w{wagon}"), 70 - 5 * wagon);
+                map += &format!(
+                    "entity follower name {name} leader t{train}\n\
+                     box min {x} {y} 0.1 max {} {} 1 texture a entity {name}\n",
+                    x + 4,
+                    y + 1
+                );
+            }
+        }
+        let mut game = Game::new(map.into(), 2, Network::default());
+        let bytes = |game: &Game| game.sent.borrow().values().sum::<usize>();
+        let before = bytes(&game);
+        game.run(20 * TICKS_PER_SECOND, |_, _| Command::default(), |_| {});
+        bytes(&game) - before
+    };
+    let (none, all) = (sent(0), sent(10));
+    println!("{none} bytes without wagons, {all} with 40");
+    assert_eq!(all, none);
+}

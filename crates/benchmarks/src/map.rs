@@ -199,3 +199,46 @@ pub fn crates() -> String {
     }
     map
 }
+
+/// Four trains of ten wagons with walls, which go around with four players on each, who
+/// stand in different wagons at first.
+pub fn trains() -> String {
+    let mut map = String::from("isotope-map 1\n");
+    for train in 0..4 {
+        let y = train * 60;
+        let (up, top) = (y + 20, y + 40);
+        writeln!(
+            map,
+            "path p{train} at 0 {y} 0 radius 8 at 80 {y} 0 radius 8 at 80 {up} 2 radius 8 \
+             at 40 {up} 2 radius 8 at 40 {top} 0 radius 8 at 0 {top} 0 radius 8 closed"
+        )
+        .unwrap();
+        for wagon in 0..10 {
+            let name = format!("t{train}w{wagon}");
+            let from = 66.0 - 5.5 * f64::from(wagon);
+            let to = from + 5.0;
+            let entity = match wagon {
+                0 => format!("train path p{train} speed 8 axles 3 runs true"),
+                _ => format!("follower leader t{train}w0"),
+            };
+            writeln!(map, "entity {entity} name {name}").unwrap();
+            for [low, bottom, high, top] in [
+                [-1.5, 0.3, 1.5, 0.5],
+                [-1.5, 0.5, -1.4, 1.5],
+                [1.4, 0.5, 1.5, 1.5],
+                [-1.5, 2.9, 1.5, 3.0],
+            ] {
+                let (low, high) = (low + f64::from(y), high + f64::from(y));
+                writeln!(
+                    map,
+                    "box min {from} {low} {bottom} max {to} {high} {top} texture metal entity {name}"
+                )
+                .unwrap();
+            }
+            if wagon % 3 == 0 {
+                writeln!(map, "spawn at {} {y} 0.5", from + 2.5).unwrap();
+            }
+        }
+    }
+    map
+}
