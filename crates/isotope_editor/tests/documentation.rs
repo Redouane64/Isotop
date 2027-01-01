@@ -229,7 +229,10 @@ fn call(words: &[String]) -> Option<(&str, &[String])> {
         [program, args @ ..] => (program, args),
         [] => return None,
     };
-    let program = program.trim_start_matches(".\\").trim_end_matches(".exe");
+    let program = program
+        .trim_start_matches("./")
+        .trim_start_matches(".\\")
+        .trim_end_matches(".exe");
     Some(match program {
         "isotope-editor" | "isotope_editor" => ("editor", args),
         "isotope-game" | "isotope_game" => ("game", args),
@@ -254,6 +257,13 @@ fn check_call(commands: &Commands, program: &str, args: &[String]) -> Checked {
     let wrong = |error: Error| (None, error.to_string());
     let source = match program {
         "editor" => {
+            // What is in the file is not known here. `guide.rs` of the game runs these.
+            if let [name, .., redirect, _] = args
+                && redirect == "<"
+            {
+                let known = commands.get(name).map(drop);
+                return known.ok_or_else(|| (None, format!("there is no command {name}")));
+            }
             let asked = command_line::parse(args.to_vec(), commands, std::io::empty());
             return match asked.map_err(wrong)? {
                 Asked::Run(request) => commands

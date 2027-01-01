@@ -11,7 +11,7 @@ There are three: `isotope-editor` makes games, `isotope-game` plays them, and `i
 - **Ready-made:** [the README](../README.md#ready-made-programs) says where they are. Unpack all three into one new folder.
 - **From the source:** [install what building needs](../README.md#build-it), run `cargo build --release` in the repository, and find them in `target/release`.
 
-Open a terminal in the folder with the programs, and keep it open. This guide writes `isotope-editor`, but a terminal only starts programs of its own folder with `./` in front:
+Open a terminal in the folder with the programs (on Windows, PowerShell), and stay there for the whole guide. This shows that it works:
 
 ```sh
 ./isotope-editor --help
@@ -22,13 +22,13 @@ Open a terminal in the folder with the programs, and keep it open. This guide wr
 A project is the folder that holds a game. This makes one with the name `vault`:
 
 ```sh
-isotope-editor create-project --folder vault --author "Your name" --name "The vault"
+./isotope-editor create-project --folder vault --author "Your name" --name "The vault"
 ```
 
-It has a map to walk around in already. Open it in the editor to look at it, or go on:
+It has a map to walk around in already. Open it in the editor to look at it, or go on. If no window opens on Linux, the error says what to install.
 
 ```sh
-isotope-editor --edit vault
+./isotope-editor --edit vault
 ```
 
 ## 3. Build the map
@@ -82,16 +82,16 @@ box min 12 -1 0  max 13 1 1  texture crate
 Check the map:
 
 ```sh
-isotope-editor compile-map --folder vault
+./isotope-editor compile-map --folder vault
 ```
 
-It warns that `relic` and `vault` are unknown, which is right so far. If it shows an error with a line instead, compare that line with the one above. Now take a picture, and open `vault/room.png`:
+It warns that `relic` and `vault` are unknown, and that the trigger finds no `vault`. Both are right so far. If it shows an error with a line instead, compare that line with the one above. Now take a picture, and open `vault/room.png`:
 
 ```sh
-isotope-editor screenshot --folder vault --output vault/room.png
+./isotope-editor screenshot --folder vault --output vault/room.png
 ```
 
-You see a brick room with a metal door at its end. Commands never replace a picture, so delete an old one first.
+You see a brick room with three white boxes, the relics, and a metal door at its end. A warning about the renderer `gl` doesn't matter, because `soft` can make pictures too. Commands never replace a picture, so delete an old one first.
 
 ## 4. Write the scripts
 
@@ -159,7 +159,7 @@ end
 Check both. There are no warnings left:
 
 ```sh
-isotope-editor compile-map --folder vault
+./isotope-editor compile-map --folder vault
 ```
 
 ## 5. Show that the player has won
@@ -250,6 +250,7 @@ name = "The vault"
 version = "0.1.0"
 author = "Your name"
 license = "All rights reserved"
+engine = "0.1.0"
 start_map = "maps/start.map"
 start_menu = "main"
 
@@ -260,14 +261,14 @@ pause_menu = "pause"
 See whether everything fits together, and what the menu looks like:
 
 ```sh
-isotope-editor check-project --folder vault
-isotope-editor screenshot-menu --folder vault --menu main --output vault/menu.png
+./isotope-editor check-project --folder vault
+./isotope-editor screenshot-menu --folder vault --menu main --output vault/menu.png
 ```
 
 ## 7. Play it
 
 ```sh
-isotope-game --project vault
+./isotope-game --project vault
 ```
 
 Press **Play** and click to look around. W A S D move, Space jumps, and Escape opens your pause menu. Walk through the three white boxes, and then through the door.
@@ -299,7 +300,7 @@ Testing by hand takes long once a game grows, and a coding agent can't do it at 
 On Linux and macOS:
 
 ```sh
-isotope-editor run-game --input - < play.json
+./isotope-editor run-game --input - < play.json
 ```
 
 In PowerShell on Windows:
@@ -308,7 +309,7 @@ In PowerShell on Windows:
 Get-Content play.json | ./isotope-editor run-game --input -
 ```
 
-It walks through the first relic, to the left one, to the right one, and through the door. At the end, `events` says that `gate` was `activated`, `moved` and `rested`, and that `vault` was `activated`, which is the win. `warnings` is `none`, so no script made a mistake on the way. If you change the map, change the moves too. [Players run 8 metres in a second](maps.md#sizes-that-matter-to-players), and slide about 1.6 metres when they stop.
+It walks through the first relic, to the left one, to the right one, and through the door. At the end, `events` says that `gate` was `activated`, `moved` and `rested`, and that `vault` was `activated`, which is the win. `warnings` is `none`, so no script made a mistake on the way. If you change the map, change the moves too. [Players run 8 metres in a second](maps.md#sizes-that-matter-to-players), and slide about 1.6 metres when they stop. So change one move, look at the `position` after it, and go on from there.
 
 `run-game` doesn't show what is on the screen. `screenshot` does, and both can start anywhere. Save this as `picture.json`:
 
@@ -321,24 +322,24 @@ It walks through the first relic, to the left one, to the right one, and through
 }
 ```
 
-Then `vault/won.png` shows "You won!":
+Then `vault/won.png` shows "You won!" (in PowerShell, begin with `Get-Content picture.json |` again):
 
 ```sh
-isotope-editor screenshot --input - < picture.json
+./isotope-editor screenshot --input - < picture.json
 ```
 
 ## 9. Give it to others
 
 ```sh
-isotope-editor export-game --folder vault --output vault-game
+./isotope-editor export-game --folder vault --output vault-game
 ```
 
-The new folder `vault-game` has the game as one program and `LICENSES.txt`. Give away both, for example in a ZIP file. `--system windows`, `linux` or `macos` exports for another system, if you [have its programs](export.md#export-a-game).
+The new folder `vault-game` has the game as one program with its name, `The vault`, and `LICENSES.txt`. Give away both, for example in a ZIP file. `--system windows`, `linux` or `macos` exports for another system, if you [have its programs](export.md#export-a-game).
 
 With `--server`, you get the server of your game. Others join it with the game and `--connect`, followed by the address of your computer:
 
 ```sh
-isotope-editor export-game --folder vault --output vault-server --server
+./isotope-editor export-game --folder vault --output vault-server --server
 ```
 
 All players collect relics together then, and all see who has won.

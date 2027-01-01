@@ -80,14 +80,20 @@ fn run(commands: &Commands, workspace: &Path, line: &str) -> Value {
     serde_json::from_str(&answer.text).unwrap()
 }
 
-/// Presses a key in the start menu of the project, and says whether a game then runs.
+/// Presses a key in the start menu of the project, and says whether a game runs after that.
 fn plays_after(key: Key, project: &Path) -> bool {
     let platform = Scripted {
         frame_time: Duration::from_millis(16),
         frames: 400,
         events: vec![
             (5, Event::Key { key, pressed: true }),
-            (6, Event::Key { key, pressed: false }),
+            (
+                6,
+                Event::Key {
+                    key,
+                    pressed: false,
+                },
+            ),
         ],
         scale: 1.0,
     };
@@ -133,26 +139,30 @@ fn whoever_follows_the_guide_has_a_game() {
     let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
     let commands = isotope_editor::commands(&mut registry).unwrap();
     let mut answers = Vec::new();
-    for (language, paragraph, code) in blocks(&GUIDE.replace("\r\n", "\n")) {
+    let guide = GUIDE.replace("\r\n", "\n");
+    for (language, paragraph, code) in blocks(&guide) {
         if language != "sh" {
             if language != "powershell" {
                 let file = file(paragraph);
                 let file = file.unwrap_or_else(|| panic!("where does this go? {paragraph}"));
                 let path = workspace.join(file);
-                // `create-project` leaves out no folder that the guide needs.
                 fs::write(&path, code).unwrap_or_else(|error| panic!("{file}: {error}"));
             }
             continue;
         }
-        for line in code.lines().filter(|line| line.starts_with("isotope-editor ")) {
-            // These need a window, and a server program.
-            if !line.contains("--edit") && !line.contains("--server") {
+        for line in code
+            .lines()
+            .filter(|line| line.starts_with("./isotope-editor "))
+        {
+            // These show help, need a window, and need a server program.
+            let is_skipped = ["--help", "--edit", "--server"].map(|option| line.contains(option));
+            if is_skipped == [false; 3] {
                 answers.push((line, run(&commands, workspace, line)));
             }
         }
     }
     let answers_to = |command: &str| -> Vec<&Value> {
-        let start = format!("isotope-editor {command} ");
+        let start = format!("./isotope-editor {command} ");
         let of_command = answers.iter().filter(|(line, _)| line.starts_with(&start));
         of_command.map(|(_, answer)| answer).collect()
     };
@@ -193,5 +203,5 @@ fn whoever_follows_the_guide_has_a_game() {
     assert!(workspace.join("vault-game/LICENSES.txt").is_file());
     let project = workspace.join("vault");
     assert!(plays_after(Key::Enter, &project));
-    assert!(!plays_after(Key::KeyA, &project));
+    assert!(!plays_after(Key::Letter('A'), &project));
 }

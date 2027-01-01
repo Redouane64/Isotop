@@ -1397,13 +1397,13 @@ Changes the project.
 
 ## show-guide
 
-Explains how to write maps, materials, scripts, item scripts, view scripts, menus, controls, settings or translations, how games are saved, or lists all functions that scripts can call. The texts are long.
+Explains how to make a whole small game (getting-started, the best one to begin with), how to write maps, materials, scripts, item scripts, view scripts, menus, controls, settings or translations, how games are saved and exported, what the commands do, or lists all functions that scripts can call. The texts are long. A link in them to scripts.md, for example, means the topic scripts.
 
 Read-only.
 
 | Input | Value | Default | Description |
 | --- | --- | --- | --- |
-| `topic` | "maps" or "materials" or "scripts" or "script-functions" or "item-scripts" or "item-functions" or "view-scripts" or "view-functions" or "menus" or "controls" or "settings" or "translations" or "projects" or "saves" | required | What to explain. The guide projects describes the file isotope.toml. |
+| `topic` | "getting-started" or "commands" or "maps" or "map-statements" or "entity-types" or "materials" or "scripts" or "script-functions" or "item-scripts" or "item-functions" or "view-scripts" or "view-functions" or "menus" or "controls" or "settings" or "translations" or "projects" or "saves" or "export" | required | What to explain. The guide projects describes the file isotope.toml. |
 
 | Result | Value | Description |
 | --- | --- | --- |
