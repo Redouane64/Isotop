@@ -209,29 +209,64 @@ box min -0.6 5.7 0    max -0.2 6.1 3     texture plate
 box min 6.6 5.7 0     max 7 6.1 3        texture plate
 light at 3 7 2.7  color 255 214 160  brightness 1  radius 6
 
-# A gun on a stand, which points into the yard. A player takes it with the use key.
-entity mounted_gun  name walkway-gun  facing "0 -1 0"  pivot "2 6.05 4.45"
-cylinder min 1.94 5.99 3.2  max 2.06 6.11 4.38  texture metal  sides 8
-box min 1.92 5.85 4.38   max 2.08 6.35 4.52  texture plate fit  entity walkway-gun
-cylinder min 1.96 5.1 4.41  max 2.04 5.85 4.49  texture metal along y  sides 8  entity walkway-gun
-
 # The button at the top of the stairs throws a limp double of whoever presses it down
 # the stairs, with the use key. There can be 16.
 entity double  name stairs-double  push "-5 0 3"
 box min -7.7 5.64 4  max -7.3 5.72 4.36       texture stripes fit
 box min -7.6 5.72 4.08  max -7.4 5.78 4.28    texture lamp fit  entity stairs-double
 
-# The stairs.
-box min -12.0 5.6 0  max -11.6 8 0.32  texture deck
-box min -11.6 5.6 0  max -11.2 8 0.64  texture deck
-box min -11.2 5.6 0  max -10.8 8 0.96  texture deck
-box min -10.8 5.6 0  max -10.4 8 1.28  texture deck
-box min -10.4 5.6 0  max -10.0 8 1.60  texture deck
-box min -10.0 5.6 0  max -9.6 8 1.92  texture deck
-box min -9.6 5.6 0  max -9.2 8 2.24  texture deck
-box min -9.2 5.6 0  max -8.8 8 2.56  texture deck
-box min -8.8 5.6 0  max -8.4 8 2.88  texture deck
-box min -8.4 5.6 0  max -8.0 8 3.20  texture deck
+# The stairs: half a turn around a column, from the end of the walkway down to the yard,
+# where they end towards the striped plate. Their middle is at -8 5.
+cylinder min -8.5 4.5 0  max -7.5 5.5 4.2  texture metal  sides 24
+cylinder min -8.56 4.44 4.2  max -7.44 5.56 4.28  texture plate  sides 24
+arch min -11 2 2.7  max -5 8 3.0  texture deck  from 90 to 102  thickness 2.52  sides 3
+arch min -11 2 2.5  max -5 8 2.8  texture deck  from 102 to 114  thickness 2.52  sides 3
+arch min -11 2 2.3  max -5 8 2.6  texture deck  from 114 to 126  thickness 2.52  sides 3
+arch min -11 2 2.1  max -5 8 2.4  texture deck  from 126 to 138  thickness 2.52  sides 3
+arch min -11 2 1.9  max -5 8 2.2  texture deck  from 138 to 150  thickness 2.52  sides 3
+arch min -11 2 1.7  max -5 8 2.0  texture deck  from 150 to 162  thickness 2.52  sides 3
+arch min -11 2 1.5  max -5 8 1.8  texture deck  from 162 to 174  thickness 2.52  sides 3
+arch min -11 2 1.3  max -5 8 1.6  texture deck  from 174 to 186  thickness 2.52  sides 3
+arch min -11 2 1.1  max -5 8 1.4  texture deck  from 186 to 198  thickness 2.52  sides 3
+arch min -11 2 0.9  max -5 8 1.2  texture deck  from 198 to 210  thickness 2.52  sides 3
+arch min -11 2 0.7  max -5 8 1.0  texture deck  from 210 to 222  thickness 2.52  sides 3
+arch min -11 2 0.5  max -5 8 0.8  texture deck  from 222 to 234  thickness 2.52  sides 3
+arch min -11 2 0.3  max -5 8 0.6  texture deck  from 234 to 246  thickness 2.52  sides 3
+arch min -11 2 0.1  max -5 8 0.4  texture deck  from 246 to 258  thickness 2.52  sides 3
+arch min -11 2 0  max -5 8 0.2  texture deck  from 258 to 270  thickness 2.52  sides 3
+# Their railing: the fence, and the rail on it.
+hull at -8 7.92 3  at -8 7.92 4.2  at -8 7.96 3  at -8 7.96 4.2  at -8.902 7.777 2.7  at -8.902 7.777 3.9  at -8.915 7.815 2.7  at -8.915 7.815 3.9  texture fence tile 1
+hull at -8.902 7.777 2.7  at -8.902 7.777 3.9  at -8.915 7.815 2.7  at -8.915 7.815 3.9  at -9.716 7.362 2.4  at -9.716 7.362 3.6  at -9.74 7.395 2.4  at -9.74 7.395 3.6  texture fence tile 1
+hull at -9.716 7.362 2.4  at -9.716 7.362 3.6  at -9.74 7.395 2.4  at -9.74 7.395 3.6  at -10.362 6.716 2.1  at -10.362 6.716 3.3  at -10.395 6.74 2.1  at -10.395 6.74 3.3  texture fence tile 1
+hull at -10.362 6.716 2.1  at -10.362 6.716 3.3  at -10.395 6.74 2.1  at -10.395 6.74 3.3  at -10.777 5.902 1.8  at -10.777 5.902 3  at -10.815 5.915 1.8  at -10.815 5.915 3  texture fence tile 1
+hull at -10.777 5.902 1.8  at -10.777 5.902 3  at -10.815 5.915 1.8  at -10.815 5.915 3  at -10.92 5 1.5  at -10.92 5 2.7  at -10.96 5 1.5  at -10.96 5 2.7  texture fence tile 1
+hull at -10.92 5 1.5  at -10.92 5 2.7  at -10.96 5 1.5  at -10.96 5 2.7  at -10.777 4.098 1.2  at -10.777 4.098 2.4  at -10.815 4.085 1.2  at -10.815 4.085 2.4  texture fence tile 1
+hull at -10.777 4.098 1.2  at -10.777 4.098 2.4  at -10.815 4.085 1.2  at -10.815 4.085 2.4  at -10.362 3.284 0.9  at -10.362 3.284 2.1  at -10.395 3.26 0.9  at -10.395 3.26 2.1  texture fence tile 1
+hull at -10.362 3.284 0.9  at -10.362 3.284 2.1  at -10.395 3.26 0.9  at -10.395 3.26 2.1  at -9.716 2.638 0.6  at -9.716 2.638 1.8  at -9.74 2.605 0.6  at -9.74 2.605 1.8  texture fence tile 1
+hull at -9.716 2.638 0.6  at -9.716 2.638 1.8  at -9.74 2.605 0.6  at -9.74 2.605 1.8  at -8.902 2.223 0.3  at -8.902 2.223 1.5  at -8.915 2.185 0.3  at -8.915 2.185 1.5  texture fence tile 1
+hull at -8.902 2.223 0.3  at -8.902 2.223 1.5  at -8.915 2.185 0.3  at -8.915 2.185 1.5  at -8 2.08 0  at -8 2.08 1.2  at -8 2.04 0  at -8 2.04 1.2  texture fence tile 1
+hull at -8 7.88 4.2  at -8 7.88 4.28  at -8 8 4.2  at -8 8 4.28  at -8.89 7.739 3.9  at -8.89 7.739 3.98  at -8.927 7.853 3.9  at -8.927 7.853 3.98  texture plate
+hull at -8.89 7.739 3.9  at -8.89 7.739 3.98  at -8.927 7.853 3.9  at -8.927 7.853 3.98  at -9.693 7.33 3.6  at -9.693 7.33 3.68  at -9.763 7.427 3.6  at -9.763 7.427 3.68  texture plate
+hull at -9.693 7.33 3.6  at -9.693 7.33 3.68  at -9.763 7.427 3.6  at -9.763 7.427 3.68  at -10.33 6.693 3.3  at -10.33 6.693 3.38  at -10.427 6.763 3.3  at -10.427 6.763 3.38  texture plate
+hull at -10.33 6.693 3.3  at -10.33 6.693 3.38  at -10.427 6.763 3.3  at -10.427 6.763 3.38  at -10.739 5.89 3  at -10.739 5.89 3.08  at -10.853 5.927 3  at -10.853 5.927 3.08  texture plate
+hull at -10.739 5.89 3  at -10.739 5.89 3.08  at -10.853 5.927 3  at -10.853 5.927 3.08  at -10.88 5 2.7  at -10.88 5 2.78  at -11 5 2.7  at -11 5 2.78  texture plate
+hull at -10.88 5 2.7  at -10.88 5 2.78  at -11 5 2.7  at -11 5 2.78  at -10.739 4.11 2.4  at -10.739 4.11 2.48  at -10.853 4.073 2.4  at -10.853 4.073 2.48  texture plate
+hull at -10.739 4.11 2.4  at -10.739 4.11 2.48  at -10.853 4.073 2.4  at -10.853 4.073 2.48  at -10.33 3.307 2.1  at -10.33 3.307 2.18  at -10.427 3.237 2.1  at -10.427 3.237 2.18  texture plate
+hull at -10.33 3.307 2.1  at -10.33 3.307 2.18  at -10.427 3.237 2.1  at -10.427 3.237 2.18  at -9.693 2.67 1.8  at -9.693 2.67 1.88  at -9.763 2.573 1.8  at -9.763 2.573 1.88  texture plate
+hull at -9.693 2.67 1.8  at -9.693 2.67 1.88  at -9.763 2.573 1.8  at -9.763 2.573 1.88  at -8.89 2.261 1.5  at -8.89 2.261 1.58  at -8.927 2.147 1.5  at -8.927 2.147 1.58  texture plate
+hull at -8.89 2.261 1.5  at -8.89 2.261 1.58  at -8.927 2.147 1.5  at -8.927 2.147 1.58  at -8 2.12 1.2  at -8 2.12 1.28  at -8 2 1.2  at -8 2 1.28  texture plate
+box min -8.06 2 0  max -7.94 2.12 1.28  texture plate
+# Their striped edge.
+hull at -8 8 2.7  at -8 8 3.2  at -8 8.06 2.7  at -8 8.06 3.2  at -8.927 7.853 2.4  at -8.927 7.853 2.9  at -8.946 7.91 2.4  at -8.946 7.91 2.9  texture stripes tile 1
+hull at -8.927 7.853 2.4  at -8.927 7.853 2.9  at -8.946 7.91 2.4  at -8.946 7.91 2.9  at -9.763 7.427 2.1  at -9.763 7.427 2.6  at -9.799 7.476 2.1  at -9.799 7.476 2.6  texture stripes tile 1
+hull at -9.763 7.427 2.1  at -9.763 7.427 2.6  at -9.799 7.476 2.1  at -9.799 7.476 2.6  at -10.427 6.763 1.8  at -10.427 6.763 2.3  at -10.476 6.799 1.8  at -10.476 6.799 2.3  texture stripes tile 1
+hull at -10.427 6.763 1.8  at -10.427 6.763 2.3  at -10.476 6.799 1.8  at -10.476 6.799 2.3  at -10.853 5.927 1.5  at -10.853 5.927 2  at -10.91 5.946 1.5  at -10.91 5.946 2  texture stripes tile 1
+hull at -10.853 5.927 1.5  at -10.853 5.927 2  at -10.91 5.946 1.5  at -10.91 5.946 2  at -11 5 1.2  at -11 5 1.7  at -11.06 5 1.2  at -11.06 5 1.7  texture stripes tile 1
+hull at -11 5 1.2  at -11 5 1.7  at -11.06 5 1.2  at -11.06 5 1.7  at -10.853 4.073 0.9  at -10.853 4.073 1.4  at -10.91 4.054 0.9  at -10.91 4.054 1.4  texture stripes tile 1
+hull at -10.853 4.073 0.9  at -10.853 4.073 1.4  at -10.91 4.054 0.9  at -10.91 4.054 1.4  at -10.427 3.237 0.6  at -10.427 3.237 1.1  at -10.476 3.201 0.6  at -10.476 3.201 1.1  texture stripes tile 1
+hull at -10.427 3.237 0.6  at -10.427 3.237 1.1  at -10.476 3.201 0.6  at -10.476 3.201 1.1  at -9.763 2.573 0.3  at -9.763 2.573 0.8  at -9.799 2.524 0.3  at -9.799 2.524 0.8  texture stripes tile 1
+hull at -9.763 2.573 0.3  at -9.763 2.573 0.8  at -9.799 2.524 0.3  at -9.799 2.524 0.8  at -8.927 2.147 0  at -8.927 2.147 0.5  at -8.946 2.09 0  at -8.946 2.09 0.5  texture stripes tile 1
+hull at -8.927 2.147 0  at -8.927 2.147 0.5  at -8.946 2.09 0  at -8.946 2.09 0.5  at -8 2 0  at -8 2 0.2  at -8 1.94 0  at -8 1.94 0.2  texture stripes tile 1
 
 # A ladder at the other end, the short way up from the store door. Its rails and
 # rungs are boxes like any other.
@@ -566,9 +601,7 @@ box min 11.3 -7.23 -1  max 11.5 -6.27 -0.8  texture plate
 entity train  name shunter  first rail-east  speed 4  runs true
 entity stop   name rail-east  move "47.2 0 0"  next rail-west  wait 15  target "signal-1-stop signal-1-go signal-2-stop signal-2-go signal-3-stop signal-3-go signal-4-stop signal-4-go signal-5-stop signal-5-go signal-6-stop signal-6-go signal-7-stop signal-7-go signal-8-stop signal-8-go signal-9-stop signal-9-go signal-10-stop signal-10-go signals-red"
 entity stop   name rail-west  move "-15 0 0"   next rail-east  wait 15  target "signal-1-stop signal-1-go signal-2-stop signal-2-go signal-3-stop signal-3-go signal-4-stop signal-4-go signal-5-stop signal-5-go signal-6-stop signal-6-go signal-7-stop signal-7-go signal-8-stop signal-8-go signal-9-stop signal-9-go signal-10-stop signal-10-go signals-red"
-entity relay  name signals-red  delay 11  target "signal-1-stop signal-1-go signal-2-stop signal-2-go signal-3-stop signal-3-go signal-4-stop signal-4-go signal-5-stop signal-5-go signal-6-stop signal-6-go signal-7-stop signal-7-go signal-8-stop signal-8-go signal-9-stop signal-9-go signal-10-stop signal-10-go edge-west edge-east"
-entity platform_edge  name edge-west  train shunter  from -40  to -24.8
-entity platform_edge  name edge-east  train shunter  from 20.2  to 36  riders true
+entity relay  name signals-red  delay 11  target "signal-1-stop signal-1-go signal-2-stop signal-2-go signal-3-stop signal-3-go signal-4-stop signal-4-go signal-5-stop signal-5-go signal-6-stop signal-6-go signal-7-stop signal-7-go signal-8-stop signal-8-go signal-9-stop signal-9-go signal-10-stop signal-10-go"
 # The wagon, with a deck to ride on.
 box min -21.2 -7.6 0.22  max -18.2 -5.9 0.42  texture deck entity shunter
 box min -21.2 -7.6 0.42  max -21.1 -5.9 0.56  texture stripes tile 1 entity shunter
