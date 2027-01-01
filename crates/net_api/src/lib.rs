@@ -7,6 +7,7 @@
 //! deals with all of that, so a transport only has to deliver what it can.
 //! Between computers, [`Secure`] adds that nobody else reads or changes them.
 
+pub mod call;
 pub mod limit;
 pub mod slow;
 
@@ -65,6 +66,9 @@ pub struct Server<'a> {
     pub fingerprint: Option<&'a str>,
     /// Where to remember keys. Without one, every server is new.
     pub folder: Option<&'a Path>,
+    /// Refuses a server that is new, unless it comes with a fingerprint. For secrets
+    /// that a false server must not get.
+    pub must_be_known: bool,
 }
 
 /// What a module registers to protect packets between computers.

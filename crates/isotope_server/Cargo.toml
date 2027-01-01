@@ -28,6 +28,7 @@ ctrlc.workspace = true
 diagnostics.workspace = true
 game_server.workspace = true
 game_shared.workspace = true
+getrandom.workspace = true
 hitboxes.workspace = true
 map_api.workspace = true
 map_text.workspace = true
@@ -45,6 +46,7 @@ physics_api.workspace = true
 physics_classic.workspace = true
 programs.workspace = true
 project.workspace = true
+rpassword.workspace = true
 script_api.workspace = true
 script_luau = { workspace = true, optional = true }
 texture_png.workspace = true

@@ -3,6 +3,8 @@
 
 //! The dedicated server. It has no graphics, no sound and no window.
 
+mod remote;
+
 use assets::Assets;
 use camera_api::Cameras;
 use content::{Maps, ScriptWatch};
@@ -51,6 +53,10 @@ const LICENSES: &str = include_str!("../licenses.txt");
 
 const HELP: &str = "\
 isotope-server [options]
+isotope-server --administer HOST[:PORT][#FINGERPRINT] [--password-file FILE] [COMMAND...]
+                         send this command to a server that runs elsewhere, or all lines of
+                         the standard input. The password is the first line of the file. The
+                         server logs the fingerprint of its key when it starts
 
   --listen ADDRESS:PORT  where to wait for players (default 0.0.0.0:27500)
   --project FOLDER       play the game in this folder instead of the built-in one
@@ -71,7 +77,11 @@ players are warned.";
 
 /// For an exported server, after its name.
 const EXPORTED_HELP: &str =
-    "  --listen ADDRESS:PORT  where to wait for players (default 0.0.0.0:27500)
+    "  --administer HOST[:PORT][#FINGERPRINT] [--password-file FILE] [COMMAND...]
+                         send this command to a server that runs elsewhere, or all lines of
+                         the standard input. The password is the first line of the file. The
+                         server logs the fingerprint of its key when it starts
+  --listen ADDRESS:PORT  where to wait for players (default 0.0.0.0:27500)
   --map NAME             the map to play (default: the one that opens first)
   --players NUMBER       how many may join (default 16)
   --key-folder FOLDER    where the server's key is, in server.key (default: your own
@@ -363,6 +373,10 @@ fn start() -> Result<(), Box<dyn Error>> {
     let mut registry = modules::assemble(MODULES)?;
     let endings: Vec<_> = registry.slot::<Languages>().file_endings().collect();
     let content = content(&endings)?;
+    let mut args = std::env::args().skip(1).peekable();
+    if args.next_if_eq("--administer").is_some() {
+        return remote::run(args, registry, user_folder(content.as_ref()));
+    }
     let options = match options(std::env::args().skip(1), content.as_ref())? {
         Asked::Text(text) => return Ok(writeln!(std::io::stdout(), "{text}")?),
         Asked::Serve(options) => options,

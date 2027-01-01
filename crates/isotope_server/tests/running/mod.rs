@@ -70,6 +70,7 @@ pub fn connect_to(key: &ServerKey, address: SocketAddr) -> Box<dyn Transport> {
         name: "test",
         fingerprint: Some(&key.fingerprint()),
         folder: None,
+        must_be_known: false,
     };
     Box::new(Guest::new(Box::new(socket), server).unwrap())
 }

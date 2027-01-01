@@ -12,6 +12,7 @@ mod flights;
 mod items;
 mod known;
 mod movers;
+mod orders;
 mod outbox;
 mod passwords;
 mod saving;
@@ -45,6 +46,7 @@ use map_visibility::Visibility;
 use movers::{Moved, Movers};
 use net_api::limit::{Allowance, Limit, Rate, owner};
 use net_api::{MAX_PACKET, Transport};
+use orders::Orders;
 use outbox::Outbox;
 use physics_api::{Bounds, Command, Motion, PlayerState};
 use saving::Newcomer;
@@ -71,6 +73,7 @@ use world::{
 
 pub use downloads::Download;
 pub use items::ItemLuggage;
+pub use orders::Order;
 pub use saving::{SaveError, Traveler, Traveling};
 
 /// A client that stays silent for this long is gone.
@@ -280,6 +283,7 @@ pub struct Server {
     joins: Limit,
     allows_cheats: bool,
     downloads: Downloads,
+    orders: Orders,
     malformed: u64,
     wave: Wave,
     flood_until: Duration,
@@ -349,6 +353,7 @@ impl Server {
             joins: Limit::new(JOINS, ALL_JOINS),
             allows_cheats: false,
             downloads: Downloads::default(),
+            orders: Orders::new(secret),
             malformed: 0,
             wave: Wave::default(),
             flood_until: Duration::ZERO,
@@ -608,16 +613,11 @@ impl Server {
                 nonce,
                 token,
                 number,
-                ..
+                password,
+                order,
             } => {
                 self.check_token(from, nonce, token)?;
-                let answer = Administered::Refused(NoAdministration::Off);
-                let message = ToClient::Administered {
-                    nonce,
-                    number,
-                    answer,
-                };
-                self.greet(from, &message)
+                self.administer((from, nonce), number, &password, order)
             }
             ToServer::AskOffer { nonce, token } => {
                 self.check_token(from, nonce, token)?;
