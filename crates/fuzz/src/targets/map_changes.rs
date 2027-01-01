@@ -269,17 +269,19 @@ impl File<'_> {
         let after = match after {
             Ok(after) => after,
             Err(error) => {
-                // The wall of a stretched arch can bend too much, which only the parser sees.
+                // The wall of a stretched arch can bend too much, and the curve of a path can
+                // become too wide, which only the parser sees.
                 let line = error.line.and_then(|line| text.lines().nth(line - 1));
                 let kind = line.and_then(map_text::kind);
-                let is_arch = kind == Some("arch") && matches!(change, Change::Scale { .. });
+                let is_bent =
+                    matches!(kind, Some("arch" | "path")) && matches!(change, Change::Scale { .. });
                 // The same if a path gets too steep for something, or bends too much.
                 let follows = kind.and_then(map_text::statement);
                 let follows = follows.is_some_and(map_text::Statement::follows_path);
                 // Around a place far outside of any map, no digits are left for the shape.
                 let is_far = around.abs().max_element() > 1e6;
                 let is_extreme =
-                    self.has_extreme(&all) || is_squashed(change) || is_arch || follows || is_far;
+                    self.has_extreme(&all) || is_squashed(change) || is_bent || follows || is_far;
                 assert!(is_extreme, "{change:?} around {around}: {error}\n{new:#?}");
                 return;
             }
