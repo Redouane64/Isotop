@@ -5,7 +5,7 @@
 //! reach it. It has a thread of its own, because a window that nobody sees may stop
 //! drawing, and the other players must go on.
 
-use crate::trial::Trial;
+use crate::trial::{Trial, in_words};
 use content::Maps;
 use game_start::{Hosted, Hosting, Place, follow_scripts, host};
 use net_api::OnlineNetwork;
@@ -130,6 +130,7 @@ fn serve(
         others.map_err(|error| format!("the game of another player can't start: {error}"))?;
     let failed = others.iter_mut().find_map(|other| other.end()?.err());
     failed.map_or(Ok(()), |error| {
+        let error = in_words(&error);
         Err(format!("the game of another player ended: {error}"))
     })
 }

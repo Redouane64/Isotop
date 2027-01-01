@@ -5,6 +5,7 @@
 //! it, and before text that is not saved goes away. Agents can't answer: theirs is
 //! `question.rs`. It also says once that Isotope crashed earlier.
 
+use super::apart::{Job, is_slow};
 use super::*;
 use crate::crashes::SHOW;
 use project::{ProjectSettings, SettingsFile};
@@ -257,16 +258,39 @@ impl Editor {
 
     /// Runs a command of this window. Only the person at it can have asked for that, so the
     /// person is also the one to confirm it.
+    ///
+    /// One that can take minutes only starts here, and `follow_apart` brings its answer.
     pub(super) fn run_asked(&mut self, asker: Option<Asker>, request: Request, confirmed: bool) {
+        let job = Job {
+            asker,
+            request,
+            confirmed,
+        };
+        if is_slow(&job.request.command) {
+            self.shown.apart.add(job);
+            return;
+        }
+        let request = &job.request;
         let call = Call {
             command: &request.command,
             input: request.input.clone(),
             confirmed,
         };
-        let result = match self.needs_saving(&request) {
+        let result = match self.needs_saving(request) {
             Some(error) => Err(error),
             None => self.commands.run(&mut self.context, call),
         };
+        self.take_result(job, result);
+    }
+
+    /// Shows what a command answered, also to whoever asked for it, or lets the person
+    /// confirm it.
+    pub(super) fn take_result(&mut self, job: Job, result: Result<Value, Error>) {
+        let Job {
+            asker,
+            request,
+            confirmed,
+        } = job;
         if let Err(Error::NeedsConfirmation { reason, .. }) = &result
             && !confirmed
             && self.shown.dialog.is_none()
@@ -283,16 +307,24 @@ impl Editor {
             }));
             return;
         }
-        let answer = result.as_ref();
-        match asker {
-            Some(Asker::Panel(panel)) => self.added.panels.0[panel].answer(&request, answer),
-            Some(Asker::Files(editor)) => self.added.editors.0[editor].answer(&request, answer),
-            None => {}
-        }
+        self.tell(asker, &request, result.as_ref());
         if result.is_ok() {
             self.follow_file(&request);
         }
         self.show_result(&request.command, result);
+    }
+
+    pub(super) fn tell(
+        &mut self,
+        asker: Option<Asker>,
+        request: &Request,
+        answer: Result<&Value, &Error>,
+    ) {
+        match asker {
+            Some(Asker::Panel(panel)) => self.added.panels.0[panel].answer(request, answer),
+            Some(Asker::Files(editor)) => self.added.editors.0[editor].answer(request, answer),
+            None => {}
+        }
     }
 
     /// Why a file can't get its new name yet. What is not saved would be lost, or be in
@@ -376,6 +408,22 @@ impl Editor {
     ) -> AppResult<()> {
         let about = self.shown.dialog.take().map(|dialog| dialog.about);
         match (about, answer) {
+            (
+                Some(About::Command {
+                    asker,
+                    request,
+                    reason,
+                    ..
+                }),
+                Answer::Cancel,
+            ) if is_slow(&request.command) => {
+                // The asker may show that it still waits.
+                let error = Error::NeedsConfirmation {
+                    command: request.command.clone(),
+                    reason,
+                };
+                self.tell(asker, &request, Err(&error));
+            }
             (None, _) | (_, Answer::Cancel) => {}
             (Some(About::Command { asker, request, .. }), _) => {
                 self.run_asked(asker, request, true);

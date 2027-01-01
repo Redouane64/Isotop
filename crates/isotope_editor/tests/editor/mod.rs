@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::fs;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const MAP: &str = "isotope-map 1
 ambient 90 90 90
@@ -255,6 +255,17 @@ impl<F: FnMut(&mut Project, u32, &mut Editor)> App for Watched<'_, F> {
 
 pub fn picture(editor: &mut Editor) -> Image {
     editor.capture().unwrap().unwrap()
+}
+
+/// Lets agents connect, which starts in a thread of its own, by the clock of the wall. For
+/// `at`, once the window was told to. The next frame shows it.
+pub fn wait_for_agents(editor: &mut Editor, frame: u32) {
+    let start = Instant::now();
+    while editor.is_starting_agents() {
+        assert!(start.elapsed() < Duration::from_secs(60));
+        std::thread::sleep(Duration::from_millis(1));
+        editor.rest(Duration::from_millis(100) * frame).unwrap();
+    }
 }
 
 /// Says where two pictures differ, without all of their pixels.

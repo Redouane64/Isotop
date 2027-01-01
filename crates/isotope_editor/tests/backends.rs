@@ -112,16 +112,16 @@ fn draw_map(renderer: &mut dyn Renderer, map: &[u8], camera: Camera) -> Image {
 
 #[test]
 fn a_camera_can_fill_a_part_of_the_picture() {
-    let map = content::map("room").unwrap();
+    let view = camera(Vec3::new(0.0, -5.0, 1.7), PI / 2.0, 0.0);
     for backend in backends() {
         let mut renderer = open(Some(backend.name)).unwrap();
-        let scene = load(renderer.as_mut(), map);
+        let scene = load(renderer.as_mut(), PANELS.as_bytes());
         let sky = sky(renderer.as_mut());
         let draws = scene.draws(None, &[], &[], Duration::ZERO);
         let mut picture = |[width, height]: [u32; 2], area| {
             renderer.resize(width, height).unwrap();
             let frame = Frame {
-                camera: inside(),
+                camera: view,
                 area,
                 clear: [1.0, 0.0, 1.0],
                 sky: Some(sky),
@@ -1368,7 +1368,11 @@ fn backends_draw_the_new_rows_of_a_texture() {
         let new = picture(r.as_mut(), changed);
         assert!(difference(&old, &new) > 1.0, "{}", backend.name);
         let expected = picture(r.as_mut(), expected);
-        assert!(new.rgba == expected.rgba, "{}", backend.name);
+        // Apple's own renderer draws single pixels of even the same picture with a
+        // difference of 1. The new rows are 40 away from the old ones.
+        let mut bytes = new.rgba.iter().zip(&expected.rgba);
+        let is_same = bytes.all(|(a, b)| a.abs_diff(*b) <= 2);
+        assert!(is_same, "{}", backend.name);
 
         let with_smaller = TextureData {
             width: 2,
