@@ -6,6 +6,7 @@
 
 mod acts;
 mod bars;
+mod dialog;
 mod docking;
 mod entities;
 mod entity_rows;
@@ -42,6 +43,7 @@ use crate::trial::Trial;
 use crate::view::{self, Eyes, Wanted};
 use assets::{Name, Source};
 use commands::{Call, Commands, Context, Error};
+use dialog::{Answer, Dialog, Then};
 use docking::{Docking, Pane};
 use editor_api::{
     Action, FileEditors, Mark, MenuEntries, Mouse, Open, Panels, Request, Thing, Tools, place,
@@ -151,6 +153,10 @@ pub struct Editor {
     is_alt_alone: bool,
     /// Another window was in front, and no click has brought this one back yet.
     is_away: bool,
+    /// What keys asked for since the last frame, which still has to take in what was written.
+    pressed: Vec<Ask>,
+    /// The window closes after this frame.
+    is_over: bool,
     /// This program, which can also play.
     program: PathBuf,
     trial: Option<Trial>,
@@ -233,6 +239,8 @@ struct Shown {
     tabs: Tabs,
     /// The files with something that is not saved, sorted.
     unsaved: Vec<String>,
+    /// A question to the person, in front of everything.
+    dialog: Option<Dialog>,
     marks: Marks,
     models: Models,
 }
@@ -280,6 +288,10 @@ enum Ask {
     Open(String),
     /// Shows a text of the project in a tab.
     OpenFile(String),
+    CloseFile(String),
+    SaveFile(String),
+    /// What the person answered to the question in the middle of the window.
+    Answer(Answer),
     ListProjects,
     OpenProject(String),
     CreateProject,
@@ -310,6 +322,7 @@ struct Opened {
     map: String,
     last: Option<LastView>,
     docking: Docking,
+    tabs: Tabs,
     marks: Marks,
     models: Models,
 }
@@ -322,6 +335,7 @@ impl Opened {
             map: String::new(),
             last: None,
             docking: Docking::new(None, std::iter::empty()),
+            tabs: Tabs::default(),
             marks: Marks::default(),
             models: Models::default(),
         }
@@ -330,7 +344,7 @@ impl Opened {
     fn new(
         workspace: PathBuf,
         project: &str,
-        added: &Panels,
+        added: &Added,
         convert: &Arc<Convert>,
     ) -> Result<Self, Error> {
         let mut context = crate::context(workspace);
@@ -341,13 +355,20 @@ impl Opened {
             Some(view) => view.map.to_string(),
             None => maps_of(&context, Some(project))?.start().to_string(),
         };
-        let names = added.0.iter().map(|panel| panel.name());
+        let names = added.panels.0.iter().map(|panel| panel.name());
+        let tabs = match (&layout, context.get::<Workspace>()?.open(project)) {
+            (Some(layout), Ok(project)) => {
+                Tabs::again(&layout.open_files, &project, &added.editors)
+            }
+            _ => Tabs::default(),
+        };
         let files = context.get::<Workspace>()?.find_files(project)?;
         Ok(Self {
             context,
             map,
             last,
             docking: Docking::new(layout.as_ref(), names),
+            tabs,
             marks: Marks::new(layout.as_ref()),
             models: Models::start(files, convert.clone())?,
         })
@@ -382,10 +403,11 @@ impl Editor {
             map,
             last,
             docking,
+            tabs,
             marks,
             models,
         } = match &project {
-            Some(project) => Opened::new(workspace.clone(), project, &added.panels, &convert)?,
+            Some(project) => Opened::new(workspace.clone(), project, &added, &convert)?,
             None => Opened::nothing(workspace.clone()),
         };
         Ok(Self {
@@ -402,7 +424,10 @@ impl Editor {
             rested: None,
             kept: last,
             rested_layout: None,
-            kept_layout: docking.layout().map(|layout| marks.keep(layout)),
+            kept_layout: docking.layout().map(|layout| WindowLayout {
+                open_files: tabs.names(),
+                ..marks.keep(layout)
+            }),
             docking,
             views: Views::default(),
             added,
@@ -456,8 +481,9 @@ impl Editor {
                 menus: Menus::default(),
                 pictures: Pictures::default(),
                 files: ProjectFiles::new(registry.slot::<Languages>().clone()),
-                tabs: Tabs::default(),
+                tabs,
                 unsaved: Vec::new(),
+                dialog: None,
                 marks,
                 models,
             },
@@ -469,6 +495,8 @@ impl Editor {
             terminal: || Box::new(io::stdout()),
             is_alt_alone: false,
             is_away: false,
+            pressed: Vec::new(),
+            is_over: false,
             program: std::env::current_exe().unwrap_or_default(),
             trial: None,
             convert,
@@ -713,7 +741,10 @@ impl Editor {
 
     fn layout(&self) -> Option<WindowLayout> {
         let layout = self.docking.layout()?;
-        Some(self.shown.marks.keep(layout))
+        Some(WindowLayout {
+            open_files: self.shown.tabs.names(),
+            ..self.shown.marks.keep(layout)
+        })
     }
 
     /// The same for the arrangement of the panels, once nobody changes it.
@@ -880,16 +911,6 @@ impl Editor {
         Ok(())
     }
 
-    fn run(&mut self, command: &str, input: Value) {
-        let call = Call {
-            command,
-            input,
-            confirmed: false,
-        };
-        let result = self.commands.run(&mut self.context, call);
-        self.show_result(command, result);
-    }
-
     fn show_result(&mut self, command: &str, result: Result<Value, Error>) {
         match result {
             Ok(result) => self.shown.result = Some((command.into(), format!("{result:#}"))),
@@ -901,7 +922,7 @@ impl Editor {
     /// Leaves everything as it is if that fails.
     fn open_project(&mut self, window: &mut dyn Window, project: String) -> AppResult<()> {
         let workspace = self.shown.workspace.clone();
-        let opened = Opened::new(workspace, &project, &self.added.panels, &self.convert);
+        let opened = Opened::new(workspace, &project, &self.added, &self.convert);
         let opened = match opened {
             Ok(opened) => opened,
             Err(error) => {
@@ -920,13 +941,20 @@ impl Editor {
         self.shown.marks = opened.marks;
         self.shown.models = opened.models;
         self.shown.list = EntityList::default();
-        (self.rested_layout, self.kept_layout) = (None, self.layout());
         self.shown.maps.clear();
         self.shown.project = Some(project);
         self.shown.pictures = Pictures::default();
         let languages = std::mem::take(&mut self.shown.files.languages);
         self.shown.files = ProjectFiles::new(languages);
-        self.shown.tabs = Tabs::default();
+        // Nobody asks for what was written in the old project any more.
+        for file in self.unsaved() {
+            self.close_file(&file);
+        }
+        for file in self.shown.tabs.names() {
+            self.close_file(&file);
+        }
+        self.shown.tabs = opened.tabs;
+        (self.rested_layout, self.kept_layout) = (None, self.layout());
         self.set_title(window);
         Ok(())
     }
@@ -960,9 +988,12 @@ impl Editor {
 
     /// Gives a key to the tool that is chosen, and returns whether it did something.
     fn tool_uses(&mut self, window: &mut dyn Window, key: Key) -> AppResult<bool> {
-        let is_busy = self.look.is_on || self.egui.is_writing() || self.egui.has_menu();
         let has_control = self.held.contains(&Key::Control) || self.held.contains(&Key::Alt);
-        let Some(i) = self.added.chosen.filter(|_| !is_busy && !has_control) else {
+        let Some(i) = self
+            .added
+            .chosen
+            .filter(|_| self.is_map_in_use() && !has_control)
+        else {
             return Ok(false);
         };
         let mut requests = Vec::new();
@@ -984,14 +1015,15 @@ impl Editor {
             Ask::Play => self.play(),
             Ask::Run(command) => {
                 let input = json!({ "folder": self.shown.project, "map": self.shown.name });
-                self.run(command, input);
+                let command = command.into();
+                self.run_asked(None, Request { command, input }, false);
             }
-            Ask::RunWith(Request { command, input }) => self.run(&command, input),
-            Ask::RunFor(asker, request) => self.run_for(asker, request),
+            Ask::RunWith(request) => self.run_asked(None, request, false),
+            Ask::RunFor(asker, request) => self.run_asked(Some(asker), request, false),
             Ask::OfModule(entry) => {
                 let entry = &self.added.menu.0[entry];
-                let Request { command, input } = (entry.request)(&self.shown.open());
-                self.run(&command, input);
+                let request = (entry.request)(&self.shown.open());
+                self.run_asked(None, request, false);
             }
             Ask::Open(name) => {
                 self.work = None;
@@ -1019,6 +1051,9 @@ impl Editor {
                 self.checked_at = None;
             }
             Ask::OpenFile(file) => self.open_file(&file),
+            Ask::CloseFile(file) => self.ask_to_save(window, Then::CloseFile(file))?,
+            Ask::SaveFile(file) => drop(self.save_file(&file)),
+            Ask::Answer(answer) => self.answer_dialog(window, answer)?,
             Ask::ListProjects => {
                 let workspace = crate::context(self.shown.workspace.clone());
                 match workspace.get::<Workspace>()?.projects() {
@@ -1026,9 +1061,10 @@ impl Editor {
                     Err(error) => self.shown.refused = Some(error.to_string()),
                 }
             }
-            Ask::OpenProject(project) => self.open_project(window, project)?,
-            Ask::CreateProject => self.create_project(window)?,
+            Ask::OpenProject(project) => self.ask_to_save(window, Then::OpenProject(project))?,
+            Ask::CreateProject => self.ask_to_save(window, Then::CreateProject)?,
             Ask::LookAt(bounds) => {
+                self.shown.tabs.show_map();
                 if let Some(map) = &self.shown.map {
                     self.look.at(map, bounds);
                     self.views.look_at(bounds);
@@ -1039,9 +1075,21 @@ impl Editor {
                 self.shown.percent = None;
                 self.shown.preparing = Some(STOPPED);
             }
-            Ask::ChooseTool(tool) => self.added.chosen = tool,
-            Ask::Show2dViews(wanted) => self.docking.has_2d_views = wanted,
-            Ask::ShowMarks(wanted) => self.shown.marks.are_hidden = !wanted,
+            Ask::ChooseTool(tool) => {
+                // The one that is chosen already would go, but people want to use it.
+                if tool.is_some() || self.shown.tabs.shown().is_none() {
+                    self.added.chosen = tool;
+                }
+                self.shown.tabs.show_map();
+            }
+            Ask::Show2dViews(wanted) => {
+                self.docking.has_2d_views = wanted;
+                self.shown.tabs.show_map();
+            }
+            Ask::ShowMarks(wanted) => {
+                self.shown.marks.are_hidden = !wanted;
+                self.shown.tabs.show_map();
+            }
             Ask::ResetLayout => self.docking.reset(),
             Ask::ImportModels => self.shown.models.import_waiting(),
             Ask::LetAgentsConnect(wanted) => self.let_agents_connect(wanted)?,
@@ -1050,9 +1098,22 @@ impl Editor {
         Ok(())
     }
 
+    /// Whether keys are for the map, and not for a text, a menu or a file in front of it.
+    fn is_map_in_use(&self) -> bool {
+        let is_in_front = self.shown.tabs.shown().is_none();
+        is_in_front && !self.look.is_on && !self.egui.is_writing() && !self.egui.has_menu()
+    }
+
     fn toggle_menus(&mut self) {
         if self.shown.project.is_some() {
             self.shown.menus.toggle();
+        }
+    }
+
+    fn flow(&self) -> Flow {
+        match self.is_over {
+            true => Flow::Exit,
+            false => Flow::Continue,
         }
     }
 
@@ -1088,6 +1149,27 @@ impl App for Editor {
         {
             self.leave_properties(window.scale());
         }
+        let is_press = matches!(
+            event,
+            Event::Key { pressed: true, .. }
+                | Event::Shortcut(_)
+                | Event::MouseButton {
+                    button: MouseButton::Right,
+                    pressed: true
+                }
+        );
+        if self.shown.dialog.is_some() && is_press {
+            if let Event::Key {
+                key: key @ (Key::Shift | Key::Control),
+                ..
+            } = event
+            {
+                self.held.insert(key);
+            }
+            self.is_alt_alone = false;
+            self.egui.event(&event);
+            return Ok(Flow::Continue);
+        }
         match event {
             Event::Key {
                 key: Key::Alt,
@@ -1116,11 +1198,10 @@ impl App for Editor {
                 return Ok(Flow::Continue);
             }
             Event::CloseRequested => {
-                if let Some(problem) = self.finish_writing() {
-                    tracing::warn!(problem, "a property was not written");
-                }
-                self.keep_now();
-                return Ok(Flow::Exit);
+                // While it asks already, this asks again. macOS can end the program without
+                // waiting for an answer, and then what was not saved is lost.
+                self.ask_to_save(window, Then::CloseWindow)?;
+                return Ok(self.flow());
             }
             Event::PointerMoved { x, y } => self.pointer = egui::pos2(x, y),
             // It only brings the window to the front, wherever it lands.
@@ -1149,7 +1230,7 @@ impl App for Editor {
             Event::Key {
                 key: Key::Delete | Key::Backspace,
                 pressed: true,
-            } if !self.look.is_on && !self.egui.is_writing() && !self.egui.has_menu() => {
+            } if self.is_map_in_use() => {
                 let mut requests = Vec::new();
                 if let Some(i) = self.added.chosen {
                     self.added.tools.0[i].delete(&self.shown.open(), &mut requests);
@@ -1161,11 +1242,7 @@ impl App for Editor {
             Event::Key {
                 key: FOCUS_KEY,
                 pressed: true,
-            } if !self.look.is_on
-                && !self.held.contains(&Key::Control)
-                && !self.egui.is_writing()
-                && !self.egui.has_menu() =>
-            {
+            } if self.is_map_in_use() && !self.held.contains(&Key::Control) => {
                 if let Ok(place) = self.shown.place_of_selected() {
                     self.answer(window, Ask::LookAt(place))?;
                 }
@@ -1186,6 +1263,17 @@ impl App for Editor {
                     return Ok(Flow::Continue);
                 }
             }
+            // Not for the text field there, which would do something else.
+            Event::Shortcut(letter @ ('S' | 'W'))
+                if let Some((file, _)) = self.shown.tabs.shown() =>
+            {
+                let file = file.to_owned();
+                self.pressed.push(match letter {
+                    'S' => Ask::SaveFile(file),
+                    _ => Ask::CloseFile(file),
+                });
+                return Ok(Flow::Continue);
+            }
             Event::Shortcut(letter) if self.shown.project.is_some() => {
                 let ask = match (letter, self.held.contains(&Key::Shift)) {
                     ('Z', false) => Some(UNDO),
@@ -1195,6 +1283,7 @@ impl App for Editor {
                 if let Some(command) = ask
                     && !self.look.is_on
                     && !self.egui.is_writing()
+                    && self.shown.tabs.shown().is_none()
                 {
                     self.answer(window, Ask::Run(command))?;
                 }
@@ -1233,6 +1322,7 @@ impl App for Editor {
         let (added, size) = (&mut self.added, self.size);
         let mut asked = self.agents.as_mut().and_then(|a| a.asked.as_mut());
         let camera = camera(look.eye, look.yaw, look.pitch);
+        let mut is_hidden = false;
         let (mut all_views, mut behind) = (egui::Rect::NOTHING, Vec::new());
         self.egui.exchange(window);
         self.egui.show(renderer, size, scale, now, |ui| {
@@ -1248,10 +1338,11 @@ impl App for Editor {
             docking.show(ui, &mut |ui, pane| match pane {
                 Pane::Map => {
                     let mut tabs = std::mem::take(&mut shown.tabs);
-                    tabs.bar(ui, &shown.unsaved);
+                    tabs.bar(ui, &shown.unsaved, &mut asks);
                     shown.tabs = tabs;
                     if let Some((file, editor)) = shown.tabs.shown() {
-                        (*free, all_views) = (egui::Rect::NOTHING, egui::Rect::NOTHING);
+                        is_hidden = true;
+                        *free = egui::Rect::NOTHING;
                         let file = file.to_owned();
                         return shown.file_tab(ui, &file, editor, added, &mut asks);
                     }
@@ -1276,7 +1367,13 @@ impl App for Editor {
                 }
                 _ => shown.panel(ui, pane, &mut asks),
             });
-            if let Some(asked) = &mut asked {
+            if let Some(dialog) = &mut shown.dialog {
+                dialog.show(ui.ctx(), &mut asks);
+                // It comes back after the answer, and not under a click meant for this one.
+                if let Some(asked) = &mut asked {
+                    asked.wait_again();
+                }
+            } else if let Some(asked) = &mut asked {
                 asked.show(ui, now);
             }
             if wanted.is_some() {
@@ -1291,7 +1388,7 @@ impl App for Editor {
             }
         }
         let overlay = self.egui.overlay();
-        let area = self.docking.has_2d_views.then(|| {
+        let area = (self.docking.has_2d_views && !is_hidden).then(|| {
             let egui::Rect { min, max } = self.free;
             [min.x, min.y, max.x, max.y].map(|n| n.round() as u32)
         });
@@ -1300,7 +1397,7 @@ impl App for Editor {
             [(left, right), (top, bottom)].map(|(from, to)| to.saturating_sub(from).max(1))
         });
         let view = View::new(&camera, width as f32 / height as f32);
-        let scene = self.scene.as_ref();
+        let scene = self.scene.as_ref().filter(|_| !is_hidden);
         self.is_moving = scene.is_some_and(|scene| scene.is_moving(&view));
         let draws = scene.map_or_else(Vec::new, |scene| scene.draws(Some(&view), &[], &[], now));
         let frame = Frame {
@@ -1312,7 +1409,9 @@ impl App for Editor {
             draws: &draws,
             overlay,
         };
-        if let Some(wanted) = wanted {
+        if let Some(wanted) = wanted.as_ref().filter(|_| is_hidden) {
+            let _ = wanted.answer.send(Err(seen::hidden()));
+        } else if let Some(wanted) = wanted {
             let (has_2d_views, free) = (self.docking.has_2d_views, self.free);
             // The marks are as large as people see them, so this is in points.
             let window = egui::vec2(self.size[0] as f32, self.size[1] as f32);
@@ -1345,6 +1444,7 @@ impl App for Editor {
         // Before a click elsewhere counts, such as on Undo.
         let refused = self.write_properties();
         self.show_draft()?;
+        asks.append(&mut self.pressed);
         for ask in asks {
             self.answer(window, ask)?;
         }
@@ -1355,7 +1455,7 @@ impl App for Editor {
         if let Some((point, until)) = point {
             self.point(point, until, now);
         }
-        Ok(Flow::Continue)
+        Ok(self.flow())
     }
 
     fn rest(&mut self, now: Duration) -> AppResult<Duration> {
@@ -1413,6 +1513,7 @@ impl Shown {
         if let Some(entity) = shown.take_entity() {
             self.choose_entity(entity);
             self.tabs.show_map();
+            asks.extend(self.place_of_selected().ok().map(Ask::LookAt));
             ui.ctx().request_repaint();
         }
         let asker = Asker::Files(editor);

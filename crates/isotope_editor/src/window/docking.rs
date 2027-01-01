@@ -227,6 +227,7 @@ impl Docking {
             has_2d_views: self.has_2d_views,
             hides_marks: false,
             hidden_marks: Vec::new(),
+            open_files: Vec::new(),
             window: self.part(self.tree.root()?)?,
         })
     }
@@ -294,6 +295,7 @@ fn default_layout() -> WindowLayout {
         has_2d_views: false,
         hides_marks: false,
         hidden_marks: Vec::new(),
+        open_files: Vec::new(),
         window: WindowPart::Row(vec![sized(SIDE, lists), sized(1.0 - SIDE, WindowPart::Map)]),
     }
 }
@@ -557,6 +559,7 @@ mod tests {
             has_2d_views: true,
             hides_marks: false,
             hidden_marks: Vec::new(),
+            open_files: Vec::new(),
             window: WindowPart::Column(vec![
                 SizedPart {
                     size: 0.5,

@@ -349,22 +349,6 @@ impl Editor {
         }
         is_new
     }
-
-    /// Tells a part of a module what its command answered.
-    pub(super) fn run_for(&mut self, asker: Asker, request: Request) {
-        let call = Call {
-            command: &request.command,
-            input: request.input.clone(),
-            confirmed: false,
-        };
-        let result = self.commands.run(&mut self.context, call);
-        let answer = result.as_ref();
-        match asker {
-            Asker::Panel(panel) => self.added.panels.0[panel].answer(&request, answer),
-            Asker::Files(editor) => self.added.editors.0[editor].answer(&request, answer),
-        }
-        self.show_result(&request.command, result);
-    }
 }
 
 #[cfg(test)]

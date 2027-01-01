@@ -319,7 +319,8 @@ pub struct Open<'a> {
     pub visible_marks: &'a dyn VisibleMarks,
 }
 
-/// A command to run. The window asks people first if it needs confirmation.
+/// A command to run. The window asks people first if it needs confirmation. If they don't want
+/// it, it does not run, and nobody gets an answer.
 pub struct Request {
     pub command: String,
     pub input: Value,
