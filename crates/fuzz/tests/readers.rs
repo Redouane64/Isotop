@@ -75,6 +75,22 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the file to music_ogg::Music::open",
     ),
     (
+        "audio_program::Playing::play_with",
+        "gives a program what a Stream has read",
+    ),
+    (
+        "audio_program::feed",
+        "writes what a Stream has read, whatever it is",
+    ),
+    (
+        "isotope_editor::window::hearing::Measured::read",
+        "counts what a Stream has read",
+    ),
+    (
+        "isotope_editor::window::model_view::Drawer::follow",
+        "leaves the files to Assets::load, reduce::lighter and Body::with_file",
+    ),
+    (
         "isotope_editor::sound_details::music_details",
         "leaves the file to music_ogg::Music::open",
     ),
