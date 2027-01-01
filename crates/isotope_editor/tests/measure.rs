@@ -117,6 +117,8 @@ fn wrong_input_is_explained() {
     };
     assert_eq!(problem(json!({ "size": [1, 100] })), "size[0]");
     assert_eq!(problem(json!({ "moves": [] })), "moves");
+    assert_eq!(problem(json!({ "delay": 1001 })), "delay");
+    assert_eq!(problem(json!({ "loss": 51 })), "loss");
     assert_eq!(problem(json!({ "moves": [{ "seconds": 0 }] })), "moves");
     let fly = json!([{ "seconds": 0.1, "actions": ["fly"] }]);
     assert_eq!(problem(json!({ "moves": fly })), "moves[0].actions");
@@ -130,4 +132,23 @@ fn wrong_input_is_explained() {
         error["file"].as_str().unwrap().contains("none.map"),
         "{error}"
     );
+}
+
+#[test]
+#[ignore = "needs Session::health, which is only a stub so far"]
+fn a_bad_connection_is_measured_in_the_time_of_the_game() {
+    let agent = game("measure-network");
+    let input = json!({ "delay": 300, "loss": 10, "moves": [{ "seconds": 4, "forward": 1 }] });
+    let (code, measured) = measure(&agent, input);
+    assert_eq!(code, 0, "{measured}");
+    assert_eq!(measured["frames"], 240);
+    let network = &measured["network"];
+    let number = |name: &str| {
+        network[name]
+            .as_f64()
+            .unwrap_or_else(|| panic!("{measured}"))
+    };
+    assert!((300.0..360.0).contains(&number("delay_ms")), "{network}");
+    assert!(number("to_player_bytes_per_second") > 0.0);
+    assert!(number("from_player_bytes_per_second") > 0.0);
 }

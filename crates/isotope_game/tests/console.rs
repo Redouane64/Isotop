@@ -275,6 +275,38 @@ fn commands_change_the_game() {
 }
 
 #[test]
+fn a_bad_connection_can_be_simulated_while_playing() {
+    let mut person = Person::new("network", "", false, MODULES);
+    person.press(Key::Backquote);
+    let frames_until_done = |person: &mut Person, cheat: &str| {
+        person.type_in("clear");
+        person.type_in(cheat);
+        let waits = |person: &&mut Person| !person.shows("done");
+        let mut frames = 0;
+        while waits(&&mut *person) {
+            person.frames(1);
+            frames += 1;
+            assert!(frames < 1000);
+        }
+        frames
+    };
+    assert!(frames_until_done(&mut person, "go-to 3 -4 0") < 10);
+    person.type_in("simulate-network 800 0");
+    assert!(person.shows("simulated: 800 ms there and back"));
+    // Each has 16 ms.
+    assert!(frames_until_done(&mut person, "go-to 2 -4 0") >= 45);
+
+    // It stays in the next map, until the person ends it.
+    person.type_in("play maps/other.map");
+    person.wait_for_map();
+    person.press(Key::Backquote);
+    assert!(frames_until_done(&mut person, "go-to 3 -4 0") >= 45);
+    person.type_in("simulate-network");
+    assert!(person.shows("simulated: nothing"));
+    assert!(frames_until_done(&mut person, "go-to 2 -4 0") < 10);
+}
+
+#[test]
 fn a_game_chooses_its_own_key() {
     let mut person = Person::new("own-key", "[play]\ncontrols = 'own'", false, MODULES);
     person.press(Key::Backquote);

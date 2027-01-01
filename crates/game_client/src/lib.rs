@@ -57,6 +57,7 @@ use map_api::Map;
 use measurements::Recorder;
 use menus::{Did, Menu, Save, State};
 use net_api::Transport;
+use net_api::slow::Faults;
 use physics_api::Command;
 use pieces::Pieces;
 use platform_api::*;
@@ -201,6 +202,8 @@ pub struct Client {
     console: Option<console::Shown>,
     start_menu: Option<ShortName>,
     game: Option<Present>,
+    /// See [`Client::set_faults`].
+    faults: Faults,
     clock: Clock,
     /// The window has not been told yet that a game began or ended.
     is_new: bool,
@@ -296,6 +299,7 @@ impl Client {
             seen_before_menus: None,
             asked: VecDeque::new(),
             game: None,
+            faults: Faults::default(),
             clock: Clock::default(),
             is_new: true,
             sounds,
@@ -341,6 +345,7 @@ impl Client {
         // What the players look like is known once the scene is there.
         session.set_item_scripts(game.item_scripts);
         session.set_password(game.password);
+        session.set_faults(self.faults);
         // Of an empty one, nothing is left.
         session.set_name(PlayerName::new(
             &self.chosen.settings.text(name::PLAYER_NAME),
@@ -365,6 +370,15 @@ impl Client {
         let menu = (self.load_play)(None).loading_menu;
         self.screens.show_only(menu.as_ref(), true);
         Ok(())
+    }
+
+    /// Makes the connection of this player worse, to test with: in the present game and all
+    /// later ones, until this is called again. Downloads stay as fast as they are.
+    pub fn set_faults(&mut self, faults: Faults) {
+        self.faults = faults;
+        if let Some(game) = &mut self.game {
+            game.session.set_faults(faults);
+        }
     }
 
     /// Ends the present game, if there is one, but not its connection, to join again

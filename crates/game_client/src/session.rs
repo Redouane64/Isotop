@@ -29,6 +29,7 @@ use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, tick_time}
 use glam::{Quat, Vec3};
 use item_scripts::{ItemScripts, Kick, Turn};
 use map_api::{MAX_COORDINATE, Map};
+use net_api::slow::{Endpoint, Faults};
 use net_api::{MAX_PACKET, Transport, Untrusted};
 use physics_api::{Bounds, Command, Physics, PlayerState, Pose, Touched, carried_place};
 use std::collections::{BTreeMap, VecDeque};
@@ -146,7 +147,7 @@ impl fmt::Display for SessionError {
 impl Error for SessionError {}
 
 pub struct Session {
-    transport: Box<dyn Transport>,
+    transport: Endpoint,
     server: SocketAddr,
     physics: physics_api::Backend,
     load_map: LoadMap,
@@ -349,7 +350,7 @@ impl Session {
         let mut nonce = [0; 8];
         getrandom::fill(&mut nonce)?;
         Ok(Self {
-            transport,
+            transport: Endpoint::new(transport),
             server,
             physics,
             load_map,
@@ -406,9 +407,16 @@ impl Session {
     }
 
     /// What it talks through, and to whom. A new session can go on with both, which costs
-    /// the server less than another connection.
+    /// the server less than another connection. The [faults](Self::set_faults) don't come
+    /// along.
     pub fn into_connection(self) -> (Box<dyn Transport>, SocketAddr) {
-        (self.transport, self.server)
+        (self.transport.into_inner(), self.server)
+    }
+
+    /// Makes the connection worse than it is, to test with, until this is called again.
+    /// Delays follow the clock of [`update`](Self::update). Only for this session.
+    pub fn set_faults(&mut self, faults: Faults) {
+        self.transport.faults = faults;
     }
 
     /// The scripts of the project's items, to know at once what the player's own does. They
@@ -507,7 +515,8 @@ impl Session {
             }
             world.updated = now;
         }
-        for message in messages_from(self.transport.as_mut(), self.server)? {
+        self.transport.set_time(now);
+        for message in messages_from(&mut self.transport, self.server)? {
             self.handle(now, message)?;
         }
         let Some(world) = &mut self.world else {
@@ -589,6 +598,8 @@ impl Session {
     }
 
     fn say_bye(&mut self, session: u64) {
+        // Nobody would be there to send it later.
+        self.set_faults(Faults::default());
         for _ in 0..3 {
             self.send(&ToServer::Bye { session });
         }
