@@ -643,7 +643,7 @@ fn a_map_that_is_missing_says_how_to_find_the_right_one() {
     }
 }
 
-const PATH: &str = "path rails  at 0 0 5  at 20 0 5  at 20 20 5  radius 5  # the line\n";
+const PATH: &str = "path rails  at 0 0 5  at 20 0 5 radius 5  at 20 20 5  # the line\n";
 
 /// What follows the map at the top after these steps, if a path was there.
 fn path_after(game: &Game, steps: Value) -> String {
@@ -664,19 +664,19 @@ fn an_agent_bends_renames_and_deletes_a_path_by_name() {
     let cases = [
         (
             json!([{ "move": { "point": 1, "to": [0, 5, 6] } }]),
-            "at 0 5 6  at 20 0 5  at 20 20 5  radius 5",
+            "at 0 5 6  at 20 0 5 radius 5  at 20 20 5",
         ),
         (
             json!([{ "radius": { "point": 2, "radius": 8 } }]),
-            "at 0 0 5  at 20 0 5 radius 8  at 20 20 5  radius 5",
+            "at 0 0 5  at 20 0 5 radius 8  at 20 20 5",
         ),
         (
             json!([{ "add": { "at": [9, 20, 5] } }]),
-            "at 0 0 5  at 20 0 5  at 20 20 5  radius 5  at 9 20 5",
+            "at 0 0 5  at 20 0 5 radius 5  at 20 20 5  at 9 20 5",
         ),
         (
             json!([{ "add": { "at": [10, 0, 5], "after": 1 } }, { "remove": { "point": 1 } }]),
-            "at 10 0 5  at 20 0 5  at 20 20 5  radius 5",
+            "at 10 0 5  at 20 0 5 radius 5  at 20 20 5",
         ),
     ];
     for (points, expected) in cases {
@@ -743,9 +743,9 @@ fn an_agent_lays_rails_or_a_group_of_the_project_along_a_path() {
     let rails = lay(json!({ "set": "rails" }));
     assert_eq!(rails.matches("sweep rails ").count(), 2, "{rails}");
     assert_eq!(rails.matches("repeat rails ").count(), 1, "{rails}");
-    let road = lay(json!({ "set": "road", "width": 12, "materials": { "concrete": "metal" } }));
+    let road = lay(json!({ "set": "road", "width": 8, "materials": { "concrete": "metal" } }));
     assert!(
-        road.contains("min -6 ") && road.contains("texture metal"),
+        road.contains("min -3.75 ") && road.contains("texture metal"),
         "{road}"
     );
 

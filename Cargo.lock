@@ -1251,6 +1251,7 @@ dependencies = [
  "net_noise",
  "net_udp",
  "packages",
+ "path_tools",
  "paths",
  "physics_api",
  "physics_classic",

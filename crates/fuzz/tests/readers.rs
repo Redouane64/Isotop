@@ -531,6 +531,18 @@ const NOT_READERS: &[(&str, &str)] = &[
         "takes a checked map, and only looks for a line",
     ),
     (
+        "editor_api::marks::Mark::edges",
+        "takes a checked map, and draws lines around its things",
+    ),
+    (
+        "isotope_editor::window::path_rows::length",
+        "takes a checked map, and only looks for a line",
+    ),
+    (
+        "shape_tools::surface_under",
+        "leaves the map to shape_tools::aim::hits_with_models",
+    ),
+    (
         "isotope_editor::window::light::with",
         "leaves the line to map_text::with_option, and takes a checked map",
     ),

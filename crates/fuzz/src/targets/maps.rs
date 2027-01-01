@@ -10,6 +10,7 @@ use glam::Vec3;
 use map_api::*;
 use map_build::{Level, Lit, Part, Quality, Settings, Surface};
 use map_visibility::{Visibility, hides};
+use path_tools::sets::{Options, Set};
 use physics_api::{Command, PlayerState};
 use render_api::Vertex;
 use shape_tools::{Group, MAX_GROUP_BYTES, ShapeLine};
@@ -400,6 +401,14 @@ pub const GROUP: Target = Target {
             assert_eq!(saved.map().movers.len(), group.map().movers.len());
             assert_eq!(saved.map().volumes.len(), group.map().volumes.len());
             assert_eq!(saved.map().paths.len(), paths.len());
+        }
+
+        if let Ok(set) = Set::new(&text) {
+            let options = Options {
+                width: Some(set.width() + 1.0),
+                ..Options::default()
+            };
+            assert!(!set.along("rails", &options).unwrap_or_default().is_empty());
         }
 
         let mut types = EntityTypes::default();
