@@ -994,6 +994,14 @@ impl Session {
         Ok(())
     }
 
+    /// Leaves out what was to be heard and seen, for someone who can do neither yet.
+    pub(crate) fn forget_news(&mut self, now: Duration) {
+        self.take_sounds();
+        self.take_steps(now);
+        self.take_breaks();
+        self.take_effects();
+    }
+
     /// Where this player's eyes are at this moment, between two ticks.
     pub fn eye(&self, now: Duration) -> Option<Vec3> {
         let world = self.world.as_ref()?;

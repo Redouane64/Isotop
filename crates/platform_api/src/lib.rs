@@ -242,6 +242,12 @@ pub trait App {
     fn event(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Flow>;
     /// Draw one frame. `now` only moves forward, from an arbitrary start.
     fn frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow>;
+    /// Comes again and again instead of `frame` while nobody can see the window, such as a
+    /// minimized one. Do what can't wait, such as the network, but draw nothing. The next
+    /// `frame` says that the window can be seen again.
+    fn unseen(&mut self, _window: &mut dyn Window, _now: Duration) -> AppResult<Flow> {
+        Ok(Flow::Continue)
+    }
     /// How long the last frame can stay, unless an event comes before that. Zero asks
     /// for a frame now, as games always do. A platform asks again when that time is
     /// over, so an app can look here for changes that no event tells it about.
