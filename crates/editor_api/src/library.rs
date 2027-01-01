@@ -74,6 +74,17 @@ pub struct ModelDetails {
     pub problem: Option<String>,
 }
 
+impl ModelDetails {
+    /// Such as "2 x 0.5 x 3.13 m".
+    pub fn size(&self) -> String {
+        let size = |i: usize| {
+            let size = f64::from(self.max[i]) - f64::from(self.min[i]);
+            (size * 100.0).round() / 100.0
+        };
+        format!("{} x {} x {} m", size(0), size(1), size(2))
+    }
+}
+
 /// What the panel for assets lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AssetKind {
@@ -96,6 +107,13 @@ pub struct Asset {
     pub package: Option<String>,
     /// Whether something in the project uses it. `None` until that is known.
     pub is_used: Option<bool>,
+}
+
+impl Asset {
+    /// Not so for the engine's own, which nobody can remove.
+    pub fn is_unused(&self) -> bool {
+        self.is_used == Some(false) && self.file.is_some()
+    }
 }
 
 /// A file that something names, but that is not there.
@@ -238,6 +256,14 @@ pub trait Library {
     /// been read.
     fn assets(&self) -> Option<&[Asset]> {
         None
+    }
+
+    /// Whether nothing uses this file of the project or of a package. False until that is
+    /// known.
+    fn is_unused(&self, kind: AssetKind, name: &str) -> bool {
+        let all = self.assets().unwrap_or_default();
+        let found = all.binary_search_by(|asset| (asset.kind, &*asset.name).cmp(&(kind, name)));
+        found.is_ok_and(|i| all[i].is_unused())
     }
 
     /// Why there is no list, or why nobody knows what is used.
