@@ -22,6 +22,7 @@ use crate::sharing::Sharing;
 use crate::talk::Talk;
 use animations::{Act, Acts, AnimationSet};
 use game_shared::gait::{Animations, Footing, Gait};
+use game_shared::health::Health;
 use game_shared::protocol::*;
 use game_shared::seen::{self, Seen};
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, tick_time};
@@ -471,6 +472,11 @@ impl Session {
         self.world.as_ref()?.player.as_ref()?.touched.ground
     }
 
+    /// How good the connection is, once joined.
+    pub fn health(&self) -> Option<Health> {
+        None
+    }
+
     /// Whether nobody else was in the game at the last word of the server.
     pub fn is_alone(&self) -> bool {
         self.world.as_ref().is_none_or(|w| w.is_alone)
@@ -806,6 +812,7 @@ impl Session {
                     session,
                     tick,
                     delays,
+                    ..
                 },
                 Some(world),
             ) if session == world.session => world.talk.set_delays(tick, delays),

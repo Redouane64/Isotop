@@ -1422,6 +1422,7 @@ dependencies = [
  "assets",
  "glam",
  "item_scripts",
+ "map_api",
  "net_api",
  "physics_api",
  "siphasher",

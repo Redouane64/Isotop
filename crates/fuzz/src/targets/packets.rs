@@ -161,6 +161,13 @@ pub fn to_server() -> Vec<ToServer> {
             number: 2,
             cheat: Cheat::Activate("door".into()),
         },
+        ToServer::Report {
+            session: 3,
+            sent: 100,
+            lost: Some(2),
+            corrections: 3,
+            farthest: 0.5,
+        },
         ToServer::Talk {
             session: 5,
             heard: 1,
@@ -389,6 +396,8 @@ pub fn to_client() -> Vec<ToClient> {
             session: 5,
             tick: 6,
             delays: vec![(0, 50), (1, 1000)],
+            sent: 100,
+            lost: Some(2),
         },
         ToClient::Sounds {
             session: 5,

@@ -663,6 +663,10 @@ impl Server {
                 listed,
                 ask,
             } => self.talk(from, session, [heard, listed], ask),
+            ToServer::Report { session, .. } => match self.find(from, session) {
+                Ok(_) => Ok(()),
+                Err(_) => self.say_goodbye_again(from, session),
+            },
             ToServer::Administer {
                 nonce,
                 token,
@@ -1502,6 +1506,8 @@ impl Server {
                     session,
                     tick: self.tick,
                     delays: delays.clone(),
+                    sent: 0,
+                    lost: None,
                 });
             }
             for message in outbox.take(self.tick) {
