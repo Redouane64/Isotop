@@ -227,6 +227,8 @@ pub fn known(
         }),
         texts: session.texts().to_vec(),
         shared: session.shared_values(),
+        players: session.players(),
+        heard: session.heard(),
         actions,
         translation: translation.clone(),
         settings: settings

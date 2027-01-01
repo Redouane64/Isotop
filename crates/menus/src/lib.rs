@@ -26,6 +26,7 @@ use render_api::TextureId;
 use requests::Request;
 use texts::Text;
 use ui::{Rect, Ui};
+use world::{Channel, ListedPlayer, TalkText};
 
 use draw::{Painter, Run};
 use file::{Condition, Panel, Question};
@@ -41,6 +42,10 @@ pub trait Context {
     /// Whether a setting goes back by itself unless the person keeps it.
     fn is_trying_settings(&self) -> bool;
     fn action(&self, name: &str) -> Option<Action>;
+    /// Everyone in the game, in the order to show them in. Empty without a game.
+    fn players(&self) -> &[ListedPlayer] {
+        &[]
+    }
     /// The action that gets the next key that the person presses. Menus should get no
     /// events meanwhile.
     fn waiting_action(&self) -> Option<&str>;
@@ -100,6 +105,17 @@ pub enum Did {
     },
     /// Wants to give this action another key: the next one pressed.
     ChangeKey(ShortName),
+    /// Wrote a text to other players.
+    Said {
+        channel: Channel,
+        text: TalkText,
+    },
+    /// Wants to get no more texts from a player, by [`ListedPlayer::number`], or to get them
+    /// again.
+    Muted {
+        player: u32,
+        is_muted: bool,
+    },
     /// Plays a sound of the game once.
     Heard(ShortName),
 }

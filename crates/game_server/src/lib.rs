@@ -631,10 +631,12 @@ impl Server {
                 nonce,
                 token,
                 password,
+                name: _,
             } => {
                 self.check_token(from, nonce, token)?;
                 self.join(from, nonce, &password)
             }
+            ToServer::Talk { session, .. } => self.find(from, session).map(|_| ()),
             ToServer::Administer {
                 nonce,
                 token,

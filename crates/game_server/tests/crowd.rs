@@ -121,6 +121,7 @@ impl Game {
                             nonce,
                             token,
                             password: String::new(),
+                            name: None,
                         };
                     }
                     ToClient::Welcome { session, .. } => {

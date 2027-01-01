@@ -589,6 +589,8 @@ impl Client {
                     }
                 }
                 Did::ChangeKey(action) => self.screens.wait_for_key(&mut self.ui, action),
+                // Sent by the session.
+                Did::Said { .. } | Did::Muted { .. } => {}
                 Did::Heard(sound) => self.sounds.play_menu(&self.assets, &sound)?,
             }
         }

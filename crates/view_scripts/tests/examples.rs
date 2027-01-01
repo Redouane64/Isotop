@@ -279,6 +279,7 @@ fn run(example: &Example) -> After {
         actions: [("flare".into(), flare)].into(),
         settings: [("large-score".into(), settings::Value::Switch(true))].into(),
         translation: translation().into(),
+        ..Default::default()
     };
     let (mut shapes, mut sounds, mut requests) = (Vec::new(), Vec::new(), Vec::new());
     let log = logged(|| {

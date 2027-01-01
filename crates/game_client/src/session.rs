@@ -36,7 +36,9 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 use view_scripts::SharedValues;
-use world::{Item, ScreenPlace, ScreenText};
+use world::{
+    Channel, HeardText, Item, ListedPlayer, PlayerName, ScreenPlace, ScreenText, TalkText,
+};
 
 pub(crate) const RESEND: Duration = Duration::from_millis(300);
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
@@ -150,6 +152,7 @@ pub struct Session {
     nonce: u64,
     /// For the server. Empty if the player knows of none.
     password: String,
+    name: Option<PlayerName>,
     token: Option<u64>,
     started: Option<Duration>,
     next_send: Duration,
@@ -349,6 +352,7 @@ impl Session {
             load_map,
             nonce: u64::from_le_bytes(nonce),
             password: String::new(),
+            name: None,
             token: None,
             started: None,
             next_send: Duration::ZERO,
@@ -358,6 +362,29 @@ impl Session {
             item_scripts: ItemScripts::default(),
         })
     }
+
+    /// What others should call this player. Call it before joining. The server may change it.
+    pub fn set_name(&mut self, name: Option<PlayerName>) {
+        self.name = name;
+    }
+
+    /// Everyone in the game, sorted by number.
+    pub fn players(&self) -> Arc<Vec<ListedPlayer>> {
+        Arc::default()
+    }
+
+    /// The last texts that arrived, the newest last.
+    pub fn heard(&self) -> Arc<Vec<HeardText>> {
+        Arc::default()
+    }
+
+    /// Writes to others. Returns `false` without a game, or if too many still wait.
+    pub fn say(&mut self, _channel: Channel, _text: TalkText) -> bool {
+        false
+    }
+
+    /// Asks the server for no more texts from a player, by their number, or for them again.
+    pub fn mute(&mut self, _player: u32, _is_muted: bool) {}
 
     /// What the server wants to hear before it lets this player in, at most
     /// [`MAX_PASSWORD`] bytes.
@@ -477,6 +504,7 @@ impl Session {
                         nonce,
                         token,
                         password: self.password.clone(),
+                        name: self.name.clone(),
                     },
                     None => ToServer::Hello { nonce },
                 });

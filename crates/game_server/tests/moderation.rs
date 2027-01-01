@@ -110,6 +110,7 @@ impl Client {
             nonce,
             token,
             password,
+            name: None,
         };
         self.send(&join);
         game.step();

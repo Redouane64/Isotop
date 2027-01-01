@@ -21,7 +21,7 @@ use std::mem;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use texts::Translation;
-use world::{ScreenPlace, ScreenText};
+use world::{HeardText, ListedPlayer, ScreenPlace, ScreenText};
 
 /// The function of a script that the engine calls.
 const DRAW: &str = "draw";
@@ -79,6 +79,10 @@ pub struct Known {
     /// What the server keeps on the screen.
     pub texts: Vec<(ScreenPlace, ScreenText)>,
     pub shared: Arc<SharedValues>,
+    /// Everyone in the game.
+    pub players: Arc<Vec<ListedPlayer>>,
+    /// The last ones, the newest last.
+    pub heard: Arc<Vec<HeardText>>,
     /// All actions of the game, by name.
     pub actions: BTreeMap<String, Action>,
     /// What the player chose, or else the game or the engine, by the names of the settings.

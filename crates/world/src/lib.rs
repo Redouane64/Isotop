@@ -67,6 +67,7 @@ mod reach;
 mod screen;
 mod sound;
 mod strike;
+mod talk;
 mod trace;
 mod turning;
 mod types;
@@ -95,6 +96,10 @@ pub use reach::Reached;
 pub use screen::{ScreenPlace, ScreenText};
 pub use sound::{MAX_SOUNDS, Sound, is_name};
 pub use strike::Blow;
+pub use talk::{
+    Channel, Columns, HeardText, Listed, ListedPlayer, PlayerName, Said, Sent, TalkText,
+    is_column_value,
+};
 pub use trace::{SharedPhysics, Sight, Sighted, Trace};
 pub use types::{EntityType, EntityTypes, Property, Role, Tour};
 pub use value::{EntityId, Value};

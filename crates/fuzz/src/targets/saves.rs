@@ -143,6 +143,7 @@ fn play(server: &mut Server, client: &mut Connected) {
                     nonce,
                     token,
                     password: String::new(),
+                    name: None,
                 };
                 client.send(*address, &join.encode()).unwrap();
             }

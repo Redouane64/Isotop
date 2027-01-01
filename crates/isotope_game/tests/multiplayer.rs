@@ -513,6 +513,7 @@ impl Attacker {
             nonce: 1,
             token,
             password: String::new(),
+            name: None,
         });
         game.step(&mut []).unwrap();
         let welcome = self.answers().into_iter().find_map(|m| match m {
@@ -533,16 +534,19 @@ fn only_the_address_that_got_a_token_can_use_it() {
         nonce: 1,
         token,
         password: String::new(),
+        name: None,
     });
     honest.send(ToServer::Join {
         nonce: 1,
         token: token ^ 1,
         password: String::new(),
+        name: None,
     });
     honest.send(ToServer::Join {
         nonce: 2,
         token,
         password: String::new(),
+        name: None,
     });
     game.step(&mut []).unwrap();
     assert_eq!(game.server.player_count(), 0);
@@ -550,11 +554,13 @@ fn only_the_address_that_got_a_token_can_use_it() {
         nonce: 1,
         token,
         password: String::new(),
+        name: None,
     });
     honest.send(ToServer::Join {
         nonce: 1,
         token,
         password: String::new(),
+        name: None,
     });
     game.step(&mut []).unwrap();
     assert_eq!(
