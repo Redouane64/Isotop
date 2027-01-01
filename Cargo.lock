@@ -1462,6 +1462,7 @@ dependencies = [
  "requests",
  "saves",
  "script_api",
+ "server_list",
  "settings",
  "texts",
  "tracing",
@@ -3881,6 +3882,21 @@ checksum = "66cf8fedced2fcf12406bcb34223dffb92eaf34908ede12fed414c82b7f00b3e"
 dependencies = [
  "base16ct",
  "serde",
+]
+
+[[package]]
+name = "server_list"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "game_shared",
+ "getrandom 0.3.4",
+ "net_api",
+ "net_udp",
+ "project",
+ "serde",
+ "toml_edit",
+ "tracing",
 ]
 
 [[package]]

@@ -7,6 +7,7 @@
 mod password;
 mod saver;
 mod says;
+mod servers;
 mod shell;
 mod visits;
 
@@ -38,6 +39,7 @@ use std::rc::Rc;
 use world::EntityTypes;
 
 pub use says::own_texts;
+pub use servers::find_servers;
 pub use shell::Shell;
 pub use visits::Visits;
 
@@ -112,6 +114,16 @@ impl Options {
             ..Self::default()
         })
     }
+
+    /// Where the player's own files for this game are. `None` if there is no place, or for
+    /// the built-in maps.
+    fn player_folder(&self) -> Option<PathBuf> {
+        self.game_folder.clone().or_else(|| {
+            let folder = self.user_folder.as_ref()?;
+            let project = self.maps.project.as_ref()?;
+            Some(project::game_folder(folder, &project.settings.name))
+        })
+    }
 }
 
 /// `named` is the only one that may be used. One from the settings gives way to the first
@@ -151,6 +163,7 @@ pub fn prepare(
     options: Options,
     on_renderer: impl Fn(Info) + 'static,
 ) -> Result<(Client, Games), Box<dyn Error>> {
+    let game_folder = options.player_folder();
     let physics: physics_api::Backend = registry.take()?;
     let map_format: Format = registry.take()?;
     let renderers: Renderers = registry.take()?;
@@ -181,10 +194,6 @@ pub fn prepare(
     let maps = Rc::new(options.maps);
     let languages: Languages = registry.take().unwrap_or_default();
     let (scripted, view_languages) = (maps.clone(), languages.clone());
-    let game_folder = options.game_folder.or_else(|| {
-        let (folder, project) = (options.user_folder.as_ref()?, maps.project.as_ref()?);
-        Some(project::game_folder(folder, &project.settings.name))
-    });
     let (controlled, listed, chosen_for) = (maps.clone(), maps.clone(), maps.clone());
     let listed_maps = maps.clone();
     let (translated, language) = (maps.clone(), options.language);

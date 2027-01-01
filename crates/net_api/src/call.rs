@@ -5,7 +5,7 @@
 
 use crate::{Network, Secure, Server, Transport};
 use std::error::Error;
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
 use std::path::Path;
 
 /// A connection to a server that nobody has used yet.
@@ -59,19 +59,25 @@ pub fn call(
     })
 }
 
-/// Accepts `name`, `name:port`, `1.2.3.4:port`, `::1` and `[::1]:port`. Also
-/// returns the name with its port, which is the same however it was written.
+/// The address of a server with its port, and without the fingerprint of its key. It is the
+/// same however the person wrote it. Accepts `name`, `name:port`, `1.2.3.4:port`, `::1`
+/// and `[::1]:port`. Anything else stays wrong.
+pub fn full_name(server: &str, port: u16) -> String {
+    let host = server.split_once('#').map_or(server, |(host, _)| host);
+    if let Ok(address) = host.parse::<SocketAddr>() {
+        return address.to_string();
+    }
+    match host.parse::<IpAddr>() {
+        Ok(address) => SocketAddr::new(address, port).to_string(),
+        Err(_) if host.contains(':') => host.to_lowercase(),
+        Err(_) => format!("{host}:{port}").to_lowercase(),
+    }
+}
+
+/// Where to reach it, and its [`full_name`].
 fn resolve(host: &str, port: u16) -> Result<(SocketAddr, String), Box<dyn Error>> {
-    let (found, name) = match host.to_socket_addrs() {
-        Ok(found) => (Ok(found), host.to_lowercase()),
-        Err(_) => {
-            let name = match host.contains(':') {
-                true => format!("[{host}]:{port}"),
-                false => format!("{host}:{port}"),
-            };
-            ((host, port).to_socket_addrs(), name.to_lowercase())
-        }
-    };
+    let name = full_name(host, port);
+    let found = name.to_socket_addrs();
     let first = found.ok().and_then(|mut addresses| addresses.next());
     let first = first.ok_or_else(|| {
         format!(
