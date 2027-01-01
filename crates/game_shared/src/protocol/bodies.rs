@@ -38,6 +38,15 @@ impl SeenBody {
     pub fn size(&self) -> usize {
         1 + 4 + 1 + 12 + 1 + 4 * self.turns.len()
     }
+
+    /// Where the first part is, and how each part is turned, on the way to a later moment of
+    /// the same ragdoll. `share` is 0 here and 1 there.
+    pub fn between(&self, later: &Self, share: f32) -> (Vec3, Vec<Quat>) {
+        let position = self.position.lerp(later.position, share);
+        let turns = self.turns.iter().zip(&later.turns);
+        let turns = turns.map(|(from, to)| from.quat().slerp(to.quat(), share));
+        (position, turns.collect())
+    }
 }
 
 /// How many of these, from the first one on, fit in one packet. It is at least one if there
