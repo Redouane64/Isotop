@@ -1883,6 +1883,7 @@ dependencies = [
  "net_api",
  "net_memory",
  "net_udp",
+ "package_panel",
  "packages",
  "path_tools",
  "paths",
@@ -3051,6 +3052,18 @@ dependencies = [
  "elliptic-curve",
  "primefield",
  "primeorder",
+]
+
+[[package]]
+name = "package_panel"
+version = "0.1.0"
+dependencies = [
+ "commands",
+ "editor_api",
+ "modules",
+ "serde",
+ "serde_json",
+ "world",
 ]
 
 [[package]]

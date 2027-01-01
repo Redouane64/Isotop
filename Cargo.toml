@@ -55,6 +55,7 @@ net_api = { path = "crates/net_api" }
 net_memory = { path = "crates/net_memory" }
 net_noise = { path = "crates/net_noise" }
 net_udp = { path = "crates/net_udp" }
+package_panel = { path = "crates/package_panel" }
 packages = { path = "crates/packages" }
 path_tools = { path = "crates/path_tools" }
 paths = { path = "crates/paths" }
