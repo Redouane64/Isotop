@@ -7,10 +7,16 @@
 //! calls [`init`] once, which sends those events to the console, to a file with
 //! one JSON object per line, and to a short in-memory history that goes into the
 //! report if the program crashes.
+//!
+//! Crashes outside of Rust, such as in the driver of the graphics card, can only be
+//! reported from another process, because nothing in the crashed one can be trusted. The
+//! same program runs once more for this, if its `main` calls [`serve`] first.
 
 mod messages;
+mod opening;
 
 pub use messages::{Message, Messages};
+pub use opening::open_folder;
 
 use std::backtrace::Backtrace;
 use std::collections::{BTreeMap, VecDeque};
@@ -29,6 +35,10 @@ const CONSOLE_VARIABLE: &str = "ISOTOPE_LOG";
 /// Names the folder for logs and crash reports. Empty counts as not set.
 const FOLDER_VARIABLE: &str = "ISOTOPE_LOG_FOLDER";
 const FOLDER: &str = "logs";
+/// A part of the names of crash reports.
+const CRASH: &str = "crash";
+/// The end of the name of the file that says which crash report people know about.
+const TOLD: &str = "told-crash";
 
 static CRASH_REPORT: Mutex<Option<PathBuf>> = Mutex::new(None);
 
@@ -72,6 +82,34 @@ impl Diagnostics {
     /// `kind` is a part of its name, such as `performance`, and so is `ending`.
     pub fn save_report(&self, kind: &str, ending: &str, text: &str) -> io::Result<PathBuf> {
         save_report(&self.directory, self.program, kind, ending, text)
+    }
+
+    /// Where the logs and reports are.
+    pub fn folder(&self) -> &Path {
+        &self.directory
+    }
+
+    /// The crash reports of this program that are still there, the newest first.
+    pub fn crash_reports(&self) -> io::Result<Vec<PathBuf>> {
+        let mut reports = files(&self.directory, &format!("{}-{CRASH}-", self.program))?;
+        reports.reverse();
+        Ok(reports)
+    }
+
+    /// The newest crash report, if this has not returned it before, in this run or an
+    /// earlier one. For telling the person about it once, when the program starts.
+    pub fn take_untold_crash(&self) -> Option<PathBuf> {
+        let report = self.crash_reports().ok()?.into_iter().next()?;
+        let name = report.file_name()?.to_str()?;
+        let told = self.directory.join(format!("{}-{TOLD}", self.program));
+        if fs::read_to_string(&told).is_ok_and(|old| old == name) {
+            return None;
+        }
+        let _ = fs::remove_file(&told);
+        if let Err(error) = write_new(&told, name) {
+            tracing::warn!(%error, "the next start will tell about this crash again");
+        }
+        Some(report)
     }
 }
 
@@ -138,8 +176,8 @@ impl Write for History {
     }
 }
 
-/// Leaves room for one more file by deleting this program's oldest ones.
-fn remove_old(directory: &Path, prefix: &str) -> io::Result<()> {
+/// Those whose names begin like this, the oldest first.
+fn files(directory: &Path, prefix: &str) -> io::Result<Vec<PathBuf>> {
     let mut files: Vec<PathBuf> = fs::read_dir(directory)?
         .filter_map(|entry| Some(entry.ok()?.path()))
         .filter(|path| {
@@ -150,6 +188,12 @@ fn remove_old(directory: &Path, prefix: &str) -> io::Result<()> {
         .collect();
     // Names contain the start time, so they sort by age.
     files.sort();
+    Ok(files)
+}
+
+/// Leaves room for one more file by deleting this program's oldest ones.
+fn remove_old(directory: &Path, prefix: &str) -> io::Result<()> {
+    let files = files(directory, prefix)?;
     let extra = (files.len() + 1).saturating_sub(MAX_FILES_PER_KIND);
     for file in files.iter().take(extra) {
         // What stays goes at the next start. Another program may be removing the same file
@@ -290,7 +334,7 @@ pub fn init(config: Config) -> io::Result<Diagnostics> {
         );
         report.extend(lock(&history.0).iter().map(String::as_str));
 
-        match save_report(&directory, program, "crash", "txt", &report) {
+        match save_report(&directory, program, CRASH, "txt", &report) {
             Ok(path) => {
                 eprintln!("A crash report was saved to {}", path.display());
                 *lock(&CRASH_REPORT) = Some(path);
