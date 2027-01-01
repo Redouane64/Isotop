@@ -141,6 +141,7 @@ impl Tabs {
             let all = ui.max_rect();
             ui.painter().hline(all.x_range(), all.bottom() - 0.5, line);
             ui.spacing_mut().item_spacing.x = 0.0;
+            ui.spacing_mut().interact_size.y = HEIGHT;
             ui.horizontal(|ui| clicked = self.all(ui, unsaved));
         });
         self.is_new = false;
@@ -155,8 +156,8 @@ impl Tabs {
     fn all(&self, ui: &mut egui::Ui, unsaved: &[String]) -> Option<Click> {
         let mut clicked = None;
         // It always stays in sight.
-        let map = tab(ui, MAP, self.shown.is_none(), None);
-        if map.0.on_hover_text("Shows the map again").clicked() {
+        let map = tab(ui, MAP, "Shows the map again", self.shown.is_none(), None);
+        if map.0.clicked() {
             clicked = Some(Click::Show(None));
         }
         let titles = self.files.iter().map(|tab| self.title(&tab.file));
@@ -176,21 +177,18 @@ impl Tabs {
                 for (i, (open, title)) in self.files.iter().zip(&titles).enumerate() {
                     let is_shown = self.shown == Some(i);
                     let is_unsaved = unsaved.contains(&open.file);
-                    let (name, cross) = tab(ui, title, is_shown, Some(is_unsaved));
-                    if is_shown && self.is_new {
-                        name.scroll_to_me(None);
-                    }
                     let hint = match is_unsaved {
                         true => format!("{}\nNot saved yet (Ctrl+S)", open.file),
                         false => open.file.clone(),
                     };
-                    let name = name.on_hover_text(hint);
+                    let (name, cross) = tab(ui, title, &hint, is_shown, Some(is_unsaved));
+                    if is_shown && self.is_new {
+                        name.scroll_to_me(None);
+                    }
                     if name.clicked() {
                         clicked = Some(Click::Show(Some(i)));
                     }
-                    let is_closed = cross.is_some_and(|cross| {
-                        cross.on_hover_text("Closes this file\nCtrl+W").clicked()
-                    });
+                    let is_closed = cross.is_some_and(|cross| cross.clicked());
                     if is_closed || name.clicked_by(PointerButton::Middle) {
                         clicked = Some(Click::Close(i));
                     }
@@ -240,11 +238,13 @@ fn width(ui: &egui::Ui, title: &str, has_cross: bool) -> f32 {
 fn tab(
     ui: &mut egui::Ui,
     title: &str,
+    hint: &str,
     is_shown: bool,
     is_unsaved: Option<bool>,
 ) -> (Response, Option<Response>) {
     let size = vec2(width(ui, title, is_unsaved.is_some()), HEIGHT);
     let (place, all) = ui.allocate_exact_size(size, Sense::click());
+    let all = all.on_hover_text(hint);
     all.widget_info(|| WidgetInfo::selected(Role::Button, true, is_shown, title));
     let visuals = ui.visuals();
     let (fill, color) = match (is_shown, all.hovered()) {
@@ -261,9 +261,11 @@ fn tab(
     let painter = ui.painter();
     painter.rect_filled(place, 0.0, fill);
     if is_shown {
-        // The place below belongs to it, so there is no line.
-        let line = Stroke::new(2.0, visuals.selection.stroke.color);
-        painter.hline(place.x_range(), place.top() + 1.0, line);
+        // As that of a panel: open to the place below, which belongs to it.
+        let line = Stroke::new(1.0, visuals.widgets.active.bg_fill);
+        painter.rect_stroke(place, 0.0, line, egui::StrokeKind::Inside);
+        let below = Stroke::new(1.0, visuals.panel_fill);
+        painter.hline(place.x_range().shrink(1.0), place.bottom() - 0.5, below);
     }
     if all.has_focus() {
         let line = visuals.selection.stroke;
@@ -282,6 +284,7 @@ fn tab(
     let middle = pos2(place.right() - MARGIN - CROSS / 2.0, place.center().y);
     let square = Rect::from_center_size(middle, vec2(CROSS + 4.0, CROSS + 4.0));
     let cross = ui.interact(square, all.id.with("cross"), Sense::click());
+    let cross = cross.on_hover_text("Closes this file\nCtrl+W");
     cross.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("Close {title}")));
     let (painter, visuals) = (ui.painter(), ui.visuals());
     if cross.hovered() || cross.has_focus() {

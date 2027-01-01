@@ -5,11 +5,14 @@
 
 mod editor;
 
+use commands::{Command, Commands, Context};
 use editor::*;
-use editor_api::{Open, Panel, Panels, Request, egui};
+use editor_api::{FileEditor, FileEditors, Open, Panel, Panels, Request, egui};
 use isotope_editor::window::Editor;
 use modules::{Module, RegisterError, Registry};
 use platform_api::{Event, Key, MouseButton};
+use schemars::JsonSchema;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::fs;
 
@@ -31,7 +34,7 @@ impl Panel for Buttons {
     }
 
     fn draw(&mut self, ui: &mut egui::Ui, open: &Open, requests: &mut Vec<Request>) {
-        for file in [A, B] {
+        for file in [A, B, "settings.toml"] {
             if ui.button(format!("Open {file}")).clicked() {
                 self.opens = Some(file.into());
             }
@@ -39,12 +42,15 @@ impl Panel for Buttons {
         let inputs = [
             ("Read", "read-file", json!({})),
             ("Rename", "rename-file", json!({ "to": "texts/c.toml" })),
+            ("Forget", "forget-all", json!({ "reason": "a test" })),
             ("Erase", "delete-file", json!({ "revision": self.revision })),
         ];
         for (text, command, mut input) in inputs {
             if ui.button(text).clicked() {
-                input["folder"] = open.folder.into();
-                input["file"] = A.into();
+                if command != "forget-all" {
+                    input["folder"] = open.folder.into();
+                    input["file"] = A.into();
+                }
                 let command = command.into();
                 requests.push(Request { command, input });
             }
@@ -62,6 +68,45 @@ impl Panel for Buttons {
     }
 }
 
+/// Shows the settings instead of the usual one, with a button for the door of the map.
+#[derive(Default)]
+struct DoorEditor(Option<usize>);
+
+impl FileEditor for DoorEditor {
+    fn can_show(&self, file: &str) -> bool {
+        file == "settings.toml"
+    }
+
+    fn draw(&mut self, ui: &mut egui::Ui, _: &str, _: &Open, _: &mut Vec<Request>) {
+        if ui.button("The door").clicked() {
+            self.0 = Some(0);
+        }
+    }
+
+    fn unsaved(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn save(&mut self, _: &str, _: &Open) -> Option<Request> {
+        None
+    }
+
+    fn forget(&mut self, _: &str) {}
+
+    fn rename(&mut self, _: &str, _: &str) {}
+
+    fn take_entity(&mut self) -> Option<usize> {
+        self.0.take()
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct Forget {
+    /// Why.
+    #[expect(dead_code)]
+    reason: String,
+}
+
 struct ButtonsModule;
 
 impl Module for ButtonsModule {
@@ -75,8 +120,14 @@ impl Module for ButtonsModule {
     }
 
     fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        let forget = |_: &mut Context, _: Forget| Ok(String::from("forgotten"));
+        let about = "Forgets everything that the project remembers about earlier versions.";
+        let forget = Command::needs_confirmation("forget-all", about, forget);
+        registry.slot::<Commands>().register(forget)?;
         let panel = Box::<Buttons>::default();
         registry.slot::<Panels>().0.push(panel);
+        let editors = registry.slot::<FileEditors>();
+        editors.0.insert(0, Box::<DoorEditor>::default());
         Ok(())
     }
 }
@@ -104,7 +155,7 @@ fn both() -> Vec<(u32, Event)> {
 
 /// Replaces all of the file in front. It takes 6 frames.
 fn write_all(at: u32, text: &'static str) -> Vec<(u32, Event)> {
-    write(at, [600.0, 250.0], text)
+    write(at, [500.0, 185.0], text)
 }
 
 fn shortcut(at: u32, letter: char) -> Vec<(u32, Event)> {
@@ -117,6 +168,15 @@ fn shortcut(at: u32, letter: char) -> Vec<(u32, Event)> {
         (at, Event::Shortcut(letter)),
         (at, key(false)),
     ]
+}
+
+/// The keyboard is at Save, which the file behind the question has too.
+fn answer_with(at: u32, answer: &'static str) -> Vec<(u32, Event)> {
+    match answer {
+        "Save" => press(at, Key::Enter),
+        "Escape" => press(at, Key::Escape),
+        _ => left(at, on(answer)),
+    }
 }
 
 fn has(editor: &Editor, text: &str) -> bool {
@@ -156,14 +216,12 @@ fn a_file_opens_in_front_of_the_map_and_closes() {
     events.extend(left(40, on("3D view")));
     events.extend(left(50, on("b.toml")));
     events.extend(shortcut(60, 'W'));
-    events.extend(click(70, 0.0, 0.0, MouseButton::Middle));
-    let at = events.len() - 3;
     let [x, y] = on("a.toml");
-    events[at].1 = Event::PointerMoved { x, y };
+    events.extend(click(70, x, y, MouseButton::Middle));
     play(&mut project, "open", 80, events, |_, frame, editor| {
-        let is_open = (18..40).contains(&frame) || (54..73).contains(&frame);
-        if ![17, 18, 19, 40, 41, 42, 43, 53, 54, 55, 71, 72, 73, 74].contains(&frame) {
-            assert_eq!(has(editor, "Save"), is_open, "{frame}");
+        if [39, 49, 59, 69].contains(&frame) {
+            // Ctrl+W leaves the other file in front.
+            assert_eq!(has(editor, "Save"), frame != 49, "{frame}");
         }
         match frame {
             35 => assert!(has(editor, "a.toml") && has(editor, "b.toml")),
@@ -177,19 +235,16 @@ fn a_file_opens_in_front_of_the_map_and_closes() {
 #[test]
 fn closing_a_file_asks_what_to_do_with_unsaved_text() {
     for (name, answer, is_open, expected) in [
-        ("save", Some("Save"), false, NEW),
-        ("dont-save", Some("Don't save"), false, OLD),
-        ("cancel", Some("Cancel"), true, OLD),
-        ("escape", None, true, OLD),
+        ("save", "Save", false, NEW),
+        ("dont-save", "Don't save", false, OLD),
+        ("cancel", "Cancel", true, OLD),
+        ("escape", "Escape", true, OLD),
     ] {
         let mut project = project(&format!("tabs-close-{name}"));
         let mut events = both();
         events.extend(write_all(40, "name = \"new\""));
         events.extend(left(50, on("Close a.toml")));
-        events.extend(match answer {
-            Some(answer) => left(62, on(answer)),
-            None => press(62, Key::Escape),
-        });
+        events.extend(answer_with(62, answer));
         play(&mut project, name, 75, events, |project, frame, editor| {
             if frame == 60 {
                 assert!(has(editor, "Save changes to a.toml?"));
@@ -249,7 +304,7 @@ fn closing_the_window_asks_first() {
         let mut events = both();
         events.extend(write_all(40, "name = \"new\""));
         events.push((50, Event::CloseRequested));
-        events.extend(left(55, on(answer)));
+        events.extend(answer_with(55, answer));
         let mut last = 0;
         play(&mut project, name, 70, events, |_, frame, _| last = frame);
         assert_eq!(last < 60, is_over, "{name}");
@@ -271,7 +326,7 @@ fn another_project_opens_after_the_question() {
         events.extend(write_all(40, "name = \"new\""));
         events.extend(menu(50, "File", "Open project"));
         events.extend(left(62, on("other")));
-        events.extend(left(72, on(answer)));
+        events.extend(answer_with(72, answer));
         play(&mut project, name, 95, events, |_, frame, editor| {
             if frame == 94 {
                 assert_eq!(has(editor, "a.toml"), !is_other, "{name}");
@@ -380,6 +435,81 @@ fn open_files_come_back_with_the_project() {
         if frame == 19 {
             assert!(has(editor, "3D view") && has(editor, "a.toml"));
             assert!(!has(editor, "b.toml") && !has(editor, "Save"));
+        }
+    });
+}
+
+#[test]
+fn an_entity_of_a_file_is_shown_in_the_map() {
+    let mut project = project("tabs-entity");
+    let mut events = menu(2, "View", "Buttons");
+    events.extend(left(12, on("Open settings.toml")));
+    // A list does not take the file away.
+    events.extend(left(20, on("light 1")));
+    events.extend(left(30, on("The door")));
+    let mut eyes = Vec::new();
+    play(&mut project, "entity", 45, events, |_, frame, editor| {
+        eyes.push(editor.eye());
+        match frame {
+            28 => assert!(has(editor, "The door")),
+            44 => assert!(!has(editor, "The door") && has(editor, "door hall")),
+            _ => {}
+        }
+    });
+    assert_eq!(eyes[10], eyes[28]);
+    assert_ne!(eyes[28], eyes[44]);
+}
+
+#[test]
+fn many_tabs_scroll_and_are_in_a_list() {
+    let mut project = project("tabs-many");
+    let names = (0..14).map(|i| format!("texts/language-{i}.toml"));
+    for file in names.chain(["controls/a.toml".into()]) {
+        let text = if file.starts_with("texts") {
+            "name = \"x\""
+        } else {
+            ""
+        };
+        let input = json!({ "folder": "game", "file": file, "lines": [text] });
+        project.run("write-file", input);
+    }
+    // Only the last layout can name them all without a click for each.
+    play(
+        &mut project,
+        "first",
+        25,
+        menu(2, "View", "Buttons"),
+        |_, _, _| {},
+    );
+    let layout = project.workspace.join("game/.isotope/window-layout.toml");
+    let text = fs::read_to_string(&layout).unwrap();
+    let names = (0..14).map(|i| format!("\"texts/language-{i}.toml\", "));
+    let names: String = names.collect();
+    let all = format!("open_files = [{names}\"controls/a.toml\", \"{A}\"]");
+    fs::write(&layout, text.replace("open_files = []", &all)).unwrap();
+    let mut events = left(5, on("Open files"));
+    events.extend(left(12, on("texts/a.toml")));
+    events.extend(write_all(25, "name = \"new\""));
+    play(&mut project, "many", 42, events, |_, frame, editor| {
+        if frame == 41 {
+            assert!(has(editor, "Close texts/a.toml"));
+            assert_eq!(editor.place_of("3D view").unwrap()[1].round(), TOP + 13.0);
+        }
+    });
+}
+
+#[test]
+fn another_command_says_what_it_does_before_it_runs() {
+    let mut project = project("tabs-command");
+    let mut events = menu(2, "View", "Buttons");
+    events.extend(left(12, on("Forget")));
+    events.extend(left(22, on("Run")));
+    play(&mut project, "command", 35, events, |_, frame, editor| {
+        let has_run = has(editor, "Result of forget-all");
+        match frame {
+            20 => assert!(has(editor, "Run forget-all?") && !has_run),
+            34 => assert!(has_run && !has(editor, "Run forget-all?")),
+            _ => {}
         }
     });
 }

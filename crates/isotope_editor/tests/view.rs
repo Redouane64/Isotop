@@ -24,7 +24,7 @@ use std::time::Duration;
 const AGENTS: (&str, &str) = ("Agents", "Let agents connect");
 
 /// What the terminal shows in each test.
-static TERMINALS: [Mutex<Vec<u8>>; 7] = [const { Mutex::new(Vec::new()) }; 7];
+static TERMINALS: [Mutex<Vec<u8>>; 8] = [const { Mutex::new(Vec::new()) }; 8];
 
 struct Terminal<const TEST: usize>;
 
@@ -369,6 +369,32 @@ fn an_agent_hears_of_the_ambient_light_although_a_tool_still_has_a_lamp() {
         view["selection"][0]["line"].as_u64()
     });
     assert_eq!(lines.collect::<Vec<_>>(), [Some(6), Some(2)]);
+}
+
+#[test]
+fn an_agent_hears_that_a_file_is_in_front_of_the_map() {
+    let mut events = menu(3, AGENTS.0, AGENTS.1);
+    events.extend(menu(12, "View", "2D views"));
+    events.extend(menu(20, "View", "Files"));
+    events.extend(left(30, on("isotope.toml")));
+    events.extend(left(75, on("3D view")));
+    let mut project = Project::new("view-file");
+    let mut calls = Calls::default();
+    project.open(105, events, |_, frame, editor| {
+        calls.follow();
+        match frame {
+            0 => connect::<7>(editor),
+            40 | 85 => calls.start(7, "show-view", json!({})),
+            55 => calls.start(7, "show-in-view", show(json!({ "names": ["hall"] }))),
+            _ => {}
+        }
+    });
+    let [hidden, pointed, seen] = &calls.answers[..] else {
+        panic!("{} answers", calls.answers.len());
+    };
+    assert!(error(hidden).contains("in front of the map"));
+    assert!(error(pointed).contains("in front of the map"));
+    done(seen);
 }
 
 /// An input of show-in-view for the open map.

@@ -76,14 +76,17 @@ impl Dialog {
     /// In the middle of the window, which gets darker.
     pub fn show(&mut self, ctx: &egui::Context, asks: &mut Vec<Ask>) {
         let mut answer = None;
-        Modal::new(Id::unique("dialog")).show(ctx, |ui| {
-            ui.set_width(WIDTH);
-            ui.spacing_mut().item_spacing.y = 8.0;
-            answer = match &self.about {
-                About::Command { .. } => self.command(ui),
-                About::Unsaved { files, then } => self.unsaved(ui, files, then),
-            };
-        });
+        let frame = Frame::popup(&ctx.global_style()).inner_margin(16.0);
+        Modal::new(Id::unique("dialog"))
+            .frame(frame)
+            .show(ctx, |ui| {
+                ui.set_width(WIDTH);
+                ui.spacing_mut().item_spacing.y = 8.0;
+                answer = match &self.about {
+                    About::Command { .. } => self.command(ui),
+                    About::Unsaved { files, then } => self.unsaved(ui, files, then),
+                };
+            });
         self.is_new = false;
         // Not a click beside it, which can be the second one of a double click.
         if ctx.input_mut(|input| input.consume_key(Modifiers::NONE, egui::Key::Escape)) {
