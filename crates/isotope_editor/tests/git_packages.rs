@@ -230,6 +230,9 @@ fn what_a_package_needs_comes_with_it_after_a_question() {
         "{installed}"
     );
     agent.done(&["check-project", "--folder", "game"]);
+    let listed = agent.done(&["list-packages", "--folder", "game"]);
+    let from: Vec<_> = (0..3).map(|i| &listed["packages"][i]["from"]).collect();
+    assert_eq!(from, [&Value::Null, &json!(address), &Value::Null]);
     // As if the computer had stopped before the last step: the same again completes it.
     write(&agent, "game/isotope.toml", &settings);
     assert_eq!(agent.json(&["check-project", "--folder", "game"]).0, 1);

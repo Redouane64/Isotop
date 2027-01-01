@@ -38,7 +38,7 @@ This shows the description, the needed packages and the files with their sizes. 
       isotope.toml                 names the package and its version
       packages/
         City props.package         a copy of what you installed
-        lock.toml                  the version and the checksum of each package, and its address
+        lock.toml                  the version and the checksum of each package, and its address if it has one
 
 Put all of them into Git. Then everybody who opens the project has exactly the same packages. If a file in `packages` is not the one that was installed, or if one is missing, the project doesn't open, and the error says what to do. This notices changes and damage. It can't tell whether you should trust an author, or someone who can also change `lock.toml`.
 

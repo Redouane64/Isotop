@@ -196,7 +196,8 @@ impl<'a> Shelf<'a> {
                 }
                 let bytes = source.read(&[entry], MAX_BYTES)?.pop().unwrap_or_default();
                 let place = format!("{}/{file}", &*source.address);
-                let offer = Offer::new(bytes, Some(&source.address), place, endings)?;
+                // That address has the versions of another package, so it is not that of this one.
+                let offer = Offer::new(bytes, None, place, endings)?;
                 Ok(Some(offer).filter(|offer| offer.is(name, version)))
             }
         }

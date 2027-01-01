@@ -248,6 +248,10 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](editor-menu.png)
 
+**`editor-packages.png`**: the panel **Packages**, after installing one from Git with another that it needs.
+
+![](editor-packages.png)
+
 **`editor-marks.png`**: marks for what players never see: lights, player starts, two ladders, and a trigger that is selected.
 
 ![](editor-marks.png)
