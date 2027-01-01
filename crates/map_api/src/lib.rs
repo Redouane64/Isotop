@@ -67,6 +67,8 @@ pub struct Map {
     pub volumes: Vec<Volume>,
     /// No two have the same name.
     pub paths: Vec<NamedPath>,
+    /// The lines whose shapes or models follow a path.
+    pub followers: Vec<Follower>,
     /// Models from files. Some belong to a mover.
     pub models: Vec<PlacedModel>,
 }
@@ -148,6 +150,16 @@ pub struct NamedPath {
     pub path: Path,
 }
 
+/// A line of the file whose shapes or models follow a path. They change with it, and have no
+/// place of their own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Follower {
+    /// None if the file has no lines.
+    pub line: Option<usize>,
+    /// Index into `Map::paths`.
+    pub path: usize,
+}
+
 /// The shapes of one entity, which move together. The map puts them where they
 /// start, and they stay there unless something moves the entity.
 #[derive(Clone, Debug)]
@@ -175,6 +187,13 @@ impl Map {
     pub fn solids_of(&self, mover: usize) -> impl Iterator<Item = &Brush> {
         let shapes = self.movers.get(mover).into_iter().flat_map(|m| &m.brushes);
         shapes.chain(self.models_of(mover).flat_map(|model| &model.brushes))
+    }
+
+    /// The path that this line follows, if it follows one.
+    pub fn followed_by(&self, line: usize) -> Option<&NamedPath> {
+        let mut followers = self.followers.iter();
+        let follower = followers.find(|follower| follower.line == Some(line))?;
+        self.paths.get(follower.path)
     }
 
     /// The smallest box around everything solid of a mover, or around its models if

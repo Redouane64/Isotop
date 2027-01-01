@@ -27,6 +27,8 @@ const TURNED: &str = "is turned, so it can't be scaled along only one axis of th
      along its own axes, or all three axes alike";
 const EVENLY: &str = "is a model, so it can only be scaled along all three axes alike";
 const BENDS: &str = "has round bends, so it can only be scaled along all three axes alike";
+const LEVEL: &str = "follows a path and never leans to a side, so it can only turn around Z";
+const NO_SIZE: &str = "follows a path, so only its line can give it another size, or a larger path";
 const IDLE: &str = "has nothing that this changes";
 const UPRIGHT: &str = "can only turn around Z, because it faces a direction seen from above";
 
@@ -354,12 +356,23 @@ pub fn things<'a>(
             }
             "model" => shape.at().is_some(),
             "hull" | "light" | "spawn" | "path" => true,
+            _ if shape.follows_path() => true,
             "entity" => entities.contains_key(&Some(line)),
             _ => false,
         };
         let shape = shape.filter(is_known).ok_or_else(|| {
             format!("Line {line} has nothing that can be moved, turned or scaled.")
         })?;
+        // If the path moves too, it needs nothing else.
+        let path = map.followed_by(line);
+        if let Some(path) = path.filter(|path| path.line.is_none_or(|line| !lines.contains(&line)))
+        {
+            return Err(format!(
+                "Line {line} follows the path {}, so it can only be moved, turned or scaled \
+                 together with it.",
+                path.name
+            ));
+        }
         let entity = entities.get(&Some(line)).map(|entity| {
             let known = types.get(&entity.type_name);
             (*entity, known.map_or(&[][..], EntityType::properties))
@@ -405,6 +418,13 @@ impl Thing<'_> {
             }
             "light" | "hull" => false,
             "path" => return matches!(step.how, How::Scale(None)).then_some(BENDS),
+            _ if self.shape.follows_path() => {
+                return match step.how {
+                    How::Tilt => Some(LEVEL),
+                    How::Scale(_) => Some(NO_SIZE),
+                    _ => None,
+                };
+            }
             "model" if angles(&self.shape).is_none() => return Some(NO_NUMBERS),
             "model" => return matches!(step.how, How::Scale(None)).then_some(EVENLY),
             _ => {
@@ -457,6 +477,7 @@ impl Thing<'_> {
             "hull" => return changed_hull(shape, step, at),
             "model" => changed_model(shape, step)?,
             "path" => changed_path(shape, step)?,
+            _ if shape.follows_path() => Vec::new(),
             _ => return changed_box(shape, step),
         };
         checked(shape.replaced(edits))
@@ -1429,6 +1450,37 @@ mod tests {
         for degrees in 1..90 {
             changed(turn(Vec3::new(1.0, 2.0, 3.0), f64::from(degrees)));
         }
+    }
+
+    #[test]
+    fn what_follows_a_path_only_moves_with_it() {
+        let text = START.to_owned()
+            + "path rails at 0 0 0 at 8 0 0\n\
+               sweep rails min -1 0 max 1 1 texture a entity tram\n\
+               repeat-model rails model lamp every 3 at 0 2 0\n\
+               entity gate name tram\n";
+        let change = |lines: &[usize], change| change_all(&text, lines, change, Vec3::ZERO);
+        let moved = change(&[3, 4, 5], turn(Vec3::Z, 90.0)).unwrap();
+        assert_eq!(
+            moved,
+            text.replace("at 0 0 0 at 8 0 0", "at 0 0 0 at 0 8 0")
+        );
+        for (lines, new, why) in [
+            (
+                &[4][..],
+                Change::Move(Vec3::X),
+                "Line 4 follows the path rails",
+            ),
+            (&[6], Change::Move(Vec3::X), "Line 4 follows the path rails"),
+            (&[3, 5], turn(Vec3::X, 90.0), "The repeat-model on line 5"),
+            (&[3, 4], scale([2.0; 3], Axes::World), "The sweep on line 4"),
+        ] {
+            let error = change(lines, new).unwrap_err();
+            assert!(error.contains(why), "{error}");
+        }
+        let map = map_text::parse(text.as_bytes()).unwrap();
+        assert!(crate::alter::cut((&map, &text), 4, Vec3::X, Vec3::X, None).is_err());
+        assert!(crate::alter::hollowed("sweep rails min -1 0 max 1 1 texture a", 0.1).is_err());
     }
 
     #[test]

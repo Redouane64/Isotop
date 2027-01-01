@@ -38,6 +38,12 @@ pub(super) const WORDS: Shape = Shape::Text(&[
     "ladder",
     "path",
     "closed",
+    "rails",
+    "sweep",
+    "repeat",
+    "repeat-model",
+    "every",
+    "model",
     "water",
     "light",
     "spawn",
@@ -120,6 +126,10 @@ water min -3 -3 0 max 3 3 0.4 texture glass tile 3
 model barrel at 1 2 1 turn 20 scale 0.5
 path rails at 0 0 0 at 5 0 0 radius 1.5 at 5 4 1 at -3 4 1 radius 1
 path here closed at 0 0 0 at 3 0 0 at 3 3 0
+sweep rails min -0.3 0 max -0.2 0.1 texture crate sides 3 on +z ramp shift 0.5 0
+sweep here min 0.1 0.1 max 0.3 0.2 texture ramp tile 0.5 fit sharp entity hall
+repeat rails every 2 min -0.1 -0.4 0 max 0.1 0.4 0.1 texture crate tile-on -z 1 from 1 to 9.5
+repeat-model rails every 4 model barrel at 0 1 0 turn 90 scale 0.5 solid box
 entity crate name crate
 model barrel at 2 2 1 entity crate
 entity door name hall origin \"1 2 3\" open true
@@ -302,7 +312,7 @@ pub const SHAPE_LINE: Target = Target {
         check_marks(&text, &map);
         check_owners(&text, &map);
         let mut lines: Vec<String> = text.lines().map(String::from).collect();
-        for brush in all_brushes(&map) {
+        for brush in own_brushes(&map) {
             let i = brush.line.unwrap() - 1;
             let shape = shapes[i].as_ref().expect("the line of a shape");
             lines[i] = shape.moved(BY);
@@ -325,7 +335,7 @@ pub const SHAPE_LINE: Target = Target {
             }
         };
         assert_eq!(all_brushes(&moved).count(), all_brushes(&map).count());
-        for (old, new) in all_brushes(&map).zip(all_brushes(&moved)) {
+        for (old, new) in own_brushes(&map).zip(own_brushes(&moved)) {
             let ((min, max), (low, high)) = (old.bounds(), new.bounds());
             let is_moved = |old: Vec3, new: Vec3| new.abs_diff_eq(old + BY, 0.002);
             assert!(is_moved(min, low) && is_moved(max, high), "{old:?} {new:?}");
@@ -345,6 +355,8 @@ water min -4 -4 -1 max 0 0 0 texture crate tile 3 current 0.5 -1 0
 ladder min 1 3 0 max 2 3.5 4 facing 90
 path hall at 0 0 0 at 5 0 0 radius 1.5 at 5 4 1
 path hall-2 closed at 0 0 0 at 3 0 0 at 3 3 0 # loop
+sweep hall min -0.3 0 max 0.2 0.1 texture crate entity \"hall\" # rail
+repeat-model hall-2 every 4 model barrel at 0 1 0
 entity door name hall origin \"1 2 3\"
 entity trigger name \"a \\\"b\\\"-7\" target \"hall name name-2 door\" min \"0 0 0\" max \"1 1.5 2\"
 entity trigger name name-2 target hall # here";
@@ -534,7 +546,8 @@ fn check_marks(text: &str, map: &Map) {
     // The sun follows the first player start.
     let marks = |map: &Map| -> Vec<Mark> {
         let all = marks(map).into_iter();
-        all.filter(|mark| mark.line.is_some()).collect()
+        let is_own = |line| map.followed_by(line).is_none();
+        all.filter(|mark| mark.line.is_some_and(is_own)).collect()
     };
     let all = marks(map);
     let is_far = |p: Vec3| p.abs().max_element() > MAX_COORDINATE - 2.0;
@@ -607,7 +620,9 @@ fn check_turns(map: &Map, text: &str, shapes: &[Option<ShapeLine>]) {
         }
         all
     };
-    let before = bounds(map);
+    let mut before = bounds(map);
+    // What follows a path turns only with that.
+    before.retain(|line, _| map.followed_by(*line).is_none());
     for to_left in [true, false] {
         let mut lines: Vec<String> = text.lines().map(String::from).collect();
         for line in before.keys() {
@@ -632,6 +647,17 @@ fn check_turns(map: &Map, text: &str, shapes: &[Option<ShapeLine>]) {
             assert!(is_same, "{} from {size} to {new}", lines[line - 1]);
         }
     }
+}
+
+/// Without what follows a path. That has no place of its own, and gets other pieces if the
+/// path turns.
+pub(super) fn own_brushes(map: &Map) -> impl Iterator<Item = &Brush> {
+    let is_own = |brush: &&Brush| {
+        brush
+            .line
+            .is_none_or(|line| map.followed_by(line).is_none())
+    };
+    all_brushes(map).filter(is_own)
 }
 
 pub(super) fn all_brushes(map: &Map) -> impl Iterator<Item = &Brush> {

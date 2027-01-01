@@ -27,7 +27,7 @@ mod split;
 mod turn;
 mod volume;
 
-pub use group::{Group, MAX_GROUP_BYTES};
+pub use group::{Group, MAX_GROUP_BYTES, with_paths};
 pub use line::ShapeLine;
 
 use editor_api::egui::{Color32, Role, Ui, WidgetInfo};

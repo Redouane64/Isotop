@@ -98,7 +98,7 @@ const MAX_STRAYS: usize = 64;
 const MARGIN: f32 = 0.01;
 
 /// Planes of a shape are the same if the cosine between them is at least this.
-const SAME: f32 = 0.9999;
+const SAME: f32 = 0.999_999;
 
 pub struct Classic {
     fixed: Fixed,

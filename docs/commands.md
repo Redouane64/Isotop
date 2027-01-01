@@ -34,7 +34,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `list-assets` | Lists the materials, textures, models, sounds and music of a project, [where each comes from and whether anything uses it](#find-unused-and-missing-files). With `--kind model`, it also says how large each model is. |
 | `list-texts` | Lists the texts that players read, with their [translations](translations.md#find-what-is-missing), and which are missing |
 | `show-guide` | Shows the guide for `--topic maps`, `materials`, `scripts`, `item-scripts`, `view-scripts`, `menus`, `controls`, `settings`, `translations`, `saves` or `projects`, or all `script-functions`, `item-functions` or `view-functions` |
-| `compile-map` | Builds a map with its light, says what is in it and how long that took, and lists what does not work in it, such as [models](maps.md#models) whose file is missing. `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
+| `compile-map` | Builds a map with its light, says what is in it, which lines make many shapes and how long that took, and lists what does not work in it, such as [models](maps.md#models) whose file is missing. `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
 | `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each and [what happened](#what-happened-in-a-game). `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. `screenshot` has the same input. |
 | `play-map` | Opens a window where a person [tries out a map](editor.md#try-out-the-map), also with `--start`. [Several people can play](#several-players), also with a bad connection. It is only on the command line, not for agents that connect, who have `run-game`. |
 | `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch`, or with a `--camera` of the game. It can [play the map first](#pictures-of-a-game-that-plays) and take several pictures. [Scrolling materials](materials.md) move with `--time`. `--language` shows texts in a [language](translations.md) of the project. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
@@ -127,6 +127,7 @@ Each step chooses things in one way:
 - The answer has the `revision`, `warnings` and `solved` of `edit-map`. Also, `steps` has the lines that the things of each step have now, `lines` what the first 100 changed and new lines say, and `gone` the first 100 lines that were deleted.
 - A [model](maps.md#models) can do all that shapes can, except `hollow`, `cut` and `side`. It only grows evenly, so use `scale` with one number. `set` changes its file with `model`, and `add` places one: `{ "kind": "model", "values": { "model": "furniture/chair", "at": [1, 2, 0] } }`.
 - `--only-try` changes nothing and gives the same answer.
+- What [follows a path](maps.md#rails-roads-and-tunnels) moves and turns only together with the path, and can't be cut or scaled. `set` changes its values.
 - Use `edit-map` to write lines yourself, such as many new shapes with comments.
 
 ## Change menus, settings and scripts
@@ -202,7 +203,7 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
     isotope-editor save-group --folder my-game --map maps/start.map --revision 5f0c21d3a9b4e876 --lines '[5, 9, 10]' --group groups/table.group
     isotope-editor place-group --folder my-game --map maps/cellar.map --revision 0b94e1c27fd35a68 --group groups/table.group --at '[4, 2, 0]'
 
-- The numbers of `lines` are those from `read-map`. They can be shapes, models, water, ladders, lights, player starts, paths and entities. A shape or model brings the entity that it belongs to, but not the other shapes of that entity.
+- The numbers of `lines` are those from `read-map`. They can be shapes, models, water, ladders, lights, player starts, paths and entities. What [follows a path](maps.md#rails-roads-and-tunnels) brings the path. A shape or model brings the entity that it belongs to, but not the other shapes of that entity.
 - `at` is where the middle of the lower side of the group goes. The new lines come at the end of the map.
 - An entity whose name is taken gets the next free one, such as `hall-2`. The shapes, models and links inside of the group follow. A link to something outside of it stays, and `compile-map` warns if it leads nowhere.
 - `save-group` never replaces a file. `undo-map` takes back what `place-group` did.

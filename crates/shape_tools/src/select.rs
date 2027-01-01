@@ -740,7 +740,7 @@ impl Tool for SelectTool {
         choose_owner(ui, &mut shared, open, &found, requests);
         let shape = one.as_ref();
         let others = ["light", "spawn", "entity", "model"];
-        let shape = shape.filter(|(_, s)| !others.contains(&s.kind));
+        let shape = shape.filter(|(_, s)| !others.contains(&s.kind) && !s.follows_path());
         let shape = shape.map(|(line, shape)| (*line, shape));
         if let Some(shape) = shape {
             hollow(ui, &mut shared, open, shape, requests);
