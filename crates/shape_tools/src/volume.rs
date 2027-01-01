@@ -7,8 +7,8 @@ use crate::line::{ShapeLine, number};
 use crate::split::{NO_BOX, plain_box};
 use glam::DVec3;
 
-const OWNED: &str = "Water, ladders and forces can't belong to an entity. Choose Make entity, \
-                     Back to the world first.";
+const OWNED: &str = "This shape belongs to an entity. Choose Make entity, Back to the world \
+                     first.";
 
 /// Whether a line fills a place with something else than a shape.
 pub fn is_volume(shape: &ShapeLine) -> bool {

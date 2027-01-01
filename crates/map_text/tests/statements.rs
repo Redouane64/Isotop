@@ -659,6 +659,52 @@ fn a_quote_inside_of_a_word_breaks_no_line() {
 }
 
 #[test]
+fn forces_and_water_can_be_switched_and_forces_move_with_an_entity() {
+    let map = |rest: &str| {
+        let text = format!(
+            "isotope-map 1\nspawn at 0 0 0\nentity train name tram\nentity flow name \"big fan\"\n\
+             entity flow name valve\n{rest}"
+        );
+        map_text::parse(text.as_bytes())
+    };
+    let size = "min 0 0 0 max 1 1 1";
+    let found = map(&format!(
+        "force {size} push 1 0 0 entity tram switch \"big fan\"\n\
+         water {size} texture a current 1 0 0 switch valve\nforce {size} switch tram\n\
+         force {size}\nbox {size} texture a entity tram"
+    ))
+    .unwrap();
+    let of = |i: usize| (found.volumes[i].mover, found.volumes[i].switch);
+    assert_eq!(
+        [0, 1, 2, 3].map(of),
+        [
+            (Some(0), Some(1)),
+            (None, Some(2)),
+            (None, Some(0)),
+            (None, None)
+        ]
+    );
+    assert_eq!(found.flows(), [0, 1, 2]);
+    for (line, why) in [
+        (format!("force {size} entity valve"), "no shapes"),
+        (format!("force {size} switch gone"), "no entity"),
+        (format!("water {size} texture a entity valve"), "entity"),
+    ] {
+        let error = map(&line).unwrap_err();
+        assert!(error.message.contains(why), "{error:?}");
+        assert_eq!(error.line, Some(6));
+    }
+    let many: String = (0..=map_api::MAX_FLOWS)
+        .map(|i| format!("entity flow name f{i}\nforce {size} switch f{i}\n"))
+        .collect();
+    assert!(map(&many).unwrap_err().message.contains("too many"));
+    let line = format!("force {size} push 1 0 0");
+    let new = with_value(&line, "switch", Some("big fan")).unwrap();
+    assert_eq!(new, format!("{line}  switch \"big fan\""));
+    assert_eq!(read_value(&new, "switch").as_deref(), Some("big fan"));
+}
+
+#[test]
 fn lights_and_shadows_can_belong_to_an_entity() {
     let map = |rest: &str| {
         let text = format!(

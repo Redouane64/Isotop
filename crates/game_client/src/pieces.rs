@@ -7,8 +7,8 @@
 use crate::movers::Break;
 use crate::session::Session;
 use glam::{Mat4, Quat, Vec3};
-use map_api::{Brush, Map, Volume, VolumeKind, force_in, under_water};
-use physics_api::{Contact, Physics, Pose};
+use map_api::{Brush, Force, Map};
+use physics_api::{Bounds, Contact, Physics, Pose, WaterHere};
 use std::collections::VecDeque;
 use std::f32::consts::TAU;
 use std::time::Duration;
@@ -177,8 +177,12 @@ impl Piece {
         Mat4::from_scale_rotation_translation(scale, self.rotation, self.position - down)
     }
 
-    fn advance(&mut self, world: World, movers: &[Pose], seconds: f32) {
+    fn advance(&mut self, physics: &dyn Physics, movers: &[Pose], seconds: f32) {
         self.left -= seconds;
+        // Wind can begin at any time.
+        if self.rest.is_some() && self.force(physics).moves(GRAVITY) {
+            self.rest = None;
+        }
         if let Some(Rest { on }) = &mut self.rest {
             if let Some((mover, before)) = on {
                 let pose = movers.get(*mover).copied().unwrap_or_default();
@@ -193,7 +197,7 @@ impl Piece {
                 }
             }
         } else {
-            self.fly(world, movers, seconds);
+            self.fly(physics, movers, seconds);
         }
         let turn = Quat::from_scaled_axis(self.spin * seconds);
         self.rotation = (turn * self.rotation).normalize();
@@ -205,16 +209,25 @@ impl Piece {
         }
     }
 
-    fn fly(&mut self, (physics, volumes): World, movers: &[Pose], seconds: f32) {
-        let water = under_water(volumes, self.position);
-        let water = water.and_then(|water| match volumes[water.volume].kind {
-            VolumeKind::Water { drag, current, .. } => Some((water.depth, drag, current)),
-            VolumeKind::Ladder { .. } | VolumeKind::Force(_) => None,
-        });
+    fn force(&self, physics: &dyn Physics) -> Force {
         let half = Vec3::splat(self.half_thickness());
-        let force = force_in(volumes, self.position - half, self.position + half);
+        let space = Bounds {
+            min: self.position - half,
+            max: self.position + half,
+        };
+        physics.force(&space, None)
+    }
+
+    fn fly(&mut self, physics: &dyn Physics, movers: &[Pose], seconds: f32) {
+        let half = Vec3::splat(self.half_thickness());
+        let force = self.force(physics);
         self.velocity = force.thrown(self.velocity);
-        if let Some((depth, drag, current)) = water {
+        if let Some(water) = physics.water(self.position) {
+            let WaterHere {
+                depth,
+                drag,
+                current,
+            } = water;
             let wanted = match self.kind {
                 // Just enough to get to the surface and stay there.
                 Kind::Wood => RISE.min(depth / seconds),
@@ -277,9 +290,6 @@ impl Piece {
     }
 }
 
-/// What pieces move in: the shapes, and the waters.
-type World<'a> = (&'a dyn Physics, &'a [Volume]);
-
 /// All pieces there are, oldest first.
 #[derive(Default)]
 pub struct Pieces {
@@ -304,8 +314,8 @@ impl Pieces {
                 news.extend(self.shatter(map, broken, &made_of));
             }
         }
-        if let (Some(physics), Some((map, _))) = (session.physics(), session.map()) {
-            self.advance((physics, &map.volumes), &session.movers(now), passed);
+        if let Some(physics) = session.physics() {
+            self.advance(physics, &session.movers(now), passed);
         }
         news
     }
@@ -385,12 +395,12 @@ impl Pieces {
     }
 
     /// `movers` says where they are.
-    fn advance(&mut self, world: World, movers: &[Pose], passed: Duration) {
+    fn advance(&mut self, physics: &dyn Physics, movers: &[Pose], passed: Duration) {
         let seconds = passed.as_secs_f32().min(MAX_PAUSE);
         let steps = (seconds / MAX_STEP).ceil();
         for piece in &mut self.list {
             for _ in 0..steps as u32 {
-                piece.advance(world, movers, seconds / steps);
+                piece.advance(physics, movers, seconds / steps);
             }
         }
         self.list.retain(|piece| piece.left > 0.0);
@@ -482,7 +492,7 @@ mod tests {
         };
         let turn = Quat::from_rotation_z(FRAC_PI_2);
         let turned = Pose::new(Vec3::Z, turn, Vec3::X).unwrap();
-        piece.advance((&*physics, &map.volumes), &[turned], 0.1);
+        piece.advance(&*physics, &[turned], 0.1);
         let place = Vec3::new(1.0, 2.0, 2.0);
         assert!(piece.position.distance(place) < 1e-5, "{}", piece.position);
         assert!(piece.rotation.angle_between(turn) < 1e-3);

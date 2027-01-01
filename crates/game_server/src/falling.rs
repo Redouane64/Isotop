@@ -414,10 +414,11 @@ fn around_all(solids: &[Solid]) -> Bounds {
 
 /// What water and the areas of the map do to a part whose middle is here.
 fn around(physics: &dyn Physics, at: Vec3) -> Around {
-    let force = physics.force(&Bounds {
+    let space = Bounds {
         min: at - NEAR,
         max: at + NEAR,
-    });
+    };
+    let force = physics.force(&space, None);
     let weight = Vec3::NEG_Z * GRAVITY * force.gravity;
     let gain = force.push + weight;
     if force.throw != Vec3::ZERO {

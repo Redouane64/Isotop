@@ -980,6 +980,16 @@ fn model() -> Vec<Setting> {
     [own, turns, more, entity("model").to_vec()].concat()
 }
 
+fn switch() -> Setting {
+    text(
+        "switch",
+        "",
+        Group::Behavior,
+        "The name of the entity that decides how strong it is while the game runs, such as a flow or a fan.",
+    )
+    .automatic("always as strong as it says")
+}
+
 fn force() -> Vec<Setting> {
     let way = |name, most: f32, unit, step, description| {
         vector(name, [0.0; 3], Group::Behavior, description)
@@ -1018,6 +1028,14 @@ fn force() -> Vec<Setting> {
         )
         .range(0.0, MAX_GRAVITY.into())
         .step(0.1),
+        text(
+            "entity",
+            "",
+            Group::Behavior,
+            "The name of an entity with shapes that takes it along, such as a wagon or a lift. It turns with that too.",
+        )
+        .automatic("stays where it is"),
+        switch(),
     ]
 }
 
@@ -1059,5 +1077,6 @@ fn water() -> Vec<Setting> {
         .unit("m/s")
         .step(0.25)
         .means(Meaning::Way),
+        switch(),
     ]
 }

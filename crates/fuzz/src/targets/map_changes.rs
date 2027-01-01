@@ -32,7 +32,9 @@ path way at 0 9 0 at 9 9 0 radius 2 at 9 18 1
 sweep way min -1 0 max -0.9 0.2 texture a
 entity stop path way at \"8 9 1\"
 entity lamp name lamp-2 way 300 origin \"2 2 2\" exit \"5 0 0\"
-light at 0 0 3 radius 4 toward 1 0 0 cone 90";
+light at 0 0 3 radius 4 toward 1 0 0 cone 90
+force min 5 0 0 max 6 1 1 push 0 0 9 entity hall switch bell
+water min 5 5 0 max 6 6 1 texture a switch lamp-2 # wet";
 
 pub const CHANGES: Target = Target {
     name: "map_changes",
@@ -41,6 +43,7 @@ pub const CHANGES: Target = Target {
         "shape_tools::alter::cut",
         "shape_tools::alter::renamed",
         "shape_tools::alter::resizing",
+        "shape_tools::alter::unswitched",
         "shape_tools::change::allowed",
         "shape_tools::change::changed",
         "shape_tools::change::middle",
@@ -456,6 +459,12 @@ impl File<'_> {
 
     fn check_names(&self, line: usize) {
         let at = (self.map, self.text);
+        for (line, text) in alter::unswitched(at, &[line].into()) {
+            let after = self.with(&BTreeMap::from([(line, vec![text])]), &[]).1;
+            let volumes = after.unwrap().volumes;
+            let mut volumes = volumes.iter().filter(|v| v.line == Some(line));
+            assert!(volumes.all(|volume| volume.switch.is_none()));
+        }
         let is_entity = |entity: &&map_api::Entity| entity.line == Some(line);
         for name in ["just-named", "just \"#1\" \\", ""] {
             let Ok(new) = alter::renamed(at, line, name, self.types) else {

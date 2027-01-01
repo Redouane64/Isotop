@@ -136,6 +136,11 @@ impl Opened {
             }
             owner = owner.or_else(|| lights.get(&line).copied());
             let volume = volumes.get(&line).copied();
+            owner = owner.or_else(|| {
+                let volume = volume?;
+                let carrier = volume.mover.map(|mover| map.movers[mover].entity);
+                carrier.or(volume.switch)
+            });
             let around = |a: (Vec3, Vec3), b: (Vec3, Vec3)| (a.0.min(b.0), a.1.max(b.1));
             let bounds = brushes.iter().map(|brush| brush.bounds());
             let bounds = bounds.reduce(around);
@@ -252,7 +257,7 @@ struct ListThings {
     /// only touches it doesn't count.
     #[serde(default)]
     inside: Option<Space>,
-    /// Only the shapes, models and lights of the entity with this name.
+    /// Only the shapes, models, lights and forces of the entity with this name.
     #[serde(default)]
     belongs_to: Option<String>,
     /// Also says what counts for all that the lines don't say.
@@ -307,8 +312,9 @@ pub struct Brief {
     /// The name of an entity.
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
-    /// The entity that the shape, model or light belongs to. A shape or model moves with
-    /// that, and is here where the map puts it. A light is only switched by it.
+    /// The entity that the shape, model, light or force belongs to. All but lights
+    /// move with it, and are here where the map puts them. Lights are only switched by it, and
+    /// so are water and forces with `switch` alone.
     #[serde(skip_serializing_if = "Option::is_none")]
     entity: Option<Owner>,
 }
@@ -353,7 +359,8 @@ struct Listed {
     /// How large bounds is along x, y and z.
     #[serde(skip_serializing_if = "Option::is_none")]
     size: Option<[f64; 3]>,
-    /// The lines of the shapes, models and lights of an entity.
+    /// The lines of the shapes, models, lights and forces of an entity, and of the forces and
+    /// the water that it switches.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     shapes: Vec<usize>,
     /// The entities that this one refers to, such as those it starts.
@@ -505,9 +512,13 @@ impl<'a> Lister<'a> {
                 .or_default()
                 .extend(lines.flatten());
         }
-        for light in &map.lights {
-            if let Some(entity) = light.entity {
-                shapes.entry(entity).or_default().extend(light.line);
+        let lights = map.lights.iter().map(|light| (light.entity, light.line));
+        let owner = |mover: usize| map.movers[mover].entity;
+        let forces = map.volumes.iter().map(|v| (v.mover.map(owner), v.line));
+        let switched = map.volumes.iter().map(|v| (v.switch, v.line));
+        for (entity, line) in lights.chain(forces).chain(switched) {
+            if let Some(entity) = entity {
+                shapes.entry(entity).or_default().extend(line);
             }
         }
         let (mut to, mut from) = (BTreeMap::new(), BTreeMap::new());

@@ -913,6 +913,14 @@ impl Session {
                 }
             }
             (
+                ToClient::Strengths {
+                    session,
+                    tick,
+                    strengths,
+                },
+                Some(world),
+            ) if session == world.session => world.movers.hear_strengths(tick, strengths),
+            (
                 ToClient::Lights {
                     session,
                     tick,
@@ -1204,6 +1212,13 @@ impl Session {
         let time = tick_time(world.movers.tick());
         let lamps = world.lamps.iter();
         lamps.map(|(_, shine)| shine.at(time)).collect()
+    }
+
+    /// How strong the forces and currents of the map are that something switches, by position
+    /// in `Map::flows`.
+    pub fn strengths(&self) -> Vec<f32> {
+        let world = self.world.as_ref();
+        world.map_or_else(Vec::new, |world| world.movers.strengths())
     }
 
     /// Things that fly, where they should be drawn now.

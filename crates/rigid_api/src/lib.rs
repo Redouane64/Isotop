@@ -242,8 +242,8 @@ pub trait Rigid {
     fn pass(&mut self, id: AssemblyId, movers: &[usize]);
 
     /// Goes on by `seconds`, which is the same each time. `around` says what acts on a part
-    /// of an assembly, whose center of mass is at a point. It is not asked about parts that
-    /// rest.
+    /// of an assembly, whose center of mass is at a point. What
+    /// rests wakes up when that changes.
     fn step(&mut self, seconds: f32, around: &dyn Fn(AssemblyId, Vec3) -> Around);
 }
 

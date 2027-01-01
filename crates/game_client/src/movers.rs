@@ -16,6 +16,7 @@ use game_shared::protocol::{Course, Snapshot};
 use paths::Paths;
 use physics_api::{Behind, Motion, Physics, PlayerState, Pose, Way};
 use std::collections::VecDeque;
+use world::Strength;
 
 /// Snapshots to look back on, about a second.
 const MAX_LEADS: usize = 32;
@@ -40,6 +41,9 @@ pub struct Movers {
     joined: Option<u32>,
     /// What broke since `take_breaks` was called last.
     breaks: Vec<Break>,
+    /// How strong the forces and currents are that something switches, and the tick of the
+    /// packet that said so.
+    strengths: (u32, Vec<Strength>),
 }
 
 /// Something in the map that has just broken.
@@ -79,7 +83,21 @@ impl Movers {
             presses: Vec::new(),
             joined: None,
             breaks: Vec::new(),
+            strengths: Default::default(),
         }
+    }
+
+    /// They count from the next call of `apply` or `advance`.
+    pub fn hear_strengths(&mut self, tick: u32, strengths: Vec<Strength>) {
+        if tick >= self.strengths.0 {
+            self.strengths = (tick, strengths);
+        }
+    }
+
+    /// How strong the forces and currents are now, by position in `Map::flows`.
+    pub fn strengths(&self) -> Vec<f32> {
+        let (_, strengths) = &self.strengths;
+        strengths.iter().map(|s| s.at(self.tick)).collect()
     }
 
     /// Goes back to the moment of a snapshot, and learns what it says.
@@ -132,6 +150,7 @@ impl Movers {
             let is_carried = self.carried.iter().any(|(carried, _)| *carried == i);
             physics.place_mover(i, if is_carried { Pose::GONE } else { mover.pose });
         }
+        physics.set_strengths(&self.strengths());
         if command > 0 {
             if self.leads.len() == MAX_LEADS {
                 self.leads.pop_front();
@@ -159,6 +178,7 @@ impl Movers {
         let lead = self.leads.iter().min();
         let tick = lead.and_then(|lead| u32::try_from(lead + i64::from(command)).ok());
         self.tick = tick.unwrap_or(0).max(self.tick);
+        physics.set_strengths(&self.strengths());
         for train in &self.trains {
             let mut moves = Vec::new();
             for &i in train {

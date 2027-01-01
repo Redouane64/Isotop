@@ -71,6 +71,22 @@ It remembers:
 | `touched` | `true` or `false` | `false` | A player touches it |
 | `held_until` | a number | `-1` | The last step for which something holds it at the other place |
 
+## flow
+
+Switches the forces and the water of the map that name it, such as wind, a conveyor or a river. Activating it turns them on or off. It needs no shapes. Others can activate it.
+
+| Setting | Value | Default | Description |
+| --- | --- | --- | --- |
+| `settle` | a number from 0 to 600, in seconds | `0` | How long the forces and the water that it switches take to change |
+| `on` | `true` or `false` | `true` | Whether they move things |
+| `strength` | a number from -1 to 1, in times | `1` | How strong they are while it is on, compared with what the map says. Less than 0 goes the other way |
+
+It remembers:
+
+| Name | Value | At first | Description |
+| --- | --- | --- | --- |
+| `settled` | `true` or `false` | `false` | They have had a strength before |
+
 ## follower
 
 Follows a train on its path, as a wagon does. All of them stop if one has no room. It needs shapes. Others can't activate it.
@@ -227,10 +243,11 @@ It remembers:
 
 ## rotor
 
-Turns on and on, such as a fan. Activating it stops it or starts it again. It needs shapes. Others can activate it.
+Turns on and on, such as a fan. Activating it stops it or starts it again, with the wind that it switches. It needs shapes. Others can activate it.
 
 | Setting | Value | Default | Description |
 | --- | --- | --- | --- |
+| `settle` | a number from 0 to 600, in seconds | `1` | How long the forces and the water that it switches take to change |
 | `speed` | a number from 0 to 680, in degrees/s | `90` | How fast it turns |
 | `center` | a place: 3 numbers, in metres | `0 0 0` | A place in the map on the line that it turns around. With 0 0 0, the middle of its shapes |
 | `axis` | 3 numbers | `0 0 1` | The direction of the line that it turns around. Upright by default |
@@ -240,6 +257,7 @@ It remembers:
 
 | Name | Value | At first | Description |
 | --- | --- | --- | --- |
+| `settled` | `true` or `false` | `false` | They have had a strength before |
 | `turned` | a number | `0` | How far it is turned |
 | `begun` | `true` or `false` | `false` | Its logic has run before |
 | `turning` | `true` or `false` | `false` | It turns, or will soon |

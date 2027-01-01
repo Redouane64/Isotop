@@ -95,6 +95,8 @@ impl Load {
 /// For the places around it.
 #[derive(Clone, Copy)]
 pub(crate) struct Space {
+    /// Its own forces don't move it.
+    mover: usize,
     half: Vec3,
     floats: bool,
 }
@@ -353,6 +355,7 @@ impl Tumbling {
             half.max(Vec3::AXES.map(reach).into())
         });
         Some(Space {
+            mover: *mover,
             half: half.max(Vec3::splat(f32::MIN_POSITIVE)),
             floats: thing.free.floats,
         })
@@ -361,11 +364,16 @@ impl Tumbling {
 
 /// What water and the areas of the map do to something whose middle is here.
 pub(crate) fn around(physics: &dyn Physics, at: Vec3, space: Space) -> Around {
-    let Space { half, floats } = space;
-    let force = physics.force(&Bounds {
+    let Space {
+        mover,
+        half,
+        floats,
+    } = space;
+    let space = Bounds {
         min: at - half,
         max: at + half,
-    });
+    };
+    let force = physics.force(&space, Some(mover));
     if force.throw != Vec3::ZERO {
         return Around {
             gain: force.push - Vec3::Z * GRAVITY * force.gravity,

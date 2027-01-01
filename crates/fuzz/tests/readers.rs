@@ -668,7 +668,7 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the entities to world::World::create_from_map",
     ),
     (
-        "game_server::lamps::Lamps::new",
+        "game_server::lamps::Switches::new",
         "takes a map that was checked, and only looks for its entities",
     ),
     ("game_shared::checksum", "adds up bytes, whatever they mean"),

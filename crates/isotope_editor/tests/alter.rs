@@ -377,6 +377,39 @@ fn shapes_become_an_entity_change_hands_and_go_back() {
 }
 
 #[test]
+fn shapes_with_their_own_wind_change_as_others_do() {
+    let game = Game::new("wind");
+    let wind = "force min 4 -3 0  max 5 3 2  push 9 0 0  entity hall  switch hall\n";
+    let after = |step: Value| {
+        game.write(&format!("{MAP}{wind}"));
+        game.done("change-things", json!({ "steps": [step] }));
+        game.text()
+    };
+    let cut = after(json!({ "names": ["hall"], "cut": { "axis": "z", "keep": "back" } }));
+    assert!(
+        cut.contains("max 4.2 0.5 1") && cut.ends_with(wind),
+        "{cut}"
+    );
+    let hollow = after(json!({ "names": ["hall"], "hollow": 0.05 }));
+    assert!(hollow.ends_with(wind), "{hollow}");
+    // Released shapes leave their door, which still switches the wind.
+    let released = after(json!({ "names": ["hall"], "release": true }));
+    assert!(released.contains("entity door  name hall"), "{released}");
+    assert!(released.contains("push 9 0 0  switch hall"), "{released}");
+    let deleted = after(json!({ "names": ["hall"], "delete": true }));
+    assert!(!deleted.contains("hall"), "{deleted}");
+    game.write(&format!("{MAP}{}", wind.replace("  entity hall", "")));
+    game.done(
+        "change-things",
+        json!({ "steps": [{ "names": ["hall"], "delete": true }] }),
+    );
+    assert!(game.text().ends_with("push 9 0 0\n"), "{}", game.text());
+    let named = after(json!({ "names": ["hall"], "set": { "name": "big hall" } }));
+    let both = "entity \"big hall\"  switch \"big hall\"";
+    assert!(named.contains(both), "{named}");
+}
+
+#[test]
 fn boxes_are_hollowed_and_cut() {
     let game = Game::new("hollow");
     let read = game.done("read-map", json!({}));

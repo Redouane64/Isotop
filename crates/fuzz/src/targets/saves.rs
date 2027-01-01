@@ -20,7 +20,8 @@ use std::net::SocketAddr;
 use std::time::{Duration, SystemTime};
 use world::{
     Carrier, Detail, EntityType, EntityTypes, Free, Item, Light, LightOwner, LookLimits, Message,
-    Player, PlayerId, Projectile, ScreenPlace, ScreenText, Shine, Track, Value, Vec3, View, World,
+    Player, PlayerId, Projectile, ScreenPlace, ScreenText, Shine, Strength, Track, Value, Vec3,
+    View, World,
 };
 
 const PLAYER: PlayerId = PlayerId::from_bits(1);
@@ -252,6 +253,8 @@ fn used_world() -> World {
     }
     let track = Track::new("calm").unwrap();
     world.set_music(button, Some(track)).unwrap();
+    let strength = Strength::new(0.25, -1.0, 7, 90).unwrap();
+    world.set_strength(button, strength).unwrap();
     world.set_shine(button, Shine::new("mz").unwrap()).unwrap();
     let light = Light::new([255, 200, 100], 2.0, 8.0).unwrap();
     let light = light.spot(40.0, Vec3::ONE).unwrap();

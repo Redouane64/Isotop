@@ -506,6 +506,22 @@ fn it_floats_or_sinks_and_rests() {
 }
 
 #[test]
+fn a_wind_that_begins_moves_what_rests() {
+    let map = "spawn at -8 -8 0
+        entity flow name wind on false settle 0.5
+        force min 0 -9 0 max 8 9 3 push 0 30 0 switch wind
+        entity trigger min \"-9 -9 0\" max \"-7 -7 1\" target wind delay 6
+        entity pushable name thing turns true
+        box min 2 -4 0.02 max 2.8 -3.2 0.82 texture a entity thing";
+    let mut game = Game::new(Network::default(), 1, map, true);
+    game.run(4.0, |_| STILL);
+    assert!(game.rests("thing"));
+    let before = game.middle("thing");
+    game.run(4.0, |_| STILL);
+    assert!(game.middle("thing").y > before.y + 2.0, "{before}");
+}
+
+#[test]
 fn a_post_tips_over_when_it_is_pushed() {
     let map = "spawn at -6 0 0 facing 0
         entity pushable name post turns true

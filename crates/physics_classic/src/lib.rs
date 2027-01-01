@@ -7,9 +7,7 @@
 
 use box_tree::{Box3, BoxTree};
 use glam::Vec3;
-use map_api::{
-    Brush, Force, MAX_COORDINATE, Map, Plane, Volume, VolumeKind, force_in, under_water,
-};
+use map_api::{Brush, Force, MAX_COORDINATE, Map, Plane, Volume, VolumeKind, under_water};
 use modules::{Module, Provides, RegisterError, Registry};
 use physics_api::*;
 
@@ -106,8 +104,11 @@ pub struct Classic {
     fixed: Fixed,
     movers: Movers,
     ladders: Vec<Ladder>,
-    /// All of the map. Ladders are not used.
+    /// All of the map, as strong as they are now. Ladders are not used.
     volumes: Vec<Volume>,
+    /// What can be switched: the volume, what it is in the map, and who switches it, as a
+    /// position in `Map::flows`.
+    switched: Vec<(usize, VolumeKind, usize)>,
 }
 
 struct Ladder {
@@ -461,7 +462,13 @@ impl Classic {
             }),
             VolumeKind::Water { .. } | VolumeKind::Force(_) => None,
         };
+        let flows = map.flows();
+        let switched = map.volumes.iter().enumerate().filter_map(|(i, volume)| {
+            let flow = flows.binary_search(&volume.switch?).ok()?;
+            Some((i, volume.kind, flow))
+        });
         Self {
+            switched: switched.collect(),
             fixed: Fixed::new(map.brushes.iter().map(Solid::new).chain(models).collect()),
             movers: Movers::new(map.movers.iter().enumerate().map(mover).collect()),
             ladders: map.volumes.iter().filter_map(ladder).collect(),
@@ -1039,7 +1046,7 @@ impl Physics for Classic {
                 .filter(|o| !o.overlaps(&here))
                 .map(Solid::from_box)
                 .collect(),
-            force: self.force(&here),
+            force: self.force(&here, None),
             seconds,
             ..self.step(None)
         };
@@ -1265,8 +1272,32 @@ impl Physics for Classic {
         }
     }
 
-    fn force(&self, space: &Bounds) -> Force {
-        force_in(&self.volumes, space.min, space.max)
+    fn force(&self, space: &Bounds, without: Option<usize>) -> Force {
+        let here = self.volumes.iter().filter_map(|volume| {
+            let VolumeKind::Force(force) = volume.kind else {
+                return None;
+            };
+            let Volume { min, max, .. } = *volume;
+            let Some(mover) = volume.mover else {
+                return Bounds { min, max }.overlaps(space).then_some(force);
+            };
+            let pose = self.movers.list.get(mover)?.pose;
+            let is_here = Some(mover) != without && pose.reaches(Bounds { min, max }, space);
+            is_here.then(|| Force {
+                push: pose.turn() * force.push,
+                throw: pose.turn() * force.throw,
+                carry: pose.turn() * force.carry,
+                gravity: force.gravity,
+            })
+        });
+        here.sum()
+    }
+
+    fn set_strengths(&mut self, strengths: &[f32]) {
+        for (volume, kind, flow) in &self.switched {
+            let strength = strengths.get(*flow).copied().unwrap_or(1.0);
+            self.volumes[*volume].kind = kind.scaled(strength);
+        }
     }
 
     fn place_mover(&mut self, mover: usize, to: Pose) {
@@ -1678,6 +1709,64 @@ mod tests {
         // By as much as rounding can add up to.
         let player = walk(&world, Vec3::new(1.5, 0.0, -0.0015), RUN, 20);
         assert!(player.position.z > 1.5, "{player:?}");
+    }
+
+    #[test]
+    fn what_switches_a_force_or_water_decides_how_strong_it_is() {
+        let mut world = world(
+            "entity a name belt\nentity a name river
+            force min -3 -3 0 max 3 3 0.2 carry 2 0 0 switch belt
+            force min -3 4 0 max 3 8 5 gravity 0.2 push 0 0 2 switch belt
+            water min -9 -9 0 max 9 -5 4 texture a current 0 0 1 switch river",
+        );
+        let still = Command::default();
+        let speed = |world: &Classic| walk(world, Vec3::ZERO, still, 60).velocity.x;
+        let rise = |world: &Classic| world.water(Vec3::new(0.0, -7.0, 1.0)).unwrap().current.z;
+        let jump = |world: &Classic| {
+            let space = PlayerState::at(Vec3::Y * 6.0).bounds();
+            world.force(&space, None)
+        };
+        assert!((speed(&world) - 2.0).abs() < 0.01 && rise(&world) == 1.0);
+        assert_eq!(jump(&world).gravity, 0.2);
+        for (belt, river, gravity) in [(0.0, 0.5, 1.0), (-1.0, 0.0, 1.8), (0.5, 1.0, 0.6)] {
+            world.set_strengths(&[belt, river]);
+            assert!((speed(&world) - 2.0 * belt).abs() < 0.01, "{belt}");
+            assert_eq!(rise(&world), river);
+            assert!((jump(&world).gravity - gravity).abs() < 1e-6);
+            assert_eq!(jump(&world).push.z, 2.0 * belt);
+        }
+        world.set_strengths(&[]);
+        assert_eq!((rise(&world), jump(&world).gravity), (1.0, 0.2));
+    }
+
+    #[test]
+    fn a_force_moves_and_turns_with_its_entity() {
+        let mut world = world(
+            "entity a name fan
+            box min -0.5 -0.5 4 max 0.5 0.5 4.5 texture a entity fan
+            force min 1 -0.5 0 max 4 0.5 3 push 6 0 0 throw 3 0 0 gravity 0.5 entity fan",
+        );
+        let at = |world: &Classic, x, y, without| {
+            let place = Vec3::new(x, y, 1.0);
+            let (min, max) = (place - 0.1, place + 0.1);
+            world.force(&Bounds { min, max }, without)
+        };
+        let nothing = Force::default();
+        assert_eq!(at(&world, 3.0, 0.0, None).push, Vec3::X * 6.0);
+        assert_eq!(at(&world, 3.0, 0.0, Some(0)), nothing);
+        world.place_mover(0, Vec3::Y.into());
+        assert_eq!(at(&world, 3.0, 0.0, None), nothing);
+        assert_eq!(at(&world, 3.0, 1.0, None).push, Vec3::X * 6.0);
+        // By 45 degrees to the left. The box around it is much larger.
+        let turn = glam::Quat::from_rotation_z(PI / 4.0);
+        world.place_mover(0, Pose::new(Vec3::ZERO, turn, Vec3::ZERO).unwrap());
+        assert_eq!(at(&world, 3.0, 0.5, None), nothing);
+        let force = at(&world, 1.5, 1.5, None);
+        let way = Vec3::new(1.0, 1.0, 0.0).normalize();
+        assert!(force.push.distance(way * 6.0) < 1e-5 && force.throw.distance(way * 3.0) < 1e-5);
+        assert_eq!(force.gravity, 0.5);
+        world.place_mover(0, Pose::GONE);
+        assert_eq!(at(&world, 3.0, 0.0, None), nothing);
     }
 
     #[test]
@@ -2759,6 +2848,8 @@ mod tests {
                         drag: random.between(0.5, 10.0),
                         current: Vec3::from(current),
                     },
+                    mover: None,
+                    switch: None,
                 });
             }
             for _ in 0..4 {

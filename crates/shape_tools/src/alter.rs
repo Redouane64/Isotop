@@ -5,7 +5,9 @@
 //! turns and scales.
 
 use crate::change::{Axes, Change, axes, single};
-use crate::group::{Kind, Names, bounds, copies_with, kind, members, name_of, parts, with_paths};
+use crate::group::{
+    Kind, Names, bounds, copies_with, kind, members, name_of, parts, switched, with_paths,
+};
 use crate::line::{ShapeLine, tidy, without_comment};
 use crate::path::with_followers;
 use crate::solid::{Plane, Solid};
@@ -224,7 +226,29 @@ pub fn renamed(
             changed.insert(line, shape.with_owner(Some(new)));
         }
     }
+    for line in switched(map).filter_map(|(i, switch)| i.filter(|_| switch.line == Some(line))) {
+        let now = changed.get(&line).cloned();
+        let now = now.or_else(|| Some(text.lines().nth(line - 1)?.to_owned()));
+        if let Some(now) = now
+            && let Some(shape) = ShapeLine::new(&now)
+        {
+            changed.insert(line, shape.with_switch(new));
+        }
+    }
     Ok(changed)
+}
+
+/// The forces and waters that only what is on these lines switches, as they are without it: always
+/// as strong as they say. Those that are gone too are left out.
+pub fn unswitched((map, text): (&Map, &str), gone: &BTreeSet<usize>) -> BTreeMap<usize, String> {
+    let is_gone = |line: Option<usize>| line.is_some_and(|line| gone.contains(&line));
+    let left = switched(map).filter(|(line, switch)| is_gone(switch.line) && !is_gone(*line));
+    let texts: Vec<&str> = text.lines().collect();
+    let free = left.filter_map(|(line, _)| {
+        let text = texts.get(line?.checked_sub(1)?)?;
+        Some((line?, ShapeLine::new(text)?.without_switch()))
+    });
+    free.collect()
 }
 
 /// The line of an entity after it got a link to the one called `to`, or why it can't.

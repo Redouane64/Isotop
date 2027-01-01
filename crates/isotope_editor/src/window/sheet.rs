@@ -354,11 +354,12 @@ impl Sheet {
             ..Cell::new(setting.property.clone(), title_of(setting.group))
         });
         let mut cells: Vec<Cell> = light::rows(text, cells.collect());
-        if let Some(cell) = cells.iter_mut().find(|cell| cell.property.name == "entity") {
+        let is_name = |cell: &&mut Cell| ["entity", "switch"].contains(&&*cell.property.name);
+        for cell in cells.iter_mut().filter(is_name) {
             // It is one of a few names, so nobody has to write it.
             cell.property.default = Value::Entity(None);
-            cell.names = match kind {
-                "light" => names.all.clone(),
+            cell.names = match (kind, &*cell.property.name) {
+                ("light", _) | (_, "switch") => names.all.clone(),
                 _ => names.with_shapes.clone(),
             };
         }

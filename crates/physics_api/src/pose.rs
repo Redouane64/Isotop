@@ -170,6 +170,35 @@ impl Pose {
         }
     }
 
+    /// Whether a part of it, whose box is `part` where the map puts it, now reaches into an
+    /// upright box. Touching is not enough.
+    pub fn reaches(self, part: Bounds, space: &Bounds) -> bool {
+        if self.is_gone() || !self.bounds(part).overlaps(space) {
+            return false;
+        }
+        if !self.is_turned() {
+            return true;
+        }
+        let half = (space.max - space.min) / 2.0;
+        let half_part = (part.max - part.min) / 2.0;
+        let apart = self.apply((part.min + part.max) / 2.0) - (space.min + space.max) / 2.0;
+        let sides = Vec3::AXES.map(|axis| self.turn * axis);
+        // Two boxes are apart if they are along one of these lines. Those of the upright one
+        // were looked at above.
+        let edges = sides.iter().flat_map(|a| Vec3::AXES.map(|b| a.cross(b)));
+        let mut lines = sides.into_iter().chain(edges);
+        !lines.any(|line| {
+            let reach = half.dot(line.abs())
+                + sides
+                    .iter()
+                    .zip(half_part.to_array())
+                    .map(|(side, half)| side.dot(line).abs() * half)
+                    .sum::<f32>();
+            // Parallel edges make no line.
+            line.length_squared() > 1e-6 && apart.dot(line).abs() >= reach
+        })
+    }
+
     /// How far it is turned to the left, seen from above, in radians, from -PI to PI.
     pub fn yaw(self) -> f32 {
         let ahead = self.turn * Vec3::X;
@@ -226,6 +255,50 @@ mod tests {
         // Whoever stood there comes along.
         let carried = Pose::HOME.carry(pose, point);
         assert!(carried.distance(there) < 1e-5);
+    }
+
+    #[test]
+    fn a_turned_box_reaches_what_it_has_points_in() {
+        let part = Bounds {
+            min: Vec3::new(-2.0, -0.5, -0.25),
+            max: Vec3::new(2.0, 0.5, 0.25),
+        };
+        let (mut near, mut far) = (0, 0);
+        for i in 0..400 {
+            let n = |k: u32| ((i * k) % 97) as f32 / 97.0;
+            let turn = Quat::from_euler(glam::EulerRot::XYZ, n(13) * 6.0, n(29) * 6.0, n(41) * 6.0);
+            let pose = Pose::new(Vec3::X, turn, Vec3::Y).unwrap();
+            let middle = Vec3::new(n(7), n(11), n(17)) * 5.0 - 2.0;
+            let space = Bounds {
+                min: middle - 0.4,
+                max: middle + 0.4,
+            };
+            // Points of the one that are in the other.
+            let step = |n: i32| (n as f32 + 0.5) / 40.0;
+            let size = part.max - part.min;
+            let mut points = (0..40 * 40 * 40).map(|n| {
+                let share = Vec3::new(step(n % 40), step(n / 40 % 40), step(n / 1600));
+                pose.apply(part.min + size * share)
+            });
+            let is_in = |p: Vec3| p.cmpgt(space.min).all() && p.cmplt(space.max).all();
+            let has_point = points.any(is_in);
+            let reaches = pose.reaches(part, &space);
+            // They can also meet between two points.
+            assert!(reaches || !has_point, "{i}");
+            let smaller = Bounds {
+                min: space.min + 0.11,
+                max: space.max - 0.11,
+            };
+            assert!(has_point || !pose.reaches(part, &smaller), "{i}");
+            (near, far) = (near + i32::from(has_point), far + i32::from(!reaches));
+        }
+        assert!(near > 30 && far > 100, "{near} {far}");
+        let touching = Bounds {
+            min: Vec3::new(2.0, 0.0, 0.0),
+            max: Vec3::splat(3.0),
+        };
+        assert!(!Pose::HOME.reaches(part, &touching));
+        assert!(!Pose::GONE.reaches(part, &touching));
     }
 
     #[test]

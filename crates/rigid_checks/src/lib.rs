@@ -40,6 +40,7 @@ pub fn check(backend: &Backend) {
     a_part_that_starts_inside_a_wall_gets_out_gently(backend);
     water_lets_it_float(backend);
     pushes_wake_it_up(backend);
+    wind_wakes_it_up(backend);
     the_same_calls_give_the_same_result(backend);
     what_makes_no_sense_is_refused(backend);
 }
@@ -541,6 +542,26 @@ fn pushes_wake_it_up(backend: &Backend) {
     assert!(!rigid.is_resting(id));
     run(rigid.as_mut(), SETTLED);
     assert_still(rigid.as_mut(), id, "after it was put back");
+}
+
+fn wind_wakes_it_up(backend: &Backend) {
+    let mut rigid = (backend.create)(&room());
+    let id = rigid
+        .add(&crate_at(Vec3::Z * 0.5, Vec3::splat(0.2)))
+        .unwrap();
+    run(rigid.as_mut(), SETTLED);
+    assert!(rigid.is_resting(id));
+    let wind = |id, at| Around {
+        gain: air(id, at).gain + Vec3::X * 30.0,
+        ..Around::default()
+    };
+    for _ in 0..30 {
+        rigid.step(SECONDS, &wind);
+    }
+    assert!(!rigid.is_resting(id));
+    assert!(rigid.parts(id)[0].place.position.x > 0.5);
+    run(rigid.as_mut(), SETTLED);
+    assert!(rigid.is_resting(id));
 }
 
 fn the_same_calls_give_the_same_result(backend: &Backend) {

@@ -52,6 +52,7 @@ pub(super) const WORDS: Shape = Shape::Text(&[
     "throw",
     "carry",
     "gravity",
+    "switch",
     "light",
     "spawn",
     "ambient",
@@ -133,7 +134,8 @@ wedge min 3 -3 2 max 3.5 -1 3 texture ramp entity here rises -x entity hall
 ladder min -3.5 -1 0 max -3 0 2 facing -30
 ladder min -1 -1 0 max 1 1 3 facing 90
 force min -2 -2 0 max 2 2 1 push 1 0 30 throw 0 3 9 carry -2 0 0 gravity 0.5
-water min -3 -3 0 max 3 3 0.4 texture glass tile 3
+force min 2 -3 0 max 3 -2 3 push 0 2 0 entity hall switch here
+water min -3 -3 0 max 3 3 0.4 texture glass tile 3 switch here
 model barrel at 1 2 1 turn 20 scale 0.5 animation \"Fan Action\"
 path rails at 0 0 0 at 5 0 0 radius 1.5 at 5 4 1 at -3 4 1 radius 1
 path here closed at 0 0 0 at 3 0 0 at 3 3 0
@@ -399,6 +401,7 @@ pub const GROUP: Target = Target {
         "shape_tools::group::bounds",
         "shape_tools::group::copies",
         "shape_tools::group::parts",
+        "shape_tools::group::switched",
     ],
     shape: WORDS,
     seeds: || vec![PARTS.into()],
@@ -1197,6 +1200,17 @@ fn check_map(map: &Map) {
     for volume in &map.volumes {
         assert!(inside(volume.min) && inside(volume.max));
         assert!(volume.min.cmplt(volume.max).all());
+        let is_force = matches!(volume.kind, VolumeKind::Force(_));
+        assert!(
+            volume
+                .mover
+                .is_none_or(|mover| is_force && mover < map.movers.len())
+        );
+        assert!(
+            volume
+                .switch
+                .is_none_or(|switch| switch < map.entities.len())
+        );
         match volume.kind {
             VolumeKind::Ladder { facing } => assert!(is_direction(facing) && facing.z == 0.0),
             VolumeKind::Water {

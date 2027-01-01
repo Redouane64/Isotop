@@ -48,7 +48,7 @@ pub type NewLines = BTreeMap<usize, Vec<String>>;
 
 /// What the lines of the shapes say afterwards, and what takes the place of each line that
 /// changes. An entity that needs
-/// shapes and loses its last one is removed, unless a light still names it. A new one can get
+/// shapes and loses its last one is removed, unless a light or a force still names it. A new one can get
 /// a `name`.
 pub fn moved_to(
     (map, types): (&Map, &EntityTypes),
@@ -90,11 +90,15 @@ pub fn moved_to(
         let lights = map.lights.iter();
         let lights = lights.filter(|light| light.entity == Some(mover.entity));
         let left = left.chain(lights.map(|light| light.line));
+        let volumes = map.volumes.iter();
+        let volumes = volumes.filter(|v| v.mover == Some(i));
+        let left = left.chain(volumes.map(|volume| volume.line));
         let mut left = left.chain(map.models_of(i).map(|m| m.line)).flatten();
         let is_empty = left.all(|line| shapes.contains_key(&line));
         let entity_type = types.get(&entity.type_name);
         if is_empty
             && new.as_deref() != Some(name_of(entity))
+            && !map.volumes.iter().any(|v| v.switch == Some(mover.entity))
             && entity_type.is_some_and(EntityType::does_need_shapes)
             && let Some(line) = entity.line
         {
@@ -261,6 +265,16 @@ mod tests {
         assert_eq!(give(&map, &[10], |_| Owner::World), freed);
         let bare = freed.replace(" entity door-1", "");
         let bare = bare.replace("entity door name door-1\n", "");
+        assert_eq!(give(&map, &[10, 11], |_| Owner::World), bare);
+    }
+
+    #[test]
+    fn an_entity_that_still_switches_a_force_stays() {
+        let map = MAP.to_owned()
+            + "box min 7 0 0 max 8 1 2 texture a entity door-1\n\
+               force min 7 0 2 max 8 1 4 push 0 0 9 entity door-1 switch door-1\n";
+        let bare = map.replace(" texture a entity door-1", " texture a");
+        let bare = bare.replace("9 entity door-1", "9");
         assert_eq!(give(&map, &[10, 11], |_| Owner::World), bare);
     }
 

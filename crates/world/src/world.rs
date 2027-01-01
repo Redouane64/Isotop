@@ -11,6 +11,7 @@ use crate::noticing::Noticed;
 use crate::projectile::{Ended, FlightNews, Projectiles};
 use crate::screen::Screens;
 use crate::shine::Shine;
+use crate::strength::Strength;
 use crate::strike::Blow;
 use crate::talk::Talk;
 use crate::{
@@ -156,6 +157,8 @@ pub struct World {
     pub(crate) music: Vec<(EntityId, Track)>,
     /// How the lights of entities shine. All others shine evenly.
     pub(crate) shines: BTreeMap<EntityId, Shine>,
+    /// How strong what entities switch is. All others are as the map says.
+    pub(crate) strengths: BTreeMap<EntityId, Strength>,
     /// Those that move.
     pub(crate) lights: Lights,
     pub(crate) doings: Vec<(PlayerId, Option<String>)>,
@@ -213,6 +216,7 @@ impl World {
             talk: Talk::default(),
             music: Vec::new(),
             shines: BTreeMap::new(),
+            strengths: BTreeMap::new(),
             lights: Lights::default(),
             doings: Vec::new(),
             falling: Falling::default(),
@@ -279,6 +283,7 @@ impl World {
         self.by_order.remove(&order);
         self.music.retain(|(other, _)| *other != id);
         self.shines.remove(&id);
+        self.strengths.remove(&id);
         if let Some(player) = self.controller(id) {
             self.end_control(player);
         }
