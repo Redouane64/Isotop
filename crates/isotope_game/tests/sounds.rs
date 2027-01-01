@@ -197,6 +197,7 @@ fn listen_through(
     }));
     let mut frame = 0;
     let mut client = Client::new(Config {
+        views: Default::default(),
         title: "Isotope".into(),
         physics,
         load_map: Box::new(move |_| Ok(map())),
