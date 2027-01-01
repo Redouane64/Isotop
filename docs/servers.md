@@ -160,3 +160,76 @@ end
 - **The game stands still** for all while the map loads. Our test map takes 2.3 seconds, almost all of it to find out [which walls hide players](multiplayer-security.md#who-is-told-where-others-are).
 - **A map with a mistake** changes nothing: the game goes on, and the answer or the log says what is wrong. If a script wanted it, the server doesn't try that map again until another one has started.
 - **Changes to a map,** its scripts and materials count when it starts again, so `change-map` can show them without a restart. But whoever has to [download the project](multiplayer-security.md#downloads) gets the files from when the server started, so restart it after changing them.
+
+## Run it as a service
+
+A service starts with the computer, needs nobody at the screen, and starts again after a crash. The server works as one without changes: it reads no commands if it has no terminal, so send them [from elsewhere](#from-elsewhere) or from the same computer with `127.0.0.1`.
+
+It ends cleanly when the system asks it to: it tells the players, and keeps nothing open. Bans are on the disk at every change.
+
+### Linux
+
+With systemd, as on most distributions. Give the server a user of its own, so that it can't touch anything else:
+
+    sudo useradd --system --create-home --home-dir /srv/isotope --shell /usr/sbin/nologin isotope
+    sudo cp isotope-server server.toml /srv/isotope/
+    sudo cp -r my-game /srv/isotope/
+    sudo chown -R isotope: /srv/isotope
+    sudo chmod 600 /srv/isotope/server.toml
+
+Write this to `/etc/systemd/system/isotope-server.service`:
+
+```ini
+[Unit]
+Description=Isotope game server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=isotope
+ExecStart=/srv/isotope/isotope-server --settings /srv/isotope/server.toml
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/isotope
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Then start it, now and with the computer:
+
+    sudo systemctl daemon-reload
+    sudo systemctl enable --now isotope-server
+
+| To | Command |
+|---|---|
+| See what it does | `systemctl status isotope-server` |
+| Read the log, with the fingerprint of the key | `journalctl -u isotope-server` |
+| Restart it, such as after a change of the settings | `sudo systemctl restart isotope-server` |
+| Stop it | `sudo systemctl stop isotope-server` |
+
+The key, the bans and the [log files](commands.md#logs-and-crash-reports) are in `/srv/isotope/.config/isotope`, for an exported server in its folder under `games` there. Only the key and the bans move if `key-folder` names another one. After the command `stop`, it stays off until someone starts it again, because that is no failure.
+
+### Windows
+
+The Task Scheduler, which every Windows has, can run the server without anybody signed in. Put `isotope-server.exe`, `server.toml` and the project in a folder such as `C:\isotope`. Set `key-folder = "keys"` in the settings, so that the key and the bans are there too. Then run this in PowerShell as an administrator:
+
+```powershell
+$action = New-ScheduledTaskAction -Execute "C:\isotope\isotope-server.exe" -Argument "--settings C:\isotope\server.toml" -WorkingDirectory "C:\isotope"
+$trigger = New-ScheduledTaskTrigger -AtStartup
+$settings = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Register-ScheduledTask -TaskName "Isotope server" -Action $action -Trigger $trigger -Settings $settings -User "NT AUTHORITY\LOCAL SERVICE"
+icacls C:\isotope /grant "LOCAL SERVICE:(OI)(CI)M"
+netsh advfirewall firewall add rule name="Isotope server" dir=in action=allow protocol=UDP localport=27500
+Start-ScheduledTask -TaskName "Isotope server"
+```
+
+`LOCAL SERVICE` is an account of Windows with few rights. It can write only to folders that you let it, which is what `icacls` does.
+
+Stop the server with the command `stop`, so that the players are told. `Stop-ScheduledTask` and the Task Scheduler end it at once, and the players only notice that the connection is lost:
+
+    isotope-server --administer 127.0.0.1#FINGERPRINT --password-file password.txt stop
+
+The [log files](commands.md#logs-and-crash-reports) of this account are in `C:\Windows\ServiceProfiles\LocalService\AppData\Roaming\Isotope\logs`. To have them elsewhere, set the variable `ISOTOPE_LOG_FOLDER` for the whole computer.
