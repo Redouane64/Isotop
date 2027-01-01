@@ -10,24 +10,36 @@ use glam::{DVec3, Vec3};
 /// Keeps `both_sides` only for meshes with a triangle whose back people could see: one on a
 /// surface that has an edge or is inside out, or one with holes in its picture. The other
 /// side of something see-through that is closed stays away too, because the two would
-/// cover each other in the wrong order.
+/// cover each other in the wrong order. Where a triangle already has another one for its
+/// back, at the same place, the two would flicker.
 pub fn leave_out(meshes: &mut [Mesh]) {
-    let is_unclear = |mesh: &Mesh| mesh.both_sides && mesh.transparency != Transparency::CutOut;
-    if !meshes.iter().any(is_unclear) {
+    if !meshes.iter().any(|mesh| mesh.both_sides) {
         return;
     }
     let (triangles, places) = welded(meshes);
     let surfaces = Surfaces::of(&triangles, &places);
+    let mut sorted: Vec<_> = triangles.iter().copied().map(from_lowest).collect();
+    sorted.sort_unstable();
+    let has_other = |[a, b, c]: [u32; 3]| sorted.binary_search(&from_lowest([a, c, b])).is_ok();
     let mut at = 0;
     for mesh in meshes {
         let own = at..at + mesh.triangles.len();
         at = own.end;
-        if is_unclear(mesh) {
-            mesh.both_sides = own
-                .into_iter()
-                .any(|triangle| surfaces.shows_back(triangle));
+        if mesh.both_sides {
+            let has_holes = mesh.transparency == Transparency::CutOut;
+            mesh.both_sides = own.into_iter().any(|triangle| {
+                (has_holes || surfaces.shows_back(triangle)) && !has_other(triangles[triangle])
+            });
         }
     }
+}
+
+/// The same triangle, which faces the same way, with its lowest number first.
+fn from_lowest([a, b, c]: [u32; 3]) -> [u32; 3] {
+    [[a, b, c], [b, c, a], [c, a, b]]
+        .into_iter()
+        .min()
+        .unwrap_or([a, b, c])
 }
 
 /// The triangles of all meshes, with the same number for all points at the same place,
@@ -95,15 +107,19 @@ impl Surfaces {
         drop(edges);
 
         // Six times what is inside, added up from a corner of the surface.
-        let mut volumes = vec![0.0; triangles.len()];
+        // With the same without signs, which tells how much rounding can change.
+        let mut volumes = vec![(0.0, 0.0); triangles.len()];
         for (&corners, triangle) in triangles.iter().zip(0u32..) {
             let surface = new.find(triangle) as usize;
             let from = places[triangles[surface][0] as usize];
             let [a, b, c] = corners.map(|corner| places[corner as usize] - from);
-            volumes[surface] += a.dot(b.cross(c));
+            let volume = a.dot(b.cross(c));
+            volumes[surface].0 += volume;
+            volumes[surface].1 += volume.abs();
         }
-        for (shows, volume) in new.shows_back.iter_mut().zip(volumes) {
-            *shows = volume <= 0.0;
+        for (shows, (volume, size)) in new.shows_back.iter_mut().zip(volumes) {
+            // Nothing is inside of a sheet with triangles for both of its sides.
+            *shows = volume < size * -1e-9;
         }
         for triangle in open {
             let surface = new.find(triangle) as usize;

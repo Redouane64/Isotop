@@ -499,6 +499,7 @@ fn points_keep_the_colors_that_materials_show() {
         ("Tinted", 1.0, [1.0, 0.5, 0.25]),
         ("Active", 1.0, [1.0; 3]),
         ("Left", 1.0, [1.0; 3]),
+        ("Placed", 1.0, [1.0; 3]),
         ("Right", 0.5, [1.0; 3]),
     ] {
         let parts = glb.points_of(material);
@@ -522,6 +523,8 @@ fn points_keep_the_colors_that_materials_show() {
         assert_eq!(glb.material(material)["alphaMode"], "BLEND");
     }
     assert!(texture("Both").is_some());
+    let set = &texture("Placed").unwrap()["texCoord"];
+    assert_eq!(*set, 1, "the picture is at the wrong place");
     let factor = &glb.material("Clear")["pbrMetallicRoughness"]["baseColorFactor"];
     assert_eq!(*factor, json!([0.5, 0.0, 0.0, 1.0]));
     for material in ["Without", "Unused", "", "Mask", "Weak"] {
@@ -539,7 +542,8 @@ fn points_keep_the_colors_that_materials_show() {
     assert!(has("“Nowhere”, but “Lost” has none"), "{warnings:?}");
     assert!(has("“Mask” on “Mask” mixes the colors"), "{warnings:?}");
     assert!(has("“Weak” on “Weak” mixes the colors"), "{warnings:?}");
-    assert_eq!(warnings.len(), 3, "{warnings:?}");
+    assert!(has("color of the material “Number”"), "{warnings:?}");
+    assert_eq!(warnings.len(), 4, "{warnings:?}");
     for model in imported(&test.try_convert().unwrap().glb) {
         assert_looks_as_in_blender(&model, &test);
     }

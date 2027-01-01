@@ -680,6 +680,24 @@ def colors():
     twin.material_slots[2].link = "OBJECT"
     twin.material_slots[2].material = plain
 
+    # The picture is where an Attribute says, which has no color.
+    _, placed = add("Placed", picture)
+    tree = placed.node_tree
+    place = tree.nodes.new("ShaderNodeAttribute")
+    # Blender 4.0 exports no others.
+    bpy.data.objects["Placed"].data.attributes.new("Second", "FLOAT_VECTOR", "CORNER")
+    place.attribute_name = "Second"
+    tree.links.new(place.outputs["Vector"], picture_of(placed).node.inputs["Vector"])
+    connect(placed, multiply(placed, picture_of(placed), read_colors(placed, "Paint")), "Base Color")
+
+    # A number is no color, and a color no number.
+    _, number = add("Number")
+    math = number.node_tree.nodes.new("ShaderNodeMath")
+    math.operation = "MULTIPLY"
+    connect(number, math.outputs[0], "Base Color")
+    white = number.node_tree.nodes.new("ShaderNodeRGB").outputs[0]
+    connect(number, multiply(number, white, (1, 1, 1, 1)), "Alpha")
+
     add("Unused")
     add("Bare")[0].data.materials.clear()
     _, lost = add("Lost")

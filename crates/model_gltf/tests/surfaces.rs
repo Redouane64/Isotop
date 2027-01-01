@@ -459,6 +459,32 @@ fn backs_show_only_where_people_could_see_them() {
     assert_eq!(backs(&[(&[&cube[..], &plane].concat(), "OPAQUE")]), [true]);
 }
 
+/// Such as paper with another picture on its back. The two would flicker.
+#[test]
+fn sheets_with_triangles_for_both_sides_need_no_backs() {
+    let corner = |x: f32, y: f32| [x, y, x * 0.3 + y * 0.7];
+    let [a, b, c, d] = [
+        corner(0.1, 0.2),
+        corner(1.3, 0.1),
+        corner(1.1, 1.7),
+        corner(0.3, 1.9),
+    ];
+    let front = [[a, b, c], [a, c, d]];
+    let back = turned(&front);
+    // Divided along the other diagonal.
+    let other_back = turned(&[[a, b, d], [b, c, d]]);
+    for mode in ["OPAQUE", "MASK", "BLEND"] {
+        assert_eq!(backs(&[(&front, mode), (&back, mode)]), [false; 2]);
+        assert_eq!(backs(&[(&[&front[..], &back].concat(), mode)]), [false]);
+    }
+    assert_eq!(
+        backs(&[(&front, "OPAQUE"), (&other_back, "OPAQUE")]),
+        [false; 2]
+    );
+    // One that faces the same way is no back.
+    assert_eq!(backs(&[(&front, "OPAQUE"), (&front, "OPAQUE")]), [true; 2]);
+}
+
 #[test]
 fn two_materials_can_close_a_surface_together() {
     let cube = cube();

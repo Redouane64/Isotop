@@ -720,7 +720,9 @@ def factors(socket, groups):
         output, inner = source(*place)
         node = output.node
         inputs = []
-        if output.is_output and node.type == "MIX" and node.data_type == "RGBA" and node.blend_type == "MULTIPLY":
+        if output.type != place[0].type:
+            pass  # A number in place of a color, or the other way round.
+        elif output.is_output and node.type == "MIX" and node.data_type == "RGBA" and node.blend_type == "MULTIPLY":
             if constant(node.inputs[0], inner, []) == 1:
                 inputs = node.inputs[6:8]
         elif output.is_output and node.type == "MATH" and node.operation == "MULTIPLY":
@@ -983,7 +985,8 @@ def prepare_colors(shown):
         for node in nodes_of(material.node_tree):
             if node.type == "VERTEX_COLOR":
                 node.layer_name = COLORS
-            elif node.type == "ATTRIBUTE" and reads_points(node):
+            # Others can say where a picture is, as a UV map.
+            elif reads_points(node) and any(node.outputs[name].is_linked for name in ("Color", "Alpha")):
                 node.attribute_name = COLORS
         if not colored[material][0]:
             show_colors(material)
@@ -1009,7 +1012,8 @@ def show_colors(material):
 
 def put_colors_back(materials):
     """Otherwise, nobody sees any longer that an action changes the color."""
-    for node in [n for m in materials for n in nodes_of(m.node_tree) if n.name == COLORS]:
+    # Materials can share a group of nodes.
+    for node in dict.fromkeys(n for m in materials for n in nodes_of(m.node_tree) if n.name == COLORS):
         if node.outputs["Color"].links[0].to_node.type != "MIX":
             node.id_data.nodes.remove(node)
 

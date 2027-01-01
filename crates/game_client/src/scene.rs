@@ -858,6 +858,10 @@ impl Scene {
             let Some((mut material, picture)) = paint else {
                 continue;
             };
+            // Nobody looks into a piece.
+            if let Material::Model { both_sides, .. } = &mut material {
+                *both_sides = false;
+            }
             if let (
                 Kind::Glass,
                 Material::Model {
