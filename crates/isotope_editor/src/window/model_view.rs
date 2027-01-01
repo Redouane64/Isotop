@@ -92,10 +92,14 @@ impl ModelViews {
         work.newest.as_ref().map(|news| &*news.parts)
     }
 
-    /// Takes over what is ready. Returns whether there was anything.
-    pub fn follow(&mut self) -> bool {
+    /// Takes over what is ready. Returns whether there was anything. If `is_still`,
+    /// animations stand still, and their threads wait.
+    pub fn follow(&mut self, is_still: bool) -> bool {
         let mut is_new = false;
         for work in self.works.values_mut() {
+            if is_still && work.is_moving() && work.is_ready() {
+                continue;
+            }
             is_new |= work.follow();
         }
         is_new
@@ -140,20 +144,12 @@ impl ModelViews {
 
     /// Whether something that is in view is not ready yet.
     pub fn is_loading(&self) -> bool {
-        let is_ready = |work: &Work| {
-            let newest = work.newest.as_ref();
-            work.is_stopped || newest.is_some_and(|news| news.view == work.wanted)
-        };
-        !self.works.values().all(is_ready)
+        !self.works.values().all(Work::is_ready)
     }
 
     /// Whether an animation plays. Not part of `is_loading`, because it never ends.
     pub fn is_moving(&self) -> bool {
-        let is_moving = |work: &Work| {
-            let newest = work.newest.as_ref();
-            !work.is_stopped && newest.is_some_and(|news| news.is_moving)
-        };
-        self.works.values().any(is_moving)
+        self.works.values().any(Work::is_moving)
     }
 }
 
@@ -197,6 +193,16 @@ impl Work {
             shown: None,
             is_stopped: false,
         })
+    }
+
+    /// Whether the newest picture is the one that was asked for.
+    fn is_ready(&self) -> bool {
+        let newest = self.newest.as_ref();
+        self.is_stopped || newest.is_some_and(|news| news.view == self.wanted)
+    }
+
+    fn is_moving(&self) -> bool {
+        !self.is_stopped && self.newest.as_ref().is_some_and(|news| news.is_moving)
     }
 
     fn follow(&mut self) -> bool {
@@ -543,7 +549,7 @@ mod tests {
 
         /// A frame in which a panel asks for these.
         fn frame(&mut self, views: &[ModelView]) {
-            self.views.follow();
+            self.views.follow(false);
             self.views.upload(&self.context);
             for view in views {
                 let _ = self.views.picture(view);
@@ -558,7 +564,7 @@ mod tests {
             loop {
                 assert!(start.elapsed() < Duration::from_secs(60), "no such picture");
                 std::thread::sleep(Duration::from_millis(1));
-                self.views.follow();
+                self.views.follow(false);
                 let work = self.views.works.values_mut().next().unwrap();
                 assert!(!work.is_stopped);
                 let news = work.newest.as_mut().filter(|news| news.view == work.wanted);
@@ -669,6 +675,35 @@ mod tests {
             ..view()
         });
         assert!(!window.views.is_moving());
+    }
+
+    #[test]
+    fn an_animation_can_stand_still() {
+        let mut window = Window::new("still", PLAYER);
+        let walk = ModelView {
+            animation: Some("walk".into()),
+            ..view()
+        };
+        window.picture(&walk);
+        // Long enough for some more pictures.
+        std::thread::sleep(PAUSE * 4);
+        assert!(!window.views.follow(true));
+        // Someone turns it.
+        let turned = ModelView {
+            facing: 0.0,
+            ..walk
+        };
+        window.frame(std::slice::from_ref(&turned));
+        assert!(window.views.is_loading());
+        let start = Instant::now();
+        while window.views.is_loading() {
+            assert!(start.elapsed() < Duration::from_secs(60), "no such picture");
+            std::thread::sleep(Duration::from_millis(1));
+            window.views.follow(true);
+        }
+        std::thread::sleep(PAUSE * 4);
+        assert!(!window.views.follow(true));
+        assert!(window.views.follow(false), "it goes on");
     }
 
     #[test]
