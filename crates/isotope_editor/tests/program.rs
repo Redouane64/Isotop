@@ -33,7 +33,7 @@ impl Agent {
     fn log_folder(&self) -> PathBuf {
         let user = match () {
             _ if cfg!(target_os = "macos") => "settings/Library/Application Support/Isotope",
-            _ if cfg!(windows) => "settings/Isotope",
+            _ if cfg!(windows) => r"settings\Isotope",
             _ => "settings/isotope",
         };
         self.0.join(user).join("logs")
