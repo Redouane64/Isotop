@@ -35,6 +35,11 @@ impl Panel for Packages {
                 "game/isotope.toml",
             ),
             ("Remove it", "remove-package", "props"),
+            (
+                "Install from Git",
+                "install-package",
+                "https://example.com/a",
+            ),
         ] {
             if ui.button(button).clicked() {
                 requests.push(Request {
@@ -89,14 +94,27 @@ fn is_alone(test: &str) -> bool {
     }
     let name = format!("isotope-apart-logs-{}-{test}", std::process::id());
     let logs = std::env::temp_dir().join(name);
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", test])
-        .env(ALONE, "")
-        .env("ISOTOPE_LOG_FOLDER", &logs)
-        .status();
+    let mut alone = std::process::Command::new(std::env::current_exe().unwrap());
+    alone.args(["--exact", test]);
+    alone.env(ALONE, "").env("ISOTOPE_LOG_FOLDER", &logs);
+    #[cfg(unix)]
+    slow_git(&logs, &mut alone);
+    let status = alone.status();
     assert!(status.unwrap().success());
     let _ = fs::remove_dir_all(logs);
     false
+}
+
+/// Gives a program a `git` that never ends, and writes its number beside itself.
+#[cfg(unix)]
+fn slow_git(folder: &std::path::Path, program: &mut std::process::Command) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::create_dir_all(folder).unwrap();
+    let git = folder.join("git");
+    fs::write(&git, "#!/bin/sh\necho $$ > \"$0.number\"\nexec sleep 600\n").unwrap();
+    fs::set_permissions(git, fs::Permissions::from_mode(0o700)).unwrap();
+    let path = std::env::var("PATH").unwrap();
+    program.env("PATH", format!("{}:{path}", folder.display()));
 }
 
 /// With `props.package` beside the project, which has a material and a script.
@@ -222,6 +240,55 @@ fn a_command_beside_the_window_can_ask_the_person() {
     };
     assert!(reason.as_ref().unwrap().contains("maps/test.map"));
     assert_eq!(removed["used_by"][0]["file"], "maps/test.map");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_command_can_be_stopped() {
+    if !is_alone("a_command_can_be_stopped") {
+        return;
+    }
+    let number = std::env::var("ISOTOPE_LOG_FOLDER").unwrap() + "/git.number";
+    let mut project = project("apart-stop");
+    let answers = Answers::default();
+    let module = PackagesModule(answers.clone());
+    let mut events = menu(5, "View", "Test packages");
+    events.extend(left(20, on("Install from Git")));
+    events.extend(left(24, on("Install it")));
+    events.extend(left(70, on("Stop")));
+    let at = |_: &mut Project, frame, editor: &mut Editor| {
+        let count = answers.lock().unwrap().len();
+        match frame {
+            0 => editor.play_with(env!("CARGO_BIN_EXE_isotope-editor").into()),
+            30..69 => wait_unless(fs::read_to_string(&number).is_ok_and(|text| text.len() > 1)),
+            69 => {
+                assert!(has(editor, "Running install-package, then 1 more") && count == 0);
+                if let Ok(folder) = std::env::var("PICTURES") {
+                    save(&picture(editor), &format!("{folder}/stop.png"));
+                }
+            }
+            80..120 => wait_unless(count == 2),
+            _ => {}
+        }
+    };
+    project.open_adding(&[&module], Some("game"), 121, events, at);
+    let answers = answers.lock().unwrap();
+    let [Err(stopped), Ok(installed)] = &answers[..] else {
+        panic!("{answers:?}");
+    };
+    assert_eq!(stopped.to_string(), "install-package was stopped");
+    assert_eq!(installed["name"], "props");
+    let number = fs::read_to_string(number).unwrap();
+    let is_running = || {
+        let mut ask = std::process::Command::new("/bin/sh");
+        ask.args(["-c", &format!("kill -0 {number}")]);
+        ask.output().unwrap().status.success()
+    };
+    let is_gone = (0..100).any(|_| {
+        std::thread::sleep(Duration::from_millis(20));
+        !is_running()
+    });
+    assert!(is_gone, "{number} is still running");
 }
 
 #[test]

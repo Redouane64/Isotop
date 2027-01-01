@@ -10,6 +10,10 @@ use std::io::{self, Read};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+/// How long a command gets to end by itself.
+const TO_END: Duration = Duration::from_secs(1);
 
 /// The command ends when this is dropped, and also when this program crashes, because its
 /// input ends then.
@@ -70,6 +74,15 @@ impl Trial {
 
 impl Drop for Trial {
     fn drop(&mut self) {
+        // Without its input, it ends what it has started, and then itself.
+        drop(self.process.stdin.take());
+        let start = Instant::now();
+        while start.elapsed() < TO_END {
+            if let Ok(Some(_)) = self.process.try_wait() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
         // It fails if the command is over, which is as good.
         let _ = self.process.kill();
         let _ = self.process.wait();

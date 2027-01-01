@@ -24,10 +24,19 @@ pub fn explain(said: &str) -> Problem {
             "check the address. If the repository is private, log in with git first",
         );
     }
+    if has(&["ut of memory", "Cannot allocate memory"]) {
+        return Problem::new(
+            "git needs too much memory for the repository",
+            "ask its author to remove huge files from it, or use another repository",
+        );
+    }
     let fix = if has(&["Host key verification failed"]) {
         "connect to this computer once with ssh in a terminal, and accept its key"
     } else if has(&["ssh: not found", "cannot run ssh"]) {
         "install ssh, or use an address that starts with https://"
+    } else if has(&["does not appear to be a git repository"]) {
+        "check the address. For a folder in the home of a user of an SSH server, \
+         write it like ssh://git@host/~/path"
     } else if has(&["Permission denied (", "correct access rights"]) {
         "check the address, and that you have access to the repository"
     } else {
@@ -115,6 +124,10 @@ mod tests {
             (
                 "ssh -oBatchMode=yes: 1: ssh: not found\nfatal: Could not read from remote repository.",
                 "install ssh",
+            ),
+            (
+                "fatal: 'a' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.",
+                "ssh://git@host/~/path",
             ),
             (
                 "xcode-select: note: No developer tools were found",

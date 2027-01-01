@@ -1892,6 +1892,7 @@ dependencies = [
  "net_api",
  "net_memory",
  "net_udp",
+ "outside_program",
  "package_panel",
  "packages",
  "path_tools",

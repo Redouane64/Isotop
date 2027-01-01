@@ -166,6 +166,7 @@ fn run(
     let limits = Limits {
         time,
         folder_bytes: None,
+        memory_bytes: None,
     };
     outside_program::run(command, input, Output::WithErrors, folder, limits, cancel)
 }

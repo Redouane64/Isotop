@@ -4,9 +4,11 @@
 //! Runs a program that is installed on this computer, such as Blender or Git, within
 //! limits and in a private folder that is removed afterwards.
 
+mod all;
 mod folder;
 mod run;
 
+pub use all::end_everything;
 pub use folder::Folder;
 pub use run::{Ended, Input, Limits, Output, run};
 

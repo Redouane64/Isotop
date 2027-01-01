@@ -52,6 +52,9 @@ pub struct Git {
     pub time_limit: Duration,
     /// Of what a fetch downloads.
     pub max_bytes: u64,
+    /// Of each process, because a small download can become something huge. Only Linux
+    /// keeps to it.
+    pub max_memory: u64,
     /// More variables of the environment, for tests.
     pub env: Vec<(String, String)>,
 }
@@ -62,6 +65,7 @@ impl Default for Git {
             program: "git".into(),
             time_limit: Duration::from_secs(200),
             max_bytes: 1 << 30,
+            max_memory: 4 << 30,
             env: Vec::new(),
         }
     }
@@ -267,6 +271,7 @@ impl Copy {
         let limits = Limits {
             time: self.until.saturating_duration_since(Instant::now()),
             folder_bytes: Some(self.folder.size().saturating_add(max_bytes)),
+            memory_bytes: Some(self.git.max_memory),
         };
         let (ended, said) = outside_program::run(
             command,

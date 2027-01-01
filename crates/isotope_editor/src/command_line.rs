@@ -207,6 +207,8 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
 pub fn end_with_input() -> Result<(), Error> {
     let wait = || {
         let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+        // They would go on without their limits.
+        outside_program::end_everything();
         // Nothing was done to the end, and nobody is left to read why.
         std::process::exit(FAILED.into());
     };

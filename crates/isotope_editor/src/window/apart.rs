@@ -81,4 +81,20 @@ impl Editor {
         }
         true
     }
+
+    /// Ends the command that runs. The next one starts soon.
+    pub(super) fn stop_apart(&mut self) {
+        let Some((job, mut trial)) = self.shown.apart.running.take() else {
+            return;
+        };
+        if let Some(result) = trial.end() {
+            // It was quicker than the person.
+            return self.take_result(job, result);
+        }
+        drop(trial);
+        tracing::info!(command = job.request.command, "stopped");
+        // The asker may show that it still waits.
+        let error = Error::failed(format!("{} was stopped", job.request.command));
+        self.tell(job.asker, &job.request, Err(&error));
+    }
 }

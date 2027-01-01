@@ -11,6 +11,7 @@ use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::all;
 use crate::folder::Folder;
 
 /// Of what a program writes, only the end is kept.
@@ -49,6 +50,8 @@ pub struct Limits {
     /// Of all files in the folder. It is looked at now and then, so they can be a bit
     /// larger for a moment.
     pub folder_bytes: Option<u64>,
+    /// For each process on its own. Only Linux keeps to it.
+    pub memory_bytes: Option<u64>,
 }
 
 /// Returns what the program wrote, too, or only its errors if the rest goes to a file.
@@ -80,8 +83,11 @@ pub fn run(
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
 
+    #[cfg(target_os = "linux")]
+    prepare(&mut command, limits.memory_bytes);
+
     let start = Instant::now();
-    let mut running = Running(command.spawn()?, false);
+    let mut running = Running::start(command)?;
     if let Input::Bytes(bytes) = input
         && let Some(mut pipe) = running.0.stdin.take()
     {
@@ -99,8 +105,7 @@ pub fn run(
     let too_large = || (limits.folder_bytes).is_some_and(|most| folder.size() > most);
     let mut next_size = start;
     let ended = loop {
-        if let Some(status) = running.0.try_wait()? {
-            running.1 = true;
+        if let Some(status) = running.end()? {
             break match too_large() {
                 true => Ended::TooLarge,
                 false => Ended::Itself(status),
@@ -144,36 +149,85 @@ fn collect(mut pipe: impl Read + Send + 'static, output: Arc<Mutex<Vec<u8>>>, cl
 /// A program, and whether it is over. If not, it is ended when this is dropped.
 struct Running(Child, bool);
 
+impl Running {
+    fn start(mut command: Command) -> io::Result<Self> {
+        let mut all = all::lock();
+        let program = command.spawn()?;
+        all.programs.push(program.id());
+        Ok(Self(program, false))
+    }
+
+    /// `None` while it runs.
+    fn end(&mut self) -> io::Result<Option<ExitStatus>> {
+        // Its number can belong to another program once this has seen the end.
+        let mut all = all::lock();
+        let status = self.0.try_wait()?;
+        if status.is_some() {
+            self.1 = true;
+            all.programs.retain(|program| *program != self.0.id());
+        }
+        Ok(status)
+    }
+}
+
 impl Drop for Running {
     fn drop(&mut self) {
         if self.1 {
             return;
         }
-        end_all(&self.0);
+        let mut all = all::lock();
+        end_all(self.0.id());
         // It fails if the program is over, which is as good.
         let _ = self.0.kill();
         let _ = self.0.wait();
+        all.programs.retain(|program| *program != self.0.id());
     }
 }
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+/// The program also ends when this one is killed, and has this much memory.
+#[cfg(target_os = "linux")]
+fn prepare(command: &mut Command, memory_bytes: Option<u64>) {
+    let parent = std::process::id();
+    let prepare = move || {
+        // SAFETY: these only ask the system, and get a value of our own.
+        unsafe {
+            // It also comes when the thread that started the program ends, but `run` waits.
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+            if libc::getppid() as u32 != parent {
+                return Err(io::ErrorKind::NotFound.into());
+            }
+            if let Some(bytes) = memory_bytes {
+                let mut limit: libc::rlimit = std::mem::zeroed();
+                libc::getrlimit(libc::RLIMIT_AS, &mut limit);
+                // The person can have a stricter one.
+                limit.rlim_cur = limit.rlim_cur.min(bytes);
+                libc::setrlimit(libc::RLIMIT_AS, &limit);
+            }
+        }
+        Ok(())
+    };
+    // SAFETY: between the two programs, it allocates nothing and takes no lock.
+    unsafe { std::os::unix::process::CommandExt::pre_exec(command, prepare) };
+}
+
 /// The program and those that it started.
 #[cfg(unix)]
-fn end_all(program: &Child) {
+pub(crate) fn end_all(program: u32) {
     // SAFETY: it only sends a signal. The program leads a group of its own, and
     // keeps its number because nothing has waited for it yet.
-    unsafe { libc::kill(-(program.id() as libc::pid_t), libc::SIGKILL) };
+    unsafe { libc::kill(-(program as libc::pid_t), libc::SIGKILL) };
 }
 
 #[cfg(windows)]
-fn end_all(program: &Child) {
+pub(crate) fn end_all(program: u32) {
     use std::os::windows::process::CommandExt;
     let system = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
     let taskkill = std::path::Path::new(&system).join(r"System32\taskkill.exe");
     let _ = Command::new(taskkill)
-        .args(["/T", "/F", "/PID", &program.id().to_string()])
+        .args(["/T", "/F", "/PID", &program.to_string()])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -195,6 +249,7 @@ mod tests {
         Limits {
             time: Duration::from_millis(time),
             folder_bytes,
+            memory_bytes: None,
         }
     }
 
@@ -285,6 +340,23 @@ mod tests {
             assert_eq!(ended, Ended::TooLarge);
         }
         assert!(start.elapsed() < Duration::from_secs(10));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn memory_is_limited() {
+        let folder = Folder::new("test").unwrap();
+        for (memory_bytes, expected) in [(None, "unlimited\n"), (Some(1 << 30), "1048576\n")] {
+            let limits = Limits {
+                memory_bytes,
+                ..limits(60_000, None)
+            };
+            let (input, output) = (Input::Nothing, Output::WithErrors);
+            let cancel = AtomicBool::new(false);
+            let (_, said) = run(sh("ulimit -v"), input, output, &folder, limits, &cancel).unwrap();
+            // Whoever tests this can have a limit, too.
+            assert!(said == expected || memory_bytes.is_none(), "{said}");
+        }
     }
 
     #[test]
