@@ -4,13 +4,13 @@
 //! The light in the air, for everything that moves. A grid of probes keeps how
 //! much light arrives from each side, wherever something solid is near.
 
-use crate::rays::Rays;
-use crate::solve::{Lights, Solver};
+use crate::solve::{Added, Lights, Sent, Solver};
 use crate::workers::Workers;
 use crate::{Quality, spread};
 use glam::{IVec3, UVec3, Vec3};
 use map_api::{Brush, MAX_COORDINATE, Map};
 use render_api::MAX_LIGHT;
+use std::collections::BTreeMap;
 use std::f32::consts::SQRT_2;
 
 /// Metres between probes, if that is not too many.
@@ -41,8 +41,7 @@ struct Probe {
     /// For x, y and z, a bit that is set if nothing solid is between it and the
     /// next cell.
     ways: u8,
-    /// As in a lightmap, where 255 is `MAX_LIGHT`.
-    sides: [[u8; 3]; 6],
+    sides: Sides,
 }
 
 #[derive(Clone, Default)]
@@ -56,7 +55,16 @@ pub struct Air {
     probes: Vec<Probe>,
     /// Where the probe of each cell is, if it has one. Follows from `open`.
     places: Vec<u32>,
+    /// For each of `Level::layers`, what it adds to some of the probes.
+    added: Vec<Vec<(u32, Sides)>>,
+    /// Only with layers: the sides of the probes without any of them.
+    dark: Vec<Sides>,
+    /// How much of each layer there is now.
+    shares: Vec<f32>,
 }
+
+/// As in a lightmap, where 255 is `MAX_LIGHT`.
+type Sides = [[u8; 3]; 6];
 
 struct Effort {
     probes: usize,
@@ -98,7 +106,7 @@ impl Air {
     pub(crate) fn new(
         map: &Map,
         solver: &Solver,
-        lights: &[Option<Lights>],
+        (lights, added): (&[Option<Lights>], &Added),
         quality: Quality,
         share: f32,
         workers: &mut Workers,
@@ -111,21 +119,23 @@ impl Air {
         let extent = max + Vec3::Z * NEAR - min;
         let effort = Effort::new(quality);
         let sent = solver.sent_at_last(lights);
+        let changing = solver.added_at_last(added);
+        let pixels = |cube: Cube| {
+            cube.map(|light| {
+                let [r, g, b, _] = crate::pixel(light);
+                [r, g, b]
+            })
+        };
         // Even directions, in pairs so that no side gets more.
         let rays = spread::in_ball().map(|p| p.normalize_or_zero());
         let rays = rays.filter(|p| *p != Vec3::ZERO).take(effort.rays / 2);
         let rays: Vec<Vec3> = rays.flat_map(|ray| [ray, -ray]).collect();
         let probe = |place, spacing, work: &mut u64| {
             let cube = solver.around(place, &rays, effort.shadow, &sent, work);
-            let sides = cube.map(|light| {
-                let [r, g, b, _] = crate::pixel(light);
-                [r, g, b]
-            });
+            let sides = pixels(cube);
             let mut ways = 0;
             for (axis, side) in [Vec3::X, Vec3::Y, Vec3::Z].into_iter().enumerate() {
-                let is_free = !solver
-                    .solid()
-                    .is_blocked(place, place + side * spacing, work);
+                let is_free = !solver.is_blocked(place, place + side * spacing, work);
                 ways |= u8::from(is_free) << axis;
             }
             Probe { ways, sides }
@@ -147,7 +157,7 @@ impl Air {
             };
             let layers = workers.run(0.0, air.size.z as usize, |z, work| {
                 let cells = air.layer(z as u32);
-                let open = cells.map(|cell| is_open(solver.solid(), air.place(cell), work));
+                let open = cells.map(|cell| is_open(solver, air.place(cell), work));
                 open.collect::<Vec<bool>>()
             })?;
             air.open = layers.concat();
@@ -168,6 +178,25 @@ impl Air {
             }
             let run = |i: usize, work: &mut u64| probe(air.place(cells[i]), spacing, work);
             air.probes = workers.run(share, cells.len(), run)?;
+            if !solver.channels.is_empty() {
+                let sent = Sent {
+                    base: &sent,
+                    added: &changing,
+                };
+                let found = workers.run(0.0, cells.len(), |i, work| {
+                    let place = air.place(cells[i]);
+                    solver.around_added(place, &rays, effort.shadow, sent, work)
+                })?;
+                air.added = vec![Vec::new(); solver.channels.list.len()];
+                for (i, cubes) in found.into_iter().enumerate() {
+                    for (channel, cube) in cubes {
+                        let sides = pixels(cube);
+                        if sides != Sides::default() {
+                            air.added[channel].push((i as u32, sides));
+                        }
+                    }
+                }
+            }
             tracing::info!(
                 probes = air.probes.len(),
                 spacing,
@@ -175,6 +204,44 @@ impl Air {
             );
             return Ok(air.with_places());
         }
+    }
+
+    /// Changes how much there is of each of `Level::layers`, from 0 to 1. Returns whether
+    /// that made a difference.
+    pub fn set(&mut self, shares: &[f32]) -> bool {
+        let share = |i: usize| shares.get(i).copied().unwrap_or_default();
+        let new: Vec<f32> = (0..self.added.len()).map(share).collect();
+        let changed = new.iter().zip(&self.shares).enumerate();
+        let changed = changed.filter(|(_, (new, old))| new != old);
+        let changed: Vec<usize> = changed.map(|(i, _)| i).collect();
+        self.shares = new;
+        // Square roots can only be added up as light.
+        let mut lights: BTreeMap<u32, Cube> = BTreeMap::new();
+        for &layer in &changed {
+            for (probe, _) in &self.added[layer] {
+                let dark = &self.dark[*probe as usize];
+                lights.entry(*probe).or_insert_with(|| light(dark));
+            }
+        }
+        if lights.is_empty() {
+            return false;
+        }
+        for (added, &share) in self.added.iter().zip(&self.shares) {
+            for (probe, sides) in added.iter().filter(|_| share > 0.0) {
+                if let Some(sum) = lights.get_mut(probe) {
+                    for (sum, light) in sum.iter_mut().zip(light(sides)) {
+                        *sum += light * share;
+                    }
+                }
+            }
+        }
+        for (probe, light) in lights {
+            self.probes[probe as usize].sides = light.map(|light| {
+                let [r, g, b, _] = crate::pixel(light);
+                [r, g, b]
+            });
+        }
+        true
     }
 
     /// Fills in `places`, for everything else that is final.
@@ -185,6 +252,10 @@ impl Air {
             next.wrapping_sub(1)
         });
         self.places = places.collect();
+        self.shares = vec![0.0; self.added.len()];
+        if !self.added.is_empty() {
+            self.dark = self.probes.iter().map(|probe| probe.sides).collect();
+        }
         self
     }
 
@@ -265,14 +336,22 @@ impl Air {
             let bits = bits.iter().enumerate();
             bits.fold(0, |byte, (i, open)| byte | u8::from(*open) << i)
         }));
-        for probe in &self.probes {
+        for (i, probe) in self.probes.iter().enumerate() {
             bytes.push(probe.ways);
-            bytes.extend(probe.sides.as_flattened());
+            bytes.extend(self.dark.get(i).unwrap_or(&probe.sides).as_flattened());
+        }
+        for added in &self.added {
+            bytes.extend((added.len() as u32).to_le_bytes());
+            for (probe, sides) in added {
+                bytes.extend(probe.to_le_bytes());
+                bytes.extend(sides.as_flattened());
+            }
         }
     }
 
-    /// `take` returns the next bytes.
+    /// `take` returns the next bytes. It is for a level with this many layers.
     pub(crate) fn decode<'a>(
+        layers: usize,
         mut take: impl FnMut(usize) -> Result<&'a [u8], String>,
     ) -> Result<Self, String> {
         let (words, _) = take(7 * 4)?.as_chunks::<4>();
@@ -302,18 +381,53 @@ impl Air {
         let probes = take(count * 19)?.as_chunks::<19>().0.iter();
         let probes = probes.map(|[ways, sides @ ..]| Probe {
             ways: *ways,
-            sides: std::array::from_fn(|i| [0, 1, 2].map(|color| sides[i * 3 + color])),
+            sides: read_sides(sides),
         });
+        let probes: Vec<Probe> = probes.collect();
+        let mut added = Vec::new();
+        for _ in 0..layers {
+            let count = take(4)?.first_chunk().map_or(0, |b| u32::from_le_bytes(*b));
+            if count as usize > probes.len() {
+                return Err("adds light to too many probes".into());
+            }
+            let list = take(count as usize * 22)?.as_chunks::<22>().0.iter();
+            let list = list.map(|[a, b, c, d, sides @ ..]| {
+                (u32::from_le_bytes([*a, *b, *c, *d]), read_sides(sides))
+            });
+            let list: Vec<(u32, Sides)> = list.collect();
+            let is_sorted = list.is_sorted_by(|a, b| a.0 < b.0);
+            if !is_sorted
+                || list
+                    .last()
+                    .is_some_and(|(i, _)| *i as usize >= probes.len())
+            {
+                return Err("adds light to a probe that does not exist".into());
+            }
+            added.push(list);
+        }
         let air = Self {
             min,
             spacing,
             size,
             open,
-            probes: probes.collect(),
-            places: Vec::new(),
+            probes,
+            added,
+            ..Self::default()
         };
         Ok(air.with_places())
     }
+}
+
+fn read_sides(bytes: &[u8; 18]) -> Sides {
+    std::array::from_fn(|i| [0, 1, 2].map(|color| bytes[i * 3 + color]))
+}
+
+/// As linear light.
+fn light(sides: &Sides) -> Cube {
+    sides.map(|side| {
+        let root = Vec3::from(side.map(f32::from)) / 255.0 * MAX_LIGHT;
+        root * root
+    })
 }
 
 fn decode(probe: &Probe) -> Cube {
@@ -343,7 +457,7 @@ fn reached(probes: &[Option<&Probe>; 8], from: usize) -> [bool; 8] {
 }
 
 /// Whether a place is not in a shape, but close to one.
-fn is_open(solid: &Rays, place: Vec3, work: &mut u64) -> bool {
-    !solid.has(place, work)
-        && (SIDES.iter()).any(|side| solid.is_blocked(place, place + side * NEAR, work))
+fn is_open(solver: &Solver, place: Vec3, work: &mut u64) -> bool {
+    !solver.is_blocked(place, place, work)
+        && (SIDES.iter()).any(|side| solver.is_blocked(place, place + side * NEAR, work))
 }

@@ -45,7 +45,7 @@ use map_api::{Face, Map};
 use map_visibility::{Areas, Visibility};
 use render_api::{MAX_LIGHT, Vertex};
 use sheets::Sheet;
-use solve::{Lights, Solver, Water};
+use solve::{Added, Lights, Solver, Water};
 use std::collections::HashMap;
 use std::time::Instant;
 use workers::Workers;
@@ -151,17 +151,25 @@ fn calculate(
         done: 0.0,
         work: 0,
     };
-    let lights = solver.solve(&mut workers)?;
+    let (lights, added) = solver.solve(&mut workers)?;
     let quality = settings.quality;
-    let air = Air::new(map, &solver, &lights, quality, AIR_SHARE, &mut workers)?;
+    let air = Air::new(
+        map,
+        &solver,
+        (&lights, &added),
+        quality,
+        AIR_SHARE,
+        &mut workers,
+    )?;
 
-    let mut level = assemble(map, &solver, lights, &visibility)?;
+    let mut level = assemble(map, &solver, lights, added, &visibility)?;
     level.air = air;
     tracing::info!(
         shapes = map.brushes.len(),
         models = map.models.len(),
         lights = map.lights.len(),
         lightmaps = level.pages.len(),
+        layers = level.layers.len(),
         spacing = solver.spacing(),
         work = workers.work,
         threads = settings.threads,
@@ -176,6 +184,7 @@ fn assemble(
     map: &Map,
     solver: &Solver,
     lights: Vec<Option<Lights>>,
+    added: Added,
     visibility: &Visibility,
 ) -> Result<Level, &'static str> {
     // What a wall covers of a door can appear when the door moves. It gets the
@@ -196,24 +205,26 @@ fn assemble(
         .sheets
         .iter()
         .zip(lights)
-        .filter_map(|(sheet, lights)| {
+        .zip(added.into_iter().chain(std::iter::repeat_with(Vec::new)))
+        .filter_map(|((sheet, lights), added)| {
             let lights = match (lights, sheet.piece.mover) {
                 (Some(lights), _) => lights,
                 (None, Some(mover)) => vec![covered(mover); sheet.grid.width * sheet.grid.height],
                 (None, None) => return None, // Nobody can see it.
             };
-            Some((sheet, Picture::new(&lights, sheet.grid.width)))
+            Some((sheet, Picture::new(&lights, &added, sheet.grid.width)))
         });
     let mut pictures: Vec<(&Sheet, Picture)> = pictures.collect();
-    // They fill the pages best from the highest to the lowest.
-    pictures.sort_by_key(|(_, picture)| std::cmp::Reverse(picture.height()));
+    // They fill the pages best from the highest to the lowest. Those that change come
+    // first, so that they share few pages.
+    pictures.sort_by_key(|(_, p)| (p.added.is_empty(), std::cmp::Reverse(p.height())));
 
     let mut level = Level {
         parts: Vec::new(),
         pages: Vec::new(),
         visibility: visibility.clone(),
         air: Air::default(),
-        layers: Vec::new(),
+        layers: solver.layers(),
     };
     let mut parts = HashMap::new();
     let mut shelf = Shelf::default();
@@ -231,6 +242,16 @@ fn assemble(
         for (i, pixels) in picture.rgba.chunks_exact(row).enumerate() {
             let start = ((y + i as u32) * PAGE_SIZE + x) as usize * 4;
             level.pages[page][start..start + row].copy_from_slice(pixels);
+        }
+        for (channel, rgb) in picture.added {
+            let width = picture.width;
+            level.layers[channel].patches.push(Patch {
+                page,
+                x,
+                y,
+                width,
+                rgb,
+            });
         }
         let mover = sheet.piece.mover;
         let face = solver.face(sheet);
@@ -287,14 +308,29 @@ fn add_piece(part: &mut Part, sheet: &Sheet, face: &Face, corner: Vec2, is_even:
 struct Picture {
     width: u32,
     rgba: Vec<u8>,
-    /// Whether it is the same everywhere. Then a few pixels are enough.
+    /// For each channel that adds something, red, green and blue of each pixel.
+    added: Vec<(usize, Vec<u8>)>,
+    /// Whether all are the same everywhere. Then a few pixels are enough.
     is_even: bool,
 }
 
 impl Picture {
-    fn new(lights: &[Vec3], width: usize) -> Self {
-        let pixels: Vec<[u8; 4]> = lights.iter().map(|&light| pixel(light)).collect();
-        let is_even = pixels.iter().all(|p| *p == pixels[0]);
+    fn new(lights: &[Vec3], added: &[(usize, Lights)], width: usize) -> Self {
+        let pixels = |lights: &[Vec3]| lights.iter().map(|&light| pixel(light)).collect();
+        let is_even = |pixels: &Vec<[u8; 4]>| pixels.iter().all(|p| *p == pixels[0]);
+        let added = added
+            .iter()
+            .map(|(channel, lights)| (*channel, pixels(lights)));
+        let mut added: Vec<(usize, Vec<[u8; 4]>)> = added.collect();
+        added.retain(|(_, pixels)| pixels.iter().any(|pixel| pixel[..3] != [0; 3]));
+        let pixels: Vec<[u8; 4]> = pixels(lights);
+        let is_even = is_even(&pixels) && added.iter().all(|(_, pixels)| is_even(pixels));
+        let added = added.into_iter().map(|(channel, pixels)| {
+            let count = if is_even { 4 } else { pixels.len() };
+            let rgb = pixels.iter().take(count).flat_map(|p| [p[0], p[1], p[2]]);
+            (channel, rgb.collect())
+        });
+        let added = added.collect();
         let (width, pixels) = match is_even {
             true => (2, vec![pixels[0]; 4]),
             false => (width, pixels),
@@ -302,6 +338,7 @@ impl Picture {
         Self {
             width: width as u32,
             rgba: pixels.into_flattened(),
+            added,
             is_even,
         }
     }
