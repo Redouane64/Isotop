@@ -8,7 +8,9 @@ use crate::names::{MAX_FILES, Word, find_uses, find_words};
 use crate::packs::mistake_in;
 use crate::reduce::Limits;
 use crate::sound_details::{music_details, sound_details};
-use assets::{Assets, EntryKind, Material, Model, Name, Source};
+use assets::{
+    Assets, EntryKind, Lighter, Material, Model, Name, Source, heavier_file, lighter_files,
+};
 use audio_api::MusicFormats;
 use commands::{Command, Context, Error};
 use content::{Maps, OWN_TEXTURES};
@@ -113,6 +115,14 @@ pub fn find_used(project: &Project, files: &Files) -> Result<Known, Error> {
             used.extend(has.map(|(kind, _)| kind.file(word)));
         }
     })?;
+    // Nothing names the lighter versions that an artist made, but their models need them.
+    for (kind, files) in files.iter().filter(|(kind, _)| *kind == Kind::Model) {
+        let versions = files.keys().map(|name| kind.file(name));
+        let versions =
+            versions.filter(|file| heavier_file(file).is_some_and(|f| used.contains(&f)));
+        let versions: Vec<_> = versions.collect();
+        used.extend(versions);
+    }
     Ok(Known {
         used,
         missing,
@@ -286,6 +296,20 @@ struct Size {
     triangles: usize,
     /// How it compares with what the project's settings allow.
     limits: Limits,
+    /// What games show instead where it is far away, the less light one first. Left out if
+    /// there is none that looks the same, and for a file that is such a version itself.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    lighter: Vec<LighterSize>,
+}
+
+/// How large a lighter version of a model is.
+#[derive(Serialize, JsonSchema)]
+struct LighterSize {
+    /// How many triangles it has.
+    triangles: usize,
+    /// The file, if an artist made it. Otherwise the game makes it from the model.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file: Option<String>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -375,12 +399,7 @@ fn length(read: Result<SoundDetails, project::Error>) -> Result<Option<f64>, pro
 }
 
 fn size(project: &Project, assets: &Assets, file: &str) -> Result<Size, project::Error> {
-    let handle = assets.load::<Model>(file);
-    let model = handle.get();
-    // Without a warning, a problem means that this is only the placeholder.
-    if let (Some(problem), None) = (handle.problem(), assets::Asset::warning(&*model)) {
-        return Err(mistake_in(file, problem));
-    }
+    let model = read_model(assets, file)?;
     let read = |name| {
         project
             .files()
@@ -389,6 +408,7 @@ fn size(project: &Project, assets: &Assets, file: &str) -> Result<Size, project:
     let bytes = Name::new(file).and_then(read);
     let bytes = bytes.map_err(|error| mistake_in(file, error))?;
     let limits = Limits::new(project, file, &bytes, &model);
+    let lighter = lighter_sizes(project, assets, file, &model);
     let model = match model.skeleton {
         // The others would only copy its pictures.
         Some(_) => Arc::new(model.at_rest()),
@@ -401,7 +421,43 @@ fn size(project: &Project, assets: &Assets, file: &str) -> Result<Size, project:
         max,
         triangles,
         limits,
+        lighter,
     })
+}
+
+fn read_model(assets: &Assets, file: &str) -> Result<Arc<Model>, project::Error> {
+    let handle = assets.load::<Model>(file);
+    let model = handle.get();
+    // Without a warning, a problem means that this is only the placeholder.
+    match (handle.problem(), assets::Asset::warning(&*model)) {
+        (Some(problem), None) => Err(mistake_in(file, problem)),
+        _ => Ok(model),
+    }
+}
+
+fn lighter_sizes(
+    project: &Project,
+    assets: &Assets,
+    file: &str,
+    model: &Model,
+) -> Vec<LighterSize> {
+    let Some(files) = lighter_files(file) else {
+        return Vec::new();
+    };
+    let made = assets.load::<Lighter>(file).get();
+    let sizes = files.into_iter().zip(made.of(model));
+    let sizes = sizes.filter_map(|(file, made)| match exists(project, &file) {
+        // The list also has this file, with what is wrong with it.
+        true => read_model(assets, &file).ok().map(|model| LighterSize {
+            triangles: model.triangles(),
+            file: Some(file),
+        }),
+        false => made.map(|version| LighterSize {
+            triangles: version.triangles(),
+            file: None,
+        }),
+    });
+    sizes.collect()
 }
 
 /// The folders for models, as deep as they go, because maps can name those inside too.
