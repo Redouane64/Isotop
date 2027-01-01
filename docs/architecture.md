@@ -200,7 +200,12 @@ The crate `map_visibility` splits a map into areas and finds out which ones can 
 
 1. **Reach:** a grid of points finds where players can get from the spawns. It also finds holes to the outside.
 2. **Split:** planes in the middle of walls cut the map in two, again and again. The best plane is the one that walls cover most. What they leave open on it, such as a doorway, is an opening.
-3. **Follow:** a straight line can only go from area to area through openings. Every chain of openings that a line could pass is followed, as Quake's `vis` does.
+3. **Separate:** the space that the shapes leave free in an area is cut into convex pieces, and those that are connected belong together. So a room is kept apart from the empty space around the map, also where one area holds both. Nobody is ever in that empty space, unless a spawn, a light, a model or a moving shape is. If a crack leads there, only what the grid reached counts.
+4. **Follow:** a straight line can only go from area to area through openings. Every chain of openings that a line could pass is followed, as Quake's `vis` does. This happens for every box of 4 metres in which an eye can be, because a large yard sees much more as a whole than from any place in it.
+
+What no line from any such box reaches is never seen, such as the outer side of a tunnel. `map_build` keeps these surfaces in parts of their own, which only the editor draws. Games and the light in exported ones leave them out. Single points in the properties of entities count as places to look from, because a script may put a camera there.
+
+Each part of a map needs a command to the graphics card, which takes the processor as long as hundreds of triangles take the card. `map_build` therefore joins still parts with the same texture, as long as that draws few hidden triangles for each command it saves.
 
 Whatever goes wrong must only cost speed. If a plane is badly chosen, a limit is reached or a number is rounded, areas get larger or see more. The surfaces of an area are never cut at its border, only left out, so the picture is the same to the last bit. Doors and other moving shapes hide nothing.
 
@@ -213,9 +218,10 @@ Whatever goes wrong must only cost speed. If a plane is badly chosen, a limit is
 
 Tests look along millions of lines in random maps, and compare pictures with and without the hidden parts. What remains possible:
 
-- Gaps narrower than 0.2 mm count as closed.
+- Gaps narrower than 2 mm count as closed.
+- A script can look from a place outside of all rooms that no property of an entity says. The sides that nobody was expected to see are missing there.
 - A camera inside a shape sees everything, because it looks out through the back of it. One within 10 cm of a surface may look through that surface, as before.
-- Compiling takes at most about 10 seconds for this, and the result needs at most about 150 kB for areas and 128 bytes for each part of the map.
+- Compiling takes at most about 10 seconds for this, and the result needs at most about 350 kB for areas and 128 bytes for each part of the map.
 
 ## Swapping the scripting language
 

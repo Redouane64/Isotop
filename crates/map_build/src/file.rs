@@ -18,7 +18,7 @@ use crate::{
 };
 
 /// Raise the version whenever the same map would give another level.
-const RECIPE: (&str, u32) = ("light", 12);
+const RECIPE: (&str, u32) = ("light", 13);
 use crate::solve::MAX_LAYERS;
 /// In all layers together. Small ones need many times more memory than in the file.
 pub const MAX_PATCHES: usize = 1 << 20;
@@ -63,14 +63,16 @@ pub fn light(
 }
 
 /// The file that spares `light` the work if a source of the assets has it, as an
-/// exported game does. `level` is what `light` returned for the same input.
+/// exported game does. `level` is what `light` returned for the same input. What nobody can
+/// ever see is left out.
 pub fn light_file(
     map: &Map,
     surfaces: &[Surface],
     settings: Settings,
     level: &Level,
 ) -> (Name, Vec<u8>) {
-    assets::derived_file(RECIPE, &source(map, surfaces, settings), level)
+    let level = level.clone().without_unseen();
+    assets::derived_file(RECIPE, &source(map, surfaces, settings), &level)
 }
 
 /// Everything in a map that `calculate` uses. It is not the map's file, so that
@@ -279,7 +281,7 @@ fn describe_models(map: &Map, bytes: &mut Vec<u8>) {
 /// the air; and at last the pages.
 impl Asset for Level {
     const KIND: &'static str = "level";
-    const FORMAT: u32 = 6;
+    const FORMAT: u32 = 7;
     /// All pages, and more triangles than the largest map can have.
     const MAX_FILE_BYTES: usize = 2 * MAX_PAGES * PAGE_BYTES;
 

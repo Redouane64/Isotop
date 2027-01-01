@@ -7,6 +7,7 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -17,6 +18,9 @@ use crate::{ANSWER_TIME, TRANSFER_TIME, Timed};
 const CONNECT_TIME: Duration = Duration::from_secs(2);
 /// So long that the server gives up first, and can say why.
 const WAIT_TIME: Duration = ANSWER_TIME.saturating_add(TRANSFER_TIME.saturating_mul(2));
+
+/// Between two looks for an answer.
+const LOOK_TIME: Duration = Duration::from_millis(5);
 
 /// Where a server is, and what lets an agent in. It must not get into a log.
 #[derive(Clone, PartialEq)]
@@ -117,10 +121,13 @@ impl Sent {
     /// The message of the server, which can be an error of the protocol, and then may have no
     /// id. `Null` for a notification, which gets no answer.
     pub fn answer(self) -> Result<Value, CallError> {
-        let answer = read_answer(Timed {
-            stream: &self.line.stream,
-            until: Instant::now() + WAIT_TIME,
-        });
+        let answer = match self.line.stream.set_nonblocking(true) {
+            Ok(()) => read_answer(Patient {
+                line: &self.line,
+                until: Instant::now() + WAIT_TIME,
+            }),
+            Err(_) => Err(CallError::Lost),
+        };
         if self.line.is_cancelled.load(Ordering::Acquire) {
             return Err(CallError::Cancelled);
         }
@@ -128,6 +135,31 @@ impl Sent {
             true => error,
             false => CallError::NotReached,
         })
+    }
+}
+
+/// Reads until it is cancelled. On Windows, closing the connection from another thread does
+/// not always end a read that waits, and then it would take two more minutes.
+struct Patient<'a> {
+    line: &'a Line,
+    until: Instant,
+}
+
+impl Read for Patient<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        loop {
+            if self.line.is_cancelled.load(Ordering::Acquire) {
+                return Err(ErrorKind::ConnectionAborted.into());
+            }
+            match (&self.line.stream).read(buffer) {
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+                read => return read,
+            }
+            if Instant::now() >= self.until {
+                return Err(ErrorKind::TimedOut.into());
+            }
+            thread::sleep(LOOK_TIME);
+        }
     }
 }
 

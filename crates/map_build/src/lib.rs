@@ -20,6 +20,7 @@
 //! between systems.
 
 mod air;
+mod fewer;
 mod file;
 mod flicker;
 mod lamps;
@@ -45,7 +46,7 @@ pub use surface::Surface;
 
 use glam::{Vec2, Vec3, Vec4};
 use map_api::{Face, Map};
-use map_visibility::{Areas, Visibility};
+use map_visibility::{Areas, Unseen, Visibility};
 use render_api::{MAX_LIGHT, Vertex};
 use sheets::Sheet;
 use solve::{Added, Lights, Solver, Water};
@@ -73,9 +74,9 @@ pub struct Level {
     pub layers: Vec<Layer>,
 }
 
-/// Triangles that share a texture, a lightmap, and all areas that they are in, and
-/// move together. They are not cut where areas meet, so nothing can come apart
-/// there.
+/// Triangles that share a texture and a lightmap, and move together. They are close to each
+/// other and mostly seen together. They are not cut where areas meet, so nothing can come
+/// apart there.
 #[derive(Clone)]
 pub struct Part {
     /// Index into `Map::movers`, or `None` for what never moves.
@@ -87,11 +88,31 @@ pub struct Part {
     pub texture: usize,
     /// Index into `Level::pages`.
     pub page: usize,
-    /// Areas of `Level::visibility`. None for what moves, because it can be in
-    /// any of them.
+    /// Areas of `Level::visibility` that any of it is in. None for what moves, because it can be in
+    /// any of them, and for what nobody can ever see, such as the outer side of a tunnel.
     pub areas: Areas,
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
+}
+
+impl Part {
+    /// Whether nobody in the map can ever see it. An editor shows it from outside.
+    pub fn is_unseen(&self) -> bool {
+        self.mover.is_none() && self.areas == Areas::default()
+    }
+}
+
+impl Level {
+    /// Takes out what nobody in the map can ever see, which a game doesn't need.
+    pub fn without_unseen(mut self) -> Self {
+        self.parts.retain(|part| !part.is_unseen());
+        let used = self.parts.iter().map(|part| part.page + 1).max();
+        self.pages.truncate(used.unwrap_or(0));
+        for layer in &mut self.layers {
+            layer.patches.retain(|patch| patch.page < self.pages.len());
+        }
+        self
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -143,7 +164,7 @@ fn calculate(
 ) -> Result<Level, &'static str> {
     let start = Instant::now();
     let see_through: Vec<bool> = surfaces.iter().map(Surface::is_see_through).collect();
-    let visibility = Visibility::new(map, &see_through);
+    let (visibility, unseen) = Visibility::find(map, &see_through);
     let waters = Water::all(map);
     let solver = Solver::new(map, &waters, surfaces, settings.quality, &visibility)?;
     let mut work = 0;
@@ -168,7 +189,8 @@ fn calculate(
         &mut workers,
     )?;
 
-    let mut level = assemble(map, &solver, lights, added, &visibility)?;
+    let is_unseen = find_unseen(&solver, &visibility, &unseen);
+    let mut level = assemble(map, &solver, lights, added, &visibility, &is_unseen)?;
     level.air = air;
     tracing::info!(
         shapes = map.brushes.len(),
@@ -176,6 +198,7 @@ fn calculate(
         lights = map.lights.len(),
         lightmaps = level.pages.len(),
         layers = level.layers.len(),
+        parts = level.parts.len(),
         spacing = solver.spacing(),
         work = workers.work,
         threads = settings.threads,
@@ -185,13 +208,26 @@ fn calculate(
     Ok(level)
 }
 
-/// Puts the triangles into parts, and their light into lightmaps.
+/// Which sheets nobody can ever see. What moves and water are never among them.
+fn find_unseen(solver: &Solver, visibility: &Visibility, unseen: &Unseen) -> Vec<bool> {
+    let is_unseen = |sheet: &Sheet| {
+        let normal = solver.face(sheet).plane.normal;
+        sheet.piece.mover.is_none()
+            && solver.water(sheet).is_none()
+            && unseen.hides(visibility, &sheet.piece.corners, normal)
+    };
+    solver.sheets.iter().map(is_unseen).collect()
+}
+
+/// Puts the triangles into parts, and their light into lightmaps. `is_unseen` has an entry
+/// for each sheet.
 fn assemble(
     map: &Map,
     solver: &Solver,
     lights: Vec<Option<Lights>>,
     added: Added,
     visibility: &Visibility,
+    is_unseen: &[bool],
 ) -> Result<Level, &'static str> {
     // What a wall covers of a door can appear when the door moves. It gets the
     // average light of the rest.
@@ -218,7 +254,8 @@ fn assemble(
         .zip(&solver.outlines)
         .zip(lights)
         .zip(added.into_iter().chain(std::iter::repeat_with(Vec::new)))
-        .filter_map(|(((sheet, outline), lights), added)| {
+        .zip(is_unseen)
+        .filter_map(|((((sheet, outline), lights), added), &is_unseen)| {
             let even = |light| vec![light; sheet.grid.width * sheet.grid.height];
             let (lights, added) = match (lights, sheet.piece.mover) {
                 (Some(lights), _) => (lights, added),
@@ -231,12 +268,19 @@ fn assemble(
                 (None, None) => return None, // Nobody can see it.
             };
             let picture = Picture::new(&lights, &added, sheet.grid.width);
-            Some((sheet, outline, picture))
+            Some((sheet, outline, picture, is_unseen))
         });
-    let mut pictures: Vec<(&Sheet, &Vec<Vec3>, Picture)> = pictures.collect();
+    let mut pictures: Vec<(&Sheet, &Vec<Vec3>, Picture, bool)> = pictures.collect();
     // They fill the pages best from the highest to the lowest. Those that change come
-    // first, so that they share few pages.
-    pictures.sort_by_key(|(_, _, p)| (p.added.is_empty(), std::cmp::Reverse(p.height())));
+    // first, so that they share few pages, and those that nobody sees last, so that a game
+    // can do without their pages.
+    pictures.sort_by_key(|(_, _, p, is_unseen)| {
+        (
+            *is_unseen,
+            p.added.is_empty(),
+            std::cmp::Reverse(p.height()),
+        )
+    });
 
     let mut level = Level {
         parts: Vec::new(),
@@ -248,7 +292,7 @@ fn assemble(
     let mut parts = HashMap::new();
     let mut shelf = Shelf::default();
     let mut patches = 0;
-    for (sheet, outline, picture) in pictures {
+    for (sheet, outline, picture, is_unseen) in pictures {
         let (page, x, y) = shelf.place(picture.width, picture.height());
         if page == level.pages.len() {
             if page == MAX_PAGES {
@@ -281,8 +325,8 @@ fn assemble(
         let face = solver.face(sheet);
         let texture = face.paint.texture;
         let areas = match mover {
-            None => level.visibility.areas_of(&sheet.piece.corners),
-            Some(_) => Areas::default(),
+            None if !is_unseen => level.visibility.areas_of(&sheet.piece.corners),
+            _ => Areas::default(),
         };
         let water = solver.water(sheet);
         let key = (mover, water, texture, page, areas);
@@ -302,6 +346,7 @@ fn assemble(
         let part = &mut level.parts[part];
         add_piece(part, sheet, outline.clone(), face, corner, picture.is_even);
     }
+    level.parts = fewer::join(level.parts, &level.visibility);
     Ok(level)
 }
 

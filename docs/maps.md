@@ -381,7 +381,9 @@ The game draws only the parts of a map that can be seen from where the player is
 - Walls that reach from the floor to the ceiling, with doorways and windows in them, split a map well. Several shapes in one line work like a single wall.
 - Doorways that are not in line hide more.
 - Walls at an angle work too. Curved ones made of many shapes are not split along.
-- Shapes with a transparent material hide nothing.
+- Shapes with a transparent material hide nothing. But one that closes a yard at the top, as a sky, keeps players from ever being above it, so that other rooms stay hidden.
+
+Surfaces that nobody can ever see, such as the outer side of a tunnel, are left out of the game. The editor still shows them. A roof stays if players can see it from a yard. A camera that a script puts outside of all rooms sees them only if its place is in a property of an entity, such as `camera "15 5 5"`, and not above or beside the whole map.
 
 A map can have holes to the outside. `compile-map` warns about one and says where it is, such as `the map is open to the outside at 13.3 3.3 1.3`.
 

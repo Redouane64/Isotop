@@ -802,9 +802,14 @@ pub const VISIBILITY: Target = Target {
     name: "map_visibility",
     readers: &[
         "map_visibility::Visibility::new",
+        "map_visibility::Visibility::find",
         "map_visibility::find_leak",
+        "map_visibility::leaves::Leaves::connect",
+        "map_visibility::leaves::Leaves::new",
         "map_visibility::reached",
+        "map_visibility::space::Space::around",
         "map_visibility::space::Space::new",
+        "map_visibility::space::starts",
     ],
     shape: WORDS,
     seeds: || vec![ROOMS.into(), SMALL.into()],
@@ -816,7 +821,12 @@ pub const VISIBILITY: Target = Target {
             return false;
         };
         let see_through: Vec<_> = map.textures.iter().map(|name| name == "glass").collect();
-        let visibility = Visibility::new(&map, &see_through);
+        let (visibility, unseen) = Visibility::find(&map, &see_through);
+        for brush in &map.brushes {
+            let (min, max) = brush.bounds();
+            let corners = [min, max.with_z(min.z), max];
+            unseen.hides(&visibility, &corners, Vec3::X);
+        }
         let file = visibility.encode();
         let (read, rest) = Visibility::decode(&file).unwrap();
         assert!(rest.is_empty() && read.encode() == file);
