@@ -10,6 +10,7 @@
 pub mod announce;
 pub mod choose;
 pub mod helper;
+mod place;
 pub mod remembered;
 
 use std::path::PathBuf;

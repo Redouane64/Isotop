@@ -5,6 +5,7 @@
 
 use commands::Error;
 use diagnostics::Diagnostics;
+use isotope_editor::agents::{self, helper::Options};
 use isotope_editor::command_line::{self, Answer, Asked};
 use isotope_editor::crashes::CrashReports;
 use isotope_editor::play_map::{join_play_map, play_map};
@@ -73,11 +74,28 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
             serve(session, invite, terminal::person(), || true)?;
             Ok(Answer::text(String::new()))
         }
+        Asked::Agent => {
+            let diagnostics = start_log()?;
+            let no_folder = || Error::failed("the system does not say where your files belong");
+            let options = Options {
+                folder: agents::folder().ok_or_else(no_folder)?,
+                started_in: std::env::current_dir().map_err(Error::failed)?,
+                assemble: || modules::assemble(isotope_editor::MODULES),
+                crashes: Some(CrashReports::new(diagnostics)),
+            };
+            agents::helper::run(options, io::stdin().lock(), io::stdout())?;
+            // They would go on without their limits.
+            outside_program::end_everything();
+            Ok(Answer::text(String::new()))
+        }
         Asked::Edit { project, workspace } => {
             let diagnostics = start_log()?;
             let platform: Box<dyn Platform> = registry.take().map_err(Error::failed)?;
             let mut editor = Editor::open(&mut registry, commands, project, workspace)?;
             editor.tell_about_crashes(CrashReports::new(diagnostics));
+            if let Some(folder) = agents::folder() {
+                editor.announce_in(folder);
+            }
             let window = WindowOptions {
                 title: "Isotope Editor".into(),
                 width: 1280,

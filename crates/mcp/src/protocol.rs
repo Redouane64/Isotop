@@ -72,6 +72,25 @@ pub fn error(id: Option<Value>, code: i64, message: &str, data: Option<Value>) -
     body.to_string()
 }
 
+/// The answer to a call that can't run here, so that the model gets to know why.
+pub fn failed(request: &Request, id: &Value, error: &Error) -> String {
+    let mut result = failed_result(&error.to_json());
+    if request.version.as_deref() == Some(CURRENT) {
+        add_current(&mut result);
+    }
+    json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string()
+}
+
+/// What every result of the current version has.
+fn add_current(result: &mut Value) {
+    result["resultType"] = "complete".into();
+    result["_meta"] = json!({ "io.modelcontextprotocol/serverInfo": server_info() });
+}
+
+fn failed_result(error: &Value) -> Value {
+    json!({ "content": [{ "type": "text", "text": error.to_string() }], "isError": true })
+}
+
 /// Runs what the request asks for. `instructions` tell a model how to use the
 /// commands here. `permission` is what the person said about this very request.
 pub fn answer(
@@ -314,8 +333,7 @@ impl Asked {
             }
         };
         if self.current {
-            result["resultType"] = "complete".into();
-            result["_meta"] = json!({ "io.modelcontextprotocol/serverInfo": server_info() });
+            add_current(&mut result);
             if keep {
                 result["ttlMs"] = KEEP.into();
                 result["cacheScope"] = "private".into();
@@ -420,7 +438,6 @@ fn call(mut params: Map<String, Value>, state: &mut State) -> Result<Value, Fail
         confirmed: *permission == Permission::Allowed,
     };
     let text = |text: String| json!({ "type": "text", "text": text });
-    let failed = |error: Value| json!({ "content": [text(error.to_string())], "isError": true });
     // The caller of `answer` gets rid of what a crash leaves half done.
     let Ok(result) = catch_unwind(AssertUnwindSafe(|| commands.run(context, call))) else {
         *crashed = true;
@@ -428,7 +445,7 @@ fn call(mut params: Map<String, Value>, state: &mut State) -> Result<Value, Fail
             Some(path) => format!("The crash report {}", path.display()),
             None => "Standard error of the program".into(),
         };
-        return Ok(failed(json!({
+        return Ok(failed_result(&json!({
             "error": "crashed",
             "message": "the command crashed, which is a mistake in Isotope. It may have done \
                 part of its work. Commands still work",
@@ -461,7 +478,7 @@ fn call(mut params: Map<String, Value>, state: &mut State) -> Result<Value, Fail
                     });
                 }
             }
-            return Ok(failed(value));
+            return Ok(failed_result(&value));
         }
     };
     let mut content = vec![text(result.to_string())];

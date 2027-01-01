@@ -68,7 +68,7 @@ pub fn to_request(message: Vec<u8>, agreed: Option<&str>) -> Request {
 }
 
 /// Writes one line at once, so that the other side never waits for the rest of it.
-pub fn write(output: &mut impl Write, message: &str) -> io::Result<()> {
+pub fn write(output: &mut (impl Write + ?Sized), message: &str) -> io::Result<()> {
     // JSON can only have them between its parts, where a space means the same.
     let mut line = message.replace(['\n', '\r'], " ");
     line.push('\n');

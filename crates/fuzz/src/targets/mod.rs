@@ -71,6 +71,8 @@ pub static TARGETS: &[Target] = &[
     agents::HTTP,
     agents::MESSAGE,
     agents::LINES,
+    agents::ANSWER,
+    agents::AGENT_NAME,
     settings::SETTINGS,
     known_servers::KNOWN_SERVERS,
     game_settings::GAME_SETTINGS,
