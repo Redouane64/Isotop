@@ -19,6 +19,9 @@ use map_api::{Brush, Map};
 use map_visibility::{Areas, Visibility};
 use std::collections::{BTreeMap, HashMap};
 
+/// Which points of a piece get some light.
+type PointsOf = fn(&Sheet) -> Coarse;
+
 /// Each of them is calculated by itself.
 pub const MAX_LAYERS: usize = 256;
 
@@ -264,7 +267,7 @@ impl Solver<'_> {
         let (sun, others) = self.lamps();
         for (number, channel) in self.channels.list.iter().enumerate() {
             let switched = channel.lamp.map(|lamp| &self.channels.lamps[&lamp][..]);
-            let sources: [(fn(&Sheet) -> Coarse, &[Lamp]); 2] = match switched {
+            let sources: [(PointsOf, &[Lamp]); 2] = match switched {
                 Some(lamps) => [(Sheet::fine, &[]), (|sheet| sheet.lamps, lamps)],
                 None => [(Sheet::fine, sun), (|sheet| sheet.lamps, others)],
             };
@@ -513,7 +516,7 @@ impl Solver<'_> {
             };
             let lamps = lamps.iter().filter(|lamp| lamp.reaches(spot));
             for lamp in lamps.filter(|lamp| self.scene.may_pass(channel.door, lamp, spot, spot)) {
-                self.from_lamp(spot, lamp, channel.door, shadow, cube, work);
+                self.add_lamp(spot, lamp, channel.door, shadow, cube, work);
             }
         }
         let cubes = cubes.into_iter().enumerate();

@@ -39,6 +39,12 @@ pub struct Patch {
 /// change the light in every frame.
 pub const STEPS: f32 = 64.0;
 
+/// Nothing for a share that is missing or not a number.
+pub(crate) fn step(shares: &[f32], layer: usize) -> u8 {
+    let share = shares.get(layer).copied().unwrap_or_default();
+    (share.clamp(0.0, 1.0) * STEPS).round() as u8
+}
+
 /// Adds layers to the lightmaps of a level.
 pub struct Mixer {
     pages: Vec<Vec<u8>>,
@@ -91,11 +97,11 @@ impl Mixer {
         })
     }
 
-    /// Takes one share for each layer, from 0 to 1. Returns what changed, page by page from
-    /// the top.
+    /// Takes one share for each layer, from 0 to 1. Those that are missing are 0. Returns what
+    /// changed, page by page from the top.
     pub fn set(&mut self, shares: &[f32]) -> Vec<Rows> {
-        let steps = shares.iter();
-        let steps: Vec<u8> = steps.map(|share| (share * STEPS).round() as u8).collect();
+        let steps = (0..self.steps.len()).map(|layer| step(shares, layer));
+        let steps: Vec<u8> = steps.collect();
         let before = std::mem::replace(&mut self.steps, steps);
         let mut changed: Vec<Rows> = Vec::new();
         let mut light = Vec::new();
@@ -278,6 +284,20 @@ mod tests {
             mixer.set(&[1.0, 0.0, 1.0]),
             [rows(0, 0..14), rows(0, 400..409)]
         );
+    }
+
+    #[test]
+    fn impossible_shares_count_as_the_nearest_possible_ones() {
+        let layers = [1, 2].map(|seed| layer(vec![patch(0, [0, 0, 8, 10], seed)]));
+        let mut mixer = Mixer::new(&[page(1)], &layers).unwrap();
+        mixer.set(&[1.0, 0.0]);
+        let whole = mixer.pages().to_vec();
+        for same in [&[1.0][..], &[7.0, -1.0], &[f32::INFINITY, f32::NAN, 1.0]] {
+            assert_eq!(mixer.set(same), []);
+            assert!(mixer.pages() == whole);
+        }
+        mixer.set(&[]);
+        assert!(mixer.pages() == [page(1)]);
     }
 
     #[test]

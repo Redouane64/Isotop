@@ -20,6 +20,8 @@ use crate::{
 /// Raise the version whenever the same map would give another level.
 const RECIPE: (&str, u32) = ("light", 10);
 use crate::solve::MAX_LAYERS;
+/// In all layers together. Small ones need many times more memory than in the file.
+const MAX_PATCHES: usize = 1 << 20;
 const PAGE_BYTES: usize = (PAGE_SIZE * PAGE_SIZE * 4) as usize;
 
 /// Returns what `build` does, from the cache if it holds this map's with the
@@ -342,9 +344,13 @@ impl Asset for Level {
         if layer_count > MAX_LAYERS {
             return Err("has too many layers".into());
         }
-        let layers: Result<Vec<Layer>, String> =
-            (0..layer_count).map(|_| rest.layer(page_count)).collect();
-        let layers = layers?;
+        let mut layers = Vec::new();
+        let mut patches_left = MAX_PATCHES;
+        for _ in 0..layer_count {
+            let layer = rest.layer(page_count, patches_left)?;
+            patches_left -= layer.patches.len();
+            layers.push(layer);
+        }
         let air = Air::decode(layer_count, |count| {
             Ok(rest.take::<1>(count)?.as_flattened())
         })?;
@@ -392,12 +398,16 @@ impl<'a> Rest<'a> {
         Ok(u32::from_le_bytes(self.take(1)?[0]) as usize)
     }
 
-    /// Of a level with this many pages.
-    fn layer(&mut self, pages: usize) -> Result<Layer, String> {
+    /// Of a level with this many pages, with up to so many patches.
+    fn layer(&mut self, pages: usize, max_patches: usize) -> Result<Layer, String> {
         let lamp = self.count()?.checked_sub(1);
         let blocker = self.count()?.checked_sub(1);
+        let patch_count = self.count()?;
+        if patch_count > max_patches {
+            return Err("has too many patches".into());
+        }
         let mut patches = Vec::new();
-        for _ in 0..self.count()? {
+        for _ in 0..patch_count {
             let page = self.count()?;
             let [x, y, width, height] = [(); 4].map(|()| self.count());
             let (x, y, width, height) = (x?, y?, width?, height?);
@@ -739,6 +749,42 @@ mod tests {
         for len in [0, 7, 8, 30] {
             assert!(Level::decode(&level().encode()[..len]).is_err());
         }
+        // Its layers, here without any air.
+        let with_patch = |[page, x, y, width, height]: [u32; 5]| {
+            let mut level = level();
+            level.air = Air::default();
+            level.layers = vec![Layer {
+                lamp: None,
+                blocker: None,
+                patches: vec![Patch {
+                    page: page as usize,
+                    x,
+                    y,
+                    width,
+                    rgb: vec![9; (width * height * 3) as usize],
+                }],
+            }];
+            level
+        };
+        // An empty layer of the air comes before the pages.
+        let decode = |level: Level| {
+            let mut bytes = level.encode();
+            let pages = bytes.len() - level.pages.len() * PAGE_BYTES;
+            bytes.splice(pages..pages, [0; 4]);
+            Level::decode(&bytes)
+        };
+        let good = [0, PAGE_SIZE - 2, PAGE_SIZE - 3, 2, 3];
+        assert!(decode(with_patch(good)).is_ok());
+        for (i, wrong) in [(0, 1), (1, PAGE_SIZE - 1), (2, PAGE_SIZE), (2, u32::MAX)] {
+            let mut place = good;
+            place[i] = wrong;
+            assert!(decode(with_patch(place)).is_err(), "{place:?}");
+        }
+        let mut many = with_patch(good);
+        many.layers = vec![many.layers[0].clone(); MAX_LAYERS + 1];
+        assert_eq!(decode(many).err().unwrap(), "has too many layers");
+        let many = Rest(&[[0; 4], [0; 4], [255; 4]].concat()).layer(1, MAX_PATCHES);
+        assert_eq!(many.err().unwrap(), "has too many patches");
         // A count that would need 100 GB.
         let mut huge = level().encode();
         let vertex_count = 8 + level().visibility.encode().len() + 16;

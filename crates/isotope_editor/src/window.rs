@@ -1672,7 +1672,7 @@ impl Shown {
                 (self.entity, self.line, self.lights.world) = match mark.thing {
                     Thing::Entity(i) => (Some(i), mark.line, None),
                     Thing::Sun => (None, None, Some(light::SUN)),
-                    Thing::Model(_) => {
+                    Thing::Model(_) | Thing::Light(_) => {
                         let owner = mark.line.and_then(|line| entity_on(&map, line));
                         (owner, mark.line, None)
                     }
@@ -1847,7 +1847,7 @@ fn replace<T: PartialEq>(old: &mut T, new: T) -> bool {
     std::mem::replace(old, new) != *old
 }
 
-/// The entity of a line, or of the shape there.
+/// The entity of a line, or of the shape, model or light there.
 fn entity_on(map: &Map, line: usize) -> Option<usize> {
     let mut movers = map.movers.iter();
     let own = |mover: &&Mover| mover.brushes.iter().any(|b| b.line == Some(line));
@@ -1855,6 +1855,9 @@ fn entity_on(map: &Map, line: usize) -> Option<usize> {
     let mut models = map.models.iter();
     let model = models.find(|model| model.line == Some(line));
     let with_shape = with_shape.or_else(|| Some(map.movers[model?.mover?].entity));
+    let mut lights = map.lights.iter();
+    let light = lights.find(|light| light.line == Some(line));
+    let with_shape = with_shape.or_else(|| light?.entity);
     let mut entities = map.entities.iter();
     with_shape.or_else(|| entities.position(|entity| entity.line == Some(line)))
 }

@@ -10,7 +10,7 @@ use super::tool::Sight;
 use super::views::{Canvas, LINE, REACH};
 use super::*;
 use editor_api::{Eye, Handle, Home, Line};
-use map_text::option;
+use map_text::{option, with_value};
 use std::f32::consts::TAU;
 use ui_egui::egui::{Color32, Painter, Pos2, Rect, Vec2};
 
@@ -151,7 +151,7 @@ impl Shown {
                 Some(Guides::sun(map.sun.as_ref()?, mark.middle()))
             });
         }
-        let line = self.line.filter(|_| self.entity.is_none())?;
+        let line = self.line?;
         self.read_light(line, |map, text| {
             let toward = option(text, "toward").map(|words| {
                 let number = |i: usize| words.get(i)?.parse().ok();
@@ -172,6 +172,8 @@ impl Shown {
         let old = self.map_text.lines().nth(line - 1)?;
         let texts = [draft.map(|(_, new)| &new[..]), Some(old)];
         texts.into_iter().flatten().find_map(|text| {
+            // Its entity is not there.
+            let text = &with_value(text, "entity", None).unwrap_or_else(|_| text.into());
             let alone = format!("isotope-map 1\nspawn at 0 0 0\n{text}");
             read(&map_text::parse(alone.as_bytes()).ok()?, text)
         })

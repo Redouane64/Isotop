@@ -8,7 +8,7 @@ use crate::aim::way;
 use crate::change::{
     Allowed, Axes, Change, allowed, axes, changed, middle as middle_of, with_shapes,
 };
-use crate::group::{bounds, moving};
+use crate::group::{bounds, parts};
 use crate::line::{ShapeLine, number};
 use crate::pull::{Pull, pulls};
 use editor_api::{Gizmo, GizmoKind, Motion, Mouse, Open, Part};
@@ -289,9 +289,9 @@ pub fn amount(change: &Change, things: &Things, new: &BTreeMap<usize, String>) -
     }
 }
 
-/// The line of the entity of each shape that has one.
+/// The line of the entity of each shape, model and light that has one.
 pub fn owners(map: &Map) -> HashMap<usize, usize> {
-    let shapes = moving(map);
+    let shapes = parts(map);
     shapes
         .filter_map(|(line, entity)| line.zip(entity.line))
         .collect()

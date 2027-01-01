@@ -4,7 +4,7 @@
 //! The light in the air, for everything that moves. A grid of probes keeps how
 //! much light arrives from each side, wherever something solid is near.
 
-use crate::layers::STEPS;
+use crate::layers::{STEPS, step};
 use crate::solve::{Added, Lights, Sent, Solver};
 use crate::workers::Workers;
 use crate::{Quality, spread};
@@ -210,10 +210,7 @@ impl Air {
     /// Changes how much there is of each of `Level::layers`, from 0 to 1. Returns whether
     /// that made a difference.
     pub fn set(&mut self, shares: &[f32]) -> bool {
-        let share = |i: usize| {
-            let share = shares.get(i).copied().unwrap_or_default();
-            (share * STEPS).round() / STEPS
-        };
+        let share = |layer: usize| f32::from(step(shares, layer)) / STEPS;
         let new: Vec<f32> = (0..self.added.len()).map(share).collect();
         let changed = new.iter().zip(&self.shares).enumerate();
         let changed = changed.filter(|(_, (new, old))| new != old);

@@ -67,6 +67,8 @@ pub struct ShapeLine<'a> {
     ups: Vec<Range<usize>>,
     /// The last one counts.
     owners: Vec<Owner>,
+    /// Whether it blocks light where it is, although it belongs to an entity.
+    has_shadow: bool,
     /// Each `fit`, with the spaces before it.
     fits: Vec<Range<usize>>,
     /// Both numbers after each `shift`.
@@ -143,6 +145,7 @@ impl<'a> ShapeLine<'a> {
                 lefts: Vec::new(),
                 ups: Vec::new(),
                 owners: Vec::new(),
+                has_shadow: false,
                 fits: Vec::new(),
                 shifts: Vec::new(),
                 currents: Vec::new(),
@@ -158,6 +161,7 @@ impl<'a> ShapeLine<'a> {
         };
         let (mut points, mut values) = (Vec::new(), Vec::new());
         let (mut texture, mut sides, mut owners) = (None, Vec::new(), Vec::new());
+        let mut has_shadow = false;
         let (mut lefts, mut ups) = (Vec::new(), Vec::new());
         let (mut fits, mut shifts, mut currents) = (Vec::new(), Vec::new(), Vec::new());
         loop {
@@ -201,6 +205,7 @@ impl<'a> ShapeLine<'a> {
                             let whole = start..name.end;
                             owners.push(Owner { whole, name });
                         }
+                        "shadow" => has_shadow = true,
                         "fit" => fits.push(start..words.at),
                         "shift" => shifts.push([words.next()?, words.next()?]),
                         "current" => currents.push([words.next()?, words.next()?, words.next()?]),
@@ -230,6 +235,7 @@ impl<'a> ShapeLine<'a> {
             lefts,
             ups,
             owners,
+            has_shadow,
             fits,
             shifts,
             currents,
@@ -507,6 +513,9 @@ impl<'a> ShapeLine<'a> {
         text += sides;
         if let Some(owner) = self.owners.last() {
             text += &format!("  entity {}", &self.text[owner.name.clone()]);
+        }
+        if self.has_shadow {
+            text += "  shadow";
         }
         text
     }

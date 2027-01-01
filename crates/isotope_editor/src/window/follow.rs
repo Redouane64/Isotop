@@ -343,6 +343,17 @@ mod tests {
         let moved = MAP.replace("4 4 2", "3 4 2");
         let [first, full] = places(&prepare_all(&workspace, &moved, &last));
         assert_eq!(first, full);
+        // Light that can change is calculated again, without an error.
+        let lamp = moved.replace("radius 12", "radius 12 entity hall") + "entity lamp name hall\n";
+        for map in [&lamp, &lamp.replace("3 4 2", "4 4 2")] {
+            let news = prepare_all(&workspace, map, &last);
+            let [first, full] = places(&news);
+            assert_ne!(first, full);
+            let Some(News::Contents(contents, _)) = news.last() else {
+                panic!("there is no light");
+            };
+            assert_eq!(contents.level.layers.len(), 1);
+        }
         let more = moved + "box min 5 5 0 max 6 6 1 texture crate\n";
         let [first, full] = places(&prepare_all(&workspace, &more, &last));
         assert_ne!(first, full);

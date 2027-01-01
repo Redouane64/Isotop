@@ -60,8 +60,11 @@ impl Lit {
         if still(map, surfaces) != self.still {
             return Err("more than lights has changed");
         }
-        let is_switched = |map: &Map| map.lights.iter().any(|light| light.entity.is_some());
-        if is_switched(map) || is_switched(&self.map) || !self.level.layers.is_empty() {
+        let can_change = |map: &Map| {
+            map.lights.iter().any(|light| light.entity.is_some())
+                || map.movers.iter().any(|mover| !mover.shadows.is_empty())
+        };
+        if can_change(map) || can_change(&self.map) || !self.level.layers.is_empty() {
             return Err("its light can change while the game runs");
         }
         let start = Instant::now();

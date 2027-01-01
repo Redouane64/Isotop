@@ -6,8 +6,11 @@
 //! keeps which parts can be seen from where.
 //!
 //! Doors and other shapes that move keep the light of the place where the map
-//! puts them. They cast no shadows, because those could not move along. For what
-//! is somewhere else now, there is the light in the air.
+//! puts them. They cast no shadows, because those could not move along, unless the
+//! map asks for it. For what is somewhere else now, there is the light in the air.
+//!
+//! The light of lamps that can be switched, and the light that shapes with a shadow
+//! hold back, is kept apart in layers. `Mixer` adds as much of each as there is now.
 //!
 //! Models that the map places and that never move cast shadows, but get no
 //! lightmaps. The light in the air is for them too.

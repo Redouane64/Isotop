@@ -1141,13 +1141,13 @@ impl<'a> Solver<'a> {
         *work += self.lamps.len() as u64 / 8;
         let lamps = self.lamps.iter().filter(|lamp| lamp.reaches(spot));
         for lamp in lamps.filter(|lamp| areas.is_none_or(|areas| lamp.is_seen(&areas))) {
-            self.from_lamp(spot, lamp, None, shadow, &mut cube, work);
+            self.add_lamp(spot, lamp, None, shadow, &mut cube, work);
         }
         cube
     }
 
     /// Adds the light of one lamp in the air. `through` is as in `Source`.
-    fn from_lamp(
+    fn add_lamp(
         &self,
         spot: Vec3,
         lamp: &Lamp,

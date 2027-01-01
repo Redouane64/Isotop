@@ -256,6 +256,36 @@ fn a_new_name_reaches_the_shapes_and_links() {
 }
 
 #[test]
+fn lights_go_with_the_entity_that_switches_them() {
+    let game = Game::new("lamps");
+    let add = json!({ "add": [
+        "entity lamp name lamps",
+        { "kind": "light", "values": { "at": [1, 1, 2], "radius": 4, "entity": "lamps" } },
+    ] });
+    let light = "light  at 1 1 2  radius 4  entity";
+    let made = game.after(json!([
+        add,
+        { "names": ["lamps"], "set": { "name": "big lamp", "radius": 5 } },
+        { "names": ["big lamp"], "copy": { "by": [1, 0, 0] } },
+        { "names": ["hall"], "set": { "shadow": true } },
+        { "names": ["hall"], "side": "+x", "set": { "texture": "crate" } },
+    ]));
+    let light = light.replace("radius 4", "radius 5");
+    let copy = light.replace("at 1", "at 2");
+    let added = format!(
+        "entity lamp name \"big lamp\"\n{light} \"big lamp\"\n\
+         entity lamp name \"big lamp-2\"\n{copy} \"big lamp-2\"\n"
+    );
+    assert!(made.ends_with(&added), "{made}");
+    assert!(made.contains("entity hall  shadow  on +x crate"), "{made}");
+    // No light is left that names nothing.
+    assert_eq!(
+        game.after(json!([add, { "names": ["lamps"], "delete": true }])),
+        MAP
+    );
+}
+
+#[test]
 fn copies_get_free_names_and_later_steps_can_choose_them() {
     let game = Game::new("copies");
     let steps = json!([

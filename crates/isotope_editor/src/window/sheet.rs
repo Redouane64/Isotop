@@ -354,7 +354,10 @@ impl Sheet {
         if let Some(cell) = cells.iter_mut().find(|cell| cell.property.name == "entity") {
             // It is one of a few names, so nobody has to write it.
             cell.property.default = Value::Entity(None);
-            cell.names = names.with_shapes.clone();
+            cell.names = match kind {
+                "light" => names.all.clone(),
+                _ => names.with_shapes.clone(),
+            };
         }
         cells.extend(cells_of_sides(text, settings));
         let is_path = kind == "path";
@@ -667,6 +670,27 @@ sweep rails  min 0 0  max 1 1  texture a";
         assert!(target.problem.as_ref().unwrap().contains("gone"));
         let nobody = sheet(&[10]);
         assert!(nobody.warning.is_some() && nobody.unknown[0].problem.is_none());
+    }
+
+    #[test]
+    fn a_light_says_what_switches_it_and_a_shape_whether_it_blocks_light() {
+        let light = sheet(&[5]);
+        let entity = light.cell("entity").unwrap();
+        // A lamp needs no shapes, so every entity is offered.
+        assert!(entity.names.contains(&"bell".to_owned()) && light.owner.is_none());
+        let text = changed(
+            &Map::default(),
+            "light at 0 0 3  radius 4",
+            "entity",
+            Some("big hall"),
+        );
+        assert_eq!(
+            text.unwrap(),
+            "light at 0 0 3  radius 4  entity \"big hall\""
+        );
+        assert!(sheet(&[8]).cell("shadow").is_some());
+        let text = changed(&Map::default(), "box min 0 0 0", "shadow", Some("true"));
+        assert_eq!(text.unwrap(), "box min 0 0 0  shadow");
     }
 
     #[test]

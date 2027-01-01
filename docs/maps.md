@@ -69,6 +69,7 @@ These shapes, from `box` to `hull`, also take:
 - `fit`: stretches the texture over each side exactly once.
 - `shift U V`: moves the texture by `U` and `V` copies along each side, for lining up ladders, stripes and panels. The tool **Paint** of the editor [changes these with the mouse](editor.md#build-with-the-mouse).
 - `entity NAME`: makes the shape part of the [entity](#shapes-of-entities) with that name.
+- `shadow`: lets a shape of an entity [hold light back](#doors-that-hold-light-back), such as a door.
 
 Shapes are solid, so a room is made of a floor, a ceiling and four walls. Players walk through nothing that you can see, except [water](#water).
 
@@ -184,11 +185,12 @@ The light of a map is calculated once, with soft shadows and with the light that
 | `size` | 0.1 | Radius of the shining ball. A larger one has softer shadows. |
 | `toward X Y Z` | in all directions | Makes it a spotlight that points to this place |
 | `cone` | 60 | Angle of a spotlight in degrees, from edge to edge |
+| `entity NAME` | always on | The entity that switches it, usually a [`lamp`](#lamps) |
 
 - **Shining surfaces:** the texture `lamp` lights up its surroundings, and so does any [material](materials.md) with `light`. This looks best for lamps that players can see.
 - **Sky and sun** come in through windows and missing ceilings. A closed map gets none.
 - **Glass** colors the light that goes through it, and a fence weakens it.
-- **What moves**, such as a door, casts no shadow and lights up nothing.
+- **What moves**, such as a door, casts no shadow, unless [the map asks for it](#doors-that-hold-light-back). It lights up nothing, unless it belongs to a lamp that a light names.
 - `ambient 255 255 255` shows a map without any shadows.
 
 Points where light is calculated are 12.5 cm apart. In a map that is a lot of work they are further apart, and shadows get coarser: those of lamps first, and those of the sun last. `compile-map` says how long it took. `--quality preview` is about ten times faster and coarse, for trying things out.
@@ -350,7 +352,7 @@ Which types exist, and which properties they have, depends on the modules of the
 - All shapes that name an entity move together with it. The map puts them where they start.
 - An entity with shapes needs a name that no other entity has. A shape that names no entity, or one of several, is a mistake that stops the map from loading.
 - They stay solid and visible when the game does not know the type of the entity, but nothing moves them.
-- They are lit by the light of the place where they are, as players are, and cast no shadow. Where the map puts them, they have finer shades.
+- They are lit by the light of the place where they are, as players are, and cast no shadow unless [the map asks for it](#doors-that-hold-light-back). Where the map puts them, they have finer shades.
 
 ### Doors, lifts, trains, buttons and triggers
 
@@ -384,7 +386,7 @@ Properties of `door` and `lift`:
 | `move` | `"0 0 2.5"` for a door, `"0 0 3"` for a lift | How far it goes, and which way |
 | `speed` | 2 | Metres per second, up to 36 |
 | `wait` | 3 | Seconds until it returns. If negative, it stays until it is activated again. |
-| `starts_away` | `false` | Whether it is at the other place at first. It then goes to where the map puts it when it is activated, and returns to the other place. So a door that is open at first still gets the light of a closed one. |
+| `starts_away` | `false` | Whether it is at the other place at first. It then goes to where the map puts it when it is activated, and returns to the other place. So a door that is open at first still gets the light of a closed one, and can [hold light back](#doors-that-hold-light-back). |
 | `touch` | `false` | Whether players also start it by touching it or stepping on it |
 | `use` | `false` | Whether players also start it with [the use key](#the-use-key) |
 
@@ -623,8 +625,22 @@ A `lamp` switches every [light](#light) that names it, here two at once. Activat
 | `on` | `true` | Whether it shines |
 | `pattern` | `z` | How bright it is while it is on: 1 to 32 letters, from `a` for dark to `z` for as bright as the map says. Each lasts a tenth of a second, and after the last one it begins again. So `zzzazzaz` flickers, and `aaaaazzzzz` blinks once a second. |
 
-- It needs no shapes. If it has some, such as the lamp that people see, they stay as they are.
+- It needs no shapes. If it has some, such as the lamp that people see, they glow as much as it shines, and light up their surroundings as [shining surfaces](#light) do.
+- The light that surfaces pass on changes with it, and so does the light on players, models and whatever moves. Everyone sees the same, also who joins later or loads a saved game.
+- Lights can name up to 64 entities in a map. Each lamp takes memory of its own for every place that it reaches, so `radius` should be no larger than needed.
 - A light can also name an entity of another type, such as a door. It then stays on until a script calls [`set_shine`](script-functions.md#set_shine), and goes out when the entity is removed, for example because it breaks.
+
+### Doors that hold light back
+
+    entity door  name gate  move "0 0 2.4"
+    box min 0 0 0  max 0.1 1.2 2.4  texture metal  entity gate  shadow
+
+With the word `shadow`, a room behind this door is dark while it is closed, and gets lighter while it opens. This works for everything that moves, turns, breaks or disappears, and for light from lamps, the sun and the sky.
+
+- Only the place where the map puts the shape counts. There it holds light back, and the further it is out of the way, the more light comes through, everywhere at once. It casts no shadow in other places, so the edge of a shadow doesn't move along with a door.
+- Light that would have to pass two such entities stays away, even when both are open. So use the word for doors between rooms, and not for two in a row.
+- Shapes of one entity work together, such as both halves of a door that belong to it.
+- Lamps that switch and doors that hold their light back can make up to 256 combinations in a map.
 
 ## Sizes that matter to players
 
