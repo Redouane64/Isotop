@@ -15,7 +15,7 @@ mod values;
 
 pub use edit::{kind, option, with_option, with_property};
 pub use models::is_model_name;
-pub use statements::{Group, Setting, Statement, statement, statements};
+pub use statements::{Group, Repeat, Setting, Statement, statement, statements};
 pub use values::{Side, read_value, sides, with_side, with_value};
 
 use glam::Vec3;
