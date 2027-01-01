@@ -274,6 +274,10 @@ fn start() -> Result<(), Box<dyn Error>> {
 }
 
 fn main() -> ExitCode {
+    // This same program, started once more, reports crashes that it can't report itself.
+    if let Some(code) = diagnostics::serve() {
+        return code;
+    }
     match start() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

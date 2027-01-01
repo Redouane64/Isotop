@@ -246,6 +246,10 @@ fn show(text: &str) {
 }
 
 fn main() -> ExitCode {
+    // This same program, started once more, reports crashes that it can't report itself.
+    if let Some(code) = diagnostics::serve() {
+        return code;
+    }
     // Scripts of servers run in this same program, started once more.
     if let Some(code) = script_process::serve(MODULES) {
         return code;

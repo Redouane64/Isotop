@@ -12,11 +12,14 @@
 //! reported from another process, because nothing in the crashed one can be trusted. The
 //! same program runs once more for this, if its `main` calls [`serve`] first.
 
+mod crash;
 mod messages;
 mod opening;
+mod watch;
 
 pub use messages::{Message, Messages};
 pub use opening::open_folder;
+pub use watch::serve;
 
 use std::backtrace::Backtrace;
 use std::collections::{BTreeMap, VecDeque};
@@ -256,7 +259,13 @@ fn save_report(
     Ok(path)
 }
 
-/// Call once, first thing in `main`.
+/// The beginning of a crash report.
+fn head(program: &str, version: &str) -> String {
+    let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
+    format!("{program} {version} crashed\nsystem: {os} {arch}\n")
+}
+
+/// Call once, in the thread of `main`, before anything that is worth a message.
 pub fn init(config: Config) -> io::Result<Diagnostics> {
     let Config {
         program,
@@ -313,6 +322,9 @@ pub fn init(config: Config) -> io::Result<Diagnostics> {
         facts: Arc::default(),
         messages,
     };
+    if let Some(to) = watch::start(&directory, &diagnostics.log_path, program, version) {
+        crash::tell(to, diagnostics.facts.clone(), history.0.clone());
+    }
     let facts = diagnostics.facts.clone();
     std::panic::set_hook(Box::new(move |panic| {
         let thread = std::thread::current()
@@ -320,11 +332,7 @@ pub fn init(config: Config) -> io::Result<Diagnostics> {
             .unwrap_or("unnamed")
             .to_owned();
         tracing::error!(thread, "crashed: {panic}");
-        let mut report = format!(
-            "{program} {version} crashed\nsystem: {} {}\nthread: {thread}\n",
-            std::env::consts::OS,
-            std::env::consts::ARCH
-        );
+        let mut report = head(program, version) + &format!("thread: {thread}\n");
         for (name, value) in lock(&facts).iter() {
             report += &format!("{name}: {value}\n");
         }

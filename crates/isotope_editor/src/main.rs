@@ -87,6 +87,10 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
 }
 
 fn main() -> ExitCode {
+    // This same program, started once more, reports crashes that it can't report itself.
+    if let Some(code) = diagnostics::serve() {
+        return code;
+    }
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let json = args.iter().any(|arg| arg == "--json");
     let answer = command_line::or_crashed(json, || {

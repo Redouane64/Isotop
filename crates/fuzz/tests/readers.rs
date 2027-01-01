@@ -512,6 +512,11 @@ const NOT_READERS: &[(&str, &str)] = &[
         "audio_mixer::player::run",
         "receives events from inside the program",
     ),
+    (
+        "diagnostics::watch::read_part",
+        "reads what this same program sends, and only copies it",
+    ),
+    ("diagnostics::watch::last_lines", "copies our own log"),
     ("diagnostics::FileWriter::write", "writes our own log"),
     ("diagnostics::History::write", "writes our own log"),
     (
