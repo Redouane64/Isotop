@@ -12,6 +12,7 @@ use game_client::session::SessionError;
 use game_server::Server;
 use game_shared::protocol::Refusal;
 use modules::Registry;
+use net_api::limit::{Allowance, Rate};
 use platform_api::{App, AppResult, ControllerButton, Event, Flow, Key, Window};
 use project::{Line, MapPath, ShortName};
 use render_api::{Image, Info};
@@ -28,6 +29,13 @@ use world::Ask;
 
 /// The game as a program runs it: a client, and whatever the game asks for with keys,
 /// menus and scripts. It starts one game after another, saves and loads.
+/// Maps to which a server can send the player on. Each closes the menus, so more could keep
+/// someone from leaving.
+const NEXT_MAPS: Rate = Rate {
+    burst: 10.0,
+    per_second: 0.2,
+};
+
 pub struct Shell {
     client: Client,
     games: Games,
@@ -65,6 +73,17 @@ struct Remote {
     /// Empty until the server asks for it. It goes to no other server, and is stored
     /// nowhere.
     password: String,
+    next_maps: Allowance,
+}
+
+impl Remote {
+    fn new(server: Option<String>, password: String) -> Self {
+        Self {
+            server,
+            password,
+            next_maps: Allowance::new(NEXT_MAPS, Duration::ZERO),
+        }
+    }
 }
 
 struct Alone {
@@ -112,10 +131,7 @@ impl Shell {
         on_renderer: Rc<dyn Fn(Info)>,
     ) -> Result<Self, Box<dyn Error>> {
         let visits = options.visits.take();
-        let remote = Remote {
-            server: options.connect.clone(),
-            password: options.password.clone(),
-        };
+        let remote = Remote::new(options.connect.clone(), options.password.clone());
         let messages = options.messages.clone();
         let saver = options.saves.take().map(Saver::new).transpose()?;
         let project = options.maps.project.as_ref();
@@ -244,10 +260,7 @@ impl Shell {
             }
             Request::Join(server) => match self.games.join(&mut self.client, &server) {
                 Ok(()) => {
-                    self.playing = Playing::Joined(Remote {
-                        server: Some(server),
-                        password: String::new(),
-                    });
+                    self.playing = Playing::Joined(Remote::new(Some(server), String::new()));
                 }
                 Err(why) => self.tell(failed(CANT_JOIN, why)),
             },
@@ -366,11 +379,14 @@ impl Shell {
     }
 
     /// Joins the server again after it ended the game with this, if that helps.
-    fn go_on(&mut self, why: SessionError) -> Result<(), Box<dyn Error>> {
-        let Playing::Joined(remote) = &self.playing else {
+    fn go_on(&mut self, why: SessionError, now: Duration) -> Result<(), Box<dyn Error>> {
+        let Playing::Joined(remote) = &mut self.playing else {
             return Err(why.into());
         };
         let was_wrong = match why {
+            SessionError::NextMap if !remote.next_maps.take(NEXT_MAPS, now) => {
+                return Err(TOO_MANY_MAPS.into());
+            }
             SessionError::NextMap => None,
             SessionError::Refused(Refusal::Password) => Some(false),
             SessionError::Refused(Refusal::WrongPassword) => Some(true),
@@ -755,7 +771,7 @@ impl App for Shell {
             Ok(Flow::Exit) => return Ok(Flow::Exit),
             Err(error) => {
                 let why = *error.downcast::<SessionError>()?;
-                if let Err(why) = self.go_on(why) {
+                if let Err(why) = self.go_on(why, now) {
                     self.end(window, why)?;
                 }
             }
