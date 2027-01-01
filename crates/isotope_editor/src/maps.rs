@@ -6,6 +6,7 @@
 use crate::models::screenshot_model;
 use crate::play::{TICK, run_game};
 use crate::reduce::reduce_model;
+use crate::rides;
 use crate::screenshot::screenshot;
 use assets::Assets;
 use commands::{Command, Context, Error};
@@ -324,6 +325,8 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
         }
     }));
     warnings.extend(flickers(&loaded.file, map, &contents));
+    let hits = rides::hits(map, &rides::rides(&world, map));
+    warnings.extend(hits.warnings(&loaded.file, map));
     let triangles = contents.model_triangles();
     warnings.extend(many_triangles(&loaded.file, &map.models, &triangles));
     warnings.extend(skipped.first.iter().map(|warning| Warning {

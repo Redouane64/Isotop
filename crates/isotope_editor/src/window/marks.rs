@@ -224,6 +224,10 @@ impl Marks {
         seen
     }
 
+    pub fn shows_paths(&self) -> bool {
+        !self.are_hidden && !self.hidden.contains(&Kind::Path)
+    }
+
     /// `pointer` is where the mouse points at things, if it does.
     pub fn draw(
         &self,
