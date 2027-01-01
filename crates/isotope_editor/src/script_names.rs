@@ -322,7 +322,7 @@ mod tests {
             .property("found", 0.0, "How many")
             .state("uses", 0.0, "How often")
             .shares("found")
-            .with_script("scripts/chest.toy");
+            .with_script("scripts/chest.script");
         let lamp = EntityType::new("lamp", "Shines")
             .property("power", 1.0, "How bright")
             .shares("power");
@@ -388,7 +388,7 @@ mod tests {
             ("draw_text", &[]),
         ]);
         assert_eq!(
-            found("scripts/other.toy", &calls, None, true),
+            found("scripts/other.script", &calls, None, true),
             [
                 warning(2, "there is no function \"show_txet\"", "write show_text"),
                 warning(3, "there is no function \"fly_to_the_moon\"", ""),
@@ -419,7 +419,7 @@ mod tests {
         ]);
         let found_in = |file| found(file, &calls, None, true);
         assert_eq!(
-            found_in("scripts/chest.toy"),
+            found_in("scripts/chest.script"),
             [
                 warning(2, "\"chest\" has no property \"fuond\"", "write \"found\""),
                 warning(4, "\"chest\" has no property \"use\"", "write \"uses\""),
@@ -432,7 +432,7 @@ mod tests {
             ]
         );
         // It defines no type, or one of the project has replaced it.
-        assert_eq!(found_in("scripts/other.toy"), []);
+        assert_eq!(found_in("scripts/other.script"), []);
     }
 
     #[test]
@@ -453,7 +453,7 @@ mod tests {
             warning(2, "no type of entity shares \"fuond\"", "write \"found\""),
             warning(3, "no type of entity shares \"uses\"", share),
         ];
-        let file = "view-scripts/hud.toy";
+        let file = "view-scripts/hud.script";
         assert_eq!(found(file, &calls, None, true), nowhere);
 
         let map = "entity chest  name vault\nentity unknown  name strange\n\
@@ -472,7 +472,7 @@ mod tests {
     fn too_many_are_counted() {
         let names: Vec<String> = (0..50_000).map(|i| format!("wrong_{i}")).collect();
         let calls: Vec<_> = names.iter().map(|name| (&**name, &[][..])).collect();
-        let found = found("item-scripts/a.toy", &self::calls(&calls), None, true);
+        let found = found("item-scripts/a.script", &self::calls(&calls), None, true);
         assert_eq!(found.len(), MAX_WARNINGS + 1);
         let more = "scripts have 49980 more wrong names, from this file on";
         assert_eq!(found[MAX_WARNINGS], (None, more.into(), None));
@@ -482,7 +482,7 @@ mod tests {
     fn a_huge_name_is_shortened() {
         let huge = "é".repeat(100_000);
         let calls = calls(&[(&*huge, &[])]);
-        let found = found("scripts/a.toy", &calls, None, true);
+        let found = found("scripts/a.script", &calls, None, true);
         assert!(found[0].1.len() < 200 && found[0].2.is_none());
     }
 
