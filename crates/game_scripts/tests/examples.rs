@@ -30,7 +30,8 @@ box min 8 -9 0 max 9 9 4 texture a
 water min -9 -9 0 max 9 9 0.5 texture a liquid slime
 entity door name gate speed 2
 box min 3 -1 0 max 3.2 1 2 texture a entity gate
-path rails at -2.5 0 0 at 2 0 0 radius 2 at 2 6 0";
+path rails at -2.5 0 0 at 2 0 0 radius 2 at 2 6 0
+path siding at -2.5 0 0 at 9 0 0";
 const SAMPLE: &str = "box min -3 -0.5 0 max -2 0.5 2 texture a entity sample";
 const PLAYER: PlayerId = PlayerId::from_bits(7);
 const OTHER: PlayerId = PlayerId::from_bits(8);
@@ -158,6 +159,21 @@ end"#,
 	log(`one metre along the rails is {place}, and they lead to {direction}`)
 end"#,
         |after| after.says("one metre along the rails is -1.5, 0, 0, and they lead to 1, 0, 0"),
+    ),
+    example(
+        "path_shared",
+        r#"function used(self)
+	follow_path(self, "rails", 9, nil, 20)
+	set_timer(self, 0.1)
+end
+
+function timer(self)
+	-- On to the other track, if all of it is still before the points.
+	if path_shared(self, "siding") then
+		follow_path(self, "siding", 9, nil, 20)
+	end
+end"#,
+        |after| after.offset("sample").x > 0.5 && after.offset("sample").y == 0.0,
     ),
     example(
         "range",

@@ -828,6 +828,7 @@ fn motions() -> Vec<Motion> {
     let follow = Follow {
         path: 1,
         home: 2.0,
+        home_path: 0,
         from: 1.0 / 3.0,
         to: 9.0,
         start: 4,

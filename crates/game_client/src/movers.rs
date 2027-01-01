@@ -388,6 +388,7 @@ mod tests {
             Motion::from(Follow {
                 path: 0,
                 home: 2.0,
+                home_path: 0,
                 from: 2.0,
                 to,
                 start: 50,

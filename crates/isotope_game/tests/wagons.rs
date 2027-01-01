@@ -14,6 +14,7 @@ use physics_api::{BadStart, Command, Faces, Follow, Physics, Pose, Way};
 use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::time::Duration;
+use world::{EntityType, EntityTypes};
 
 /// Bends to both sides, one with a radius of 5 m, and a hill. About 200 m around.
 const ROUND: &str = "path rails at 0 0 0 radius 8 at 80 0 0 radius 8 at 80 24 2 radius 5 \
@@ -55,6 +56,25 @@ fn train(wagons: usize, rest: &str) -> String {
     map
 }
 
+/// Lets a train take another path once this many steps are over.
+fn points() -> EntityType {
+    EntityType::new("points", "")
+        .property("train", None, "")
+        .refers_to("train")
+        .property("to", "", "")
+        .property("after", 0.0, "")
+        .logic(|world, id| {
+            if f64::from(world.tick()) != world.get::<f64>(id, "after")? {
+                return Ok(());
+            }
+            let to: String = world.get(id, "to")?;
+            match world.get(id, "train")? {
+                Some(train) => world.set(train, "path", to),
+                None => Ok(()),
+            }
+        })
+}
+
 struct Game {
     network: Network,
     server: Server,
@@ -69,7 +89,8 @@ impl Game {
     fn new(network: Network, map: &str) -> Self {
         let map = format!("isotope-map 1\n{map}");
         let parsed = map_text::parse(map.as_bytes()).unwrap();
-        let types = modules::assemble(MODULES).unwrap().take().unwrap();
+        let mut types: EntityTypes = modules::assemble(MODULES).unwrap().take().unwrap();
+        types.register(points()).unwrap();
         let backend = physics_classic::BACKEND;
         let physics = (backend.create)(&parsed);
         let (server, address) =
@@ -163,6 +184,7 @@ fn along(paths: &Paths, i: usize, pose: Pose) -> f64 {
     let follow = Follow {
         path: 0,
         home: path.nearest(rails),
+        home_path: 0,
         from: 0.0,
         to: 0.0,
         start: 0,
@@ -242,6 +264,74 @@ fn ten_wagons_stay_together_for_a_player_far_away() {
         assert!(way > 200.0 && (goes_back > 600) == !is_closed);
         assert!(worst.iter().all(|wrong| *wrong < 1e-3), "{worst:?}");
     }
+}
+
+/// From one closed track to another and back, again and again, seen by someone in the last
+/// wagon and by someone beside the track, both with a bad connection.
+#[test]
+fn riders_hardly_notice_that_their_train_takes_another_track() {
+    const WAGONS: usize = 4;
+    let Vec3 { x, .. } = middle(3);
+    let mut map = format!(
+        "spawn at {x} 0.5 0.5\nspawn at 60 -9 0\nbox min -20 -20 -1 max 130 -5 0 texture a
+        path rails at 0 0 0 radius 10 at 100 0 0 radius 10 at 100 40 0 radius 10 \
+        at 0 40 0 radius 10 closed
+        path other at 20 0 0 radius 10 at 120 0 2 radius 10 at 120 -60 0 radius 10 \
+        at -20 -60 0 radius 10 at -20 0 0 radius 10 closed\n{}",
+        train(WAGONS, "speed 8 gain 4 runs true")
+    );
+    // The bend of `rails` begins at X = 90, and `other` climbs from there on.
+    map = map.replace("at 120 0 2 radius 10", "at 90 0 0 at 120 0 2 radius 10");
+    for i in 0..12 {
+        let to = ["other", "rails"][i % 2];
+        let after = 100 + i * 20 * TICKS_PER_SECOND as usize;
+        map += &format!("entity points train w0 to {to} after {after}\n");
+    }
+    let mut game = Game::new(far_away(), &map);
+    let (mut rider, mut watcher) = (game.session(), game.session());
+    while rider.player().is_none() || watcher.player().is_none() {
+        assert!(game.now < Duration::from_secs(20), "nobody can join");
+        game.step(&mut [(&mut rider, STILL), (&mut watcher, STILL)]);
+    }
+    let path = |game: &Game| {
+        let world = game.server.world();
+        let id = world.find("w0").next().unwrap();
+        match world.body(id).unwrap().motion.way() {
+            Way::Follow(follow) => follow.path,
+            way => panic!("{way:?}"),
+        }
+    };
+    let (mut before, mut last, mut changes) = (None, path(&game), 0);
+    let mut worst = [0.0f32; 2];
+    for tick in 0..230 * TICKS_PER_SECOND {
+        game.step(&mut [(&mut rider, STILL), (&mut watcher, STILL)]);
+        game.check_players(WAGONS);
+        changes += u32::from(path(&game) != last);
+        last = path(&game);
+        if tick < 200 {
+            continue;
+        }
+        let stands = game.pose(3).undo(game.player(0)) - middle(3);
+        let sees = rider.movers(game.now)[3].undo(rider.eye(game.now).unwrap() - EYES);
+        for place in [stands, sees - middle(3)] {
+            let off = place.distance(Vec3::Y * 0.5);
+            worst[0] = worst[0].max(off);
+        }
+        let ends = [&rider, &watcher].map(|session| {
+            let poses = session.movers(game.now);
+            [0, 3].map(|i| poses[i].apply(middle(i)))
+        });
+        if let Some(before) = before.replace(ends) {
+            let pairs = before.as_flattened().iter().zip(ends.as_flattened());
+            for (before, now) in pairs {
+                // 8 m/s, and a little more to catch up after news that came late.
+                worst[1] = worst[1].max(before.distance(*now));
+            }
+        }
+    }
+    println!("{changes} changes, {worst:?}");
+    assert!(changes >= 4, "{changes}");
+    assert!(worst[0] < 0.3 && worst[1] < 0.3, "{worst:?}");
 }
 
 #[test]

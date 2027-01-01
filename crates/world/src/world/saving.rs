@@ -24,7 +24,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::f32::consts::FRAC_PI_2;
 use std::mem;
 
-const VERSION: u32 = 11;
+const VERSION: u32 = 12;
 
 /// More than a year. Ticks have 32 bits, and calculations go beyond the present one.
 const MAX_STEPS: u64 = 1 << 31;
@@ -799,6 +799,7 @@ impl Writer {
                 self.bytes.push(3);
                 self.u32(follow.path.into());
                 self.f64(follow.home);
+                self.u32(follow.home_path.into());
                 self.f64(follow.from);
                 self.f64(follow.to);
                 self.u32(follow.start);
@@ -830,6 +831,7 @@ impl Writer {
         self.option(follows.spot, |w, spot| {
             w.u32(spot.path.into());
             w.f64(spot.home);
+            w.u32(spot.home_path.into());
             w.f64(spot.behind);
         });
         self.u64(follows.leader.to_bits());
@@ -1120,6 +1122,7 @@ impl<'a> Reader<'a> {
                 Ok(Spot {
                     path: r.path(paths)?,
                     home: r.f64()?,
+                    home_path: r.path(paths)?,
                     behind: r.f64()?,
                 })
             })?,
@@ -1129,6 +1132,7 @@ impl<'a> Reader<'a> {
         let behind = Behind {
             distance: spot.map_or(0.0, |spot| spot.behind),
             home: spot.map_or(0.0, |spot| spot.home),
+            home_path: spot.map_or(0, |spot| spot.home_path),
             axles: follows.axles.unwrap_or(0.0),
             faces: Faces::default(),
         };
@@ -1163,6 +1167,7 @@ impl<'a> Reader<'a> {
             [3] => Way::Follow(Follow {
                 path: self.path(paths)?,
                 home: self.f64()?,
+                home_path: self.path(paths)?,
                 from: self.f64()?,
                 to: self.f64()?,
                 start: self.u32()?,

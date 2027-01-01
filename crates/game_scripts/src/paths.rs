@@ -83,12 +83,41 @@ pub fn define(list: &mut List) {
         },
     );
     list.while_running(
+        "path_shared",
+        "Tells how far along another path the shapes of an entity are, if `follow_path` can lead \
+         them on along it now without a jerk. That is so if both paths are the same, and lead \
+         the same way, everywhere between the first and the last of them and of all that follow \
+         them. So a train with wagons can take another track before the two part.",
+        vec![
+            input("entity", Kind::Entity, "One that follows a path"),
+            path(),
+        ],
+        vec![
+            input(
+                "distance",
+                Kind::Number,
+                "In metres. Nothing if they can't change now",
+            )
+            .optional(),
+        ],
+        |host, inputs| match inputs {
+            [Value::Entity(id), Value::Text(name)] => {
+                let (number, _) = find(host.world.paths(), name)?;
+                let distance = host.world.shared_distance(*id, number);
+                Ok(vec![distance.map_or(Value::Nothing, Value::Number)])
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
         "follow_path",
         "Moves the shapes of an entity along a path, as a `train` goes. They speed up, and slow \
          down in time. From anywhere else they get to the nearest place on the path at once, so \
          the map should put them on it, looking where it leads. The middle of their lowest side \
          follows the path. Call it again for another distance or speed on the way: nothing \
-         jerks, unless they have to turn back. They stop if something is in the way.",
+         jerks, unless they have to turn back. With another path, they go on along that just as \
+         smoothly if `path_shared` tells a distance, and otherwise get there at once and start \
+         anew. They stop if something is in the way.",
         vec![
             input("entity", Kind::Entity, "One with shapes"),
             path(),
@@ -167,15 +196,23 @@ fn follow(host: &mut Host, inputs: &[Value]) -> Results {
     let paths = host.world.paths().clone();
     let (path, on) = find(&paths, name)?;
     let now = host.world.tick();
+    // On a path that is the same here, they just go on.
+    host.world.switch_path(*id, path).map_err(text)?;
     let body = *host.world.body(*id).map_err(text)?;
     let from = host.world.distance_on(*id, path).map_err(text)?;
     let room = host.world.room_on(*id, on, axles);
     let limited = |distance: f64| room.map_or(distance, |(low, high)| distance.clamp(low, high));
     let (from, to) = (limited(from), limited(number(distance, f64::INFINITY)));
     let per_step = host.world.step_length().as_secs_f64();
+    let (home, home_path) = match body.motion.way() {
+        // On every path, they are turned as they were on their first one.
+        Way::Follow(old) if old.home_path != path => (old.home, old.home_path),
+        _ => (host.world.home_on(*id, on, axles).map_err(text)?, path),
+    };
     let fresh = Follow {
         path,
-        home: host.world.home_on(*id, on, axles).map_err(text)?,
+        home,
+        home_path,
         from,
         to,
         start: now.saturating_add(delay),
@@ -190,7 +227,9 @@ fn follow(host: &mut Host, inputs: &[Value]) -> Results {
         _ => None,
     };
     let goes_on = |old: &Follow| {
-        let is_moving = body.motion.has_started(now) && !body.motion.has_arrived(now);
+        // One that was changed in this step has not started again, but goes on.
+        let has_started = body.motion.has_started(now) || old.enter > 0.0;
+        let is_moving = has_started && !body.motion.has_arrived(now);
         is_moving && (old.to > from) == (to > from)
     };
     let motion = match old.filter(goes_on) {

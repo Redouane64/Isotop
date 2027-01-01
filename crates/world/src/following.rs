@@ -36,6 +36,7 @@ pub(crate) struct Spot {
     pub path: u16,
     /// As in [`Follow::home`].
     pub home: f64,
+    pub home_path: u16,
     /// How far behind the leader it stays.
     pub behind: f64,
 }
@@ -73,17 +74,75 @@ impl World {
     }
 
     /// How far along a path the shapes of an entity are. On a closed path that they
-    /// follow, each round counts. Of those that don't follow it, the nearest distance.
+    /// follow, each round counts. Of those that follow another one, where they would go on if
+    /// both are the same there. Of all others, the nearest distance.
     pub fn distance_on(&self, id: EntityId, number: u16) -> Result<f64, Error> {
         let motion = self.body(id)?.motion;
         if let Way::Follow(follow) = motion.way()
-            && follow.path == number
+            && let Some(distance) = self.distance_shared(follow, number, [])
         {
-            return Ok(follow.distance(self.tick().saturating_sub(follow.start)));
+            return Ok(distance);
         }
         let place = self.pose(id)?.apply(self.lowest(id)?);
         let path = self.paths().get(number);
         Ok(path.map_or(0.0, |path| path.nearest(place)))
+    }
+
+    /// How far along another path something is that follows one, if it can change to it
+    /// now: where it is and all that follow it are, both paths must be the same and lead
+    /// the same way.
+    pub fn shared_distance(&self, id: EntityId, number: u16) -> Option<f64> {
+        let others = self.by_mover.values().filter_map(|other| {
+            let (front, behind) = self.front(*other)?;
+            (front == id).then_some(behind)
+        });
+        self.distance_shared(self.way_of(id)?, number, others)
+    }
+
+    /// Lets something that follows a path go on along another one, as fast as before, with
+    /// all that follow it. Returns false if it can't change now, as
+    /// [`shared_distance`](Self::shared_distance) says. The other path can end earlier, and
+    /// then they brake for its end.
+    pub fn switch_path(&mut self, id: EntityId, number: u16) -> Result<bool, Error> {
+        let (Some(way), Some(at)) = (self.way_of(id), self.shared_distance(id, number)) else {
+            return Ok(false);
+        };
+        if way.path == number {
+            return Ok(true);
+        }
+        let mut way = way.switched(number, at, self.tick());
+        let room = self.paths().get(number);
+        if let Some((first, last)) = room.and_then(|p| self.room_on(id, p, way.axles.into())) {
+            way.to = match way.goes_back() {
+                true => way.to.max(first.min(at)),
+                false => way.to.min(last.max(at)),
+            };
+        }
+        self.body_mut(id)?.motion = way.into();
+        Ok(true)
+    }
+
+    /// The distance on a path of what follows another one now, `others` behind it.
+    fn distance_shared(
+        &self,
+        way: Follow,
+        number: u16,
+        others: impl IntoIterator<Item = Behind>,
+    ) -> Option<f64> {
+        let here = way.distance(self.tick().saturating_sub(way.start));
+        if way.path == number {
+            return Some(here);
+        }
+        let half = f64::from(way.axles) / 2.0;
+        let (mut from, mut to) = (here - half, here + half);
+        for behind in others {
+            let (place, half) = (here - behind.distance, f64::from(behind.axles) / 2.0);
+            (from, to) = (from.min(place - half), to.max(place + half));
+        }
+        let paths = self.paths();
+        paths
+            .get(way.path)?
+            .shared(paths.get(number)?, here, (from, to))
     }
 
     /// What its type says with [`EntityType::tours`](crate::EntityType::tours).
@@ -134,6 +193,7 @@ impl World {
         let behind = Behind {
             distance: front.behind,
             home: way.home,
+            home_path: way.home_path,
             axles: way.axles,
             faces: way.faces,
         };
@@ -263,10 +323,14 @@ impl World {
         let known = follows.spot.filter(|spot| spot.path == ahead.path);
         let spot = match known {
             Some(spot) => spot,
-            None => Spot {
-                path: ahead.path,
-                home: self.home_on(id, path, axles.into())?,
-                behind: match follows.spot {
+            None => {
+                // On another path, it is turned as it was on its first one.
+                let first = self.way_of(id).map(|way| (way.home, way.home_path));
+                let (home, home_path) = match first {
+                    Some(first) => first,
+                    None => (self.home_on(id, path, axles.into())?, ahead.path),
+                };
+                let behind = match follows.spot {
                     // On another path, all keep their distances.
                     Some(spot) => spot.behind,
                     None if follows.distance != 0.0 => follows.distance.clamp(-FAR, FAR),
@@ -278,8 +342,14 @@ impl World {
                             None => (there - here).rem_euclid(path.length()),
                         }
                     }
-                },
-            },
+                };
+                Spot {
+                    path: ahead.path,
+                    home,
+                    home_path,
+                    behind,
+                }
+            }
         };
         let front = Front {
             entity: front.entity,
@@ -288,6 +358,7 @@ impl World {
         let motion = Motion::from(way.followed(Behind {
             distance: front.behind,
             home: spot.home,
+            home_path: spot.home_path,
             axles,
             faces: follows.faces.unwrap_or(ahead.faces),
         }));

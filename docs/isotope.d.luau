@@ -147,7 +147,7 @@ declare function flash_light(carrier: any, seconds: number, radius: number, colo
 --- For: scripts
 declare function flash_screen(color: vector, seconds: number, player: Player?): ()
 
---- Moves the shapes of an entity along a path, as a `train` goes. They speed up, and slow down in time. From anywhere else they get to the nearest place on the path at once, so the map should put them on it, looking where it leads. The middle of their lowest side follows the path. Call it again for another distance or speed on the way: nothing jerks, unless they have to turn back. They stop if something is in the way.
+--- Moves the shapes of an entity along a path, as a `train` goes. They speed up, and slow down in time. From anywhere else they get to the nearest place on the path at once, so the map should put them on it, looking where it leads. The middle of their lowest side follows the path. Call it again for another distance or speed on the way: nothing jerks, unless they have to turn back. With another path, they go on along that just as smoothly if `path_shared` tells a distance, and otherwise get there at once and start anew. They stop if something is in the way.
 --- @param entity One with shapes
 --- @param path The name of a path of the map
 --- @param speed The fastest they get, in metres per second
@@ -340,6 +340,12 @@ declare function path_nearest(path: string, place: vector): number
 --- @param distance In metres
 --- For: scripts
 declare function path_place(path: string, distance: number): (vector, vector)
+
+--- Tells how far along another path the shapes of an entity are, if `follow_path` can lead them on along it now without a jerk. That is so if both paths are the same, and lead the same way, everywhere between the first and the last of them and of all that follow them. So a train with wagons can take another track before the two part.
+--- @param entity One that follows a path
+--- @param path The name of a path of the map
+--- For: scripts
+declare function path_shared(entity: Entity, path: string): number?
 
 --- Tells where an entity with shapes is in the world.
 --- @param entity Which one

@@ -1685,6 +1685,58 @@ fn a_script_changes_its_mind_on_the_way_without_a_jerk() {
 }
 
 #[test]
+fn a_script_leads_something_on_along_another_path() {
+    let script = "follow_path(self, 'rails', 5, nil, 2)
+        set_timer(self, 2.5)
+        end
+        function timer(self)
+            local shared, far = path_shared(self, 'branch'), path_shared(self, 'far')
+            set(self, 'result', `{shared} {far} {path_shared(self, 'rails')}`)
+            follow_path(self, 'branch', 5, nil, 2)
+            -- Once more in the same step changes nothing.
+            follow_path(self, 'branch', 5, nil, 2)";
+    let mut world = on_rails(script);
+    let straight = |from, to| {
+        let points = [from, to].map(|place| paths::Point {
+            place,
+            radius: None,
+        });
+        paths::Path::new(&points, false).unwrap()
+    };
+    let rails = world.paths().get(0).unwrap().clone();
+    let branch = straight(Vec3::X * 5.0, Vec3::X * 60.0);
+    let far = straight(Vec3::Y * 9.0, Vec3::new(50.0, 9.0, 0.0));
+    let all = [("rails", rails), ("branch", branch), ("far", far)];
+    world.set_paths(
+        all.map(|(name, path)| (name.to_string(), path))
+            .into_iter()
+            .collect(),
+    );
+    let id = world.find("it").next().unwrap();
+    let place = |world: &World| world.pose(id).unwrap().place().x;
+    let (mut last, mut speed) = (place(&world), 0.0);
+    for _ in 0..1600 {
+        world.step();
+        let now = place(&world);
+        assert!((now - last - speed).abs() < 3.1e-4, "{now}");
+        (last, speed) = (now, now - last);
+    }
+    // To the end of the other path, 50 m from where it began.
+    assert!((last - 50.0).abs() < 1e-3, "{last}");
+    assert_eq!(world.get::<f64>(id, "count"), Ok(1.0));
+    let result: String = world.get(id, "result").unwrap();
+    let words: Vec<&str> = result.split(' ').collect();
+    let [shared, "nil", rails] = words[..] else {
+        panic!("{result}")
+    };
+    let [shared, rails] = [shared, rails].map(|number| number.parse::<f64>().unwrap());
+    assert!(
+        rails > 15.0 && (rails - shared - 5.0).abs() < 1e-3,
+        "{result}"
+    );
+}
+
+#[test]
 fn a_path_refuses_what_makes_no_sense() {
     for (code, expected) in [
         ("follow_path(self, 'road', 5)", "no path"),
