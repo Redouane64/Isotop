@@ -53,12 +53,12 @@ use physics_api::{Behind, Command, Faces, Follow, Line, Motion, PlayerState, Pos
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::fmt;
 use world::{
-    Burst, Effect, EffectKind, Item, MAX_SOUNDS, Path, PlayerName, ProjectileId, ScreenPlace,
-    ScreenText, Shine, Sound, Track, is_name,
+    Burst, Effect, EffectKind, Item, LookLimits, MAX_SOUNDS, Path, PlayerName, ProjectileId,
+    ScreenPlace, ScreenText, Shine, Sound, Track, is_name,
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 32;
+pub const VERSION: u16 = 33;
 /// In the first byte of a motion.
 const TURNED: u8 = 0x80;
 /// Instead of the first byte of a motion, for something that follows another mover.
@@ -575,6 +575,21 @@ pub struct Snapshot {
     pub doing: Option<(Act, u8)>,
     /// What this player holds, after `command`, if it has a script.
     pub item: Option<OwnItem>,
+    /// Whether the player controls something, and then stands still.
+    pub control: Option<Controlling>,
+    /// How far up this player looks, in radians, when the server chose that last, and a
+    /// number that changes whenever it does.
+    pub tilt: Option<(u8, f32)>,
+}
+
+/// How a player sees who controls something other than themselves.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Controlling {
+    /// Where the view is instead of at their camera: a place that goes along with a mover,
+    /// as if that were where the map puts it, or that stays.
+    pub camera: Option<(Option<u16>, Vec3)>,
+    /// How far they can turn the look.
+    pub limits: Option<LookLimits>,
 }
 
 /// How a mover moves.
@@ -789,6 +804,26 @@ impl Writer {
     fn angle(self, v: Angle) -> Self {
         self.u16(v.0 as u16)
     }
+    fn control(self, control: Option<Controlling>, tilt: Option<(u8, f32)>) -> Self {
+        let Controlling { camera, limits } = control.unwrap_or_default();
+        let mover = camera.and_then(|(mover, _)| mover);
+        let w = self.u8(u8::from(control.is_some())
+            | u8::from(camera.is_some()) << 1
+            | u8::from(mover.is_some()) << 2
+            | u8::from(limits.is_some()) << 3
+            | u8::from(tilt.is_some()) << 4);
+        let w = camera
+            .map(|(_, place)| place)
+            .into_iter()
+            .fold(w, Self::vec3);
+        let w = mover.into_iter().fold(w, Self::u16);
+        let w = limits.into_iter().fold(w, |w, limits| {
+            let w = w.f32(limits.yaw).f32(limits.pitch);
+            w.f32(limits.aside).f32(limits.upward)
+        });
+        let add = |w: Self, (number, pitch)| w.u8(number).f32(pitch);
+        tilt.into_iter().fold(w, add)
+    }
     fn vec3(self, v: Vec3) -> Self {
         self.f32(v.x).f32(v.y).f32(v.z)
     }
@@ -998,6 +1033,41 @@ impl<'a> Reader<'a> {
     }
     fn angle(&mut self) -> Result<Angle, Invalid> {
         Ok(Angle(self.u16()? as i16))
+    }
+    fn control(&mut self) -> Result<(Option<Controlling>, Option<(u8, f32)>), Invalid> {
+        let flags = self.flags(31)?;
+        // Nothing else comes without the first.
+        if flags & 1 == 0 && flags & 14 != 0 || flags & 6 == 4 {
+            return Err(Invalid::Malformed);
+        }
+        let mut camera = None;
+        if flags & 2 != 0 {
+            let place = self.vec3()?;
+            let mover = match flags & 4 {
+                0 => None,
+                _ => Some(self.u16()?),
+            };
+            camera = Some((mover, place));
+        }
+        let mut limits = None;
+        if flags & 8 != 0 {
+            let read = LookLimits {
+                yaw: self.f32()?,
+                pitch: self.f32()?,
+                aside: self.f32()?,
+                upward: self.f32()?,
+            };
+            if !read.is_possible() {
+                return Err(Invalid::Malformed);
+            }
+            limits = Some(read);
+        }
+        let tilt = match flags & 16 {
+            0 => None,
+            _ => Some((self.u8()?, self.pitch()?)),
+        };
+        let control = Controlling { camera, limits };
+        Ok(((flags & 1 != 0).then_some(control), tilt))
     }
     fn vec3(&mut self) -> Result<Vec3, Invalid> {
         Ok(Vec3::new(self.f32()?, self.f32()?, self.f32()?))
@@ -1619,7 +1689,9 @@ impl ToClient {
                     Some((Act { action, number }, ago)) => w.u8(1).u8(action).u8(number).u8(ago),
                     None => w.u8(0),
                 };
-                w.item(snapshot.item).0
+                w.item(snapshot.item)
+                    .control(snapshot.control, snapshot.tilt)
+                    .0
             }
             Self::Sounds { session, sounds } => {
                 let w = Writer::new(SOUNDS).u64(*session).u8(sounds.len() as u8);
@@ -1910,6 +1982,8 @@ impl ToClient {
                         Some((Act { action, number }, r.u8()?))
                     }
                 };
+                let item = r.item()?;
+                let (control, tilt) = r.control()?;
                 Self::Snapshot {
                     session,
                     snapshot: Snapshot {
@@ -1927,7 +2001,9 @@ impl ToClient {
                         usable,
                         carried,
                         doing,
-                        item: r.item()?,
+                        item,
+                        control,
+                        tilt,
                     },
                 }
             }
@@ -2452,6 +2528,11 @@ mod tests {
                         255,
                     )),
                     item: Some(own_item()),
+                    control: Some(Controlling {
+                        camera: Some((Some(3), Vec3::X)),
+                        limits: LookLimits::new(Vec3::NEG_X, 1.0, 0.5),
+                    }),
+                    tilt: Some((255, -0.5)),
                 },
             },
             ToClient::Snapshot {
@@ -2475,6 +2556,11 @@ mod tests {
                     carried: Vec::new(),
                     doing: None,
                     item: None,
+                    control: Some(Controlling {
+                        camera: Some((None, Vec3::Y)),
+                        limits: None,
+                    }),
+                    tilt: None,
                 },
             },
             ToClient::Sounds {

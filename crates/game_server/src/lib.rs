@@ -7,6 +7,7 @@ mod abuse;
 mod bursts;
 mod cheats;
 mod connection;
+mod control;
 mod delay;
 mod downloads;
 mod effects;
@@ -78,8 +79,8 @@ use sightlines::{Sightlines, Someone};
 use siphasher::sip::SipHasher24;
 use sounds::Sounds;
 use std::cell::RefCell;
-use std::collections::VecDeque;
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::collections::{BTreeMap, VecDeque};
+use std::f32::consts::FRAC_PI_2;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::net::SocketAddr;
@@ -223,6 +224,8 @@ struct Player {
     pitch: f32,
     /// As in `Snapshot`. It is part of `yaw`, but not of the commands.
     turned: f32,
+    /// As in `Snapshot`.
+    tilt: Option<(u8, f32)>,
     /// How fast the player wants to go forward and to the right, as in a command.
     walk: [i8; 2],
     /// The game's own actions, with short presses too, and those of the last command.
@@ -909,6 +912,7 @@ impl Server {
             yaw: newcomer.yaw,
             pitch: newcomer.pitch,
             turned: 0.0,
+            tilt: None,
             walk: newcomer.walk,
             actions: Actions::default(),
             actions_held: 0,
@@ -1128,16 +1132,14 @@ impl Server {
                     yaw: command.yaw + player.turned,
                     ..command
                 };
+                let (command, moves) = self.allowed(&player, command);
                 player.credit -= COMMAND_COST;
                 let others = self.players.iter().flatten();
                 let others: Vec<Bounds> = others.map(|p| p.state.bounds()).collect();
                 let before = player.state;
-                self.physics.borrow().move_player(
-                    &mut player.state,
-                    &command,
-                    &others,
-                    TICK_SECONDS,
-                );
+                self.physics
+                    .borrow()
+                    .move_player(&mut player.state, &moves, &others, TICK_SECONDS);
                 let by = player.state.position - before.position;
                 if player.state.on_ground && by != Vec3::ZERO {
                     let others = self.players.iter_mut().flatten();
@@ -1175,12 +1177,19 @@ impl Server {
                 continue;
             };
             let known = self.world.player(player.id);
-            let Some(known) = known.filter(|known| known.was_put).copied() else {
+            let Some(known) = known.copied() else {
                 continue;
             };
+            if known.was_turned {
+                player.tilt_to(known.pitch());
+            }
+            if known.was_turned || known.was_put {
+                player.turn_to(known.yaw);
+            }
+            if !known.was_put {
+                continue;
+            }
             player.appear(known.state);
-            player.turned = (player.turned + known.yaw - player.yaw).rem_euclid(TAU);
-            player.yaw = known.yaw;
             let using = player.using.take();
             self.release(using);
             // Who saw them a moment ago must not learn where they are now.
@@ -1195,6 +1204,13 @@ impl Server {
     fn use_things(&mut self, player: &mut Player, command: &Command) {
         let pressed = command.use_key && !player.use_held;
         player.use_held = command.use_key;
+        if self.use_controlled(player, pressed) {
+            // What they pressed before stays so until they let go of the key.
+            if !command.use_key {
+                self.release(player.using.take());
+            }
+            return;
+        }
         if pressed && let Some(id) = self.carried(player.id) {
             // It is not where a look could find it.
             let _ = self.world.press(id, player.id);
@@ -1223,6 +1239,9 @@ impl Server {
 
     /// The mover to tell a player about, because it can be used from here.
     fn usable(&self, player: &Player) -> Option<u16> {
+        if self.world.controlled(player.id).is_some() {
+            return None;
+        }
         let command = Command {
             yaw: player.yaw,
             pitch: player.pitch,
@@ -1394,6 +1413,9 @@ impl Server {
 
     /// The other players that each one can see, with a bit for each place in `players`.
     fn seen_by_each(&mut self) -> Vec<u32> {
+        let cameras = self.players.iter().flatten();
+        let cameras = cameras.filter_map(|p| Some((p.id, self.camera_bounds(p)?)));
+        let cameras: BTreeMap<PlayerId, Bounds> = cameras.collect();
         let Some(sightlines) = &mut self.sightlines else {
             return (0..self.players.len())
                 .map(|viewer| !(1 << viewer))
@@ -1416,6 +1438,7 @@ impl Server {
                 carried.map(|(_, bounds)| *bounds),
                 sightlines::has_appeared(player.track.iter()),
             )
+            .looking_from(cameras.get(&player.id).copied())
         };
         let players = self.players.iter();
         let players: Vec<_> = players.map(|p| p.as_ref().map(someone)).collect();
@@ -1477,6 +1500,9 @@ impl Server {
             .iter()
             .filter_map(|(player, id)| Some((*id, self.world.held(*player)?.clone())))
             .collect();
+        let controls = self.players.iter().flatten();
+        let controls = controls.map(|p| Some((p.id, self.controlling(p)?)));
+        let controls: BTreeMap<_, _> = controls.flatten().collect();
         let seen = self.seen_by_each();
         let steps = self.steps();
         let flights = self.flights.news(self.tick, &self.world);
@@ -1520,6 +1546,8 @@ impl Server {
                     state,
                     taking: player.takings,
                 }),
+                control: controls.get(&player.id).copied(),
+                tilt: player.tilt,
             };
             let mut news = player.shared_news(&self.sharing, self.tick);
             // Neither these nor the movers can keep the others from being sent.

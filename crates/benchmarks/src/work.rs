@@ -192,6 +192,8 @@ pub fn messages() -> Box<dyn FnMut()> {
             turned: 0.0,
             is_alone: false,
             item: None,
+            control: None,
+            tilt: None,
             tick: 1000,
             command: 100,
             you: PlayerState::at(Vec3::ONE),

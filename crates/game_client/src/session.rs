@@ -12,6 +12,7 @@
 
 use crate::LoadMap;
 use crate::burst::{Bursts, SeenBurst};
+use crate::control::Controls;
 use crate::flights::{Flights, Projectile};
 use crate::glide::Glide;
 use crate::health::{Connection, Second, session_of};
@@ -234,6 +235,7 @@ struct World {
     /// What each player holds, and the tick from which this is known.
     items: (u32, Vec<(u8, Item)>),
     own_item: Items,
+    controls: Controls,
     /// What music plays, and the tick from which this is known.
     music: (u32, Option<world::Track>),
     /// How each of `Map::switched` shines, and the tick from which this is known.
@@ -408,6 +410,14 @@ impl Session {
     /// [`say`](Self::say) does.
     pub fn mute(&mut self, player: u32, is_muted: bool) -> bool {
         self.ask(TalkAsk::Mute { player, is_muted })
+    }
+
+    pub(crate) fn controls(&self) -> Option<&Controls> {
+        self.world.as_ref().map(|world| &world.controls)
+    }
+
+    pub(crate) fn controls_mut(&mut self) -> Option<&mut Controls> {
+        self.world.as_mut().map(|world| &mut world.controls)
     }
 
     fn ask(&mut self, ask: TalkAsk) -> bool {
@@ -757,6 +767,7 @@ impl Session {
                     texts: Default::default(),
                     items: Default::default(),
                     own_item,
+                    controls: Controls::default(),
                     music: Default::default(),
                     flights: Flights::default(),
                     bursts: Bursts::default(),
@@ -1362,12 +1373,13 @@ impl World {
             });
             // With the same rounding as on the server.
             let command = turned(given, self.put.1);
+            let moves = self.controls.allow(command, &player.state);
             let obstacles = obstacles(&others);
             self.movers.advance_view();
             let before = player.state;
             player.touched =
                 self.physics
-                    .move_player(&mut player.state, &command, &obstacles, TICK_SECONDS);
+                    .move_player(&mut player.state, &moves, &obstacles, TICK_SECONDS);
             player.advance_view(&before);
             let state = &player.state;
             let footing = Footing::find(self.physics.as_ref(), state, &obstacles);
@@ -1457,6 +1469,7 @@ impl World {
         self.is_alone = snapshot.is_alone;
         self.flights.forget(snapshot.tick);
         self.bursts.forget(snapshot.tick);
+        self.controls.hear(snapshot.control, snapshot.tilt);
         self.usable = snapshot.usable.map(usize::from);
         self.sharing.hear(&snapshot.shared);
         if let Some(last) = self.waited_after {
@@ -1471,7 +1484,7 @@ impl World {
             tick: snapshot.tick,
             command: snapshot.command,
             item: snapshot.item,
-            hands_free: !carries,
+            hands_free: !carries && snapshot.control.is_none(),
         });
         self.lose_sight(now, &others);
         self.track(now, snapshot.tick, &others);
@@ -1502,6 +1515,7 @@ impl World {
                 .advance(physics, sent.number, &mut state, &mut others);
             let obstacles = obstacles(&others);
             let command = turned(sent.given.command, self.put.1);
+            let command = self.controls.allow(command, &state);
             self.physics
                 .move_player(&mut state, &command, &obstacles, TICK_SECONDS);
         }

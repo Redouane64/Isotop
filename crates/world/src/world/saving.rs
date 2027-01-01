@@ -5,22 +5,24 @@
 //! list begins with its length.
 
 use super::{Entity, MAX_ENTITIES, MAX_PUSH, Slot, World};
+use crate::control::is_near;
 use crate::following::Spot;
 use crate::messages::{MAX_MESSAGES, Messages};
 use crate::projectile::{FlightNews, MAX_WAITING, is_in_map};
 use crate::strike::MAX_STRIKERS;
 use crate::{
-    Blow, Body, Detail, EntityId, Error, FlightHit, Flying, Follows, Item, MAX_PROJECTILES,
-    Message, Path, PlayerId, Projectile, ProjectileId, ScreenPlace, ScreenText, Shine, Track,
-    Value,
+    Blow, Body, Control, Detail, EntityId, Error, FlightHit, Flying, Follows, Item, LookLimits,
+    MAX_PROJECTILES, Message, Path, PlayerId, Projectile, ProjectileId, ScreenPlace, ScreenText,
+    Shine, Track, Value,
 };
 use glam::{Quat, Vec3};
 use paths::Paths;
 use physics_api::{Behind, Faces, Follow, Line, Motion, Pose, Turn, Way};
 use std::collections::{BTreeMap, HashSet};
+use std::f32::consts::FRAC_PI_2;
 use std::mem;
 
-const VERSION: u32 = 7;
+const VERSION: u32 = 8;
 
 /// More than a year. Ticks have 32 bits, and calculations go beyond the present one.
 const MAX_STEPS: u64 = 1 << 31;
@@ -59,6 +61,7 @@ impl World {
             let using = using.filter(|id| self.contains(*id));
             w.option(using, |w, id| w.u64(id.to_bits()));
             w.option(self.held(*id), |w, item| w.text(item.name()));
+            w.option(self.controlled(*id), Writer::control);
             w.screen(self, Some(*id));
         }
         w.u64(self.steps);
@@ -204,6 +207,7 @@ impl World {
                     let wrong = |_| Error::BadSave("what a player holds is wrong");
                     Item::new(r.text()?).map_err(wrong)
                 })?,
+                control: r.option(Reader::control)?,
                 screen: r.screen()?,
             })
         })?;
@@ -326,6 +330,11 @@ impl World {
         if !known.iter().flat_map(|p| p.using).all(is_there) {
             return Err(Error::BadSave("a player uses an entity that is not there"));
         }
+        let mut controlled = HashSet::new();
+        let mut controls = known.iter().flat_map(|player| player.control);
+        if !controls.all(|c| is_there(c.entity) && controlled.insert(c.entity)) {
+            return Err(Error::BadSave("what a player controls is wrong"));
+        }
         let mut playing = HashSet::new();
         if !(music.iter()).all(|(id, _)| is_there(*id) && playing.insert(*id)) {
             return Err(Error::BadSave("the entity that plays its music is wrong"));
@@ -358,6 +367,9 @@ impl World {
         for player in known {
             let Some(id) = player.id else { break };
             self.hold(id, player.held);
+            if let Some(control) = player.control {
+                self.controls.insert(id, control);
+            }
             self.screens.0.extend(screen_of(Some(id), player.screen));
             using.push(player.using);
         }
@@ -538,6 +550,7 @@ struct SavedPlayer {
     id: Option<PlayerId>,
     using: Option<EntityId>,
     held: Option<Item>,
+    control: Option<Control>,
     screen: Vec<(ScreenPlace, ScreenText)>,
 }
 
@@ -608,6 +621,18 @@ impl Writer {
     fn vec3(&mut self, vector: Vec3) {
         let bytes = vector.to_array().map(f32::to_le_bytes);
         self.bytes.extend(bytes.as_flattened());
+    }
+    fn control(&mut self, control: &Control) {
+        self.u64(control.entity.to_bits());
+        self.option(control.camera, Self::vec3);
+        self.option(control.limits, |w, limits| {
+            for number in [limits.yaw, limits.pitch, limits.aside, limits.upward] {
+                w.f32(number);
+            }
+        });
+        self.option(control.before, |w, look| {
+            look.into_iter().for_each(|number| w.f32(number));
+        });
     }
     fn option<T>(&mut self, value: Option<T>, write: impl FnOnce(&mut Self, T)) {
         self.bool(value.is_some());
@@ -832,6 +857,30 @@ impl<'a> Reader<'a> {
     }
     fn f32(&mut self) -> Result<f32, Error> {
         Ok(f32::from_le_bytes(self.array()?))
+    }
+    fn control(&mut self) -> Result<Control, Error> {
+        let wrong = || Error::BadSave("how a player controls something is wrong");
+        let entity = EntityId::from_bits(self.u64()?);
+        let camera = self.option(Self::vec3)?;
+        let limits = self.option(|r| {
+            Ok(LookLimits {
+                yaw: r.f32()?,
+                pitch: r.f32()?,
+                aside: r.f32()?,
+                upward: r.f32()?,
+            })
+        })?;
+        let before = self.option(|r| Ok([r.f32()?, r.f32()?]))?;
+        let is_right = camera.is_none_or(is_near)
+            && limits.is_none_or(|limits| limits.is_possible())
+            && before.is_none_or(|[yaw, pitch]| yaw.is_finite() && pitch.abs() <= FRAC_PI_2);
+        let control = Control {
+            entity,
+            camera,
+            limits,
+            before,
+        };
+        is_right.then_some(control).ok_or_else(wrong)
     }
     fn vec3(&mut self) -> Result<Vec3, Error> {
         Ok(Vec3::new(self.f32()?, self.f32()?, self.f32()?))

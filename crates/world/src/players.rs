@@ -44,6 +44,9 @@ pub struct Player {
     /// Logic put them where they are now. The program that runs the world then takes over
     /// their `state` and `yaw`, before it adds the `push`.
     pub was_put: bool,
+    /// Logic turned their look. The program then takes over their `yaw` and
+    /// [`pitch`](Self::pitch).
+    pub was_turned: bool,
 }
 
 /// Where [`World::put_player`] puts someone.
@@ -77,6 +80,7 @@ impl Player {
             actions: Actions::default(),
             push: Vec3::ZERO,
             was_put: false,
+            was_turned: false,
         }
     }
 }

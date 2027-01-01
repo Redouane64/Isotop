@@ -390,6 +390,8 @@ mod tests {
                 carried: Vec::new(),
                 doing: None,
                 item: None,
+                control: None,
+                tilt: None,
             },
         }
     }
