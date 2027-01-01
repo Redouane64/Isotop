@@ -116,7 +116,7 @@ pub fn visible(openings: &[Opening], zones: &[Zone], boxes: &[(usize, Box)]) -> 
     let from_all: Vec<Areas> = (0..count).map(both).collect();
 
     // First from the whole zone, and then from each box only what that allows.
-    let mut from_eyes = vec![Areas::default(); count];
+    let mut from_eyes = from_all.clone();
     let whole = zones.iter().enumerate();
     let whole = whole.filter_map(|(zone, kind)| Some((zone, kind.eyes?)));
     let whole: Vec<(usize, Box)> = whole.collect();

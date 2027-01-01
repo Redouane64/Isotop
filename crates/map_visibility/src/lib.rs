@@ -44,6 +44,8 @@ const NEAR: f32 = 1e-3;
 const BOX: f32 = 4.0;
 /// How many of them a map can have. With more, all are larger.
 const MAX_BOXES: usize = 4096;
+/// In maps with more places in the properties of entities, nothing counts as unseen.
+const MAX_VIEWPOINTS: usize = 2000;
 
 /// The visible parts of a map. It needs at most about 700 kB, and mostly a few.
 #[derive(Clone, Debug)]
@@ -166,10 +168,21 @@ impl Default for Visibility {
     }
 }
 
-/// Which places can be reached, as something to compare. It is all that [`Visibility::new`]
-/// takes from a map besides its shapes that never move.
+/// Which places can be reached and seen from, as something to compare. It is all that
+/// [`Visibility::find`] takes from a map besides its shapes that never move.
 pub fn reached(map: &Map) -> Vec<u8> {
-    Space::around(map, &places(map)).map_or(Vec::new(), |space| space.reached_bits())
+    let Some(space) = Space::around(map, &places(map)) else {
+        return Vec::new();
+    };
+    let mut reached = space.reached_bits();
+    // The others are in a room, where they change nothing.
+    let mut outside = viewpoints(map);
+    outside.retain(|&point| space.is_in_grid(point) && !space.surrounds(point));
+    outside.sort_by(|a, b| a.to_array().partial_cmp(&b.to_array()).expect("finite"));
+    outside.dedup();
+    let numbers = outside.iter().flat_map(|point| point.to_array());
+    reached.extend(numbers.flat_map(f64::to_le_bytes));
+    reached
 }
 
 impl Visibility {
@@ -206,6 +219,7 @@ impl Visibility {
             tracing::warn!("the map is too crowded to find what is hidden, so all of it is drawn");
             return (visibility, unseen);
         };
+        visibility.nodes = split.nodes;
         let zones = &leaves.kinds;
         let mut eyes = boxes(zones, split.areas);
         let mut places = Vec::new();
@@ -217,6 +231,17 @@ impl Visibility {
                     boxes.push((zone, (low, high)));
                 }
             }
+        }
+        // Nobody walks around at these, so they only decide what is never seen.
+        let viewpoints = viewpoints(map);
+        let has_all = viewpoints.len() <= MAX_VIEWPOINTS;
+        for point in viewpoints.into_iter().take(MAX_VIEWPOINTS) {
+            let area = visibility.area(point.as_vec3());
+            let zone = area.and_then(|area| leaves.zone(area, point));
+            let zone = zone.filter(|&zone| zones[zone].eyes.is_none());
+            boxes.extend(
+                zone.map(|zone| (zone, (point - f64::from(NEAR), point + f64::from(NEAR)))),
+            );
         }
         let seen = flow::visible(&openings, zones, &boxes);
         let of_zones = |list: &Areas| -> Areas {
@@ -230,9 +255,9 @@ impl Visibility {
             let visible = &mut visibility.visible[zone.area];
             *visible = visible.or(&of_zones(from_all));
         }
-        let mut all = Areas::default();
+        let all = seen.from_boxes.iter();
+        let all = all.fold(Areas::default(), |all, seen| all.or(seen));
         for ((area, i), seen) in places.into_iter().zip(&seen.from_boxes) {
-            all = all.or(seen);
             let row = &mut eyes[area].seen[i];
             *row = row.or(&of_zones(seen));
         }
@@ -246,7 +271,6 @@ impl Visibility {
             empty.for_each(|row| *row = any);
         }
         visibility.eyes = eyes;
-        visibility.nodes = split.nodes;
         visibility.closed = split.closed;
         tracing::info!(
             areas = split.areas,
@@ -259,7 +283,7 @@ impl Visibility {
             openings = openings.len() / 2,
             "found what is visible from where"
         );
-        if all != Areas::default() {
+        if all != Areas::default() && has_all {
             unseen.is_seen = (0..zones.len()).map(|zone| all.has(zone)).collect();
             unseen.leaves = Some(leaves);
         }
@@ -470,6 +494,21 @@ fn places(map: &Map) -> Vec<DVec3> {
     let others = lights.chain(models).chain(volumes).chain(movers);
     let others = others.map(|place| place.as_dvec3());
     space::starts(map).into_iter().chain(others).collect()
+}
+
+/// Single points from where a script may let players look, also outside of all rooms. What a
+/// property means is up to the game, so this is every one that could be a place.
+fn viewpoints(map: &Map) -> Vec<DVec3> {
+    let properties = map.entities.iter().flat_map(|entity| &entity.properties);
+    properties.filter_map(|(_, value)| point(value)).collect()
+}
+
+/// A text that is nothing but three numbers.
+fn point(text: &str) -> Option<DVec3> {
+    let numbers = text.split_whitespace().map(|word| word.parse().ok());
+    let numbers: Vec<f64> = numbers.take(4).collect::<Option<_>>()?;
+    let point = DVec3::from(<[f64; 3]>::try_from(numbers).ok()?);
+    point.is_finite().then_some(point)
 }
 
 impl Unseen {

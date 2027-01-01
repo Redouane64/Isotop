@@ -221,6 +221,11 @@ fn only_where_spawns_lead_to_matters() {
     assert!(reached(&a) == reached(&b));
     let file = |map| Visibility::new(map, &[]).encode();
     assert!(file(&a) == file(&b));
+    // A place where a script may put a camera does outside of the rooms, but not in one.
+    let wide = ROOMS.replace("max 18 4.5 0 texture", "max 18 9 0 texture");
+    let with = |place: &str| parse(&format!("{wide}\nentity watcher  camera \"{place}\""));
+    let [none, inside, outside] = ["", "2 2 1", "2 6 1"].map(|place| reached(&with(place)));
+    assert!(inside == none && outside != none);
     // Without its doorway, the last room is one that nobody gets into.
     let closed = ROOMS.replace("13 3 2 max", "13 3 0 max");
     let inside = closed.replace("at 2 2 0", "at 15 2 0");
@@ -317,6 +322,12 @@ fn a_yard_hides_the_rest_of_the_map() {
     assert!(hidden(level(2.5), Vec3::Z) && hidden(level(-1.0), Vec3::NEG_Z));
     // Something may bring players into the closed room below it.
     assert!(!hidden(level(2.0), Vec3::NEG_Z) && !hidden(level(0.0), Vec3::Z));
+
+    // A script may show players what a camera above the roof sees.
+    let watched = format!("{YARDS}\nentity watcher  camera \"15 5 5\"");
+    let (visibility, unseen) = Visibility::find(&parse(&watched), &lid);
+    let roof = level(2.5).map(Vec3::from);
+    assert!(!unseen.hides(&visibility, &roof, Vec3::Z));
 
     // Over a low wall, the roof shows.
     let low = YARDS.replace(

@@ -618,6 +618,47 @@ fn buried_faces_are_left_out() {
     assert!(level.parts.iter().all(|p| p.texture != hidden));
 }
 
+/// A closed room, whose walls stand around the floor and the ceiling.
+const CLOSED: &str = "light at 0 0 2 radius 10
+    box min -4 -4 -1 max 4 4 0 texture floor
+    box min -4 -4 3 max 4 4 4 texture wall
+    box min -5 -5 -1 max -4 5 4 texture wall
+    box min 4 -5 -1 max 5 5 4 texture wall
+    box min -4 -5 -1 max 4 -4 4 texture wall
+    box min -4 4 -1 max 4 5 4 texture wall";
+
+#[test]
+fn surfaces_that_nobody_can_see_are_left_out_of_games() {
+    let level = lit(CLOSED);
+    let wall = |level: &Level, x: f32, normal| light_at(level, Vec3::new(x, 1.0, 1.0), normal);
+    assert!(wall(&level, 5.0, Vec3::X).is_some(), "an editor shows it");
+    let game = level.clone().without_unseen();
+    assert_eq!(wall(&game, 5.0, Vec3::X), None);
+    assert_eq!(
+        wall(&game, 4.0, Vec3::NEG_X),
+        wall(&level, 4.0, Vec3::NEG_X)
+    );
+    let mut corners = game.parts.iter().flat_map(|part| &part.vertices);
+    let is_in_room = corners.all(|v| {
+        let place = Vec3::from(v.position);
+        place.truncate().abs().max_element() <= 4.0 && (0.0..=3.0).contains(&place.z)
+    });
+    assert!(is_in_room, "only the insides of the walls are left");
+    assert!(game.parts.iter().all(|part| part.page < game.pages.len()));
+}
+
+#[test]
+fn neighbors_with_one_texture_are_drawn_together() {
+    let shelves = |texture: &str| -> String {
+        let shelf = |x: f32| format!("\n box min {x} 0 1 max {} 1 1.2 texture {texture}", x + 0.5);
+        [-3.0, -1.0, 1.0, 3.0].map(shelf).concat()
+    };
+    let parts = |text: String| lit(&format!("{CLOSED}{text}")).without_unseen().parts;
+    assert_eq!(parts(String::new()).len(), 2);
+    assert_eq!(parts(shelves("wall")).len(), 2);
+    assert_eq!(parts(shelves("shelf")).len(), 3);
+}
+
 #[test]
 fn a_door_keeps_its_hidden_faces_and_casts_no_shadow() {
     let shelf_is_a_door = format!("{ROOM} entity door\nentity door name door");

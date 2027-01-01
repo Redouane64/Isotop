@@ -145,19 +145,36 @@ impl Space {
         (self.points[way] & 1 << axis == 0).then_some(next)
     }
 
+    /// The eight points around a place. `None` if it is outside of the grid.
+    fn around_place(&self, place: DVec3) -> Option<[usize; 8]> {
+        let low = ((place - self.origin) / self.spacing).floor();
+        let is_near = |axis: usize| (0.0..self.size[axis] as f64 - 1.0).contains(&low[axis]);
+        if !(0..3).all(is_near) {
+            return None;
+        }
+        let low = low.to_array().map(|n| n as usize);
+        let corner = |i: usize| [0, 1, 2].map(|axis| low[axis] + (i >> axis & 1));
+        Some(std::array::from_fn(|i| self.index(corner(i))))
+    }
+
+    pub fn is_in_grid(&self, place: DVec3) -> bool {
+        self.around_place(place).is_some()
+    }
+
+    /// Whether all points around a place were reached.
+    pub fn surrounds(&self, place: DVec3) -> bool {
+        let around = self.around_place(place);
+        around.is_some_and(|around| around.iter().all(|&i| self.points[i] >= FROM))
+    }
+
     /// Goes everywhere that a point can get from the starts.
     fn fill(&mut self, map: &Map, starts: &[DVec3]) {
         let mut waiting = VecDeque::new();
         for &start in starts {
-            let low = ((start - self.origin) / self.spacing).floor();
-            let is_near = |axis: usize| (0.0..self.size[axis] as f64 - 1.0).contains(&low[axis]);
-            if !(0..3).all(is_near) {
+            let Some(around) = self.around_place(start) else {
                 continue;
-            }
-            let low = low.to_array().map(|n| n as usize);
-            for corner in 0..8 {
-                let at = [0, 1, 2].map(|axis| low[axis] + (corner >> axis & 1));
-                let index = self.index(at);
+            };
+            for index in around {
                 let to = self.position(index);
                 let mut brushes = map.brushes.iter();
                 if self.points[index] < FROM && !brushes.any(|b| is_between(b, start, to)) {
