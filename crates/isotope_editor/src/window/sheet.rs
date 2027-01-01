@@ -13,11 +13,11 @@ use super::views::ENTITY;
 use super::{entity_on, title};
 use editor_api::fields::{KEPT, Row};
 use editor_api::{Icon, Kind, icon_of};
-use map_api::{Entity, Map};
+use map_api::{Entity, Map, Plays};
 use map_text::{Group, Setting, kind, read_value, sides, statement, with_side, with_value};
 use std::rc::Rc;
 use ui_egui::egui::Color32;
-use world::{Allows, EntityType, Error, Meaning, Property, Role, Value};
+use world::{Allows, Choice, EntityType, Error, Meaning, Property, Role, Value};
 
 /// The titles of the groups, in their order. The first one needs none.
 pub const GROUPS: [&str; 8] = [
@@ -81,6 +81,8 @@ impl Cell {
         let is_default = match property.default {
             // The list has only names that exist.
             Value::Entity(_) => text.is_empty(),
+            // A name can have `KEPT` in it.
+            Value::Text(_) => property.value(text).map_err(|e| e.to_string())? == property.default,
             _ => {
                 let whole = property.value(&text.replace(KEPT, "0"));
                 whole.map_err(|e| e.to_string())? == property.default && !text.contains(KEPT)
@@ -360,6 +362,12 @@ impl Sheet {
                 _ => names.with_shapes.clone(),
             };
         }
+        if let Some(cell) = cells
+            .iter_mut()
+            .find(|cell| cell.property.name == "animation")
+        {
+            cell.property.allows.choices = animations(source.map, line, cell.value.as_deref());
+        }
         cells.extend(cells_of_sides(text, settings));
         let is_path = kind == "path";
         if is_path {
@@ -407,6 +415,29 @@ impl Sheet {
             warning: None,
         }
     }
+}
+
+/// What the model of a line can play. Empty if nobody knows, and then people write a name.
+fn animations(map: &Map, line: usize, now: Option<&str>) -> Vec<Choice> {
+    let mut models = map.models.iter();
+    let model = models.find(|model| model.line == Some(line));
+    let Some(model) = model.filter(|model| model.shape.is_some()) else {
+        return Vec::new();
+    };
+    let choice = |name: &str, description: &str| Choice {
+        name: name.into(),
+        description: description.into(),
+    };
+    let mut choices = vec![choice(Plays::NOTHING, "It stands still.")];
+    let names = model
+        .animations
+        .iter()
+        .filter(|name| *name != Plays::NOTHING);
+    choices.extend(names.map(|name| choice(name, "It plays this again and again.")));
+    if let Some(now) = now.filter(|now| choices.iter().all(|choice| choice.name != *now)) {
+        choices.push(choice(now, "The model doesn't have this."));
+    }
+    choices
 }
 
 /// The names of the entities and paths that a value can mean.
@@ -711,6 +742,43 @@ sweep rails  min 0 0  max 1 1  texture a";
         assert_eq!(model.property.allows.meaning, Some(Meaning::Model));
         assert_eq!(model.value.as_deref(), Some("yard/drum"));
         assert!(model.group == "Look" && model.is_required);
+    }
+
+    #[test]
+    fn an_animation_is_one_of_those_that_the_model_has() {
+        let text = MAP.replace("2 0  scale 2", "2 0  scale 2  animation gone");
+        let mut map = map_text::parse(text.as_bytes()).unwrap();
+        let known = Known::new(
+            modules::assemble(crate::MODULES).unwrap().take().unwrap(),
+            &map,
+        );
+        let cell = |map: &Map| {
+            let (known, point) = (&known, None);
+            let text = &text;
+            let source = Source {
+                map,
+                text,
+                known,
+                point,
+            };
+            let sheet = Sheet::new(&source, &[11]).unwrap();
+            sheet.cell("animation").unwrap().clone()
+        };
+        // While nobody knows what it has, people write any name.
+        assert!(cell(&map).property.allows.choices.is_empty());
+        map.models[0].shape = Some(std::sync::Arc::new(map_api::ModelShape {
+            min: glam::Vec3::ZERO,
+            max: glam::Vec3::ONE,
+            opaque: Vec::new(),
+        }));
+        map.models[0].animations = ["Fan Action", "turn_left"].map(String::from).into();
+        let cell = cell(&map);
+        let names = cell.property.allows.choices.iter().map(|c| &*c.name);
+        let names: Vec<&str> = names.collect();
+        assert_eq!(names, ["none", "Fan Action", "turn_left", "gone"]);
+        assert_eq!(cell.value.as_deref(), Some("gone"));
+        assert_eq!(cell.text("turn_left"), Ok(Some("turn_left".into())));
+        assert!(cell.text("other").is_err());
     }
 
     #[test]

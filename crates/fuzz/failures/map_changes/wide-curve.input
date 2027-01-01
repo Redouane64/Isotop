@@ -1,0 +1,51 @@
+isotope-map 1
+ambient 10 20 30
+light at 0 0 3 color 255 240 210 brightness 1.5 radius 10
+light at -3 2 0.5 radius 4 size 0.3 toward 0 0 0 cone 90
+sky color 100 150 255 brightness 0.5 top 60 90 200 horizon 200 210 230 texture dunes
+sun direction 1 2 -3 color 255 255 200 brightness 2
+spawn at 0 0 0 facing 90
+spawn at 2 2 1
+box min -4 -4 -1 max 4 4 0 texture floor
+box min 1 -1 0 max 2 0 1 texture crate on +z ramp on -y floor fit turn 30 tile-on +z 1 shift-on +x 0.5 0
+wedge min -3 -1 0 max -1 1 1 texture ramp on slope crate on +x floor rises +x tile 0.5 shift 0.25 0 tile-on slope 3
+wedge min -3 1 2 max -1 3 3 texture ramp drops -x tile 1 tile-v 0.5
+cylinder min 2 1 0 max 3 2 2 texture crate sides 12 pitch 15 roll -10
+cylinder min 2 1 2 max 3 2 3 texture crate along x sides 5 top 0 wrap 2 smooth
+arch min -2 2 0 max 0 4 1 texture ramp along y from 0 to 180 thickness 0.2 sides 3 fit
+sphere min -4 -4 0 max -3 -3 1 texture crate sides 4 sharp
+hull at 3 3 0 at 4 3 0 at 3 4 0 at 4 4 0 at 3.5 3.5 1 texture crate on -z floor shift-on 0,-0.89,0.45 1 0 tile-on -z 3
+wedge min 0 2 0 max 1 3 0.5 texture ramp rises -y turn -45 # over the floor
+box min 3 -3 0 max 3.5 -1 2 texture crate entity hall
+wedge min 3 -3 2 max 3.5 -1 3 texture ramp entity here rises -x entity hall
+ladder min -3.5 -1 0 max -3 0 2 facing -30
+ladder min -1 -1 0 max 1 1 3 facing 90
+force min -2 -2 0 max 2 2 1 push 1 0 30 throw 0 3 9 carry -2 0 0 gravity 0.5
+water min -3 -3 0 max 3 3 0.4 texture glass tile 3
+model barrel at 1 2 1 turn 20 scale 0.5 animation "Fan Action"
+model barrel at 1 2 1 turn 20 scale 0.5 animation "Fan Action"
+model barrel at 1 2 1 turn 20 scale 0.5 animation "Fan Action"
+model barrel at 1 2 1 turn 20 scale 0.5 animation "Fan Action"
+model barrel at 1 2 1 turn 20 scale 0.5 animation "Fan Action"
+model barrel at 1 2 1 turn 20 scale 0.5 animation "Fan Action"
+model barrel at 1 2 1 turn 20 scale 0.5 animation "Fan Action"
+model barrel at 1 2 1 turn 20 scale 0.5 animation "Fan Action"
+model barrel at 1 2 1 turn 20 scale 0.5 animation "Fan Action"
+model barrel at 1 2 1 turn 20 scale 0.5 animation "Fan Action"
+model barrel at 1 2 1 turn 20 scale 0.5 animation "Fan Action"
+model barrel at 1 2 1 turn 20 scale 0.5 animation "Fan Action"
+model barrel at 1 2 1 turn 20 scale 0.5 animation "Fan Action"
+model barrel at 1 2 1 turn 20 scale 0.5 animation "Fan Action"
+model barrel at 1 2 1 turn 20 scale 0.5 animation "Fan Action"
+path rails at 0 0 0 at 5 0 0 radius 1.5 at 5 4 1 at -3 4 1 radius 360
+path here closed at 0 0 0 at 3 0 0 at 3 3 0
+sweep rails min -0.3 0 max -0.2 0.1 texture crate sides 3 on +z ramp shift 0.5 0
+sweep here min 0.1 0.1 max 0.3 0.2 texture ramp tile 0.5 fit sharp entity hall
+repeat rails every 2 min -0.1 -0.4 0 max 0.1 0.4 0.1 texture crate tile-on -z 1 from 1 to 9.5
+repeat-model rails every 4 model barrel at 0 1 0 turn 90 scale 0.5 solid box
+entity crate name crate
+model barrel at 2 2 1 entity crate
+entity door name hall origin "1 2 3" open true
+entity stop name here origin "2 2 2"
+entity trigger min "0 0 0" max "1 1.5 2"
+entity sign text "Exit #2 \"now\"" empty "" # not "this"

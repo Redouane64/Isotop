@@ -3,28 +3,75 @@
 
 //! What a camera can show at most, so that the rest need not be drawn.
 
+use crate::versions::{self, LastVersions, Limit};
 use glam::Vec3;
 use render_api::Camera;
 
 /// Where a camera is, and the four sides of what it shows.
-pub struct View {
+pub struct View<'a> {
     pub(crate) eye: Vec3,
     /// What it shows is in front of planes through the eye with these normals.
     sides: [Vec3; 4],
+    /// The height of something in the picture is its own height times this, divided by
+    /// its distance. In pictures, not pixels.
+    zoom: f32,
+    /// The height of the picture in pixels.
+    rows: f32,
+    last: Option<&'a LastVersions>,
 }
 
-impl View {
-    /// `aspect` is the width of the picture divided by its height.
+impl<'a> View<'a> {
+    /// `aspect` is the width of the picture divided by its height, which has 1080 rows of
+    /// pixels unless [`Self::with_rows`] says something else.
     pub fn new(camera: &Camera, aspect: f32) -> Self {
         let axes = camera.view().transpose();
         let [right, up, back] = [axes.x_axis, axes.y_axis, axes.z_axis].map(|a| a.truncate());
         let high = (camera.fov_y / 2.0).tan();
+        let zoom = 0.5 / high;
         let (wide, high) = (-back * high * aspect, -back * high);
         let sides = [wide + right, wide - right, high + up, high - up];
         Self {
             eye: camera.position,
             sides: sides.map(Vec3::normalize),
+            zoom,
+            rows: 1080.0,
+            last: None,
         }
+    }
+
+    /// With this many rows of pixels. Models far away are drawn in more detail if there
+    /// are many.
+    pub fn with_rows(mut self, rows: f32) -> Self {
+        self.rows = rows;
+        self
+    }
+
+    /// For one of many pictures in a row: models that the last one showed in less detail
+    /// stay so for a little longer, so that none goes back and forth. Without this, a
+    /// picture depends on nothing but what is in it.
+    pub fn after(mut self, last: &'a LastVersions) -> Self {
+        self.last = Some(last);
+        self
+    }
+
+    /// Which version a place of a model shows. `limits` are as for `versions::choose`,
+    /// `length` is the longest side of the model, and the box is what it stays in.
+    pub(crate) fn version(
+        &self,
+        place: usize,
+        limits: &[Limit],
+        length: f32,
+        (min, max): (Vec3, Vec3),
+    ) -> usize {
+        let nearest = self.eye.clamp(min, max).distance(self.eye);
+        // Infinite for an eye inside.
+        let share = length * self.zoom / nearest;
+        let last = self.last.map_or(0, |last| last.get(place));
+        let version = versions::choose(limits, share, self.rows, last);
+        if let Some(last) = self.last {
+            last.set(place, version);
+        }
+        version
     }
 
     /// Whether any part of a box may be in the picture.

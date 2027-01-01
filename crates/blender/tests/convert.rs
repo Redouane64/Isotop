@@ -17,6 +17,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
+use assets::{LookValues, Model, Transparency};
 use blender::{Blender, Converted, Problem, find};
 use glam::Vec3;
 use glb::Glb;
@@ -178,7 +179,10 @@ fn a_rig_moves_as_in_blender() {
     let (glb, warnings) = test.convert();
     assert_moves_as_in_blender(&glb, &truth, |_| false);
     let model = model_gltf::import(&test.try_convert().unwrap().glb, &Default::default()).unwrap();
-    assert_eq!(model.skeleton.unwrap().attachments[0].name, "grip");
+    let skeleton = model.skeleton.unwrap();
+    assert_eq!(skeleton.attachments[0].name, "grip");
+    // A key of the armature that changes nothing makes no bone.
+    assert_eq!(skeleton.bones.len(), 2);
 
     let mut bones: Vec<_> = glb.json["skins"][0]["joints"]
         .as_array()
@@ -282,14 +286,12 @@ fn modifiers_are_recorded_or_applied() {
 fn pictures_are_png_and_from_the_project() {
     let test = Test::new("pictures");
     let (glb, warnings) = test.convert();
-    assert_eq!(warnings.len(), 2, "{warnings:?}");
-    for expected in [
-        "The material “Photo” changes over time",
-        "“secret.png” of “Secret” is outside the project",
-    ] {
-        let found = warnings.iter().any(|warning| warning.contains(expected));
-        assert!(found, "{expected}: {warnings:?}");
-    }
+    // Nothing about the roughness that changes, because the engine never shows it.
+    let [warning] = &warnings[..] else {
+        panic!("{warnings:?}");
+    };
+    let expected = "“secret.png” of “Secret” is outside the project";
+    assert!(warning.contains(expected), "{warning}");
     assert_eq!(names(&glb.json["images"]), ["packed", "photo"]);
     for image in glb.json["images"].as_array().unwrap() {
         assert_eq!(image["mimeType"], "image/png");
@@ -330,6 +332,178 @@ fn a_pose_without_an_action_stays() {
     assert!(farthest(&points, &expected) < 1e-4, "{points:?}");
 }
 
+/// The same for the engine, which makes bones of moving objects.
+fn assert_engine_moves_as_in_blender(model: &Model, truth: &Truth) {
+    let skeleton = model.skeleton.as_ref().unwrap();
+    for (name, frames) in truth {
+        let animation = skeleton.animations.iter().find(|a| a.name == *name);
+        for (number, expected) in frames.iter().enumerate() {
+            let seconds = number as f32 / FRAMES_PER_SECOND;
+            let pose = skeleton.pose(Some(animation.unwrap()), seconds);
+            let bones = pose.matrices(skeleton);
+            let meshes = model.meshes.iter();
+            let points = meshes.flat_map(|mesh| mesh.bent(&bones, pose.shapes()));
+            let points: Vec<Vec3> = points.map(|point| point.position.into()).collect();
+            let expected: Vec<Vec3> = expected.iter().map(|p| Vec3::from(*p)).collect();
+            let distance = farthest(&points, &expected).max(farthest(&expected, &points));
+            assert!(distance < 1e-4, "{name}, frame {number}: {distance}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs Blender"]
+fn objects_move_without_bones_as_in_blender() {
+    let test = Test::new("fan");
+    let truth = test.truth();
+    let (glb, warnings) = test.convert();
+    assert_eq!(warnings, Vec::<String>::new());
+    assert_moves_as_in_blender(&glb, &truth, |_| false);
+    let animations = ["drive", "grow", "roll", "spin"];
+    assert_eq!(names(&glb.json["animations"]), animations);
+    let model = model_gltf::import(&test.try_convert().unwrap().glb, &Default::default()).unwrap();
+    assert_engine_moves_as_in_blender(&model, &truth);
+    // With neither the lamp on the rotor nor the armature, which only follow.
+    let bones = model.skeleton.as_ref().unwrap().bones.iter();
+    let mut bones: Vec<_> = bones.map(|bone| bone.name.as_str()).collect();
+    bones.sort_unstable();
+    let moved = ["Bubble", "Cart", "Rotor", "Wheel", "spine"];
+    assert_eq!(bones, [&["(around Wheel)", "(still)"][..], &moved].concat());
+    let mut modules = modules::assemble(&[&texture_png::PngModule]).unwrap();
+    let written = model_gltf::write(&model, None);
+    let again = model_gltf::import(&written, &modules.take().unwrap()).unwrap();
+    assert_engine_moves_as_in_blender(&again, &truth);
+}
+
+/// The color with alpha, if Blender has one without pictures, and the glow.
+type LookInBlender = (Option<[f32; 4]>, [f32; 3]);
+
+/// Every material must look as Blender shows it in each frame of every animation.
+fn assert_looks_as_in_blender(model: &Model, test: &Test) {
+    let truth = fs::read(test.file.with_extension("looks.json")).unwrap();
+    let truth: BTreeMap<String, Vec<BTreeMap<String, LookInBlender>>> =
+        serde_json::from_slice(&truth).unwrap();
+    assert!(!truth.is_empty());
+    let skeleton = model.skeleton.as_ref().unwrap();
+    for (name, frames) in &truth {
+        let animation = skeleton.animations.iter().find(|a| a.name == *name);
+        let animation = animation.unwrap_or_else(|| panic!("there is no {name}"));
+        for (number, materials) in frames.iter().enumerate() {
+            let pose = skeleton.pose(Some(animation), number as f32 / FRAMES_PER_SECOND);
+            for (material, (color, glow)) in materials {
+                let mut meshes = model.meshes.iter();
+                let mesh = meshes.find(|mesh| mesh.material == *material).unwrap();
+                let look = mesh.shown_look(pose.looks());
+                let place = format!("{name}, frame {number}, {material}");
+                assert_close(&look.glow, glow, 0.002, &place);
+                let Some(color) = color else {
+                    continue;
+                };
+                let tracks = skeleton.animations.iter().flat_map(|a| &a.looks);
+                let mut tracks = tracks.filter(|track| Some(track.look) == mesh.moving_look);
+                if tracks.any(|track| matches!(track.values, LookValues::Color(_))) {
+                    assert_close(&look.color, color, 0.002, &place);
+                } else {
+                    // A color that stays is in the texture, which is less exact.
+                    let texture = &model.textures[mesh.texture as usize].rgba;
+                    let [r, g, b, a] = [0, 1, 2, 3].map(|i| f32::from(texture[i]) / 255.0);
+                    let texture = [r.powf(2.2), g.powf(2.2), b.powf(2.2), a];
+                    assert_close(&texture, color, 0.01, &place);
+                }
+            }
+        }
+    }
+}
+
+#[track_caller]
+fn assert_close(found: &[f32], expected: &[f32], most: f32, place: &str) {
+    let close = found.iter().zip(expected);
+    let close = close.map(|(a, b)| (a - b).abs()).all(|far| far < most);
+    assert!(close, "{place}: {found:?} instead of {expected:?}");
+}
+
+/// With the model again after it was written.
+fn imported(glb: &[u8]) -> [Model; 2] {
+    let mut modules = modules::assemble(&[&texture_png::PngModule]).unwrap();
+    let importers = modules.take().unwrap();
+    let model = model_gltf::import(glb, &importers).unwrap();
+    let again = model_gltf::import(&model_gltf::write(&model, None), &importers).unwrap();
+    [model, again]
+}
+
+#[test]
+#[ignore = "needs Blender"]
+fn colors_and_glow_change_as_in_blender() {
+    let test = Test::new("lamps");
+    let (glb, warnings) = test.convert();
+    assert_eq!(warnings, Vec::<String>::new());
+    assert_moves_as_in_blender(&glb, &test.truth(), |p| p.z < 15.0);
+    for model in imported(&test.try_convert().unwrap().glb) {
+        assert_looks_as_in_blender(&model, &test);
+        let animations = &model.skeleton.as_ref().unwrap().animations;
+        let facts = animations.iter().map(|a| (a.name.as_str(), a.repeats));
+        let mut facts: Vec<_> = facts.collect();
+        facts.sort_unstable();
+        let expected = [
+            ("blink", false),
+            ("open", false),
+            ("pulse", false),
+            ("turn", true),
+        ];
+        assert_eq!(facts, expected);
+        let blink = animations.iter().find(|a| a.name == "blink").unwrap();
+        assert_eq!(blink.events[0].at, 0.25);
+        let dial = model.meshes.iter().find(|mesh| mesh.material == "Dial");
+        assert_eq!(dial.unwrap().transparency, Transparency::Blended);
+    }
+}
+
+/// In groups of nodes, over a picture, with a driver, and with an action that nothing uses.
+#[test]
+#[ignore = "needs Blender"]
+fn looks_are_found_behind_other_nodes() {
+    let test = Test::new("signal");
+    let (_, warnings) = test.convert();
+    let [warning] = &warnings[..] else {
+        panic!("{warnings:?}");
+    };
+    assert!(
+        warning.contains("The material “Moved” on “Moved” changes over time"),
+        "{warning}"
+    );
+    for model in imported(&test.try_convert().unwrap().glb) {
+        assert_looks_as_in_blender(&model, &test);
+    }
+}
+
+#[test]
+#[ignore = "needs Blender"]
+fn a_look_can_follow_the_time_of_the_scene() {
+    let test = Test::new("flicker");
+    let (_, warnings) = test.convert();
+    assert_eq!(warnings, Vec::<String>::new());
+    for model in imported(&test.try_convert().unwrap().glb) {
+        assert_looks_as_in_blender(&model, &test);
+    }
+}
+
+#[test]
+#[ignore = "needs Blender"]
+fn objects_follow_others_during_their_own_actions() {
+    let test = Test::new("followers");
+    let (glb, warnings) = test.convert();
+    assert_moves_as_in_blender(&glb, &test.truth(), |p| p.z > 2.0);
+    assert_eq!(names(&glb.json["animations"]), ["rise"]);
+    let [shadow, load] = &warnings[..] else {
+        panic!("{warnings:?}");
+    };
+    assert!(
+        shadow.contains("“Shadow” is moved by a constraint"),
+        "{shadow}"
+    );
+    assert!(load.contains("“Load” doesn't move with “Lorry”"), "{load}");
+}
+
 /// What the engine can't use is reported, and the rest still works in it.
 #[test]
 #[ignore = "needs Blender"]
@@ -338,15 +512,21 @@ fn clothes_follow_the_bones_without_being_recorded() {
     let (glb, warnings) = test.convert();
     assert_moves_as_in_blender(&glb, &test.truth(), |p| p.z > 4.0);
     assert!(glb.node("Shirt").get("skin").is_some());
-    let [marker, door] = &warnings[..] else {
+    let [marker] = &warnings[..] else {
         panic!("{warnings:?}");
     };
     assert!(marker.contains("marker at frame 3"), "{marker}");
-    assert!(door.contains("“Door” stays where it is"), "{door}");
     let model = model_gltf::import(&test.try_convert().unwrap().glb, &Default::default()).unwrap();
-    let animations = model.skeleton.unwrap().animations;
-    assert_eq!(animations.len(), 1);
-    assert!(animations[0].events.is_empty());
+    let skeleton = model.skeleton.unwrap();
+    let bones: Vec<_> = skeleton.bones.iter().map(|b| b.name.as_str()).collect();
+    assert_eq!(bones, ["Door", "spine"]);
+    let animations: Vec<_> = skeleton
+        .animations
+        .iter()
+        .map(|a| a.name.as_str())
+        .collect();
+    assert_eq!(animations, ["nod", "open"]);
+    assert!(skeleton.animations.iter().all(|a| a.events.is_empty()));
 }
 
 #[test]

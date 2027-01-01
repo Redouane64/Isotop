@@ -89,6 +89,8 @@ impl Glb {
         let times = samplers.iter().map(|s| self.numbers(&s["input"])[0]);
         let seconds = seconds + times.fold(f32::INFINITY, f32::min);
         let channels = animation["channels"].as_array().unwrap().iter();
+        // The others change materials.
+        let channels = channels.filter(|channel| channel["target"].get("node").is_some());
         let changes = channels.map(|channel| {
             let sampler = &samplers[index(&channel["sampler"])];
             let (times, values) = (

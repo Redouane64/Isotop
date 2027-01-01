@@ -11,6 +11,7 @@ It writes `model.glb` and `report.json`. It must work in Blender 4.0 and later.
 
 import json
 import os
+import re
 import shutil
 import struct
 import sys
@@ -25,6 +26,7 @@ except ImportError:  # Ubuntu's Blender comes without it.
     np = None
 
 FLOAT = 5126
+WIDTHS = {"SCALAR": 1, "VEC3": 3, "VEC4": 4}
 # What can be a mesh, and what is left out without a word.
 SHAPES = {"MESH", "CURVE", "SURFACE", "META", "FONT"}
 SILENT = {"ARMATURE", "EMPTY", "CAMERA", "LIGHT", "LIGHT_PROBE", "SPEAKER", "LATTICE"}
@@ -36,6 +38,8 @@ TIMED_NODES = {"GeometryNodeInputSceneTime", "GeometryNodeSimulationInput"}
 # Modifiers that stay the same if only the shape of another object changes.
 PLACE_ONLY = {"ARRAY", "BEVEL", "CAST", "DATA_TRANSFER", "DISPLACE", "MIRROR", "NORMAL_EDIT", "SCREW", "SIMPLE_DEFORM",
               "UV_PROJECT", "UV_WARP", "WARP"}
+# What changes the place of an object.
+PLACE = ("location", "rotation", "scale", "delta_", "constraints")
 # As many as the engine takes: `MAX_SHAPES` in `assets::Skeleton`.
 MAX_KEYS = 512
 MAX_WARNINGS = 100
@@ -157,21 +161,25 @@ def shown_objects():
     return shown
 
 
-def show_armatures(shown):
-    """Artists often hide the armature that moves what they show."""
+def show_movers(shown):
+    """Artists often hide the armature or the empty that moves what they show."""
     layer = bpy.context.view_layer
-    for obj in list(shown):
+    for obj in shown:  # It grows meanwhile.
         needed = [m.object for m in obj.modifiers if m.type == "ARMATURE"]
         needed.append(obj.parent)
-        for armature in needed:
-            if armature is None or armature.type != "ARMATURE" or armature in shown:
+        for mover in needed:
+            if mover is None or mover in shown or not (mover.type == "ARMATURE" or is_moving_empty(mover)):
                 continue
-            armature.hide_viewport = False
-            if armature.name not in bpy.context.scene.collection.objects:
-                bpy.context.scene.collection.objects.link(armature)
+            mover.hide_viewport = False
+            if mover.name not in bpy.context.scene.collection.objects:
+                bpy.context.scene.collection.objects.link(mover)
             layer.update()
-            armature.hide_set(False)
-            shown.append(armature)
+            mover.hide_set(False)
+            shown.append(mover)
+
+
+def is_moving_empty(obj):
+    return obj.type == "EMPTY" and obj.instance_type == "NONE" and place_changes(obj, frozenset())
 
 
 def check_objects(shown):
@@ -210,9 +218,42 @@ def check_drivers(shown):
         for owner in filter(None, (obj, obj.data, keys)):
             data = owner.animation_data
             for curve in data.drivers if data else ():
-                if curve.driver.type == "SCRIPTED" and not curve.driver.is_simple_expression:
+                if needs_python(curve.driver):
                     warn(f"“{obj.name}” has a driver with Python, which is never run, so its value doesn't "
                          "change: use a simple expression, or bake it into an action")
+    for material in materials_of(shown):
+        if any(needs_python(curve.driver) for curve in drivers_of(material)):
+            warn(f"The material “{material.name}” has a driver with Python, which is never run, so its value doesn't "
+                 "change: use a simple expression, or bake it into an action")
+
+
+def needs_python(driver):
+    return driver.type == "SCRIPTED" and not driver.is_simple_expression
+
+
+def check_followers(shown, actions, recorded):
+    """The exporter writes the motion of an object only for its own actions, but then
+    with everything that moves it."""
+    for obj in shown:
+        if obj in recorded or not any(o in shown and o.type in SHAPES for o in (obj, *obj.children_recursive)):
+            continue
+        if obj not in actions and follows_others(obj):
+            warn(f"“{obj.name}” is moved by a constraint or a driver, but has no action of its own, so it stays where "
+                 "it is: use Object > Animation > Bake Action")
+        parent = obj.parent
+        if parent and parent not in shown and parent.type != "ARMATURE" and place_changes(parent, frozenset()):
+            warn(f"“{obj.name}” doesn't move with “{parent.name}”, because that is hidden: show it, or make an "
+                 "empty the parent of both")
+
+
+def follows_others(obj):
+    """Whether anything but an action changes the place of an object."""
+    drivers = obj.animation_data.drivers if obj.animation_data else ()
+    if any(c.data_path.startswith(PLACE) and not needs_python(c.driver) for c in drivers):
+        return True
+    targets = [other for c in obj.constraints if not c.mute for other in references(c) if other != obj]
+    seen = frozenset([obj])
+    return any(place_changes(other, seen) or shape_changes(other, seen) for other in targets)
 
 
 # ---- Actions ----
@@ -269,35 +310,56 @@ def resolves(owner, path):
         return False
 
 
+def actions_of(owner):
+    """Those that it uses, also as strips."""
+    data = owner.animation_data
+    if data is None:
+        return []
+    strips = [strip.action for track in data.nla_tracks for strip in track.strips]
+    return [action for action in (data.action, *strips) if action]
+
+
+def unused_for_looks(shown, unused):
+    """The actions for each owner of a look. The nodes of all materials have the same names, so an action belongs
+    to the only one that it fits, or to the only one of these that is animated."""
+    found = {owner: [] for material in materials_of(shown) for owner in look_owners(material)}
+    for action in unused:
+        fitting = [owner for owner in found if fits(owner, action)]
+        animated = [owner for owner in fitting if actions_of(owner)]
+        for owners in (fitting, animated):
+            if len(owners) == 1:
+                found[owners[0]].append(action)
+                break
+    return found
+
+
 def prepare_actions(shown):
     """Gives every action to what it moves, in a form that Blender exports under
     the name of the action. Returns the actions of each owner."""
     unused = [a for a in bpy.data.actions if a.users == int(a.use_fake_user)]
     found = {}
-    for obj in shown:
-        for owner in filter(None, (obj, getattr(obj.data, "shape_keys", None))):
-            own = []
-            data = owner.animation_data
-            if data:
-                if data.use_tweak_mode:
-                    data.use_tweak_mode = False
-                strips = [strip for track in data.nla_tracks for strip in track.strips]
-                own = [a for a in [data.action, *(strip.action for strip in strips)] if a]
-            own = list(dict.fromkeys([*own, *(a for a in unused if fits(owner, a))]))
-            if not own:
-                continue
-            data = data or owner.animation_data_create()
-            for track in list(data.nla_tracks):
-                data.nla_tracks.remove(track)
-            data.use_nla = False
-            for action in own:
-                if action != data.action:
-                    track = data.nla_tracks.new()
-                    track.name = action.name
-                    strip = track.strips.new(action.name, int(action.frame_range[0]), action)
-                    if hasattr(strip, "action_slot") and strip.action_slot is None:
-                        strip.action_slot = slot_for(owner, action)
-            found[owner] = own
+    owners = {owner: [a for a in unused if fits(owner, a)] for obj in shown
+              for owner in filter(None, (obj, getattr(obj.data, "shape_keys", None)))}
+    owners.update(unused_for_looks(shown, unused))
+    for owner, fitting in owners.items():
+        data = owner.animation_data
+        if data and data.use_tweak_mode:
+            data.use_tweak_mode = False
+        own = list(dict.fromkeys([*actions_of(owner), *fitting]))
+        if not own:
+            continue
+        data = data or owner.animation_data_create()
+        for track in list(data.nla_tracks):
+            data.nla_tracks.remove(track)
+        data.use_nla = False
+        for action in own:
+            if action != data.action:
+                track = data.nla_tracks.new()
+                track.name = action.name
+                strip = track.strips.new(action.name, int(action.frame_range[0]), action)
+                if hasattr(strip, "action_slot") and strip.action_slot is None:
+                    strip.action_slot = slot_for(owner, action)
+        found[owner] = own
     given = {action for own in found.values() for action in own}
     for action in unused:
         if action not in given:
@@ -387,8 +449,7 @@ def place_changes(obj, seen):
     if obj in seen:
         return False
     seen = seen | {obj}
-    paths = ("location", "rotation", "scale", "delta_", "constraints")
-    if any(is_animated(obj, path) for path in paths) or len(obj.constraints) or obj.rigid_body:
+    if any(is_animated(obj, path) for path in PLACE) or len(obj.constraints) or obj.rigid_body:
         return True
     parent = obj.parent
     return bool(parent) and (place_changes(parent, seen)
@@ -573,6 +634,226 @@ def recorded_object(obj, mesh, frames):
     return new, obj, mesh.name, keys, animations
 
 
+# ---- Colors and glow ----
+
+
+def materials_of(shown):
+    """Each with the name of the first object that has it."""
+    return {slot.material: obj.name for obj in reversed(shown) for slot in obj.material_slots if slot.material}
+
+
+def look_owners(material):
+    """What the actions and drivers of a material belong to."""
+    trees = [getattr(node, "node_tree", None) for node in nodes_of(material.node_tree)]
+    return [owner for owner in dict.fromkeys([material, material.node_tree, *trees]) if owner]
+
+
+def has_nodes(material):
+    # Newer versions of Blender always use them.
+    return bool(material.node_tree) and getattr(material, "use_nodes", True)
+
+
+def drivers_of(material):
+    return [c for owner in look_owners(material) if owner.animation_data for c in owner.animation_data.drivers]
+
+
+def source(socket, groups=()):
+    """Where an input gets its value: the output of a node, or an input without a link. `groups` are the nodes
+    of the groups around it."""
+    for _ in range(1000):  # Links can go in a circle.
+        if not socket.is_output:
+            if not socket.is_linked:
+                break
+            socket = socket.links[0].from_socket
+        node = socket.node
+        if node.type == "REROUTE":
+            socket = node.inputs[0]
+        elif node.type == "GROUP" and node.node_tree:
+            ends = [n for n in node.node_tree.nodes if n.type == "GROUP_OUTPUT" and n.is_active_output]
+            inner = [i for end in ends for i in end.inputs if i.identifier == socket.identifier]
+            if not inner:
+                break
+            socket, groups = inner[0], (*groups, node)
+        elif node.type == "GROUP_INPUT" and groups:
+            outer = [i for i in groups[-1].inputs if i.identifier == socket.identifier]
+            if not outer:
+                break
+            socket, groups = outer[0], groups[:-1]
+        else:
+            break
+    return socket, groups
+
+
+def before(places, ends=()):
+    """Everything that inputs depend on: nodes and inputs without a link, each with the groups around it. It
+    doesn't look further than the nodes `ends`."""
+    found, left = [], list(places)
+    while left:
+        socket, groups = source(*left.pop(0))
+        place = (socket.node if socket.is_output else socket), groups
+        if place in found:
+            continue
+        found.append(place)
+        if socket.is_output and socket.node not in ends:
+            left += [(i, groups) for i in socket.node.inputs]
+    return found
+
+
+def constant(socket, groups, read):
+    """A color or number that nothing calculates. `read` gets the place where it is."""
+    found, _ = source(socket, groups)
+    if found.is_output and found.node.type not in ("RGB", "VALUE") or found.type != socket.type:
+        return None
+    read.append(found)
+    return list(found.default_value)[:3] if found.type == "RGBA" else found.default_value
+
+
+def factor(socket, groups, read):
+    """The same, or what a picture is multiplied with."""
+    value = constant(socket, groups, read)
+    found, groups = source(socket, groups)
+    if value is not None or not found.is_output:
+        return value
+    node = found.node
+    inputs = []
+    if node.type == "MIX" and node.data_type == "RGBA" and node.blend_type == "MULTIPLY":
+        inputs = node.inputs[6:8]
+    elif node.type == "MATH" and node.operation == "MULTIPLY":
+        inputs = node.inputs[:2]
+    values = [value for value in (constant(i, groups, read) for i in inputs) if value is not None]
+    return values[0] if len(values) == 1 else None
+
+
+def shaders_of(material):
+    """The nodes that make the color and the glow, as the exporter chooses them, and the input that they lead to."""
+    nodes = material.node_tree.nodes
+    surface = [(n.inputs["Surface"], ()) for n in nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output][:1]
+    found = [(node, groups) for node, groups in before(surface) if isinstance(node, bpy.types.Node) and not node.mute]
+    first = {kind: next((place for place in found if place[0].type == kind), None)
+             for kind in ("BSDF_PRINCIPLED", "EMISSION")}
+    return first["BSDF_PRINCIPLED"], first["EMISSION"] or first["BSDF_PRINCIPLED"], surface
+
+
+def look_inputs(material):
+    """The inputs for the color, the alpha, the glow and its strength, each with the groups around it."""
+    color, glow, _ = shaders_of(material)
+    inputs = [(color, "Base Color"), (color, "Alpha")]
+    names = ("Color", "Strength") if glow and glow[0].type == "EMISSION" else ("Emission Color", "Emission Strength")
+    inputs += [(glow, name) for name in names]
+    return [shader and (shader[0].inputs[name], shader[1]) for shader, name in inputs]
+
+
+def look_of(material, read):
+    """Its color with alpha and its glow, or None for what it doesn't have or what nodes calculate."""
+    if not has_nodes(material):
+        return [*material.diffuse_color[:3], 1.0], None
+    color, alpha, glow, strength = look_inputs(material)
+    if color:
+        color, alpha = factor(*color, read), factor(*alpha, read)
+        # Then it is a picture.
+        color = [*([1.0] * 3 if color is None else color), 1.0 if alpha is None else alpha]
+        color = [min(max(n, 0.0), 1.0) for n in color]
+    if glow:
+        glow, strength = constant(*glow, read), constant(*strength, read)
+        glow = None if glow is None or strength is None else [max(n * strength, 0.0) for n in glow]
+    return color, glow
+
+
+def path_of(tree, curve):
+    """The node or socket whose value a curve changes. Its own path can have the name or the number of a socket."""
+    try:
+        return tree.path_resolve(curve.data_path.rpartition(".")[0]).path_from_id()
+    except (AttributeError, ValueError):
+        return ""
+
+
+def check_looks(materials):
+    """Reports animated nodes that `look_of` can't read."""
+    for material, name in materials.items():
+        if not has_nodes(material):
+            continue
+        *shaders, surface = shaders_of(material)
+        ends = [shader[0] for shader in shaders if shader]
+        places = before(surface, ends) + before(filter(None, look_inputs(material)))
+        read = []
+        look_of(material, read)
+        read = {(socket.id_data, socket.path_from_id()) for socket in read}
+        places = {(place.id_data, place.path_from_id()) for place, _ in places if place not in ends}
+        for tree in look_owners(material)[1:]:
+            curves = [c for action in actions_of(tree) for c in curves_for(tree, action)]
+            curves += tree.animation_data.drivers if tree.animation_data else []
+            paths = {path_of(tree, curve) for curve in curves} - {path for owner, path in read if owner == tree}
+            own = [path for owner, path in places if owner == tree]
+            if any(path == place or path.startswith(place + ".") for path in paths for place in own):
+                warn(f"The material “{material.name}” on “{name}” changes over time in a way that is left out, such as "
+                     "a moved picture or a color that other nodes calculate: animate Base Color, Alpha, Emission Color "
+                     "or Emission Strength of a Principled BSDF instead")
+                break
+
+
+def keep_values(actions):
+    """What the actions change, as it is before any other of them plays."""
+    kept = {}
+    for owner, own in actions.items():
+        for path in {curve.data_path for action in own for curve in curves_for(owner, action)}:
+            if resolves(owner, path):
+                value = owner.path_resolve(path)
+                kept[owner, path] = value[:] if hasattr(value, "__len__") and not isinstance(value, str) else value
+    return kept
+
+
+def put_back(kept):
+    for (owner, path), value in kept.items():
+        holder, _, last = path.rpartition(".")
+        try:
+            if path.endswith('"]'):  # A property that people added.
+                start = path.rindex('["')
+                holder, last = path[:start], bpy.utils.unescape_identifier(path[start + 2:-2])
+                (owner.path_resolve(holder) if holder else owner)[last] = value
+            else:
+                setattr(owner.path_resolve(holder) if holder else owner, last, value)
+        except (AttributeError, TypeError, ValueError):
+            pass  # Nobody can change it, such as one that is linked.
+
+
+def record_looks(materials, actions, kept):
+    """The look of each material in every frame, by the name of the animation. Afterwards, the file is no longer
+    as it was, so this comes last."""
+    def play(action):
+        for owner, own in actions.items():
+            owner.animation_data.use_nla = False
+            owner.animation_data.action = None
+            if action in own:
+                assign(owner, action)
+        put_back(kept)
+
+    def look(materials, start, end):
+        frames = {material: [] for material in materials}
+        for number in range(start, end + 1):
+            bpy.context.scene.frame_set(number)
+            depsgraph = bpy.context.evaluated_depsgraph_get()
+            for material in materials:
+                frames[material].append((number, look_of(material.evaluated_get(depsgraph), [])))
+        return frames
+
+    recorded = {}
+    # A driver can follow anything that moves.
+    driven = [material for material in materials if drivers_of(material)]
+    for action in dict.fromkeys(a for own in actions.values() for a in own):
+        own = [m for m in materials if m in driven or any(action in actions.get(o, ()) for o in look_owners(m))]
+        if own:
+            play(action)
+            recorded[action.name] = look(own, *frames_of(action))
+    # Without any action, these change with the time of the scene.
+    timed = [m for m in driven if any(re.search(r"\bframe\b", c.driver.expression) for c in drivers_of(m))]
+    if timed and not any(material in frames for frames in recorded.values() for material in timed):
+        play(None)
+        scene = bpy.context.scene
+        for material, frames in look(timed, scene.frame_start, scene.frame_end).items():
+            recorded[material.name] = {material: frames}
+    return recorded
+
+
 # ---- Shapes, materials and pictures ----
 
 
@@ -617,11 +898,7 @@ def apply_modifiers(shown):
 
 def prepare_pictures(shown, project):
     """Forgets what is not in the project, also for modifiers. Returns the materials that lost a picture."""
-    names = {slot.material: obj.name for obj in reversed(shown) for slot in obj.material_slots if slot.material}
-    for material, name in names.items():
-        if any(is_animated(owner) for owner in (material, material.node_tree) if owner):
-            warn(f"The material “{material.name}” changes over time, but the model always looks the same: "
-                 "remove the animation, or move parts with other materials instead")
+    names = materials_of(shown)
     owners = {}
     for material in bpy.data.materials:
         for node in nodes_of(material.node_tree):
@@ -663,7 +940,11 @@ def as_png(image, name):
 # ---- The glTF file ----
 
 
-def export(path, has_actions):
+def moves_bones(owner, action):
+    return any(c.data_path.startswith("pose.") for c in curves_for(owner, action))
+
+
+def export(path, bones_move):
     bpy.context.scene.render.fps_base = 1  # The exporter calculates with it the wrong way round.
     options = dict(
         filepath=path,
@@ -679,8 +960,8 @@ def export(path, has_actions):
         export_try_sparse_sk=False,
         export_pointclouds=False,
         export_yup=True,
-        # Without actions, the model stays as the artist posed it.
-        export_rest_position_armature=has_actions,
+        # Bones without actions stay as the artist posed them.
+        export_rest_position_armature=bones_move,
     )
     known = bpy.ops.export_scene.gltf.get_rna_type().properties
     bpy.ops.export_scene.gltf(**{name: value for name, value in options.items() if name in known})
@@ -709,17 +990,17 @@ class Glb:
         """A view of numbers with nothing between them, as the exporter writes them."""
         accessor = self.json["accessors"][index]
         start = self.json["bufferViews"][accessor["bufferView"]].get("byteOffset", 0) + accessor.get("byteOffset", 0)
-        return np.frombuffer(self.binary, "<f4", accessor["count"], start)
+        return np.frombuffer(self.binary, "<f4", accessor["count"] * WIDTHS[accessor["type"]], start)
 
-    def add_floats(self, values, **facts):
+    def add_floats(self, values, kind="SCALAR", **facts):
         self.binary += b"\0" * (-len(self.binary) % 4)
         values = np.asarray(values, "<f4").ravel()
         views = self.json.setdefault("bufferViews", [])
         views.append({"buffer": 0, "byteOffset": len(self.binary), "byteLength": values.nbytes})
         self.binary += values.tobytes()
         accessors = self.json.setdefault("accessors", [])
-        accessors.append({"bufferView": len(views) - 1, "componentType": FLOAT, "type": "SCALAR",
-                          "count": len(values), **facts})
+        accessors.append({"bufferView": len(views) - 1, "componentType": FLOAT, "type": kind,
+                          "count": len(values) // WIDTHS[kind], **facts})
         return len(accessors) - 1
 
     def times(self, animation):
@@ -749,34 +1030,124 @@ class Glb:
         if merged:
             self.json["animations"] = list(merged.values())
 
-    def remove_other_motion(self):
-        """The engine moves only bones and shapes."""
+    def remove_needless_motion(self):
+        """Every other object that moves becomes a bone of the engine, and a model can have only a few of these."""
+        nodes = self.json["nodes"]
+        parents = {child: index for index, node in enumerate(nodes) for child in node.get("children", [])}
         bones = {bone for skin in self.json.get("skins", []) for bone in skin["joints"]}
-        for animation in self.json.get("animations", []):
-            channels = animation["channels"]
-            other = {c["target"]["node"] for c in channels if c["target"]["path"] != "weights"} - bones
-            for node in sorted(other):
-                warn(f"“{self.json['nodes'][node]['name']}” stays where it is in “{animation['name']}”, because only "
-                     "bones can move parts of a model: use an armature, or let the game move the whole model")
-            animation["channels"] = [c for c in channels if c["target"]["node"] not in other
-                                     or c["target"]["path"] == "weights"]
+        # What points follow, and everything around it.
+        shows = set()
+        for index, node in enumerate(nodes):
+            if index in bones or "mesh" in node and "skin" not in node:
+                while index is not None and index not in shows:
+                    shows.add(index)
+                    index = parents.get(index)
+        animations = self.json.get("animations", [])
+        for animation in animations:
+            animation["channels"] = [c for c in animation["channels"] if c["target"]["path"] == "weights"
+                                     or c["target"]["node"] in bones or self.changes(animation, c)]
+        movers = bones | {c["target"]["node"] for a in animations for c in a["channels"]
+                          if c["target"]["path"] != "weights"} & shows
+
+        def matters(animation, channel):
+            index = channel["target"]["node"]
+            if channel["target"]["path"] == "weights" or index in movers:
+                return True
+            if "skin" in nodes[index]:
+                warn(f"“{nodes[index]['name']}” stays where its bones hold it in “{animation['name']}”: "
+                     "move its armature instead")
+            while index is not None and index not in movers:
+                index = parents.get(index)
+            return index is not None  # It can be an attachment point.
+
+        for animation in animations:
+            animation["channels"] = [c for c in animation["channels"] if matters(animation, c)]
         self.json["animations"] = [a for a in self.json.get("animations", []) if a["channels"]]
         if not self.json["animations"]:
             del self.json["animations"]
+
+    def changes(self, animation, channel):
+        """Whether an object is ever somewhere else than without the animation."""
+        path = channel["target"]["path"]
+        rest = {"translation": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]}[path]
+        rest = np.array(self.json["nodes"][channel["target"]["node"]].get(path, rest))
+        values = self.floats(animation["samplers"][channel["sampler"]]["output"]).reshape(-1, len(rest))
+        if path == "rotation":  # The opposite numbers are the same rotation.
+            values = np.where((values @ rest)[:, None] < 0, -values, values)
+        return np.abs(values - rest).max() > 1e-5 * max(1, np.abs(rest).max())
+
+    def animation(self, name):
+        """A new one if there is none yet, and the time when it starts."""
+        animations = self.json.setdefault("animations", [])
+        found = next((a for a in animations if a["name"] == name), None)
+        if found:
+            return found, min(float(self.floats(i).min()) for i in self.times(found))
+        animations.append({"name": name, "channels": [], "samplers": []})
+        return animations[-1], 0.0
+
+    def add_looks(self, recorded, rests, rate):
+        """Adds what changes of materials. `rests` are their looks while nothing plays."""
+        known = self.json.get("materials", [])
+        for part in (0, 1):
+            rest_of = {material: rest[part] for material, rest in rests.items()}
+            tracks = {}
+            for name, frames_of_all in recorded.items():
+                for material, frames in frames_of_all.items():
+                    values = [look[part] for _, look in frames]
+                    rest = rest_of[material]
+                    if rest is None or None in values:
+                        continue
+                    if np.abs(np.array(values) - rest).max() > 1e-5 * max(1, *rest):
+                        tracks.setdefault(material, []).append((name, [number for number, _ in frames], values))
+            for material, all_values in tracks.items():
+                everything = np.array([rest_of[material], *(row for _, _, values in all_values for row in values)])
+                written = [(i, m) for i, m in enumerate(known) if m.get("name") == material.name]
+                strength = 1.0
+                for _, own in written:
+                    if part == 0:
+                        own.setdefault("pbrMetallicRoughness", {})["baseColorFactor"] = rest_of[material]
+                        if np.ptp(everything[:, 3]) > 1e-5 and own.get("alphaMode", "OPAQUE") == "OPAQUE":
+                            own["alphaMode"] = "BLEND"
+                    else:  # A color has only numbers up to 1.
+                        strength = max(1.0, float(everything.max()))
+                        own["emissiveFactor"] = [n / strength for n in rest_of[material]]
+                        extension = "KHR_materials_emissive_strength"
+                        own.setdefault("extensions", {})[extension] = {"emissiveStrength": strength}
+                        self.use_extension(extension)
+                for name, numbers, values in all_values if written else ():
+                    self.add_look(name, numbers, np.array(values) / strength, [index for index, _ in written], rate)
+
+    def add_look(self, name, numbers, values, materials, rate):
+        """Colors have four values for each frame, and glows three."""
+        self.use_extension("KHR_animation_pointer")
+        animation, start = self.animation(name)
+        # Without those that are the same as the ones around them.
+        differs = np.any(values[1:] != values[:-1], axis=1)
+        needed = np.concatenate(([True], differs)) | np.concatenate((differs, [True]))
+        times = [start + (number - numbers[0]) / rate for number, is_needed in zip(numbers, needed) if is_needed]
+        is_color = values.shape[1] == 4
+        path = "pbrMetallicRoughness/baseColorFactor" if is_color else "emissiveFactor"
+        for index in materials:
+            pointer = {"KHR_animation_pointer": {"pointer": f"/materials/{index}/{path}"}}
+            animation["channels"].append(
+                {"sampler": len(animation["samplers"]), "target": {"path": "pointer", "extensions": pointer}})
+        animation["samplers"].append({
+            "input": self.add_floats(times, min=[times[0]], max=[times[-1]]),
+            "interpolation": "LINEAR",
+            "output": self.add_floats(values[needed], "VEC4" if is_color else "VEC3"),
+        })
+
+    def use_extension(self, name):
+        used = self.json.setdefault("extensionsUsed", [])
+        if name not in used:
+            used.append(name)
 
     def add_recorded(self, mesh_name, keys, animations, rate):
         """Each frame is shown alone at its time, and mixed with the next one in between."""
         meshes = [i for i, mesh in enumerate(self.json.get("meshes", [])) if mesh["name"] == mesh_name]
         nodes = [i for i, node in enumerate(self.json["nodes"]) if node.get("mesh") in meshes]
         for name, frames in animations.items():
-            all_animations = self.json.setdefault("animations", [])
-            animation = next((a for a in all_animations if a["name"] == name), None)
-            start = 0.0
-            if animation is None:
-                animation = {"name": name, "channels": [], "samplers": []}
-                all_animations.append(animation)
-            else:
-                start = min(float(self.floats(i).min()) for i in self.times(animation))
+            animation, start = self.animation(name)
             first = frames[0][0]
             times = [start + (number - first) / rate for number, _ in frames]
             weights = np.zeros((len(frames), keys), np.float32)
@@ -824,7 +1195,7 @@ def convert(file, project, folder):
     if bpy.context.object and bpy.context.object.mode != "OBJECT":
         bpy.ops.object.mode_set(mode="OBJECT")
     shown = shown_objects()
-    show_armatures(shown)
+    show_movers(shown)
     lost = prepare_pictures(shown, project)  # Before a modifier can use them.
     check_objects(shown)
     if not any(obj.type in SHAPES for obj in shown):
@@ -832,7 +1203,11 @@ def convert(file, project, folder):
     check_drivers(shown)
     leave_disk_caches(shown, folder)
     actions = prepare_actions(shown)
+    kept = keep_values(actions)
+    moving = {m: name for m, name in materials_of(shown).items() if any(is_animated(o) for o in look_owners(m))}
+    check_looks(moving)
     recorded = record(shown, actions)
+    check_followers(shown, actions, {old for _, old, *_ in recorded})
     for new, old, *_ in recorded:
         shown[shown.index(old)] = new
     apply_modifiers(shown)
@@ -842,16 +1217,20 @@ def convert(file, project, folder):
 
     rate, factor = frame_rate(), bpy.context.scene.render.fps_base
     path = os.path.join(folder, "model.glb")
-    export(path, bool(actions))
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    rests = {material: look_of(material.evaluated_get(depsgraph), []) for material in moving}
+    export(path, any(moves_bones(owner, action) for owner, own in actions.items() for action in own))
     glb = Glb(path)
     if not glb.json.get("meshes"):  # Modifiers can leave no points.
         raise nothing()
     if factor != 1:
         glb.correct_times(factor)
     glb.merge_animations()
-    glb.remove_other_motion()
+    glb.remove_needless_motion()
     for _, _, mesh, keys, animations in recorded:
         glb.add_recorded(mesh, keys, animations, rate)
+    if moving:
+        glb.add_looks(record_looks(moving, actions, kept), rests, rate)
     for animation in glb.json.get("animations", []):
         if animation["name"] in extras:
             animation.setdefault("extras", {})["isotope"] = extras[animation["name"]]

@@ -17,7 +17,7 @@ use crate::sky::Backdrop;
 use crate::view::View;
 use crate::water::{self, Waters};
 use animations::{AnimationSet, Look};
-use assets::{Assets, Live, Model, Skeleton, Texture};
+use assets::{Assets, Live, Model, Texture};
 use camera_api::Placement;
 pub use game_shared::Figure;
 use glam::{Mat4, Vec2, Vec3};
@@ -89,19 +89,12 @@ impl ItemLook {
     /// What is wrong with a file is in the log.
     fn load(item: &str, assets: &Assets) -> Self {
         let name = format!("models/{item}.glb");
-        let mut model = animations::usable(&name, assets);
-        if let Some(skeleton) = model.as_ref().and_then(|model| model.skeleton.as_ref()) {
-            // Shape keys need a bone, but nothing animates them here yet.
-            if skeleton.bones == Skeleton::still().bones {
-                model = model.map(|model| Arc::new(model.at_rest()));
-            } else {
-                model = None;
-                tracing::warn!(
-                    name,
-                    "what players hold and what flies can't have a skeleton yet"
-                );
-            }
-        }
+        let model = animations::usable(&name, assets);
+        // Nothing plays their animations here yet.
+        let model = model.map(|model| match &model.skeleton {
+            Some(_) => Arc::new(model.at_rest()),
+            None => model,
+        });
         Self {
             model,
             place: ItemPlace::load(item, assets),
@@ -139,7 +132,7 @@ impl ShownItem {
         };
         let (mut draws, mut bounds) = (Vec::new(), [Vec3::ZERO; 2]);
         if let Some(model) = &new.model {
-            draws = crate::model::draws(renderer, model, STILL)?;
+            draws = crate::model::draws(renderer, model, &STILL[..1])?;
             bounds = model.bounds().map(Vec3::from);
         }
         destroy_draws(renderer, &std::mem::replace(&mut self.draws, draws));
@@ -158,7 +151,8 @@ const GRIP: &str = "grip.R";
 /// Different ones in one game. The server names them, but the player's project has to
 /// have them.
 const MAX_ITEMS: usize = 256;
-pub(crate) const STILL: &[Mat4] = &[Mat4::IDENTITY];
+/// As many bones as a model can have, none of which moves.
+pub(crate) const STILL: &[Mat4] = &[Mat4::IDENTITY; MAX_BONES];
 
 /// How much of a map is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -168,9 +162,10 @@ pub struct Statistics {
     /// Those that may be visible from where the camera is, in any direction.
     pub visible_areas: usize,
     /// Triangles of the map and of the models that it places, each as often as it is
-    /// placed. Without other players.
+    /// placed and in full detail. Without other players.
     pub triangles: usize,
-    /// Those that are drawn, because they may be visible and in the picture.
+    /// Those that are drawn, because they may be visible and in the picture. Models far
+    /// away have fewer.
     pub drawn_triangles: usize,
 }
 
@@ -180,6 +175,8 @@ pub struct Posed {
     bones: Vec<Mat4>,
     /// How much of each shape of the model shows.
     shapes: Vec<f32>,
+    /// What its materials show.
+    looks: Vec<assets::Look>,
     /// From `model::shaped`, once it is known that the figure is in view.
     vertices: OnceCell<Vec<Vec<ModelVertex>>>,
     light: ModelLight,
@@ -496,8 +493,8 @@ impl Scene {
         Statistics {
             areas,
             visible_areas: visible.map_or(areas, Areas::count),
-            triangles: parts + self.props.triangles(movers, |_| true),
-            drawn_triangles: drawn + self.props.triangles(movers, may_show),
+            triangles: parts + self.props.triangles(None, movers, |_| true),
+            drawn_triangles: drawn + self.props.triangles(Some(view), movers, may_show),
         }
     }
 
@@ -550,7 +547,7 @@ impl Scene {
     pub fn pose(&self, figures: &[Figure]) -> Vec<Posed> {
         let _time = measurements::time("scene");
         let pose = |figure: &Figure| {
-            let (mut grip, mut shapes) = (None, Vec::new());
+            let (mut grip, mut shapes, mut looks) = (None, Vec::new(), Vec::new());
             Posed {
                 figure: figure.clone(),
                 bones: self.look.model.as_ref().map_or_else(Vec::new, |model| {
@@ -564,9 +561,11 @@ impl Scene {
                         grip = place.map(|place| figure.place() * place);
                     }
                     shapes = pose.shapes().to_vec();
+                    looks = pose.looks().to_vec();
                     pose.matrices(skeleton)
                 }),
                 shapes,
+                looks,
                 vertices: OnceCell::new(),
                 light: self.light_on(figure),
                 grip,
@@ -575,20 +574,34 @@ impl Scene {
         figures.iter().map(pose).collect()
     }
 
-    /// Whether something in view moves by itself: a texture, or water.
-    pub fn is_moving(&self, view: &View) -> bool {
-        self.parts(Some(view), &[]).any(|(shown, _)| {
+    /// Whether something in view moves by itself: a texture, water or a model. `movers`
+    /// is as for `draws`.
+    pub fn is_moving(&self, view: &View, movers: &[Pose]) -> bool {
+        let visible = self.visible(view.eye);
+        self.parts(Some(view), movers).any(|(shown, _)| {
             let (surface, _) = &self.surfaces[shown.part.texture];
             shown.part.water.is_some() || surface.material.get().scroll != [0.0; 2]
-        })
+        }) || (self.props).is_moving(movers, |bounds| self.may_show(view, visible, bounds))
+    }
+
+    /// Moves the models of the map that play an animation to where they are at a time,
+    /// before `draws` for the same time. Each pose is calculated only as `draws` needs it,
+    /// and once for all models that share it.
+    pub fn set_time(&mut self, time: Duration) {
+        self.props.set_time(time);
+    }
+
+    /// How many poses `draws` has needed since [`Self::set_time`].
+    pub fn model_poses(&self) -> usize {
+        self.props.poses()
     }
 
     /// Without a view, this returns everything, whether it is hidden or not.
     /// `movers` says where they are. They are where the map puts them if the list
     /// ends early. `time` is how long textures have been scrolling, from any
-    /// start.
+    /// start. Something else has to give it to [`Self::set_time`] first, unless it is 0.
     pub fn draws<'a>(
-        &self,
+        &'a self,
         view: Option<&View>,
         figures: &'a [Posed],
         movers: &[Pose],
@@ -638,7 +651,7 @@ impl Scene {
         }
         let visible = view.and_then(|view| self.visible(view.eye));
         let may_show = |bounds| view.is_none_or(|view| self.may_show(view, visible, bounds));
-        draws.extend(self.props.draws(movers, &self.air, may_show));
+        draws.extend(self.props.draws(view, movers, &self.air, time, may_show));
         for posed in figures {
             let f = &posed.figure;
             // What someone holds can reach further than they do.
@@ -656,8 +669,10 @@ impl Scene {
                 let place = f.place();
                 let shaped = || crate::model::shaped(model, &posed.shapes);
                 let vertices = posed.vertices.get_or_init(shaped);
-                draws.extend(self.figure.iter().zip(vertices).map(|(part, vertices)| {
+                let parts = self.figure.iter().zip(&model.meshes).zip(vertices);
+                draws.extend(parts.map(|((part, mesh), vertices)| {
                     let mut material = part.material;
+                    crate::model::show_look(&mut material, mesh, &posed.looks);
                     if let Material::Model { light, .. } = &mut material {
                         *light = posed.light;
                     }
@@ -750,17 +765,26 @@ impl Scene {
         draws
     }
 
-    /// What broken pieces show, with the picture of a surface of the map.
-    fn piece_paint(&self, paint: Paint) -> Option<(TextureId, Transparency, Option<&Texture>)> {
+    /// What broken pieces show in this light, with the picture of a surface of the map.
+    fn piece_paint(&self, paint: Paint, lit: ModelLight) -> Option<(Material, Option<&Texture>)> {
         match paint {
             Paint::Texture(texture) => {
                 let (surface, albedo) = self.surfaces.get(texture)?;
-                let look = transparency(surface.material.get().transparency);
-                Some((*albedo, look, Some(surface.texture.get())))
+                let material = Material::Model {
+                    albedo: *albedo,
+                    color: [1.0; 4],
+                    glow: Vec3::ZERO,
+                    transparency: transparency(surface.material.get().transparency),
+                    light: lit,
+                };
+                Some((material, Some(surface.texture.get())))
             }
             Paint::Model(model) => {
-                let (albedo, look) = self.props.paint(model)?;
-                Some((albedo, look, None))
+                let mut material = self.props.paint(model)?;
+                if let Material::Model { light, .. } = &mut material {
+                    *light = lit;
+                }
+                Some((material, None))
             }
         }
     }
@@ -775,26 +799,31 @@ impl Scene {
             if view.is_some_and(|view| !self.may_show(view, visible, bounds)) {
                 continue;
             }
-            let Some((albedo, transparency, picture)) = self.piece_paint(piece.paint()) else {
+            let paint = self.piece_paint(piece.paint(), self.light(at));
+            let Some((mut material, picture)) = paint else {
                 continue;
             };
-            let mut light = self.light(at);
-            let (albedo, transparency) = match piece.kind() {
-                Kind::Glass => {
-                    let tint = picture.map_or(Vec3::ONE, tint);
-                    light.shadow *= tint;
-                    light.direct *= tint;
-                    (self.shapes.shard, Transparency::Blended)
-                }
-                _ => (albedo, transparency),
-            };
-            draws.push(Draw {
-                mesh: self.shapes.mesh(piece),
-                material: Material::Model {
+            if let (
+                Kind::Glass,
+                Material::Model {
                     albedo,
+                    color,
                     transparency,
                     light,
+                    ..
                 },
+            ) = (piece.kind(), &mut material)
+            {
+                let tint = picture.map_or(Vec3::ONE, tint);
+                light.shadow *= tint;
+                light.direct *= tint;
+                // A shard is as clear as its own picture.
+                color[3] = 1.0;
+                (*albedo, *transparency) = (self.shapes.shard, Transparency::Blended);
+            }
+            draws.push(Draw {
+                mesh: self.shapes.mesh(piece),
+                material,
                 transform: piece.transform(),
                 bones: &[Mat4::IDENTITY],
                 vertices: &[],

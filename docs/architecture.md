@@ -312,13 +312,13 @@ Complex shader materials do not carry over, only their color and texture.
 | --- | --- | --- |
 | Skeleton | Walking, shooting | Read directly |
 | Shape keys | Faces, talking | Read directly |
-| Moving objects | Doors, lifts, machines, cameras | Read directly |
-| Materials | Glowing or color-changing surfaces | Left out, and reported |
+| Moving objects | Doors, lifts, machines | Read directly: each becomes a bone |
+| Materials | Glowing or color-changing surfaces | Recorded frame by frame during import, as [colors and glow](models.md#colors-and-glow) |
 | Cloth and soft bodies | Flags, curtains | Recorded frame by frame during import, as shape keys |
 | Fluids and other changing shapes | Splashes, explosions | Left out, and reported, because the number of points changes |
 | Calculated in the game | Aiming, feet on stairs, ragdolls | Made by engine modules, not in Blender |
 
-The recorded kinds use far more memory than skeletons, so they count against the limits below. For most splashes, smoke and explosions, the engine’s own particle effects will look better and cost less.
+Recorded shapes use far more memory than skeletons, so they count against the limits below. For most splashes, smoke and explosions, the engine’s own particle effects will look better and cost less.
 
 ### What the engine does with them
 
@@ -328,9 +328,13 @@ The recorded kinds use far more memory than skeletons, so they count against the
 - **Sharing:** characters with the same skeleton share animations.
 - **Hitboxes:** [follow the bones](models.md#hitboxes), and the server uses the same poses to judge hits. The server chooses the animation of every player and sends four bytes about it with each position: which one it is, since when, and how far the steps are. A player who lost packets, or joined later, therefore agrees again with the next snapshot. `crates/isotope_game/tests/hitboxes.rs` measures the difference. Scripts can also ask [what a player aimed at, as they saw it](multiplayer-security.md#where-a-player-saw-the-others), with [`player_trace`](script-functions.md#player_trace).
 
-[Maps place models](maps.md#models) by name. The crate `content` finds their files after a map is read, and gives the map their triangles and what players bump into. So physics, light and tools need only the map, and a missing file never stops it from loading. Animations of such models don't play yet.
+[Maps place models](maps.md#models) by name. The crate `content` finds their files after a map is read, and gives the map their triangles and what players bump into. So physics, light and tools need only the map, and a missing file never stops it from loading.
 
-The crate `animations` holds what servers and clients agree on: [the text file](models.md#a-file-about-the-animations) with fades, layers and events. It calculates the pose, and the renderer moves the points of a model with up to 128 bones and lights it as a whole. Shape keys and recorded frames will follow.
+Such models play their animations again and again, by the clock that also moves water and scrolling textures. Only players calculate them: physics and the shadow in the light of the map use the model at rest. `assets::Motion` decides what plays at once, and finds a box that the model never leaves. It goes from each bone to its parent and allows every mix of moments, so the box can be too large, but never too small, and nothing disappears that someone could see. Renderers get a pose only for a model whose box may be in the picture, and one pose serves all models with the same file and animation.
+
+The crate `animations` holds what servers and clients agree on: [the text file](models.md#a-file-about-the-animations) with fades, layers and events. It calculates the pose, and the renderer moves the points of a model with up to 128 bones and lights it as a whole. Shape keys and recorded frames move them before the bones do.
+
+Each material of a model has a look: a color that its texture is multiplied with, and a glow that shows even in the dark. Animations can change both, such as for a lamp that blinks. They mix, lie over each other and are shared as shape keys are, and a look is found by the name of its material. The values are in proportion to light, as in glTF files, and only become those of the screen after they were mixed. Not every exporter of Blender can write such animations, so our import step asks Blender for the values in every frame, and writes them with the standard extension `KHR_animation_pointer`. A color that changes is kept apart from the texture, and one that stays is multiplied into it.
 
 ### Keeping models light
 
@@ -350,7 +354,7 @@ Redouane approved these limits. We will check them against a real map.
 - **Over budget:** the editor makes a lighter copy for the game and shows both side by side. The Blender file is never changed. So far, the commands [`import-models`](models.md#from-blender) and [`reduce-model`](models.md#heavy-models) make the copy.
 - **Too many bones:** the editor names the problem and asks for a simpler rig, because removing bones automatically could break animations.
 - **Over the hard limit after reduction:** the model is refused with a clear reason. The game applies the same limit to anything a server sends.
-- **Far away:** the editor also makes two lighter versions of each model, which the game uses at a distance.
+- **Far away:** each model also gets [two lighter versions](models.md#from-far-away) for the game to use at a distance. They are an asset of their own, `assets::Lighter`, which the crate `model_reduce` makes from the same file, so servers never calculate them. They hold only meshes, and use the textures and the skeleton of the model. `game_client` chooses one for each place in the map and for each view, from the size in the picture, and poses the bones only once for all versions. A view that shows many pictures in a row remembers what it chose, so that nothing flickers; a single picture doesn't depend on others. Players are still drawn whole, because their figures have nothing yet to remember a version by.
 - **Whole map:** the editor shows the total cost of what is on screen and warns when a scene gets too heavy.
 
 A game can raise or lower its budgets in its [settings](projects.md#model-budgets), up to the hard limit. The hard limit is part of the engine, because it protects players from harmful downloads.

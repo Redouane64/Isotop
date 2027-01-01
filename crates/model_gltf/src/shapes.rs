@@ -103,7 +103,7 @@ impl Shapes {
                     new.tracks[index].push(ShapeTrack { shape, ..track });
                 }
                 new.all.push(Shape {
-                    name: free_name(&new.all, &key.name),
+                    name: free_name(|n| new.all.iter().any(|s| s.name == n), &key.name),
                     rest: key.rest,
                 });
                 found.push(key);
@@ -208,10 +208,10 @@ fn keys(file: &File, place: &Place, count: usize) -> Result<Vec<Found>, Mistake>
     Ok(keys.collect())
 }
 
-/// `smile` becomes `smile_2` if another shape has that name.
-fn free_name(taken: &[Shape], name: &str) -> String {
+/// `smile` becomes `smile_2` if another one has that name.
+pub fn free_name(is_taken: impl Fn(&str) -> bool, name: &str) -> String {
     let names = (2..).map(|number| format!("{name}_{number}"));
     let mut names = std::iter::once(name.to_owned()).chain(names);
-    let free = names.find(|name| taken.iter().all(|shape| shape.name != *name));
+    let free = names.find(|name| !is_taken(name));
     free.expect("there are more numbers than shapes")
 }

@@ -1109,7 +1109,7 @@ mod tests {
 
     const MODELS: [&str; 4] = [
         "model at at 1 2 0.5",
-        "model a at 1 2 0.5 turn 20 pitch 30 roll 5 scale 1.5 solid box # b",
+        "model a at 1 2 0.5 turn 20 pitch 30 roll 5 scale 1.5 animation \"at 1 2 3\" solid box # b",
         "model a at 1 2 0.5 pitch 90 roll 40",
         "model a/b scale 0.3 turn -300 at 1 2 0.5",
     ];

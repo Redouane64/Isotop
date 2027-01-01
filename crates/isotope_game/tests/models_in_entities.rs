@@ -49,10 +49,19 @@ const YARD: &str = "isotope-map 1
     box min -10 -11 0 max 10 -10 9 texture a
     box min -10 10 0 max 10 11 9 texture a\n";
 
-/// A block of one metre that stands on its origin is the only file.
+const GREEN: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
+
+/// A green block of one metre that stands on its origin is the only file. It glows.
 fn assets() -> Assets {
     let mut importers = Importers::default();
-    let read = |_: &[u8]| Ok(Model::placeholder());
+    let read = |_: &[u8]| {
+        let mut block = Model::placeholder();
+        block.meshes[0].look = assets::Look {
+            color: GREEN,
+            glow: [1.0, 0.0, 0.0],
+        };
+        Ok(block)
+    };
     let importer = Importer::new::<Model>("test", 1, &["glb"], read);
     importers.add(importer).unwrap();
     let files: &[(&str, &[u8])] = &[("models/block.glb", b"block")];
@@ -281,9 +290,16 @@ fn a_model_breaks_into_pieces_that_look_like_it() {
     assert!(pieces.len() >= 12);
     assert_eq!(pieces.len(), game.pieces.iter().count());
     for piece in &pieces {
-        let Material::Model { albedo, .. } = piece.material else {
+        let Material::Model {
+            albedo,
+            color,
+            glow,
+            ..
+        } = piece.material
+        else {
             panic!("{:?}", piece.material);
         };
+        assert_eq!((color, glow), (GREEN, Vec3::X));
         assert_eq!(albedo, models[0].1);
     }
     studio.scene.destroy(studio.renderer.as_mut());

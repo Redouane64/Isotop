@@ -225,7 +225,7 @@ fn broken_files_are_refused_with_a_reason() {
         ("/nodes/0/rotation".into(), json!([0, 0, 0, 0]), "rotation"),
         ("/scene".into(), json!(1), "a scene that does not exist"),
         ("/scenes/0/nodes".into(), json!([]), "no triangles"),
-        ("/animations".into(), json!([{}]), "no bones"),
+        ("/animations".into(), json!([{}]), "nothing that"),
         ("/extensionsRequired".into(), json!(["KHR_x"]), "KHR_x"),
         ("/accessors/3/count".into(), json!(6), "past its end"),
         ("/accessors/3/count".into(), json!(2), "three corners"),

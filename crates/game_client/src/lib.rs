@@ -38,6 +38,7 @@ mod sky;
 mod sounds;
 mod talk;
 pub mod transfer;
+pub mod versions;
 pub mod view;
 pub mod views;
 mod water;
@@ -82,6 +83,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use texts::{Text, Texts};
 use ui::{Font, Ui};
+use versions::LastVersions;
 use view::View;
 use view_scripts::ViewScripts;
 use views::{DebugView, Shows};
@@ -187,6 +189,8 @@ struct Present {
     play: Play,
     loading: Option<Loading>,
     scene: Option<Scene>,
+    /// What the last frame showed of its models.
+    versions: LastVersions,
     pieces: Pieces,
     flights: Shown,
     effects: Effects,
@@ -367,6 +371,7 @@ impl Client {
             play: (self.load_play)(None),
             loading: None,
             scene: None,
+            versions: LastVersions::default(),
             pieces: Pieces::default(),
             flights: Shown::default(),
             effects: Effects::default(),
@@ -1034,7 +1039,11 @@ impl Client {
             .ui
             .begin(self.size, window.scale() * self.chosen.text_size);
         let posed;
-        let (camera, draws) = match (&mut game.scene, seen) {
+        let progress = match (&game.scene, &game.loading) {
+            (Some(_), _) => 1.0,
+            (None, loading) => loading.as_ref().map_or(0.0, Loading::progress),
+        };
+        let (camera, draws, fog, sky) = match (&mut game.scene, seen) {
             (Some(scene), Some((eye, placement, own_figure))) => {
                 game.effects.follow(&mut game.session, now);
                 game.effects.draw_flash(&mut self.ui, screen, now);
@@ -1097,7 +1106,8 @@ impl Client {
                 let mut camera = game.effects.camera(eye, &placement, now);
                 camera.fov_y = self.chosen.field_of_view;
                 let [width, height] = self.size.map(|n| n as f32);
-                let view = View::new(&camera, width / height);
+                let view = View::new(&camera, width / height).with_rows(height);
+                let view = view.after(&game.versions);
                 let (mut figures, movers) = (game.session.figures(now), game.session.movers(now));
                 let own = std::slice::from_ref(&own_figure);
                 scene.load_items(renderer.as_mut(), &self.assets, own)?;
@@ -1110,6 +1120,7 @@ impl Client {
                 game.hands.follow(item, self.yaw, self.pitch, now);
                 let held = scene.held_draws(&game.hands, &own_figure, eye, &placement, &camera);
                 figures.extend(placement.shows_player.then_some(own_figure));
+                scene.set_time(now);
                 scene.set_light(renderer.as_mut(), &game.session.lamps(), &movers)?;
                 let scene = &*scene;
                 posed = scene.pose(&figures);
@@ -1117,7 +1128,7 @@ impl Client {
                 draws.extend(held);
                 draws.extend(scene.piece_draws(Some(&view), &game.pieces));
                 draws.extend(scene.flight_draws(Some(&view), &game.flights));
-                (camera, draws)
+                (camera, draws, scene.fog(camera.position), scene.sky)
             }
             _ => {
                 // Whoever still waits for the map hears and sees nothing.
@@ -1131,7 +1142,10 @@ impl Client {
                     let translation = &self.chosen.translation;
                     views::loading(&mut self.ui, screen, loading.progress(), translation);
                 }
-                (scene::camera(Vec3::ZERO, 0.0, 0.0), Vec::new())
+                let scene = game.scene.as_ref();
+                let camera = scene::camera(Vec3::ZERO, 0.0, 0.0);
+                let fog = scene.and_then(|scene| scene.fog(camera.position));
+                (camera, Vec::new(), fog, scene.and_then(|scene| scene.sky))
             }
         };
         let players = game.session.players();
@@ -1140,10 +1154,7 @@ impl Client {
                 is_playing: true,
                 is_alone,
             },
-            loading: match (&game.scene, &game.loading) {
-                (Some(_), _) => 1.0,
-                (None, loading) => loading.as_ref().map_or(0.0, Loading::progress),
-            },
+            loading: progress,
             settings: &self.chosen.settings,
             controls: &self.keys.controls,
             translation: &self.chosen.translation,
@@ -1176,10 +1187,10 @@ impl Client {
         let overlay = self.ui.finish(renderer.as_mut())?;
         let frame = Frame {
             camera,
-            fog: game.scene.as_ref().and_then(|s| s.fog(camera.position)),
+            fog,
             area: None,
             clear: [0.0; 3],
-            sky: game.scene.as_ref().and_then(|scene| scene.sky),
+            sky,
             draws: &draws,
             overlay,
         };

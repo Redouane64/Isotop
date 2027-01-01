@@ -466,6 +466,7 @@ mod tests {
                 .collect(),
             tracks: Vec::new(),
             shapes: Vec::new(),
+            looks: Vec::new(),
         });
         Skeleton {
             animations: animations.collect(),

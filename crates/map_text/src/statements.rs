@@ -920,6 +920,13 @@ fn model() -> Vec<Setting> {
             "What players bump into.",
         )
         .choices(&solids),
+        text(
+            "animation",
+            "",
+            Group::Behavior,
+            "The animation of its file that it plays again and again, or `none` to stand still. Names with spaces need quotes.",
+        )
+        .automatic("all that it has, unless two change the same part of it"),
     ];
     let turns = turns("model", "origin").to_vec();
     [own, turns, more, entity("model").to_vec()].concat()

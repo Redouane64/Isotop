@@ -106,6 +106,10 @@ model drum at -1.55 -0.12 0.88  turn 30
 entity pushable  name yard-drum
 model drum at 0.1 -0.5 0  turn 120  entity yard-drum
 model plant at -13.3 -4.3 0  turn 40  scale 0.9
+# A flag that waves, and a lamp that turns and blinks: models/moving.py makes them.
+model flag at 1.3 0 0  turn -45  solid none
+model drum at 0.5 -1.2 0  turn 250
+model beacon at 0.5 -1.2 0.88  solid none
 
 # Things to push, pull and carry. The tall one also floats in the channel. The small
 # ones are picked up with the use key, and thrown with the left mouse button.

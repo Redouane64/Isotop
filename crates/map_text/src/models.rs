@@ -28,6 +28,7 @@ pub(crate) fn model(
     let (mut from, mut to, mut spacing) = (None, None, None);
     let (mut position, mut scale, mut solid, mut entity) = (None, 1.0, Solid::default(), None);
     let (mut turn, mut pitch, mut roll) = (0.0, 0.0, 0.0);
+    let mut plays = Plays::default();
     while let Some(value) = known.next(words)? {
         match value {
             "model" if path.is_some() => name = Some(model_name(words)?),
@@ -44,6 +45,7 @@ pub(crate) fn model(
                 let found = Solid::ALL.into_iter().find(|s| s.name() == wanted);
                 solid = found.ok_or("solid must be hull, box or none")?;
             }
+            "animation" => plays = animation(words)?,
             "entity" => entity = Some(words.text("the name of the entity")?),
             _ => return Err(known.unknown(value)),
         }
@@ -88,8 +90,10 @@ pub(crate) fn model(
             rotation: Mat3::from_cols_array_2d(&axes.map(Vec3::into)),
             scale,
             solid,
+            plays: plays.clone(),
             mover: None,
             shape: None,
+            animations: Default::default(),
             brushes: Vec::new(),
         });
     }
@@ -100,6 +104,24 @@ fn model_name<'a>(words: &mut Words<'a>) -> Result<&'a str, Mistake> {
     let name = words.word("the name of the model")?;
     check_model_name(name)?;
     Ok(name)
+}
+
+fn animation(words: &mut Words) -> Result<Plays, Mistake> {
+    let name = words.text("the name of the animation")?;
+    check_animation_name(&name)?;
+    Ok(match &*name {
+        Plays::NOTHING => Plays::Nothing,
+        _ => Plays::Named(name),
+    })
+}
+
+/// Any that an animation in Blender can have. Whether the model has it, this can't know.
+pub(crate) fn check_animation_name(name: &str) -> Result<(), String> {
+    match name.len() {
+        0 => Err("the name of the animation is empty".into()),
+        1..=MAX_ANIMATION_NAME => Ok(()),
+        _ => Err("the name of the animation is too long".into()),
+    }
 }
 
 /// Whether a map can call a model so.
@@ -183,6 +205,36 @@ mod tests {
         let error = with("model leaf at 0 0 0 entity gate").unwrap_err();
         assert_eq!(error.line, Some(3));
         assert_eq!(error.message, "no entity has the name \"gate\"");
+    }
+
+    #[test]
+    fn a_model_plays_an_animation_with_any_name() {
+        let plays = |more: &str| {
+            let map = with(&format!("model flag at 0 0 0 {more}"));
+            map.map(|map| map.models[0].plays.clone())
+        };
+        let named = |name: &str| Plays::Named(name.into());
+        assert_eq!(plays("").unwrap(), Plays::All);
+        assert_eq!(plays("animation none").unwrap(), Plays::Nothing);
+        assert_eq!(plays("animation sway turn 9").unwrap(), named("sway"));
+        let spaces = plays("animation \"Fan Action # 2\" turn 9").unwrap();
+        assert_eq!(spaces, named("Fan Action # 2"));
+        for (line, message) in [
+            ("animation", "the name of the animation is missing"),
+            ("animation \"\"", "the name of the animation is empty"),
+            (
+                &format!("animation {}", "a".repeat(256)),
+                "the name of the animation is too long",
+            ),
+        ] {
+            assert_eq!(plays(line).unwrap_err().message, message);
+        }
+        let text = "path rails at 0 0 0 at 9 0 0
+repeat-model rails model flag every 3 animation \"Fan Action\"";
+        let map = with(text).unwrap();
+        assert_eq!(map.models.len(), 4);
+        let mut all = map.models.iter();
+        assert!(all.all(|model| model.plays == named("Fan Action")));
     }
 
     #[test]

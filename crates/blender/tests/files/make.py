@@ -7,6 +7,7 @@
 
 `<project>/<name>.blend` is the file. `<project>/<name>.json` has the points in
 the world, by animation and then by frame, counted from the first one.
+`<project>/<name>.looks.json` has the color and glow of materials in the same way.
 """
 
 import json
@@ -21,6 +22,7 @@ scene = bpy.context.scene
 scene.render.fps = 24
 scene.frame_start, scene.frame_end = 1, 12
 truth = {}
+looks = {}
 
 
 def add_mesh(name, points, faces):
@@ -92,6 +94,42 @@ def look(animation, objects, start, end):
         frames.append(points)
 
 
+def principled(material):
+    """The color with alpha, and the glow, that Blender calculated for a material without other nodes."""
+    inputs = material.node_tree.nodes["Principled BSDF"].inputs
+    strength = inputs["Emission Strength"].default_value
+    glow = [n * strength for n in inputs["Emission Color"].default_value[:3]]
+    return [*inputs["Base Color"].default_value[:3], inputs["Alpha"].default_value], glow
+
+
+def look_at(animation, materials, start, end):
+    """`materials` has a function for each name, such as `principled`."""
+    frames = looks.setdefault(animation, [])
+    for frame in range(start, end + 1):
+        scene.frame_set(frame)
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        frames.append({name: read(bpy.data.materials[name].evaluated_get(depsgraph))
+                       for name, read in materials.items()})
+
+
+def look_alone(played, materials, actions, rest):
+    """Plays each action of an owner, while everything else is as in the frame `rest`. `actions` are those that
+    the file has in the end."""
+    def assign_all(changes):
+        for owner, own in {**actions, **changes}.items():
+            owner.animation_data.action = own
+
+    for owner, action in played:
+        assign_all({})
+        scene.frame_set(rest)
+        # What shares the action plays too.
+        assign_all({other: None for other, own in actions.items() if own != action})
+        owner.animation_data.action = action
+        look_at(action.name, materials, *map(int, action.frame_range))
+    assign_all({})
+    scene.frame_set(rest)
+
+
 def add_material(obj, image=None):
     material = bpy.data.materials.new(obj.name)
     material.use_nodes = True
@@ -103,6 +141,7 @@ def add_material(obj, image=None):
         material.node_tree.links.new(texture.outputs["Color"], shader.inputs["Base Color"])
     obj.data.uv_layers.new()
     obj.data.materials.append(material)
+    return material
 
 
 def save_picture(path, file_format):
@@ -144,6 +183,7 @@ def rig():
 
     walk = add_action(armature, "walk", "foot_ctrl", "location", [(1, (0, -0.6, 0)), (7, (0, 0.6, 0.3)), (13, (0, -0.6, 0))])
     walk.use_cyclic = True
+    armature.keyframe_insert("location", frame=1)  # It changes nothing.
     crouch = add_action(armature, "crouch", "foot_ctrl", "location", [(5, (0, 0, 0)), (17, (0, 0.2, 0.9))])
     for marker, frame in (("down", 11), ("before", 2)):
         crouch.pose_markers.new(marker).frame = frame
@@ -368,6 +408,183 @@ def clothes():
     add_action(door, "open", None, "location", [(1, (0, 0, 0)), (12, (1, 0, 0))])
 
 
+def fan():
+    """Objects that move without bones, each with an action of its own."""
+    stand = add_box("Stand", 0.5)
+    stand.scale = (0.2, 0.3, 2)
+    rotor = add_box("Rotor", 0.5, 0.5)
+    rotor.location, rotor.scale = (0, -1, 2), (0.2, 0.1, 2)
+    lamp = add_box("Lamp", 0.5)
+    lamp.parent, lamp.location, lamp.scale = rotor, (0, 0, 1), (1, 2, 0.1)
+    # Both are slanted together as soon as the wheel turns.
+    wheel = add_box("Wheel", 0.5)
+    wheel.parent, wheel.location = stand, (0, 0, 0.8)
+    spin = add_action(rotor, "spin", None, "rotation_euler", [(1, (0, 0, 0)), (7, (0, 3, 0)), (13, (0, 6.2831853, 0))])
+    add_action(wheel, "roll", None, "rotation_euler", [(1, (0, 0, 0)), (13, (0, 2, 1))])
+    bubble = add_box("Bubble", 0.5)
+    bubble.location = (4, 0, 0)
+    add_action(bubble, "grow", None, "scale", [(3, (0, 0, 0)), (12, (1, 2, 1))])
+    # An empty that nobody sees moves a rig.
+    cart = bpy.data.objects.new("Cart", None)
+    scene.collection.objects.link(cart)
+    armature, body = add_bent("Rider")
+    armature.parent = cart
+    armature.location.x = -4
+    add_action(cart, "drive", None, "location", [(1, (0, 0, 0)), (12, (0, 3, 0))])
+    cart.hide_set(True)
+
+    movers = [rotor, wheel, bubble, cart]
+    actions = [mover.animation_data.action for mover in movers]
+    for action in actions:
+        scene.frame_set(1)
+        for mover, own in zip(movers, actions):
+            mover.animation_data.action = own if own == action else None
+        look(action.name, [rotor, lamp, stand, wheel, bubble, body], *map(int, action.frame_range))
+        scene.frame_set(1 if action.name != "grow" else 3)
+    for mover, action in zip(movers, actions):
+        mover.animation_data.action = action
+    scene.frame_set(1)
+
+
+def followers():
+    """Both follow an empty, but only the moon has an action."""
+    leader = bpy.data.objects.new("Leader", None)
+    scene.collection.objects.link(leader)
+    add_action(leader, "lead", None, "location", [(1, (0, 0, 0)), (12, (2, 0, 0))])
+    for name, height in (("Moon", 0), ("Shadow", 20)):
+        box = add_box(name, 0.2, height)
+        follow = box.constraints.new("COPY_LOCATION")
+        follow.target, follow.use_offset = leader, True
+    moon = bpy.data.objects["Moon"]
+    add_action(moon, "rise", None, "rotation_euler", [(1, (0, 0, 0)), (12, (0, 0, 1))])
+    look("rise", [moon], 1, 12)
+    scene.frame_set(1)
+    camera = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
+    scene.collection.objects.link(camera)
+    camera.parent = moon.copy()
+    scene.collection.objects.link(camera.parent)
+    camera.parent.animation_data_clear()
+    camera.parent.constraints.clear()
+    camera.parent.location.z = 30
+    add_action(camera, "film", None, "location", [(1, (0, 0, 0)), (12, (0, 0, 1))])
+    hidden = add_box("Lorry")
+    add_action(hidden, "start", None, "location", [(1, (0, 0, 0)), (12, (0, 0, 1))])
+    load = add_box("Load", 0.2, 25)
+    load.parent = hidden
+    hidden.hide_set(True)
+
+
+def input_path(name):
+    return f'nodes["Principled BSDF"].inputs["{name}"].default_value'
+
+
+def add_keys(tree, name, keys):
+    path = input_path(name)
+    for frame, value in keys:
+        tree.path_resolve(path.rpartition(".")[0]).default_value = value
+        tree.keyframe_insert(path, frame=frame)
+
+
+def lamps():
+    """Colors and glow with an action each, beside a door that moves."""
+    trees = []
+    for number, name in enumerate(("Lamp", "Strip", "Dial", "Knob")):
+        trees.append(add_material(add_box(name, 0.5, number * 2)).node_tree)
+        trees[-1].nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.5, 0.25, number / 4, 1)
+    lamp, strip, dial, knob = trees
+    blink = add_action(lamp, "blink", None, input_path("Base Color"),
+                       [(3, (1, 0, 0, 1)), (8, (0, 0.5, 1, 1)), (15, (0.2, 0.2, 0.2, 1))])
+    blink.pose_markers.new("click").frame = 9
+    add_keys(lamp, "Emission Color", [(3, (1, 1, 0, 1)), (15, (0, 1, 1, 1))])
+    add_keys(lamp, "Emission Strength", [(3, 0.0), (9, 30.0), (15, 2.0)])
+    pulse = add_action(strip, "pulse", None, input_path("Emission Strength"), [(1, 0.5), (6, 3.0), (12, 1.0)])
+    turn = add_action(dial, "turn", None, input_path("Alpha"), [(1, 1.0), (5, 0.25), (9, 1.0)])
+    for curve in turn.fcurves if hasattr(turn, "fcurves") else turn.layers[0].strips[0].channelbags[0].fcurves:
+        curve.modifiers.new("CYCLES")
+    door = add_box("Door", 0.5, 20)
+    slide = add_action(door, "open", None, "location", [(5, (0, 0, 20)), (14, (2, 0, 20))])
+    actions = {lamp: blink, strip: pulse, dial: turn, door: slide}
+    if hasattr(slide, "slots"):  # Then different things can share an action.
+        knob.animation_data_create().action = slide
+        add_keys(knob, "Emission Strength", [(5, 4.0), (14, 0.0)])
+        actions[knob] = slide
+    readers = dict.fromkeys(("Lamp", "Strip", "Dial", "Knob"), principled)
+    look_alone({action: (owner, action) for owner, action in actions.items()}.values(), readers, actions, 3)
+    look("open", [door], 5, 14)
+    scene.frame_set(3)
+
+
+def signal():
+    """Nodes in a group, an action that nothing uses, a driver, and a color over a picture."""
+    picture = save_picture(os.path.join(project, "photo.png"), "PNG")
+    signal = add_material(add_box("Signal")).node_tree
+    poster = add_material(add_box("Poster", 0.5, 3), picture).node_tree
+    gauge = add_material(add_box("Gauge", 0.5, 6)).node_tree
+    moved = add_material(add_box("Moved", 0.5, 9), picture).node_tree
+
+    group = bpy.data.node_groups.new("Light", "ShaderNodeTree")
+    group.interface.new_socket("Shine", in_out="INPUT", socket_type="NodeSocketFloat")
+    group.interface.new_socket("Shader", in_out="OUTPUT", socket_type="NodeSocketShader")
+    start, end, color, shader = (group.nodes.new(kind) for kind in (
+        "NodeGroupInput", "NodeGroupOutput", "ShaderNodeRGB", "ShaderNodeBsdfPrincipled"))
+    color.name = "Bulb"
+    for a, b in ((color.outputs[0], shader.inputs["Emission Color"]), (shader.outputs[0], end.inputs[0]),
+                 (start.outputs[0], shader.inputs["Emission Strength"])):
+        group.links.new(a, b)
+    signal.nodes.remove(signal.nodes["Principled BSDF"])
+    light = signal.nodes.new("ShaderNodeGroup")
+    light.node_tree = group
+    light.inputs["Shine"].default_value = 2
+    signal.links.new(light.outputs[0], next(n for n in signal.nodes if n.type == "OUTPUT_MATERIAL").inputs["Surface"])
+
+    mix = poster.nodes.new("ShaderNodeMix")
+    mix.data_type, mix.blend_type = "RGBA", "MULTIPLY"
+    mix.inputs[0].default_value = 1
+    photo = next(n for n in poster.nodes if n.type == "TEX_IMAGE")
+    poster.links.new(photo.outputs[0], mix.inputs[6])
+    poster.links.new(mix.outputs[2], poster.nodes["Principled BSDF"].inputs["Base Color"])
+
+    place = moved.nodes.new("ShaderNodeMapping")
+    moved.links.new(place.outputs[0], next(n for n in moved.nodes if n.type == "TEX_IMAGE").inputs[0])
+
+    gate = add_box("Gate", 0.5, 12)
+    driver = gauge.driver_add(input_path("Emission Strength")).driver
+    driver.expression = "height * 2"
+    variable = driver.variables.new()
+    variable.name, variable.type = "height", "TRANSFORMS"
+    variable.targets[0].id, variable.targets[0].transform_type = gate, "LOC_Z"
+
+    bulb = 'nodes["Bulb"].outputs[0].default_value'
+    color.outputs[0].default_value = (1, 1, 1, 1)
+    scene.frame_set(1)
+    rise = add_action(gate, "rise", None, "location", [(1, (0, 0, 0)), (12, (0, 0, 3))])
+    fade = add_action(poster, "fade", None, 'nodes["Mix"].inputs[7].default_value',
+                      [(1, (1, 1, 1, 1)), (12, (0, 0.5, 1, 1))])
+    green = add_action(group, "green", None, bulb, [(4, (0, 0, 0, 1)), (12, (0, 1, 0, 1))])
+    red = add_action(group, "red", None, bulb, [(1, (0, 0, 0, 1)), (10, (1, 0, 0, 1))])
+    add_action(moved, "slide", None, 'nodes["Mapping"].inputs[1].default_value', [(1, (0, 0, 0)), (12, (1, 0, 0))])
+
+    def read_signal(material):
+        inner = bpy.data.node_groups["Light"].evaluated_get(bpy.context.evaluated_depsgraph_get())
+        return None, [n * 2 for n in inner.nodes["Bulb"].outputs[0].default_value[:3]]
+
+    readers = {
+        "Signal": read_signal,
+        "Poster": lambda m: ([*m.node_tree.nodes["Mix"].inputs[7].default_value[:3], 1], [0, 0, 0]),
+        "Gauge": principled,
+    }
+    look_alone([(gate, rise), (poster, fade), (group, green), (group, red)], readers,
+               {gate: rise, poster: fade, group: red}, 1)
+
+
+def flicker():
+    """Only the time of the scene changes it."""
+    tree = add_material(add_box("Candle")).node_tree
+    tree.nodes["Principled BSDF"].inputs["Emission Color"].default_value = (1, 0.5, 0, 1)
+    tree.driver_add(input_path("Emission Strength")).driver.expression = "1 + sin(frame)"
+    look_at("Candle", {"Candle": principled}, 1, 12)
+
+
 def long():
     add_cloth(add_grid("Flag", 2))
     scene.frame_end = 513
@@ -379,5 +596,6 @@ def nothing():
 
 globals()[name]()
 save()
-with open(os.path.join(project, name + ".json"), "w") as file:
-    json.dump(truth, file)
+for ending, found in ((".json", truth), (".looks.json", looks)):
+    with open(os.path.join(project, name + ending), "w") as file:
+        json.dump(found, file)

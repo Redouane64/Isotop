@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 
 /// Raise it when the same Blender file would become another model. Every model is then
 /// imported again.
-const IMPORTER: u32 = 1;
+const IMPORTER: u32 = 3;
 const MAX_BLEND_BYTES: u64 = 1 << 30;
 /// Folders inside `models`, counting itself.
 const MAX_DEPTH: usize = 8;
