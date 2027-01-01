@@ -10,6 +10,7 @@
 //! those.
 
 use crate::glide::GlidingPose;
+use crate::neighbors::Neighbor;
 use game_shared::TICK_SECONDS;
 use game_shared::protocol::{Course, Snapshot};
 use paths::Paths;
@@ -39,14 +40,6 @@ pub struct Movers {
     joined: Option<u32>,
     /// What broke since `take_breaks` was called last.
     breaks: Vec<Break>,
-}
-
-/// Another player, as last heard.
-pub struct Neighbor {
-    /// On the ground only if something carries them, because just that is known.
-    pub state: PlayerState,
-    /// The mover that carries them.
-    pub riding: Option<usize>,
 }
 
 /// Something in the map that has just broken.

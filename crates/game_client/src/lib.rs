@@ -25,6 +25,7 @@ pub mod loading;
 pub mod model;
 pub mod movers;
 mod moving_lights;
+mod neighbors;
 mod network;
 mod news;
 pub mod outlines;
