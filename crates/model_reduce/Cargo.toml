@@ -12,9 +12,10 @@ layer = "core"
 [dependencies]
 assets.workspace = true
 glam.workspace = true
+libm.workspace = true
 meshopt-pure.workspace = true
+modules.workspace = true
 
 [dev-dependencies]
 model_gltf.workspace = true
-modules.workspace = true
 texture_png.workspace = true

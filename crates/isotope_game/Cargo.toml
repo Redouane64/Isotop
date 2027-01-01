@@ -35,6 +35,7 @@ material_toml.workspace = true
 mechanisms.workspace = true
 pushables.workspace = true
 model_gltf.workspace = true
+model_reduce.workspace = true
 modules.workspace = true
 net_memory.workspace = true
 net_noise.workspace = true

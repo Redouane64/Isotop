@@ -1950,6 +1950,7 @@ dependencies = [
  "mechanisms",
  "menus",
  "model_gltf",
+ "model_reduce",
  "modules",
  "music_ogg",
  "net_api",
@@ -2505,6 +2506,7 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "glam",
+ "libm",
  "meshopt-pure",
  "model_gltf",
  "modules",

@@ -3,6 +3,11 @@
 
 //! Makes models lighter. `docs/models.md` describes what is kept.
 
+mod lighter;
+mod looks;
+
+pub use lighter::{LighterModule, lighter};
+
 use std::collections::HashMap;
 
 use assets::{Mesh, Mistake, Model, Offset, Point, Skin};

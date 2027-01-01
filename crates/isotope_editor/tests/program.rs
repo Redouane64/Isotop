@@ -1511,6 +1511,7 @@ fn an_agent_places_models_alone_and_in_a_group() {
     let drum = include_bytes!("../../../test-files/models/drum.glb");
     fs::write(models.join("yard/drum.glb"), drum).unwrap();
     fs::write(models.join("broken.glb"), "no model").unwrap();
+    let wrench = include_bytes!("../../../test-files/models/wrench.glb");
     let mcp = Mcp::start(&agent);
     let done = |command: &str, input: Value| {
         let (result, value) = mcp.call(command, input);
@@ -1536,9 +1537,19 @@ fn an_agent_places_models_alone_and_in_a_group() {
             "before": null,
             "over": false,
         },
+        "lighter": [{ "triangles": 850 }, { "triangles": 425 }],
     });
     assert_eq!(listed(&all, "yard/drum"), drum);
     assert_eq!(listed(&all, "broken")["min"], Value::Null);
+    // An artist can make one of the lighter versions. Nothing uses the drum yet.
+    fs::write(models.join("yard/drum.farthest.glb"), wrench).unwrap();
+    let all = list(json!("model"));
+    let version = listed(&all, "yard/drum.farthest");
+    assert_eq!(version["used"], false);
+    assert_eq!(version["lighter"], Value::Null);
+    let file = "models/yard/drum.farthest.glb";
+    drum["lighter"] = json!([{ "triangles": 850 }, { "triangles": 60, "file": file }]);
+    assert_eq!(listed(&all, "yard/drum"), drum);
     assert_eq!(all["mistakes"][0]["file"], "game/models/broken.glb");
     let quick = listed(&list(Value::Null), "yard/drum");
     assert_eq!(quick["min"], Value::Null, "{quick}");
@@ -1600,6 +1611,10 @@ fn an_agent_places_models_alone_and_in_a_group() {
     let all = list(json!("model"));
     drum["used"] = json!(true);
     assert_eq!(listed(&all, "yard/drum"), drum);
+    assert_eq!(
+        listed(&list(json!("model")), "yard/drum.farthest")["used"],
+        true
+    );
     let missing = json!([{
         "kind": "model", "file": "models/yard/drun.glb", "used_by": map, "line": 6,
     }]);

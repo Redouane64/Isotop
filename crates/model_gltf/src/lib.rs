@@ -37,6 +37,7 @@ impl Module for GltfModule {
     }
 
     fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        // After raising it, also raise that of the importer in `model_reduce`.
         let importer = Importer::with_others("gltf", 5, &["glb"], import);
         Ok(registry.slot::<Importers>().add(importer)?)
     }
