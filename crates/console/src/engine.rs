@@ -149,6 +149,24 @@ struct Network {
     simulated: String,
 }
 
+#[derive(Deserialize, JsonSchema)]
+struct View {
+    /// The view to show or hide. Without it, all are hidden.
+    view: Option<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Shown {
+    /// The views that are on now.
+    shown: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Views {
+    /// Each view with what it shows, and whether it is on.
+    views: Vec<String>,
+}
+
 #[derive(Serialize, JsonSchema)]
 struct Settings {
     /// Each setting with its value, and the values that it can have.
@@ -317,6 +335,52 @@ fn simulate(game: &mut Game, Simulate { delay, loss }: Simulate) -> Result<Simul
     })
 }
 
+fn show_shapes(game: &mut Game, View { view }: View) -> Result<Shown, Error> {
+    game.need_cheats()?;
+    let mut views = std::mem::take(&mut game.views);
+    match view {
+        Some(name) => {
+            let Some((_, is_on)) = views.iter_mut().find(|(view, _)| view.name == name) else {
+                let known: Vec<_> = views.iter().map(|(view, _)| view.name).collect();
+                let known = known.join(", ");
+                let why = format!("there is no view {name:?}; there are {known}");
+                return Err(Error::failed(why));
+            };
+            *is_on = !*is_on;
+            game.ask(Request::ShowShapes(checked(&name)?));
+        }
+        None => {
+            for (view, is_on) in &mut views {
+                if std::mem::take(is_on) {
+                    game.ask(Request::ShowShapes(checked(view.name)?));
+                }
+            }
+        }
+    }
+    let on = views.iter().filter(|(_, is_on)| *is_on);
+    let on: Vec<_> = on.map(|(view, _)| view.name).collect();
+    if on.len() > debug_shapes::MAX_VIEWS {
+        let most = debug_shapes::MAX_VIEWS;
+        return Err(Error::failed(format!("only {most} views can be on")));
+    }
+    Ok(Shown {
+        shown: match on.is_empty() {
+            true => "nothing".into(),
+            false => on.join(", "),
+        },
+    })
+}
+
+fn shapes(game: &mut Game, _: Nothing) -> Result<Views, Error> {
+    let describe = |(view, is_on): &(debug_shapes::View, bool)| {
+        let on = if *is_on { " (on)" } else { "" };
+        format!("{}{on}: {}", view.name, view.description)
+    };
+    Ok(Views {
+        views: game.views.iter().map(describe).collect(),
+    })
+}
+
 pub fn add(commands: &mut GameCommands) -> Result<(), RegisterError> {
     for (name, description, request) in [
         ("back", "Closes the menu on top.", Request::Back),
@@ -440,6 +504,20 @@ pub fn add(commands: &mut GameCommands) -> Result<(), RegisterError> {
         "simulate-network",
         "Makes your own connection worse, to test with. Without inputs, it ends that.",
         simulate,
+    ))?;
+    commands.add(command(
+        "show-shapes",
+        "Shows or hides what is invisible, such as collision. The server has to allow cheats.",
+        show_shapes,
+    ))?;
+    commands.complete("show-shapes", |game, _, _| {
+        let names = game.views.iter().map(|(view, _)| view.name.into());
+        names.collect()
+    });
+    commands.add(command(
+        "shapes",
+        "Lists what show-shapes can show.",
+        shapes,
     ))?;
 
     commands.add(command(

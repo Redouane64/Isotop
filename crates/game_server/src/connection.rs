@@ -114,6 +114,7 @@ impl Server {
             | ToServer::Cheat { session, .. }
             | ToServer::Talk { session, .. }
             | ToServer::Report { session, .. }
+            | ToServer::Show { session, .. }
             | ToServer::Bye { session } => *session,
             _ => return,
         };

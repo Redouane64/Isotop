@@ -9,6 +9,7 @@
 
 mod allowed;
 mod definition;
+mod drawing;
 mod functions;
 mod paths;
 mod saving;

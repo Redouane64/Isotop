@@ -178,6 +178,20 @@ impl Body {
         places
     }
 
+    /// For each bone with a parent, where the parent and the bone are in the world.
+    /// Nothing without a skeleton.
+    pub fn bones(&self, figure: &Figure) -> Vec<[Vec3; 2]> {
+        let Some(skeleton) = &self.skeleton else {
+            return Vec::new();
+        };
+        let pose = (self.animations).pose(skeleton, &figure.animations, &figure.acting);
+        let (places, whole) = (pose.places(skeleton), figure.place());
+        let place = |bone: usize| whole.transform_point3(places[bone].w_axis.truncate());
+        let bones = skeleton.bones.iter().enumerate();
+        let bones = bones.filter_map(|(i, bone)| Some([place(bone.parent?.into()), place(i)]));
+        bones.collect()
+    }
+
     /// Where they are in the model, for a pose of its skeleton. Without one, they
     /// stay where they are.
     pub fn places_in(&self, pose: Option<&Pose>) -> Vec<Mat4> {

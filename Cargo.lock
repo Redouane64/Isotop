@@ -609,6 +609,7 @@ name = "console"
 version = "0.1.0"
 dependencies = [
  "commands",
+ "debug_shapes",
  "diagnostics",
  "game_shared",
  "glam",
@@ -885,6 +886,13 @@ name = "dasp_sample"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c87e182de0887fd5361989c677c4e8f5000cd9491d6d563161a8f3a5519fc7f"
+
+[[package]]
+name = "debug_shapes"
+version = "0.1.0"
+dependencies = [
+ "glam",
+]
 
 [[package]]
 name = "der"
@@ -1286,6 +1294,7 @@ dependencies = [
  "commands",
  "content",
  "controls",
+ "debug_shapes",
  "editor_api",
  "game_client",
  "game_scripts",
@@ -1357,6 +1366,7 @@ dependencies = [
  "console",
  "content",
  "controls",
+ "debug_shapes",
  "game_server",
  "game_shared",
  "getrandom 0.3.4",
@@ -1379,6 +1389,7 @@ dependencies = [
  "platform_api",
  "project",
  "render_api",
+ "render_soft",
  "requests",
  "script_api",
  "script_luau",
@@ -1396,6 +1407,7 @@ dependencies = [
 name = "game_scripts"
 version = "0.1.0"
 dependencies = [
+ "debug_shapes",
  "game_client",
  "game_server",
  "glam",
@@ -1423,6 +1435,7 @@ version = "0.1.0"
 dependencies = [
  "animations",
  "assets",
+ "debug_shapes",
  "game_shared",
  "getrandom 0.3.4",
  "glam",
@@ -1455,6 +1468,7 @@ version = "0.1.0"
 dependencies = [
  "animations",
  "assets",
+ "debug_shapes",
  "glam",
  "item_scripts",
  "map_api",
@@ -1907,6 +1921,7 @@ dependencies = [
  "content",
  "controllers",
  "controls",
+ "debug_shapes",
  "diagnostics",
  "editor_api",
  "egui_tiles",
@@ -1995,6 +2010,7 @@ dependencies = [
  "content",
  "controllers",
  "controls",
+ "debug_shapes",
  "diagnostics",
  "game_client",
  "game_server",
@@ -5124,6 +5140,7 @@ dependencies = [
 name = "world"
 version = "0.1.0"
 dependencies = [
+ "debug_shapes",
  "glam",
  "map_api",
  "measurements",

@@ -12,6 +12,7 @@ layer = "rules"
 [dependencies]
 animations.workspace = true
 assets.workspace = true
+debug_shapes.workspace = true
 game_shared.workspace = true
 getrandom.workspace = true
 glam.workspace = true

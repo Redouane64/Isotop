@@ -882,6 +882,57 @@ fn pictures_show_a_game_that_plays() {
 }
 
 #[test]
+fn a_picture_shows_what_is_invisible() {
+    let agent = Agent::new("shapes");
+    agent.create_game();
+    let text = "isotope-map 1\nambient 128 128 128\nspawn at 0 0 0\n\
+        box min -9 -9 -1 max 9 9 0 texture tiles\n\
+        entity trigger name zone min \"2 -1 0.5\" max \"4 1 2.5\"";
+    fs::write(agent.0.join("game/maps/start.map"), text).unwrap();
+    let args = ["screenshot", "--folder", "game", "--renderer", "soft"];
+    let shot = |name: &str, more: &[&str]| {
+        let output = format!("{name}.png");
+        let args = [&args[..], &["--output", &output], more].concat();
+        agent.done(&args);
+        agent.picture(&output)
+    };
+    let without = shot("without", &[]);
+    for (name, more) in [
+        ("collision", &[][..]),
+        // Only the server knows it.
+        ("triggers", &[]),
+        ("hitboxes", &["--position", "[0, -3, 1]", "--facing", "90"]),
+    ] {
+        let views = json!([name]).to_string();
+        let with = shot(name, &[more, &["--show", &views]].concat());
+        let without = match more {
+            [] => &without,
+            // With the player, who is only there while a game runs.
+            _ => &shot(
+                "player",
+                &[more, &["--moves", r#"[{ "seconds": 0 }]"#]].concat(),
+            ),
+        };
+        let (a, b) = (with.as_chunks::<4>().0, without.as_chunks::<4>().0);
+        let changed = a.iter().zip(b).filter(|(a, b)| a != b).count();
+        assert!((500..500_000).contains(&changed), "{name}: {changed}");
+        let again = shot(
+            &format!("{name}-again"),
+            &[more, &["--show", &views]].concat(),
+        );
+        assert!(with == again, "{name} is not the same again");
+    }
+
+    let wrong = ["--output", "no.png", "--show", r#"["collision", "walls"]"#];
+    let (code, error) = agent.json(&[&args[..], &wrong].concat());
+    assert_eq!(code, 2, "{error}");
+    let problem = error.to_string();
+    for part in ["show[1]", "walls", "collision or hitboxes"] {
+        assert!(problem.contains(part), "{problem}");
+    }
+}
+
+#[test]
 fn a_picture_shows_what_view_scripts_draw() {
     let agent = Agent::new("view-scripts");
     agent.create_game();

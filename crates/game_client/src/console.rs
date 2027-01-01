@@ -209,6 +209,7 @@ impl Client {
             faults: self.faults,
             settings: settings.collect(),
             actions: actions.map(|(name, _)| name.to_string()).collect(),
+            views: self.views().collect(),
             ..Game::default()
         };
         if let Some(shown) = &mut self.console {

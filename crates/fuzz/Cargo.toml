@@ -16,6 +16,7 @@ assets.workspace = true
 commands.workspace = true
 content.workspace = true
 controls.workspace = true
+debug_shapes.workspace = true
 editor_api.workspace = true
 game_client.workspace = true
 game_scripts.workspace = true

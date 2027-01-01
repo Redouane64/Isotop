@@ -93,6 +93,15 @@ impl Person {
             ],
             actions: vec!["jump".into(), "flare".into()],
             maps: vec!["maps/a.map".into(), "maps/b.map".into()],
+            views: [
+                (debug_shapes::COLLISION, true),
+                (debug_shapes::PATHS, false),
+            ]
+            .map(|(name, is_on)| {
+                let description = "What it shows";
+                (debug_shapes::View { name, description }, is_on)
+            })
+            .into(),
             ..Game::default()
         }
     }
@@ -186,7 +195,9 @@ fn every_command_can_be_found_and_run() {
             input.map_or("", |(_, input)| input)
         ));
         let lines: Vec<&str> = fresh.console.texts().collect();
-        let own = ["clear", "help", "log", "network", "settings", "status"];
+        let own = [
+            "clear", "help", "log", "network", "settings", "shapes", "status",
+        ];
         assert_eq!(
             asks.is_empty(),
             own.contains(&&*command),
@@ -440,4 +451,34 @@ fn players_can_make_their_own_connection_worse() {
     for line in ["simulate-network 1001", "simulate-network 0 51"] {
         assert_eq!(person.enter(line), [], "{line}");
     }
+}
+
+#[test]
+fn views_of_shapes_are_switched_on_and_off() {
+    let mut person = Person::new();
+    let toggles = |view: &str| Ask::Request(format!("show shapes {view}").parse().unwrap());
+    assert_eq!(person.enter("show-shapes paths"), [toggles("paths")]);
+    assert!(person.shows("shown: collision, paths"));
+    assert_eq!(
+        person.enter("show-shapes collision"),
+        [toggles("collision")]
+    );
+    assert!(person.shows("shown: nothing"));
+    person.enter("clear");
+    // All that are on.
+    assert_eq!(person.enter("show-shapes"), [toggles("collision")]);
+    assert!(person.shows("shown: nothing"));
+    assert_eq!(person.completed("show-shapes pa"), "show-shapes paths ");
+    assert_eq!(person.enter("show-shapes walls"), []);
+    assert!(person.shows("there is no view \"walls\"; there are collision, paths"));
+    assert_eq!(person.enter("shapes"), []);
+    assert!(person.shows("collision (on): What it shows"));
+    assert!(person.shows("paths: What it shows"));
+
+    person.enter("clear");
+    person.allows_cheats = false;
+    for line in ["show-shapes paths", "show-shapes"] {
+        assert_eq!(person.enter(line), [], "{line}");
+    }
+    assert!(person.shows("doesn't allow cheats"));
 }

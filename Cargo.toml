@@ -27,6 +27,7 @@ content = { path = "crates/content" }
 controllers = { path = "crates/controllers" }
 controls = { path = "crates/controls" }
 diagnostics = { path = "crates/diagnostics" }
+debug_shapes = { path = "crates/debug_shapes" }
 editor_api = { path = "crates/editor_api" }
 entity_tools = { path = "crates/entity_tools" }
 game_client = { path = "crates/game_client" }

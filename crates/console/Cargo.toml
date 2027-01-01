@@ -11,6 +11,7 @@ layer = "view"
 
 [dependencies]
 commands.workspace = true
+debug_shapes.workspace = true
 diagnostics.workspace = true
 game_shared.workspace = true
 glam.workspace = true
