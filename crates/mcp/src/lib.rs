@@ -10,6 +10,9 @@
 //! [`Server::answer_next`], one at a time, because their state belongs to it.
 //! Before a command that needs a confirmation, the person gets a [`Question`].
 //! Other commands go on meanwhile.
+//!
+//! An agent can also start a program of its own, which reads its messages with
+//! [`stdio`] and passes calls on to the server with [`client`].
 
 pub mod client;
 pub mod http;

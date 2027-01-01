@@ -1,6 +1,6 @@
 # Command line
 
-`isotope-editor` does everything the Isotope Editor can do. Except for `play-map` and `join-play-map`, its commands open no window and need no graphics card, so they also work on servers, in scripts and for coding agents. Agents can also [connect to it](agents.md) through MCP, and `isotope-editor --edit my-game` opens [the window](editor.md), which shows a map while it changes.
+`isotope-editor` does everything the Isotope Editor can do. Except for `play-map` and `join-play-map`, its commands open no window and need no graphics card, so they also work on servers, in scripts and for coding agents. Agents can also [connect to it](agents.md) through MCP, for which they start `isotope-editor --agent`, and `isotope-editor --edit my-game` opens [the window](editor.md), which shows a map while it changes.
 
 In this repository, write `cargo run -p isotope_editor --` instead of `isotope-editor`.
 
@@ -47,8 +47,8 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch`, or with a `--camera` of the game. It can [play the map first](#pictures-of-a-game-that-plays) and take several pictures. [Scrolling materials](materials.md) and [models that play an animation](maps.md#models) move with `--time`. `--language` shows texts in a [language](translations.md) of the project. `--show` draws [what is invisible](#pictures-with-debugging-shapes), such as collision. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
 | `screenshot-menu` | Saves a [picture of a menu](#pictures-of-a-menu) as a new PNG file |
 | `try-menu` | [Presses buttons in menus](#press-buttons-in-menus) without a window, and says what each does and which map it starts |
-| `show-view` | Shows an agent [what the person sees](agents.md#show-an-agent-what-you-mean) in the window of the editor, and the lines of the map there. It works only for agents that connected in the window, not on the command line. |
-| `show-in-view` | Lets an agent [show the person something](agents.md#let-an-agent-show-you-something) in the window of the editor: it selects things, moves the camera to them and says a few words. It changes no file, and works only for agents that connected in the window. |
+| `show-view` | Shows an agent [what the person sees](agents.md#show-an-agent-what-you-mean) in the window of the editor, and the lines of the map there. It works only for agents that connected, while the window has the project open, not on the command line. |
+| `show-in-view` | Lets an agent [show the person something](agents.md#let-an-agent-show-you-something) in the window of the editor: it selects things, moves the camera to them and says a few words. It changes no file, and works only where `show-view` does. |
 | `screenshot-model` | Checks a [model](models.md) of a project and saves a picture of it as a new PNG file, from any side with `--facing` and `--pitch`, and in the middle of an animation with `--animation` and `--at`. `--hitboxes` shows and lists its [hitboxes](models.md#hitboxes) |
 | `import-models` | Makes [models from the Blender files](models.md#from-blender) of a project that are new or changed, or only from one with `--model` |
 | `reduce-model` | Makes a lighter copy of a [heavy model](models.md#heavy-models), within the limits of its type, and gives the numbers before and after |
@@ -58,6 +58,8 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `install-package`, `remove-package`, `list-packages` | Put a [package](packages.md#use-one) from a file or a Git repository into a project, take it out again, and list those that are there. Installing one that needs others and removing one that is still used need `--confirm`. |
 | `find-package-versions` | Ask [a Git repository](packages.md#from-a-git-repository) which versions of a package it has. |
 | `show-crash-reports` | Says where the [crash reports](#logs-and-crash-reports) of the editor are. `--open` also opens their folder. |
+| `connect-claude-code` | [Connects Claude Code](agents.md#connect-it-once) with the editor, once for all projects. It is only for people, not for agents that connect. |
+| `show-agent-setup` | Shows what other coding agents need in their settings for that, and the line that connects Claude Code. It is only for people too. |
 | `show-licenses` | Shows the [licenses](#licenses) of everything in this program |
 | `list-commands` | Lists every command of this program, with all inputs and results |
 
