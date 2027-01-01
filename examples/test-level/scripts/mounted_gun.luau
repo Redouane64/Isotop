@@ -13,6 +13,8 @@ property("aside", 50, "How far it turns to each side, in degrees")
 range("aside", 0, 170)
 property("upward", 30, "How far one can aim up and down, in degrees")
 range("upward", 0, 90)
+property("barrel", 1, "How far its end is from the pivot, in metres")
+range("barrel", 0, 10)
 state("ready_at", 0, "When it can shoot again")
 
 local PACE = 0.1 -- Seconds between two shots.
@@ -20,6 +22,18 @@ local REACH = 2 -- How far away a player can be who takes it.
 
 local function degrees(way)
 	return math.deg(math.atan2(way.y, way.x))
+end
+
+-- Where shots leave, and how far the eyes of the player look until they are past the gun and
+-- what it stands behind, such as a railing.
+local function muzzle(self, player)
+	local pivot, facing, barrel = get(self, "pivot"), get(self, "facing"), get(self, "barrel")
+	local look = player_look(player)
+	local _, eyes = player_place(player)
+	local from = pivot + vector.normalize(vector.create(look.x, look.y, 0)) * barrel
+	local ahead = vector.dot(look, facing)
+	local clear = if ahead > 0.1 then (vector.dot(pivot - eyes, facing) + barrel) / ahead else 0
+	return from, math.max(clear, 0)
 end
 
 function used(self)
@@ -50,6 +64,6 @@ function tick(self)
 	if is_held(player, "fire") and time() >= get(self, "ready_at") then
 		set(self, "ready_at", time() + PACE)
 		play_sound("pistol-shot", self, 60)
-		tell("shot", player, 8, 80, 1.5, 1)
+		tell("shot", player, 8, 80, 1.5, 1, muzzle(self, player))
 	end
 end

@@ -34,8 +34,27 @@ local function scatter(look, degrees)
 	return look + (right * math.cos(angle) + up * math.sin(angle)) * off
 end
 
-local function shoot(player, damage, distance, spread, pellets)
-	if distance > BLOW then
+-- What a pellet hits. Players are where the shooter saw them. Without `from`, it leaves from
+-- the eyes. With it, it leaves from there and goes to where the eyes look beyond `clear`
+-- metres, so nothing before that is in its way, such as the gun itself. Players whom only that
+-- way reaches are where they are now.
+local function hit(player, way, distance, from, clear)
+	local _, _, entity, victim, part = player_trace(player, way, distance)
+	if victim or not from then
+		return entity, victim, part
+	end
+	local _, eyes = player_place(player)
+	local aim = eyes + way * (clear + distance)
+	aim = trace(eyes + way * clear, aim) or aim
+	-- A little further, or it could end just before what it should hit.
+	_, _, entity, victim = trace(from, aim + vector.normalize(aim - from) * 0.1)
+	return entity, victim, "body"
+end
+
+local function shoot(player, damage, distance, spread, pellets, from, clear)
+	if from then
+		flash_light(from, 0.08, 8, FIRE, 5)
+	elseif distance > BLOW then
 		flash_light(player, 0.08, 8, FIRE, 5, MUZZLE)
 	end
 	-- Pellets that hit the same part of a player count as one. For `struck`, the engine
@@ -43,7 +62,7 @@ local function shoot(player, damage, distance, spread, pellets)
 	local hurt = {}
 	for _ = 1, pellets do
 		local way = vector.normalize(scatter(player_look(player), spread))
-		local _, _, entity, victim, part = player_trace(player, way, distance)
+		local entity, victim, part = hit(player, way, distance, from, clear)
 		if victim then
 			hurt[victim] = hurt[victim] or {}
 			hurt[victim][part] = (hurt[victim][part] or 0) + damage
