@@ -42,6 +42,12 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](console.png)
 
+**`crash-question.png`, `editor-crash.png`**: what the game and the editor say after a [crash](../commands.md#logs-and-crash-reports) in an earlier run.
+
+| | |
+|---|---|
+| ![](crash-question.png) | ![](editor-crash.png) |
+
 **`performance-view.png`**: where the time of each frame goes, after pressing F3 twice, in the test level.
 
 ![](performance-view.png)

@@ -64,7 +64,10 @@ const BUTTONS: &[(&str, &str, Does)] = &[
     (
         "buttons",
         "Button",
-        Look("lets the person confirm a command, which agents must never do, or save a file"),
+        Look(
+            "lets the person confirm a command, which agents must never do, save a file, or run \
+             show-crash-reports",
+        ),
     ),
     ("buttons", "Button", Look("the same, with a color")),
     (
@@ -168,6 +171,7 @@ const ACTS: &[(&str, Does)] = &[
         "Show marks",
         Look("shows or hides all marks, which no picture of a command has"),
     ),
+    ("Show crash reports", Command("show-crash-reports")),
     ("2D views", Look("shows or hides them")),
     ("Reset layout", Look("moves the panels back")),
     (

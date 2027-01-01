@@ -3,10 +3,12 @@
 
 //! Asks the person at the window before something gets lost: before a command that needs
 //! it, and before text that is not saved goes away. Agents can't answer: theirs is
-//! `question.rs`.
+//! `question.rs`. It also says once that Isotope crashed earlier.
 
 use super::*;
+use crate::crashes::SHOW;
 use project::{ProjectSettings, SettingsFile};
+use std::path::Path;
 use ui_egui::egui::{Button, Color32, Frame, Id, Modal, Modifiers};
 
 const WIDTH: f32 = 420.0;
@@ -37,6 +39,10 @@ enum About {
         files: Vec<String>,
         then: Then,
     },
+    /// An earlier run crashed, and left this file.
+    Crash {
+        report: String,
+    },
 }
 
 /// What loses the text that is not saved.
@@ -49,7 +55,7 @@ pub(super) enum Then {
 
 #[derive(Clone, Copy)]
 pub(super) enum Answer {
-    /// Run the command, or save the files.
+    /// Run the command, save the files, or open the folder.
     Yes,
     DontSave,
     Cancel,
@@ -89,6 +95,7 @@ impl Dialog {
                 answer = match &self.about {
                     About::Command { .. } => self.command(ui),
                     About::Unsaved { files, then } => self.unsaved(ui, files, then),
+                    About::Crash { report } => self.crash(ui, report),
                 };
             });
         self.is_new = false;
@@ -181,6 +188,20 @@ impl Dialog {
         self.buttons(ui, &choices, 0)
     }
 
+    fn crash(&self, ui: &mut egui::Ui, report: &str) -> Option<Answer> {
+        title(ui, "Isotope crashed earlier");
+        ui.label("This file says what happened:");
+        ui.weak(report);
+        ui.label("Nothing was sent to anyone.");
+        let open = "Shows the file in its folder, with the logs";
+        let close = "Goes on. Help, Show crash reports opens the folder later.";
+        let choices = [
+            (("Open folder", open, None), Answer::Yes),
+            (("Close", close, None), Answer::Cancel),
+        ];
+        self.buttons(ui, &choices, 1)
+    }
+
     /// The keyboard starts at `first`.
     fn buttons(
         &self,
@@ -215,7 +236,25 @@ fn title(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).strong().size(17.0));
 }
 
+/// Opens the folder with the crash reports.
+pub(super) fn open_reports() -> Request {
+    Request {
+        command: SHOW.into(),
+        input: json!({ "open": true }),
+    }
+}
+
 impl Editor {
+    /// Runs when the window opens, before anything else can ask.
+    pub(super) fn tell_about_last_crash(&mut self) {
+        let crashes = self.crashes();
+        let report = crashes.and_then(|crashes| crashes.diagnostics.take_untold_crash());
+        if let Some(name) = report.as_deref().and_then(Path::file_name) {
+            let report = name.to_string_lossy().into_owned();
+            self.shown.dialog = Some(Dialog::new(About::Crash { report }));
+        }
+    }
+
     /// Runs a command of this window. Only the person at it can have asked for that, so the
     /// person is also the one to confirm it.
     pub(super) fn run_asked(&mut self, asker: Option<Asker>, request: Request, confirmed: bool) {
@@ -341,6 +380,7 @@ impl Editor {
             (Some(About::Command { asker, request, .. }), _) => {
                 self.run_asked(asker, request, true);
             }
+            (Some(About::Crash { .. }), _) => self.run_asked(None, open_reports(), false),
             (Some(About::Unsaved { files, then }), Answer::Yes) => {
                 let mut failed = files.iter().filter(|file| !self.save_file(file));
                 // Its editor says why.

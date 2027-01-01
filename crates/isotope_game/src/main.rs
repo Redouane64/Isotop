@@ -6,7 +6,7 @@
 use assets::Texture;
 use content::Maps;
 use game_client::Client;
-use isotope_game::{MODULES, Options, Shell, Visits};
+use isotope_game::{MODULES, Options, Shell, UntoldCrash, Visits};
 use modules::Registry;
 use packages::{Content, Downloads};
 use platform_api::{Icon, Platform, WindowOptions};
@@ -169,6 +169,13 @@ fn run(
     options.save_report = Some(Box::new(move |text| {
         reports.save_report("performance", "json", text)
     }));
+    options.untold_crash = diagnostics.take_untold_crash().and_then(|report| {
+        let (name, folder) = (report.file_name()?, diagnostics.folder().to_owned());
+        Some(UntoldCrash {
+            report: name.to_string_lossy().into_owned(),
+            show_folder: Box::new(move || diagnostics::open_folder(&folder)),
+        })
+    });
     let facts = diagnostics.clone();
     let project = options.maps.project.as_ref();
     let icon_name = project.and_then(|project| project.settings.icon.clone());
@@ -239,6 +246,10 @@ fn show(text: &str) {
 }
 
 fn main() -> ExitCode {
+    // This same program, started once more, reports crashes that it can't report itself.
+    if let Some(code) = diagnostics::serve() {
+        return code;
+    }
     // Scripts of servers run in this same program, started once more.
     if let Some(code) = script_process::serve(MODULES) {
         return code;

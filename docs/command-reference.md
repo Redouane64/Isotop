@@ -1395,6 +1395,21 @@ Changes the project.
 | `max` | a list of 3 items (each: a number) | The largest corner of the box around it as shown, in metres. |
 | `warning` | text or null | What its author should know, although it works. |
 
+## show-crash-reports
+
+Says where the crash reports of the editor are, also of games that were tried out in it. Nothing is sent to anyone.
+
+Read-only.
+
+| Input | Value | Default | Description |
+| --- | --- | --- | --- |
+| `open` | true or false | `false` | Also opens the folder on the screen of the person. |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `folder` | text | Where the reports are, with the logs, and with the files of the game and the server. |
+| `reports` | a list (each: text) | The names of the files there that tell about crashes of the editor, or of a game that was tried out in it. The newest is first. |
+
 ## show-guide
 
 Explains how to make a whole small game (getting-started, the best one to begin with), how to write maps, materials, scripts, item scripts, view scripts, menus, controls, settings or translations, how games are saved and exported, what the commands do, or lists all functions that scripts can call. The texts are long. A link in them to scripts.md, for example, means the topic scripts.
