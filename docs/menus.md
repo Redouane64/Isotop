@@ -273,8 +273,9 @@ A part of the kind `messages` has the last 200 texts that arrived, the newest at
 |---|---|---|
 | `height` | From 1 to 1000 | 200 |
 | `gap` | Between two messages, from 0 to 200 | 8 |
-| `channels` | The only [channels](#write-to-other-players) to show, up to 16. Each has a `channel`, which is empty for texts without one, and maybe a `label` in a small box in front, and a `color` for the label and the names. | All, without labels |
+| `channels` | The only [channels](#write-to-other-players) to show, up to 16. Each has a `channel`, which is empty for texts without one, and maybe a `label` in a small box in front, and a `color` for the label and the names. With `name_colors`, it is only for the label. | All, without labels |
 | `names` | How names look: `font`, `size` and `color` | Bold, otherwise as the texts |
+| `name_colors` | Up to 32 colors for the names, so that [each player has one](#a-color-for-each-player) | Names have the `color` of their channel, or else that of `names` |
 | `names_above` | Whether a name stands above its text instead of in front of it | `false` |
 | `game` | How the texts look that come from the game itself: `font`, `size` and `color` | A little paler than the others |
 | `time` | A text with `{count}` for the minutes since a message came, such as `"{count} min"`. In the first minute, there is none. | No times |
@@ -294,6 +295,21 @@ It opens at the newest message. Whoever goes up stays at the same message while 
 Writing something also leads back to the newest.
 
 Nobody can look like someone else or like the game: names, texts, labels and what the game says each keep their own look, whatever someone writes, and only what people wrote has a name. So give `names` and `game` a look that texts don't have. Names and texts are never translated. Messages in Arabic start on the right, with their names.
+
+### A color for each player
+
+With `name_colors`, people see at once who wrote what:
+
+    [[panels.parts]]
+    kind = "messages"
+    name_colors = ["#8ccfae", "#e6b873", "#6fb6ff", "#e58fb1", "#b79cf0", "#f08a5d", "#9ad65c", "#5fd0d6"]
+
+Every player has a number, which the server gives them when they join and nobody else gets later. The engine divides it by how many colors there are, and what is left chooses the color: with 8 colors, the players 0, 8 and 16 get the first one, and 1, 9 and 17 the second. So:
+
+- **Everyone sees the same:** a player has the same color in the game of everybody whose menu has the same list, and keeps it until they leave. Whoever joins again has a new number, and so maybe another color.
+- **Two can share one:** when there are more players than colors, and also with fewer once some have left and others have come. Give the list at least as many colors as the server has places.
+- **The game decides:** without the list, nothing changes. What the game itself says has no name, and so keeps its own look.
+- **In a view script:** [`heard_text`](view-functions.md#heard_text) tells the same number, so a script that shows the newest texts can [choose the same color](view-scripts.md#a-color-for-each-player).
 
 What a [muted](#the-list-of-players) player wrote is hidden, also what came before, and after they have left. It comes back when they are no longer muted. Only if they left and joined again in between, what they wrote before that stays hidden, because they have a new number.
 

@@ -138,6 +138,32 @@ end
 
 The points come from a script on the server: `set_column(player, "points", 3)`. `is_muted` tells whom this player doesn't want to hear.
 
+### A color for each player
+
+A part of the kind `messages` can give [each player a color](menus.md#a-color-for-each-player) for their name, from a list called `name_colors`. A script gives them the same one with the same list and the number of the player, which `heard_text` and `players` tell:
+
+```luau
+-- The colors of `name_colors` in the menu, in the same order.
+local NAMES = {
+	vector.create(140, 207, 174),
+	vector.create(230, 184, 115),
+	vector.create(111, 182, 255),
+}
+
+function draw()
+	local text, from, name = heard_text(1)
+	if text and from then
+		start_block("bottom left", 300)
+		-- What is left of the number chooses the color. Lists begin at 1 here.
+		add_text(name, 14, NAMES[from % #NAMES + 1], "bold")
+		add_part("  ")
+		add_part(text)
+	end
+end
+```
+
+The server gives everyone their number, and nobody can choose it. So a player has the same color for everybody, in the menu and here, as long as they stay. Two players can share a color: give the list as many as the server has places.
+
 ## Blocks of texts
 
 How wide a text becomes depends on the font and the language. So a script hands its texts to a block, and the engine breaks the lines between words and stacks them:
