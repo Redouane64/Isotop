@@ -893,3 +893,48 @@ fn mutes_hold_after_a_download() {
         .collect();
     assert_eq!(muted, [number]);
 }
+
+#[test]
+fn mutes_hold_for_whoever_is_on_the_way_for_long() {
+    let mut game = Game::new(Network::default());
+    let all = [1, 1, 2].map(|host| game.join(host, "A"));
+    let [bad, housemate, other] = all;
+    assert!(game.server.mute(0, true));
+    let old = all.map(|client| game.clients[client].session);
+    for client in all {
+        game.clients[client].session = 0;
+    }
+    // Longer than it takes until someone counts as silent.
+    for _ in 0..2 {
+        game.change_map();
+        game.step(12 * TICKS_PER_SECOND);
+    }
+    for client in all {
+        assert!(game.go_on(client, "A", Some(old[client])));
+    }
+    assert!(game.heard_by(bad).is_empty());
+    assert_eq!(game.heard_by(housemate), [bad, housemate, other]);
+}
+
+#[test]
+fn a_stranger_with_the_address_of_someone_on_the_way_ends_no_mutes() {
+    let mut game = Game::new(Network::default());
+    let [bad, me, other] = [1, 2, 2].map(|host| game.join(host, "A"));
+    let number = game.number(bad);
+    game.mute(me, number, true);
+    assert!(game.server.mute(other, true));
+    let old = [bad, me, other].map(|client| game.clients[client].session);
+    game.change_map();
+    // Such as by a request to join that comes late.
+    game.clients[other].session = 0;
+    let asked = game.clients[me].asked;
+    assert!(!game.go_on(me, "B", None));
+    game.leave(me);
+    game.clients[me].asked = asked;
+    for client in [bad, me, other] {
+        assert!(game.go_on(client, "A", Some(old[client])));
+    }
+    assert_eq!(game.heard_by(bad), [bad, other]);
+    assert_eq!(game.heard_by(me), [bad, me, other]);
+    assert!(game.heard_by(other).is_empty());
+}

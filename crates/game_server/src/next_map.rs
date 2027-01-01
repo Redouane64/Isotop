@@ -34,9 +34,10 @@ impl Server {
     /// once. If this fails, the game goes on as if nothing had happened.
     ///
     /// Everything that is not about the map stays: who can join, the name, what
-    /// [`introduce`](Self::introduce) says, bans, mutes,
-    /// numbers and names of players with the texts that wait for them, cheats, the download, orders, rules, the limits with what is used up of them, and what
-    /// the game keeps with [`World::keep`](world::World::keep). What players held does not.
+    /// [`introduce`](Self::introduce) says, bans, mutes, numbers and names of players with
+    /// the texts that wait for them, cheats, the download, orders, rules, the limits with
+    /// what is used up of them, and what the game keeps with
+    /// [`World::keep`](world::World::keep). What players held does not.
     ///
     /// The rest is as in a new server, so call these again if you did at the start:
     /// [`hide_unseen`](Self::hide_unseen), [`follow_player`](Self::follow_player) or

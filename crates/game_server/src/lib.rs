@@ -1262,7 +1262,7 @@ impl Server {
             self.keep_luggage(&player);
             return;
         }
-        self.moderation.mutes.left(player.address);
+        self.forget_mutes_by(player.address);
         self.remember(Gone {
             who: player.someone(),
             id: Some(player.id),

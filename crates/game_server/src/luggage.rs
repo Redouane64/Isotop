@@ -25,8 +25,8 @@ pub struct Luggage {
     /// The name that they asked for.
     pub wanted: Option<PlayerName>,
     pub talk: Talk,
-    /// Any of these, from a computer with the same address, proves whose it is. There are several if the
-    /// map changed again before the server knew whether they got the last one.
+    /// Any of these, from a computer with the same address, proves whose it is. There are
+    /// several if the map changed again before the server knew whether they got the last one.
     pub sessions: Vec<u64>,
     until: Duration,
 }
@@ -36,13 +36,6 @@ pub struct Luggage {
 pub struct AllLuggage(VecDeque<Luggage>);
 
 impl AllLuggage {
-    fn add(&mut self, luggage: Luggage) {
-        if self.0.len() == MAX_PLAYERS {
-            self.0.pop_front();
-        }
-        self.0.push_back(luggage);
-    }
-
     /// Only once, and only for its owner. After a download, they come from another port.
     pub fn claim(&mut self, address: SocketAddr, session: u64) -> Option<Luggage> {
         let is_theirs = |luggage: &Luggage| {
@@ -102,8 +95,11 @@ impl Server {
             true => KEPT_FOR_DOWNLOAD,
             false => KEPT,
         };
+        if self.luggage.0.len() == MAX_PLAYERS {
+            self.drop_luggage(0);
+        }
         let luggage = player.pack_up(self.numbered, self.now + time);
-        self.luggage.add(luggage);
+        self.luggage.0.push_back(luggage);
     }
 
     /// Lets the players of another server of this program go on here as the same ones, with
@@ -113,7 +109,7 @@ impl Server {
         self.numbered = before.numbered;
         for player in before.players.iter().flatten() {
             let luggage = player.pack_up(before.numbered, before.now + KEPT);
-            self.luggage.add(luggage);
+            self.luggage.0.push_back(luggage);
         }
     }
 
@@ -121,14 +117,23 @@ impl Server {
     pub(crate) fn drop_old_luggage(&mut self) {
         let now = self.now;
         let is_old = |luggage: &Luggage| now > luggage.until;
-        while let Some(place) = self.luggage.0.iter().position(is_old)
-            && let Some(Luggage { owner, .. }) = self.luggage.0.remove(place)
-        {
-            let address = owner.who.address;
-            if !self.players.iter().flatten().any(|p| p.address == address) {
-                self.moderation.mutes.left(address);
-            }
+        while let Some(place) = self.luggage.0.iter().position(is_old) {
+            self.drop_luggage(place);
+        }
+    }
+
+    fn drop_luggage(&mut self, place: usize) {
+        if let Some(Luggage { owner, .. }) = self.luggage.0.remove(place) {
+            self.forget_mutes_by(owner.who.address);
             self.remember(owner);
+        }
+    }
+
+    /// After someone with this address left for good. Someone else with it can still play or
+    /// be on the way to this map, such as the real player after an old request of theirs.
+    pub(crate) fn forget_mutes_by(&mut self, address: SocketAddr) {
+        if !self.present().iter().any(|who| who.address == address) {
+            self.moderation.mutes.left(address);
         }
     }
 }
