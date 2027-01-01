@@ -15,6 +15,8 @@ use tracing::Level;
 pub struct Game {
     /// The name of the open map.
     pub map: Option<String>,
+    /// What the server is called, if it has a name.
+    pub server: Option<String>,
     /// Between the feet of the player.
     pub place: Option<Vec3>,
     /// Where they look, in radians: around, and how far up.

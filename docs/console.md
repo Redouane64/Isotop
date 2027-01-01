@@ -28,7 +28,7 @@ A command has a name and then its inputs: `set volume 0.5`. Put a text with spac
 
 | Command | What it does |
 |---|---|
-| `status` | Says which map is open, where the player is, and whether cheats are allowed |
+| `status` | Says which map is open, what the server is called, where the player is, and whether cheats are allowed |
 | `settings`, `set`, `reset-settings`, `keep-settings` | Show and change [settings](settings.md) |
 | `play`, `join`, `leave`, `quit` | Start and end games |
 | `save`, `load`, `delete` | For saved games |

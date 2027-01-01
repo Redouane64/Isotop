@@ -405,6 +405,7 @@ impl Played {
         .unwrap();
         client
             .join(Connection {
+                password: String::new(),
                 transport: Box::new(network.endpoint()),
                 server: address,
                 companion: Some(Box::new(move |now| {

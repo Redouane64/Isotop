@@ -148,6 +148,8 @@ pub struct Session {
     load_map: LoadMap,
     /// Marks the answers to this session's own request.
     nonce: u64,
+    /// For the server. Empty if the player knows of none.
+    password: String,
     token: Option<u64>,
     started: Option<Duration>,
     next_send: Duration,
@@ -343,6 +345,7 @@ impl Session {
             physics,
             load_map,
             nonce: u64::from_le_bytes(nonce),
+            password: String::new(),
             token: None,
             started: None,
             next_send: Duration::ZERO,
@@ -351,6 +354,18 @@ impl Session {
             animations: Arc::default(),
             item_scripts: ItemScripts::default(),
         })
+    }
+
+    /// What the server wants to hear before it lets this player in, at most
+    /// [`MAX_PASSWORD`] bytes.
+    pub fn set_password(&mut self, password: String) {
+        self.password = password;
+    }
+
+    /// What it talks through, and to whom. A new session can go on with both, which costs
+    /// the server less than another connection.
+    pub fn into_connection(self) -> (Box<dyn Transport>, SocketAddr) {
+        (self.transport, self.server)
     }
 
     /// The scripts of the project's items, to know at once what the player's own does. They
@@ -458,7 +473,7 @@ impl Session {
                     Some(token) => ToServer::Join {
                         nonce,
                         token,
-                        password: String::new(),
+                        password: self.password.clone(),
                     },
                     None => ToServer::Hello { nonce },
                 });
@@ -723,6 +738,8 @@ impl Session {
                 }
             }
             (ToClient::Bye { session, reason }, Some(world)) if session == world.session => {
+                // The server has forgotten this player.
+                self.left = true;
                 return Err(match reason {
                     Farewell::Stopped => SessionError::Stopped,
                     Farewell::Silent => SessionError::Lost,

@@ -62,6 +62,10 @@ The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the add
 - **Going back in time** to what a player saw is limited to half a second, and never goes forward: see [Where a player saw the others](#where-a-player-saw-the-others).
 - **During a flood** the server looks for packets every millisecond instead of every tick, because the system keeps only a few hundred of them, or a handful of large ones. It does so until a second after the last burst of dropped packets.
 
+## The password of a server, for the player
+
+If a server wants a password, the game asks for it and shows only dots. It remembers the password as long as the player is on that server, for its next maps and after a download. It is never stored or logged, and no other server gets it.
+
 ## Downloads
 
 Whoever joins `isotope-server --project` without having its map can download its game, as one file. This is on by default. `--downloads 0` turns it off, and another number is the most kB per second for all downloads together, usually 1000. An exported server offers nothing, because its players have the exported game.

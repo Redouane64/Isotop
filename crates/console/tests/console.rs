@@ -76,6 +76,7 @@ impl Person {
         };
         Game {
             map: Some("maps/a.map".into()),
+            server: Some("Friday evening".into()),
             place: Some(Vec3::new(1.0, -2.0, 0.5)),
             allows_cheats: self.allows_cheats,
             settings: vec![
@@ -379,4 +380,11 @@ fn what_comes_after_enter_in_the_same_frame_waits() {
     assert_eq!(person.frame(), [], "it runs help, not quit");
     person.frame();
     assert_eq!(person.console.line(), "help");
+}
+
+#[test]
+fn status_names_the_server() {
+    let mut person = Person::new();
+    person.enter("status");
+    assert!(person.shows("server: Friday evening"));
 }
