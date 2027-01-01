@@ -3715,10 +3715,10 @@ mod tests {
         }
         for axles in [f32::NAN, f32::INFINITY, -1.0, 90_000.0] {
             let mut bad = good.clone();
-            bad[19..23].copy_from_slice(&axles.to_le_bytes());
+            bad[21..25].copy_from_slice(&axles.to_le_bytes());
             assert!(Reader(&bad).course().is_err(), "{axles}");
         }
-        let bad = [&good[..23], &[3]].concat();
+        let bad = [&good[..25], &[3]].concat();
         assert!(Reader(&bad).course().is_err());
     }
 
