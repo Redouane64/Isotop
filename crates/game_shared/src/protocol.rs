@@ -582,6 +582,9 @@ pub struct Snapshot {
     pub tilt: Option<(u8, Angle)>,
 }
 
+/// [`Snapshot::tilt`].
+type Tilt = Option<(u8, Angle)>;
+
 /// How a player sees who controls something other than themselves.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Controlling {
@@ -804,7 +807,7 @@ impl Writer {
     fn angle(self, v: Angle) -> Self {
         self.u16(v.0 as u16)
     }
-    fn control(self, control: Option<Controlling>, tilt: Option<(u8, Angle)>) -> Self {
+    fn control(self, control: Option<Controlling>, tilt: Tilt) -> Self {
         let Controlling { camera, limits } = control.unwrap_or_default();
         let mover = camera.and_then(|(mover, _)| mover);
         let w = self.u8(u8::from(control.is_some())
@@ -1040,7 +1043,7 @@ impl<'a> Reader<'a> {
     fn angle(&mut self) -> Result<Angle, Invalid> {
         Ok(Angle(self.u16()? as i16))
     }
-    fn control(&mut self) -> Result<(Option<Controlling>, Option<(u8, Angle)>), Invalid> {
+    fn control(&mut self) -> Result<(Option<Controlling>, Tilt), Invalid> {
         let flags = self.flags(31)?;
         // Nothing else comes without the first.
         if flags & 1 == 0 && flags & 14 != 0 || flags & 6 == 4 {
@@ -2549,7 +2552,8 @@ mod tests {
                     others: (1..MAX_PLAYERS as u8)
                         .map(|id| Change::new(None, &other(id)))
                         .collect(),
-                    motions: (0..3).map(|id| (id, Course::Own(motion(id)))).collect(),
+                    // The server adds only as many as fit.
+                    motions: (0..2).map(|id| (id, Course::Own(motion(id)))).collect(),
                     shared: Vec::new(),
                     presses: (0..MAX_PRESSES as u16).map(|id| (id, 200)).collect(),
                     usable: Some(3),
