@@ -122,6 +122,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the file to music_ogg::Music::open",
     ),
     (
+        "audio_program::Errors::wait",
+        "copies what a program writes, up to a limit",
+    ),
+    (
         "audio_program::Playing::play_with",
         "gives a program what a Stream has read",
     ),
@@ -268,6 +272,10 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     (
         "isotope_editor::rides::rides",
+        "asks the types of a world that the target `entities` also makes",
+    ),
+    (
+        "isotope_editor::still_lights::lights_of",
         "asks the types of a world that the target `entities` also makes",
     ),
     (

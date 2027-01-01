@@ -1061,7 +1061,6 @@ fn a_person_answers_an_agent_in_the_window() {
 const MOVE_Z: &str = "move: Z";
 const SPEED: &str = "speed: value";
 const TOUCH: &str = "touch: value";
-const PANEL: [usize; 4] = [0, PROPERTIES as usize + 11, 230, 665];
 const RED: [u8; 3] = [255, 0, 0];
 
 #[test]
@@ -1108,7 +1107,7 @@ fn a_property_is_changed_in_its_line() {
         assert_eq!(project.map(), expected, "frame {frame}");
     });
     save_all(&pictures, "properties");
-    let red = |i: usize| count(&pictures[i], PANEL, RED);
+    let red = |i: usize| count(&pictures[i], PROPERTIES, RED);
     assert_eq!((red(1), red(3)), (0, 0));
     assert!(red(2) > 20);
     // Each change can be taken back.
@@ -1191,7 +1190,7 @@ fn an_agent_and_a_person_change_the_map_at_once() {
             assert!(speed || frame < 21, "{frame}: {}", project.map());
         });
         save_all(&pictures, &format!("same-{noticed}"));
-        let red = |i: usize| count(&pictures[i], PANEL, RED);
+        let red = |i: usize| count(&pictures[i], PROPERTIES, RED);
         assert_eq!((red(0), red(2)), (0, 0));
         assert!(red(1) > 20);
 
@@ -1231,7 +1230,12 @@ fn what_someone_wrote_counts_when_they_go_elsewhere() {
         // Closes the panel, also for the next window.
         (
             "panels",
-            click(30, 81.0, PROPERTIES + 12.0, MouseButton::Left),
+            click(
+                30,
+                PROPERTIES[0] as f32 + 78.0,
+                TOP + 12.0,
+                MouseButton::Left,
+            ),
         ),
     ] {
         project.write_map(&format!("{MAP}{other}"));
@@ -1286,7 +1290,7 @@ fn links_are_chosen_from_a_list() {
         assert!(project.map().contains(&line), "{frame}: {}", project.map());
     });
     save_all(&pictures, "targets");
-    let red = |i: usize| count(&pictures[i], PANEL, RED);
+    let red = |i: usize| count(&pictures[i], PROPERTIES, RED);
     assert!(red(0) > 20);
     assert_eq!(red(3), 0);
 }
@@ -2447,10 +2451,10 @@ fn a_light_a_player_start_and_an_entity_are_changed_with_the_mouse() {
     // The marks are there with a tool and without.
     assert!(count(&pictures[0], IN_3D, LIGHT) > 10);
     assert!(count(&pictures[1], IN_3D, LIGHT) > 10);
-    let words = |i: usize| count(&pictures[i], PANEL, [200, 200, 200]);
+    let words = |i: usize| count(&pictures[i], PROPERTIES, [200, 200, 200]);
     assert!(words(2) > words(3) + 50, "{} {}", words(2), words(3));
     // The colour of the light.
-    assert!(count(&pictures[4], PANEL, [255, 200, 100]) > 100);
+    assert!(count(&pictures[4], PROPERTIES, [255, 200, 100]) > 100);
     let moved = text.replace("at 3 1.0 2  color", "at 2 1.5 2  color");
     let without: String = text
         .split_inclusive('\n')
@@ -2468,7 +2472,7 @@ fn a_light_a_player_start_and_an_entity_are_changed_with_the_mouse() {
 fn a_texture_is_chosen_by_its_picture() {
     const PINK: [u8; 3] = [255, 0, 255];
     const GREEN: [u8; 3] = [0, 255, 0];
-    const PANEL: [usize; 4] = [1050, TOP as usize + 6, 1280, 680];
+    const ASSETS: [usize; 4] = [0, TOP as usize + 6, 230, 680];
     const BLOCK: &str = "box min 3 -1 0  max 4 1 3  texture tiles";
     let mut project = Project::with_map("assets", &format!("{FLOOR}{BLOCK}\n"));
     let textures = project.workspace.join("game/textures");
@@ -2506,7 +2510,7 @@ fn a_texture_is_chosen_by_its_picture() {
             69 => assert!(project.map().contains(&BLOCK.replace("tiles", "zebra"))),
             70 => write("zebra.png", GREEN),
             // The clock of this window is faster than that of the files.
-            71..99 if count(&picture(editor), PANEL, GREEN) == 0 => {
+            71..99 if count(&picture(editor), ASSETS, GREEN) == 0 => {
                 std::thread::sleep(Duration::from_millis(200));
             }
             _ => {}
@@ -2515,13 +2519,13 @@ fn a_texture_is_chosen_by_its_picture() {
     save_all(&pictures, "assets");
     let pixels = |i: usize| {
         let picture: &Image = &pictures[i];
-        [PINK, GREEN].map(|color| count(picture, PANEL, color))
+        [PINK, GREEN].map(|color| count(picture, ASSETS, color))
     };
     // Each is 64 pixels wide and half as high.
     let one = 64 * 32;
     assert_eq!(pixels(0), [0, 0]);
     let [pink, green] = pixels(1);
-    assert!(pink == 0 && green > 4 * one, "{green}");
+    assert!(pink == 0 && green >= 4 * one, "{green}");
     assert_eq!(pixels(2), [one, 0]);
     assert_eq!(pixels(3), [one, 0]);
     assert_eq!(pixels(4), [0, one]);

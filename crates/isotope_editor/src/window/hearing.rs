@@ -282,7 +282,8 @@ fn start(
     Ok((audition, Started { at, length }))
 }
 
-/// Where the game itself can't be heard, a module has something for single sounds.
+/// What a module has for single sounds can say why nobody hears them. Otherwise, the audio
+/// of the game plays them.
 fn find_audition(registry: &mut Registry) -> Result<Box<dyn Audition>, Error> {
     registry.take().or_else(|_| {
         let audio = registry.take().map_err(Error::failed)?;

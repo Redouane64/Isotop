@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::{Allows, Choice, EntityId, Error, Meaning, Value, World, parse_vector};
+use crate::{Allows, Carrier, Choice, EntityId, Error, Light, Meaning, Value, World, parse_vector};
 use physics_api::Motion;
 use serde::Serialize;
 use std::sync::Arc;
@@ -10,6 +10,8 @@ type Logic = Arc<dyn Fn(&mut World, EntityId) -> Result<(), Error> + Send + Sync
 type Check = fn(&World, EntityId) -> Result<(), Error>;
 /// What moves together, and how.
 pub type Tour = fn(&World, EntityId) -> Result<Vec<(EntityId, Motion)>, Error>;
+/// The light that an entity gives, and what carries it.
+pub type GivenLight = fn(&World, EntityId) -> Result<Option<(Carrier, Light)>, Error>;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Property {
@@ -110,6 +112,8 @@ pub struct EntityType {
     pub(crate) checks: Vec<Check>,
     #[serde(skip)]
     pub(crate) tour: Option<Tour>,
+    #[serde(skip)]
+    pub(crate) lit: Option<GivenLight>,
     /// The module that registered it, which gets the time of the logic.
     #[serde(skip)]
     pub(crate) module: &'static str,
@@ -130,6 +134,7 @@ impl EntityType {
             logic: None,
             checks: Vec::new(),
             tour: None,
+            lit: None,
             module: "world",
         }
     }
@@ -314,6 +319,19 @@ impl EntityType {
     pub fn tours(mut self, tour: Tour) -> Self {
         self.tour = Some(tour);
         self
+    }
+
+    /// Says which light it gives in the map as it was made, for an editor that shows it
+    /// without running the game. The logic has to give the same one with
+    /// [`World::set_light`]. None for one that is dark at first.
+    pub fn gives_light(mut self, lit: GivenLight) -> Self {
+        self.lit = Some(lit);
+        self
+    }
+
+    /// Whether [`gives_light`](Self::gives_light) was called.
+    pub fn can_light(&self) -> bool {
+        self.lit.is_some()
     }
 
     pub fn name(&self) -> &str {

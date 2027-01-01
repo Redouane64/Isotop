@@ -78,6 +78,10 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](flashlight.png)
 
+**`moving-light.png`**: the lamp of the shunter shines along the rails and on the wall, in a picture without moves. The editor shows it too.
+
+![](moving-light.png)
+
 **`placed-models.png`**: drums in the yard of the test level, which its map places from a file. Players can push the one at the right.
 
 ![](placed-models.png)

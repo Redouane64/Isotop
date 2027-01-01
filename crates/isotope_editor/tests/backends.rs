@@ -2486,6 +2486,20 @@ fn game_code_depends_only_on_interfaces() {
     }
 }
 
+/// Then it would not start on servers, where its commands must work.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_editor_needs_no_library_for_sound_on_linux() {
+    let found = dependencies("isotope_editor");
+    assert!(found.iter().any(|d| d == "audio_program"));
+    for banned in ["audio_device", "cpal", "alsa", "alsa-sys"] {
+        assert!(
+            !found.iter().any(|d| d == banned),
+            "the editor depends on {banned}"
+        );
+    }
+}
+
 #[test]
 fn the_server_has_no_graphics() {
     let found = dependencies("isotope_server");

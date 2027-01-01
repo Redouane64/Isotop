@@ -22,6 +22,7 @@ luau = ["dep:script_luau"]
 
 [dependencies]
 assets.workspace = true
+audio_device.workspace = true
 audio_mixer.workspace = true
 cameras.workspace = true
 console.workspace = true

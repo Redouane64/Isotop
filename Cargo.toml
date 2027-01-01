@@ -14,6 +14,7 @@ animations = { path = "crates/animations" }
 asset_browser = { path = "crates/asset_browser" }
 assets = { path = "crates/assets" }
 audio_api = { path = "crates/audio_api" }
+audio_device = { path = "crates/audio_device" }
 audio_mixer = { path = "crates/audio_mixer" }
 audio_program = { path = "crates/audio_program" }
 audio_silent = { path = "crates/audio_silent" }
@@ -120,11 +121,14 @@ libm = "0.2"
 # A young port to Rust, so a new version is only taken after a look at it.
 meshopt-pure = { version = "=1.3.0", default-features = false }
 mlua = { version = "0.12", features = ["luau", "send"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSColorSpace", "NSResponder", "NSView", "NSWindow"] }
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSColorSpace", "NSResponder", "NSView", "NSWindow"] }
 png = "0.18"
 raw-window-handle = "0.6"
 rawzip = "0.5"
 rpassword = "8"
+# The version that the libraries for windows use.
+rustix = { version = "1", features = ["event", "pipe"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }

@@ -149,7 +149,8 @@ pub enum Event {
     },
     /// Keys may be released without an event from now on.
     FocusLost,
-    /// The last event if the system insists, as macOS does for Command+Q.
+    /// The last event if the system insists, as macOS does for Command+Q. It doesn't while
+    /// [`Window::set_unsaved`] says that something would get lost.
     CloseRequested,
 }
 
@@ -177,6 +178,14 @@ pub trait Window {
     /// screen: 1.5 for 150%. It can change while the program runs.
     fn scale(&self) -> f32;
     fn set_title(&mut self, title: &str);
+    /// Whether closing would lose something. Can be called for every frame. macOS shows it
+    /// in the red button, and then doesn't end the program for Command+Q, the Dock or
+    /// logging out, but sends [`Event::CloseRequested`] first.
+    fn set_unsaved(&mut self, _is_unsaved: bool) {}
+    /// What was said last. False in a window without a screen, except in tests.
+    fn is_unsaved(&self) -> bool {
+        false
+    }
     /// Hides the pointer and keeps it in the window, for looking around.
     fn capture_mouse(&mut self, captured: bool);
     /// Can be called for every frame. A window without a screen does nothing.

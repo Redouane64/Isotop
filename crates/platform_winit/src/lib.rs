@@ -66,6 +66,8 @@ impl Platform for Winit {
                  is signed in there",
             )
         })?;
+        #[cfg(target_os = "macos")]
+        macos::ask_before_quitting();
         let mut runner = Runner {
             options,
             app,
@@ -102,6 +104,7 @@ fn icon(icon: Icon) -> Option<winit::window::Icon> {
 struct Desktop {
     window: Arc<winit::window::Window>,
     captured: bool,
+    is_unsaved: bool,
     pointer: PointerShape,
     clipboard: clipboard::Clipboard,
     composition: composing::Composition,
@@ -123,6 +126,17 @@ impl Window for Desktop {
 
     fn set_title(&mut self, title: &str) {
         self.window.set_title(title);
+    }
+
+    fn set_unsaved(&mut self, is_unsaved: bool) {
+        if std::mem::replace(&mut self.is_unsaved, is_unsaved) != is_unsaved {
+            #[cfg(target_os = "macos")]
+            macos::set_unsaved(&self.window, is_unsaved);
+        }
+    }
+
+    fn is_unsaved(&self) -> bool {
+        self.is_unsaved
     }
 
     fn capture_mouse(&mut self, captured: bool) {
@@ -250,6 +264,7 @@ impl ApplicationHandler for Runner<'_> {
         let mut window = Desktop {
             window: Arc::new(window),
             captured: false,
+            is_unsaved: false,
             pointer: PointerShape::default(),
             clipboard: Default::default(),
             composition: Default::default(),
@@ -449,7 +464,7 @@ impl ApplicationHandler for Runner<'_> {
 
     fn exiting(&mut self, event_loop: &ActiveEventLoop) {
         // Command+Q, the Dock and logging out end a program on macOS without
-        // asking. After any other end, `send` does nothing.
+        // asking if nothing is unsaved. After any other end, `send` does nothing.
         self.send(event_loop, Event::CloseRequested);
         self.window = None;
     }

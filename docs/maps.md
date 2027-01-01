@@ -728,6 +728,7 @@ A `moving_light` moves along with its `carrier`, such as a lift, a door or a wag
 
 - **Use a [`light`](#light) for everything that stays in its place**, with a [`lamp`](#lamps) if it switches or flickers. It is calculated once, so it has soft shadows, lights up its surroundings through the surfaces around it, and costs nothing while people play. A `moving_light` is for what really moves.
 - **It casts no shadows**, and nothing passes its light on. Walls end it only roughly, so some of it can show on the other side. Keep `radius` small near thin walls.
+- **The editor shows it** where the map puts it, as it is before anything happens. So does a [`screenshot`](commands.md) without moves. One with `on false` is dark there.
 - **It costs frame rate.** Keep to a handful in view at once: only the 8 nearest count. A map and its scripts can have 64 that shine at the same time.
 - Scripts can also give lights [to players and to what flies](scripts.md#lights).
 

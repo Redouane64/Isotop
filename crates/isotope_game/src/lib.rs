@@ -17,6 +17,7 @@ pub const MODULES: &[&dyn Module] = &[
     &render_soft::SoftModule,
     &platform_winit::WinitModule,
     &controllers::ControllersModule,
+    &audio_device::DeviceModule,
     &audio_mixer::MixerModule,
     &net_udp::UdpModule,
     &net_noise::NoiseModule,
