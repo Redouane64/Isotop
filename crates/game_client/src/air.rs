@@ -3,9 +3,10 @@
 
 //! The light on what moves, from the light in the air where it is now.
 
+use crate::changing_light::ChangingLight;
 use crate::scene::{bounds, lightmap_at};
-use glam::Vec3;
-use map_build::{Air, Cube, Part, SIDES};
+use glam::{Vec2, Vec3};
+use map_build::{Air, Cube, Part, Reach, SIDES};
 use physics_api::Pose;
 use render_api::ModelLight;
 
@@ -31,10 +32,15 @@ pub(crate) struct Lit {
     home: Vec3,
     /// How much more that is than the lightmap shows.
     more: Vec3,
+    /// The layers of light that can change it, as positions in `Level::layers`.
+    layers: Vec<usize>,
+    /// What `relight` got last.
+    is_closed: bool,
 }
 
 impl Lit {
-    pub fn new(part: &Part, page: &[u8], air: &Air) -> Self {
+    /// `reach` is for a map with light that changes.
+    pub fn new(part: &Part, page: &[u8], air: &Air, reach: Option<&Reach>) -> Self {
         let mut sides = [0.0; 6];
         for triangle in part.indices.as_chunks::<3>().0 {
             let [a, b, c] = triangle.map(|i| Vec3::from(part.vertices[i as usize].position));
@@ -44,20 +50,37 @@ impl Lit {
             }
         }
         let all: f32 = sides.iter().sum();
+        let (min, max) = bounds(part);
+        let layers = reach.map(|reach| {
+            let corners = part.vertices.iter().map(|v| Vec2::from(v.light_uv));
+            let (low, high) = corners.fold((Vec2::MAX, Vec2::MIN), |(low, high), uv| {
+                (low.min(uv), high.max(uv))
+            });
+            let around = (min - OUTSIDE, max + OUTSIDE);
+            reach.layers(part.page, (low, high), around)
+        });
         let mut lit = Self {
-            bounds: bounds(part),
+            bounds: (min, max),
             sides: sides.map(|side| if all > 0.0 { side / all } else { 1.0 / 6.0 }),
             home: Vec3::ZERO,
             more: Vec3::ONE,
+            layers: layers.unwrap_or_default(),
+            is_closed: true,
         };
         lit.relight(part, page, air, true);
         lit
+    }
+
+    /// Whether `relight` would find something else, after the light of the map changed.
+    pub fn is_old(&self, changing: &ChangingLight, is_closed: bool) -> bool {
+        self.is_closed != is_closed || changing.has_changed(&self.layers)
     }
 
     /// Finds the light where the map puts it again, after the lightmap or the air changed.
     /// While a door lets light through, the air where it was has light that its lightmap never
     /// gets, so `is_closed` is false.
     pub fn relight(&mut self, part: &Part, page: &[u8], air: &Air, is_closed: bool) {
+        self.is_closed = is_closed;
         let corners = part.vertices.iter();
         let shown: Vec3 = corners.map(|v| lightmap_at(page, v.light_uv.into())).sum();
         let shown = shown / part.vertices.len().max(1) as f32;
@@ -244,7 +267,7 @@ entity panel name panel",
         let is_panel = |part: &&Part| part.mover.is_some();
         let part = level.parts.iter().find(is_panel).unwrap();
         (
-            Lit::new(part, &level.pages[part.page], &level.air),
+            Lit::new(part, &level.pages[part.page], &level.air, None),
             level.air,
         )
     }

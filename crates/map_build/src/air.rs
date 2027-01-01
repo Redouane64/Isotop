@@ -245,6 +245,38 @@ impl Air {
         true
     }
 
+    /// Which of `Level::layers` change each probe.
+    pub(crate) fn layers_of_probes(&self) -> Vec<Vec<usize>> {
+        let mut layers = vec![Vec::new(); self.probes.len()];
+        for (layer, added) in self.added.iter().enumerate() {
+            for (probe, _) in added {
+                layers[*probe as usize].push(layer);
+            }
+        }
+        layers
+    }
+
+    /// Every probe that `light` can use for the places in a box.
+    pub(crate) fn probes_near(&self, min: Vec3, max: Vec3) -> impl Iterator<Item = usize> {
+        let far = SEARCH + 1;
+        let size = self.size.as_ivec3();
+        let cell = |at: Vec3| {
+            let cell = (at - self.min) / self.spacing - 0.5;
+            // As `light` does.
+            cell.clamp(
+                Vec3::splat(-far as f32 - 1.0),
+                size.as_vec3() + far as f32 + 1.0,
+            )
+        };
+        let low = (cell(min).floor().as_ivec3() - far).max(IVec3::ZERO);
+        let high = (cell(max).ceil().as_ivec3() + far).min(size - 1);
+        let rows = (low.z..=high.z).flat_map(move |z| (low.y..=high.y).map(move |y| (y, z)));
+        rows.flat_map(move |(y, z)| (low.x..=high.x).map(move |x| (z * size.y + y) * size.x + x))
+            .map(|cell| cell as usize)
+            .filter(|&cell| self.open[cell])
+            .map(|cell| self.places[cell] as usize)
+    }
+
     /// Fills in `places`, for everything else that is final.
     fn with_places(mut self) -> Self {
         let mut next = 0;

@@ -443,7 +443,9 @@ impl Played {
                 server: address,
                 companion: Some(Box::new(move |now| {
                     network.advance(TICK);
-                    companion.borrow_mut().update(now);
+                    let mut server = companion.borrow_mut();
+                    server.update(now);
+                    server.next_tick()
                 })),
                 item_scripts: Default::default(),
             })
@@ -824,4 +826,26 @@ box min -4 -90 0 max 0 90 0.3 texture a";
     // Running covers 0.057 m in this time.
     assert!(largest < 0.1, "{largest}");
     assert!(steps > 1000, "{steps}");
+}
+
+/// Frames of real screens come a little early or late, and some take twice as long.
+#[test]
+fn nobody_who_plays_alone_is_corrected_on_a_lift_when_frames_are_uneven() {
+    const LIFT: &[u8] = b"isotope-map 1
+spawn at 0 0 0.2
+box min -9 -9 -1 max 9 9 0 texture a
+entity lift name lift move \"0 0 8\" speed 2 wait -1
+entity trigger min \"-1 -1 0\" max \"1 1 0.5\" target lift
+box min -2 -2 0 max 2 2 0.2 texture a entity lift";
+    let mut played = Played::new(LIFT, only(SHOULDER));
+    let (start, mut time, mut highest) = (played.now, 0, 0.0f32);
+    for frame in 1..600 {
+        time += if frame % 47 == 0 { 33_334 } else { 16_687 };
+        played.now = start + Duration::from_micros(time + frame * 7919 % 4000);
+        played.client.frame(&mut TestWindow, played.now).unwrap();
+        highest = highest.max(played.at().z);
+        let health = played.client.session().unwrap().health().unwrap();
+        assert_eq!(health.corrections, 0.0, "frame {frame}, {highest} m high");
+    }
+    assert!(highest > 7.0, "{highest}");
 }

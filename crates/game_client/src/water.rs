@@ -19,11 +19,22 @@ const END: f32 = 16.0;
 /// Of a whole map. Each makes another mesh.
 pub(crate) const MAX_CUTS: usize = 20_000;
 
+/// A place of a lightmap, and how much it counts.
+#[derive(Clone, Copy)]
+struct Sample {
+    page: usize,
+    uv: Vec2,
+    area: f32,
+}
+
 /// All water of a map.
 pub(crate) struct Waters {
     volumes: Vec<Volume>,
     /// For each volume, the average light on its surface, or in it if it has none.
     lights: Vec<Vec3>,
+    /// For each volume, the places where its light is looked up. Most maps have many more
+    /// triangles elsewhere, so they are found only once.
+    samples: Vec<Vec<Sample>>,
     /// The heights of the surfaces, each once.
     levels: Vec<f32>,
 }
@@ -37,44 +48,22 @@ impl Waters {
         levels.dedup();
         let mut waters = Self {
             lights: Vec::new(),
+            samples: samples(&volumes, parts),
             volumes,
             levels,
         };
-        waters.relight(parts, pages);
+        waters.relight(pages);
         waters
     }
 
     /// Finds the light again, after the lightmaps changed.
-    pub fn relight(&mut self, parts: &[&Part], pages: &[Vec<u8>]) {
-        let volumes = &self.volumes;
-        let mut sums = vec![(Vec3::ZERO, 0.0); volumes.len()];
-        for part in parts {
-            let Some(water) = part.water else { continue };
-            for (_, light, area) in samples(part, pages) {
-                sums[water].0 += light * area;
-                sums[water].1 += area;
-            }
-        }
-        // Water up to the ceiling shows no surface, so what is in it counts.
-        let full = |&i: &usize| sums[i].1 == 0.0 && volumes[i].water().is_some();
-        let full: Vec<usize> = (0..volumes.len()).filter(full).collect();
-        let still = |part: &&&Part| part.water.is_none() && part.mover.is_none();
-        for part in parts.iter().filter(still) {
-            if full.is_empty() {
-                break;
-            }
-            for (place, light, area) in samples(part, pages) {
-                for &i in &full {
-                    let Volume { min, max, .. } = volumes[i];
-                    if place.cmpge(min).all() && place.cmple(max).all() {
-                        sums[i].0 += light * area;
-                        sums[i].1 += area;
-                    }
-                }
-            }
-        }
-        let light = |(sum, area): (Vec3, f32)| sum / area.max(f32::MIN_POSITIVE);
-        self.lights = sums.into_iter().map(light).collect();
+    pub fn relight(&mut self, pages: &[Vec<u8>]) {
+        let light = |places: &Vec<Sample>| {
+            let of = |sample: &Sample| lightmap_at(&pages[sample.page], sample.uv) * sample.area;
+            let area: f32 = places.iter().map(|sample| sample.area).sum();
+            places.iter().map(of).sum::<Vec3>() / area.max(f32::MIN_POSITIVE)
+        };
+        self.lights = self.samples.iter().map(light).collect();
     }
 
     /// `look` returns the material and the picture of a texture of the map.
@@ -132,13 +121,35 @@ impl Waters {
     }
 }
 
-/// Places on the triangles of a part, with the light there and the area each
-/// stands for.
-fn samples<'a>(
-    part: &'a Part,
-    pages: &'a [Vec<u8>],
-) -> impl Iterator<Item = (Vec3, Vec3, f32)> + 'a {
-    let page = &pages[part.page];
+/// For each volume, places on its surface. Water up to the ceiling shows none, so what is in
+/// it counts.
+fn samples(volumes: &[Volume], parts: &[&Part]) -> Vec<Vec<Sample>> {
+    let mut samples: Vec<Vec<Sample>> = volumes.iter().map(|_| Vec::new()).collect();
+    for part in parts {
+        if let Some(water) = part.water {
+            samples[water].extend(places(part).map(|(_, sample)| sample));
+        }
+    }
+    let has_none = |i: &usize| samples[*i].iter().all(|sample| sample.area == 0.0);
+    let full = |i: &usize| has_none(i) && volumes[*i].water().is_some();
+    let full: Vec<usize> = (0..volumes.len()).filter(full).collect();
+    if full.is_empty() {
+        return samples;
+    }
+    let still = |part: &&&Part| part.water.is_none() && part.mover.is_none();
+    for (place, sample) in parts.iter().filter(still).flat_map(|part| places(part)) {
+        for &i in &full {
+            let Volume { min, max, .. } = volumes[i];
+            if place.cmpge(min).all() && place.cmple(max).all() {
+                samples[i].push(sample);
+            }
+        }
+    }
+    samples
+}
+
+/// Three places on each triangle.
+fn places(part: &Part) -> impl Iterator<Item = (Vec3, Sample)> {
     part.indices.as_chunks::<3>().0.iter().flat_map(|triangle| {
         let corners = triangle.map(|i| {
             let vertex = &part.vertices[i as usize];
@@ -150,8 +161,12 @@ fn samples<'a>(
         let middle_uv = corners.iter().map(|(_, uv)| uv).sum::<Vec2>() / 3.0;
         // Between its middle and each corner.
         corners.map(|(corner, uv)| {
-            let light = lightmap_at(page, middle_uv.lerp(uv, 0.5));
-            (middle.lerp(corner, 0.5), light, area)
+            let sample = Sample {
+                page: part.page,
+                uv: middle_uv.lerp(uv, 0.5),
+                area,
+            };
+            (middle.lerp(corner, 0.5), sample)
         })
     })
 }
@@ -253,6 +268,7 @@ mod tests {
         let waters = Waters {
             volumes: Vec::new(),
             lights: Vec::new(),
+            samples: Vec::new(),
             levels: vec![-1.0, 0.0, 2.0, 5.5, 6.0],
         };
         let whole = waters.cut(vec![a, b, c, a, c, d], &mut 1);

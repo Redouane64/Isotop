@@ -22,6 +22,8 @@ The table below names the colors, with the average and the slowest time of each 
 - The six modules that take the most time have colors. The others share the light gray one.
 - `waiting` is the dark gray one: the time until the next frame, or until the screen took the picture. A frame with much of it is not slow because of a module.
 - `game_client` has what the client does itself, and what no module measured.
+- `session` is the client's side of the connection: it reads and sends packets, and moves the player ahead of the server's answer.
+- `loading` is the model of something to hold or throw, which is loaded when someone first has it.
 - `performance view` is what this view needs to prepare its own picture. The renderer then draws it with the rest, so that part counts as the renderer's.
 - What a module lets another one do counts for that one.
 

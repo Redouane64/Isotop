@@ -232,6 +232,7 @@ fn listen_through(
                     }
                     others.step();
                 }
+                None
             })),
             item_scripts: Default::default(),
         })

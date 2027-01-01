@@ -75,6 +75,11 @@ impl ChangingLight {
         !holds_back || self.open.get(mover).is_none_or(|open| *open == 0.0)
     }
 
+    /// Whether the last call of `set` changed one of these layers.
+    pub fn has_changed(&self, layers: &[usize]) -> bool {
+        layers.iter().any(|layer| self.mixer.has_changed(*layer))
+    }
+
     pub fn lightmaps(&self) -> &[Vec<u8>] {
         self.mixer.pages()
     }

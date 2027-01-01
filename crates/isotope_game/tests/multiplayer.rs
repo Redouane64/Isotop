@@ -740,6 +740,7 @@ fn play_with(
                 if second_player && now >= 20 * tick {
                     other.update(now, STILL).unwrap();
                 }
+                game.server.next_tick()
             })),
             item_scripts: Default::default(),
         })
@@ -998,6 +999,7 @@ fn client_on(map: &'static str, assets: Assets) -> Client {
             server: address,
             companion: Some(Box::new(move |now| {
                 server.update(now);
+                server.next_tick()
             })),
             item_scripts: Default::default(),
         })
@@ -1035,7 +1037,10 @@ fn a_map_that_loads_slowly_can_be_joined() {
 
     let mut window = TestWindow::default();
     client.start(&mut window).unwrap();
-    while CLOCK.load(Ordering::Relaxed) < SLOW + 1000 || client.is_loading() {
+    // The game stands still while it loads.
+    let mut played = 0;
+    while CLOCK.load(Ordering::Relaxed) < SLOW + 1000 || played < 10 {
+        played += u32::from(!client.is_loading());
         let now = CLOCK.fetch_add(16, Ordering::Relaxed);
         client
             .frame(&mut window, Duration::from_millis(now))
