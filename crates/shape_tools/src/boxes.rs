@@ -6,8 +6,7 @@
 use crate::aim::{Surface, box_edges, hits_with_models};
 use crate::line::box_line;
 use crate::{COLOR, GROUP, Shared, edit, size};
-use editor_api::egui::Ui;
-use editor_api::{Action, At, Icon, Line, Mouse, Open, Request, Tool};
+use editor_api::{Action, At, Icon, Line, Mouse, Open, Request, Ribbon, Tool};
 use glam::Vec3;
 use serde_json::json;
 use std::cell::RefCell;
@@ -179,12 +178,11 @@ impl Tool for BoxTool {
         lines.extend(edges.map(|ends| Line { ends, color: COLOR }));
     }
 
-    fn options(&mut self, ui: &mut Ui, open: &Open, _: &mut Vec<Request>) {
+    fn options(&mut self, ribbon: &mut Ribbon, open: &Open, _: &mut Vec<Request>) {
         let mut shared = self.shared.borrow_mut();
-        if shared.choose_grid(ui) {
+        shared.texture_group(ribbon, open);
+        if shared.grid_group(ribbon) {
             self.refusal = None;
         }
-        ui.separator();
-        shared.choose_texture(ui, open);
     }
 }

@@ -22,9 +22,8 @@ impl Shown {
         Panel::top("menus").show(ui, |ui| {
             self.menu_bar(ui, asks, docking, &added.menu);
         });
-        Panel::top("tools").show(ui, |ui| self.ribbon(ui, docking, added, asks));
         if !added.tools.0.is_empty() {
-            Panel::top("options").show(ui, |ui| self.options(ui, added, asks));
+            Panel::top("tools").show(ui, |ui| self.ribbon(ui, added, asks));
         }
         Panel::bottom("state").show(ui, |ui| self.state(ui, asks, added));
     }

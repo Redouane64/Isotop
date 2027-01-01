@@ -2,8 +2,11 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use crate::place::{COLOR, CROSS, Here, Spot, end, find, numbers};
-use editor_api::egui::{ComboBox, DragValue, Ui};
-use editor_api::{Action, ChosenModel, Icon, Line, Mouse, Open, Request, Tool, choose_model};
+use editor_api::egui::{DragValue, Ui};
+use editor_api::{
+    Action, ChosenModel, Icon, Line, Mouse, Open, Request, Ribbon, RibbonButton, Tool,
+    choose_model, drop_down, rows,
+};
 use glam::{Mat3, Vec3};
 use map_api::{MAX_SCALE, MIN_SCALE, Map, Solid};
 use serde_json::json;
@@ -47,7 +50,7 @@ impl ModelTool {
                 Some([]) => {
                     "The project has no models. Save a .blend or .glb file in its folder models."
                 }
-                _ => "Choose a model in the row below the tool bar.",
+                _ => "Choose a model in the ribbon.",
             };
             return Some(why.into());
         }
@@ -94,25 +97,34 @@ impl ModelTool {
     }
 
     fn choose_turn(&mut self, ui: &mut Ui) {
-        let field = DragValue::new(&mut self.turn)
-            .range(-360.0..=360.0)
-            .max_decimals(3)
-            .prefix("Turn ")
-            .suffix("°");
-        ui.add(field).on_hover_text(
-            "How far it is turned to the left, seen from above. Drag it, or click it to write.",
-        );
-        for (name, way) in [("Turn left", 1.0), ("Turn right", -1.0)] {
-            let button = ui.button(name);
-            let hint = format!("By {} degrees, seen from above", self.step);
+        for (icon, side, way) in [(Icon::Reset, "Left", 1.0), (Icon::TurnRight, "Right", -1.0)] {
+            let name = format!("{side} {}°", self.step);
+            let button = ui.add(RibbonButton::new(icon, &name));
+            let hint = "Turns the next model, seen from above. Choose how far with Turn by.";
             if button.on_hover_text(hint).clicked() {
                 self.turn = (self.turn + way * self.step).rem_euclid(360.0);
             }
         }
-        for step in STEPS {
-            ui.selectable_value(&mut self.step, step, format!("{step}°"))
-                .on_hover_text("How far the two buttons turn it");
-        }
+        rows(ui, |ui| {
+            let field = DragValue::new(&mut self.turn)
+                .range(-360.0..=360.0)
+                .max_decimals(3)
+                .prefix("Turned to ")
+                .suffix("°");
+            ui.add(field).on_hover_text(
+                "How far it is turned to the left, seen from above. Drag it, or click it to \
+                 write.",
+            );
+            let hint = "How far the two buttons turn it";
+            drop_down(ui, &format!("Turn by {}°", self.step), hint, |ui| {
+                for step in STEPS {
+                    let choice = ui.selectable_value(&mut self.step, step, format!("{step}°"));
+                    if choice.on_hover_text(hint).clicked() {
+                        ui.close();
+                    }
+                }
+            });
+        });
     }
 }
 
@@ -130,8 +142,8 @@ impl Tool for ModelTool {
     }
 
     fn hint(&self) -> &str {
-        "Adds models, such as chairs from Blender. Choose one in the row below, and click where \
-         it stands."
+        "Adds models, such as chairs from Blender. Choose one beside the tools, and click \
+         where it stands."
     }
 
     fn next_step(&self, open: &Open) -> String {
@@ -203,30 +215,35 @@ impl Tool for ModelTool {
         add((corners[0] + corners[3]) / 2.0, front);
     }
 
-    fn options(&mut self, ui: &mut Ui, open: &Open, _: &mut Vec<Request>) {
-        let mut name = self.chosen.get();
-        if choose_model(ui, "model", open, &mut name) {
-            self.chosen.set(&name);
-        }
-        self.choose_turn(ui);
-        let scale = DragValue::new(&mut self.scale)
-            .range(f64::from(MIN_SCALE)..=f64::from(MAX_SCALE))
-            .speed(0.01)
-            .max_decimals(3)
-            .prefix("Scale ");
-        ui.add(scale)
-            .on_hover_text("How large it is. 1 is as large as in its file.");
-        ui.weak("Solid");
-        let solid = ComboBox::from_id_salt("solid").selected_text(self.solid.name());
-        let solid = solid.show_ui(ui, |ui| {
-            for (solid, hint) in Solid::ALL.map(|solid| (solid, about(solid))) {
-                ui.selectable_value(&mut self.solid, solid, solid.name())
-                    .on_hover_text(hint);
+    fn options(&mut self, ribbon: &mut Ribbon, open: &Open, _: &mut Vec<Request>) {
+        ribbon.group("What to place", |ui| {
+            let mut name = self.chosen.get();
+            if choose_model(ui, "model", open, &mut name) {
+                self.chosen.set(&name);
             }
         });
-        solid
-            .response
-            .on_hover_text("What players bump into. Click to choose something else.");
+        ribbon.group("Turn", |ui| self.choose_turn(ui));
+        ribbon.group("Size", |ui| {
+            let scale = DragValue::new(&mut self.scale)
+                .range(f64::from(MIN_SCALE)..=f64::from(MAX_SCALE))
+                .speed(0.01)
+                .max_decimals(3)
+                .prefix("Scale ");
+            ui.add(scale)
+                .on_hover_text("How large it is. 1 is as large as in its file.");
+        });
+        ribbon.group("What players bump into", |ui| {
+            let text = format!("Solid: {}", self.solid.name());
+            let hint = "What players bump into. Click to choose something else.";
+            drop_down(ui, &text, hint, |ui| {
+                for (solid, hint) in Solid::ALL.map(|solid| (solid, about(solid))) {
+                    let choice = ui.selectable_value(&mut self.solid, solid, solid.name());
+                    if choice.on_hover_text(hint).clicked() {
+                        ui.close();
+                    }
+                }
+            });
+        });
     }
 }
 

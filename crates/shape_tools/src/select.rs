@@ -10,13 +10,12 @@ use crate::hold::{ANGLES, Held, Settings, Things, amount, owners, place};
 use crate::light::Turning;
 use crate::line::ShapeLine;
 use crate::pull::{Pull, Pulling};
-use crate::select_options::{
-    choose_angle, choose_owner, hollow, icon_button, make_volume, more, save_group, turn,
-};
+use crate::select_options::{choose_angle, choose_owner, hollow, make_volume, save_group};
 use crate::{COLOR, GROUP, Shared, edits, size};
-use editor_api::egui::{Button, Ui};
+use editor_api::egui::{Checkbox, Ui};
 use editor_api::{
-    Action, At, Gizmo, GizmoKind, Handle, Icon, Key, Line, Mouse, Open, Part, Request, Tool, marks,
+    Action, At, Gizmo, GizmoKind, Handle, Icon, Key, Line, Mouse, Open, Part, Request, Ribbon,
+    RibbonButton, Tool, drop_down, marks, rows,
 };
 use glam::Vec3;
 use map_api::{MAX_COORDINATE, Map, PlacedModel};
@@ -369,34 +368,161 @@ impl SelectTool {
     /// The buttons that choose what the gizmo does.
     fn choose_handles(&mut self, ui: &mut Ui, things: Option<&Things>) {
         for (kind, icon, name, hint) in KINDS {
-            if icon_button(ui, icon, name, hint, self.settings.kind == kind).clicked() {
-                self.settings.kind = kind;
+            let is_on = self.settings.kind == Some(kind);
+            let button = ui.add(RibbonButton::new(icon, name).choice(is_on));
+            if button.on_hover_text(hint).clicked() {
+                self.settings.kind = (!is_on).then_some(kind);
             }
         }
-        let hint = "Shows beside the selected thing what and how large it is";
-        if icon_button(ui, Icon::Eye, "Label", hint, self.has_label).clicked() {
-            self.has_label = !self.has_label;
-        }
-        if things.is_some_and(|things| things.has_own_axes) {
+        rows(ui, |ui| {
             let is_scale = self.settings.kind == Some(GizmoKind::Scale);
-            let is_own = is_scale || self.settings.axes == Axes::Own;
-            let button = Button::selectable(is_own, "Own axes");
-            let hint = "Moves and turns it along the axes of the shape itself, not those of the \
-                        map (key X)";
-            let button = ui.add_enabled(!is_scale, button).on_hover_text(hint);
-            let why = "A shape always gets larger or smaller along its own axes";
-            if button.on_disabled_hover_text(why).clicked() {
+            let has_own = things.is_some_and(|things| things.has_own_axes);
+            let mut is_own = has_own && (is_scale || self.settings.axes == Axes::Own);
+            let why = match has_own {
+                true => "A shape always gets larger or smaller along its own axes",
+                false => "Only for a single shape or model that is turned",
+            };
+            let own = Checkbox::new(&mut is_own, "Own axes");
+            let own = ui.add_enabled(has_own && !is_scale, own).on_hover_text(
+                "Moves and turns it along the axes of the shape itself, not those of the map \
+                 (key X)",
+            );
+            if own.on_disabled_hover_text(why).clicked() {
                 self.switch_axes();
             }
+            ui.checkbox(&mut self.has_label, "Show size")
+                .on_hover_text("Shows beside the selected thing what and how large it is");
+        });
+    }
+
+    /// The lists of steps for the gizmo, and for dragging the thing itself.
+    fn choose_steps(&mut self, ui: &mut Ui) {
+        rows(ui, |ui| {
+            let angle = self.settings.angle;
+            let hint = "How far something turns at once, with the rings and the buttons. Shift \
+                        turns a ring without steps.";
+            drop_down(ui, &format!("Turn by {angle}°"), hint, |ui| {
+                for angle in ANGLES {
+                    let choice =
+                        ui.selectable_value(&mut self.settings.angle, angle, format!("{angle}°"));
+                    if choice.on_hover_text(hint).clicked() {
+                        ui.close();
+                    }
+                }
+            });
+            self.shared.borrow_mut().choose_grid(ui, "Move by");
+        });
+    }
+
+    /// Turns what is selected to the left or right by one step, seen from above.
+    fn turn(&mut self, to_left: bool, open: &Open) -> Option<Request> {
+        let things = self.things(open)?;
+        let degrees = self.step_of(&things);
+        if degrees == 90.0
+            && let [(line, text)] = self.found(open)[..]
+            && let Some(shape) = ShapeLine::new(text).filter(is_shape_or_model)
+        {
+            // This keeps the sides on the grid, and the numbers short.
+            let mut shared = self.shared.borrow_mut();
+            let new = shape.turned(to_left, shared.grid)?;
+            return Some(shared.replace(open, line, &[new]));
         }
-        if self.settings.kind == Some(GizmoKind::Rotate) {
-            for angle in ANGLES {
-                let button =
-                    ui.selectable_value(&mut self.settings.angle, angle, format!("{angle}°"));
-                button.on_hover_text("Turns by steps of this angle. Shift turns freely.");
+        let (axis, around) = (Vec3::Z, things.middle.unwrap_or_default());
+        let degrees = if to_left { degrees } else { -degrees };
+        let change = Change::Rotate { axis, degrees };
+        let at = (open.map?, open.text);
+        match changed(&things.lines, at, open.entity_types, &change, around) {
+            Ok(new) => Some(self.shared.borrow_mut().write(open, new)),
+            Err(why) => {
+                self.refuse(open, why);
+                None
             }
         }
-        ui.separator();
+    }
+
+    /// In degrees.
+    fn step_of(&self, things: &Things) -> f64 {
+        match things.only_quarters {
+            true => 90.0,
+            false => self.settings.angle,
+        }
+    }
+
+    fn found<'a>(&self, open: &Open<'a>) -> Vec<(usize, &'a str)> {
+        self.shared.borrow().all_found(open).into_iter().collect()
+    }
+
+    /// What people need less often.
+    fn more(
+        &mut self,
+        ui: &mut Ui,
+        open: &Open,
+        things: &Things,
+        one: Option<&(usize, ShapeLine)>,
+        requests: &mut Vec<Request>,
+    ) {
+        let mut shared = self.shared.borrow_mut();
+        let owners = open.map.map(owners).unwrap_or_default();
+        if things.lines.iter().any(|line| owners.contains_key(line)) {
+            let button = ui.button("Whole entity");
+            let hint = "Selects all shapes of the same entity, such as a door, so that they move \
+                        together. Another click on a selected shape does so too.";
+            if button.on_hover_text(hint).clicked() {
+                let whole = things.lines.iter();
+                let whole = whole.map(|line| owners.get(line).unwrap_or(line));
+                let whole: BTreeSet<usize> = whole.copied().collect();
+                shared.select(whole, open);
+                return ui.close();
+            }
+            ui.separator();
+        }
+        match one.and_then(|(line, shape)| Some((*line, shape, shape.angle()?))) {
+            Some((line, shape, old)) => {
+                // What someone writes for one shape must not count for the next.
+                let new = ui.push_id(line, |ui| choose_angle(ui, &mut self.angle, old));
+                if let Some(new) = new.inner {
+                    requests.push(shared.replace(open, line, &[shape.with_angle(new)]));
+                }
+                ui.separator();
+            }
+            None => self.angle = None,
+        }
+        if let Some((line, shape)) = one
+            && is_shape_or_model(shape)
+            && shape.kind != "model"
+        {
+            make_volume(ui, &mut shared, open, (*line, shape), requests);
+            ui.separator();
+        }
+        let all: Vec<usize> = things.all.iter().copied().collect();
+        save_group(ui, &mut self.group, open, &all, requests);
+    }
+
+    /// The buttons that turn what is selected.
+    fn turn_buttons(
+        &mut self,
+        ui: &mut Ui,
+        things: &Things,
+        open: &Open,
+        requests: &mut Vec<Request>,
+    ) {
+        let step = self.step_of(things);
+        let why = "This looks the same from every side, or can't be turned";
+        for (icon, side, to_left) in [
+            (Icon::Reset, "Left", true),
+            (Icon::TurnRight, "Right", false),
+        ] {
+            let name = format!("{side} {step}°");
+            let button = ui.add_enabled(things.turns, RibbonButton::new(icon, &name));
+            let hint = match things.only_quarters {
+                true => "Turns it, seen from above. It only turns by 90 degrees.",
+                false => "Turns it, seen from above. Choose how far with Turn by.",
+            };
+            let button = button.on_hover_text(hint).on_disabled_hover_text(why);
+            if button.clicked() {
+                requests.extend(self.turn(to_left, open));
+            }
+        }
     }
 
     fn switch_axes(&mut self) {
@@ -407,33 +533,44 @@ impl SelectTool {
     }
 }
 
-const KINDS: [(Option<GizmoKind>, Icon, &str, &str); 4] = [
+const KINDS: [(GizmoKind, Icon, &str, &str); 3] = [
     (
-        None,
-        Icon::Pointer,
-        "No handles",
-        "Hides the arrows, rings and cubes, so that nothing is in front of small things and small \
-         squares. They can still be dragged (key Q)",
-    ),
-    (
-        Some(GizmoKind::Move),
+        GizmoKind::Move,
         Icon::Move,
         "Move",
-        "Shows arrows that move what is selected, by steps of the grid (key W)",
+        "Shows arrows that move what is selected (key W). Another click hides them, if they are in \
+         the way of something small (key Q).",
     ),
     (
-        Some(GizmoKind::Rotate),
+        GizmoKind::Rotate,
         Icon::Rotate,
-        "Rotate",
-        "Shows rings that turn what is selected around its middle (key E)",
+        "Turn",
+        "Shows rings that turn what is selected around its middle (key E). Another click hides \
+         them (key Q).",
     ),
     (
-        Some(GizmoKind::Scale),
+        GizmoKind::Scale,
         Icon::Scale,
         "Scale",
-        "Shows cubes that make what is selected larger or smaller (key R)",
+        "Shows cubes that make what is selected larger or smaller (key R). Another click hides \
+         them (key Q).",
     ),
 ];
+
+fn is_shape_or_model(shape: &ShapeLine) -> bool {
+    !["light", "spawn", "entity"].contains(&shape.kind)
+}
+
+/// What the title of its buttons says about a line, such as "door, line 7".
+fn called(line: usize, text: &str) -> String {
+    let mut words = text.split_whitespace();
+    let kind = words.next().unwrap_or_default();
+    let kind = match kind {
+        "entity" => words.next().unwrap_or(kind),
+        _ => kind,
+    };
+    format!("{kind}, line {line}")
+}
 
 /// The same for the place that a spotlight points to.
 fn turned(shared: &Shared, open: &Open, turning: &Turning) -> Option<(usize, String)> {
@@ -707,74 +844,43 @@ impl Tool for SelectTool {
         }
     }
 
-    fn options(&mut self, ui: &mut Ui, open: &Open, requests: &mut Vec<Request>) {
+    fn options(&mut self, ribbon: &mut Ribbon, open: &Open, requests: &mut Vec<Request>) {
         let things = self.things(open);
-        self.choose_handles(ui, things.as_deref());
-        let mut shared = self.shared.borrow_mut();
-        shared.choose_grid(ui);
-        let found = shared.all_found(open);
-        if found.is_empty() {
-            return;
-        }
-        ui.separator();
-        let copy = ui.button("Copy");
-        let hint = "Puts a copy next to what is selected, towards +X, and selects that instead";
-        if copy.on_hover_text(hint).clicked() {
-            requests.extend(shared.copy(open));
-        }
-        if let Some(map) = open.map {
-            let owners = owners(map);
-            if found.keys().any(|line| owners.contains_key(line)) {
-                let button = ui.button("Whole entity");
-                let hint = "Selects all shapes of the same entity, such as a door, so that they \
-                            move together. Another click on a selected shape does so too.";
-                if button.on_hover_text(hint).clicked() {
-                    let whole = found.keys().map(|line| owners.get(line).unwrap_or(line));
-                    let whole: BTreeSet<usize> = whole.copied().collect();
-                    return shared.select(whole, open);
-                }
-            }
-        }
-        let one = found.first_key_value().filter(|_| found.len() == 1);
-        let one = one.and_then(|(line, text)| Some((*line, ShapeLine::new(text)?)));
-        choose_owner(ui, &mut shared, open, &found, requests);
-        let shape = one.as_ref();
-        let others = ["light", "spawn", "entity", "model"];
-        let shape = shape.filter(|(_, s)| !others.contains(&s.kind));
-        let shape = shape.map(|(line, shape)| (*line, shape));
-        if let Some(shape) = shape {
-            hollow(ui, &mut shared, open, shape, requests);
-        }
-        let things = things.map_or(Vec::new(), |things| things.all.iter().copied().collect());
-        more(ui, |ui| {
-            if let Some(shape) = shape {
-                make_volume(ui, &mut shared, open, shape, requests);
-                ui.separator();
-            }
-            save_group(ui, &mut self.group, open, &things, requests);
-        });
-        // The mouse and Properties can do the rest too, so a narrow window may cut it off.
-        if let Some((line, shape)) = &one
-            && let Some(old) = shape.angle()
-        {
-            // What someone writes for one shape must not count for the next.
-            let new = ui.push_id(line, |ui| choose_angle(ui, &mut self.angle, old));
-            if let Some(new) = new.inner {
-                requests.push(shared.replace(open, *line, &[shape.with_angle(new)]));
-            }
-        } else {
+        ribbon.group("Drag to", |ui| self.choose_handles(ui, things.as_deref()));
+        ribbon.group("Steps", |ui| self.choose_steps(ui));
+        let found = self.found(open);
+        let Some(things) = things.filter(|_| !found.is_empty()) else {
             self.angle = None;
-        }
-        let model = one.as_ref().filter(|(_, one)| one.kind == "model");
-        let model = model.map(|(line, model)| (*line, model));
-        if let Some(shape) = shape.or(model) {
-            turn(ui, &mut shared, open, shape, requests);
-        }
-        ui.weak(match one {
-            Some((line, _)) => format!("Line {line}"),
-            None => format!("{} selected", found.len()),
-        })
-        .on_hover_text("The key Delete removes what is selected");
+            return;
+        };
+        let title = match found[..] {
+            [(line, text)] => format!("Selected: {}", called(line, text)),
+            _ => format!("Selected: {} things", found.len()),
+        };
+        ribbon.group(&title, |ui| {
+            let copy = ui.add(RibbonButton::new(Icon::Copy, "Copy"));
+            let hint = "Puts a copy next to what is selected, towards +X, and selects that instead";
+            if copy.on_hover_text(hint).clicked() {
+                requests.extend(self.shared.borrow_mut().copy(open));
+            }
+            self.turn_buttons(ui, &things, open, requests);
+            let one = match found[..] {
+                [(line, text)] => ShapeLine::new(text).map(|shape| (line, shape)),
+                _ => None,
+            };
+            let shape = one.as_ref().filter(|(_, shape)| is_shape_or_model(shape));
+            let shape = shape.filter(|(_, shape)| shape.kind != "model");
+            let shape = shape.map(|(line, shape)| (*line, shape));
+            if let Some(shape) = shape {
+                hollow(ui, &mut self.shared.borrow_mut(), open, shape, requests);
+            }
+            let all = found.iter().copied().collect();
+            choose_owner(ui, &mut self.shared.borrow_mut(), open, &all, requests);
+            let hint = "An exact angle, and making a group, water or a ladder of what is selected";
+            RibbonButton::new(Icon::Dots, "More").list(ui, hint, |ui| {
+                self.more(ui, open, &things, one.as_ref(), requests);
+            });
+        });
     }
 
     fn delete(&mut self, open: &Open, requests: &mut Vec<Request>) {
