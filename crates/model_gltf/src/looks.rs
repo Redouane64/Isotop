@@ -75,7 +75,11 @@ impl Looks {
             new.all.push(MovingLook {
                 material: free_name(is_taken, &name),
                 rest: Look {
-                    color: if has_color { color(material) } else { [1.0; 4] },
+                    color: if has_color {
+                        moving(material, color(material))
+                    } else {
+                        [1.0; 4]
+                    },
                     glow: glow(material),
                 },
             });
@@ -108,7 +112,7 @@ impl Looks {
             let values = color
                 .values
                 .into_iter()
-                .map(|c| shown(material, c))
+                .map(|c| moving(material, shown(material, c)))
                 .collect();
             found.push((color.step, color.times, LookValues::Color(values)));
         }
@@ -273,12 +277,25 @@ pub fn glow(material: &Material) -> [f32; 3] {
     }
 }
 
+/// A color that an animation changes. The engine cuts out what has an alpha below a
+/// half. The texture is then without the color, so this moves another limit there. A
+/// limit below half of the alpha can only move as far as the alpha can grow.
+fn moving(material: &Material, [r, g, b, a]: [f32; 4]) -> [f32; 4] {
+    let by = match (material.alpha_mode, material.alpha_cutoff) {
+        (AlphaMode::Mask, Some(cutoff)) => 0.5 / cutoff.max(0.001),
+        _ => 1.0,
+    };
+    [r, g, b, (a * by).min(1.0)]
+}
+
 /// The engine has no light that goes through something. Glass is see-through instead.
 fn shown(material: &Material, color: [f32; 4]) -> [f32; 4] {
     /// At most, so that people still see it.
     const CLEAR: f32 = 0.75;
     let [mut r, mut g, mut b, a] = color.map(|n| n.clamp(0.0, 1.0));
     let transmission = material.transmission();
+    // Without glass, the alpha of such a material means nothing.
+    let a = if transmission > 0.0 { 1.0 } else { a };
     let volume = material.extensions.volume.as_ref();
     if let (true, Some([red, green, blue])) =
         (transmission > 0.0, volume.and_then(|v| v.attenuation_color))
@@ -339,5 +356,19 @@ impl Animation {
     /// Whether it has channels, and none of them moves an object.
     pub fn is_only_pointers(&self) -> bool {
         !self.channels.is_empty() && self.channels.iter().all(file::Channel::is_pointer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_cut_out_keeps_its_limit_while_its_color_changes() {
+        let material = r#"{ "alphaMode": "MASK", "alphaCutoff": 0.1 }"#;
+        let material: Material = serde_json::from_str(material).unwrap();
+        let alpha = |alpha| moving(&material, [1.0, 1.0, 1.0, alpha])[3];
+        assert!(alpha(0.3) >= 0.5);
+        assert!(alpha(0.09) < 0.5);
     }
 }

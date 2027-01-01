@@ -10,7 +10,7 @@ mod shapes;
 mod skeleton;
 mod write;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use assets::{
     Asset, Importer, Importers, Look, Material, Mesh, Mistake, Model, Offset, Point, Skeleton,
@@ -127,7 +127,7 @@ fn read(file: &[u8], importers: &Importers, texture_size: Option<u32>) -> Result
     if let Some(extension) = required.find(|name| !EXTENSIONS.contains(&name.as_str())) {
         return Err(unknown(extension));
     }
-    let (places, mut rig) = places(&file)?;
+    let (places, hidden, mut rig) = places(&file)?;
     let triangles = triangles(&file, &places)?;
     match texture_size {
         None => Model::check_triangles(triangles)?,
@@ -137,7 +137,7 @@ fn read(file: &[u8], importers: &Importers, texture_size: Option<u32>) -> Result
         rig.read_skin(&file, skin)?;
     }
     let loose = |place: &Place| place.skin.is_none() && place.bone.is_none();
-    let shapes = Shapes::read(&file, &places)?;
+    let shapes = Shapes::read(&file, &places, &hidden)?;
     let looks = Looks::read(&file, &places, shapes.keys)?;
     let moves = !rig.bones.is_empty() || !shapes.all.is_empty() || !looks.all.is_empty();
     let still = match moves && places.iter().any(loose) {
@@ -171,6 +171,7 @@ fn read(file: &[u8], importers: &Importers, texture_size: Option<u32>) -> Result
     let mut animations = file.document.animations.iter();
     let skeleton = match rig.bones.is_empty() {
         // Without any, or with some that only change what the engine doesn't show.
+        true if !hidden.is_empty() => None,
         true if animations.all(|animation| animation.is_only_pointers()) => None,
         true => {
             return Err(Mistake::with_fix(
@@ -200,8 +201,9 @@ struct Place {
     matrix: Mat4,
 }
 
-/// Everything in the scene that opens first.
-fn places(file: &File) -> Result<(Vec<Place>, Rig), Mistake> {
+/// Everything in the scene that opens first, and the meshes that are hidden there.
+fn places(file: &File) -> Result<(Vec<Place>, HashSet<usize>, Rig), Mistake> {
+    let mut hidden = HashSet::new();
     let document = &file.document;
     let scene = get(&document.scenes, document.scene, "a scene")?;
     let objects = Objects::read(file)?;
@@ -247,8 +249,11 @@ fn places(file: &File) -> Result<(Vec<Place>, Rig), Mistake> {
                     bone,
                     matrix,
                 });
+            } else {
+                hidden.insert(index);
             }
-        } else if objects.is_point(index, node)
+        } else if shown
+            && objects.is_point(index, node)
             && let Some(bone) = bone
         {
             match rig.attach(index, node, bone, within) {
@@ -260,7 +265,7 @@ fn places(file: &File) -> Result<(Vec<Place>, Rig), Mistake> {
         let children = node.children.iter();
         left.extend(children.map(|&child| (child, matrix, bone, within, shown)));
     }
-    Ok((places, rig))
+    Ok((places, hidden, rig))
 }
 
 /// Counted before anything of that size is made. The same mesh can be in many places.
@@ -350,6 +355,16 @@ fn check_looked(count: usize) -> Result<(), Mistake> {
     }
 }
 
+/// What happens to the alpha of a picture.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Alpha {
+    Keep,
+    /// It means nothing in this material.
+    Ignore,
+    /// The bits of the number below which something is cut out.
+    CutBelow(u32),
+}
+
 struct Builder<'a> {
     file: &'a File<'a>,
     importers: &'a Importers,
@@ -359,8 +374,8 @@ struct Builder<'a> {
     meshes: BTreeMap<Option<usize>, Mesh>,
     textures: Vec<Texture>,
     /// The texture for each picture in the file, the color that it is multiplied
-    /// with, and the bits of the alpha where it is cut out.
-    colored: HashMap<(Option<usize>, [u8; 4], Option<u32>), u32>,
+    /// with, and how its alpha changes.
+    colored: HashMap<(Option<usize>, [u8; 4], Alpha), u32>,
     /// Those that animations change.
     looks: &'a Looks,
     /// How many the model has.
@@ -531,13 +546,18 @@ impl Builder<'_> {
                 Some(texture.source.ok_or("has a picture of an unknown type")?)
             }
         };
-        let cutoff = match material.alpha_mode {
-            AlphaMode::Mask => material.alpha_cutoff.filter(|cutoff| *cutoff != 0.5),
-            _ => None,
+        let has_moving_color = moving.is_some_and(|moving| moving.has_color);
+        let alpha = match (material.alpha_mode, material.alpha_cutoff) {
+            (AlphaMode::Opaque, _) if material.transmission() > 0.0 => Alpha::Ignore,
+            // Otherwise, `looks` changed the alpha of the color.
+            (AlphaMode::Mask, Some(cutoff)) if cutoff != 0.5 && !has_moving_color => {
+                Alpha::CutBelow(cutoff.to_bits())
+            }
+            _ => Alpha::Keep,
         };
         Ok(Mesh {
             material: name(material.name.as_deref()),
-            texture: self.texture(picture, color, cutoff)?,
+            texture: self.texture(picture, color, alpha)?,
             transparency: match material.alpha_mode {
                 AlphaMode::Opaque if material.transmission() > 0.0 => Transparency::Blended,
                 AlphaMode::Opaque => Transparency::None,
@@ -557,17 +577,24 @@ impl Builder<'_> {
         &mut self,
         picture: Option<usize>,
         color: [u8; 4],
-        cutoff: Option<f32>,
+        alpha: Alpha,
     ) -> Result<u32, Mistake> {
-        let key = (picture, color, cutoff.map(f32::to_bits));
+        let key = (picture, color, alpha);
         if let Some(&texture) = self.colored.get(&key) {
             return Ok(texture);
         }
         let mut texture = match picture {
             None => Texture::new(1, 1, color.into())?,
-            Some(index) => tinted(self.picture(index)?, color)?,
+            Some(index) => {
+                let mut texture = self.picture(index)?;
+                if alpha == Alpha::Ignore {
+                    texture = changed(texture, |[_, _, _, alpha]| *alpha = 255)?;
+                }
+                tinted(texture, color)?
+            }
         };
-        if let Some(cutoff) = cutoff {
+        if let Alpha::CutBelow(cutoff) = alpha {
+            let cutoff = f32::from_bits(cutoff);
             texture = changed(texture, |[_, _, _, alpha]| *alpha = cut(*alpha, cutoff))?;
         }
         if let Some(size) = self.texture_size {

@@ -336,7 +336,7 @@ Edit `examples/test-level/models/player.blend` in Blender. Move the `foot_contro
 | `extras.isotope` of an animation | [Whether it repeats, and its events](#whether-it-repeats-and-events) |
 | Empties on bones | [Attachment points](#attachment-points) |
 | Alpha mode, and where something is cut out | None, cut out or blended, as in [materials](materials.md) |
-| Objects that the file hides (`KHR_node_visibility`) | Left out, with all inside |
+| Objects that the file hides (`KHR_node_visibility`) | Left out, with all inside, also if an animation would show them |
 | Name of a material | Kept. What is not a letter, digit, `-` or `_` becomes `_`: `Metal.001` is `Metal_001`. |
 | Cameras, lights, vertex colors, other pictures and settings of materials | Ignored |
 

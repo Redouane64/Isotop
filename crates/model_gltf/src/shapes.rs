@@ -3,7 +3,7 @@
 
 //! Shape keys, which glTF calls morph targets, and how animations change them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use assets::{Mistake, Model, Shape, ShapeTrack, Skeleton};
@@ -37,7 +37,8 @@ struct Found {
 }
 
 impl Shapes {
-    pub fn read(file: &File, places: &[Place]) -> Result<Self, Mistake> {
+    /// Nobody sees the shapes of `hidden` objects.
+    pub fn read(file: &File, places: &[Place], hidden: &HashSet<usize>) -> Result<Self, Mistake> {
         let animations = &file.document.animations;
         let mut channels: HashMap<usize, Vec<_>> = HashMap::new();
         for (index, animation) in animations.iter().enumerate() {
@@ -115,7 +116,7 @@ impl Shapes {
             }
             new.places.push(own);
         }
-        match channels.is_empty() {
+        match channels.keys().all(|node| hidden.contains(node)) {
             true => Ok(new),
             false => Err(Mistake::with_fix(
                 "has an animation of shape keys that nothing in its scene has",

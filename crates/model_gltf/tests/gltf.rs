@@ -262,6 +262,12 @@ fn a_list_can_say_only_what_is_different() {
     let corners = [[0.0; 3], [3.0, 0.0, 0.0], [0.0, 0.0, 4.0]];
     let model = import(&glb(&description, &data)).unwrap();
     assert_corners(&model, corners, [0.0, -1.0, 0.0]);
+    let mut wrong = data.clone();
+    for order in [[2, 1], [1, 9]] {
+        wrong[100..102].copy_from_slice(&order);
+        let error = import(&glb(&description, &wrong)).unwrap_err();
+        assert!(error.message.contains("out of order"), "{error}");
+    }
     let accessor = description["accessors"][0].as_object_mut().unwrap();
     accessor.remove("bufferView");
     let model = import(&glb(&description, &data)).unwrap();
@@ -335,6 +341,10 @@ fn glass_is_see_through() {
     let (transparency, color) = glass(json!({ "extensions": light }));
     assert_eq!(transparency, Transparency::Blended);
     assert_eq!(color, [255, 255, 255, 64]);
+    // Without transparency, the alpha means nothing.
+    let clear = json!({ "baseColorFactor": [1, 1, 1, 0] });
+    let (_, color) = glass(json!({ "pbrMetallicRoughness": clear, "extensions": light }));
+    assert_eq!(color[3], 64);
     // Nothing goes through what is black.
     let black = json!({ "baseColorFactor": [0, 0, 0, 1] });
     let (_, color) = glass(json!({ "pbrMetallicRoughness": black, "extensions": light }));
@@ -372,6 +382,20 @@ fn hidden_objects_are_left_out_with_all_inside() {
     ]);
     let model = import(&glb(&description, &data)).unwrap();
     assert_eq!(model.meshes[0].triangles.len(), 1);
+    // Nobody misses the animation of their shape keys either.
+    description["meshes"] = json!([description["meshes"][0], description["meshes"][0]]);
+    description["meshes"][1]["primitives"][0]["targets"] = json!([{ "POSITION": 0 }]);
+    description["nodes"][1]["mesh"] = json!(1);
+    let accessors = description["accessors"].as_array_mut().unwrap();
+    accessors.push(json!({
+        "bufferView": 0, "componentType": 5126, "count": 1, "type": "SCALAR",
+    }));
+    description["animations"] = json!([{
+        "samplers": [{ "input": 4, "output": 4 }],
+        "channels": [{ "sampler": 0, "target": { "node": 1, "path": "weights" } }],
+    }]);
+    let error = import(&glb(&description, &data)).err();
+    assert!(error.is_none(), "{error:?}");
 }
 
 #[test]

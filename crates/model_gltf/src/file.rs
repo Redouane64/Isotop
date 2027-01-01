@@ -3,8 +3,9 @@
 
 //! The container, and the numbers in it.
 
+use std::cell::RefCell;
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use assets::{Mistake, Model};
 use serde::de::{DeserializeOwned, IgnoredAny};
@@ -356,6 +357,8 @@ pub struct File<'a> {
     pub document: Document,
     /// What accessors and pictures refer to.
     data: &'a [u8],
+    /// The lists whose replaced numbers are in order.
+    in_order: RefCell<HashSet<usize>>,
 }
 
 /// Points of a mesh, or the corners of its triangles.
@@ -384,7 +387,11 @@ impl<'a> File<'a> {
         let (json, data) = parts(file)?;
         let document = serde_json::from_slice(json)
             .map_err(|error| format!("is damaged: {}", printable(&error.to_string())))?;
-        Ok(Self { document, data })
+        Ok(Self {
+            document,
+            data,
+            in_order: RefCell::default(),
+        })
     }
 
     fn view(&self, index: usize) -> Result<(&'a [u8], &BufferView), Mistake> {
@@ -502,7 +509,7 @@ impl<'a> File<'a> {
         }
     }
 
-    /// What the points of a part have.
+    /// What the points of a part have. Many parts can use the same.
     pub fn vectors(&self, index: usize, shape: &str) -> Result<Vectors<'a>, Mistake> {
         let accessor = get(&self.document.accessors, index, "an accessor")?;
         let component = accessor.component_type;
@@ -511,6 +518,9 @@ impl<'a> File<'a> {
             || accessor.normalized && component == F32
         {
             return Err("has numbers of a type that is not allowed there".into());
+        }
+        if self.in_order.borrow_mut().insert(index) {
+            self.check_order(accessor)?;
         }
         let kind = (component, accessor.normalized);
         let all = accessor.buffer_view;
@@ -553,25 +563,32 @@ impl<'a> File<'a> {
         ))
     }
 
-    /// How many numbers of a list replace others. `Vectors` finds only those that
-    /// are in order.
+    /// How many numbers of a shape replace others.
     pub fn check_sparse(&self, index: usize) -> Result<usize, Mistake> {
         let accessor = get(&self.document.accessors, index, "an accessor")?;
         let Some(sparse) = &accessor.sparse else {
             return Ok(0);
         };
         Model::check_offsets(sparse.count as usize)?;
+        Ok(sparse.count as usize)
+    }
+
+    /// `Vectors` finds only replaced numbers that are in order.
+    fn check_order(&self, accessor: &Accessor) -> Result<(), Mistake> {
+        let Some(sparse) = &accessor.sparse else {
+            return Ok(());
+        };
         let kind = (accessor.component_type, accessor.normalized);
         let (indices, _) = self.sparse(sparse, kind, &accessor.shape)?;
         let mut next = 0;
         for at in 0..indices.count {
             let [index] = indices.whole::<1>(at)?;
             if index < next || index >= accessor.count {
-                return Err("has a shape key whose points are out of order".into());
+                return Err("has points that are out of order".into());
             }
             next = index.saturating_add(1);
         }
-        Ok(indices.count)
+        Ok(())
     }
 
     /// The ending that a file with this picture would have, and the picture.
