@@ -379,6 +379,36 @@ impl Game {
 }
 
 #[test]
+fn what_a_blocked_train_has_pushed_goes_back_too() {
+    // The first wagon pushes a crate, and the arm of the second one another to a wall.
+    let map = format!(
+        "spawn at 50 9 0
+        box min -20 -5 -1 max 120 12 0 texture a
+        entity pushable name other
+        box min 73.5 4 0 max 74.5 5 1 texture a entity other
+        box min 75 3 0 max 76 7 3 texture a
+        path rails at 0 0 0 at 110 0 0\n{}
+        box min 64 1.5 0.5 max 64.5 6 1.5 texture a entity w1
+        entity pushable name crate
+        box min 74 -0.5 0 max 75 0.5 1 texture a entity crate",
+        train(2, "speed 4 gain 2 runs true")
+    );
+    let mut game = Game::new(Network::default(), &map);
+    let mut player = game.session();
+    let start = game.distance_at_rest();
+    for _ in 0..8 * TICKS_PER_SECOND {
+        game.step(&mut [(&mut player, STILL)]);
+    }
+    let way = game.distance(0) - start;
+    assert!((7.0..10.0).contains(&way), "{way}");
+    let world = game.server.world();
+    let pushed = world.find("crate").next().unwrap();
+    // It was 1.5 m in front of the train.
+    let gap = world.pose(pushed).unwrap().place().x - (way as f32 - 1.5);
+    assert!(gap.abs() < 0.01, "{gap}");
+}
+
+#[test]
 fn whoever_falls_between_wagons_is_pushed_along_or_stops_the_train() {
     // The second wagon is 1.5 m behind the first, and its front reaches down to the ground.
     let map = |path: &str| {
