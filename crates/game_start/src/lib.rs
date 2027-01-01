@@ -228,6 +228,7 @@ pub fn prepare(
         music: registry.take().unwrap_or_default(),
         settings,
         cameras,
+        views: registry.take().unwrap_or_default(),
     })?;
     if options.is_trial {
         client.start_trial();

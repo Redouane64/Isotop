@@ -178,6 +178,7 @@ How a setting looks depends on what it is. One that is on or off has a box. A nu
 | `show performance` | Opens the [performance view](performance-view.md), or closes it |
 | `show network` | Opens the [network view](network-view.md), or closes it. Does nothing without a running game. |
 | `show console` | Opens the [console](console.md), or closes it. Does nothing in a game without one. |
+| `show shapes VIEW` | Shows a [debugging view](debug-shapes.md) such as `collision`, or hides it. Does nothing where cheats are not allowed. |
 
 To make people confirm, add `asks` with the question, and `yes` and `no` with the two answers. `no` has the focus at first.
 

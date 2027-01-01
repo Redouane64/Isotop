@@ -35,7 +35,7 @@
 mod board;
 mod shape;
 
-pub use board::{Board, MAX_SHAPES, draw, is_on, keep};
+pub use board::{Board, MAX_SHAPES, collected, draw, is_any_on, is_on, keep};
 pub use shape::{Color, Form, MAX_LABEL, Shape, WHITE};
 
 /// Views that can be on at the same time.

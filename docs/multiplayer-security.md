@@ -182,6 +182,7 @@ A player can ask the server for two things that the rules of a game don't allow:
 - **A changed client gains nothing.** It can only ask, and the server asks nobody but itself whether cheats are allowed. What a client believes changes nothing on the server.
 - **Each cheat happens once,** also if its packet arrives several times. The client repeats it until the answer arrives, and then sends the next one.
 - **Impossible places are refused:** outside the map, without a floor, inside a shape or inside another player.
+- **[Debugging shapes](debug-shapes.md)** need the same permission, because they show areas and aims that only the server knows. It sends them only to those who ask, and at most 6 packets 10 times a second.
 - **Nobody sends commands to a client.** Neither a server nor another player can make your game run a command. The server only says whether it allows cheats, and what became of those that you asked for.
 
 ## What the log says

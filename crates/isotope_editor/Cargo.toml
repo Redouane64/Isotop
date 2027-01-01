@@ -34,6 +34,7 @@ console.workspace = true
 content.workspace = true
 controllers.workspace = true
 controls.workspace = true
+debug_shapes.workspace = true
 diagnostics.workspace = true
 editor_api.workspace = true
 egui_tiles.workspace = true

@@ -35,6 +35,7 @@ pub mod screens;
 pub mod session;
 mod shapes;
 mod sharing;
+mod showing;
 mod sky;
 mod sounds;
 mod talk;
@@ -57,6 +58,7 @@ use effects::Effects;
 use flights::Shown;
 use glam::{Vec3, vec2};
 use hands::Hands;
+use invisible::Moment;
 use item_scripts::ItemScripts;
 use keys::Keys;
 use loading::Loading;
@@ -75,6 +77,7 @@ use scene::{Figure, Scene};
 use screens::{Known, Screens};
 use session::{Session, SessionError};
 use settings::{Settings, name};
+use showing::{InGame, Showing};
 use sounds::Sounds;
 use std::collections::{BTreeMap, VecDeque};
 use std::error::Error;
@@ -89,6 +92,7 @@ use versions::LastVersions;
 use view::View;
 use view_scripts::ViewScripts;
 use views::{DebugView, Shows};
+use wireframe::Wireframe;
 use world::PlayerName;
 
 pub use keys::{OwnActions, pressed_key};
@@ -169,6 +173,8 @@ pub struct Config {
     pub list_maps: ListMaps,
     /// Those that the player can choose from. The first game starts with the first.
     pub cameras: Cameras,
+    /// The debugging views that can be shown where the server allows cheats.
+    pub views: debug_shapes::Views,
 }
 
 /// To the server of a game to join.
@@ -197,6 +203,7 @@ struct Present {
     flights: Shown,
     effects: Effects,
     hands: Hands,
+    showing: InGame,
 }
 
 pub struct Client {
@@ -226,6 +233,7 @@ pub struct Client {
     ui: Ui,
     font: Found<Font>,
     debug_view: DebugView,
+    showing: Showing,
     recorder: Recorder,
     is_measured: bool,
     camera: Chosen,
@@ -320,6 +328,7 @@ impl Client {
             ui,
             font,
             debug_view: DebugView::default(),
+            showing: Showing::new(config.views),
             recorder: Recorder::default(),
             is_measured: false,
             camera: Chosen::new(&config.cameras),
@@ -338,6 +347,7 @@ impl Client {
         self.is_away = before.is_away;
         self.pointer = before.pointer;
         self.set_faults(before.faults);
+        self.showing.follow(&before.showing);
         if let Some(pointer) = &self.pointer {
             self.ui.event(pointer);
         }
@@ -378,6 +388,7 @@ impl Client {
             flights: Shown::default(),
             effects: Effects::default(),
             hands: Hands::default(),
+            showing: InGame::default(),
         });
         let menu = (self.load_play)(None).loading_menu;
         self.screens.show_only(menu.as_ref(), true);
@@ -609,6 +620,7 @@ impl Client {
                 Request::ShowPerformance => self.toggle_performance(),
                 Request::ShowNetwork => self.toggle_network(),
                 Request::ShowConsole => self.ask_for_console(),
+                Request::ShowShapes(view) => self.toggle_shapes(view),
                 _ => {
                     self.screens.handle(&request);
                 }
@@ -999,6 +1011,21 @@ impl Client {
         let waits = |game: &Present| game.companion.is_some() && game.loading.is_some();
         let stands_still = is_paused || self.game.as_ref().is_some_and(waits);
         let now = self.clock.follow(now, stands_still);
+        let mut board = self.begin_shapes(now);
+        let did = board.collect(|| self.play_frame(window, [now, real_time], is_paused));
+        if let Some(game) = &mut self.game {
+            game.showing.board = board;
+        }
+        did
+    }
+
+    /// `now` is the time of the game.
+    fn play_frame(
+        &mut self,
+        window: &mut dyn Window,
+        [now, real_time]: [Duration; 2],
+        is_paused: bool,
+    ) -> AppResult<Vec<Did>> {
         if let Some(game) = &mut self.game {
             // Nobody should do anything before they can see.
             let held = match game.scene {
@@ -1040,7 +1067,7 @@ impl Client {
         let screen = self
             .ui
             .begin(self.size, window.scale() * self.chosen.text_size);
-        let posed;
+        let (posed, collected);
         let progress = match (&game.scene, &game.loading) {
             (Some(_), _) => 1.0,
             (None, loading) => loading.as_ref().map_or(0.0, Loading::progress),
@@ -1123,13 +1150,36 @@ impl Client {
                 let held = scene.held_draws(&game.hands, &own_figure, eye, &placement, &camera);
                 figures.extend(placement.shows_player.then_some(own_figure));
                 scene.set_time(now);
-                scene.set_light(renderer.as_mut(), &game.session.lamps(), &movers)?;
+                let lamps = game.session.lamps();
+                scene.set_light(renderer.as_mut(), &lamps, &movers)?;
                 let scene = &*scene;
                 posed = scene.pose(&figures);
                 let mut draws = scene.draws(Some(&view), &posed, &movers, now);
                 draws.extend(held);
                 draws.extend(scene.piece_draws(Some(&view), &game.pieces));
                 draws.extend(scene.flight_draws(Some(&view), &game.flights));
+                if debug_shapes::is_any_on()
+                    && let Some((map, _)) = game.session.map()
+                {
+                    game.showing.invisible.draw(&Moment {
+                        map,
+                        movers: &movers,
+                        lamps: &lamps,
+                        figures: &figures,
+                        body: &hitboxes::Player::follow(&self.assets).get().body,
+                        eye: camera.position,
+                    });
+                    collected = debug_shapes::collected();
+                    let shapes = || collected.iter().chain(game.session.shapes());
+                    if shapes().next().is_some() {
+                        let wireframe = match &mut self.showing.wireframe {
+                            Some(wireframe) => wireframe,
+                            none => none.insert(Wireframe::new(renderer.as_mut())?),
+                        };
+                        draws.extend(wireframe.draws(&camera, height, width / height, shapes()));
+                        wireframe::labels(&mut self.ui, screen, &camera, shapes());
+                    }
+                }
                 (camera, draws, scene.fog(camera.position), scene.sky)
             }
             _ => {
@@ -1234,7 +1284,8 @@ fn is_own(request: &Request) -> bool {
         | Request::KeepSettings
         | Request::ShowPerformance
         | Request::ShowNetwork
-        | Request::ShowConsole => true,
+        | Request::ShowConsole
+        | Request::ShowShapes(_) => true,
         Request::Play(_)
         | Request::Join(_)
         | Request::Leave
@@ -1272,6 +1323,7 @@ impl App for Client {
             "renderer ready"
         );
         self.renderer = Some(renderer);
+        self.showing.wireframe = None;
         self.chosen.start(window);
         self.announce(window);
         Ok(())

@@ -585,6 +585,7 @@ name = "console"
 version = "0.1.0"
 dependencies = [
  "commands",
+ "debug_shapes",
  "diagnostics",
  "game_shared",
  "glam",
@@ -1865,6 +1866,7 @@ dependencies = [
  "content",
  "controllers",
  "controls",
+ "debug_shapes",
  "diagnostics",
  "editor_api",
  "egui_tiles",

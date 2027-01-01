@@ -447,7 +447,7 @@ Every program has the same logging and diagnostics built in: the Isotope Editor,
 | [In-game console](console.md) | Live messages and commands while playing | First version built |
 | [Performance view](performance-view.md) | Frame time split by module, memory, and what is being drawn | First version built |
 | [Network view](network-view.md) | Delay, lost packets, corrections and traffic per player | First version built |
-| Debug drawing | Collision shapes, hitboxes, skeletons and paths shown in the world | [Hitboxes](models.md#hitboxes) built, only in pictures |
+| [Debug drawing](debug-shapes.md) | Collision shapes, hitboxes, skeletons, triggers, lights and paths shown in the world, and what modules and scripts draw | First version built |
 | Session recording | Player input saved so that a bug can be played again | Planned |
 
 - **Scripts and plugins** log through the same system, with their file and line.

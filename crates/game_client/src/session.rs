@@ -20,8 +20,10 @@ use crate::movers::{Break, Movers, Neighbor};
 use crate::news::News;
 use crate::scene::Figure;
 use crate::sharing::Sharing;
+use crate::showing::Asked;
 use crate::talk::Talk;
 use animations::{Act, Acts, AnimationSet};
+use debug_shapes::Shape;
 use game_shared::gait::{Animations, Footing, Gait};
 use game_shared::health::{Health, Types};
 use game_shared::protocol::*;
@@ -166,6 +168,8 @@ pub struct Session {
     animations: Arc<AnimationSet>,
     /// Until `world` has them.
     item_scripts: ItemScripts,
+    /// Of a server that allows cheats.
+    shapes: Asked,
 }
 
 struct World {
@@ -373,6 +377,7 @@ impl Session {
             left: false,
             animations: Arc::default(),
             item_scripts: ItemScripts::default(),
+            shapes: Asked::default(),
         })
     }
 
@@ -577,6 +582,9 @@ impl Session {
         let mut packets = world.run_ticks(now, command);
         packets.extend(world.next_cheat(now));
         packets.extend(world.talk.update(now, world.session));
+        if world.cheats.are_allowed {
+            packets.extend(self.shapes.next(now, world.session));
+        }
         world.shown = world.view_time(now);
         for packet in packets {
             self.send(&packet);
@@ -625,6 +633,22 @@ impl Session {
     pub fn take_cheat_answers(&mut self) -> Vec<CheatAnswer> {
         let world = self.world.as_mut();
         world.map_or_else(Vec::new, |w| std::mem::take(&mut w.cheats.answers))
+    }
+
+    /// Asks the server for the shapes of these debugging views, instead of those before. One
+    /// that doesn't allow cheats hears nothing of it.
+    pub fn show_shapes(&mut self, views: impl IntoIterator<Item = String>) {
+        self.shapes.show(views);
+    }
+
+    /// The shapes that the server sent last for the views that it was asked for.
+    pub fn shapes(&self) -> impl Iterator<Item = &Shape> {
+        self.shapes.shapes().into_iter().flatten()
+    }
+
+    /// Whether the server has sent shapes, even if there is nothing in the views.
+    pub fn has_shapes(&self) -> bool {
+        self.shapes.shapes().is_some()
     }
 
     /// Tells the server, a few times because packets get lost.
@@ -746,6 +770,18 @@ impl Session {
                     },
                     talk: Talk::default(),
                 });
+            }
+            (
+                ToClient::Shapes {
+                    session,
+                    tick,
+                    part,
+                    parts,
+                    shapes,
+                },
+                Some(world),
+            ) if session == world.session && world.cheats.are_allowed => {
+                self.shapes.arrived(now, tick, [part, parts], shapes);
             }
             (ToClient::Snapshot { session, snapshot }, Some(world)) if session == world.session => {
                 world.apply(now, snapshot);

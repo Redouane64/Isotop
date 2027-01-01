@@ -140,7 +140,7 @@ shot --folder test-level --output players-walk.png --position '[-20.9, -2.2, 1.4
     --moves '[{ "seconds": 0.95, "forward": 0.4 }]'
 shot --folder test-level --output players-crouch.png --position '[-20.9, -2.2, 1.4]' --facing 140 --pitch -7 \
     --moves '[{ "seconds": 1.04, "forward": 1, "duck": true }]'
-shot --folder test-level --output hitboxes.png --hitboxes --position '[-20.9, -2.2, 1.4]' --facing 140 --pitch -7 \
+shot --folder test-level --output hitboxes.png --show '["hitboxes"]' --position '[-20.9, -2.2, 1.4]' --facing 140 --pitch -7 \
     --moves '[{ "seconds": 0.95, "forward": 0.4 }]'
 # Takes the smaller box of the yard, and turns around with it.
 shot --folder test-level --output carrying.png --position '[-7.3, 1.6, 1.6]' --facing 215 --pitch -8 --moves '[

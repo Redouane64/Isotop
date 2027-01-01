@@ -151,7 +151,7 @@ pub fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
     let folder = input.folder.clone();
     let mut loaded = load(context, input.folder, input.map)?;
     check_actions(&input.moves, &loaded.controls)?;
-    let mut game = Game::start(&mut loaded, input.start)?;
+    let mut game = Game::start(&mut loaded, input.start, &[])?;
     let place = |game: &Game| Standing {
         position: rounded(game.player.position),
         on_ground: game.player.on_ground,
@@ -212,9 +212,17 @@ pub struct Game {
     now: Duration,
 }
 
+/// How long to wait for the first shapes from the server.
+const TICKS_FOR_SHAPES: u32 = TICKS_PER_SECOND / 2;
+
 impl Game {
-    /// Returns as soon as the player has appeared.
-    pub fn start(loaded: &mut Loaded, place: Option<Place>) -> Result<Self, Error> {
+    /// Returns as soon as the player has appeared. With debugging views to show, it also
+    /// waits for the shapes of the server, which takes some ticks.
+    pub fn start(
+        loaded: &mut Loaded,
+        place: Option<Place>,
+        views: &[String],
+    ) -> Result<Self, Error> {
         let LocalNetwork(network) = loaded.registry.take().map_err(Error::failed)?;
         let any = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
         let open = || network.open(any).map_err(Error::failed);
@@ -239,12 +247,15 @@ impl Game {
         if let Some(place) = place.map(game_start::Place::from) {
             server.start_first(place.eye, place.yaw, place.pitch);
         }
+        // Otherwise it sends no shapes.
+        server.allow_cheats(!views.is_empty());
         let (map, checksum) = (loaded.map.clone(), loaded.checksum);
         let load_map = move |_: &str| Ok((map.clone(), checksum));
         let session = Session::new(open()?, address, loaded.physics, Box::new(load_map));
         let mut session = session.map_err(Error::failed)?;
         session.set_animations(animations);
         session.set_item_scripts(for_client);
+        session.show_shapes(views.iter().cloned());
 
         let mut now = Duration::ZERO;
         // Fails by itself if the server does not answer.
@@ -260,7 +271,7 @@ impl Game {
             }
         };
         watcher.start(server.world());
-        Ok(Self {
+        let mut game = Self {
             server,
             watcher,
             session,
@@ -271,7 +282,16 @@ impl Game {
                 ..Default::default()
             },
             now,
-        })
+        };
+        if !views.is_empty() {
+            for _ in 0..TICKS_FOR_SHAPES {
+                if game.session.has_shapes() {
+                    break;
+                }
+                game.step(|_, _, _| ())?;
+            }
+        }
+        Ok(game)
     }
 
     /// `after_tick` gets the session, what the player did and the time after every tick.
@@ -294,19 +314,27 @@ impl Game {
         let actions: Vec<&str> = held.actions.iter().map(String::as_str).collect();
         self.session.hold(&actions);
         for _ in 0..(held.seconds * TICKS_PER_SECOND as f32).round() as u32 {
-            self.now += TICK;
-            self.server.update(self.now);
-            self.watcher.look(self.server.world());
-            for ask in self.server.take_asks() {
-                tracing::info!(?ask, "not done, because this game only runs for a moment");
-            }
-            let updated = self.session.update(self.now, self.command);
-            updated.map_err(Error::failed)?;
-            self.command.yaw += self.session.take_turn(self.end_of_tick());
-            after_tick(&mut self.session, &self.command, self.now);
-            if let Some(player) = self.session.player() {
-                self.player = *player;
-            }
+            self.step(&mut after_tick)?;
+        }
+        Ok(())
+    }
+
+    fn step(
+        &mut self,
+        mut after_tick: impl FnMut(&mut Session, &Command, Duration),
+    ) -> Result<(), Error> {
+        self.now += TICK;
+        self.server.update(self.now);
+        self.watcher.look(self.server.world());
+        for ask in self.server.take_asks() {
+            tracing::info!(?ask, "not done, because this game only runs for a moment");
+        }
+        let updated = self.session.update(self.now, self.command);
+        updated.map_err(Error::failed)?;
+        self.command.yaw += self.session.take_turn(self.end_of_tick());
+        after_tick(&mut self.session, &self.command, self.now);
+        if let Some(player) = self.session.player() {
+            self.player = *player;
         }
         Ok(())
     }

@@ -114,6 +114,19 @@ pub fn is_on(view: &str) -> bool {
     PRESENT.with_borrow(|board| board.as_ref().is_some_and(|board| board.is_on(view)))
 }
 
+/// Whether someone wants to see any view.
+pub fn is_any_on() -> bool {
+    PRESENT.with_borrow(Option::is_some)
+}
+
+/// What the board that collects now has so far, to draw it before it is done.
+pub fn collected() -> Vec<Shape> {
+    PRESENT.with_borrow(|board| {
+        let shapes = board.iter().flat_map(Board::shapes);
+        shapes.map(|(_, shape)| shape.clone()).collect()
+    })
+}
+
 /// Shows a shape in this frame, or this step of a server.
 pub fn draw(view: &str, shape: Shape) {
     PRESENT.with_borrow_mut(|board| {
@@ -161,8 +174,9 @@ mod tests {
             draw("b", sphere());
             draw("a", Shape::sphere(Vec3::NAN, 1.0));
             keep("a", Shape::label(Vec3::ZERO, "x\ny"), SECOND);
+            assert_eq!(collected().len(), 2);
         });
-        assert!(!is_on("a"));
+        assert!(!is_on("a") && collected().is_empty());
         assert_eq!(board.shapes().count(), 2);
         board.begin(SECOND * 3 / 2);
         let label = Shape::label(Vec3::ZERO, "x y");
