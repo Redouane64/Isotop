@@ -30,7 +30,8 @@ const MAX_MEMORY: usize = 2 * 64 * MIB + Texture::MAX_FILE_BYTES + 3 * Model::MA
 /// Two triangles with every attribute, in a stretched, mirrored and turned object
 /// inside another, and one without indices, normals or a material. Then a rig: a
 /// triangle that follows two bones in a turned object, with an animation of both, and
-/// of the first object, which has no bones, and of the color and glow of materials.
+/// of the first object, which has no bones, and of the color and glow of materials. Some
+/// points have colors, one material glows as a picture says, and one shows its backs.
 /// The triangles without normals and those of the rig also have shape keys.
 const DESCRIPTION: &str = r#"{ "asset" : { "version" : "2.0" , "extras" : { "isotope" : { "source" : "ab" , "importer" : 1 , "before" : { "triangles" : 9 , "texture_size" : 8 , "bones" : 1 } } } } , "scene" : 0 ,
 "scenes" : [ { "nodes" : [ 0 , 2 , 3 , 6 ] } ] ,
@@ -59,14 +60,14 @@ const DESCRIPTION: &str = r#"{ "asset" : { "version" : "2.0" , "extras" : { "iso
 { "input" : 7 , "output" : 7 } ] ,
 "extras" : { "isotope" : { "repeats" : true , "events" : [ { "at" : 0.5 , "name" : "step" } ] } } } ] ,
 "meshes" : [
-{ "primitives" : [ { "attributes" : { "POSITION" : 0 , "NORMAL" : 1 , "TEXCOORD_0" : 2 } , "indices" : 3 , "material" : 0 , "mode" : 4 } ,
+{ "primitives" : [ { "attributes" : { "POSITION" : 0 , "NORMAL" : 1 , "TEXCOORD_0" : 2 , "COLOR_0" : 0 } , "indices" : 3 , "material" : 0 , "mode" : 4 } ,
 { "attributes" : { "POSITION" : 0 , "TEXCOORD_1" : 4 } , "indices" : 3 , "material" : 1 } ] } ,
 { "primitives" : [ { "attributes" : { "POSITION" : 5 } , "targets" : [ { "POSITION" : 13 } ] } ] , "weights" : [ 0.5 ] } ,
-{ "primitives" : [ { "attributes" : { "POSITION" : 5 , "JOINTS_0" : 10 , "WEIGHTS_0" : 11 } , "targets" : [ { "POSITION" : 13 , "NORMAL" : 14 } , { "NORMAL" : 13 } ] } ] ,
+{ "primitives" : [ { "attributes" : { "POSITION" : 5 , "JOINTS_0" : 10 , "WEIGHTS_0" : 11 , "COLOR_0" : 11 } , "targets" : [ { "POSITION" : 13 , "NORMAL" : 14 } , { "NORMAL" : 13 } ] } ] ,
 "weights" : [ 0 , 1 ] , "extras" : { "targetNames" : [ "smile" , "frown" ] } } ] ,
 "materials" : [
-{ "name" : "Paint.001" , "alphaMode" : "BLEND" , "pbrMetallicRoughness" : { "baseColorFactor" : [ 1 , 0.5 , 0 , 0.5 ] , "baseColorTexture" : { "index" : 0 } } } ,
-{ "alphaMode" : "MASK" , "emissiveFactor" : [ 1 , 0.5 , 0 ] , "extensions" : { "KHR_materials_emissive_strength" : { "emissiveStrength" : 2 } } , "pbrMetallicRoughness" : { "baseColorTexture" : { "index" : 0 , "texCoord" : 1 } } } ] ,
+{ "name" : "Paint.001" , "alphaMode" : "BLEND" , "doubleSided" : true , "pbrMetallicRoughness" : { "baseColorFactor" : [ 1 , 0.5 , 0 , 0.5 ] , "baseColorTexture" : { "index" : 0 } } } ,
+{ "alphaMode" : "MASK" , "emissiveFactor" : [ 1 , 0.5 , 0 ] , "emissiveTexture" : { "index" : 0 , "texCoord" : 1 } , "extensions" : { "KHR_materials_emissive_strength" : { "emissiveStrength" : 2 } } , "pbrMetallicRoughness" : { "baseColorTexture" : { "index" : 0 , "texCoord" : 1 } } } ] ,
 "textures" : [ { "source" : 0 } ] ,
 "images" : [ { "bufferView" : 2 , "mimeType" : "image/png" } ] ,
 "accessors" : [
@@ -217,7 +218,13 @@ fn check(model: &Model) {
         assert!(texture.width <= 2048 && texture.height <= 2048);
     }
     for mesh in &model.meshes {
-        assert!((mesh.texture as usize) < model.textures.len());
+        for texture in [Some(mesh.texture), mesh.glow_texture]
+            .into_iter()
+            .flatten()
+        {
+            assert!((texture as usize) < model.textures.len());
+        }
+        assert!(mesh.colors.is_empty() || mesh.colors.len() == mesh.points.len());
         check_look(mesh.look);
         for &corner in mesh.triangles.as_flattened() {
             assert!((corner as usize) < mesh.points.len());

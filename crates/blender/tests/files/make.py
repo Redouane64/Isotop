@@ -585,6 +585,140 @@ def flicker():
     look_at("Candle", {"Candle": principled}, 1, 12)
 
 
+def color_at(point):
+    """What the colors of points are in these files, so that a test can tell where each belongs."""
+    return [(n + 1) / 2 for n in point]
+
+
+def add_colors(obj, name, color=color_at, kind="FLOAT_COLOR", domain="POINT"):
+    mesh = obj.data
+    points = {"POINT": range(len(mesh.vertices)), "CORNER": [loop.vertex_index for loop in mesh.loops]}[domain]
+    attribute = mesh.color_attributes.new(name, kind, domain)
+    for item, point in zip(attribute.data, points):
+        item.color = (*color(mesh.vertices[point].co), 1) if color else (1, 0, 0, 0.5)
+
+
+def connect(material, output, name):
+    tree = material.node_tree
+    tree.links.new(output, tree.nodes["Principled BSDF"].inputs[name])
+
+
+def multiply(material, a, b, factor=1.0):
+    """`b` is an output or a color."""
+    tree = material.node_tree
+    mix = tree.nodes.new("ShaderNodeMix")
+    mix.data_type, mix.blend_type = "RGBA", "MULTIPLY"
+    mix.inputs[0].default_value = factor
+    tree.links.new(a, mix.inputs[6])
+    if isinstance(b, bpy.types.NodeSocket):
+        tree.links.new(b, mix.inputs[7])
+    else:
+        mix.inputs[7].default_value = b
+    return mix.outputs[2]
+
+
+def read_colors(material, name):
+    node = material.node_tree.nodes.new("ShaderNodeVertexColor")
+    node.layer_name = name
+    return node.outputs["Color"]
+
+
+def picture_of(material):
+    return next(n for n in material.node_tree.nodes if n.type == "TEX_IMAGE").outputs["Color"]
+
+
+def colors():
+    """Colors of points. `Other` is always the active one, and wrong."""
+    picture = save_picture(os.path.join(project, "photo.png"), "PNG")
+
+    def add(name, image=None, **how):
+        obj = add_box(name, 0.5)
+        add_colors(obj, "Paint", **how)
+        add_colors(obj, "Other", None)
+        obj.data.color_attributes.active_color_index = obj.data.color_attributes.render_color_index = 1
+        return obj, add_material(obj, image)
+
+    _, plain = add("Plain", kind="BYTE_COLOR")
+    connect(plain, read_colors(plain, "Paint"), "Base Color")
+    plain.use_backface_culling = True
+
+    _, tinted = add("Tinted", picture, domain="CORNER")
+    node = tinted.node_tree.nodes.new("ShaderNodeAttribute")
+    node.attribute_name = "Paint"
+    color = multiply(tinted, picture_of(tinted), (1, 0.5, 0.25, 1))
+    connect(tinted, multiply(tinted, node.outputs["Color"], color), "Base Color")
+
+    active, material = add("Active")
+    active.data.color_attributes.render_color_index = 0
+    connect(material, read_colors(material, ""), "Base Color")
+
+    # The active colors have half the alpha.
+    _, clear = add("Clear")
+    connect(clear, read_colors(clear, "Other").node.outputs["Alpha"], "Alpha")
+    clear.blend_method = "BLEND"
+    tree = clear.node_tree
+    fade = add_action(tree, "fade", None, input_path("Base Color"), [(1, (0.5, 0, 0, 1)), (12, (0, 0.5, 1, 1))])
+    look_alone([(tree, fade)], {"Clear": principled}, {tree: fade}, 1)
+    _, both = add("Both", picture)
+    connect(both, read_colors(both, "Other").node.outputs["Alpha"], "Alpha")
+    both.blend_method = "BLEND"
+
+    # One mesh whose materials show different colors, or none.
+    parts, left = add("Left")
+    add_colors(parts, "Half", lambda point: [n / 2 for n in color_at(point)])
+    connect(left, read_colors(left, "Paint"), "Base Color")
+    for name in ("Right", "Without"):
+        parts.data.materials.append(bpy.data.materials.new(name))
+        parts.data.materials[-1].use_nodes = True
+    right = bpy.data.materials["Right"]
+    connect(right, read_colors(right, "Half"), "Base Color")
+    for face in parts.data.polygons:
+        face.material_index = face.index % 3
+    # The same mesh, where the last part shows colors too.
+    twin = bpy.data.objects.new("Twin", parts.data)
+    scene.collection.objects.link(twin)
+    twin.material_slots[2].link = "OBJECT"
+    twin.material_slots[2].material = plain
+
+    add("Unused")
+    add("Bare")[0].data.materials.clear()
+    _, lost = add("Lost")
+    connect(lost, read_colors(lost, "Nowhere"), "Base Color")
+    _, mask = add("Mask", picture)
+    mix = multiply(mask, picture_of(mask), (0, 0, 1, 1))
+    mask.node_tree.links.new(read_colors(mask, "Paint"), mix.node.inputs[0])
+    connect(mask, mix, "Base Color")
+    _, weak = add("Weak", picture)
+    connect(weak, multiply(weak, picture_of(weak), read_colors(weak, "Paint"), 0.5), "Base Color")
+
+
+def windows():
+    """Pictures that glow."""
+    picture = save_picture(os.path.join(project, "photo.png"), "PNG")
+    secret = save_picture(os.path.join(outside, "secret.png"), "PNG")
+
+    def add(name, strength, image=picture):
+        material = add_material(add_box(name), image)
+        material.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = strength
+        connect(material, picture_of(material), "Emission Color")
+        return material
+
+    add("House", 5)
+    add("Dim", 0.5)
+    orange = add("Orange", 4)
+    connect(orange, multiply(orange, picture_of(orange), (1, 0.5, 0.25, 1)), "Emission Color")
+    add("Secret", 2, secret)
+    noise = add("Noise", 2)
+    connect(noise, noise.node_tree.nodes.new("ShaderNodeTexNoise").outputs["Color"], "Emission Color")
+    points = add("Points", 2)
+    connect(points, read_colors(points, "Paint"), "Emission Color")
+    mask = add("Mask", 2)
+    connect(mask, picture_of(mask), "Emission Strength")
+    evening = add("Evening", 0).node_tree
+    dusk = add_action(evening, "dusk", None, input_path("Emission Strength"), [(1, 0.0), (8, 4.0), (12, 0.5)])
+    look_alone([(evening, dusk)], {"Evening": lambda m: (None, principled(m)[1])}, {evening: dusk}, 1)
+
+
 def long():
     add_cloth(add_grid("Flag", 2))
     scene.frame_end = 513

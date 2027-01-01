@@ -487,6 +487,102 @@ fn a_look_can_follow_the_time_of_the_scene() {
     }
 }
 
+/// The engine multiplies with these colors, so only what a material shows may be there.
+#[test]
+#[ignore = "needs Blender"]
+fn points_keep_the_colors_that_materials_show() {
+    let test = Test::new("colors");
+    let (glb, warnings) = test.convert();
+    // At each point, the color tells where it is.
+    for (material, size, tint) in [
+        ("Plain", 1.0, [1.0; 3]),
+        ("Tinted", 1.0, [1.0, 0.5, 0.25]),
+        ("Active", 1.0, [1.0; 3]),
+        ("Left", 1.0, [1.0; 3]),
+        ("Right", 0.5, [1.0; 3]),
+    ] {
+        let parts = glb.points_of(material);
+        assert!(!parts.is_empty(), "{material}");
+        for (point, color) in parts.iter().flatten() {
+            let expected = (*point + 1.0) / 2.0 * size;
+            let expected = [expected.x, expected.y, expected.z, 1.0];
+            let color = color.unwrap_or_else(|| panic!("{material} has no colors"));
+            assert_close(&color, &expected, 0.005, material);
+        }
+        let factor = &glb.material(material)["pbrMetallicRoughness"]["baseColorFactor"];
+        let factor: Vec<f32> = serde_json::from_value(factor.clone()).unwrap();
+        assert_close(&factor, &[tint[0], tint[1], tint[2], 1.0], 1e-4, material);
+    }
+    let texture = |name: &str| glb.material(name)["pbrMetallicRoughness"].get("baseColorTexture");
+    assert!(texture("Tinted").is_some() && texture("Plain").is_none());
+    for material in ["Clear", "Both"] {
+        for (_, color) in glb.points_of(material).iter().flatten() {
+            assert_close(&color.unwrap(), &[1.0, 1.0, 1.0, 0.5], 0.005, material);
+        }
+        assert_eq!(glb.material(material)["alphaMode"], "BLEND");
+    }
+    assert!(texture("Both").is_some());
+    let factor = &glb.material("Clear")["pbrMetallicRoughness"]["baseColorFactor"];
+    assert_eq!(*factor, json!([0.5, 0.0, 0.0, 1.0]));
+    for material in ["Without", "Unused", "", "Mask", "Weak"] {
+        let parts = glb.points_of(material);
+        assert!(!parts.is_empty(), "{material}");
+        let mut colors = parts.iter().flatten().map(|(_, color)| color);
+        assert!(colors.all(Option::is_none), "{material}");
+    }
+
+    // Blender shows both sides of a material without Backface Culling.
+    assert_eq!(glb.material("Plain").get("doubleSided"), None);
+    assert_eq!(glb.material("Tinted")["doubleSided"], true);
+
+    let has = |text: &str| warnings.iter().any(|warning| warning.contains(text));
+    assert!(has("“Nowhere”, but “Lost” has none"), "{warnings:?}");
+    assert!(has("“Mask” on “Mask” mixes the colors"), "{warnings:?}");
+    assert!(has("“Weak” on “Weak” mixes the colors"), "{warnings:?}");
+    assert_eq!(warnings.len(), 3, "{warnings:?}");
+    for model in imported(&test.try_convert().unwrap().glb) {
+        assert_looks_as_in_blender(&model, &test);
+    }
+}
+
+#[test]
+#[ignore = "needs Blender"]
+fn pictures_glow() {
+    let test = Test::new("windows");
+    let (glb, warnings) = test.convert();
+    for (material, color, strength) in [
+        ("House", [1.0; 3], 5.0),
+        ("Dim", [0.5; 3], 1.0),
+        ("Orange", [1.0, 0.5, 0.25], 4.0),
+        ("Evening", [0.0; 3], 4.0),
+    ] {
+        let found = glb.material(material);
+        assert!(found["emissiveTexture"]["index"].is_u64(), "{found}");
+        let factor: Vec<f32> = serde_json::from_value(found["emissiveFactor"].clone()).unwrap();
+        assert_close(&factor, &color, 1e-4, material);
+        let extension = &found["extensions"]["KHR_materials_emissive_strength"];
+        let found = extension["emissiveStrength"].as_f64().unwrap_or(1.0);
+        assert!((found - strength).abs() < 1e-4, "{material}: {found}");
+    }
+    // Otherwise, all of it would glow.
+    for material in ["Secret", "Noise", "Points", "Mask"] {
+        let found = glb.material(material);
+        assert_eq!(found.get("emissiveFactor"), None, "{material}");
+        assert_eq!(found.get("emissiveTexture"), None, "{material}");
+    }
+    let has = |text: &str| warnings.iter().any(|warning| warning.contains(text));
+    assert!(has("“secret.png” of “Secret” is outside"), "{warnings:?}");
+    for material in ["Noise", "Points", "Mask"] {
+        let text =
+            format!("The glow of the material “{material}” on “{material}” is made by nodes");
+        assert!(has(&text), "{warnings:?}");
+    }
+    assert_eq!(warnings.len(), 4, "{warnings:?}");
+    for model in imported(&test.try_convert().unwrap().glb) {
+        assert_looks_as_in_blender(&model, &test);
+    }
+}
+
 #[test]
 #[ignore = "needs Blender"]
 fn objects_follow_others_during_their_own_actions() {

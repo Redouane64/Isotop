@@ -61,11 +61,14 @@ in vec3 a_normal;
 in vec2 a_uv;
 in uvec4 a_bones;
 in vec4 a_weights;
+in vec4 a_color;
 layout(std140) uniform Bones { mat4 u_bones[128]; };
 uniform mat4 u_mvp;
 uniform vec3 u_towards;
+uniform float u_mirrored; // What normals are multiplied with in a mirror.
 out vec2 v_uv;
 out vec2 v_light;
+out vec4 v_color;
 out float v_distance;
 #ifdef LIGHTS
 out vec3 v_place;
@@ -75,12 +78,15 @@ void main() {
     mat4 by = u_bones[a_bones.x] * a_weights.x + u_bones[a_bones.y] * a_weights.y
         + u_bones[a_bones.z] * a_weights.z + u_bones[a_bones.w] * a_weights.w;
     vec3 x = by[0].xyz, y = by[1].xyz, z = by[2].xyz;
-    // Stays at right angles to the surface, and outside of it in a mirror.
+    // Stays at right angles to the surface. In a mirror, the back of a triangle is outside.
+    // So the normal stays outside there, but not if both sides show, because those of
+    // backs are turned around.
     vec3 normal = mat3(cross(y, z), cross(z, x), cross(x, y)) * a_normal;
-    normal *= dot(x, cross(y, z)) < 0.0 ? -1.0 : 1.0;
+    normal *= dot(x, cross(y, z)) < 0.0 ? u_mirrored : 1.0;
     float size = length(normal);
     normal = size > 0.0 ? normal / size : vec3(0.0, 0.0, 1.0);
     v_uv = a_uv;
+    v_color = a_color;
     v_light = vec2((dot(normal, u_towards) + 1.0) / 2.0, 0.0);
     vec4 place = by * vec4(a_position, 1.0);
 #ifdef LIGHTS
@@ -91,6 +97,7 @@ void main() {
     v_distance = gl_Position.w;
 }";
 
+/// With `MODEL`, for models. What only they have costs maps nothing.
 const FRAGMENT: &str = "
 in vec2 v_uv;
 in vec2 v_light;
@@ -104,6 +111,10 @@ uniform vec2 u_fog; // The share at the camera, and for each metre.
 out vec4 o_color;
 vec2 place();
 vec3 light();
+#ifdef MODEL
+in vec4 v_color;
+uniform sampler2D u_glow_map;
+#endif
 #ifdef LIGHTS
 in vec3 v_place;
 in vec3 v_normal;
@@ -114,6 +125,9 @@ uniform vec3 u_light_ways[8];
 // As `Light::at`.
 vec3 moving() {
     vec3 normal = v_normal / max(length(v_normal), 0.000001);
+#ifdef MODEL
+    normal *= gl_FrontFacing ? 1.0 : -1.0;
+#endif
     vec3 sum = vec3(0.0);
     for (int i = 0; i < u_light_count; i++) {
         vec3 way = u_light_places[i].xyz - v_place;
@@ -131,13 +145,19 @@ vec3 moving() {
 #endif
 void main() {
     vec4 color = texture(u_albedo, place()) * u_color;
+    vec3 glow = u_shine;
+#ifdef MODEL
+    color *= v_color;
+    // Before pixels are left out, or their neighbours could not choose a smaller version.
+    glow *= texture(u_glow_map, place()).rgb;
+#endif
     if (color.a < u_min_alpha) discard;
     vec3 shine = light();
 #ifdef LIGHTS
     shine = sqrt(shine * shine + moving());
 #endif
     // Blending needs a color that a screen can show.
-    vec3 lit = min(color.rgb * shine + u_shine, 1.0);
+    vec3 lit = min(color.rgb * shine + glow, 1.0);
     o_color = vec4(mix(lit, u_fog_color, min(u_fog.x + v_distance * u_fog.y, 1.0)), color.a);
 }";
 
@@ -162,13 +182,16 @@ const MODEL_LIGHT: &str = "
 uniform vec3 u_shadow;
 uniform vec3 u_direct;
 vec3 light() {
-    return u_shadow + u_direct * v_light.x * v_light.x;
+    float share = gl_FrontFacing ? v_light.x : 1.0 - v_light.x;
+    return u_shadow + u_direct * share * share;
 }";
 
 struct Mesh {
     vao: glow::VertexArray,
     vertices: glow::Buffer,
     indices: glow::Buffer,
+    /// Of a model whose vertices are not all white.
+    colors: Option<glow::Buffer>,
     vertex_count: usize,
     bytes: u64,
     pieces: Vec<Piece>,
@@ -231,6 +254,20 @@ const MODEL_LAYOUT: Layout = Layout {
     ],
 };
 
+/// The attribute after those of `MODEL_LAYOUT`. It has a buffer of its own, so that
+/// models without colors need no memory for them.
+const COLOR_SLOT: u32 = MODEL_LAYOUT.attributes.len() as u32;
+
+/// Lets the bound vertex array read colors from this buffer.
+fn read_colors(gl: &glow::Context, colors: glow::Buffer) {
+    // SAFETY: only describes the buffer. Whoever draws checks its size.
+    unsafe {
+        gl.bind_buffer(glow::ARRAY_BUFFER, Some(colors));
+        gl.enable_vertex_attrib_array(COLOR_SLOT);
+        gl.vertex_attrib_pointer_f32(COLOR_SLOT, 4, glow::UNSIGNED_BYTE, true, 4, 0);
+    }
+}
+
 /// A shader, and where it takes what differs between draws. OpenGL ignores
 /// setting what a shader does not have.
 struct Shader {
@@ -243,6 +280,7 @@ struct Shader {
     color: Option<glow::UniformLocation>,
     shine: Option<glow::UniformLocation>,
     towards: Option<glow::UniformLocation>,
+    mirrored: Option<glow::UniformLocation>,
     shadow: Option<glow::UniformLocation>,
     direct: Option<glow::UniformLocation>,
     fog_color: Option<glow::UniformLocation>,
@@ -270,6 +308,7 @@ impl Shader {
             color: uniform("u_color"),
             shine: uniform("u_shine"),
             towards: uniform("u_towards"),
+            mirrored: uniform("u_mirrored"),
             shadow: uniform("u_shadow"),
             direct: uniform("u_direct"),
             fog_color: uniform("u_fog_color"),
@@ -359,7 +398,8 @@ pub struct GlRenderer {
     sorted: glow::Buffer,
     overlay: OverlayPainter,
     sky: SkyPainter,
-    /// Bound as the lightmap of unlit materials, so one shader serves both.
+    /// Bound as the lightmap of unlit materials, so one shader serves both, and as the
+    /// glow of models that have no picture of it.
     white: glow::Texture,
     meshes: HashMap<MeshId, Mesh>,
     textures: HashMap<TextureId, Uploaded>,
@@ -480,9 +520,18 @@ impl GlRenderer {
             Shaders::new(&gl, header, [VERTEX, &fragment], &attributes, &textures)
         };
         let (map_shaders, water_shaders) = (map_shaders(STILL)?, map_shaders(WAVES)?);
-        let attributes = ["a_position", "a_normal", "a_uv", "a_bones", "a_weights"];
+        let attributes = [
+            "a_position",
+            "a_normal",
+            "a_uv",
+            "a_bones",
+            "a_weights",
+            "a_color",
+        ];
+        let textures = ["u_albedo", "u_glow_map"];
+        let model_header = format!("{header}\n#define MODEL");
         let sources = [MODEL_VERTEX, &format!("{FRAGMENT}{STILL}{MODEL_LIGHT}")];
-        let model_shaders = Shaders::new(&gl, header, sources, &attributes, &["u_albedo"])?;
+        let model_shaders = Shaders::new(&gl, &model_header, sources, &attributes, &textures)?;
         let overlay = OverlayPainter::new(&gl, header)?;
         let sky = SkyPainter::new(&gl, header)?;
         let white = TextureData {
@@ -561,11 +610,12 @@ impl GlRenderer {
         }
     }
 
-    /// The indices must be valid for the vertices, and the layout must match them.
+    /// The indices and colors must be valid for the vertices, and the layout must match them.
     fn add_mesh(
         &mut self,
         vertices: &[u8],
         layout: &Layout,
+        colors: &[[u8; 4]],
         indices: &[u32],
         (pieces, bones): (Vec<Piece>, usize),
     ) -> Result<MeshId, RenderError> {
@@ -582,13 +632,24 @@ impl GlRenderer {
             gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(index_buffer));
             gl.buffer_data_u8_slice(glow::ELEMENT_ARRAY_BUFFER, &bytes, glow::STATIC_DRAW);
             layout.apply(gl);
+            let color_buffer = match colors {
+                [] => None,
+                colors => {
+                    let buffer = gl.create_buffer().map_err(device)?;
+                    read_colors(gl, buffer);
+                    let colors = colors.as_flattened();
+                    gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, colors, glow::STATIC_DRAW);
+                    Some(buffer)
+                }
+            };
             gl.bind_vertex_array(None);
             Mesh {
                 vao,
                 vertices: vertex_buffer,
                 indices: index_buffer,
+                colors: color_buffer,
                 vertex_count: vertices.len() / layout.stride as usize,
-                bytes: (vertices.len() + bytes.len()) as u64,
+                bytes: (vertices.len() + size_of_val(colors) + bytes.len()) as u64,
                 to_sort: match pieces.len() {
                     1 => Vec::new(),
                     _ => indices.to_vec(),
@@ -610,6 +671,9 @@ impl GlRenderer {
             self.gl.delete_vertex_array(mesh.vao);
             self.gl.delete_buffer(mesh.vertices);
             self.gl.delete_buffer(mesh.indices);
+            if let Some(colors) = mesh.colors {
+                self.gl.delete_buffer(colors);
+            }
         }
     }
 }
@@ -665,14 +729,15 @@ impl Renderer for GlRenderer {
     fn create_mesh(&mut self, data: &MeshData) -> Result<MeshId, RenderError> {
         data.validate()?;
         let vertices = vertex_bytes(data.vertices);
-        self.add_mesh(&vertices, &MAP_LAYOUT, data.indices, (data.measured(), 0))
+        let details = (data.measured(), 0);
+        self.add_mesh(&vertices, &MAP_LAYOUT, &[], data.indices, details)
     }
 
     fn create_model_mesh(&mut self, data: &ModelMeshData) -> Result<MeshId, RenderError> {
         let bones = data.validate()?;
         let vertices = model_vertex_bytes(data.vertices);
         let details = (data.measured(), bones);
-        self.add_mesh(&vertices, &MODEL_LAYOUT, data.indices, details)
+        self.add_mesh(&vertices, &MODEL_LAYOUT, data.colors, data.indices, details)
     }
 
     fn create_texture(&mut self, data: &TextureData) -> Result<TextureId, RenderError> {
@@ -833,7 +898,8 @@ impl Renderer for GlRenderer {
                 }
                 let transparency = draw.material.transparency();
                 let mut mvp = view_proj * draw.transform;
-                let (albedo, lightmap, max_light, glow, [x, y], scale) = match draw.material {
+                let mut shows_backs = false;
+                let (albedo, second, max_light, glow, [x, y], scale) = match draw.material {
                     Material::Unlit { albedo } => (
                         texture(albedo)?,
                         self.white,
@@ -846,9 +912,14 @@ impl Renderer for GlRenderer {
                         albedo,
                         color: [r, g, b, a],
                         glow,
+                        glow_map,
+                        both_sides,
+                        transparency: _,
                         light,
-                        ..
                     } => {
+                        shows_backs = both_sides;
+                        let mirrored = if both_sides { 1.0 } else { -1.0 };
+                        gl.uniform_1_f32(shader.mirrored.as_ref(), mirrored);
                         gl.uniform_4_f32(shader.color.as_ref(), r, g, b, a);
                         // The bones include the transform, which the light needs.
                         mvp = view_proj;
@@ -863,9 +934,14 @@ impl Renderer for GlRenderer {
                         ] {
                             gl.uniform_3_f32(uniform.as_ref(), value.x, value.y, value.z);
                         }
+                        if mesh.colors.is_none() {
+                            // White for all vertices. OpenGL may forget it in any draw that
+                            // reads colors from a buffer, and no vertex array keeps it.
+                            gl.vertex_attrib_4_f32(COLOR_SLOT, 1.0, 1.0, 1.0, 1.0);
+                        }
                         (
                             texture(albedo)?,
-                            self.white,
+                            glow_map.map_or(Ok(self.white), texture)?,
                             Vec3::ONE,
                             Vec3::ZERO,
                             [0.0; 2],
@@ -924,7 +1000,7 @@ impl Renderer for GlRenderer {
                 }
                 gl.uniform_3_f32(shader.uv.as_ref(), x, y, scale);
                 gl.active_texture(glow::TEXTURE1);
-                gl.bind_texture(glow::TEXTURE_2D, Some(lightmap));
+                gl.bind_texture(glow::TEXTURE_2D, Some(second));
                 gl.active_texture(glow::TEXTURE0);
                 gl.bind_texture(glow::TEXTURE_2D, Some(albedo));
                 let mvp = mvp.to_cols_array();
@@ -935,6 +1011,10 @@ impl Renderer for GlRenderer {
                     let vertices = model_vertex_bytes(draw.vertices);
                     gl.bind_vertex_array(Some(self.own_vao));
                     gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(mesh.indices));
+                    match mesh.colors {
+                        Some(colors) => read_colors(gl, colors),
+                        None => gl.disable_vertex_attrib_array(COLOR_SLOT),
+                    }
                     gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.own_vertices));
                     // The driver keeps the old contents for draws that still need them.
                     gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &vertices, glow::STREAM_DRAW);
@@ -945,6 +1025,9 @@ impl Renderer for GlRenderer {
                     let (count, start) = (count as i32, start as i32 * 4);
                     gl.draw_elements(glow::TRIANGLES, count, glow::UNSIGNED_INT, start);
                 };
+                if shows_backs {
+                    gl.disable(glow::CULL_FACE);
+                }
                 if let [step] = run {
                     draw(step.indices.start);
                 } else {
@@ -952,6 +1035,9 @@ impl Renderer for GlRenderer {
                     draw(drawn);
                     gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(mesh.indices));
                     drawn += count;
+                }
+                if shows_backs {
+                    gl.enable(glow::CULL_FACE);
                 }
             }
             gl.bind_vertex_array(None);

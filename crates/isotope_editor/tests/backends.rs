@@ -410,6 +410,391 @@ fn backends_add_colors_and_glow_the_same() {
     }
 }
 
+/// A square of 2 m around the origin that shows its front to the south. Its picture is
+/// upright there.
+fn square() -> [ModelVertex; 4] {
+    [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].map(|[x, z]| ModelVertex {
+        position: [x, 0.0, z],
+        normal: [0.0, -1.0, 0.0],
+        uv: [(x + 1.0) / 2.0, (1.0 - z) / 2.0],
+        bones: [0; 4],
+        weights: [u16::MAX, 0, 0, 0],
+    })
+}
+
+fn add_square(renderer: &mut dyn Renderer, colors: &[[u8; 4]]) -> MeshId {
+    let data = ModelMeshData {
+        vertices: &square(),
+        colors,
+        indices: &[0, 1, 2, 0, 2, 3],
+    };
+    renderer.create_model_mesh(&data).unwrap()
+}
+
+/// A row of pixels.
+fn add_row(renderer: &mut dyn Renderer, pixels: &[[u8; 4]]) -> TextureId {
+    let data = TextureData {
+        width: pixels.len() as u32,
+        height: 1,
+        rgba: pixels.as_flattened(),
+        wrap: Wrap::Clamp,
+        has_smaller: false,
+    };
+    renderer.create_texture(&data).unwrap()
+}
+
+/// What shows an albedo as it is.
+const BRIGHT: ModelLight = ModelLight {
+    towards: Vec3::Z,
+    shadow: Vec3::ONE,
+    direct: Vec3::ZERO,
+};
+const UNLIT: ModelLight = ModelLight {
+    shadow: Vec3::ZERO,
+    ..BRIGHT
+};
+
+fn plain(albedo: TextureId, light: ModelLight) -> Material {
+    Material::Model {
+        albedo,
+        color: [1.0; 4],
+        glow: Vec3::ZERO,
+        glow_map: None,
+        both_sides: false,
+        transparency: Transparency::None,
+        light,
+    }
+}
+
+fn one(mesh: MeshId, material: Material) -> Draw<'static> {
+    Draw {
+        mesh,
+        transform: Mat4::IDENTITY,
+        material,
+        bones: &[Mat4::IDENTITY],
+        vertices: &[],
+        lights: 1,
+    }
+}
+
+/// 120 x 120 pixels in front of blue. Every second one shows what the first one left behind.
+fn small_picture(
+    renderer: &mut dyn Renderer,
+    camera: Camera,
+    draws: &[Draw],
+    lights: &[Light],
+) -> Image {
+    renderer.resize(120, 120).unwrap();
+    for _ in 0..2 {
+        let frame = Frame {
+            camera,
+            area: None,
+            clear: [0.0, 0.0, 1.0],
+            sky: None,
+            fog: None,
+            draws,
+            overlay: &Overlay::default(),
+            lights,
+        };
+        renderer.render(&frame).unwrap();
+    }
+    renderer.capture().unwrap()
+}
+
+/// Three metres in front of a square, or behind it.
+fn towards_square(is_behind: bool) -> Camera {
+    let side = if is_behind { 1.0 } else { -1.0 };
+    camera(Vec3::Y * 3.0 * side, -side * PI / 2.0, 0.0)
+}
+
+const BLUE: [u8; 3] = [0, 0, 255];
+
+/// Fails unless the picture has this color at a place from 0 to 1.
+fn expect_color(image: &Image, [x, y]: [f32; 2], expected: [u8; 3], what: &str) {
+    let at = |share: f32, size: u32| (share * size as f32) as usize;
+    let i = at(y, image.height) * image.width as usize + at(x, image.width);
+    let found = image.rgba.as_chunks::<4>().0[i];
+    let near = found.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 4);
+    assert!(near, "{what}: {found:?} instead of {expected:?}");
+}
+
+#[test]
+fn backends_draw_colors_of_points_the_same() {
+    let model = Model::placeholder();
+    let points = &model.meshes[0].points;
+    let vertices: Vec<_> = points
+        .iter()
+        .map(|point| ModelVertex {
+            position: point.position,
+            normal: point.normal,
+            uv: point.uv,
+            ..square()[0]
+        })
+        .collect();
+    // Another one at each corner of the box, which fades out towards the ground.
+    let colors: Vec<_> = points
+        .iter()
+        .map(|point| {
+            let [x, y, z] = point.position.map(|p| if p > 0.1 { 255 } else { 0 });
+            [x, y, 255 - x / 2, z]
+        })
+        .collect();
+    let indices = model.meshes[0].triangles.as_flattened();
+    let (red, green) = ([255, 0, 0, 255], [0, 255, 0, 0]);
+    let mut references = Vec::new();
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        let renderer = renderer.as_mut();
+        let albedo = add_row(renderer, &[[255; 4]]);
+        let mut mesh = |colors| {
+            let data = ModelMeshData {
+                vertices: &vertices,
+                colors,
+                indices,
+            };
+            renderer.create_model_mesh(&data).unwrap()
+        };
+        let (white, colored) = (mesh(&[]), mesh(&colors));
+        let flat = add_square(renderer, &[red, green, green, red]);
+        for (i, transparency) in [
+            Transparency::None,
+            Transparency::CutOut,
+            Transparency::Blended,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let what = format!("{} {transparency:?}", backend.name);
+            let mut material = plain(albedo, BRIGHT);
+            if let Material::Model {
+                transparency: of, ..
+            } = &mut material
+            {
+                *of = transparency;
+            }
+            let view = model::camera(&model, 2.2, -0.35);
+            let mut picture = |mesh| small_picture(renderer, view, &[one(mesh, material)], &[]);
+            let (white, colored) = (picture(white), picture(colored));
+            let percent = difference(&white, &colored);
+            assert!(percent > 10.0, "{what}: colors change only {percent}%");
+            if references.len() == i {
+                references.push(colored.clone());
+            }
+            let percent = difference(&references[i], &colored);
+            assert!(percent < 0.5, "{what}: {percent:.3}% differs");
+
+            // From red to green, which is clear.
+            let image = small_picture(renderer, towards_square(false), &[one(flat, material)], &[]);
+            expect_color(&image, [0.02, 0.5], BLUE, &what);
+            let (middle, right) = match transparency {
+                Transparency::None => ([128, 128, 0], [64, 191, 0]),
+                Transparency::CutOut => ([133, 122, 0], BLUE),
+                Transparency::Blended => ([64, 64, 128], [16, 48, 191]),
+            };
+            // The square fills a part of the picture that depends on the field of view.
+            let half = 1.0 / (3.0 * (towards_square(false).fov_y / 2.0).tan()) / 2.0;
+            // Just left of the middle, because what is cut out starts there.
+            let left = if transparency == Transparency::CutOut {
+                0.04
+            } else {
+                0.0
+            };
+            expect_color(&image, [0.5 - left * half, 0.5], middle, &what);
+            expect_color(&image, [0.5 + half / 2.0, 0.5], right, &what);
+        }
+    }
+}
+
+#[test]
+fn a_glow_picture_shows_in_the_dark() {
+    let mut reference = None;
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        let renderer = renderer.as_mut();
+        let albedo = add_row(renderer, &[[90, 200, 90, 255]]);
+        // Its alpha means nothing.
+        let windows = add_row(renderer, &[[0, 0, 0, 255], [255, 255, 255, 0]]);
+        let mesh = add_square(renderer, &[]);
+        let glows = |map| {
+            let mut material = plain(albedo, UNLIT);
+            if let Material::Model { glow, glow_map, .. } = &mut material {
+                (*glow, *glow_map) = (Vec3::new(1.0, 0.5, 0.0), map);
+            }
+            material
+        };
+        let shifted =
+            |z: f32| Mat4::from_translation(Vec3::Z * z) * Mat4::from_scale(Vec3::splat(0.5));
+        // The picture of one draw does not stay for the next.
+        let draws = [(0.6, Some(windows)), (-0.6, None)].map(|(z, map)| Draw {
+            transform: shifted(z),
+            ..one(mesh, glows(map))
+        });
+        let image = small_picture(renderer, towards_square(false), &draws, &[]);
+        let scale = 1.0 / (6.0 * (towards_square(false).fov_y / 2.0).tan());
+        for (x, z, expected) in [
+            (-0.35, 0.6, [0; 3]),
+            (0.35, 0.6, [255, 128, 0]),
+            (-0.35, -0.6, [255, 128, 0]),
+            (0.35, -0.6, [255, 128, 0]),
+        ] {
+            let place = [0.5 + x * scale, 0.5 - z * scale];
+            expect_color(&image, place, expected, backend.name);
+        }
+        let percent = difference(reference.get_or_insert(image.clone()), &image);
+        assert!(percent < 0.5, "{}: {percent:.3}% differs", backend.name);
+    }
+}
+
+#[test]
+fn backs_have_the_light_of_their_side() {
+    let turned = Mat4::from_rotation_z(PI);
+    let mirror = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+    let lit = |y: f32| ModelLight {
+        towards: Vec3::new(0.0, y, 0.6),
+        shadow: Vec3::splat(0.1),
+        direct: Vec3::splat(0.8),
+    };
+    let lamp = |y: f32| [all_around(Vec3::new(0.3, y, 0.2), Vec3::ONE * 3.0, 6.0)];
+    let (none, near, far) = (vec![], lamp(1.5).to_vec(), lamp(-1.5).to_vec());
+    // The back is seen from the north.
+    let cases = [
+        ("light on the back", lit(0.8), &none, 170..=255),
+        ("light on the front", lit(-0.8), &none, 20..=60),
+        ("a lamp at the back", UNLIT, &near, 100..=255),
+        ("a lamp at the front", UNLIT, &far, 0..=0),
+    ];
+    for (name, light, lights, brightness) in cases {
+        let mut reference = None;
+        for backend in backends() {
+            let what = format!("{} with {name}", backend.name);
+            let mut renderer = open(Some(backend.name)).unwrap();
+            let renderer = renderer.as_mut();
+            let albedo = add_row(renderer, &[[255; 4]]);
+            let mesh = add_square(renderer, &[]);
+            let one_side = one(mesh, plain(albedo, light));
+            let mut both = one_side;
+            if let Material::Model { both_sides, .. } = &mut both.material {
+                *both_sides = true;
+            }
+            let mut picture = |is_behind, draw: Draw, transform| {
+                let draw = Draw { transform, ..draw };
+                small_picture(renderer, towards_square(is_behind), &[draw], lights)
+            };
+            let home = Mat4::IDENTITY;
+            let front_of_turned = picture(true, one_side, turned);
+            let middle = front_of_turned.rgba.as_chunks::<4>().0[60 * 120 + 60][0];
+            assert!(brightness.contains(&middle), "{what}: {middle}");
+            let same = |picture: &Image, expected: &Image, which: &str| {
+                let percent = difference(picture, expected);
+                assert!(percent < 1.0, "{what}: {percent:.3}% differs {which}");
+            };
+            let back = picture(true, both, home);
+            same(&back, &front_of_turned, "at the back");
+            same(&back, reference.get_or_insert(back.clone()), "from soft");
+            let front = picture(false, one_side, home);
+            same(&picture(false, both, home), &front, "at the front");
+            // A mirror swaps the sides of triangles, but not what faces the light.
+            same(&picture(true, both, mirror), &back, "behind a mirror");
+            same(&picture(false, both, mirror), &front, "in a mirror");
+
+            let nothing = picture(true, one_side, home);
+            let pixels = nothing.rgba.as_chunks::<4>().0;
+            assert!(pixels.iter().all(|p| p[..3] == BLUE), "{what}");
+            // The next draw has no backs again.
+            let aside = Draw {
+                transform: Mat4::from_translation(Vec3::Y * 0.5),
+                ..one_side
+            };
+            let view = towards_square(true);
+            let image = small_picture(renderer, view, &[both, aside], lights);
+            let percent = difference(&image, &back);
+            assert!(percent < 1.0, "{what}: {percent:.3}% differs with another");
+        }
+    }
+}
+
+#[test]
+fn vertices_of_a_draw_keep_the_colors_of_the_mesh() {
+    let small = square().map(|vertex| ModelVertex {
+        position: vertex.position.map(|p| p * 0.4),
+        ..vertex
+    });
+    let (red, white) = ([255, 0, 0], [255; 3]);
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        let renderer = renderer.as_mut();
+        let albedo = add_row(renderer, &[[255; 4]]);
+        let colored = add_square(renderer, &[[255, 0, 0, 255]; 4]);
+        let uncolored = add_square(renderer, &[]);
+        let scale = 1.0 / (6.0 * (towards_square(false).fov_y / 2.0).tan());
+        // With vertices of their own and without, in every order of colors.
+        let all = [
+            (colored, true, red),
+            (uncolored, true, white),
+            (colored, false, red),
+            (uncolored, false, white),
+            (colored, true, red),
+            (uncolored, false, white),
+            (uncolored, true, white),
+            (colored, false, red),
+            (uncolored, true, white),
+        ];
+        let place = |i: usize| Vec3::new(i as f32 % 3.0 - 1.0, 0.0, (i / 3) as f32 - 1.0);
+        let draws: Vec<_> = (0..)
+            .zip(all)
+            .map(|(i, (mesh, has_own, _))| {
+                let size = if has_own { 1.0 } else { 0.4 };
+                Draw {
+                    transform: Mat4::from_translation(place(i))
+                        * Mat4::from_scale(Vec3::splat(size)),
+                    vertices: if has_own { &small } else { &[] },
+                    ..one(mesh, plain(albedo, BRIGHT))
+                }
+            })
+            .collect();
+        let image = small_picture(renderer, towards_square(false), &draws, &[]);
+        for (i, (.., expected)) in all.into_iter().enumerate() {
+            let at = place(i) * scale;
+            let what = format!("{} {i}", backend.name);
+            expect_color(&image, [0.5 + at.x, 0.5 - at.z], expected, &what);
+        }
+    }
+}
+
+#[test]
+fn only_meshes_with_colors_take_memory_for_them() {
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        let memory = |renderer: &mut dyn Renderer| {
+            let mut recorder = measurements::Recorder::default();
+            recorder.begin("test");
+            draw(renderer, inside(), &[]).unwrap();
+            recorder.pause();
+            let counts = &recorder.frames()[0].counts;
+            let meshes = counts.iter().find(|c| c.name == measurements::MESH_MEMORY);
+            meshes.unwrap().value
+        };
+        let renderer = renderer.as_mut();
+        add_square(renderer, &[]);
+        // Four vertices of 44 bytes and 6 indices.
+        assert_eq!(memory(renderer), 4 * 44 + 6 * 4, "{}", backend.name);
+        let colored = add_square(renderer, &[[9; 4]; 4]);
+        let both = 2 * (4 * 44 + 6 * 4) + 4 * 4;
+        assert_eq!(memory(renderer), both, "{}", backend.name);
+        renderer.destroy_mesh(colored);
+        assert_eq!(memory(renderer), 4 * 44 + 6 * 4, "{}", backend.name);
+
+        for count in [1, 3, 5] {
+            let result = renderer.create_model_mesh(&ModelMeshData {
+                vertices: &square(),
+                colors: &vec![[255; 4]; count],
+                indices: &[0, 1, 2],
+            });
+            assert!(matches!(result, Err(RenderError::InvalidData(_))));
+        }
+    }
+}
+
 /// A round column of 5,000 triangles that stands on the origin, 2 m high, and
 /// bends all the way up.
 fn column(bones: u8) -> (Model, Vec<Mat4>) {
@@ -709,6 +1094,10 @@ fn models_water_and_sky_work_with_opengl_3_1() {
     let status = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
+            "a_glow_picture_shows_in_the_dark",
+            "backs_have_the_light_of_their_side",
+            "backends_draw_colors_of_points_the_same",
+            "vertices_of_a_draw_keep_the_colors_of_the_mesh",
             "backends_add_colors_and_glow_the_same",
             "backends_bend_models_the_same",
             "backends_draw_models_between_maps_the_same",

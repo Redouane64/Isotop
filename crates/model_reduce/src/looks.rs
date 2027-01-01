@@ -8,6 +8,8 @@
 use assets::{Asset, Look, Mesh, Model, Point, Texture, Transparency};
 use glam::{Mat4, Quat, Vec3};
 
+use crate::color_of;
+
 /// Width and height of a picture, which the model fills from corner to corner.
 const SIZE: usize = 128;
 /// Textures have no more detail than such a picture can show.
@@ -137,13 +139,19 @@ impl Looks {
                 depths: vec![f32::INFINITY; SIZE * SIZE],
             };
             for (mesh, points) in meshes.iter().zip(&posed[*pose]) {
-                let texture = self.textures.get(mesh.texture as usize);
-                let look = Display::new(mesh.shown_look(&self.looks));
-                let has_holes = mesh.transparency == Transparency::CutOut;
+                let texture = |index: u32| self.textures.get(index as usize);
+                let surface = Surface {
+                    texture: texture(mesh.texture),
+                    glow_texture: mesh.glow_texture.and_then(texture),
+                    look: Display::new(mesh.shown_look(&self.looks)),
+                    has_holes: mesh.transparency == Transparency::CutOut,
+                    both_sides: mesh.both_sides,
+                };
                 let points: Vec<Point> = points.iter().map(|point| point.moved(view)).collect();
                 for triangle in &mesh.triangles {
                     let corners = triangle.map(|i| &points[i as usize]);
-                    left = left.checked_sub(canvas.draw(corners, texture, &look, has_holes))?;
+                    let colors = triangle.map(|i| color_of(mesh, i as usize));
+                    left = left.checked_sub(canvas.draw(corners, colors, &surface))?;
                 }
             }
 
@@ -151,6 +159,15 @@ impl Looks {
         });
         pictures.collect()
     }
+}
+
+/// What a mesh looks like everywhere.
+struct Surface<'a> {
+    texture: Option<&'a Texture>,
+    glow_texture: Option<&'a Texture>,
+    look: Display,
+    has_holes: bool,
+    both_sides: bool,
 }
 
 /// A look with values as textures have them, which are not in proportion to light.
@@ -169,8 +186,8 @@ impl Display {
         }
     }
 
-    fn shown(&self, color: [f32; 3]) -> [f32; 3] {
-        std::array::from_fn(|i| (color[i] * self.color[i] + self.glow[i]).min(1.0))
+    fn shown(&self, color: [f32; 4], glow: [f32; 4]) -> [f32; 3] {
+        std::array::from_fn(|i| (color[i] * self.color[i] + self.glow[i] * glow[i]).min(1.0))
     }
 }
 
@@ -178,7 +195,8 @@ impl Display {
 fn small_textures(model: &Model) -> Vec<Texture> {
     let textures = model.textures.iter().zip(0..);
     let small = textures.map(|(texture, index)| {
-        let meshes = model.meshes.iter().filter(|mesh| mesh.texture == index);
+        let uses = |mesh: &&Mesh| mesh.texture == index || mesh.glow_texture == Some(index);
+        let meshes = model.meshes.iter().filter(uses);
         let uvs = meshes
             .flat_map(|mesh| &mesh.points)
             .flat_map(|point| point.uv);
@@ -238,13 +256,7 @@ struct Canvas {
 impl Canvas {
     /// Seen along Y. Parts of the model outside the picture are left out. Returns how many
     /// pixels it looked at.
-    fn draw(
-        &mut self,
-        corners: [&Point; 3],
-        texture: Option<&Texture>,
-        look: &Display,
-        has_holes: bool,
-    ) -> usize {
+    fn draw(&mut self, corners: [&Point; 3], colors: [[f32; 4]; 3], surface: &Surface) -> usize {
         let half = SIZE as f32 / 2.0;
         let places = corners.map(|point| {
             let [x, y, z] = point.position;
@@ -256,7 +268,8 @@ impl Canvas {
         };
         // Negative, because rows run down. Others show their back.
         let area = side(a, b, c.x, c.y);
-        if area >= 0.0 || !area.is_finite() {
+        let is_back = area > 0.0;
+        if area == 0.0 || !area.is_finite() || is_back && !surface.both_sides {
             return 0;
         }
         // From the first to after the last pixel whose middle can be inside.
@@ -281,7 +294,7 @@ impl Canvas {
                 let depth: f32 = (0..3).map(|i| places[i].z * shares[i]).sum();
                 let at = row * SIZE + column;
                 if depth < self.depths[at]
-                    && let Some(color) = color(corners, shares, texture, look, has_holes)
+                    && let Some(color) = color(corners, colors, shares, is_back, surface)
                 {
                     (self.depths[at], self.colors[at]) = (depth, Some(color));
                 }
@@ -294,10 +307,10 @@ impl Canvas {
 /// `None` in a hole.
 fn color(
     corners: [&Point; 3],
+    colors: [[f32; 4]; 3],
     shares: [f32; 3],
-    texture: Option<&Texture>,
-    look: &Display,
-    has_holes: bool,
+    is_back: bool,
+    surface: &Surface,
 ) -> Option<[f32; 3]> {
     let mix = |of: fn(&Point) -> f32| -> f32 { (0..3).map(|i| of(corners[i]) * shares[i]).sum() };
     // From above and the left, and never quite dark.
@@ -307,20 +320,29 @@ fn color(
         mix(|p| p.normal[1]),
         mix(|p| p.normal[2]),
     );
-    let light = 0.6 + 0.4 * normal.normalize_or_zero().dot(light);
-    let Some(texture) = texture else {
-        return Some(look.shown([light; 3]));
+    let facing = normal.normalize_or_zero().dot(light);
+    let light = 0.6 + 0.4 * if is_back { -facing } else { facing };
+    let uv = [mix(|p| p.uv[0]), mix(|p| p.uv[1])];
+    let texel = |texture: Option<&Texture>| texture.map_or(Some([1.0; 4]), |t| texel(t, uv));
+    let (texture, glow) = (texel(surface.texture)?, texel(surface.glow_texture)?);
+    let painted = |i: usize| {
+        (0..3)
+            .map(|corner| colors[corner][i] * shares[corner])
+            .sum::<f32>()
     };
+    let [red, green, blue, alpha] = std::array::from_fn(|i| texture[i] * painted(i));
+    let is_hole = surface.has_holes && alpha * surface.look.color[3] < 0.5;
+    let color = [red * light, green * light, blue * light, alpha];
+    (!is_hole).then(|| surface.look.shown(color, glow))
+}
+
+/// From 0 to 1, at a place on the texture, which repeats.
+fn texel(texture: &Texture, [u, v]: [f32; 2]) -> Option<[f32; 4]> {
     let pixel = |share: f32, size: u32| (share.rem_euclid(1.0) * size as f32) as u32 % size;
-    let (x, y) = (
-        pixel(mix(|p| p.uv[0]), texture.width),
-        pixel(mix(|p| p.uv[1]), texture.height),
-    );
+    let (x, y) = (pixel(u, texture.width), pixel(v, texture.height));
     let at = (y as usize * texture.width as usize + x as usize) * 4;
-    let [red, green, blue, alpha] = *texture.rgba[at..].first_chunk()?;
-    let color = [red, green, blue].map(|n| f32::from(n) / 255.0 * light);
-    let alpha = f32::from(alpha) / 255.0 * look.color[3];
-    (!has_holes || alpha >= 0.5).then(|| look.shown(color))
+    let rgba: &[u8; 4] = texture.rgba[at..].first_chunk()?;
+    Some(rgba.map(|n| f32::from(n) / 255.0))
 }
 
 #[cfg(test)]
@@ -367,6 +389,104 @@ mod tests {
         let mut stripped = around.clone();
         stripped.meshes.truncate(1);
         assert!(change(&around, &stripped).surface > 0.3);
+    }
+
+    fn change(from: &Model, to: &[Mesh]) -> Change {
+        Looks::new(from).unwrap().change(to).unwrap()
+    }
+
+    #[test]
+    fn stripes_that_vanish_are_a_change() {
+        // Each side has points of its own, so this paints every second one.
+        let mut striped = cubes([255; 4], 0.5);
+        let mesh = &mut striped.meshes[0];
+        let colors =
+            (0..mesh.points.len()).map(|i| [255, 0, 0, 255].map(|n| n.max(i as u8 / 4 % 2 * 255)));
+        mesh.colors = colors.collect();
+        assert_eq!(change(&striped, &striped.meshes).surface, 0.0);
+        let mut plain = striped.clone();
+        plain.meshes[0].colors.clear();
+        let change = change(&striped, &plain.meshes);
+        assert!(change.surface > 0.25, "{change:?}");
+    }
+
+    #[test]
+    fn the_alpha_of_points_makes_holes() {
+        let mut cube = cubes([255; 4], 0.5);
+        cube.meshes.truncate(1);
+        let mesh = &mut cube.meshes[0];
+        mesh.colors = vec![[255, 255, 255, 100]; mesh.points.len()];
+        let solid = cube.clone();
+        cube.meshes[0].transparency = Transparency::CutOut;
+        assert_eq!(change(&solid, &cube.meshes).surface, 1.0);
+    }
+
+    #[test]
+    fn a_glow_counts_where_its_picture_is_bright() {
+        // The second texture is black, and only the glow uses it.
+        let mut dark = cubes([0, 0, 0, 255], 0.5);
+        dark.meshes.truncate(1);
+        dark.textures[1] = Texture::new(1, 1, vec![0, 0, 0, 255]).unwrap();
+        let mut glowing = dark.clone();
+        glowing.meshes[0].look.glow = [1.0; 3];
+        assert!(change(&dark, &glowing.meshes).surface > 0.9);
+        glowing.meshes[0].glow_texture = Some(1);
+        assert_eq!(change(&dark, &glowing.meshes).surface, 0.0);
+    }
+
+    #[test]
+    fn a_texture_of_a_glow_that_repeats_is_small() {
+        let mut model = cubes([255; 4], 0.5);
+        model.textures[1] = Texture::new(128, 128, vec![255; 128 * 128 * 4]).unwrap();
+        model.meshes.truncate(1);
+        model.meshes[0].glow_texture = Some(1);
+        for point in &mut model.meshes[0].points {
+            point.uv = [4.0, 0.0];
+        }
+        assert_eq!(small_textures(&model)[1].width, 32);
+    }
+
+    #[test]
+    fn an_open_sheet_counts_from_behind() {
+        let mut sheet = cubes([255; 4], 0.5);
+        sheet.meshes.truncate(1);
+        let mesh = &mut sheet.meshes[0];
+        // One side of the cube, which most pictures show from behind.
+        let side = |points: &[Point], [i, ..]: &[u32; 3]| points[*i as usize].normal[1] > 0.9;
+        mesh.triangles
+            .retain(|triangle| side(&mesh.points, triangle));
+        assert_eq!(mesh.triangles.len(), 2);
+        let pixels = |model: &Model| {
+            let looks = Looks::new(model).unwrap();
+            looks
+                .pictures
+                .iter()
+                .map(|picture| picture.iter().flatten().count())
+                .collect::<Vec<_>>()
+        };
+        let front = pixels(&sheet);
+        let mut both = sheet.clone();
+        both.meshes[0].both_sides = true;
+        let all = pixels(&both);
+        let hidden = front
+            .iter()
+            .zip(&all)
+            .filter(|(front, all)| **front == 0 && **all > 0);
+        assert!(hidden.count() >= 2, "{front:?} {all:?}");
+        assert!(change(&both, &sheet.meshes).surface > 0.3);
+
+        // A back is lit like the front of a sheet that faces the other way.
+        let mut turned = sheet.clone();
+        let mesh = &mut turned.meshes[0];
+        mesh.triangles
+            .iter_mut()
+            .for_each(|triangle| triangle.reverse());
+        for point in &mut mesh.points {
+            point.normal = point.normal.map(|n| -n);
+        }
+        mesh.both_sides = true;
+        let change = change(&both, &turned.meshes);
+        assert!(change.surface < 1e-4, "{change:?}");
     }
 
     #[test]

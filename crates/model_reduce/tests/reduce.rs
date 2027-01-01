@@ -374,6 +374,131 @@ fn a_flat_material_stays_flat_beside_a_smooth_one() {
     );
 }
 
+const RED: [u8; 4] = [220, 30, 20, 255];
+const CREAM: [u8; 4] = [240, 230, 200, 255];
+
+/// A sheet with a hill and two textures, painted with what `paint` says for each place. If
+/// it is flat, each square has one color, so a border has the points of both. If not, the
+/// colors blend into each other within a square, and nothing else shows where they change.
+fn painted(flat: bool, paint: fn(f32, f32) -> [u8; 4]) -> Model {
+    const SIDE: u32 = 60;
+    let mut sheet = ball(4, false);
+    sheet.meshes.truncate(1);
+    sheet.textures.push(sheet.textures[0].clone());
+    let mesh = &mut sheet.meshes[0];
+    (mesh.glow_texture, mesh.both_sides) = (Some(1), true);
+    (mesh.points, mesh.triangles) = (Vec::new(), Vec::new());
+    let point = |x: u32, y: u32| {
+        let [x, y] = [x, y].map(|n| n as f32 / SIDE as f32);
+        let hill = |n: f32| (n * std::f32::consts::PI).sin();
+        let slope = |n: f32| (n * std::f32::consts::PI).cos() * std::f32::consts::PI;
+        let normal = Vec3::new(-0.2 * slope(x) * hill(y), -0.2 * hill(x) * slope(y), 1.0);
+        Point {
+            position: [x, y, 0.2 * hill(x) * hill(y)],
+            normal: normal.normalize().into(),
+            uv: [x, y],
+        }
+    };
+    for (x, y) in (0..SIDE).flat_map(|y| (0..SIDE).map(move |x| (x, y))) {
+        let middle = [x, y].map(|n| (n as f32 + 0.5) / SIDE as f32);
+        let corners = [(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)];
+        for corners in corners.as_chunks::<3>().0 {
+            let first = mesh.points.len() as u32;
+            let corners = corners.map(|(right, up)| point(x + right, y + up));
+            mesh.points.extend(corners);
+            mesh.colors.extend(corners.map(|corner| {
+                let [x, y] = if flat { middle } else { corner.uv };
+                paint(x, y)
+            }));
+            mesh.triangles.push([first, first + 1, first + 2]);
+            if flat {
+                mesh.flatten();
+            }
+        }
+    }
+    sheet
+}
+
+/// The color of a mesh that lies over the ground, above a place.
+fn color_above(mesh: &Mesh, x: f32, y: f32) -> Option<Vec3> {
+    mesh.triangles.iter().find_map(|triangle| {
+        let [a, b, c] = triangle.map(|i| {
+            let [x, y, _] = mesh.points[i as usize].position;
+            Vec2::new(x, y)
+        });
+        let p = Vec2::new(x, y);
+        let area = (b - a).perp_dot(c - a);
+        let shares = [(c - b, p - b), (a - c, p - c), (b - a, p - a)];
+        let shares = shares.map(|(edge, to)| edge.perp_dot(to) / area);
+        if area == 0.0 || shares.iter().any(|share| *share < -1e-4) {
+            return None;
+        }
+        let colors = triangle.map(|i| {
+            let [red, green, blue, _] = mesh.colors[i as usize].map(f32::from);
+            Vec3::new(red, green, blue) / 255.0
+        });
+        Some((0..3).map(|i| colors[i] * shares[i]).sum())
+    })
+}
+
+/// How far the colors of two meshes are apart, on average.
+fn color_change(old: &Mesh, new: &Mesh) -> f32 {
+    const SAMPLES: usize = 47;
+    let places = (0..SAMPLES * SAMPLES).map(|i| [i % SAMPLES, i / SAMPLES]);
+    let changes = places.map(|place| {
+        let [x, y] = place.map(|n| (n as f32 + 0.5) / SAMPLES as f32);
+        let before = color_above(old, x, y).unwrap();
+        // The edge can move a little.
+        color_above(new, x, y).map_or(0.0, |after| (before - after).abs().max_element())
+    });
+    changes.sum::<f32>() / (SAMPLES * SAMPLES) as f32
+}
+
+fn stripes(x: f32, _: f32) -> [u8; 4] {
+    if ((x * 6.0) as u32).is_multiple_of(2) {
+        RED
+    } else {
+        CREAM
+    }
+}
+
+#[test]
+fn a_painted_sheet_keeps_its_stripes_glow_and_backs() {
+    for flat in [false, true] {
+        let sheet = painted(flat, stripes);
+        let light = reduce(&sheet, 300).unwrap();
+        assert!(light.triangles() <= 300);
+        let (old, new) = (&sheet.meshes[0], &light.meshes[0]);
+        assert_eq!((new.glow_texture, new.both_sides), (Some(1), true));
+        assert_eq!(light.textures, sheet.textures);
+
+        // Every point that is left has a color that was there.
+        let all = |mesh: &Mesh| -> HashSet<_> {
+            assert_eq!(mesh.points.len(), mesh.colors.len());
+            let points = mesh.points.iter().zip(&mesh.colors);
+            points
+                .map(|(p, color)| (p.position.map(f32::to_bits), *color))
+                .collect()
+        };
+        assert!(all(new).is_subset(&all(old)), "{flat}");
+        let change = color_change(old, new);
+        assert!(change < 0.02, "{flat}: {change}");
+    }
+}
+
+#[test]
+fn only_meshes_with_colors_have_them_afterwards() {
+    let mut ball = ball(60, false);
+    ball.meshes[0].colors = vec![RED; ball.meshes[0].points.len()];
+    let light = reduce(&ball, 600).unwrap();
+    let [top, bottom] = &light.meshes[..] else {
+        panic!("{} meshes", light.meshes.len());
+    };
+    assert_eq!(top.colors, vec![RED; top.points.len()]);
+    assert!(bottom.colors.is_empty());
+    assert_eq!(open_edges(&light), 0);
+}
+
 /// They would take hours.
 #[test]
 fn too_many_triangles_at_one_point_are_refused() {
