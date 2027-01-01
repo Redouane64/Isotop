@@ -236,6 +236,32 @@ fn whoever_stands_up_goes_from_how_they_lay_to_how_they_stand() {
     assert_eq!((figure.position, figure.ducked), (Vec3::Y * 2.0, false));
 }
 
+/// Such as at a spawn. Nobody sees them fly there, nor do they themselves.
+#[test]
+fn whoever_stands_up_far_away_is_there_at_once() {
+    let mut game = Game::new();
+    game.fallen = true;
+    let own = SeenBody {
+        number: 1,
+        ..body(Some(YOU), 0.0, 1.5)
+    };
+    game.tell(62, 3, &[body(Some(1), 3.0, 1.5), own]);
+    assert_lies(game.lies(80), 3.0, 1.5);
+    game.fallen = false;
+    game.jumps = 1;
+    game.you.position = vec3(-20.0, 0.0, 0.0);
+    game.others[0].position = vec3(-20.0, 2.0, 0.0);
+    game.others[0].jumps = 1;
+    game.run_to(89);
+    game.tell(90, 0, &[]);
+    game.run_to(90);
+    // The own player stands there with the snapshot, and the other one is shown later.
+    assert!((game.eye(0.0).x + 20.0).abs() < 1e-3, "{}", game.eye(0.0));
+    let figure = game.session.own_figure(game.now(), 0.0, 0.0).unwrap();
+    assert!(figure.limp.is_none());
+    assert_eq!(game.lies(91), None);
+}
+
 #[test]
 fn another_body_with_the_same_number_is_not_mistaken_for_the_first() {
     let mut game = Game::new();

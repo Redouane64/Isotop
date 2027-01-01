@@ -24,6 +24,9 @@ const MOMENTS: usize = 32;
 const LONGEST_WAY: u32 = 6;
 /// How long someone who stands up is on the way from how they lay, in seconds.
 const STANDING_UP: f32 = 0.3;
+/// Who gets on their feet farther than this from how they lay was put there, such as at a
+/// spawn, and is there at once. In metres.
+const FARTHEST: f32 = 4.0;
 /// How long the eye is on its way into the ragdoll, in seconds. It goes back with the body.
 const EYE_MOVES: f32 = 0.15;
 /// A ragdoll is shown later than the player hears that they have fallen. If none comes for
@@ -217,7 +220,11 @@ impl Bodies {
         let limp = stands
             .filter(|s| s.parts.len() == turns.len())
             .and_then(|s| {
-                let first = first.lerp(s.parts[0].moving.place.position, share);
+                let to = s.parts[0].moving.place.position;
+                if first.distance(to) > FARTHEST {
+                    return None;
+                }
+                let first = first.lerp(to, share);
                 let turns = turns.iter().zip(&s.parts);
                 let turns = turns.map(|(from, to)| from.slerp(to.moving.place.turn, share));
                 self.limp(&(first, turns.collect()))
@@ -297,7 +304,8 @@ impl Bodies {
             None => (standing, standing, since, STANDING_UP),
         };
         let share = smooth(seconds / takes);
-        match &own.before {
+        let is_near = |before: Vec3| own.has_fallen || before.distance(to) < FARTHEST;
+        match own.before.as_ref().filter(|(before, _)| is_near(*before)) {
             Some((before, _)) if share <= 0.0 => *before,
             Some((before, _)) if share < 1.0 => {
                 without_walls(physics, from, before.lerp(to, share))
