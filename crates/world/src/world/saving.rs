@@ -5,16 +5,17 @@
 //! list begins with its length.
 
 use super::{Entity, MAX_ENTITIES, MAX_PUSH, Slot, World};
+use crate::following::Spot;
 use crate::messages::{MAX_MESSAGES, Messages};
 use crate::projectile::{FlightNews, MAX_WAITING, is_in_map};
 use crate::strike::MAX_STRIKERS;
 use crate::{
-    Blow, Body, Detail, EntityId, Error, FlightHit, Flying, Item, MAX_PROJECTILES, Message, Path,
-    PlayerId, Projectile, ProjectileId, ScreenPlace, ScreenText, Track, Value,
+    Blow, Body, Detail, EntityId, Error, FlightHit, Flying, Follows, Item, MAX_PROJECTILES,
+    Message, Path, PlayerId, Projectile, ProjectileId, ScreenPlace, ScreenText, Track, Value,
 };
 use glam::{Quat, Vec3};
 use paths::Paths;
-use physics_api::{Faces, Follow, Line, Motion, Pose, Turn, Way};
+use physics_api::{Behind, Faces, Follow, Line, Motion, Pose, Turn, Way};
 use std::collections::{BTreeMap, HashSet};
 use std::mem;
 
@@ -133,6 +134,9 @@ impl World {
             w.f32(entity.blow.strength);
             w.vec3(entity.blow.push);
             w.option(entity.body.as_ref(), Writer::body);
+            let follows = entity.body.and_then(|body| body.follows);
+            let follows = follows.filter(|follows| was_given(&self.slots, follows.leader));
+            w.option(follows, Writer::follows);
             let news = &entity.flight_news;
             w.count(news.hits.len());
             for hit in &news.hits {
@@ -287,7 +291,10 @@ impl World {
                 _ => None,
             });
             let hits = entity.flight_news.hits.iter();
-            values.chain(hits.filter_map(|hit| hit.entity))
+            let follows = entity.body.and_then(|body| body.follows);
+            let leader = follows.map(|follows| follows.leader);
+            let hits = hits.filter_map(|hit| hit.entity);
+            values.chain(hits).chain(leader)
         });
         let told = messages.iter().flat_map(Message::values);
         let mut told = told.filter_map(|value| match value {
@@ -328,6 +335,7 @@ impl World {
         self.next_order = count.into();
         self.projectiles.list = flying;
         self.projectiles.next = next_projectile;
+        self.line_up();
         self.place_movers(movers.into_keys());
         let mut using = Vec::new();
         for player in known {
@@ -404,6 +412,14 @@ impl World {
             return Err(Error::BadSave("what struck an entity is wrong"));
         }
         entity.body = r.option(|r| self.read_body(r))?;
+        let follows = r.option(|r| r.follows(&self.paths))?;
+        match &mut entity.body {
+            Some(body) => body.follows = follows,
+            None if follows.is_some() => {
+                return Err(Error::BadSave("something without shapes follows another"));
+            }
+            None => {}
+        }
         entity.flight_news = read_flight_news(r)?;
         Ok(entity)
     }
@@ -684,6 +700,17 @@ impl Writer {
             }
         }
     }
+    fn follows(&mut self, follows: Follows) {
+        self.f64(follows.distance);
+        self.option(follows.axles, Self::f32);
+        self.option(follows.faces, |w, faces| w.bytes.push(faces as u8));
+        self.option(follows.spot, |w, spot| {
+            w.u32(spot.path.into());
+            w.f64(spot.home);
+            w.f64(spot.behind);
+        });
+        self.u64(follows.leader.to_bits());
+    }
     fn flying(&mut self, flying: &Flying) {
         self.u32(flying.id.0);
         let launch = &flying.launch;
@@ -851,6 +878,42 @@ impl<'a> Reader<'a> {
         let turn = Quat::from_xyzw(self.f32()?, self.f32()?, self.f32()?, self.f32()?);
         Pose::new(place, turn, self.vec3()?).ok_or(BAD_MOTION)
     }
+    fn faces(&mut self) -> Result<Faces, Error> {
+        let faces = Faces::ALL.get(usize::from(self.bytes(1)?[0]));
+        faces.copied().ok_or(BAD_MOTION)
+    }
+    /// Without who is in front, which `World::line_up` finds out.
+    fn follows(&mut self, paths: &Paths) -> Result<Follows, Error> {
+        let follows = Follows {
+            distance: self.f64()?,
+            axles: self.option(Self::f32)?,
+            faces: self.option(Self::faces)?,
+            spot: self.option(|r| {
+                Ok(Spot {
+                    path: r.path(paths)?,
+                    home: r.f64()?,
+                    behind: r.f64()?,
+                })
+            })?,
+            ..Follows::new(EntityId::from_bits(self.u64()?))
+        };
+        let spot = follows.spot;
+        let behind = Behind {
+            distance: spot.map_or(0.0, |spot| spot.behind),
+            home: spot.map_or(0.0, |spot| spot.home),
+            axles: follows.axles.unwrap_or(0.0),
+            faces: Faces::default(),
+        };
+        let is_right = behind.is_possible() && follows.distance.is_finite();
+        is_right.then_some(follows).ok_or(BAD_MOTION)
+    }
+    fn path(&mut self, paths: &Paths) -> Result<u16, Error> {
+        let path = u16::try_from(self.u32()?).ok();
+        let path = path.filter(|path| paths.get(*path).is_some());
+        path.ok_or(Error::BadSave(
+            "the map lacks a path that something follows",
+        ))
+    }
     /// `paths` are those of the map.
     fn motion(&mut self, paths: &Paths) -> Result<Motion, Error> {
         let way = match self.array()? {
@@ -870,11 +933,7 @@ impl<'a> Reader<'a> {
                 speed: self.f32()?,
             }),
             [3] => Way::Follow(Follow {
-                path: (u16::try_from(self.u32()?).ok())
-                    .filter(|path| paths.get(*path).is_some())
-                    .ok_or(Error::BadSave(
-                        "the map lacks a path that something follows",
-                    ))?,
+                path: self.path(paths)?,
                 home: self.f64()?,
                 from: self.f64()?,
                 to: self.f64()?,
@@ -883,9 +942,7 @@ impl<'a> Reader<'a> {
                 speed: self.f32()?,
                 gain: self.f32()?,
                 axles: self.f32()?,
-                faces: *Faces::ALL
-                    .get(usize::from(self.bytes(1)?[0]))
-                    .ok_or(BAD_MOTION)?,
+                faces: self.faces()?,
             }),
             [4] => Way::Broken {
                 pose: self.pose()?,

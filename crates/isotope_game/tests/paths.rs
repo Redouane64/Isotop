@@ -285,10 +285,11 @@ fn a_jump_takes_the_speed_of_a_train_that_just_got_another_way() {
                 ..Default::default()
             };
             game.step(&mut [(&mut rider, command)]);
-            let Some(follow) = follow(&game) else {
+            let world = game.server.world();
+            let (Some(follow), Some(player)) = (follow(&game), world.players().first()) else {
                 continue;
             };
-            let (tick, player) = (game.server.world().tick(), game.server.world().players()[0]);
+            let tick = world.tick();
             if jump.is_none() && follow.enter > 0.0 {
                 return (follow.enter * TICKS_PER_SECOND as f32, step);
             }

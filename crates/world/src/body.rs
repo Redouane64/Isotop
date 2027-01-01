@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::PlayerId;
+use crate::{Follows, PlayerId};
 use physics_api::{Bounds, Motion, Pose};
 
 /// The shapes that a map gives an entity. Players see them and bump into them.
@@ -36,6 +36,9 @@ pub struct Body {
     /// The last tick at which it worked as a button. Logic sets this so that
     /// players hear it.
     pub pressed: Option<u32>,
+    /// Another one that it follows on a path. Then [`World::line_up`](crate::World::line_up)
+    /// sets its motion. [`World::follow`](crate::World::follow) sets this.
+    pub follows: Option<Follows>,
 }
 
 impl Body {
@@ -51,6 +54,7 @@ impl Body {
             loose: false,
             carried_by: None,
             pressed: None,
+            follows: None,
         }
     }
 

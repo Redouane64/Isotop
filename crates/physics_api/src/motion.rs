@@ -139,9 +139,7 @@ impl Behind {
     /// Whether numbers from outside are in their limits.
     pub fn is_possible(self) -> bool {
         let is_near = |distance: f64| distance.abs() <= MAX_DISTANCE;
-        is_near(self.distance)
-            && is_near(self.home)
-            && (0.0..=MAX_COORDINATE).contains(&self.axles)
+        is_near(self.distance) && is_near(self.home) && (0.0..=MAX_COORDINATE).contains(&self.axles)
     }
 }
 

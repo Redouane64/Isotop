@@ -466,6 +466,7 @@ impl World {
             }
         }
         drop(timing);
+        self.line_up();
         self.ridden = None;
         self.fly();
         self.steps += 1;

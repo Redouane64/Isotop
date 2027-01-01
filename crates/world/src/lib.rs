@@ -80,6 +80,7 @@ pub use body::Body;
 pub use burst::{Burst, MAX_BURSTS};
 pub use effect::{Effect, EffectKind};
 pub use error::Error;
+pub use following::Follows;
 pub use glam::Vec3;
 pub use happened::Happened;
 pub use held::Item;

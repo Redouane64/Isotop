@@ -169,7 +169,7 @@ fn follow(host: &mut Host, inputs: &[Value]) -> Results {
     let now = host.world.tick();
     let body = *host.world.body(*id).map_err(text)?;
     let from = host.world.distance_on(*id, path).map_err(text)?;
-    let room = on.room(axles);
+    let room = host.world.room_on(*id, on, axles);
     let limited = |distance: f64| room.map_or(distance, |(low, high)| distance.clamp(low, high));
     let (from, to) = (limited(from), limited(number(distance, f64::INFINITY)));
     let per_step = host.world.step_length().as_secs_f64();

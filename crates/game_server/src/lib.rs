@@ -44,7 +44,7 @@ use net_api::limit::{Allowance, Limit, Rate, owner};
 use net_api::{MAX_PACKET, Transport};
 use outbox::Outbox;
 use paths::Paths;
-use physics_api::{Bounds, Command, Motion, Physics, PlayerState};
+use physics_api::{Bounds, Command, Motion, Physics, PlayerState, Way};
 use saving::Newcomer;
 use sharing::Sharing;
 use sight::{Target, figure, targets, trace_targets};
@@ -1207,7 +1207,7 @@ impl Server {
             .flatten()
             .filter_map(|player| Some(player.track.back()?.player))
             .collect();
-        let moved: Vec<Moved> = self.movers.moved().collect();
+        let moved: Vec<Moved> = self.movers.moved(&self.world).collect();
         let presses = self.movers.presses(self.tick, &self.world);
         let players = self.players.iter().enumerate();
         let ids: Vec<(PlayerId, u8)> = players
@@ -1472,41 +1472,52 @@ impl Player {
     ) {
         let tick = snapshot.tick;
         let is_carried = |index: u16| snapshot.carried.iter().any(|(mover, _)| *mover == index);
-        let mut news: Vec<(f32, u16, Motion)> = Vec::new();
+        let mut news: Vec<(f32, u16, Course)> = Vec::new();
+        let from = self.state.eye();
+        // Never nothing, or those that are gone would come first however long the others
+        // wait.
+        let away = |bounds: Option<Bounds>| 1.0 + bounds.map_or(0.0, |b| distance(&b, from));
         for Moved {
             index,
-            motion,
+            course,
             bounds,
         } in moved
         {
             if is_carried(*index) {
                 continue;
             }
-            let gone = Motion::gone();
-            let motion = if hidden.contains(index) {
+            let gone = Course::Own(Motion::gone());
+            let course = if hidden.contains(index) {
                 &gone
             } else {
-                motion
+                course
             };
-            if let Some(waited) = self.known.motions.waits(index, motion, tick) {
-                let from = self.state.eye();
-                // Never nothing, or those that are gone would come first however long the
-                // others wait.
-                let away = 1.0 + bounds.map_or(0.0, |bounds| distance(&bounds, from));
+            if let Some(waited) = self.known.motions.waits(index, course, tick) {
+                // What leads others counts as near as the nearest of them.
+                let leads = matches!(course, Course::Own(m) if matches!(m.way(), Way::Follow(_)));
+                let others = moved.iter().filter(|other| {
+                    leads
+                        && matches!(other.course, Course::Behind { leader, .. } if leader == *index)
+                });
+                let others = others.map(|other| away(other.bounds));
+                let away = others.fold(away(*bounds), f32::min);
                 let turns = 1 + waited / TICKS_PER_SNAPSHOT;
-                news.push((away / turns as f32, *index, *motion));
+                news.push((away / turns as f32, *index, *course));
             }
         }
         news.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut room = room_in(snapshot);
-        for (_, index, motion) in news.into_iter().take(MAX_MOTIONS) {
-            let told = motion.since(tick, paths);
-            let Some(left) = room.checked_sub(motion_size(told)) else {
+        for (_, index, course) in news.into_iter().take(MAX_MOTIONS) {
+            let told = match course {
+                Course::Own(motion) => Course::Own(motion.since(tick, paths)),
+                behind => behind,
+            };
+            let Some(left) = room.checked_sub(told.size()) else {
                 break;
             };
             room = left;
             snapshot.motions.push((index, told));
-            self.known.motions.tell(index, motion, tick);
+            self.known.motions.tell(index, course, tick);
         }
     }
 

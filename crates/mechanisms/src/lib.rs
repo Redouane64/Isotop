@@ -9,6 +9,7 @@
 //! other in a circle never hold up the game.
 
 mod breakable;
+mod follower;
 mod hinge;
 mod music;
 mod rotor;
@@ -48,6 +49,7 @@ impl Module for MechanismsModule {
             starter::relay(),
             train::train(),
             train::stop(),
+            follower::follower(),
             breakable::breakable(),
             music::music(),
         ] {

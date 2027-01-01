@@ -11,9 +11,9 @@
 
 use crate::glide::GlidingPose;
 use game_shared::TICK_SECONDS;
-use game_shared::protocol::Snapshot;
+use game_shared::protocol::{Course, Snapshot};
 use paths::Paths;
-use physics_api::{Motion, Physics, PlayerState, Pose, Way};
+use physics_api::{Behind, Motion, Physics, PlayerState, Pose, Way};
 use std::collections::VecDeque;
 
 /// Snapshots to look back on, about a second.
@@ -21,6 +21,9 @@ const MAX_LEADS: usize = 32;
 
 pub struct Movers {
     list: Vec<Mover>,
+    /// Each that leads others, and those behind it, by their places in `list`. The first
+    /// one of each is the one that goes first. All others are alone.
+    trains: Vec<Vec<usize>>,
     /// Those of the map.
     paths: Paths,
     /// The server's earliest tick that can run the next command.
@@ -58,6 +61,8 @@ pub struct Break {
 #[derive(Clone, Copy, Default)]
 struct Mover {
     motion: Motion,
+    /// The place in the list of the one that it follows, and how.
+    behind: Option<(usize, Behind)>,
     pose: Pose,
     view: GlidingPose,
     /// The tick at which it broke last.
@@ -70,6 +75,7 @@ impl Movers {
     pub fn new(count: usize, paths: Paths) -> Self {
         Self {
             list: vec![Mover::default(); count],
+            trains: (0..count).map(|i| vec![i]).collect(),
             paths,
             tick: 0,
             leads: VecDeque::new(),
@@ -87,19 +93,30 @@ impl Movers {
         let presses = presses.map(|(i, ago)| (usize::from(*i), tick.saturating_sub((*ago).into())));
         self.presses = presses.collect();
         let joined = *self.joined.get_or_insert(tick);
-        for (index, motion) in &snapshot.motions {
+        for (index, course) in &snapshot.motions {
             let index = usize::from(*index);
             let Some(mover) = self.list.get_mut(index) else {
                 continue;
             };
-            mover.jumped |= is_jump(mover.motion, *motion, &self.paths);
-            mover.motion = *motion;
+            let motion = match *course {
+                Course::Own(motion) => motion,
+                Course::Behind { leader, behind } => {
+                    mover.behind = Some((leader.into(), behind));
+                    continue;
+                }
+            };
+            mover.behind = None;
+            mover.jumped |= is_jump(mover.motion, motion, &self.paths);
+            mover.motion = motion;
             if let Some((pose, broke)) = motion.broke()
                 && broke > joined.max(mover.broke)
             {
                 mover.broke = broke;
                 self.breaks.push(Break { mover: index, pose });
             }
+        }
+        if !snapshot.motions.is_empty() {
+            self.line_up();
         }
         let carried = snapshot.carried.iter();
         let carried = carried
@@ -145,27 +162,80 @@ impl Movers {
         let lead = self.leads.iter().min();
         let tick = lead.and_then(|lead| u32::try_from(lead + i64::from(command)).ok());
         self.tick = tick.unwrap_or(0).max(self.tick);
-        for (i, mover) in self.list.iter_mut().enumerate() {
-            let to = mover.motion.at(self.tick, &self.paths);
-            if self.carried.iter().any(|(carried, _)| *carried == i) {
-                mover.pose = to;
-                continue;
-            }
-            // A mover that this player blocks waits for the server's decision.
-            if to != mover.pose {
-                let riders = others.iter_mut().filter(|other| other.riding == Some(i));
-                let mut players = vec![&mut *player];
-                players.extend(riders.map(|other| &mut other.state));
-                if physics.move_mover(i, to, &mut players) {
+        let mut blocked = Vec::new();
+        for train in &self.trains {
+            let mut moves = Vec::new();
+            for &i in train {
+                let mover = &mut self.list[i];
+                let to = mover.motion.at(self.tick, &self.paths);
+                if self.carried.iter().any(|(carried, _)| *carried == i) {
                     mover.pose = to;
+                } else if to != mover.pose {
+                    moves.push((i, to));
                 }
             }
-            let before = match to == mover.pose {
-                true => mover.motion.at(self.tick.saturating_sub(1), &self.paths),
-                false => mover.pose,
+            // A mover that this player blocks waits for the server's decision.
+            if !moves.is_empty() {
+                let is_moving = |mover| moves.iter().any(|(i, _)| *i == mover);
+                let riders = others
+                    .iter_mut()
+                    .filter(|other| other.riding.is_some_and(is_moving));
+                let mut players = vec![&mut *player];
+                players.extend(riders.map(|other| &mut other.state));
+                if physics.move_movers(&moves, &mut players) {
+                    for (i, to) in moves {
+                        self.list[i].pose = to;
+                    }
+                } else {
+                    blocked.extend(moves.into_iter().map(|(i, _)| i));
+                }
+            }
+        }
+        for (i, mover) in self.list.iter().enumerate() {
+            if self.carried.iter().any(|(carried, _)| *carried == i) {
+                continue;
+            }
+            let before = match blocked.contains(&i) {
+                true => mover.pose,
+                false => mover.motion.at(self.tick.saturating_sub(1), &self.paths),
             };
             physics.set_before(i, before, TICK_SECONDS);
         }
+    }
+
+    /// Gives all that follow others the motions of these. One whose leader has none on a path
+    /// keeps what it had: the server soon says more.
+    fn line_up(&mut self) {
+        let mut trains = vec![Vec::new(); self.list.len()];
+        for i in 0..self.list.len() {
+            let mover = self.list[i];
+            let (leader, place) = match mover.behind {
+                Some((leader, behind))
+                    if let Some(front) = self.list.get(leader)
+                        && front.behind.is_none()
+                        && let Way::Follow(way) = front.motion.way() =>
+                {
+                    self.list[i].motion = way.followed(behind).into();
+                    let back = way.goes_back();
+                    (
+                        leader,
+                        if back {
+                            -behind.distance
+                        } else {
+                            behind.distance
+                        },
+                    )
+                }
+                _ => (i, 0.0),
+            };
+            trains[leader].push((place, i));
+        }
+        let in_order = |mut train: Vec<(f64, usize)>| {
+            train.sort_by(|a, b| a.0.total_cmp(&b.0));
+            train.into_iter().map(|(_, i)| i).collect()
+        };
+        trains.retain(|train| !train.is_empty());
+        self.trains = trains.into_iter().map(in_order).collect();
     }
 
     /// After a tick.

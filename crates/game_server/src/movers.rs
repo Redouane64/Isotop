@@ -2,9 +2,9 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use game_shared::TICK_SECONDS;
-use game_shared::protocol::MAX_PRESSES;
+use game_shared::protocol::{Course, MAX_PRESSES};
 use glam::Vec3;
-use physics_api::{Bounds, Motion, Physics, PlayerState, Pose};
+use physics_api::{Bounds, Motion, Physics, PlayerState, Pose, Way};
 use world::{EntityId, PlayerId, World};
 
 /// How many times its own step something may push a loose thing in one tick.
@@ -29,13 +29,15 @@ const NO_ENTITY: EntityId = EntityId::from_bits(u64::MAX);
 /// and chooses what players have to be told about them.
 pub struct Movers {
     list: Vec<Mover>,
+    /// The place of each in `list`, by its position in `Map::movers`.
+    places: Vec<Option<usize>>,
 }
 
 /// Something that is not where the map puts it, or was not at some time.
 pub struct Moved {
     /// Position in `Map::movers`.
     pub index: u16,
-    pub motion: Motion,
+    pub course: Course,
     /// The box around it now, or before it broke. `None` while it is hidden.
     pub bounds: Option<Bounds>,
 }
@@ -62,6 +64,18 @@ struct Around<'a, 'b> {
     world: &'a mut World,
     physics: &'a mut dyn Physics,
     players: &'a mut [&'b mut PlayerState],
+    /// What was pushed by what moves now.
+    shifts: Vec<Shift>,
+}
+
+/// A loose thing that was pushed, as it was before.
+struct Shift {
+    /// Position in `Movers::list`.
+    i: usize,
+    pose: Pose,
+    /// Of its body, and what players hear of.
+    motions: [Motion; 2],
+    has_moved: bool,
 }
 
 impl Movers {
@@ -78,9 +92,13 @@ impl Movers {
                 has_moved: false,
             })
         };
-        Self {
-            list: world.ids().filter_map(mover).collect(),
+        let list: Vec<Mover> = world.ids().filter_map(mover).collect();
+        let count = list.iter().map(|mover| mover.index + 1).max();
+        let mut places = vec![None; count.unwrap_or(0)];
+        for (place, mover) in list.iter().enumerate() {
+            places[mover.index] = Some(place);
         }
+        Self { list, places }
     }
 
     /// After the world was restored, whose entities have other ids. What the save lacks
@@ -110,91 +128,175 @@ impl Movers {
             (0..self.list.len()).partition(|i| is_loose(&self.list[*i]));
         let paths = world.paths().clone();
         let before: Vec<Pose> = loose.iter().map(|i| self.list[*i].pose).collect();
-        for (n, i) in loose.iter().chain(&fixed).copied().enumerate() {
-            if n == loose.len() {
-                let mut around = Around {
-                    loose: &loose,
-                    world,
-                    physics,
-                    players,
-                };
-                self.separate(&before, &mut around);
-            }
-            let mover = &mut self.list[i];
-            // Nobody sees pieces of what was hidden.
-            let breaks = !mover.pose.is_gone() && world.broken().contains(&mover.entity);
-            let broken = breaks.then(|| Motion::broken(mover.pose, tick));
-            let motion = if let Ok(body) = world.body_mut(mover.entity) {
-                let to = body.motion.at(tick, &paths);
-                let jumped = std::mem::take(&mut body.jumped) || body.motion.is_still();
-                let appears = mover.pose.is_gone() || jumped;
-                body.blocked = false;
-                if body.carried_by.is_some() {
-                    // Clients put it in front of whoever carries it.
-                    mover.pose = Pose::GONE;
-                    physics.place_mover(mover.index, mover.pose);
-                    body.is_there = false;
-                    mover.motion = body.motion;
-                    mover.has_moved = true;
-                    continue;
-                }
-                if body.hidden || (to != mover.pose && appears) {
-                    let is_free = !body.hidden && {
-                        physics.place_mover(mover.index, to);
-                        !is_anyone_inside(&body.bounds, to, physics, players)
-                    };
-                    mover.pose = if is_free { to } else { Pose::GONE };
-                    physics.place_mover(mover.index, mover.pose);
-                    body.is_there = is_free;
-                    if is_free {
-                        body.motion
-                    } else if mover.motion.broke().is_some() {
-                        // Whoever hears of it late still sees the pieces.
-                        mover.motion
-                    } else {
-                        broken.unwrap_or(Motion::gone())
-                    }
-                } else {
-                    let (index, from, pushes) = (mover.index, mover.pose, !body.loose);
-                    let mut blocked = to != from && !physics.move_mover(index, to, players);
-                    if to != from && pushes && !blocked && !loose.is_empty() {
-                        let mut around = Around {
-                            loose: &loose,
-                            world,
-                            physics,
-                            players,
-                        };
-                        blocked = !self.push(i, from, to, &mut around);
-                        if blocked {
-                            physics.move_mover(index, from, players);
-                        }
-                    }
-                    let mover = &mut self.list[i];
-                    let body = world.body_mut(mover.entity).expect("it was just there");
-                    body.blocked = blocked;
-                    if body.blocked {
-                        body.motion = Motion::still(mover.pose);
-                    } else {
-                        mover.pose = to;
-                    }
-                    body.motion
-                }
-            } else if mover.is_gone {
-                continue;
-            } else {
-                // The entity was removed, and its shapes with it.
-                mover.is_gone = true;
-                mover.pose = Pose::GONE;
-                physics.place_mover(mover.index, mover.pose);
-                broken.unwrap_or(Motion::gone())
-            };
-            self.tell(i, motion);
+        let mut around = Around {
+            loose: &loose,
+            world,
+            physics,
+            players,
+            shifts: Vec::new(),
+        };
+        for i in &loose {
+            self.advance(&[*i], tick, &mut around);
+        }
+        self.separate(&before, &mut around);
+        for train in self.trains(fixed, around.world) {
+            self.advance(&train, tick, &mut around);
         }
         // From what clients hear, so that they calculate the same.
         for mover in &self.list {
             let before = mover.motion.at(tick.saturating_sub(1), &paths);
             physics.set_before(mover.index, before, TICK_SECONDS);
         }
+    }
+
+    /// Those that follow each other, and any other one alone. Each train begins with the one
+    /// that goes first, so that it makes room for the next one.
+    fn trains(&self, fixed: Vec<usize>, world: &World) -> Vec<Vec<usize>> {
+        let in_train = |i: usize| {
+            let front = world
+                .front(self.list[i].entity)
+                .and_then(|(front, behind)| {
+                    let body = world.body(front).ok()?;
+                    let goes_back =
+                        matches!(body.motion.way(), Way::Follow(follow) if follow.goes_back());
+                    let order = if goes_back {
+                        -behind.distance
+                    } else {
+                        behind.distance
+                    };
+                    Some((self.place(body.mover)?, order))
+                });
+            let (front, order) = front.unwrap_or((i, 0.0));
+            (front, order, i)
+        };
+        let mut all: Vec<_> = fixed.into_iter().map(in_train).collect();
+        all.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let trains = all.chunk_by(|a, b| a.0 == b.0);
+        trains
+            .map(|train| train.iter().map(|(_, _, i)| *i).collect())
+            .collect()
+    }
+
+    /// Moves everything in a train to its place, or nothing if anyone has no room.
+    fn advance(&mut self, train: &[usize], tick: u32, around: &mut Around) {
+        let mut moves = Vec::new();
+        for &i in train {
+            moves.extend(self.settle(i, tick, around).map(|to| (i, to)));
+        }
+        if self.move_together(&moves, around) {
+            for (i, to) in &moves {
+                self.list[*i].pose = *to;
+            }
+        } else {
+            for &i in train {
+                let Mover { entity, pose, .. } = self.list[i];
+                // One that was removed has no motion.
+                let _ = around.world.block(entity, pose, tick.saturating_sub(1));
+            }
+            around.world.line_up();
+        }
+        for (i, _) in moves {
+            if let Ok(body) = around.world.body(self.list[i].entity) {
+                self.tell(i, body.motion);
+            }
+        }
+    }
+
+    /// Where something has to go that is there already. Others need no room: they are put
+    /// where they belong, or taken away.
+    fn settle(&mut self, i: usize, tick: u32, around: &mut Around) -> Option<Pose> {
+        let Around {
+            world,
+            physics,
+            players,
+            ..
+        } = around;
+        let paths = world.paths().clone();
+        let mover = &mut self.list[i];
+        // Nobody sees pieces of what was hidden.
+        let breaks = !mover.pose.is_gone() && world.broken().contains(&mover.entity);
+        let broken = breaks.then(|| Motion::broken(mover.pose, tick));
+        let Ok(body) = world.body_mut(mover.entity) else {
+            if !std::mem::replace(&mut mover.is_gone, true) {
+                // The entity was removed, and its shapes with it.
+                mover.pose = Pose::GONE;
+                physics.place_mover(mover.index, mover.pose);
+                self.tell(i, broken.unwrap_or(Motion::gone()));
+            }
+            return None;
+        };
+        let to = body.motion.at(tick, &paths);
+        let jumped = std::mem::take(&mut body.jumped) || body.motion.is_still();
+        let appears = mover.pose.is_gone() || jumped;
+        body.blocked = false;
+        if body.carried_by.is_some() {
+            // Clients put it in front of whoever carries it.
+            mover.pose = Pose::GONE;
+            physics.place_mover(mover.index, mover.pose);
+            body.is_there = false;
+            mover.motion = body.motion;
+            mover.has_moved = true;
+            return None;
+        }
+        if !body.hidden && (to == mover.pose || !appears) {
+            return Some(to);
+        }
+        let is_free = !body.hidden && {
+            physics.place_mover(mover.index, to);
+            !is_anyone_inside(&body.bounds, to, &**physics, players)
+        };
+        mover.pose = if is_free { to } else { Pose::GONE };
+        physics.place_mover(mover.index, mover.pose);
+        body.is_there = is_free;
+        let motion = if is_free {
+            body.motion
+        } else if mover.motion.broke().is_some() {
+            // Whoever hears of it late still sees the pieces.
+            mover.motion
+        } else {
+            broken.unwrap_or(Motion::gone())
+        };
+        self.tell(i, motion);
+        None
+    }
+
+    /// Returns false if someone or something loose has no room. Then all are where they were.
+    fn move_together(&mut self, moves: &[(usize, Pose)], around: &mut Around) -> bool {
+        let moves = moves.iter().filter(|(i, to)| *to != self.list[*i].pose);
+        let moves: Vec<(usize, Pose, Pose)> =
+            moves.map(|(i, to)| (*i, self.list[*i].pose, *to)).collect();
+        if moves.is_empty() {
+            return true;
+        }
+        let by_index = moves.iter().map(|(i, _, to)| (self.list[*i].index, *to));
+        let by_index: Vec<(usize, Pose)> = by_index.collect();
+        let states: Vec<PlayerState> = around.players.iter().map(|player| **player).collect();
+        if !around.physics.move_movers(&by_index, around.players) {
+            return false;
+        }
+        around.shifts.clear();
+        let has_room = moves.iter().all(|(i, from, to)| {
+            // What is loose knows already where the others go.
+            around.loose.binary_search(i).is_ok() || self.push(*i, *from, *to, around)
+        });
+        if !has_room {
+            for (i, from, _) in moves {
+                around.physics.place_mover(self.list[i].index, from);
+            }
+            for shift in std::mem::take(&mut around.shifts).into_iter().rev() {
+                let mover = &mut self.list[shift.i];
+                let [of_body, told] = shift.motions;
+                (mover.pose, mover.motion, mover.has_moved) = (shift.pose, told, shift.has_moved);
+                around.physics.place_mover(mover.index, mover.pose);
+                if let Ok(body) = around.world.body_mut(mover.entity) {
+                    body.motion = of_body;
+                }
+            }
+            for (player, state) in around.players.iter_mut().zip(states) {
+                **player = state;
+            }
+        }
+        has_room
     }
 
     fn tell(&mut self, i: usize, motion: Motion) {
@@ -323,24 +425,33 @@ impl Movers {
         if !around.physics.move_mover(index, to, around.players) {
             return false;
         }
-        self.list[i].pose = to;
+        let mover = &mut self.list[i];
+        mover.pose = to;
         if let Ok(body) = around.world.body_mut(entity) {
+            around.shifts.push(Shift {
+                i,
+                pose,
+                motions: [body.motion, mover.motion],
+                has_moved: mover.has_moved,
+            });
             body.motion = Motion::still(to);
         }
         self.tell(i, Motion::still(to));
         true
     }
 
+    fn place(&self, index: usize) -> Option<usize> {
+        *self.places.get(index)?
+    }
+
     /// The entity with this position in `Map::movers`.
     pub fn entity(&self, index: usize) -> Option<EntityId> {
-        let mover = self.list.iter().find(|mover| mover.index == index)?;
-        Some(mover.entity)
+        Some(self.list[self.place(index)?].entity)
     }
 
     /// Where something with this position in `Map::movers` is.
     pub fn pose(&self, index: usize) -> Option<Pose> {
-        let mover = self.list.iter().find(|mover| mover.index == index)?;
-        Some(mover.pose)
+        Some(self.list[self.place(index)?].pose)
     }
 
     /// The entities that still have shapes, the box around them where the map puts them,
@@ -364,16 +475,32 @@ impl Movers {
     }
 
     /// All that clients may have to be told about.
-    pub fn moved(&self) -> impl Iterator<Item = Moved> {
+    pub fn moved(&self, world: &World) -> impl Iterator<Item = Moved> {
         let moved = self.list.iter().filter(|mover| mover.has_moved);
         moved.map(|mover| {
             let broke = mover.motion.broke().map(|(pose, _)| pose);
             let pose = broke.unwrap_or(mover.pose);
             Moved {
                 index: mover.index as u16,
-                motion: mover.motion,
+                course: self
+                    .behind(mover, world)
+                    .unwrap_or(Course::Own(mover.motion)),
                 bounds: (!pose.is_gone()).then(|| pose.bounds(mover.bounds)),
             }
+        })
+    }
+
+    /// If clients can calculate the motion of something from that of another one.
+    fn behind(&self, mover: &Mover, world: &World) -> Option<Course> {
+        let (front, behind) = world.front(mover.entity)?;
+        let leader = world.body(front).ok()?.mover;
+        let Way::Follow(way) = self.list[self.place(leader)?].motion.way() else {
+            return None;
+        };
+        let is_same = mover.motion == way.followed(behind).into();
+        is_same.then_some(Course::Behind {
+            leader: leader as u16,
+            behind,
         })
     }
 

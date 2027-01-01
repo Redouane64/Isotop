@@ -11,7 +11,7 @@ use item_scripts::{ItemState, Turn};
 use net_api::{MAX_PACKET, Transport};
 use net_udp::Udp;
 use paths::Paths;
-use physics_api::{Command, Faces, Follow, Motion, PlayerState, Pose};
+use physics_api::{Behind, Command, Faces, Follow, Motion, PlayerState, Pose};
 use std::cell::RefCell;
 use std::net::Ipv4Addr;
 use std::time::Duration;
@@ -149,7 +149,7 @@ pub fn to_server() -> Vec<ToServer> {
 }
 
 /// One of each kind.
-fn motions(tick: u32) -> Vec<Motion> {
+fn courses(tick: u32) -> Vec<Course> {
     let turn = physics_api::Turn {
         base: Pose::HOME.around(Vec3::Y),
         axis: Vec3::Z,
@@ -172,13 +172,25 @@ fn motions(tick: u32) -> Vec<Motion> {
         axles: 2.0,
         faces: Faces::Sides,
     };
-    vec![
+    let motions = [
         Motion::line(Vec3::X.into(), Vec3::Z, tick, 0.03),
         Motion::still(Vec3::X),
         turning,
         follow.into(),
         Motion::broken(turned, tick),
-    ]
+    ];
+    let wagon = |leader| Course::Behind {
+        leader,
+        behind: Behind {
+            distance: 5.0,
+            home: -4.0,
+            axles: 2.0,
+            faces: Faces::Everywhere,
+        },
+    };
+    // Behind the one on a path, itself and the one before.
+    let wagons = [3, 6, 6].map(wagon);
+    motions.map(Course::Own).into_iter().chain(wagons).collect()
 }
 
 /// Four pieces, the last one short.
@@ -222,7 +234,7 @@ pub fn to_client() -> Vec<ToClient> {
                 })
                 .map(|other| Change::new(None, &other))
                 .collect(),
-            motions: (0..others.into()).zip(motions(tick)).collect(),
+            motions: (0..others.into()).zip(courses(tick)).collect(),
             shared: [&7.0.into(), &true.into()]
                 .map(|value| Shared::new("gate", "open", value).unwrap())
                 .into_iter()

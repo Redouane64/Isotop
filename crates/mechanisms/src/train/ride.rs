@@ -6,7 +6,7 @@
 
 use crate::{NOTICE, seconds_to_steps, steps};
 use paths::Path;
-use physics_api::{Faces, Follow, Motion, Way};
+use physics_api::{Faces, Follow, Way};
 use world::{EntityId, Error, World};
 
 /// Places on a path that are closer are the same, in metres.
@@ -95,6 +95,9 @@ pub fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
         world.set(id, "begun", true)?;
         world.set(id, "home", home)?;
         world.set(id, "place", home)?;
+        // Those that follow it see from this where it is.
+        let rest = settings(world, id, number, axles)?;
+        world.body_mut(id)?.motion = rest.into();
         // By the next step, all stops know where they are.
         return match world.get(id, "runs")? {
             true => world.activate(id),
@@ -109,7 +112,7 @@ pub fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
     let passed = |follow: &Follow| now.saturating_sub(follow.start);
     let mut place = Place {
         path,
-        room: path.room(axles),
+        room: world.room_on(id, path, axles),
         at: match follow {
             Some(follow) => follow.distance(passed(&follow)),
             None => world.get(id, "place")?,
@@ -120,7 +123,7 @@ pub fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
     let mut going: bool = world.get(id, "going")?;
     let mut travelling: bool = world.get(id, "travelling")?;
     let has_started = body.motion.has_started(now);
-    let has_arrived = follow.is_some() && body.motion.has_arrived(now);
+    let has_arrived = follow.is_some() && !body.blocked && body.motion.has_arrived(now);
 
     // By then even distant players know that it starts, and see it do so smoothly.
     let notice = seconds_to_steps(world, NOTICE);
@@ -129,7 +132,7 @@ pub fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
     let beyond = (place.at - next) * place.way;
     // The last bit takes a few steps.
     let is_there = match follow {
-        Some(follow) if (follow.to - next).abs() <= SAME => has_arrived,
+        Some(follow) if !body.blocked && (follow.to - next).abs() <= SAME => has_arrived,
         _ => beyond >= -SAME,
     };
     let mut all = None;
@@ -157,22 +160,21 @@ pub fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
     if travelling && !body.blocked && !toggled {
         return Ok(());
     }
-    if travelling && !has_started && !going {
+    if let Some(follow) = follow.filter(|_| travelling && !has_started && !going) {
         // It had not left yet.
-        world.body_mut(id)?.motion = Motion::still(world.pose(id)?);
+        world.body_mut(id)?.motion = follow.stopped(now).into();
         travelling = false;
     } else if travelling || going {
         let stops = match all {
             Some(stops) => stops,
             None => stops(world, &name)?,
         };
-        let follow = follow.filter(|_| travelling && has_started);
+        let follow = follow.filter(|_| travelling && has_started && !body.blocked);
         if follow.is_none() && place.to_end() <= SAME {
             place.way = -place.way;
         }
-        let per_step = world.step_length().as_secs_f64();
-        let (speed, gain): (f64, f64) = (world.get(id, "speed")?, world.get(id, "gain")?);
-        let (speed, gain) = (speed * per_step, gain * per_step * per_step);
+        let settings = settings(world, id, number, axles)?;
+        let gain = f64::from(settings.gain);
         // The shortest way to stop gently, if it only begins once distant players know.
         let shortest = follow.map_or(0.0, |follow| {
             let soon = passed(&follow).saturating_add(notice);
@@ -181,16 +183,10 @@ pub fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
         });
         let way = way_to_stop(world, &place, &stops, going, shortest)?;
         let fresh = Follow {
-            path: number,
-            home: world.get(id, "home")?,
             from: place.at,
             to: place.at + way * place.way,
             start: now.saturating_add(pause),
-            enter: 0.0,
-            speed: speed as f32,
-            gain: gain as f32,
-            axles: axles as f32,
-            faces: Faces::named(world.get(id, "faces")?).unwrap_or_default(),
+            ..settings
         };
         let motion = follow.map_or(fresh, |old| old.redirected(fresh, now));
         travelling = way > SAME;
@@ -204,6 +200,25 @@ pub fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
     world.set(id, "back", place.way < 0.0)?;
     world.set(id, "going", going)?;
     world.set(id, "travelling", travelling)
+}
+
+/// What the properties of a train say, which stands at its home.
+fn settings(world: &World, id: EntityId, path: u16, axles: f64) -> Result<Follow, Error> {
+    let per_step = world.step_length().as_secs_f64();
+    let (speed, gain): (f64, f64) = (world.get(id, "speed")?, world.get(id, "gain")?);
+    let home = world.get(id, "home")?;
+    Ok(Follow {
+        path,
+        home,
+        from: home,
+        to: home,
+        start: world.tick(),
+        enter: 0.0,
+        speed: (speed * per_step) as f32,
+        gain: (gain * per_step * per_step) as f32,
+        axles: axles as f32,
+        faces: Faces::named(world.get(id, "faces")?).unwrap_or_default(),
+    })
 }
 
 /// Where the next stop is, or where no train ever gets.

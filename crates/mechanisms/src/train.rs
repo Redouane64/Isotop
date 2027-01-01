@@ -3,7 +3,7 @@
 
 //! Trains, which go from stop to stop, in straight lines or along a path.
 
-mod checks;
+pub mod checks;
 mod ride;
 
 use crate::{NOTICE, seconds_to_steps, steps};
