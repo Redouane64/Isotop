@@ -28,6 +28,7 @@ use crate::edit::{
     single_lines,
 };
 use crate::packs::mistake_in;
+use crate::used_files::find_used_files;
 
 /// Warnings after one change.
 const MAX_WARNINGS: usize = 20;
@@ -38,7 +39,9 @@ pub fn commands() -> [Command; 7] {
             "list-files",
             "Lists the texts of a project besides its maps and groups: isotope.toml, \
              settings.toml, and the menus, controls, texts, scripts, item scripts, view \
-             scripts and materials.",
+             scripts and materials. With a map, only those that it uses: the scripts of its \
+             entities and what they name, its view scripts, menus, controls and materials, \
+             and what every map needs.",
             list_files,
         ),
         Command::read_only(
@@ -88,11 +91,15 @@ pub fn commands() -> [Command; 7] {
 struct ListFiles {
     /// Name of the project's folder.
     folder: String,
+    /// Lists only the files that this map uses, such as maps/start.map. Scripts can put
+    /// names together, so what only those name can be missing.
+    #[serde(default)]
+    map: Option<String>,
 }
 
 #[derive(Serialize, JsonSchema)]
 struct FileList {
-    /// All of them, sorted by name.
+    /// Sorted by name.
     files: Vec<Listed>,
 }
 
@@ -109,7 +116,15 @@ fn list_files(context: &Context, input: ListFiles) -> Result<FileList, Error> {
     let project = context.get::<Workspace>()?.open(&input.folder)?;
     let files = project.text_files();
     let files = files.map_err(|error| error.inside(&input.folder))?;
-    let files = files.into_iter().map(|(file, package)| Listed {
+    let used = input.map.as_deref();
+    let used = used.map(|map| find_used_files(context, &input.folder, map));
+    let used = used.transpose()?;
+    let is_wanted = |file: &str| {
+        let has = |used: &Vec<String>| used.iter().any(|used| used == file);
+        used.as_ref().is_none_or(has)
+    };
+    let files = files.into_iter().filter(|(file, _)| is_wanted(file));
+    let files = files.map(|(file, package)| Listed {
         file: file.to_string(),
         package: package.map(|package| package.to_string()),
     });

@@ -747,6 +747,7 @@ impl Editor {
                     mistakes,
                     known,
                     view_scripts,
+                    used_files,
                 } => {
                     if let Some(last) = self.last.take() {
                         self.look = last;
@@ -758,7 +759,7 @@ impl Editor {
                     }
                     // Of a file that changed meanwhile, this is too old, so edits are refused.
                     shown.known = known;
-                    shown.files.view_scripts = view_scripts;
+                    shown.files.take_map(view_scripts, used_files);
                     let (revision, text) = (shown.revision.clone(), shown.text.clone());
                     self.take_map(map, revision, text, false);
                     let shown = &mut self.shown;
@@ -1007,8 +1008,7 @@ impl Editor {
                 (shown.entity, shown.line) = (None, None);
                 shown.selection.clear();
                 shown.known = Known::default();
-                shown.files.view_scripts.clear();
-                shown.files.used_by_map = None;
+                shown.files.leave_map();
                 shown.tabs.show_map();
                 shown.list.leave_map();
                 shown.properties.leave_map();
