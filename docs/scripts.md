@@ -42,8 +42,8 @@ A script defines one type. The part outside its functions describes the type, an
 | `activated(self)` | Something activated it, such as a button. Others can only link to types with this function. |
 | `used(self)` | A player pressed the use key in front of it. It gets the property `use`, with which a map can turn that off. |
 | `released(self)` | The last player who held the use key let go, turned away or left. It also gets `use`. |
-| `blocked(self)` | Something was in the way of its shapes, so they stopped. Call `move_to` again to go on. |
-| `arrived(self)` | Its shapes came to the end of a `move_to` with a speed. It gets no call for one that was blocked or replaced on the way. |
+| `blocked(self)` | Something was in the way of its shapes, so they stopped. Call `move_to` or `turn_to` again to go on. |
+| `arrived(self)` | Its shapes came to the end of a `move_to` or `turn_to` with a speed. It gets no call for one that was blocked or replaced on the way. |
 | `touched(self, player)` | A player came to the box around its shapes, or closer than 5 centimetres. The next call for the same player is after they went away and came back. |
 | `stepped_on(self, player)` | A player began to stand on its shapes, also after a jump. `riders(self)` lists who still does. |
 | `flight_hit(self, flight, place, entity, player)` | Something that this entity owns hit something. `flight` is the number that [`launch`](script-functions.md#launch) returned. `entity` and `player` say what it hit, and both are `nil` for the map itself. One that bounces can hit many times. |

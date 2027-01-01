@@ -404,6 +404,50 @@ Properties of `train`, `stop` and `breakable`:
 - `compile-map` lists targets that don't exist or can't be activated, and entities that need shapes and have none.
 - Things may activate each other in a circle. Each reacts once a tick at most.
 
+### Things that turn
+
+    entity swinging_door  name hall   touch true
+    entity lever          name pump   axis "0 1 0"  target fan
+    entity wheel          name valve  axis "1 0 0"  target gate
+    entity rotor          name fan    speed 240
+    box min 0 0 0      max 1.2 0.1 2.2    texture door   entity hall
+    box min 3 0 1      max 3.1 0.1 1.5    texture metal  entity pump
+    box min 5 0 1      max 5.1 0.6 1.6    texture metal  entity valve
+    box min 7 0 3      max 9 0.2 3.05     texture planks entity fan
+    entity door           name gate   wait -1
+    box min 0 5 0      max 2 5.2 2.5      texture metal  entity gate
+
+| Type | What it does | Can be activated |
+|---|---|---|
+| `swinging_door` | Swings open away from the player who uses or touches it, waits, and closes | yes |
+| `lever` | Turns to its other end with each use, and activates its targets there | yes |
+| `wheel` | Turns while a player holds the use key, and activates its targets when it is fully turned | no |
+| `rotor` | Turns on and on. Activating it stops it, or starts it again. | yes |
+
+All of them need shapes. Angles are in degrees, and go to the left when you look against the `axis`, so from above for an upright one. Negative angles go to the right.
+
+| Property | Default | Meaning |
+|---|---|---|
+| `axis` | `"0 0 1"` | The direction of the line that it turns around. Upright for doors, and level for what hangs on a wall like a steering wheel. |
+| `hinge` of a door or lever | `"0 0 0"` | A place in the map on this line. With `"0 0 0"`, it is in the middle of one end of the longest side across the axis: the one with the lower coordinate. |
+| `center` of a wheel or rotor | `"0 0 0"` | The same, but with `"0 0 0"` it is the middle of the shapes |
+| `speed` | 180, or 90 for a rotor | Degrees per second. No part goes faster than 36 metres per second. |
+| `angle` | 90 for a door, 60 for a lever, 360 for a wheel | How far it turns. A wheel can turn around several times. |
+| `both_ways` | `true` for a door, `false` for a lever | Whether it turns away from the player who starts it. If not, or if nobody is there, it turns by `angle`. |
+| `wait` | 3 for a door, -1 for a lever or wheel | Seconds until it turns back. If negative, a door or lever stays until it is used again. So does a wheel where players let go of it, and once it is fully turned, the next one who holds it turns it back. |
+| `target` | none | Names of what it activates when it gets to an end. A rotor has none. |
+| `tells_at` | `both`, or `away` for a wheel | At which end it does: `away` from where the map puts it, back at `home`, or `both` |
+| `use` | `true` | Whether players start it with [the use key](#the-use-key). A rotor has no such property. |
+| `touch` | `false` | Whether players also start a door or lever by touching it |
+| `on` of a rotor | `true` | Whether it turns at first |
+
+- For a line through the place 0 0 0 itself, write another place on it, such as `hinge "0 0 1"` for an upright one.
+- A door with two leaves is two entities, each with its `hinge` at its own side. Give one of them a negative `angle`, and let a trigger, or a button, activate both. They open away from whoever did that.
+- If someone has no room, a door or lever turns back, and a wheel or rotor waits a moment. Nobody is ever left inside.
+- Players who stand on something that turns go and look around with it.
+- Like doors, they pass through walls. So a door can have its hinge inside the frame.
+- Something that is activated at both ends, such as a door with a negative `wait`, opens with the lever and closes with it.
+
 ### Things that break
 
     entity breakable  name pane  touch true
@@ -443,14 +487,14 @@ The server alone calculates where it goes. Players with a slow connection see it
 
 ### The use key
 
-Players press E, or [the key that the game or they themselves chose](controls.md), to use the `button`, `door` or `lift` that they look at, if it says `use true`. Write `touch false  use true` for a button that only works with the key.
+Players press E, or [the key that the game or they themselves chose](controls.md), to use the `button`, `door`, `lift` or [thing that turns](#things-that-turn) that they look at, if it says `use true`. Write `touch false  use true` for a button that only works with the key.
 
 - Players need not aim well. If they look at nothing that can be used, the key takes what says `use true` and is closest to where they look, up to 45 degrees away.
 - It must be within 2 metres of their eyes, which are 1.63 metres above their feet.
 - Shapes in the way hide it, also fences, glass and closed doors. Other players don't.
 - The server decides what a player reaches, so a changed game can't reach further.
 - The name of the key, such as **E**, below the crosshair shows that the key reaches something. It lights up as soon as the key is pressed, before the server has answered. Players can [turn it off](projects.md).
-- Each press counts once, however long the key is held. A door with a negative `wait` opens with one press and closes with the next.
+- Each press counts once, however long the key is held, except for a `wheel`. A door with a negative `wait` opens with one press and closes with the next.
 
 ### Sounds
 
