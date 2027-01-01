@@ -4,6 +4,7 @@
 //! Single packets.
 
 use crate::{Shape, Target};
+use debug_shapes::Shape as Drawn;
 use game_shared::gait::Stride;
 use game_shared::protocol::*;
 use glam::Vec3;
@@ -160,6 +161,10 @@ pub fn to_server() -> Vec<ToServer> {
             session: 5,
             number: 2,
             cheat: Cheat::Activate("door".into()),
+        },
+        ToServer::Show {
+            session: 5,
+            views: vec!["collision".into(), "aim".into()],
         },
         ToServer::Report {
             session: 3,
@@ -473,6 +478,18 @@ pub fn to_client() -> Vec<ToClient> {
                 number: 1,
                 burst: Burst::new(Vec3::ONE, 5.0, &[[255, 0, 0]]).unwrap(),
             }],
+        },
+        ToClient::Shapes {
+            session: 5,
+            tick: 6,
+            part: 1,
+            parts: 2,
+            shapes: vec![
+                Drawn::line(Vec3::ZERO, Vec3::X).in_front(),
+                Drawn::cuboid(Vec3::ZERO, Vec3::ONE),
+                Drawn::sphere(Vec3::ONE, 2.0).color([1, 2, 3]),
+                Drawn::label(Vec3::Z, "lift"),
+            ],
         },
         ToClient::Steps {
             session: 5,

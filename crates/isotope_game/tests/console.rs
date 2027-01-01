@@ -81,7 +81,8 @@ impl Person {
         fs::write(folder.join("maps/start.map"), MAP).unwrap();
         fs::write(folder.join("maps/other.map"), MAP).unwrap();
         fs::write(folder.join("menus/pause.toml"), MENU).unwrap();
-        let controls = "[a]\nkeys = ['Backquote']\n[b]\nkeys = ['P']\nrequest = 'show console'\n";
+        let controls = "[a]\nkeys = ['Backquote']\n[b]\nkeys = ['P']\nrequest = 'show console'\n\
+            [c]\nkeys = ['L']\nrequest = 'show shapes lights'\n";
         fs::write(folder.join("controls/own.toml"), controls).unwrap();
         let file = folder.join("isotope.toml");
         let text = fs::read_to_string(&file).unwrap();
@@ -163,6 +164,13 @@ impl Person {
     fn shows(&self, text: &str) -> bool {
         let console = self.shell.client().console().unwrap();
         console.texts().any(|shown| shown.contains(text))
+    }
+
+    /// The debugging views that are on.
+    fn views(&self) -> String {
+        let on = self.shell.client().views().filter(|(_, is_on)| *is_on);
+        let on: Vec<_> = on.map(|(view, _)| view.name).collect();
+        on.join(" ")
     }
 
     fn position(&self) -> glam::Vec3 {
@@ -304,6 +312,35 @@ fn a_bad_connection_can_be_simulated_while_playing() {
     person.type_in("simulate-network");
     assert!(person.shows("simulated: nothing"));
     assert!(frames_until_done(&mut person, "go-to 2 -4 0") < 10);
+}
+
+#[test]
+fn shapes_are_shown_where_cheats_are_allowed() {
+    let mut person = Person::new("shapes", "[play]\ncontrols = 'own'", false, MODULES);
+    person.press(Key::Letter('L'));
+    assert_eq!(person.views(), "lights");
+    person.press(Key::Letter('P'));
+    person.type_in("show-shapes collision");
+    assert!(person.shows("shown: collision, lights"));
+    person.type_in("show-shapes walls");
+    assert!(person.shows("there is no view"));
+    // They stay in the next map.
+    person.type_in("play maps/other.map");
+    person.wait_for_map();
+    assert_eq!(person.views(), "collision lights");
+    person.press(Key::Letter('L'));
+    assert_eq!(person.views(), "collision");
+    person.press(Key::Letter('P'));
+    person.type_in("show-shapes");
+    assert_eq!(person.views(), "");
+
+    let settings = "[console]\n[play]\ncontrols = 'own'";
+    let mut person = Person::new("no-shapes", settings, true, MODULES);
+    person.press(Key::Letter('L'));
+    person.press(Key::Letter('P'));
+    person.type_in("show-shapes collision");
+    assert!(person.shows("doesn't allow cheats"));
+    assert_eq!(person.views(), "");
 }
 
 #[test]

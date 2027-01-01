@@ -164,6 +164,7 @@ impl Client {
                 | ToClient::Music { .. }
                 | ToClient::Lamps { .. }
                 | ToClient::Flights { .. }
+                | ToClient::Shapes { .. }
                 | ToClient::Bursts { .. }
                 | ToClient::Steps { .. }
                 | ToClient::CheatAnswer { .. }

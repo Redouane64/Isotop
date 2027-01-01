@@ -26,6 +26,7 @@ mod passwords;
 mod rows;
 mod saving;
 mod sharing;
+mod showing;
 mod sight;
 mod sightlines;
 mod sounds;
@@ -39,6 +40,7 @@ use assets::Live;
 use bursts::Bursts;
 use cheats::Cheats;
 use connection::{Connection, Report};
+use debug_shapes::Board;
 use delay::Delay;
 use downloads::Downloads;
 use effects::Effects;
@@ -70,6 +72,7 @@ use physics_api::{Bounds, Command, Motion, Physics, PlayerState, Way};
 use rows::{RowNews, Rows};
 use saving::Newcomer;
 use sharing::Sharing;
+use showing::Showing;
 use sight::{Target, figure, targets, trace_targets};
 use sightlines::{Sightlines, Someone};
 use siphasher::sip::SipHasher24;
@@ -247,6 +250,7 @@ struct Player {
     rows: Rows,
     delay: Delay,
     connection: Connection,
+    showing: Showing,
     /// The tick at which they were told the delays of all players.
     delays_told: u32,
     /// How others saw this player in the last snapshots, oldest first.
@@ -323,6 +327,8 @@ pub struct Server {
     moderation: Moderation,
     introduction: Introduction,
     allows_cheats: bool,
+    /// The shapes of all views that players ask for.
+    board: Board,
     downloads: Downloads,
     orders: Orders,
     malformed: u64,
@@ -401,6 +407,7 @@ impl Server {
             moderation: Moderation::new(password_key),
             introduction: Introduction::default(),
             allows_cheats: false,
+            board: Board::default(),
             downloads: Downloads::default(),
             orders: Orders::new(secret),
             malformed: 0,
@@ -692,6 +699,8 @@ impl Server {
                 listed,
                 ask,
             } => self.talk(from, session, [heard, listed], ask),
+            // Nor is this.
+            ToServer::Show { session, views } => self.show(from, session, views),
             // It is no input, so whoever only sends these is silent.
             ToServer::Report {
                 session,
@@ -920,6 +929,7 @@ impl Server {
             rows: Rows::default(),
             delay: Delay::default(),
             connection: Connection::new(self.types.clone(), self.now),
+            showing: Showing::new(self.now),
             delays_told: self.tick,
             track: Rc::default(),
             gait: None,
@@ -1033,6 +1043,13 @@ impl Server {
     }
 
     fn run_tick(&mut self) {
+        let mut board = self.take_board();
+        board.collect(|| self.run_rest_of_tick());
+        self.send_shapes(&board);
+        self.board = board;
+    }
+
+    fn run_rest_of_tick(&mut self) {
         let sight = self.sight();
         // A client can set the other bits too.
         let known_actions = !u16::MAX

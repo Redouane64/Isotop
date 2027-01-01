@@ -708,6 +708,7 @@ fn play_with(
     let mut other = game.session();
     let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
     let mut client = Client::new(Config {
+        views: Default::default(),
         title: "Isotope".into(),
         physics: physics_classic::BACKEND,
         load_map: load_map(),
@@ -969,6 +970,7 @@ fn client_on(map: &'static str, assets: Assets) -> Client {
     )
     .unwrap();
     let mut client = Client::new(Config {
+        views: Default::default(),
         title: "Isotope".into(),
         physics: physics_classic::BACKEND,
         load_map: Box::new(move |_| Ok(load())),

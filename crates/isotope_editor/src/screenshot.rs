@@ -11,18 +11,21 @@ use camera_api::{Cameras, Placement, Player};
 use commands::{Context, Error, Pictures};
 use content::Found;
 use controls::Does;
+use debug_shapes::{Board, MAX_VIEWS, Shape, Views};
 use game_client::crosshair;
 use game_client::effects::Effects;
 use game_client::flights::Shown;
 use game_client::hands::Hands;
+use game_client::invisible::{Invisible, Moment};
 use game_client::loading::Contents;
-use game_client::outlines::Outlines;
 use game_client::pieces::Pieces;
 use game_client::scene::{Figure, Scene, Statistics, camera};
 use game_client::view::View;
 use game_client::views;
+use game_client::wireframe::{self, Wireframe};
 use glam::Vec3;
 use hitboxes::Body;
+use map_api::Map;
 use physics_api::{PlayerState, Pose};
 use project::{MachineSettings, NewFile, Workspace};
 use render_api::{Frame, Image, Renderer, Renderers, Target};
@@ -73,11 +76,17 @@ pub struct Screenshot {
     #[serde(default)]
     #[schemars(length(max = 8))]
     also: Vec<EarlierShot>,
-    /// Shows where lines would hit the player: red is the head, orange the chest,
-    /// yellow the stomach, green the arms and blue the legs. For pictures that
-    /// the player is in.
+    /// Draws lines and labels for what nobody sees in the game: collision (what
+    /// players bump into), hitboxes (where lines hit the player: red is the head,
+    /// orange the chest, yellow the stomach, green the arms and blue the legs),
+    /// skeletons (the bones of the player), triggers (areas that do something to
+    /// whoever enters them), sounds (where they began in the last seconds), lights,
+    /// paths, aim (how the server judged what players aimed at) and scripts (what
+    /// the scripts draw). Modules can add others. A game runs for a fraction of a
+    /// second first, and hitboxes and skeletons need a picture that the player is in.
     #[serde(default)]
-    hitboxes: bool,
+    #[schemars(length(max = MAX_VIEWS))]
+    show: Vec<String>,
     /// How many seconds textures have been scrolling when the moves start.
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 3600.0))]
@@ -214,6 +223,13 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
             return Err(wrong(&field, "a camera or a position", "both"));
         }
     }
+    let views: Views = loaded.registry.take().unwrap_or_default();
+    for (i, name) in input.show.iter().enumerate() {
+        if !views.0.iter().any(|view| view.name == name) {
+            let known: Vec<_> = views.0.iter().map(|view| view.name).collect();
+            return Err(wrong(&format!("show[{i}]"), &known.join(" or "), name));
+        }
+    }
     let renderers: Renderers = loaded.registry.take().map_err(Error::failed)?;
     let mut renderer = open(&renderers, input.renderer, OFFSCREEN)?;
     let settings = input.quality.into();
@@ -221,27 +237,33 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
     let contents = contents.map_err(Error::failed)?;
     let mut scene = Scene::new(renderer.as_mut(), contents).map_err(Error::failed)?;
 
-    let outlines = match input.hitboxes {
-        true => {
-            let body = Body::load(&loaded.assets);
-            let outlines = Outlines::new(renderer.as_mut(), &body).map_err(Error::failed)?;
-            Some((body, outlines))
-        }
-        false => None,
-    };
-
     let mut ui = ui_of(&loaded.assets);
 
     let mut now = Now::at_rest(&loaded, Duration::from_secs_f32(input.time))?;
     now.view_scripts = mem::take(&mut loaded.view_scripts);
-    // A camera of the game needs a player to look at.
+    // A camera of the game needs a player to look at, and shapes need the server.
     let has_player = !input.moves.is_empty()
         || input.start.is_some()
+        || !input.show.is_empty()
         || shots.iter().any(|s| s.2.camera.is_some());
     let mut game = match has_player {
-        true => Some(Game::start(&mut loaded, input.start)?),
+        true => Some(Game::start(&mut loaded, input.start, &input.show)?),
         false => None,
     };
+    let mut lines = match input.show.is_empty() {
+        true => None,
+        false => Some(Lines {
+            wireframe: Wireframe::new(renderer.as_mut()).map_err(Error::failed)?,
+            invisible: Invisible::default(),
+            map: &loaded.map,
+            body: Body::load(&loaded.assets),
+            views: &input.show,
+            shapes: Vec::new(),
+        }),
+    };
+    // Gets what modules draw while the game plays.
+    let mut board = Board::default();
+    board.show(input.show.iter().cloned());
     let mut order: Vec<usize> = (0..shots.len()).collect();
     order.sort_by_key(|&i| shots[i].1);
     let mut order = order.into_iter().peekable();
@@ -255,6 +277,10 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
             scene
                 .load_flights(renderer.as_mut(), &loaded.assets, &now.flights)
                 .map_err(Error::failed)?;
+        }
+        if let (Some(lines), Some(game)) = (&mut lines, &game) {
+            let all = board.shapes().map(|(_, shape)| shape);
+            lines.shapes = all.chain(game.session.shapes()).cloned().collect();
         }
         scene.set_time(now.time);
         while let Some(i) = order.next_if(|&i| shots[i].1 == done) {
@@ -275,7 +301,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
                 renderer.as_mut(),
                 &mut ui,
                 &scene,
-                outlines.as_ref(),
+                lines.as_mut(),
                 &now,
                 shot,
                 placement,
@@ -287,32 +313,41 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
             // Until the view scripts have heard of it.
             let mut is_new = true;
             game.play(held, |session, command, time| {
-                let figure = session.own_figure(time, command.yaw);
-                let item = figure.as_ref().and_then(|figure| figure.item.as_ref());
-                let (kick, tilt) = session.take_item_turns();
-                now.hands.use_item(kick, tilt);
-                now.hands.follow(item, command.yaw, command.pitch, time);
-                now.effects.follow(session, time);
-                if now.view_scripts.is_due(time) {
-                    let actions = views::actions(&loaded.controls, |name, _| {
-                        let was_held = before.is_some_and(|before| is_held(before, name));
-                        let is_held = is_held(held, name);
-                        let was_pressed = is_new && is_held && !was_held;
-                        Pressed {
-                            is_held,
-                            was_pressed,
+                board.begin(time);
+                board.collect(|| {
+                    let figure = session.own_figure(time, command.yaw);
+                    let item = figure.as_ref().and_then(|figure| figure.item.as_ref());
+                    let (kick, tilt) = session.take_item_turns();
+                    now.hands.use_item(kick, tilt);
+                    now.hands.follow(item, command.yaw, command.pitch, time);
+                    now.effects.follow(session, time);
+                    if now.view_scripts.is_due(time) {
+                        let actions = views::actions(&loaded.controls, |name, _| {
+                            let was_held = before.is_some_and(|before| is_held(before, name));
+                            let is_held = is_held(held, name);
+                            let was_pressed = is_new && is_held && !was_held;
+                            Pressed {
+                                is_held,
+                                was_pressed,
+                            }
+                        });
+                        let settings = &loaded.settings;
+                        if let Some(known) =
+                            views::known(session, actions, settings, &now.translation)
+                        {
+                            now.view_scripts.run(known, time);
+                            is_new = false;
                         }
-                    });
-                    let settings = &loaded.settings;
-                    if let Some(known) = views::known(session, actions, settings, &now.translation)
-                    {
-                        now.view_scripts.run(known, time);
-                        is_new = false;
                     }
-                }
-                now.flights.follow(session, time);
-                now.pieces
-                    .follow(session, time, |texture| scene.made_of(texture));
+                    if debug_shapes::is_on(debug_shapes::SOUNDS) {
+                        for sound in session.take_sounds() {
+                            game_client::invisible::show_sound(&sound);
+                        }
+                    }
+                    now.flights.follow(session, time);
+                    now.pieces
+                        .follow(session, time, |texture| scene.made_of(texture));
+                })
             })?;
             now.time += Duration::from_secs_f32(held.seconds);
         }
@@ -354,6 +389,37 @@ pub fn ui_of(assets: &Assets) -> Ui {
     let font = Found::new(assets, Font::NAME.into(), Some(own_font));
     ui.set_font(font.get().clone());
     ui
+}
+
+/// For pictures with debugging views.
+struct Lines<'a> {
+    wireframe: Wireframe,
+    invisible: Invisible,
+    map: &'a Map,
+    body: Body,
+    views: &'a [String],
+    /// Those of this moment that no picture has to find: from the server, and from what ran
+    /// in the last tick.
+    shapes: Vec<Shape>,
+}
+
+impl Lines<'_> {
+    /// All shapes for a picture with these players.
+    fn all(&mut self, now: &Now, figures: &[Figure], eye: Vec3) -> Vec<Shape> {
+        let mut board = Board::default();
+        board.show(self.views.iter().cloned());
+        let moment = Moment {
+            map: self.map,
+            movers: &now.movers,
+            lamps: &now.lamps,
+            figures,
+            body: &self.body,
+            eye,
+        };
+        board.collect(|| self.invisible.draw(&moment));
+        let found = board.shapes().map(|(_, shape)| shape);
+        found.chain(&self.shapes).cloned().collect()
+    }
 }
 
 /// A moment of the game.
@@ -476,7 +542,7 @@ fn take(
     renderer: &mut dyn Renderer,
     ui: &mut Ui,
     scene: &Scene,
-    outlines: Option<&(Body, Outlines)>,
+    mut lines: Option<&mut Lines>,
     now: &Now,
     shot: &Shot,
     placement: Option<Placement>,
@@ -522,8 +588,14 @@ fn take(
     if let Some(figure) = &now.figure {
         draws.extend(scene.held_draws(&now.hands, figure, now.eye, &placement, &camera));
     }
-    if let (Some((body, outlines)), Some(figure)) = (outlines, &figure) {
-        draws.extend(outlines.draws(&body.places(figure)));
+    let shapes = match &mut lines {
+        Some(lines) => lines.all(now, figure.as_slice(), position),
+        None => Vec::new(),
+    };
+    if let Some(Lines { wireframe, .. }) = lines {
+        let [width, height] = [WIDTH, HEIGHT].map(|n| n as f32);
+        draws.extend(wireframe.draws(&camera, height, width / height, shapes.iter()));
+        wireframe::labels(ui, screen, &camera, shapes.iter());
     }
     let overlay = ui.finish(renderer).map_err(Error::failed)?;
     let frame = Frame {

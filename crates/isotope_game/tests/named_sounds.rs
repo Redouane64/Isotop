@@ -167,6 +167,7 @@ fn play_with(
     let mut last = Duration::ZERO;
     let view_scripts = RefCell::new(view_scripts);
     let mut client = Client::new(Config {
+        views: Default::default(),
         title: "Isotope".into(),
         physics,
         load_map: Box::new(move |_| Ok(map())),

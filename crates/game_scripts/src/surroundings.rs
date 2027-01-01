@@ -804,7 +804,7 @@ fn flight(list: &mut List) {
 }
 
 /// Red, green and blue as maps write them.
-fn rgb(color: Vec3) -> Result<[u8; 3], String> {
+pub(crate) fn rgb(color: Vec3) -> Result<[u8; 3], String> {
     // False for what is not a number.
     let is_right = |part: &f32| (0.0..=255.0).contains(part);
     match color.to_array() {

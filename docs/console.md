@@ -38,6 +38,7 @@ A command has a name and then its inputs: `set volume 0.5`. Put a text with spac
 | `simulate-network` | Makes your own connection [worse](#the-connection), to test with |
 | `show-performance` | Opens the [performance view](performance-view.md), or closes it |
 | `show-network` | Opens the [network view](network-view.md), or closes it |
+| `show-shapes`, `shapes` | Show what is invisible, such as [collision and triggers](debug-shapes.md), and list what there is to show |
 | `go-to`, `activate` | [Cheats](#cheats): put the player somewhere, or start something in the map, such as a door |
 | `log`, `clear`, `help` | For the console itself |
 
@@ -72,6 +73,8 @@ To give several players a bad connection, use [`play-map`](commands.md#several-p
 ## Cheats
 
 `go-to` and `activate` do what the rules of a game don't allow, so the server decides about them. Whoever plays alone has their own server, which allows them, except in an exported game without `cheats`. Others need a server that was started with `--cheats`. [Multiplayer security](multiplayer-security.md#cheats) has the details.
+
+`show-shapes` needs the same permission, because it shows what is behind walls.
 
 ## In an exported game
 
