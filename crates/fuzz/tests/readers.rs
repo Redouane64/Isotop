@@ -58,6 +58,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "game_client::sounds::open_music",
         "leaves the file to music_ogg::Music::open",
     ),
+    (
+        "isotope_editor::sound_details::music_details",
+        "leaves the file to music_ogg::Music::open",
+    ),
     ("assets::cache::key", "adds up bytes, whatever they mean"),
     ("assets::engine_file::write", "writes our own files"),
     ("assets::live::derived_file", "writes our own files"),

@@ -111,6 +111,7 @@ pub struct MissingAsset {
 /// What is known about a sound or music once its file has been read.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SoundDetails {
+    /// 0 if the file is broken, or if music does not say it.
     pub seconds: f32,
     /// Samples per second.
     pub rate: u32,
