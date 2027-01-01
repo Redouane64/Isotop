@@ -57,25 +57,43 @@ impl<'de, R: Rule> Deserialize<'de> for Checked<R> {
     }
 }
 
+/// Whether nobody can see anything of this character. Some letters need such characters
+/// between them, but a name of nothing else looks as if there were none.
+fn is_invisible(c: char) -> bool {
+    c.is_whitespace()
+        || c.is_control()
+        || matches!(c,
+            // Those that Unicode calls "default ignorable".
+            '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
+            | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}'
+            | '\u{ffa0}' | '\u{fff0}'..='\u{fff8}' | '\u{1bca0}'..='\u{1bca3}'
+            | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}'
+            // Braille without any dots.
+            | '\u{2800}')
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct LineRule;
 /// A name for people to read.
 pub type Line = Checked<LineRule>;
 
 impl Rule for LineRule {
-    const EXPECTED: &str = "one line of 1 to 100 characters without spaces around it";
+    const EXPECTED: &str =
+        "one line of 1 to 100 characters without spaces around it, and not only invisible ones";
 
     fn allows(text: &str) -> bool {
         (1..=100).contains(&text.chars().count())
             && text.trim() == text
             && !text.chars().any(char::is_control)
+            && !text.chars().all(is_invisible)
     }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShortTextRule;
 /// What a player types into a setting. It can be empty, and a space can be where the
-/// next word follows.
+/// next word follows. Other invisible characters need one that people can see.
 pub type ShortText = Checked<ShortTextRule>;
 
 impl ShortText {
@@ -83,10 +101,13 @@ impl ShortText {
 }
 
 impl Rule for ShortTextRule {
-    const EXPECTED: &str = "one line of up to 100 characters";
+    const EXPECTED: &str = "one line of up to 100 characters, and not only invisible ones";
 
     fn allows(text: &str) -> bool {
-        text.chars().count() <= ShortText::MAX_CHARS && !text.chars().any(char::is_control)
+        let is_seen = || !text.chars().all(is_invisible);
+        text.chars().count() <= ShortText::MAX_CHARS
+            && !text.chars().any(char::is_control)
+            && (text.chars().all(char::is_whitespace) || is_seen())
     }
 }
 
@@ -295,4 +316,28 @@ pub fn number_within<'de, D: Deserializer<'de>>(
         }
     }
     deserializer.deserialize_f64(Within(range))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_have_something_to_see() {
+        for name in [
+            "\u{200b}",
+            "\u{3164}\u{3164}",
+            "\u{200d} \u{feff}",
+            "\u{2800}",
+        ] {
+            assert!(Line::new(name).is_none(), "{name:?}");
+            assert!(ShortText::new(name).is_none(), "{name:?}");
+        }
+        // An emoji of several, and Persian, need them.
+        for name in ["\u{1f468}\u{200d}\u{1f469}", "می\u{200c}خواهم", "漢"] {
+            assert!(Line::new(name).is_some() && ShortText::new(name).is_some());
+        }
+        // The first word may follow.
+        assert!(ShortText::new("").is_some() && ShortText::new(" ").is_some());
+    }
 }

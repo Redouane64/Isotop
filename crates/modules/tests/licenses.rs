@@ -32,6 +32,7 @@ const ALLOWED: &[&str] = &[
     "Unicode-3.0",
     "Unlicense",
     "CC0-1.0",
+    "BSL-1.0",
     "Apache-2.0 WITH LLVM-exception",
     "Apache-2.0",
 ];
@@ -74,6 +75,9 @@ const OTHERS: &[(&str, &str, &str)] = &[
         "render_gl",
     ),
 ];
+
+/// The text of BSL-1.0, which names nobody. Some libraries come without it.
+const BOOST: &str = include_str!("licenses/boost.txt");
 
 const UPDATE: &str = "UPDATE_DOCS=1 cargo test -p modules --test licenses -- --include-ignored";
 
@@ -264,6 +268,9 @@ fn texts(package: &Value) -> Result<Vec<String>, String> {
     if !files.is_empty() {
         let read = |file| clean(&String::from_utf8_lossy(&fs::read(file).unwrap()));
         return Ok(files.into_iter().map(read).collect());
+    }
+    if chosen.iter().all(|place| ALLOWED[*place] == "BSL-1.0") {
+        return Ok(vec![clean(BOOST)]);
     }
     if chosen.iter().any(|place| ALLOWED[*place] != "MIT") {
         return Err(format!(
