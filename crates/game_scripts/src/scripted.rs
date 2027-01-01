@@ -343,7 +343,13 @@ const EVENTS: [(&str, Happened); 16] = [
         }))
     }),
     ("used", |world, id| {
-        Ok(alone(world.take_press(id)? && world.get(id, USE)?))
+        if !world.take_press(id)? {
+            return Ok(None);
+        }
+        // Whoever controls it must be able to leave, also where maps let nobody use it.
+        let controller = world.controller(id);
+        let controls = controller.is_some() && world.user(id)? == controller;
+        Ok(alone(controls || world.get(id, USE)?))
     }),
     ("released", |world, id| Ok(alone(world.take_release(id)?))),
     ("timer", |world, id| {
