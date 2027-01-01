@@ -201,7 +201,7 @@ fn run(
     let is_stopped = Arc::new(AtomicBool::new(false));
     let stop = is_stopped.clone();
     // Ctrl+C, and what systems send to end a program.
-    ctrlc::set_handler(move || stop.store(true, Relaxed))?;
+    terminal::on_stop(move || stop.store(true, Relaxed))?;
     let transport = network
         .open(options.listen)
         .map_err(|error| no_listening(options.listen, &error))?;

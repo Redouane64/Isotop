@@ -26,8 +26,11 @@ pub struct Bans {
     folder: PathBuf,
     /// By owner. Those that have ended stay until the next change.
     all: BTreeMap<IpAddr, Entry>,
+    /// Changes that could not be written yet. The next one tries them again.
+    unwritten: BTreeMap<IpAddr, Option<Entry>>,
 }
 
+#[derive(Clone)]
 pub struct Entry {
     /// `None` is forever.
     pub until: Option<SystemTime>,
@@ -71,7 +74,12 @@ impl Bans {
     pub fn open(folder: &Path) -> Result<Self, project::Error> {
         let folder = folder.to_path_buf();
         let all = read(&folder)?;
-        Ok(Self { folder, all })
+        let unwritten = BTreeMap::new();
+        Ok(Self {
+            folder,
+            all,
+            unwritten,
+        })
     }
 
     /// For the server.
@@ -85,20 +93,27 @@ impl Bans {
     }
 
     pub fn get(&self, address: IpAddr) -> Option<&Entry> {
-        self.all.get(&owner(address))
+        let address = owner(address);
+        let unwritten = self.unwritten.get(&address);
+        unwritten.map_or_else(|| self.all.get(&address), Option::as_ref)
     }
 
     /// Bans an address, or with `None` lets it play again. Another server can have the same
-    /// file, so what is in it now stays.
+    /// file, so what is in it now stays. After an error, the next change writes this one
+    /// too.
     pub fn change(&mut self, address: IpAddr, entry: Option<Entry>) -> Result<(), project::Error> {
+        self.unwritten.insert(owner(address), entry);
         let _lock = project::lock_folder(&self.folder);
         let mut all = read(&self.folder)?;
-        match entry {
-            Some(entry) => all.insert(owner(address), entry),
-            None => all.remove(&owner(address)),
-        };
+        for (&address, entry) in &self.unwritten {
+            match entry {
+                Some(entry) => all.insert(address, entry.clone()),
+                None => all.remove(&address),
+            };
+        }
         write(&self.folder, &all)?;
         self.all = all;
+        self.unwritten.clear();
         Ok(())
     }
 }
@@ -248,9 +263,15 @@ mod tests {
         folder.write("");
         let mut bans = Bans::open(&folder.0).unwrap();
         folder.write("half of a li");
-        assert!(bans.change(address("192.0.2.1"), entry(None, "")).is_err());
+        assert!(bans.change(address("192.0.2.1"), entry(None, "a")).is_err());
         let kept = fs::read_to_string(folder.0.join("bans.toml")).unwrap();
         assert_eq!(kept, "half of a li");
+        assert_eq!(bans.get(address("192.0.2.1")).unwrap().reason, "a");
+
+        folder.write("");
+        bans.change(address("192.0.2.2"), entry(None, "")).unwrap();
+        assert_eq!(bans.list().len(), 2);
+        assert_eq!(Bans::open(&folder.0).unwrap().list().len(), 2);
     }
 
     #[test]

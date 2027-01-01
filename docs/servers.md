@@ -102,7 +102,7 @@ Type commands into the terminal where the server runs, one in each line. The ans
 | `set-rule NAME VALUE` | Changes a rule until the server stops. The game may look at it only when a map starts |
 | `stop` | Tells the players and stops the server, as Ctrl+C does |
 
-The last text of a command needs no quotation marks, so `say see you tomorrow` works. The server runs on without a terminal, as a service does.
+The last text of a command needs no quotation marks, so `say see you tomorrow` works. The server runs on without a terminal, as a service does. In the background of one, with `&`, it takes no commands from it, also not after `fg`. With `nohup` in front it goes on when the terminal is closed.
 
 The log says which command ran, whether it worked, and whether it came from elsewhere. It never says with which inputs, because they can be addresses or names.
 
@@ -127,13 +127,15 @@ Then the same program sends commands from another computer, over the port of the
     isotope-server --administer example.org ban 3 60 shouts all the time
     isotope-server --administer example.org
 
-The server logs the fingerprint of its key when it starts. You need it only the first time. After that, the program knows the server, and it never sends the password to one that it doesn't know. Without a command, it asks for one after another.
+The server logs the fingerprint of its key when it starts. You need it only the first time. After that, the program knows the server, and it never sends the password to one that it doesn't know. Without a command, it asks for one after another. If the server doesn't listen on port 27500, add its port, as in `example.org:27501#FINGERPRINT`.
 
 The program asks for the password. For a script, put it into the first line of a file that only you can read:
 
     isotope-server --administer example.org --password-file secret.txt say we stop in 5 minutes
 
 It can't be written on the command line, because other users of the computer could see it there.
+
+The exit code only says whether the server answered. It is 0 also if the command had a mistake or did not work, so a script has to read the answer.
 
 - **Wrong passwords are slowed down:** each address has 5 tries at once, and then one in 10 seconds. Until then, even the right one has to wait. The log has a warning for each wrong one, but doesn't say from whom.
 - **Whoever knows this password** can do all that is in the table above. They also see the addresses of the players, which are personal data. Give it only to people who may see them.
@@ -147,7 +149,7 @@ List the maps in the settings. The server starts with the first, and `next-map` 
 maps = ["maps/hill.map", "maps/race.map"]
 ```
 
-The server doesn't change maps by itself, because only the game knows when a round is over. A script can do it with [`change_map`](script-functions.md#change_map), to any map of the project:
+A map can be in the list more than once. The server doesn't change maps by itself, because only the game knows when a round is over. A script can do it with [`change_map`](script-functions.md#change_map), to any map of the project:
 
 ```luau
 function activated(self)
@@ -163,17 +165,17 @@ end
 
 ## Run it as a service
 
-A service starts with the computer, needs nobody at the screen, and starts again after a crash. The server works as one without changes: it reads no commands if it has no terminal, so send them [from elsewhere](#from-elsewhere) or from the same computer with `127.0.0.1`.
+A service starts with the computer, needs nobody at the screen, and starts again after a crash. The server works as one without changes: a service has no terminal for commands, so send them [from elsewhere](#from-elsewhere) or from the same computer with `127.0.0.1`.
 
 It ends cleanly when the system asks it to: it tells the players, and keeps nothing open. Bans are on the disk at every change.
 
 ### Linux
 
-With systemd, as on most distributions. Give the server a user of its own, so that it can't touch anything else:
+With systemd, as on most distributions. Give the server a user of its own, so that it can't touch anything else. The program belongs in `/usr/local/bin`, because distributions with SELinux, such as Fedora, may not let services run one from `/srv`:
 
     sudo useradd --system --create-home --home-dir /srv/isotope --shell /usr/sbin/nologin isotope
-    sudo cp isotope-server server.toml /srv/isotope/
-    sudo cp -r my-game /srv/isotope/
+    sudo cp isotope-server /usr/local/bin/
+    sudo cp -r server.toml my-game /srv/isotope/
     sudo chown -R isotope: /srv/isotope
     sudo chmod 600 /srv/isotope/server.toml
 
@@ -187,7 +189,7 @@ After=network-online.target
 
 [Service]
 User=isotope
-ExecStart=/srv/isotope/isotope-server --settings /srv/isotope/server.toml
+ExecStart=/usr/local/bin/isotope-server --settings /srv/isotope/server.toml
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=yes
@@ -203,6 +205,8 @@ Then start it, now and with the computer:
     sudo systemctl daemon-reload
     sudo systemctl enable --now isotope-server
 
+If the computer has a firewall, open the port for UDP: 27500, or the one in `listen`.
+
 | To | Command |
 |---|---|
 | See what it does | `systemctl status isotope-server` |
@@ -217,19 +221,23 @@ The key, the bans and the [log files](commands.md#logs-and-crash-reports) are in
 The Task Scheduler, which every Windows has, can run the server without anybody signed in. Put `isotope-server.exe`, `server.toml` and the project in a folder such as `C:\isotope`. Set `key-folder = "keys"` in the settings, so that the key and the bans are there too. Then run this in PowerShell as an administrator:
 
 ```powershell
-$action = New-ScheduledTaskAction -Execute "C:\isotope\isotope-server.exe" -Argument "--settings C:\isotope\server.toml" -WorkingDirectory "C:\isotope"
+$run = 'do { .\isotope-server.exe --settings server.toml; if ($LASTEXITCODE) { Start-Sleep 5 } } while ($LASTEXITCODE)'
+$action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -Command $run" -WorkingDirectory "C:\isotope"
 $trigger = New-ScheduledTaskTrigger -AtStartup
-$settings = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 Register-ScheduledTask -TaskName "Isotope server" -Action $action -Trigger $trigger -Settings $settings -User "NT AUTHORITY\LOCAL SERVICE"
-icacls C:\isotope /grant "LOCAL SERVICE:(OI)(CI)M"
+icacls C:\isotope /inheritance:r /grant "*S-1-5-19:(OI)(CI)M" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F"
 netsh advfirewall firewall add rule name="Isotope server" dir=in action=allow protocol=UDP localport=27500
 Start-ScheduledTask -TaskName "Isotope server"
 ```
 
-`LOCAL SERVICE` is an account of Windows with few rights. It can write only to folders that you let it, which is what `icacls` does.
+- **`$run`** starts the server again 5 seconds after a crash. The Task Scheduler's own setting for that doesn't help, because it counts a program that has started as a success, however it ends.
+- **`LOCAL SERVICE`** is an account of Windows with few rights. It can write only to folders that you let it.
+- **`icacls`** lets this account (`S-1-5-19`) change the folder, and otherwise only administrators and Windows itself. Without it, everyone with an account on the computer could read the passwords.
+- **`localport`** has to be the port in `listen`, if you chose another one.
 
-Stop the server with the command `stop`, so that the players are told. `Stop-ScheduledTask` and the Task Scheduler end it at once, and the players only notice that the connection is lost:
+Stop the server with the command `stop`, in the folder `C:\isotope` and as an administrator. Then the players are told, and it stays off until `Start-ScheduledTask` or the next start of the computer. Don't use `Stop-ScheduledTask`, which can end PowerShell and leave the server running:
 
-    isotope-server --administer 127.0.0.1#FINGERPRINT --password-file password.txt stop
+    .\isotope-server.exe --administer 127.0.0.1#FINGERPRINT --password-file password.txt stop
 
 The [log files](commands.md#logs-and-crash-reports) of this account are in `C:\Windows\ServiceProfiles\LocalService\AppData\Roaming\Isotope\logs`. To have them elsewhere, set the variable `ISOTOPE_LOG_FOLDER` for the whole computer.

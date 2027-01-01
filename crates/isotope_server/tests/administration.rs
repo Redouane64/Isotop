@@ -13,6 +13,8 @@ use running::{Running, command, connect};
 use std::io::{BufRead, BufReader, Write};
 use std::net::SocketAddr;
 use std::path::PathBuf;
+#[cfg(unix)]
+use std::process::Command;
 use std::process::{ChildStdin, Stdio};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -411,4 +413,35 @@ fn a_service_has_no_terminal() {
     play(&mut player, |player| player.last_command() > last + 30).unwrap();
     assert!(server.program.0.try_wait().unwrap().is_none());
     assert!(!folder.0.join("bans.toml").exists());
+}
+
+/// `nohup` starts a program like this. Only the end of the terminal doesn't count.
+#[cfg(unix)]
+#[test]
+fn a_server_can_outlive_its_terminal() {
+    let folder = Folder::new("nohup", "");
+    let server = command("sh".as_ref(), &folder.0)
+        .args([
+            "-c",
+            "trap '' HUP; exec \"$0\" --settings server.toml",
+            SERVER,
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn();
+    let mut server = Running(server.unwrap());
+    let log = Output::of(server.0.stderr.take().unwrap());
+    log.wait_for("listening port=");
+    let send = |signal: &str| {
+        let kill = format!("kill -{signal} {}", server.0.id());
+        let kill = Command::new("sh").args(["-c", &kill]).status().unwrap();
+        assert!(kill.success());
+    };
+    send("HUP");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!log.text().contains("isotope_server: stopped"));
+    send("TERM");
+    log.wait_for("isotope_server: stopped");
+    assert!(server.0.wait().unwrap().success());
 }
