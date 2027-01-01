@@ -158,6 +158,7 @@ fn a_script_that_loads_forever_holds_up_the_game_only_for_a_moment() {
     assert_eq!(reload(&mut scripts, &list), ["a.luau"]);
     // Loading them before a game would take a second.
     assert!(start.elapsed() < Duration::from_millis(900));
-    assert!(reload(&mut scripts, &list).is_empty());
+    // The computer may only have been busy, so it is tried again.
+    assert_eq!(reload(&mut scripts, &list), ["a.luau"]);
     assert_eq!(files(&scripts), ["b.luau"]);
 }

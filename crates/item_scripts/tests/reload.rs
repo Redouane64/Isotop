@@ -179,5 +179,6 @@ fn a_script_that_loads_forever_holds_up_the_game_only_for_a_moment() {
         "{errors:?}"
     );
     is(&said(&mut scripts, "c"), "good", 1);
-    assert!(scripts.reload(files).is_empty());
+    // The computer may only have been busy, so they are tried again.
+    assert_eq!(scripts.reload(files).len(), 2);
 }

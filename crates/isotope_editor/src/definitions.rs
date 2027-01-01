@@ -12,9 +12,9 @@ use serde::{Deserialize, Serialize};
 pub fn commands() -> [Command; 1] {
     [Command::changes_project(
         "write-definitions",
-        "Writes a file into a project that tells code editors which functions scripts can call, \
-         such as isotope.d.luau. Replaces the one from before, which nobody has to edit. \
-         docs/scripts.md explains how code editors use it.",
+        "Writes a file into a project that tells code editors which functions scripts can call. \
+         Replaces the one from before, which nobody has to edit. docs/scripts.md explains how \
+         code editors use it.",
         write_definitions,
     )]
 }
