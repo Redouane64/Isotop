@@ -199,7 +199,7 @@ fn run(
         maps,
         assets,
     };
-    let scene = stage.load(&first)?;
+    let scene = stage.finish(stage.load(&first)?)?;
     let is_stopped = Arc::new(AtomicBool::new(false));
     let stop = is_stopped.clone();
     // Ctrl+C, and what systems send to end a program.
