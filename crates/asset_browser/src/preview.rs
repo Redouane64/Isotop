@@ -97,7 +97,7 @@ impl Preview {
                     }
                 });
                 ui.label(format!(
-                    "The copy is {}",
+                    "The copy was {}",
                     made_lighter(&limits.now, lighter)
                 ));
                 self.save(ui, open, model, requests);
