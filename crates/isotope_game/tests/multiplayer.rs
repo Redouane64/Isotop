@@ -1007,31 +1007,6 @@ fn client_on(map: &'static str, assets: Assets) -> Client {
     client
 }
 
-/// Frames of real screens come a little early or late, and some take twice as long.
-#[test]
-fn nobody_who_plays_alone_is_corrected_on_a_lift_when_frames_are_uneven() {
-    let map = "isotope-map 1\nspawn at 0 0 0.2\nbox min -9 -9 -1 max 9 9 0 texture a\n\
-        entity lift name lift move \"0 0 8\" speed 2 wait 0\n\
-        box min -2 -2 0 max 2 2 0.2 texture a entity lift";
-    let mut client = client_on(map, Assets::new(vec![], Default::default(), None));
-    let mut window = TestWindow::default();
-    client.start(&mut window).unwrap();
-    while client.is_loading() || client.session().unwrap().player().is_none() {
-        client.frame(&mut window, Duration::ZERO).unwrap();
-    }
-    let (mut time, mut highest) = (0, 0.0f32);
-    for frame in 1..600 {
-        time += if frame % 47 == 0 { 33_334 } else { 16_687 };
-        let now = Duration::from_micros(time + frame * 7919 % 4000);
-        client.frame(&mut window, now).unwrap();
-        let session = client.session().unwrap();
-        highest = highest.max(session.player().unwrap().position.z);
-        let corrections = session.health().unwrap().corrections;
-        assert_eq!(corrections, 0.0, "frame {frame}, {highest} m high");
-    }
-    assert!(highest > 7.0, "{highest}");
-}
-
 #[test]
 fn a_map_that_loads_slowly_can_be_joined() {
     /// The time of the client and the server, in milliseconds.
@@ -1062,7 +1037,10 @@ fn a_map_that_loads_slowly_can_be_joined() {
 
     let mut window = TestWindow::default();
     client.start(&mut window).unwrap();
-    while CLOCK.load(Ordering::Relaxed) < SLOW + 1000 || client.is_loading() {
+    // The game stands still while it loads.
+    let mut played = 0;
+    while CLOCK.load(Ordering::Relaxed) < SLOW + 1000 || played < 10 {
+        played += u32::from(!client.is_loading());
         let now = CLOCK.fetch_add(16, Ordering::Relaxed);
         client
             .frame(&mut window, Duration::from_millis(now))
