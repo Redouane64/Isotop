@@ -18,7 +18,7 @@ use crate::{
 };
 
 /// Raise the version whenever the same map would give another level.
-const RECIPE: (&str, u32) = ("light", 10);
+const RECIPE: (&str, u32) = ("light", 11);
 use crate::solve::MAX_LAYERS;
 /// In all layers together. Small ones need many times more memory than in the file.
 pub const MAX_PATCHES: usize = 1 << 20;
