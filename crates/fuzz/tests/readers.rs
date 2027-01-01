@@ -805,6 +805,11 @@ const NOT_READERS: &[(&str, &str)] = &[
     ("net_noise::channel::Channel::seal", "sends our own packets"),
     ("net_noise::guest::Guest::send", "sends our own packets"),
     ("net_noise::host::Host::send", "sends our own packets"),
+    (
+        "net_noise::host::Host::tell_about",
+        "keeps what our own server says",
+    ),
+    ("net_api::ask::answer", "puts our own packets together"),
     ("net_noise::keys::ServerKey::create", "reads our own file"),
     (
         "net_noise::keys::read",

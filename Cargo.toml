@@ -104,6 +104,7 @@ glow = "0.18"
 glutin = { version = "0.32.3", default-features = false, features = ["egl", "wgl", "x11", "wayland"] }
 harfrust = "0.16"
 httparse = "1"
+if-addrs = "0.16"
 khronos-egl = { version = "6", features = ["dynamic"] }
 libc = "0.2"
 libm = "0.2"

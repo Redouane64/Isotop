@@ -20,6 +20,7 @@ project = "my-game"
 maps = ["maps/hill.map", "maps/race.map"]
 downloads = 500
 cheats = true
+visible = false
 key-folder = "keys"
 
 [administration]
@@ -42,6 +43,7 @@ greeting = "Welcome!"
 | `maps` | The [maps to play](#several-maps). The first one starts, or the one that `--map` names. All must exist. | the one that the game opens first | |
 | `downloads` | How many kB per second the server sends at most to players who [download the project](multiplayer-security.md#downloads). 0 offers nothing. Not for an exported server. | 1000 | `--downloads` |
 | `cheats` | `true` lets every player [cheat](multiplayer-security.md#cheats) | `false` | `--cheats` |
+| `visible` | `false` keeps the server out of the lists of people who look for one. Whoever knows its address can still join. See [what these lists show](multiplayer-security.md#who-asks-without-joining) | `true` | |
 | `key-folder` | Where the server's key is, in `server.key`, and its [bans](#bans), in `bans.toml` | your own folder for Isotope, or for the exported game | `--key-folder` |
 | `password` under `[administration]` | Whoever knows it can run the server [from elsewhere](#from-elsewhere). 8 to 64 bytes | nobody can | |
 | `[rules]` | [Rules](#rules) of the game | the game decides | |

@@ -18,6 +18,7 @@ mod models;
 mod packages;
 mod packets;
 mod programs;
+mod questions;
 mod restricted_scripts;
 mod saves;
 mod scripts;
@@ -81,6 +82,8 @@ pub static TARGETS: &[Target] = &[
     packets::TO_CLIENT,
     packets::UDP,
     encryption::NOISE,
+    questions::QUESTIONS,
+    questions::ABOUT,
     conversations::SERVER,
     conversations::CLIENT,
     conversations::DOWNLOAD,
