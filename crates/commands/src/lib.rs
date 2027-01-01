@@ -61,7 +61,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 pub use context::Context;
-pub use error::{Error, Problem, RegisterError};
+pub use error::{Error, Problem, RegisterError, shorten};
 pub use schema::{MAX_BYTES, parse};
 pub use text::{read_value, takes, to_text};
 

@@ -19,12 +19,26 @@ const NEW: &str = ".new";
 /// all of the new ones. The folder must exist, and other programs can do the same at any
 /// time.
 pub fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    replace(path, bytes, OpenOptions::new())
+}
+
+/// The same, but on Linux and macOS, only its owner can read it. On Windows the rights of
+/// the folder decide.
+pub fn replace_private_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    #[cfg_attr(not(unix), expect(unused_mut))]
+    let mut options = OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    replace(path, bytes, options)
+}
+
+fn replace(path: &Path, bytes: &[u8], options: OpenOptions) -> io::Result<()> {
     // Where locks don't work, two programs can get here at once.
     static COUNT: AtomicU32 = AtomicU32::new(0);
     let (process, count) = (process::id(), COUNT.fetch_add(1, Relaxed));
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let new = path.with_file_name(format!(".{name}-{process}-{count}{NEW}"));
-    if let Err(error) = write_new(&new, bytes).and_then(|()| fs::rename(&new, path)) {
+    if let Err(error) = write_new(&new, bytes, options).and_then(|()| fs::rename(&new, path)) {
         let _ = fs::remove_file(&new);
         return Err(error);
     }
@@ -35,8 +49,8 @@ pub fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+fn write_new(path: &Path, bytes: &[u8], mut options: OpenOptions) -> io::Result<()> {
+    let mut file = options.write(true).create_new(true).open(path)?;
     file.write_all(bytes)?;
     // Otherwise the new name could reach the disk before the contents.
     file.sync_all()

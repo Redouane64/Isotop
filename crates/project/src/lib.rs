@@ -37,7 +37,7 @@ pub use create::{FolderFile, NewProject, create};
 pub use history::{FileKind, Step, revision};
 pub use last_view::LastView;
 pub use names::{FindUses, Use, Uses};
-pub use own_files::{lock_folder, replace_file};
+pub use own_files::{lock_folder, replace_file, replace_private_file};
 pub use packages::{
     FindPackages, PACKAGES, UsedPackage, is_from_package, package_file, split_package,
 };
