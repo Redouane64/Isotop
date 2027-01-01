@@ -144,6 +144,3 @@ impl ServerList {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

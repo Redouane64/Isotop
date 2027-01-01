@@ -4,6 +4,7 @@
 //! What people can do with a click in any of the bars. Each is described once, so
 //! that it says the same in a menu and on a button.
 
+use super::dialog::open_reports;
 use super::*;
 
 pub(super) struct Act<'a> {
@@ -107,6 +108,12 @@ impl Shown {
             is_on: Some(is_on),
             ..Act::new("Let agents connect", hint, Ask::LetAgentsConnect(!is_on))
         }
+    }
+
+    pub(super) fn show_crash_reports(&self) -> Act<'static> {
+        let hint = "Opens the folder with the logs, and with a report for each time that Isotope \
+                    crashed. Nothing is sent to anyone.";
+        Act::new("Show crash reports", hint, Ask::RunWith(open_reports()))
     }
 }
 

@@ -4,7 +4,11 @@
 
 In this repository, write `cargo run -p isotope_editor --` instead of `isotope-editor`.
 
+The [command reference](command-reference.md) lists all commands with their inputs and results.
+
 ## From an empty folder to a picture
+
+[Make your first game](getting-started.md) goes on from here to a finished game.
 
     isotope-editor create-project --folder my-game --author "Ada Lovelace"
     isotope-editor check-project --folder my-game
@@ -34,7 +38,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `write-definitions` | Writes `isotope.d.luau` into a project, from which [code editors learn the functions](scripts.md#in-a-code-editor) that scripts can call |
 | `list-assets` | Lists the materials, textures, models, sounds and music of a project, [where each comes from and whether anything uses it](#find-unused-and-missing-files). With `--kind model`, it also says how large each model is and how it compares with its limits, and with `--kind sound` or `music` how long each lasts. |
 | `list-texts` | Lists the texts that players read, with their [translations](translations.md#find-what-is-missing), and which are missing |
-| `show-guide` | Shows the guide for `--topic maps`, `materials`, `scripts`, `item-scripts`, `view-scripts`, `menus`, `controls`, `settings`, `translations`, `saves` or `projects`, or all `script-functions`, `item-functions` or `view-functions` |
+| `show-guide` | Shows the guide for `--topic getting-started`, `commands`, `maps`, `materials`, `scripts`, `item-scripts`, `view-scripts`, `menus`, `controls`, `settings`, `translations`, `saves`, `projects` or `export`, or all `script-functions`, `item-functions`, `view-functions`, `entity-types` or `map-statements` |
 | `compile-map` | Builds a map with its light, says what is in it, which lines make many shapes and how long that took, and lists what does not work in it, such as [models](maps.md#models) whose file is missing. `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
 | `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each and [what happened](#what-happened-in-a-game). `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. `screenshot` has the same input. |
 | `measure-game` | Plays a map with the same input and says [where the time and the memory go](#where-the-time-goes): how long each module needs for a frame, what was drawn, which frames were the slowest, and how good the [connection](#a-bad-connection) was |
@@ -50,6 +54,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `inspect-package` | Says what a [package](packages.md#inspect-one) is, what it needs, which files are in it and what is wrong with them, without unpacking it |
 | `export-game` | Makes a [program that people can play](export.md) of a project, for Windows, Linux or macOS, or its server |
 | `install-package`, `remove-package`, `list-packages` | Put a [package](packages.md#use-one) into a project, take it out again, and list those that are there. Removing one that is still used needs `--confirm`. |
+| `show-crash-reports` | Says where the [crash reports](#logs-and-crash-reports) of the editor are. `--open` also opens their folder. |
 | `show-licenses` | Shows the [licenses](#licenses) of everything in this program |
 | `list-commands` | Lists every command of this program, with all inputs and results |
 
@@ -204,7 +209,7 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - Behind the menu is a plain color. It has three example saved games and a few example servers, and settings and keys have the values that the game chose, whatever you changed for yourself.
 - [Parts that are only there while playing](menus.md#only-sometimes) are shown with `--playing`. A `pause_menu` has them by itself, unless `--playing false` hides them.
 
-`run-game` and `screenshot` can't use menus.
+`run-game` and `screenshot` can't use menus. To try whether a button does what it should, play the game.
 
 ## Find unused and missing files
 
@@ -258,7 +263,8 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 
 - These are the first 100 events, and `event_count` says how many there were. An entity that is started again and again counts once until that stops for a quarter of a second.
 - `warnings` lists scripts and other files that the game left out because of a mistake.
-- View scripts don't run. `screenshot` shows what they draw.
+- View scripts don't run, and texts on the screen are not listed. [`screenshot` with the same moves](#pictures-of-a-game-that-plays) shows both.
+- What scripts write with `log` is in the [log](#logs-and-crash-reports).
 
 ## Where the time goes
 
@@ -375,7 +381,7 @@ With `--json`, standard output holds one line of JSON and nothing else: the resu
 | 101 | The program crashed. The error names the [crash report](#logs-and-crash-reports). | `crashed` |
 
     $ isotope-editor compile-map --folder my-game --json
-    {"error":"failed","message":"unknown statement \"bax\"","file":"my-game/maps/start.map","line":7,"fix":"a statement is ambient, light, spawn, box, wedge, ladder or entity"}
+    {"error":"failed","message":"unknown statement \"bax\"","file":"my-game/maps/start.map","line":7,"fix":"a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, arch, sphere, hull, model, ladder, water, force, path, sweep, repeat, repeat-model or entity"}
 
 Every error has a `message`. `file` (from the workspace), `line` and `fix` are there when they are known. `invalid_input` has `problems` instead: a list with the `field`, what was `expected` and what was `found`.
 
@@ -390,6 +396,17 @@ The editor, the game and the server write their logs and crash reports to one fo
 | Linux | `~/.config/isotope/logs`, or `isotope/logs` in `$XDG_CONFIG_HOME` if that is set |
 
 An [exported game](export.md) has its own folder `logs`, in its folder under `games` beside this one.
+
+A crash report holds:
+
+- The program, its version, the system, the kind of processor and, in the game, the graphics card.
+- What failed, and the name of the thread.
+- The calls that led there, with the names of functions and files but without folders. After a mistake in our own Rust code, it also has the folders on the computer that built the program.
+- The last 200 messages of the log, which can have names of maps, players and folders in them.
+
+It has nothing else from the memory of the program. To report crashes outside of our code too, such as in the driver of the graphics card, each program starts itself once more, as a small process with `--watch-for-crashes` that only waits for the program to end. A normal end leaves no report, and neither does ending the program from outside.
+
+After a crash, the window of the editor says so once, the next time it opens, and can open the folder. `isotope-editor show-crash-reports` and **Help**, **Show crash reports** lead there too. Isotope never sends a report to anyone.
 
 To use another folder, name it in `ISOTOPE_LOG_FOLDER`. This also works for exported games:
 
@@ -423,3 +440,5 @@ It may download libraries that only other systems need. What isn't a library, su
 ## Add a command
 
 Write a function and describe its input and result, as the documentation of `crates/commands` shows. Then register it in `registry.slot::<commands::Commands>()` from a module, or in `crates/isotope_editor/src/lib.rs` if it belongs to the editor. It appears on the command line by itself. If what it does can't be undone, make it with `Command::needs_confirmation`. Its description is what people read before they allow it, so say what is lost. An input can't be called `workspace`, `input`, `json`, `confirm` or `help`.
+
+Afterwards, `UPDATE_DOCS=1 cargo test -p isotope_editor --test references` writes the [command reference](command-reference.md).

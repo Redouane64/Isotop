@@ -67,6 +67,10 @@ How to add them:
 
 Try new features in `examples/test-level`, whether they can be seen or not. Its map says what is where.
 
+## Change the documentation
+
+`crates/isotope_editor/tests/documentation.rs` reads the examples of every page as the programs do and follows all links. `crates/isotope_game/tests/guide.rs` does what the [getting-started guide](docs/getting-started.md) says, step by step. Use a `text` fence for map lines with types that only a game has. `command-reference.md`, `entity-types.md` and `map-statements.md` are made from the code: `UPDATE_DOCS=1 cargo test -p isotope_editor --test references` writes them.
+
 ## Rules
 
 - The engine never defines the game. It offers building blocks, and each game decides what they become. See [The engine and the game](docs/architecture.md#the-engine-and-the-game), and ask its question about everything you add: would a very different game have to change the engine to get rid of this, or to do it another way? If so, it belongs in the project.
@@ -84,6 +88,7 @@ Try new features in `examples/test-level`, whether they can be seen or not. Its 
 - Never write a test that depends on what is in `examples`, such as walking through a map or playing its scripts. Those maps are for prototyping and change all the time. Test the engine on a tiny map inside the test, such as one room with one lift, and take models and sounds from [`test-files`](test-files/README.md). A single test checks that every example map opens, and another enforces this rule.
 - Report what happens with `tracing` events, not `println!`, and put values in fields: `tracing::info!(map, "map loaded")`. Never log personal data.
 - To find out why frames are slow, use the [performance view](docs/performance-view.md). A module that can take long measures itself with `measurements::time`.
+- A program must call `diagnostics::serve` first in `main`, and end if it returns a code. Without that, crashes outside of Rust leave no report.
 - After a failed run, read the newest file in the [folder for logs](docs/commands.md#logs-and-crash-reports): one JSON object per line, plus a crash report if it panicked.
 - After adding, removing or updating a library, update the [license texts](docs/commands.md#licenses) in the programs. Do the same to solve a conflict in a `licenses.txt`; never merge it by hand. Add fonts and other files made by others to the same list.
 - Start every Rust file with the two license lines that the existing files have. CI checks this.
@@ -124,6 +129,8 @@ By default, clients know nothing else of an entity. `shares` marks a property th
 Declare names of other entities with `links` and start them with `World::activate_linked`; types that react call `activatable`. `compile-map` then reports broken links by itself.
 
 To react to the use key, ask `World::take_press` and `World::take_release` in the logic. The server only reports what a player can reach. Let maps choose with a property called `use`, as doors do.
+
+Every type, property and choice of the engine needs a description. After a change to one, or to a statement of maps, `UPDATE_DOCS=1 cargo test -p isotope_editor --test references` writes the lists of [entity types](docs/entity-types.md) and [map statements](docs/map-statements.md).
 
 ## Add a renderer
 

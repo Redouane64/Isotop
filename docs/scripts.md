@@ -271,11 +271,13 @@ Scripts can save the game, load it again, start another map and keep values for 
 
 ## Mistakes
 
-The log names the file and the line, and `compile-map` lists what it finds without playing:
+The log names the file and the line:
 
     scripts/pillar.luau:10: `set_timer`: `seconds` must be: number, not: text
 
-A script that can't be loaded is left out, so the map has no entities of its type. A mistake later ends only that call.
+A script that can't be loaded is left out, so the map has no entities of its type. `compile-map` lists such mistakes.
+
+A mistake inside a function, such as the one above or a wrong name, shows only when that function runs, and ends only that call. [`run-game`](commands.md#what-happened-in-a-game) plays the map without a window and lists those that happened on the way.
 
 ## Change a script while you play
 

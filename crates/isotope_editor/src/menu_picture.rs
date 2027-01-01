@@ -256,7 +256,8 @@ fn example_servers(game: &str, map: &str) -> Vec<Server> {
             players: None,
             delay: None,
             state: "No answer".into(),
-            can_join: false,
+            game: String::new(),
+            map: String::new(),
             ..server(23, "", 0)
         },
         Server {

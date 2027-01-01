@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+use crate::crash::Question;
 use crate::password::{Entered, Prompt};
 use crate::saver::Saver;
 use crate::says::*;
@@ -56,6 +57,10 @@ pub struct Shell {
     visits: Option<Visits>,
     /// Those that the player knows from their own game, also while visiting another.
     servers: ServerList,
+    /// The player has to answer it before anything else.
+    crash: Option<Question>,
+    /// What the options ask for, after that question.
+    first: Option<Remote>,
     /// Gets the game of a server that the player doesn't have.
     visit: Option<Visit>,
     /// The player has to enter the password of the server.
@@ -145,6 +150,13 @@ impl Shell {
         let servers = ServerList::open(folder.as_deref());
         let saver = options.saves.take().map(Saver::new).transpose()?;
         let project = options.maps.project.as_ref();
+        let is_asked = !options.is_trial
+            && project.is_none_or(|project| project.settings.crash_question != Some(false));
+        let crash = options.untold_crash.take();
+        let crash = crash.inspect(|crash| {
+            tracing::warn!(report = &*crash.report, "the game crashed earlier");
+        });
+        let crash = crash.filter(|_| is_asked).map(Question::new);
         let start_menu = project.and_then(|project| project.settings.start_menu.clone());
         let names_game = options.is_trial
             || options.map.is_some()
@@ -155,18 +167,13 @@ impl Shell {
             move |info| on_renderer(info)
         })?;
         let is_open = start_menu.is_some() && !names_game && client.open_start_menu();
-        let playing = if is_open {
-            Playing::Nothing
-        } else {
-            match games.first(&mut client)? {
-                Some(server) => Playing::Alone(Alone::new(server, Duration::ZERO)),
-                None => Playing::Joined(remote),
-            }
-        };
+        if let Some(question) = &crash {
+            client.show_notice(Some(question.notice()));
+        }
         let mut shell = Self {
             client,
             games,
-            playing,
+            playing: Playing::Nothing,
             start_menu,
             saver,
             told: None,
@@ -175,13 +182,29 @@ impl Shell {
             messages,
             visits,
             servers,
+            crash,
+            first: (!is_open).then_some(remote),
             visit: None,
             prompt: None,
             is_visiting: false,
         };
+        if shell.crash.is_none() {
+            shell.start_first()?;
+        }
         // Its first button may only be there with a saved game, and gets the focus then.
         shell.show_saves();
         Ok(shell)
+    }
+
+    /// Starts what the options ask for, if it was not done yet.
+    fn start_first(&mut self) -> Result<(), Box<dyn Error>> {
+        if let Some(remote) = self.first.take() {
+            self.playing = match self.games.first(&mut self.client)? {
+                Some(server) => Playing::Alone(Alone::new(server, Duration::ZERO)),
+                None => Playing::Joined(remote),
+            };
+        }
+        Ok(())
     }
 
     pub fn client(&self) -> &Client {
@@ -199,8 +222,11 @@ impl Shell {
     }
 
     /// What the player has to answer before the game goes on, in plain words: whether to
-    /// download something, or the password of a server.
+    /// download something, the password of a server, or whether to show a crash report.
     pub fn question(&self) -> Option<String> {
+        if let Some(question) = &self.crash {
+            return Some(in_words(&question.notice()));
+        }
         match &self.prompt {
             Some(prompt) => Some(in_words(&prompt.notice())),
             None => self.visit.as_ref()?.question(),
@@ -496,6 +522,18 @@ impl Shell {
     /// What the player answers while nothing but a notice is there. `None` if the event is
     /// for somebody else.
     fn answer(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Option<Flow>> {
+        if let Some(question) = &self.crash {
+            let Some(wants_folder) = question.answer(event) else {
+                return Ok(None);
+            };
+            self.client.show_notice(None);
+            let question = self.crash.take().filter(|_| wants_folder);
+            if let Some(question) = question {
+                question.show_folder();
+            }
+            self.start_first()?;
+            return Ok(Some(Flow::Continue));
+        }
         if let Some(prompt) = &mut self.prompt {
             if prompt.edit(window, event) {
                 return Ok(Some(Flow::Continue));
@@ -807,6 +845,9 @@ impl App for Shell {
                     self.end(window, why)?;
                 }
             }
+        }
+        if let Some(question) = &mut self.crash {
+            question.show(now);
         }
         if self.follow_visit(window, now)? == Flow::Exit {
             return Ok(Flow::Exit);

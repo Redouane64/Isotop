@@ -42,6 +42,9 @@ texts! {
     OFFERED = "{server} plays \"{name}\" {version}, which you don't have.";
     MADE_BY = "By {author}. License: {license}.";
     CAN_DOWNLOAD = "Download {size} from this server and play?";
+    HAS_CRASHED = "The game crashed earlier.";
+    CRASH_REPORT = "A report about it is on this computer, and was sent to nobody: {report}";
+    CAN_SHOW_REPORT = "Show its folder?";
     ANSWERS = "Enter: yes. Escape: no.";
     NEEDS_PASSWORD = "{server} asks for a password.";
     WRONG_PASSWORD = "That was the wrong password.";
@@ -49,10 +52,10 @@ texts! {
     TOO_MANY_MAPS = "the server changes its map again and again";
     DOWNLOADING = "Downloading \"{name}\" from {server}";
     DOWNLOADED = "{done} of {size}";
-    NO_ANSWER = "no answer";
-    OTHER_VERSION = "another version";
-    IS_FULL = "full";
-    HAS_PASSWORD = "password";
+    NO_ANSWER = "No answer";
+    OTHER_VERSION = "Another version";
+    IS_FULL = "Full";
+    HAS_PASSWORD = "Password";
     CAN_STOP = "Escape: stop. The next time, it goes on from there.";
 }
 

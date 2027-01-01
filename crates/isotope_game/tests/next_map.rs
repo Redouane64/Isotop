@@ -7,7 +7,7 @@
 use content::Maps;
 use game_server::{Config, Download};
 use game_shared::protocol::*;
-use game_start::{Hosted, Hosting, Options, Shell, Visits, host};
+use game_start::{Hosted, Hosting, Options, Shell, UntoldCrash, Visits, host};
 use modules::{Info, Module, RegisterError, Registry};
 use net_api::{OnlineNetwork, Secure, SecureConnections, Transport};
 use net_memory::Network;
@@ -296,7 +296,21 @@ impl Played {
         let gate = gate(Box::new(online.network.endpoint()), Some(PASSWORD));
         let server = serve(&temp, &gate, START);
         let address = server.address.to_string();
-        Self::join(temp, online, gate, server, Some(address))
+        Self::join(temp, online, gate, server, Some(address), None)
+    }
+
+    /// The same, after the game of the player crashed.
+    fn after_a_crash(name: &str) -> Self {
+        let temp = Temp::new(name);
+        let online = Online::default();
+        let gate = gate(Box::new(online.network.endpoint()), Some(PASSWORD));
+        let server = serve(&temp, &gate, START);
+        let crash = UntoldCrash {
+            report: "crash.txt".into(),
+            show_folder: Box::new(|| panic!("nobody wants to see it")),
+        };
+        let address = server.address.to_string();
+        Self::join(temp, online, gate, server, Some(address), Some(crash))
     }
 
     /// The server itself asks for the password, through an encrypted connection. It allows
@@ -319,7 +333,7 @@ impl Played {
         server.server.set_password(Some(PASSWORD)).unwrap();
         server.server.allow_cheats(true);
         let address = server.address.to_string();
-        Self::join(temp, online, gate, server, Some(address))
+        Self::join(temp, online, gate, server, Some(address), None)
     }
 
     /// Starts in the menu without an address.
@@ -329,6 +343,7 @@ impl Played {
         gate: Gate,
         server: Hosting,
         connect: Option<String>,
+        untold_crash: Option<UntoldCrash>,
     ) -> Self {
         let (user, game) = (temp.0.join("user"), temp.game("player"));
         let options = Options {
@@ -347,6 +362,7 @@ impl Played {
                 has_menu: true,
                 renderer: None,
             }),
+            untold_crash,
             ..options(&user, &game).unwrap()
         };
         let mut shell = Shell::new(&mut assemble(&online).unwrap(), options, |_| {}).unwrap();
@@ -610,7 +626,7 @@ fn a_server_is_chosen_in_a_menu_and_remembered() {
     let text = format!("servers = [{{ address = '{address}', joined = 1 }}]");
     fs::write(&file, text).unwrap();
 
-    let mut game = Played::join(temp, online, gate, server, None);
+    let mut game = Played::join(temp, online, gate, server, None, None);
     for _ in 0..5 {
         game.frame();
     }
@@ -666,6 +682,35 @@ fn a_player_follows_the_server_to_its_next_map() {
         game.frame();
     }
     assert_eq!(other.0.borrow().heard, [""]);
+}
+
+#[test]
+fn an_earlier_crash_is_told_once_and_before_anything_about_a_server() {
+    let mut game = Played::after_a_crash("crash");
+    (0..40).for_each(|_| game.frame());
+    let question = game.until_asked();
+    assert!(question.contains("crash.txt"), "{question}");
+    assert!(game.heard().is_empty() && game.online.opened.get() == 0);
+    game.type_in("x");
+    game.press(Key::Escape);
+
+    let question = game.until_asked();
+    assert!(question.contains("password"), "{question}");
+    game.type_in(PASSWORD);
+    game.press(Key::Enter);
+    game.until_in(START, 1.0);
+    game.change_map(NEXT);
+    let question = game.until_asked();
+    assert!(question.contains("Download"), "{question}");
+    (0..40).for_each(|_| game.frame());
+    game.press(Key::Enter);
+    game.until_in(NEXT, 5.0);
+    assert_eq!(game.heard(), ["", PASSWORD]);
+
+    // Back in their own game, which starts anew.
+    game.shell.client_mut().ask("leave".parse().unwrap());
+    game.until(|shell| shell.client().has_menu());
+    assert_eq!(game.shell.question(), None);
 }
 
 /// Each map closes the menus, so nobody could leave.

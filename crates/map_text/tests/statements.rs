@@ -230,7 +230,7 @@ fn the_parser_knows_only_what_is_described() {
             .iter()
             .map(|value| value.property.name.clone());
         values
-            .chain(statement.repeats.iter().map(|(name, _)| name.to_string()))
+            .chain(statement.repeats.iter().map(|repeat| repeat.name.into()))
             .collect()
     };
     let mut names: Vec<_> = statements().iter().flat_map(values).collect();
@@ -256,7 +256,7 @@ fn the_parser_knows_only_what_is_described() {
 #[test]
 fn repeats_have_as_many_words_as_the_parser_reads() {
     for (line, statement) in LINES.into_iter().zip(statements()) {
-        for (name, words) in statement.repeats {
+        for Repeat { name, words, .. } in statement.repeats {
             let value = match *name {
                 "at" => "0.1 0.1 0.1",
                 "radius" => "1",
