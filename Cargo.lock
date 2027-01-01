@@ -2015,10 +2015,13 @@ dependencies = [
  "saves",
  "script_api",
  "script_luau",
+ "serde",
  "serde_json",
+ "serde_spanned",
  "settings",
  "texture_png",
  "tracing",
+ "world",
 ]
 
 [[package]]

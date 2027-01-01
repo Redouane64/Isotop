@@ -119,6 +119,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "adds up bytes, whatever they mean",
     ),
     (
+        "isotope_server::find_all",
+        "only looks whether the maps are there",
+    ),
+    (
         "isotope_editor::exports::read_program",
         "leaves the file to programs::inspect",
     ),

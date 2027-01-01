@@ -47,8 +47,11 @@ programs.workspace = true
 project.workspace = true
 script_api.workspace = true
 script_luau = { workspace = true, optional = true }
+serde.workspace = true
+serde_spanned.workspace = true
 texture_png.workspace = true
 tracing.workspace = true
+world.workspace = true
 
 [dev-dependencies]
 audio_silent.workspace = true

@@ -10,10 +10,11 @@ use game_shared::protocol::{Given, MAX_COMMANDS, Moment, ToClient, ToServer};
 use net_api::MAX_PACKET;
 use net_noise::ServerKey;
 use physics_api::Command as Input;
-use running::{command, connect, connect_to, start};
+use running::{Running, command, connect, connect_to, start};
+use std::io::{BufRead, BufReader};
 use std::net::{SocketAddr, UdpSocket};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
@@ -560,4 +561,66 @@ fn the_licenses_of_what_the_program_contains_are_shown() {
     for part in ["curve25519-dalek", "Lua.org, PUC-Rio"] {
         assert!(text.contains(part), "{part}");
     }
+}
+
+#[test]
+fn a_file_says_which_maps_and_rules_a_server_has() {
+    let folder = std::env::temp_dir().join(format!("isotope-file-{}", std::process::id()));
+    for name in ["game/maps", "game/scripts"] {
+        std::fs::create_dir_all(folder.join(name)).unwrap();
+    }
+    let write = |name: &str, text: &str| std::fs::write(folder.join(name), text).unwrap();
+    write(
+        "game/isotope.toml",
+        "format = 1\nname = 'a'\nversion = '1.0.0'\nauthor = 'a'\nlicense = 'a'\n\
+         start_map = 'maps/a.map'\n",
+    );
+    let map = "isotope-map 1\nspawn at 0 0 0\nbox min -2 -2 -1 max 2 2 0 texture a\n";
+    write("game/maps/a.map", map);
+    write("game/maps/b.map", &format!("{map}entity round\n"));
+    write(
+        "game/scripts/round.luau",
+        "entity_type('round', 'x')
+        function started(self) log(`it takes {server_rule('minutes')} minutes`) end",
+    );
+    let settings = |last: &str| {
+        let text = "password = 'secret'\nlisten = '127.0.0.1:0'\nproject = 'game'\n\
+            key-folder = 'keys'\n";
+        let text = format!("{text}maps = ['maps/b.map', '{last}']\n[rules]\nminutes = 7\n");
+        write("server.toml", &text);
+    };
+    // Its folder is not the current one.
+    let here = folder.join("elsewhere");
+    std::fs::create_dir_all(&here).unwrap();
+    let server = || {
+        let mut server = command(SERVER.as_ref(), &here);
+        server.args(["--settings", "../server.toml"]);
+        server
+    };
+
+    settings("maps/missing.map");
+    let output = server().output().unwrap();
+    let error = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(!output.status.success());
+    assert!(
+        error.contains("maps/missing.map: does not exist"),
+        "{error}"
+    );
+
+    settings("maps/a.map");
+    let child = server().stderr(Stdio::piped()).spawn();
+    let mut running = Running(child.unwrap());
+    let log = BufReader::new(running.0.stderr.take().unwrap()).lines();
+    let mut before = String::new();
+    let is_told = log.map(Result::unwrap).any(|line| {
+        before += &line;
+        line.contains("it takes 7 minutes")
+    });
+    drop(running);
+    assert!(is_told, "{before}");
+    #[cfg(unix)]
+    assert!(before.contains("chmod 600"), "{before}");
+    assert!(!before.contains("secret"), "{before}");
+    assert!(folder.join("keys/server.key").exists());
+    std::fs::remove_dir_all(folder).unwrap();
 }

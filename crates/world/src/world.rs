@@ -150,6 +150,7 @@ pub struct World {
     pub(crate) lines: usize,
     pub(crate) asks: Vec<Ask>,
     pub(crate) kept: BTreeMap<String, Value>,
+    pub(crate) rules: BTreeMap<String, Value>,
     /// What broke during the last step.
     broken: HashSet<EntityId>,
     pub(crate) happened: Happened,
@@ -197,6 +198,7 @@ impl World {
             lines: 0,
             asks: Vec::new(),
             kept: BTreeMap::new(),
+            rules: BTreeMap::new(),
             broken: HashSet::new(),
             happened: Happened::default(),
             ridden: None,

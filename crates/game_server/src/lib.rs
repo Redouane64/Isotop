@@ -395,6 +395,16 @@ impl Server {
         self.world.set_actions(names.into_iter().collect());
     }
 
+    /// Sets a rule for the scripts of the game, or forgets it: see
+    /// [`World::set_rule`](world::World::set_rule).
+    pub fn set_rule(
+        &mut self,
+        name: &str,
+        value: Option<world::Value>,
+    ) -> Result<(), world::Error> {
+        self.world.set_rule(name, value)
+    }
+
     /// Lets the first player look from here, or stand on the floor if that is less than
     /// their height below. Returns whether there is room; if not, nothing changes.
     pub fn start_first(&mut self, eye: Vec3, yaw: f32, pitch: f32) -> bool {

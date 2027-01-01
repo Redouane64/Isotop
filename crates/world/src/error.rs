@@ -73,6 +73,8 @@ pub enum Error {
     BadSave(&'static str),
     /// See [`World::keep`](crate::World::keep).
     CantKeep(&'static str),
+    /// See [`World::set_rule`](crate::World::set_rule).
+    BadRule(&'static str),
     /// The logic of an entity gave up, for a reason of its own.
     Logic(String),
 }
@@ -173,6 +175,7 @@ impl fmt::Display for Error {
             }
             Self::BadSave(why) => write!(f, "can't restore a saved world: {why}"),
             Self::CantKeep(why) => write!(f, "can't keep this value: {why}"),
+            Self::BadRule(why) => write!(f, "can't set this rule: {why}"),
             Self::Logic(reason) => f.write_str(reason),
             Self::TooManyEntities => write!(f, "the world is full ({MAX_ENTITIES} entities)"),
         }
