@@ -6,11 +6,12 @@
 
 use crate::air;
 use crate::model;
-use crate::scene::{STILL, destroy_draws};
+use crate::scene::{STILL, destroy_draws, moved_bounds};
 use assets::{Assets, Error, Live, Model};
 use glam::{Mat4, Vec3};
 use map_api::{MAX_MODEL_FILES, Map};
 use map_build::Air;
+use physics_api::Pose;
 use render_api::{Draw, Material, ModelLight, RenderError, Renderer, TextureId, Transparency};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -138,20 +139,20 @@ struct ShownPlace {
 }
 
 impl ShownPlace {
-    /// How far it is from where the map puts it. `movers` is as for `Scene::draws`.
-    fn moved(&self, movers: &[Vec3]) -> Vec3 {
-        let place = self.place.mover.and_then(|mover| movers.get(mover));
-        place.copied().unwrap_or_default()
+    /// Where its mover is. `movers` is as for `Scene::draws`.
+    fn moved(&self, movers: &[Pose]) -> Pose {
+        let pose = self.place.mover.and_then(|mover| movers.get(mover));
+        pose.copied().unwrap_or_default()
     }
 
     /// The box around it after it moved.
-    fn bounds(&self, moved: Vec3) -> (Vec3, Vec3) {
-        (self.bounds.0 + moved, self.bounds.1 + moved)
+    fn bounds(&self, moved: Pose) -> (Vec3, Vec3) {
+        moved_bounds(moved, self.bounds)
     }
 
     /// The light where it is after it moved.
-    fn light(&self, moved: Vec3, air: &Air) -> ModelLight {
-        match moved == Vec3::ZERO {
+    fn light(&self, moved: Pose, air: &Air) -> ModelLight {
+        match moved == Pose::HOME {
             true => self.light,
             false => air::model_light(air::light_around(self.bounds(moved), air)),
         }
@@ -215,13 +216,13 @@ impl ShownProps {
         }
     }
 
-    /// Those that have to be drawn, and how far they have moved. `may_show` gets the box
+    /// Those that have to be drawn, and where their movers are. `may_show` gets the box
     /// around each. What is gone or broken is so far away that no view shows it.
     fn visible(
         &self,
-        movers: &[Vec3],
+        movers: &[Pose],
         may_show: impl Fn((Vec3, Vec3)) -> bool,
-    ) -> impl Iterator<Item = (&ShownFile, &ShownPlace, Vec3)> {
+    ) -> impl Iterator<Item = (&ShownFile, &ShownPlace, Pose)> {
         let places = self.places.iter();
         let places = places.map(|shown| {
             let file = &self.files[shown.place.file];
@@ -234,19 +235,19 @@ impl ShownProps {
 
     pub fn draws<'a>(
         &self,
-        movers: &[Vec3],
+        movers: &[Pose],
         air: &Air,
         may_show: impl Fn((Vec3, Vec3)) -> bool,
     ) -> impl Iterator<Item = Draw<'a>> {
         let visible = self.visible(movers, may_show);
         visible.flat_map(|(file, shown, moved)| {
-            let transform = Mat4::from_translation(moved) * shown.place.transform;
+            let transform = moved.matrix() * shown.place.transform;
             model::placed(&file.draws, transform, shown.light(moved, air))
         })
     }
 
     /// How many triangles `draws` returns.
-    pub fn triangles(&self, movers: &[Vec3], may_show: impl Fn((Vec3, Vec3)) -> bool) -> usize {
+    pub fn triangles(&self, movers: &[Pose], may_show: impl Fn((Vec3, Vec3)) -> bool) -> usize {
         let visible = self.visible(movers, may_show);
         visible.map(|(file, ..)| file.triangles).sum()
     }

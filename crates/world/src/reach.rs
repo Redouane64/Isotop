@@ -5,7 +5,7 @@
 
 use crate::{EntityId, PlayerId, World};
 use glam::Vec3;
-use physics_api::{Bounds, Physics};
+use physics_api::{Bounds, Physics, Pose};
 
 /// Lines that are followed in one step to find out what is behind something. One through
 /// a map with many shapes takes up to 20 microseconds.
@@ -36,7 +36,7 @@ impl World {
         through: Option<EntityId>,
     ) -> Vec<Reached<PlayerId>> {
         let players = self.players().iter();
-        let bodies = players.map(|player| (player.id, player.state.bounds()));
+        let bodies = players.map(|player| (player.id, player.state.bounds(), Pose::HOME));
         let bodies = bodies.collect();
         self.reached(place, radius, bodies, |_| [through, None])
     }
@@ -48,28 +48,26 @@ impl World {
         radius: f32,
         through: Option<EntityId>,
     ) -> Vec<Reached<EntityId>> {
-        let tick = self.tick();
         let bodies = self.by_mover.values().filter_map(|id| {
             let body = self.body(*id).ok().filter(|body| body.is_touchable())?;
-            let by = body.motion.at(tick);
-            let (min, max) = (body.bounds.min + by, body.bounds.max + by);
-            Some((*id, Bounds { min, max }))
+            Some((*id, body.bounds, self.pose(*id).ok()?))
         });
         let bodies = bodies.collect();
         self.reached(place, radius, bodies, |id| [through, Some(id)])
     }
 
-    /// `passes` tells through which entities a look at someone goes.
+    /// The boxes of bodies are where the map puts them, because they fit something turned
+    /// only there. `passes` tells through which entities a look at someone goes.
     fn reached<T: Copy>(
         &mut self,
         place: Vec3,
         radius: f32,
-        bodies: Vec<(T, Bounds)>,
+        bodies: Vec<(T, Bounds, Pose)>,
         passes: impl Fn(T) -> [Option<EntityId>; 2],
     ) -> Vec<Reached<T>> {
-        let near = bodies.into_iter().filter_map(|(who, body)| {
-            let share = share(place, radius, &body);
-            (share > 0.0).then_some((share, who, body))
+        let near = bodies.into_iter().filter_map(|(who, body, pose)| {
+            let share = share(pose.undo(place), radius, &body);
+            (share > 0.0).then_some((share, who, body, pose))
         });
         let mut near: Vec<_> = near.collect();
         // The nearest first, because there can be more than `MAX_LINES` allows.
@@ -77,14 +75,15 @@ impl World {
         let mut lines = self.lines;
         let physics = self.physics();
         let mut found = Vec::new();
-        for (share, who, body) in near {
+        for (share, who, body, pose) in near {
             let passes = passes(who);
             let mut is_open = |to: &Vec3| match &physics {
                 Some(physics) => self.is_open(&***physics, place, *to, passes, &mut lines),
                 None => true,
             };
-            if looks(place, &body).iter().any(&mut is_open) {
-                let middle = (body.min + body.max) / 2.0;
+            let looks = looks(pose.undo(place), &body).map(|to| pose.apply(to));
+            if looks.iter().any(&mut is_open) {
+                let middle = pose.apply((body.min + body.max) / 2.0);
                 let way = (middle - place).normalize_or(Vec3::Z);
                 found.push(Reached { who, share, way });
             }

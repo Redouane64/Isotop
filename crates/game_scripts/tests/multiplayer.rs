@@ -11,7 +11,7 @@ use game_scripts::Times;
 use game_server::{Config, Server};
 use glam::Vec3;
 use net_api::Network as _;
-use physics_api::{Command, Motion};
+use physics_api::{Command, Pose};
 use std::net::SocketAddr;
 use std::time::Duration;
 use world::{EffectKind, ScreenPlace, World};
@@ -120,9 +120,10 @@ impl Game {
     }
 
     /// Whether every player sees the shapes of the first entity here.
-    fn check_seen(&self, expected: Vec3) {
+    fn check_seen(&self, expected: impl Into<Pose>) {
+        let expected = expected.into().place();
         for player in &self.players {
-            let seen = player.movers(self.now)[0];
+            let seen = player.movers(self.now)[0].place();
             assert!(seen.distance(expected) < 0.001, "{seen}, not {expected}");
         }
     }
@@ -315,7 +316,7 @@ fn everyone_sees_a_thing_break_once_where_it_was() {
     game.play(1.5, false);
     let breaks = game.players.iter_mut().map(|player| {
         let breaks = player.take_breaks();
-        breaks.iter().map(|broken| broken.place).collect()
+        breaks.iter().map(|broken| broken.pose.place()).collect()
     });
     let breaks: Vec<Vec<Vec3>> = breaks.collect();
     // Who joins later only sees that it is gone.
@@ -343,14 +344,14 @@ fn what_comes_back_can_break_again() {
     };
     game.play(1.0, false);
     game.play(0.5, true);
-    game.check_seen(Motion::gone().end());
+    game.check_seen(Pose::GONE);
     assert_eq!(count(&mut game), [1, 1, 0]);
     game.join();
     game.play(1.5, false);
     game.check_seen(Vec3::ZERO);
     assert_eq!(count(&mut game), [1, 1, 0]);
     game.play(0.5, true);
-    game.check_seen(Motion::gone().end());
+    game.check_seen(Pose::GONE);
     assert_eq!(count(&mut game), [2, 2, 1]);
 }
 
@@ -594,7 +595,7 @@ entity barrier name barrier shown_after 4
 box min 1 -1 0 max 1.2 1 2 texture a entity barrier"
     );
     let mut game = Game::new(BARRIER, &map);
-    let gone = Motion::gone().end();
+    let gone = Pose::GONE;
     game.play(1.0, false);
     game.check_seen(Vec3::ZERO);
     game.play(0.5, true);
@@ -674,6 +675,7 @@ box min 1 -1 0 max 1.2 1 2 texture a entity first"
     let check = |game: &Game| {
         for player in &game.players {
             for seen in player.movers(game.now) {
+                let seen = seen.place();
                 assert!(seen == Vec3::ZERO || seen == far, "{seen}");
             }
         }
@@ -733,7 +735,7 @@ fn nobody_touches_what_waits_to_appear() {
         world.get::<f64>(world.find("block").next().unwrap(), "touches")
     };
     game.play(2.0, false);
-    game.check_seen(Motion::gone().end());
+    game.check_seen(Pose::GONE);
     assert_eq!(touches(&game), Ok(0.0));
     // It appears once the player has left, who then comes back to it.
     game.command(1.0, FORWARD);

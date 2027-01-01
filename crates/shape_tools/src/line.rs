@@ -4,6 +4,8 @@
 //! The line of a map that makes a shape, or something else with a place. Whatever does not change in it stays as
 //! it was written, also spaces and comments.
 
+mod points;
+
 use glam::{DVec3, Vec3};
 use map_api::MAX_COORDINATE;
 use std::ops::Range;
@@ -41,6 +43,9 @@ const VALUES: [&str; 18] = [
     "scale",
 ];
 
+/// What follows a path. Its points are seen from there, so they stay when it moves.
+pub const FOLLOWERS: [&str; 3] = ["sweep", "repeat", "repeat-model"];
+
 pub struct ShapeLine<'a> {
     pub text: &'a str,
     /// Such as `box`.
@@ -54,6 +59,12 @@ pub struct ShapeLine<'a> {
     /// Where the name of its texture is written.
     texture: Option<Range<usize>>,
     sides: Vec<OnSide>,
+    /// Where the name of a path is written, its own or that of the one it follows.
+    path: Option<Range<usize>>,
+    /// Each number of what follows a path that says how far to the left of it something is.
+    lefts: Vec<Range<usize>>,
+    /// The same for how far above it its corners are.
+    ups: Vec<Range<usize>>,
     /// The last one counts.
     owners: Vec<Owner>,
     /// Each `fit`, with the spaces before it.
@@ -128,6 +139,9 @@ impl<'a> ShapeLine<'a> {
                 end: words.text.trim_end().len(),
                 texture: None,
                 sides: Vec::new(),
+                path: None,
+                lefts: Vec::new(),
+                ups: Vec::new(),
                 owners: Vec::new(),
                 fits: Vec::new(),
                 shifts: Vec::new(),
@@ -135,12 +149,16 @@ impl<'a> ShapeLine<'a> {
                 properties: properties.into_iter().map(|(_, value)| value).collect(),
             });
         }
-        // The name of a model can be any word, also `at`.
-        if kind == "model" {
-            words.next()?;
-        }
+        let follows = FOLLOWERS.contains(&kind);
+        // The name of a model or path can be any word, also `at`.
+        let name = match kind {
+            "model" | "path" => Some(words.next()?),
+            _ if follows => Some(words.next()?),
+            _ => None,
+        };
         let (mut points, mut values) = (Vec::new(), Vec::new());
         let (mut texture, mut sides, mut owners) = (None, Vec::new(), Vec::new());
+        let (mut lefts, mut ups) = (Vec::new(), Vec::new());
         let (mut fits, mut shifts, mut currents) = (Vec::new(), Vec::new(), Vec::new());
         loop {
             let start = words.at;
@@ -148,6 +166,18 @@ impl<'a> ShapeLine<'a> {
                 break;
             };
             let name = match &text[word] {
+                "min" | "max" | "at" if follows => {
+                    if kind != "sweep" {
+                        words.next()?;
+                    }
+                    lefts.push(words.next()?);
+                    ups.push(words.next()?);
+                    continue;
+                }
+                "model" if follows => {
+                    words.next()?;
+                    continue;
+                }
                 "min" => Name::Min,
                 "max" => Name::Max,
                 "at" => Name::At,
@@ -196,6 +226,9 @@ impl<'a> ShapeLine<'a> {
             values,
             texture,
             sides,
+            path: name.filter(|_| kind != "model"),
+            lefts,
+            ups,
             owners,
             fits,
             shifts,
@@ -219,6 +252,16 @@ impl<'a> ShapeLine<'a> {
     pub fn number(&self, name: &str, default: f64) -> Option<f64> {
         let number = self.value(name).map_or(Some(default), |n| n.parse().ok());
         number.filter(|n| n.is_finite())
+    }
+
+    /// Changes the number after each `radius` of a path. None if one is no number.
+    pub fn with_radii(&self, new: impl Fn(f64) -> f64) -> Option<Vec<Edit>> {
+        let radii = self.values.iter().filter(|(name, _)| *name == "radius");
+        let edits = radii.map(|(_, place)| {
+            let old = self.text[place.clone()].parse().ok()?;
+            Some((place.clone(), number(new(old))))
+        });
+        edits.collect()
     }
 
     /// Whether it has another angle than its box.
@@ -314,6 +357,17 @@ impl<'a> ShapeLine<'a> {
         self.replaced(edits)
     }
 
+    /// Whether it follows a path, and so has no place of its own.
+    pub fn follows_path(&self) -> bool {
+        FOLLOWERS.contains(&self.kind)
+    }
+
+    /// Gives a path another name, or lets something follow the one with this name.
+    pub fn with_path_name(&self, name: &str) -> String {
+        let edit = self.path.clone().map(|place| (place, name.into()));
+        self.replaced(edit.into_iter().collect())
+    }
+
     /// Gives properties of the entity, by their numbers, other values.
     pub fn with_values(&self, new: Vec<(usize, String)>) -> String {
         let place = |i: usize| self.properties.get(i).cloned();
@@ -378,6 +432,27 @@ impl<'a> ShapeLine<'a> {
     /// Of the whole shape. Single sides can have others.
     pub fn texture(&self) -> Option<&'a str> {
         Some(&self.text[self.texture.clone()?])
+    }
+
+    /// That of the whole shape, and those of single sides.
+    pub fn textures(&self) -> Vec<String> {
+        let places = self.texture_places();
+        places.map(|place| self.text[place].into()).collect()
+    }
+
+    /// Puts others in their places, wherever `new` has one.
+    pub fn with_textures(&self, new: impl Fn(&str) -> Option<String>) -> String {
+        let places = self.texture_places();
+        let edits = places.filter_map(|place| Some((place.clone(), new(&self.text[place])?)));
+        self.replaced(edits.collect())
+    }
+
+    fn texture_places(&self) -> impl Iterator<Item = Range<usize>> {
+        let sides = self.sides.iter().filter_map(|side| match &side.own {
+            Own::Texture(place) => Some(place.clone()),
+            _ => None,
+        });
+        self.texture.clone().into_iter().chain(sides)
     }
 
     /// Whether the texture is stretched over each side. The last word about its size
@@ -695,15 +770,16 @@ fn properties(words: &mut Words) -> Vec<(Range<usize>, Range<usize>)> {
 
 /// Where the properties of an entity say that it is, as `editor_api::place` reads them.
 fn entity_points(text: &str, properties: &[(Range<usize>, Range<usize>)]) -> Vec<Point> {
-    let (mut origin, mut corners) = (None, Vec::new());
+    let (mut origin, mut at, mut corners) = (None, None, Vec::new());
     for (name, value) in properties {
         match &text[name.clone()] {
             "origin" => origin = vector(text, value.clone()),
+            "at" => at = vector(text, value.clone()),
             "min" | "max" => corners.extend(vector(text, value.clone())),
             _ => {}
         }
     }
-    match origin {
+    match origin.or(at) {
         Some(origin) => vec![origin],
         None if corners.len() == 2 => corners,
         None => Vec::new(),

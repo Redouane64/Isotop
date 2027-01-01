@@ -275,9 +275,9 @@ impl Game {
     /// Whether someone carries the can, and how far it is from where it was.
     fn can(&self) -> (bool, f32) {
         let world = self.server.world();
-        let body = world.body(world.find("can").next().unwrap()).unwrap();
-        let is_carried = body.carried_by.is_some();
-        (is_carried, body.motion.at(world.tick()).x)
+        let can = world.find("can").next().unwrap();
+        let is_carried = world.body(can).unwrap().carried_by.is_some();
+        (is_carried, world.pose(can).unwrap().place().x)
     }
 }
 

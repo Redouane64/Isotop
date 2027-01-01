@@ -5,27 +5,59 @@
 //! refer to which, and what is wrong with them.
 
 use crate::play::TICK;
+use crate::rides::{Found, Ride, rides};
 use editor_api::{Line, place};
 use glam::Vec3;
 use map_api::{Entity, Map};
+use paths::{Paths, Spot};
+use shape_tools::ride::path_property;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use ui_egui::egui::Color32;
-use world::{EntityTypes, World};
+use world::{EntityTypes, Meaning, World, parse_vector};
 
 /// Keeps a hostile map, where everything refers to everything, from holding up the
 /// window.
 const MAX_LINKS: usize = 4096;
+/// Of the mark that shows where a train stops, in metres.
+const STOP: f32 = 1.5;
 
 #[derive(Default)]
 pub struct Known {
     pub types: Arc<EntityTypes>,
     links: BTreeSet<(usize, usize)>,
+    /// What names a path.
+    riders: Vec<Rider>,
+    rides: Vec<Ride>,
+    paths: Paths,
+    /// Where trains go through shapes. It takes a moment, so it comes after the rest.
+    pub found: Found,
     /// The entity, and what is wrong with it. The first ones, as `compile-map` says
     /// them.
     pub problems: Vec<(usize, String)>,
     /// How many there are.
     pub problem_count: usize,
+}
+
+/// An entity that names a path, such as a train or a stop.
+struct Rider {
+    entity: usize,
+    /// Index into `Map::paths`.
+    path: usize,
+    /// Its place on the path.
+    spot: Spot,
+    /// It has only a place, such as a stop.
+    is_stop: bool,
+}
+
+/// Whose links to show.
+#[derive(Clone, Copy)]
+pub enum Of {
+    All,
+    /// Index into `Map::entities`.
+    Entity(usize),
+    /// Index into `Map::paths`.
+    Path(usize),
 }
 
 impl Known {
@@ -36,6 +68,10 @@ impl Known {
         Self {
             types: world.shared_types(),
             links: links(world.types(), &map.entities),
+            riders: riders(world.types(), map),
+            rides: rides(&world, map),
+            paths: world.paths().clone(),
+            found: Found::default(),
             problems: problems.map(|w| (w.entity, w.error.to_string())).collect(),
             problem_count: warnings.total,
         }
@@ -50,15 +86,31 @@ impl Known {
     /// later, on another thread.
     pub fn follow(&mut self, old: &Map, new: &Map) {
         self.links = links(&self.types, &new.entities);
+        self.riders = riders(&self.types, new);
+        self.found = Found::default();
+        if old.movers.len() != new.movers.len() {
+            self.rides.clear();
+        }
         if old.entities.len() != new.entities.len() {
+            self.rides.clear();
             self.problems.clear();
             self.problem_count = 0;
         }
     }
 
-    /// The links between entities that have a place, as arrows, for one entity or
-    /// for all.
-    pub fn arrows(&self, map: &Map, of: Option<usize>, color: Color32) -> Vec<Line> {
+    pub fn rides(&self) -> &[Ride] {
+        &self.rides
+    }
+
+    /// Where the shapes of an entity can go, and the paths for that.
+    pub fn ride(&self, entity: usize) -> Option<(&Ride, &Paths)> {
+        let ride = self.rides.iter().find(|ride| ride.entity == entity)?;
+        Some((ride, &self.paths))
+    }
+
+    /// The links between entities that have a place, as arrows, and from trains and stops to
+    /// their paths.
+    pub fn arrows(&self, map: &Map, of: Of, color: Color32) -> Vec<Line> {
         let shapes = map.movers.iter().enumerate();
         let shapes = shapes.filter_map(|(i, mover)| Some((mover.entity, map.mover_bounds(i)?)));
         let shapes: HashMap<_, _> = shapes.collect();
@@ -66,13 +118,70 @@ impl Known {
             let bounds = shapes.get(&i).copied().or_else(|| place(&map.entities[i]));
             bounds.map(|(min, max)| (min + max) / 2.0)
         };
-        let links = self.links.iter();
-        let links = links.filter(|(a, b)| of.is_none_or(|of| of == *a || of == *b));
+        let links = self.links.iter().filter(|(a, b)| match of {
+            Of::All => true,
+            Of::Entity(of) => of == *a || of == *b,
+            Of::Path(_) => false,
+        });
         let ends = links.filter_map(|&(a, b)| Some((middle(a)?, middle(b)?)));
-        ends.flat_map(|(a, b)| arrow(a, b))
+        let riders = self.riders.iter().filter(|rider| match of {
+            Of::All => true,
+            Of::Entity(of) => of == rider.entity,
+            Of::Path(of) => of == rider.path,
+        });
+        let riders = riders.filter_map(|rider| Some((middle(rider.entity)?, rider.spot.place)));
+        ends.chain(riders)
+            .flat_map(|(a, b)| arrow(a, b))
             .map(|ends| Line { ends, color })
             .collect()
     }
+
+    /// Lines across the paths where trains stop.
+    pub fn stops(&self, color: Color32) -> impl Iterator<Item = Line> {
+        let stops = self.riders.iter().filter(|rider| rider.is_stop);
+        stops.map(move |stop| {
+            let Spot { place, direction } = stop.spot;
+            let side = direction.cross(Vec3::Z).normalize_or(Vec3::X) * (STOP / 2.0);
+            let ends = [place - side, place + side];
+            Line { ends, color }
+        })
+    }
+}
+
+fn riders(types: &EntityTypes, map: &Map) -> Vec<Rider> {
+    let paths: HashMap<_, _> = (map.paths.iter().enumerate())
+        .map(|(i, named)| (&*named.name, i))
+        .collect();
+    let riders = map.entities.iter().enumerate().filter_map(|(i, entity)| {
+        let known = types.get(&entity.type_name)?;
+        let value = |property: &str| {
+            let mut values = entity.properties.iter();
+            values.find_map(|(name, value)| (name == property).then_some(&**value))
+        };
+        let path = *paths.get(value(&path_property(known)?.name)?)?;
+        let mut all = known.properties().iter();
+        let at = all.find(|property| property.allows.meaning == Some(Meaning::Place));
+        let at = at.and_then(|at| parse_vector(value(&at.name)?));
+        let bounds = || {
+            let mover = map.movers.iter().position(|mover| mover.entity == i)?;
+            map.mover_bounds(mover)
+        };
+        let on = match at {
+            Some(at) => at,
+            None => {
+                let (min, max) = bounds()?;
+                ((min + max) / 2.0).with_z(min.z)
+            }
+        };
+        let of = &map.paths[path].path;
+        Some(Rider {
+            entity: i,
+            path,
+            spot: of.at(of.nearest(on)),
+            is_stop: at.is_some(),
+        })
+    });
+    riders.take(MAX_LINKS).collect()
 }
 
 /// The lines of an arrow whose head can be seen from every side.
@@ -117,7 +226,7 @@ mod tests {
         let links: Vec<_> = known.links.iter().copied().collect();
         assert_eq!(links, [(0, 1), (0, 2), (4, 3), (4, 5), (5, 4)]);
         // Only the last door has a place, and nothing with a place leads there.
-        assert!(known.arrows(&map, None, Color32::WHITE).is_empty());
+        assert!(known.arrows(&map, Of::All, Color32::WHITE).is_empty());
         let problems: Vec<_> = known.problems.iter().map(|(i, _)| *i).collect();
         assert!(
             problems.contains(&0) && problems.contains(&6),
@@ -136,7 +245,7 @@ mod tests {
         assert_eq!(known.problems, []);
         let lines = |of| known.arrows(&map, of, Color32::WHITE);
         let to = Vec3::new(5.0, 1.0, 1.0);
-        let one = lines(Some(0));
+        let one = lines(Of::Entity(0));
         assert_eq!(one[0].ends, [Vec3::ONE, to]);
         // The rest is the head, close to the end.
         assert!(one.len() > 1);
@@ -146,8 +255,29 @@ mod tests {
                 .flat_map(|l| l.ends)
                 .all(|p| p.distance(to) < 0.5)
         );
-        assert_eq!(lines(Some(1)).len(), 2 * one.len());
-        assert_eq!(lines(None).len(), 2 * one.len());
+        assert_eq!(lines(Of::Entity(1)).len(), 2 * one.len());
+        assert_eq!(lines(Of::All).len(), 2 * one.len());
+    }
+
+    #[test]
+    fn trains_and_stops_are_linked_to_their_path_and_stops_marked_on_it() {
+        let (known, map) = known(
+            "path line  at 0 0 0  at 10 0 0\n\
+             box min 2 2 0 max 4 4 2 texture a entity train\n\
+             entity train  name train  path line\n\
+             entity stop  path line  at \"7 3 0\"\n\
+             entity stop  path line  at \"9 0 0\"",
+        );
+        let lines = |of| known.arrows(&map, of, Color32::WHITE);
+        let train = lines(Of::Entity(0));
+        let ends = [Vec3::new(3.0, 3.0, 1.0), Vec3::new(3.0, 0.0, 0.0)];
+        assert_eq!(train[0].ends, ends);
+        // The last stop is on the path.
+        assert_eq!(lines(Of::Path(0)).len(), 2 * train.len());
+        assert!(lines(Of::Path(1)).is_empty());
+        let stops: Vec<_> = known.stops(Color32::WHITE).map(|line| line.ends).collect();
+        let across = |x: f32| [Vec3::new(x, 0.75, 0.0), Vec3::new(x, -0.75, 0.0)];
+        assert_eq!(stops, [across(7.0), across(9.0)]);
     }
 
     #[test]

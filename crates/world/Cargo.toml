@@ -13,6 +13,7 @@ layer = "core"
 glam = { workspace = true, features = ["serde"] }
 map_api.workspace = true
 measurements.workspace = true
+paths.workspace = true
 physics_api.workspace = true
 serde.workspace = true
 tracing.workspace = true

@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::PlayerId;
-use glam::Vec3;
-use physics_api::{Bounds, Motion};
+use crate::{Follows, PlayerId};
+use physics_api::{Bounds, Motion, Pose};
 
 /// The shapes that a map gives an entity. Players see them and bump into them.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,6 +36,9 @@ pub struct Body {
     /// The last tick at which it worked as a button. Logic sets this so that
     /// players hear it.
     pub pressed: Option<u32>,
+    /// Another one that it follows on a path. Then [`World::line_up`](crate::World::line_up)
+    /// sets its motion. [`World::follow`](crate::World::follow) sets this.
+    pub follows: Option<Follows>,
 }
 
 impl Body {
@@ -52,12 +54,13 @@ impl Body {
             loose: false,
             carried_by: None,
             pressed: None,
+            follows: None,
         }
     }
 
     /// Puts it at another place at once, without pushing anyone, whatever motion
     /// follows in the same step.
-    pub fn jump(&mut self, to: Vec3) {
+    pub fn jump(&mut self, to: impl Into<Pose>) {
         self.motion = Motion::still(to);
         self.jumped = true;
     }

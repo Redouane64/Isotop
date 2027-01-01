@@ -176,6 +176,22 @@ const NOT_READERS: &[(&str, &str)] = &[
         "compares the names in a map that map_text::parse accepted",
     ),
     (
+        "isotope_editor::rides::Found::warnings",
+        "only writes down what rides::hits found",
+    ),
+    (
+        "isotope_editor::rides::Ride::outlines",
+        "takes a checked map, and only adds and multiplies",
+    ),
+    (
+        "isotope_editor::rides::hits",
+        "takes a checked map, and a test of its own shows that it stops in time",
+    ),
+    (
+        "isotope_editor::rides::rides",
+        "asks the types of a world that the target `entities` also makes",
+    ),
+    (
         "isotope_editor::window::links::Known::arrows",
         "compares the names in a map that map_text::parse accepted",
     ),
@@ -585,6 +601,18 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "isotope_editor::window::entities::bounds_on",
         "takes a checked map, and only looks for a line",
+    ),
+    (
+        "editor_api::marks::Mark::edges",
+        "takes a checked map, and draws lines around its things",
+    ),
+    (
+        "isotope_editor::window::path_rows::length",
+        "takes a checked map, and only looks for a line",
+    ),
+    (
+        "shape_tools::surface_under",
+        "leaves the map to shape_tools::aim::hits_with_models",
     ),
     (
         "isotope_editor::window::light::with",

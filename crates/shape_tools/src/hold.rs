@@ -264,6 +264,9 @@ pub fn place(change: &Change, gizmo: &Gizmo, p: Vec3) -> Vec3 {
             let angle = (degrees % 360.0).to_radians() as f32;
             gizmo.at + Quat::from_axis_angle(axis, angle) * off
         }
+        Change::Place { axis, degrees, by } => {
+            place(&Change::Rotate { axis, degrees }, gizmo, p) + by
+        }
         Change::Scale { by, .. } => {
             let along = [0, 1, 2].map(|i| gizmo.axes[i] * off.dot(gizmo.axes[i]) * by[i]);
             gizmo.at + along.into_iter().sum::<Vec3>()
@@ -275,7 +278,9 @@ pub fn place(change: &Change, gizmo: &Gizmo, p: Vec3) -> Vec3 {
 pub fn amount(change: &Change, things: &Things, new: &BTreeMap<usize, String>) -> String {
     match *change {
         Change::Move(by) => format!("{} m", three(by).join(" ")),
-        Change::Rotate { degrees, .. } => format!("{}°", short(degrees % 360.0)),
+        Change::Rotate { degrees, .. } | Change::Place { degrees, .. } => {
+            format!("{}°", short(degrees % 360.0))
+        }
         Change::Scale { by, .. } => {
             let text = new.values().next().filter(|_| things.all.len() == 1);
             let radius = text.and_then(|text| radius(&ShapeLine::new(text)?));

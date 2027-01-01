@@ -5,19 +5,21 @@
 //! list begins with its length.
 
 use super::{Entity, MAX_ENTITIES, MAX_PUSH, Slot, World};
+use crate::following::Spot;
 use crate::messages::{MAX_MESSAGES, Messages};
 use crate::projectile::{FlightNews, MAX_WAITING, is_in_map};
 use crate::strike::MAX_STRIKERS;
 use crate::{
-    Blow, Body, Detail, EntityId, Error, FlightHit, Flying, Item, MAX_PROJECTILES, Message, Path,
-    PlayerId, Projectile, ProjectileId, ScreenPlace, ScreenText, Track, Value,
+    Blow, Body, Detail, EntityId, Error, FlightHit, Flying, Follows, Item, MAX_PROJECTILES,
+    Message, Path, PlayerId, Projectile, ProjectileId, ScreenPlace, ScreenText, Track, Value,
 };
-use glam::Vec3;
-use physics_api::Motion;
+use glam::{Quat, Vec3};
+use paths::Paths;
+use physics_api::{Behind, Faces, Follow, Line, Motion, Pose, Turn, Way};
 use std::collections::{BTreeMap, HashSet};
 use std::mem;
 
-const VERSION: u32 = 5;
+const VERSION: u32 = 6;
 
 /// More than a year. Ticks have 32 bits, and calculations go beyond the present one.
 const MAX_STEPS: u64 = 1 << 31;
@@ -25,6 +27,9 @@ const MAX_STEPS: u64 = 1 << 31;
 /// Players in a save. More than any server has, and few enough to look through them for
 /// each entity.
 const MAX_SAVED_PLAYERS: usize = 256;
+
+/// Of numbers that no motion has.
+const BAD_MOTION: Error = Error::BadSave("a motion leads too far away");
 
 /// Nobody ever gets this id, so logic sees that whoever it was has left.
 const LEFT: PlayerId = PlayerId::from_bits(u64::MAX);
@@ -129,6 +134,9 @@ impl World {
             w.f32(entity.blow.strength);
             w.vec3(entity.blow.push);
             w.option(entity.body.as_ref(), Writer::body);
+            let follows = entity.body.and_then(|body| body.follows);
+            let follows = follows.filter(|follows| was_given(&self.slots, follows.leader));
+            w.option(follows, Writer::follows);
             let news = &entity.flight_news;
             w.count(news.hits.len());
             for hit in &news.hits {
@@ -283,7 +291,10 @@ impl World {
                 _ => None,
             });
             let hits = entity.flight_news.hits.iter();
-            values.chain(hits.filter_map(|hit| hit.entity))
+            let follows = entity.body.and_then(|body| body.follows);
+            let leader = follows.map(|follows| follows.leader);
+            let hits = hits.filter_map(|hit| hit.entity);
+            values.chain(hits).chain(leader)
         });
         let told = messages.iter().flat_map(Message::values);
         let mut told = told.filter_map(|value| match value {
@@ -324,6 +335,7 @@ impl World {
         self.next_order = count.into();
         self.projectiles.list = flying;
         self.projectiles.next = next_projectile;
+        self.line_up();
         self.place_movers(movers.into_keys());
         let mut using = Vec::new();
         for player in known {
@@ -341,10 +353,11 @@ impl World {
             return;
         };
         for mover in movers {
-            let body = self.entity_of(mover).and_then(|id| self.body(id).ok());
-            let motion = body.filter(|body| body.is_there).map(|body| body.motion);
-            let place = motion.unwrap_or(Motion::gone()).at(self.tick());
-            physics.borrow_mut().place_mover(mover, place);
+            let id = self.entity_of(mover);
+            let id = id.filter(|id| self.body(*id).is_ok_and(|body| body.is_there));
+            let pose = id.and_then(|id| self.pose(id).ok());
+            let pose = pose.unwrap_or(Pose::GONE);
+            physics.borrow_mut().place_mover(mover, pose);
         }
     }
 
@@ -383,7 +396,7 @@ impl World {
         entity.blocked = r.bool()?;
         entity.changed = r.bool()?;
         entity.noticed.start = r.bool()?;
-        entity.noticed.arrival = r.option(Reader::motion)?;
+        entity.noticed.arrival = r.option(|r| r.motion(&self.paths))?;
         entity.noticed.touching = r.present()?;
         entity.noticed.riding = r.present()?;
         let too_many = Error::BadSave("an entity was struck by too many players");
@@ -399,6 +412,14 @@ impl World {
             return Err(Error::BadSave("what struck an entity is wrong"));
         }
         entity.body = r.option(|r| self.read_body(r))?;
+        let follows = r.option(|r| r.follows(&self.paths))?;
+        match &mut entity.body {
+            Some(body) => body.follows = follows,
+            None if follows.is_some() => {
+                return Err(Error::BadSave("something without shapes follows another"));
+            }
+            None => {}
+        }
         entity.flight_news = read_flight_news(r)?;
         Ok(entity)
     }
@@ -445,7 +466,7 @@ impl World {
         let id = self.entity_of(r.u32()? as usize);
         let id = id.ok_or(Error::BadSave("the map lacks the shapes of an entity"))?;
         Ok(Body {
-            motion: r.motion()?,
+            motion: r.motion(&self.paths)?,
             jumped: r.bool()?,
             hidden: r.bool()?,
             is_there: r.bool()?,
@@ -628,13 +649,67 @@ impl Writer {
     fn entity(&mut self, id: Option<EntityId>) {
         self.option(id, |w, id| w.u64(id.to_bits()));
     }
+    fn f64(&mut self, value: f64) {
+        self.bytes.extend(value.to_le_bytes());
+    }
+    fn pose(&mut self, pose: Pose) {
+        self.vec3(pose.place());
+        let turn = pose.turn().to_array().map(f32::to_le_bytes);
+        self.bytes.extend(turn.as_flattened());
+        self.vec3(pose.pivot());
+    }
     fn motion(&mut self, motion: Motion) {
-        self.vec3(motion.end());
-        self.option(motion.path(), |w, (from, start, ticks)| {
-            w.vec3(from);
-            w.u32(start);
-            w.u32(ticks);
+        match motion.way() {
+            Way::Still(pose) => {
+                self.bytes.push(0);
+                self.pose(pose);
+            }
+            Way::Line(line) => {
+                self.bytes.push(1);
+                self.pose(line.from);
+                self.vec3(line.to);
+                self.u32(line.start);
+                self.u32(line.ticks);
+            }
+            Way::Turn(turn) => {
+                self.bytes.push(2);
+                self.pose(turn.base);
+                self.vec3(turn.axis);
+                self.f32(turn.from);
+                self.f32(turn.to);
+                self.u32(turn.start);
+                self.f32(turn.speed);
+            }
+            Way::Follow(follow) => {
+                self.bytes.push(3);
+                self.u32(follow.path.into());
+                self.f64(follow.home);
+                self.f64(follow.from);
+                self.f64(follow.to);
+                self.u32(follow.start);
+                self.f32(follow.enter);
+                self.f32(follow.speed);
+                self.f32(follow.gain);
+                self.f32(follow.axles);
+                self.bytes.push(follow.faces as u8);
+            }
+            Way::Broken { pose, tick } => {
+                self.bytes.push(4);
+                self.pose(pose);
+                self.u32(tick);
+            }
+        }
+    }
+    fn follows(&mut self, follows: Follows) {
+        self.f64(follows.distance);
+        self.option(follows.axles, Self::f32);
+        self.option(follows.faces, |w, faces| w.bytes.push(faces as u8));
+        self.option(follows.spot, |w, spot| {
+            w.u32(spot.path.into());
+            w.f64(spot.home);
+            w.f64(spot.behind);
         });
+        self.u64(follows.leader.to_bits());
     }
     fn flying(&mut self, flying: &Flying) {
         self.u32(flying.id.0);
@@ -795,12 +870,86 @@ impl<'a> Reader<'a> {
     fn entity(&mut self) -> Result<Option<EntityId>, Error> {
         self.option(|r| Ok(EntityId::from_bits(r.u64()?)))
     }
-    fn motion(&mut self) -> Result<Motion, Error> {
-        let to = self.vec3()?;
-        let motion = match self.option(|r| Ok((r.vec3()?, r.u32()?, r.u32()?)))? {
-            Some((from, start, ticks)) => Motion::new(from, to, start, ticks),
-            None => Some(Motion::still(to)).filter(|motion| motion.end() == to),
+    fn f64(&mut self) -> Result<f64, Error> {
+        Ok(f64::from_le_bytes(self.array()?))
+    }
+    fn pose(&mut self) -> Result<Pose, Error> {
+        let place = self.vec3()?;
+        let turn = Quat::from_xyzw(self.f32()?, self.f32()?, self.f32()?, self.f32()?);
+        Pose::new(place, turn, self.vec3()?).ok_or(BAD_MOTION)
+    }
+    fn faces(&mut self) -> Result<Faces, Error> {
+        let faces = Faces::ALL.get(usize::from(self.bytes(1)?[0]));
+        faces.copied().ok_or(BAD_MOTION)
+    }
+    /// Without who is in front, which `World::line_up` finds out.
+    fn follows(&mut self, paths: &Paths) -> Result<Follows, Error> {
+        let follows = Follows {
+            distance: self.f64()?,
+            axles: self.option(Self::f32)?,
+            faces: self.option(Self::faces)?,
+            spot: self.option(|r| {
+                Ok(Spot {
+                    path: r.path(paths)?,
+                    home: r.f64()?,
+                    behind: r.f64()?,
+                })
+            })?,
+            ..Follows::new(EntityId::from_bits(self.u64()?))
         };
-        motion.ok_or(Error::BadSave("a motion leads too far away"))
+        let spot = follows.spot;
+        let behind = Behind {
+            distance: spot.map_or(0.0, |spot| spot.behind),
+            home: spot.map_or(0.0, |spot| spot.home),
+            axles: follows.axles.unwrap_or(0.0),
+            faces: Faces::default(),
+        };
+        let is_right = behind.is_possible() && follows.distance.is_finite();
+        is_right.then_some(follows).ok_or(BAD_MOTION)
+    }
+    fn path(&mut self, paths: &Paths) -> Result<u16, Error> {
+        let path = u16::try_from(self.u32()?).ok();
+        let path = path.filter(|path| paths.get(*path).is_some());
+        path.ok_or(Error::BadSave(
+            "the map lacks a path that something follows",
+        ))
+    }
+    /// `paths` are those of the map.
+    fn motion(&mut self, paths: &Paths) -> Result<Motion, Error> {
+        let way = match self.array()? {
+            [0] => Way::Still(self.pose()?),
+            [1] => Way::Line(Line {
+                from: self.pose()?,
+                to: self.vec3()?,
+                start: self.u32()?,
+                ticks: self.u32()?,
+            }),
+            [2] => Way::Turn(Turn {
+                base: self.pose()?,
+                axis: self.vec3()?,
+                from: self.f32()?,
+                to: self.f32()?,
+                start: self.u32()?,
+                speed: self.f32()?,
+            }),
+            [3] => Way::Follow(Follow {
+                path: self.path(paths)?,
+                home: self.f64()?,
+                from: self.f64()?,
+                to: self.f64()?,
+                start: self.u32()?,
+                enter: self.f32()?,
+                speed: self.f32()?,
+                gain: self.f32()?,
+                axles: self.f32()?,
+                faces: self.faces()?,
+            }),
+            [4] => Way::Broken {
+                pose: self.pose()?,
+                tick: self.u32()?,
+            },
+            _ => return Err(BAD_MOTION),
+        };
+        Motion::checked(way).ok_or(BAD_MOTION)
     }
 }

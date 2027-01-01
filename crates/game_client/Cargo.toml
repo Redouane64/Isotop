@@ -28,6 +28,7 @@ map_visibility.workspace = true
 measurements.workspace = true
 menus.workspace = true
 net_api.workspace = true
+paths.workspace = true
 physics_api.workspace = true
 platform_api.workspace = true
 project.workspace = true

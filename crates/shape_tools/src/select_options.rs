@@ -5,8 +5,10 @@
 
 use crate::Shared;
 use crate::aim::brushes;
+use crate::hold::owners as owner_lines;
 use crate::line::ShapeLine;
 use crate::owner::{Owner, owners};
+use crate::ride::{made_on_path, path_property, put_on_path, rider};
 use crate::split::hollowed;
 use crate::volume::{is_volume, ladder, water};
 use editor_api::egui::{Button, DragValue, ScrollArea, TextEdit, Ui};
@@ -97,6 +99,73 @@ pub fn choose_owner(
             ui.close();
         }
     });
+}
+
+const PUT_ON_PATH: &str = "Puts a train on a path, turned along it, or a stop at the nearest \
+                           place. Shapes that belong to nothing become a train.";
+
+/// The menu that puts what is selected on a path. Returns why it can't.
+pub fn choose_path(
+    ui: &mut Ui,
+    shared: &mut Shared,
+    open: &Open,
+    found: &BTreeMap<usize, &str>,
+    requests: &mut Vec<Request>,
+) -> Option<String> {
+    let map = open.map?;
+    let follows = |line: &usize| {
+        let mut entities = map.entities.iter();
+        let entity = entities.find(|entity| entity.line == Some(*line));
+        let known = entity.and_then(|entity| open.entity_types.get(&entity.type_name));
+        known.and_then(path_property).is_some()
+    };
+    let owners = owner_lines(map);
+    let is_rider = |line: &usize| follows(line) || owners.get(line).is_some_and(follows);
+    let models = map.models.iter().map(|model| model.line);
+    let shapes = brushes(map).map(|brush| brush.line).chain(models).flatten();
+    let shapes =
+        shapes.filter(|line| !owners.contains_key(line) && map.followed_by(*line).is_none());
+    let shapes = shapes.filter_map(|line| Some((line, *found.get(&line)?)));
+    let shapes: BTreeMap<usize, &str> = shapes.collect();
+    let is_any = found.keys().any(is_rider);
+    if !is_any && (shapes.len() != found.len() || rider(open.entity_types).is_none()) {
+        return None;
+    }
+    let button = RibbonButton::new(Icon::Path, "Put on path");
+    if map.paths.is_empty() {
+        let hint = "The map has no path yet. Draw one with the tool Path.";
+        ui.add_enabled(false, button)
+            .on_hover_text(PUT_ON_PATH)
+            .on_disabled_hover_text(hint);
+        return None;
+    }
+    let mut refused = None;
+    button.list(ui, PUT_ON_PATH, |ui| {
+        let list = ScrollArea::vertical().max_height(300.0);
+        list.show(ui, |ui| {
+            for named in &map.paths {
+                let button = ui.button(&named.name);
+                let hint = "Puts it at the nearest place on this path";
+                if !button.on_hover_text(hint).clicked() {
+                    continue;
+                }
+                ui.close();
+                let lines = found.keys().copied().collect();
+                let at = (map, open.text);
+                let request = match is_any {
+                    true => put_on_path(&lines, at, &named.name, None, open.entity_types)
+                        .map(|new| shared.write(open, new)),
+                    false => made_on_path(&shapes, at, &named.name, open.entity_types)
+                        .map(|new| shared.write_made(open, &shapes, new)),
+                };
+                match request {
+                    Ok(request) => requests.push(request),
+                    Err(why) => refused = Some(why),
+                }
+            }
+        });
+    });
+    refused
 }
 
 pub fn hollow(

@@ -336,7 +336,7 @@ pub fn resting() -> Box<dyn FnMut()> {
         let world = server.world();
         let place = |name: &str| {
             let id = world.find(name).next().unwrap();
-            world.body(id).unwrap().motion.at(world.tick())
+            world.pose(id).unwrap().place()
         };
         (place("still"), place("rider"), place("pushed"))
     };
@@ -347,6 +347,56 @@ pub fn resting() -> Box<dyn FnMut()> {
         assert!(after.1.x > before.1.x + 5.0, "{after:?}");
         assert!(after.2.x > before.2.x + 5.0, "{after:?}");
     })
+}
+
+/// A server with four trains of ten wagons, and 16 players who walk up and down in them on
+/// a bad connection, for five seconds.
+pub fn trains() -> Box<dyn FnMut()> {
+    const PLAYERS: usize = 16;
+    let load_map = || map_text::parse(map::trains().as_bytes()).unwrap();
+    let modules: [&dyn modules::Module; 1] = [&mechanisms::MechanismsModule];
+    let network = Network::with_faults(TICK * 3, 5);
+    let endpoint = network.endpoint();
+    let address = endpoint.address();
+    let config = Config {
+        map: &load_map(),
+        map_name: "trains".into(),
+        map_checksum: 1,
+        max_players: PLAYERS,
+        entity_types: modules::assemble(&modules).unwrap().take().unwrap(),
+    };
+    let physics = physics_classic::BACKEND;
+    let mut server = Server::new(Box::new(endpoint), physics, config).unwrap();
+    let mut clients: Vec<Session> = (0..PLAYERS)
+        .map(|_| {
+            let load_map = Box::new(move |_: &str| Ok((load_map(), 1)));
+            Session::new(Box::new(network.endpoint()), address, physics, load_map).unwrap()
+        })
+        .collect();
+    let mut tick = 0;
+    let mut play = move |ticks| {
+        let walk = |turn: f32| Command {
+            forward: 60,
+            yaw: turn,
+            ..Command::default()
+        };
+        for _ in 0..ticks {
+            tick += 1;
+            network.advance(TICK);
+            server.update(TICK * tick);
+            for (i, client) in clients.iter_mut().enumerate() {
+                let turn = client.take_turn(TICK * tick);
+                let way = (tick / 20 + i as u32) % 4;
+                let command = walk(turn + way as f32 * std::f32::consts::FRAC_PI_2);
+                client.update(TICK * tick, command).unwrap();
+            }
+        }
+        let on_trains = server.world().players().iter();
+        let on_trains = on_trains.filter(|player| player.state.position.z > 0.0);
+        assert_eq!(on_trains.count(), PLAYERS);
+    };
+    play(2 * TICKS_PER_SECOND);
+    Box::new(move || play(5 * TICKS_PER_SECOND))
 }
 
 /// As many pieces as there can be fall onto a field with thousands of shapes and

@@ -177,10 +177,10 @@ fn a_ball_rides_a_lift() {
         }
         let world = game.server.world();
         let lift = world.find("lift").next().unwrap();
-        let lift = world.body(lift).unwrap().motion;
+        let lift = world.pose(lift).unwrap().place();
         let flying = &world.flying()[0];
         let now = world.tick();
-        let above = flying.path().at(now.into()).z - lift.at(now).z - 0.5;
+        let above = flying.path().at(now.into()).z - lift.z - 0.5;
         assert!((0.0..0.1).contains(&above), "{tick}: {above}");
         highest = highest.max(session.projectiles(game.now)[0].position.z);
     }
@@ -211,7 +211,7 @@ fn blows_to_all_that_is_near_break_and_push_it() {
         let world = game.server.world();
         broken += world.broken().len();
         let pushed = world.find("crate").next().unwrap();
-        let moved = world.body(pushed).unwrap().motion.at(world.tick());
+        let moved = world.pose(pushed).unwrap().place();
         was_moved |= moved.x > 0.1;
         assert!(moved.x >= 0.0);
     }

@@ -484,8 +484,7 @@ impl Played {
         let world = server.world();
         ["one", "two"].map(|name| {
             let entity = world.find(name).next().unwrap();
-            let motion = &world.body(entity).unwrap().motion;
-            motion.at(world.tick()).length() > 0.1
+            world.pose(entity).unwrap().place().length() > 0.1
         })
     }
 }

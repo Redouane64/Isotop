@@ -12,7 +12,7 @@ use item_scripts::Turn;
 use mechanisms::MechanismsModule;
 use net_api::{MAX_PACKET, Transport};
 use net_memory::{Endpoint, Network};
-use physics_api::{Motion, PlayerState};
+use physics_api::{Motion, PlayerState, Pose};
 use project::{Line, ShortName, Version};
 use saves::{Info, Picture};
 use sha2::{Digest, Sha256};
@@ -39,7 +39,15 @@ entity train name train first one
 entity stop name one next two
 entity stop name two move \"2 0 0\" next one
 entity relay name relay target crate
-entity own name own friend door";
+entity own name own friend door
+box min 0 4 0 max 1 5 1 texture a entity fan
+entity button name fan
+box min 4 4 0 max 5 5 1 texture a entity wagon
+entity train name wagon path rails speed 5 axles 0.5 faces sides
+box min 4 6 0 max 5 7 1 texture a entity last
+entity follower name last leader wagon distance -1.25 faces everywhere
+entity stop path rails at \"6 4 0\" wait 0.1
+path rails at 4 4 0 at 8 4 0 at 8 8 0";
 
 pub const WORLD: Target = Target {
     name: "saved_world",
@@ -193,7 +201,7 @@ fn used_world() -> World {
     world.press(button, PLAYER).unwrap();
     world.hold(PLAYER, Item::new("lamp").ok());
     world.strike(button, 1.0, Vec3::X, Some(PLAYER));
-    for name in ["door", "relay", "train"] {
+    for name in ["door", "relay", "train", "wagon"] {
         world.activate(find(&world, name)).unwrap();
     }
     let track = Track::new("calm").unwrap();
@@ -203,6 +211,16 @@ fn used_world() -> World {
     world.write(ScreenPlace::Top, Some(text), Some(PLAYER));
     let body = world.body_mut(button).unwrap();
     body.motion = Motion::new(Vec3::ZERO, Vec3::Z, 0, 1).unwrap();
+    let turn = physics_api::Turn {
+        base: Pose::HOME.around(Vec3::new(0.5, 4.5, 0.0)),
+        axis: Vec3::Z,
+        from: 0.0,
+        to: f32::INFINITY,
+        start: 5,
+        speed: 0.02,
+    };
+    let fan = find(&world, "fan");
+    world.body_mut(fan).unwrap().motion = Motion::turning(turn).unwrap();
     let own = world.create("own").unwrap();
     world.set(own, "text", "é").unwrap();
     world.set(own, "friend", find(&world, "crate")).unwrap();

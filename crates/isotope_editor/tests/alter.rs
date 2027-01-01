@@ -446,7 +446,11 @@ fn nothing_is_written_if_a_later_step_fails_and_errors_say_what_is_possible() {
             "does 2",
             "",
         ),
-        (json!({ "delete": true }), "in 0", "names, lines or new"),
+        (
+            json!({ "delete": true }),
+            "in 0",
+            "names, paths, lines or new",
+        ),
         (json!({ "new": 5, "delete": true }), "from 0 to 0", ""),
         (
             json!({ "names": ["hall"], "move": [1, 0, 0], "keep": ["-x"] }),
@@ -637,4 +641,188 @@ fn a_map_that_is_missing_says_how_to_find_the_right_one() {
         let fix = error["fix"].as_str().unwrap();
         assert!(fix.contains("list-maps"), "{command}: {error}");
     }
+}
+
+const PATH: &str = "path rails  at 0 0 5  at 20 0 5 radius 5  at 20 20 5  # the line\n";
+
+/// What follows the map at the top after these steps, if a path was there.
+fn path_after(game: &Game, steps: Value) -> String {
+    game.write(&format!(
+        "{MAP}{PATH}sweep rails  min -1 0  max 1 1  texture crate\n"
+    ));
+    game.done("change-things", json!({ "steps": steps }));
+    game.text().strip_prefix(MAP).unwrap().to_owned()
+}
+
+#[test]
+fn an_agent_bends_renames_and_deletes_a_path_by_name() {
+    let game = Game::new("paths");
+    let bend = |points: Value| {
+        let text = path_after(&game, json!([{ "paths": ["rails"], "points": points }]));
+        text.lines().next().unwrap().to_owned()
+    };
+    let cases = [
+        (
+            json!([{ "move": { "point": 1, "to": [0, 5, 6] } }]),
+            "at 0 5 6  at 20 0 5 radius 5  at 20 20 5",
+        ),
+        (
+            json!([{ "radius": { "point": 2, "radius": 8 } }]),
+            "at 0 0 5  at 20 0 5 radius 8  at 20 20 5",
+        ),
+        (
+            json!([{ "add": { "at": [9, 20, 5] } }]),
+            "at 0 0 5  at 20 0 5 radius 5  at 20 20 5  at 9 20 5",
+        ),
+        (
+            json!([{ "add": { "at": [10, 0, 5], "after": 1 } }, { "remove": { "point": 1 } }]),
+            "at 10 0 5  at 20 0 5 radius 5  at 20 20 5",
+        ),
+    ];
+    for (points, expected) in cases {
+        assert_eq!(bend(points), format!("path rails  {expected}  # the line"));
+    }
+
+    let steps = json!([{ "paths": ["rails"], "set": { "path": "metro", "closed": true } }]);
+    let text = path_after(&game, steps);
+    let mut lines = text.lines();
+    let path = lines.next().unwrap();
+    assert!(
+        path.starts_with("path metro  ") && path.contains("closed"),
+        "{path}"
+    );
+    assert!(lines.next().unwrap().starts_with("sweep metro "), "{text}");
+    let steps = json!([{ "paths": ["rails"], "delete": true }]);
+    assert_eq!(path_after(&game, steps), "");
+}
+
+#[test]
+fn a_path_that_does_not_work_is_refused_with_what_to_do() {
+    let game = Game::new("bad-paths");
+    let add = json!({ "add": [PATH.trim()] });
+    for (change, expected) in [
+        (
+            json!({ "points": [{ "radius": { "point": 2, "radius": 50 } }] }),
+            "radius",
+        ),
+        (
+            json!({ "points": [{ "move": { "point": 9, "to": [0, 0, 0] } }] }),
+            "9",
+        ),
+        (
+            json!({ "points": [{ "remove": { "point": 0 } }] }),
+            "count from 1",
+        ),
+        (json!({ "lay": { "set": "canal" } }), "canal"),
+        (json!({ "lay": { "set": "groups/../../x.group" } }), ".."),
+    ] {
+        let mut step = change;
+        step["paths"] = json!(["rails"]);
+        let (message, fix) = game.refused(json!([add, step]));
+        assert!(
+            format!("{message} {fix}").contains(expected),
+            "{message} {fix}"
+        );
+    }
+    let (message, fix) = game.refused(json!([{ "paths": ["rails"], "delete": true }]));
+    assert!(message.contains("rails"), "{message} {fix}");
+}
+
+#[test]
+fn an_agent_lays_rails_or_a_group_of_the_project_along_a_path() {
+    let game = Game::new("lay");
+    let lay = |lay: Value| {
+        let text = game.after(json!([
+            { "add": [PATH.trim()] },
+            { "paths": ["rails"], "lay": lay },
+        ]));
+        text.strip_prefix(&format!("{MAP}{PATH}"))
+            .unwrap()
+            .to_owned()
+    };
+    let rails = lay(json!({ "set": "rails" }));
+    assert_eq!(rails.matches("sweep rails ").count(), 2, "{rails}");
+    assert_eq!(rails.matches("repeat rails ").count(), 1, "{rails}");
+    let road = lay(json!({ "set": "road", "width": 8, "materials": { "concrete": "metal" } }));
+    assert!(
+        road.contains("min -3.75 ") && road.contains("texture metal"),
+        "{road}"
+    );
+
+    let groups = game.agent.0.join("game/groups");
+    fs::create_dir_all(&groups).unwrap();
+    let pipe =
+        "isotope-group 1\npath a at 0 0 0 at 5 0 0\nsweep a min -1 2 max 1 4 texture metal\n";
+    fs::write(groups.join("pipe.group"), pipe).unwrap();
+    let pipe = lay(json!({ "set": "groups/pipe.group" }));
+    assert!(pipe.trim().starts_with("sweep rails "), "{pipe}");
+    assert_eq!(pipe.trim().lines().count(), 1, "{pipe}");
+}
+
+#[test]
+fn an_agent_puts_a_train_and_its_stops_on_a_path() {
+    let game = Game::new("put-on");
+    let text = game.after(json!([
+        { "add": [PATH.trim()] },
+        { "add": ["box min -2 3 7  max 2 5 8  texture metal", "entity stop  name end"] },
+        { "new": 1, "parts": "shapes", "make_entity": { "type": "train", "name": "tram" } },
+        { "names": ["tram"], "put_on": { "path": "rails", "height": 0.5 } },
+        { "names": ["end"], "set": { "at": [30, 9, 0] } },
+        { "names": ["end"], "put_on": { "path": "rails" } },
+    ]));
+    let new = text.strip_prefix(&format!("{MAP}{PATH}")).unwrap();
+    assert_eq!(
+        new,
+        "entity train  name tram  path rails\n\
+         box min -2 -1 5.5  max 2 1 6.5  texture metal  entity tram\n\
+         entity stop  name end  at \"20 9 5\"  path rails\n"
+    );
+
+    for (step, expected) in [
+        (
+            json!({ "names": ["hall"], "put_on": { "path": "rails" } }),
+            "the door on line 5 can't follow a path",
+        ),
+        (
+            json!({ "names": ["bell"], "put_on": { "path": "metro" } }),
+            "the map has rails",
+        ),
+        (
+            json!({ "paths": ["rails"], "put_on": { "path": "rails" } }),
+            "only entities can",
+        ),
+    ] {
+        let (message, _) = game.refused(json!([{ "add": [PATH.trim()] }, step]));
+        assert!(message.to_lowercase().contains(expected), "{message}");
+    }
+}
+
+#[test]
+fn a_closed_path_gets_rails_and_a_train_and_compile_map_says_what_is_in_its_way() {
+    let game = Game::new("ride");
+    let text = game.after(json!([
+        { "add": ["path loop  at 0 30 0 radius 6  at 20 30 0 radius 6  at 20 50 0 radius 6  at 0 50 0 radius 6  closed"] },
+        { "paths": ["loop"], "lay": { "set": "rails" } },
+        { "add": ["box min 8 24 0  max 12 26 0.3  texture metal"] },
+        { "new": 2, "make_entity": { "type": "train", "name": "tram",
+            "values": { "axles": 2.5, "speed": 6, "runs": true } } },
+        { "names": ["tram"], "put_on": { "path": "loop" } },
+        { "add": ["entity stop  name market  path loop  at \"20 40 0\"  wait 5"] }
+    ]));
+    let hits = || {
+        let compiled = game.done("compile-map", json!({ "quality": "preview" }));
+        let warnings = compiled["warnings"].as_array().unwrap().iter();
+        let messages = warnings.map(|w| w["message"].as_str().unwrap().to_owned());
+        messages
+            .filter(|message| message.contains("path"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(hits(), [""; 0]);
+    game.write(&(text.clone() + "box min 10 49 0  max 10.5 51 3  texture tiles\n"));
+    let wall = text.lines().count() + 1;
+    let [hit] = &hits()[..] else {
+        panic!("{:?}", hits());
+    };
+    let expected = format!("the train goes through the shape on line {wall} from ");
+    assert!(hit.starts_with(&expected), "{hit}");
 }

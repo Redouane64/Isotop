@@ -56,9 +56,13 @@ To try something out, use the test level in `examples/test-level`. It has an ope
 | `model NAME` | A model from a file, such as a barrel, [described below](#models). `at X Y Z` is required. |
 | `ladder` | A place where players climb, [described below](#ladders). `min X Y Z`, `max X Y Z` and `facing` are required. |
 | `water` | A place full of water, [described below](#water). `min X Y Z`, `max X Y Z` and `texture NAME` are required, and `tile SIZE` is as for a box. |
+| `path NAME` | A smooth way through the map, such as for rails, [described below](#paths). |
+| `sweep PATH` | A rail, a road or a wall [along a path](#rails-roads-and-tunnels). `min LEFT UP`, `max LEFT UP` and `texture NAME` are required. |
+| `repeat PATH` | A box [again and again along a path](#sleepers-and-lamps), such as sleepers. `every`, `min X Y Z`, `max X Y Z` and `texture NAME` are required. |
+| `repeat-model PATH` | A model [again and again along a path](#sleepers-and-lamps), such as lamps. `every` and `model NAME` are required. |
 | `entity TYPE` | Something that a module of the game brings to life. Any number of properties may follow, each a name and a value. |
 
-All these shapes also take:
+These shapes, from `box` to `hull`, also take:
 
 - `turn ANGLE`, `pitch ANGLE`, `roll ANGLE`: turns and tilts the shape around its own middle (around Z, Y and X). A `hull` has none of these.
 - `tile SIZE`: how many metres one copy of the texture covers. It is 2 unless given. `tile-v SIZE` sets a different vertical size.
@@ -233,6 +237,75 @@ A `ladder` is the space in front of the rungs, where a player holds on. It is no
 
 A game asks `map_api::under_water` whether a point is under water, and how deep. The server and the clients get the same answer.
 
+## Paths
+
+    path rails  at 0 0 0  at 20 0 0 radius 8  at 20 16 0 radius 8  at 40 16 2
+    path loop   at 0 0 0  at 10 0 0  at 10 10 0  at 0 10 0  closed
+
+A `path` is a way through the map. It goes straight from each `at X Y Z` to the next, and every corner is rounded with a part of a circle. Nobody sees it, but [rails, roads, tunnels](#rails-roads-and-tunnels), [sleepers and lamps](#sleepers-and-lamps) and [trains](#trains-on-paths) follow it, and change when it does. [Scripts](script-functions.md#follow_path) can let any entity with shapes follow it.
+
+- Each path has a name of its own, with up to 64 letters, digits, `-` and `_`. An entity may have the same name.
+- It cuts the corners, so it doesn't touch the points in the middle, only those without a corner. Points can be at any height, and the bends then go up or down too.
+- `radius`, after a point, is the radius of the bend there, from 0.01 to 1,000 metres. Without it, the bend is as large as fits if it takes up to half of the way to each of the two points beside it.
+- A bend with a `radius` can take more than half, as long as the bends beside it leave room. A right angle takes as many metres of the way on both sides as its radius. So the points in the middle of `rails` must be at least 16 metres apart. If a bend doesn't fit, the error says which radius would.
+- `closed` leads from the last point back to the first, which also becomes a bend. Such a path needs at least 3 points, and others 2. Don't repeat the first point.
+- Points next to each other must be at least 1 cm apart. A path can't turn by more than 175 degrees at a point: use two points beside each other to turn around.
+
+### Rails, roads and tunnels
+
+    path rails  at 0 0 0  at 20 0 0 radius 8  at 20 20 3 radius 8  at 45 20 0
+    sweep rails   min -0.8 0  max -0.7 0.15  texture metal
+    sweep rails   min 0.7 0  max 0.8 0.15  texture metal
+    repeat rails  every 0.6  min -0.1 -1.1 -0.1  max 0.1 1.1 0  texture planks
+
+These four lines are a whole track, with two rails and sleepers. `sweep PATH` draws a rectangle along a path. Look along the path to see its corners: the first number is how far to the left of the path, and the second how far above it. Negative ones are to the right and below. So a road is `min -2 -0.2  max 2 0`, and a tunnel is a floor, two walls and a ceiling.
+
+| Value | Unless given | Meaning |
+|---|---|---|
+| `min LEFT UP`, `max LEFT UP` | required | The lower right and the upper left corner |
+| `from METRES`, `to METRES` | the whole path | The part of the path that has it, in metres from its start |
+| `sides N` | as many as stay within 2 cm of the path, and at least 4 | How many flat pieces a quarter of a circle has, from 1 to 128 |
+| `smooth`, `sharp` | round if no piece turns by more than 45 degrees | Whether light shows bends as round, or each piece as flat |
+
+It also takes `texture`, `tile`, `tile-v`, `fit`, `shift` and `entity` as other shapes do, and [single sides](#textures-of-single-sides): `+y` is the left one, `-y` the right one, `+z` is above, `-z` below, `-x` at its start and `+x` at its end.
+
+- **The path can come later in the file**, and several lines can follow the same one.
+- **It is always upright:** it climbs with the path, but never leans to a side.
+- **Pieces:** a straight part is one shape. A bend has as many as `sides` says for its angle, or twice as many if it also climbs. Neighbours meet exactly, without a gap. [Limits](#limits) count them all, and `compile-map` lists under `many` how many a line makes.
+- **Side by side:** what follows the same path is cut at the same places, so a road and its kerb have no gap between them, also where one ends. Give them the same `sides`, or none.
+- **Textures** go on along the path, with their right side where the path leads. Seen from above, the left side of the path is up. On a path that is `closed`, `tile` changes a little so that whole copies fit.
+- **Tight bends:** the radius must be larger than what reaches to the inside of the bend. The error names the point of the path and a radius that is enough.
+- **Steep parts:** nothing can follow where the path is steeper than 80 degrees. Players walk up to about 45.
+
+### Sleepers and lamps
+
+    repeat rails        every 5   min -0.1 2 0  max 0.1 2.2 3  texture concrete  from 10  to 30
+    repeat-model rails  every 12  model lamp  at 0 2 0  turn 90
+
+`repeat PATH` is a box, and `repeat-model PATH` a [model](#models), every so many metres. Each is turned to where the path leads and tilted where it climbs. Places are seen from the path: the first number is ahead, the second to the left and the third above.
+
+- `every` changes a little, so that they are even from the first, at the start of the path, to the last, at its end. Around a path that is `closed`, there is no odd gap. `from` and `to` are as for a `sweep`.
+- A box takes `tile`, `tile-v`, `fit`, `shift`, `entity` and [single sides](#textures-of-single-sides) as others do. Each has the same piece of the texture.
+- A model takes `at`, which is where its origin goes, and `turn`, `pitch`, `roll`, `scale`, `solid` and `entity`, as other models do. Its `turn` is added to that of the path, and 0 lets its +x side look ahead.
+
+In the editor, things along a path have no place of their own. They move and turn together with the path, and can't be cut or scaled. Copies and [groups](#groups) bring their path along.
+
+### Your own sets for paths
+
+The tool [**Path**](editor.md#draw-a-path) and [`change-things`](commands.md#change-a-path) lay rails, a road or a tunnel along a path. Every [group](#groups) of a project that has one path, and otherwise only what follows it, is such a set too:
+
+    isotope-group 1
+    path line  at 0 0 0  at 12 0 0
+    sweep line  min -0.05 1  max 0.05 1.1  texture metal
+    repeat line  every 2  min -0.05 -0.05 0  max 0.05 0.05 1  texture metal
+
+Saved as `groups/fence.group`, this is a fence. Its own path doesn't matter: the lines follow the chosen one instead. This command makes a path and puts the fence there:
+
+    isotope-editor change-things --folder my-game --map maps/start.map --steps '[
+        { "add": ["path yard  at 0 0 0  at 20 0 0  at 20 20 0"] },
+        { "paths": ["yard"], "lay": { "set": "groups/fence.group" } }
+    ]'
+
 ## Hidden rooms and leaks
 
 The game draws only the parts of a map that can be seen from where the player is. It finds them by itself: it splits the map into areas along its walls, and there is nothing to mark. `compile-map` says how many `areas` there are, and `screenshot` how many of them are visible from its camera.
@@ -294,7 +367,8 @@ A player who walks into this button, or [looks at it and presses the use key](#t
 |---|---|---|---|
 | `door` | Moves away when it is activated, waits, and returns | yes | yes |
 | `lift` | The same, but starts a quarter of a second later, so that everyone sees it start smoothly | yes | yes |
-| `train` | Goes from one `stop` to the next. Activating it starts it, or makes it stay at the next stop. | yes | yes |
+| `train` | Goes from one `stop` to the next, or [along a path](#trains-on-paths). Activating it starts it, or makes it stay at the next stop. | yes | yes |
+| `follower` | [A wagon](#trains-of-several-wagons) that follows a train on its path | yes | no |
 | `stop` | A place for trains | no | no |
 | `breakable` | [Breaks into pieces](#things-that-break) when it is activated, or something [strikes](script-functions.md#strike) it | yes | yes |
 | `pushable` | [A thing to push, pull, carry and throw](#things-to-push-and-carry) | yes | no |
@@ -341,10 +415,132 @@ Properties of `train`, `stop` and `breakable`:
 | `pieces` of a breakable | as its materials say | `wood`, `glass`, `metal` or `stone`: what it breaks into, and how that sounds |
 
 - Activating a door again while it is open makes it wait longer. While it closes, it opens again. While it opens, this changes nothing.
-- Players on a lift come along, and players in the way are pushed. If someone has no room, the door or lift turns around, and a train waits a moment.
-- Trains don't turn. All of these pass through walls and through each other, so a door can disappear into the wall.
+- Whoever jumps or walks off a lift or train keeps its speed. A jump on a train that goes straight on ends where it began, and a lift that goes up throws a jump higher.
+- Players on a lift come along, also on the head of someone else, and players in the way are pushed. If someone has no room, the door or lift turns around, and a train waits a moment.
+- A train turns only [on a path](#trains-on-paths). All of these pass through walls and through each other, so a door can disappear into the wall.
 - `compile-map` lists targets that don't exist or can't be activated, and entities that need shapes and have none.
 - Things may activate each other in a circle. Each reacts once a tick at most.
+
+### Trains on paths
+
+    path rails  at 0 0 0 radius 10  at 30 0 0 radius 10  at 30 30 2 radius 10  at 0 30 0 radius 10  closed
+    entity train  name tram  path rails  speed 8  axles 3  runs true
+    box min 10 -1.2 0.4  max 16 1.2 0.6  texture metal  entity tram
+    entity stop  path rails  at "28 15 0"  wait 5  target bell
+    entity stop  path rails  at "0 15 0"   wait 5
+
+With a `path`, a train follows a [path](#paths) through its bends and over its hills, and turns with it. Its speed changes evenly when it starts and when it brakes.
+
+- **Where the map puts it:** at the place of the path that is nearest to the middle of its lower side. Draw the path at the height of the rails, and the shapes of the train above it. They must look along the path there, so a straight part is the best place. Everything keeps its distance from the path, so a train beside it stays beside it.
+- **Stops:** each `stop` with the same `path` and a place near it, `at`, is one of this train's. Their order is that along the path, so `first`, `next` and `move` mean nothing here. The train stops with its middle beside that place. A stop whose `wait` is 0 is passed without braking, but activates its `target`.
+- **Activating it** starts it. While it goes, it lets it stay at the next stop that it can still brake for, also one where it would not wait. If its path has no stops, it brakes at once, but gently.
+- **Around a path that is `closed`**, it goes on forever. At the end of another one, `ends` says what it does.
+- **If someone in its way has no room**, it stays where it is, and goes on by itself as soon as there is room.
+
+| Property of a `train` | Default | Meaning |
+|---|---|---|
+| `path` | none | Name of the path |
+| `speed` | 3 | Metres per second, up to 36 |
+| `gain` | 1 | How many metres per second faster it gets each second, and how many slower when it brakes, from 0.01 to 100 |
+| `faces` | `everywhere` | How it turns: `everywhere` also tilts it on hills, `sides` keeps it level, as a tram with a flat floor or a boat, and `nowhere` only moves it, as a gondola |
+| `axles` | 0 | How many metres there are between its two axles, which then both stay on the path, so that a long wagon turns smoothly. 0 is for its middle alone. |
+| `ends` | `stay` | At the end of the path, `stay` until it is activated, and then go back, or `return` by itself |
+
+| Property of a `stop` | Default | Meaning |
+|---|---|---|
+| `path` | none | Name of the path |
+| `at` | `"0 0 0"` | A place near the path |
+
+**Room for players:** the box around a player never turns, so it needs more room in a wagon that stands at an angle. Make aisles and doors at least 1.2 metres wide. Keep bends wide and hills gentle where players stand: one that climbs more than 45 degrees lets them slide.
+
+#### Trains of several wagons
+
+    path rails  at 0 0 0 radius 10  at 60 0 0 radius 10  at 60 30 2 radius 10  at 0 30 0 radius 10  closed
+    entity train     name engine  path rails  speed 8  axles 3  runs true
+    entity follower  name wagon   leader engine
+    entity follower  name last    leader wagon
+    box min 35 -1.2 0.4    max 40 1.2 0.6    texture metal  entity engine
+    box min 29.5 -1.2 0.4  max 34.5 1.2 0.6  texture metal  entity wagon
+    box min 24 -1.2 0.4    max 29 1.2 0.6    texture metal  entity last
+
+Each `follower` goes where its `leader` goes, but further behind on the same path, so a long train bends through a curve. Draw all wagons along a straight part of the path. They then keep the distances they have there. A wagon has its own shapes, models and scripts, like any other entity.
+
+| Property of a `follower` | Default | Meaning |
+|---|---|---|
+| `leader` | none | The one it follows: the train, or another follower. So each wagon can name the train, or the wagon before it. Anything that a script moves [along a path](script-functions.md#follow_path) can lead too. |
+| `distance` | 0 | How many metres it is behind its leader along the path, from middle to middle. 0 is for as far as they are apart when it begins to follow, so where the map puts both. With another number, the wagon can be drawn anywhere on the path, and jumps to its place. A negative number puts it in front. |
+| `axles` | 0 | As of a `train`. 0 is for that of its leader. |
+| `faces` | `leader` | As of a `train`, or `leader` to turn in the same way as its leader |
+
+- **All or nothing:** if someone in the way of one wagon has no room, all of them stay, and go on together.
+- **On an open path**, the train stops early enough that every wagon stays on it. So leave room for the whole train behind its first stop, and after its last one.
+- **In the game**, a script takes a wagon off with `set(wagon, "leader", nil)`. It rolls on and brakes as gently as its train does, and those that follow it do the same. `set(wagon, "leader", train)` puts it on again, at the distance they have then. If the leader is removed, its followers brake too.
+- **Between two wagons**, players can step from one to the next if the gap is less than about 0.8 metres. In a bend, it gets wider at the outer side and narrower at the inner side. Whoever falls into it is pushed along or stops the train.
+
+`compile-map` lists wagons that are in each other, if the path leads along the X or Y axis there, a path that is too short for its train, wagons that follow each other in a circle, and a leader without a path.
+
+#### What is checked
+
+`compile-map` lists a `path` that doesn't exist, a train, a follower or a stop more than 5 metres away from its path, a path that is shorter than `axles`, and a bend whose radius is smaller than `axles`. It also tries the whole path, and says where the shapes of the train would go through others: `the train goes through the shape on line 41 from 12.3 m to 14.0 m on its path "rails", first near 12.3 0 0`. Its own rails don't count, nor anything less than 5 cm deep, or shapes that move. Such a train passes through the wall in the game, but the players in it can't.
+
+This draws a closed path, lays rails, and puts a small train and a stop on them:
+
+    isotope-editor change-things --folder my-game --map maps/start.map --steps '[
+        { "add": ["path loop  at 0 0 0 radius 6  at 20 0 0 radius 6  at 20 20 0 radius 6  at 0 20 0 radius 6  closed"] },
+        { "paths": ["loop"], "lay": { "set": "rails" } },
+        { "add": ["box min 8 4 0  max 12 6 0.3  texture metal"] },
+        { "new": 2, "make_entity": { "type": "train", "name": "tram",
+            "values": { "axles": 2.5, "speed": 6, "runs": true } } },
+        { "names": ["tram"], "put_on": { "path": "loop" } },
+        { "add": ["entity stop  name market  path loop  at \"20 10 0\"  wait 5"] }
+    ]'
+    isotope-editor compile-map --folder my-game --map maps/start.map
+
+In the window, [the same takes a few clicks](editor.md#let-a-train-ride).
+
+### Things that turn
+
+    entity swinging_door  name hall   touch true
+    entity lever          name pump   axis "0 1 0"  target fan
+    entity wheel          name valve  axis "1 0 0"  target gate
+    entity rotor          name fan    speed 240
+    box min 0 0 0      max 1.2 0.1 2.2    texture door   entity hall
+    box min 3 0 1      max 3.1 0.1 1.5    texture metal  entity pump
+    box min 5 0 1      max 5.1 0.6 1.6    texture metal  entity valve
+    box min 7 0 3      max 9 0.2 3.05     texture planks entity fan
+    entity door           name gate   wait -1
+    box min 0 5 0      max 2 5.2 2.5      texture metal  entity gate
+
+| Type | What it does | Can be activated |
+|---|---|---|
+| `swinging_door` | Swings open away from the player who uses or touches it, waits, and closes | yes |
+| `lever` | Turns to its other end with each use, and activates its targets there | yes |
+| `wheel` | Turns while a player holds the use key, and activates its targets when it is fully turned | no |
+| `rotor` | Turns on and on. Activating it stops it, or starts it again. | yes |
+
+All of them need shapes. Angles are in degrees, and go to the left when you look against the `axis`, so from above for an upright one. Negative angles go to the right.
+
+| Property | Default | Meaning |
+|---|---|---|
+| `axis` | `"0 0 1"` | The direction of the line that it turns around. Upright for doors, and level for what hangs on a wall like a steering wheel. |
+| `hinge` of a door or lever | `"0 0 0"` | A place in the map on this line. With `"0 0 0"`, it is in the middle of one end of the longest side across the axis: the one with the lower coordinate. |
+| `center` of a wheel or rotor | `"0 0 0"` | The same, but with `"0 0 0"` it is the middle of the shapes |
+| `speed` | 180, or 90 for a rotor | Degrees per second. No part goes faster than 36 metres per second. |
+| `angle` | 90 for a door, 60 for a lever, 360 for a wheel | How far it turns. A wheel can turn around several times. |
+| `both_ways` | `true` for a door, `false` for a lever | Whether it turns away from the player who starts it. If not, or if nobody is there, it turns by `angle`. |
+| `wait` | 3 for a door, -1 for a lever or wheel | Seconds until it turns back. If negative, a door or lever stays until it is used again. So does a wheel where players let go of it, and once it is fully turned, the next one who holds it turns it back. |
+| `target` | none | Names of what it activates when it gets to an end. A rotor has none. |
+| `tells_at` | `both`, or `away` for a wheel | At which end it does: `away` from where the map puts it, back at `home`, or `both` |
+| `use` | `true` | Whether players start it with [the use key](#the-use-key). A rotor has no such property. |
+| `touch` | `false` | Whether players also start a door or lever by touching it |
+| `on` of a rotor | `true` | Whether it turns at first |
+
+- For a line through the place 0 0 0 itself, write another place on it, such as `hinge "0 0 1"` for an upright one.
+- A door with two leaves is two entities, each with its `hinge` at its own side. Give one of them a negative `angle`, and let a trigger, or a button, activate both. They open away from whoever did that.
+- If someone has no room, a door or lever turns back, and a wheel or rotor waits a moment. Nobody is ever left inside.
+- Players who stand on something that turns go and look around with it.
+- Like doors, they pass through walls. So a door can have its hinge inside the frame.
+- Something that is activated at both ends, such as a door with a negative `wait`, opens with the lever and closes with it.
 
 ### Things that break
 
@@ -385,14 +581,14 @@ The server alone calculates where it goes. Players with a slow connection see it
 
 ### The use key
 
-Players press E, or [the key that the game or they themselves chose](controls.md), to use the `button`, `door` or `lift` that they look at, if it says `use true`. Write `touch false  use true` for a button that only works with the key.
+Players press E, or [the key that the game or they themselves chose](controls.md), to use the `button`, `door`, `lift` or [thing that turns](#things-that-turn) that they look at, if it says `use true`. Write `touch false  use true` for a button that only works with the key.
 
 - Players need not aim well. If they look at nothing that can be used, the key takes what says `use true` and is closest to where they look, up to 45 degrees away.
 - It must be within 2 metres of their eyes, which are 1.63 metres above their feet.
 - Shapes in the way hide it, also fences, glass and closed doors. Other players don't.
 - The server decides what a player reaches, so a changed game can't reach further.
 - The name of the key, such as **E**, below the crosshair shows that the key reaches something. It lights up as soon as the key is pressed, before the server has answered. Players can [turn it off](projects.md).
-- Each press counts once, however long the key is held. A door with a negative `wait` opens with one press and closes with the next.
+- Each press counts once, however long the key is held, except for a `wheel`. A door with a negative `wait` opens with one press and closes with the next.
 
 ### Sounds
 
@@ -437,10 +633,10 @@ A group is a part of a map that is used more than once. It is a file in the fold
     entity door  name flap  move "0 0 0.3"
     box min 0.5 -0.5 0.8  max 1 0.5 0.85  texture planks  entity flap
 
-After the first line, it has the same lines as a map, but only shapes, models, water, ladders, lights, player starts and entities. A shape or model can only belong to an entity in the same file. A file can have up to 1 MiB, and the limits below apply too.
+After the first line, it has the same lines as a map, but only shapes, models, water, ladders, lights, player starts, paths, what follows them, and entities. A shape or model can only belong to an entity in the same file, and follow a path in it. A file can have up to 1 MiB, and the limits below apply too.
 
-[The editor](editor.md#use-something-again) and [commands](commands.md#use-a-part-of-a-map-again) save groups and place them. They then copy the lines into the map, move them, and give entities names that are still free. A map doesn't mention the groups that it was made with, and the game never reads them.
+[The editor](editor.md#use-something-again) and [commands](commands.md#use-a-part-of-a-map-again) save groups and place them. They then copy the lines into the map, move them, and give entities and paths names that are still free. A train brings the path that it names into a group. A copy of it in the same map shares the path instead, unless you copy the path with it. A map doesn't mention the groups that it was made with, and the game never reads them.
 
 ## Limits
 
-4 MB a file, 8,192 shapes, 2,048 models from 256 files, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together with those of models (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 256 ladders and waters together, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take more than about a minute of one processor core to calculate. That is known after a few seconds. The server logs the first 20 warnings about entities, and how many there were.
+4 MB a file, 8,192 shapes, 2,048 models from 256 files, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together with those of models (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 256 ladders and waters together, 256 paths with 4,096 points together, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take more than about a minute of one processor core to calculate. That is known after a few seconds. The server logs the first 20 warnings about entities, and how many there were.

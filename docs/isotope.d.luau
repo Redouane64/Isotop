@@ -100,6 +100,18 @@ declare function find_all(name: string): { Entity }
 --- For: scripts
 declare function flash_screen(color: vector, seconds: number, player: Player?): ()
 
+--- Moves the shapes of an entity along a path, as a `train` goes. They speed up, and slow down in time. From anywhere else they get to the nearest place on the path at once, so the map should put them on it, looking where it leads. The middle of their lowest side follows the path. Call it again for another distance or speed on the way: nothing jerks, unless they have to turn back. They stop if something is in the way.
+--- @param entity One with shapes
+--- @param path The name of a path of the map
+--- @param speed The fastest they get, in metres per second
+--- @param distance Where they stop, in metres from the start of the path, as `path_distance` tells it. Unless given, the end of the path, or never on a closed one
+--- @param gain How much faster or slower they get, in metres per second each second. 1 unless given
+--- @param delay Seconds until they start, if they stand still. With 0.25, distant players see even the start smoothly
+--- @param faces How they turn with the path: `nowhere`, `sides`, or `everywhere`, which is also uphill and downhill and what they do unless given
+--- @param axles How far apart the two places are that stay on the path, in metres. Only the middle unless given
+--- For: scripts
+declare function follow_path(entity: Entity, path: string, speed: number, distance: number?, gain: number?, delay: number?, faces: string?, axles: number?): ()
+
 --- Reads a property of any entity.
 --- @param entity Which one
 --- @param property The name of the property
@@ -202,7 +214,7 @@ declare function log(text: string): ()
 
 --- Says what a property stands for, so that people can choose it in a better way than by writing it.
 --- @param property The name of one that `property` has added
---- @param meaning For a text: `material`, `sound`, `music` or `model`. For a vector: `color` with red, green and blue from 0 to 255, `place` for one in the map, or `way` for one from the entity to somewhere else. For a number: `facing`, a direction in degrees
+--- @param meaning For a text: `material`, `sound`, `music`, `model`, or `path` for a path of the map. For a vector: `color` with red, green and blue from 0 to 255, `place` for one in the map, or `way` for one from the entity to somewhere else. For a number: `facing`, a direction in degrees
 --- For: scripts
 declare function means(property: string, meaning: string): ()
 
@@ -244,6 +256,29 @@ declare function own_speed(): vector
 --- @param name As in `state` of that script
 --- For: view-scripts
 declare function own_state(name: string): number?
+
+--- Tells how far along a path the shapes of an entity are. Each round counts while they follow a closed one. If they don't follow it, this is the nearest distance to them.
+--- @param entity One with shapes
+--- @param path The name of a path of the map
+--- For: scripts
+declare function path_distance(entity: Entity, path: string): number
+
+--- Tells how long a path of the map is.
+--- @param path The name of a path of the map
+--- For: scripts
+declare function path_length(path: string): number
+
+--- Tells how far from its start a path is nearest to a place.
+--- @param path The name of a path of the map
+--- @param place In the map
+--- For: scripts
+declare function path_nearest(path: string, place: vector): number
+
+--- Tells which place on a path is this far from its start, and where the path leads there. An open path stops at its ends, and a closed one goes on and on.
+--- @param path The name of a path of the map
+--- @param distance In metres
+--- For: scripts
+declare function path_place(path: string, distance: number): (vector, vector)
 
 --- Tells where an entity with shapes is in the world.
 --- @param entity Which one
@@ -514,6 +549,22 @@ declare function trace(from: vector, to: vector): (vector?, vector?, Entity?, Pl
 --- @param values Numbers and texts for its changing parts, in the order that `text` has them in
 --- For: view-scripts
 declare function translate(text: string, values: { any }?): string
+
+--- Turns the shapes of an entity around a line. They stop if something is in the way. Without a speed they are there at the end of this step, without a sound and without pushing or carrying anyone. If a player is in that place, they stay hidden until it is free.
+--- @param entity Which one
+--- @param degrees From how the map puts them. Seen against the axis, to the left. Negative to the right. Can be more than a whole turn
+--- @param speed Degrees per second. At once unless given. No part goes faster than 36 metres per second
+--- @param delay Seconds until they start. With 0.25, distant players see even the start smoothly
+--- @param hinge A place on the line, where the map puts it. The middle of the shapes unless given
+--- @param axis The direction of the line that they turn around. Upright unless given
+--- For: scripts
+declare function turn_to(entity: Entity, degrees: number, speed: number?, delay: number?, hinge: vector?, axis: vector?): ()
+
+--- Tells how far the shapes of an entity are turned from how the map puts them.
+--- @param entity Which one
+--- @param axis The direction of the line that they turn around. Upright unless given
+--- For: scripts
+declare function turned(entity: Entity, axis: vector?): number
 
 --- Says what the numbers of a property count, and by how much they usually change.
 --- @param property The name of one that `property` has added

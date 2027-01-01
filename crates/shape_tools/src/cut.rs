@@ -121,7 +121,7 @@ fn line_cut([a, b]: [Vec3; 2], way: Vec3, along: usize, slack: f32) -> Cut {
 }
 
 const NOTHING: &str = "Click a shape to select it. Then drag a line across it in a 2D view.";
-const NOT_SOLID: &str = "Only solid shapes can be cut. Click another one.";
+const NOT_SOLID: &str = "Only solid shapes that follow no path can be cut. Click another one.";
 
 impl CutTool {
     pub fn new(shared: Rc<RefCell<Shared>>) -> Self {

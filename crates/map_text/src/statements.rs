@@ -4,7 +4,7 @@
 //! What each statement of a map can say. The parser reads only what is described here,
 //! so nothing can be missing.
 
-use crate::{DEFAULT_CONE, DEFAULT_TILE, MAX_CURRENT, Mistake, Words, curves, shapes};
+use crate::{DEFAULT_CONE, DEFAULT_TILE, MAX_CURRENT, Mistake, Words, curves, shapes, sweeps};
 use map_api::{Liquid, MAX_COORDINATE, Solid};
 use std::sync::LazyLock;
 use world::{Allows, Choice, Meaning, Property, Role, Value, Vec3};
@@ -64,6 +64,11 @@ impl Statement {
             .find(|setting| setting.property.name == name)
     }
 
+    /// Whether it makes something along a path, whose name comes first.
+    pub fn follows_path(&self) -> bool {
+        ["sweep", "repeat", "repeat-model"].contains(&self.name)
+    }
+
     /// How many words follow this one in a line.
     pub(crate) fn words(&self, name: &str) -> Option<usize> {
         if let Some(setting) = self.value(name) {
@@ -95,6 +100,7 @@ impl Statement {
         let names: Vec<&str> = values.chain(repeats).collect();
         let more = match self.name {
             "ladder" => "; its rails and rungs are boxes",
+            "repeat" => "; for models, write repeat-model",
             _ => "",
         };
         let fix = format!("{} has {}{more}", self.called, listed(&names, "and"));
@@ -563,7 +569,176 @@ fn all() -> Vec<Statement> {
             repeats: &[],
             called: "water",
         },
+        Statement {
+            name: "path",
+            description: "A way through the map that something can follow, such as rails. It goes straight from point to point, with a round bend at each one. Nobody sees it.",
+            values: vec![
+                text(
+                    "path",
+                    "",
+                    Group::Behavior,
+                    "Its name. No other path of the map can have it.",
+                )
+                .required(),
+                flag(
+                    "closed",
+                    Group::Shape,
+                    "Goes on from the last point to the first one.",
+                ),
+            ],
+            repeats: &[("at", 3), ("radius", 1)],
+            called: "a path",
+        },
+        Statement {
+            name: "sweep",
+            description: "A rectangle that is drawn along a path, such as a rail, a road or the wall of a tunnel.",
+            values: sweep(),
+            repeats: ON_SIDES,
+            called: "a sweep",
+        },
+        Statement {
+            name: "repeat",
+            description: "A box that is there again and again along a path, such as sleepers. Each is turned to the path.",
+            values: repeat(),
+            repeats: ON_SIDES,
+            called: "a repeat",
+        },
+        Statement {
+            name: "repeat-model",
+            description: "A model that is there again and again along a path, such as lamps. Each is turned to the path.",
+            values: repeat_model(),
+            repeats: &[],
+            called: "a repeat-model",
+        },
     ]
+}
+
+/// Which path something follows, and along which part of it.
+fn on_path(name: &str) -> [Setting; 3] {
+    let distance = |name, default, description| {
+        length(name, default, Group::Place, description).range(0.0, sweeps::MAX_ALONG.into())
+    };
+    [
+        text(
+            name,
+            "",
+            Group::Place,
+            "The name of the path that it follows.",
+        )
+        .means(Meaning::Path)
+        .required(),
+        distance(
+            "from",
+            0.0,
+            "How many metres after the start of the path it begins.",
+        ),
+        distance(
+            "to",
+            1.0,
+            "How many metres after the start of the path it ends.",
+        )
+        .automatic("at the end of the path"),
+    ]
+}
+
+fn every() -> Setting {
+    let description = "How many metres on the path it is from one to the next. This changes a little, so that they are even from end to end.";
+    length("every", 1.0, Group::Place, description)
+        .range(sweeps::MIN_EVERY.into(), FAR)
+        .required()
+}
+
+fn sweep() -> Vec<Setting> {
+    // A property has no pair of numbers.
+    let corner = |name, default: &str, description| {
+        Setting::new(name, default.into(), 2, Group::Shape, description)
+            .unit("m")
+            .required()
+    };
+    let round = round().into_iter();
+    let round = round.filter(|setting| setting.property.name != "wrap");
+    let own = vec![
+        corner(
+            "min",
+            "-1 0",
+            "Its lower right corner, as someone sees it who goes along the path: two numbers, how far it is to the left of the path and above it. Negative ones are to the right and below.",
+        ),
+        corner(
+            "max",
+            "1 1",
+            "Its upper left corner, to the left of the path and above it.",
+        ),
+        material(),
+        number(
+            "sides",
+            8.0,
+            Group::Shape,
+            "How many flat pieces a quarter of a circle has.",
+        )
+        .range(1.0, sweeps::MAX_SIDES as f64)
+        .step(1.0)
+        .whole()
+        .automatic("as many as it takes to stay within 2 cm of the path"),
+    ];
+    [
+        on_path("sweep").to_vec(),
+        own,
+        round.collect(),
+        lay().to_vec(),
+        entity("shape").to_vec(),
+    ]
+    .concat()
+}
+
+fn repeat() -> Vec<Setting> {
+    let corner = |name, default, description| {
+        vector(name, default, Group::Shape, description)
+            .range(-FAR, FAR)
+            .unit("m")
+            .step(0.25)
+            .required()
+    };
+    let own = vec![
+        every(),
+        corner(
+            "min",
+            [-0.5, -0.5, 0.0],
+            "The corner with the lowest numbers, as seen from the path: behind, to the right and below.",
+        ),
+        corner(
+            "max",
+            [0.5, 0.5, 1.0],
+            "The corner with the highest numbers, as seen from the path: ahead, to the left and above.",
+        ),
+        material(),
+    ];
+    [
+        on_path("repeat").to_vec(),
+        own,
+        lay().to_vec(),
+        entity("shape").to_vec(),
+    ]
+    .concat()
+}
+
+fn repeat_model() -> Vec<Setting> {
+    let mut on_path = on_path("repeat-model").to_vec();
+    on_path.push(every());
+    on_path.extend(model().into_iter().map(|setting| {
+        if setting.property.name != "at" {
+            return setting;
+        }
+        vector(
+            "at",
+            [0.0; 3],
+            Group::Place,
+            "Where the origin of each goes, as seen from the path: ahead, to the left and above.",
+        )
+        .range(-FAR, FAR)
+        .unit("m")
+        .step(0.25)
+    }));
+    on_path
 }
 
 fn light() -> Vec<Setting> {

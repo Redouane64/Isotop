@@ -3,7 +3,9 @@
 
 //! What a saved world keeps, and what `World::restore` refuses.
 
-use physics_api::{Bounds, Motion, PlayerState};
+use glam::Quat;
+use paths::{Path, Paths, Point};
+use physics_api::{Bounds, Faces, Follow, Motion, PlayerState, Pose, Turn, Way};
 use std::time::Duration;
 use world::{
     Ask, Body, Detail, EntityId, EntityType, EntityTypes, Error, Item, MAX_KEPT, MapEntity,
@@ -600,6 +602,95 @@ fn values_that_no_world_holds_are_refused() {
         let bad = replace(&saved, &77.25f32.to_le_bytes(), &far.to_le_bytes());
         let too_far = Error::BadSave("a motion leads too far away");
         assert_eq!(new_world().restore(&bad), Err(too_far));
+    }
+}
+
+/// Every kind of way.
+fn motions() -> Vec<Motion> {
+    let turn = Quat::from_rotation_y(0.7);
+    let pose = Pose::new(Vec3::X, turn, Vec3::new(1.0, 2.0, 3.0)).unwrap();
+    let turns = |to| Turn {
+        base: pose,
+        axis: Vec3::ONE,
+        from: 0.5,
+        to,
+        start: 3,
+        speed: 0.01,
+    };
+    let follow = Follow {
+        path: 1,
+        home: 2.0,
+        from: 1.0 / 3.0,
+        to: 9.0,
+        start: 4,
+        enter: 0.05,
+        speed: 0.1,
+        gain: 0.001,
+        axles: 1.5,
+        faces: Faces::Everywhere,
+    };
+    let endless = Follow {
+        to: f64::INFINITY,
+        faces: Faces::Sides,
+        ..follow
+    };
+    vec![
+        Motion::still(pose),
+        Motion::line(pose, Vec3::Z, 2, 0.1),
+        Motion::turning(turns(-4.0)).unwrap(),
+        Motion::turning(turns(f32::INFINITY)).unwrap(),
+        follow.into(),
+        endless.into(),
+        Motion::broken(pose, 5),
+    ]
+}
+
+fn paths(count: usize) -> Paths {
+    let points = [0.0, 20.0].map(|x| Point {
+        place: Vec3::new(x, 0.0, 0.0),
+        radius: None,
+    });
+    let path = Path::new(&points, false).unwrap();
+    vec![path; count].into_iter().collect()
+}
+
+#[test]
+fn every_way_to_move_goes_on_in_a_restored_world() {
+    for motion in motions() {
+        let mut before = new_world();
+        before.set_paths(paths(2));
+        let a = find(&before, "a");
+        before.body_mut(a).unwrap().motion = motion;
+        for _ in 0..20 {
+            before.step();
+        }
+        let saved = before.save();
+        let mut after = new_world();
+        after.set_paths(paths(2));
+        after.restore(&saved).unwrap();
+        assert_eq!(after.body(a).unwrap().motion, motion);
+        assert_eq!(after.pose(a), before.pose(a));
+
+        // Whatever is damaged leads nowhere that no motion can.
+        for at in 0..saved.len() {
+            let mut bad = saved.clone();
+            bad[at] ^= 0xff;
+            if after.restore(&bad).is_ok() {
+                for id in after.ids() {
+                    let place = after.pose(id).unwrap().place();
+                    assert!(place.is_finite(), "{motion:?}, byte {at}");
+                }
+            }
+        }
+        // In a map with fewer paths.
+        let mut other = new_world();
+        other.set_paths(paths(1));
+        let lacks = Error::BadSave("the map lacks a path that something follows");
+        let result = match motion.way() {
+            Way::Follow(_) => Err(lacks),
+            _ => Ok(()),
+        };
+        assert_eq!(other.restore(&saved), result);
     }
 }
 

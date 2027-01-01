@@ -11,7 +11,7 @@ use glam::{Mat4, Vec3, vec3};
 use hitboxes::{Body, BodyPart};
 use isotope_game::{MODULES, local_server};
 use net_memory::Network;
-use physics_api::Command;
+use physics_api::{Command, Motion, Pose};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -70,10 +70,11 @@ fn giver() -> EntityType {
 fn lift() -> EntityType {
     EntityType::new("lift", "").logic(|world, id| {
         let now = world.tick();
+        let here = world.pose(id)?;
         let motion = &mut world.body_mut(id)?.motion;
         if motion.has_arrived(now) {
-            let to = if motion.end() == Vec3::ZERO { 6.0 } else { 0.0 };
-            *motion = motion.towards(now, Vec3::Z * to, 3.0 / 60.0);
+            let to = if here == Pose::HOME { 6.0 } else { 0.0 };
+            *motion = Motion::line(here, Vec3::Z * to, now, 3.0 / 60.0);
         }
         Ok(())
     })

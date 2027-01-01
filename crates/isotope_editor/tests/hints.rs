@@ -324,7 +324,7 @@ fn whatever_modules_add_explains_itself() {
         unsaved: &[],
         visible_marks: &(),
     };
-    assert_eq!(tools.0.len(), 7);
+    assert_eq!(tools.0.len(), 8);
     for tool in &tools.0 {
         assert!(tool.hint().len() > 20, "{} needs a hint", tool.name());
         assert!(

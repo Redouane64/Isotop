@@ -10,7 +10,8 @@ use glam::Vec3;
 use item_scripts::{ItemState, Turn};
 use net_api::{MAX_PACKET, Transport};
 use net_udp::Udp;
-use physics_api::{Command, Motion, PlayerState};
+use paths::Paths;
+use physics_api::{Behind, Command, Faces, Follow, Motion, PlayerState, Pose};
 use std::cell::RefCell;
 use std::net::Ipv4Addr;
 use std::time::Duration;
@@ -157,6 +158,51 @@ pub fn to_server() -> Vec<ToServer> {
     ]
 }
 
+/// One of each kind.
+fn courses(tick: u32) -> Vec<Course> {
+    let turn = physics_api::Turn {
+        base: Pose::HOME.around(Vec3::Y),
+        axis: Vec3::Z,
+        from: 0.0,
+        to: f32::INFINITY,
+        start: tick,
+        speed: 0.02,
+    };
+    let turning = Motion::turning(turn).expect("it has an axis");
+    let turned = turning.at(tick + 9, &Paths::default());
+    let follow = Follow {
+        path: 0,
+        home: 1.0,
+        from: 2.0,
+        to: 30.0,
+        start: tick,
+        enter: 0.0,
+        speed: 0.1,
+        gain: 0.01,
+        axles: 2.0,
+        faces: Faces::Sides,
+    };
+    let motions = [
+        Motion::line(Vec3::X.into(), Vec3::Z, tick, 0.03),
+        Motion::still(Vec3::X),
+        turning,
+        follow.into(),
+        Motion::broken(turned, tick),
+    ];
+    let wagon = |leader| Course::Behind {
+        leader,
+        behind: Behind {
+            distance: 5.0,
+            home: -4.0,
+            axles: 2.0,
+            faces: Faces::Everywhere,
+        },
+    };
+    // Behind the one on a path, itself and the one before.
+    let wagons = [3, 6, 6].map(wagon);
+    motions.map(Course::Own).into_iter().chain(wagons).collect()
+}
+
 /// Four pieces, the last one short.
 pub fn offer() -> Offer {
     Offer {
@@ -198,17 +244,7 @@ pub fn to_client() -> Vec<ToClient> {
                 })
                 .map(|other| Change::new(None, &other))
                 .collect(),
-            motions: (0..others.into())
-                .take(3)
-                .map(|mover| {
-                    let still = Motion::still(Vec3::X);
-                    let motion = match mover % 2 {
-                        0 => still.towards(tick, Vec3::Z, 0.03),
-                        _ => still,
-                    };
-                    (mover, motion)
-                })
-                .collect(),
+            motions: (0..others.into()).zip(courses(tick)).collect(),
             shared: [&7.0.into(), &true.into()]
                 .map(|value| Shared::new("gate", "open", value).unwrap())
                 .into_iter()

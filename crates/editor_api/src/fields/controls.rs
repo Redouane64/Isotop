@@ -14,7 +14,7 @@ use egui::{
     Modifiers, MouseWheelUnit, PopupCloseBehavior, Rect, Response, RichText, Role as Kind,
     ScrollArea, Sense, TextEdit, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
-use world::{Property, Role, Value};
+use world::{Meaning, Property, Role, Value};
 
 const HEIGHT: f32 = 24.0;
 const GAP: f32 = 4.0;
@@ -233,6 +233,9 @@ impl Table {
         match (&property.default, property.role) {
             (_, Role::Links) => self.links(ui, row, &parts[0]),
             (Value::Entity(_), _) => self.reference(ui, row, &parts[0]),
+            _ if property.allows.meaning == Some(Meaning::Path) => {
+                self.reference(ui, row, &parts[0])
+            }
             (Value::Bool(_), _) => self.tick(ui, row, &parts[0]),
             (Value::Number(_), _) => self.field(ui, id, row, (0, "value")),
             (Value::Vector(_), _) => self.vector(ui, id, row, &parts),
@@ -599,10 +602,12 @@ impl Table {
         };
         let mut new = None;
         let list = list(ui, shown, self.is_set(row)).show_ui(ui, |ui| {
-            let none = ui.selectable_label(!is_unclear && text.is_empty(), "None");
-            if none.on_hover_text("Click to refer to nothing").clicked() {
-                new = Some("");
-                ui.close();
+            if !row.is_required {
+                let none = ui.selectable_label(!is_unclear && text.is_empty(), "None");
+                if none.on_hover_text("Click to refer to nothing").clicked() {
+                    new = Some("");
+                    ui.close();
+                }
             }
             self.search(ui, row.names.clone(), |ui, name| {
                 let line = ui.selectable_label(!is_unclear && name == text, name);

@@ -11,6 +11,9 @@ use map_api::{Brush, MAX_COORDINATE, Map, Plane, Volume, VolumeKind, under_water
 use modules::{Module, Provides, RegisterError, Registry};
 use physics_api::*;
 
+mod turning;
+use turning::{Outline, is_straight};
+
 pub const BACKEND: Backend = Backend {
     name: "classic",
     create: |map| Box::new(Classic::new(map)),
@@ -94,6 +97,9 @@ const MAX_STRAYS: usize = 64;
 /// another origin than the search. More than that is at the edge of the largest map.
 const MARGIN: f32 = 0.01;
 
+/// Planes of a shape are the same if the cosine between them is at least this.
+const SAME: f32 = 0.999_999;
+
 pub struct Classic {
     fixed: Fixed,
     movers: Movers,
@@ -135,12 +141,21 @@ impl Fixed {
     }
 }
 
-/// The shapes of one entity, and how far they are from where the map puts them.
+/// The shapes of one entity, and where they are now.
 struct Mover {
-    solids: Vec<Solid>,
+    /// Where the map puts them.
+    home: Vec<Solid>,
+    /// What it takes to turn each of them.
+    outlines: Vec<Outline>,
+    /// Turned like `pose`, but not moved. Only used with a turn.
+    turned: Vec<Solid>,
     /// Around them, where the map puts them.
     bounds: Bounds,
-    place: Vec3,
+    /// Around them, turned like `pose`, but not moved.
+    around: Bounds,
+    pose: Pose,
+    /// Where it was lately, and how many seconds ago.
+    before: Option<(Pose, f32)>,
     /// It is in `Movers::strays`.
     is_stray: bool,
 }
@@ -164,14 +179,18 @@ impl Movers {
         }
     }
 
-    fn put(&mut self, mover: usize, to: Vec3) {
-        let Some(moved) = self.list.get_mut(mover) else {
-            return;
-        };
-        if moved.place == to {
-            return;
+    fn put(&mut self, mover: usize, to: Pose) {
+        if let Some(moved) = self.list.get_mut(mover)
+            && moved.pose != to
+        {
+            moved.set_pose(to);
+            self.has_moved(mover);
         }
-        moved.place = to;
+    }
+
+    fn has_moved(&mut self, mover: usize) {
+        let moved = &mut self.list[mover];
+        moved.before = None;
         if !std::mem::replace(&mut moved.is_stray, true) {
             self.strays.push(mover);
         }
@@ -200,18 +219,28 @@ impl Movers {
 impl Mover {
     /// The box around it, where it is now.
     fn space(&self) -> Box3 {
-        let Bounds { min, max } = self.bounds;
-        (min + self.place - MARGIN, max + self.place + MARGIN)
+        let (Bounds { min, max }, place) = (self.around, self.pose.place());
+        (min + place - MARGIN, max + place + MARGIN)
+    }
+
+    /// Without the place of the pose.
+    fn solids(&self) -> &[Solid] {
+        match self.pose.is_turned() {
+            true => &self.turned,
+            false => &self.home,
+        }
     }
 
     fn sweep<'a>(&'a self, from: Vec3, to: Vec3, half: Vec3, hit: &mut Hit<'a>) {
-        for solid in &self.solids {
+        let place = self.pose.place();
+        for solid in self.solids() {
             // As if everything else had moved the other way.
-            solid.sweep(from - self.place, to - self.place, half, hit);
+            solid.sweep(from - place, to - place, half, hit);
         }
     }
 }
 
+#[derive(Clone)]
 struct Solid {
     bounds: Bounds,
     planes: Vec<Plane>,
@@ -230,7 +259,7 @@ fn reach(from: Vec3, to: Vec3, half: Vec3) -> Bounds {
 }
 
 /// The space in which a player can touch the ground.
-fn below(player: &PlayerState) -> Bounds {
+fn below_feet(player: &PlayerState) -> Bounds {
     let Bounds { min, max } = player.bounds();
     let (half, down) = ((max - min) / 2.0, Vec3::NEG_Z * GROUND_REACH);
     reach(min + half, min + half + down, half)
@@ -284,8 +313,8 @@ impl Solid {
         // Growing a shape by the size of a box adds faces at its corners and
         // edges. Without these, players would catch on thin air near slopes.
         for axis in Vec3::AXES {
-            add_plane(&mut planes, axis, max.dot(axis));
-            add_plane(&mut planes, -axis, -min.dot(axis));
+            add_plane(&mut planes, axis, max.dot(axis), SAME);
+            add_plane(&mut planes, -axis, -min.dot(axis), SAME);
         }
         let corners: Vec<Vec3> = brush
             .faces()
@@ -303,7 +332,7 @@ impl Solid {
                     for normal in [normal.normalize(), -normal.normalize()] {
                         let distance = normal.dot(a);
                         if corners.iter().all(|c| normal.dot(*c) <= distance + 1e-3) {
-                            add_plane(&mut planes, normal, distance);
+                            add_plane(&mut planes, normal, distance, SAME);
                         }
                     }
                 }
@@ -383,8 +412,9 @@ impl Solid {
     }
 }
 
-fn add_plane(planes: &mut Vec<Plane>, normal: Vec3, distance: f32) {
-    if planes.iter().all(|p| p.normal.dot(normal) < 0.9999) {
+/// Unless there is one whose cosine with it is at least `same`.
+fn add_plane(planes: &mut Vec<Plane>, normal: Vec3, distance: f32, same: f32) {
+    if planes.iter().all(|p| p.normal.dot(normal) < same) {
         planes.push(Plane { normal, distance });
     }
 }
@@ -397,13 +427,23 @@ impl Classic {
             ..Solid::new(brush)
         };
         let mover = |(i, mover): (usize, &map_api::Mover)| {
-            let models = map.models_of(i).flat_map(|model| &model.brushes);
-            let shapes = mover.brushes.iter().map(Solid::new);
+            let models = || map.models_of(i).flat_map(|model| &model.brushes);
+            let outlines_of_models = models().map(|brush| Outline::new(brush).without_textures());
+            let shapes = mover.brushes.iter();
             let (min, max) = map.mover_bounds(i).unwrap_or_default();
+            let bounds = Bounds { min, max };
             Mover {
-                solids: shapes.chain(models.map(of_model)).collect(),
-                bounds: Bounds { min, max },
-                place: Vec3::ZERO,
+                home: shapes
+                    .clone()
+                    .map(Solid::new)
+                    .chain(models().map(of_model))
+                    .collect(),
+                outlines: shapes.map(Outline::new).chain(outlines_of_models).collect(),
+                turned: Vec::new(),
+                bounds,
+                around: bounds,
+                pose: Pose::HOME,
+                before: None,
                 is_stray: false,
             }
         };
@@ -451,7 +491,8 @@ impl Classic {
     /// Whether this mover is what the player stands on. Of several that are level
     /// with each other, only the first is, or each would carry the player along.
     fn rides(&self, player: &PlayerState, mover: usize) -> bool {
-        if !player.on_ground {
+        let (min, max) = self.movers.list[mover].space();
+        if !player.on_ground || !below_feet(player).overlaps(&Bounds { min, max }) {
             return false;
         }
         let down = Vec3::NEG_Z * GROUND_REACH;
@@ -466,15 +507,88 @@ impl Classic {
         if !rest.stuck && rest.fraction < hit.fraction {
             return false;
         }
-        !self.movers.near(&below(player)).into_iter().any(|other| {
-            let rest = self.sweep_mover(other, player, down);
-            let first = rest.fraction == hit.fraction && other < mover;
-            !rest.stuck && (rest.fraction < hit.fraction || first)
+        !self
+            .movers
+            .near(&below_feet(player))
+            .into_iter()
+            .any(|other| {
+                let rest = self.sweep_mover(other, player, down);
+                let first = rest.fraction == hit.fraction && other < mover;
+                !rest.stuck && (rest.fraction < hit.fraction || first)
+            })
+    }
+
+    /// Which of these players a mover carries: those on it, and those on their heads.
+    /// For each of them, it gives the one below who stands on the mover itself.
+    fn riders(&self, mover: usize, players: &[&mut PlayerState]) -> Vec<Option<usize>> {
+        let direct = players.iter().enumerate();
+        let mut ride: Vec<Option<usize>> = direct
+            .map(|(i, p)| self.rides(p, mover).then_some(i))
+            .collect();
+        let above_rider = |ride: &[Option<usize>], i: usize| {
+            let mut below = players.iter().zip(ride).filter(|_| ride[i].is_none());
+            below.find_map(|(p, rides)| rides.filter(|_| self.stands_on(players[i], &p.bounds())))
+        };
+        while let Some((i, below)) =
+            (0..players.len()).find_map(|i| Some((i, above_rider(&ride, i)?)))
+        {
+            ride[i] = Some(below);
+        }
+        ride
+    }
+
+    /// Moves one that has these riders, as `move_movers` does.
+    fn move_one(
+        &mut self,
+        mover: usize,
+        to: Pose,
+        ride: &[Option<usize>],
+        players: &mut [&mut PlayerState],
+    ) -> bool {
+        let from = self.movers.list[mover].pose;
+        if !is_straight(from, to) {
+            return self.turn_mover(mover, to, ride, players);
+        }
+        let by = to.place() - from.place();
+        let pushed = players.iter().zip(ride);
+        let pushed = pushed.map(|(p, rides)| self.pushed(p, mover, by, rides.is_some()));
+        let Some(pushed) = pushed.collect::<Option<Vec<_>>>() else {
+            return false;
+        };
+        for (player, pushed) in players.iter_mut().zip(pushed) {
+            **player = pushed;
+        }
+        self.movers.put(mover, to);
+        true
+    }
+
+    /// The velocity of the mover under the feet. Zero above anything else.
+    fn velocity_below(&self, player: &PlayerState) -> Vec3 {
+        let standing = PlayerState {
+            on_ground: true,
+            ..*player
+        };
+        self.ridden(&standing).map_or(Vec3::ZERO, |mover| {
+            let Mover { before, pose, .. } = &self.movers.list[mover];
+            before.map_or(Vec3::ZERO, |(before, seconds)| {
+                let by = match is_straight(before, *pose) {
+                    true => pose.place() - before.place(),
+                    false => before.carry(*pose, player.position) - player.position,
+                };
+                by / seconds
+            })
         })
     }
 
-    /// Where a mover on its way by `by` takes a player. `None` if there is no room.
-    fn pushed(&self, player: &PlayerState, mover: usize, by: Vec3) -> Option<PlayerState> {
+    /// Where a mover on its way by `by` takes a player, who may ride on it. `None` if
+    /// there is no room.
+    fn pushed(
+        &self,
+        player: &PlayerState,
+        mover: usize,
+        by: Vec3,
+        rides: bool,
+    ) -> Option<PlayerState> {
         let inside = |position| {
             let player = PlayerState {
                 position,
@@ -484,7 +598,7 @@ impl Classic {
         };
         let start = player.position;
         // Someone who is already inside must be able to get out.
-        if inside(start) || !(inside(start - by) || self.rides(player, mover)) {
+        if inside(start) || !(inside(start - by) || rides) {
             return Some(*player);
         }
         let others = self.step(Some(mover));
@@ -630,16 +744,21 @@ impl Step<'_> {
         }
     }
 
-    /// Returns where the player touches the ground.
-    fn find_ground(&self, player: &mut PlayerState) -> Option<Hit<'_>> {
+    /// Returns where the player touches the ground, which goes up by `rising` metres a
+    /// second.
+    fn find_ground(&self, player: &mut PlayerState, rising: f32) -> Option<Hit<'_>> {
         // Who walks up a ramp beside a ladder also moves up, but from the ground.
         let was_on_ground = std::mem::take(&mut player.on_ground);
         let climbs = !was_on_ground && player.velocity.z > 0.0 && self.ladder(player).is_some();
-        if climbs || player.velocity.z > LEAVE_GROUND_SPEED {
+        // Only a jump or a push leads away from the ground, not a walk to ground that
+        // moves in another way.
+        let rising = if was_on_ground { 0.0 } else { rising };
+        let up = player.velocity.z - rising;
+        if climbs || up > LEAVE_GROUND_SPEED {
             return None;
         }
         let swims = self.wet(player).is_some_and(|(wet, ..)| wet.swims);
-        if swims && player.velocity.z > 2.0 * NUDGE {
+        if swims && up > 2.0 * NUDGE {
             return None;
         }
         let down = Vec3::NEG_Z * GROUND_REACH;
@@ -656,7 +775,7 @@ impl Step<'_> {
             if !swims {
                 player.position += down * hit.fraction;
             }
-        } else if player.velocity.z <= 0.0 {
+        } else if up <= 0.0 {
             player.on_ground = self.is_wedged(player);
         }
         player.on_ground.then_some(hit)
@@ -909,7 +1028,23 @@ impl Physics for Classic {
             seconds,
             ..self.step(None)
         };
-        step.find_ground(player);
+        // The mover under the player has gone on already and taken them along. So the
+        // velocity of someone on the ground is relative to it during the whole step,
+        // even if they jump. `frame` is what the velocity is relative to.
+        let find_ground = |player: &mut PlayerState, frame: Vec3| {
+            let below = self.velocity_below(player);
+            let hit = step.find_ground(player, below.z - frame.z);
+            let now = if player.on_ground { below } else { Vec3::ZERO };
+            if now != frame {
+                player.velocity += frame - now;
+            }
+            (hit, now)
+        };
+        let frame = match player.on_ground {
+            true => self.velocity_below(player),
+            false => Vec3::ZERO,
+        };
+        let (_, mut frame) = find_ground(player, frame);
         step.duck(player, command.duck);
 
         let wet = step.wet(player);
@@ -954,7 +1089,7 @@ impl Physics for Classic {
         let climbing = ladder.and_then(|ladder| step.climb(player, command, ladder));
         if let Some(velocity) = climbing {
             player.on_ground = false;
-            player.velocity = velocity;
+            (player.velocity, frame) = (velocity, Vec3::ZERO);
             step.slide(player);
             // Only a trace of the way up, which tells `find_ground` that the player
             // climbs. More would throw whoever ducks at the top or leaves sideways.
@@ -965,6 +1100,7 @@ impl Physics for Classic {
             player.on_ground = false;
             // Not along the edge, or steering in the air would not lead over it.
             player.velocity = (inward * AIR_SPEED).with_z(CLIMB_OUT_SPEED);
+            frame = Vec3::ZERO;
             step.slide(player);
             // The wall doesn't slow this down, and `way_out` knows it again.
             player.velocity.z = CLIMB_OUT_SPEED;
@@ -1002,8 +1138,8 @@ impl Physics for Classic {
             step.slide(player);
             player.velocity.z -= GRAVITY * seconds / 2.0;
         }
+        let (ground, _) = find_ground(player, frame);
         player.velocity = player.velocity.clamp_length_max(MAX_VELOCITY);
-        let ground = step.find_ground(player);
         if player.on_ground {
             player.velocity.z = 0.0;
         }
@@ -1012,33 +1148,58 @@ impl Physics for Classic {
         }
     }
 
-    fn move_mover(&mut self, mover: usize, to: Vec3, players: &mut [&mut PlayerState]) -> bool {
+    fn move_movers(&mut self, moves: &[(usize, Pose)], players: &mut [&mut PlayerState]) -> bool {
         let _time = measurements::time("physics_classic");
-        let Some(by) = self.movers.list.get(mover).map(|m| to - m.place) else {
-            return true;
-        };
-        let pushed = players.iter().map(|p| self.pushed(p, mover, by));
-        let Some(pushed) = pushed.collect::<Option<Vec<_>>>() else {
-            return false;
-        };
-        for (player, pushed) in players.iter_mut().zip(pushed) {
-            **player = pushed;
+        let places = self.movers.list.len();
+        let known = || moves.iter().filter(|(mover, _)| *mover < places);
+        // Before the first one moves, or who stands on two would be carried twice.
+        let rides: Vec<_> = known().map(|(i, _)| self.riders(*i, players)).collect();
+        // One alone never leaves anything half done.
+        let before = (moves.len() > 1).then(|| {
+            let poses = known().map(|(mover, _)| (*mover, self.movers.list[*mover].pose));
+            let players = players.iter().map(|player| **player);
+            (poses.collect::<Vec<_>>(), players.collect::<Vec<_>>())
+        });
+        let has_room = known()
+            .zip(rides)
+            .all(|((mover, to), ride)| self.move_one(*mover, *to, &ride, players));
+        if let Some((poses, states)) = before.filter(|_| !has_room) {
+            for (mover, pose) in poses {
+                self.movers.put(mover, pose);
+            }
+            for (player, state) in players.iter_mut().zip(states) {
+                **player = state;
+            }
         }
-        self.movers.put(mover, to);
-        true
+        has_room
     }
 
     fn sweep_mover(
         &self,
         mover: usize,
-        place: Vec3,
+        pose: Pose,
         by: Vec3,
         without: Option<usize>,
     ) -> Option<Contact> {
-        let Bounds { min, max } = self.movers.list.get(mover)?.bounds;
-        let (from, half) = ((min + max) / 2.0 + place, (max - min) / 2.0);
+        let Bounds { min, max } = self.movers.list.get(mover)?.around(pose);
+        let (from, half) = ((min + max) / 2.0 + pose.place(), (max - min) / 2.0);
         let wanted = |other| other != mover && Some(other) != without;
         self.first_or_stuck(from, by, half, wanted)
+    }
+
+    fn sunk_into(&self, mover: usize, pose: Pose, most: f32) -> Option<(usize, f32)> {
+        let list = &self.movers.list;
+        let Bounds { min, max } = list.get(mover)?.around(pose);
+        let (to, half) = ((min + max) / 2.0 + pose.place(), (max - min) / 2.0);
+        let from = to + Vec3::Z * most;
+        let near = self.movers.near(&reach(from, to, half)).into_iter();
+        let sunk = near.filter(|other| *other != mover).filter_map(|other| {
+            let mut hit = Hit::nothing();
+            list[other].sweep(from, to, half, &mut hit);
+            let lies = !hit.stuck && hit.fraction < 1.0 && hit.normal.z >= WALKABLE;
+            lies.then_some((other, most * (1.0 - hit.fraction)))
+        });
+        sunk.max_by(|a, b| a.1.total_cmp(&b.1))
     }
 
     fn is_in_mover(&self, mover: usize, other: usize) -> bool {
@@ -1046,9 +1207,9 @@ impl Physics for Classic {
         let (Some(mover), Some(other)) = (list.get(mover), list.get(other)) else {
             return false;
         };
-        let Bounds { min, max } = other.bounds;
+        let Bounds { min, max } = other.around;
         let half = ((max - min) / 2.0 - 2.0 * GAP).max(Vec3::ZERO);
-        let from = (min + max) / 2.0 + other.place;
+        let from = (min + max) / 2.0 + other.pose.place();
         let mut hit = Hit::nothing();
         mover.sweep(from, from, half, &mut hit);
         hit.stuck
@@ -1066,12 +1227,55 @@ impl Physics for Classic {
         }
     }
 
-    fn place_mover(&mut self, mover: usize, to: Vec3) {
+    fn place_mover(&mut self, mover: usize, to: Pose) {
         self.movers.put(mover, to);
     }
 
+    fn set_before(&mut self, mover: usize, before: Pose, seconds: f32) {
+        if let Some(mover) = self.movers.list.get_mut(mover) {
+            mover.before = Some((before, seconds));
+        }
+    }
+
+    fn stands_on(&self, player: &PlayerState, below: &Bounds) -> bool {
+        if !player.on_ground || !below_feet(player).overlaps(below) {
+            return false;
+        }
+        let down = Vec3::NEG_Z * GROUND_REACH;
+        let below = Solid::from_box(below);
+        let hit = sweep(player, down, |from, to, half, hit| {
+            below.sweep(from, to, half, hit);
+        });
+        // Unless a floor is as high as the head.
+        !hit.stuck
+            && hit.normal.z >= WALKABLE
+            && self.step(None).sweep(player, down).fraction > hit.fraction
+    }
+
+    fn carry(&self, from: &Bounds, by: Vec3, players: &mut [&mut PlayerState]) {
+        let mut left: Vec<usize> = (0..players.len()).collect();
+        let mut gone = vec![(*from, by)];
+        while let Some((below, by)) = gone.pop() {
+            let above = |i: &mut usize| self.stands_on(players[*i], &below);
+            for i in left.extract_if(.., above).collect::<Vec<_>>() {
+                let here = players[i].bounds();
+                let others = players.iter().filter(|other| {
+                    // Whoever is on this one's head comes along later.
+                    !other.bounds().overlaps(&here) && !self.stands_on(other, &here)
+                });
+                let step = Step {
+                    others: others.map(|p| Solid::from_box(&p.bounds())).collect(),
+                    ..self.step(None)
+                };
+                let by = by * step.sweep(players[i], by).fraction;
+                players[i].position += by;
+                gone.push((here, by));
+            }
+        }
+    }
+
     fn ridden(&self, player: &PlayerState) -> Option<usize> {
-        let mut near = self.movers.near(&below(player)).into_iter();
+        let mut near = self.movers.near(&below_feet(player)).into_iter();
         near.find(|mover| self.rides(player, *mover))
     }
 
@@ -1108,6 +1312,8 @@ impl Physics for Classic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod turning;
 
     const TICK: f32 = 1.0 / 60.0;
     const RUN: Command = Command {
@@ -1498,11 +1704,11 @@ mod tests {
         let start = player.position;
         for order in [[0, 1], [1, 0]] {
             for step in [Vec3::Y, Vec3::Z, -Vec3::Z, -Vec3::Y] {
-                let (from, before) = (world.movers.list[0].place, player.position);
+                let (from, before) = (world.movers.list[0].pose.place(), player.position);
                 for i in 1..=20 {
                     let to = from + step * i as f32 * 0.05;
                     for mover in order {
-                        assert!(world.move_mover(mover, to, &mut [&mut player]));
+                        assert!(world.move_mover(mover, to.into(), &mut [&mut player]));
                     }
                     world.move_player(&mut player, &Command::default(), &[], TICK);
                 }
@@ -1516,10 +1722,10 @@ mod tests {
     /// Stands on the lift, and moves it a step at a time until something is in
     /// the way.
     fn ride(world: &mut Classic, player: &mut PlayerState, step: Vec3, steps: u32) -> u32 {
-        let mut place = world.movers.list[0].place;
+        let mut place = world.movers.list[0].pose.place();
         for i in 0..steps {
             place += step;
-            if !world.move_mover(0, place, &mut [player]) {
+            if !world.move_mover(0, place.into(), &mut [player]) {
                 return i;
             }
             world.move_player(player, &Command::default(), &[], TICK);
@@ -1551,8 +1757,168 @@ mod tests {
         assert_eq!(world.ridden(&player), None);
         // Others are left alone.
         let start = player;
-        assert!(world.move_mover(0, Vec3::Z, &mut [&mut player]));
+        assert!(world.move_mover(0, Vec3::Z.into(), &mut [&mut player]));
         assert_eq!(player, start);
+    }
+
+    const JUMP: Command = Command {
+        jump: true,
+        forward: 0,
+        ..RUN
+    };
+
+    /// As in a game: the lift goes on by `step`, and then everyone moves.
+    fn tick(world: &mut Classic, step: Vec3, player: &mut PlayerState, command: &Command) {
+        let before = world.movers.list[0].pose.place();
+        assert!(world.move_mover(0, (before + step).into(), &mut [player]));
+        world.set_before(0, before.into(), TICK);
+        world.move_player(player, command, &[], TICK);
+    }
+
+    /// On the lift, which has gone on by `step` for a while.
+    fn riding(step: Vec3) -> (Classic, PlayerState) {
+        let mut world = world(LIFT);
+        let mut player = walk(&world, Vec3::new(0.0, 0.0, 0.3), Command::default(), 30);
+        for _ in 0..10 {
+            tick(&mut world, step, &mut player, &Command::default());
+        }
+        assert!(player.on_ground && player.velocity == Vec3::ZERO);
+        (world, player)
+    }
+
+    #[test]
+    fn a_jump_on_a_moving_lift_lands_where_it_began() {
+        let sideways = Vec3::X * 4.0 * TICK;
+        for step in [sideways, Vec3::Z * 0.02, Vec3::Z * -0.002, Vec3::ZERO] {
+            let (mut world, mut player) = riding(step);
+            let place = |world: &Classic, player: &PlayerState| {
+                player.position - world.movers.list[0].pose.place()
+            };
+            let (start, mut highest) = (place(&world, &player), 0.0f32);
+            tick(&mut world, step, &mut player, &JUMP);
+            assert!(!player.on_ground);
+            let mut ticks = 1;
+            while !player.on_ground {
+                tick(&mut world, step, &mut player, &Command::default());
+                highest = highest.max(place(&world, &player).z - start.z);
+                ticks += 1;
+            }
+            // As high and as long as anywhere else.
+            assert!((highest - JUMP_HEIGHT).abs() < 0.02, "{highest} for {step}");
+            assert!((39..=43).contains(&ticks), "{ticks} for {step}");
+            let gone = place(&world, &player) - start;
+            assert!(gone.length() < 0.01, "{gone} for {step}");
+            assert!(player.velocity.length() < 0.01, "{player:?}");
+        }
+    }
+
+    #[test]
+    fn whoever_walks_off_a_moving_lift_keeps_its_speed() {
+        // Across the way of the lift.
+        let across = Command {
+            yaw: std::f32::consts::FRAC_PI_2,
+            ..RUN
+        };
+        let (mut world, mut player) = riding(Vec3::Z * 0.1);
+        for _ in 0..10 {
+            tick(&mut world, Vec3::ZERO, &mut player, &Command::default());
+        }
+        let step = Vec3::X * 4.0 * TICK;
+        while player.on_ground {
+            tick(&mut world, step, &mut player, &across);
+        }
+        assert!((player.velocity.x - 4.0).abs() < 0.01, "{player:?}");
+        // On the floor it wears off.
+        while !player.on_ground {
+            tick(&mut world, step, &mut player, &Command::default());
+        }
+        assert!(player.velocity.x > 3.0, "{player:?}");
+        for _ in 0..60 {
+            tick(&mut world, Vec3::ZERO, &mut player, &Command::default());
+        }
+        assert!(player.velocity.length() < 0.01, "{player:?}");
+    }
+
+    #[test]
+    fn nobody_is_thrown_by_a_lift_that_stops_or_goes_down() {
+        // Faster than what leads off the ground.
+        let (mut world, mut player) = riding(Vec3::Z * 0.15);
+        for _ in 0..10 {
+            tick(&mut world, Vec3::ZERO, &mut player, &Command::default());
+            assert!(player.on_ground && player.velocity == Vec3::ZERO);
+        }
+        // Nor by leaving one that goes down.
+        let mut last = player.position.z;
+        for _ in 0..40 {
+            let is_high = world.movers.list[0].pose.place().z > 0.05;
+            let step = if is_high { Vec3::Z * -0.04 } else { Vec3::ZERO };
+            tick(&mut world, step, &mut player, &RUN);
+            assert!(player.position.z <= last + 1e-3, "{player:?}");
+            last = player.position.z;
+        }
+        assert!(player.position.z < 0.01 && player.on_ground);
+    }
+
+    #[test]
+    fn a_walk_from_a_rising_lift_onto_a_ledge_stays_on_the_ground() {
+        let ledge = format!("{LIFT}\nbox min 1 -9 0 max 9 9 1.6 texture a");
+        let mut world = world(&ledge);
+        let mut player = walk(&world, Vec3::new(0.5, 0.0, 0.3), Command::default(), 30);
+        for _ in 0..14 {
+            tick(&mut world, Vec3::Z * 0.1, &mut player, &Command::default());
+        }
+        // Level with the ledge while it still moves.
+        while player.position.x < 2.0 {
+            world.set_before(
+                0,
+                (world.movers.list[0].pose.place() - Vec3::Z * 0.1).into(),
+                TICK,
+            );
+            world.move_player(&mut player, &RUN, &[], TICK);
+            assert!(player.on_ground, "{player:?}");
+        }
+    }
+
+    #[test]
+    fn whoever_stands_on_a_head_comes_along() {
+        let mut world = world(LIFT);
+        let start = Vec3::new(0.0, 0.0, 0.201);
+        let on_ground = |position| PlayerState {
+            on_ground: true,
+            ..PlayerState::at(position)
+        };
+        let height = STANDING_HEIGHT + GAP;
+        let mut low = on_ground(start);
+        let mut middle = on_ground(start + Vec3::new(0.3, 0.0, height));
+        let mut high = on_ground(start + Vec3::new(0.6, 0.0, 2.0 * height));
+        // Has no room to stand up.
+        high.ducked = true;
+        // Beside them, on the floor.
+        let mut other = on_ground(Vec3::new(5.0, 0.0, GAP));
+        let before = [low, middle, high, other];
+        let step = Vec3::new(0.05, 0.02, 0.01);
+        let mut all = [&mut high, &mut other, &mut low, &mut middle];
+        assert!(world.move_mover(0, step.into(), &mut all));
+        for (after, before) in [low, middle, high].iter().zip(before) {
+            assert!(after.position.distance(before.position + step) < 1e-4);
+        }
+        assert_eq!(other, before[3]);
+
+        // The same when the lowest one walks, until there is a wall at 9.
+        let below = low.bounds();
+        let mut all = [&mut high, &mut other, &mut middle];
+        world.carry(&below, Vec3::X * 0.1, &mut all);
+        assert!((middle.position.x - before[1].position.x - 0.15).abs() < 1e-4);
+        assert!((high.position.x - before[2].position.x - 0.15).abs() < 1e-4);
+        assert_eq!(other, before[3]);
+        world.carry(&low.bounds(), Vec3::X * 20.0, &mut [&mut middle]);
+        let wall = 9.0 - PLAYER_WIDTH / 2.0;
+        assert!((middle.position.x - wall).abs() < 0.01, "{middle:?}");
+        // Someone in the air doesn't come along.
+        high.on_ground = false;
+        let before = high;
+        world.carry(&high.bounds(), Vec3::X, &mut [&mut high]);
+        assert_eq!(high, before);
     }
 
     #[test]
@@ -1566,13 +1932,13 @@ mod tests {
         assert!((player.position.x - (9.0 - PLAYER_WIDTH / 2.0)).abs() < 0.01);
         let free = 9.0 - PLAYER_WIDTH;
         assert_eq!(steps, (free / 0.05) as u32);
-        assert!((door.movers.list[0].place.x - free).abs() < 0.06);
+        assert!((door.movers.list[0].pose.place().x - free).abs() < 0.06);
 
         // Up to the ceiling at 5, and down again on someone who stands below.
         let mut lift = world(LIFT);
         let mut player = walk(&lift, Vec3::new(0.0, 0.0, 0.3), Command::default(), 30);
         ride(&mut lift, &mut player, Vec3::Z * 0.05, 1000);
-        let top = lift.movers.list[0].place.z;
+        let top = lift.movers.list[0].pose.place().z;
         assert!(
             (4.7 - STANDING_HEIGHT..4.8 - STANDING_HEIGHT).contains(&top),
             "{top}"
@@ -1584,8 +1950,8 @@ mod tests {
         assert!(below.position.z.abs() < 0.01);
         // One who is in the way stops it for everyone.
         let (before, mut above) = (player, player);
-        let down = lift.movers.list[0].place - Vec3::Z * 0.05;
-        assert!(!lift.move_mover(0, down, &mut [&mut above, &mut below]));
+        let down = lift.movers.list[0].pose.place() - Vec3::Z * 0.05;
+        assert!(!lift.move_mover(0, down.into(), &mut [&mut above, &mut below]));
         assert_eq!(above, before);
     }
 
@@ -1595,14 +1961,14 @@ mod tests {
         let mut player = PlayerState::at(Vec3::new(0.0, 0.0, 0.1));
         assert_eq!(ride(&mut world, &mut player, Vec3::Z * 0.05, 20), 20);
         assert!(player.position.z < 0.2);
-        world.place_mover(0, Vec3::X * 5.0);
+        world.place_mover(0, (Vec3::X * 5.0).into());
         for _ in 0..30 {
             world.move_player(&mut player, &Command::default(), &[], TICK);
         }
         assert!(player.on_ground);
         // Numbers of movers can come from a server.
-        assert!(world.move_mover(7, Vec3::X, &mut [&mut player]));
-        world.place_mover(7, Vec3::X);
+        assert!(world.move_mover(7, Vec3::X.into(), &mut [&mut player]));
+        world.place_mover(7, Vec3::X.into());
     }
 
     /// A ledge 3 metres high with a ladder in front, and a taller wall with a
@@ -1897,12 +2263,12 @@ mod tests {
             assert_eq!(look(&world, -8.0, y), None, "{y}");
         }
         // Movers count where they are now.
-        world.place_mover(0, Vec3::Z * 2.0);
+        world.place_mover(0, (Vec3::Z * 2.0).into());
         assert_eq!(look(&world, 5.0, 0.0), Some(1));
-        world.place_mover(1, Vec3::X * -2.0);
+        world.place_mover(1, (Vec3::X * -2.0).into());
         assert_eq!(look(&world, 2.1, 0.0), Some(1));
         // From inside a shape nothing can be seen.
-        world.place_mover(1, Vec3::X * -4.1);
+        world.place_mover(1, (Vec3::X * -4.1).into());
         assert_eq!(look(&world, 5.0, 0.0), None);
     }
 
@@ -1921,7 +2287,7 @@ mod tests {
         assert_eq!((door.normal, door.mover), (Vec3::NEG_X, Some(0)));
         let floor = sweep(&world, at, Vec3::NEG_Z * 2.0).unwrap();
         assert_eq!((floor.normal, floor.mover), (Vec3::Z, None));
-        world.place_mover(0, Vec3::X * -2.5);
+        world.place_mover(0, (Vec3::X * -2.5).into());
         let stuck = sweep(&world, at, Vec3::X).unwrap();
         assert_eq!((stuck.share, stuck.normal), (0.0, Vec3::ZERO));
     }
@@ -1937,7 +2303,7 @@ mod tests {
         let door = world.trace(at, Vec3::X * 4.0).unwrap();
         assert!((door.share * 4.0 - 2.0).abs() < 0.01);
         assert_eq!((door.normal, door.mover), (Vec3::NEG_X, Some(0)));
-        world.place_mover(0, Vec3::X * -2.5);
+        world.place_mover(0, (Vec3::X * -2.5).into());
         let wall = world.trace(at, Vec3::X * 20.0).unwrap();
         assert!((wall.share * 20.0 - 9.0).abs() < 0.01);
         assert_eq!((wall.normal, wall.mover), (Vec3::NEG_X, None));
@@ -2244,9 +2610,9 @@ mod tests {
                         let most = if random.chance(3) { 0.34 } else { 0.03 };
                         *speed = Vec3::from([(); 3].map(|()| random.between(-most, most)));
                     }
-                    let to = world.movers.list[mover].place + *speed;
+                    let to = world.movers.list[mover].pose.place() + *speed;
                     let mut all: Vec<_> = players.iter_mut().collect();
-                    if to.length() < 5.0 && world.move_mover(mover, to, &mut all) {
+                    if to.length() < 5.0 && world.move_mover(mover, to.into(), &mut all) {
                         moved += 1;
                     } else {
                         blocked += u32::from(to.length() < 5.0);
@@ -2352,14 +2718,14 @@ mod tests {
                 let to = Vec3::from([(); 3].map(|()| random.between(-3.0, 3.0)));
                 worlds
                     .iter_mut()
-                    .for_each(|world| world.place_mover(mover, to));
+                    .for_each(|world| world.place_mover(mover, to.into()));
                 find_every_mover(&mut worlds[1]);
                 let mover = random.next() as usize % COUNT;
                 let by = Vec3::from([(); 3].map(|()| random.between(-2.0, 2.0)));
-                let place = worlds[0].movers.list[mover].place;
+                let place = worlds[0].movers.list[mover].pose.place();
                 let found = worlds
                     .each_ref()
-                    .map(|world| Physics::sweep_mover(world, mover, place, by, None));
+                    .map(|world| Physics::sweep_mover(world, mover, place.into(), by, None));
                 assert_eq!(found[0], found[1]);
                 let hit = found[0].filter(|hit| hit.mover.is_some());
                 met += u32::from(hit.is_some());
@@ -2382,7 +2748,7 @@ mod tests {
                 let to = Vec3::from([(); 3].map(|()| random.between(-2.0, 2.0).round()));
                 worlds
                     .iter_mut()
-                    .for_each(|world| world.place_mover(mover, to));
+                    .for_each(|world| world.place_mover(mover, to.into()));
             }
             find_every_mover(&mut worlds[1]);
             for i in 0..200 {
@@ -2420,7 +2786,7 @@ mod tests {
                 let ends = [0, 1].map(|i| {
                     let (world, player) = (&mut worlds[i], &mut players[i]);
                     let touched = world.move_player(player, &command, &[other], TICK);
-                    let moved = world.move_mover(0, to, &mut [player]);
+                    let moved = world.move_mover(0, to.into(), &mut [player]);
                     grounds += u32::from(touched.ground.is_some());
                     (
                         touched,

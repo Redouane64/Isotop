@@ -3,6 +3,7 @@
 
 //! What the pointer is on in the map.
 
+pub use editor_api::box_edges;
 use editor_api::{At, Mouse, Thing, VisibleMarks, marks, towards_viewer};
 use glam::{Vec3, Vec4};
 use map_api::{Brush, Face, MAX_COORDINATE, Map, Paint, PlacedModel, Volume, under_water};
@@ -92,7 +93,7 @@ pub struct Target {
 }
 
 /// Everything that can be selected under the pointer. The marks come first, and then
-/// the outlines of areas and ladders, because both are drawn in front of all shapes.
+/// paths and the outlines of areas and ladders, because both are drawn in front of all shapes.
 pub fn targets(map: &Map, mouse: &Mouse, visible: &dyn VisibleMarks) -> Vec<Target> {
     let mut near = Vec::new();
     let all = shapes(map, mouse).chain(models(map, mouse));
@@ -101,10 +102,12 @@ pub fn targets(map: &Map, mouse: &Mouse, visible: &dyn VisibleMarks) -> Vec<Targ
         let Some(line) = mark.line else {
             continue;
         };
-        let middle = mark.middle();
-        let mut found = aimed_at(mouse, line, middle).map(|(off, target)| (false, off, target));
-        if found.is_none() && mark.has_size() {
-            let edges = box_edges(mark.bounds);
+        // A path has nothing in its middle.
+        let middle = (!matches!(mark.thing, Thing::Path(_))).then(|| mark.middle());
+        let middle = middle.and_then(|middle| aimed_at(mouse, line, middle));
+        let mut found = middle.map(|(off, target)| (false, off, target));
+        if found.is_none() {
+            let edges = mark.edges(map).into_iter();
             let edges = edges.filter_map(|edge| aimed_at(mouse, line, closest(edge, mouse.at)));
             let edge = edges.min_by(|a, b| a.0.total_cmp(&b.0));
             found = edge.map(|(off, target)| (true, off, target));
@@ -343,22 +346,6 @@ pub fn face_edges(face: &Face) -> impl Iterator<Item = [Vec3; 2]> {
     let corners = face.corners();
     let next = corners.iter().cycle().skip(1);
     corners.iter().zip(next).map(|(&a, &b)| [a, b])
-}
-
-/// The same as `edges`, of a box.
-pub fn box_edges((min, max): (Vec3, Vec3)) -> impl Iterator<Item = [Vec3; 2]> {
-    (0..12).map(move |i| {
-        let axis = i / 4;
-        let mut start = min;
-        for (side, other) in [(axis + 1) % 3, (axis + 2) % 3].into_iter().enumerate() {
-            if i >> side & 1 == 1 {
-                start[other] = max[other];
-            }
-        }
-        let mut end = start;
-        end[axis] = max[axis];
-        [start, end]
-    })
 }
 
 #[cfg(test)]

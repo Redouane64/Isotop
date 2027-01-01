@@ -45,7 +45,8 @@ use movers::{Moved, Movers};
 use net_api::limit::{Allowance, Limit, Rate, owner};
 use net_api::{MAX_PACKET, Transport};
 use outbox::Outbox;
-use physics_api::{Bounds, Command, Motion, PlayerState};
+use paths::Paths;
+use physics_api::{Bounds, Command, Motion, Physics, PlayerState, Way};
 use saving::Newcomer;
 use sharing::Sharing;
 use sight::{Target, figure, targets, trace_targets};
@@ -420,13 +421,15 @@ impl Server {
     /// between, so this is also what a look finds.
     pub fn figures(&self) -> impl Iterator<Item = (PlayerId, Figure)> {
         let time = tick_time(self.tick - self.tick % TICKS_PER_SNAPSHOT);
-        self.figures_at(time, |_| Vec3::ZERO)
+        self.figures_at(time, |seen| {
+            (seen.player.position, seen.player.yaw.radians())
+        })
     }
 
     fn figures_at(
         &self,
         time: f64,
-        carried: impl Fn(&Seen) -> Vec3,
+        carried: impl Fn(&Seen) -> (Vec3, f32),
     ) -> impl Iterator<Item = (PlayerId, Figure)> {
         self.players.iter().flatten().filter_map(move |player| {
             let held = self.world.held(player.id);
@@ -466,8 +469,8 @@ impl Server {
     fn targets_as_seen(&self, player: PlayerId, view: f64) -> Vec<Target> {
         // Clients show movers where they are when the command runs, and those on
         // them there too.
-        let place = |mover| self.movers.place(mover).unwrap_or_default();
-        let figures = self.figures_at(view, |seen| seen.carried(place));
+        let pose = |mover| self.movers.pose(mover).unwrap_or_default();
+        let figures = self.figures_at(view, |seen| seen.carried(pose));
         targets(figures.filter(|(id, _)| *id != player))
     }
 
@@ -935,12 +938,22 @@ impl Server {
                     actions,
                 } = given;
                 player.credit -= COMMAND_COST;
+                let others = self.players.iter().flatten();
+                let others: Vec<Bounds> = others.map(|p| p.state.bounds()).collect();
+                let before = player.state;
                 self.physics.borrow().move_player(
                     &mut player.state,
                     &command,
                     &others,
                     TICK_SECONDS,
                 );
+                let by = player.state.position - before.position;
+                if player.state.on_ground && by != Vec3::ZERO {
+                    let others = self.players.iter_mut().flatten();
+                    let mut others: Vec<_> = others.map(|p| &mut p.state).collect();
+                    let physics = self.physics.borrow();
+                    physics.carry(&before.bounds(), by, &mut others);
+                }
                 player.last_run = number;
                 player.view = view.seconds(tick_time(self.tick));
                 (player.yaw, player.pitch) = (command.yaw, command.pitch);
@@ -954,7 +967,7 @@ impl Server {
             }
             if player.state.position.z < -2.0 * map_api::MAX_COORDINATE {
                 // Fell out of a map that has a hole.
-                player.appear(PlayerState::at(self.spawns[0].position));
+                player.appear(PlayerState::at(self.choose_spawn().position));
             }
             self.players[index] = Some(player);
         }
@@ -1020,21 +1033,26 @@ impl Server {
         if ahead.and_then(says) == Some(true) {
             return ahead;
         }
-        let mut near: Vec<(f32, EntityId, Vec3)> = self
+        let mut near: Vec<(f32, EntityId, [Vec3; 2])> = self
             .movers
             .places(&self.world)
-            .filter(|(id, _)| says(*id) == Some(true))
-            .filter_map(|(id, bounds)| {
-                let way = closest_to_look(&bounds, eye, direction) - eye;
+            .filter(|(id, ..)| says(*id) == Some(true))
+            .filter_map(|(id, bounds, pose)| {
+                // The box fits something turned only where the map puts it.
+                let (from, ahead) = (pose.undo(eye), pose.turn().inverse() * direction);
+                let way = pose.apply(closest_to_look(&bounds, from, ahead)) - eye;
                 let straight = way.normalize_or_zero().dot(direction);
                 let reached = way.length() <= USE_REACH && straight >= USE_AIM;
-                reached.then_some((straight, id, way))
+                // Who looks between the spokes of a wheel means the wheel.
+                let middle = pose.apply((bounds.min + bounds.max) / 2.0) - eye;
+                reached.then_some((straight, id, [way, middle]))
             })
             .collect();
         near.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let sees = |id, way: Vec3| way.length() <= USE_REACH && seen(way) == Some(id);
         near.into_iter()
             .take(USE_CHOICES)
-            .find(|(_, id, way)| seen(*way) == Some(*id))
+            .find(|(_, id, ways)| ways.iter().any(|way| sees(*id, *way)))
             .map(|(_, id, _)| id)
             // Types without the property may react in their own way.
             .or(ahead.filter(|id| says(*id).is_none()))
@@ -1101,28 +1119,30 @@ impl Server {
     fn look_at_players(&mut self) {
         let physics = self.physics.borrow();
         let time = tick_time(self.tick);
-        let bounds = |p: &Player| p.state.bounds();
-        let all: Vec<_> = self
+        let all: Vec<Option<PlayerState>> = self
             .players
             .iter()
-            .map(|p| p.as_ref().map(bounds))
+            .map(|p| p.as_ref().map(|p| p.state))
             .collect();
         for (index, player) in self.players.iter_mut().enumerate() {
             let Some(player) = player else { continue };
             let state = &player.state;
             let others = all.iter().enumerate().filter(|(other, _)| *other != index);
-            let others: Vec<Bounds> = others.filter_map(|(_, bounds)| *bounds).collect();
+            let others: Vec<Bounds> = others
+                .filter_map(|(_, p)| Some(p.as_ref()?.bounds()))
+                .collect();
             let footing = Footing::find(physics.as_ref(), state, &others);
-            let riding = physics.ridden(state);
-            let riding = riding.and_then(|mover| Some((mover, self.movers.place(mover)?)));
+            let riding = find_ridden(physics.as_ref(), state, &all);
+            let riding = riding.and_then(|mover| Some((mover, self.movers.pose(mover)?)));
             let gait = match (&player.gait, player.track.back()) {
                 (Some(gait), Some(last)) => {
+                    let before = last.player.position;
                     let carried = match (last.riding, riding) {
-                        (Some((a, from)), Some((b, to))) if a == b => to - from,
+                        (Some((a, from)), Some((b, to))) if a == b => from.carry_by(to, before),
                         _ => Vec3::ZERO,
                     };
                     let by = match last.player.jumps == player.jumps {
-                        true => state.position - last.player.position - carried,
+                        true => state.position - before - carried,
                         // Nobody hears steps on the way.
                         false => Vec3::ZERO,
                     };
@@ -1168,12 +1188,8 @@ impl Server {
         let carried = self.movers.carried(&self.world);
         let carried = carried.filter_map(|(mover, by)| {
             let body = self.world.body(self.movers.entity(mover.into())?).ok()?;
-            let place = body.motion.end();
-            let bounds = Bounds {
-                min: body.bounds.min + place,
-                max: body.bounds.max + place,
-            };
-            Some((by, bounds))
+            let pose = body.motion.end(self.world.paths());
+            Some((by, pose.bounds(body.bounds)))
         });
         let carried: Vec<(PlayerId, Bounds)> = carried.collect();
         let someone = |player: &Player| {
@@ -1225,7 +1241,7 @@ impl Server {
             .flatten()
             .filter_map(|player| Some(player.track.back()?.player))
             .collect();
-        let moved: Vec<Moved> = self.movers.moved().collect();
+        let moved: Vec<Moved> = self.movers.moved(&self.world).collect();
         let presses = self.movers.presses(self.tick, &self.world);
         let players = self.players.iter().enumerate();
         let ids: Vec<(PlayerId, u8)> = players
@@ -1289,7 +1305,7 @@ impl Server {
             let mut news = player.shared_news(&self.sharing, self.tick);
             // Neither these nor the movers can keep the others from being sent.
             player.add_shared(&mut snapshot, &mut news, 4);
-            player.add_motions(&mut snapshot, &moved, &hidden);
+            player.add_motions(&mut snapshot, &moved, &hidden, self.world.paths());
             player.add_shared(&mut snapshot, &mut news, 1);
             let known = others.iter().fold(0, |known, other| known | 1 << other.id);
             player.known.send(Sent {
@@ -1368,6 +1384,24 @@ fn action_number(set: &AnimationSet, name: &str) -> Option<u8> {
     number
 }
 
+/// The mover that a player stands on, or that carries whoever is under them.
+fn find_ridden(
+    physics: &dyn Physics,
+    player: &PlayerState,
+    all: &[Option<PlayerState>],
+) -> Option<usize> {
+    let mut lowest = *player;
+    for _ in all {
+        let ridden = physics.ridden(&lowest);
+        if ridden.is_some() {
+            return ridden;
+        }
+        let mut others = all.iter().flatten();
+        lowest = *others.find(|other| physics.stands_on(&lowest, &other.bounds()))?;
+    }
+    None
+}
+
 /// What players carry, for one of them: their own first, and then as many as fit of those
 /// whom the player sees.
 fn carried_by(carried: &[(u16, u8)], player: u8, sees: impl Fn(u8) -> bool) -> Vec<(u16, u8)> {
@@ -1428,6 +1462,7 @@ pub fn create_entities(world: &mut World, map: &Map) -> MapWarnings {
         let body = bounds.map(|(min, max)| Body::new(i, Bounds { min, max }));
         entities[mover.entity].body = body;
     }
+    world.set_paths(map.numbered_paths());
     let warnings = world.create_from_map(&entities);
     for warning in &warnings.first {
         let line = map.entities[warning.entity].line;
@@ -1468,44 +1503,61 @@ impl Player {
     /// nearest first. The longer ago they were sent, the nearer they count, so that each has
     /// its turn even if the client never says what arrived. `hidden` are carried by someone
     /// whom the player doesn't see.
-    fn add_motions(&mut self, snapshot: &mut Snapshot, moved: &[Moved], hidden: &[u16]) {
+    fn add_motions(
+        &mut self,
+        snapshot: &mut Snapshot,
+        moved: &[Moved],
+        hidden: &[u16],
+        paths: &Paths,
+    ) {
         let tick = snapshot.tick;
         let is_carried = |index: u16| snapshot.carried.iter().any(|(mover, _)| *mover == index);
-        let mut news: Vec<(f32, u16, Motion)> = Vec::new();
+        let mut news: Vec<(f32, u16, Course)> = Vec::new();
+        let from = self.state.eye();
+        // Never nothing, or those that are gone would come first however long the others
+        // wait.
+        let away = |bounds: Option<Bounds>| 1.0 + bounds.map_or(0.0, |b| distance(&b, from));
         for Moved {
             index,
-            motion,
+            course,
             bounds,
         } in moved
         {
             if is_carried(*index) {
                 continue;
             }
-            let gone = Motion::gone();
-            let motion = if hidden.contains(index) {
+            let gone = Course::Own(Motion::gone());
+            let course = if hidden.contains(index) {
                 &gone
             } else {
-                motion
+                course
             };
-            if let Some(waited) = self.known.motions.waits(index, motion, tick) {
-                let from = self.state.eye();
-                // Never nothing, or those that are gone would come first however long the
-                // others wait.
-                let away = 1.0 + bounds.map_or(0.0, |bounds| distance(&bounds, from));
+            if let Some(waited) = self.known.motions.waits(index, course, tick) {
+                // What leads others counts as near as the nearest of them.
+                let leads = matches!(course, Course::Own(m) if matches!(m.way(), Way::Follow(_)));
+                let others = moved.iter().filter(|other| {
+                    leads
+                        && matches!(other.course, Course::Behind { leader, .. } if leader == *index)
+                });
+                let others = others.map(|other| away(other.bounds));
+                let away = others.fold(away(*bounds), f32::min);
                 let turns = 1 + waited / TICKS_PER_SNAPSHOT;
-                news.push((away / turns as f32, *index, *motion));
+                news.push((away / turns as f32, *index, *course));
             }
         }
         news.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut room = room_in(snapshot);
-        for (_, index, motion) in news.into_iter().take(MAX_MOTIONS) {
-            let told = motion.since(tick);
-            let Some(left) = room.checked_sub(motion_size(told)) else {
+        for (_, index, course) in news.into_iter().take(MAX_MOTIONS) {
+            let told = match course {
+                Course::Own(motion) => Course::Own(motion.since(tick, paths)),
+                behind => behind,
+            };
+            let Some(left) = room.checked_sub(told.size()) else {
                 break;
             };
             room = left;
             snapshot.motions.push((index, told));
-            self.known.motions.tell(index, motion, tick);
+            self.known.motions.tell(index, course, tick);
         }
     }
 

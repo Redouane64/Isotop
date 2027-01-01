@@ -13,6 +13,7 @@ mod model;
 pub use model::*;
 
 use glam::{DMat3, DVec3, Vec3, Vec4};
+use paths::{Path, Paths};
 use std::borrow::Cow;
 use std::fmt;
 
@@ -26,6 +27,9 @@ pub const MAX_ENTITIES: usize = 8192;
 /// Entities with shapes of their own.
 pub const MAX_MOVERS: usize = 1024;
 pub const MAX_VOLUMES: usize = 256;
+pub const MAX_PATHS: usize = 256;
+/// Of all paths together.
+pub const MAX_PATH_POINTS: usize = 4096;
 /// For each entity.
 pub const MAX_PROPERTIES: usize = 64;
 /// Bytes in the value of one property.
@@ -61,6 +65,10 @@ pub struct Map {
     pub spawns: Vec<Spawn>,
     pub entities: Vec<Entity>,
     pub volumes: Vec<Volume>,
+    /// No two have the same name.
+    pub paths: Vec<NamedPath>,
+    /// The lines whose shapes or models follow a path.
+    pub followers: Vec<Follower>,
     /// Models from files. Some belong to a mover.
     pub models: Vec<PlacedModel>,
 }
@@ -133,6 +141,25 @@ pub struct Entity {
     pub properties: Vec<(String, String)>,
 }
 
+/// A path that something can follow. Nobody sees it.
+#[derive(Clone, Debug)]
+pub struct NamedPath {
+    /// Where it is in the file, if the file has lines.
+    pub line: Option<usize>,
+    pub name: String,
+    pub path: Path,
+}
+
+/// A line of the file whose shapes or models follow a path. They change with it, and have no
+/// place of their own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Follower {
+    /// None if the file has no lines.
+    pub line: Option<usize>,
+    /// Index into `Map::paths`.
+    pub path: usize,
+}
+
 /// The shapes of one entity, which move together. The map puts them where they
 /// start, and they stay there unless something moves the entity.
 #[derive(Clone, Debug)]
@@ -144,6 +171,14 @@ pub struct Mover {
 }
 
 impl Map {
+    /// The paths by their position in `paths`, with their names, for what follows them.
+    pub fn numbered_paths(&self) -> Paths {
+        let paths = self.paths.iter();
+        paths
+            .map(|named| (named.name.clone(), named.path.clone()))
+            .collect()
+    }
+
     /// The models that belong to a mover, a position in `movers`.
     pub fn models_of(&self, mover: usize) -> impl Iterator<Item = &PlacedModel> {
         let models = self.models.iter();
@@ -155,6 +190,13 @@ impl Map {
     pub fn solids_of(&self, mover: usize) -> impl Iterator<Item = &Brush> {
         let shapes = self.movers.get(mover).into_iter().flat_map(|m| &m.brushes);
         shapes.chain(self.models_of(mover).flat_map(|model| &model.brushes))
+    }
+
+    /// The path that this line follows, if it follows one.
+    pub fn followed_by(&self, line: usize) -> Option<&NamedPath> {
+        let mut followers = self.followers.iter();
+        let follower = followers.find(|follower| follower.line == Some(line))?;
+        self.paths.get(follower.path)
     }
 
     /// The smallest box around everything solid of a mover, or around its models if

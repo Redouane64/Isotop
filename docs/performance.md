@@ -28,6 +28,7 @@ To see quickly how long the work takes on your own computer, on any system:
 | `encryption` | Encrypt and decrypt what a full server and its players send each other in one second |
 | `multiplayer` | A server and 8 clients play together on a bad connection |
 | `resting` | A server with 600 crates that nobody touches, and four trains that carry and push eight more |
+| `trains` | A server with four trains of ten wagons, and 16 players who walk in them, on a bad connection |
 | `pieces-field` | 256 broken pieces fall onto a field with 6,401 shapes and come to rest |
 | `drawing` | Draw a map and 16 players with the CPU renderer |
 | `drawing-rooms` | Draw the visible part of a map with 50 rooms |

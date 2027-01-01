@@ -5,7 +5,7 @@
 
 use game_server::{Config, Server};
 use game_shared::protocol::{
-    Given, MAX_CARRIED, MAX_PLAYERS, Moment, Snapshot, ToClient, ToServer, YOU,
+    Course, Given, MAX_CARRIED, MAX_PLAYERS, Moment, Snapshot, ToClient, ToServer, YOU,
 };
 use glam::Vec3;
 use map_api::Map;
@@ -389,5 +389,5 @@ fn nothing_that_is_carried_in_sight_disappears() {
         .iter()
         .find(|(mover, _)| *mover == left_out);
     let (_, motion) = motion.expect("nobody was told where it is");
-    assert_ne!(motion.end(), Motion::gone().end());
+    assert_ne!(*motion, Course::Own(Motion::gone()));
 }

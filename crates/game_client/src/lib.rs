@@ -930,6 +930,7 @@ impl Client {
             }
             let last = game.session.last_command();
             game.session.update(now, command)?;
+            self.yaw = (self.yaw + game.session.take_turn(now)).rem_euclid(TAU);
             if game.session.last_command() != last || game.session.is_waiting(now) {
                 self.keys.end_taps();
             }

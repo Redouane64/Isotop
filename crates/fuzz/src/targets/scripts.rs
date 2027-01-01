@@ -215,6 +215,8 @@ function released ( self )
 for i , one in find_all ( "a" ) do activate ( one ) end
 end
 function blocked ( self )
+follow_path ( self , "rails" , 3 , path_distance ( self , "rails" ) + 2 )
+local place = path_place ( "rails" , path_nearest ( "rails" , vector.zero ) )
 play_sound ( "alarm" , self , 5 )
 end
 function started ( self )
@@ -291,6 +293,10 @@ pub const ENTITY_TYPE: Target = Target {
         "{}",
         "set_timer",
         "move_to",
+        "follow_path",
+        "path_place",
+        "path_distance",
+        "\"rails\"",
         "state",
         "property",
         "links",
@@ -336,9 +342,11 @@ fn run_in_world(input: &[u8]) -> bool {
         properties: vec![("name", "a")],
         body: Some(Body::new(i, bounds)),
     });
-    world.create_from_map(&entities.collect::<Vec<_>>());
-    let map = b"isotope-map 1\nspawn at 0 0 0\nbox min -9 -9 -1 max 9 9 0 texture a";
+    let map = b"isotope-map 1\nspawn at 0 0 0\nbox min -9 -9 -1 max 9 9 0 texture a
+        path rails at 0 0 0 at 5 0 0 at 5 5 1";
     let map = map_text::parse(map).unwrap();
+    world.set_paths(map.numbered_paths());
+    world.create_from_map(&entities.collect::<Vec<_>>());
     let physics = (physics_classic::BACKEND.create)(&map);
     world.set_physics(Rc::new(RefCell::new(physics)));
     let player = PlayerId::from_bits(1);
@@ -366,8 +374,8 @@ fn run_in_world(input: &[u8]) -> bool {
                 _ => {}
             }
         }
-        if let Ok(body) = world.body(id) {
-            assert!(body.motion.at(world.tick()).is_finite());
+        if let Ok(pose) = world.pose(id) {
+            assert!(pose.place().is_finite());
         }
     }
     errors.is_empty()
