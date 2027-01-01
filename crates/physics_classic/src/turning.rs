@@ -5,6 +5,7 @@
 
 use super::*;
 use glam::Mat3;
+use std::f32::consts::TAU;
 
 /// A turn is done in small steps, so that it carries and pushes players along the curve
 /// and never jumps over one. No part goes further than this in a step, in metres.
@@ -17,6 +18,11 @@ const MAX_STEPS: f32 = 32.0;
 const MAX_WAY_OUT: f32 = 0.4;
 /// How many shapes of one mover can push someone in one step, one after the other.
 const PUSHES: usize = 8;
+/// How far riders step aside who have no room where they are, in metres.
+const ASIDE: [f32; 5] = [0.05, 0.1, 0.2, 0.4, 0.6];
+const DIRECTIONS: usize = 12;
+/// Players in the air who are over a mover by less than this, in metres, are in it.
+const JUMP_REACH: f32 = 1.5;
 /// Planes are the same if the cosine between them is more than this. For shapes that never
 /// turn, less is enough. But one that slowly turns goes through all small angles, and
 /// must not grow by leaving out a plane while somebody touches it.
@@ -180,6 +186,16 @@ impl Mover {
         })
     }
 
+    /// Whether a player is in one of its shapes, by more than rounding can add up to.
+    pub(crate) fn holds(&self, player: &PlayerState) -> bool {
+        let (middle, half) = self.box_of(player);
+        let mut hit = Hit::nothing();
+        for solid in self.solids() {
+            solid.sweep(middle, middle, half - 2.0 * GAP, &mut hit);
+        }
+        hit.stuck
+    }
+
     /// The middle of a player's box, as its shapes see it, and half its size.
     fn box_of(&self, player: &PlayerState) -> (Vec3, Vec3) {
         let Bounds { min, max } = player.bounds();
@@ -211,12 +227,16 @@ impl WayOut {
         self.depth / self.normal.dot(direction)
     }
 
-    /// Goes this way, along other shapes if they are in the way. `None` if they leave no
-    /// room.
-    fn free(&self, others: &Step, player: &PlayerState) -> Option<Vec3> {
+    /// Goes this way, along other shapes if they are in the way, and not back into what
+    /// has these `surfaces`. `None` if they leave no room.
+    fn free(&self, others: &Step, player: &PlayerState, surfaces: &[Vec3]) -> Option<Vec3> {
         let wanted = self.direction();
-        let mut direction = wanted;
-        let mut surfaces = Vec::new();
+        let mut surfaces = surfaces.to_vec();
+        let is_free = surfaces.iter().all(|normal| wanted.dot(*normal) >= 0.0);
+        let mut direction = match is_free {
+            true => wanted,
+            false => redirect(wanted, &surfaces).try_normalize()?,
+        };
         for _ in 0..3 {
             let length = self.along(direction);
             if !(0.0..=MAX_WAY_OUT).contains(&length) {
@@ -237,15 +257,16 @@ impl WayOut {
 }
 
 /// All ways out of a shape for a box with this middle and half size, the shortest first.
-/// Who rides on the shape prefers its floor.
+/// Who rides on the shape prefers its floor, unless that is so far up that they are beside
+/// the shape, such as a bench in a wagon.
 fn ways_out(solid: &Solid, middle: Vec3, half: Vec3, rides: bool) -> Vec<WayOut> {
     let ways = solid.planes.iter().map(|plane| WayOut {
         normal: plane.normal,
         depth: plane.distance + plane.normal.abs().dot(half) - plane.normal.dot(middle) + GAP,
     });
     let mut ways: Vec<WayOut> = ways.collect();
-    let is_second = |way: &WayOut| rides && !way.is_floor();
     let length = |way: &WayOut| way.along(way.direction());
+    let is_second = |way: &WayOut| rides && !(way.is_floor() && length(way) <= STEP);
     ways.sort_by(|a, b| {
         let first = is_second(a).cmp(&is_second(b));
         first.then(length(a).total_cmp(&length(b)))
@@ -299,10 +320,7 @@ impl Classic {
                 let (last, next) = (pose((step - 1) as f32), pose(step as f32));
                 let start = moved.clone();
                 let shapes = &self.movers.list[mover];
-                let inside: Vec<bool> = start
-                    .iter()
-                    .map(|player| shapes.shape_around(player).is_some())
-                    .collect();
+                let inside: Vec<bool> = start.iter().map(|player| shapes.holds(player)).collect();
                 self.movers.list[mover].set_pose(next);
                 for &i in &order {
                     // Someone who is already inside must be able to get out.
@@ -315,7 +333,10 @@ impl Classic {
                         false => moved[below].position - start[below].position,
                     });
                     let mut player = start[i];
-                    if !self.make_room(mover, last, by, &mut player) {
+                    let has_room = self.make_room(mover, last, by, &mut player)
+                        || self.is_over(mover, last, &start[i])
+                            && self.step_aside(mover, [last, next], &mut player, &start[i]);
+                    if !has_room {
                         self.movers.list[mover].set_pose(from);
                         return false;
                     }
@@ -348,6 +369,9 @@ impl Classic {
         if let Some(by) = by {
             player.position += by * others.sweep(player, by).fraction;
         }
+        // Between two shapes, straight ways out of each would lead into the other one, again
+        // and again.
+        let mut left: Vec<Vec3> = Vec::new();
         for push in 0..PUSHES {
             let Some(solid) = mover.shape_around(player) else {
                 return true;
@@ -365,12 +389,73 @@ impl Classic {
                     continue;
                 }
             }
-            let Some(way) = ways.iter().find_map(|way| way.free(&others, player)) else {
+            let free = |left: &[Vec3]| {
+                let way_out = |way: &WayOut| {
+                    let by = way.free(&others, player, left)?;
+                    Some((way.direction(), by))
+                };
+                ways.iter().find_map(way_out)
+            };
+            let free = free(&left).or_else(|| free(&[]));
+            let Some((surface, by)) = free else {
                 return false;
             };
-            player.position += way;
+            left.push(surface);
+            player.position += by;
         }
         mover.shape_around(player).is_none()
+    }
+
+    /// Whether a player stands on a mover at `last`, or jumps there.
+    fn is_over(&mut self, mover: usize, last: Pose, player: &PlayerState) -> bool {
+        let next = self.movers.list[mover].pose;
+        self.movers.list[mover].set_pose(last);
+        let down = Vec3::NEG_Z * JUMP_REACH;
+        let way_down = |without| {
+            let step = self.step(without);
+            step.sweep_thinner(player, down, 2.0 * GAP).fraction
+        };
+        let is_over = way_down(None) < way_down(Some(mover));
+        self.movers.list[mover].set_pose(next);
+        is_over
+    }
+
+    /// For a rider for whom it gets too narrow, such as beside a bench in a wagon that
+    /// stands at an angle now: looks for the nearest place that they could walk to, and
+    /// that has room. `start` is where they were at the first of both poses. Returns
+    /// whether there is one.
+    fn step_aside(
+        &mut self,
+        mover: usize,
+        [last, next]: [Pose; 2],
+        player: &mut PlayerState,
+        start: &PlayerState,
+    ) -> bool {
+        // Most walls of a mover go along its sides, so these directions lead past them.
+        let yaw = last.yaw();
+        for length in ASIDE {
+            for i in 0..DIRECTIONS {
+                let angle = yaw + TAU * i as f32 / DIRECTIONS as f32;
+                let aside = Vec3::new(angle.cos(), angle.sin(), 0.0) * length;
+                self.movers.list[mover].set_pose(last);
+                let is_free = {
+                    let all = self.step(None);
+                    let hit = all.sweep_thinner(start, aside, 2.0 * GAP);
+                    !hit.stuck && hit.fraction == 1.0
+                };
+                self.movers.list[mover].set_pose(next);
+                if !is_free {
+                    continue;
+                }
+                let position = start.position + aside;
+                let by = last.carry(next, position) - position;
+                *player = PlayerState { position, ..*start };
+                if self.make_room(mover, last, Some(by), player) {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// Puts a rider back onto a floor that tilts away below them.
