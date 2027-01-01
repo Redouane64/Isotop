@@ -346,9 +346,8 @@ pub fn invitation(project: &str, url: &str, secret: &str, json: bool) -> String 
         "Coding agents on this computer can now work in the project {project}.\n\n\
          \x20 address  {url}\n\
          \x20 header   Authorization: Bearer {secret}\n\n\
-         For Claude Code, run this in another terminal, in the folder where you use it:\n\n\
-         \x20 claude mcp add --transport http isotope {url} --header \"Authorization: Bearer \
-         {secret}\"\n\n\
+         Claude Code needs neither: run isotope-editor connect-claude-code once instead, and it \
+         finds every project by itself.\n\n\
          Give the secret only to agents you trust. It works until you stop this program with \
          Ctrl+C.\n"
     )

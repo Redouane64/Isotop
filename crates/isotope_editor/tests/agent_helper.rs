@@ -33,9 +33,10 @@ impl Place {
         for project in projects {
             let project = folder.join("work").join(project);
             fs::create_dir_all(project.join("maps")).unwrap();
-            let settings = "name = \"Game\"\nversion = \"1.0.0\"\nauthor = \"A\"\nlicense = \
-                            \"MIT\"\nengine = \"0.1\"\n";
+            let settings = "format = 1\nstart_map = \"maps/start.map\"\nname = \"Game\"\nversion = \"1.0.0\"\nauthor = \"A\"\nlicense = \
+                            \"MIT\"\nengine = \"0.1.0\"\n";
             fs::write(project.join("isotope.toml"), settings).unwrap();
+            fs::write(project.join("maps/start.map"), "isotope-map 1\n").unwrap();
         }
         fs::create_dir_all(folder.join("empty")).unwrap();
         Self(folder.canonicalize().unwrap())
@@ -258,7 +259,7 @@ fn an_agent_elsewhere_follows_the_window_and_never_changes_a_project_unasked() {
 
     // The same input would be right for both.
     let window = Window::open(&place, "other", None);
-    let new = json!({ "folder": "other", "file": "scripts/a.luau", "text": "" });
+    let new = json!({ "folder": "other", "file": "scripts/a.luau", "lines": [] });
     let (works, text) = agent.call("write-file", new.clone());
     assert!(!works && text.contains("This call did nothing"), "{text}");
     assert!(text.contains("with other as folder"), "{text}");
@@ -322,7 +323,9 @@ fn only_a_person_at_a_window_can_allow_what_cannot_be_undone() {
     let place = Place::new("delete", &["game"]);
     let file = place.project("game").join("maps/old.map");
     fs::write(&file, "").unwrap();
-    let delete = json!({ "folder": "game", "file": "maps/old.map" });
+    let delete = json!({ "folder": "game", "file": "maps/old.map",
+        "revision": project::revision(b""),
+    });
     let (mut agent, _) = Agent::start(&place, &place.project("game"));
     let (works, text) = agent.call("delete-file", delete.clone());
     assert!(!works && text.contains("nobody to ask"), "{text}");
