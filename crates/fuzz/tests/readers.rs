@@ -94,6 +94,30 @@ const NOT_READERS: &[(&str, &str)] = &[
         "isotope_editor::sound_details::music_details",
         "leaves the file to music_ogg::Music::open",
     ),
+    (
+        "script_process::code::Reader::new",
+        "only keeps the bytes for script_process::message::Answer::decode",
+    ),
+    (
+        "script_process::message::Asked::decode",
+        "reads in the restricted process what the game itself wrote",
+    ),
+    (
+        "script_process::message::Outgoing::add",
+        "sends our own messages",
+    ),
+    (
+        "script_process::message::next_message",
+        "copies bytes as they are, up to a limit",
+    ),
+    (
+        "script_process::process::Process::start",
+        "waits for a thread of ours",
+    ),
+    (
+        "script_process::system::unix::Child::start",
+        "only starts this same program",
+    ),
     ("assets::cache::key", "adds up bytes, whatever they mean"),
     ("assets::engine_file::write", "writes our own files"),
     ("assets::live::derived_file", "writes our own files"),

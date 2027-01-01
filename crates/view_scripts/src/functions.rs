@@ -467,6 +467,13 @@ fn choices(list: &mut List) {
                 Value::List(values) => values.as_slice(),
                 _ => &[],
             };
+            // Looking for the names in a long text would take far too long.
+            let too_long = || {
+                format!("`text` and each of the `values` can have at most {MAX_TRANSLATED} bytes")
+            };
+            if text.len() > MAX_TRANSLATED {
+                return Err(too_long());
+            }
             let mut names: Vec<&str> = Vec::new();
             for name in placeholders(text) {
                 if !names.contains(&name) {
@@ -487,11 +494,8 @@ fn choices(list: &mut List) {
             });
             let values: Vec<String> = values.collect::<Result<_, _>>()?;
             // A long value in many places would take far more memory than scripts have.
-            let mut all = values.iter().chain([text]);
-            if all.any(|text| text.len() > MAX_TRANSLATED) {
-                return Err(format!(
-                    "`text` and each of the `values` can have at most {MAX_TRANSLATED} bytes"
-                ));
+            if values.iter().any(|value| value.len() > MAX_TRANSLATED) {
+                return Err(too_long());
             }
             let shown = host.known()?.translation.translate(text);
             let shown = fill(&shown, |name| {

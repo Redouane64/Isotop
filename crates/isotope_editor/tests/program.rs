@@ -112,7 +112,7 @@ fn from_an_empty_folder_to_a_picture_of_a_compiled_map() {
     );
 }
 
-/// Only what connects to other computers is missing, and on Linux what a server has no library for.
+/// Only what connects to other computers is missing, also for their scripts, and on Linux what a server has no library for.
 #[test]
 fn the_editor_plays_with_the_modules_of_the_game() {
     let editor = modules::names(isotope_editor::MODULES);
@@ -121,7 +121,7 @@ fn the_editor_plays_with_the_modules_of_the_game() {
     if cfg!(target_os = "linux") {
         missing.retain(|name| **name != "audio_mixer");
     }
-    assert_eq!(missing, [&"net_noise"]);
+    assert_eq!(missing, [&"net_noise", &"script_process"]);
 }
 
 #[test]
