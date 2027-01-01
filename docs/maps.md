@@ -643,7 +643,8 @@ Whoever enters the area is at the `exit` at once. Others see them disappear and 
 - Players **push** it by walking against it, and **pull** it by holding E while they walk back. Several players push together, up to twice as fast.
 - With `carry true`, E **picks it up** instead. E sets it down again, and the action `throw` of [the controls](controls.md) **throws** it. Without a file of controls, that is the left mouse button. Each side must be at most 0.8 metres long, or players can only push it. It can't be let go inside a wall or a player.
 - It falls, floats, can be stacked, and rides on lifts and trains, which push it out of their way. A door or lift that can't turns around, as with a player.
-- It gets over edges of up to 5 cm and up slopes of less than 45 degrees, but not up steps. It never turns.
+- It gets over edges of up to 5 cm and up slopes of less than 45 degrees, but not up steps. It never turns by itself.
+- What a player carries turns with them, so that they always see the same side of it. This is only for show: for the server it stays as the map puts it. When it is let go, it turns on to the nearest quarter turn at which its solid shapes are in the same place as before. For a cube that is any quarter turn, for a plank half a turn, and for something with a different shape on each side only the way the map puts it.
 - For walls and other things it is a box, the smallest around all its shapes. So avoid `turn`.
 
 | Property | Default | Meaning |
