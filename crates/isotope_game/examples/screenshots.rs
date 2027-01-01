@@ -104,6 +104,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let players = OTHERS.len() + 1;
     let (mut server, address) = local_server(&network, physics, types, name, map, players)?;
     let mut client = Client::new(Config {
+        views: Default::default(),
         title: "Isotope".into(),
         physics,
         load_map: load(),

@@ -383,6 +383,7 @@ impl Played {
         let server = Rc::new(RefCell::new(server));
         let companion = server.clone();
         let mut client = Client::new(Config {
+            views: Default::default(),
             title: "Isotope".into(),
             physics,
             load_map: Box::new(move |_| Ok((parsed(), 1))),

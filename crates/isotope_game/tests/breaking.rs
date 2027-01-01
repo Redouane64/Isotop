@@ -405,6 +405,7 @@ fn the_game_shows_and_plays_what_breaks_also_without_sound_files() {
     let map = game.map.clone();
     let recorder = Recorder::default();
     let mut client = Client::new(Config {
+        views: Default::default(),
         title: "Isotope".into(),
         physics: physics_classic::BACKEND,
         load_map: Box::new(move |_| Ok((map_text::parse(map.as_bytes()).unwrap(), 1))),
