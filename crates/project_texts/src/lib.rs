@@ -10,8 +10,11 @@ mod draft;
 mod editor;
 mod explorer;
 mod kind;
+mod new_file;
 mod picture;
+mod row;
 mod text;
+mod tree;
 mod users;
 
 use colors::Colors;
