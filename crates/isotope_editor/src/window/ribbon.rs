@@ -38,21 +38,21 @@ fn group<'a, 'b>(groups: &'b mut Vec<Group<'a>>, title: &'a str) -> &'b mut Grou
 impl Group<'_> {
     fn width(&self, ui: &egui::Ui, has_texts: bool) -> f32 {
         let buttons = self.buttons.iter();
-        let buttons = buttons.map(|(icon, act)| button(*icon, act, has_texts).width(ui) + 2.0);
+        let buttons = buttons.map(|(icon, act)| large(*icon, act, has_texts).width(ui) + 2.0);
         (buttons.sum::<f32>() - 2.0).max(title_width(ui, self.title))
     }
 
     fn show(self, ribbon: &mut Ribbon, has_texts: bool, asks: &mut Vec<Ask>) {
         ribbon.group(self.title, |ui| {
             for (icon, act) in self.buttons {
-                let widget = button(icon, &act, has_texts);
+                let widget = large(icon, &act, has_texts);
                 named(act, has_texts, |act| act.show(ui, widget, asks));
             }
         });
     }
 }
 
-fn button<'a>(icon: Icon, act: &Act<'a>, has_text: bool) -> RibbonButton<'a> {
+fn large<'a>(icon: Icon, act: &Act<'a>, has_text: bool) -> RibbonButton<'a> {
     RibbonButton::new(icon, act.name)
         .choice(act.is_on == Some(true))
         .with_text(has_text)

@@ -281,7 +281,10 @@ impl SelectTool {
         };
         let mut shared = self.shared.borrow_mut();
         let only = new.values().next().filter(|_| shared.selected.len() == 1);
-        if let Some(bounds) = only.and_then(|text| ShapeLine::new(text)?.bounds()) {
+        let only = only.and_then(|text| ShapeLine::new(text));
+        // The line of an arch says how large its whole ring is, also where that isn't there.
+        let only = only.filter(|shape| shape.kind != "arch");
+        if let Some(bounds) = only.and_then(|shape| shape.bounds()) {
             shared.last = bounds;
         }
         Some(shared.write(open, new))

@@ -304,12 +304,22 @@ impl Person {
         }
     }
 
+    /// Whether the title of the buttons for what is selected ends so.
+    fn title_ends(&self, end: &str) -> bool {
+        let kinds = [
+            "box", "wedge", "light", "spawn", "button", "door", "lift", "hull",
+        ];
+        let title = |kind: &&str| format!("Selected: {kind}{end}");
+        let mut titles = kinds.iter().map(title);
+        titles.any(|title| self.editor.place_of(&title).is_ok())
+    }
+
     /// Clicks until the window says that this line of the map is selected.
     fn select(&mut self, line: usize, view: usize, p: Vec3) {
         self.take("Select");
-        let name = format!("Line {line}");
+        let name = format!(", line {line} (group)");
         for _ in 0..8 {
-            if self.editor.place_of(&name).is_ok() {
+            if self.title_ends(&name) {
                 return;
             }
             self.click(self.at(view, p));
@@ -405,8 +415,10 @@ impl Person {
 
     fn turn(&mut self, line: usize, p: Vec3, angle: &str) {
         self.select(line, ABOVE, p);
-        let field = self.editor.place_of("Angle °").unwrap();
+        self.click_on("More");
+        let field = self.editor.place_of("Turned to °").unwrap();
         self.enter(field, angle);
+        self.click_on("More");
     }
 
     fn delete(&mut self) {
@@ -449,6 +461,7 @@ fn clear(person: &mut Person) {
     person.take("Select");
     // The gizmo is larger than most things here, and would be in front of their edges.
     person.press(Key::Letter('Q'));
+    person.click_on("Move by 0.5 m");
     person.click_on("0.1 m");
     let old = person.text();
     person.key(Key::Shift, true);
@@ -690,7 +703,8 @@ fn an_angle_is_dragged_in_one_change() {
     person.click_on("2D views");
     person.take("Select");
     person.click(above([1.5, 1.5], false));
-    let [x, y] = person.editor.place_of("Angle °").unwrap();
+    person.click_on("More");
+    let [x, y] = person.editor.place_of("Turned to °").unwrap();
     // Someone who only looks at it keeps all digits.
     person.click([x, y]);
     person.press(Key::Enter);
@@ -825,7 +839,7 @@ fn models_are_placed_by_clicks() {
     for (at, expected) in clicks {
         place(&mut person, at, expected);
     }
-    person.click_on("Turn left");
+    person.click_on("Left 45°");
     person.click_on("View");
     person.click_on("2D views");
     // As high as the last one, and then as deep.
