@@ -642,7 +642,7 @@ Files of [packages](packages.md) are in the folder **Packages**. You can read an
 | Remove one | Click **Remove**. If something still uses the package, the editor says what, and asks first. |
 | See a change that came through Git | Click **Refresh**. |
 
-If a package needs others that the project lacks, the editor asks before it installs them too. A problem stays in the panel, with what to do about it, until you try again. Agents use the [commands](packages.md#use-one) that the buttons run.
+If a package needs others that the project lacks, the editor asks before it installs them too. If you cancel that, nothing changes. An address must not contain a password. A problem stays in the panel, with what to do about it, until you try again. Agents use the [commands](packages.md#use-one) that the buttons run.
 
 ## Models from Blender
 

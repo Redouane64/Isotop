@@ -5,8 +5,7 @@
 
 use commands::Error;
 use editor_api::egui::{
-    Context, Event, Id, Modal, Modifiers, PointerButton, Pos2, RawInput, Rect, ScrollArea, Shape,
-    vec2,
+    Context, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, ScrollArea, Shape, vec2,
 };
 use editor_api::{Open, Panels, Request};
 use modules::{Module, Registry};
@@ -22,8 +21,6 @@ struct Window {
     context: Context,
     folder: &'static str,
     width: f32,
-    /// Whether it asks the person something.
-    has_dialog: bool,
     panels: Panels,
     requests: Vec<Request>,
     /// What people can see after the last frame, and where.
@@ -39,7 +36,6 @@ impl Window {
             context: Context::default(),
             folder: "game",
             width,
-            has_dialog: false,
             panels: registry.take().unwrap(),
             requests: Vec::new(),
             texts: Vec::new(),
@@ -82,14 +78,10 @@ impl Window {
             visible_marks: &(),
         };
         let (panels, requests) = (&mut self.panels, &mut self.requests);
-        let has_dialog = self.has_dialog;
         let mut output = self.context.run_ui(input, |ui| {
             // As the window does.
             let list = ScrollArea::vertical().auto_shrink([false; 2]);
             list.show(ui, |ui| panels.0[0].draw(ui, &open, requests));
-            if has_dialog {
-                Modal::new(Id::unique("dialog")).show(ui.ctx(), |ui| ui.label("Run it?"));
-            }
         });
         let texts = output.shapes.iter().filter_map(|shape| match &shape.shape {
             Shape::Text(text) => {
@@ -266,7 +258,7 @@ fn a_package_comes_from_an_address() {
             "also_installed": [{ "name": "wood", "version": "2.0.1" }],
         });
         window.answer(&request, Ok(installed));
-        assert!(window.shows("Installed City props 1.1.0, and wood 2.0.1 which it needs."));
+        assert!(window.shows("Installed City props 1.1.0, and wood 2.0.1, which it needs."));
         assert!(!window.shows("Downloading"));
         window.asked("list-packages", json!({ "folder": "game" }));
     }
@@ -323,20 +315,81 @@ fn an_error_stays_until_the_next_attempt() {
 }
 
 #[test]
-fn installing_goes_on_after_a_question_that_nobody_answers() {
+fn what_people_cancel_changes_nothing_and_can_be_tried_again() {
+    let cancelled = |command: &str| {
+        Err(Error::NeedsConfirmation {
+            command: command.into(),
+            reason: Some("it needs wood".into()),
+        })
+    };
+    let mut window = Window::with(300.0, list());
+    window.write(HINT, ADDRESS);
+    window.click("Find versions");
+    let request = window.finds(ADDRESS);
+    window.answer(&request, cancelled("find-package-versions"));
+    assert!(window.shows("Nothing was changed.") && !window.shows("Looking"));
+
+    window.write("Version", "1.2.0");
+    for _ in 0..2 {
+        window.click("Install");
+        assert!(!window.shows("Nothing was changed."));
+        let request = window.requests.remove(0);
+        assert_eq!(request.command, "install-package");
+        window.click("Install");
+        assert!(window.requests.is_empty(), "it is installing already");
+        window.answer(&request, cancelled("install-package"));
+        assert!(window.shows("Nothing was changed.") && !window.shows("Downloading"));
+        assert!(!window.shows("confirmed") && !window.shows("it needs wood"));
+        window.asked("list-packages", json!({ "folder": "game" }));
+    }
+
+    window.click("Remove");
+    let request = window.requests.remove(0);
+    window.answer(&request, cancelled("remove-package"));
+    assert!(window.shows("Nothing was changed.") && !window.shows("Removed"));
+}
+
+#[test]
+fn an_address_with_a_password_goes_nowhere() {
+    let mut window = Window::with(300.0, nothing());
+    window.write(HINT, "https://ada:hunter2@example.com/props");
+    window.write("Version", "1.0.0");
+    for button in ["Find versions", "Install"] {
+        window.click(button);
+        // The tooltip appears once the pointer has moved a bit and rests.
+        let found = window.texts.iter().find(|(text, _)| text == button);
+        let at = found.unwrap().1.center() + vec2(3.0, 0.0);
+        window.frame(vec![Event::PointerMoved(at)]);
+        for _ in 0..20 {
+            window.frame(Vec::new());
+        }
+        assert!(window.requests.is_empty(), "{button}");
+        let mut texts = window.texts.iter();
+        let (why, _) = texts
+            .find(|(text, _)| text.contains("without a password"))
+            .unwrap_or_else(|| panic!("{button}: {:?}", window.texts));
+        assert!(!why.contains("hunter2"));
+    }
+}
+
+#[test]
+fn a_needed_package_can_take_the_place_of_another_version() {
     let mut window = Window::with(300.0, nothing());
     window.write(HINT, "moss.package");
     window.click("Install");
-    window.requests.clear();
-    window.has_dialog = true;
-    window.rest();
-    // People cancel it, and the panel gets no answer.
-    window.has_dialog = false;
-    window.rest();
-    assert!(!window.shows("Downloading") && window.shows("If you chose Cancel"));
-    window.click("Install");
-    let input = json!({ "folder": "game", "package": "moss.package" });
-    window.asked("install-package", input);
+    let request = window.requests.remove(0);
+    let installed = json!({
+        "name": "moss", "version": "2.0.0", "replaced": "1.0.0",
+        "also_installed": [
+            { "name": "bark", "version": "1.0.0" },
+            { "name": "wood", "version": "2.0.0", "replaced": "1.0.0" },
+        ],
+    });
+    window.answer(&request, Ok(installed));
+    assert!(window.shows(
+        "Installed moss 2.0.0 in place of 1.0.0, and bark 1.0.0 and wood 2.0.0 in place of \
+         1.0.0, which it needs."
+    ));
 }
 
 #[test]

@@ -6,6 +6,7 @@
 use crate::{FIND, INSTALL};
 use editor_api::Request;
 use editor_api::egui::{Button, ComboBox, TextEdit, Ui};
+use packages::{Address, looks_like_one};
 use serde_json::json;
 
 /// More than any address needs.
@@ -20,8 +21,6 @@ enum Waits {
     /// The versions of this address.
     Versions(String),
     Install,
-    /// The window asked whether to install, and tells nobody if people don't want it.
-    Question,
 }
 
 #[derive(Default)]
@@ -36,10 +35,6 @@ pub struct Add {
     reveals: bool,
 }
 
-fn is_address(source: &str) -> bool {
-    source.contains("://") || source.starts_with("git@")
-}
-
 impl Add {
     pub fn draw(
         &mut self,
@@ -50,12 +45,21 @@ impl Add {
     ) {
         self.source(ui, files);
         let source = self.source.trim().to_owned();
-        let is_address = is_address(&source);
+        let is_address = looks_like_one(&source);
+        // Without what people wrote, which can be a password.
+        let wrong = (is_address && Address::typed(&source).is_none())
+            .then(|| format!("This address can't be used. Write {}.", Address::EXPECTED));
+        let wait = match self.waits {
+            Waits::No => None,
+            Waits::Versions(_) => Some("Wait until the versions have been found"),
+            Waits::Install => Some("Wait until the package is installed"),
+        };
+        let why = wrong.as_deref().or(wait);
         ui.horizontal_wrapped(|ui| {
             if is_address {
-                self.version(ui, &source, requests);
+                self.version(ui, &source, why, requests);
             }
-            self.install(ui, folder, &source, is_address, requests);
+            self.install(ui, folder, &source, why, requests);
         });
         self.waiting(ui);
     }
@@ -105,7 +109,14 @@ impl Add {
         }
     }
 
-    fn version(&mut self, ui: &mut Ui, address: &str, requests: &mut Vec<Request>) {
+    /// `why` nothing can be asked now, if so.
+    fn version(
+        &mut self,
+        ui: &mut Ui,
+        address: &str,
+        why: Option<&str>,
+        requests: &mut Vec<Request>,
+    ) {
         if self.versions.is_empty() {
             let field = TextEdit::singleline(&mut self.version)
                 .hint_text("Version")
@@ -124,11 +135,10 @@ impl Add {
             list.response
                 .on_hover_text("The version to install. The newest is at the top.");
         }
-        let is_free = !matches!(self.waits, Waits::Versions(_));
-        let find = ui.add_enabled(is_free, Button::new("Find versions"));
+        let find = ui.add_enabled(why.is_none(), Button::new("Find versions"));
         let find = find
             .on_hover_text("Asks the address which versions of the package it has")
-            .on_disabled_hover_text("It is looking for them already");
+            .on_disabled_hover_text(why.unwrap_or_default());
         if find.clicked() {
             self.find(address, requests);
         }
@@ -142,31 +152,29 @@ impl Add {
         });
     }
 
-    /// People can click it again while it installs. Otherwise it would stay gray if they
-    /// don't want to answer the window's question with yes, because nobody hears of that.
     fn install(
         &mut self,
         ui: &mut Ui,
         folder: &str,
         source: &str,
-        is_address: bool,
+        why: Option<&str>,
         requests: &mut Vec<Request>,
     ) {
         let version = self.version.trim();
-        let why = if source.is_empty() {
+        let is_address = looks_like_one(source);
+        let missing = if source.is_empty() {
             Some("Write a file or an address first")
-        } else if matches!(self.waits, Waits::Versions(_)) {
-            Some("Wait until the versions have been found")
         } else if is_address && version.is_empty() {
             Some("Click Find versions, or write a version first")
         } else {
             None
         };
+        let why = why.or(missing);
         let install = ui.add_enabled(why.is_none(), Button::new("Install"));
         let install = install
             .on_hover_text("Puts the package into this project, or replaces another version of it")
             .on_disabled_hover_text(why.unwrap_or_default());
-        if !install.clicked() || install.double_clicked() {
+        if !install.clicked() {
             return;
         }
         let mut input = json!({ "folder": folder, "package": source });
@@ -180,19 +188,11 @@ impl Add {
         });
     }
 
-    fn waiting(&mut self, ui: &mut Ui) {
-        let is_question = ui.memory(|memory| memory.top_modal_layer().is_some());
-        if self.waits == Waits::Install && is_question {
-            self.waits = Waits::Question;
-        }
+    fn waiting(&self, ui: &mut Ui) {
         let text = match self.waits {
             Waits::No => return,
             Waits::Versions(_) => "Looking for versions...",
             Waits::Install => "Downloading and checking...",
-            Waits::Question => {
-                ui.weak("It is installed once you agree. If you chose Cancel, nothing changes.");
-                return;
-            }
         };
         ui.horizontal(|ui| {
             ui.spinner();
@@ -222,7 +222,7 @@ impl Add {
     }
 
     pub fn stop_installing(&mut self) {
-        if matches!(self.waits, Waits::Install | Waits::Question) {
+        if self.waits == Waits::Install {
             self.waits = Waits::No;
         }
     }

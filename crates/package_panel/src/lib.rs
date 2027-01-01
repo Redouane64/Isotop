@@ -44,12 +44,18 @@ impl Module for PackagePanelModule {
 /// What the last command did, or why it did nothing. It stays until the next one.
 enum Note {
     Done(String),
-    Problem { what: String, fix: Option<String> },
+    /// The person chose not to run it, or stopped it.
+    Cancelled,
+    Problem {
+        what: String,
+        fix: Option<String>,
+    },
 }
 
 impl Note {
-    fn problem(error: &Error) -> Self {
+    fn refused(error: &Error) -> Self {
         let fix = match error {
+            Error::NeedsConfirmation { .. } => return Self::Cancelled,
             Error::Failed { fix, .. } => fix.clone(),
             _ => None,
         };
@@ -62,6 +68,7 @@ impl Note {
     fn draw(&self, ui: &mut Ui) {
         match self {
             Self::Done(text) => drop(ui.label(text)),
+            Self::Cancelled => drop(ui.weak("Nothing was changed.")),
             Self::Problem { what, fix } => problem(ui, what, fix.as_deref()),
         }
     }
@@ -167,7 +174,7 @@ impl Panel for PackagePanel {
                 let name = input["package"].as_str().unwrap_or_default();
                 self.note = Some(match result {
                     Ok(_) => Note::Done(format!("Removed {name}.")),
-                    Err(error) => Note::problem(error),
+                    Err(error) => Note::refused(error),
                 });
             }
             _ => {}
@@ -176,7 +183,7 @@ impl Panel for PackagePanel {
 }
 
 fn read<T: DeserializeOwned>(result: Result<&Value, &Error>) -> Result<T, Note> {
-    let value = result.map_err(Note::problem)?;
+    let value = result.map_err(Note::refused)?;
     T::deserialize(value).map_err(|error| Note::Problem {
         what: format!("The answer can't be read: {error}"),
         fix: None,

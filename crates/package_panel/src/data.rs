@@ -31,6 +31,18 @@ pub struct Package {
 pub struct Version {
     pub name: String,
     pub version: String,
+    /// The version that was there before.
+    pub replaced: Option<String>,
+}
+
+impl Version {
+    fn in_words(&self) -> String {
+        let Self { name, version, .. } = self;
+        match &self.replaced {
+            Some(replaced) => format!("{name} {version} in place of {replaced}"),
+            None => format!("{name} {version}"),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -54,21 +66,17 @@ impl Problem {
 /// Of `install-package`.
 #[derive(Deserialize)]
 pub struct Installed {
-    name: String,
-    version: String,
-    replaced: Option<String>,
+    #[serde(flatten)]
+    package: Version,
     #[serde(default)]
     also_installed: Vec<Version>,
 }
 
 impl Installed {
     pub fn in_words(&self) -> String {
-        let mut text = format!("Installed {} {}", self.name, self.version);
-        if let Some(replaced) = &self.replaced {
-            text += &format!(" in place of {replaced}");
-        }
+        let mut text = format!("Installed {}", self.package.in_words());
         if !self.also_installed.is_empty() {
-            text += &format!(", and {} which it needs", needed(&self.also_installed));
+            text += &format!(", and {}, which it needs", needed(&self.also_installed));
         }
         text + "."
     }
@@ -83,9 +91,7 @@ pub struct Found {
 
 /// Such as `bark 1.0.0, stone 2.1.0 and moss 0.3.0`.
 pub fn needed(all: &[Version]) -> String {
-    let mut names = all
-        .iter()
-        .map(|one| format!("{} {}", one.name, one.version));
+    let mut names = all.iter().map(Version::in_words);
     let Some(last) = names.next_back() else {
         return String::new();
     };

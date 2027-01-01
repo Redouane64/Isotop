@@ -3078,6 +3078,7 @@ dependencies = [
  "commands",
  "editor_api",
  "modules",
+ "packages",
  "serde",
  "serde_json",
  "world",
