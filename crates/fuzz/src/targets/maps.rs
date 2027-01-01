@@ -85,6 +85,7 @@ pub(super) const WORDS: Shape = Shape::Text(&[
     "horizon",
     "direction",
     "facing",
+    "animation",
     "crate",
     "bricks",
     "#",
@@ -124,7 +125,7 @@ wedge min 3 -3 2 max 3.5 -1 3 texture ramp entity here rises -x entity hall
 ladder min -3.5 -1 0 max -3 0 2 facing -30
 ladder min -1 -1 0 max 1 1 3 facing 90
 water min -3 -3 0 max 3 3 0.4 texture glass tile 3
-model barrel at 1 2 1 turn 20 scale 0.5
+model barrel at 1 2 1 turn 20 scale 0.5 animation \"Fan Action\"
 path rails at 0 0 0 at 5 0 0 radius 1.5 at 5 4 1 at -3 4 1 radius 1
 path here closed at 0 0 0 at 3 0 0 at 3 3 0
 sweep rails min -0.3 0 max -0.2 0.1 texture crate sides 3 on +z ramp shift 0.5 0

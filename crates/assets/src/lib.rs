@@ -38,9 +38,11 @@ mod looks;
 mod material;
 mod mistake;
 mod model;
+mod motion;
 mod name;
 mod playback;
 mod pose;
+mod reach;
 mod rest;
 mod shapes;
 mod skeleton;
@@ -57,11 +59,14 @@ pub use looks::{Look, LookTrack, LookValues, MovingLook};
 pub use material::{Material, Transparency};
 pub use mistake::Mistake;
 pub use model::{Mesh, Model, Point};
+pub use motion::Motion;
 pub use name::{Name, is_portable_name};
 pub use playback::{Clip, Playback, Playing};
 pub use pose::Pose;
 pub use shapes::{Offset, Shape, ShapeTrack};
-pub use skeleton::{Animation, Attachment, Bone, Event, Skeleton, Skin, Track, Transform, Values};
+pub use skeleton::{
+    Animation, Attachment, Bone, Change, Event, Skeleton, Skin, Track, Transform, Values,
+};
 pub use sound::Sound;
 pub use source::{
     Embedded, Entry, EntryKind, Source, Sources, Stamp, list_names, read_file, too_large,

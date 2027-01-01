@@ -128,6 +128,7 @@ The tool **Paint** of the editor [writes them](editor.md#line-up-a-texture). All
     model barrel at 2 1 0  turn 30
     model furniture/chair at 3 1 0  scale 1.2  solid box
     model poster at 0 3.9 1.5  solid none
+    model fan at 0 0 2.8  animation "Fan Action"
 
 `model NAME` shows the file `models/NAME.glb` of the [project](projects.md). The name has no folder `models` and no ending, so `furniture/chair` is `models/furniture/chair.glb`. [From Blender](models.md#from-blender) says how to make one.
 
@@ -137,6 +138,7 @@ The tool **Paint** of the editor [writes them](editor.md#line-up-a-texture). All
 | `turn`, `pitch`, `roll` | 0 | Turn and tilt it around its origin (around Z, Y and X), in degrees. Without them, it looks along -Y, as its front does in Blender. |
 | `scale` | 1 | How much larger it is than in Blender, from 0.01 to 100 |
 | `solid` | `hull` | What players bump into, described below |
+| `animation NAME` | all, if they fit together | What it plays again and again, described below. `animation none` lets it stand still. |
 | `entity NAME` | none | Makes it part of the [entity](#shapes-of-entities) with that name |
 
 - **Size:** `isotope-editor list-assets --folder my-game --kind model` lists all models with their size. `min` and `max` are the corners of the box around each, seen from its origin. If `min` has 0 as its last number, the model stands on the floor with `at X Y 0`.
@@ -146,7 +148,8 @@ The tool **Paint** of the editor [writes them](editor.md#line-up-a-texture). All
 - **Shadow:** it casts one. The parts that are see-through don't, and a model of an entity doesn't either. All different models of a map may have 1,000,000 triangles together. Those that are too many cast no shadow.
 - **Lamps:** a `light` inside of a closed model, such as a lantern, stays in there. Put it just outside, or make the glass of the lantern see-through.
 - **Hidden rooms:** a model [hides nothing](#hidden-rooms-and-leaks) that is behind it, and closes no hole in a wall.
-- **Animations** don't play. It stays as the file shows it at rest.
+- **Animations:** a model plays those of its file again and again, each with its own length. If two of them change the same thing, such as `walk` and `run` of a character, it stands still until `animation NAME` chooses one. A name with spaces needs quotes, as in `animation "Fan Action"`. All models with the same file and animation move alike. One that nobody can see costs no time. `isotope-editor compile-map` warns about a name that the file doesn't have, and lists those that it has. Such a model stands still.
+- **What doesn't move with an animation:** what players bump into, the shadow and the place where the light comes from stay as at rest. A model of an [entity](#shapes-of-entities) plays too, wherever the entity moves it.
 - **Changes while you play:** a new version of the file shows within about a second. What players bump into and the shadow stay as they were until the map is opened again. Until then, someone who joins needs the old file, unless the new one stops players in the same places.
 - **A missing or broken file** doesn't stop the map from loading. The model shows nothing and stops nobody, and `compile-map` lists it with its line. Only a player start that stands on a model needs it.
 - **Limits:** a map can place 2,048 models, from 256 different files. Their textures count with [those of the map](#limits). `compile-map` warns if all placed models have more than 2,000,000 triangles together, each place counted, and names the model that adds the most. Place fewer, or make a lighter one with [`reduce-model`](models.md#heavy-models).

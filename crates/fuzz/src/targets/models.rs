@@ -7,7 +7,7 @@ use crate::{Shape, Target};
 use animations::{Act, Acts, AnimationSet};
 use assets::{
     Animation, Asset, Attachment, Bone, Event, Importers, Look, LookTrack, LookValues, Model,
-    MovingLook, Offset, ShapeTrack, Skeleton, Skin, Texture, Track, Transform, Values,
+    Motion, MovingLook, Offset, ShapeTrack, Skeleton, Skin, Texture, Track, Transform, Values,
 };
 use content::ModelOutline;
 use game_client::item_file::ItemPlace;
@@ -15,7 +15,7 @@ use game_shared::Figure;
 use game_shared::gait::IDLE;
 use glam::{Mat3, Mat4, Quat, Vec3};
 use hitboxes::{Body, MAX_POSITION};
-use map_api::{Brush, ModelShape, PlacedModel, Solid};
+use map_api::{Brush, ModelShape, PlacedModel, Plays, Solid};
 use modules::Registry;
 use std::sync::Arc;
 use std::time::Duration;
@@ -211,6 +211,7 @@ fn check(model: &Model) {
         return;
     };
     assert!((1..=128).contains(&skeleton.bones.len()));
+    check_motion(model, skeleton);
     let end = |animation: &Animation| (Some(animation.clone()), animation.seconds());
     let mut poses = vec![(None, 0.0)];
     poses.extend(skeleton.animations.iter().take(4).map(end));
@@ -459,8 +460,10 @@ pub const OUTLINE: Target = Target {
                 rotation: Mat3::from_rotation_z(1.0),
                 scale,
                 solid,
+                plays: Plays::All,
                 mover: None,
                 shape: Some(Arc::new(outline.shape.clone())),
+                animations: outline.animations.clone(),
                 brushes: Vec::new(),
             };
             let (low, high) = model.bounds();
@@ -472,6 +475,30 @@ pub const OUTLINE: Target = Target {
         true
     },
 };
+
+/// Nothing of a model that plays may leave its box, or it would disappear from the picture.
+fn check_motion(model: &Model, skeleton: &Skeleton) {
+    let named = skeleton.animations.iter().take(4);
+    let named = named.filter_map(|animation| Motion::named(skeleton, &animation.name));
+    for motion in named.chain(Motion::all(skeleton)) {
+        let Some([min, max]) = motion.bounds(model) else {
+            continue;
+        };
+        let length = skeleton.animations.iter().map(Animation::seconds);
+        let length = f64::from(length.fold(0.0, f32::max));
+        for share in [0.0, 0.1, 0.37, 0.5, 0.93, 2.6] {
+            let pose = motion.pose(skeleton, share * length);
+            let bones = pose.matrices(skeleton);
+            assert!(bones.iter().all(|bone| bone.is_finite()));
+            for mesh in &model.meshes {
+                for point in mesh.bent(&bones, pose.shapes()) {
+                    let is_in = |i: usize| (min[i]..=max[i]).contains(&point.position[i]);
+                    assert!((0..3).all(is_in), "{point:?} {min:?} {max:?}");
+                }
+            }
+        }
+    }
+}
 
 /// Servers find the hitboxes of any model that they can read.
 fn check_hitboxes(model: &Model) {

@@ -131,7 +131,7 @@ pub fn written(line: &str) -> Result<(&'static Statement, Vec<Written<'_>>), Str
         for _ in 0..known.words(name).unwrap_or_default() {
             let value = place(words.0.trim_start());
             match name {
-                "entity" => drop(words.text(name)?),
+                _ if can_have_spaces(name) => drop(words.text(name)?),
                 _ => drop(words.word(name)?),
             }
             values.push(value..place(words.0));
@@ -157,6 +157,11 @@ pub fn replaced<'a>(
         done = place.end;
     }
     text + &line[done..]
+}
+
+/// Whether a value of a statement is a name with any letters, which can have quotes.
+pub fn can_have_spaces(name: &str) -> bool {
+    ["entity", "animation"].contains(&name)
 }
 
 /// Only what needs quotes gets them.

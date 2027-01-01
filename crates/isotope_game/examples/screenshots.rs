@@ -262,7 +262,7 @@ fn players(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
     let mut renderer = registry
         .take::<Renderers>()?
         .open(None, NoWindow::default().target())?;
-    let scene = Scene::load(renderer.as_mut(), &map.0, &assets)?;
+    let mut scene = Scene::load(renderer.as_mut(), &map.0, &assets)?;
     let spawns = 1 + ACTORS.iter().map(|actor| actor.spawn).max().unwrap_or(0);
     let types = registry.take()?;
     let (mut server, address) = local_server(&network, physics, types, name, map, spawns)?;
@@ -316,6 +316,7 @@ fn players(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
         }
     }
     let movers = sessions[0].movers(now);
+    scene.set_time(now);
     let posed = scene.pose(&sessions[0].figures(now));
     renderer.render(&Frame {
         camera: camera(vec3(8.3, -0.3, 1.75), 0.55, -0.02),

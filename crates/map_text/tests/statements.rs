@@ -405,6 +405,14 @@ fn a_model_changes_only_where_it_should() {
             assert_eq!(read_value(&new, "entity").unwrap(), value);
         }
     }
+    for value in ["sway", "none", "Fan Action", "#1"] {
+        for line in [MODEL, "model a at 0 0 0  animation \"b c\" turn 9 # d"] {
+            let new = with(line, "animation", Some(value));
+            assert_eq!(read_value(&new, "animation").unwrap(), value);
+            let without = with(&new, "animation", None);
+            assert_eq!(read_value(&without, "animation"), None, "{without}");
+        }
+    }
     for name in ["", "a b", "../a", "models/a", "a.glb", "a#b"] {
         assert!(with_value(MODEL, "model", Some(name)).is_err(), "{name}");
     }

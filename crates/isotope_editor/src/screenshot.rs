@@ -256,6 +256,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
                 .load_flights(renderer.as_mut(), &loaded.assets, &now.flights)
                 .map_err(Error::failed)?;
         }
+        scene.set_time(now.time);
         while let Some(i) = order.next_if(|&i| shots[i].1 == done) {
             let shot = &shots[i].2;
             let camera = shot.camera.as_ref().and_then(|name| cameras.get(name));

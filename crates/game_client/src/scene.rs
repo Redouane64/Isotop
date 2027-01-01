@@ -129,7 +129,7 @@ impl ShownItem {
         };
         let (mut draws, mut bounds) = (Vec::new(), [Vec3::ZERO; 2]);
         if let Some(model) = &new.model {
-            draws = crate::model::draws(renderer, model, STILL)?;
+            draws = crate::model::draws(renderer, model, &STILL[..1])?;
             bounds = model.bounds().map(Vec3::from);
         }
         destroy_draws(renderer, &std::mem::replace(&mut self.draws, draws));
@@ -148,7 +148,8 @@ const GRIP: &str = "grip.R";
 /// Different ones in one game. The server names them, but the player's project has to
 /// have them.
 const MAX_ITEMS: usize = 256;
-pub(crate) const STILL: &[Mat4] = &[Mat4::IDENTITY];
+/// As many bones as a model can have, none of which moves.
+pub(crate) const STILL: &[Mat4] = &[Mat4::IDENTITY; MAX_BONES];
 
 /// How much of a map is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -522,20 +523,34 @@ impl Scene {
         figures.iter().map(pose).collect()
     }
 
-    /// Whether something in view moves by itself: a texture, or water.
-    pub fn is_moving(&self, view: &View) -> bool {
-        self.parts(Some(view), &[]).any(|(shown, _)| {
+    /// Whether something in view moves by itself: a texture, water or a model. `movers`
+    /// is as for `draws`.
+    pub fn is_moving(&self, view: &View, movers: &[Pose]) -> bool {
+        let visible = self.visible(view.eye);
+        self.parts(Some(view), movers).any(|(shown, _)| {
             let (surface, _) = &self.surfaces[shown.part.texture];
             shown.part.water.is_some() || surface.material.get().scroll != [0.0; 2]
-        })
+        }) || (self.props).is_moving(movers, |bounds| self.may_show(view, visible, bounds))
+    }
+
+    /// Moves the models of the map that play an animation to where they are at a time,
+    /// before `draws` for the same time. Each pose is calculated only as `draws` needs it,
+    /// and once for all models that share it.
+    pub fn set_time(&mut self, time: Duration) {
+        self.props.set_time(time);
+    }
+
+    /// How many poses `draws` has needed since [`Self::set_time`].
+    pub fn model_poses(&self) -> usize {
+        self.props.poses()
     }
 
     /// Without a view, this returns everything, whether it is hidden or not.
     /// `movers` says where they are. They are where the map puts them if the list
     /// ends early. `time` is how long textures have been scrolling, from any
-    /// start.
+    /// start. Something else has to give it to [`Self::set_time`] first, unless it is 0.
     pub fn draws<'a>(
-        &self,
+        &'a self,
         view: Option<&View>,
         figures: &'a [Posed],
         movers: &[Pose],
@@ -582,7 +597,7 @@ impl Scene {
         }
         let visible = view.and_then(|view| self.visible(view.eye));
         let may_show = |bounds| view.is_none_or(|view| self.may_show(view, visible, bounds));
-        draws.extend(self.props.draws(movers, &self.air, may_show));
+        draws.extend(self.props.draws(movers, &self.air, time, may_show));
         for posed in figures {
             let f = &posed.figure;
             // What someone holds can reach further than they do.

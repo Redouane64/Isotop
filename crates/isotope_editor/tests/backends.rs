@@ -1336,7 +1336,8 @@ fn backends_reject_bad_data_and_stale_ids() {
 
         assert!(matches!(r.resize(0, 10), Err(RenderError::InvalidData(_))));
 
-        let draws = load(r.as_mut(), YARD).draws(None, &[], &[], Duration::ZERO);
+        let yard = load(r.as_mut(), YARD);
+        let draws = yard.draws(None, &[], &[], Duration::ZERO);
         let mesh = draws[0].mesh;
         r.destroy_mesh(mesh);
         let result = draw(r.as_mut(), inside(), &draws);
