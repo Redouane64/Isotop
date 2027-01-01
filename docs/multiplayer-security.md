@@ -102,7 +102,30 @@ Whoever joins `isotope-server --project` without having its map can download its
 - **Interrupted downloads go on,** also after the program was closed, and from another server with the same file.
 - **Away from the player's own files:** downloads are in the folder `downloads` of this person's cache, named by checksum and never by the server. At most 4 GiB stay, and the ones that were not used for longest go first. You can delete the folder at any time.
 - **A game from a server can't touch the player's own.** The keys and settings that someone chooses in it are in the folder `servers` beside `games`, apart for each server, even if it has the name of a game that they own. The settings for all games apply, but changes to them end with the visit. It can't save, load or delete games, start another game or join another server. Leaving leads back to the player's own start menu, if there is one.
-- **Its scripts don't run on the player's computer yet,** neither view scripts nor item scripts, because no sandbox is perfect and there is no second barrier around it so far ([issue 58](https://github.com/Redouane64/Isotop/issues/58)). So such a player doesn't see what view scripts draw, and items answer a little later, when the server does. Scripts on the server run as always, and whoever has the project themselves gets everything.
+- **Its view scripts and item scripts run in [a restricted process](#scripts-from-a-server),** behind a second barrier.
+
+### Scripts from a server
+
+Scripts already run in a sandbox of their language, which gives them nothing but the functions of the engine. No such sandbox is proven perfect, so those that came from a server also run in a process of their own. Whoever broke out of the language would only control that process, which can do no more than calculate and answer the game. It is the same program, started once more, so nothing has to be installed. Scripts of the player's own games don't need it.
+
+| | Linux | Windows | macOS |
+| --- | --- | --- | --- |
+| How | A seccomp filter that allows a short list of system calls | A token that belongs to nobody, in an AppContainer without capabilities | A sandbox that denies everything |
+| Files, network, starting programs, other processes | refused | refused | refused |
+| The screen and the clipboard | refused, as they need the network or files | refused, with a desktop of its own | refused |
+| New code in memory | refused | refused | not refused |
+| 512 MiB for all scripts of a game | limit of the system | limit of the system | the game looks every 20 milliseconds |
+| Ends with a game that crashes | yes | yes | if it is idle, or after an hour of calculating |
+
+The tests try all of this with a language that breaks out on purpose, on each system: `cargo test -p script_process`.
+
+- **It can't start or can't be restricted:** then these scripts don't run, and the log says why. Everything else in the game works. This is so on other systems and processors than x86-64 and ARM64. On Windows, drives with FAT or exFAT have no permissions, so a game that is installed on one should refuse to run them; nobody has tried that yet.
+- **It ends, whatever the reason:** the game goes on. Scripts that were in it count as stopped, rest as after any other [limit](scripts.md), and then start again in a new process.
+- **It answers late or wrongly:** the game ends it. For all calls together, it may take 250 milliseconds longer than the limits of its scripts, and a fiftieth of the time comes back. It is also ended if it goes on calculating while nobody waits for it.
+- **What it asks of the engine** is checked as for any script, and a whole message before that.
+- **What is left:** it can still do what scripts may do, such as drawing over the whole screen. Windows lets it call the part of the system that draws windows, which has had security holes, because our program needs that part to start.
+
+A script costs more time there, because each function of the engine that it calls is a question to the other process. [Performance](performance.md#scripts-from-a-server) has the numbers.
 
 ### On the server
 

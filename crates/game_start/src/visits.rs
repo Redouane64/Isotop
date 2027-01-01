@@ -18,7 +18,7 @@ use game_client::transfer::Transfer;
 use game_shared::protocol::Offer;
 use modules::Registry;
 use packages::{Content, Downloads, FinishError, Partial};
-use script_api::Languages;
+use script_api::{Barrier, Languages};
 use settings::Settings;
 use texts::Text;
 
@@ -51,10 +51,13 @@ impl Visits {
         password: String,
         user_folder: Option<&Path>,
     ) -> Result<Options, Box<dyn Error>> {
-        let endings: Vec<_> = registry.slot::<Languages>().file_endings().collect();
-        // No scripts of strangers run here until they have a process of their own, because
-        // no sandbox is perfect (issue 58).
-        let _ = registry.take::<Languages>();
+        let languages: Languages = registry.take().unwrap_or_default();
+        let endings: Vec<_> = languages.file_endings().collect();
+        match registry.take() {
+            Ok(Barrier(restrict)) => *registry.slot() = restrict(&languages),
+            // This program only runs scripts that the player has chosen themselves.
+            Err(_) => tracing::warn!("the scripts of this server don't run in this program"),
+        }
         let content = Content::open_download(content, &endings)?;
         let project = content.project(&self.modules)?;
         let game_folder = user_folder.map(|folder| {
