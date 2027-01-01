@@ -32,7 +32,7 @@ fn play(force: &str, parts: &[(u32, Command)]) -> Vec<PlayerState> {
     );
     let load = move |_: &str| Ok((map_text::parse(text.as_bytes()).unwrap(), 1));
     let physics = physics_classic::BACKEND;
-    let mut network = Network::with_faults(Duration::from_millis(100), 10);
+    let network = Network::with_faults(Duration::from_millis(100), 10);
     let map = load("").unwrap();
     let alone = (physics.create)(&map.0);
     let (mut server, address) =
