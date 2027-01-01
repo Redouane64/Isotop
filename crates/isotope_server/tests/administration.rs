@@ -368,9 +368,12 @@ fn a_script_changes_the_map_for_everyone() {
     folder.write(
         "game/scripts/exit.luau",
         "entity_type('exit', 'x')
+        local both = 0
         function tick(self)
             change_map('maps/gone.map')
-            if #players() == 2 then
+            if #players() == 2 then both += 1 end
+            -- The last one has to hear of this map first.
+            if both == 30 then
                 keep('coins', 3)
                 change_map('maps/b.map', 'anywhere')
             end
