@@ -761,10 +761,6 @@ model player at 4 1 0 turn 200\nmodel drum at 6 -2 0 turn 40\nmodel plant at 8 2
         let lost = differ(&whole, &lighter) + differ(&lighter, &whole);
         let share = lost as f32 / differ(&whole, &without).max(1) as f32;
         worst = worst.max(share);
-        println!(
-            "{step}: {share} {:?}",
-            model_triangles(&scene, &empty, &view)
-        );
     }
     assert!(seen.len() > 4, "models change on the way: {seen:?}");
     assert!(worst < 0.05, "{worst}");
