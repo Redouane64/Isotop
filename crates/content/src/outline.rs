@@ -9,7 +9,7 @@ use glam::Vec3;
 use map_api::{ModelShape, Reach};
 
 /// Raise the version whenever the same model would give another outline.
-const RECIPE: (&str, u32) = ("outline", 1);
+const RECIPE: (&str, u32) = ("outline", 2);
 
 /// In metres from the origin, more than any point of a model: at rest, every shape key
 /// can move it from one side of the largest model to the other, ten times over. Twice

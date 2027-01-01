@@ -4,11 +4,12 @@
 //! Makes models from glTF Binary files. `docs/models.md` describes them.
 
 mod file;
+mod objects;
 mod shapes;
 mod skeleton;
 mod write;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 use assets::{
     Asset, Importer, Importers, Material, Mesh, Mistake, Model, Offset, Point, Skeleton, Skin,
@@ -18,6 +19,7 @@ use file::{AlphaMode, EXPORT_AGAIN, F32, File, Primitive, U8, U16, U32, get, pri
 pub use file::{Mark, Weight, mark};
 use glam::{Mat3, Mat4, Vec3, Vec4};
 use modules::{Module, Provides, RegisterError, Registry};
+use objects::{Objects, bone_name};
 use shapes::Shapes;
 use skeleton::{Follow, Rig, Weights};
 pub use write::write;
@@ -35,7 +37,7 @@ impl Module for GltfModule {
     }
 
     fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
-        let importer = Importer::with_others("gltf", 4, &["glb"], import);
+        let importer = Importer::with_others("gltf", 5, &["glb"], import);
         Ok(registry.slot::<Importers>().add(importer)?)
     }
 }
@@ -118,8 +120,8 @@ fn read(file: &[u8], importers: &Importers, texture_size: Option<u32>) -> Result
         true if file.document.animations.is_empty() => None,
         true => {
             return Err(Mistake::with_fix(
-                "has animations, but no bones that they could move",
-                "let bones move it, or export the model again without animations",
+                "has animations, but nothing that they could move",
+                "export the model again without animations",
             ));
         }
         false => Some(Skeleton {
@@ -148,24 +150,25 @@ struct Place {
 fn places(file: &File) -> Result<(Vec<Place>, Rig), Mistake> {
     let document = &file.document;
     let scene = get(&document.scenes, document.scene, "a scene")?;
-    let joints = document.skins.iter().flat_map(|skin| &skin.joints);
-    let joints: HashSet<usize> = joints.copied().collect();
-    let mut seen = vec![false; document.nodes.len()];
-    let (mut places, mut rig) = (Vec::new(), Rig::default());
+    let objects = Objects::read(file)?;
+    let (mut places, mut rig) = (Vec::new(), Rig::new(objects.joint_names(file)));
     // With the place of the parent in the world, its nearest bone, and its place
     // seen from there.
     let start = |&node| (node, FROM_GLTF, None, FROM_GLTF);
     let mut left: Vec<_> = scene.nodes.iter().map(start).collect();
     while let Some((index, parent, mut bone, between)) = left.pop() {
         let node = get(&document.nodes, index, "an object")?;
-        if std::mem::replace(&mut seen[index], true) {
-            return Err("has an object that is in two places".into());
-        }
-        let own = skeleton::matrix(node)?;
+        let is_moved = objects.moved.contains(&index);
+        let own = match is_moved {
+            true => skeleton::visible(node)?,
+            false => skeleton::matrix(node)?,
+        };
         let matrix = parent * own;
         let mut within = between * own;
-        if joints.contains(&index) {
-            bone = Some(rig.add(index, node, bone, between, matrix)?);
+        if is_moved || objects.joints.contains(&index) {
+            let name = bone_name(index, node);
+            let name = if is_moved { rig.free_name(&name) } else { name };
+            bone = Some(rig.add(index, node, name, bone, between, matrix)?);
             within = Mat4::IDENTITY;
         }
         if let Some(mesh) = node.mesh {
@@ -177,12 +180,14 @@ fn places(file: &File) -> Result<(Vec<Place>, Rig), Mistake> {
                 bone,
                 matrix,
             });
-        } else if !joints.contains(&index)
-            && node.camera.is_none()
-            && node.extensions.is_empty()
+        } else if objects.is_point(index, node)
             && let Some(bone) = bone
         {
-            rig.attach(index, node, bone, within)?;
+            match rig.attach(index, node, bone, within) {
+                // It may be slanted if it only keeps others together.
+                Err(_) if objects.shows[index] && !skeleton::is_straight(within) => {}
+                attached => attached?,
+            }
         }
         let children = node.children.iter();
         left.extend(children.map(|&child| (child, matrix, bone, within)));

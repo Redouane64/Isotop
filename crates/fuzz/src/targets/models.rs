@@ -28,7 +28,8 @@ const MAX_MEMORY: usize = 2 * 64 * MIB + Texture::MAX_FILE_BYTES + 3 * Model::MA
 
 /// Two triangles with every attribute, in a stretched, mirrored and turned object
 /// inside another, and one without indices, normals or a material. Then a rig: a
-/// triangle that follows two bones in a turned object, with an animation of both.
+/// triangle that follows two bones in a turned object, with an animation of both, and
+/// of the first object, which has no bones.
 /// The triangles without normals and those of the rig also have shape keys.
 const DESCRIPTION: &str = r#"{ "asset" : { "version" : "2.0" , "extras" : { "isotope" : { "source" : "ab" , "importer" : 1 , "before" : { "triangles" : 9 , "texture_size" : 8 , "bones" : 1 } } } } , "scene" : 0 ,
 "scenes" : [ { "nodes" : [ 0 , 2 , 3 , 6 ] } ] ,
@@ -46,6 +47,7 @@ const DESCRIPTION: &str = r#"{ "asset" : { "version" : "2.0" , "extras" : { "iso
 { "sampler" : 0 , "target" : { "node" : 5 , "path" : "rotation" } } ,
 { "sampler" : 1 , "target" : { "node" : 4 , "path" : "translation" } } ,
 { "sampler" : 1 , "target" : { "node" : 4 , "path" : "scale" } } ,
+{ "sampler" : 0 , "target" : { "node" : 1 , "path" : "rotation" } } ,
 { "sampler" : 2 , "target" : { "node" : 6 , "path" : "weights" } } ] , "samplers" : [
 { "input" : 7 , "output" : 8 , "interpolation" : "LINEAR" } ,
 { "input" : 7 , "output" : 9 , "interpolation" : "STEP" } ,

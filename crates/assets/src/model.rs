@@ -153,9 +153,10 @@ impl Model {
     pub fn at_rest(&self) -> Self {
         let mut model = self.clone();
         if let Some(skeleton) = model.skeleton.take() {
-            let shapes = skeleton.resting_shapes();
+            let pose = skeleton.pose(None, 0.0);
+            let bones = pose.matrices(&skeleton);
             for mesh in &mut model.meshes {
-                mesh.points = mesh.shaped(&shapes);
+                mesh.points = mesh.bent(&bones, pose.shapes());
                 mesh.shapes.clear();
                 mesh.skins.clear();
             }

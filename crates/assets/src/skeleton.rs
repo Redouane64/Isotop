@@ -283,8 +283,11 @@ impl Skeleton {
             0 => Err("has a skeleton without bones".into()),
             1..=Self::MAX_BONES => Ok(()),
             _ => Err(Mistake::with_fix(
-                format!("has more than {} bones", Self::MAX_BONES),
-                "use a simpler rig, and leave out bones that no point follows",
+                format!(
+                    "has more than {} bones, counting every object that moves",
+                    Self::MAX_BONES
+                ),
+                "use a simpler rig, leave out bones that no point follows, and join objects that move together",
             )),
         }
     }

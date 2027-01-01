@@ -16,7 +16,7 @@ use crate::sky::Backdrop;
 use crate::view::View;
 use crate::water::{self, Waters};
 use animations::{AnimationSet, Look};
-use assets::{Assets, Live, Model, Skeleton, Texture};
+use assets::{Assets, Live, Model, Texture};
 use camera_api::Placement;
 pub use game_shared::Figure;
 use glam::{Mat4, Vec2, Vec3};
@@ -86,19 +86,12 @@ impl ItemLook {
     /// What is wrong with a file is in the log.
     fn load(item: &str, assets: &Assets) -> Self {
         let name = format!("models/{item}.glb");
-        let mut model = animations::usable(&name, assets);
-        if let Some(skeleton) = model.as_ref().and_then(|model| model.skeleton.as_ref()) {
-            // Shape keys need a bone, but nothing animates them here yet.
-            if skeleton.bones == Skeleton::still().bones {
-                model = model.map(|model| Arc::new(model.at_rest()));
-            } else {
-                model = None;
-                tracing::warn!(
-                    name,
-                    "what players hold and what flies can't have a skeleton yet"
-                );
-            }
-        }
+        let model = animations::usable(&name, assets);
+        // Nothing plays their animations here yet.
+        let model = model.map(|model| match &model.skeleton {
+            Some(_) => Arc::new(model.at_rest()),
+            None => model,
+        });
         Self {
             model,
             place: ItemPlace::load(item, assets),

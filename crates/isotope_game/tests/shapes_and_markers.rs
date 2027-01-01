@@ -237,7 +237,7 @@ fn what_rests_with_a_shape_shows_it() {
     let [mut plain, mut resting] = [player(), player()];
     let shapes = &mut resting.skeleton.as_mut().unwrap().shapes;
     shapes.iter_mut().for_each(|shape| shape.rest = 1.0);
-    // Something to hold has no other bones.
+    // Without the bones, which nothing moves there.
     let ball = |model: &Model| {
         let mut ball = model.clone();
         ball.skeleton = Some(Skeleton {
@@ -266,10 +266,10 @@ fn what_rests_with_a_shape_shows_it() {
     assert!(difference(&small, &high) > 0.01);
     assert!(difference(&small, &held) > 0.01, "nothing is held");
     assert!(difference(&held, &held_high) > 0.01);
-    // With a skeleton of its own, it isn't shown.
+    // With a skeleton of its own, it is shown as at rest.
     plain.skeleton.as_mut().unwrap().attachments.clear();
     let other = picture(model_gltf::write(&plain, None), &player(), &holding);
-    assert!(difference(&small, &other) < 0.001);
+    assert!(difference(&held, &other) < 0.001);
 }
 
 /// Everyone grows, from the second second on.

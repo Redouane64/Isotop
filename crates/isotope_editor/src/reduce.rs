@@ -337,12 +337,13 @@ fn too_many_bones(bones: u32, model_type: ModelType, limit: &Budget) -> Mistake 
     let name = type_name(model_type);
     Mistake::with_fix(
         format!(
-            "has {bones} bones, but a {name} may have at most {}. Bones are never removed \
+            "has {bones} bones, counting every object that moves, but a {name} may have at most {}. Bones are never removed \
              automatically, because its animations could break",
             limit.bones
         ),
         format!(
-            "use a simpler rig in Blender, and export only the bones that deform it. If it is \
+            "use a simpler rig in Blender, and export only the bones that deform it, or join \
+             objects that move together. If it is \
              not a {name}, name its type under [model_types] in isotope.toml. A project can also \
              raise the limit, up to {}, with bones under [models.{name}]",
             project::HARD_LIMIT.bones

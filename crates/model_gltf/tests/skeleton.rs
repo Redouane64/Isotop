@@ -357,7 +357,7 @@ fn broken_skeletons_are_refused_with_a_reason() {
             json!({ "POSITION": 0, "JOINTS_0": 1 }),
             "without weights",
         ),
-        (format!("{channel}/target/node"), json!(2), "not a bone"),
+        (format!("{channel}/target/node"), json!(9), "an object that"),
         (
             format!("{channel}/target/path"),
             json!("weights"),
@@ -372,9 +372,9 @@ fn broken_skeletons_are_refused_with_a_reason() {
             "a type",
         ),
         (
-            "/animations/0/channels/1/target/node".into(),
-            json!(9),
-            "not a bone",
+            format!("{channel}/target"),
+            json!({ "path": "rotation" }),
+            "not an object",
         ),
         (
             "/animations/0/samplers/0/interpolation".into(),
@@ -442,4 +442,200 @@ fn a_small_file_can_not_fill_the_memory() {
         error.message.contains(&Skeleton::MAX_KEYS.to_string()),
         "{error}"
     );
+}
+
+/// Triangles without a skin that hang on objects, some of which an animation moves.
+/// The channels are of the animation `go`, with values at 0 and 1 seconds.
+fn objects(nodes: Value, channels: &[(usize, &str, [[f32; 4]; 2])]) -> Result<Model, Mistake> {
+    let mut builder = Builder::default();
+    let corners = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+    let mut description = json!({
+        "scenes": [{ "nodes": [0] }],
+        "nodes": nodes,
+        "meshes": [{ "primitives": [{
+            "attributes": { "POSITION": builder.floats("VEC3", &corners) },
+        }] }],
+        "buffers": [{}],
+    });
+    let times = builder.floats("SCALAR", &[[0.0], [1.0]]);
+    let (mut all, mut samplers) = (Vec::new(), Vec::new());
+    for (node, path, values) in channels {
+        let output = match *path {
+            "rotation" => builder.floats("VEC4", values),
+            _ => builder.floats("VEC3", &values.map(|[x, y, z, _]| [x, y, z])),
+        };
+        all.push(json!({ "sampler": samplers.len(), "target": { "node": node, "path": path } }));
+        samplers.push(json!({ "input": times, "output": output }));
+    }
+    description["animations"] = json!([{ "name": "go", "channels": all, "samplers": samplers }]);
+    description["accessors"] = builder.accessors.into();
+    description["bufferViews"] = builder.views.into();
+    import(&glb(&description, &builder.data))
+}
+
+fn bone_names(model: &Model) -> Vec<&str> {
+    let bones = model.skeleton.iter().flat_map(|skeleton| &skeleton.bones);
+    bones.map(|bone| bone.name.as_str()).collect()
+}
+
+/// A quarter turn around the Z axis of glTF.
+const QUARTER: [[f32; 4]; 2] = [[0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0]];
+
+/// A pole that stands still, and a stretched blade with a smaller one on it.
+#[test]
+fn objects_move_without_bones_and_carry_others() {
+    let nodes = json!([
+        { "name": "pole", "mesh": 0, "children": [1] },
+        { "name": "blade", "mesh": 0, "children": [2], "translation": [0, 2, 0], "scale": [3, 1, 0.5] },
+        { "name": "tip", "mesh": 0, "translation": [1, 0, 0] },
+    ]);
+    let model = objects(nodes, &[(1, "rotation", QUARTER)]).unwrap();
+    assert_eq!(bone_names(&model), ["blade", "(still)"]);
+    let written = model_gltf::write(&model, None);
+    let mut modules = modules::assemble(&[&texture_png::PngModule]).unwrap();
+    let again = model_gltf::import(&written, &modules.take().unwrap()).unwrap();
+    for model in [&model, &again] {
+        let skeleton = model.skeleton.as_ref().unwrap();
+        for (seconds, expected) in [
+            (0.0, [[0.0, 2.0], [3.0, 2.0], [0.0, 3.0]]),
+            (1.0, [[0.0, 2.0], [0.0, 5.0], [-1.0, 2.0]]),
+        ] {
+            let bones = skeleton.matrices(skeleton.animations.first(), seconds);
+            let points = model.meshes[0].bent(&bones, &[]);
+            // Y of glTF is Z here.
+            let blade = |i: usize, [x, z]: [f32; 2]| {
+                let close = |p: &assets::Point| {
+                    Vec3::from(p.position).distance(Vec3::new(x, 0.0, z)) < 1e-5
+                };
+                assert!(points.iter().any(close), "{i} at {seconds}: {points:?}");
+            };
+            (0..3).for_each(|i| blade(i, expected[i]));
+            blade(3, [1.0, 0.0]); // Of the pole.
+            let tip = if seconds == 0.0 {
+                [6.0, 2.0]
+            } else {
+                [0.0, 8.0]
+            };
+            blade(4, tip);
+        }
+    }
+}
+
+/// Together they are slanted while they turn, which takes two bones.
+#[test]
+fn objects_turn_inside_something_stretched_or_mirrored() {
+    for (scale, top) in [([2.0, 1.0, 1.0], 2.0), ([-2.0, 1.0, 1.0], -2.0)] {
+        let nodes = json!([
+            { "name": "frame", "scale": scale, "children": [1] },
+            { "name": "wheel", "mesh": 0 },
+        ]);
+        let model = objects(nodes, &[(1, "rotation", QUARTER)]).unwrap();
+        assert_eq!(bone_names(&model), ["(around wheel)", "wheel"]);
+        let skeleton = model.skeleton.as_ref().unwrap();
+        let mesh = &model.meshes[0];
+        for (seconds, expected) in [
+            (0.0, [[0.0, 0.0], [top, 0.0], [0.0, 1.0]]),
+            (1.0, [[0.0, 0.0], [0.0, 1.0], [-top, 0.0]]),
+        ] {
+            let bones = skeleton.matrices(skeleton.animations.first(), seconds);
+            let points = mesh.bent(&bones, &[]);
+            for [x, z] in expected {
+                let close = |p: &assets::Point| {
+                    Vec3::from(p.position).distance(Vec3::new(x, 0.0, z)) < 1e-5
+                };
+                assert!(points.iter().any(close), "{points:?}");
+            }
+            // The front stays in front, also in a mirror.
+            let [a, b, c] = mesh.triangles[0].map(|i| Vec3::from(points[i as usize].position));
+            let flat = (b - a).cross(c - a).normalize();
+            assert!(flat.dot(points[0].normal.into()) > 0.999, "{points:?}");
+        }
+    }
+    let slanted = json!([
+        { "scale": [2, 1, 1], "children": [1] },
+        { "rotation": [0, 0, 0.5, 1], "children": [2] },
+        { "mesh": 0 },
+    ]);
+    let error = objects(slanted, &[(2, "rotation", QUARTER)]).unwrap_err();
+    assert!(error.message.contains("slanted"), "{error}");
+}
+
+/// A bubble that has no size at first.
+#[test]
+fn objects_can_grow_from_nothing() {
+    let nodes = json!([{ "name": "bubble", "mesh": 0, "scale": [0, 0, 0] }]);
+    let sizes = [[0.0; 4], [2.0; 4]];
+    let model = objects(nodes, &[(0, "scale", sizes)]).unwrap();
+    assert_corners(&model, 0.0, [[0.0; 3]; 3]);
+    assert_corners(&model, 1.0, [[0.0; 3], [2.0, 0.0, 0.0], [0.0, 0.0, 2.0]]);
+    let rest = model.at_rest();
+    assert!(rest.meshes[0].points.iter().all(|p| p.position == [0.0; 3]));
+}
+
+/// An armature that is moved as a whole, with an empty on a bone that moves too.
+/// The object around the armature has the name of one of its bones.
+#[test]
+fn objects_carry_armatures_and_hang_on_bones() {
+    let model = rigged(|description, _| {
+        let nodes = description["nodes"].as_array_mut().unwrap();
+        nodes[1]["children"] = json!([4]);
+        nodes.push(json!({ "name": "high", "children": [0] }));
+        nodes.push(json!({ "name": "grip", "translation": [0, 1, 0] }));
+        description["scenes"][0]["nodes"] = json!([3, 2]);
+        let channels = [(1, 3), (1, 4)].map(
+            |(sampler, node)| json!({ "sampler": sampler, "target": { "node": node, "path": "translation" } }),
+        );
+        let all = description["animations"][0]["channels"]
+            .as_array_mut()
+            .unwrap();
+        all.extend(channels);
+    });
+    let model = model.unwrap();
+    assert_eq!(bone_names(&model), ["high_2", "low", "high", "grip"]);
+    // As without the object around it, and 1 m higher.
+    let corners = [[0.0, 0.0, 2.0], [1.0, 0.0, 3.5], [-1.0, 0.0, 3.0]];
+    assert_corners(&model, 1.0, corners);
+    let skeleton = model.skeleton.as_ref().unwrap();
+    let points: Vec<_> = skeleton
+        .attachments
+        .iter()
+        .map(|a| a.name.as_str())
+        .collect();
+    assert_eq!(points, ["grip"]);
+    let pose = skeleton.pose(skeleton.animations.first(), 1.0);
+    let grip = pose.attachment(skeleton, "grip").unwrap().w_axis;
+    let expected = Vec3::new(-1.0, 0.0, 3.0);
+    assert!(grip.truncate().distance(expected) < 1e-5, "{grip}");
+}
+
+/// Nobody sees how a camera or an empty moves.
+#[test]
+fn motion_of_what_shows_nothing_is_left_out() {
+    let nodes = json!([
+        { "mesh": 0, "children": [1, 2, 3] },
+        { "name": "eye", "camera": 0 },
+        { "name": "target" },
+        { "name": "lid", "mesh": 0 },
+    ]);
+    let all = [1, 2, 3].map(|node| (node, "rotation", QUARTER));
+    let model = objects(nodes.clone(), &all).unwrap();
+    assert_eq!(bone_names(&model), ["lid", "(still)"]);
+    assert_eq!(model.skeleton.unwrap().animations[0].tracks.len(), 1);
+    let error = objects(nodes, &all[..2]).unwrap_err();
+    assert!(error.message.contains("nothing that"), "{error}");
+}
+
+#[test]
+fn too_many_moving_objects_are_refused() {
+    let build = |count: usize| {
+        let mut nodes = vec![json!({ "children": (1..=count).collect::<Vec<_>>() })];
+        nodes.extend((0..count).map(|_| json!({ "name": "part", "mesh": 0 })));
+        let all: Vec<_> = (1..=count).map(|n| (n, "rotation", QUARTER)).collect();
+        objects(nodes.into(), &all)
+    };
+    let model = build(Skeleton::MAX_BONES).unwrap();
+    assert_eq!(bone_names(&model)[..2], ["part", "part_2"]);
+    let error = build(Skeleton::MAX_BONES + 1).unwrap_err();
+    assert!(error.message.contains("every object that moves"), "{error}");
+    assert!(error.fix.unwrap().contains("join objects"));
 }
