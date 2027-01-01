@@ -12,15 +12,15 @@ use item_scripts::Turn;
 use mechanisms::MechanismsModule;
 use net_api::{MAX_PACKET, Transport};
 use net_memory::{Endpoint, Network};
-use physics_api::{Motion, PlayerState};
+use physics_api::{Motion, PlayerState, Pose};
 use project::{Line, ShortName, Version};
 use saves::{Info, Picture};
 use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
 use std::time::{Duration, SystemTime};
 use world::{
-    Detail, EntityType, EntityTypes, Item, Message, Player, PlayerId, Projectile, ScreenPlace,
-    ScreenText, Track, Value, Vec3, World,
+    Carrier, Detail, EntityType, EntityTypes, Item, Light, LightOwner, LookLimits, Message, Player,
+    PlayerId, Projectile, ScreenPlace, ScreenText, Shine, Track, Value, Vec3, View, World,
 };
 
 const PLAYER: PlayerId = PlayerId::from_bits(1);
@@ -39,7 +39,18 @@ entity train name train first one
 entity stop name one next two
 entity stop name two move \"2 0 0\" next one
 entity relay name relay target crate
-entity own name own friend door";
+entity own name own friend door
+entity teleporter name portal min \"-7 -1 0\" max \"-6 1 2\" exit \"-5 5 0\" facing 90 target crate
+box min 0 4 0 max 1 5 1 texture a entity fan
+entity button name fan
+box min 4 4 0 max 5 5 1 texture a entity wagon
+entity train name wagon path rails speed 5 axles 0.5 faces sides
+box min 4 6 0 max 5 7 1 texture a entity last
+entity follower name last leader wagon distance -1.25 faces everywhere
+entity stop path rails at \"6 4 0\" wait 0.1
+path rails at 4 4 0 at 8 4 0 at 8 8 0
+light at 0 0 3 radius 5 entity own
+light at 0 0 4 radius 5 entity door";
 
 pub const WORLD: Target = Target {
     name: "saved_world",
@@ -121,28 +132,38 @@ pub const SERVER: Target = Target {
 };
 
 /// Someone joins, and the world runs for a moment.
-fn play(server: &mut Server, client: &mut Connected) {
+pub(super) fn play(server: &mut Server, client: &mut Connected) {
+    join(server, client, 0);
+    assert_eq!(server.player_count(), 1);
+}
+
+/// The same from this tick on.
+pub(super) fn join(server: &mut Server, client: &mut Connected, start: u32) {
     let (client, address) = client;
     let hello = ToServer::Hello { nonce: 1 };
     client.send(*address, &hello.encode()).unwrap();
     let mut buffer = [0; MAX_PACKET];
-    for tick in 0..8 {
-        server.update(Duration::from_secs(tick) / 60);
+    for tick in start..start + 8 {
+        server.update(Duration::from_secs(tick.into()) / 60);
         while let Some((size, _)) = client.receive(&mut buffer).unwrap() {
             // Nobody has to be able to read the snapshots of a world of nonsense.
             if let Ok(ToClient::Challenge { nonce, token }) = ToClient::decode(&buffer[..size]) {
-                let join = ToServer::Join { nonce, token };
+                let join = ToServer::Join {
+                    nonce,
+                    token,
+                    password: String::new(),
+                    name: None,
+                };
                 client.send(*address, &join.encode()).unwrap();
             }
         }
     }
-    assert_eq!(server.player_count(), 1);
 }
 
 /// Someone who can join a server, and its address.
-type Connected = (Endpoint, SocketAddr);
+pub(super) type Connected = (Endpoint, SocketAddr);
 
-fn new_server() -> (Server, Connected) {
+pub(super) fn new_server() -> (Server, Connected) {
     let config = Config {
         map: &map_text::parse(MAP).unwrap(),
         map_name: "saved".into(),
@@ -193,16 +214,45 @@ fn used_world() -> World {
     world.press(button, PLAYER).unwrap();
     world.hold(PLAYER, Item::new("lamp").ok());
     world.strike(button, 1.0, Vec3::X, Some(PLAYER));
-    for name in ["door", "relay", "train"] {
+    let player = Player::new(PLAYER, PlayerState::at(Vec3::Z), Vec3::X);
+    world.set_players(vec![player]);
+    let view = View {
+        camera: Some(Vec3::Z),
+        limits: LookLimits::new(Vec3::Y, 1.0, 0.5),
+    };
+    let door = find(&world, "door");
+    assert!(world.control(PLAYER, door, view).unwrap());
+    for name in ["door", "relay", "train", "wagon"] {
         world.activate(find(&world, name)).unwrap();
     }
     let track = Track::new("calm").unwrap();
     world.set_music(button, Some(track)).unwrap();
+    world.set_shine(button, Shine::new("mz").unwrap()).unwrap();
+    let light = Light::new([255, 200, 100], 2.0, 8.0).unwrap();
+    let light = light.spot(40.0, Vec3::ONE).unwrap();
+    for carrier in [Carrier::Entity(button), Carrier::Place(Vec3::Y)] {
+        let owner = match carrier {
+            Carrier::Place(_) => find(&world, "fan"),
+            _ => button,
+        };
+        let owner = LightOwner::Entity(owner);
+        world.set_light(owner, carrier, light).unwrap();
+    }
     let text = ScreenText::new("2 : 1").unwrap();
     world.write(ScreenPlace::Top, Some(text.clone()), None);
     world.write(ScreenPlace::Top, Some(text), Some(PLAYER));
     let body = world.body_mut(button).unwrap();
     body.motion = Motion::new(Vec3::ZERO, Vec3::Z, 0, 1).unwrap();
+    let turn = physics_api::Turn {
+        base: Pose::HOME.around(Vec3::new(0.5, 4.5, 0.0)),
+        axis: Vec3::Z,
+        from: 0.0,
+        to: f32::INFINITY,
+        start: 5,
+        speed: 0.02,
+    };
+    let fan = find(&world, "fan");
+    world.body_mut(fan).unwrap().motion = Motion::turning(turn).unwrap();
     let own = world.create("own").unwrap();
     world.set(own, "text", "é").unwrap();
     world.set(own, "friend", find(&world, "crate")).unwrap();

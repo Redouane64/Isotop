@@ -4,7 +4,7 @@
 //! Where on the pieces of a map light is calculated.
 
 use crate::pieces::{self, Frame, Piece};
-use crate::rays::Part;
+use crate::rays::{Part, Rays};
 use glam::{Vec2, Vec3};
 use map_api::Face;
 use map_visibility::{Areas, Visibility};
@@ -249,6 +249,27 @@ impl Sheet {
         p
     }
 
+    /// Points for bounced light with the same spot are calculated only once. This is about
+    /// how much one of them counts, if `spot` returned this for its place.
+    pub fn share(&self, place: Vec2, spot: Vec3) -> f64 {
+        let lift = self.frame.normal * LIFT;
+        let place = self.position(place);
+        if spot == place + lift {
+            // Beyond the edges, it is one of the next sheet.
+            return if self.outside(place) > 0.0 { 0.0 } else { 1.0 };
+        }
+        // It moved to an edge. In small pieces, many go to the same place there.
+        let Grid { width, height, .. } = self.bounced.grid;
+        let facing = self.facing(place);
+        let places = (0..width * height).map(|i| self.bounced.place(i % width, i / width));
+        let others = places.map(|other| self.position(other));
+        let same = others.filter(|&other| {
+            self.pull_inside(other) + lift == spot && self.facing(other) == facing
+        });
+        let same = same.count();
+        1.0 / same.max(1) as f64
+    }
+
     /// How far a place on the plane is outside of the piece. Negative inside.
     pub fn outside(&self, place: Vec3) -> f32 {
         let edges = self.edges.iter();
@@ -276,13 +297,15 @@ impl Sheet {
     /// Where to calculate the light that counts for a place on the plane. That is
     /// just above it, if the surface goes on there without anything in between,
     /// or else at the nearest edge of the piece. `None` if a shape covers it.
-    pub fn spot(&self, solid: &Part, place: Vec3, work: &mut u64) -> Option<Vec3> {
+    /// `doors` only keep it on its side.
+    pub fn spot(&self, solid: &Part, doors: &Rays, place: Vec3, work: &mut u64) -> Option<Vec3> {
         let lift = self.frame.normal * LIFT;
         let near = self.pull_inside(place);
         if near != place
             && self.piece.mover.is_none()
             && solid.has(place - lift, work)
             && !solid.is_blocked(near + lift, place + lift, work)
+            && (doors.is_empty() || !doors.is_blocked(near + lift, place + lift, work))
         {
             return Some(place + lift);
         }
@@ -375,6 +398,7 @@ mod tests {
                 brush: 0,
                 face: index,
                 corners,
+                under: None,
             })
             .map(|piece| Sheet::new(piece, &faces[index], [30.0; 3], &visibility))
             .collect();

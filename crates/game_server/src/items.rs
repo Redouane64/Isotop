@@ -5,7 +5,7 @@
 
 use crate::{Player, Server};
 use item_scripts::{Act, Input, ItemScripts, ItemState, Turn};
-use script_api::Value;
+use script_api::{Error, Value};
 use world::{Detail, Message, PlayerId, Sound};
 
 /// The state of an item that goes along to another server, where the ticks have other
@@ -63,6 +63,32 @@ impl Server {
         }
     }
 
+    /// Takes over what changed in the files of the item scripts while the game runs, as
+    /// [`ItemScripts::reload`] does. What players hold goes on. If its script has other
+    /// states now, they get it anew, with the numbers whose names are still there.
+    pub fn reload_item_scripts(&mut self, files: Vec<(String, String)>) -> Vec<Error> {
+        self.stop_recording_changed();
+        let pack = |player: &Option<Player>| ItemLuggage::pack(self, player.as_ref()?);
+        let before: Vec<_> = self.players.iter().map(pack).collect();
+        let errors = self.item_scripts.reload(files);
+        for (place, luggage) in before.into_iter().enumerate() {
+            let state = self.players[place].as_ref().and_then(|player| {
+                let item = self.world.held(player.id)?.name();
+                let Some(luggage) = &luggage else {
+                    let next = self.tick.wrapping_add(1);
+                    return self.item_scripts.start(item, next, player.actions_held);
+                };
+                let old = luggage.values.iter().map(|(name, _)| name);
+                let is_same = old.eq(self.item_scripts.state_names(item));
+                (!is_same).then(|| self.unpack_item(player.id, Some(luggage)))?
+            });
+            if let (Some(state), Some(player)) = (state, &mut self.players[place]) {
+                player.take(Some(state));
+            }
+        }
+        errors
+    }
+
     /// The item of someone who joins and already holds one, perhaps with numbers from
     /// before. What the script no longer has is left out.
     pub(crate) fn unpack_item(
@@ -110,7 +136,9 @@ impl Server {
         if player.item.is_none() {
             return;
         }
-        let hands_free = self.carried(player.id).is_none();
+        // They are busy too with what the player controls.
+        let hands_free =
+            self.carried(player.id).is_none() && self.world.controlled(player.id).is_none();
         let (Some(state), Some(item)) = (&mut player.item, self.world.held(player.id)) else {
             return;
         };

@@ -144,7 +144,7 @@ fn a_thing_breaks_once_for_everyone_who_was_there() {
         let late = &game.players[2];
         assert!(late.session.player().is_some());
         // The shapes are gone for this player too.
-        assert!(late.session.movers(game.now)[0].length() > 1000.0);
+        assert!(late.session.movers(game.now)[0].is_gone());
         assert!(late.broke.is_empty());
         game.run(20.0);
         assert_eq!(game.players[0].broke.len(), 1);
@@ -405,6 +405,7 @@ fn the_game_shows_and_plays_what_breaks_also_without_sound_files() {
     let map = game.map.clone();
     let recorder = Recorder::default();
     let mut client = Client::new(Config {
+        views: Default::default(),
         title: "Isotope".into(),
         physics: physics_classic::BACKEND,
         load_map: Box::new(move |_| Ok((map_text::parse(map.as_bytes()).unwrap(), 1))),
@@ -419,11 +420,15 @@ fn the_game_shows_and_plays_what_breaks_also_without_sound_files() {
         load_texts: Box::new(Default::default),
         start_menu: None,
         load_play: Box::new(|_| Default::default()),
+        save_report: None,
+        console: None,
+        list_maps: Box::new(Vec::new),
         cameras: Default::default(),
     })
     .unwrap();
     client
         .join(Connection {
+            password: String::new(),
             transport: Box::new(game.network.endpoint()),
             server: game.address,
             companion: Some(Box::new(move |now| {

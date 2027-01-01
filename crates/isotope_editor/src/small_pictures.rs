@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Small pictures of materials, for the window and for agents.
+//! Small pictures of materials, for the window and for agents, and of models.
 
 use crate::command_line::wrong;
 use crate::screenshot::encode;
-use assets::{Asset, Assets, Material, Texture};
+use assets::{Asset, Assets, Material, Model, Texture};
 use commands::{Context, Error, Pictures};
 use content::Found;
-use render_api::Image;
+use editor_api::ModelDetails;
+use game_client::model::{BACKGROUND, camera, draws, still};
+use render_api::{Frame, Image, Overlay, RenderError, Renderers, Target};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// The largest width and height of a picture for an agent, in pixels.
 const SIZE: u32 = 256;
@@ -17,6 +20,11 @@ const MAX_SHOWN: usize = 16;
 /// Of the squares behind what is see-through, in pixels, and how bright they are.
 const SQUARE: u32 = 16;
 const SHADES: [u32; 2] = [90, 160];
+/// A model is drawn at least twice as large as its picture, so that its edges are smooth.
+const DRAWN: u32 = 256;
+/// Where the camera looks, in degrees: at the front, from a bit to the side and above.
+const FACING: f32 = 125.0;
+const PITCH: f32 = -20.0;
 
 pub struct Small {
     pub width: u32,
@@ -35,10 +43,7 @@ impl Small {
         let problem = found.problem().or_else(|| texture.problem());
         let mut small = Texture::clone(texture.get());
         let (width, height) = small.reduced_from.unwrap_or((small.width, small.height));
-        small.limit(limit);
-        // Even smaller ones follow it.
-        let bytes = small.width as usize * small.height as usize * 4;
-        small.rgba.truncate(bytes);
+        shrink(&mut small, limit);
         Self {
             width: small.width,
             height: small.height,
@@ -64,6 +69,85 @@ impl Small {
             rgba: self.rgba,
         }
     }
+}
+
+/// Halves it until it is no larger than `limit`.
+fn shrink(texture: &mut Texture, limit: u32) {
+    texture.limit(limit);
+    // Even smaller ones follow it.
+    let bytes = texture.width as usize * texture.height as usize * 4;
+    texture.rgba.truncate(bytes);
+}
+
+/// Draws a model at rest, without a graphics card. `limit` is the width and height of the
+/// picture. A broken file gets that of the placeholder.
+pub fn small_model(
+    renderers: &Renderers,
+    assets: &Assets,
+    file: &str,
+    limit: u32,
+) -> (Image, ModelDetails) {
+    let handle = assets.load::<Model>(file);
+    let model = handle.get();
+    // With a warning, the model can be used.
+    let problem = handle.problem().filter(|_| model.warning().is_none());
+    let mut problem = problem.map(|problem| format!("{file} {problem}"));
+    let model = match model.skeleton {
+        // The others would only copy its pictures.
+        Some(_) => Arc::new(model.at_rest()),
+        None => model,
+    };
+    let image = draw(renderers, &model, limit).unwrap_or_else(|error| {
+        problem.get_or_insert(format!("{file} can't be drawn: {error}"));
+        Image {
+            width: 1,
+            height: 1,
+            rgba: vec![0; 4],
+        }
+    });
+    let [min, max] = model.bounds();
+    let details = ModelDetails {
+        min,
+        max,
+        triangles: model.triangles(),
+        problem,
+    };
+    (image, details)
+}
+
+fn draw(renderers: &Renderers, model: &Model, limit: u32) -> Result<Image, RenderError> {
+    let side = DRAWN.max(limit * 2);
+    let target = Target::Offscreen {
+        width: side,
+        height: side,
+    };
+    // The others need a window or a graphics card, which the thread of the window uses.
+    let mut renderer = renderers.open(Some("soft"), target)?;
+    let bones = still(model);
+    let draws = draws(renderer.as_mut(), model, &bones)?;
+    renderer.render(&Frame {
+        camera: camera(model, FACING.to_radians(), PITCH.to_radians()),
+        area: None,
+        clear: BACKGROUND,
+        sky: None,
+        fog: None,
+        draws: &draws,
+        overlay: &Overlay::default(),
+        lights: &[],
+    })?;
+    let Image {
+        width,
+        height,
+        rgba,
+    } = renderer.capture()?;
+    let mut small = Texture::new(width, height, rgba)
+        .map_err(|_| RenderError::InvalidData("a picture of the wrong size"))?;
+    shrink(&mut small, limit);
+    Ok(Image {
+        width: small.width,
+        height: small.height,
+        rgba: small.rgba,
+    })
 }
 
 /// Adds the pictures of these materials for the agent to look at. `known` are the names

@@ -10,6 +10,7 @@ use game_shared::TICKS_PER_SECOND;
 use glam::{Vec3, vec3};
 use isotope_game::local_server;
 use net_memory::Network;
+use paths::Paths;
 use physics_api::{Command, Motion, PlayerState};
 use std::cell::RefCell;
 use std::f32::consts::{FRAC_PI_2, PI};
@@ -142,7 +143,9 @@ impl Game {
 
     /// How far something is from where the map puts it, for the server.
     fn moved(&self, name: &str) -> Vec3 {
-        self.motion(name).at(self.server.world().tick())
+        let world = self.server.world();
+        let entity = world.find(name).next().unwrap();
+        world.pose(entity).unwrap().place()
     }
 
     fn motion(&self, name: &str) -> Motion {
@@ -194,7 +197,7 @@ fn a_box_is_pushed_onto_a_lift_and_leads_to_a_ledge() {
         let thingat = game.moved("crate");
         assert!((thingat.z - 2.01).abs() < 0.01, "{thingat}");
         assert!((game.at(0).z - 2.01).abs() < 0.02, "{}", game.at(0));
-        let seen = game.players[0].movers(game.now)[0];
+        let seen = game.players[0].movers(game.now)[0].place();
         assert!(seen.distance(thingat) < 0.01, "{seen} {thingat}");
         // Onto the box, and from there onto the ledge.
         let mut ticks = 0;
@@ -225,8 +228,9 @@ fn a_stack_comes_to_rest_without_shaking() {
     let names = ["a", "b", "c"];
     let rest = names.map(|name| game.motion(name));
     for (motion, fall) in rest.iter().zip([0.5, 1.0, 2.5]) {
-        assert_eq!(motion.path(), None);
-        assert!((motion.end().z + fall).abs() < 0.01, "{motion:?}");
+        assert_eq!(motion.time(), None);
+        let place = motion.at(0, &Paths::default()).place();
+        assert!((place.z + fall).abs() < 0.01, "{motion:?}");
     }
     for _ in 0..120 {
         game.step(|_, _| STILL);
@@ -272,7 +276,7 @@ fn two_players_who_push_see_the_box_in_the_same_place() {
     let mut apart = 0.0f32;
     for _ in 0..150 {
         game.step(|_, _| walk(0.0));
-        let [a, b] = [0, 1].map(|i| game.players[i].movers(game.now)[0]);
+        let [a, b] = [0, 1].map(|i| game.players[i].movers(game.now)[0].place());
         apart = apart.max(a.distance(b));
     }
     let pushed = game.moved("crate");
@@ -282,7 +286,7 @@ fn two_players_who_push_see_the_box_in_the_same_place() {
     game.run(1.0, |_, _| STILL);
     let rest = game.moved("crate");
     for player in &game.players {
-        assert!(player.movers(game.now)[0].distance(rest) < 0.001);
+        assert!(player.movers(game.now)[0].place().distance(rest) < 0.001);
     }
 }
 
@@ -331,7 +335,7 @@ fn small_things_are_carried_dropped_and_thrown() {
         assert!(game.is_carried("can"));
         // Turns with the player at once, and does not hold them up.
         game.run(0.3, |_, _| walk(FRAC_PI_2));
-        let turned = game.players[0].movers(game.now)[0] + start;
+        let turned = game.players[0].movers(game.now)[0].place() + start;
         let off = turned - game.at(0);
         assert!(off.x.abs() < 0.05 && off.y > 0.5, "{off}");
         assert!(game.at(0).y > 1.0, "{}", game.at(0));
@@ -372,7 +376,7 @@ fn small_things_are_carried_dropped_and_thrown() {
         let thrown = game.moved("can");
         assert!(thrown.y < set_down.y - 4.0, "{thrown} {set_down}");
         assert!(thrown.z.abs() < 0.01, "{thrown}");
-        let seen = game.players[0].movers(game.now)[0];
+        let seen = game.players[0].movers(game.now)[0].place();
         assert!(seen.distance(thrown) < 0.01, "{seen} {thrown}");
     }
 }
@@ -401,6 +405,63 @@ fn a_door_stops_at_a_box_and_a_light_box_floats() {
     assert!((-2.05..-1.9).contains(&lowest), "{lowest}");
     assert!((game.moved("wood").z - 2.5).abs() < 0.05);
     assert!((game.moved("iron").z + 2.0).abs() < 0.05);
+}
+
+#[test]
+fn forces_move_crates() {
+    let map = "spawn at -8 0 0
+        force min -5 -9 0 max 5 -7 0.2 carry 2 0 0
+        entity pushable name carried
+        box min -5 -8.5 0 max -4 -7.5 1 texture a entity carried
+        force min -5 -5 0 max -4 -4 0.1 throw 4 0 10
+        entity pushable name thrown
+        box min -5 -5 0 max -4 -4 1 texture a entity thrown
+        force min -5 2 0 max -3 4 4 push 0 0 30
+        entity pushable name lifted
+        box min -4.5 2.5 0 max -3.5 3.5 1 texture a entity lifted
+        force min 2 2 0 max 9 4 4 push 0 0 20
+        entity pushable name heavy
+        box min 3 2.5 0 max 4 3.5 1 texture a entity heavy";
+    let mut game = Game::new(Network::with_faults(DELAY, 10), 1, map);
+    let mut highest = 0.0f32;
+    for _ in 0..400 {
+        game.step(|_, _| STILL);
+        highest = highest.max(game.moved("lifted").z);
+    }
+    // It lies still behind the end of the conveyor.
+    let carried = game.moved("carried");
+    assert!(
+        (9.0..10.5).contains(&carried.x) && carried.z.abs() < 0.01,
+        "{carried}"
+    );
+    assert!(game.sleeps("carried") && game.sleeps("heavy"));
+    // It flew before the player had joined.
+    let thrown = game.moved("thrown");
+    assert!(thrown.x > 3.0 && thrown.z.abs() < 0.01, "{thrown}");
+    assert!(highest > 2.0, "{highest}");
+    assert!(game.moved("heavy").length() < 0.01);
+}
+
+#[test]
+fn a_crate_leaves_a_fast_lift_on_a_jump_pad() {
+    let map = "spawn at -8 0 0
+        entity lift name lift move \"0 0 6\" speed 5
+        entity trigger min \"-9 -1 0\" max \"-7 1 2\" target lift delay 1
+        box min 0 0 0 max 2 2 0.5 texture a entity lift
+        entity pushable name crate
+        box min 0.5 0.5 0.5 max 1.5 1.5 1.5 texture a entity crate
+        force min 0 0 2 max 2 2 9 throw 0 0 2
+        entity pushable name down
+        box min 4 4 0 max 5 5 1 texture a entity down
+        force min 4 4 0 max 5 5 1 throw 0 0 -5";
+    let mut game = Game::new(Network::default(), 1, map);
+    let mut highest = 0.0f32;
+    for _ in 0..240 {
+        game.step(|_, _| STILL);
+        highest = highest.max(game.moved("crate").z);
+    }
+    assert!(highest > 7.0, "{highest}");
+    assert!(game.sleeps("down"));
 }
 
 /// The same numbers every time.
@@ -490,7 +551,7 @@ fn nothing_is_pushed_through_a_wall_in_random_rooms() {
                 if !body.loose || !body.is_there {
                     continue;
                 }
-                let place = body.motion.at(world.tick());
+                let place = world.pose(id).unwrap().place();
                 let (min, max) = (body.bounds.min + place, body.bounds.max + place);
                 let inside = min.cmpgt(vec3(-10.0, -10.0, -0.01)).all()
                     && max.cmplt(vec3(10.0, 10.0, 30.0)).all();
@@ -512,7 +573,7 @@ fn nothing_is_pushed_through_a_wall_in_random_rooms() {
 #[test]
 fn what_many_players_carry_does_not_hide_that_a_door_opens() {
     use std::fmt::Write;
-    let count = game_shared::protocol::MAX_MOTIONS;
+    let count = 7;
     let mut map = String::from(
         "entity door name odd move \"0 0 3\" wait -1
         box min 6 -1 0 max 6.2 1 3 texture a entity odd
@@ -549,7 +610,7 @@ fn what_many_players_carry_does_not_hide_that_a_door_opens() {
         let door = game.moved(name);
         assert!(door.z > 2.9, "{door}");
         for player in &game.players {
-            let seen = player.movers(game.now)[mover];
+            let seen = player.movers(game.now)[mover].place();
             assert!(seen.distance(door) < 0.01, "{seen} {door}");
         }
     }

@@ -127,11 +127,11 @@ The game describes what to draw, and the renderer decides how. The interface sit
 
 **What crosses the interface**
 
-- Meshes, textures and lightmaps, handed over once and then referred to by id
+- Meshes, textures and lightmaps, handed over once and then referred to by id. Only lightmaps change later, a few rows at a time
 - A short, fixed list of materials, such as lightmapped, unlit, model, sprite and water. A [material file](materials.md) sets their transparency, glow, scale and movement.
 - Smaller versions of each texture for surfaces far away, so that no driver makes its own
 - What lies flat on top, such as [text and menus](interface.md): triangles in pixels, with a texture and a color
-- One order for blended surfaces, from far to near and with whatever is on the other side of water behind it, which `Frame::in_order` gives to every renderer
+- One order for blended surfaces, face by face from far to near and with whatever is on the other side of water behind it, which `Frame::in_order` gives to every renderer
 - The sky, which `Frame::sky` describes by its colors, the sun and a picture around the horizon
 - Fog, which `Frame::fog` describes by its color and distances
 - Each frame: a camera and a list of things to draw
@@ -171,25 +171,31 @@ The cost of this design is that a new visual effect must be written once for eac
 
 The crate `map_build` calculates the light of a map once and keeps it in lightmaps, so it costs nearly nothing while playing. Lightmaps go through the renderer interface as plain pictures.
 
-1. **Cut:** a face is cut along every shape that stands on it. Renderers blend neighboring points of a lightmap, and would otherwise blend light from one side of the wall into the other. What the shape covers is left out. Pieces of one shape share their corners, so no gaps open between them. Those of two shapes don't yet: along the foot of a wall, a single pixel can show what is behind.
+1. **Cut:** a face is cut along every shape that stands on it. Renderers blend neighboring points of a lightmap, and would otherwise blend light from one side of the wall into the other. What the shape covers is left out. Pieces that meet share their corners, also those of two shapes, such as a wall and the floor below. Otherwise a single pixel between them could show what is behind. What moves shares corners only with what moves along, and water only with water. In an extremely crowded map, some edges stay without the corners of others.
 2. **Direct light:** from every point, up to 48 rays go to each lamp that `map_visibility` can't rule out. If the first 8 agree, the others are not needed. The rays end at different places of the lamp, which makes shadows soft. Points for the sun, for other lamps and for bounced light have their own distances, because sunlight costs little and has the sharpest shadows. For other lamps, 16 rays from a block of 4 by 4 points come first: a lamp that is hidden from all of them, or in view of all, needs no rays from each point.
 3. **Bounced light:** 256 rays in all directions find what other surfaces send out, on points at least half a metre apart, which neighbouring pieces share. Two rounds with fewer rays come before, so light bounces three times. Light from the sky and from large shining surfaces arrives the same way.
 4. **Seams:** where pieces look like one surface, in one plane or around a curve, their light is changed as little as possible until both sides of the edge agree. On a curve, light arrives as if the surface faced where its smooth normals point, but rays start above the flat face, so nothing leaks.
 5. **Light in the air:** probes 1 metre apart, or further in large maps, keep the light that arrives from six sides near everything solid. Players, broken pieces and moving parts take theirs from the probes around them that no wall separates from the nearest one. A moving part multiplies its lightmap by how much brighter or darker the air is than where the map puts it.
+
+**Light that changes** is calculated in the same way, but kept apart. Light adds up, so each lamp that an entity switches gets a layer of its own, with its direct and its bounced light. So does the light that passes the place of a shape with the word `shadow`. A layer holds only the patches of the lightmaps that it reaches, and the same for the air. When a lamp or a door changes, the client adds the layers again, each times how much of it there is, and sends the changed rows to the renderer. So renderers know nothing of it, and a map without such lamps and doors costs nothing. The server sends how each lamp shines as a short pattern, and all programs read it at the tick that they show, so a flickering lamp needs no more packets.
+
+**Lights that move**, such as a lamp in a hand or a flash, can't be in a lightmap. Renderers add up to 8 of them at each pixel, all around or as a spotlight, with the same formula as for lamps of a map. They cast no shadows. The server knows which lights players, entities and what flies carry. It sends each player the 32 nearest when something changes, and clients move them along with what carries them. Of those, the 8 nearest that can show in the picture are drawn. Each thing in the picture is drawn only with the lights that reach it, and closed walls between the [areas of a map](#drawing-only-what-can-be-seen) hold them back. What gets none is drawn with the same shader as before, so a map without such lights costs nothing more.
 
 | Choice | Reason |
 | --- | --- |
 | The same rays from every point, not random ones | No noise, and light changes smoothly from point to point |
 | Only basic arithmetic | The same map has the same light on every computer, with any number of threads. A test compares a checksum on all systems. |
 | Lightmaps hold the square root of light, up to 2 | Multiplying it with a picture is then close to what real light does, for free. The room above 1 lets the middle of a spotlight shine. |
-| Points further apart in large maps | The first start of an exported game must not take minutes. 96 places show in advance how much work a map is, and one that is far too much is refused. |
+| Points further apart in large maps | The first start of an exported game must not take minutes. 96 places show in advance how much work a map is, which decides how far apart they are. When its surfaces are cut, up to 1,000 points for each kind of light show it more exactly, and a map that is too much is refused. |
+| A door lets through a share of its light, everywhere at once | A shadow whose edge moves along needs rays in every frame, or maps of shadows, which old graphics cards draw slowly |
+| Lights that move have no shadows | Each would need the map drawn again from where it is, which old graphics cards do slowly. Areas already keep most light out of other rooms. |
 | Glass colors light, and a fence weakens it evenly | Its wires are finer than the points of a lightmap |
 
 Rejected: tracing whole paths of light at random, which needs far more rays until the noise is gone, and calculating how much every pair of surfaces sees of each other, which takes too much memory in large maps.
 
 ## Drawing only what can be seen
 
-The crate `map_visibility` splits a map into areas and finds out which ones can see each other. A [picture](screenshots/hidden-rooms.png) shows the difference. The client skips the areas that are hidden and everything outside of the picture. The crate knows nothing of graphics, so the server can use it to keep hidden players secret: `Visibility::sees_box` tells whether something in a box may be visible from a point.
+The crate `map_visibility` splits a map into areas and finds out which ones can see each other. A [picture](screenshots/hidden-rooms.png) shows the difference. The client skips the areas that are hidden and everything outside of the picture. The crate knows nothing of graphics, so the server uses it to keep hidden players secret: `Visibility::seen_around` finds what may be visible from a point and from close to it.
 
 1. **Reach:** a grid of points finds where players can get from the spawns. It also finds holes to the outside.
 2. **Split:** planes in the middle of walls cut the map in two, again and again. The best plane is the one that walls cover most. What they leave open on it, such as a doorway, is an opening.
@@ -224,7 +230,8 @@ The interface is `crates/script_api`. [Luau](scripts.md) and a tiny test languag
 
 **What keeps the engine independent of Luau**
 
-- **One description of the script functions:** the engine describes each function once, with its inputs and results. Each language module builds its own version from that description, as do the documentation and the list for coding agents.
+- **One description of the script functions:** the engine describes each function once, with its inputs and results. Each language module builds its own version from that description, as do the documentation and the list for coding agents. `Language::definitions` makes a file for code editors of it.
+- **Scripts can change while a game runs:** `content::ScriptWatch` notices saved files, and `game_scripts`, `item_scripts` and `view_scripts` each have a `reload`, which keeps the old script after a mistake. `World::change_type` moves entities to a changed type.
 - **Plain data only:** scripts and the engine exchange numbers, text, positions, ids of entities and players, and lists of these, never Luau objects.
 - **State stays in the engine:** saved games and network messages hold engine data, not the inside of a script. `World::save` writes the state of all entities, and `World::restore` puts it into a new world of the same map, also after small changes to a script. What only counts for one step, such as sounds, is left out. `Server::save` adds the player, if one plays alone. `saves` keeps such bytes in [files](saves.md), and `game_start::Shell` writes and loads them when a menu, a key or a script asks for it.
 - **Shared tests:** every language module must pass the same tests, including attempts to escape the sandbox. A tiny test language checks the interface before we settle it.
@@ -258,11 +265,12 @@ The basic interactions of a Half-Life-style game are part of the engine, so that
 | Using things | A use key for buttons, doors, levers and objects | Built |
 | Breaking | Crates and glass break into pieces that fall, bounce and fade | [Built](maps.md#things-that-break) for touch and triggers; [hits, strength and items inside planned](https://github.com/Redouane64/Isotop/issues/116) |
 | Moving objects | Push, pull, carry and throw | [Built](maps.md#things-to-push-and-carry) |
-| Getting around | [Ladders](maps.md#ladders), [water and swimming](maps.md#water), [conveyors, jump pads and teleporters](https://github.com/Redouane64/Isotop/issues/120) | Ladders, water and swimming built; the rest planned |
-| Turning parts | Swinging doors, levers, wheels | [Planned](https://github.com/Redouane64/Isotop/issues/121) |
+| Getting around | [Ladders](maps.md#ladders), [water and swimming](maps.md#water), [wind, conveyors and jump pads](maps.md#wind-conveyors-jump-pads-and-gravity), [teleporters](maps.md#teleporters) | Built |
+| Turning parts | Swinging doors, levers, wheels, and trains with wagons on curved paths | Built: [things that turn](maps.md#things-that-turn) and [trains on paths](maps.md#trains-on-paths) |
 | Examples of damage, built from scripts | [Health and pickups](https://github.com/Redouane64/Isotop/issues/39), [weapons](https://github.com/Redouane64/Isotop/issues/38), [explosions](https://github.com/Redouane64/Isotop/issues/124) | [Weapons and explosions built](weapons.md); health and pickups planned |
-| Feedback | [Flashlight](https://github.com/Redouane64/Isotop/issues/122), [bullet holes and marks](https://github.com/Redouane64/Isotop/issues/123), [particles](https://github.com/Redouane64/Isotop/issues/21), [surface sounds](https://github.com/Redouane64/Isotop/issues/34) | Planned |
-| Level building blocks | [Locks and charging stations](https://github.com/Redouane64/Isotop/issues/125), [mounted guns](https://github.com/Redouane64/Isotop/issues/126), [scripted scenes](https://github.com/Redouane64/Isotop/issues/127) | Planned |
+| Lights that move | On lifts, trains and players, for scripts and maps | [Built](maps.md#lights-that-move) |
+| Feedback | [Bullet holes and marks](https://github.com/Redouane64/Isotop/issues/123), [particles](https://github.com/Redouane64/Isotop/issues/21), [surface sounds](https://github.com/Redouane64/Isotop/issues/34) | Planned |
+| Level building blocks | [Locks and charging stations](https://github.com/Redouane64/Isotop/issues/125), [mounted guns](https://github.com/Redouane64/Isotop/issues/126), [scripted scenes](https://github.com/Redouane64/Isotop/issues/127) | [Control of guns, cameras and cranes built](scripts.md#let-players-control-something); the others planned |
 
 The server decides what happens in all of them. What is only for show, such as broken pieces, is calculated on each player's computer and never sent.
 
@@ -272,7 +280,7 @@ Objects break into ready-made pieces instead of cracking where they are hit. Tha
 
 A camera is a module behind the interface in `camera_api`. For every picture, it gets the player's eyes, where they look and the physics, and says where the camera is and whether to draw the player's own model. A game can add cameras, replace one or leave out those of the engine. [`cameras` in `isotope.toml`](projects.md#project-settings) says which ones players can choose.
 
-- **Only the picture changes.** The server knows nothing of the camera, and the player hears with their own ears.
+- **Only the picture changes.** All that the server knows is how far each kind of camera can be from the eyes, its `reach`, because it [tells players nothing about others they can't see](multiplayer-security.md#who-is-told-where-others-are). The player hears with their own ears.
 - **Walls.** The camera is a box of 30 cm on an arm. The physics says how far it can go, so it stays out of all that players can't walk through. A wall in the way shortens the arm at once. Afterwards it gets longer slowly.
 - **No jumps.** The arm also looks to its sides and at where the player will be soon, and gets shorter before a corner is in the way. Someone who starts to run right beside a corner can still make it jump, because the other choice is to show the inside of the wall.
 - **Aiming.** The crosshair is in the middle of the picture, and beside the player's head in third person. `camera_api::aim` finds what is under it, and which way that is from the eyes. It ignores what is between the camera and the player. While the use key is held, the client sends this direction instead of the one the camera looks in, and turns the direction to walk back by as much. The server looks from the eyes as always, so no camera reaches further or through walls. If something is in front of the eyes but not of the camera, the player uses that or nothing. The same happens while the player holds an item with a [script](item-scripts.md) and holds or lets go of one of the game's own keys.
@@ -308,25 +316,32 @@ Complex shader materials do not carry over, only their color and texture.
 | --- | --- | --- |
 | Skeleton | Walking, shooting | Read directly |
 | Shape keys | Faces, talking | Read directly |
-| Moving objects | Doors, lifts, machines, cameras | Read directly |
-| Materials | Glowing or color-changing surfaces | Left out, and reported |
+| Moving objects | Doors, lifts, machines | Read directly: each becomes a bone |
+| Materials | Glowing or color-changing surfaces | Recorded frame by frame during import, as [colors and glow](models.md#colors-and-glow) |
 | Cloth and soft bodies | Flags, curtains | Recorded frame by frame during import, as shape keys |
 | Fluids and other changing shapes | Splashes, explosions | Left out, and reported, because the number of points changes |
 | Calculated in the game | Aiming, feet on stairs, ragdolls | Made by engine modules, not in Blender |
 
-The recorded kinds use far more memory than skeletons, so they count against the limits below. For most splashes, smoke and explosions, the engine’s own particle effects will look better and cost less.
+Recorded shapes use far more memory than skeletons, so they count against the limits below. For most splashes, smoke and explosions, the engine’s own particle effects will look better and cost less.
 
 ### What the engine does with them
 
 - **Play and blend:** move smoothly from walking to running.
 - **Layers:** reload with the upper body while the legs keep running.
-- **Aiming:** bend the spine towards the target.
+- **Aiming:** bend the spine and the head [towards the target](models.md#look-where-they-aim-and-stand-on-uneven-ground), within limits.
+- **Feet:** put them on steps and slopes.
 - **Sharing:** characters with the same skeleton share animations.
 - **Hitboxes:** [follow the bones](models.md#hitboxes), and the server uses the same poses to judge hits. The server chooses the animation of every player and sends four bytes about it with each position: which one it is, since when, and how far the steps are. A player who lost packets, or joined later, therefore agrees again with the next snapshot. `crates/isotope_game/tests/hitboxes.rs` measures the difference. Scripts can also ask [what a player aimed at, as they saw it](multiplayer-security.md#where-a-player-saw-the-others), with [`player_trace`](script-functions.md#player_trace).
 
-[Maps place models](maps.md#models) by name. The crate `content` finds their files after a map is read, and gives the map their triangles and what players bump into. So physics, light and tools need only the map, and a missing file never stops it from loading. Animations of such models don't play yet.
+[Maps place models](maps.md#models) by name. The crate `content` finds their files after a map is read, and gives the map their triangles and what players bump into. So physics, light and tools need only the map, and a missing file never stops it from loading.
 
-The crate `animations` holds what servers and clients agree on: [the text file](models.md#a-file-about-the-animations) with fades, layers and events. It calculates the pose, and the renderer moves the points of a model with up to 128 bones and lights it as a whole. Shape keys and recorded frames will follow.
+Such models play their animations again and again, by the clock that also moves water and scrolling textures. Only players calculate them: physics and the shadow in the light of the map use the model at rest. `assets::Motion` decides what plays at once, and finds a box that the model never leaves. It goes from each bone to its parent and allows every mix of moments, so the box can be too large, but never too small, and nothing disappears that someone could see. Renderers get a pose only for a model whose box may be in the picture, and one pose serves all models with the same file and animation.
+
+The crate `animations` holds what servers and clients agree on: [the text file](models.md#a-file-about-the-animations) with fades, layers and events. It calculates the pose, and the renderer moves the points of a model with up to 128 bones and lights it as a whole. Shape keys and recorded frames move them before the bones do.
+
+What is calculated in the game comes after the animations, in steps of its own. Each is an `animations::Adjust`, and modules add kinds of them: `body_poses` has `aim` and `feet`. The text file about the animations says which ones a model has, in which order and with which bones, so a game can leave them out, and a model with six legs needs no change of the engine. A step gets the pose, where the player looks and what is below them, and remembers nothing. Therefore the server finds the same pose for any moment in the past, from what the packets said anyway, and hitboxes stay where others see them.
+
+Each material of a model has a look: a color that its texture is multiplied with, and a glow that shows even in the dark. Animations can change both, such as for a lamp that blinks. They mix, lie over each other and are shared as shape keys are, and a look is found by the name of its material. The values are in proportion to light, as in glTF files, and only become those of the screen after they were mixed. Not every exporter of Blender can write such animations, so our import step asks Blender for the values in every frame, and writes them with the standard extension `KHR_animation_pointer`. A color that changes is kept apart from the texture, and one that stays is multiplied into it.
 
 ### Keeping models light
 
@@ -346,7 +361,7 @@ Redouane approved these limits. We will check them against a real map.
 - **Over budget:** the editor makes a lighter copy for the game and shows both side by side. The Blender file is never changed. So far, the commands [`import-models`](models.md#from-blender) and [`reduce-model`](models.md#heavy-models) make the copy.
 - **Too many bones:** the editor names the problem and asks for a simpler rig, because removing bones automatically could break animations.
 - **Over the hard limit after reduction:** the model is refused with a clear reason. The game applies the same limit to anything a server sends.
-- **Far away:** the editor also makes two lighter versions of each model, which the game uses at a distance.
+- **Far away:** each model also gets [two lighter versions](models.md#from-far-away) for the game to use at a distance. They are an asset of their own, `assets::Lighter`, which the crate `model_reduce` makes from the same file, so servers never calculate them. They hold only meshes, and use the textures and the skeleton of the model. `game_client` chooses one for each place in the map and for each view, from the size in the picture, and poses the bones only once for all versions. A view that shows many pictures in a row remembers what it chose, so that nothing flickers; a single picture doesn't depend on others. Players are still drawn whole, because their figures have nothing yet to remember a version by.
 - **Whole map:** the editor shows the total cost of what is on screen and warns when a scene gets too heavy.
 
 A game can raise or lower its budgets in its [settings](projects.md#model-budgets), up to the hard limit. The hard limit is part of the engine, because it protects players from harmful downloads.
@@ -415,17 +430,18 @@ The connection through MCP is off until the user turns it on, accepts connection
 
 The server decides everything, as in Half-Life. Clients send only their inputs, and the server sends back the state of the world. Single-player runs the same server code inside the game, so there is one set of game rules.
 
-- **Movement:** the client predicts its own movement with the shared game rules, then corrects itself when the server disagrees.
+- **Movement:** the client predicts its own movement with the shared game rules, then corrects itself when the server disagrees. Others can be in the way, and what it heard of them is old by a whole way to the server and back. So it lets them go on as they last did for that long. When someone turns at that moment, the view glides to the right place.
 - **Outages:** when an answer of the server is 0.3 seconds later than the last ones, the player stands still, and the client repeats its last commands about 3 times per second. The game goes on by itself when packets arrive again. After 10 seconds, the connection is lost. A server that is stopped tells its players, so they need not wait.
-- **Doors and lifts:** the server sends each movement once as a straight line with a start and an end, so the client calculates the same place for every tick and can carry its own player along. It repeats them in turn, because packets get lost. An entity that says a moment ahead when it starts moves smoothly even for distant players.
+- **Everything that moves:** the server sends each movement once, as a straight line, a turn around an axis or a ride along a path of the map, with a start and an end. Wagons only need the train that they follow and their distance to it. So the client calculates the same place for every tick and can carry its own player along. It repeats them in turn, because packets get lost. An entity that says a moment ahead when it starts moves smoothly even for distant players.
 - **Incoming data:** every packet, map, model and script is treated as hostile and checked against size limits before use.
 - **Abusive traffic:** the server confirms an address before it keeps anything about a player, and limits what each address can make it do. [Security of multiplayer games](multiplayer-security.md) lists the limits.
+- **Hidden players:** the dedicated server tells players nothing about others who are behind walls, so that a changed client can't show them. [Who is told where others are](multiplayer-security.md#who-is-told-where-others-are) says how exact that is.
 - **Encryption:** everything between computers is encrypted with the Noise protocol, and players recognise a server by its key. A module wraps any transport, so another one can replace it. The same page says what this does not protect against.
-- **Downloads:** a server can send content and scripts, but never native code.
+- **Downloads:** a server can send its game to players who don't have it, but never native code. [Downloads](multiplayer-security.md#downloads) says how the player's own files stay safe. Scripts in it run in [a restricted process](multiplayer-security.md#scripts-from-a-server).
 - **Scripts:** they get no file, network or system access, only the functions the engine offers.
 - **Limits:** each script has a memory cap and a time limit.
 
-Luau’s authors say its sandbox [isn’t formally proven](https://luau.org/sandbox), and that running out of memory can still end the host process. Before we allow scripts from unknown servers, the client should run them in a separate, restricted process.
+Luau’s authors say its sandbox [isn’t formally proven](https://luau.org/sandbox), and that running out of memory can still end the host process. So the client runs scripts from servers in a separate process that can only calculate and answer, which the crate `script_process` starts and restricts. It is a module like any other, and works with every language.
 
 ## Logging and diagnostics
 
@@ -434,13 +450,14 @@ Every program has the same logging and diagnostics built in: the Isotope Editor,
 | Capability | What it gives | State |
 | --- | --- | --- |
 | Log | Messages with a level, a source module and named values, in the console and in a file | First version built |
-| Crash report | What failed and where, the system and graphics card, and the last 200 messages | First version built |
-| In-game console | Live messages and commands while playing | Planned |
-| Performance view | Frame time split by module, memory, and what is being drawn | Planned |
-| Network view | Delay, lost packets and traffic per player | Planned |
-| Debug drawing | Collision shapes, hitboxes, skeletons and paths shown in the world | [Hitboxes](models.md#hitboxes) built, only in pictures |
-| Session recording | Player input saved so that a bug can be played again | Planned |
+| [Crash report](commands.md#logs-and-crash-reports) | What failed and where, the system and graphics card, and the last 200 messages, also for crashes outside of our code, such as in drivers | Built |
+| [In-game console](console.md) | Live messages and commands while playing | First version built |
+| [Performance view](performance-view.md) | Frame time split by module, memory, and what is being drawn | First version built |
+| [Network view](network-view.md) | Delay, lost packets, corrections and traffic per player | First version built |
+| [Debug drawing](debug-shapes.md) | Collision shapes, hitboxes, skeletons, triggers, lights and paths shown in the world, and what modules and scripts draw | First version built |
+| [Recorded games](recordings.md) | What came into a game, from which it runs again just as it was, to watch or as a test | First version built |
 
+- **A second process** reports crashes outside of Rust, because nothing in a crashed program can be trusted. It is the same program, started once more, and only waits. The crashed program sends it what failed, the calls that led there and the last messages. If that hangs, the second process ends it after 10 seconds and uses what arrived.
 - **Scripts and plugins** log through the same system, with their file and line.
 - **Games choose** how much players see. A released game keeps its log and crash reports, and its developer can switch the console and debug views off.
 - **Coding agents** can read everything: log files hold one JSON object per line, and commands return the same measurements the views show.

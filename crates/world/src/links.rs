@@ -5,7 +5,8 @@ use crate::{EntityId, Error, PlayerId, World};
 
 /// Entities that one link activates.
 pub const MAX_LINKED: usize = 64;
-/// Names to look up and entities to activate through links in one step. Together
+/// Names to look up, entities to activate through links and entities to find by their type
+/// in one step. Together
 /// with the limit above it keeps a hostile map, where everything starts
 /// everything, from holding up the game.
 const MAX_ACTIVATIONS: usize = 8192;
@@ -30,6 +31,13 @@ impl World {
     /// names, up to [`MAX_LINKED`] entities. Fails if this happens thousands of
     /// times in one step.
     pub fn activate_linked(&mut self, id: EntityId, property: &str) -> Result<(), Error> {
+        let user = self.user(id)?;
+        let mut linked = self.linked(id, property)?.into_iter();
+        linked.try_for_each(|id| self.activate_by(id, user))
+    }
+
+    /// What [`Self::activate_linked`] would start, with the same limits.
+    pub fn linked(&mut self, id: EntityId, property: &str) -> Result<Vec<EntityId>, Error> {
         if self.activations > MAX_ACTIVATIONS {
             return Err(Error::TooManyActivations);
         }
@@ -39,9 +47,20 @@ impl World {
         let linked = names.flat_map(|name| self.find(name));
         let linked: Vec<EntityId> = linked.take(MAX_LINKED).collect();
         self.activations += count + linked.len();
-        let user = self.user(id)?;
-        let mut linked = linked.into_iter();
-        linked.try_for_each(|id| self.activate_by(id, user))
+        Ok(linked)
+    }
+
+    /// Every entity of a type, oldest first. Fails if this finds thousands in one step.
+    pub fn find_type(&mut self, type_name: &str) -> Result<Vec<EntityId>, Error> {
+        if self.activations > MAX_ACTIVATIONS {
+            return Err(Error::TooManyActivations);
+        }
+        let wanted = self.types().position(type_name);
+        let wanted = wanted.map_err(|_| Error::UnknownType(type_name.into()))?;
+        let is_wanted = |id: &EntityId| self.entity(*id).is_ok_and(|e| e.type_index == wanted);
+        let found: Vec<EntityId> = self.ids().filter(is_wanted).collect();
+        self.activations += found.len();
+        Ok(found)
     }
 
     /// Whether something has started this entity since the last call.

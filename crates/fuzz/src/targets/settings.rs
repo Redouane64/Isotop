@@ -67,6 +67,7 @@ pitch = -1.5
 const LOCK: &str = r#"format = 1
 [packages]
 "a b" = { version = "1.0.0", sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" }
+b = { version = "1.0.0", sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", from = "ssh://a@b:2/c%20#d/e" }
 "#;
 
 const WINDOW_LAYOUT: &str = r#"closed = ["a"]
@@ -178,6 +179,14 @@ fn run(input: &[u8]) -> bool {
         assert!(!name.starts_with('.') && !name.contains(['/', '\\', ':', '"']));
         assert_eq!(locked.version.split('.').count(), 3);
         assert!(locked.sha256.len() == 64 && locked.sha256.is_ascii());
+        if let Some(from) = &locked.from {
+            assert!(from.starts_with("https://") || from.starts_with("ssh://"));
+            assert!(from.len() <= 300 && !from.contains(['"', '\\', ' ', '?']));
+            assert!(
+                from.folder()
+                    .is_none_or(|folder| !folder.starts_with(['/', '-']))
+            );
+        }
     }
     let layout = read::<WindowLayout>(input);
     if let Some(WindowLayout {
@@ -185,6 +194,7 @@ fn run(input: &[u8]) -> bool {
         has_2d_views: _,
         hides_marks: _,
         hidden_marks: _,
+        open_files: _,
         window,
     }) = &layout
     {

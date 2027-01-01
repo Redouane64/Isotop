@@ -8,7 +8,7 @@ use crate::command_line::wrong;
 use assets::{Asset, Importers, Mistake, Model, Name, Source};
 use commands::{Context, Error};
 use model_gltf::Mark;
-use project::{Budget, ModelType, NewFile, Workspace};
+use project::{Budget, ModelType, NewFile, Project, Workspace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -34,7 +34,7 @@ pub struct Reduced {
     /// or else about the model, or else small_prop.
     model_type: ModelType,
     /// The most that a model of this type may have.
-    limit: Limit,
+    limit: Weight,
     /// The model that was read.
     before: Detail,
     /// The new file, or the same as before without one.
@@ -43,17 +43,60 @@ pub struct Reduced {
     warning: Option<String>,
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct Limit {
+/// How heavy a model is, or may be.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
+pub struct Weight {
     /// How many triangles.
-    triangles: u32,
+    pub triangles: u32,
     /// Width and height of the largest texture, in pixels.
-    texture_size: u32,
+    pub texture_size: u32,
     /// How many bones.
-    bones: u32,
+    pub bones: u32,
 }
 
-impl From<Budget> for Limit {
+impl Weight {
+    pub fn new(model: &Model) -> Self {
+        let Detail {
+            triangles,
+            textures,
+            bones,
+            ..
+        } = Detail::new(model, 0);
+        Self {
+            triangles: triangles as u32,
+            texture_size: textures.into_iter().flatten().max().unwrap_or_default(),
+            bones: bones as u32,
+        }
+    }
+
+    fn is_within(&self, limit: &Self) -> bool {
+        self.triangles <= limit.triangles
+            && self.texture_size <= limit.texture_size
+            && self.bones <= limit.bones
+    }
+}
+
+impl From<model_gltf::Weight> for Weight {
+    fn from(weight: model_gltf::Weight) -> Self {
+        Self {
+            triangles: weight.triangles,
+            texture_size: weight.texture_size,
+            bones: weight.bones,
+        }
+    }
+}
+
+impl From<Weight> for model_gltf::Weight {
+    fn from(weight: Weight) -> Self {
+        Self {
+            triangles: weight.triangles,
+            texture_size: weight.texture_size,
+            bones: weight.bones,
+        }
+    }
+}
+
+impl From<Budget> for Weight {
     fn from(budget: Budget) -> Self {
         Self {
             triangles: budget.triangles,
@@ -100,6 +143,92 @@ impl Detail {
 pub const NO_TYPE: &str = "the project does not say what this model is for, so it counts as a \
     small_prop. If it is something else, name its type under [model_types] in isotope.toml";
 
+/// How a model compares with what the settings of the project allow.
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+pub struct Limits {
+    /// What the model is for: what the project's settings say, or else small_prop.
+    pub model_type: ModelType,
+    /// Whether the settings say so.
+    #[serde(skip)]
+    pub is_named: bool,
+    /// The most that a model of this type may have.
+    pub limit: Weight,
+    /// The file as it is.
+    pub now: Weight,
+    /// What Blender gave, if import-models made the file lighter than that.
+    pub before: Option<Weight>,
+    /// Whether the file is over the limit. reduce-model makes a lighter copy, except of
+    /// a model with too many bones.
+    pub over: bool,
+}
+
+impl Limits {
+    /// `file` is the name of the model, and `bytes` is what is in it.
+    pub fn new(project: &Project, file: &str, bytes: &[u8], model: &Model) -> Self {
+        let settings = &project.settings;
+        let named_type = settings.model_type(file);
+        let model_type = named_type.unwrap_or_default();
+        let limit = settings.models.of(model_type).into();
+        let now = Weight::new(model);
+        let mark = model_gltf::mark(bytes);
+        Self {
+            model_type,
+            is_named: named_type.is_some(),
+            limit,
+            now,
+            before: mark.and_then(|mark| mark.before).map(Weight::from),
+            over: !now.is_within(&limit),
+        }
+    }
+}
+
+/// A model that was read to make it lighter.
+pub struct Heavy {
+    pub limits: Limits,
+    source: Model,
+    budget: Budget,
+    importers: Importers,
+}
+
+impl Heavy {
+    /// `file` is such as `models/furniture/chair.glb`.
+    pub fn read(project: &Project, file: &str) -> Result<Self, String> {
+        let mut registry = modules::assemble(crate::MODULES).map_err(|e| e.to_string())?;
+        let importers = registry.take().map_err(|e| e.to_string())?;
+        let read = |name| project.files().read(&name, Model::MAX_FILE_BYTES);
+        let bytes = Name::new(file).and_then(read).map_err(|e| e.to_string())?;
+        let model_type = project.settings.model_type(file).unwrap_or_default();
+        let budget = project.settings.models.of(model_type);
+        let source = model_gltf::import_source(&bytes, &importers, budget.texture_size);
+        let source = source.map_err(explain)?;
+        Ok(Self {
+            limits: Limits::new(project, file, &bytes, &source),
+            source,
+            budget,
+            importers,
+        })
+    }
+
+    /// What `reduce-model` would write. Takes long for a heavy model.
+    pub fn lighter(&self) -> Result<Model, String> {
+        let lighter = lighter_of(&self.source, self.limits.model_type, &self.budget);
+        let lighter = lighter.map_err(explain)?;
+        let lighter = lighter.ok_or("the model is within its limits")?;
+        let (_, model) = write(&lighter, None, &self.importers).map_err(explain)?;
+        Ok(model)
+    }
+}
+
+/// The lighter copy of a model such as `furniture/chair`, or why there can't be one.
+pub fn lighter(files: &Project, name: &str) -> Result<Model, String> {
+    Heavy::read(files, &format!("models/{name}.glb"))?.lighter()
+}
+
+fn explain(mistake: Mistake) -> String {
+    let fix = mistake.fix.map(|fix| format!(". To fix it: {fix}"));
+    format!("the model {}{}", mistake.message, fix.unwrap_or_default())
+}
+
 /// The model in a .glb file, and a lighter one if it is over its limits.
 pub fn fit(
     file: &[u8],
@@ -108,15 +237,23 @@ pub fn fit(
     limit: &Budget,
 ) -> Result<(Model, Option<Model>), Mistake> {
     let source = model_gltf::import_source(file, importers, limit.texture_size)?;
-    let bones = source.skeleton.as_ref().map_or(0, |s| s.bones.len());
-    if bones > limit.bones as usize {
-        return Err(too_many_bones(bones, model_type, limit));
-    }
-    let smaller_textures = source.textures.iter().any(|t| t.reduced_from.is_some());
-    let heavy = smaller_textures || source.triangles() > limit.triangles as usize;
-    let lighter = heavy.then(|| model_reduce::reduce(&source, limit.triangles as usize));
-    let lighter = lighter.transpose()?;
+    let lighter = lighter_of(&source, model_type, limit)?;
     Ok((source, lighter))
+}
+
+/// `None` if the model is within its limits. Its textures already are.
+fn lighter_of(
+    source: &Model,
+    model_type: ModelType,
+    limit: &Budget,
+) -> Result<Option<Model>, Mistake> {
+    let weight = Weight::new(source);
+    if weight.bones > limit.bones {
+        return Err(too_many_bones(weight.bones, model_type, limit));
+    }
+    let is_heavy = !weight.is_within(&(*limit).into());
+    let lighter = is_heavy.then(|| model_reduce::reduce(source, limit.triangles as usize));
+    lighter.transpose()
 }
 
 /// The new file, and what a game will get from it.
@@ -190,17 +327,23 @@ pub fn reduce_model(context: &mut Context, input: ReduceModel) -> Result<Reduced
     })
 }
 
-fn too_many_bones(bones: usize, model_type: ModelType, limit: &Budget) -> Mistake {
+/// As the settings call it.
+pub fn type_name(model_type: ModelType) -> String {
     let name = serde_json::to_value(model_type).unwrap_or_default();
-    let name = name.as_str().unwrap_or_default();
+    name.as_str().unwrap_or_default().into()
+}
+
+fn too_many_bones(bones: u32, model_type: ModelType, limit: &Budget) -> Mistake {
+    let name = type_name(model_type);
     Mistake::with_fix(
         format!(
-            "has {bones} bones, but a {name} may have at most {}. Bones are never removed \
+            "has {bones} bones, counting every object that moves, but a {name} may have at most {}. Bones are never removed \
              automatically, because its animations could break",
             limit.bones
         ),
         format!(
-            "use a simpler rig in Blender, and export only the bones that deform it. If it is \
+            "use a simpler rig in Blender, and export only the bones that deform it, or join \
+             objects that move together. If it is \
              not a {name}, name its type under [model_types] in isotope.toml. A project can also \
              raise the limit, up to {}, with bones under [models.{name}]",
             project::HARD_LIMIT.bones

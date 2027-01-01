@@ -6,11 +6,12 @@
 use assets::Texture;
 use content::Maps;
 use game_client::Client;
-use isotope_game::{MODULES, Options, Shell};
+use isotope_game::{MODULES, Options, Shell, UntoldCrash, Visits};
 use modules::Registry;
-use packages::Content;
+use packages::{Content, Downloads};
 use platform_api::{Icon, Platform, WindowOptions};
 use programs::{Attached, Kind, Marker};
+use recordings::Recording;
 use script_api::Languages;
 use std::error::Error;
 use std::io::Write;
@@ -28,37 +29,57 @@ isotope-game [options]
   --connect HOST[:PORT][#FINGERPRINT]
                          join a server instead of playing alone. The server shows
                          the fingerprint of its key when it starts. With it, you
-                         can be sure to reach that server the first time too
+                         can be sure to reach that server the first time too. If
+                         you don't have its game, you can download it
+  --find-servers         list the servers on this network
   --project FOLDER       play the game in this folder instead of the built-in one
   --map NAME             the map to play alone, such as maps/start.map in a project
                          (default: the one that opens first)
   --renderer NAME        use only this renderer (default: the one in machine.toml
                          if it works, or else the first that does)
+  --record FOLDER        keep a file of each game that you play alone, from which it can
+                         run again. It doesn't have your name
+  --record-texts         record your name and what you write too
+  --replay FILE          watch a game that was recorded, here or on a server. P
+                         pauses, the left and right arrow change the speed, and the
+                         key for cameras shows what each player sees
   --licenses             show the licenses of everything in this program
 
 Click to look around, Esc to free the mouse. W A S D move, Space jumps,
 Control ducks, Shift walks, E uses what you look at, V changes the camera. F3
-shows frame times and the position. F11 or Alt+Enter switches full screen; on macOS, it is
+shows frame times and the position, then also where the time goes, and then
+nothing. The key left of 1 opens the console. F11 or Alt+Enter switches full screen; on macOS, it is
 Control+Command+F.";
 
 /// For an exported game, after its name. Its keys are its own business.
 const EXPORTED_HELP: &str = "  --connect HOST[:PORT][#FINGERPRINT]
                          join a server instead of playing alone
+  --find-servers         list the servers on this network
   --map NAME             the map to play alone (default: the one that opens first)
   --renderer NAME        use only this renderer (default: the first that works)
+  --record FOLDER        keep a file of each game that you play alone, from which it can
+                         run again. It doesn't have your name
+  --record-texts         record your name and what you write too
+  --replay FILE          watch a game that was recorded, here or on a server. P
+                         pauses, the left and right arrow change the speed, and the
+                         key for cameras shows what each player sees
   --licenses             show the licenses of everything in this program";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Arguments {
     connect: Option<String>,
     project: Option<String>,
     map: Option<String>,
     renderer: Option<String>,
+    record: Option<String>,
+    record_texts: bool,
+    replay: Option<String>,
 }
 
 enum Asked {
     /// Only to print this.
     Text(String),
+    FindServers,
     Play(Arguments),
 }
 
@@ -80,7 +101,14 @@ fn arguments(
             "--project" if content.is_none() => &mut options.project,
             "--map" => &mut options.map,
             "--renderer" => &mut options.renderer,
+            "--record" => &mut options.record,
+            "--record-texts" => {
+                options.record_texts = true;
+                continue;
+            }
+            "--replay" => &mut options.replay,
             "--help" => return Ok(Asked::Text(help())),
+            "--find-servers" => return Ok(Asked::FindServers),
             "--licenses" => {
                 let credits = content.map(Content::credits).unwrap_or_default();
                 return Ok(Asked::Text(format!("{LICENSES}{credits}")));
@@ -106,7 +134,7 @@ fn options(
     arguments: Arguments,
     content: Option<Content>,
     script_endings: &[&str],
-) -> Result<Options, project::Error> {
+) -> Result<Options, Box<dyn Error>> {
     let names = modules::names(MODULES);
     let is_exported = content.is_some();
     let project = match (content, arguments.project) {
@@ -114,13 +142,41 @@ fn options(
         (None, Some(folder)) => Some(packages::open(folder.as_ref(), &names, script_endings)?),
         (None, None) => None,
     };
+    let replay = arguments.replay.map(|path| recording(&path)).transpose()?;
     let options = Options::with_settings(Maps { project })?;
     Ok(Options {
         connect: arguments.connect,
         map: arguments.map,
         renderer: arguments.renderer,
+        record: arguments.record.map(Into::into),
+        record_texts: arguments.record_texts,
+        replay,
         is_exported,
         ..options
+    })
+}
+
+fn recording(path: &str) -> Result<Recording, String> {
+    let file = std::fs::File::open(path).map_err(|error| format!("{path:?}: {error}"))?;
+    recordings::open(file).map_err(|error| format!("{path:?}: {error}"))
+}
+
+/// Lets the player play on servers whose game they don't have. `None` if there is no place
+/// for downloads.
+fn visits(arguments: Arguments, own: &Options) -> Option<Visits> {
+    let project = own.maps.project.as_ref();
+    let renderer = arguments.renderer.clone();
+    Some(Visits {
+        downloads: Downloads::usual()?,
+        assemble: Box::new(|| Ok(modules::assemble(MODULES)?)),
+        modules: modules::names(MODULES),
+        home: Box::new(move || {
+            let mut registry = modules::assemble(MODULES)?;
+            let endings: Vec<_> = registry.slot::<Languages>().file_endings().collect();
+            options(arguments.clone(), content(&endings)?, &endings)
+        }),
+        has_menu: project.is_some_and(|project| project.settings.start_menu.is_some()),
+        renderer,
     })
 }
 
@@ -139,10 +195,22 @@ fn icon(client: &Client, name: &str) -> Option<Icon> {
 
 fn run(
     mut registry: Registry,
-    options: Options,
+    mut options: Options,
     diagnostics: &diagnostics::Diagnostics,
 ) -> Result<(), Box<dyn Error>> {
     let platform: Box<dyn Platform> = registry.take()?;
+    options.messages = Some(diagnostics.messages());
+    let reports = diagnostics.clone();
+    options.save_report = Some(Box::new(move |text| {
+        reports.save_report("performance", "json", text)
+    }));
+    options.untold_crash = diagnostics.take_untold_crash().and_then(|report| {
+        let (name, folder) = (report.file_name()?, diagnostics.folder().to_owned());
+        Some(UntoldCrash {
+            report: name.to_string_lossy().into_owned(),
+            show_folder: Box::new(move || diagnostics::open_folder(&folder)),
+        })
+    });
     let facts = diagnostics.clone();
     let project = options.maps.project.as_ref();
     let icon_name = project.and_then(|project| project.settings.icon.clone());
@@ -169,6 +237,10 @@ fn play(is_exported: &mut bool) -> Result<(), Box<dyn Error>> {
     *is_exported = content.is_some();
     let arguments = match arguments(std::env::args().skip(1), content.as_ref())? {
         Asked::Text(text) => return Ok(writeln!(std::io::stdout(), "{text}")?),
+        Asked::FindServers => {
+            let found = game_start::find_servers(&mut registry)?;
+            return Ok(writeln!(std::io::stdout(), "{found}")?);
+        }
         Asked::Play(arguments) => arguments,
     };
     let diagnostics = diagnostics::init(diagnostics::Config {
@@ -179,9 +251,11 @@ fn play(is_exported: &mut bool) -> Result<(), Box<dyn Error>> {
             .map_or_else(project::user_folder, Content::player_folder),
         console: "info",
     })?;
-    let options = options(arguments, content, &endings);
+    let options = options(arguments.clone(), content, &endings).map(|options| Options {
+        visits: visits(arguments, &options),
+        ..options
+    });
     options
-        .map_err(Box::from)
         .and_then(|options| run(registry, options, &diagnostics))
         .inspect_err(|error| tracing::error!(%error, "stopped"))
 }
@@ -210,6 +284,14 @@ fn show(text: &str) {
 }
 
 fn main() -> ExitCode {
+    // This same program, started once more, reports crashes that it can't report itself.
+    if let Some(code) = diagnostics::serve() {
+        return code;
+    }
+    // Scripts of servers run in this same program, started once more.
+    if let Some(code) = script_process::serve(MODULES) {
+        return code;
+    }
     let mut is_exported = false;
     match play(&mut is_exported) {
         Ok(()) => ExitCode::SUCCESS,

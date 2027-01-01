@@ -18,6 +18,18 @@ pub struct Rate {
     pub per_second: f32,
 }
 
+impl Rate {
+    /// For an address that so many more people share. Each may need it twice at once,
+    /// because whoever learns that a server has a password comes again.
+    pub fn with_room_for(self, people: usize) -> Self {
+        let times = 1.0 + 2.0 * people as f32 / self.burst;
+        Self {
+            burst: self.burst * times,
+            per_second: self.per_second * times,
+        }
+    }
+}
+
 /// What is left of a rate.
 #[derive(Clone)]
 pub struct Allowance {
@@ -34,14 +46,29 @@ impl Allowance {
     }
 
     pub fn take(&mut self, rate: Rate, now: Duration) -> bool {
+        self.fill(rate, now);
+        let allowed = self.left >= 1.0;
+        if allowed {
+            self.spend(1.0);
+        }
+        allowed
+    }
+
+    /// Adds what has come since the last time.
+    pub fn fill(&mut self, rate: Rate, now: Duration) {
         let passed = now.saturating_sub(self.updated).as_secs_f32();
         self.left = (self.left + passed * rate.per_second).min(rate.burst);
         self.updated = now;
-        let allowed = self.left >= 1.0;
-        if allowed {
-            self.left -= 1.0;
-        }
-        allowed
+    }
+
+    /// Less than nothing after more was spent than there was.
+    pub fn left(&self) -> f32 {
+        self.left
+    }
+
+    /// Takes this much even if it is not there.
+    pub fn spend(&mut self, amount: f32) {
+        self.left -= amount;
     }
 }
 
@@ -67,9 +94,21 @@ impl Limit {
     }
 
     pub fn take(&mut self, address: IpAddr, now: Duration) -> bool {
-        let place = self.hasher.hash_one(owner(address)) as usize % PLACES;
+        let place = self.place(address);
         // In this order, one address cannot use up what all share.
         self.places[place].take(self.each, now) && self.total.take(self.all, now)
+    }
+
+    /// Whether [`take`](Self::take) would be allowed now.
+    pub fn has_room(&mut self, address: IpAddr, now: Duration) -> bool {
+        let place = self.place(address);
+        self.places[place].fill(self.each, now);
+        self.total.fill(self.all, now);
+        self.places[place].left() >= 1.0 && self.total.left() >= 1.0
+    }
+
+    fn place(&self, address: IpAddr) -> usize {
+        self.hasher.hash_one(owner(address)) as usize % PLACES
     }
 }
 
@@ -103,6 +142,15 @@ mod tests {
         assert_eq!(taken(1000), 2);
         assert_eq!(taken(60_000), 3);
         assert_eq!(taken(0), 0, "a clock that goes back gives nothing");
+    }
+
+    #[test]
+    fn what_was_spent_too_much_has_to_come_back_first() {
+        let mut allowance = Allowance::new(RATE, Duration::ZERO);
+        allowance.spend(7.0);
+        assert_eq!(allowance.left(), -4.0);
+        assert!(!allowance.take(RATE, Duration::from_secs(2)));
+        assert!(allowance.take(RATE, Duration::from_secs(3)));
     }
 
     #[test]

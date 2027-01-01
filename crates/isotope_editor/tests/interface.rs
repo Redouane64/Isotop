@@ -49,6 +49,7 @@ fn draw(
         fog: None,
         draws: &[],
         overlay,
+        lights: &[],
     };
     renderer.render(&frame).unwrap();
     renderer.capture().unwrap()
@@ -372,6 +373,7 @@ fn renderers_refuse_overlays_that_make_no_sense() {
                 fog: None,
                 draws: &[],
                 overlay: &overlay,
+                lights: &[],
             })
         };
         render(|_| {}).unwrap();

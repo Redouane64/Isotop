@@ -6,7 +6,7 @@
 mod editor;
 
 use commands::{Call, Error};
-use editor::{Project, left, menu, on, press};
+use editor::{Project, left, menu, on, open_file, picture, press, save, show_files};
 use editor_api::{Open, Panel, Panels, Request, egui};
 use platform_api::{Event, Key};
 use serde_json::{Value, json};
@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::fs;
 use std::rc::Rc;
 
-const LAMP: &str = "entity_type('lamp', 'Shines')
+const LAMP: &str = "entity_type('lantern', 'Shines')
 icon('lightbulb')
 property('power', 60, 'How bright it is')
 range('power', 0, 100)
@@ -25,6 +25,8 @@ property('tint', vector.create(255, 255, 255), 'Its color')
 means('tint', 'color')
 links('target', 'What it starts')
 state('uses', 0, 'How often')
+share('uses')
+share('mood')
 ";
 const VIEW: &str = "function draw() end\n";
 
@@ -69,15 +71,15 @@ fn refused(project: &mut Project, command: &str, input: Value) -> Error {
 fn a_type_says_its_script_and_what_its_properties_allow() {
     let mut project = Project::new("scripts-types");
     install(&mut project, &[("scripts/light.luau", LAMP)]);
-    let own = LAMP.replace("'lamp'", "'torch'");
+    let own = LAMP.replace("'lantern'", "'torch'");
     write(&project, "scripts/fire.luau", &own);
     let list = project.run("list-entity-types", json!({ "folder": "game" }));
     let types = list["types"].as_array().unwrap();
     let find = |name: &str| types.iter().find(|t| t["name"] == name).unwrap();
     assert_eq!(
-        *find("lamp"),
+        *find("lantern"),
         json!({
-            "name": "lamp", "description": "Shines", "needs_shapes": false,
+            "name": "lantern", "description": "Shines", "needs_shapes": false,
             "can_be_activated": false, "icon": "lightbulb",
             "script": "scripts/light.luau", "package": "props",
             "properties": [
@@ -102,6 +104,7 @@ fn a_type_says_its_script_and_what_its_properties_allow() {
                     "is_links": true,
                 },
             ],
+            "shared": ["mood", "uses"],
         })
     );
     let torch = find("torch");
@@ -109,6 +112,7 @@ fn a_type_says_its_script_and_what_its_properties_allow() {
     // Nothing is said about a package or a script that isn't there.
     assert_eq!(torch.get("package"), None);
     assert_eq!(find("door").get("script"), None);
+    assert_eq!(find("door").get("shared"), None);
 }
 
 #[test]
@@ -136,7 +140,7 @@ fn a_map_has_a_list_of_its_scripts() {
     fs::write(&settings, text + chosen).unwrap();
     // On the lines 9 and later.
     project.add("entity pillar  name left");
-    project.add("entity lamp");
+    project.add("entity lantern");
     project.add("entity pillar");
 
     let start = project.run("list-scripts", json!({ "folder": "game" }));
@@ -147,7 +151,7 @@ fn a_map_has_a_list_of_its_scripts() {
         start["scripts"],
         json!([
             {
-                "file": "scripts/light.luau", "package": "props", "type": "lamp",
+                "file": "scripts/light.luau", "package": "props", "type": "lantern",
                 "description": "Shines", "count": 1, "entities": [{ "line": 10 }],
             },
             {
@@ -217,7 +221,7 @@ fn a_file_of_a_package_can_be_read_and_not_changed() {
     let file = |file: &str| json!({ "folder": "game", "file": file });
     let read = project.run("read-file", file("scripts/light.luau"));
     assert_eq!(read["package"], "props");
-    assert_eq!(read["lines"][0]["text"], "entity_type('lamp', 'Shines')");
+    assert_eq!(read["lines"][0]["text"], "entity_type('lantern', 'Shines')");
     let view = project.run("read-file", file("view-scripts/speed.luau"));
     assert_eq!(view["package"], "props");
 
@@ -248,11 +252,11 @@ fn a_file_of_a_package_can_be_read_and_not_changed() {
 
     // What the message says to do.
     let mut own = file("scripts/mine.luau");
-    own["lines"] = json!(["entity_type('lamp', 'Mine')"]);
+    own["lines"] = json!(["entity_type('lantern', 'Mine')"]);
     project.run("write-file", own);
     let list = project.run("list-entity-types", json!({ "folder": "game" }));
     let mut types = list["types"].as_array().unwrap().iter();
-    let lamp = types.find(|t| t["name"] == "lamp").unwrap();
+    let lamp = types.find(|t| t["name"] == "lantern").unwrap();
     assert_eq!(lamp["script"], "scripts/mine.luau");
     let gone = refused(&mut project, "read-file", file("scripts/gone.luau"));
     assert!(
@@ -264,28 +268,36 @@ fn a_file_of_a_package_can_be_read_and_not_changed() {
 #[test]
 fn the_window_shows_a_script_of_a_package_for_reading() {
     let mut project = Project::new("scripts-panel");
-    // Shorter than what the panel says about it.
-    let script = "entity_type('lamp', 'Shines')";
-    install(&mut project, &[("scripts/light.luau", script)]);
-    let shown = "entity_type('lamp', 'Shines')\n";
-    let mut events = menu(5, "View", "Files");
-    events.extend(left(20, on("Package props")));
-    events.extend(left(40, on("light.luau")));
-    events.extend(left(55, on(shown)));
+    let wide = "very ".repeat(60);
+    let script = format!("entity_type('lantern', 'Shines')\n-- {wide}wide");
+    install(&mut project, &[("scripts/light.luau", &script)]);
+    let shown: &str = (script + "\n").leak();
+    let mut events = show_files(5);
+    events.extend(left(20, on("packages")));
+    events.extend(left(30, on("packages/props")));
+    events.extend(open_file(40, "scripts/light.luau"));
+    events.extend(left(55, [600.0, 400.0]));
+    events.push((
+        58,
+        Event::Scrolled {
+            dx: -200.0,
+            dy: 0.0,
+        },
+    ));
     events.extend("no".chars().map(|c| (60, Event::Typed(c))));
     events.extend(press(62, Key::Backspace));
     project.open(80, events, |_, frame, editor| {
-        let has = |text: &str| editor.place_of(text).is_ok();
-        match frame {
-            19 => assert!(!has("light.luau")),
-            79 => {
-                assert!(has(shown) && !has("Save"));
-                let why = "From the package props, so it can't be changed. To replace it, make a \
-                           script here that defines the same type.";
-                assert!(has(why));
-            }
-            _ => {}
+        if frame < 79 {
+            return;
         }
+        if let Ok(folder) = std::env::var("PICTURES") {
+            save(&picture(editor), &format!("{folder}/package.png"));
+        }
+        let has = |text: &str| editor.place_of(text).is_ok();
+        assert!(has(shown) && !has("Save"));
+        let why = "From the package props, so it can't be changed. To replace it, make a script \
+                   here that defines the same type.";
+        assert!(has(why));
     });
     assert!(
         !project
@@ -346,4 +358,111 @@ fn an_open_window_follows_the_scripts() {
             _ => {}
         },
     );
+}
+
+#[test]
+fn definitions_for_code_editors_replace_older_ones() {
+    let mut project = Project::new("definitions");
+    let input = json!({ "folder": "game" });
+    let written = project.run("write-definitions", input.clone());
+    let file = written["files"][0].as_str().unwrap().to_string();
+    let path = project.workspace.join(&file);
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains("entity_type"), "{text}");
+    fs::write(&path, "old").unwrap();
+    project.run("write-definitions", input);
+    assert_eq!(fs::read_to_string(&path).unwrap(), text);
+}
+
+/// What a command warns about in scripts: files, lines, messages and fixes.
+fn about_scripts(project: &mut Project, command: &str) -> Vec<Value> {
+    let result = project.run(command, json!({ "folder": "game" }));
+    let warnings = result["warnings"].as_array().unwrap().clone();
+    let is_script = |warning: &Value| warning["file"].as_str().unwrap().contains("scripts/");
+    warnings.into_iter().filter(is_script).collect()
+}
+
+#[test]
+fn wrong_names_in_scripts_are_found_without_running_them() {
+    let mut project = Project::new("script-names");
+    let chest = "entity_type('chest', 'Opens')
+property('found', 0, 'How many')
+share('found')
+local function helper() return get end
+function used(self)
+	set(self, 'found', get(self, 'found') + 1)
+	if get(self, 'use') and get(self, 'timer') then helper() end
+	assert(math.floor(1))
+end
+function timer(self) end
+";
+    let hud = "function draw() local n = shared_value('vault', 'found') end\n";
+    write(&project, "scripts/chest.luau", chest);
+    write(&project, "view-scripts/hud.luau", hud);
+    project.add("entity chest  name vault");
+    for command in ["compile-map", "check-project"] {
+        assert_eq!(about_scripts(&mut project, command), [] as [Value; 0]);
+    }
+
+    let wrong = format!(
+        "{chest}function activated(self)
+	show_mesage(get(self, 'fuond'))
+	draw_text('top', 'Open')
+end
+"
+    );
+    write(&project, "scripts/chest.luau", &wrong);
+    write(
+        &project,
+        "view-scripts/hud.luau",
+        &hud.replace("found", "fuond"),
+    );
+    // One that can't be loaded has only that mistake.
+    write(
+        &project,
+        "item-scripts/torch.luau",
+        "function step() sparkle() end\nerror('no')\n",
+    );
+    install(
+        &mut project,
+        &[("view-scripts/theirs.luau", "function draw() sparkle() end")],
+    );
+    for command in ["compile-map", "check-project"] {
+        let found = about_scripts(&mut project, command);
+        let about = |file: &str| {
+            let file = format!("game/{file}");
+            let found = found.iter().filter(|warning| warning["file"] == file);
+            let found =
+                found.map(|w| (w["line"].as_u64(), w["message"].as_str(), w["fix"].as_str()));
+            found.collect::<Vec<_>>()
+        };
+        let elsewhere = "only scripts in view-scripts have a function \"draw_text\", and not \
+                         those in scripts";
+        assert_eq!(
+            about("scripts/chest.luau"),
+            [
+                (
+                    Some(12),
+                    Some("there is no function \"show_mesage\""),
+                    Some("write show_message")
+                ),
+                (
+                    Some(12),
+                    Some("\"chest\" has no property \"fuond\""),
+                    Some("write \"found\"")
+                ),
+                (Some(13), Some(elsewhere), None),
+            ]
+        );
+        assert_eq!(
+            about("view-scripts/hud.luau"),
+            [(
+                Some(1),
+                Some("no type of entity shares \"fuond\""),
+                Some("write \"found\"")
+            )]
+        );
+        assert_eq!(about("item-scripts/torch.luau").len(), 1);
+        assert_eq!(found.len(), 5, "{found:?}");
+    }
 }

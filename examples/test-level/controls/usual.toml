@@ -61,6 +61,32 @@ does = "next-camera"
 label = "Put away what you hold"
 keys = ["Q", "controller right shoulder"]
 
+# scripts/flashlights.luau gives everyone one.
+[flashlight]
+label = "Flashlight"
+keys = ["F", "controller left trigger"]
+
+# These open menus with a field to write in. scripts/teams.luau passes the texts on.
+[say]
+label = "Write to everyone"
+keys = ["T"]
+request = "open say"
+
+[say-team]
+label = "Write to your team"
+keys = ["Y"]
+request = "open say-team"
+
+# view-scripts/scores.luau shows them while it is held.
+[scores]
+label = "Show the scores"
+keys = ["Tab"]
+
+[players]
+label = "Mute players"
+keys = ["P"]
+request = "open players"
+
 [quick-save]
 label = "Quick save"
 keys = ["F5", "controller select"]

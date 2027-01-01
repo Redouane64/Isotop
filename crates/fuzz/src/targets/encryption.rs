@@ -71,6 +71,7 @@ impl Sides {
                 name: "",
                 fingerprint: None,
                 folder: None,
+                must_be_known: false,
             };
             let mut guest = Guest::new(Box::new(endpoint), server).unwrap();
             guest.send(address, b"hello").unwrap();

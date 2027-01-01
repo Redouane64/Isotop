@@ -5,7 +5,7 @@
 
 use super::numbers::{is_color, limits, step};
 use super::{Held, REPEAT, REST, Row, Table, repaint_in};
-use crate::choose::material_button;
+use crate::choose::{What, chooser};
 use crate::{Icon, Open};
 use egui::collapsing_header::paint_default_icon;
 use egui::text::CCursorRange;
@@ -61,7 +61,7 @@ impl Table {
             false => "Click to show these rows",
         };
         let header = header.on_hover_text(hint);
-        // There can also be a button with this title, such as Place in the tool bar.
+        // There can also be a button with this title, such as Place in the ribbon.
         let called = format!("{title} rows");
         header
             .widget_info(|| WidgetInfo::selected(Kind::Button, ui.is_enabled(), is_open, &called));
@@ -233,20 +233,23 @@ impl Table {
         match (&property.default, property.role) {
             (_, Role::Links) => self.links(ui, row, &parts[0]),
             (Value::Entity(_), _) => self.reference(ui, row, &parts[0]),
+            _ if property.allows.meaning == Some(Meaning::Path) => {
+                self.reference(ui, row, &parts[0])
+            }
             (Value::Bool(_), _) => self.tick(ui, row, &parts[0]),
             (Value::Number(_), _) => self.field(ui, id, row, (0, "value")),
             (Value::Vector(_), _) => self.vector(ui, id, row, &parts),
             (Value::Text(_), _) if !property.allows.choices.is_empty() => {
                 self.choice(ui, row, &parts[0])
             }
-            (Value::Text(_), _) if property.allows.meaning == Some(Meaning::Material) => {
+            (Value::Text(_), _) if let Some(what) = What::of(property.allows.meaning) => {
                 let mut name = parts[0].clone();
                 let empty = match row.is_mixed {
                     true => MIXED,
                     false => row.automatic.unwrap_or("None"),
                 };
                 let look = (ui.available_width(), empty);
-                let (button, is_new) = material_button(ui, "material", open, &mut name, look);
+                let (button, is_new) = chooser(ui, "picture", open, what, &mut name, look);
                 if is_new {
                     self.choose(ui, row, name);
                     button.request_focus();
@@ -599,10 +602,12 @@ impl Table {
         };
         let mut new = None;
         let list = list(ui, shown, self.is_set(row)).show_ui(ui, |ui| {
-            let none = ui.selectable_label(!is_unclear && text.is_empty(), "None");
-            if none.on_hover_text("Click to refer to nothing").clicked() {
-                new = Some("");
-                ui.close();
+            if !row.is_required {
+                let none = ui.selectable_label(!is_unclear && text.is_empty(), "None");
+                if none.on_hover_text("Click to refer to nothing").clicked() {
+                    new = Some("");
+                    ui.close();
+                }
             }
             self.search(ui, row.names.clone(), |ui, name| {
                 let line = ui.selectable_label(!is_unclear && name == text, name);

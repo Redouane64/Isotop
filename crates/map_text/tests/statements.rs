@@ -8,7 +8,7 @@ use map_text::*;
 use world::{Allows, Value};
 
 /// The shortest line of each statement, and `toward`, which a `cone` needs.
-const LINES: [&str; 14] = [
+const LINES: [&str; 19] = [
     "ambient 1 2 3",
     "light at 0 0 3 radius 5 toward 1 0 0",
     "sky",
@@ -23,10 +23,18 @@ const LINES: [&str; 14] = [
     "model barrel at 0 0 0",
     "ladder min 0 0 0 max 1 1 1 facing 0",
     "water min 0 0 0 max 1 1 1 texture a",
+    "force min 0 0 0 max 1 1 1",
+    "path a at 0 0 0 at 9 0 0 at 9 9 0",
+    "sweep rails min -1 0 max 1 1 texture a",
+    "repeat rails every 2 min -1 -1 -1 max 1 1 1 texture a",
+    "repeat-model rails every 2 model barrel",
 ];
 
 fn parse(line: &str) -> Result<String, String> {
-    let file = format!("isotope-map 1\nspawn at 0 0 0\nentity door name hall\n{line}");
+    let file = format!(
+        "isotope-map 1\nspawn at 0 0 0\nentity door name hall\n{line}\n\
+         path rails at 0 0 0 at 9 0 0 at 9 9 0"
+    );
     let map = map_text::parse(file.as_bytes()).map_err(|error| error.message)?;
     Ok(format!("{map:?}"))
 }
@@ -103,6 +111,7 @@ fn everything_is_described() {
             Value::Bool(_) => 0,
             Value::Vector(_) => 3,
             _ if property.name == "shift" => 2,
+            _ if statement.name == "sweep" && ["min", "max"].contains(&property.name.as_str()) => 2,
             _ => 1,
         };
         assert_eq!(*words, expected, "{name}");
@@ -124,7 +133,11 @@ fn the_defaults_are_those_of_the_parser() {
         if setting.is_required {
             assert!(with_value(line, name, None).is_err(), "{line}, {name}");
             // Something to begin with that works.
-            let start = if default.is_empty() { "a" } else { &default };
+            let start = match default.as_str() {
+                "" if statement.follows_path() && name == statement.name => "rails",
+                "" => "a",
+                default => default,
+            };
             let line = with(line, name, Some(start));
             parse(&line).unwrap_or_else(|error| panic!("{line}: {error}"));
             continue;
@@ -141,8 +154,8 @@ fn the_defaults_are_those_of_the_parser() {
 fn what_is_required_is_what_the_parser_needs() {
     for (line, statement, setting) in all().filter(|(_, _, setting)| setting.words > 0) {
         let name = setting.property.name.as_str();
-        // The name of the color of `ambient` and of the file of `model` is the statement
-        // itself.
+        // The name of the color of `ambient`, of the file of `model` and of the name of a
+        // path is the statement itself.
         let Some(value) = read_value(line, name).filter(|_| statement.name != name) else {
             assert!(!setting.is_required || statement.name == name);
             continue;
@@ -174,7 +187,7 @@ fn the_parser_takes_every_choice_and_nothing_else() {
             }
             continue;
         };
-        let step = if setting.is_whole { 1.0 } else { 0.0005 };
+        let step = if setting.is_whole { 1.0 } else { 0.001 };
         for (number, is_allowed) in [
             (min, true),
             (max, true),
@@ -217,7 +230,7 @@ fn the_parser_knows_only_what_is_described() {
             .iter()
             .map(|value| value.property.name.clone());
         values
-            .chain(statement.repeats.iter().map(|(name, _)| name.to_string()))
+            .chain(statement.repeats.iter().map(|repeat| repeat.name.into()))
             .collect()
     };
     let mut names: Vec<_> = statements().iter().flat_map(values).collect();
@@ -243,17 +256,26 @@ fn the_parser_knows_only_what_is_described() {
 #[test]
 fn repeats_have_as_many_words_as_the_parser_reads() {
     for (line, statement) in LINES.into_iter().zip(statements()) {
-        for (name, words) in statement.repeats {
+        for Repeat { name, words, .. } in statement.repeats {
             let value = match *name {
                 "at" => "0.1 0.1 0.1",
+                "radius" => "1",
                 "on" => "-z b",
                 "tile-on" => "-z 3",
                 _ => "-z 0.5 0",
             };
             assert_eq!(value.split(' ').count(), *words);
-            let line = format!("{line} {name} {value} tile 3");
+            // The value after it is still there.
+            let (after, expected) = match statement.name {
+                "path" => ("closed", "true"),
+                _ => ("tile 3", "3"),
+            };
+            let line = format!("{line} {name} {value} {after}");
             parse(&line).unwrap_or_else(|error| panic!("{line}: {error}"));
-            assert_eq!(read_value(&line, "tile").unwrap(), "3");
+            assert_eq!(
+                read_value(&line, after.split(' ').next().unwrap()).unwrap(),
+                expected
+            );
             assert!(with_value(&line, name, None).is_err());
         }
     }
@@ -384,6 +406,14 @@ fn a_model_changes_only_where_it_should() {
             assert_eq!(read_value(&new, "entity").unwrap(), value);
         }
     }
+    for value in ["sway", "none", "Fan Action", "#1"] {
+        for line in [MODEL, "model a at 0 0 0  animation \"b c\" turn 9 # d"] {
+            let new = with(line, "animation", Some(value));
+            assert_eq!(read_value(&new, "animation").unwrap(), value);
+            let without = with(&new, "animation", None);
+            assert_eq!(read_value(&without, "animation"), None, "{without}");
+        }
+    }
     for name in ["", "a b", "../a", "models/a", "a.glb", "a#b"] {
         assert!(with_value(MODEL, "model", Some(name)).is_err(), "{name}");
     }
@@ -454,6 +484,12 @@ fn bad_values_are_refused() {
             "along must be x, y or z, not \"w\"",
         ),
         ("wedge rises +x", "rises", None, "a wedge needs rises"),
+        (
+            "path a",
+            "path",
+            Some("a/b"),
+            "the name of a path has up to 64 letters, digits, - and _",
+        ),
         ("model a", "model", None, "a model needs model"),
         ("model a", "at", None, "a model needs at"),
         (
@@ -620,4 +656,34 @@ fn a_quote_inside_of_a_word_breaks_no_line() {
     let new = with_value(line, "entity", Some("a#b"));
     let is_whole = |new: &String| read_value(new, "entity").as_deref() == Some("a#b");
     assert!(new.as_ref().map_or(true, is_whole), "{new:?}");
+}
+
+#[test]
+fn lights_and_shadows_can_belong_to_an_entity() {
+    let map = |rest: &str| {
+        let text = format!(
+            "isotope-map 1\nspawn at 0 0 0\nentity door name gate\nentity lamp name lamps\n{rest}"
+        );
+        map_text::parse(text.as_bytes())
+    };
+    let found = map(
+        "light at 0 0 2 radius 5 entity lamps\nlight at 0 1 2 radius 5\n\
+         box min 0 0 0 max 1 1 1 texture a entity gate\n\
+         box min 0 0 1 max 1 1 2 texture a entity gate shadow\n\
+         box min 0 0 2 max 1 1 3 texture a shadow",
+    )
+    .unwrap();
+    let entities: Vec<_> = found.lights.iter().map(|light| light.entity).collect();
+    assert_eq!(entities, [Some(1), None]);
+    assert_eq!(found.switched(), [1]);
+    // A light alone needs no shapes.
+    assert_eq!(found.movers.len(), 1);
+    assert_eq!(found.movers[0].shadows, [1]);
+    assert_eq!(found.brushes.len(), 1);
+    let error = map("light at 0 0 2 radius 5 entity lamp").unwrap_err();
+    assert_eq!(error.line, Some(5));
+    let many: String = (0..=map_api::MAX_SWITCHED)
+        .map(|i| format!("entity lamp name l{i}\nlight at 0 0 2 radius 5 entity l{i}\n"))
+        .collect();
+    assert!(map(&many).unwrap_err().message.contains("too many"));
 }

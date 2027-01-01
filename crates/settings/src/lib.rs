@@ -156,6 +156,24 @@ impl Settings {
         Ok(settings)
     }
 
+    /// Those of a game that a server gave to this player. What they chose for all games
+    /// applies too, but nothing that they do in this game changes it. What belongs to the
+    /// game is in `game_folder`.
+    pub fn open_visited(
+        user_folder: Option<&Path>,
+        game_folder: Option<&Path>,
+        project: &Project,
+    ) -> Result<Self, Error> {
+        let mut settings = Self::new(GameSettings::of(project)?);
+        settings.folders = Folders {
+            user: user_folder.map(Into::into),
+            game: game_folder.map(Into::into),
+        };
+        settings.folders.load(&mut settings.all)?;
+        settings.folders.user = None;
+        Ok(settings)
+    }
+
     /// The renderers that people can choose from, by the names in this program.
     /// Before this, there is only the choice of none.
     pub fn offer_renderers<'a>(&mut self, names: impl IntoIterator<Item = &'a str>) {
@@ -213,12 +231,17 @@ impl Settings {
         self.value(name) == Some(Value::Switch(true))
     }
 
-    /// The one of [`Settings::offer_languages`] that the player reads.
-    pub fn language(&self) -> String {
-        match self.value(name::LANGUAGE) {
-            Some(Value::Text(language)) => language,
+    /// For a setting that is known to be a text or a choice. Any other is empty.
+    pub fn text(&self, name: &str) -> String {
+        match self.value(name) {
+            Some(Value::Text(text)) => text,
             _ => String::new(),
         }
+    }
+
+    /// The one of [`Settings::offer_languages`] that the player reads.
+    pub fn language(&self) -> String {
+        self.text(name::LANGUAGE)
     }
 
     /// The only renderer to use, if the player chose one that this program has.

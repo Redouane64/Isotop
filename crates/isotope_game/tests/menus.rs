@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use audio_api::*;
-use game_client::Client;
+use game_client::{Client, Notice};
 use game_start::{Games, Options, prepare};
 use glam::Vec3;
 use modules::{Info, Module, RegisterError, Registry};
@@ -537,6 +537,42 @@ fn nothing_reaches_the_game_while_a_menu_is_open() {
     assert!(person.position().z > 0.1);
 }
 
+#[test]
+fn the_held_key_that_opens_a_menu_types_nothing_there() {
+    let temp = Temp::with_menus("opener");
+    temp.write(
+        "menus/write.toml",
+        "[[panels]]\nparts = [{ kind = 'setting', text = 'Name', setting = 'player-name' }]",
+    );
+    let open = "[write]\nkeys = ['T']\nrequest = 'open write'";
+    temp.write("controls/usual.toml", open);
+    let settings = fs::read_to_string(temp.0.join("game/isotope.toml")).unwrap();
+    let settings = settings.replace("[play]", "[play]\ncontrols = 'usual'");
+    temp.write("isotope.toml", &settings);
+    let mut person = Person::new(&temp);
+    person.play(None);
+    let name = |person: &Person| person.client.settings().text("player-name");
+    // The system repeats only what is typed.
+    person.send(Event::Typed('t'));
+    person.hold(Key::Letter('T'), true);
+    for _ in 0..3 {
+        person.send(Event::Typed('t'));
+        person.frame();
+    }
+    assert!(person.client.has_menu());
+    assert_eq!(name(&person), "");
+    // Who writes fast presses the next key before this one is up.
+    person.send(Event::Typed('o'));
+    person.hold(Key::Letter('O'), true);
+    person.hold(Key::Letter('T'), false);
+    person.hold(Key::Letter('O'), false);
+    person.send(Event::Typed('t'));
+    person.hold(Key::Letter('T'), true);
+    person.send(Event::Typed('t'));
+    person.frames(2);
+    assert_eq!(name(&person), "ott");
+}
+
 /// Where the parts of `OPTIONS` are.
 const VOLUME: [f32; 2] = [390.0, 15.0];
 const JUMP: [f32; 2] = [100.0, 52.0];
@@ -801,6 +837,46 @@ fn a_script_of_events_can_use_menus() {
 }
 
 #[test]
+fn text_is_copied_from_one_setting_into_another() {
+    let temp = Temp::with_menus("copy");
+    let setting = |name| format!("[{name}]\nusual = ''\n");
+    temp.write("settings.toml", &["one", "two"].map(setting).concat());
+    let part = |name| format!("{{ kind = 'setting', text = 'Name', setting = '{name}' }}");
+    let parts = ["one", "two"].map(part).join(", ");
+    let menu = format!("[[panels]]\nat = 'top left'\nparts = [{parts}]");
+    temp.write("menus/pause.toml", &menu);
+    let press = |at, key| [true, false].map(|pressed| (at, Event::Key { key, pressed }));
+    let mut events = press(30, Key::Escape).to_vec();
+    events.extend("Ada".chars().map(|c| (40, Event::Typed(c))));
+    events.extend(['A', 'C'].map(|letter| (41, Event::Shortcut(letter))));
+    events.extend(press(43, Key::Down));
+    events.extend([44, 45].map(|at| (at, Event::Shortcut('V'))));
+    // Nobody could see such a name, so the setting keeps its text.
+    events.extend([(46, Event::Shortcut('A')), (46, Event::Typed('\u{200b}'))]);
+    let platform = Scripted {
+        frame_time: FRAME,
+        frames: 50,
+        events,
+        scale: 1.0,
+    };
+    let modules = [MODULES, &[&platform]].concat();
+    let mut registry = modules::assemble(&modules).unwrap();
+    let (mut client, games) = prepare(&mut registry, temp.options(), |_| {}).unwrap();
+    games.first(&mut client).unwrap();
+    let platform: Box<dyn Platform> = registry.take().unwrap();
+    let window = WindowOptions {
+        title: String::new(),
+        width: SIZE[0],
+        height: SIZE[1],
+        icon: None,
+    };
+    platform.run(window, &mut client).unwrap();
+    let [one, two] = ["one", "two"].map(|name| client.settings().value(name).unwrap());
+    assert_eq!(one, settings::Value::Text("Ada".into()));
+    assert_eq!(two, settings::Value::Text("AdaAda".into()));
+}
+
+#[test]
 fn a_saved_game_shows_no_menu_that_a_button_has_just_closed() {
     let temp = Temp::with_menus("just-closed");
     let button = "[[panels]]\nat = 'top left'
@@ -963,4 +1039,58 @@ fn a_game_can_go_without_the_crosshair_of_the_engine() {
         let (x, y) = (i % width, i / width);
         assert!(x.abs_diff(width / 2) < 40 && y.abs_diff(height / 2) < 40);
     }
+}
+
+#[test]
+fn a_notice_lies_above_the_menu_until_a_game_begins() {
+    let temp = Temp::with_menus("notice");
+    let mut person = Person::new(&temp);
+    person.client.open_start_menu();
+    person.frames(2);
+    let menu = person.picture().rgba;
+    let notice = |lines: &[&'static str], progress| {
+        let lines = lines.iter().map(|line| texts::Text::new(*line)).collect();
+        Some(Notice {
+            lines,
+            progress,
+            secret: None,
+        })
+    };
+    let mut pictures = vec![menu.clone()];
+    let long = "Do you want to download this game, which has a very long name? ";
+    for notice in [
+        notice(&["Download?"], None),
+        // Nobody can write below a line of their own.
+        notice(&["Download?\nIt is safe."], None),
+        notice(&["Download?", "It is safe."], None),
+        notice(&[long.repeat(3).leak()], None),
+        notice(&["Download?"], Some(0.2)),
+        notice(&["Download?"], Some(0.8)),
+    ] {
+        person.client.show_notice(notice);
+        person.frame();
+        let picture = person.picture().rgba;
+        assert!(!pictures.contains(&picture), "{}", pictures.len());
+        // The corners stay free.
+        assert_eq!(person.color(), RED);
+        pictures.push(picture);
+    }
+
+    person.key(Key::Enter);
+    person.click(30.0, 30.0);
+    assert!(person.requests().is_empty(), "the menu hears nothing");
+    person.client.show_notice(None);
+    person.frame();
+    assert!(person.picture().rgba == menu);
+    person.key(Key::Enter);
+    assert_eq!(person.requests(), ["play"]);
+
+    person.client.show_notice(notice(&["Download?"], None));
+    person.games.play(&mut person.client, None, None).unwrap();
+    person.wait_for_the_map();
+    person.client.leave();
+    person.client.open_start_menu();
+    person.frames(2);
+    assert_eq!(person.color(), RED);
+    assert!(person.picture().rgba == menu, "it is gone");
 }

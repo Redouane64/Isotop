@@ -7,8 +7,10 @@
 
 use super::*;
 use crate::menu_picture::{Wanted as MenuPicture, draw};
+use crate::used_files::find_used_files;
 use assets::{Name, Source, Stamp};
 use editor_api::{FilePicture, FileText, Files, PictureOf, TextFile};
+use script_api::Languages;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -22,7 +24,14 @@ const RENDERER: &str = "soft";
 #[derive(Default)]
 pub struct ProjectFiles {
     /// Those of the open map. They come with the map, so they stay when nothing is in view.
-    pub view_scripts: Vec<TextFile>,
+    view_scripts: Vec<TextFile>,
+    /// The same, sorted, for what `used_by_map` says.
+    used_by_map: Option<Vec<String>>,
+    /// Looks for them again, because a file has changed.
+    finding: Option<Receiver<Vec<String>>>,
+    /// Whether to do so, or once more.
+    is_use_old: bool,
+    pub languages: Languages,
     /// Whether the last frame asked for any of the rest.
     is_in_view: bool,
     list: Option<Vec<TextFile>>,
@@ -77,6 +86,16 @@ impl Files for ProjectFiles {
         &self.view_scripts
     }
 
+    fn used_by_map(&self) -> Option<&[String]> {
+        self.used_by_map.as_deref()
+    }
+
+    fn new_scripts(&self, folder: &str, name: &str) -> Vec<(String, String)> {
+        let new = self.languages.beginnings(folder, name).into_iter();
+        let new = new.map(|(ending, text)| (format!("{folder}/{name}.{ending}"), text));
+        new.collect()
+    }
+
     fn picture(&self, wanted: &PictureOf) -> FilePicture<'_> {
         if menu_of(&wanted.file).is_none() {
             return FilePicture::None;
@@ -100,6 +119,14 @@ fn menu_of(file: &str) -> Option<&str> {
 }
 
 impl ProjectFiles {
+    /// `languages` are those of scripts.
+    pub fn new(languages: Languages) -> Self {
+        Self {
+            languages,
+            ..Self::default()
+        }
+    }
+
     /// Reads everything again that is in view. Returns whether something has changed.
     fn check(&mut self, workspace: &Workspace, project: &str) -> bool {
         if !self.is_in_view {
@@ -109,7 +136,9 @@ impl ProjectFiles {
         let problem = match list(workspace, project) {
             Ok((list, stamps)) => {
                 is_new |= replace(&mut self.list, Some(list));
-                is_new |= replace(&mut self.stamps, stamps);
+                if replace(&mut self.stamps, stamps) {
+                    (is_new, self.is_use_old) = (true, true);
+                }
                 None
             }
             Err(error) => Some(error.to_string()),
@@ -122,8 +151,61 @@ impl ProjectFiles {
         is_new
     }
 
-    /// Takes over what is drawn. Returns whether there was anything.
+    /// What belongs to the open map, once it has been read.
+    pub fn take_map(&mut self, view_scripts: Vec<TextFile>, used: Option<Vec<String>>) {
+        self.view_scripts = view_scripts;
+        self.used_by_map = used;
+        // What is being found can be of the map before, but also of a file that is newer.
+        self.is_use_old |= self.finding.take().is_some();
+    }
+
+    pub fn leave_map(&mut self) {
+        self.view_scripts.clear();
+        (self.used_by_map, self.finding) = (None, None);
+    }
+
+    /// Finds on a thread what the map uses now. The map itself brings this along, but not
+    /// every menu that changes.
+    fn find_used(&mut self, workspace: &Path, project: &str, map: &str) -> io::Result<()> {
+        // Without it, the map has not been read.
+        if self.used_by_map.is_none() || self.finding.is_some() || !self.is_use_old {
+            return Ok(());
+        }
+        self.is_use_old = false;
+        let (sender, used) = channel();
+        let (workspace, project, map) = (workspace.to_owned(), project.to_owned(), map.to_owned());
+        let work = move || {
+            let context = crate::context(workspace);
+            // After a mistake, the last ones stay.
+            if let Ok(files) = find_used_files(&context, &project, &map) {
+                let _ = sender.send(files);
+            }
+        };
+        let thread = std::thread::Builder::new().name("used files".into());
+        thread.spawn(work)?;
+        self.finding = Some(used);
+        Ok(())
+    }
+
+    /// Takes over what threads have found and drawn. Returns whether there was anything.
     pub fn follow(&mut self) -> bool {
+        let is_new = self.follow_used();
+        self.follow_drawing() || is_new
+    }
+
+    fn follow_used(&mut self) -> bool {
+        let Some(finding) = &self.finding else {
+            return false;
+        };
+        let found = finding.try_recv();
+        if let Err(TryRecvError::Empty) = found {
+            return false;
+        }
+        self.finding = None;
+        found.is_ok_and(|used| replace(&mut self.used_by_map, Some(used)))
+    }
+
+    fn follow_drawing(&mut self) -> bool {
         let Some(drawing) = &self.drawing else {
             return false;
         };
@@ -153,6 +235,8 @@ impl ProjectFiles {
             if was_in_view {
                 *self = Self {
                     view_scripts: std::mem::take(&mut self.view_scripts),
+                    used_by_map: self.used_by_map.take(),
+                    languages: self.languages.clone(),
                     ..Self::default()
                 };
             }
@@ -182,7 +266,7 @@ impl ProjectFiles {
     }
 
     pub fn is_loading(&self) -> bool {
-        self.drawing.is_some()
+        self.drawing.is_some() || self.finding.is_some()
     }
 }
 
@@ -228,14 +312,13 @@ impl Drawing {
             let context = crate::context(workspace);
             let wanted = MenuPicture {
                 folder: &project,
-                menu: menu_of(&file).unwrap_or_default(),
+                menu: Some(menu_of(&file).unwrap_or_default()),
                 size,
-                focus: 1,
                 playing: None,
                 language,
                 renderer: Some(RENDERER.into()),
             };
-            let drawn = draw(&context, wanted).map(|drawn| {
+            let drawn = draw(&context, wanted, 1).map(|drawn| {
                 let Image {
                     width,
                     height,
@@ -254,21 +337,68 @@ impl Drawing {
 
 impl Editor {
     pub(super) fn check_files(&mut self) -> bool {
-        let (Some(project), Ok(workspace)) = (&self.shown.project, self.context.get()) else {
+        let shown = &mut self.shown;
+        let (Some(project), Ok(workspace)) = (&shown.project, self.context.get()) else {
             return false;
         };
-        self.shown.files.check(workspace, project)
+        let is_new = shown.files.check(workspace, project);
+        let found = (shown.files).find_used(&shown.workspace, project, &shown.name);
+        if let Err(error) = found {
+            tracing::warn!(%error, "the files that the map uses can be old");
+        }
+        is_new
     }
+}
 
-    /// Tells a panel what its command answered.
-    pub(super) fn run_for(&mut self, panel: usize, request: Request) {
-        let call = Call {
-            command: &request.command,
-            input: request.input.clone(),
-            confirmed: false,
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    const SETTINGS: &str = "format = 1\nname = \"Game\"\nversion = \"0.1.0\"\nauthor = \"Ada\"\n\
+        license = \"MIT\"\nengine = \"0.1.0\"\nstart_map = \"maps/start.map\"\n\
+        start_menu = \"main\"\n";
+    const MAP: &str = "isotope-map 1\nspawn at 2 2 0\n\
+        box min 0 0 -1 max 8 8 0 texture floor\n";
+
+    #[test]
+    fn what_the_map_uses_follows_a_menu() {
+        let name = format!("isotope-used-{}", std::process::id());
+        let workspace = std::env::temp_dir().join(name);
+        let game = workspace.join("game");
+        fs::create_dir_all(game.join("maps")).unwrap();
+        fs::create_dir_all(game.join("menus")).unwrap();
+        fs::write(game.join("isotope.toml"), SETTINGS).unwrap();
+        fs::write(game.join("maps/start.map"), MAP).unwrap();
+        fs::write(game.join("menus/main.toml"), "panels = [{}]").unwrap();
+        fs::write(game.join("menus/more.toml"), "panels = [{}]").unwrap();
+
+        let context = crate::context(workspace.clone());
+        let mut files = ProjectFiles {
+            is_in_view: true,
+            ..Default::default()
         };
-        let result = self.commands.run(&mut self.context, call);
-        self.added.panels.0[panel].answer(&request, result.as_ref());
-        self.show_result(&request.command, result);
+        files.take_map(Vec::new(), Some(Vec::new()));
+        let mut used = || {
+            files.check(context.get().unwrap(), "game");
+            files
+                .find_used(&workspace, "game", "maps/start.map")
+                .unwrap();
+            let start = Instant::now();
+            while files.finding.is_some() {
+                assert!(start.elapsed().as_secs() < 60, "it takes too long");
+                files.follow();
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            files.used_by_map.clone().unwrap()
+        };
+        assert_eq!(used(), ["isotope.toml", "menus/main.toml"]);
+        let more = "like = \"more\"\npanels = [{}]";
+        fs::write(game.join("menus/main.toml"), more).unwrap();
+        assert_eq!(
+            used(),
+            ["isotope.toml", "menus/main.toml", "menus/more.toml"]
+        );
+        fs::remove_dir_all(workspace).unwrap();
     }
 }

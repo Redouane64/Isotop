@@ -10,9 +10,6 @@ use serde::de::{Deserialize, Deserializer, Error, Visitor};
 use std::fmt;
 use std::str::FromStr;
 
-/// Bytes in the address of a server, with its port and fingerprint.
-const MAX_ADDRESS: usize = 400;
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
     /// Shows a menu of the game above what is open.
@@ -41,12 +38,24 @@ pub enum Request {
     ResetSettings,
     /// Keeps the setting that is only being tried out.
     KeepSettings,
+    /// Shows or hides where the time of the last frames went.
+    ShowPerformance,
+    /// Shows or hides how good the connection to the server is.
+    ShowNetwork,
+    /// Opens or closes the console, if the game has one.
+    ShowConsole,
+    /// Shows or hides the shapes of this debugging view, where the server allows cheats.
+    ShowShapes(ShortName),
 }
 
 impl Request {
+    /// Bytes in the address of a server, with its port and fingerprint.
+    pub const MAX_ADDRESS: usize = 400;
+
     pub const EXPECTED: &str = "`open MENU`, `back`, `close`, `play`, `play maps/NAME.map`, \
         `join ADDRESS`, `leave`, `quit`, `save NAME`, `load`, `load NAME`, `delete NAME`, \
-        `press ACTION`, `reset controls`, `reset settings` or `keep settings`";
+        `press ACTION`, `reset controls`, `reset settings`, `keep settings`, \
+        `show performance`, `show network`, `show console` or `show shapes VIEW`";
 }
 
 /// It is none of the requests.
@@ -80,7 +89,7 @@ impl FromStr for Request {
             ("play", map) => Self::Play(map.map(checked).transpose()?),
             ("join", Some(address)) => {
                 let is_plain = !address.contains(|c: char| c.is_whitespace() || c.is_control());
-                match is_plain && (1..=MAX_ADDRESS).contains(&address.len()) {
+                match is_plain && (1..=Self::MAX_ADDRESS).contains(&address.len()) {
                     true => Self::Join(address.into()),
                     false => return Err(Unknown),
                 }
@@ -94,6 +103,13 @@ impl FromStr for Request {
             ("reset", Some("controls")) => Self::ResetControls,
             ("reset", Some("settings")) => Self::ResetSettings,
             ("keep", Some("settings")) => Self::KeepSettings,
+            ("show", Some("performance")) => Self::ShowPerformance,
+            ("show", Some("network")) => Self::ShowNetwork,
+            ("show", Some("console")) => Self::ShowConsole,
+            ("show", Some(what)) => {
+                let view = what.strip_prefix("shapes ").ok_or(Unknown)?;
+                Self::ShowShapes(checked(view)?)
+            }
             _ => return Err(Unknown),
         })
     }
@@ -118,6 +134,10 @@ impl fmt::Display for Request {
             Self::ResetControls => write!(f, "reset controls"),
             Self::ResetSettings => write!(f, "reset settings"),
             Self::KeepSettings => write!(f, "keep settings"),
+            Self::ShowPerformance => write!(f, "show performance"),
+            Self::ShowNetwork => write!(f, "show network"),
+            Self::ShowConsole => write!(f, "show console"),
+            Self::ShowShapes(view) => write!(f, "show shapes {}", &**view),
         }
     }
 }
@@ -149,7 +169,8 @@ mod tests {
     fn a_request_reads_as_it_is_written() {
         let texts = "open main,back,close,play,play maps/start.map,join [::1]:27500#ab,leave,quit,\
             save quick,load,load quick,delete quick,press open-map,reset controls,reset settings,\
-            keep settings";
+            keep settings,show performance,show network,show console,\
+            show shapes collision";
         for text in texts.split(',') {
             let request: Request = text.parse().unwrap();
             assert_eq!(request.to_string(), text);
@@ -174,6 +195,12 @@ mod tests {
             "reset",
             "keep",
             "keep controls",
+            "show",
+            "show fps",
+            "show shapes",
+            "show shapes ",
+            "show shapes a b",
+            "show shapesa",
             "Quit",
             " quit",
         ] {

@@ -92,6 +92,7 @@ fn animation(name: &str, shape: u32) -> Animation {
             times: vec![0.0, 0.5],
             weights: vec![0.0, 1.0],
         }],
+        looks: Vec::new(),
     }
 }
 
@@ -137,7 +138,7 @@ impl Studio {
     }
 
     fn picture(&mut self, figure: &Figure) -> Image {
-        let posed = self.scene.pose(std::slice::from_ref(figure));
+        let posed = self.scene.pose(std::slice::from_ref(figure), None);
         let draws = self.scene.draws(None, &posed, &[], Duration::ZERO);
         let frame = Frame {
             camera: camera(figure.position + vec3(-2.5, 0.0, 1.0), 0.0, 0.0),
@@ -147,6 +148,7 @@ impl Studio {
             fog: None,
             draws: &draws,
             overlay: &Overlay::default(),
+            lights: &[],
         };
         self.renderer.render(&frame).unwrap();
         self.renderer.capture().unwrap()
@@ -170,6 +172,7 @@ fn standing() -> Figure {
     Figure {
         position: Vec3::ZERO,
         yaw: -1.5,
+        pitch: 0.0,
         ducked: false,
         animations: vec![IDLE],
         acting: Vec::new(),
@@ -220,7 +223,7 @@ fn only_what_shapes_move_now_and_can_be_seen_gets_new_vertices() {
     project.write(FILE, ACTIONS);
     let studio = Studio::new(&project.assets(), &[]);
     let figures = [standing(), studio.doing("grow", 0.4)];
-    let posed = studio.scene.pose(&figures);
+    let posed = studio.scene.pose(&figures, None);
     let vertices =
         |view: Option<&View>| shaped(&studio.scene.draws(view, &posed, &[], Duration::ZERO));
     assert_eq!(vertices(None), model.meshes.len());
@@ -237,7 +240,7 @@ fn what_rests_with_a_shape_shows_it() {
     let [mut plain, mut resting] = [player(), player()];
     let shapes = &mut resting.skeleton.as_mut().unwrap().shapes;
     shapes.iter_mut().for_each(|shape| shape.rest = 1.0);
-    // Something to hold has no other bones.
+    // Without the bones, which nothing moves there.
     let ball = |model: &Model| {
         let mut ball = model.clone();
         ball.skeleton = Some(Skeleton {
@@ -266,10 +269,10 @@ fn what_rests_with_a_shape_shows_it() {
     assert!(difference(&small, &high) > 0.01);
     assert!(difference(&small, &held) > 0.01, "nothing is held");
     assert!(difference(&held, &held_high) > 0.01);
-    // With a skeleton of its own, it isn't shown.
+    // With a skeleton of its own, it is shown as at rest.
     plain.skeleton.as_mut().unwrap().attachments.clear();
     let other = picture(model_gltf::write(&plain, None), &player(), &holding);
-    assert!(difference(&small, &other) < 0.001);
+    assert!(difference(&held, &other) < 0.001);
 }
 
 /// Everyone grows, from the second second on.

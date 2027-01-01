@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::{Engine, Value};
+use crate::{Engine, Function, Value};
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
@@ -25,6 +25,13 @@ pub trait Language: Send + Sync {
     /// Its files end with a dot and this.
     fn file_ending(&self) -> &'static str;
 
+    /// What a new file in this folder of a project says at first, such as `scripts`, if it
+    /// gets this name without its ending. It has to work. `None` if the language has nothing
+    /// to offer for that folder.
+    fn beginning(&self, _folder: &str, _name: &str) -> Option<String> {
+        None
+    }
+
     /// Reads a script and runs the part outside its functions. `source` is always
     /// text to translate, never something already translated.
     ///
@@ -35,6 +42,58 @@ pub trait Language: Send + Sync {
         limits: Limits,
         engine: &mut dyn Engine,
     ) -> Result<Box<dyn Program>, Fault>;
+
+    /// A file from which code editors learn the functions of the engine, if there is
+    /// something like that for this language. One file is for all folders, because code
+    /// editors open a whole project.
+    fn definitions(&self, _folders: &[Callable]) -> Option<Definitions> {
+        None
+    }
+
+    /// The calls of global functions in a script, in the order of the text, to warn about
+    /// mistakes that otherwise show only once a line runs. Runs nothing.
+    ///
+    /// Leaves out what may be right: functions that the script defines itself, whatever it
+    /// has as a variable, and those that the language brings. Empty if the language can't
+    /// tell.
+    fn calls(&self, _source: &str) -> Vec<Call> {
+        Vec::new()
+    }
+}
+
+/// See [`Language::calls`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Call {
+    pub function: String,
+    /// In the script, from 1.
+    pub line: usize,
+    pub inputs: Vec<Written>,
+}
+
+/// An input of a [`Call`], as the script says it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Written {
+    /// A text without anything to work out, such as `"speed"`.
+    Text(String),
+    /// Only the name of a variable, such as `self`.
+    Variable(String),
+    /// Anything else. At the end, it can also stand for several inputs or none, such as
+    /// `...` or another call.
+    Other,
+}
+
+/// What the scripts in one folder of a project can call.
+#[derive(Clone, Copy)]
+pub struct Callable<'a> {
+    pub folder: &'a str,
+    pub functions: &'a [Function],
+}
+
+/// See [`Language::definitions`].
+pub struct Definitions {
+    /// The name of the file, without a folder.
+    pub file: &'static str,
+    pub text: String,
 }
 
 /// A loaded script, as its language keeps it. Dropping it has to end everything
@@ -48,6 +107,10 @@ pub trait Program: Send {
 
     /// Replaces [`Limits::time`] for later calls.
     fn set_time_limit(&mut self, time: Duration);
+
+    /// Random numbers that the language itself has are the same from now on for the same
+    /// seed, unless the script has chosen its own. A language without any has nothing to do.
+    fn seed_random(&mut self, _seed: u64) {}
 
     /// Runs a function of the script. A program that reached a limit is dropped
     /// without another call.
@@ -131,11 +194,13 @@ impl std::error::Error for Error {}
 
 impl Error {
     fn new(file: &str, fault: Fault) -> Self {
+        let short = |text: String| {
+            let visible = |c: char| if c.is_control() { ' ' } else { c };
+            text.chars().take(MAX_MESSAGE).map(visible).collect()
+        };
         let problem = match fault.problem {
-            Problem::Failed(message) => {
-                let visible = |c: char| if c.is_control() { ' ' } else { c };
-                Problem::Failed(message.chars().take(MAX_MESSAGE).map(visible).collect())
-            }
+            Problem::Failed(message) => Problem::Failed(short(message)),
+            Problem::UnknownFunction(name) => Problem::UnknownFunction(short(name)),
             other => other,
         };
         Self {
@@ -145,6 +210,11 @@ impl Error {
         }
     }
 }
+
+/// A second barrier around the scripts of strangers, because no sandbox of a language is
+/// proven perfect. It returns the same languages behind it. A program without one runs no
+/// scripts of strangers.
+pub struct Barrier(pub Box<dyn Fn(&Languages) -> Languages>);
 
 /// The languages in a program. Each language's module adds its own. A clone shares them.
 #[derive(Clone, Default)]
@@ -191,9 +261,41 @@ impl Languages {
         })
     }
 
+    /// Something else for each of them, which has to read files with the same ending.
+    pub fn map(&self, change: impl Fn(&dyn Language) -> Box<dyn Language>) -> Self {
+        Self(self.0.iter().map(|l| change(&**l).into()).collect())
+    }
+
     /// What the names of scripts end with, after a dot.
     pub fn file_endings(&self) -> impl Iterator<Item = &'static str> {
         self.0.iter().map(|language| language.file_ending())
+    }
+
+    /// For each language that offers one, the ending and the text of a new file. See
+    /// [`Language::beginning`].
+    pub fn beginnings(&self, folder: &str, name: &str) -> Vec<(&'static str, String)> {
+        let languages = self.0.iter();
+        let new = languages.filter_map(|language| {
+            let text = language.beginning(folder, name)?;
+            Some((language.file_ending(), text))
+        });
+        new.collect()
+    }
+
+    /// Those of every language that has some.
+    pub fn definitions(&self, folders: &[Callable]) -> Vec<Definitions> {
+        let languages = self.0.iter();
+        let definitions = languages.filter_map(|language| language.definitions(folders));
+        definitions.collect()
+    }
+
+    /// See [`Language::calls`]. Empty for a script that [`Self::load`] would refuse unseen.
+    pub fn calls(&self, file: &str, source: &str) -> Vec<Call> {
+        let ending = file.rsplit_once('.').map_or("", |(_, ending)| ending);
+        match self.get(ending) {
+            Some(language) if source.len() <= MAX_SOURCE_BYTES => language.calls(source),
+            _ => Vec::new(),
+        }
     }
 
     fn get(&self, ending: &str) -> Option<&dyn Language> {
@@ -256,6 +358,14 @@ impl Script {
     pub fn set_time_limit(&mut self, time: Duration) {
         if let Some(program) = &mut self.program {
             program.set_time_limit(time);
+        }
+    }
+
+    /// Starts the random numbers of the language itself anew, so that a game can be played
+    /// again just as it was. By default, nobody can foresee them.
+    pub fn seed_random(&mut self, seed: u64) {
+        if let Some(program) = &mut self.program {
+            program.seed_random(seed);
         }
     }
 

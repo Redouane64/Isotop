@@ -1,18 +1,25 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+use crate::control::Control;
 use crate::held::Item;
-use crate::messages::Messages;
+use crate::light::Lights;
+use crate::messages::{Message, Messages};
 use crate::music::Track;
 use crate::noticing::Noticed;
 use crate::projectile::{Ended, FlightNews, Projectiles};
 use crate::screen::Screens;
+use crate::shine::Shine;
 use crate::strike::Blow;
+use crate::talk::Talk;
 use crate::{
     Ask, Body, Burst, Effect, EntityId, EntityType, EntityTypes, Error, Happened, MAX_WARNINGS,
     Player, PlayerId, SharedPhysics, Sight, Sound, Value,
 };
 use glam::Vec3;
+use measurements::Timing;
+use paths::Paths;
+use physics_api::{Bounds, Pose};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -20,7 +27,11 @@ use std::{
     time::Duration,
 };
 
+mod changing;
 mod saving;
+mod sharing;
+
+pub use sharing::SharedValue;
 
 /// Keeps a hostile map or a runaway script from using up all memory.
 pub const MAX_ENTITIES: usize = 65_536;
@@ -29,7 +40,7 @@ pub const MAX_ENTITIES: usize = 65_536;
 pub const MAX_PUSH: f32 = 1000.0;
 
 pub(crate) struct Entity {
-    type_index: usize,
+    pub(crate) type_index: usize,
     name: String,
     /// In the order the type lists its properties.
     values: Vec<Value>,
@@ -55,6 +66,8 @@ pub(crate) struct Entity {
     pub(crate) strikes: Vec<(Option<PlayerId>, f32)>,
     /// How many of the messages it has heard of.
     pub(crate) messages_heard: u64,
+    /// The same for what players wrote.
+    pub(crate) said_heard: u64,
     /// All blows since its logic asked.
     pub(crate) blow: Blow,
     pub(crate) flight_news: FlightNews,
@@ -81,6 +94,7 @@ impl Entity {
             noticed: Noticed::default(),
             strikes: Vec::new(),
             messages_heard: 0,
+            said_heard: 0,
             blow: Blow::default(),
             flight_news: FlightNews::default(),
         }
@@ -123,7 +137,8 @@ pub struct World {
     next_order: u64,
     step_length: Duration,
     steps: u64,
-    players: Vec<Player>,
+    paths: Paths,
+    pub(crate) players: Vec<Player>,
     pub(crate) physics: Option<SharedPhysics>,
     pub(crate) sight: Option<Box<dyn Sight>>,
     pub(crate) sounds: Vec<Sound>,
@@ -131,11 +146,17 @@ pub struct World {
     pub(crate) bursts: Vec<Burst>,
     pub(crate) screens: Screens,
     pub(crate) held: BTreeMap<PlayerId, Item>,
+    pub(crate) controls: BTreeMap<PlayerId, Control>,
     pub(crate) holdings: BTreeSet<PlayerId>,
     pub(crate) actions: Vec<String>,
-    pub(crate) messages: Messages,
+    pub(crate) messages: Messages<Message>,
+    pub(crate) talk: Talk,
     /// What entities play. Only the last one is heard.
     pub(crate) music: Vec<(EntityId, Track)>,
+    /// How the lights of entities shine. All others shine evenly.
+    pub(crate) shines: BTreeMap<EntityId, Shine>,
+    /// Those that move.
+    pub(crate) lights: Lights,
     pub(crate) doings: Vec<(PlayerId, Option<String>)>,
     pub(crate) projectiles: Projectiles,
     pub(crate) ended: Vec<Ended>,
@@ -145,13 +166,14 @@ pub struct World {
     pub(crate) lines: usize,
     pub(crate) asks: Vec<Ask>,
     pub(crate) kept: BTreeMap<String, Value>,
+    pub(crate) rules: BTreeMap<String, Value>,
     /// What broke during the last step.
     broken: HashSet<EntityId>,
     pub(crate) happened: Happened,
     /// The mover that each player stands on, once something has asked. Only during
     /// a step, while neither players nor movers change their place.
     pub(crate) ridden: Option<RefCell<HashMap<PlayerId, Option<usize>>>>,
-    /// What links have started during this step.
+    /// What links have started, and what was found by its type, during this step.
     pub(crate) activations: usize,
     /// How often the logic of an entity began to fail.
     failures: usize,
@@ -173,6 +195,7 @@ impl World {
             next_order: 0,
             step_length,
             steps: 0,
+            paths: Paths::default(),
             players: Vec::new(),
             physics: None,
             sight: None,
@@ -181,10 +204,14 @@ impl World {
             bursts: Vec::new(),
             screens: Screens::default(),
             held: BTreeMap::new(),
+            controls: BTreeMap::new(),
             holdings: BTreeSet::new(),
             actions: Vec::new(),
             messages: Messages::default(),
+            talk: Talk::default(),
             music: Vec::new(),
+            shines: BTreeMap::new(),
+            lights: Lights::default(),
             doings: Vec::new(),
             projectiles: Projectiles::default(),
             ended: Vec::new(),
@@ -192,6 +219,7 @@ impl World {
             lines: 0,
             asks: Vec::new(),
             kept: BTreeMap::new(),
+            rules: BTreeMap::new(),
             broken: HashSet::new(),
             happened: Happened::default(),
             ridden: None,
@@ -233,6 +261,7 @@ impl World {
         let entity_type = &self.types.list[type_index];
         slot.entity = Some(Entity {
             messages_heard: self.messages.count,
+            said_heard: self.talk.count(),
             ..Entity::new(type_index, entity_type, self.next_order)
         });
         self.by_order.insert(self.next_order, id);
@@ -246,6 +275,10 @@ impl World {
         let order = self.entity(id)?.order;
         self.by_order.remove(&order);
         self.music.retain(|(other, _)| *other != id);
+        self.shines.remove(&id);
+        if let Some(player) = self.controller(id) {
+            self.end_control(player);
+        }
         let slot = &mut self.slots[id.index as usize];
         slot.entity = None;
         // A slot that has used every generation is retired, so no id ever repeats.
@@ -371,6 +404,27 @@ impl World {
         entity.body.as_mut().ok_or(Error::NoBody(id))
     }
 
+    /// Where the shapes of an entity are after the last step.
+    pub fn pose(&self, id: EntityId) -> Result<Pose, Error> {
+        Ok(self.body(id)?.motion.at(self.tick(), &self.paths))
+    }
+
+    /// The upright box around the shapes of an entity after the last step.
+    pub fn bounds(&self, id: EntityId) -> Result<Bounds, Error> {
+        Ok(self.pose(id)?.bounds(self.body(id)?.bounds))
+    }
+
+    /// The paths of the map, which things can follow.
+    pub fn paths(&self) -> &Paths {
+        &self.paths
+    }
+
+    /// The program that makes the world from a map also gives it the paths, before
+    /// [`create_from_map`](Self::create_from_map).
+    pub fn set_paths(&mut self, paths: Paths) {
+        self.paths = paths;
+    }
+
     pub(crate) fn set_body(&mut self, id: EntityId, body: Option<Body>) -> Result<(), Error> {
         entity_mut(&mut self.slots, id)?.body = body;
         if let Some(body) = body {
@@ -396,12 +450,15 @@ impl World {
         self.broken.clear();
         self.happened.activated.clear();
         self.happened.failed.clear();
+        self.happened.logged.clear();
         self.ended.clear();
         self.blows = 0;
         self.lines = 0;
         self.ridden = Some(RefCell::default());
         let types = Arc::clone(&self.types);
         let ids: Vec<EntityId> = self.ids().collect();
+        // One for all that follow each other and belong to the same module.
+        let mut timing: Option<(&str, Timing)> = None;
         for id in ids {
             let Ok(entity) = entity_mut(&mut self.slots, id) else {
                 continue;
@@ -411,6 +468,12 @@ impl World {
             let Some(logic) = &entity_type.logic else {
                 continue;
             };
+            let module = entity_type.module;
+            if timing.as_ref().is_none_or(|(last, _)| *last != module) {
+                // The last one has to end before the next one begins.
+                drop(timing.take());
+                timing = Some((module, measurements::time(module)));
+            }
             let result = logic(self, id);
             let was_failing = match entity_mut(&mut self.slots, id) {
                 Ok(entity) => std::mem::replace(&mut entity.failing, result.is_err()),
@@ -427,9 +490,12 @@ impl World {
                 tracing::warn!(entity = %id, entity_type = entity_type.name(), %error, "entity logic failed");
             }
         }
+        drop(timing);
+        self.line_up();
         self.ridden = None;
         self.fly();
         self.steps += 1;
+        self.forget_lights();
         // Ever more rarely, so that failing again and again can't fill the log.
         let left_out = self.failures.saturating_sub(MAX_WARNINGS);
         if left_out > 2 * self.left_out {
@@ -451,6 +517,8 @@ impl World {
             .keep(|id| players.iter().any(|player| player.id == id));
         let is_there = |id: &PlayerId| players.iter().any(|player| player.id == *id);
         self.held.retain(|id, _| is_there(id));
+        self.controls.retain(|id, _| is_there(id));
+        self.talk.keep(is_there);
     }
 
     /// Gives a player more speed, in metres per second. Returns whether they are
@@ -480,6 +548,12 @@ impl World {
     /// Worlds with the same seed have the same random numbers.
     pub fn seed_random(&mut self, seed: u64) {
         self.random = seed;
+    }
+
+    /// Changes with every random number. Two worlds that are in the same state here get the
+    /// same ones from now on.
+    pub fn random_state(&self) -> u64 {
+        self.random
     }
 
     /// A random number from 0 up to, but not including, 1. Good enough for a

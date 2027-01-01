@@ -145,7 +145,7 @@ fn a_game_that_crashes_leaves_the_editor_working() {
     let button = left(20, on("Play: 1 player"));
     let said = try_out(&mut project, program.to_str().unwrap(), button);
     assert!(
-        said.starts_with("The game ended with an error: exit"),
+        said.starts_with("The game ended with an error: the program ended without an answer (exit"),
         "{said}"
     );
 }
@@ -767,16 +767,12 @@ fn the_map_appears_from_three_more_sides() {
     assert_eq!(count(end, FRONT, SELECTED), 0);
 }
 
-/// What the tool Place places.
-const WHAT: [f32; 2] = [23.0, OPTIONS];
-/// The only one that was found.
-const FOUND: [f32; 2] = [53.0, OPTIONS + 57.0];
-
-fn choose(at: u32, search: &'static str) -> Vec<(u32, Event)> {
-    let mut events = click(at, WHAT[0], WHAT[1], MouseButton::Left);
+/// Chooses what the tool Place places, instead of a light.
+fn choose(at: u32, search: &'static str, found: &'static str) -> Vec<(u32, Event)> {
+    let mut events = left(at, on("light"));
     events.extend(left(at + 4, on("Search")));
     events.extend(search.chars().map(|c| (at + 8, Event::Typed(c))));
-    events.extend(click(at + 10, FOUND[0], FOUND[1], MouseButton::Left));
+    events.extend(left(at + 10, on(found)));
     events
 }
 
@@ -796,7 +792,7 @@ fn a_click_places_what_was_chosen_from_the_list() {
     let floor = [800.0, 620.0];
     let mut events = left(5, on("Place"));
     events.extend(left(10, floor));
-    events.extend(choose(20, "enters"));
+    events.extend(choose(20, "enters", "trigger"));
     events.extend(left(40, floor));
     // From above.
     events.extend(menu(50, "View", "2D views"));
@@ -893,7 +889,7 @@ fn a_new_type_of_a_script_can_be_placed_at_once() {
     let mut project = Project::new("script");
     let left = |at, [x, y]: [f32; 2]| click(at, x, y, MouseButton::Left);
     let mut events = left(5, on("Place"));
-    events.extend(choose(30, "beacon"));
+    events.extend(choose(30, "beacon", "beacon"));
     events.extend(left(50, [600.0, 560.0]));
     let scripts = project.workspace.join("game/scripts");
     project.open(70, events, |project, frame, _| {
@@ -919,13 +915,10 @@ fn agents_can_only_connect_while_the_box_is_ticked() {
     events.push((5, Event::PointerMoved { x: 700.0, y: 300.0 }));
     events.push((20, Event::PointerMoved { x: 700.0, y: 300.0 }));
     let mut pictures = Vec::new();
-    project.open(60, events, |_, frame, editor| {
-        match frame {
-            // It starts in a thread of its own, by the clock of the wall.
-            22 => std::thread::sleep(Duration::from_secs(1)),
-            9 | 29 | 59 => pictures.push(picture(editor)),
-            _ => {}
-        }
+    project.open(60, events, |_, frame, editor| match frame {
+        22 => wait_for_agents(editor, frame),
+        9 | 29 | 59 => pictures.push(picture(editor)),
+        _ => {}
     });
     if let Ok(folder) = std::env::var("PICTURES") {
         save(&pictures[1], &format!("{folder}/window-agents.png"));
@@ -1068,7 +1061,6 @@ fn a_person_answers_an_agent_in_the_window() {
 const MOVE_Z: &str = "move: Z";
 const SPEED: &str = "speed: value";
 const TOUCH: &str = "touch: value";
-const PANEL: [usize; 4] = [0, PROPERTIES as usize + 11, 230, 665];
 const RED: [u8; 3] = [255, 0, 0];
 
 #[test]
@@ -1115,7 +1107,7 @@ fn a_property_is_changed_in_its_line() {
         assert_eq!(project.map(), expected, "frame {frame}");
     });
     save_all(&pictures, "properties");
-    let red = |i: usize| count(&pictures[i], PANEL, RED);
+    let red = |i: usize| count(&pictures[i], PROPERTIES, RED);
     assert_eq!((red(1), red(3)), (0, 0));
     assert!(red(2) > 20);
     // Each change can be taken back.
@@ -1198,7 +1190,7 @@ fn an_agent_and_a_person_change_the_map_at_once() {
             assert!(speed || frame < 21, "{frame}: {}", project.map());
         });
         save_all(&pictures, &format!("same-{noticed}"));
-        let red = |i: usize| count(&pictures[i], PANEL, RED);
+        let red = |i: usize| count(&pictures[i], PROPERTIES, RED);
         assert_eq!((red(0), red(2)), (0, 0));
         assert!(red(1) > 20);
 
@@ -1238,7 +1230,12 @@ fn what_someone_wrote_counts_when_they_go_elsewhere() {
         // Closes the panel, also for the next window.
         (
             "panels",
-            click(30, 81.0, PROPERTIES + 12.0, MouseButton::Left),
+            click(
+                30,
+                PROPERTIES[0] as f32 + 78.0,
+                TOP + 12.0,
+                MouseButton::Left,
+            ),
         ),
     ] {
         project.write_map(&format!("{MAP}{other}"));
@@ -1293,7 +1290,7 @@ fn links_are_chosen_from_a_list() {
         assert!(project.map().contains(&line), "{frame}: {}", project.map());
     });
     save_all(&pictures, "targets");
-    let red = |i: usize| count(&pictures[i], PANEL, RED);
+    let red = |i: usize| count(&pictures[i], PROPERTIES, RED);
     assert!(red(0) > 20);
     assert_eq!(red(3), 0);
 }
@@ -1353,6 +1350,14 @@ impl Renderer for Counting {
         let id = self.renderer.create_texture(data)?;
         self.textures.insert(id);
         Ok(id)
+    }
+    fn update_texture_rows(
+        &mut self,
+        id: TextureId,
+        first_row: u32,
+        rgba: &[u8],
+    ) -> Result<(), RenderError> {
+        self.renderer.update_texture_rows(id, first_row, rgba)
     }
     fn destroy_mesh(&mut self, id: MeshId) {
         assert!(self.meshes.remove(&id));
@@ -1536,12 +1541,12 @@ fn several_things_are_moved_saved_and_placed_again() {
         above([1.75, 1.25], false),
         above([0.75, 1.25], false),
     ));
-    events.extend(left(41, on("More actions")));
+    events.extend(left(41, on("More")));
     events.extend(left(45, on("Name of a group")));
     events.extend("desk".chars().map(|c| (49, Event::Typed(c))));
     events.extend(left(51, on("Save group")));
     events.extend(left(60, on("Place")));
-    events.extend(choose(65, "saved"));
+    events.extend(choose(65, "saved", "desk"));
     events.extend(left(85, above([-2.0, -1.0], true)));
     let maps = project.maps_at(&[29, 44, 59, 95], events, "group");
     let moved = "box min 0 1 0  max 1 2 1  texture crate\n\
@@ -1645,12 +1650,16 @@ fn a_block_becomes_a_house_beside_a_wall() {
     events.extend(left(10, on("Select")));
     events.extend(left(15, above([-2.0, 2.0], false)));
     // Too small for walls of 2 metres.
-    events.extend(left(20, on("2 m")));
+    events.extend(left(18, on("Move by 0.5 m")));
+    events.extend(left(22, on("2 m")));
     events.extend(left(25, on("Hollow")));
-    events.extend(left(30, on("0.5 m")));
+    events.extend(left(28, on("Move by 2 m")));
+    events.extend(left(32, on("0.5 m")));
     events.extend(left(40, on("Copy")));
+    events.extend(left(45, on("Turn by 15°")));
+    events.extend(left(49, on("90°")));
     // The copy is selected now, and then the block again.
-    events.extend(left(55, on("Turn left")));
+    events.extend(left(55, on("Left 90°")));
     events.extend(left(70, up([-2.0, 2.0])));
     events.extend(left(75, on("Hollow")));
     events.extend(left(90, on("Cut")));
@@ -1963,12 +1972,9 @@ fn a_click_paints_the_side_under_the_pointer() {
     assert_eq!(line(4), one);
 }
 
-/// While the tool Paint lines up a whole shape.
-const SIZE: [f32; 2] = [512.0, OPTIONS];
-const SHIFT_U: [f32; 2] = [597.0, OPTIONS];
-/// The same for a single side.
-const SIDE_SIZE: [f32; 2] = [504.0, OPTIONS];
-const SIDE_SHIFT_U: [f32; 2] = [590.0, OPTIONS];
+/// The numbers that the tool Paint has in the ribbon.
+const SIZE: [f32; 2] = [804.0, 40.0];
+const SHIFT_U: [f32; 2] = [882.0, 40.0];
 
 #[test]
 fn a_texture_is_lined_up_with_the_mouse() {
@@ -2037,7 +2043,7 @@ fn a_number_that_was_only_looked_at_keeps_its_digits() {
     let text = format!("{FLOOR}{block}");
     let mut project = Project::with_map("digits", &text);
     // Behind a longer number than in other tests.
-    let shift = [639.0, OPTIONS];
+    let shift = || beside("Shift", 42.0);
     let mut events = menu(3, "View", "2D views");
     events.extend(left(10, on("Paint")));
     events.push((15, key(Key::Shift, true)));
@@ -2046,9 +2052,9 @@ fn a_number_that_was_only_looked_at_keeps_its_digits() {
     events.extend(left(20, on("Whole shape")));
     events.extend(left(25, SIZE));
     events.extend(press(32, Key::Enter));
-    events.extend(left(40, shift));
+    events.extend(left(40, shift()));
     events.extend(press(47, Key::Enter));
-    events.extend(write(55, shift, "0.1234"));
+    events.extend(write(55, shift(), "0.1234"));
     events.extend(press(62, Key::Enter));
     let maps = project.maps_at(&[27, 39, 42, 54, 75], events, "digits");
     for map in &maps[..4] {
@@ -2085,14 +2091,14 @@ fn only_the_side_that_was_clicked_is_lined_up() {
     };
     events.extend(shift_and_click(15, above([1.5, 1.5], false)));
     // As wide as the side is, but not as high.
-    events.extend(write(25, SIDE_SIZE, "2"));
+    events.extend(write(25, SIZE, "2"));
     events.extend(press(32, Key::Enter));
-    events.extend(drag(45, SIDE_SHIFT_U, [SIDE_SHIFT_U[0] + 50.0, OPTIONS]));
+    events.extend(drag(45, SHIFT_U, [SHIFT_U[0] + 50.0, SHIFT_U[1]]));
     // What was not finished is not for the next side, which is that towards -Y.
-    events.extend(write(60, SIDE_SHIFT_U, "7"));
+    events.extend(write(60, SHIFT_U, "7"));
     events.extend(shift_and_click(70, front([1.5, 0.0])));
     events.extend(press(80, Key::Enter));
-    events.extend(write(90, SIDE_SIZE, "0.5"));
+    events.extend(write(90, SIZE, "0.5"));
     // The click on the box ends it, and it still counts for the side.
     events.extend(left(100, on("Whole shape")));
     events.extend(left(110, on("Whole shape")));
@@ -2281,6 +2287,7 @@ fn text_looks_the_same_whatever_was_written_before() {
                 fog: None,
                 draws: &[],
                 overlay,
+                lights: &[],
             };
             renderer.render(&frame).unwrap();
         }
@@ -2321,9 +2328,20 @@ fn a_button_a_door_and_a_lift_are_built_with_the_mouse() {
     events.extend(drag(70, front([2.25, 1.0]), front([2.25, 2.0])));
     events.extend(make(85, "door"));
     events.extend(left(105, up([-2.0, 0.0])));
-    events.extend(left(110, on("0.25 m")));
+    events.extend(left(108, on("Move by 0.5 m")));
+    events.extend(left(112, on("0.25 m")));
     events.extend(drag(115, front([-2.0, 1.0]), front([-2.0, 0.25])));
     events.extend(make(130, "lift"));
+    // The row with `touch` is further down.
+    let [x, y] = on("speed");
+    events.push((144, Event::PointerMoved { x, y }));
+    events.push((
+        145,
+        Event::Scrolled {
+            dx: 0.0,
+            dy: -300.0,
+        },
+    ));
     events.extend(left(150, on(TOUCH)));
     events.extend(left(160, up([0.75, 1.5])));
     events.extend(make(165, "button"));
@@ -2363,10 +2381,6 @@ fn a_button_a_door_and_a_lift_are_built_with_the_mouse() {
     assert!(z > 3.0, "{z}");
 }
 
-/// The menu while several things are selected, and its first line.
-const MAKE_OF_SEVERAL: [f32; 2] = [770.0, OPTIONS];
-const FIRST_LINE: [f32; 2] = [770.0, OPTIONS + 28.0];
-
 #[test]
 fn shapes_join_a_door_and_go_back_to_the_world() {
     let door = "entity door  name hall  # main\n";
@@ -2380,11 +2394,11 @@ fn shapes_join_a_door_and_go_back_to_the_world() {
     events.push((20, key(Key::Shift, true)));
     events.extend(left(21, above([2.5, 0.25], false)));
     events.push((25, key(Key::Shift, false)));
-    events.extend(left(30, MAKE_OF_SEVERAL));
-    events.extend(left(35, FIRST_LINE));
+    events.extend(left(30, on("Make entity")));
+    events.extend(left(35, on("Add to hall")));
     // Now both belong to it, so there is nothing to add.
-    events.extend(left(50, MAKE_OF_SEVERAL));
-    events.extend(left(55, FIRST_LINE));
+    events.extend(left(50, on("Make entity")));
+    events.extend(left(55, on("Back to the world")));
     let maps = project.maps_at(&[34, 49, 54, 70], events, "join");
     assert_eq!(maps[0], text);
     let both = text.replace("metal # right", "metal  entity hall # right");
@@ -2437,10 +2451,10 @@ fn a_light_a_player_start_and_an_entity_are_changed_with_the_mouse() {
     // The marks are there with a tool and without.
     assert!(count(&pictures[0], IN_3D, LIGHT) > 10);
     assert!(count(&pictures[1], IN_3D, LIGHT) > 10);
-    let words = |i: usize| count(&pictures[i], PANEL, [200, 200, 200]);
+    let words = |i: usize| count(&pictures[i], PROPERTIES, [200, 200, 200]);
     assert!(words(2) > words(3) + 50, "{} {}", words(2), words(3));
     // The colour of the light.
-    assert!(count(&pictures[4], PANEL, [255, 200, 100]) > 100);
+    assert!(count(&pictures[4], PROPERTIES, [255, 200, 100]) > 100);
     let moved = text.replace("at 3 1.0 2  color", "at 2 1.5 2  color");
     let without: String = text
         .split_inclusive('\n')
@@ -2458,7 +2472,7 @@ fn a_light_a_player_start_and_an_entity_are_changed_with_the_mouse() {
 fn a_texture_is_chosen_by_its_picture() {
     const PINK: [u8; 3] = [255, 0, 255];
     const GREEN: [u8; 3] = [0, 255, 0];
-    const PANEL: [usize; 4] = [1050, TOP as usize + 6, 1280, 680];
+    const ASSETS: [usize; 4] = [0, TOP as usize + 6, 230, 680];
     const BLOCK: &str = "box min 3 -1 0  max 4 1 3  texture tiles";
     let mut project = Project::with_map("assets", &format!("{FLOOR}{BLOCK}\n"));
     let textures = project.workspace.join("game/textures");
@@ -2480,10 +2494,10 @@ fn a_texture_is_chosen_by_its_picture() {
 
     let mut events = menu(5, "View", "Assets");
     events.extend(click(15, 700.0, TOP + 46.0, MouseButton::Left));
-    events.extend(click(25, 1150.0, TOP + 46.0, MouseButton::Left));
+    events.extend(left(25, on("Search")));
     events.extend("ZEB".chars().map(|c| (30, Event::Typed(c))));
     events.extend(left(35, on("Paint")));
-    events.extend(left(45, [1100.0, TOP + 96.0]));
+    events.extend(left(45, on("zebra")));
     events.extend(left(50, on("Whole shape")));
     events.extend(left(55, [640.0, 360.0]));
     let mut pictures = Vec::new();
@@ -2496,7 +2510,7 @@ fn a_texture_is_chosen_by_its_picture() {
             69 => assert!(project.map().contains(&BLOCK.replace("tiles", "zebra"))),
             70 => write("zebra.png", GREEN),
             // The clock of this window is faster than that of the files.
-            71..99 if count(&picture(editor), PANEL, GREEN) == 0 => {
+            71..99 if count(&picture(editor), ASSETS, GREEN) == 0 => {
                 std::thread::sleep(Duration::from_millis(200));
             }
             _ => {}
@@ -2505,16 +2519,33 @@ fn a_texture_is_chosen_by_its_picture() {
     save_all(&pictures, "assets");
     let pixels = |i: usize| {
         let picture: &Image = &pictures[i];
-        [PINK, GREEN].map(|color| count(picture, PANEL, color))
+        [PINK, GREEN].map(|color| count(picture, ASSETS, color))
     };
     // Each is 64 pixels wide and half as high.
     let one = 64 * 32;
     assert_eq!(pixels(0), [0, 0]);
     let [pink, green] = pixels(1);
-    assert!(pink == 0 && green > 4 * one, "{green}");
+    assert!(pink == 0 && green >= 4 * one, "{green}");
     assert_eq!(pixels(2), [one, 0]);
     assert_eq!(pixels(3), [one, 0]);
     assert_eq!(pixels(4), [0, one]);
+}
+
+#[test]
+fn a_conveyor_is_made_of_a_box_and_turned() {
+    const BOX: &str = "box min 1 -1 0  max 3 1 1  texture metal";
+    let mut project = Project::with_map("conveyor", &format!("{FLOOR}{BOX}\n"));
+    let mut events = menu(3, "View", "2D views");
+    events.extend(left(10, on("Select")));
+    events.extend(left(15, above([2.0, 0.5], false)));
+    events.extend(left(20, on("More")));
+    events.extend(left(24, on("Make force")));
+    events.extend(left(35, on("Left 90°")));
+    let maps = project.maps_at(&[34, 50], events, "conveyor");
+    for (map, carry) in maps.iter().zip(["1.5 0 0", "0 1.5 0"]) {
+        let force = format!("force min 1 -1 0  max 3 1 1  carry {carry}\n");
+        assert_eq!(map.strip_prefix(FLOOR), Some(&*force));
+    }
 }
 
 #[test]
@@ -2533,19 +2564,19 @@ fn a_pool_with_a_ladder_is_made_of_boxes() {
     let mut events = menu(3, "View", "2D views");
     events.extend(left(10, on("Select")));
     events.extend(left(15, above([2.0, 0.5], false)));
-    events.extend(left(20, on("More actions")));
+    events.extend(left(20, on("More")));
     events.extend(left(24, on("Make water")));
     // It is still selected, and is no box any more.
     events.extend(left(35, on("Hollow")));
-    events.extend(left(39, on("More actions")));
+    events.extend(left(39, on("More")));
     events.extend(left(43, on("Make ladder")));
     events.extend(left(47, on("Make entity")));
     // Not in the middle, where an arrow is in front of the edge.
     events.extend(drag(55, up([3.0, -0.5]), up([4.0, -0.5])));
     events.extend(left(70, up([-1.75, 0.0])));
-    events.extend(left(75, on("More actions")));
+    events.extend(left(75, on("More")));
     events.extend(left(79, on("Make ladder")));
-    events.extend(left(90, on("Turn left")));
+    events.extend(left(90, on("Left 90°")));
     events.extend(undo(105));
     events.extend(undo(115));
     events.extend(left(130, on("Paint")));

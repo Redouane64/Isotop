@@ -9,17 +9,18 @@ use crate::together::{Plan, Together};
 use crate::trial::Trial;
 use commands::{Command, Context, Error};
 use content::Maps;
+use diagnostics::{Diagnostics, Messages};
+use game_client::SaveReport;
 use game_start::{Options, Shell};
 use modules::Registry;
+use net_api::slow::Faults;
 use platform_api::{Platform, WindowOptions};
 use project::Workspace;
 use saves::Folder;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::time::Duration;
 
 /// As many as one address may take of the places on a server.
 pub const MAX_PLAYERS: u8 = 4;
@@ -41,16 +42,12 @@ struct PlayMap {
     players: u8,
     /// Milliseconds that packets need to the server and back, as if it was far away.
     #[serde(default)]
-    #[schemars(range(min = 0, max = 1000))]
+    #[schemars(range(min = 0, max = Faults::MAX_DELAY))]
     delay: u32,
     /// Percent of the packets that get lost each way.
     #[serde(default)]
-    #[schemars(range(min = 0, max = 50))]
+    #[schemars(range(min = 0, max = Faults::MAX_LOSS))]
     loss: u32,
-    /// Closes the game as soon as standard input ends, so that it ends with the program
-    /// that started it.
-    #[serde(default)]
-    until_input_ends: bool,
 }
 
 fn one() -> u8 {
@@ -75,9 +72,6 @@ pub fn play_map() -> Command {
         "Opens a window where a person tries out a map, or one for each of several players. \
          Pressing Escape twice closes it.",
         |context, input: PlayMap| {
-            if input.until_input_ends {
-                end_with_input()?;
-            }
             let (maps, mut registry) = load_parts(context, input.folder.as_deref())?;
             let saves = saves(context, input.folder.as_deref(), &maps);
             let place = input.start.map(game_start::Place::from);
@@ -90,15 +84,14 @@ pub fn play_map() -> Command {
                     map: input.map.clone(),
                     place,
                     players: input.players.into(),
-                    delay: Duration::from_millis(input.delay.into()) / 2,
-                    loss_percent: input.loss.into(),
+                    faults: Faults::new(input.delay, input.loss),
                 };
                 let workspace = context.get::<Workspace>()?.folder().to_path_buf();
                 let program = std::env::current_exe().map_err(Error::failed)?;
                 let (folder, players) = (input.folder.clone(), input.players);
                 let start_others = move |server: SocketAddr| {
                     let input = json!({ "folder": folder, "port": server.port() });
-                    let start = |_| Trial::start(&program, &workspace, JOIN, &input);
+                    let start = |_| Trial::start(&program, &workspace, JOIN, &input, false);
                     (1..players).map(start).collect()
                 };
                 Some(Together::start(plan, start_others).map_err(Error::failed)?)
@@ -109,6 +102,8 @@ pub fn play_map() -> Command {
                 is_trial: true,
                 place,
                 saves,
+                save_report: save_report(context),
+                messages: messages(context),
                 ..Options::with_settings(maps)?
             };
             let shell = Shell::new(&mut registry, options, |_| {});
@@ -133,6 +128,19 @@ fn saves(context: &Context, folder: Option<&str>, maps: &Maps) -> Option<Folder>
     Some(Folder::new(path, &project.settings.name))
 }
 
+/// Puts what the performance view measured beside the logs, if this program has any.
+fn save_report(context: &Context) -> Option<SaveReport> {
+    let diagnostics = context.get::<Diagnostics>().ok()?.clone();
+    Some(Box::new(move |text| {
+        diagnostics.save_report("performance", "json", text)
+    }))
+}
+
+/// The log of this program, if it has one.
+fn messages(context: &Context) -> Option<Messages> {
+    Some(context.get::<Diagnostics>().ok()?.messages())
+}
+
 const JOIN: &str = "join-play-map";
 
 #[derive(Deserialize, JsonSchema)]
@@ -147,13 +155,13 @@ struct JoinPlayMap {
 pub fn join_play_map() -> Command {
     Command::read_only(
         JOIN,
-        "Opens the window of another player in a game of play-map, until standard input ends. \
-         play-map runs this by itself.",
+        "Opens the window of another player in a game of play-map, which runs this by itself.",
         |context, input: JoinPlayMap| {
-            end_with_input()?;
             let (maps, mut registry) = load_parts(context, input.folder.as_deref())?;
             let options = Options {
                 local_server: Some((Ipv4Addr::LOCALHOST, input.port).into()),
+                save_report: save_report(context),
+                messages: messages(context),
                 ..Options::with_settings(maps)?
             };
             let shell = Shell::new(&mut registry, options, |_| {});
@@ -184,18 +192,6 @@ fn play(
     Ok(Tried {
         position: player.map(|player| rounded(player.position)),
     })
-}
-
-/// The game can end at any moment: at worst, what this person saved last is missing. Its
-/// standard input ends when the program that started it does, even in a crash.
-fn end_with_input() -> Result<(), Error> {
-    let wait = || {
-        let _ = io::copy(&mut io::stdin(), &mut io::sink());
-        std::process::exit(0);
-    };
-    let thread = std::thread::Builder::new().name("input".into());
-    thread.spawn(wait).map_err(Error::failed)?;
-    Ok(())
 }
 
 #[cfg(test)]

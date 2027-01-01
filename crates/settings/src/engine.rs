@@ -22,6 +22,8 @@ pub mod name {
     pub const TEXT_SIZE: &str = "text-size";
     pub const FIELD_OF_VIEW: &str = "field-of-view";
     pub const LANGUAGE: &str = "language";
+    /// What others should call the player. Empty for one that the server chooses.
+    pub const PLAYER_NAME: &str = "player-name";
     pub const FULL_SCREEN: &str = "full-screen";
     pub const RENDERER: &str = "renderer";
 }
@@ -94,6 +96,12 @@ pub fn settings() -> Vec<Known> {
             Kind::Choice(vec![(ORIGINAL.into(), ORIGINAL_NAME.into())]),
             Value::Text(ORIGINAL.into()),
             "language",
+        ),
+        player(
+            PLAYER_NAME,
+            Kind::Text,
+            Value::Text(usual.player_name.to_string()),
+            "player_name",
         ),
         Known::new(
             FULL_SCREEN,

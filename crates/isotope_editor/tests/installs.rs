@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
 
-/// The lamp of the package `props`, which plays its own sound.
-const LAMP: &str = "entity_type(\"lamp\", \"Theirs\")\n\nfunction used(self)\n    play_sound(\"click\", self)\nend\n";
+/// The lantern of the package `props`, which plays its own sound.
+const LAMP: &str = "entity_type(\"lantern\", \"Theirs\")\n\nfunction used(self)\n    play_sound(\"click\", self)\nend\n";
 
 fn write(agent: &Agent, name: &str, text: impl AsRef<[u8]>) {
     let path = agent.0.join(name);
@@ -123,7 +123,7 @@ const MAP: &str = "isotope-map 1
 ambient 255 255 255
 spawn at 0 0 0
 box min -4 -4 -1  max 4 4 0  texture bark
-entity lamp  name one
+entity lantern  name one
 ";
 
 #[test]
@@ -138,7 +138,9 @@ fn a_colleague_gets_the_same_packages_and_a_changed_one_is_refused() {
         "replaced": null,
         "author": "Zoë",
         "license": "All rights reserved",
+        "from": null,
         "file": "game/packages/props.package",
+        "also_installed": [],
     });
     assert_eq!((code, installed), (0, expected));
     write(&agent, "game/maps/start.map", MAP);
@@ -202,17 +204,17 @@ fn removing_lists_what_uses_the_package() {
     let message = error["message"].as_str().unwrap();
     let users = [
         "maps/start.map, line 4: materials/bark.toml",
-        "maps/start.map, line 5: the entity type lamp",
+        "maps/start.map, line 5: the entity type lantern",
         "scripts/bell.luau, line 4: sounds/click.wav",
     ];
     assert!(message.ends_with(&users.join("; ")), "{message}");
     assert_eq!(list(&agent, "game").as_array().unwrap().len(), 1);
     // A group is a part of a map that can be placed again.
-    let group = "isotope-group 1\nentity lamp\nentity bell  sound click\n";
+    let group = "isotope-group 1\nentity lantern\nentity bell  sound click\n";
     write(&agent, "game/groups/lights.group", group);
     let (_, error) = agent.json(&remove);
     let message = error["message"].as_str().unwrap();
-    for user in ["2: the entity type lamp", "3: sounds/click.wav"] {
+    for user in ["2: the entity type lantern", "3: sounds/click.wav"] {
         let user = format!("groups/lights.group, line {user}");
         assert!(message.contains(&user), "{message}");
     }
@@ -263,10 +265,13 @@ fn the_project_wins_and_packages_that_do_not_fit_are_refused() {
     write(&agent, "game/scripts/z.luau", &own);
     package(&agent, "props", "1.0.0", PROPS);
     assert_eq!(install(&agent, "props").0, 0);
-    assert_eq!(entity_type(&agent, "game", "lamp").as_deref(), Some("Own"));
+    assert_eq!(
+        entity_type(&agent, "game", "lantern").as_deref(),
+        Some("Own")
+    );
     fs::remove_file(agent.0.join("game/scripts/z.luau")).unwrap();
     assert_eq!(
-        entity_type(&agent, "game", "lamp").as_deref(),
+        entity_type(&agent, "game", "lantern").as_deref(),
         Some("Theirs")
     );
 
@@ -304,7 +309,7 @@ fn the_project_wins_and_packages_that_do_not_fit_are_refused() {
     let many: Vec<_> = (0..=1000).map(|i| format!("groups/{i}.group")).collect();
     let many = many
         .iter()
-        .map(|name| (&**name, "isotope-group 1\nentity lamp\n"));
+        .map(|name| (&**name, "isotope-group 1\nentity lantern\n"));
     package(&agent, "many", "1.0.0", &many.collect::<Vec<_>>());
     assert_eq!(refused("many")["file"], "game/packages/many.package/groups");
     // Walls with the project's own picture would suddenly look different.
@@ -363,9 +368,17 @@ fn a_package_names_the_packages_of_its_project_and_does_not_contain_them() {
     agent.done(&["create-project", "--folder", "new", "--author", "Bob"]);
     let install = |file| agent.json(&["install-package", "--folder", "new", "--package", file]);
     let (code, error) = install("game.package");
+    // The other one is there too, so it can be installed with it.
+    assert_eq!(code, 3, "{error}");
+    fs::rename(
+        agent.0.join("props.package"),
+        agent.0.join("game/props.package"),
+    )
+    .unwrap();
+    let (code, error) = install("game.package");
     assert_eq!(code, 1);
     assert_eq!(error["fix"], "install \"props\" 1.0.0 first");
-    assert_eq!(install("props.package").0, 0);
+    assert_eq!(install("game/props.package").0, 0);
     let (code, installed) = install("game.package");
     assert_eq!(code, 0, "{installed}");
 }

@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Chooses a material from many, without a window.
+//! Chooses a material or a model from many, without a window.
 
 use editor_api::egui::{
     Context, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, load::SizedTexture,
     pos2, vec2,
 };
-use editor_api::{Library, MapMaterial, Open, choose_material};
+use editor_api::{
+    ChosenModel, Library, MapMaterial, MapModel, ModelDetails, Open, choose_material, choose_model,
+};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use world::EntityTypes;
@@ -18,6 +20,9 @@ const BUTTON: Pos2 = pos2(60.0, 10.0);
 /// Remembers which pictures were asked for.
 struct Asked {
     materials: Vec<MapMaterial>,
+    models: Vec<MapModel>,
+    /// Of every model.
+    details: ModelDetails,
     pictures: RefCell<BTreeSet<String>>,
 }
 
@@ -34,12 +39,25 @@ impl Library for Asked {
         self.pictures.borrow_mut().insert(material.into());
         None
     }
+
+    fn models(&self) -> Option<&[MapModel]> {
+        Some(&self.models)
+    }
+
+    fn model_picture(&self, model: &str) -> Option<SizedTexture> {
+        self.picture(model)
+    }
+
+    fn model_details(&self, _: &str) -> Option<&ModelDetails> {
+        Some(&self.details)
+    }
 }
 
 struct Window {
     context: Context,
     library: Asked,
     chosen: String,
+    has_models: bool,
     /// What the last frame shows.
     texts: Vec<String>,
 }
@@ -51,14 +69,35 @@ impl Window {
             file: Some(format!("textures/stone-{i:03}.png")),
             package: None,
         });
+        let models = (0..256).map(|i| MapModel {
+            name: format!("yard/tree-{i:03}"),
+            file: format!("models/yard/tree-{i:03}.glb"),
+            package: None,
+        });
         Self {
             context: Context::default(),
             library: Asked {
                 materials: materials.collect(),
+                models: models.collect(),
+                details: ModelDetails {
+                    min: [-1.0, -0.25, 0.0],
+                    max: [1.0, 0.25, 3.128],
+                    triangles: 512,
+                    problem: None,
+                },
                 pictures: RefCell::default(),
             },
             chosen: "stone-200".into(),
+            has_models: false,
             texts: Vec::new(),
+        }
+    }
+
+    fn with_models() -> Self {
+        Self {
+            chosen: "yard/tree-200".into(),
+            has_models: true,
+            ..Self::new()
         }
     }
 
@@ -80,12 +119,18 @@ impl Window {
             groups: &[],
             library: &self.library,
             files: &(),
+            shown_file: None,
+            unsaved: &[],
             visible_marks: &(),
         };
         let (chosen, mut is_new) = (&mut self.chosen, false);
+        let choose = match self.has_models {
+            true => choose_model,
+            false => choose_material,
+        };
         self.library.pictures.take();
         let mut output = self.context.run_ui(input, |ui| {
-            is_new |= choose_material(ui, "test", &open, chosen);
+            is_new |= choose(ui, "test", &open, chosen);
         });
         let texts = output.shapes.iter().filter_map(|shape| match &shape.shape {
             Shape::Text(text) => Some(text.galley.text().to_owned()),
@@ -142,4 +187,62 @@ fn a_name_that_nothing_has_can_be_written() {
     assert!(is_new);
     assert_eq!(window.chosen, "later");
     assert_eq!(window.texts, ["later (missing)"]);
+}
+
+#[test]
+fn models_are_chosen_the_same_way() {
+    let mut window = Window::with_models();
+    window.frame(Vec::new());
+    assert_eq!(window.asked(), BTreeSet::from(["yard/tree-200".into()]));
+    window.click(BUTTON);
+    let asked = window.asked();
+    assert!((10..=40).contains(&asked.len()), "{}", asked.len());
+    window.frame(vec![Event::Text("TREE-07".into())]);
+    window.frame(Vec::new());
+    assert_eq!(window.asked().len(), 11, "ten are found");
+    // Somewhere on the first picture.
+    assert!(window.click(pos2(60.0, 80.0)));
+    assert_eq!(window.chosen, "yard/tree-070");
+}
+
+#[test]
+fn a_model_without_a_file_can_be_written_with_its_folder() {
+    let mut window = Window::with_models();
+    window.click(BUTTON);
+    window.frame(vec![Event::Text("shed/later".into())]);
+    let is_new = (50..720)
+        .step_by(8)
+        .any(|y| window.click(pos2(60.0, y as f32)));
+    assert!(is_new);
+    assert_eq!(window.chosen, "shed/later");
+    assert_eq!(window.texts, ["shed/later (missing)"]);
+}
+
+#[test]
+fn people_see_how_large_a_model_is_and_what_is_wrong_with_it() {
+    let mut window = Window::with_models();
+    let point = |window: &mut Window| {
+        window.frame(vec![Event::PointerMoved(BUTTON)]);
+        // Tooltips wait for a moment.
+        for _ in 0..90 {
+            window.frame(Vec::new());
+        }
+        window.texts.clone()
+    };
+    let texts = point(&mut window);
+    let has = |text: &str| texts.iter().any(|other| other == text);
+    assert!(has("2 x 0.5 x 3.13 m, 512 triangles"), "{texts:?}");
+    assert!(has("models/yard/tree-200.glb"), "{texts:?}");
+    window.library.details.problem = Some("it has no triangles".into());
+    let texts = point(&mut window);
+    let has = |text: &str| texts.iter().any(|other| other == text);
+    assert!(has("yard/tree-200 (broken)") && has("it has no triangles"));
+}
+
+#[test]
+fn no_model_is_chosen_at_first() {
+    let chosen = ChosenModel::default();
+    assert_eq!(chosen.get(), "");
+    chosen.clone().set("yard/drum");
+    assert_eq!(chosen.get(), "yard/drum");
 }

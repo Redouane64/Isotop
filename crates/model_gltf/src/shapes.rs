@@ -3,7 +3,7 @@
 
 //! Shape keys, which glTF calls morph targets, and how animations change them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use assets::{Mistake, Model, Shape, ShapeTrack, Skeleton};
@@ -37,7 +37,8 @@ struct Found {
 }
 
 impl Shapes {
-    pub fn read(file: &File, places: &[Place]) -> Result<Self, Mistake> {
+    /// Nobody sees the shapes of `hidden` objects.
+    pub fn read(file: &File, places: &[Place], hidden: &HashSet<usize>) -> Result<Self, Mistake> {
         let animations = &file.document.animations;
         let mut channels: HashMap<usize, Vec<_>> = HashMap::new();
         for (index, animation) in animations.iter().enumerate() {
@@ -103,7 +104,7 @@ impl Shapes {
                     new.tracks[index].push(ShapeTrack { shape, ..track });
                 }
                 new.all.push(Shape {
-                    name: free_name(&new.all, &key.name),
+                    name: free_name(|n| new.all.iter().any(|s| s.name == n), &key.name),
                     rest: key.rest,
                 });
                 found.push(key);
@@ -115,7 +116,7 @@ impl Shapes {
             }
             new.places.push(own);
         }
-        match channels.is_empty() {
+        match channels.keys().all(|node| hidden.contains(node)) {
             true => Ok(new),
             false => Err(Mistake::with_fix(
                 "has an animation of shape keys that nothing in its scene has",
@@ -134,7 +135,7 @@ impl Shapes {
     ) -> Result<Vec<ShapeTrack>, Mistake> {
         let (step, sampler) = sampler(animation, channel)?;
         let times = file.elements(sampler.input, "SCALAR", &[F32])?;
-        let weights = file.elements(sampler.output, "SCALAR", &[F32])?;
+        let weights = file.values(sampler.output, "SCALAR")?;
         if times.count == 0 || Some(weights.count) != times.count.checked_mul(count) {
             return Err("has an animation without a time for each value".into());
         }
@@ -208,10 +209,10 @@ fn keys(file: &File, place: &Place, count: usize) -> Result<Vec<Found>, Mistake>
     Ok(keys.collect())
 }
 
-/// `smile` becomes `smile_2` if another shape has that name.
-fn free_name(taken: &[Shape], name: &str) -> String {
+/// `smile` becomes `smile_2` if another one has that name.
+pub fn free_name(is_taken: impl Fn(&str) -> bool, name: &str) -> String {
     let names = (2..).map(|number| format!("{name}_{number}"));
     let mut names = std::iter::once(name.to_owned()).chain(names);
-    let free = names.find(|name| taken.iter().all(|shape| shape.name != *name));
+    let free = names.find(|name| !is_taken(name));
     free.expect("there are more numbers than shapes")
 }

@@ -4,17 +4,22 @@
 //! Handles for single values of the thing that is selected, such as how far a lamp shines
 //! or where a door goes. The meaning of its values decides which it gets.
 
+mod on_path;
+
+pub use on_path::OnPath;
+
 use crate::COLOR;
 use crate::aim::{aimed_at, box_edges, brushes, edges, way};
 use crate::change::{Says, Thing, angle_text, things};
 use crate::group::bounds;
 use crate::line::{ShapeLine, number};
+use crate::path::why;
 use editor_api::egui::Color32;
 use editor_api::{
     At, Gizmo, GizmoKind, Handle, Home, Line, Motion, Mouse, Open, Part, towards_viewer,
 };
 use glam::{DVec3, Vec3};
-use map_api::{MAX_COORDINATE, Map};
+use map_api::{MAX_COORDINATE, Map, PlacedModel};
 use std::collections::BTreeSet;
 use world::Value;
 
@@ -60,6 +65,7 @@ pub enum Pull {
         property: Property,
         has_shapes: bool,
     },
+    Path(OnPath),
     /// The lower and the higher one of an area. The handle is at one of its eight.
     Corner {
         ends: [DVec3; 2],
@@ -133,6 +139,11 @@ pub fn pulls(
     };
     let found = match thing.shape.kind {
         "light" => of_light(map, *line, &thing.shape),
+        "path" => {
+            let named = map.paths.iter().find(|path| path.line == Some(*line));
+            let handles = named.map_or(Vec::new(), |named| on_path::handles(&named.path));
+            return handles.into_iter().map(Pull::Path).collect();
+        }
         "entity" => return of_entity(map, all, middle, thing),
         _ => None,
     };
@@ -191,7 +202,9 @@ fn of_entity(map: &Map, all: &BTreeSet<usize>, middle: Vec3, thing: &Thing) -> V
     let Some((entity, _)) = thing.entity else {
         return Vec::new();
     };
-    let has_shapes = brushes(map).any(|brush| brush.line.is_some_and(|line| all.contains(&line)));
+    let models = map.models.iter().map(|model| model.line);
+    let mut shapes = brushes(map).map(|brush| brush.line).chain(models).flatten();
+    let has_shapes = shapes.any(|line| all.contains(&line));
     // Beside the gizmo, which could cover the middle.
     let corner = bounds(map, all).filter(|_| has_shapes);
     let home = corner.map_or(middle, |(min, _)| min);
@@ -251,6 +264,7 @@ fn of_entity(map: &Map, all: &BTreeSet<usize>, middle: Vec3, thing: &Thing) -> V
 impl Pull {
     pub fn handle(&self) -> Handle {
         let (at, home) = match self {
+            Self::Path(on) => return on.handle(),
             Self::Radius { at, axis, radius } => {
                 let off = Vec3::AXES[*axis] * *radius as f32;
                 (*at - off, Some(Home::Place(*at)))
@@ -291,6 +305,7 @@ impl Pull {
         match self {
             Self::Radius { .. } => "radius",
             Self::Cone(_) => "cone",
+            Self::Path(on) => on.name(),
             Self::Corner { .. } => "size",
             Self::Way { property, .. } => &property.name,
             Self::Facing { property, .. } => property.as_ref().map_or("facing", |p| &p.name),
@@ -309,6 +324,7 @@ impl Pull {
                 format!("{}°", number(*degrees))
             }
             Self::Way { way, .. } => three(*way, " "),
+            Self::Path(on) => on.amount(),
             Self::Corner { ends, .. } => three(ends[1] - ends[0], " x "),
         }
     }
@@ -318,6 +334,7 @@ impl Pull {
         let edits = match self {
             Self::Radius { radius, .. } => shape.set("radius", &number(*radius)),
             Self::Cone(cone) => shape.set("cone", &number(cone.degrees)),
+            Self::Path(on) => return on.written(shape),
             Self::Facing {
                 degrees, property, ..
             } => match property {
@@ -339,12 +356,18 @@ impl Pull {
         shape.replaced(edits)
     }
 
-    /// The same after a drag. None where the pointer means nothing, such as in the sky.
-    fn dragged(&self, from: &Mouse, to: &Mouse, steps: Steps) -> Option<Self> {
+    /// The same after a drag. None where the pointer means nothing, such as in the sky, and
+    /// an error if nothing can be like that.
+    fn dragged(&self, from: &Mouse, to: &Mouse, steps: Steps) -> Option<Result<Self, String>> {
+        if let Self::Path(on) = self {
+            let new = on.dragged(from, to, steps)?;
+            return Some(new.map(Self::Path).map_err(|error| why(&error)));
+        }
         let grid = steps.map(|(grid, _)| f64::from(grid));
         let handle = self.handle().seen(from.at.eye(), from.reach)?;
         let mut new = self.clone();
         match &mut new {
+            Self::Path(_) => {}
             Self::Radius { axis, radius, .. } => {
                 let by = along(handle, -Vec3::AXES[*axis], from, to)?;
                 let least = grid.map_or(RADIUS[0], |grid| grid.min(*radius));
@@ -400,7 +423,7 @@ impl Pull {
                 }
             }
         }
-        Some(new)
+        Some(Ok(new))
     }
 
     /// What it leads to, in front of the map. While someone drags it, all of that.
@@ -419,7 +442,10 @@ impl Pull {
                 if *has_shapes {
                     let own = |line| all.contains(&line);
                     let shapes = brushes(map).filter(|brush| brush.line.is_some_and(own));
-                    let edges = shapes.flat_map(edges);
+                    let models = map.models.iter().filter(|m| m.line.is_some_and(own));
+                    let models = models.filter_map(PlacedModel::around);
+                    let models = models.flat_map(|around| edges(&around).collect::<Vec<_>>());
+                    let edges = shapes.flat_map(edges).chain(models);
                     edges.for_each(|ends| add(ends.map(|p| p + by), color));
                 } else {
                     for axis in Vec3::AXES {
@@ -428,6 +454,7 @@ impl Pull {
                     }
                 }
             }
+            Self::Path(on) if is_held => on.draw(lines),
             Self::Corner { ends, .. } if is_held => {
                 box_edges((ends[0].as_vec3(), ends[1].as_vec3())).for_each(|ends| add(ends, COLOR));
             }
@@ -453,6 +480,8 @@ pub struct Pulling {
     pub is_drag: bool,
     /// None until the pointer was somewhere that means something.
     pub new: Option<Pull>,
+    /// Why the last place of the pointer doesn't count. Then `new` is still the one before.
+    pub refusal: Option<String>,
 }
 
 impl Pulling {
@@ -469,6 +498,7 @@ impl Pulling {
             old: nearest.clone(),
             is_drag: false,
             new: None,
+            refusal: None,
         })
     }
 
@@ -476,10 +506,19 @@ impl Pulling {
         self.is_drag |= way(self.start.at, mouse.at) > self.start.reach;
         if self.is_drag {
             let steps = (!mouse.has_shift).then_some((grid, angle));
-            self.new = self
-                .old
-                .dragged(&self.start, mouse, steps)
-                .or(self.new.take());
+            match self.old.dragged(&self.start, mouse, steps) {
+                Some(Ok(new)) => (self.new, self.refusal) = (Some(new), None),
+                Some(Err(why)) => self.refusal = Some(why),
+                None => {}
+            }
+        }
+    }
+
+    /// The point of a path that it belongs to.
+    pub fn point(&self) -> Option<usize> {
+        match &self.old {
+            Pull::Path(on) => Some(on.point),
+            _ => None,
         }
     }
 
@@ -603,6 +642,8 @@ mod tests {
             groups: &[],
             library: &(),
             files: &(),
+            shown_file: None,
+            unsaved: &[],
             visible_marks: &(),
         })
     }

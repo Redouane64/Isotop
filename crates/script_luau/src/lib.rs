@@ -18,12 +18,22 @@
 //! Every script has a Luau of its own, with the part of the standard library
 //! that `sandbox.rs` lists.
 
+mod beginning;
+mod calls;
+mod checks;
+mod colors;
+mod definitions;
+mod reading;
 mod running;
 mod sandbox;
+mod tokens;
 mod values;
 
+use highlight_api::Highlighters;
 use modules::{Module, Provides, RegisterError, Registry};
-use script_api::{Engine, Fault, Language, Languages, Limits, Program};
+use script_api::{
+    Call, Callable, Definitions, Engine, Fault, Language, Languages, Limits, Program,
+};
 
 pub struct LuauModule;
 
@@ -38,6 +48,7 @@ impl Module for LuauModule {
     }
 
     fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        registry.slot::<Highlighters>().register(colors::Colors)?;
         Ok(registry.slot::<Languages>().register(Box::new(Luau))?)
     }
 }
@@ -53,6 +64,10 @@ impl Language for Luau {
         "luau"
     }
 
+    fn beginning(&self, folder: &str, name: &str) -> Option<String> {
+        beginning::beginning(folder, name)
+    }
+
     fn load(
         &self,
         source: &str,
@@ -60,5 +75,13 @@ impl Language for Luau {
         engine: &mut dyn Engine,
     ) -> Result<Box<dyn Program>, Fault> {
         Ok(Box::new(running::Running::load(source, limits, engine)?))
+    }
+
+    fn definitions(&self, folders: &[Callable]) -> Option<Definitions> {
+        Some(definitions::write(folders))
+    }
+
+    fn calls(&self, source: &str) -> Vec<Call> {
+        calls::calls(source)
     }
 }

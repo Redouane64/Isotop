@@ -3,11 +3,14 @@
 
 //! What a saved world keeps, and what `World::restore` refuses.
 
-use physics_api::{Bounds, Motion, PlayerState};
+use glam::Quat;
+use paths::{Path, Paths, Point};
+use physics_api::{Bounds, Faces, Follow, Motion, PlayerState, Pose, Turn, Way};
 use std::time::Duration;
 use world::{
-    Ask, Body, Detail, EntityId, EntityType, EntityTypes, Error, Item, MAX_KEPT, MapEntity,
-    Message, Player, PlayerId, Projectile, ScreenPlace, ScreenText, Track, Value, Vec3, World,
+    Ask, Body, Carrier, Detail, EntityId, EntityType, EntityTypes, Error, Item, Light, LightOwner,
+    MAX_KEPT, MapEntity, Message, Player, PlayerId, Projectile, ScreenPlace, ScreenText, Shine,
+    Track, Value, Vec3, World,
 };
 
 const PLAYER: PlayerId = PlayerId::from_bits(1);
@@ -107,6 +110,7 @@ fn used_world() -> World {
         let track = Track::new(track).unwrap();
         world.set_music(id, Some(track)).unwrap();
     }
+    world.set_shine(c, Shine::new("mz").unwrap()).unwrap();
     let text = ScreenText::new("2 : 1").unwrap();
     world.write(ScreenPlace::Top, Some(text), None);
     let values = [Detail::Player(PLAYER), Detail::Value(c.into())];
@@ -141,6 +145,9 @@ fn a_world_comes_back_as_it_was() {
     assert_eq!(after.get(a, "friend"), Ok(Some(c)));
     assert_eq!((after.entity_of(0), after.entity_of(1)), (Some(a), None));
     assert_eq!(after.music(), before.music());
+    assert_eq!(after.shine(a), Shine::default());
+    assert_eq!(after.shine(c).letters(), "mz");
+    assert_eq!(after.shine(gone), Shine::dark());
     assert_eq!(after.written(PLAYER), before.written(PLAYER));
     assert_eq!(after.written(PLAYER).len(), 1);
 
@@ -472,6 +479,24 @@ fn a_game_keeps_a_few_small_values() {
 }
 
 #[test]
+fn rules_belong_to_the_server_and_not_to_a_saved_world() {
+    let mut world = new_world();
+    let without = world.save();
+    world.set_rule("minutes", Some(5.0.into())).unwrap();
+    assert!(world.save() == without && world.kept().is_empty());
+    world.restore(&without).unwrap();
+    assert_eq!(world.rule("minutes"), Some(&5.0.into()));
+    assert_eq!(world.rules().len(), 1);
+    let entity = find(&world, "a");
+    for (name, value) in [("A", 1.0.into()), ("a", entity.into())] {
+        let set = world.set_rule(name, Some(value));
+        assert!(matches!(set, Err(Error::BadRule(_))), "{name}");
+    }
+    world.set_rule("minutes", None).unwrap();
+    assert_eq!(world.rule("minutes"), None);
+}
+
+#[test]
 fn logic_can_only_ask_for_a_few_things_at_once() {
     let mut world = new_world();
     for _ in 0..3 {
@@ -584,6 +609,141 @@ fn music_needs_an_entity_that_plays_it() {
 }
 
 #[test]
+fn lights_need_an_entity_that_they_belong_to() {
+    let mut world = new_world();
+    let [a, b] = ["a", "b"].map(|name| find(&world, name));
+    for id in [a, b] {
+        world.set_shine(id, Shine::new("azaz").unwrap()).unwrap();
+    }
+    let saved = world.save();
+    let entry = |bits: u64, letters: &[u8; 4]| {
+        [&bits.to_le_bytes(), &4u32.to_le_bytes()[..], letters].concat()
+    };
+    let good = entry(b.to_bits(), b"azaz");
+    let wrong = Error::BadSave("the entity of its lights is wrong");
+    for bits in [a.to_bits(), b.to_bits() + 1, u64::MAX] {
+        let bad = replace(&saved, &good, &entry(bits, b"azaz"));
+        assert_eq!(new_world().restore(&bad), Err(wrong.clone()));
+    }
+    let bad = replace(&saved, &good, &entry(b.to_bits(), b"azAz"));
+    let wrong = Error::BadSave("how its lights shine is wrong");
+    assert_eq!(new_world().restore(&bad), Err(wrong));
+
+    world.remove(b).unwrap();
+    let mut after = restored(&world.save());
+    for world in [&mut world, &mut after] {
+        assert_eq!(world.shine(a).letters(), "azaz");
+        assert_eq!(world.shine(b), Shine::dark());
+        // Another one in its place has lights of its own.
+        let new = world.create("thing").unwrap();
+        assert_eq!(world.shine(new), Shine::default());
+    }
+}
+
+fn lamp() -> Light {
+    let light = Light::new([1, 2, 3], 41.5, 12.25).unwrap();
+    let light = light.spot(77.5, Vec3::new(1.0, 2.0, 3.0)).unwrap();
+    light.at(Vec3::new(0.0, 33.5, 0.0)).unwrap()
+}
+
+#[test]
+fn lights_that_move_go_on_shining() {
+    const OTHER: PlayerId = PlayerId::from_bits(2);
+    const BACK: PlayerId = PlayerId::from_bits(9);
+    let player = |id| Player::new(id, PlayerState::at(Vec3::ZERO), Vec3::X);
+    let mut before = new_world();
+    before.set_players(vec![player(PLAYER), player(OTHER)]);
+    before.step();
+    let [a, b, c] = ["a", "b", "c"].map(|name| find(&before, name));
+    let flying = before.launch(ball()).unwrap();
+    let place = Carrier::Place(Vec3::Y);
+    for (owner, carrier) in [
+        (LightOwner::Player(PLAYER), Carrier::Player(PLAYER)),
+        (LightOwner::Player(OTHER), place),
+        (LightOwner::Entity(a), Carrier::Entity(c)),
+        (LightOwner::Entity(b), Carrier::Player(OTHER)),
+        (LightOwner::Entity(c), Carrier::Flight(flying)),
+        (LightOwner::Flight(flying), place),
+    ] {
+        before.set_light(owner, carrier, lamp()).unwrap();
+    }
+    before.flash_light(place, lamp(), 9.0).unwrap();
+    assert_eq!(before.lights().count(), 7);
+
+    let saved = before.save_with(&[(PLAYER, None)]);
+    let mut after = new_world();
+    after.restore_with(&saved, &[BACK]).unwrap();
+    assert_eq!(after.save_with(&[(BACK, None)]), saved);
+    after.set_players(vec![player(BACK)]);
+    after.step();
+    assert_eq!(after.lights().count(), 2);
+    let own = after.light_of(LightOwner::Player(BACK)).unwrap();
+    assert_eq!((own.light, own.carrier), (lamp(), Carrier::Player(BACK)));
+    let old = before.light_of(LightOwner::Entity(a));
+    assert_eq!(old.unwrap().since, 1);
+    assert_eq!(after.light_of(LightOwner::Entity(a)), old);
+
+    // Whoever doesn't come back takes their light along.
+    let mut without = restored(&saved);
+    without.step();
+    assert_eq!(without.lights().count(), 1);
+}
+
+#[test]
+fn moving_lights_that_no_world_has_are_refused() {
+    let mut world = new_world();
+    let [a, b] = ["a", "b"].map(|name| find(&world, name));
+    let place = Carrier::Place(Vec3::X * 88.5);
+    for (id, carrier) in [(a, Carrier::Entity(b)), (b, place)] {
+        world
+            .set_light(LightOwner::Entity(id), carrier, lamp())
+            .unwrap();
+    }
+    let saved = world.save();
+    let refused = |old: &[u8], new: &[u8], why| {
+        let bad = replace(&saved, old, new);
+        assert_eq!(new_world().restore(&bad), Err(Error::BadSave(why)));
+    };
+    let wrong = "a moving light is wrong";
+    let far = [f32::NAN, 1e9].map(f32::to_le_bytes);
+    for far in far {
+        refused(&88.5f32.to_le_bytes(), &far, wrong);
+    }
+    // No player, and then an entity.
+    let who = |id: u64| [&[0, 0, 0, 0, 1], &id.to_le_bytes()[..]].concat();
+    let both = |owner, carrier| [who(owner), who(carrier)].concat();
+    let (good, no_one) = (
+        both(a.to_bits(), b.to_bits()),
+        "what has a moving light is wrong",
+    );
+    for bad in [b.to_bits() + 1, u64::MAX] {
+        refused(&good, &both(a.to_bits(), bad), no_one);
+        refused(&good, &both(bad, b.to_bits()), no_one);
+    }
+    // Each has one light at most.
+    refused(&good, &both(b.to_bits(), b.to_bits()), no_one);
+
+    // Only one light, so that its numbers are there once.
+    world.take_light(LightOwner::Entity(a));
+    let saved = world.save();
+    for (number, limit) in [
+        (41.5f32, 100.5),
+        (12.25, 50.5),
+        (33.5, 100.5),
+        (77.5, 170.5),
+    ] {
+        for bad in [f32::NAN, limit] {
+            let bad = replace(&saved, &number.to_le_bytes(), &bad.to_le_bytes());
+            assert_eq!(new_world().restore(&bad), Err(Error::BadSave(wrong)));
+        }
+    }
+    let place = 88.5f32.to_le_bytes();
+    let since = |tick: u32| [&place[..], &[0; 8], &tick.to_le_bytes()].concat();
+    let bad = replace(&saved, &since(0), &since(1));
+    assert_eq!(new_world().restore(&bad), Err(Error::BadSave(wrong)));
+}
+
+#[test]
 fn values_that_no_world_holds_are_refused() {
     let mut world = new_world();
     let a = find(&world, "a");
@@ -600,6 +760,95 @@ fn values_that_no_world_holds_are_refused() {
         let bad = replace(&saved, &77.25f32.to_le_bytes(), &far.to_le_bytes());
         let too_far = Error::BadSave("a motion leads too far away");
         assert_eq!(new_world().restore(&bad), Err(too_far));
+    }
+}
+
+/// Every kind of way.
+fn motions() -> Vec<Motion> {
+    let turn = Quat::from_rotation_y(0.7);
+    let pose = Pose::new(Vec3::X, turn, Vec3::new(1.0, 2.0, 3.0)).unwrap();
+    let turns = |to| Turn {
+        base: pose,
+        axis: Vec3::ONE,
+        from: 0.5,
+        to,
+        start: 3,
+        speed: 0.01,
+    };
+    let follow = Follow {
+        path: 1,
+        home: 2.0,
+        from: 1.0 / 3.0,
+        to: 9.0,
+        start: 4,
+        enter: 0.05,
+        speed: 0.1,
+        gain: 0.001,
+        axles: 1.5,
+        faces: Faces::Everywhere,
+    };
+    let endless = Follow {
+        to: f64::INFINITY,
+        faces: Faces::Sides,
+        ..follow
+    };
+    vec![
+        Motion::still(pose),
+        Motion::line(pose, Vec3::Z, 2, 0.1),
+        Motion::turning(turns(-4.0)).unwrap(),
+        Motion::turning(turns(f32::INFINITY)).unwrap(),
+        follow.into(),
+        endless.into(),
+        Motion::broken(pose, 5),
+    ]
+}
+
+fn paths(count: usize) -> Paths {
+    let points = [0.0, 20.0].map(|x| Point {
+        place: Vec3::new(x, 0.0, 0.0),
+        radius: None,
+    });
+    let path = Path::new(&points, false).unwrap();
+    vec![path; count].into_iter().collect()
+}
+
+#[test]
+fn every_way_to_move_goes_on_in_a_restored_world() {
+    for motion in motions() {
+        let mut before = new_world();
+        before.set_paths(paths(2));
+        let a = find(&before, "a");
+        before.body_mut(a).unwrap().motion = motion;
+        for _ in 0..20 {
+            before.step();
+        }
+        let saved = before.save();
+        let mut after = new_world();
+        after.set_paths(paths(2));
+        after.restore(&saved).unwrap();
+        assert_eq!(after.body(a).unwrap().motion, motion);
+        assert_eq!(after.pose(a), before.pose(a));
+
+        // Whatever is damaged leads nowhere that no motion can.
+        for at in 0..saved.len() {
+            let mut bad = saved.clone();
+            bad[at] ^= 0xff;
+            if after.restore(&bad).is_ok() {
+                for id in after.ids() {
+                    let place = after.pose(id).unwrap().place();
+                    assert!(place.is_finite(), "{motion:?}, byte {at}");
+                }
+            }
+        }
+        // In a map with fewer paths.
+        let mut other = new_world();
+        other.set_paths(paths(1));
+        let lacks = Error::BadSave("the map lacks a path that something follows");
+        let result = match motion.way() {
+            Way::Follow(_) => Err(lacks),
+            _ => Ok(()),
+        };
+        assert_eq!(other.restore(&saved), result);
     }
 }
 
@@ -638,8 +887,8 @@ fn damaged_bytes_change_nothing() {
 fn a_save_has_only_so_many_players() {
     let saved = new_world().save();
     let with_players = |count: u32| {
-        // None uses or holds anything or has a text.
-        let players = vec![0; count as usize * (2 + ScreenPlace::ALL.len())];
+        // None uses, holds or controls anything or has a text.
+        let players = vec![0; count as usize * (3 + ScreenPlace::ALL.len())];
         [&saved[..4], &count.to_le_bytes(), &players, &saved[8..]].concat()
     };
     new_world().restore(&with_players(256)).unwrap();

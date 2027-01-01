@@ -2,8 +2,10 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Saves the pictures in `docs/screenshots` that `isotope-editor screenshot`
-//! can't take, because they need the real game: `loading.png`,
-//! `multiplayer.png`, where six players are on one server, and `players.png`.
+//! can't take, because they need the real game: `chat.png`, `console.png`,
+//! `crash-question.png`, `loading.png`, `multiplayer.png`, where six players are on one
+//! server, `players.png` and
+//! `performance-view.png`.
 //!
 //!     cargo run -p isotope_game --example screenshots -- \
 //!         examples/showcase examples/test-level FOLDER
@@ -15,16 +17,19 @@ use game_client::session::Session;
 use game_client::{Client, Config, Connection, LoadMap};
 use game_shared::TICKS_PER_SECOND;
 use glam::{Vec2, vec2, vec3};
-use isotope_game::{MODULES, load_map, local_server};
+use isotope_game::{MODULES, Options, Shell, UntoldCrash, load_map, local_server};
+use net_api::OnlineNetwork;
 use net_memory::Network;
 use physics_api::Command;
-use platform_api::{App, Window};
+use platform_api::{App, Event, Key, Window};
 use render_api::{Frame, Image, Overlay, Renderers, Target};
 use std::error::Error;
 use std::fs::File;
+use std::net::SocketAddr;
 use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
+use world::{Channel, PlayerName, TalkText};
 
 /// What the other players do before the picture: seconds they walk, and in which
 /// direction, in degrees.
@@ -37,8 +42,19 @@ const OTHERS: [(f32, f32); 5] = [
 ];
 
 /// Remembers its title.
-#[derive(Default)]
-struct NoWindow(String);
+struct NoWindow {
+    title: String,
+    scale: f32,
+}
+
+impl Default for NoWindow {
+    fn default() -> Self {
+        Self {
+            title: String::new(),
+            scale: 2.0,
+        }
+    }
+}
 
 impl Window for NoWindow {
     fn target(&self) -> Target {
@@ -48,10 +64,10 @@ impl Window for NoWindow {
         }
     }
     fn scale(&self) -> f32 {
-        2.0
+        self.scale
     }
     fn set_title(&mut self, title: &str) {
-        self.0 = title.into();
+        self.title = title.into();
     }
     fn capture_mouse(&mut self, _: bool) {}
 }
@@ -62,6 +78,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let (showcase, test_level, folder) = (folder()?, folder()?, folder()?);
     let folder = Path::new(&folder);
     players(&test_level, folder)?;
+    performance_view(&test_level, folder)?;
+    chat(&test_level, folder)?;
+    network_view(&test_level, folder)?;
+    console(&test_level, folder)?;
+    crash_question(&test_level, folder)?;
 
     let project = project::open(showcase.as_ref(), &modules::names(MODULES))?;
 
@@ -85,6 +106,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let players = OTHERS.len() + 1;
     let (mut server, address) = local_server(&network, physics, types, name, map, players)?;
     let mut client = Client::new(Config {
+        views: Default::default(),
         title: "Isotope".into(),
         physics,
         load_map: load(),
@@ -99,9 +121,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         load_texts: Box::new(Default::default),
         start_menu: None,
         load_play: Box::new(|_| Default::default()),
+        save_report: None,
+        console: None,
+        list_maps: Box::new(Vec::new),
         cameras: Default::default(),
     })?;
     client.join(Connection {
+        password: String::new(),
         transport: Box::new(network.endpoint()),
         server: address,
         companion: None,
@@ -146,7 +172,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             other.update(now, command)?;
         }
         if client.is_loading() {
-            let percent = window.0.strip_prefix("Isotope - loading ");
+            let percent = window.title.strip_prefix("Isotope - loading ");
             let percent = percent.and_then(|text| text.strip_suffix('%')?.parse().ok());
             if !is_loading_saved && percent.is_some_and(|percent: u32| percent >= 50) {
                 save(&folder.join("loading.png"), &capture(&mut client)?)?;
@@ -245,7 +271,7 @@ fn players(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
     let mut renderer = registry
         .take::<Renderers>()?
         .open(None, NoWindow::default().target())?;
-    let scene = Scene::load(renderer.as_mut(), &map.0, &assets)?;
+    let mut scene = Scene::load(renderer.as_mut(), &map.0, &assets)?;
     let spawns = 1 + ACTORS.iter().map(|actor| actor.spawn).max().unwrap_or(0);
     let types = registry.take()?;
     let (mut server, address) = local_server(&network, physics, types, name, map, spawns)?;
@@ -298,8 +324,9 @@ fn players(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
             return Err(format!("the player from spawn {} is stuck", actor.spawn).into());
         }
     }
-    let movers = sessions[0].movers(now);
-    let posed = scene.pose(&sessions[0].figures(now));
+    let movers = sessions[0].shown_movers(now);
+    scene.set_time(now);
+    let posed = scene.pose(&sessions[0].figures(now), None);
     renderer.render(&Frame {
         camera: camera(vec3(8.3, -0.3, 1.75), 0.55, -0.02),
         area: None,
@@ -308,8 +335,218 @@ fn players(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
         fog: None,
         draws: &scene.draws(None, &posed, &movers, now),
         overlay: &Overlay::default(),
+        lights: &[],
     })?;
     save(&folder.join("players.png"), &renderer.capture()?)
+}
+
+/// Someone who plays alone and has pressed F3 twice.
+fn performance_view(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
+    let picture = play(project, None, 200, |seen| match seen {
+        30 | 31 => press(Key::Function(3)),
+        _ => Vec::new(),
+    })?;
+    save(&folder.join("performance-view.png"), &picture)
+}
+
+/// Someone who writes to their team and looks at the scores.
+fn chat(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
+    let picture = play_with_others(project, 260, |seen| match seen {
+        180 => vec![Event::Key {
+            key: Key::Tab,
+            pressed: true,
+        }],
+        _ => Vec::new(),
+    })?;
+    save(&folder.join("chat.png"), &picture)
+}
+
+/// Someone whose connection gets worse.
+fn network_view(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
+    let enter = |line: &str| {
+        let typed = line.chars().map(Event::Typed);
+        typed.chain(press(Key::Enter)).collect()
+    };
+    let picture = play_with_others(project, 1500, |seen| match seen {
+        30..=32 => press(Key::Function(3)),
+        40 | 960 => press(Key::Backquote),
+        50 => enter("simulate-network 50 0"),
+        950 => enter("simulate-network 130 4"),
+        _ => Vec::new(),
+    })?;
+    save(&folder.join("network-view.png"), &picture)
+}
+
+/// Plays on a server with three others, who write something.
+fn play_with_others(
+    project: &str,
+    pictures: u32,
+    events: impl FnMut(u32) -> Vec<Event>,
+) -> Result<Image, Box<dyn Error>> {
+    let opened = project::open(project.as_ref(), &modules::names(MODULES))?;
+    let mut registry = modules::assemble(MODULES)?;
+    let (format, physics) = (registry.take()?, registry.take()?);
+    let OnlineNetwork(network) = registry.take()?;
+    let maps = Rc::new(Maps {
+        project: Some(opened),
+    });
+    let assets = maps.assets(registry.take()?);
+    let name = maps.start();
+    let load = || load_map(format, physics, maps.clone(), assets.share());
+    let (types, languages) = (registry.take()?, registry.take()?);
+    let (types, _) = maps.with_live_scripts(types, languages, None);
+    let map = load()(name)?;
+    let (mut server, address) = local_server(network.as_ref(), physics, types, name, map, 4)?;
+    let mut others = Vec::new();
+    for name in ["Ada", "Grace", "Linus"] {
+        let transport = network.open(([127, 0, 0, 1], 0).into())?;
+        let mut other = Session::new(transport, address, physics, load())?;
+        other.set_name(PlayerName::new(name));
+        others.push(other);
+    }
+    let says = [
+        (60, 0, "", "Who takes the gate?"),
+        (80, 1, "", "We do. Hold the yard!"),
+        (100, 1, "team", "I am on the walkway"),
+        (120, 2, "team", "Cover me"),
+    ];
+    let mut frame = 0;
+    let mut run = || {
+        frame += 1;
+        let now = Duration::from_secs(1) * frame / TICKS_PER_SECOND;
+        server.update(now);
+        for (at, who, channel, text) in says {
+            if at == frame {
+                let (channel, text) = (Channel::new(channel), TalkText::new(text));
+                let (channel, text) = (channel.expect("valid"), text.expect("not empty"));
+                others[who].say(channel, text);
+            }
+        }
+        for other in &mut others {
+            // Whoever can't play any more is missing in the picture.
+            let _ = other.update(now, NOTHING);
+        }
+    };
+    play_with(project, None, Some(address), pictures, &mut run, events)
+}
+
+fn console(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
+    let diagnostics = diagnostics::init(diagnostics::Config {
+        program: "screenshots",
+        version: env!("CARGO_PKG_VERSION"),
+        user_folder: Some(std::env::temp_dir()),
+        console: "warn",
+    })?;
+    let enter = |line: &str| {
+        let typed = line.chars().map(Event::Typed);
+        typed.chain(press(Key::Enter)).collect()
+    };
+    let picture = play(
+        project,
+        Some(diagnostics.messages()),
+        90,
+        |seen| match seen {
+            30 => press(Key::Backquote),
+            40 => enter("log info"),
+            50 => enter("go-to 3 -4 -9"),
+            60 => enter("status"),
+            70 => "set vol".chars().map(Event::Typed).collect(),
+            80 => press(Key::Tab),
+            _ => Vec::new(),
+        },
+    )?;
+    save(&folder.join("console.png"), &picture)
+}
+
+fn crash_question(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
+    let project = project::open(project.as_ref(), &modules::names(MODULES))?;
+    let mut registry = modules::assemble(MODULES)?;
+    let options = Options {
+        maps: Maps {
+            project: Some(project),
+        },
+        untold_crash: Some(UntoldCrash {
+            report: "isotope-game-crash-1798780270446-17103.txt".into(),
+            show_folder: Box::new(|| Ok(())),
+        }),
+        ..Default::default()
+    };
+    let mut shell = Shell::new(&mut registry, options, |_| {})?;
+    let mut window = NoWindow {
+        scale: 1.25,
+        ..Default::default()
+    };
+    shell.start(&mut window)?;
+    shell.frame(&mut window, Duration::ZERO)?;
+    save(
+        &folder.join("crash-question.png"),
+        &capture(shell.client_mut())?,
+    )
+}
+
+fn press(key: Key) -> Vec<Event> {
+    let event = |pressed| Event::Key { key, pressed };
+    vec![event(true), event(false)]
+}
+
+/// The same without a server and others.
+fn play(
+    project: &str,
+    messages: Option<diagnostics::Messages>,
+    pictures: u32,
+    events: impl FnMut(u32) -> Vec<Event>,
+) -> Result<Image, Box<dyn Error>> {
+    play_with(project, messages, None, pictures, &mut || {}, events)
+}
+
+/// Plays until so many pictures of the map were drawn, and returns the last one. `events`
+/// has what happens after each.
+fn play_with(
+    project: &str,
+    messages: Option<diagnostics::Messages>,
+    server: Option<SocketAddr>,
+    pictures: u32,
+    beside: &mut dyn FnMut(),
+    mut events: impl FnMut(u32) -> Vec<Event>,
+) -> Result<Image, Box<dyn Error>> {
+    let project = project::open(project.as_ref(), &modules::names(MODULES))?;
+    let mut registry = modules::assemble(MODULES)?;
+    let _: Box<dyn audio_api::Audio> = registry.take()?;
+    registry
+        .provide::<Box<dyn audio_api::Audio>>(Box::new(audio_silent::Silent::default()))
+        .map_err(|error| error.to_string())?;
+    let options = Options {
+        maps: Maps {
+            project: Some(project),
+        },
+        is_trial: true,
+        messages,
+        local_server: server,
+        ..Default::default()
+    };
+    let mut shell = Shell::new(&mut registry, options, |_| {})?;
+    let mut window = NoWindow {
+        scale: 1.25,
+        ..Default::default()
+    };
+    shell.start(&mut window)?;
+    let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
+    let mut now = Duration::ZERO;
+    let mut seen = 0;
+    while seen < pictures {
+        now += tick;
+        beside();
+        shell.frame(&mut window, now)?;
+        // As a screen does it.
+        std::thread::sleep(Duration::from_millis(4));
+        if shell.client().placement().is_some() {
+            seen += 1;
+            for event in events(seen) {
+                shell.event(&mut window, event)?;
+            }
+        }
+    }
+    capture(shell.client_mut())
 }
 
 fn capture(client: &mut Client) -> Result<Image, Box<dyn Error>> {

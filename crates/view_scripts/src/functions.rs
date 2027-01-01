@@ -3,7 +3,7 @@
 
 //! What view scripts can call.
 
-use crate::{Form, Known, Pressed, Shape};
+use crate::{Form, Known, Pressed, Shape, talk};
 use glam::{Vec2, Vec3, vec2};
 use requests::Request;
 use script_api::{Function, Functions, Kind, Line, Parameter, Value};
@@ -40,7 +40,7 @@ const PLACES: &str =
 pub struct Host {
     /// `None` while scripts are loaded.
     pub(crate) known: Option<Known>,
-    now: Duration,
+    pub(crate) now: Duration,
     /// Of the script that runs.
     file: String,
     pub(crate) shapes: Vec<Shape>,
@@ -75,7 +75,7 @@ impl Host {
         self.text_left = max_text;
     }
 
-    fn known(&self) -> Result<&Known, String> {
+    pub(crate) fn known(&self) -> Result<&Known, String> {
         let known = self.known.as_ref();
         known.ok_or_else(|| "this only works in a function that the engine calls".into())
     }
@@ -146,22 +146,23 @@ impl Host {
     }
 }
 
-type Results = Result<Vec<Value>, String>;
+pub(crate) type Results = Result<Vec<Value>, String>;
 
 /// Everything that a view script can call.
 pub fn functions() -> Functions<Host> {
     let mut list = List(Functions::default());
     draw(&mut list);
     know(&mut list);
+    talk::define(&mut list);
     choices(&mut list);
     engine(&mut list);
     list.0
 }
 
-struct List(Functions<Host>);
+pub(crate) struct List(Functions<Host>);
 
 impl List {
-    fn add(
+    pub(crate) fn add(
         &mut self,
         name: &'static str,
         description: &'static str,
@@ -355,6 +356,41 @@ fn know(list: &mut List) {
             Ok(vec![text.unwrap_or(Value::Nothing)])
         },
     );
+    list.add(
+        "shared_value",
+        "Reads a property of an entity, if its type shares it with `share` on the server.",
+        vec![
+            result("entity", Kind::Text, "The name of the entity in the map"),
+            result("property", Kind::Text, "The name of the property"),
+        ],
+        vec![
+            result(
+                "value",
+                Kind::Any,
+                "What the server said last. Nothing before that, and once the entity is gone",
+            )
+            .optional(),
+        ],
+        |host, inputs, _| {
+            let [Value::Text(entity), Value::Text(property)] = inputs else {
+                return unexpected();
+            };
+            let entity = host.known()?.shared.get(entity);
+            let value = entity.and_then(|properties| properties.get(property));
+            Ok(vec![value.map_or(Value::Nothing, to_script)])
+        },
+    );
+}
+
+pub(crate) fn to_script(value: &world::Value) -> Value {
+    match value {
+        world::Value::Bool(value) => Value::Bool(*value),
+        world::Value::Number(number) => Value::Number(*number),
+        world::Value::Text(text) => Value::Text(text.clone()),
+        world::Value::Vector(vector) => Value::Vector(*vector),
+        // Never shared.
+        world::Value::Entity(_) => Value::Nothing,
+    }
 }
 
 /// The keys and settings of the player, and what they do with them.
@@ -432,6 +468,13 @@ fn choices(list: &mut List) {
                 Value::List(values) => values.as_slice(),
                 _ => &[],
             };
+            // Looking for the names in a long text would take far too long.
+            let too_long = || {
+                format!("`text` and each of the `values` can have at most {MAX_TRANSLATED} bytes")
+            };
+            if text.len() > MAX_TRANSLATED {
+                return Err(too_long());
+            }
             let mut names: Vec<&str> = Vec::new();
             for name in placeholders(text) {
                 if !names.contains(&name) {
@@ -452,11 +495,8 @@ fn choices(list: &mut List) {
             });
             let values: Vec<String> = values.collect::<Result<_, _>>()?;
             // A long value in many places would take far more memory than scripts have.
-            let mut all = values.iter().chain([text]);
-            if all.any(|text| text.len() > MAX_TRANSLATED) {
-                return Err(format!(
-                    "`text` and each of the `values` can have at most {MAX_TRANSLATED} bytes"
-                ));
+            if values.iter().any(|value| value.len() > MAX_TRANSLATED) {
+                return Err(too_long());
             }
             let shown = host.known()?.translation.translate(text);
             let shown = fill(&shown, |name| {
@@ -630,6 +670,6 @@ fn to_color(color: &Value, alpha: u8) -> Result<[u8; 4], String> {
 
 /// `script_api` has checked the inputs, so this only happens if a description
 /// does not fit its logic.
-fn unexpected<T>() -> Result<T, String> {
+pub(crate) fn unexpected<T>() -> Result<T, String> {
     Err("the engine got other inputs than it describes".into())
 }

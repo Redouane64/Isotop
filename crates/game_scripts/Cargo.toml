@@ -10,8 +10,10 @@ publish.workspace = true
 layer = "rules"
 
 [dependencies]
+debug_shapes.workspace = true
 glam.workspace = true
 map_api.workspace = true
+paths.workspace = true
 physics_api.workspace = true
 project.workspace = true
 script_api.workspace = true
@@ -22,11 +24,13 @@ world.workspace = true
 game_client.workspace = true
 game_server.workspace = true
 map_text.workspace = true
+map_visibility.workspace = true
 mechanisms.workspace = true
 modules.workspace = true
 net_api.workspace = true
 net_memory.workspace = true
 physics_classic.workspace = true
+recordings.workspace = true
 script_luau.workspace = true
 script_toy.workspace = true
 tracing-subscriber.workspace = true

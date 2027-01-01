@@ -3,7 +3,10 @@
 
 //! The models that maps place, and what they do to spawns and to the checksum.
 
-use assets::{Asset, Assets, Cache, Embedded, Importer, Importers, Mistake, Model, Transparency};
+use assets::{
+    Animation, Asset, Assets, Cache, Embedded, Importer, Importers, Mistake, Model, Skeleton, Skin,
+    Transparency,
+};
 use content::{Loaded, Maps, place_models};
 use glam::Vec3;
 use map_api::{Format, MAX_MODEL_FILES, Map};
@@ -34,6 +37,14 @@ fn read(file: &[u8]) -> Result<Model, Mistake> {
             glass.points.iter_mut().for_each(|p| p.position[2] *= 2.0);
             model.meshes.push(glass);
         }
+        b"fan" => {
+            model.limit(4);
+            let mut skeleton = Skeleton::still();
+            skeleton.animations = vec![animation("Fan Action"), animation("stop")];
+            let mesh = &mut model.meshes[0];
+            mesh.skins = vec![Skin::one(0); mesh.points.len()];
+            model.skeleton = Some(skeleton);
+        }
         b"huge" => {
             let mesh = &mut model.meshes[0];
             mesh.triangles = vec![mesh.triangles[0]; Model::MAX_TRIANGLES];
@@ -41,6 +52,17 @@ fn read(file: &[u8]) -> Result<Model, Mistake> {
         _ => return Err(Mistake::with_fix("is broken", "repair it")),
     }
     Ok(model)
+}
+
+fn animation(name: &str) -> Animation {
+    Animation {
+        name: name.into(),
+        repeats: false,
+        events: Vec::new(),
+        tracks: Vec::new(),
+        shapes: Vec::new(),
+        looks: Vec::new(),
+    }
 }
 
 fn assets(files: &'static [(&'static str, &'static [u8])]) -> Assets {
@@ -130,6 +152,43 @@ fn a_model_that_can_not_be_used_is_left_out_with_a_problem() {
     assert!(map.models.iter().all(|model| model.brushes.is_empty()));
     let shown = map.models.iter().map(|model| model.shape.is_some());
     assert_eq!(shown.collect::<Vec<_>>(), [false, false, false, true]);
+}
+
+#[test]
+fn an_animation_that_a_model_does_not_have_is_a_problem() {
+    const FILES: &[(&str, &[u8])] = &[
+        ("models/fan.glb", b"fan"),
+        ("models/box.glb", b"solid"),
+        ("models/broken.glb", b"broken"),
+    ];
+    let mut map = parse(
+        "model fan at 0 0 0 animation \"Fan Action\"
+        model fan at 1 0 0 animation none
+        model fan at 2 0 0 animation fan
+        model box at 3 0 0 animation fan
+        model broken at 4 0 0 animation fan
+        path rails at 0 5 0 at 9 5 0
+        repeat-model rails model fan every 3 animation fan",
+    );
+    let found = problems(&mut map, &assets(FILES));
+    let missing = |line, model: &str, has: &str| {
+        let message = format!(
+            "the model models/{model}.glb stands still, because it has no animation \"fan\""
+        );
+        (
+            line,
+            message,
+            Some(format!("use another animation: it has {has}")),
+        )
+    };
+    let names = "\"Fan Action\", \"stop\"";
+    assert_eq!(found[0], missing(6, "fan", names));
+    assert_eq!(found[1], missing(7, "box", "no animation"));
+    assert!(found[2].0 == 8 && found[2].1.ends_with("is broken"));
+    // Only once for the line.
+    assert_eq!(found[3..], [missing(10, "fan", names)]);
+    let shown = map.models.iter().filter(|model| model.shape.is_some());
+    assert_eq!(shown.count(), 8);
 }
 
 #[test]

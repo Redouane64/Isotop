@@ -42,10 +42,16 @@ fn endless_pushes_never_make_a_packet_that_cannot_be_read() {
         let mut buffer = [0; MAX_PACKET];
         while let Some((size, _)) = client.receive(&mut buffer).unwrap() {
             let answer = match ToClient::decode(&buffer[..size]).unwrap() {
-                ToClient::Challenge { nonce, token } => ToServer::Join { nonce, token },
+                ToClient::Challenge { nonce, token } => ToServer::Join {
+                    nonce,
+                    token,
+                    password: String::new(),
+                    name: None,
+                },
                 // The last that the server hears of this player.
                 ToClient::Welcome { session, .. } => ToServer::Input {
                     session,
+                    seen: 0,
                     last: 0,
                     commands: vec![],
                 },
@@ -54,6 +60,7 @@ fn endless_pushes_never_make_a_packet_that_cannot_be_read() {
                     assert!(snapshot.you.velocity.max_element() <= MAX_PUSH);
                     continue;
                 }
+                ToClient::Rows { .. } | ToClient::Delays { .. } => continue,
                 other => panic!("{other:?}"),
             };
             client.send(address, &answer.encode()).unwrap();

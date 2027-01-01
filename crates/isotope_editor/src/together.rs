@@ -5,11 +5,11 @@
 //! reach it. It has a thread of its own, because a window that nobody sees may stop
 //! drawing, and the other players must go on.
 
-use crate::trial::Trial;
+use crate::trial::{Trial, in_words};
 use content::Maps;
-use game_start::{Hosted, Place, host};
+use game_start::{Hosted, Hosting, Place, follow_scripts, host};
 use net_api::OnlineNetwork;
-use net_api::slow::Slow;
+use net_api::slow::{Faults, Slow};
 use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -27,10 +27,8 @@ pub struct Plan {
     /// Where the first player starts, if there is room.
     pub place: Option<Place>,
     pub players: usize,
-    /// One way.
-    pub delay: Duration,
-    /// Each way.
-    pub loss_percent: u64,
+    /// Of the connection, for everyone.
+    pub faults: Faults,
 }
 
 pub struct Together {
@@ -97,8 +95,7 @@ fn serve(
     let network = registry.take::<OnlineNetwork>();
     let slow = Slow {
         network: network.map_err(|error| error.to_string())?.0,
-        delay: plan.delay,
-        loss_percent: plan.loss_percent,
+        faults: plan.faults,
     };
     let game = Hosted {
         map: plan.map.as_deref(),
@@ -106,7 +103,12 @@ fn serve(
         max_players: plan.players,
     };
     let hosted = host(&mut registry, &slow, &plan.maps, game);
-    let (mut server, address, _assets) = hosted.map_err(|error| error.to_string())?;
+    let Hosting {
+        mut server,
+        address,
+        mut scripts,
+        assets: _assets,
+    } = hosted.map_err(|error| error.to_string())?;
     // Whoever waits for this is there until it comes.
     let _ = ready.send(address);
 
@@ -114,6 +116,7 @@ fn serve(
     let mut start_others = Some(start_others);
     let mut others = Ok(Vec::new());
     while goes_on.load(Relaxed) {
+        follow_scripts(&mut server, scripts.as_mut());
         let wait = server.update(start.elapsed());
         if server.player_count() > 0
             && let Some(start_others) = start_others.take()
@@ -127,6 +130,7 @@ fn serve(
         others.map_err(|error| format!("the game of another player can't start: {error}"))?;
     let failed = others.iter_mut().find_map(|other| other.end()?.err());
     failed.map_or(Ok(()), |error| {
+        let error = in_words(&error);
         Err(format!("the game of another player ended: {error}"))
     })
 }
@@ -188,8 +192,10 @@ mod tests {
             map: None,
             place: None,
             players,
-            delay,
-            loss_percent: 0,
+            faults: Faults {
+                delay,
+                loss_percent: 0,
+            },
         }
     }
 

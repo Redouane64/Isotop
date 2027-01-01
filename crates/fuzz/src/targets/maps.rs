@@ -8,8 +8,9 @@ use assets::{Asset, Transparency};
 use editor_api::{Kind, Mark, Thing, marks};
 use glam::Vec3;
 use map_api::*;
-use map_build::{Level, Lit, Part, Quality, Settings, Surface};
+use map_build::{Layer, Level, Lit, Mixer, PAGE_SIZE, Part, Patch, Quality, Settings, Surface};
 use map_visibility::{Visibility, hides};
+use path_tools::sets::{Options, Set};
 use physics_api::{Command, PlayerState};
 use render_api::Vertex;
 use shape_tools::{Group, MAX_GROUP_BYTES, ShapeLine};
@@ -36,7 +37,20 @@ pub(super) const WORDS: Shape = Shape::Text(&[
     "x",
     "z",
     "ladder",
+    "path",
+    "closed",
+    "rails",
+    "sweep",
+    "repeat",
+    "repeat-model",
+    "every",
+    "model",
     "water",
+    "force",
+    "push",
+    "throw",
+    "carry",
+    "gravity",
     "light",
     "spawn",
     "ambient",
@@ -76,6 +90,7 @@ pub(super) const WORDS: Shape = Shape::Text(&[
     "horizon",
     "direction",
     "facing",
+    "animation",
     "crate",
     "bricks",
     "#",
@@ -84,6 +99,8 @@ pub(super) const WORDS: Shape = Shape::Text(&[
     "entity",
     "name",
     "door",
+    "lamp",
+    "shadow",
     "\"1 2 3\"",
     "origin",
     "\"",
@@ -114,14 +131,33 @@ box min 3 -3 0 max 3.5 -1 2 texture crate entity hall
 wedge min 3 -3 2 max 3.5 -1 3 texture ramp entity here rises -x entity hall
 ladder min -3.5 -1 0 max -3 0 2 facing -30
 ladder min -1 -1 0 max 1 1 3 facing 90
+force min -2 -2 0 max 2 2 1 push 1 0 30 throw 0 3 9 carry -2 0 0 gravity 0.5
 water min -3 -3 0 max 3 3 0.4 texture glass tile 3
-model barrel at 1 2 1 turn 20 scale 0.5
+model barrel at 1 2 1 turn 20 scale 0.5 animation \"Fan Action\"
+path rails at 0 0 0 at 5 0 0 radius 1.5 at 5 4 1 at -3 4 1 radius 1
+path here closed at 0 0 0 at 3 0 0 at 3 3 0
+sweep rails min -0.3 0 max -0.2 0.1 texture crate sides 3 on +z ramp shift 0.5 0
+sweep here min 0.1 0.1 max 0.3 0.2 texture ramp tile 0.5 fit sharp entity hall
+repeat rails every 2 min -0.1 -0.4 0 max 0.1 0.4 0.1 texture crate tile-on -z 1 from 1 to 9.5
+repeat-model rails every 4 model barrel at 0 1 0 turn 90 scale 0.5 solid box
 entity crate name crate
 model barrel at 2 2 1 entity crate
 entity door name hall origin \"1 2 3\" open true
 entity stop name here origin \"2 2 2\"
 entity trigger min \"0 0 0\" max \"1 1.5 2\"
 entity sign text \"Exit #2 \\\"now\\\"\" empty \"\" # not \"this\"";
+
+/// Light that changes: a lamp that is switched, and a door that blocks light. So its level
+/// has a layer for the one, for the other, and for both together.
+const SWITCHED: &str = "isotope-map 1
+spawn at -1 0 0
+light at -1 0 1.5 radius 4
+light at -1 0.5 1.5 radius 4 brightness 2 entity bulb
+box min -2 -1 -0.2 max 2 1 0 texture floor
+box min -0.1 -1 0 max 0.1 0 2 texture wall
+box min -0.1 0 0 max 0.1 1 2 texture wood entity hall shadow
+entity lamp name bulb on true pattern az
+entity door name hall move \"0 0 2\"";
 
 /// Two rooms, a doorway, a window, and a hole to the outside.
 const ROOMS: &str = "isotope-map 1
@@ -245,9 +281,14 @@ fn check_edits(file: &[u8], map: &Map) {
         let new = map_text::with_option(line, name, Some(value)).unwrap();
         let expected: Vec<&str> = value.split(' ').collect();
         assert_eq!(map_text::option(&new, name), Some(expected));
-        let file = format!("isotope-map 1\nspawn at 0 0 0\n{new}");
+        // The entity that changes a light isn't there.
+        let alone = match statement {
+            "light" => map_text::with_option(&new, "entity", None).unwrap(),
+            _ => new.clone(),
+        };
+        let file = format!("isotope-map 1\nspawn at 0 0 0\n{alone}");
         map_text::parse(file.as_bytes()).unwrap();
-        for other in ["at", "radius", "toward", "color", "top"] {
+        for other in ["at", "radius", "toward", "color", "top", "entity"] {
             if other != name {
                 let old = map_text::option(line, other);
                 assert_eq!(map_text::option(&new, other), old);
@@ -298,7 +339,7 @@ pub const SHAPE_LINE: Target = Target {
         check_marks(&text, &map);
         check_owners(&text, &map);
         let mut lines: Vec<String> = text.lines().map(String::from).collect();
-        for brush in all_brushes(&map) {
+        for brush in own_brushes(&map) {
             let i = brush.line.unwrap() - 1;
             let shape = shapes[i].as_ref().expect("the line of a shape");
             lines[i] = shape.moved(BY);
@@ -321,7 +362,7 @@ pub const SHAPE_LINE: Target = Target {
             }
         };
         assert_eq!(all_brushes(&moved).count(), all_brushes(&map).count());
-        for (old, new) in all_brushes(&map).zip(all_brushes(&moved)) {
+        for (old, new) in own_brushes(&map).zip(own_brushes(&moved)) {
             let ((min, max), (low, high)) = (old.bounds(), new.bounds());
             let is_moved = |old: Vec3, new: Vec3| new.abs_diff_eq(old + BY, 0.002);
             assert!(is_moved(min, low) && is_moved(max, high), "{old:?} {new:?}");
@@ -339,6 +380,11 @@ hull at 3 3 0 at 4 3 0 at 3 4 0 at 4 4 0 at 3.5 3.5 1 texture crate
 box min 3 -3 0 max 3.5 -1 2 texture crate entity \"hall\"
 water min -4 -4 -1 max 0 0 0 texture crate tile 3 current 0.5 -1 0
 ladder min 1 3 0 max 2 3.5 4 facing 90
+force min 1 3 0 max 2 3.5 4 push 1 0 30 throw 0 3 9 carry -2 0 0 gravity 0.5
+path hall at 0 0 0 at 5 0 0 radius 1.5 at 5 4 1
+path hall-2 closed at 0 0 0 at 3 0 0 at 3 3 0 # loop
+sweep hall min -0.3 0 max 0.2 0.1 texture crate entity \"hall\" # rail
+repeat-model hall-2 every 4 model barrel at 0 1 0
 entity door name hall origin \"1 2 3\"
 entity trigger name \"a \\\"b\\\"-7\" target \"hall name name-2 door\" min \"0 0 0\" max \"1 1.5 2\"
 entity trigger name name-2 target hall # here";
@@ -351,7 +397,7 @@ pub const GROUP: Target = Target {
         "shape_tools::group::Group::save",
         "shape_tools::group::bounds",
         "shape_tools::group::copies",
-        "shape_tools::group::moving",
+        "shape_tools::group::parts",
     ],
     shape: WORDS,
     seeds: || vec![PARTS.into()],
@@ -372,33 +418,46 @@ pub const GROUP: Target = Target {
         let entities: Vec<_> = group.map().entities.iter().filter_map(|e| e.line).collect();
         let shapes = all_brushes(group.map()).filter_map(|brush| brush.line);
         let volumes = group.map().volumes.iter().filter_map(|volume| volume.line);
+        let paths: Vec<_> = group.map().paths.iter().filter_map(|p| p.line).collect();
         let all = shapes.chain(volumes).chain(entities.iter().copied());
+        let all = all.chain(paths.iter().copied());
         let all: Vec<_> = all.collect();
-        if let Ok(file) = Group::save(&all, group.map(), &text, map_text::FORMAT) {
+        let mut types = EntityTypes::default();
+        let trigger = EntityType::new("trigger", "").links("target", "");
+        types.register(trigger).unwrap();
+        if let Ok(file) = Group::save(&all, group.map(), &text, map_text::FORMAT, &types) {
             let saved = Group::read(file.as_bytes(), map_text::FORMAT).unwrap();
             assert_eq!(saved.map().entities.len(), entities.len());
             assert_eq!(saved.map().movers.len(), group.map().movers.len());
             assert_eq!(saved.map().volumes.len(), group.map().volumes.len());
+            assert_eq!(saved.map().paths.len(), paths.len());
         }
 
-        let mut types = EntityTypes::default();
-        let trigger = EntityType::new("trigger", "").links("target", "");
-        types.register(trigger).unwrap();
+        if let Ok(set) = Set::new(&text) {
+            let options = Options {
+                width: Some(set.width() + 1.0),
+                ..Options::default()
+            };
+            assert!(!set.along("rails", &options).unwrap_or_default().is_empty());
+        }
+
         // Into a map that has the same names already.
         let lines: Vec<&str> = text.lines().collect();
-        let entities: Vec<&str> = entities.iter().map(|line| lines[line - 1]).collect();
-        let old = format!("isotope-map 1\nspawn at 0 0 0\n{}", entities.join("\n"));
+        let named = entities.iter().chain(&paths);
+        let named: Vec<&str> = named.map(|line| lines[line - 1]).collect();
+        let old = format!("isotope-map 1\nspawn at 0 0 0\n{}", named.join("\n"));
         let into = map_text::parse(old.as_bytes()).unwrap();
         let placed = group.placed(Vec3::new(1.0, 0.0, -0.1), &into, &types);
         let file = format!("{old}\n{}", placed.join("\n"));
         let Ok(map) = map_text::parse(file.as_bytes()) else {
-            // Too many entities, too long a value, or a shape that breaks or is too far away.
+            // Too many entities or paths, too long a value, or a shape that breaks or is too far away.
             return true;
         };
         check_names(&into, &map);
         assert_eq!(map.brushes.len(), group.map().brushes.len());
         assert_eq!(map.movers.len(), group.map().movers.len());
         assert_eq!(map.volumes.len(), group.map().volumes.len());
+        assert_eq!(map.paths.len(), 2 * paths.len());
         true
     },
 };
@@ -436,7 +495,8 @@ fn check_names(old: &Map, map: &Map) {
 pub(super) fn is_extreme((min, max): (Vec3, Vec3)) -> bool {
     let (size, middle) = (max - min, (min + max) / 2.0);
     let reach = middle.abs().max_element() + size.length() / 2.0;
-    size.min_element() < 0.01 || reach > 900.0
+    // Water can be 0.01 thin, and a little less after rounding.
+    size.min_element() < 0.0101 || reach > 900.0
 }
 
 /// Only the side that was painted has the new texture afterwards.
@@ -510,19 +570,23 @@ fn check_alignment(text: &str, map: &Map) {
     }
 }
 
-/// Each light, player start, ladder and entity with a place gets to another one, and the rest of
-/// the map stays.
+/// Each light, player start, ladder, force and entity with a place gets to another one, and
+/// the rest of the map stays.
 fn check_marks(text: &str, map: &Map) {
     const BY: Vec3 = Vec3::new(1.0, 0.0, -0.1);
     let types = EntityTypes::default();
     for mark in marks(map) {
-        let is_area = matches!(mark.kind(map, &types), Kind::Area | Kind::Ladder);
+        let is_area = matches!(
+            mark.kind(map, &types),
+            Kind::Area | Kind::Ladder | Kind::Force
+        );
         assert_eq!(is_area, mark.has_size(), "{mark:?}");
     }
     // The sun follows the first player start.
     let marks = |map: &Map| -> Vec<Mark> {
         let all = marks(map).into_iter();
-        all.filter(|mark| mark.line.is_some()).collect()
+        let is_own = |line| map.followed_by(line).is_none();
+        all.filter(|mark| mark.line.is_some_and(is_own)).collect()
     };
     let all = marks(map);
     let is_far = |p: Vec3| p.abs().max_element() > MAX_COORDINATE - 2.0;
@@ -531,8 +595,8 @@ fn check_marks(text: &str, map: &Map) {
         let line = &mut lines[mark.line.unwrap() - 1];
         *line = ShapeLine::new(line).expect("a place").moved(BY);
         let (min, max) = mark.bounds;
-        let is_ladder = matches!(mark.thing, Thing::Ladder(_));
-        if is_far(min) || is_far(max) || is_ladder && is_extreme(mark.bounds) {
+        let is_volume = matches!(mark.thing, Thing::Ladder(_) | Thing::Force(_));
+        if is_far(min) || is_far(max) || is_volume && is_extreme(mark.bounds) {
             continue;
         }
         let moved = match map_text::parse(lines.join("\n").as_bytes()) {
@@ -583,7 +647,7 @@ fn check_owners(text: &str, map: &Map) {
     }
 }
 
-/// Turned to either side, each shape, water and ladder is as wide as it was deep.
+/// Turned to either side, each shape, water, ladder and force is as wide as it was deep.
 fn check_turns(map: &Map, text: &str, shapes: &[Option<ShapeLine>]) {
     let bounds = |map: &Map| {
         let mut all: BTreeMap<usize, (Vec3, Vec3)> = BTreeMap::new();
@@ -595,7 +659,9 @@ fn check_turns(map: &Map, text: &str, shapes: &[Option<ShapeLine>]) {
         }
         all
     };
-    let before = bounds(map);
+    let mut before = bounds(map);
+    // What follows a path turns only with that.
+    before.retain(|line, _| map.followed_by(*line).is_none());
     for to_left in [true, false] {
         let mut lines: Vec<String> = text.lines().map(String::from).collect();
         for line in before.keys() {
@@ -607,7 +673,7 @@ fn check_turns(map: &Map, text: &str, shapes: &[Option<ShapeLine>]) {
             Err(error) => {
                 let line = error.line.unwrap();
                 let kind = lines[line - 1].split_whitespace().next();
-                let is_box = matches!(kind, Some("box" | "ladder" | "water"));
+                let is_box = matches!(kind, Some("box" | "ladder" | "water" | "force"));
                 assert!(!is_box || is_extreme(before[&line]), "{error}");
                 continue;
             }
@@ -620,6 +686,17 @@ fn check_turns(map: &Map, text: &str, shapes: &[Option<ShapeLine>]) {
             assert!(is_same, "{} from {size} to {new}", lines[line - 1]);
         }
     }
+}
+
+/// Without what follows a path. That has no place of its own, and gets other pieces if the
+/// path turns.
+pub(super) fn own_brushes(map: &Map) -> impl Iterator<Item = &Brush> {
+    let is_own = |brush: &&Brush| {
+        brush
+            .line
+            .is_none_or(|line| map.followed_by(line).is_none())
+    };
+    all_brushes(map).filter(is_own)
 }
 
 pub(super) fn all_brushes(map: &Map) -> impl Iterator<Item = &Brush> {
@@ -661,9 +738,10 @@ pub const BUILD: Target = Target {
         "map_build::solve::Scene::new",
         "map_build::solve::Solver::new",
         "map_build::solve::Water::all",
+        "map_build::solve::changing::doors",
     ],
     shape: WORDS,
-    seeds: || vec![SMALL.into()],
+    seeds: || vec![SMALL.into(), SWITCHED.into()],
     // Larger maps are allowed to take half a minute each.
     max_len: 4096,
     max_memory: 128 << 20,
@@ -689,6 +767,9 @@ pub const BUILD: Target = Target {
             return false;
         };
         check_level(&level);
+        let mut mixed = level.clone();
+        assert!(check_mixing(&mut mixed), "other pages without any layer");
+        drop(mixed);
         let see_through: Vec<_> = surfaces.iter().map(Surface::is_see_through).collect();
         for flicker in map_build::flickers(&map, &see_through, &level.visibility) {
             let [a, b] = flicker.brushes;
@@ -795,6 +876,7 @@ pub const LEVEL: Target = Target {
             position: [x, y, 0.0],
             uv: [2.0 * x, -y],
             light_uv: [x / 4.0, y / 4.0],
+            normal: [0.0, 0.0, 1.0],
         };
         let map = map_text::parse(ROOMS.as_bytes()).unwrap();
         let visibility = Visibility::new(&map, &[]);
@@ -809,19 +891,41 @@ pub const LEVEL: Target = Target {
             vertices: vec![vertex(0., 0.), vertex(4., 0.), vertex(4., 4.)],
             indices: vec![0, 1, 2],
         };
-        let block = "isotope-map 1\nspawn at 0 0 2\nbox min 0 0 0 max 2 1 1 texture a";
-        let block = map_text::parse(block.as_bytes()).unwrap();
-        let settings = Settings::new(Quality::Preview);
-        let air = map_build::build(&block, &[], settings).unwrap().air;
-        let level = |parts| Level {
-            parts,
-            pages: vec![vec![0; PAGE_BYTES]],
-            visibility: visibility.clone(),
-            air: air.clone(),
+        // The light of a small map, with as many layers, but only a few small patches.
+        let level = |parts, map: &str| {
+            let map = map_text::parse(map.as_bytes()).unwrap();
+            let settings = Settings::new(Quality::Preview);
+            let built = map_build::build(&map, &[], settings).unwrap();
+            let patch = |x: u32, seed: usize| Patch {
+                page: 0,
+                x,
+                y: 3,
+                width: 2,
+                rgb: (0..18).map(|i| (i * 13 + seed * 50) as u8).collect(),
+            };
+            let layers = built.layers.iter().enumerate();
+            let layers = layers.map(|(i, layer)| Layer {
+                patches: vec![patch(0, i), patch(2 + 2 * i as u32, i)],
+                ..layer.clone()
+            });
+            Level {
+                parts,
+                pages: vec![vec![0; PAGE_BYTES]],
+                visibility: visibility.clone(),
+                layers: layers.collect(),
+                air: built.air,
+            }
         };
-        [level(vec![part(0), part(9)]), level(vec![])]
-            .map(|level| without_pages(&level.encode()).into())
-            .into()
+        let block = "isotope-map 1\nspawn at 0 0 2\nbox min 0 0 0 max 2 1 1 texture a";
+        let switched = level(vec![part(0)], SWITCHED);
+        assert_eq!(switched.layers.len(), 3);
+        [
+            level(vec![part(0), part(9)], block),
+            level(vec![], block),
+            switched,
+        ]
+        .map(|level| without_pages(&level.encode()).into())
+        .into()
     },
     max_len: 4096,
     max_memory: 8 << 20,
@@ -830,20 +934,51 @@ pub const LEVEL: Target = Target {
         let pages = input.first_chunk().map_or(0, |b| u32::from_le_bytes(*b));
         let mut file = input.to_vec();
         file.resize(input.len() + pages.min(2) as usize * PAGE_BYTES, 0);
-        let Ok(level) = Level::decode(&file) else {
+        let Ok(mut level) = Level::decode(&file) else {
             return false;
         };
         check_level(&level);
+        // Patches may overlap here, which leaves other colors, but nothing worse.
+        check_mixing(&mut level);
+        check_level(&level);
+        // The light in the air is kept as it is without any layer.
         assert!(level.encode() == file);
         true
     },
 };
 
-const PAGE_BYTES: usize = (map_build::PAGE_SIZE * map_build::PAGE_SIZE * 4) as usize;
+const PAGE_BYTES: usize = (PAGE_SIZE * PAGE_SIZE * 4) as usize;
 
 /// Of a file with one page.
 fn without_pages(file: &[u8]) -> &[u8] {
     &file[..file.len() - PAGE_BYTES]
+}
+
+/// Changes the light with shares of all kinds, also impossible ones. Returns whether the
+/// pages are the same as before once no layer is there any more.
+fn check_mixing(level: &mut Level) -> bool {
+    let Some(mut mixer) = Mixer::new(&level.pages, &level.layers) else {
+        assert!(level.layers.is_empty() && !level.air.set(&[1.0]));
+        return true;
+    };
+    let count = level.layers.len();
+    let odd = [f32::NAN, -1.0, 7.0, f32::INFINITY, 0.3, f32::NEG_INFINITY];
+    let odd: Vec<f32> = odd.into_iter().cycle().take(count + 1).collect();
+    let none = vec![0.0; count];
+    for shares in [&vec![1.0; count][..], &odd, &odd[1..], &[0.5], &[], &none] {
+        for changed in mixer.set(shares) {
+            assert!(changed.page < level.pages.len());
+            assert!(!changed.rows.is_empty() && changed.rows.end <= PAGE_SIZE);
+        }
+        level.air.set(shares);
+        // The same again is no change.
+        assert!(mixer.set(shares).is_empty() && !level.air.set(shares));
+        for eye in [Vec3::ZERO, Vec3::ONE] {
+            let light = level.air.light(eye).into_iter().flatten();
+            assert!(light.into_iter().all(|side| side.is_finite()));
+        }
+    }
+    mixer.pages() == level.pages
 }
 
 fn check_level(level: &Level) {
@@ -905,7 +1040,7 @@ pub const PHYSICS: Target = Target {
                 physics.move_player(&mut player, &command, &[], 1.0 / 60.0);
                 for mover in 0..map.movers.len().min(4) {
                     let to = Vec3::new(0.02, 0.01, 0.03) * (mover as f32 - 1.5) * i as f32;
-                    physics.move_mover(mover, to, &mut [&mut player]);
+                    physics.move_mover(mover, to.into(), &mut [&mut player]);
                 }
                 physics.ridden(&player);
                 physics.looked_at(player.eye(), command.direction() * 2.0);
@@ -918,7 +1053,8 @@ pub const PHYSICS: Target = Target {
 
 fn seeds() -> Vec<Vec<u8>> {
     let own = content::map_names().filter_map(content::map);
-    own.map(Vec::from).chain([SMALL.into()]).collect()
+    let small = [SMALL, SWITCHED].map(Vec::from);
+    own.map(Vec::from).chain(small).collect()
 }
 
 fn check_map(map: &Map) {
@@ -971,6 +1107,34 @@ fn check_map(map: &Map) {
                 assert!(paint.u.is_finite() && paint.v.is_finite());
                 assert!(volume.water().is_some());
             }
+            VolumeKind::Force(Force {
+                push,
+                throw,
+                carry,
+                gravity,
+            }) => {
+                assert!(push.length() <= map_api::MAX_PUSH);
+                assert!(throw.length() <= map_api::MAX_THROW);
+                assert!(carry.length() <= map_api::MAX_CARRY && carry.z == 0.0);
+                assert!((0.0..=map_api::MAX_GRAVITY).contains(&gravity));
+            }
+        }
+    }
+    assert!(map.paths.len() <= MAX_PATHS);
+    let points = map.paths.iter().map(|path| path.path.points().len());
+    assert!(points.sum::<usize>() <= MAX_PATH_POINTS);
+    for (i, NamedPath { line, name, path }) in map.paths.iter().enumerate() {
+        assert!(line.is_some() && map.paths[..i].iter().all(|other| other.name != *name));
+        assert!(path.length() > 0.0 && path.length().is_finite());
+        for step in 0..=10 {
+            let spot = path.at(path.length() * f64::from(step) / 10.0);
+            assert!(spot.place.abs().max_element() <= MAX_COORDINATE + 0.01);
+            assert!(is_direction(spot.direction));
+            assert!(
+                path.at(path.nearest(spot.place))
+                    .place
+                    .abs_diff_eq(spot.place, 0.01)
+            );
         }
     }
     for spawn in &map.spawns {

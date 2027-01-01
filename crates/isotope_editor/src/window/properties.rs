@@ -12,10 +12,12 @@ use crate::maps::maps_of;
 use commands::Call;
 use editor_api::fields::{self, Edit, Row, Table};
 use editor_api::{Icon, Open};
-use map_api::{Entity, Map};
+use map_api::{Entity, Map, PlacedModel, Reach};
 use project::revision;
 use serde_json::{Value as Json, json};
 use shape_tools::alter::renamed;
+use shape_tools::path::renamed_path;
+use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 use ui_egui::egui::{self, Align, Layout, Rect, RichText, Role, WidgetInfo};
 use world::Value;
@@ -31,6 +33,8 @@ pub struct Properties {
     /// The lines that `table` is about, and what they said before people began to write.
     lines: Vec<usize>,
     before: Vec<String>,
+    /// The chosen point, if that is of a path.
+    point: Option<usize>,
     /// What the table shows, and of which version of the map.
     sheet: Option<(Weak<Map>, Sheet)>,
     changes: Vec<Change>,
@@ -49,6 +53,7 @@ impl Default for Properties {
             table,
             lines: Vec::new(),
             before: Vec::new(),
+            point: None,
             sheet: None,
             changes: Vec::new(),
             opens: None,
@@ -112,9 +117,9 @@ impl Properties {
     /// Gets ready to show these lines. Returns whether there is something to show.
     fn turn_to(&mut self, map: &Arc<Map>, source: &Source, lines: Vec<usize>) -> bool {
         self.is_drawn = true;
-        if self.lines != lines {
+        if (&self.lines, self.point) != (&lines, source.point) {
             self.finish(map, source.text);
-            (self.lines, self.sheet) = (lines, None);
+            (self.lines, self.point, self.sheet) = (lines, source.point, None);
         }
         let is_same = |(of, _): &(Weak<Map>, Sheet)| std::ptr::eq(of.as_ptr(), Arc::as_ptr(map));
         if !self.sheet.as_ref().is_some_and(is_same) {
@@ -310,6 +315,7 @@ impl Shown {
             map: &map,
             text: &self.map_text,
             known: &self.known,
+            point: self.point,
         };
         let mut click = None;
         if properties.turn_to(&map, &source, lines)
@@ -323,6 +329,7 @@ impl Shown {
                 let known = self.known.types.get(&entity.type_name);
                 super::scripts::open_script(ui, known, &mut properties.opens);
             }
+            self.ride_slider(ui);
             if let Some(warning) = sheet.warning {
                 ui.colored_label(ui.visuals().warn_fg_color, warning);
             }
@@ -409,6 +416,7 @@ impl Editor {
         keeps_lines: bool,
     ) {
         let shown = &mut self.shown;
+        shown.ride = None;
         if let Some(old) = &shown.map {
             let entity = shown.entity;
             let on_line = |line| entity_on(old, line) == entity;
@@ -474,6 +482,7 @@ impl Editor {
         if let Some(map) = self.shown.map.as_ref().filter(|_| !was_drawn) {
             properties.finish(map, &self.shown.map_text);
             properties.place = Rect::NOTHING;
+            self.shown.ride = None;
         }
         let refused = self.write_changes(false);
         let lost = self.write_lights();
@@ -542,6 +551,13 @@ impl Editor {
                     let edit = |(line, new)| json!({ "line": line, "remove": 1, "insert": [new] });
                     return Ok(all.map(edit).collect());
                 }
+                if let (Some(new), [_], "path") = (&value, &change.lines[..], &*change.row)
+                    && map.paths.iter().any(|path| path.line == Some(line))
+                {
+                    let all = renamed_path((map, file), line, new, &types)?.into_iter();
+                    let edit = |(line, new)| json!({ "line": line, "remove": 1, "insert": [new] });
+                    return Ok(all.map(edit).collect());
+                }
                 let new = changed(map, old, &change.row, value.as_deref())?;
                 edits.push(json!({ "line": line, "remove": 1, "insert": [new] }));
             }
@@ -607,8 +623,9 @@ impl Editor {
             });
         }
         // So that the panel has it at once. The rest follows like any other change.
-        if let Ok((revision, text, map)) = read(self) {
+        if let Ok((revision, text, mut map)) = read(self) {
             if let Some(old) = &self.shown.map {
+                keep_models(&old.models, &mut map.models);
                 self.shown.known.follow(old, &map);
             }
             self.take_map(Arc::new(map), revision, text, keeps_lines);
@@ -617,6 +634,36 @@ impl Editor {
         self.shown.revision.clear();
         self.checked_at = None;
         Ok(())
+    }
+}
+
+/// Until their files are read again, models look as they did, wherever they are now.
+fn keep_models(old: &[PlacedModel], new: &mut [PlacedModel]) {
+    let mut known = HashMap::new();
+    for model in old {
+        if let Some(shape) = &model.shape {
+            known.entry(&model.name).or_insert((shape, None));
+        }
+    }
+    let place = |m: &PlacedModel| (m.position, m.rotation, m.scale, m.solid);
+    for model in new {
+        let Some((shape, reach)) = known.get_mut(&model.name) else {
+            continue;
+        };
+        model.shape = Some(shape.clone());
+        // Most stay where they are, and only the others take a while.
+        let is_same = |old: &&PlacedModel| old.name == model.name && place(old) == place(model);
+        if let Some(old) = old.iter().find(is_same) {
+            model.brushes = old.brushes.clone();
+            continue;
+        }
+        let reach = reach.get_or_insert_with(|| {
+            // Nearly the same, because the shape has only what is opaque.
+            let reach = Reach::of(shape.opaque.as_flattened().iter().copied());
+            reach.or_else(|| Reach::of(shape.corners()))
+        });
+        let brush = reach.as_ref().and_then(|reach| reach.place(model));
+        model.brushes.extend(brush);
     }
 }
 
@@ -653,6 +700,30 @@ mod tests {
             }
         };
         text.split(", ").map(line).collect()
+    }
+
+    #[test]
+    fn a_model_that_moves_keeps_its_shape_until_its_file_is_read_again() {
+        let models = |lines: &str| {
+            let text = format!("isotope-map 1\nspawn at 0 0 0\n{lines}");
+            map_text::parse(text.as_bytes()).unwrap().models
+        };
+        let mut old = models("model a at 0 0 0\nmodel lost at 0 0 0");
+        let shape = map_api::ModelShape {
+            min: glam::Vec3::NEG_ONE,
+            max: glam::Vec3::ONE,
+            opaque: Vec::new(),
+        };
+        old[0].shape = Some(shape.into());
+        let mut new = models("model lost at 1 0 0\nmodel a at 5 0 0\nmodel b at 2 0 0");
+        keep_models(&old, &mut new);
+        let have_shapes = [0, 1, 2].map(|i| new[i].shape.is_some());
+        assert_eq!(have_shapes, [false, true, false]);
+        let (min, _) = new[1].brushes[0].bounds();
+        assert!(
+            min.distance(glam::Vec3::new(4.0, -1.0, -1.0)) < 1e-5,
+            "{min}"
+        );
     }
 
     #[test]

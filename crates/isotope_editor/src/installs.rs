@@ -5,14 +5,15 @@
 
 use crate::command_line::wrong;
 use crate::names::{MAX_FILES, Word, find_uses, find_words};
+use crate::offers::{self, Offer};
 use crate::packs::{Needed, needs, problems, script_endings};
 use assets::{Folder, Name, Source};
 use commands::{Command, Context, Error};
 use content::Maps;
 use packages::{Change, Package, in_package};
 use project::{
-    FolderName, Project, ProjectSettings, SettingsFile, Use, UsedPackage, Warning, Workspace,
-    is_from_package, package_file,
+    FolderName, Project, ProjectSettings, SettingsFile, Use, UsedPackage, Version, Warning,
+    Workspace, is_from_package, package_file,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -24,13 +25,20 @@ const MAX_SHOWN: usize = 20;
 /// What a file uses that can't be read.
 const UNKNOWN: &str = "something unknown, because of a mistake there";
 
-pub fn commands() -> [Command; 3] {
+pub fn commands() -> [Command; 4] {
     [
-        Command::changes_project(
+        Command::may_need_confirmation(
             "install-package",
-            "Copies a package into a project, which can then use its files as its own. Another \
-             version replaces the old one. Refuses packages that would not work there.",
+            "Copies a package into a project, which can then use its files as its own. It comes \
+             from a file or from a Git repository. Another version replaces the old one. \
+             Refuses packages that would not work there. The user must confirm it if the \
+             package needs others that are not there, which are then installed too.",
             install_package,
+        ),
+        Command::read_only(
+            "find-package-versions",
+            "Asks a Git repository which versions of a package it has.",
+            find_versions,
         ),
         Command::may_need_confirmation(
             "remove-package",
@@ -50,8 +58,13 @@ pub fn commands() -> [Command; 3] {
 struct InstallPackage {
     /// Name of the project's folder.
     folder: String,
-    /// The file, such as city-props.package.
+    /// The file, such as city-props.package, or the address of a Git repository, such as
+    /// https://github.com/ada/city-props. If the project is not at the top there, add its
+    /// folder: #examples/props.
     package: String,
+    /// The exact version, such as 1.2.0. Only for an address, which needs it.
+    #[serde(default)]
+    version: Option<String>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -66,37 +79,58 @@ struct Installed {
     author: String,
     /// What others may do with it.
     license: String,
+    /// The address that it came from, if it was no file.
+    from: Option<String>,
     /// Where it is now.
     file: String,
+    /// The packages that it needs and that were not there before, or in another version.
+    also_installed: Vec<AlsoInstalled>,
 }
 
-fn install_package(context: &mut Context, input: InstallPackage) -> Result<Installed, Error> {
+#[derive(Serialize, JsonSchema)]
+struct AlsoInstalled {
+    /// Its name.
+    name: String,
+    /// Its version.
+    version: String,
+    /// The version that was there before.
+    replaced: Option<String>,
+}
+
+fn install_package(
+    context: &mut Context,
+    input: InstallPackage,
+    confirmed: bool,
+) -> Result<Installed, Error> {
     let InstallPackage {
         folder,
-        package: source,
+        package,
+        version,
     } = input;
     let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
     let endings = script_endings(&mut registry);
     let workspace = context.get::<Workspace>()?;
     let files = workspace.find_files(&folder)?;
-    let in_source = |error| in_package(error, &source);
     let in_folder = |error: project::Error| error.inside(&folder);
 
-    let bytes = packages::read(workspace.open_file("package", &source)?);
-    let bytes: Arc<[u8]> = bytes.map_err(in_source)?.into();
-    let open = || Package::from_bytes(bytes.clone(), &endings).map_err(in_source);
-    let about = open()?.description;
-    let mut change = Change::new(&files).map_err(in_folder)?;
-    let (replaced, all) = change.check(open()?, &bytes, &endings).map_err(in_folder)?;
+    let present = packages::installed(&files, &endings).map_err(in_folder)?;
+    let has = |name: &FolderName, version: &Version| {
+        let mut present = present.iter();
+        // One that is broken or only half installed comes again.
+        present.any(|there| there.name == *name && there.version == *version && there.found.is_ok())
+    };
+    // Before the project is locked, because it can take minutes.
+    let offers = offers::find(workspace, &package, version.as_deref(), &endings, &has)?;
+    let Some((wanted, needed)) = offers.split_last() else {
+        return Err(Error::failed("there is no package"));
+    };
 
-    if let Some(problem) = hidden_texture(&files, &open()?) {
-        return Err(in_source(problem).into());
-    }
-    let (others, _) = change.without(&about.name, &endings).map_err(in_folder)?;
-    let is_needed = |other: &UsedPackage| about.packages.contains_key(&other.name);
-    let needed = others.into_iter().filter(is_needed).collect();
-    if let Some(problem) = problems(open()?, needed, registry)?.into_iter().next() {
-        return Err(in_source(problem).into());
+    let mut change = Change::new(&files).map_err(in_folder)?;
+    let (mut replaced, mut all) = (Vec::new(), Vec::new());
+    for offer in &offers {
+        let (old, now) = check(&mut change, &files, &folder, offer, &endings)?;
+        replaced.push(old.filter(|old| *old != offer.about.version));
+        all = now;
     }
     let project = project::open_from(
         Box::new(files.clone()),
@@ -106,14 +140,101 @@ fn install_package(context: &mut Context, input: InstallPackage) -> Result<Insta
     if let Some(problem) = misfit(project.map_err(in_folder)?)? {
         return Err(in_folder(problem).into());
     }
-    change.install(&about.name, bytes).map_err(in_folder)?;
+    if !needed.is_empty() && !confirmed {
+        let needed = needed.iter().zip(&replaced).map(|(offer, replaced)| {
+            let about = &offer.about;
+            let (name, version) = (&*about.name, &*about.version);
+            let (author, license) = (&*about.author, &*about.license);
+            let instead = replaced
+                .as_ref()
+                .map(|old| format!(" in place of {}", &**old));
+            let instead = instead.unwrap_or_default();
+            format!("{name} {version}{instead} by {author}, license {license}")
+        });
+        return Err(Error::NeedsConfirmation {
+            command: "install-package".into(),
+            reason: Some(format!(
+                "{} {} needs other packages, which would be installed too: {}",
+                &*wanted.about.name,
+                &*wanted.about.version,
+                needed.collect::<Vec<_>>().join("; "),
+            )),
+        });
+    }
+    change.install().map_err(in_folder)?;
+    let mut replaced = replaced
+        .into_iter()
+        .map(|old| old.map(|old| old.to_string()));
+    let also_installed = needed.iter().zip(&mut replaced);
+    let also_installed = also_installed.map(|(offer, replaced)| AlsoInstalled {
+        name: offer.about.name.to_string(),
+        version: offer.about.version.to_string(),
+        replaced,
+    });
+    let also_installed = also_installed.collect();
+    let about = &wanted.about;
+    tracing::info!(
+        name = &*about.name,
+        version = &*about.version,
+        "package installed"
+    );
     Ok(Installed {
         name: about.name.to_string(),
         version: about.version.to_string(),
-        replaced: replaced.map(|version| version.to_string()),
+        replaced: replaced.next().flatten(),
         author: about.author.to_string(),
         license: about.license.to_string(),
+        from: wanted.from.as_ref().map(|from| from.to_string()),
         file: format!("{folder}/{}", package_file(&about.name)),
+        also_installed,
+    })
+}
+
+/// Whether this package works alone and in the project, which has those that it needs.
+/// Returns what `Change::check` does.
+fn check(
+    change: &mut Change,
+    files: &Folder,
+    folder: &str,
+    offer: &Offer,
+    endings: &[&str],
+) -> Result<(Option<Version>, Vec<UsedPackage>), Error> {
+    let in_source = |error| in_package(error, &offer.place);
+    let in_folder = |error: project::Error| error.inside(folder);
+    let open = || Package::from_bytes(offer.bytes.clone(), endings).map_err(in_source);
+    let about = &offer.about;
+    let found = change.check(open()?, &offer.bytes, offer.from.clone(), endings);
+    let found = found.map_err(in_folder)?;
+    if let Some(problem) = hidden_texture(files, &open()?) {
+        return Err(in_source(problem).into());
+    }
+    let (others, _) = change.without(&about.name, endings).map_err(in_folder)?;
+    let is_needed = |other: &UsedPackage| about.packages.contains_key(&other.name);
+    let needed = others.into_iter().filter(is_needed).collect();
+    let registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
+    match problems(open()?, needed, registry)?.into_iter().next() {
+        Some(problem) => Err(in_source(problem).into()),
+        None => Ok(found),
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct FindVersions {
+    /// The address of a Git repository, as install-package takes it.
+    package: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Versions {
+    /// The newest first.
+    versions: Vec<String>,
+}
+
+fn find_versions(_: &Context, input: FindVersions) -> Result<Versions, Error> {
+    let versions = offers::versions(&input.package)?;
+    let versions = versions.iter().map(|version| version.to_string());
+    Ok(Versions {
+        versions: versions.collect(),
     })
 }
 
@@ -368,6 +489,8 @@ struct ListPackages {
 struct PackageList {
     /// Sorted by name.
     packages: Vec<Listed>,
+    /// Package files beside the projects, which install-package can take.
+    files: Vec<String>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -380,6 +503,8 @@ struct Listed {
     author: Option<String>,
     /// What others may do with it, if it can be read.
     license: Option<String>,
+    /// The address that it came from, if it was no file.
+    from: Option<String>,
     /// The packages that it needs.
     needs: Vec<Needed>,
     /// Why it stops the project from opening.
@@ -388,7 +513,8 @@ struct Listed {
 
 fn list_packages(context: &Context, input: ListPackages) -> Result<PackageList, Error> {
     let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
-    let files = context.get::<Workspace>()?.find_files(&input.folder)?;
+    let workspace = context.get::<Workspace>()?;
+    let files = workspace.find_files(&input.folder)?;
     let packages = packages::installed(&files, &script_endings(&mut registry));
     let packages = packages.map_err(|error| error.inside(&input.folder))?;
     let packages = packages.into_iter().map(|package| {
@@ -402,11 +528,13 @@ fn list_packages(context: &Context, input: ListPackages) -> Result<PackageList, 
             version: package.version.to_string(),
             author: about.map(|about| about.author.to_string()),
             license: about.map(|about| about.license.to_string()),
+            from: package.from.map(|from| from.to_string()),
             needs: about.map(needs).unwrap_or_default(),
             problem,
         }
     });
     Ok(PackageList {
         packages: packages.collect(),
+        files: workspace.files_beside_projects(".package"),
     })
 }

@@ -27,6 +27,14 @@ pub struct Sees<'a> {
     pub has_2d_views: bool,
 }
 
+/// Why nothing can be seen while a file is in front of the map.
+pub fn hidden() -> Error {
+    failed(
+        "the person has a file open in front of the map",
+        "ask them to choose the tab 3D view, or try again later",
+    )
+}
+
 impl Shown {
     pub(super) fn seen(&self, sees: &Sees) -> Result<Seen, Error> {
         let Some(map) = &self.map else {
@@ -109,20 +117,24 @@ impl Shown {
         };
         let far = direction * 4.0 * MAX_COORDINATE;
         let moving = map.movers.iter().flat_map(|mover| &mover.brushes);
-        let models = map.models.iter().flat_map(|model| &model.brushes);
-        let brushes = map.brushes.iter().chain(moving).chain(models);
-        let hits = brushes.filter_map(|brush| Some((brush.hit(from, far)?, brush)));
-        let ((share, normal), brush) = hits.min_by(|a, b| a.0.0.total_cmp(&b.0.0))?;
-        let face = brush.faces().iter().find(|f| f.plane.normal == normal)?;
-        let thing = self.thing(map, brush.line?)?;
-        // What players bump into at a model has no textures.
-        let texture = (thing.kind != Kind::Model).then_some(face.paint.texture);
+        let brushes = map.brushes.iter().chain(moving);
+        let shapes = brushes.filter_map(|brush| {
+            let (share, normal) = brush.hit(from, far)?;
+            let mut faces = brush.faces().iter();
+            let face = faces.find(|face| face.plane.normal == normal);
+            Some((share, brush.line, face))
+        });
+        // As a click, so through the gaps of a chair. A model has no sides.
+        let models = map.models.iter();
+        let models = models.filter_map(|m| Some((m.hit(from, far)?.0, m.line, None)));
+        let hits = shapes.chain(models);
+        let (share, line, face) = hits.min_by(|a, b| a.0.total_cmp(&b.0))?;
         Some(Met {
-            thing,
+            thing: self.thing(map, line?)?,
             point: rounded(from + far * share),
             distance: thousandths(far.length() * share),
-            side: face.side.as_deref().map(String::from),
-            texture: texture.and_then(|i| map.textures.get(i).cloned()),
+            side: face.and_then(|face| face.side.as_deref().map(String::from)),
+            texture: face.and_then(|face| map.textures.get(face.paint.texture).cloned()),
         })
     }
 
@@ -135,7 +147,10 @@ impl Shown {
             Some(Marked::Light(_)) => Kind::Light,
             Some(Marked::Spawn(_)) => Kind::Spawn,
             Some(Marked::Entity(_)) => Kind::Entity,
-            Some(Marked::Ladder(_) | Marked::Sun) => Kind::Shape,
+            Some(Marked::Ladder(_) | Marked::Force(_) | Marked::Sun | Marked::Path(_)) => {
+                Kind::Shape
+            }
+            Some(Marked::Model(_)) => Kind::Model,
             None if self.is_world_light(line) => Kind::Light,
             None if owner.is_some_and(|entity| entity.line == at) => Kind::Entity,
             None if map.models.iter().any(|model| model.line == at) => Kind::Model,

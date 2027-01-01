@@ -6,7 +6,9 @@
 use crate::models::screenshot_model;
 use crate::play::{TICK, run_game};
 use crate::reduce::reduce_model;
+use crate::rides;
 use crate::screenshot::screenshot;
+use crate::script_names;
 use assets::Assets;
 use commands::{Command, Context, Error};
 use content::Maps;
@@ -20,6 +22,7 @@ use modules::Registry;
 use project::{Warning, Workspace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashSet};
 use std::time::Instant;
 use texts::Texts;
@@ -38,8 +41,8 @@ pub fn commands() -> [Command; 5] {
         Command::read_only(
             "run-game",
             "Plays a map without a window, faster than real time, and says where the player got \
-             and what happened: which entities were activated, moved, came to rest or broke, and \
-             which scripts failed.",
+             and what happened: which entities were activated, moved, came to rest, broke or were \
+             removed, which scripts failed, and what they wrote with log.",
             run_game,
         ),
         Command::changes_project(
@@ -63,6 +66,8 @@ pub fn commands() -> [Command; 5] {
     ]
 }
 
+/// Lines that make several shapes.
+const MAX_MANY: usize = 20;
 /// Warnings about pairs of shapes that flicker. A last one counts the others.
 const MAX_FLICKERS: usize = 20;
 
@@ -206,6 +211,10 @@ struct Compiled {
     shapes: usize,
     /// Models that it places. Those with a missing or broken file count too.
     models: usize,
+    /// The lines that make several shapes or models, those that make the most first. At
+    /// most 20.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    many: Vec<Many>,
     /// Lights.
     lights: usize,
     /// Places where players appear.
@@ -223,8 +232,41 @@ struct Compiled {
     /// the game only draws those that may be visible.
     areas: usize,
     /// Parts of the map that don't work, though the rest does. At most 20
-    /// about entities, and about shapes that flicker.
+    /// about entities, about shapes that flicker, and about wrong names in scripts.
     warnings: Vec<Warning>,
+}
+
+/// How many shapes and models a line of the map makes.
+#[derive(Serialize, JsonSchema)]
+struct Many {
+    /// The line.
+    line: usize,
+    /// How many shapes it makes.
+    shapes: usize,
+    /// How many models it places.
+    models: usize,
+}
+
+/// See [`Compiled::many`].
+fn many(map: &Map) -> Vec<Many> {
+    let mut lines: BTreeMap<usize, [usize; 2]> = BTreeMap::new();
+    let movers = map.movers.iter().flat_map(|mover| &mover.brushes);
+    let shapes = map.brushes.iter().chain(movers).map(|brush| brush.line);
+    let models = map.models.iter().map(|model| model.line);
+    for (line, kind) in shapes.map(|line| (line, 0)).chain(models.map(|l| (l, 1))) {
+        if let Some(line) = line {
+            lines.entry(line).or_default()[kind] += 1;
+        }
+    }
+    let many = lines.into_iter().map(|(line, [shapes, models])| Many {
+        line,
+        shapes,
+        models,
+    });
+    let mut many: Vec<Many> = many.filter(|many| many.shapes + many.models > 1).collect();
+    many.sort_by_key(|many| Reverse(many.shapes + many.models));
+    many.truncate(MAX_MANY);
+    many
 }
 
 fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> {
@@ -244,13 +286,22 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
         refused(&error, (error == TOO_MANY_TEXTURES).then_some(fix))
     })?;
     let seconds = (start.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
+    let (maps, mut registry) = load_parts(context, folder.as_deref())?;
+    let wrong_names = script_names::check(
+        &maps,
+        Some((&loaded.name, map)),
+        registry.slot(),
+        &loaded.entity_types,
+        &loaded.mistakes,
+    );
     let mut world = World::new(loaded.entity_types, TICK);
     let skipped = game_server::create_entities(&mut world, map);
     let in_folder = |file: &str| match &folder {
         Some(folder) => format!("{folder}/{file}"),
         None => file.into(),
     };
-    let mistakes = loaded.mistakes.into_iter().map(|error| Warning {
+    let mistakes = loaded.mistakes.into_iter().chain(wrong_names);
+    let mistakes = mistakes.map(|error| Warning {
         file: in_folder(&error.file),
         ..error.into()
     });
@@ -284,6 +335,8 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
         }
     }));
     warnings.extend(flickers(&loaded.file, map, &contents));
+    let hits = rides::hits(map, &rides::rides(&world, map));
+    warnings.extend(hits.warnings(&loaded.file, map));
     let triangles = contents.model_triangles();
     warnings.extend(many_triangles(&loaded.file, &map.models, &triangles));
     warnings.extend(skipped.first.iter().map(|warning| Warning {
@@ -297,6 +350,7 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
     Ok(Compiled {
         shapes: map.brushes.len() + movers.map(|m| m.brushes.len()).sum::<usize>(),
         models: map.models.len(),
+        many: many(map),
         lights: map.lights.len(),
         spawns: map.spawns.len(),
         entities: world.ids().count(),

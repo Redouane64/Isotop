@@ -4,12 +4,12 @@
 //! What scripts on the server can call.
 
 use crate::definition::{Definition, NEVER, TIMER};
-use crate::{allowed, saving, surroundings};
-use physics_api::Motion;
+use crate::{allowed, control, drawing, lights, paths, saving, surroundings, talk};
+use physics_api::{Motion, Turn};
 use script_api::{Function, Functions, Kind, MAX_LIST, Parameter, Value};
 use std::mem;
 use std::time::Duration;
-use world::{EntityId, EntityTypes, Role, World};
+use world::{EntityId, EntityTypes, Role, Shine, Vec3, World};
 
 /// Bytes of a text that an entity keeps or the log gets. Together with the
 /// limits for properties and entities, it bounds what scripts can store.
@@ -28,6 +28,8 @@ pub struct Host {
     /// Empty while a script is loaded.
     pub(crate) world: World,
     log: Log,
+    /// The one that the script runs for.
+    entity: Option<EntityId>,
     /// The type and the file of the script.
     type_name: String,
     file: String,
@@ -46,17 +48,25 @@ impl Host {
             definition: Some(Definition::default()),
             world: no_world(),
             log: Log::default(),
+            entity: None,
             type_name: String::new(),
             file: String::new(),
         }
     }
 
     /// Takes the world for one call. [`Self::give_back`] returns it.
-    pub(crate) fn running(world: &mut World, log: &mut Log, type_name: &str, file: &str) -> Self {
+    pub(crate) fn running(
+        world: &mut World,
+        log: &mut Log,
+        entity: EntityId,
+        type_name: &str,
+        file: &str,
+    ) -> Self {
         Self {
             definition: None,
             world: mem::replace(world, no_world()),
             log: mem::take(log),
+            entity: Some(entity),
             type_name: type_name.into(),
             file: file.into(),
         }
@@ -84,6 +94,9 @@ impl Host {
     }
 
     fn write_log(&mut self, text: &str, line: Option<usize>) {
+        if let Some(entity) = self.entity {
+            self.world.add_logged(entity, text);
+        }
         let period = self.world.steps() / LOG_STEPS;
         if period != self.log.period {
             self.log = Log { period, lines: 0 };
@@ -159,9 +172,15 @@ pub fn functions() -> Functions<Host> {
     allowed::define(&mut list);
     entities(&mut list);
     hiding(&mut list);
+    shining(&mut list);
     engine(&mut list);
+    paths::define(&mut list);
     surroundings::define(&mut list);
+    control::define(&mut list);
+    lights::define(&mut list);
     saving::define(&mut list);
+    talk::define(&mut list);
+    drawing::define(&mut list);
     list.0
 }
 
@@ -279,6 +298,20 @@ fn define(list: &mut List) {
         },
     );
     list.while_loading(
+        "share",
+        "Lets the game of every player know a property added before, so that view scripts can \
+         read it with `shared_value`. It only works for entities with a name, and not for \
+         references to entities. Players get nothing in place of a text longer than 128 bytes.",
+        vec![property()],
+        |definition, inputs| match inputs {
+            [Value::Text(name)] => {
+                definition.check_shared(name)?;
+                definition.change(|t| t.shares(name))
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_loading(
         "needs_shapes",
         "Says that this type does nothing without shapes in the map, so that a map without them \
          gets a warning.",
@@ -341,8 +374,8 @@ fn entities(list: &mut List) {
         vec![input("offset", Kind::Vector, "In metres")],
         |host, inputs| match inputs {
             [Value::Entity(id)] => {
-                let body = host.world.body(*id).map_err(text)?;
-                Ok(vec![Value::Vector(body.motion.at(host.world.tick()))])
+                let pose = host.world.pose(*id).map_err(text)?;
+                Ok(vec![Value::Vector(pose.place())])
             }
             _ => unexpected(),
         },
@@ -376,11 +409,15 @@ fn entities(list: &mut List) {
         vec![],
         |host, inputs| match inputs {
             [Value::Entity(id), Value::Vector(offset), speed, delay] => {
+                let here = host.world.pose(*id).map_err(text)?;
                 let speed = match (speed, delay) {
                     (Value::Number(speed), _) => *speed,
                     (_, Value::Number(_)) => return Err("`delay` needs a `speed`".into()),
                     _ => {
-                        host.world.body_mut(*id).map_err(text)?.jump(*offset);
+                        host.world
+                            .body_mut(*id)
+                            .map_err(text)?
+                            .jump(here.moved_to(*offset));
                         return Ok(vec![]);
                     }
                 };
@@ -391,8 +428,105 @@ fn entities(list: &mut List) {
                 let now = host.world.tick();
                 let per_step = speed * host.world.step_length().as_secs_f64();
                 let body = host.world.body_mut(*id).map_err(text)?;
-                let here = Motion::still(body.motion.at(now));
-                body.motion = here.towards(now.saturating_add(delay), *offset, per_step as f32);
+                let start = now.saturating_add(delay);
+                body.motion = Motion::line(here, *offset, start, per_step as f32);
+                Ok(vec![])
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
+        "turned",
+        "Tells how far the shapes of an entity are turned from how the map puts them.",
+        vec![entity(), axis()],
+        vec![input(
+            "degrees",
+            Kind::Number,
+            "Seen against the axis, to the left. Negative to the right",
+        )],
+        |host, inputs| match inputs {
+            [Value::Entity(id), axis] => {
+                let pivot = host.world.pose(*id).map_err(text)?.pivot();
+                let turn = turned(&host.world, *id, pivot, axis)?;
+                Ok(vec![Value::Number(turn.from.to_degrees().into())])
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
+        "turn_to",
+        "Turns the shapes of an entity around a line. They stop if something is in the way. \
+         Without a speed they are there at the end of this step, without a sound and without \
+         pushing or carrying anyone. If a player is in that place, they stay hidden until it is \
+         free.",
+        vec![
+            entity(),
+            input(
+                "degrees",
+                Kind::Number,
+                "From how the map puts them. Seen against the axis, to the left. Negative to the \
+                 right. Can be more than a whole turn",
+            ),
+            input(
+                "speed",
+                Kind::Number,
+                "Degrees per second. At once unless given. No part goes faster than 36 metres per \
+                 second",
+            )
+            .optional(),
+            input(
+                "delay",
+                Kind::Number,
+                "Seconds until they start. With 0.25, distant players see even the start smoothly",
+            )
+            .optional(),
+            input(
+                "hinge",
+                Kind::Vector,
+                "A place on the line, where the map puts it. The middle of the shapes unless given",
+            )
+            .optional(),
+            axis(),
+        ],
+        vec![],
+        |host, inputs| match inputs {
+            [
+                Value::Entity(id),
+                Value::Number(degrees),
+                speed,
+                delay,
+                hinge,
+                axis,
+            ] => {
+                let bounds = host.world.body(*id).map_err(text)?.bounds;
+                let hinge = match hinge {
+                    Value::Vector(hinge) => *hinge,
+                    _ => (bounds.min + bounds.max) / 2.0,
+                };
+                let here = turned(&host.world, *id, hinge, axis)?;
+                let per_step = match speed {
+                    Value::Number(speed) => speed * host.world.step_length().as_secs_f64(),
+                    _ if matches!(delay, Value::Number(_)) => {
+                        return Err("`delay` needs a `speed`".into());
+                    }
+                    _ => 0.0,
+                };
+                let delay = match delay {
+                    Value::Number(seconds) => steps(&host.world, *seconds)? as u32,
+                    _ => 0,
+                };
+                let turn = Turn {
+                    to: (*degrees as f32).to_radians(),
+                    start: host.world.tick().saturating_add(delay),
+                    speed: (per_step as f32).to_radians(),
+                    ..here
+                };
+                host.world.turn_to(*id, turn).map_err(text)?;
+                if let Value::Nothing = speed {
+                    let motion = host.world.body(*id).map_err(text)?.motion;
+                    let end = motion.end(host.world.paths());
+                    host.world.body_mut(*id).map_err(text)?.jump(end);
+                }
                 Ok(vec![])
             }
             _ => unexpected(),
@@ -607,6 +741,52 @@ fn set_hidden(host: &mut Host, inputs: &[Value], hidden: bool) -> Results {
     Ok(vec![])
 }
 
+fn shining(list: &mut List) {
+    let input = Parameter::new;
+    let entity = || input("entity", Kind::Entity, "One that lights of the map name");
+    list.while_running(
+        "set_shine",
+        "Changes how the lights that belong to an entity shine, from the end of this step on. A \
+         `lamp` decides this itself: set its `on` and `pattern` instead.",
+        vec![
+            entity(),
+            input(
+                "pattern",
+                Kind::Text,
+                "1 to 32 letters, ten for each second, again and again: from `a` for dark to `z` \
+                 for as bright as the map says. `z` is on, `a` is off, and `zzzazzaz` flickers",
+            ),
+        ],
+        vec![],
+        |host, inputs| match inputs {
+            [Value::Entity(id), Value::Text(pattern)] => {
+                let shine = Shine::new(pattern)?;
+                host.world.set_shine(*id, shine).map_err(text)?;
+                Ok(vec![])
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
+        "shine",
+        "Tells how the lights that belong to an entity shine.",
+        vec![entity()],
+        vec![input(
+            "pattern",
+            Kind::Text,
+            "As for `set_shine`. `z` if nothing has changed it, also without any lights",
+        )],
+        |host, inputs| match inputs {
+            [Value::Entity(id)] => {
+                // Fails for one that is gone, as all functions do.
+                host.world.type_of(*id).map_err(text)?;
+                Ok(vec![Value::Text(host.world.shine(*id).letters().into())])
+            }
+            _ => unexpected(),
+        },
+    );
+}
+
 fn engine(list: &mut List) {
     let input = Parameter::new;
     list.while_running(
@@ -685,6 +865,21 @@ fn engine(list: &mut List) {
         Ok(vec![])
     });
     added.expect("the functions of the engine are described well");
+}
+
+fn axis() -> Parameter {
+    let about = "The direction of the line that they turn around. Upright unless given";
+    Parameter::new("axis", Kind::Vector, about).optional()
+}
+
+/// How an entity is turned now around a line.
+fn turned(world: &World, id: EntityId, pivot: Vec3, axis: &Value) -> Result<Turn, String> {
+    let axis = match axis {
+        Value::Vector(axis) => *axis,
+        _ => Vec3::Z,
+    };
+    let turn = world.turned(id, pivot, axis).map_err(text)?;
+    turn.ok_or_else(|| "the axis can't be 0, and the hinge has to be near the map".into())
 }
 
 /// Seconds as a number of steps, which can be far too large to count to.

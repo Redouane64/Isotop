@@ -7,10 +7,12 @@
 //! A package can come from a stranger. Opening one checks everything about it
 //! but the bytes of its files, and reading a file checks those.
 
+mod address;
 mod archive;
 mod build;
 mod change;
 mod content;
+mod downloads;
 mod installed;
 mod names;
 
@@ -25,9 +27,11 @@ use project::{
     Error, FolderName, Line, MAX_SETTINGS_BYTES, ProjectSettings, SettingsFile, Version,
 };
 
-pub use build::{Built, build};
+pub use address::{Address, looks_like_one};
+pub use build::{Built, build, build_from, choose};
 pub use change::Change;
-pub use content::{Content, Purpose, build_content};
+pub use content::{Content, Download, Purpose, build_content, build_download};
+pub use downloads::{Downloads, FinishError, Partial};
 pub use installed::{Installed, LOCK, Lock, find, installed, open};
 pub use rawzip::{FileReader, ReaderAt};
 

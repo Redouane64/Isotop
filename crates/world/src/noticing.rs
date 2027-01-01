@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::{EntityId, Error, PlayerId, World, world::Entity};
+use crate::{Body, EntityId, Error, PlayerId, World, world::Entity};
 use glam::Vec3;
 use physics_api::{Bounds, Motion};
 
@@ -34,7 +34,7 @@ impl World {
             return Ok(false);
         };
         let motion = body.motion;
-        if motion.path().is_none() || !motion.has_arrived(self.tick()) {
+        if motion.is_still() || !motion.has_arrived(self.tick()) {
             return Ok(false);
         }
         let told = self.entity_mut(id)?.noticed.arrival.replace(motion);
@@ -74,13 +74,13 @@ impl World {
     }
 
     fn touching(&self, id: EntityId) -> Vec<PlayerId> {
-        let Some(body) = self.body(id).ok().filter(|body| body.is_touchable()) else {
+        let is_touchable = self.body(id).is_ok_and(Body::is_touchable);
+        let Some(bounds) = self.bounds(id).ok().filter(|_| is_touchable) else {
             return Vec::new();
         };
-        let place = body.motion.at(self.tick());
         let area = Bounds {
-            min: body.bounds.min + place - Vec3::splat(REACH),
-            max: body.bounds.max + place + Vec3::splat(REACH),
+            min: bounds.min - Vec3::splat(REACH),
+            max: bounds.max + Vec3::splat(REACH),
         };
         self.players()
             .iter()

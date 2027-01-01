@@ -5,11 +5,11 @@
 //! reach players.
 
 use crate::functions::{Host, List, Results, steps, text, to_world, unexpected};
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use script_api::{Kind, MAX_LIST, Parameter, Value};
 use world::{
-    Actions, Burst, Detail, Effect, EntityId, Item, Message, Player, PlayerId, Projectile, Reached,
-    ScreenPlace, ScreenText, Sound, Trace,
+    Actions, Arrival, Burst, Detail, Effect, EntityId, Item, Message, Player, PlayerId, Projectile,
+    Reached, ScreenPlace, ScreenText, Sound, Trace,
 };
 
 /// How far away a sound is heard unless the script says so, as for doors.
@@ -23,7 +23,7 @@ const MAX_RADIUS: f32 = 50.0;
 const MAX_STRENGTH: f64 = 1_000_000.0;
 
 impl Host {
-    fn player(&self, id: PlayerId) -> Result<&Player, String> {
+    pub(crate) fn player(&self, id: PlayerId) -> Result<&Player, String> {
         let player = self.world.player(id);
         player.ok_or_else(|| "this player has left".into())
     }
@@ -32,7 +32,8 @@ impl Host {
     fn place(&self, id: EntityId) -> Result<Vec3, String> {
         let body = self.world.body(id).map_err(text)?;
         let middle = (body.bounds.min + body.bounds.max) / 2.0;
-        Ok(middle + body.motion.at(self.world.tick()))
+        let pose = self.world.pose(id).map_err(text)?;
+        Ok(pose.apply(middle))
     }
 
     /// What the input `name` stands for: a place, or an entity that is there.
@@ -316,6 +317,46 @@ fn players(list: &mut List) {
                 Ok(vec![])
             }
             _ => unexpected(),
+        },
+    );
+    list.while_running(
+        "teleport",
+        "Puts a player somewhere at once, standing still. Use `push` afterwards to give them \
+         speed. They need room there: without it, nothing happens, and the script can try again \
+         in a later step. Other functions find them there from now on.",
+        vec![
+            player(),
+            input("place", Kind::Vector, "Where their feet arrive"),
+            input(
+                "direction",
+                Kind::Vector,
+                "Where they look then, seen from above. As before unless given",
+            )
+            .optional(),
+        ],
+        vec![input(
+            "had_room",
+            Kind::Bool,
+            "False if a shape or another player is in that place, or if it is not in the map",
+        )],
+        |host, inputs| {
+            let [Value::Player(id), Value::Vector(place), direction] = inputs else {
+                return unexpected();
+            };
+            host.player(*id)?;
+            let yaw = match direction {
+                Value::Vector(way) if way.truncate() == Vec2::ZERO => {
+                    return Err("`direction` can't go straight up or down".into());
+                }
+                Value::Vector(way) => Some(way.y.atan2(way.x)),
+                _ => None,
+            };
+            let arrival = Arrival {
+                feet: *place,
+                yaw,
+                keeps_speed: false,
+            };
+            Ok(vec![Value::Bool(host.world.put_player(*id, arrival))])
         },
     );
     list.while_running(
@@ -763,7 +804,7 @@ fn flight(list: &mut List) {
 }
 
 /// Red, green and blue as maps write them.
-fn rgb(color: Vec3) -> Result<[u8; 3], String> {
+pub(crate) fn rgb(color: Vec3) -> Result<[u8; 3], String> {
     // False for what is not a number.
     let is_right = |part: &f32| (0.0..=255.0).contains(part);
     match color.to_array() {

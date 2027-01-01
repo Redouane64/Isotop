@@ -37,6 +37,7 @@ pub fn command(program: &Path, folder: &Path) -> Command {
 }
 
 /// Starts the server and waits until it listens, on a port of its choice.
+#[allow(dead_code, reason = "not every test uses it")]
 pub fn start(program: &Path, folder: &Path, arguments: &[&str]) -> (Running, SocketAddr) {
     std::fs::create_dir_all(folder).unwrap();
     let child = command(program, folder)
@@ -70,6 +71,7 @@ pub fn connect_to(key: &ServerKey, address: SocketAddr) -> Box<dyn Transport> {
         name: "test",
         fingerprint: Some(&key.fingerprint()),
         folder: None,
+        must_be_known: false,
     };
     Box::new(Guest::new(Box::new(socket), server).unwrap())
 }

@@ -3,13 +3,16 @@
 
 mod agents;
 mod assets;
+mod colors;
 mod commands;
 mod controls;
 mod conversations;
 mod encryption;
 mod entities;
 mod game_settings;
+mod git;
 mod interface;
+mod known_servers;
 mod map_changes;
 mod maps;
 mod menus;
@@ -17,6 +20,9 @@ mod models;
 mod packages;
 mod packets;
 mod programs;
+mod questions;
+mod recordings;
+mod restricted_scripts;
 mod saves;
 mod scripts;
 mod settings;
@@ -38,7 +44,9 @@ pub static TARGETS: &[Target] = &[
     saves::WORLD,
     saves::SERVER,
     saves::FILE,
+    recordings::RECORDING,
     assets::PNG,
+    assets::JPEG,
     assets::TEXTURE,
     assets::MATERIAL_FILE,
     assets::MATERIAL,
@@ -47,6 +55,7 @@ pub static TARGETS: &[Target] = &[
     models::GLTF,
     models::GLTF_DESCRIPTION,
     models::MODEL,
+    models::LIGHTER,
     models::OUTLINE,
     models::HITBOXES,
     models::ANIMATIONS,
@@ -62,19 +71,27 @@ pub static TARGETS: &[Target] = &[
     agents::HTTP,
     agents::MESSAGE,
     settings::SETTINGS,
+    known_servers::KNOWN_SERVERS,
     game_settings::GAME_SETTINGS,
     texts::TRANSLATION,
     scripts::SCRIPT,
     scripts::ENTITY_TYPE,
+    colors::COLORS,
+    git::ANSWERS,
     packages::PACKAGE,
     packages::CONTENT,
+    packages::DOWNLOAD,
     programs::PROGRAM,
     scripts::VIEW,
     scripts::ITEM,
+    restricted_scripts::ANSWER,
     packets::TO_SERVER,
     packets::TO_CLIENT,
     packets::UDP,
     encryption::NOISE,
+    questions::QUESTIONS,
+    questions::ABOUT,
     conversations::SERVER,
     conversations::CLIENT,
+    conversations::DOWNLOAD,
 ];

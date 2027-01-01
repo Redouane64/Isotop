@@ -4,6 +4,7 @@
 //! Prepares a map on a thread of its own. Meanwhile frames go on, and with them
 //! the connection, because a server drops a client that stays silent.
 
+use crate::pictures::Room;
 use crate::props::Props;
 use crate::sky::Backdrop;
 use assets::{Assets, Error, Live, Material, Name, Texture, Transparency};
@@ -15,7 +16,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::thread::JoinHandle;
 
-/// For all textures of a map together. A stranger's project could otherwise use
+/// For all textures of a map together, also after files have changed. A stranger's project could otherwise use
 /// up the memory with small files that hold large pictures.
 pub const MAX_TEXTURE_BYTES: usize = 512 * 1024 * 1024;
 pub const TOO_MANY_TEXTURES: &str = "the textures of the map need more than 512 MiB of memory";
@@ -32,8 +33,14 @@ pub struct Contents {
     pub(crate) sky: Option<Backdrop>,
     /// The shapes that hide what is behind them.
     pub(crate) solid: Vec<Brush>,
+    /// For each of `Map::movers`, its shapes that block light.
+    pub(crate) shadows: Vec<Vec<Brush>>,
+    /// For each of `Map::movers`, its position in `Map::switched` if it is a lamp.
+    pub(crate) lamps: Vec<Option<usize>>,
     pub(crate) volumes: Vec<Volume>,
     pub(crate) player: Live<Player>,
+    /// What the textures of all these need.
+    pub(crate) room: Room,
 }
 
 pub(crate) struct Surface {
@@ -95,29 +102,21 @@ impl Contents {
             true => Ok(()),
             false => Err(NOT_NEEDED),
         };
-        let mut bytes = 0;
+        let mut room = Room::new();
         for name in &map.textures {
             let material = content::material(assets, name);
             let texture = content::texture(assets, material.get());
-            bytes += texture.get().rgba.len();
-            if bytes > MAX_TEXTURE_BYTES {
-                return Err(TOO_MANY_TEXTURES.into());
-            }
+            let others = surfaces.iter().map(|other: &Surface| other.texture.get());
+            room.take_picture(texture.get(), others)?;
             surfaces.push(Surface { material, texture });
             on_loaded(surfaces.len())?;
         }
         while let Some(more) = props.load_next(assets) {
-            bytes += more;
-            if bytes > MAX_TEXTURE_BYTES {
-                return Err(TOO_MANY_TEXTURES.into());
-            }
+            room.take(more)?;
             on_loaded(surfaces.len() + props.loaded())?;
         }
         let sky = Backdrop::for_map(map, assets);
-        bytes += sky.as_ref().map_or(0, Backdrop::bytes);
-        if bytes > MAX_TEXTURE_BYTES {
-            return Err(TOO_MANY_TEXTURES.into());
-        }
+        room.take(sky.as_ref().map_or(0, Backdrop::bytes))?;
         let looks = looks(&surfaces);
         let see_through: Vec<bool> = looks.iter().map(|look| look.is_see_through()).collect();
         let level = light(&looks, &mut |share| {
@@ -125,14 +124,24 @@ impl Contents {
         })?;
         let solid = map.brushes.iter();
         let solid = solid.filter(|brush| map_visibility::hides(brush, &see_through));
+        let shadows = map.movers.iter().map(|mover| {
+            let shapes = mover.shadows.iter();
+            shapes.map(|&shape| mover.brushes[shape].clone()).collect()
+        });
+        let switched = map.switched();
+        let lamps = map.movers.iter();
+        let lamps = lamps.map(|mover| switched.binary_search(&mover.entity).ok());
         Ok(Self {
             solid: solid.cloned().collect(),
+            shadows: shadows.collect(),
+            lamps: lamps.collect(),
             volumes: map.volumes.clone(),
             surfaces,
             props,
             player: Player::follow(assets),
             sky,
             level,
+            room,
         })
     }
 

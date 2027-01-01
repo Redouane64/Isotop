@@ -6,14 +6,17 @@
 mod running;
 
 use game_client::session::{Session, SessionError};
+use game_shared::about::About;
 use game_shared::protocol::{Given, MAX_COMMANDS, Moment, ToClient, ToServer};
 use net_api::MAX_PACKET;
+use net_api::ask::{question, read_answer};
 use net_noise::ServerKey;
 use physics_api::Command as Input;
-use running::{command, connect, connect_to, start};
+use running::{Running, command, connect, connect_to, start};
+use std::io::{BufRead, BufReader};
 use std::net::{SocketAddr, UdpSocket};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
@@ -102,6 +105,60 @@ fn a_server_that_is_stopped_tells_its_players() {
         };
         assert!(status.success(), "{signal}: {status}");
         std::fs::remove_dir_all(folder).unwrap();
+    }
+}
+
+#[test]
+fn players_can_cheat_only_if_whoever_starts_the_server_says_so() {
+    for (name, arguments) in [
+        ("fair", KEY_HERE),
+        ("cheats", &["--cheats", "--key-folder", "."]),
+    ] {
+        let folder = std::env::temp_dir().join(format!("isotope-{name}-{}", std::process::id()));
+        let (server, address) = start(SERVER.as_ref(), &folder, arguments);
+        let mut session = session(&folder, address);
+        let start = Instant::now();
+        while session.player().is_none() {
+            assert!(start.elapsed() < Duration::from_secs(60), "nobody joined");
+            session.update(start.elapsed(), Input::default()).unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        drop(server);
+        std::fs::remove_dir_all(folder).unwrap();
+        assert_eq!(session.allows_cheats(), name == "cheats");
+    }
+}
+
+#[test]
+fn whoever_looks_for_servers_finds_those_that_want_it() {
+    for visible in [true, false] {
+        let name = format!("isotope-visible-{visible}-{}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        let settings = format!("name = 'Friday'\nvisible = {visible}");
+        std::fs::write(folder.join("server.toml"), settings).unwrap();
+        let arguments = ["--settings", "server.toml", "--key-folder", "."];
+        let (server, address) = start(SERVER.as_ref(), &folder, &arguments);
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let timeout = Duration::from_millis(100);
+        socket.set_read_timeout(Some(timeout)).unwrap();
+        let mut buffer = [0; MAX_PACKET];
+        // The first questions can come before the server tells anything.
+        let size = (0..if visible { 100 } else { 5 }).find_map(|_| {
+            socket.send_to(&question(7), address).unwrap();
+            socket.recv(&mut buffer).ok()
+        });
+        drop(server);
+        std::fs::remove_dir_all(folder).unwrap();
+        let about = size.map(|size| {
+            let (_, about) = read_answer(&buffer[..size]).unwrap();
+            About::decode(about).unwrap()
+        });
+        assert_eq!(about.is_some(), visible);
+        if let Some(about) = about {
+            assert_eq!((&*about.game, &*about.name), ("Isotope", "Friday"));
+            assert_eq!((about.players, about.places), (0, 16));
+        }
     }
 }
 
@@ -205,6 +262,7 @@ fn a_flood_over_udp_does_not_interrupt_a_player() {
                     // The commands arrive too, less than half a second late.
                     on_time += u32::from(snapshot.command > 0 && last - snapshot.command < 30);
                 }
+                ToClient::Rows { .. } | ToClient::Delays { .. } => {} // The list of players.
                 other => panic!("{other:?}"),
             }
         }
@@ -222,11 +280,17 @@ fn a_flood_over_udp_does_not_interrupt_a_player() {
                 ];
                 ToServer::Input {
                     session,
+                    seen: 0,
                     last,
                     commands,
                 }
             }
-            (None, Some(token)) => ToServer::Join { nonce: 1, token },
+            (None, Some(token)) => ToServer::Join {
+                nonce: 1,
+                token,
+                password: String::new(),
+                name: None,
+            },
             (None, None) => ToServer::Hello { nonce: 1 },
         };
         player.send(address, &message.encode()).unwrap();
@@ -337,6 +401,72 @@ fn the_items_of_a_project_do_what_their_scripts_say() {
     hold_until(&["cast"], "cast 2");
     hold_until(&["cast"], "cast 1");
     drop(server);
+    std::fs::remove_dir_all(parent).unwrap();
+}
+
+/// A changed client could show others through walls, so it isn't told about them. Glass
+/// hides nobody.
+#[test]
+fn players_behind_walls_are_kept_secret_but_not_behind_glass() {
+    let parent = std::env::temp_dir().join(format!("isotope-walls-{}", std::process::id()));
+    let write = |file: &str, text: &str| {
+        let file = parent.join("game").join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    };
+    write(
+        "isotope.toml",
+        "format = 1\nname = 'Walls'\nversion = '1.0.0'\nauthor = 'a'\nlicense = 'a'\n\
+        start_map = 'maps/start.map'\ncameras = ['first_person', 'follow']\n",
+    );
+    // Two closed rooms, with a wall between them.
+    let map = "isotope-map 1
+        spawn at 4 4 0
+        spawn at 16 4 0
+        box min -1 -1 -1 max 21 9 0 texture a
+        box min -1 -1 4 max 21 9 5 texture a
+        box min -1 -1 0 max 0 9 4 texture a
+        box min 20 -1 0 max 21 9 4 texture a
+        box min 0 -1 0 max 20 0 4 texture a
+        box min 0 8 0 max 20 9 4 texture a
+        box min 9.5 0 0 max 10.5 8 4 texture pane";
+    write("maps/start.map", map);
+    // The last one is a mistake.
+    for (transparency, is_seen) in [("none", false), ("blended", true), ("glass", true)] {
+        let material = format!("texture = 'a'\ntransparency = '{transparency}'\n");
+        write("materials/pane.toml", &material);
+        let arguments = ["--project", "game", "--key-folder", "."];
+        let (server, address) = start(SERVER.as_ref(), &parent, &arguments);
+        let [mut a, mut b] = [(); 2].map(|_| {
+            let load_map = |_: &str| {
+                let checksum = game_shared::checksum(map.as_bytes());
+                Ok(((map_text::FORMAT.parse)(map.as_bytes())?, checksum))
+            };
+            let transport = connect(&parent, address);
+            Session::new(
+                transport,
+                address,
+                physics_classic::BACKEND,
+                Box::new(load_map),
+            )
+            .unwrap()
+        });
+        let begin = Instant::now();
+        let (mut met, mut saw) = (0, false);
+        // A second after each knows that the other is there.
+        while met < 200 {
+            let now = begin.elapsed();
+            assert!(now < Duration::from_secs(60), "they never met");
+            for player in [&mut a, &mut b] {
+                player.update(now, Input::default()).unwrap();
+                saw |= !player.figures(now).is_empty();
+            }
+            met += u32::from(!a.is_alone() && !b.is_alone());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        drop(server);
+        assert_eq!(saw, is_seen, "{transparency}");
+    }
     std::fs::remove_dir_all(parent).unwrap();
 }
 
@@ -468,4 +598,66 @@ fn the_licenses_of_what_the_program_contains_are_shown() {
     for part in ["curve25519-dalek", "Lua.org, PUC-Rio"] {
         assert!(text.contains(part), "{part}");
     }
+}
+
+#[test]
+fn a_file_says_which_maps_and_rules_a_server_has() {
+    let folder = std::env::temp_dir().join(format!("isotope-file-{}", std::process::id()));
+    for name in ["game/maps", "game/scripts"] {
+        std::fs::create_dir_all(folder.join(name)).unwrap();
+    }
+    let write = |name: &str, text: &str| std::fs::write(folder.join(name), text).unwrap();
+    write(
+        "game/isotope.toml",
+        "format = 1\nname = 'a'\nversion = '1.0.0'\nauthor = 'a'\nlicense = 'a'\n\
+         start_map = 'maps/a.map'\n",
+    );
+    let map = "isotope-map 1\nspawn at 0 0 0\nbox min -2 -2 -1 max 2 2 0 texture a\n";
+    write("game/maps/a.map", map);
+    write("game/maps/b.map", &format!("{map}entity round\n"));
+    write(
+        "game/scripts/round.luau",
+        "entity_type('round', 'x')
+        function started(self) log(`it takes {server_rule('minutes')} minutes`) end",
+    );
+    let settings = |last: &str| {
+        let text = "password = 'secret'\nlisten = '127.0.0.1:0'\nproject = 'game'\n\
+            key-folder = 'keys'\n";
+        let text = format!("{text}maps = ['maps/b.map', '{last}']\n[rules]\nminutes = 7\n");
+        write("server.toml", &text);
+    };
+    // Its folder is not the current one.
+    let here = folder.join("elsewhere");
+    std::fs::create_dir_all(&here).unwrap();
+    let server = || {
+        let mut server = command(SERVER.as_ref(), &here);
+        server.args(["--settings", "../server.toml"]);
+        server
+    };
+
+    settings("maps/missing.map");
+    let output = server().output().unwrap();
+    let error = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(!output.status.success());
+    assert!(
+        error.contains("maps/missing.map: does not exist"),
+        "{error}"
+    );
+
+    settings("maps/a.map");
+    let child = server().stderr(Stdio::piped()).spawn();
+    let mut running = Running(child.unwrap());
+    let log = BufReader::new(running.0.stderr.take().unwrap()).lines();
+    let mut before = String::new();
+    let is_told = log.map(Result::unwrap).any(|line| {
+        before += &line;
+        line.contains("it takes 7 minutes")
+    });
+    drop(running);
+    assert!(is_told, "{before}");
+    #[cfg(unix)]
+    assert!(before.contains("chmod 600"), "{before}");
+    assert!(!before.contains("secret"), "{before}");
+    assert!(folder.join("keys/server.key").exists());
+    std::fs::remove_dir_all(folder).unwrap();
 }

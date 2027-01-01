@@ -9,12 +9,13 @@ mod editor;
 use assets::Folder;
 use blender::{Converted, Problem};
 use content::Maps;
-use editor::{Project, left, save};
+use editor::{Project, difference, left, save};
 use game_start::Options;
 use isotope_editor::import::{Convert, Importer, State, blend_files, why_outdated};
 use isotope_editor::window::Editor;
 use platform_api::{App, AppResult, Event, Flow, Platform, Window, WindowOptions};
 use platform_test::Scripted;
+use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -646,4 +647,53 @@ fn a_game_that_runs_shows_what_someone_saves_in_blender() {
     let convert: Arc<Convert> =
         Arc::new(move |file, project, cancel| blender.convert(file, project, cancel));
     a_saved_player_appears_in_the_game("play-real", convert, save);
+}
+
+#[test]
+fn a_model_in_the_open_map_is_shown_as_it_was_saved_last() {
+    let (project, models) = project("placed", &[]);
+    project.write_map(&(project.map() + "\nmodel thing at 2 5 0  scale 2\n"));
+    let save_as = |model: &[u8]| fs::write(models.join("thing.blend"), model).unwrap();
+    let fake = Arc::new(Fake::default());
+    let seen = RefCell::new(Vec::new());
+    // Nobody touches the map or the window meanwhile.
+    let looks_new = |window: &mut Used| {
+        if window.editor.state() != "Ready" {
+            return false;
+        }
+        let now = editor::picture(window.editor);
+        let mut seen = seen.borrow_mut();
+        let is_new = seen.last().is_none_or(|last| difference(last, &now) > 1000);
+        if is_new {
+            seen.push(now);
+        }
+        is_new
+    };
+    open(
+        &project,
+        fake.convert(),
+        vec![
+            step("it has no file", |window| {
+                seen.borrow_mut().push(editor::picture(window.editor));
+                save_as(DRUM);
+                true
+            }),
+            step("a drum", |window| {
+                let is_there = looks_new(window);
+                if is_there {
+                    picture(window, "drum");
+                    save_as(include_bytes!("../../../test-files/models/plant.glb"));
+                }
+                is_there
+            }),
+            step("a plant", |window| {
+                let is_there = looks_new(window);
+                if is_there {
+                    picture(window, "plant");
+                }
+                is_there
+            }),
+        ],
+    );
+    assert_eq!(fake.got(), ["thing.blend", "thing.blend"]);
 }

@@ -5,19 +5,25 @@
 //! list begins with its length.
 
 use super::{Entity, MAX_ENTITIES, MAX_PUSH, Slot, World};
+use crate::control::is_near;
+use crate::following::Spot;
+use crate::light::Lights;
 use crate::messages::{MAX_MESSAGES, Messages};
 use crate::projectile::{FlightNews, MAX_WAITING, is_in_map};
 use crate::strike::MAX_STRIKERS;
 use crate::{
-    Blow, Body, Detail, EntityId, Error, FlightHit, Flying, Item, MAX_PROJECTILES, Message, Path,
-    PlayerId, Projectile, ProjectileId, ScreenPlace, ScreenText, Track, Value,
+    Blow, Body, Carrier, Control, Detail, EntityId, Error, FlightHit, Flying, Follows, Item, Light,
+    LightOwner, LookLimits, MAX_FLASHES, MAX_LIGHTS, MAX_PROJECTILES, Message, Path, PlayerId,
+    Projectile, ProjectileId, ScreenPlace, ScreenText, Shine, Shining, Sound, Track, Value,
 };
-use glam::Vec3;
-use physics_api::Motion;
+use glam::{Quat, Vec3};
+use paths::Paths;
+use physics_api::{Behind, Faces, Follow, Line, Motion, Pose, Turn, Way};
 use std::collections::{BTreeMap, HashSet};
+use std::f32::consts::FRAC_PI_2;
 use std::mem;
 
-const VERSION: u32 = 5;
+const VERSION: u32 = 9;
 
 /// More than a year. Ticks have 32 bits, and calculations go beyond the present one.
 const MAX_STEPS: u64 = 1 << 31;
@@ -26,6 +32,9 @@ const MAX_STEPS: u64 = 1 << 31;
 /// each entity.
 const MAX_SAVED_PLAYERS: usize = 256;
 
+/// Of numbers that no motion has.
+const BAD_MOTION: Error = Error::BadSave("a motion leads too far away");
+
 /// Nobody ever gets this id, so logic sees that whoever it was has left.
 const LEFT: PlayerId = PlayerId::from_bits(u64::MAX);
 
@@ -33,8 +42,8 @@ impl World {
     /// Everything that the world needs to go on later, for [`restore`](Self::restore).
     /// Call it between steps.
     ///
-    /// Left out is what only counts for one step, such as sounds, what
-    /// [`keep`](Self::keep) keeps, and everything about players. To the entities they
+    /// Left out is what only counts for one step, such as sounds, flashes, the lights of what
+    /// flies, what [`keep`](Self::keep) keeps, and everything about players. To the entities they
     /// have left: they let go of what they used and carried.
     pub fn save(&self) -> Vec<u8> {
         self.save_with(&[])
@@ -53,6 +62,7 @@ impl World {
             let using = using.filter(|id| self.contains(*id));
             w.option(using, |w, id| w.u64(id.to_bits()));
             w.option(self.held(*id), |w, item| w.text(item.name()));
+            w.option(self.controlled(*id), Writer::control);
             w.screen(self, Some(*id));
         }
         w.u64(self.steps);
@@ -61,6 +71,32 @@ impl World {
         for (id, track) in &self.music {
             w.u64(id.to_bits());
             w.text(track.name());
+        }
+        w.count(self.shines.len());
+        for (id, shine) in &self.shines {
+            w.u64(id.to_bits());
+            w.text(shine.letters());
+        }
+        let steady = self.lights.steady.iter();
+        let lights: Vec<_> = steady
+            .filter(|(owner, shining)| {
+                let carrier = match shining.carrier {
+                    Carrier::Place(_) => true,
+                    Carrier::Player(id) => w.position(id).is_some(),
+                    Carrier::Entity(id) => self.body(id).is_ok(),
+                    Carrier::Flight(_) => false,
+                };
+                carrier
+                    && match owner {
+                        LightOwner::Player(id) => w.position(*id).is_some(),
+                        LightOwner::Entity(id) => self.contains(*id),
+                        LightOwner::Flight(_) => false,
+                    }
+            })
+            .collect();
+        w.count(lights.len());
+        for (owner, shining) in lights {
+            w.carried_light(*owner, shining);
         }
         w.screen(self, None);
         let entities = || {
@@ -129,6 +165,9 @@ impl World {
             w.f32(entity.blow.strength);
             w.vec3(entity.blow.push);
             w.option(entity.body.as_ref(), Writer::body);
+            let follows = entity.body.and_then(|body| body.follows);
+            let follows = follows.filter(|follows| was_given(&self.slots, follows.leader));
+            w.option(follows, Writer::follows);
             let news = &entity.flight_news;
             w.count(news.hits.len());
             for hit in &news.hits {
@@ -190,6 +229,7 @@ impl World {
                     let wrong = |_| Error::BadSave("what a player holds is wrong");
                     Item::new(r.text()?).map_err(wrong)
                 })?,
+                control: r.option(Reader::control)?,
                 screen: r.screen()?,
             })
         })?;
@@ -205,6 +245,15 @@ impl World {
             let wrong = |_| Error::BadSave("the name of its music is wrong");
             Ok((id, track.map_err(wrong)?))
         })?;
+        let shines = r.list(|r| {
+            let id = EntityId::from_bits(r.u64()?);
+            let shine = Shine::new(r.text()?);
+            let wrong = |_| Error::BadSave("how its lights shine is wrong");
+            Ok((id, shine.map_err(wrong)?))
+        })?;
+        let too_many = Error::BadSave("it has too many moving lights");
+        let most = MAX_LIGHTS - MAX_FLASHES;
+        let lights = r.short_list(most, too_many, |r| r.carried_light(steps as u32))?;
         let texts = r.screen()?;
         let too_many = Error::BadSave("it has too many messages");
         let messages = r.short_list(MAX_MESSAGES, too_many, Reader::message)?;
@@ -283,7 +332,10 @@ impl World {
                 _ => None,
             });
             let hits = entity.flight_news.hits.iter();
-            values.chain(hits.filter_map(|hit| hit.entity))
+            let follows = entity.body.and_then(|body| body.follows);
+            let leader = follows.map(|follows| follows.leader);
+            let hits = hits.filter_map(|hit| hit.entity);
+            values.chain(hits).chain(leader)
         });
         let told = messages.iter().flat_map(Message::values);
         let mut told = told.filter_map(|value| match value {
@@ -303,14 +355,48 @@ impl World {
         if !known.iter().flat_map(|p| p.using).all(is_there) {
             return Err(Error::BadSave("a player uses an entity that is not there"));
         }
+        let mut controlled = HashSet::new();
+        let mut controls = known.iter().flat_map(|player| player.control);
+        if !controls.all(|c| is_there(c.entity) && controlled.insert(c.entity)) {
+            return Err(Error::BadSave("what a player controls is wrong"));
+        }
         let mut playing = HashSet::new();
         if !(music.iter()).all(|(id, _)| is_there(*id) && playing.insert(*id)) {
             return Err(Error::BadSave("the entity that plays its music is wrong"));
+        }
+        let mut shining = HashSet::new();
+        if !(shines.iter()).all(|(id, _)| is_there(*id) && shining.insert(*id)) {
+            return Err(Error::BadSave("the entity of its lights is wrong"));
+        }
+        let has_body = |id: EntityId| {
+            let slot = slots.get(id.index as usize).filter(|_| is_there(id));
+            slot.is_some_and(|slot| slot.entity.as_ref().is_some_and(|e| e.body.is_some()))
+        };
+        let mut steady = BTreeMap::new();
+        for (owner, shining) in lights {
+            if owner == LightOwner::Player(LEFT) || shining.carrier == Carrier::Player(LEFT) {
+                continue;
+            }
+            let is_right = match shining.carrier {
+                Carrier::Entity(id) => has_body(id),
+                _ => true,
+            } && match owner {
+                LightOwner::Entity(id) => is_there(id),
+                _ => true,
+            };
+            if !is_right || steady.insert(owner, shining).is_some() {
+                return Err(Error::BadSave("what has a moving light is wrong"));
+            }
         }
 
         self.steps = steps;
         self.random = random;
         self.music = music;
+        self.shines = shines.into_iter().collect();
+        self.lights = Lights {
+            steady,
+            ..Lights::default()
+        };
         self.screens.0 = screen_of(None, texts);
         self.messages = Messages {
             count: messages.len() as u64,
@@ -324,11 +410,15 @@ impl World {
         self.next_order = count.into();
         self.projectiles.list = flying;
         self.projectiles.next = next_projectile;
+        self.line_up();
         self.place_movers(movers.into_keys());
         let mut using = Vec::new();
         for player in known {
             let Some(id) = player.id else { break };
             self.hold(id, player.held);
+            if let Some(control) = player.control {
+                self.controls.insert(id, control);
+            }
             self.screens.0.extend(screen_of(Some(id), player.screen));
             using.push(player.using);
         }
@@ -341,10 +431,11 @@ impl World {
             return;
         };
         for mover in movers {
-            let body = self.entity_of(mover).and_then(|id| self.body(id).ok());
-            let motion = body.filter(|body| body.is_there).map(|body| body.motion);
-            let place = motion.unwrap_or(Motion::gone()).at(self.tick());
-            physics.borrow_mut().place_mover(mover, place);
+            let id = self.entity_of(mover);
+            let id = id.filter(|id| self.body(*id).is_ok_and(|body| body.is_there));
+            let pose = id.and_then(|id| self.pose(id).ok());
+            let pose = pose.unwrap_or(Pose::GONE);
+            physics.borrow_mut().place_mover(mover, pose);
         }
     }
 
@@ -383,7 +474,7 @@ impl World {
         entity.blocked = r.bool()?;
         entity.changed = r.bool()?;
         entity.noticed.start = r.bool()?;
-        entity.noticed.arrival = r.option(Reader::motion)?;
+        entity.noticed.arrival = r.option(|r| r.motion(&self.paths))?;
         entity.noticed.touching = r.present()?;
         entity.noticed.riding = r.present()?;
         let too_many = Error::BadSave("an entity was struck by too many players");
@@ -399,6 +490,14 @@ impl World {
             return Err(Error::BadSave("what struck an entity is wrong"));
         }
         entity.body = r.option(|r| self.read_body(r))?;
+        let follows = r.option(|r| r.follows(&self.paths))?;
+        match &mut entity.body {
+            Some(body) => body.follows = follows,
+            None if follows.is_some() => {
+                return Err(Error::BadSave("something without shapes follows another"));
+            }
+            None => {}
+        }
         entity.flight_news = read_flight_news(r)?;
         Ok(entity)
     }
@@ -445,7 +544,7 @@ impl World {
         let id = self.entity_of(r.u32()? as usize);
         let id = id.ok_or(Error::BadSave("the map lacks the shapes of an entity"))?;
         Ok(Body {
-            motion: r.motion()?,
+            motion: r.motion(&self.paths)?,
             jumped: r.bool()?,
             hidden: r.bool()?,
             is_there: r.bool()?,
@@ -500,6 +599,7 @@ struct SavedPlayer {
     id: Option<PlayerId>,
     using: Option<EntityId>,
     held: Option<Item>,
+    control: Option<Control>,
     screen: Vec<(ScreenPlace, ScreenText)>,
 }
 
@@ -571,6 +671,18 @@ impl Writer {
         let bytes = vector.to_array().map(f32::to_le_bytes);
         self.bytes.extend(bytes.as_flattened());
     }
+    fn control(&mut self, control: &Control) {
+        self.u64(control.entity.to_bits());
+        self.option(control.camera, Self::vec3);
+        self.option(control.limits, |w, limits| {
+            for number in [limits.yaw, limits.pitch, limits.aside, limits.upward] {
+                w.f32(number);
+            }
+        });
+        self.option(control.before, |w, look| {
+            look.into_iter().for_each(|number| w.f32(number));
+        });
+    }
     fn option<T>(&mut self, value: Option<T>, write: impl FnOnce(&mut Self, T)) {
         self.bool(value.is_some());
         if let Some(value) = value {
@@ -628,13 +740,67 @@ impl Writer {
     fn entity(&mut self, id: Option<EntityId>) {
         self.option(id, |w, id| w.u64(id.to_bits()));
     }
+    fn f64(&mut self, value: f64) {
+        self.bytes.extend(value.to_le_bytes());
+    }
+    fn pose(&mut self, pose: Pose) {
+        self.vec3(pose.place());
+        let turn = pose.turn().to_array().map(f32::to_le_bytes);
+        self.bytes.extend(turn.as_flattened());
+        self.vec3(pose.pivot());
+    }
     fn motion(&mut self, motion: Motion) {
-        self.vec3(motion.end());
-        self.option(motion.path(), |w, (from, start, ticks)| {
-            w.vec3(from);
-            w.u32(start);
-            w.u32(ticks);
+        match motion.way() {
+            Way::Still(pose) => {
+                self.bytes.push(0);
+                self.pose(pose);
+            }
+            Way::Line(line) => {
+                self.bytes.push(1);
+                self.pose(line.from);
+                self.vec3(line.to);
+                self.u32(line.start);
+                self.u32(line.ticks);
+            }
+            Way::Turn(turn) => {
+                self.bytes.push(2);
+                self.pose(turn.base);
+                self.vec3(turn.axis);
+                self.f32(turn.from);
+                self.f32(turn.to);
+                self.u32(turn.start);
+                self.f32(turn.speed);
+            }
+            Way::Follow(follow) => {
+                self.bytes.push(3);
+                self.u32(follow.path.into());
+                self.f64(follow.home);
+                self.f64(follow.from);
+                self.f64(follow.to);
+                self.u32(follow.start);
+                self.f32(follow.enter);
+                self.f32(follow.speed);
+                self.f32(follow.gain);
+                self.f32(follow.axles);
+                self.bytes.push(follow.faces as u8);
+            }
+            Way::Broken { pose, tick } => {
+                self.bytes.push(4);
+                self.pose(pose);
+                self.u32(tick);
+            }
+        }
+    }
+    fn follows(&mut self, follows: Follows) {
+        self.f64(follows.distance);
+        self.option(follows.axles, Self::f32);
+        self.option(follows.faces, |w, faces| w.bytes.push(faces as u8));
+        self.option(follows.spot, |w, spot| {
+            w.u32(spot.path.into());
+            w.f64(spot.home);
+            w.f64(spot.behind);
         });
+        self.u64(follows.leader.to_bits());
     }
     fn flying(&mut self, flying: &Flying) {
         self.u32(flying.id.0);
@@ -654,6 +820,35 @@ impl Writer {
         self.bytes.push(path.part);
         self.u32(flying.since);
         self.bool(flying.rests);
+    }
+    /// Neither the owner nor the carrier flies.
+    fn carried_light(&mut self, owner: LightOwner, shining: &Shining) {
+        let (player, entity) = match owner {
+            LightOwner::Player(id) => (Some(id), None),
+            LightOwner::Entity(id) => (None, Some(id)),
+            LightOwner::Flight(_) => (None, None),
+        };
+        self.player(player);
+        self.entity(entity);
+        let (player, entity, place) = match shining.carrier {
+            Carrier::Player(id) => (Some(id), None, Vec3::ZERO),
+            Carrier::Entity(id) => (None, Some(id), Vec3::ZERO),
+            Carrier::Place(place) => (None, None, place),
+            Carrier::Flight(_) => (None, None, Vec3::ZERO),
+        };
+        self.player(player);
+        self.entity(entity);
+        self.vec3(place);
+        self.u32(shining.since);
+        let light = &shining.light;
+        self.bytes.extend(light.color());
+        self.f32(light.brightness());
+        self.f32(light.radius());
+        self.vec3(light.offset());
+        self.option(light.beam(), |w, beam| {
+            w.f32(beam.angle);
+            w.vec3(beam.direction);
+        });
     }
     fn body(&mut self, body: &Body) {
         self.count(body.mover);
@@ -741,6 +936,30 @@ impl<'a> Reader<'a> {
     fn f32(&mut self) -> Result<f32, Error> {
         Ok(f32::from_le_bytes(self.array()?))
     }
+    fn control(&mut self) -> Result<Control, Error> {
+        let wrong = || Error::BadSave("how a player controls something is wrong");
+        let entity = EntityId::from_bits(self.u64()?);
+        let camera = self.option(Self::vec3)?;
+        let limits = self.option(|r| {
+            Ok(LookLimits {
+                yaw: r.f32()?,
+                pitch: r.f32()?,
+                aside: r.f32()?,
+                upward: r.f32()?,
+            })
+        })?;
+        let before = self.option(|r| Ok([r.f32()?, r.f32()?]))?;
+        let is_right = camera.is_none_or(is_near)
+            && limits.is_none_or(|limits| limits.is_possible())
+            && before.is_none_or(|[yaw, pitch]| yaw.is_finite() && pitch.abs() <= FRAC_PI_2);
+        let control = Control {
+            entity,
+            camera,
+            limits,
+            before,
+        };
+        is_right.then_some(control).ok_or_else(wrong)
+    }
     fn vec3(&mut self) -> Result<Vec3, Error> {
         Ok(Vec3::new(self.f32()?, self.f32()?, self.f32()?))
     }
@@ -781,6 +1000,40 @@ impl<'a> Reader<'a> {
             _ => return Err(Error::BadSave("a value is of no known kind")),
         })
     }
+    /// `now` is the tick of the save. What belongs to an entity is still to be checked.
+    fn carried_light(&mut self, now: u32) -> Result<(LightOwner, Shining), Error> {
+        const WRONG: Error = Error::BadSave("a moving light is wrong");
+        let owner = match (self.player()?, self.entity()?) {
+            (Some(id), None) => LightOwner::Player(id),
+            (None, Some(id)) => LightOwner::Entity(id),
+            _ => return Err(WRONG),
+        };
+        let (player, entity, place) = (self.player()?, self.entity()?, self.vec3()?);
+        let is_near = place.abs().cmple(Vec3::splat(Sound::MAX_PLACE)).all();
+        let carrier = match (player, entity) {
+            (Some(id), None) => Carrier::Player(id),
+            (None, Some(id)) => Carrier::Entity(id),
+            (None, None) if is_near => Carrier::Place(place),
+            _ => return Err(WRONG),
+        };
+        let since = self.u32()?;
+        if since > now {
+            return Err(WRONG);
+        }
+        let light = Light::new(self.array()?, self.f32()?, self.f32()?);
+        let light = light.map_err(|_| WRONG)?;
+        let mut light = light.at(self.vec3()?).map_err(|_| WRONG)?;
+        if let Some((angle, direction)) = self.option(|r| Ok((r.f32()?, r.vec3()?)))? {
+            light = light.spot(angle, direction).map_err(|_| WRONG)?;
+        }
+        let shining = Shining {
+            light,
+            carrier,
+            since,
+            fades: None,
+        };
+        Ok((owner, shining))
+    }
     fn message(&mut self) -> Result<Message, Error> {
         const WRONG: Error = Error::BadSave("a message is wrong");
         let name = self.text()?;
@@ -795,12 +1048,86 @@ impl<'a> Reader<'a> {
     fn entity(&mut self) -> Result<Option<EntityId>, Error> {
         self.option(|r| Ok(EntityId::from_bits(r.u64()?)))
     }
-    fn motion(&mut self) -> Result<Motion, Error> {
-        let to = self.vec3()?;
-        let motion = match self.option(|r| Ok((r.vec3()?, r.u32()?, r.u32()?)))? {
-            Some((from, start, ticks)) => Motion::new(from, to, start, ticks),
-            None => Some(Motion::still(to)).filter(|motion| motion.end() == to),
+    fn f64(&mut self) -> Result<f64, Error> {
+        Ok(f64::from_le_bytes(self.array()?))
+    }
+    fn pose(&mut self) -> Result<Pose, Error> {
+        let place = self.vec3()?;
+        let turn = Quat::from_xyzw(self.f32()?, self.f32()?, self.f32()?, self.f32()?);
+        Pose::new(place, turn, self.vec3()?).ok_or(BAD_MOTION)
+    }
+    fn faces(&mut self) -> Result<Faces, Error> {
+        let faces = Faces::ALL.get(usize::from(self.bytes(1)?[0]));
+        faces.copied().ok_or(BAD_MOTION)
+    }
+    /// Without who is in front, which `World::line_up` finds out.
+    fn follows(&mut self, paths: &Paths) -> Result<Follows, Error> {
+        let follows = Follows {
+            distance: self.f64()?,
+            axles: self.option(Self::f32)?,
+            faces: self.option(Self::faces)?,
+            spot: self.option(|r| {
+                Ok(Spot {
+                    path: r.path(paths)?,
+                    home: r.f64()?,
+                    behind: r.f64()?,
+                })
+            })?,
+            ..Follows::new(EntityId::from_bits(self.u64()?))
         };
-        motion.ok_or(Error::BadSave("a motion leads too far away"))
+        let spot = follows.spot;
+        let behind = Behind {
+            distance: spot.map_or(0.0, |spot| spot.behind),
+            home: spot.map_or(0.0, |spot| spot.home),
+            axles: follows.axles.unwrap_or(0.0),
+            faces: Faces::default(),
+        };
+        let is_right = behind.is_possible() && follows.distance.is_finite();
+        is_right.then_some(follows).ok_or(BAD_MOTION)
+    }
+    fn path(&mut self, paths: &Paths) -> Result<u16, Error> {
+        let path = u16::try_from(self.u32()?).ok();
+        let path = path.filter(|path| paths.get(*path).is_some());
+        path.ok_or(Error::BadSave(
+            "the map lacks a path that something follows",
+        ))
+    }
+    /// `paths` are those of the map.
+    fn motion(&mut self, paths: &Paths) -> Result<Motion, Error> {
+        let way = match self.array()? {
+            [0] => Way::Still(self.pose()?),
+            [1] => Way::Line(Line {
+                from: self.pose()?,
+                to: self.vec3()?,
+                start: self.u32()?,
+                ticks: self.u32()?,
+            }),
+            [2] => Way::Turn(Turn {
+                base: self.pose()?,
+                axis: self.vec3()?,
+                from: self.f32()?,
+                to: self.f32()?,
+                start: self.u32()?,
+                speed: self.f32()?,
+            }),
+            [3] => Way::Follow(Follow {
+                path: self.path(paths)?,
+                home: self.f64()?,
+                from: self.f64()?,
+                to: self.f64()?,
+                start: self.u32()?,
+                enter: self.f32()?,
+                speed: self.f32()?,
+                gain: self.f32()?,
+                axles: self.f32()?,
+                faces: self.faces()?,
+            }),
+            [4] => Way::Broken {
+                pose: self.pose()?,
+                tick: self.u32()?,
+            },
+            _ => return Err(BAD_MOTION),
+        };
+        Motion::checked(way).ok_or(BAD_MOTION)
     }
 }

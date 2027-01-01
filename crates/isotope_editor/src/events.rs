@@ -5,14 +5,18 @@
 
 use crate::maps::rounded;
 use game_shared::TICKS_PER_SECOND;
-use glam::Vec3;
 use map_api::Map;
+use physics_api::Pose;
 use schemars::JsonSchema;
 use serde::Serialize;
 use std::collections::HashMap;
 use world::{EntityId, World};
 
 const MAX_EVENTS: usize = 100;
+/// Lines that scripts write, of one entity and of all together, so that those that write
+/// at every tick leave room for everything else.
+const MAX_LINES_OF_ONE: usize = 10;
+const MAX_LINES: usize = 50;
 /// Those kept until they are sorted. An entity that comes to rest is only noticed later.
 const MAX_KEPT: usize = 1000;
 /// Entities in a row that the world may have left out, so that a hostile map can't make
@@ -39,6 +43,10 @@ pub enum What {
     Broke,
     /// Its logic began to fail, such as a script with a mistake.
     Failed,
+    /// Its script wrote a line with `log`.
+    Logged,
+    /// Something took it out of the game, such as a script.
+    Removed,
 }
 
 #[derive(Clone, Debug, Serialize, JsonSchema)]
@@ -58,7 +66,7 @@ pub struct Event {
     /// came to rest.
     #[serde(skip_serializing_if = "Option::is_none")]
     offset: Option<[f64; 3]>,
-    /// Why it failed.
+    /// Why it failed, or what its script wrote.
     #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<String>,
 }
@@ -75,13 +83,15 @@ struct Watched {
     type_name: String,
     line: Option<usize>,
     /// Where it last rested.
-    rested: Vec3,
+    rested: Pose,
     is_moving: bool,
     /// Where it was, and since when it has been close to there.
-    near: (Vec3, u32),
+    near: (Pose, u32),
     pressed: Option<u32>,
     /// The last tick at which something started it.
     activated: Option<u32>,
+    /// How many lines its script wrote.
+    lines: usize,
 }
 
 /// Looks at the world after every tick, and changes nothing in it.
@@ -89,6 +99,8 @@ pub struct Watcher {
     known: HashMap<EntityId, Watched>,
     events: Vec<(u32, Event)>,
     count: usize,
+    /// How many lines of scripts are among the events.
+    lines: usize,
     /// When the player appeared.
     start: u32,
 }
@@ -117,6 +129,7 @@ impl Watcher {
             known,
             events: Vec::new(),
             count: 0,
+            lines: 0,
             start: u32::MAX,
         }
     }
@@ -135,6 +148,14 @@ impl Watcher {
         for id in broken {
             self.add(tick, id, What::Broke, None, None);
         }
+        let known = self.known.keys().copied();
+        let mut gone: Vec<_> = known.filter(|id| !world.contains(*id)).collect();
+        gone.sort_by_key(|id| id.to_bits());
+        for id in &gone {
+            if !world.broken().contains(id) {
+                self.add(tick, *id, What::Removed, None, None);
+            }
+        }
         for id in &world.happened().activated {
             if let Some(watched) = self.watched(world, *id) {
                 // Something can start it again and again.
@@ -144,41 +165,55 @@ impl Watcher {
                 }
             }
         }
+        for (id, text) in &world.happened().logged {
+            let Some(watched) = self.watched(world, *id) else {
+                continue;
+            };
+            watched.lines += 1;
+            if watched.lines <= MAX_LINES_OF_ONE && self.lines < MAX_LINES {
+                self.lines += 1;
+                self.add(tick, *id, What::Logged, None, Some(text.clone()));
+            } else {
+                self.count += 1;
+            }
+        }
         for (id, why) in &world.happened().failed {
             if self.watched(world, *id).is_some() {
                 self.add(tick, *id, What::Failed, None, Some(why.clone()));
             }
         }
+        for id in gone {
+            self.known.remove(&id);
+        }
         for id in world.ids() {
-            let Ok(body) = world.body(id) else {
-                continue;
-            };
+            // Also those without shapes, to notice when they are removed.
             let Some(watched) = self.watched(world, id) else {
                 continue;
             };
-            let place = body.motion.at(tick);
+            let Ok(body) = world.body(id) else {
+                continue;
+            };
+            let pose = body.motion.at(tick, world.paths());
             let was_pressed = body.pressed.is_some() && body.pressed != watched.pressed;
             watched.pressed = body.pressed;
             let (near, since) = watched.near;
-            if place.distance(near) > RESTS {
-                watched.near = (place, tick);
+            if apart(pose, near) > RESTS {
+                watched.near = (pose, tick);
             }
             let mut moved = None;
-            if !watched.is_moving && place.distance(watched.rested) > MOVED {
+            if !watched.is_moving && apart(pose, watched.rested) > MOVED {
                 watched.is_moving = true;
                 moved = Some((tick, What::Moved));
-            } else if watched.is_moving
-                && place.distance(near) <= RESTS
-                && tick - since >= REST_TICKS
+            } else if watched.is_moving && apart(pose, near) <= RESTS && tick - since >= REST_TICKS
             {
-                watched.rest(place);
+                watched.rest(pose);
                 moved = Some((since, What::Rested));
             }
             if was_pressed {
                 self.add(tick, id, What::Pressed, None, None);
             }
             if let Some((tick, what)) = moved {
-                self.add(tick, id, what, Some(place), None);
+                self.add(tick, id, what, Some(pose), None);
             }
         }
     }
@@ -195,8 +230,8 @@ impl Watcher {
                 continue;
             };
             if !body.loose && body.motion.has_arrived(tick) {
-                let (place, since) = watched.near;
-                self.add(since, id, What::Rested, Some(place), None);
+                let (pose, since) = watched.near;
+                self.add(since, id, What::Rested, Some(pose), None);
             }
         }
         self.events.sort_by_key(|(tick, _)| *tick);
@@ -220,7 +255,7 @@ impl Watcher {
         tick: u32,
         id: EntityId,
         what: What,
-        offset: Option<Vec3>,
+        pose: Option<Pose>,
         message: Option<String>,
     ) {
         let Some(watched) = self.known.get(&id) else {
@@ -237,32 +272,43 @@ impl Watcher {
             name: watched.name.clone(),
             type_name: watched.type_name.clone(),
             line: watched.line,
-            offset: offset.map(rounded),
+            offset: pose.map(|pose| rounded(pose.place())),
             message,
         };
         self.events.push((tick, event));
     }
 }
 
+/// In metres, or in radians if something turned more than it moved.
+fn apart(a: Pose, b: Pose) -> f32 {
+    let b = b.around(a.pivot());
+    let turn = match a.turn() == b.turn() {
+        true => 0.0,
+        false => a.turn().angle_between(b.turn()),
+    };
+    a.place().distance(b.place()).max(turn)
+}
+
 impl Watched {
     fn new(world: &World, id: EntityId) -> Self {
         let body = world.body(id).ok();
-        let place = body.map_or(Vec3::ZERO, |body| body.motion.at(world.tick()));
+        let pose = world.pose(id).unwrap_or_default();
         let name = world.name(id).unwrap_or_default();
         Self {
             name: (!name.is_empty()).then(|| name.into()),
             type_name: world.type_of(id).map_or("", |known| known.name()).into(),
             line: None,
-            rested: place,
+            rested: pose,
             is_moving: false,
-            near: (place, world.tick()),
+            near: (pose, world.tick()),
             pressed: body.and_then(|body| body.pressed),
             activated: None,
+            lines: 0,
         }
     }
 
-    fn rest(&mut self, place: Vec3) {
+    fn rest(&mut self, pose: Pose) {
         self.is_moving = false;
-        self.rested = place;
+        self.rested = pose;
     }
 }

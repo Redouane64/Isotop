@@ -7,6 +7,7 @@ use crate::channel::Channel;
 use crate::keys::ServerKey;
 use crate::wire::{Message, REPLY_NOISE, START_NOISE};
 use crate::{noise, prologue, random};
+use net_api::ask::{MAX_ABOUT, answer, read_question};
 use net_api::limit::{Limit, Rate, owner};
 use net_api::{MAX_DATAGRAM, Transport};
 use siphasher::sip::SipHasher24;
@@ -35,6 +36,15 @@ const STARTS: Rate = Rate {
 const ALL_STARTS: Rate = Rate {
     burst: 64.0,
     per_second: 32.0,
+};
+/// Answers to people who look for a server, who may be forged too.
+const QUESTIONS: Rate = Rate {
+    burst: 32.0,
+    per_second: 8.0,
+};
+const ALL_QUESTIONS: Rate = Rate {
+    burst: 1000.0,
+    per_second: 2000.0,
 };
 /// A silent connection is forgotten after this long. It must be longer than the
 /// game keeps a silent player, or someone else at the same address could get
@@ -69,6 +79,10 @@ pub struct Host {
     clock: Box<dyn Fn() -> Duration>,
     hellos: Limit,
     starts: Limit,
+    questions: Limit,
+    /// For whoever asks. Nobody gets an answer while it is empty.
+    about: Vec<u8>,
+    connections_per_address: usize,
     connections: HashMap<SocketAddr, Connection>,
 }
 
@@ -86,6 +100,9 @@ impl Host {
             clock,
             hellos: Limit::new(HELLOS, ALL_HELLOS),
             starts: Limit::new(STARTS, ALL_STARTS),
+            questions: Limit::new(QUESTIONS, ALL_QUESTIONS),
+            about: Vec::new(),
+            connections_per_address: MAX_CONNECTIONS_PER_ADDRESS,
             connections: HashMap::new(),
         })
     }
@@ -99,6 +116,9 @@ impl Host {
 
     fn handle(&mut self, from: SocketAddr, packet: &[u8], buffer: &mut [u8]) -> Outcome {
         let now = (self.clock)();
+        if let Some(number) = read_question(packet) {
+            return self.tell(from, number, now);
+        }
         let period = now.as_secs() / COOKIE_LIFETIME.as_secs();
         match Message::decode(packet) {
             Some(Message::Data { counter, encrypted }) => {
@@ -181,7 +201,7 @@ impl Host {
         let same = others.clone().filter(|a| owner(a.ip()) == owner(from.ip()));
         others.count() < MAX_CONNECTIONS
             && (from.ip().to_canonical().is_loopback()
-                || same.count() < MAX_CONNECTIONS_PER_ADDRESS)
+                || same.count() < self.connections_per_address)
     }
 
     fn shake_hands(
@@ -199,7 +219,19 @@ impl Host {
     }
 
     fn answer(&mut self, to: SocketAddr, message: &Message) -> Outcome {
-        match self.transport.send(to, &message.encode()) {
+        self.send_open(to, &message.encode())
+    }
+
+    /// Answers a question, without a connection.
+    fn tell(&mut self, to: SocketAddr, number: u64, now: Duration) -> Outcome {
+        if self.about.is_empty() || !self.questions.take(to.ip(), now) {
+            return Outcome::Refused;
+        }
+        self.send_open(to, &answer(number, &self.about))
+    }
+
+    fn send_open(&mut self, to: SocketAddr, packet: &[u8]) -> Outcome {
+        match self.transport.send(to, packet) {
             Ok(()) => Outcome::Handled,
             Err(_) => Outcome::Refused,
         }
@@ -218,7 +250,7 @@ impl Transport for Host {
 
     fn receive(&mut self, buffer: &mut [u8]) -> io::Result<Option<(usize, SocketAddr)>> {
         let mut packet = [0; MAX_DATAGRAM + 1];
-        // The limits on handshakes also end this loop.
+        // The limits on handshakes and questions also end this loop.
         while let Some((size, from)) = self.transport.receive(&mut packet)? {
             match self.handle(from, &packet[..size], buffer) {
                 Outcome::Payload(size) => return Ok(Some((size, from))),
@@ -231,5 +263,17 @@ impl Transport for Host {
 
     fn address(&self) -> io::Result<SocketAddr> {
         self.transport.address()
+    }
+
+    /// The limit on cookies stays, because their receiver may be forged.
+    fn make_room(&mut self, per_address: usize) {
+        self.starts = Limit::new(STARTS.with_room_for(per_address), ALL_STARTS);
+        self.connections_per_address = MAX_CONNECTIONS_PER_ADDRESS + per_address;
+    }
+
+    fn tell_about(&mut self, about: &[u8]) {
+        // An answer must never be larger than its question.
+        let fits = about.len() <= MAX_ABOUT;
+        self.about = if fits { about.to_vec() } else { Vec::new() };
     }
 }

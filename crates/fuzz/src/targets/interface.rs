@@ -6,6 +6,7 @@
 use crate::{Shape, Target};
 use assets::Asset;
 use glam::Vec3;
+use platform_api::{Composing, Event, Window};
 use render_api::{Camera, Frame, Target as Place};
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,6 +17,49 @@ const MIB: usize = 1 << 20;
 const LATIN: &[u8] = include_bytes!("../../fonts/latin.ttf");
 const ARABIC: &[u8] = include_bytes!("../../fonts/arabic.ttf");
 const EXPLOSION: &[u8] = include_bytes!("../../../ui/tests/explosion.ttf");
+
+/// A window with this text in its clipboard, which an input method writes too.
+struct Other<'a>(&'a str);
+
+impl Window for Other<'_> {
+    fn target(&self) -> Place {
+        unreachable!("nobody asks")
+    }
+    fn scale(&self) -> f32 {
+        1.0
+    }
+    fn set_title(&mut self, _: &str) {}
+    fn capture_mouse(&mut self, _: bool) {}
+    fn clipboard(&mut self) -> Option<String> {
+        Some(self.0.into())
+    }
+    fn composing(&self) -> Option<Composing> {
+        Some(Composing {
+            text: self.0.into(),
+            active: Some(self.0.len() / 3..self.0.len() / 2),
+        })
+    }
+}
+
+/// Pastes it into a text field, and shows it while an input method puts it together.
+fn paste(text: &str) {
+    let (width, height) = (480, 270);
+    let mut renderer = (render_soft::BACKEND.create)(Place::Offscreen { width, height }).unwrap();
+    let (mut ui, mut field) = (Ui::new(), "ab".to_string());
+    for event in [
+        Event::FocusLost,
+        Event::FocusLost,
+        Event::Shortcut('V'),
+        Event::Typed('\u{8}'),
+    ] {
+        ui.event(&event);
+        ui.exchange(&mut Other(text));
+        let screen = ui.begin([width, height], 1.0);
+        ui.text_field("field", screen, &mut field, 40);
+        ui.finish(renderer.as_mut()).unwrap();
+        assert!(field.chars().count() <= 40 && !field.contains(char::is_control));
+    }
+}
 
 /// Draws text on a real renderer, which refuses what makes no sense.
 fn draw(font: Option<Font>, texts: &[&str]) {
@@ -56,6 +100,7 @@ fn draw(font: Option<Font>, texts: &[&str]) {
         fog: None,
         draws: &[],
         overlay,
+        lights: &[],
     };
     renderer.render(&frame).unwrap();
 }
@@ -130,6 +175,7 @@ pub const PLAYER_TEXT: Target = Target {
         assert!(!inside.contains(forbidden));
         assert!(!inside.contains(['\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}']));
         draw(None, &[text, &format!("{safe}: hi")]);
+        paste(text);
         true
     },
 };

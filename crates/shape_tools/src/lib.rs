@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Tools for the window of the editor that build maps with the mouse: one draws
-//! boxes, one selects and changes shapes, one cuts them, one moves their corners, and
+//! boxes and other simple shapes, one selects and changes shapes, one cuts them, one moves their corners, and
 //! one gives them and their sides another texture.
 
 mod aim;
@@ -11,14 +11,17 @@ mod boxes;
 pub mod change;
 mod corners;
 mod cut;
+mod form;
 mod group;
 mod hold;
 mod light;
 mod line;
 mod owner;
 mod paint;
+pub mod path;
 mod pull;
 mod reshape;
+pub mod ride;
 mod select;
 mod select_options;
 mod selected;
@@ -27,19 +30,19 @@ mod split;
 mod turn;
 mod volume;
 
-pub use group::{Group, MAX_GROUP_BYTES};
+pub use group::{Group, MAX_GROUP_BYTES, with_paths};
 pub use line::ShapeLine;
 
-use editor_api::egui::{Color32, Role, Ui, WidgetInfo};
-use editor_api::{ChosenTexture, Open, Request, Tools, choose_material};
+use editor_api::egui::{Color32, Ui};
+use editor_api::{ChosenTexture, Mouse, Open, Request, Ribbon, Tools, choose_material, drop_down};
 use glam::Vec3;
-use map_api::MAX_COORDINATE;
+use map_api::{MAX_COORDINATE, Map};
 use modules::{Info, Module, RegisterError, Registry};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// Of their buttons in the tool bar.
+/// Of their buttons in the ribbon.
 const GROUP: &str = "Shapes";
 
 pub struct ShapeToolsModule;
@@ -121,28 +124,48 @@ impl Shared {
         ((p / self.grid).round() * self.grid).clamp(-limit, limit)
     }
 
-    /// Returns whether people chose another one.
-    fn choose_grid(&mut self, ui: &mut Ui) -> bool {
-        let old = self.grid;
-        ui.weak("Grid (m)");
-        for grid in GRIDS {
-            // Only the title has the unit, because this row must fit into a narrow window.
-            let choice = ui.selectable_value(&mut self.grid, grid, grid.to_string());
-            let is_on = self.grid == grid;
-            let name = format!("{grid} m");
-            choice.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, &name));
-            choice.on_hover_text("Sides and corners go to lines that are this far apart");
-        }
-        self.grid != old
+    /// The list of steps to move by. `verb` is what they are for. Returns whether people
+    /// chose another one.
+    fn choose_grid(&mut self, ui: &mut Ui, verb: &str) -> bool {
+        choose_grid(ui, &mut self.grid, verb)
     }
 
-    fn choose_texture(&self, ui: &mut Ui, open: &Open) {
-        ui.weak("Texture");
-        let mut texture = self.texture.get();
-        if choose_material(ui, "texture", open, &mut texture) {
-            self.texture.set(&texture);
-        }
+    /// The same as a group of its own.
+    fn grid_group(&mut self, ribbon: &mut Ribbon) -> bool {
+        ribbon.group("Grid", |ui| self.choose_grid(ui, "Snap to"))
     }
+
+    fn texture_group(&self, ribbon: &mut Ribbon, open: &Open) {
+        let mut texture = self.texture.get();
+        ribbon.group("Texture", |ui| {
+            if choose_material(ui, "texture", open, &mut texture) {
+                self.texture.set(&texture);
+            }
+        });
+    }
+}
+
+/// The list of steps in metres that the mouse goes to. `verb` is what they are for. Returns
+/// whether people chose another one.
+pub fn choose_grid(ui: &mut Ui, grid_now: &mut f32, verb: &str) -> bool {
+    let old = *grid_now;
+    let hint = "How far apart the lines are that sides and corners go to";
+    drop_down(ui, &format!("{verb} {old} m"), hint, |ui| {
+        for grid in GRIDS {
+            let choice = ui.selectable_value(grid_now, grid, format!("{grid} m"));
+            if choice.on_hover_text(hint).clicked() {
+                ui.close();
+            }
+        }
+    });
+    *grid_now != old
+}
+
+/// Where a ray of the 3D view meets the first shape or model, and the axis that its surface
+/// faces most.
+pub fn surface_under(map: &Map, mouse: &Mouse) -> Option<(Vec3, usize)> {
+    let hit = aim::hits_with_models(map, mouse).into_iter().next()?;
+    Some((hit.point, hit.surface().axis))
 }
 
 /// One change of the open map, which undo takes back at once.

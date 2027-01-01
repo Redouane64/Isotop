@@ -15,11 +15,12 @@ use controls::Controls;
 use map_api::{Brush, Format, Map};
 use menus::Needed;
 use project::{GroupPath, MAX_SETTINGS_BYTES, Project, ProjectSettings, SettingsFile, Uses};
-use script_api::MAX_SOURCE_BYTES;
+use script_api::{Languages, MAX_SOURCE_BYTES};
 use settings::{GameSettings, Settings};
 
 use crate::groups::read_group;
 use crate::packs::mistake_in;
+use crate::script_names;
 
 /// Far more than a folder needs.
 pub const MAX_FILES: usize = 10_000;
@@ -141,14 +142,21 @@ fn names_of(controls: &Controls) -> impl Iterator<Item = String> {
     controls.actions().map(|(name, _)| name.to_string())
 }
 
-/// Mistakes in item scripts that show when they are loaded. Apart from [`find_uses`],
-/// because the names in such a script are still found.
-pub fn check_item_scripts(project: &Project) -> Result<Vec<project::Error>, Error> {
+/// Mistakes in scripts that show when they are loaded, and wrong names in the others. Apart
+/// from [`find_uses`], because the names in such a script are still found.
+pub fn check_scripts(project: &Project) -> Result<Vec<project::Error>, Error> {
     let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
     let maps = Maps {
         project: Some(project.clone()),
     };
-    Ok(maps.item_scripts(registry.slot(), &[]).1)
+    let languages = registry.slot::<Languages>().clone();
+    let (_, mut mistakes) = maps.item_scripts(&languages, &[]);
+    mistakes.extend(view_scripts::load(&maps, None, &languages).1);
+    let (types, more) = maps.entity_types(&mut registry);
+    mistakes.extend(more);
+    let wrong = script_names::check(&maps, None, &languages, &types, &mistakes);
+    mistakes.extend(wrong);
+    Ok(mistakes)
 }
 
 /// Also if only upper and lower case differ, which has a warning of its own.
@@ -371,13 +379,17 @@ pub fn find_words(
     let scripts = scripts.iter().chain(&item_scripts).chain(&view_scripts);
     for (file, source) in scripts {
         for (i, line) in source.lines().enumerate() {
-            let parts: Vec<_> = line.split(['"', '\'', '`']).collect();
-            // Between two quotes.
-            let quoted = parts.iter().skip(1).take(parts.len().saturating_sub(2));
-            for word in quoted {
+            for word in quoted(line) {
                 found(file, Some(i + 1), Word::Any(word));
             }
         }
     }
     Ok(unknown)
+}
+
+/// What is between two quotes in a line of a script, in any language.
+pub fn quoted(line: &str) -> impl Iterator<Item = &str> {
+    let parts: Vec<_> = line.split(['"', '\'', '`']).collect();
+    let inside = parts.len().saturating_sub(2);
+    parts.into_iter().skip(1).take(inside)
 }

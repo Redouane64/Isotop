@@ -233,6 +233,14 @@ impl Renderer for Counted {
         self.count(1, 1);
         self.renderer.create_texture(data)
     }
+    fn update_texture_rows(
+        &mut self,
+        id: TextureId,
+        first_row: u32,
+        rgba: &[u8],
+    ) -> Result<(), RenderError> {
+        self.renderer.update_texture_rows(id, first_row, rgba)
+    }
     fn destroy_mesh(&mut self, id: MeshId) {
         self.count(0, -1);
         self.renderer.destroy_mesh(id);
@@ -342,7 +350,7 @@ impl Game {
         }
         let figures = self.players[0].figures(self.now);
         (self.scene.load_items(renderer, &self.assets, &figures)).unwrap();
-        let posed = self.scene.pose(&figures);
+        let posed = self.scene.pose(&figures, None);
         let map = self.scene.draws(None, &[], &[], Duration::ZERO).len();
         let draws = self.scene.draws(None, &posed, &[], Duration::ZERO);
         let frame = Frame {
@@ -353,6 +361,7 @@ impl Game {
             fog: None,
             draws: &draws,
             overlay: &Overlay::default(),
+            lights: &[],
         };
         renderer.render(&frame).unwrap();
         // The server finds out how everyone stands.
@@ -400,7 +409,7 @@ impl Game {
         while set.action_number("hold").is_some() {
             self.tick();
             let seen = self.players[0].figures(self.now).remove(0);
-            let own = self.players[1].own_figure(self.now, 0.0).unwrap();
+            let own = self.players[1].own_figure(self.now, 0.0, 0.0).unwrap();
             if [&seen, &own, &self.other()].iter().all(|f| does(f, "hold")) {
                 break;
             }
@@ -475,7 +484,7 @@ fn an_action_ends_instead_of_becoming_the_one_that_gets_its_number() {
     let mut game = Game::new(&project);
     let acts = |game: &Game| {
         let seen = game.players[0].figures(game.now).remove(0);
-        let own = game.players[1].own_figure(game.now, 0.0).unwrap();
+        let own = game.players[1].own_figure(game.now, 0.0, 0.0).unwrap();
         let all = [seen, own, game.other()];
         all.map(|figure| figure.acting.last().map(|acting| acting.action))
     };

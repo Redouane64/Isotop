@@ -188,17 +188,233 @@ fn colors_change_the_picture_of_a_material() {
 
 /// Blender writes this for a Mapping node, also for pictures that are ignored.
 #[test]
-fn a_picture_that_its_material_moves_is_refused() {
+fn a_material_can_move_its_picture() {
     let (mut description, data) = triangle(&png(2, 2));
     description["extensionsRequired"] = json!(["KHR_texture_transform"]);
     assert!(import(&glb(&description, &data)).is_ok());
     description["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"] = json!({
         "index": 0,
-        "extensions": { "KHR_texture_transform": { "scale": [4, 4] } },
+        "texCoord": 7,
+        "extensions": { "KHR_texture_transform": {
+            "offset": [0.5, 0],
+            "rotation": std::f32::consts::FRAC_PI_2,
+            "scale": [4, 2],
+            "texCoord": 0,
+        } },
     });
-    let error = import(&glb(&description, &data)).unwrap_err();
-    assert!(error.message.contains("moved, turned or scaled"), "{error}");
-    assert!(error.fix.unwrap().contains("Mapping"));
+    let model = import(&glb(&description, &data)).unwrap();
+    // First larger, then a quarter turn, then to the right.
+    let expected = [[2.5, 0.0], [2.5, -4.0], [0.5, 0.0]];
+    for (point, expected) in model.meshes[0].points.iter().zip(expected) {
+        let [u, v] = [0, 1].map(|i| (point.uv[i] - expected[i]).abs());
+        assert!(u < 1e-5 && v < 1e-5, "{point:?}");
+    }
+}
+
+#[test]
+fn whole_numbers_can_be_places_and_normals() {
+    let (mut description, mut data) = triangle(&[]);
+    // Each place has two bytes more, as the numbers must start at a multiple of four.
+    let places: [[i16; 4]; 3] = [[0, 0, 0, 0], [-300, 0, 0, 0], [0, i16::MAX, 0, 0]];
+    let places = places.map(|place| place.map(i16::to_le_bytes).as_flattened().to_vec());
+    data[..24].copy_from_slice(&places.concat());
+    data[36..48].copy_from_slice(&[0, 0, 127, 0, 0, 0, 127, 0, 0, 0, 127, 0]);
+    description["extensionsRequired"] = json!(["KHR_mesh_quantization"]);
+    let views = description["bufferViews"].as_array_mut().unwrap();
+    views.push(json!({ "buffer": 0, "byteLength": 24, "byteStride": 8 }));
+    views.push(json!({ "buffer": 0, "byteOffset": 36, "byteLength": 12, "byteStride": 4 }));
+    description["accessors"][0] =
+        json!({ "bufferView": 2, "componentType": 5122, "count": 3, "type": "VEC3" });
+    description["accessors"][1] = json!({
+        "bufferView": 3, "componentType": 5120, "normalized": true, "count": 3, "type": "VEC3",
+    });
+    let normal = [0.0, -1.0, 0.0];
+    // They are metres, unless they stand for shares of the largest number.
+    let top = f32::from(i16::MAX);
+    description["nodes"][0]["scale"] = json!([0.01, 1.0 / top, 1]);
+    let model = import(&glb(&description, &data)).unwrap();
+    let corners = [[0.0; 3], [-3.0, 0.0, 0.0], [0.0, 0.0, 1.0]];
+    assert_corners(&model, corners, normal);
+    description["accessors"][0]["normalized"] = json!(true);
+    description["nodes"][0]["scale"] = json!([1, 2, 1]);
+    let model = import(&glb(&description, &data)).unwrap();
+    let corners = [[0.0; 3], [-300.0 / top, 0.0, 0.0], [0.0, 0.0, 2.0]];
+    assert_corners(&model, corners, normal);
+}
+
+/// Some numbers can replace others, or those that are not in the file at all.
+#[test]
+fn a_list_can_say_only_what_is_different() {
+    let (mut description, mut data) = triangle(&[]);
+    data.extend([1, 2, 0, 0]);
+    data.extend(
+        [3.0f32, 0.0, 0.0, 0.0, 4.0, 0.0]
+            .map(f32::to_le_bytes)
+            .as_flattened(),
+    );
+    description["bufferViews"][1] = json!({ "buffer": 0, "byteOffset": 100, "byteLength": 28 });
+    description["buffers"][0]["byteLength"] = json!(data.len());
+    description["accessors"][0]["sparse"] = json!({
+        "count": 2,
+        "indices": { "bufferView": 1, "componentType": 5121 },
+        "values": { "bufferView": 1, "byteOffset": 4 },
+    });
+    let corners = [[0.0; 3], [3.0, 0.0, 0.0], [0.0, 0.0, 4.0]];
+    let model = import(&glb(&description, &data)).unwrap();
+    assert_corners(&model, corners, [0.0, -1.0, 0.0]);
+    let mut wrong = data.clone();
+    for order in [[2, 1], [1, 9]] {
+        wrong[100..102].copy_from_slice(&order);
+        let error = import(&glb(&description, &wrong)).unwrap_err();
+        assert!(error.message.contains("out of order"), "{error}");
+    }
+    let accessor = description["accessors"][0].as_object_mut().unwrap();
+    accessor.remove("bufferView");
+    let model = import(&glb(&description, &data)).unwrap();
+    assert_corners(&model, corners, [0.0, -1.0, 0.0]);
+    // Without any place in the file, there can't be four billion of them.
+    description["accessors"][0]["count"] = json!(u32::MAX);
+    let part = description["meshes"][0]["primitives"][0].as_object_mut();
+    part.unwrap().remove("indices");
+    assert!(import(&glb(&description, &data)).is_err());
+}
+
+#[test]
+fn strips_and_fans_become_triangles() {
+    let (mut description, _) = triangle(&[]);
+    let corners = [[0, 0], [1, 0], [0, 1], [1, 1], [0, 2]];
+    let read = |description: &mut Value, mode: u32, order: [usize; 5]| {
+        let places = order.map(|i| [corners[i][0] as f32, corners[i][1] as f32, 0.0]);
+        let data = places.map(|place| place.map(f32::to_le_bytes));
+        let data = data.as_flattened().as_flattened();
+        description["bufferViews"] = json!([{ "buffer": 0, "byteLength": 60 }]);
+        description["buffers"][0]["byteLength"] = json!(60);
+        description["accessors"][0]["count"] = json!(5);
+        description["meshes"][0]["primitives"][0] =
+            json!({ "attributes": { "POSITION": 0 }, "mode": mode });
+        import(&glb(description, data)).unwrap()
+    };
+    // A ladder of corners, and a shape without dents around its first corner.
+    for (mode, order) in [(5, [0, 1, 2, 3, 4]), (6, [0, 1, 3, 4, 2])] {
+        let model = read(&mut description, mode, order);
+        let mesh = &model.meshes[0];
+        assert_eq!(mesh.triangles.len(), 3);
+        for point in &mesh.points {
+            assert!(close(point.normal, [0.0, -1.0, 0.0]), "{mode}: {point:?}");
+        }
+    }
+}
+
+#[test]
+fn what_is_cut_out_begins_where_the_material_says() {
+    let material = |alpha: f32, cutoff: f32| {
+        let material = json!({
+            "alphaMode": "MASK",
+            "alphaCutoff": cutoff,
+            "pbrMetallicRoughness": { "baseColorFactor": [1, 1, 1, alpha] },
+        });
+        let model = changed("/materials/0", material).unwrap();
+        model.textures[0].rgba[3] >= 128
+    };
+    for (alpha, cutoff, shows) in [
+        (0.3, 0.25, true),
+        (0.2, 0.25, false),
+        (0.7, 0.75, false),
+        (0.8, 0.75, true),
+        (0.0, 0.0, true),
+        (1.0, 1.0, true),
+        (1.0, 1.5, false),
+        (0.4, 0.5, false),
+    ] {
+        assert_eq!(material(alpha, cutoff), shows, "{alpha} {cutoff}");
+    }
+}
+
+#[test]
+fn glass_is_see_through() {
+    let glass = |material: Value| {
+        let model = changed("/materials/0", material).unwrap();
+        let color = <[u8; 4]>::try_from(&model.textures[0].rgba[..4]).unwrap();
+        (model.meshes[0].transparency, color)
+    };
+    let light = json!({ "KHR_materials_transmission": { "transmissionFactor": 1 } });
+    let (transparency, color) = glass(json!({ "extensions": light }));
+    assert_eq!(transparency, Transparency::Blended);
+    assert_eq!(color, [255, 255, 255, 64]);
+    // Without transparency, the alpha means nothing.
+    let clear = json!({ "baseColorFactor": [1, 1, 1, 0] });
+    let (_, color) = glass(json!({ "pbrMetallicRoughness": clear, "extensions": light }));
+    assert_eq!(color[3], 64);
+    // Nothing goes through what is black.
+    let black = json!({ "baseColorFactor": [0, 0, 0, 1] });
+    let (_, color) = glass(json!({ "pbrMetallicRoughness": black, "extensions": light }));
+    assert_eq!(color, [0, 0, 0, 255]);
+    let red = json!({
+        "KHR_materials_transmission": { "transmissionFactor": 1 },
+        "KHR_materials_volume": { "attenuationColor": [1, 0, 0] },
+    });
+    assert_eq!(glass(json!({ "extensions": red })).1, [255, 0, 0, 64]);
+    // Its author already said how much shows.
+    let (_, color) = glass(json!({ "alphaMode": "BLEND", "extensions": light }));
+    assert_eq!(color[3], 255);
+}
+
+#[test]
+fn older_files_have_their_colors_elsewhere() {
+    let (mut description, data) = triangle(&[]);
+    description["extensionsRequired"] = json!(["KHR_materials_pbrSpecularGlossiness"]);
+    let older = json!({ "diffuseFactor": [0, 1, 0, 1] });
+    description["materials"][0] =
+        json!({ "extensions": { "KHR_materials_pbrSpecularGlossiness": older } });
+    let model = import(&glb(&description, &data)).unwrap();
+    assert_eq!(model.textures[0].rgba, [0, 255, 0, 255]);
+}
+
+#[test]
+fn hidden_objects_are_left_out_with_all_inside() {
+    let (mut description, data) = triangle(&[]);
+    let hidden = json!({ "KHR_node_visibility": { "visible": false } });
+    description["scenes"][0]["nodes"] = json!([0, 1]);
+    description["nodes"] = json!([
+        { "mesh": 0 },
+        { "mesh": 0, "children": [2], "extensions": hidden },
+        { "mesh": 0 },
+    ]);
+    let model = import(&glb(&description, &data)).unwrap();
+    assert_eq!(model.meshes[0].triangles.len(), 1);
+    // Nobody misses the animation of their shape keys either.
+    description["meshes"] = json!([description["meshes"][0], description["meshes"][0]]);
+    description["meshes"][1]["primitives"][0]["targets"] = json!([{ "POSITION": 0 }]);
+    description["nodes"][1]["mesh"] = json!(1);
+    let accessors = description["accessors"].as_array_mut().unwrap();
+    accessors.push(json!({
+        "bufferView": 0, "componentType": 5126, "count": 1, "type": "SCALAR",
+    }));
+    description["animations"] = json!([{
+        "samplers": [{ "input": 4, "output": 4 }],
+        "channels": [{ "sampler": 0, "target": { "node": 1, "path": "weights" } }],
+    }]);
+    let error = import(&glb(&description, &data)).err();
+    assert!(error.is_none(), "{error:?}");
+}
+
+#[test]
+fn what_cannot_be_read_says_what_to_do() {
+    for (extension, message, fix) in [
+        ("KHR_draco_mesh_compression", "compressed", "compression"),
+        ("EXT_meshopt_compression", "compressed", "compression"),
+        ("EXT_texture_webp", "WebP", "PNG or JPEG"),
+        ("KHR_texture_basisu", "KTX2", "PNG or JPEG"),
+    ] {
+        let error = changed("/extensionsRequired", json!([extension]));
+        let error = error.err().unwrap_or_else(|| panic!("{extension}"));
+        assert!(error.message.contains(message), "{error}");
+        assert!(error.message.contains(extension), "{error}");
+        assert!(error.fix.unwrap().contains(fix));
+    }
+    let copies = json!({ "EXT_mesh_gpu_instancing": {} });
+    let error = changed("/nodes/0/extensions", copies).unwrap_err();
+    assert!(error.message.contains("copies"), "{error}");
 }
 
 #[test]
@@ -210,7 +426,7 @@ fn broken_files_are_refused_with_a_reason() {
         (at("indices"), json!(9), "an accessor that does not exist"),
         (at("indices"), json!(0), "a type that is not allowed"),
         (at("attributes"), json!({}), "without positions"),
-        (at("mode"), json!(1), "only separate triangles"),
+        (at("mode"), json!(1), "only triangles"),
         (
             at("targets"),
             json!([{ "POSITION": 9 }]),
@@ -225,7 +441,7 @@ fn broken_files_are_refused_with_a_reason() {
         ("/nodes/0/rotation".into(), json!([0, 0, 0, 0]), "rotation"),
         ("/scene".into(), json!(1), "a scene that does not exist"),
         ("/scenes/0/nodes".into(), json!([]), "no triangles"),
-        ("/animations".into(), json!([{}]), "no bones"),
+        ("/animations".into(), json!([{}]), "nothing that"),
         ("/extensionsRequired".into(), json!(["KHR_x"]), "KHR_x"),
         ("/accessors/3/count".into(), json!(6), "past its end"),
         ("/accessors/3/count".into(), json!(2), "three corners"),
@@ -248,7 +464,7 @@ fn broken_files_are_refused_with_a_reason() {
         (
             "/accessors/0/sparse".into(),
             json!({ "count": 1, "indices": { "bufferView": 0 }, "values": { "bufferView": 0 } }),
-            "sparse",
+            "a type that is not allowed",
         ),
         ("/bufferViews/0/byteStride".into(), json!(4), "past its end"),
         (

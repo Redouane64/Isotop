@@ -16,7 +16,8 @@
 //! can look around with [`World::trace`] and make itself heard with
 //! [`World::play_sound`], or show players an [`Effect`] with [`World::show`].
 //! [`World::write`] leaves a text on their screens, such as a score. [`World::hold`]
-//! puts something into their hand. [`World::launch`] lets something fly, such as a
+//! puts something into their hand, and [`World::put_player`] puts them somewhere else. With
+//! [`World::control`], they control an entity instead of themselves. [`World::launch`] lets something fly, such as a
 //! ball, and [`World::take_flight_hit`] tells what it hit. [`World::strike`] gives an
 //! entity a blow, and [`World::reach_entities`] finds what is near a place. Entities of
 //! any type can [`World::tell`] each other something. [`World::ask`] is for what goes
@@ -50,11 +51,14 @@ mod allows;
 mod asks;
 mod body;
 mod burst;
+mod control;
 mod effect;
 mod error;
+mod following;
 mod happened;
 mod held;
 mod keeping;
+mod light;
 mod links;
 mod map;
 mod messages;
@@ -64,9 +68,12 @@ mod players;
 mod projectile;
 mod reach;
 mod screen;
+mod shine;
 mod sound;
 mod strike;
+mod talk;
 mod trace;
+mod turning;
 mod types;
 mod using;
 mod value;
@@ -76,23 +83,31 @@ pub use allows::{Allows, Choice, Meaning};
 pub use asks::Ask;
 pub use body::Body;
 pub use burst::{Burst, MAX_BURSTS};
+pub use control::{Control, LookLimits, View, standing};
 pub use effect::{Effect, EffectKind};
 pub use error::Error;
+pub use following::Follows;
 pub use glam::Vec3;
 pub use happened::Happened;
 pub use held::Item;
-pub use keeping::MAX_KEPT;
+pub use keeping::{MAX_KEPT, MAX_KEPT_TEXT};
+pub use light::{Carrier, Light, LightOwner, MAX_FLASHES, MAX_LIGHTS, Shining, Spot};
 pub use links::MAX_LINKED;
 pub use map::{MAX_WARNINGS, MapEntity, MapWarning, MapWarnings, parse_vector};
 pub use messages::{Detail, Message};
 pub use music::Track;
-pub use players::{Actions, Player, PlayerId};
+pub use players::{Actions, Arrival, Player, PlayerId};
 pub use projectile::{Ended, FlightHit, Flying, MAX_PROJECTILES, Path, Projectile, ProjectileId};
 pub use reach::Reached;
 pub use screen::{ScreenPlace, ScreenText};
+pub use shine::Shine;
 pub use sound::{MAX_SOUNDS, Sound, is_name};
 pub use strike::Blow;
+pub use talk::{
+    Channel, Columns, HeardText, Listed, ListedPlayer, PlayerName, Said, Sent, TalkText,
+    is_column_value,
+};
 pub use trace::{SharedPhysics, Sight, Sighted, Trace};
-pub use types::{EntityType, EntityTypes, Property, Role};
+pub use types::{EntityType, EntityTypes, GivenLight, Property, Role, Tour};
 pub use value::{EntityId, Value};
-pub use world::{MAX_ENTITIES, MAX_PUSH, World};
+pub use world::{MAX_ENTITIES, MAX_PUSH, SharedValue, World};

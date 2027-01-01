@@ -405,6 +405,7 @@ fn describe_object(schema: &Map<String, Value>) -> String {
         return either(list(schema, "enum").iter().map(Value::to_string));
     }
     let range = |min, max, unit| match (schema.get(min), schema.get(max)) {
+        (Some(min), Some(max)) if min == max => format!(" of {min}{unit}"),
         (Some(min), Some(max)) => format!(" from {min} to {max}{unit}"),
         (Some(min), None) => format!(" of at least {min}{unit}"),
         (None, Some(max)) => format!(" of at most {max}{unit}"),

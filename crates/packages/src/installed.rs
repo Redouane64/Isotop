@@ -21,11 +21,13 @@ use rawzip::ReaderAt;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-use crate::{Description, MAX_BYTES, PACKAGE, Package, WithFix, error_in, in_package, too_large};
+use crate::{
+    Address, Description, MAX_BYTES, PACKAGE, Package, WithFix, error_in, in_package, too_large,
+};
 
 /// The lock file, from the project folder.
 pub const LOCK: &str = "packages/lock.toml";
-const MAX_PACKAGES: usize = 64;
+pub(crate) const MAX_PACKAGES: usize = 64;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sha256Rule;
@@ -42,19 +44,27 @@ impl Rule for Sha256Rule {
 pub type Checksum = Checked<Sha256Rule>;
 
 /// Reads everything that is left.
-fn checksum(mut content: impl Read) -> std::io::Result<Checksum> {
+pub(crate) fn add_up(mut content: impl Read) -> std::io::Result<Sha256> {
     let mut hash = Sha256::new();
     let mut buffer = vec![0; 64 * 1024];
     loop {
         match content.read(&mut buffer)? {
-            0 => break,
+            0 => return Ok(hash),
             length => hash.update(&buffer[..length]),
         }
     }
+}
+
+pub(crate) fn to_hex(sha256: &[u8]) -> String {
     let mut text = String::new();
-    for byte in hash.finalize() {
+    for byte in sha256 {
         let _ = write!(text, "{byte:02x}");
     }
+    text
+}
+
+fn checksum(content: impl Read) -> std::io::Result<Checksum> {
+    let text = to_hex(&add_up(content)?.finalize());
     Ok(Checksum::new(&text).expect("a checksum follows its rule"))
 }
 
@@ -63,13 +73,16 @@ fn checksum(mut content: impl Read) -> std::io::Result<Checksum> {
 pub struct Locked {
     pub version: Version,
     pub sha256: Checksum,
+    /// `None` if it was installed from a file.
+    pub from: Option<Address>,
 }
 
 impl Locked {
-    pub fn new(description: &Description, package: &[u8]) -> Self {
+    pub fn new(description: &Description, package: &[u8], from: Option<Address>) -> Self {
         Self {
             version: description.version.clone(),
             sha256: checksum(package).expect("memory can be read"),
+            from,
         }
     }
 }
@@ -109,13 +122,17 @@ impl Lock {
              # everybody has the same packages.\n\
              format = 1\n\n[packages]\n",
         );
-        for (name, Locked { version, sha256 }) in &self.packages {
-            // No name can have quotes or backslashes in it.
-            let (name, version, sha256) = (&**name, &**version, &**sha256);
-            let _ = writeln!(
+        for (name, locked) in &self.packages {
+            // No name and no address can have quotes or backslashes in it.
+            let (name, version, sha256) = (&**name, &*locked.version, &*locked.sha256);
+            let _ = write!(
                 text,
-                "\"{name}\" = {{ version = \"{version}\", sha256 = \"{sha256}\" }}"
+                "\"{name}\" = {{ version = \"{version}\", sha256 = \"{sha256}\""
             );
+            if let Some(from) = &locked.from {
+                let _ = write!(text, ", from = \"{}\"", &**from);
+            }
+            text += " }\n";
         }
         text
     }
@@ -162,30 +179,37 @@ impl Lock {
         })
     }
 
-    /// Whether everything that this package needs is there. Errors name its file.
     pub(crate) fn check_needs(&self, package: &Description) -> Result<(), Error> {
-        for (needed, version) in &package.packages {
-            let locked = self.packages.get(needed).map(|locked| &locked.version);
-            if locked == Some(version) {
-                continue;
-            }
-            let (needed, version, own) = (&**needed, &**version, &*package.name);
-            let message = format!("needs the package {needed:?} {version}");
-            let file = package_file(&package.name);
-            return Err(match locked {
-                None => error_in(&file, message + ", which is not installed")
-                    .fix(format!("install {needed:?} {version} first")),
-                Some(locked) => {
-                    let locked = &**locked;
-                    error_in(&file, format!("{message}, and not {locked}")).fix(format!(
-                        "use {needed:?} {version}. If there is a version of {own:?} for \
-                         {needed:?} {locked}, remove {own:?}, and install it after {needed:?}"
-                    ))
-                }
-            });
-        }
-        Ok(())
+        check_needs(package, |name| Some(&self.packages.get(name)?.version))
     }
+}
+
+/// Whether everything that this package needs is there. Errors name its file.
+pub(crate) fn check_needs<'a>(
+    package: &Description,
+    version_of: impl Fn(&FolderName) -> Option<&'a Version>,
+) -> Result<(), Error> {
+    for (needed, version) in &package.packages {
+        let locked = version_of(needed);
+        if locked == Some(version) {
+            continue;
+        }
+        let (needed, version, own) = (&**needed, &**version, &*package.name);
+        let message = format!("needs the package {needed:?} {version}");
+        let file = package_file(&package.name);
+        return Err(match locked {
+            None => error_in(&file, message + ", which is not installed")
+                .fix(format!("install {needed:?} {version} first")),
+            Some(locked) => {
+                let locked = &**locked;
+                error_in(&file, format!("{message}, and not {locked}")).fix(format!(
+                    "use {needed:?} {version}. If there is a version of {own:?} for \
+                         {needed:?} {locked}, remove {own:?}, and install it after {needed:?}"
+                ))
+            }
+        });
+    }
+    Ok(())
 }
 
 /// An installed package that is open.
@@ -342,6 +366,8 @@ pub fn open(folder: &Path, modules: &[&str], script_endings: &[&str]) -> Result<
 pub struct Installed {
     pub name: FolderName,
     pub version: Version,
+    /// Where it came from. `None` if that was a file, or if the lock file does not have it.
+    pub from: Option<Address>,
     /// Why it stops the project from opening, unless it is as it should be.
     pub found: Result<Description, Error>,
 }
@@ -364,6 +390,10 @@ pub fn installed(project: &Folder, script_endings: &[&str]) -> Result<Vec<Instal
         Installed {
             name: name.clone(),
             version: version.clone(),
+            from: lock
+                .packages
+                .get(name)
+                .and_then(|locked| locked.from.clone()),
             found,
         }
     });

@@ -20,15 +20,17 @@ pub use settings::{Setting, Value};
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use project::ShortName;
 use render_api::TextureId;
 use requests::Request;
 use texts::Text;
 use ui::{Rect, Ui};
+use world::{Channel, ListedPlayer, TalkText};
 
 use draw::{Painter, Run};
-use file::{Condition, Panel, Question};
+use file::{Condition, Kind, Panel, Part, Question};
 
 /// How many menus one can take its look from, each `like` the next.
 const MAX_LIKE: usize = 8;
@@ -41,6 +43,14 @@ pub trait Context {
     /// Whether a setting goes back by itself unless the person keeps it.
     fn is_trying_settings(&self) -> bool;
     fn action(&self, name: &str) -> Option<Action>;
+    /// Everyone in the game, in the order to show them in. Empty without a game.
+    fn players(&self) -> &[ListedPlayer] {
+        &[]
+    }
+    /// Servers to join, in the order to show them in.
+    fn servers(&self) -> &[Server] {
+        &[]
+    }
     /// The action that gets the next key that the person presses. Menus should get no
     /// events meanwhile.
     fn waiting_action(&self) -> Option<&str>;
@@ -82,6 +92,33 @@ pub struct Save {
     pub picture: Option<Picture>,
 }
 
+/// One that someone can join. Its name, game and map come from a stranger, so they are
+/// neither translated nor shown before they pass `ui::untrusted`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Server {
+    /// For `join`. No other one in the list has the same.
+    pub address: String,
+    /// Empty if it has none.
+    pub name: String,
+    pub game: String,
+    pub map: String,
+    /// How many play, and how many can. `None` as long as it doesn't answer.
+    pub players: Option<[u8; 2]>,
+    pub delay: Option<Duration>,
+    /// What else there is to know, for people, such as that it has a password. Empty if
+    /// nothing. This is translated.
+    pub state: Text,
+    /// Nobody can join one with another version of the engine.
+    pub can_join: bool,
+    pub is_favorite: bool,
+    /// The person was there before.
+    pub is_recent: bool,
+    /// On the network of the person's computer.
+    pub is_nearby: bool,
+    /// It plays the same game as the person. Favorites and recent ones always count so.
+    pub is_same_game: bool,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Picture {
     pub texture: TextureId,
@@ -94,14 +131,44 @@ pub enum Did {
     /// `open`, `back` and `close` only come after another one that the program has to
     /// carry out before. They are for [`Menus::handle`] then.
     Asked(Request),
+    /// The menus did this `open`, `back` or `close` themselves.
+    Went(Request),
     Changed {
         setting: ShortName,
         value: Value,
     },
     /// Wants to give this action another key: the next one pressed.
     ChangeKey(ShortName),
+    /// Wrote a text to other players.
+    Said {
+        channel: Channel,
+        text: TalkText,
+    },
+    /// Wants to get no more texts from a player, by [`ListedPlayer::number`], or to get them
+    /// again.
+    Muted {
+        player: u32,
+        is_muted: bool,
+    },
+    /// Wants to find this server at the top of the list from now on, or no more.
+    Favored {
+        address: String,
+        is_favorite: bool,
+    },
+    /// Wrote something that can't be the address of a server.
+    WrongAddress,
     /// Plays a sound of the game once.
     Heard(ShortName),
+}
+
+/// Something in a menu that does what its file says when a person presses it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Button {
+    /// For [`Ui::set_focus`].
+    pub id: String,
+    /// As the person reads it.
+    pub text: String,
+    pub is_enabled: bool,
 }
 
 /// All menus of a game, and those that are open. Only the last one opened is on the
@@ -123,6 +190,8 @@ struct Open {
     /// How far down each panel is scrolled.
     offsets: Vec<f32>,
     asking: Option<Asking>,
+    /// What is in its fields to type in, by their ids.
+    typed: BTreeMap<String, String>,
 }
 
 struct Asking {
@@ -147,6 +216,45 @@ impl Menus {
 
     pub fn is_open(&self) -> bool {
         !self.open.is_empty()
+    }
+
+    /// The names of the open menus. The last one is on the screen.
+    pub fn open_names(&self) -> impl Iterator<Item = &str> {
+        self.open.iter().map(|open| &*open.name)
+    }
+
+    /// The buttons and saved games that are on the screen now: those of the question if
+    /// there is one.
+    pub fn buttons(&self, context: &dyn Context) -> Vec<Button> {
+        let Some(open) = self.open.last() else {
+            return Vec::new();
+        };
+        let ids = ids(&open.name);
+        let parts = match &open.asking {
+            Some(asking) => shown_parts(&asking.panel, &format!("{ids}asks"), context),
+            None => parts_of_menu(&self.menus[&open.name], context, &ids),
+        };
+        let mut buttons = Vec::new();
+        for (id, part) in parts {
+            let is_enabled = draw::is_enabled(part, context);
+            let mut add = |id, text| {
+                buttons.push(Button {
+                    id,
+                    text,
+                    is_enabled,
+                });
+            };
+            match &part.kind {
+                Kind::Button { text, .. } => add(id, context.translate(text).into_owned()),
+                Kind::Saves { .. } => {
+                    for save in context.saves() {
+                        add(draw::save_id(&id, save), save.label.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+        buttons
     }
 
     /// Whether the menu or question on top has not been drawn yet. Until then, `ui` would
@@ -176,6 +284,11 @@ impl Menus {
     /// Every setting that a menu of the game shows, some maybe twice.
     pub fn settings(&self) -> impl Iterator<Item = &ShortName> {
         self.menus.values().flat_map(Menu::settings)
+    }
+
+    /// Whether the menu on top lists servers, so that someone has to look for them.
+    pub fn shows_servers(&self) -> bool {
+        self.all_open().last().is_some_and(Menu::has_servers)
     }
 
     fn all_open(&self) -> impl Iterator<Item = &Menu> {
@@ -233,6 +346,7 @@ impl Menus {
         self.open.push(Open {
             name: name.into(),
             focus: None,
+            typed: BTreeMap::new(),
             offsets: vec![0.0; menu.panels.0.len()],
             asking: None,
         });
@@ -246,8 +360,7 @@ impl Menus {
             return Vec::new();
         };
         let menu = &self.menus[&open.name];
-        // No name has a space, so no other menu has ids that start like this.
-        let ids = format!("menu {} ", open.name);
+        let ids = ids(&open.name);
         let own_focus = |ui: &Ui| {
             ui.focus()
                 .filter(|id| id.starts_with(&ids))
@@ -257,8 +370,10 @@ impl Menus {
         if self.is_new {
             // Nobody should confirm something by accident.
             let no = is_answer.then(|| format!("{ids}asks 2"));
-            if let Some(focus) = no.as_ref().or(open.focus.as_ref()) {
-                ui.set_focus(focus);
+            let focus = no.or_else(|| open.focus.clone());
+            // People can write at once.
+            if let Some(focus) = focus.or_else(|| field_to_write(menu, context, &ids)) {
+                ui.set_focus(&focus);
             }
             self.last_focus = None;
             self.is_new = false;
@@ -266,7 +381,7 @@ impl Menus {
             open.focus = own_focus(ui);
         }
 
-        let mut painter = Painter::new(ui, context, menu, screen);
+        let mut painter = Painter::new(ui, context, menu, screen, &mut open.typed);
         painter.background();
         painter.is_live = !is_answer;
         for (i, (panel, offset)) in menu.panels.0.iter().zip(&mut open.offsets).enumerate() {
@@ -301,10 +416,11 @@ impl Menus {
             if open.asking.is_none() {
                 let mut is_waiting = false;
                 for request in does {
-                    if is_waiting || !self.handle(&request) {
-                        is_waiting = true;
-                        did.push(Did::Asked(request));
-                    }
+                    is_waiting = is_waiting || !self.handle(&request);
+                    did.push(match is_waiting {
+                        true => Did::Asked(request),
+                        false => Did::Went(request),
+                    });
                 }
             }
         } else if ui.is_back() {
@@ -313,10 +429,44 @@ impl Menus {
                 self.is_new = true;
             } else if menu.escape_closes {
                 self.handle(&Request::Back);
+                did.push(Did::Went(Request::Back));
             }
         }
         did
     }
+}
+
+/// What the ids in this menu start with. No name has a space, so no other menu has such ids.
+fn ids(menu: &str) -> String {
+    format!("menu {menu} ")
+}
+
+/// The id of the first field to write to others.
+fn field_to_write(menu: &Menu, context: &dyn Context, ids: &str) -> Option<String> {
+    let mut parts = parts_of_menu(menu, context, ids).into_iter();
+    let field = parts
+        .find(|(_, part)| matches!(part.kind, Kind::Say { .. }) && draw::is_enabled(part, context));
+    field.map(|(id, _)| id)
+}
+
+fn parts_of_menu<'a>(menu: &'a Menu, context: &dyn Context, ids: &str) -> Vec<(String, &'a Part)> {
+    let panels = menu.panels.0.iter().enumerate();
+    panels
+        .flat_map(|(i, panel)| shown_parts(panel, &format!("{ids}{i}"), context))
+        .collect()
+}
+
+/// The parts that are there now, with their ids.
+fn shown_parts<'a>(panel: &'a Panel, ids: &str, context: &dyn Context) -> Vec<(String, &'a Part)> {
+    let is_so = |when: &Option<Condition>| when.as_ref().is_none_or(|when| when.holds(context));
+    if !is_so(&panel.when) {
+        return Vec::new();
+    }
+    let parts = panel.parts.0.iter().map(|part| part.get_ref()).enumerate();
+    parts
+        .filter(|(_, part)| is_so(&part.when))
+        .map(|(number, part)| (draw::part_id(ids, number), part))
+        .collect()
 }
 
 /// Fills in what menus leave to those that they are `like`.
@@ -344,13 +494,13 @@ fn ask(menu: &Menu, question: Question, does: Vec<Request>) -> Panel {
     let mut look = menu.question.clone().unwrap_or_default();
     look.fill.get_or_insert(file::Color([16, 18, 22, 255]));
     look.with_parts([
-        file::Kind::Text(asks),
-        file::Kind::Button {
+        Kind::Text(asks),
+        Kind::Button {
             text: yes,
             does,
             question: None,
         },
-        file::Kind::Button {
+        Kind::Button {
             text: no,
             does: Vec::new(),
             question: None,

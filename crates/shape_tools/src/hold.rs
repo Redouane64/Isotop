@@ -8,12 +8,12 @@ use crate::aim::way;
 use crate::change::{
     Allowed, Axes, Change, allowed, axes, changed, middle as middle_of, with_shapes,
 };
-use crate::group::{bounds, moving};
+use crate::group::{bounds, parts};
 use crate::line::{ShapeLine, number};
 use crate::pull::{Pull, pulls};
 use editor_api::{Gizmo, GizmoKind, Motion, Mouse, Open, Part};
 use glam::{Quat, Vec3};
-use map_api::Map;
+use map_api::{Map, PlacedModel};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// In degrees.
@@ -46,6 +46,8 @@ impl Default for Settings {
 pub struct Things {
     /// The folder, the map and its version.
     of: [String; 3],
+    /// Of each selected model. Another file can change it while the map stays the same.
+    models: Vec<(Vec3, Vec3)>,
     settings: Settings,
     /// The lines that are selected.
     pub lines: BTreeSet<usize>,
@@ -58,6 +60,8 @@ pub struct Things {
     pub pulls: Vec<Pull>,
     /// Why the gizmo is not of the kind that people chose.
     pub refusal: Option<String>,
+    /// Whether they turn to the left and the right, seen from above.
+    pub turns: bool,
     /// Whether they turn only by 90, 180 or 270 degrees.
     pub only_quarters: bool,
     /// Whether they can move along other axes than those of the map.
@@ -110,9 +114,11 @@ impl Things {
         });
         let (size, is_box) = size_along(open, map, &lines, &all, axes);
         Some(Self {
+            models: sizes(map, &all).collect(),
             of: [open.folder, open.map_name, open.revision].map(String::from),
             label: label(open, map, &lines, size),
             has_own_axes: self::axes(&lines, open.text, Axes::Own) != Vec3::AXES,
+            turns: can.turns[2],
             only_quarters: can.only_quarters,
             pulls: pulls(open, &lines, &all, middle),
             settings,
@@ -130,7 +136,13 @@ impl Things {
     pub fn are(&self, open: &Open, lines: &BTreeSet<usize>, settings: Settings) -> bool {
         self.of == [open.folder, open.map_name, open.revision]
             && (&self.lines, self.settings) == (lines, settings)
+            && (open.map).is_some_and(|map| sizes(map, &self.all).eq(self.models.iter().copied()))
     }
+}
+
+fn sizes(map: &Map, lines: &BTreeSet<usize>) -> impl Iterator<Item = (Vec3, Vec3)> {
+    let is_one = |model: &&PlacedModel| model.line.is_some_and(|line| lines.contains(&line));
+    map.models.iter().filter(is_one).map(PlacedModel::bounds)
 }
 
 impl Settings {
@@ -252,6 +264,9 @@ pub fn place(change: &Change, gizmo: &Gizmo, p: Vec3) -> Vec3 {
             let angle = (degrees % 360.0).to_radians() as f32;
             gizmo.at + Quat::from_axis_angle(axis, angle) * off
         }
+        Change::Place { axis, degrees, by } => {
+            place(&Change::Rotate { axis, degrees }, gizmo, p) + by
+        }
         Change::Scale { by, .. } => {
             let along = [0, 1, 2].map(|i| gizmo.axes[i] * off.dot(gizmo.axes[i]) * by[i]);
             gizmo.at + along.into_iter().sum::<Vec3>()
@@ -263,7 +278,9 @@ pub fn place(change: &Change, gizmo: &Gizmo, p: Vec3) -> Vec3 {
 pub fn amount(change: &Change, things: &Things, new: &BTreeMap<usize, String>) -> String {
     match *change {
         Change::Move(by) => format!("{} m", three(by).join(" ")),
-        Change::Rotate { degrees, .. } => format!("{}°", short(degrees % 360.0)),
+        Change::Rotate { degrees, .. } | Change::Place { degrees, .. } => {
+            format!("{}°", short(degrees % 360.0))
+        }
         Change::Scale { by, .. } => {
             let text = new.values().next().filter(|_| things.all.len() == 1);
             let radius = text.and_then(|text| radius(&ShapeLine::new(text)?));
@@ -272,9 +289,9 @@ pub fn amount(change: &Change, things: &Things, new: &BTreeMap<usize, String>) -
     }
 }
 
-/// The line of the entity of each shape that has one.
+/// The line of the entity of each shape, model and light that has one.
 pub fn owners(map: &Map) -> HashMap<usize, usize> {
-    let shapes = moving(map);
+    let shapes = parts(map);
     shapes
         .filter_map(|(line, entity)| line.zip(entity.line))
         .collect()
@@ -325,6 +342,11 @@ fn label(open: &Open, map: &Map, lines: &BTreeSet<usize>, size: Vec3) -> String 
             format!("{} {name}", entity.type_name).trim_end().into()
         }
         (_, "spawn") => "player start".into(),
+        (_, "model") => {
+            let model = map.models.iter().find(|model| model.line == Some(line));
+            let name = model.map_or("", |model| &model.name);
+            format!("model {name}").trim_end().into()
+        }
         (_, kind) => String::from(kind),
     };
     let mut first = name.chars();

@@ -4,8 +4,8 @@
 //! What the log says about a device. Alone in this program, because the log
 //! belongs to all of it.
 
-use audio_api::{Audio, Group};
-use audio_mixer::{Feed, Player};
+use audio_api::{Audio, Feed, Group, Speakers};
+use audio_mixer::Player;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
@@ -44,7 +44,7 @@ fn a_missing_device_is_reported_once_until_one_works() {
     let attempts = Arc::new(AtomicU32::new(0));
     let (sender, opened) = channel();
     let theirs = attempts.clone();
-    let open = move |feed: Feed| match theirs.fetch_add(1, Ordering::SeqCst) {
+    let open = move |feed: Arc<dyn Feed>| match theirs.fetch_add(1, Ordering::SeqCst) {
         // These two open, but fail at once.
         3 | 4 => {
             feed.fail("fuse 1");
@@ -56,7 +56,7 @@ fn a_missing_device_is_reported_once_until_one_works() {
         }
         _ => Err("fuse 2".into()),
     };
-    let mut player = Player::start(Box::new(open), RETRY).unwrap();
+    let mut player = Player::start(Speakers(Box::new(open)), RETRY).unwrap();
     player.set_volume(Group::Effects, 1.0);
     let feed = opened.recv_timeout(Duration::from_secs(20)).unwrap();
     assert_eq!(count("fuse"), 1);

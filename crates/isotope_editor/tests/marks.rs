@@ -16,14 +16,13 @@ use std::fs;
 const AREA: [u8; 3] = [80, 170, 255];
 const SELECTED: [u8; 3] = [255, 135, 50];
 const LADDER: [u8; 3] = [70, 205, 195];
-/// The panel with the properties.
-const PANEL: [usize; 4] = [0, PROPERTIES as usize + 41, 230, 690];
+const FORCE: [u8; 3] = [190, 235, 60];
 /// The list of entities.
-const LIST: [usize; 4] = [6, ENTITIES as usize + 56, 226, PROPERTIES as usize - 6];
+const LIST: [usize; 4] = [6, ENTITIES as usize + 56, 226, 665];
 /// The 3D view, without the panels and bars around it.
-const VIEW: [usize; 4] = [240, TOP as usize + 6, 1280, 660];
+const VIEW: [usize; 4] = [240, TOP as usize + 6, 1020, 660];
 
-/// A light, a trigger, a player start, a ladder and the thing of a script, all in front
+/// A light, a trigger, a player start, a ladder, a conveyor and the thing of a script, all in front
 /// of the first player start.
 const ROOM: &str = "isotope-map 1
 ambient 90 90 90
@@ -34,6 +33,7 @@ light at 6 -1.5 2.5  color 255 0 255  radius 4
 entity trigger  name zone  min \"7 1 0.5\"  max \"9 3 2\"
 spawn at 6 -3 0.5  facing 90
 ladder min 8 -1 0  max 8.5 0 3  facing 0
+force min 7 3 0  max 9 4 1  carry 0 1.5 0
 entity bell  name ding  origin \"6 0.4 1\"
 entity relay  name nowhere
 ";
@@ -100,18 +100,19 @@ fn everything_with_a_place_and_no_shape_has_a_mark() {
     let mut expected = Vec::new();
     for (i, line) in ROOM.lines().enumerate() {
         let has_mark = match line.split_whitespace().next() {
-            Some("light" | "spawn" | "ladder") => true,
+            Some("light" | "spawn" | "ladder" | "force") => true,
             Some("entity") => line.contains(" origin ") || line.contains(" min "),
             _ => false,
         };
         expected.extend(has_mark.then_some(i + 1));
     }
-    assert_eq!(expected.len(), 6);
+    assert_eq!(expected.len(), 7);
     let mut found: Vec<_> = marks.iter().filter_map(|mark| mark.line).collect();
     found.sort_unstable();
     assert_eq!(found, expected);
     let count = |is_it: fn(&Thing) -> bool| marks.iter().filter(|m| is_it(&m.thing)).count();
     assert_eq!(count(|t| matches!(t, Thing::Ladder(_))), 1);
+    assert_eq!(count(|t| matches!(t, Thing::Force(_))), 1);
     assert_eq!(count(|t| *t == Thing::Sun), 1);
 }
 
@@ -125,7 +126,7 @@ fn a_type_of_a_script_and_all_others_are_shown_without_a_tool() {
     assert!(see([6.0, 0.4, 1.0], [200, 140, 255]) > 30);
     assert!(see([6.0, -3.0, 0.5], [95, 215, 120]) > 30);
     // Areas also have an outline.
-    for color in [AREA, LADDER] {
+    for color in [AREA, LADDER, FORCE] {
         assert!(count(&picture, VIEW, color) > 100);
     }
 }
@@ -134,7 +135,7 @@ fn a_type_of_a_script_and_all_others_are_shown_without_a_tool() {
 fn a_click_on_a_mark_selects_it_without_a_tool() {
     let mut project = project("marks-select");
     let ring = |image: &Image, at| count(image, around(at), SELECTED);
-    let text = |image: &Image| count(image, PANEL, [200, 200, 200]);
+    let text = |image: &Image| count(image, PROPERTIES, [200, 200, 200]);
     let chosen_row = |image: &Image| count(image, LIST, [0, 92, 128]);
 
     let light = on_screen(Vec3::new(6.0, -1.5, 2.5));
@@ -142,11 +143,16 @@ fn a_click_on_a_mark_selects_it_without_a_tool() {
     assert_eq!(count(&before, VIEW, SELECTED), 0);
     assert!(ring(&after, light) > 30);
     // Its colour, in the panel.
-    assert!(count(&after, PANEL, [255, 0, 255]) > 100);
+    assert!(count(&after, PROPERTIES, [255, 0, 255]) > 100);
 
     let start = on_screen(Vec3::new(6.0, -3.0, 0.5));
     let ladder = on_screen(Vec3::new(8.25, -0.5, 1.5));
-    for (at, name) in [(start, "marks-start"), (ladder, "marks-ladder")] {
+    let force = on_screen(Vec3::new(8.0, 3.5, 0.5));
+    for (at, name) in [
+        (start, "marks-start"),
+        (ladder, "marks-ladder"),
+        (force, "marks-force"),
+    ] {
         let [before, after] = pictures(&mut project, at, name);
         assert!(ring(&after, at) > 30);
         assert!(text(&after) > text(&before) + 50);
@@ -184,12 +190,12 @@ fn what_is_selected_stays_so_while_the_map_changes() {
     });
     let last = last.unwrap();
     assert!(count(&last, around(light), SELECTED) > 30);
-    assert!(count(&last, PANEL, [255, 0, 255]) > 100);
+    assert!(count(&last, PROPERTIES, [255, 0, 255]) > 100);
 }
 
 #[test]
 fn one_switch_hides_all_marks_and_another_one_kind_also_after_a_restart() {
-    const COLORS: [[u8; 3]; 4] = [[255, 0, 255], [95, 215, 120], AREA, LADDER];
+    const COLORS: [[u8; 3]; 5] = [[255, 0, 255], [95, 215, 120], AREA, LADDER, FORCE];
     let mut project = project("marks-hide");
     let mut switch = |at: &'static str, name| {
         let mut events = left(5, on("View"));
@@ -205,7 +211,10 @@ fn one_switch_hides_all_marks_and_another_one_kind_also_after_a_restart() {
         });
         COLORS.map(|color| count(last.as_ref().unwrap(), VIEW, color) > 30)
     };
-    assert_eq!(switch("Show marks", "marks-all"), [false; 4]);
-    assert_eq!(switch("Show marks", "marks-again"), [true; 4]);
-    assert_eq!(switch("Lights", "marks-lights"), [false, true, true, true]);
+    assert_eq!(switch("Show marks", "marks-all"), [false; 5]);
+    assert_eq!(switch("Show marks", "marks-again"), [true; 5]);
+    assert_eq!(
+        switch("Lights", "marks-lights"),
+        [false, true, true, true, true]
+    );
 }

@@ -3,6 +3,7 @@
 
 //! The strict kind of ZIP file that `docs/packages.md` describes, whatever is in it.
 
+use std::borrow::Borrow;
 use std::io::{self, Read, Write};
 
 use assets::{Entry, Name, Source, Stamp, list_names};
@@ -121,8 +122,8 @@ impl<R: ReaderAt + Send + Sync> Source for Archive<R> {
 
 /// Makes an archive of files that are sorted by name. Fails before it gets larger
 /// than `max` bytes.
-pub fn pack<'a>(
-    files: impl IntoIterator<Item = (&'a Name, Result<Vec<u8>, Error>)>,
+pub fn pack<N: Borrow<Name>>(
+    files: impl IntoIterator<Item = (N, Result<Vec<u8>, Error>)>,
     max: u64,
 ) -> Result<Vec<u8>, Error> {
     let mut bytes = Vec::new();
@@ -132,7 +133,8 @@ pub fn pack<'a>(
         if zip.stream_offset() + content.len() as u64 > max {
             return Err(too_large(max));
         }
-        write(&mut zip, name, &content).map_err(|error| error_in(PACKAGE, error.kind()))?;
+        write(&mut zip, name.borrow(), &content)
+            .map_err(|error| error_in(PACKAGE, error.kind()))?;
     }
     zip.finish().map_err(|error| error_in(PACKAGE, error))?;
     Ok(bytes)

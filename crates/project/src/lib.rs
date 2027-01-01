@@ -37,15 +37,15 @@ pub use create::{FolderFile, NewProject, create};
 pub use history::{FileKind, Step, revision};
 pub use last_view::LastView;
 pub use names::{FindUses, Use, Uses};
-pub use own_files::{lock_folder, replace_file};
+pub use own_files::{lock_folder, replace_file, replace_private_file};
 pub use packages::{
     FindPackages, PACKAGES, UsedPackage, is_from_package, package_file, split_package,
 };
 pub use private::{Writer, make_folder};
 pub use settings::{
-    Budget, HARD_LIMIT, MAX_BYTES as MAX_SETTINGS_BYTES, MachineSettings, ModelBudgets, ModelType,
-    Play, PlayerSettings, ProjectSettings, SettingsFile, cache_folder, game_folder, line_at, load,
-    parse, user_folder,
+    Budget, ConsoleSettings, HARD_LIMIT, MAX_BYTES as MAX_SETTINGS_BYTES, MachineSettings,
+    ModelBudgets, ModelType, Play, PlayerSettings, ProjectSettings, SettingsFile, cache_folder,
+    game_folder, line_at, load, parse, user_folder,
 };
 pub use values::{
     Checked, FilePath, FolderName, GroupPath, Line, MAX_MAP_PATH, MapPath, ModelPath, Number,
@@ -293,7 +293,7 @@ pub fn open_from(
 impl Project {
     /// The cameras that players can choose from, starting with the first, or
     /// `None` if the settings leave that open. `known` are the names of those that
-    /// the program has. A server has none and never asks.
+    /// the program has.
     pub fn cameras(&self, known: &[&str]) -> Result<Option<Vec<&str>>, Error> {
         let Some(cameras) = &self.cameras else {
             return Ok(None);

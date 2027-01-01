@@ -5,10 +5,11 @@
 //! both give the same map.
 
 use crate::aim::brushes;
-use crate::group::{bounds, moving};
+use crate::group::{bounds, parts};
 use crate::line::{Edit, Name, ShapeLine, number};
 use crate::solid::{self, Solid, few_digits, tidy_near};
 use crate::turn::within_a_circle;
+use crate::volume::is_volume;
 use glam::{BVec3, DMat3, DVec3, Vec3};
 use map_api::{Entity, MAX_COORDINATE, MAX_SCALE, MIN_SCALE, MIN_WATER, Map, PlacedModel};
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,6 +27,9 @@ const QUARTERS: &str = "can only turn around Z, by 90, 180 or 270 degrees";
 const TURNED: &str = "is turned, so it can't be scaled along only one axis of the map. Scale it alone \
      along its own axes, or all three axes alike";
 const EVENLY: &str = "is a model, so it can only be scaled along all three axes alike";
+const BENDS: &str = "has round bends, so it can only be scaled along all three axes alike";
+const LEVEL: &str = "follows a path and never leans to a side, so it can only turn around Z";
+const NO_SIZE: &str = "follows a path, so only its line can give it another size, or a larger path";
 const IDLE: &str = "has nothing that this changes";
 const UPRIGHT: &str = "can only turn around Z, because it faces a direction seen from above";
 
@@ -35,6 +39,8 @@ pub enum Change {
     Move(Vec3),
     /// Counter-clockwise, seen from where the axis points to.
     Rotate { axis: Vec3, degrees: f64 },
+    /// The same, and then a move in metres.
+    Place { axis: Vec3, degrees: f64, by: Vec3 },
     /// How many times as large along each of the axes.
     Scale { by: Vec3, axes: Axes },
 }
@@ -198,10 +204,10 @@ fn only<'a, 'b>(things: &'b BTreeMap<usize, Thing<'a>>) -> Option<(&'b usize, &'
     things.first_key_value().filter(|_| things.len() == 1)
 }
 
-/// These lines and those of the shapes and models of their entities.
+/// These lines and those of the shapes, models and lights of their entities.
 pub fn with_shapes(map: &Map, lines: &BTreeSet<usize>) -> BTreeSet<usize> {
     let mut all = lines.clone();
-    for (line, entity) in moving(map) {
+    for (line, entity) in parts(map) {
         if entity.line.is_some_and(|line| lines.contains(&line)) {
             all.extend(line);
         }
@@ -242,7 +248,9 @@ impl Step {
         };
         match *change {
             Change::Move(by) if by.is_finite() => step.shift = tidy_near(by),
-            Change::Rotate { axis, degrees } if axis.is_finite() && degrees.is_finite() => {
+            Change::Rotate { axis, degrees } | Change::Place { axis, degrees, .. }
+                if axis.is_finite() && degrees.is_finite() =>
+            {
                 let axis = axis.as_dvec3().try_normalize();
                 let axis = axis.ok_or("Turn around an axis that is not 0 0 0.")?;
                 let degrees = degrees % 360.0;
@@ -277,6 +285,12 @@ impl Step {
             }
             _ => return Err(NOT_FINITE),
         }
+        if let Change::Place { by, .. } = *change {
+            if !by.is_finite() {
+                return Err(NOT_FINITE);
+            }
+            step.shift = tidy_near(by);
+        }
         Ok(step)
     }
 
@@ -287,7 +301,7 @@ impl Step {
     fn place(&self, p: DVec3) -> DVec3 {
         match self.how {
             How::Move => p + self.shift,
-            _ => self.around + self.linear * (p - self.around),
+            _ => self.around + self.linear * (p - self.around) + self.shift,
         }
     }
 
@@ -348,17 +362,28 @@ pub fn things<'a>(
         let text = line.checked_sub(1).and_then(|i| texts.get(i));
         let shape = text.and_then(|text| ShapeLine::new(text));
         let is_known = |shape: &ShapeLine| match shape.kind {
-            "box" | "wedge" | "cylinder" | "arch" | "sphere" | "water" | "ladder" => {
+            "box" | "wedge" | "cylinder" | "arch" | "sphere" | "water" | "ladder" | "force" => {
                 shape.corners().is_some()
             }
             "model" => shape.at().is_some(),
-            "hull" | "light" | "spawn" => true,
+            "hull" | "light" | "spawn" | "path" => true,
+            _ if shape.follows_path() => true,
             "entity" => entities.contains_key(&Some(line)),
             _ => false,
         };
         let shape = shape.filter(is_known).ok_or_else(|| {
             format!("Line {line} has nothing that can be moved, turned or scaled.")
         })?;
+        // If the path moves too, it needs nothing else.
+        let path = map.followed_by(line);
+        if let Some(path) = path.filter(|path| path.line.is_none_or(|line| !lines.contains(&line)))
+        {
+            return Err(format!(
+                "Line {line} follows the path {}, so it can only be moved, turned or scaled \
+                 together with it.",
+                path.name
+            ));
+        }
         let entity = entities.get(&Some(line)).map(|entity| {
             let known = types.get(&entity.type_name);
             (*entity, known.map_or(&[][..], EntityType::properties))
@@ -391,7 +416,7 @@ impl Thing<'_> {
     /// Why nothing like it can be changed so, whatever its numbers are.
     fn refusal(&self, step: &Step) -> Option<&'static str> {
         let is_box = match self.shape.kind {
-            "water" | "ladder" => true,
+            "water" | "ladder" | "force" => true,
             "spawn" => return matches!(step.how, How::Tilt).then_some(UPRIGHT),
             "entity" => {
                 let has = |says| self.values().iter().any(|(_, other)| *other == says);
@@ -403,6 +428,14 @@ impl Thing<'_> {
                 has(Says::Corner)
             }
             "light" | "hull" => false,
+            "path" => return matches!(step.how, How::Scale(None)).then_some(BENDS),
+            _ if self.shape.follows_path() => {
+                return match step.how {
+                    How::Tilt => Some(LEVEL),
+                    How::Scale(_) => Some(NO_SIZE),
+                    _ => None,
+                };
+            }
             "model" if angles(&self.shape).is_none() => return Some(NO_NUMBERS),
             "model" => return matches!(step.how, How::Scale(None)).then_some(EVENLY),
             _ => {
@@ -454,6 +487,8 @@ impl Thing<'_> {
             }
             "hull" => return changed_hull(shape, step, at),
             "model" => changed_model(shape, step)?,
+            "path" => changed_path(shape, step)?,
+            _ if shape.follows_path() => Vec::new(),
             _ => return changed_box(shape, step),
         };
         checked(shape.replaced(edits))
@@ -544,7 +579,7 @@ impl Thing<'_> {
             self.shape.vector(i).map(|_| i)
         };
         // As `editor_api::marks` reads them.
-        let origin = find("origin");
+        let origin = find("origin").or_else(|| find("at"));
         let area = find("min").zip(find("max")).filter(|_| origin.is_none());
         let says = |(i, name): (usize, &str)| {
             if area.is_some_and(|(min, max)| i == min || i == max) {
@@ -623,6 +658,15 @@ fn changed_light(
     }
 }
 
+fn changed_path(shape: &ShapeLine, step: &Step) -> Result<Vec<Edit>, &'static str> {
+    let mut edits = shape.with_points(|_, p| step.written(p));
+    if let How::Scale(Some(by)) = step.how {
+        let new = |old| few_digits(DVec3::splat(old * by)).x;
+        edits.extend(shape.with_radii(new).ok_or(NO_NUMBERS)?);
+    }
+    Ok(edits)
+}
+
 /// It turns and grows around its own origin, which moves as any other point.
 fn changed_model(shape: &ShapeLine, step: &Step) -> Result<Vec<Edit>, &'static str> {
     let mut edits = shape.with_points(|_, p| step.written(p));
@@ -674,7 +718,7 @@ fn changed_hull(
     checked(shape.replaced(edits))
 }
 
-/// Shapes with `min` and `max`, and also water and ladders.
+/// Shapes with `min` and `max`, and also water, ladders and forces.
 fn changed_box(shape: &ShapeLine, step: &Step) -> Result<String, &'static str> {
     let (min, max) = shape.corners().ok_or(NO_NUMBERS)?;
     let angles = angles(shape).ok_or(NO_NUMBERS)?;
@@ -685,7 +729,7 @@ fn changed_box(shape: &ShapeLine, step: &Step) -> Result<String, &'static str> {
             let (a, b) = (step.written(min), step.written(max));
             return checked(turned.replaced(turned.with_corners(a.min(b), a.max(b))));
         }
-        if ["water", "ladder"].contains(&shape.kind) {
+        if is_volume(shape) {
             return Err(NO_NUMBERS);
         }
     }
@@ -1065,7 +1109,7 @@ mod tests {
 
     const MODELS: [&str; 4] = [
         "model at at 1 2 0.5",
-        "model a at 1 2 0.5 turn 20 pitch 30 roll 5 scale 1.5 solid box # b",
+        "model a at 1 2 0.5 turn 20 pitch 30 roll 5 scale 1.5 animation \"at 1 2 3\" solid box # b",
         "model a at 1 2 0.5 pitch 90 roll 40",
         "model a/b scale 0.3 turn -300 at 1 2 0.5",
     ];
@@ -1206,6 +1250,11 @@ mod tests {
                 "water min 0 0 0 max 2 1 1 current 1 0 0 texture a",
                 turn(Vec3::Z, 90.0),
                 "water min 0.5 -0.5 0 max 1.5 1.5 1 current 0 1 0 texture a",
+            ),
+            (
+                "force min 0 0 0 max 2 1 1 throw 0 3 9 carry 1 0 0 gravity 0.5 # pad",
+                turn(Vec3::Z, 90.0),
+                "force min 0.5 -0.5 0 max 1.5 1.5 1 throw -3 0 9 carry 0 1 0 gravity 0.5 # pad",
             ),
             (
                 "water min 0 0 0 max 2 1 1 texture a",
@@ -1394,6 +1443,63 @@ mod tests {
     }
 
     #[test]
+    fn a_path_moves_turns_and_scales_with_its_bends() {
+        let text = START.to_owned()
+            + "path at at 0 0 0 at 8 0 1 radius 4 at 8 8.5 1 radius 4.5 at 0 8.5 1";
+        let changed = |change| {
+            let new = change_all(&text, &[3], change, Vec3::ZERO).unwrap();
+            new.lines().nth(2).unwrap().to_owned()
+        };
+        assert_eq!(
+            changed(Change::Move(Vec3::X)),
+            "path at at 1 0 0 at 9 0 1 radius 4 at 9 8.5 1 radius 4.5 at 1 8.5 1"
+        );
+        assert_eq!(
+            changed(turn(Vec3::Z, 90.0)),
+            "path at at 0 0 0 at 0 8 1 radius 4 at -8.5 8 1 radius 4.5 at -8.5 0 1"
+        );
+        assert_eq!(
+            changed(scale([2.0; 3], Axes::World)),
+            "path at at 0 0 0 at 16 0 2 radius 8 at 16 17 2 radius 9 at 0 17 2"
+        );
+        // Both bends use up all of the way between them, and still fit after rounding.
+        for degrees in 1..90 {
+            changed(turn(Vec3::new(1.0, 2.0, 3.0), f64::from(degrees)));
+        }
+    }
+
+    #[test]
+    fn what_follows_a_path_only_moves_with_it() {
+        let text = START.to_owned()
+            + "path rails at 0 0 0 at 8 0 0\n\
+               sweep rails min -1 0 max 1 1 texture a entity tram\n\
+               repeat-model rails model lamp every 3 at 0 2 0\n\
+               entity gate name tram\n";
+        let change = |lines: &[usize], change| change_all(&text, lines, change, Vec3::ZERO);
+        let moved = change(&[3, 4, 5], turn(Vec3::Z, 90.0)).unwrap();
+        assert_eq!(
+            moved,
+            text.replace("at 0 0 0 at 8 0 0", "at 0 0 0 at 0 8 0")
+        );
+        for (lines, new, why) in [
+            (
+                &[4][..],
+                Change::Move(Vec3::X),
+                "Line 4 follows the path rails",
+            ),
+            (&[6], Change::Move(Vec3::X), "Line 4 follows the path rails"),
+            (&[3, 5], turn(Vec3::X, 90.0), "The repeat-model on line 5"),
+            (&[3, 4], scale([2.0; 3], Axes::World), "The sweep on line 4"),
+        ] {
+            let error = change(lines, new).unwrap_err();
+            assert!(error.contains(why), "{error}");
+        }
+        let map = map_text::parse(text.as_bytes()).unwrap();
+        assert!(crate::alter::cut((&map, &text), 4, Vec3::X, Vec3::X, None).is_err());
+        assert!(crate::alter::hollowed("sweep rails min -1 0 max 1 1 texture a", 0.1).is_err());
+    }
+
+    #[test]
     fn what_a_map_cannot_have_is_refused() {
         let tilt = turn(Vec3::X, 90.0);
         const BOX: &str = "box min 0 0 0 max 1 1 1 texture a";
@@ -1412,6 +1518,11 @@ mod tests {
             (BOX, scale([f32::MAX; 3], Axes::Own), "1000 m"),
             (TURNED_BOX, scale([1.0, 2.0, 1.0], Axes::World), "is turned"),
             (
+                "path a at 0 0 0 at 1 0 0",
+                scale([1.0, 2.0, 1.0], Axes::World),
+                "alike",
+            ),
+            (
                 "hull at 0 0 0 at 1 0 0 at 0 1 0 at 0 0 1 texture a",
                 scale([1.0, 1.0, 0.005], Axes::Own),
                 "1 cm",
@@ -1424,6 +1535,11 @@ mod tests {
             (
                 "ladder min 0 0 0 max 1 1 1 facing 0",
                 tilt,
+                "90, 180 or 270",
+            ),
+            (
+                "force min 0 0 0 max 1 1 1 push 1 0 0",
+                turn(Vec3::Z, 45.0),
                 "90, 180 or 270",
             ),
             (

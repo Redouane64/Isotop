@@ -7,6 +7,7 @@
 mod editor;
 
 use editor::{Project, TOP, above, front, picture, save};
+use editor_api::ChosenModel;
 use game_client::session::Session;
 use game_shared::{TICKS_PER_SECOND, checksum};
 use game_start::local_server;
@@ -14,6 +15,7 @@ use glam::Vec3;
 use isotope_editor::window::Editor;
 use map_api::{Brush, Map};
 use map_text::{kind, parse};
+use modules::Registry;
 use net_memory::Network;
 use physics_api::Command;
 use platform_api::{App, Event, Key, MouseButton, Window};
@@ -92,6 +94,9 @@ impl Renderer for Blind {
     fn create_texture(&mut self, _: &TextureData) -> Result<TextureId, RenderError> {
         Ok(TextureId(self.next()))
     }
+    fn update_texture_rows(&mut self, _: TextureId, _: u32, _: &[u8]) -> Result<(), RenderError> {
+        Ok(())
+    }
     fn destroy_mesh(&mut self, _: MeshId) {}
     fn destroy_texture(&mut self, _: TextureId) {}
     fn render(&mut self, _: &Frame) -> Result<(), RenderError> {
@@ -137,7 +142,11 @@ struct Person {
 
 impl Person {
     fn new(project: &Project, folder: Option<&str>, map: &str) -> Self {
-        let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
+        let registry = modules::assemble(isotope_editor::MODULES).unwrap();
+        Self::with(registry, project, folder, map)
+    }
+
+    fn with(mut registry: Registry, project: &Project, folder: Option<&str>, map: &str) -> Self {
         let commands = isotope_editor::commands(&mut registry).unwrap();
         if pictures().is_none() {
             registry.slot::<Renderers>().0 = vec![Backend {
@@ -298,12 +307,22 @@ impl Person {
         }
     }
 
+    /// Whether the title of the buttons for what is selected ends so.
+    fn title_ends(&self, end: &str) -> bool {
+        let kinds = [
+            "box", "wedge", "light", "spawn", "button", "door", "lift", "hull",
+        ];
+        let title = |kind: &&str| format!("Selected: {kind}{end}");
+        let mut titles = kinds.iter().map(title);
+        titles.any(|title| self.editor.place_of(&title).is_ok())
+    }
+
     /// Clicks until the window says that this line of the map is selected.
     fn select(&mut self, line: usize, view: usize, p: Vec3) {
         self.take("Select");
-        let name = format!("Line {line}");
+        let name = format!(", line {line} (group)");
         for _ in 0..8 {
-            if self.editor.place_of(&name).is_ok() {
+            if self.title_ends(&name) {
                 return;
             }
             self.click(self.at(view, p));
@@ -399,8 +418,10 @@ impl Person {
 
     fn turn(&mut self, line: usize, p: Vec3, angle: &str) {
         self.select(line, ABOVE, p);
-        let field = self.editor.place_of("Angle °").unwrap();
+        self.click_on("More");
+        let field = self.editor.place_of("Turned to °").unwrap();
         self.enter(field, angle);
+        self.click_on("More");
     }
 
     fn delete(&mut self) {
@@ -443,6 +464,7 @@ fn clear(person: &mut Person) {
     person.take("Select");
     // The gizmo is larger than most things here, and would be in front of their edges.
     person.press(Key::Letter('Q'));
+    person.click_on("Move by 0.5 m");
     person.click_on("0.1 m");
     let old = person.text();
     person.key(Key::Shift, true);
@@ -684,7 +706,8 @@ fn an_angle_is_dragged_in_one_change() {
     person.click_on("2D views");
     person.take("Select");
     person.click(above([1.5, 1.5], false));
-    let [x, y] = person.editor.place_of("Angle °").unwrap();
+    person.click_on("More");
+    let [x, y] = person.editor.place_of("Turned to °").unwrap();
     // Someone who only looks at it keeps all digits.
     person.click([x, y]);
     person.press(Key::Enter);
@@ -711,6 +734,16 @@ fn an_angle_is_dragged_in_one_change() {
     if let Some(folder) = pictures() {
         save(&picture(&mut person.editor), &format!("{folder}/angle.png"));
     }
+    // A number that was only written counts too once the list closes.
+    person.click([x, y]);
+    person.key(Key::Control, true);
+    person.send([Event::Shortcut('A')]);
+    person.key(Key::Control, false);
+    person.write("33");
+    person.click_on("More");
+    person.wait();
+    assert_eq!(person.text(), text.replace("12.34567", "33"));
+    assert!(person.editor.place_of("Turned to °").is_err());
 }
 
 /// The same map as someone could have written it, with the line ends of Windows.
@@ -746,7 +779,7 @@ fn look_at(project: &Project, text: &str) {
     person.send([Event::MouseMoved { dx: 40.0, dy: 60.0 }]);
     person.key(Key::Letter('W'), false);
     person.button(MouseButton::Right, false);
-    let places = [[500.0, 250.0], [1000.0, 250.0]];
+    let places = [[500.0, 250.0], [900.0, 250.0]];
     let mut has_selected = false;
     for tool in ["Select", "Box", "Cut", "Corners", "Paint", "Place"] {
         person.take(tool);
@@ -775,4 +808,60 @@ fn look_at(project: &Project, text: &str) {
     person.key(Key::Control, false);
     assert!(person.text() == text, "changed after undo");
     person.send([Event::CloseRequested]);
+}
+
+#[test]
+fn models_are_placed_by_clicks() {
+    let text = "isotope-map 1\nambient 90 90 90\nspawn at 4 2 0  facing 90\n\
+        box min 0 0 -1  max 8 8 0  texture tiles\nbox min 0 8 0  max 8 9 4  texture tiles\n";
+    let mut project = Project::with_map("place-models", text);
+    let folder = project.workspace.join("game/models");
+    fs::create_dir_all(&folder).unwrap();
+    let drum = include_bytes!("../../../test-files/models/drum.glb");
+    fs::write(folder.join("drum.glb"), drum).unwrap();
+    let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
+    registry.slot::<ChosenModel>().set("drum");
+    let mut person = Person::with(registry, &project, Some("game"), "game/maps/test.map");
+    person.take("Model");
+    // In the 3D view.
+    let floor = [640.0, 590.0];
+    let start = Instant::now();
+    // A click does nothing until the model has been read, which happens beside the window.
+    while person.text() == text {
+        assert!(start.elapsed() < LATE, "{:?}", person.editor.refused());
+        person.click(floor);
+        person.wait();
+    }
+    person.has_changed = true;
+    let first = format!("{text}model drum  at 4 5.75 0\n");
+    assert_eq!(person.text(), first);
+    let clicks = [
+        // Its radius away from the wall.
+        ([640.0, 300.0], "model drum  at 4 7.698 2.25"),
+        // On top of the first one.
+        ([640.0, 470.0], "model drum  at 4 5.5 0.89"),
+    ];
+    let place = |person: &mut Person, at, expected| {
+        let line = person.added(|person| person.click(at));
+        if let Some(folder) = pictures() {
+            let file = format!("{folder}/models-{line}.png");
+            save(&picture(&mut person.editor), &file);
+        }
+        assert_eq!(person.text().lines().nth(line - 1), Some(expected));
+    };
+    for (at, expected) in clicks {
+        place(&mut person, at, expected);
+    }
+    person.click_on("Left 45°");
+    person.click_on("View");
+    person.click_on("2D views");
+    // As high as the last one, and then as deep.
+    let seen = above([-1.0, 0.0], true);
+    place(&mut person, seen, "model drum  at 2.5 4.75 0.89  turn 45");
+    let seen = front([-1.0, 0.0]);
+    place(&mut person, seen, "model drum  at 3 4.75 1.75  turn 45");
+
+    let which = serde_json::json!({ "folder": "game", "map": "maps/test.map" });
+    (0..5).for_each(|_| drop(project.run("undo-map", which.clone())));
+    assert_eq!(project.map(), text);
 }

@@ -4,8 +4,8 @@
 //! What each statement of a map can say. The parser reads only what is described here,
 //! so nothing can be missing.
 
-use crate::{DEFAULT_CONE, DEFAULT_TILE, MAX_CURRENT, Mistake, Words, curves, shapes};
-use map_api::{Liquid, MAX_COORDINATE, Solid};
+use crate::{DEFAULT_CONE, DEFAULT_TILE, MAX_CURRENT, Mistake, Words, curves, shapes, sweeps};
+use map_api::{Liquid, MAX_CARRY, MAX_COORDINATE, MAX_GRAVITY, MAX_PUSH, MAX_THROW, Solid};
 use std::sync::LazyLock;
 use world::{Allows, Choice, Meaning, Property, Role, Value, Vec3};
 
@@ -15,11 +15,19 @@ pub struct Statement {
     pub name: &'static str,
     pub description: &'static str,
     pub values: Vec<Setting>,
-    /// What can be there several times, such as the corners of a `hull`, and how many
-    /// words follow each. `sides` reads those of single sides.
-    pub repeats: &'static [(&'static str, usize)],
+    /// What can be there several times, such as the corners of a `hull`.
+    pub repeats: &'static [Repeat],
     /// With its article.
     called: &'static str,
+}
+
+/// A value that a statement can have several times.
+#[derive(Clone, Copy, Debug)]
+pub struct Repeat {
+    pub name: &'static str,
+    pub description: &'static str,
+    /// How many follow its name.
+    pub words: usize,
 }
 
 /// A value of a statement.
@@ -64,13 +72,18 @@ impl Statement {
             .find(|setting| setting.property.name == name)
     }
 
+    /// Whether it makes something along a path, whose name comes first.
+    pub fn follows_path(&self) -> bool {
+        ["sweep", "repeat", "repeat-model"].contains(&self.name)
+    }
+
     /// How many words follow this one in a line.
     pub(crate) fn words(&self, name: &str) -> Option<usize> {
         if let Some(setting) = self.value(name) {
             return Some(setting.words);
         }
-        let (_, words) = self.repeats.iter().find(|(other, _)| *other == name)?;
-        Some(*words)
+        let repeat = self.repeats.iter().find(|repeat| repeat.name == name)?;
+        Some(repeat.words)
     }
 
     /// The name of the next value in a line.
@@ -91,10 +104,11 @@ impl Statement {
             None => self.called,
         };
         let values = self.values.iter().map(|value| value.property.name.as_str());
-        let repeats = self.repeats.iter().map(|(name, _)| *name);
+        let repeats = self.repeats.iter().map(|repeat| repeat.name);
         let names: Vec<&str> = values.chain(repeats).collect();
         let more = match self.name {
             "ladder" => "; its rails and rungs are boxes",
+            "repeat" => "; for models, write repeat-model",
             _ => "",
         };
         let fix = format!("{} has {}{more}", self.called, listed(&names, "and"));
@@ -119,6 +133,7 @@ impl Setting {
                 description: description.into(),
                 default,
                 role: Role::Setting,
+                shared: false,
                 allows: Allows::default(),
             },
             is_required: false,
@@ -327,6 +342,15 @@ fn entity(what: &str) -> [Setting; 1] {
     .automatic("part of the world, and never moves")]
 }
 
+fn shadow() -> Setting {
+    flag(
+        "shadow",
+        Group::Behavior,
+        "Only for a shape of an entity, such as a door: it blocks light while it is where the map puts it, so the room behind it can be dark until it opens.",
+    )
+    .automatic("blocks light only if it belongs to no entity")
+}
+
 fn sides(description: &str) -> Setting {
     let default = curves::DEFAULT_SIDES as f64;
     number("sides", default, Group::Shape, description)
@@ -381,9 +405,49 @@ fn slope(name: &str, description: &str, what: &str) -> Setting {
         .automatic("a wedge needs either `rises` or `drops`")
 }
 
+const fn repeat(name: &'static str, words: usize, description: &'static str) -> Repeat {
+    Repeat {
+        name,
+        description,
+        words,
+    }
+}
+
+const ON: Repeat = repeat(
+    "on",
+    2,
+    "The material or texture of a single side: the side, such as `+z`, and a name.",
+);
+const TILE_ON: Repeat = repeat(
+    "tile-on",
+    2,
+    "How many metres one copy of the texture covers on a single side: the side and a number.",
+);
+const SHIFT_ON: Repeat = repeat(
+    "shift-on",
+    3,
+    "Moves the texture on a single side: the side and two numbers, as for `shift`.",
+);
 /// Of a shape with flat sides.
-const ON_SIDES: &[(&str, usize)] = &[("on", 2), ("tile-on", 2), ("shift-on", 3)];
-const HULL: &[(&str, usize)] = &[("at", 3), ("on", 2), ("tile-on", 2), ("shift-on", 3)];
+const ON_SIDES: &[Repeat] = &[ON, TILE_ON, SHIFT_ON];
+const HULL: &[Repeat] = &[
+    repeat("at", 3, "A point of the shape. It needs 4 to 32 of them."),
+    ON,
+    TILE_ON,
+    SHIFT_ON,
+];
+const PATH: &[Repeat] = &[
+    repeat(
+        "at",
+        3,
+        "A point of the path, in the order in which it goes. It needs at least 2, or 3 if it is closed.",
+    ),
+    repeat(
+        "radius",
+        1,
+        "The radius in metres of the bend at the point before it. Without it, the bend is as large as fits.",
+    ),
+];
 
 fn all() -> Vec<Statement> {
     let shape = |name, called, description, own: Vec<Setting>| Statement {
@@ -396,6 +460,7 @@ fn all() -> Vec<Statement> {
             lay().to_vec(),
             turns("shape", "middle").to_vec(),
             entity("shape").to_vec(),
+            vec![shadow()],
         ]
         .concat(),
         repeats: &[],
@@ -524,7 +589,7 @@ fn all() -> Vec<Statement> {
         Statement {
             name: "hull",
             description: "The smallest shape without dents around 4 to 32 points, such as a rock.",
-            values: [vec![material()], lay().to_vec(), entity("shape").to_vec()].concat(),
+            values: [vec![material()], lay().to_vec(), entity("shape").to_vec(), vec![shadow()]].concat(),
             repeats: HULL,
             called: "a hull",
         },
@@ -562,7 +627,185 @@ fn all() -> Vec<Statement> {
             repeats: &[],
             called: "water",
         },
+        Statement {
+            name: "force",
+            description: "A place that changes how players and loose things move in it: wind, a conveyor, a jump pad or another gravity. It can't be seen.",
+            values: [corners().to_vec(), force()].concat(),
+            repeats: &[],
+            called: "a force",
+        },
+        Statement {
+            name: "path",
+            description: "A way through the map that something can follow, such as rails. It goes straight from point to point, with a round bend at each one. Nobody sees it.",
+            values: vec![
+                text(
+                    "path",
+                    "",
+                    Group::Behavior,
+                    "Its name. No other path of the map can have it.",
+                )
+                .required(),
+                flag(
+                    "closed",
+                    Group::Shape,
+                    "Goes on from the last point to the first one.",
+                ),
+            ],
+            repeats: PATH,
+            called: "a path",
+        },
+        Statement {
+            name: "sweep",
+            description: "A rectangle that is drawn along a path, such as a rail, a road or the wall of a tunnel.",
+            values: sweep(),
+            repeats: ON_SIDES,
+            called: "a sweep",
+        },
+        Statement {
+            name: "repeat",
+            description: "A box that is there again and again along a path, such as sleepers. Each is turned to the path.",
+            values: repeat_box(),
+            repeats: ON_SIDES,
+            called: "a repeat",
+        },
+        Statement {
+            name: "repeat-model",
+            description: "A model that is there again and again along a path, such as lamps. Each is turned to the path.",
+            values: repeat_model(),
+            repeats: &[],
+            called: "a repeat-model",
+        },
     ]
+}
+
+/// Which path something follows, and along which part of it.
+fn on_path(name: &str) -> [Setting; 3] {
+    let distance = |name, default, description| {
+        length(name, default, Group::Place, description).range(0.0, sweeps::MAX_ALONG.into())
+    };
+    [
+        text(
+            name,
+            "",
+            Group::Place,
+            "The name of the path that it follows.",
+        )
+        .means(Meaning::Path)
+        .required(),
+        distance(
+            "from",
+            0.0,
+            "How many metres after the start of the path it begins.",
+        ),
+        distance(
+            "to",
+            1.0,
+            "How many metres after the start of the path it ends.",
+        )
+        .automatic("at the end of the path"),
+    ]
+}
+
+fn every() -> Setting {
+    let description = "How many metres on the path it is from one to the next. This changes a little, so that they are even from end to end.";
+    length("every", 1.0, Group::Place, description)
+        .range(sweeps::MIN_EVERY.into(), FAR)
+        .required()
+}
+
+fn sweep() -> Vec<Setting> {
+    // A property has no pair of numbers.
+    let corner = |name, default: &str, description| {
+        Setting::new(name, default.into(), 2, Group::Shape, description)
+            .unit("m")
+            .required()
+    };
+    let round = round().into_iter();
+    let round = round.filter(|setting| setting.property.name != "wrap");
+    let own = vec![
+        corner(
+            "min",
+            "-1 0",
+            "Its lower right corner, as someone sees it who goes along the path: two numbers, how far it is to the left of the path and above it. Negative ones are to the right and below.",
+        ),
+        corner(
+            "max",
+            "1 1",
+            "Its upper left corner, to the left of the path and above it.",
+        ),
+        material(),
+        number(
+            "sides",
+            8.0,
+            Group::Shape,
+            "How many flat pieces a quarter of a circle has.",
+        )
+        .range(1.0, sweeps::MAX_SIDES as f64)
+        .step(1.0)
+        .whole()
+        .automatic("as many as it takes to stay within 2 cm of the path"),
+    ];
+    [
+        on_path("sweep").to_vec(),
+        own,
+        round.collect(),
+        lay().to_vec(),
+        entity("shape").to_vec(),
+        vec![shadow()],
+    ]
+    .concat()
+}
+
+fn repeat_box() -> Vec<Setting> {
+    let corner = |name, default, description| {
+        vector(name, default, Group::Shape, description)
+            .range(-FAR, FAR)
+            .unit("m")
+            .step(0.25)
+            .required()
+    };
+    let own = vec![
+        every(),
+        corner(
+            "min",
+            [-0.5, -0.5, 0.0],
+            "The corner with the lowest numbers, as seen from the path: behind, to the right and below.",
+        ),
+        corner(
+            "max",
+            [0.5, 0.5, 1.0],
+            "The corner with the highest numbers, as seen from the path: ahead, to the left and above.",
+        ),
+        material(),
+    ];
+    [
+        on_path("repeat").to_vec(),
+        own,
+        lay().to_vec(),
+        entity("shape").to_vec(),
+        vec![shadow()],
+    ]
+    .concat()
+}
+
+fn repeat_model() -> Vec<Setting> {
+    let mut on_path = on_path("repeat-model").to_vec();
+    on_path.push(every());
+    on_path.extend(model().into_iter().map(|setting| {
+        if setting.property.name != "at" {
+            return setting;
+        }
+        vector(
+            "at",
+            [0.0; 3],
+            Group::Place,
+            "Where the origin of each goes, as seen from the path: ahead, to the left and above.",
+        )
+        .range(-FAR, FAR)
+        .unit("m")
+        .step(0.25)
+    }));
+    on_path
 }
 
 fn light() -> Vec<Setting> {
@@ -603,6 +846,13 @@ fn light() -> Vec<Setting> {
         .range(1.0, 180.0)
         .unit("degrees")
         .step(5.0),
+        text(
+            "entity",
+            "",
+            Group::Behavior,
+            "The name of the entity that can change this light while the game runs, such as a lamp.",
+        )
+        .automatic("always shines the same"),
     ]
 }
 
@@ -698,6 +948,7 @@ fn model() -> Vec<Setting> {
             Group::Look,
             "Its file, without the folder models and the ending: `furniture/chair` is `models/furniture/chair.glb`.",
         )
+        .means(Meaning::Model)
         .required(),
         place("at", [0.0; 3], "Where the origin of the model goes.").required(),
     ];
@@ -717,9 +968,57 @@ fn model() -> Vec<Setting> {
             "What players bump into.",
         )
         .choices(&solids),
+        text(
+            "animation",
+            "",
+            Group::Behavior,
+            "The animation of its file that it plays again and again, or `none` to stand still. Names with spaces need quotes.",
+        )
+        .automatic("all that it has, unless two change the same part of it"),
     ];
     let turns = turns("model", "origin").to_vec();
     [own, turns, more, entity("model").to_vec()].concat()
+}
+
+fn force() -> Vec<Setting> {
+    let way = |name, most: f32, unit, step, description| {
+        vector(name, [0.0; 3], Group::Behavior, description)
+            .range(-f64::from(most), most.into())
+            .unit(unit)
+            .step(step)
+            .means(Meaning::Way)
+    };
+    vec![
+        way(
+            "push",
+            MAX_PUSH,
+            "m/s²",
+            1.0,
+            "Wind: where it pushes, and how much speed it gives every second. More than 20.3 upwards lifts players. On the ground, a push of 4 moves them at 1 metre a second.",
+        ),
+        way(
+            "throw",
+            MAX_THROW,
+            "m/s",
+            0.5,
+            "A jump pad: where it throws whatever touches it, and how fast.",
+        ),
+        way(
+            "carry",
+            MAX_CARRY,
+            "m/s",
+            0.25,
+            "A conveyor: where it carries whatever stands on the ground, and how fast. Level, so the third number is 0.",
+        ),
+        number(
+            "gravity",
+            1.0,
+            Group::Behavior,
+            "How strong gravity is, compared to elsewhere. With half of it, players jump twice as high.",
+        )
+        .range(0.0, MAX_GRAVITY.into())
+        .step(0.1),
+    ]
 }
 
 fn water() -> Vec<Setting> {

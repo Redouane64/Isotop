@@ -11,6 +11,7 @@ use render_api::Target;
 use std::cell::RefCell;
 use std::error::Error;
 use std::fmt;
+use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -107,9 +108,10 @@ pub enum Event {
     },
     /// A character that a key types on this person's keyboard, for text fields.
     /// It repeats while the key is held, and comes besides `Key`. Backspace
-    /// types `\u{8}`; there are no other control characters.
+    /// types `\u{8}`; there are no other control characters. Input methods send what they
+    /// finished this way too, without a `Key`.
     Typed(char),
-    /// A key that was pressed together with Control, by the letter on it, `A` to
+    /// A key that was pressed together with Control, or Command on macOS, by the letter on it, `A` to
     /// `Z`: on a German keyboard, `Z` is where [`Key`] has `Y`. Comes after `Key`.
     Shortcut(char),
     MouseButton {
@@ -147,7 +149,8 @@ pub enum Event {
     },
     /// Keys may be released without an event from now on.
     FocusLost,
-    /// The last event if the system insists, as macOS does for Command+Q.
+    /// The last event if the system insists, as macOS does for Command+Q. It doesn't while
+    /// [`Window::set_unsaved`] says that something would get lost.
     CloseRequested,
 }
 
@@ -175,6 +178,14 @@ pub trait Window {
     /// screen: 1.5 for 150%. It can change while the program runs.
     fn scale(&self) -> f32;
     fn set_title(&mut self, title: &str);
+    /// Whether closing would lose something. Can be called for every frame. macOS shows it
+    /// in the red button, and then doesn't end the program for Command+Q, the Dock or
+    /// logging out, but sends [`Event::CloseRequested`] first.
+    fn set_unsaved(&mut self, _is_unsaved: bool) {}
+    /// What was said last. False in a window without a screen, except in tests.
+    fn is_unsaved(&self) -> bool {
+        false
+    }
     /// Hides the pointer and keeps it in the window, for looking around.
     fn capture_mouse(&mut self, captured: bool);
     /// Can be called for every frame. A window without a screen does nothing.
@@ -187,6 +198,33 @@ pub trait Window {
     fn is_full_screen(&self) -> bool {
         false
     }
+    /// The text that was copied last, here or in another program. None if there is none.
+    /// It can be very long and have any characters in it.
+    fn clipboard(&mut self) -> Option<String> {
+        None
+    }
+    fn set_clipboard(&mut self, _text: &str) {}
+    /// Say in every frame where the caret of the text field with the focus is: left, top,
+    /// right and bottom, in pixels. Input methods work only while there is one, and show
+    /// their choices there. None if no text field has the focus, or they would take keys
+    /// away from the game.
+    fn set_caret(&mut self, _place: Option<[f32; 4]>) {}
+    /// What an input method is putting together now. Show it at the caret, but it is not
+    /// part of the text yet. When it is finished, its characters come as [`Event::Typed`].
+    /// Until then, the keys that change it send no events.
+    fn composing(&self) -> Option<Composing> {
+        None
+    }
+}
+
+/// See [`Window::composing`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Composing {
+    /// Never empty.
+    pub text: String,
+    /// The part that changes next, in bytes of `text`, or the place of the caret if it is
+    /// empty. Always between two characters. None if there is nothing to show.
+    pub active: Option<Range<usize>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

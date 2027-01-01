@@ -55,6 +55,22 @@ const BUTTONS: &[(&str, &str, Does)] = &[
     ("menu_bar", "Button", Look("draws one of `ACTS`, Play here")),
     ("panels", "checkbox", Look("shows or hides a panel")),
     (
+        "tab",
+        "interact",
+        Look("closes a file, which stays as it is"),
+    ),
+    ("list", "Button", Look("opens the list of open files")),
+    ("list", "selectable_label", Look("shows another open file")),
+    (
+        "buttons",
+        "Button",
+        Look(
+            "lets the person confirm a command, which agents must never do, save a file, or run \
+             show-crash-reports",
+        ),
+    ),
+    ("buttons", "Button", Look("the same, with a color")),
+    (
         "problems",
         "Button",
         Look("selects the entity; compile-map lists the problems too"),
@@ -68,6 +84,11 @@ const BUTTONS: &[(&str, &str, Does)] = &[
         "state",
         "Stop",
         Look("stops this window's own work on the light"),
+    ),
+    (
+        "state",
+        "Stop",
+        Look("stops a command of this window; agents end the program that runs theirs"),
     ),
     ("show", "Import", Command("import-models")),
     ("line", "Hide", Look("hides a line about a model")),
@@ -85,7 +106,7 @@ const BUTTONS: &[(&str, &str, Does)] = &[
     ("unknown", "Remove", Command("edit-map")),
     (
         "open_script",
-        "Open script",
+        "Button",
         Look("shows the file; list-entity-types says which it is, and read-file reads it"),
     ),
     ("world_light", "Remove", Command("edit-map")),
@@ -117,10 +138,18 @@ const BUTTONS: &[(&str, &str, Does)] = &[
     ("reference", "selectable_label", Command("edit-map")),
     ("search", "TextEdit", Look("searches a list of names")),
     ("show", "interact", Look("moves a 2D view, or selects")),
+    ("large", "RibbonButton", Look("chooses a tool")),
+    ("more", "More", Look("opens a list of more tools")),
     (
-        "ui",
-        "interact",
-        Look("draws a tool or one of `ACTS` in the tool bar"),
+        "slim",
+        "Button",
+        Look("draws one of `ACTS` beside the menus"),
+    ),
+    ("slim", "Button", Look("the same, without its text")),
+    (
+        "ride_slider",
+        "Slider",
+        Look("shows where something can go, and `compile-map` says what is in its way"),
     ),
     (
         "views",
@@ -147,6 +176,7 @@ const ACTS: &[(&str, Does)] = &[
         "Show marks",
         Look("shows or hides all marks, which no picture of a command has"),
     ),
+    ("Show crash reports", Command("show-crash-reports")),
     ("2D views", Look("shows or hides them")),
     ("Reset layout", Look("moves the panels back")),
     (
@@ -177,6 +207,7 @@ const WAYS: &[&str] = &[
     "drag_angle",
     "color_edit_button_srgb",
     "Button",
+    "RibbonButton",
     "Checkbox",
     "RadioButton",
     "Link",
@@ -254,7 +285,17 @@ fn every_button_has_a_command_or_needs_none() {
     let table = Path::new(env!("CARGO_MANIFEST_DIR")).join(table);
     let mut files = vec![source.join("window.rs"), table];
     let folder = fs::read_dir(source.join("window")).unwrap();
-    files.extend(folder.map(|entry| entry.unwrap().path()));
+    let parts = folder.map(|entry| entry.unwrap().path());
+    for part in parts {
+        match part.is_dir() {
+            true => files.extend(
+                fs::read_dir(part)
+                    .unwrap()
+                    .map(|entry| entry.unwrap().path()),
+            ),
+            false => files.push(part),
+        }
+    }
     let read = |file| find(&fs::read_to_string(file).unwrap(), WAYS);
     let mut found: Vec<_> = files.into_iter().flat_map(read).collect();
     found.sort();

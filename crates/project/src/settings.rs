@@ -56,6 +56,11 @@ pub struct ProjectSettings {
     pub language: Option<ShortName>,
     /// The menu to show before any game runs. Without it, the first map opens.
     pub start_menu: Option<ShortName>,
+    /// Whether the engine tells players that the game crashed earlier, and asks
+    /// whether to show the report, as it does unless given.
+    pub crash_question: Option<bool>,
+    /// Without it, players of the exported game have no console.
+    pub console: Option<ConsoleSettings>,
     #[serde(default)]
     play: Play,
     #[serde(default)]
@@ -65,6 +70,29 @@ pub struct ProjectSettings {
     pub models: ModelBudgets,
     #[serde(default)]
     model_types: BTreeMap<ModelPath, ModelType>,
+}
+
+/// What players of an exported game can do with the console. Whoever makes the game has
+/// all of it.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields, expecting = "a table")]
+pub struct ConsoleSettings {
+    /// Shows the messages of the log.
+    pub messages: bool,
+    /// The only commands that there are. Without it, all of them.
+    pub commands: Option<Vec<ShortName>>,
+    /// Players can cheat while they play alone.
+    pub cheats: bool,
+}
+
+impl Default for ConsoleSettings {
+    fn default() -> Self {
+        Self {
+            messages: true,
+            commands: None,
+            cheats: false,
+        }
+    }
 }
 
 /// What a game chooses for the time while a map is open. A setting that is missing means
@@ -87,6 +115,8 @@ pub struct Play {
     /// Whether the engine shows the use key when it reaches something, as it does unless
     /// given. Players can also turn that off.
     pub use_hint: Option<bool>,
+    /// Whether F3 shows frame times and more, as it does unless given.
+    pub debug_view: Option<bool>,
 }
 
 impl ProjectSettings {
@@ -102,6 +132,7 @@ impl ProjectSettings {
             view_scripts: own.view_scripts.or(all.view_scripts),
             crosshair: own.crosshair.or(all.crosshair),
             use_hint: own.use_hint.or(all.use_hint),
+            debug_view: own.debug_view.or(all.debug_view),
         }
     }
 
@@ -265,6 +296,8 @@ pub struct PlayerSettings {
     /// The name of a file with translations, or empty for the language of the system. Not
     /// every game has it.
     pub language: ShortText,
+    /// What others should call them. If it is empty, the server chooses.
+    pub player_name: ShortText,
     /// Shows the use key below the crosshair when it reaches something.
     pub use_hint: bool,
     pub volume: Volume,
@@ -308,6 +341,7 @@ impl Default for PlayerSettings {
             text_size: 1.0,
             field_of_view: 69.0,
             language: ShortText::new("").expect("it may be empty"),
+            player_name: ShortText::new("").expect("it may be empty"),
             use_hint: true,
             volume: Volume::default(),
         }
@@ -474,7 +508,7 @@ mod tests {
         let start = "format = 1\nname = 'a'\nversion = '1.0.0'\nauthor = 'a'\nlicense = 'a'\n\
             start_map = 'maps/a.map'\n";
         let choices = "start_menu = 'main'\n[play]\npause_menu = 'pause'\ncontrols = 'usual'\n\
-            [maps.'maps/b.map']\npause_menu = 'other'\nview_scripts = []\n";
+            debug_view = false\n[maps.'maps/b.map']\npause_menu = 'other'\nview_scripts = []\n";
         let settings: ProjectSettings = parse(format!("{start}{choices}").as_bytes()).unwrap();
         let (a, b) = (settings.play("maps/a.map"), settings.play("maps/b.map"));
         assert_eq!(a.pause_menu.as_deref(), Some("pause"));
@@ -482,6 +516,7 @@ mod tests {
         assert_eq!(b.pause_menu.as_deref(), Some("other"));
         assert_eq!(b.controls.as_deref(), Some("usual"));
         assert_eq!(b.view_scripts, Some(vec![]));
+        assert_eq!(b.debug_view, Some(false));
         let settings: ProjectSettings = parse(start.as_bytes()).unwrap();
         assert_eq!(settings.play("maps/a.map"), Play::default());
         for wrong in ["start_menu = 'Main'", "[play]\nmenu = 'a'", "[maps.a]"] {

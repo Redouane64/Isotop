@@ -64,12 +64,12 @@ end
 
 `change_map(map, place?)`
 
-Ends this map after this step and starts another. The player takes along what they hold and what `keep` keeps. Everything else on the new map is new. Only for someone who plays alone.
+Ends this map after this step and starts another. What `keep` keeps goes along, and so does what the player holds if they play alone. Everything else on the new map is new. On a server it changes the map for everyone once it is loaded, which can take seconds. Until then this map goes on, but what `keep` keeps later is lost. If it fails, the game goes on and the server doesn't try this map again.
 
 | Input | Value | Description |
 | --- | --- | --- |
 | `map` | text | Its file, such as `maps/next.map` |
-| `place` | text, optional | The name of an entity on that map. The player appears where its property `place` says, or else on top of its shapes, and goes on looking and moving the same way. At a spawn unless given |
+| `place` | text, optional | The name of an entity on that map. The player appears where its property `place` says, or else on top of its shapes, and goes on looking and moving the same way. At a spawn unless given, and always on a server for several players |
 
 ```luau
 function used(self)
@@ -96,6 +96,31 @@ property("mode", "once", "How often it works")
 choices("mode", "once always")
 ```
 
+## controller
+
+`controller(entity) -> player?`
+
+Tells who controls an entity.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `player` | player, optional | Nothing if nobody does |
+
+```luau
+function used(self)
+	local player = controller(self)
+	if player then
+		show_message(`{player_name(player)} sits here`, 2, user(self))
+	elseif player_control(assert(user(self)), self) then
+		log("sits down")
+	end
+end
+```
+
 ## create
 
 `create(type, name?) -> entity`
@@ -119,6 +144,86 @@ function activated(self)
 end
 ```
 
+## debug_box
+
+`debug_box(min, max, color?, seconds?)`
+
+Draws the edges of an upright box in the world, as `debug_line` does.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `min` | vector | Its lowest corner |
+| `max` | vector | Its highest corner |
+| `color` | vector, optional | Red, green and blue from 0 to 255. White unless given |
+| `seconds` | number, optional | How long it stays, up to 60. Only in this step unless given, which is enough for what `tick` draws each time |
+
+```luau
+function tick(self)
+	-- Where this script looks for players.
+	debug_box(place(self) - vector.one, place(self) + vector.one)
+end
+```
+
+## debug_label
+
+`debug_label(place, text, color?, seconds?)`
+
+Writes a short text at a place in the world, as `debug_line` draws. Walls don't hide it.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `place` | vector | Where its middle is |
+| `text` | text | One line. What comes after 64 bytes is cut off |
+| `color` | vector, optional | Red, green and blue from 0 to 255. White unless given |
+| `seconds` | number, optional | How long it stays, up to 60. Only in this step unless given, which is enough for what `tick` draws each time |
+
+```luau
+function used(self)
+	-- Readable for two seconds, in green.
+	debug_label(place(self), "used", vector.create(0, 255, 0), 2)
+end
+```
+
+## debug_line
+
+`debug_line(from, to, color?, seconds?)`
+
+Draws a line in the world for whoever develops the game. Only players who may cheat and look at the view `scripts` see it. For all others it does nothing, so it can stay in a finished game.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `from` | vector | Where it starts |
+| `to` | vector | Where it ends |
+| `color` | vector, optional | Red, green and blue from 0 to 255. White unless given |
+| `seconds` | number, optional | How long it stays, up to 60. Only in this step unless given, which is enough for what `tick` draws each time |
+
+```luau
+function tick(self)
+	-- Always from here to the gate.
+	debug_line(place(self), place(find("gate")), vector.create(255, 200, 0))
+end
+```
+
+## debug_sphere
+
+`debug_sphere(center, radius, color?, seconds?)`
+
+Draws a sphere in the world, as `debug_line` does.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `center` | vector | Its middle |
+| `radius` | number | In metres |
+| `color` | vector, optional | Red, green and blue from 0 to 255. White unless given |
+| `seconds` | number, optional | How long it stays, up to 60. Only in this step unless given, which is enough for what `tick` draws each time |
+
+```luau
+function tick(self)
+	-- How far `reach` gets from here.
+	debug_sphere(place(self), 5)
+end
+```
+
 ## entity_type
 
 `entity_type(name, description)`
@@ -131,7 +236,7 @@ Names the type of entity that this script defines. Comes before the other functi
 | `description` | text | What it does |
 
 ```luau
-entity_type("lamp", "Shines until someone uses it")
+entity_type("torch", "Burns until someone uses it")
 ```
 
 ## exists
@@ -203,6 +308,30 @@ function activated(self)
 end
 ```
 
+## flash_light
+
+`flash_light(carrier, seconds, radius, color?, brightness?, offset?)`
+
+Shows a light for a moment, which fades evenly and casts no shadows. 32 can be seen at once, and then the oldest ends.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `carrier` | any value | A place in the world where it stays, or what it moves along with, as for `set_light` |
+| `seconds` | number | Until it is dark again, up to 10 |
+| `radius` | number | Where its light ends, in metres, from 0.1 to 50 |
+| `color` | vector, optional | Red, green and blue from 0 to 255. White unless given |
+| `brightness` | number, optional | As for a [`light` of a map](maps.md#light), up to 100. 1 unless given |
+| `offset` | vector, optional | How far it is from the eyes of a player, in metres: forward, to the left and up, as they look. For an entity, from the middle of its shapes: along the axes of the map, and turning with them. For anything else, along these axes |
+
+```luau
+function used(self)
+	-- As bright sparks would.
+	local above = place(self) + vector.create(0, 0, 2)
+	burst(above, 1)
+	flash_light(above, 0.8, 10, vector.create(255, 220, 150), 5)
+end
+```
+
 ## flash_screen
 
 `flash_screen(color, seconds, player?)`
@@ -220,6 +349,30 @@ function used(self)
 	-- White for everyone, and red for whoever used it.
 	flash_screen(vector.create(255, 255, 255), 2)
 	flash_screen(vector.create(255, 0, 0), 0.5, user(self))
+end
+```
+
+## follow_path
+
+`follow_path(entity, path, speed, distance?, gain?, delay?, faces?, axles?)`
+
+Moves the shapes of an entity along a path, as a `train` goes. They speed up, and slow down in time. From anywhere else they get to the nearest place on the path at once, so the map should put them on it, looking where it leads. The middle of their lowest side follows the path. Call it again for another distance or speed on the way: nothing jerks, unless they have to turn back. They stop if something is in the way.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | One with shapes |
+| `path` | text | The name of a path of the map |
+| `speed` | number | The fastest they get, in metres per second |
+| `distance` | number, optional | Where they stop, in metres from the start of the path, as `path_distance` tells it. Unless given, the end of the path, or never on a closed one |
+| `gain` | number, optional | How much faster or slower they get, in metres per second each second. 1 unless given |
+| `delay` | number, optional | Seconds until they start, if they stand still. With 0.25, distant players see even the start smoothly |
+| `faces` | text, optional | How they turn with the path: `nowhere`, `sides`, or `everywhere`, which is also uphill and downhill and what they do unless given |
+| `axles` | number, optional | How far apart the two places are that stay on the path, in metres. Only the middle unless given |
+
+```luau
+function used(self)
+	-- To the middle of the path and not further, without a jerk.
+	follow_path(self, "rails", 2, path_length("rails") / 2, 4)
 end
 ```
 
@@ -504,7 +657,7 @@ Says what a property stands for, so that people can choose it in a better way th
 | Input | Value | Description |
 | --- | --- | --- |
 | `property` | text | The name of one that `property` has added |
-| `meaning` | text | For a text: `material`, `sound` or `music`. For a vector: `color` with red, green and blue from 0 to 255, `place` for one in the map, or `way` for one from the entity to somewhere else. For a number: `facing`, a direction in degrees |
+| `meaning` | text | For a text: `material`, `sound`, `music`, `model`, or `path` for a path of the map. For a vector: `color` with red, green and blue from 0 to 255, `place` for one in the map, or `way` for one from the entity to somewhere else. For a number: `facing`, a direction in degrees |
 
 ```luau
 property("way", vector.create(0, 0, 2), "Where it goes")
@@ -589,6 +742,94 @@ function used(self)
 end
 ```
 
+## path_distance
+
+`path_distance(entity, path) -> distance`
+
+Tells how far along a path the shapes of an entity are. Each round counts while they follow a closed one. If they don't follow it, this is the nearest distance to them.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | One with shapes |
+| `path` | text | The name of a path of the map |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `distance` | number | In metres |
+
+```luau
+function used(self)
+	-- Two metres further, wherever it is.
+	follow_path(self, "rails", 9, path_distance(self, "rails") + 2, 20)
+end
+```
+
+## path_length
+
+`path_length(path) -> length`
+
+Tells how long a path of the map is.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `path` | text | The name of a path of the map |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `length` | number | In metres |
+
+```luau
+function activated(self)
+	log(`the rails are {path_length("rails") // 1} metres long`)
+end
+```
+
+## path_nearest
+
+`path_nearest(path, place) -> distance`
+
+Tells how far from its start a path is nearest to a place.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `path` | text | The name of a path of the map |
+| `place` | vector | In the map |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `distance` | number | In metres |
+
+```luau
+function activated(self)
+	local distance = path_nearest("rails", place(self))
+	log(`it is {distance // 1} metres from the start of the rails`)
+end
+```
+
+## path_place
+
+`path_place(path, distance) -> place, direction`
+
+Tells which place on a path is this far from its start, and where the path leads there. An open path stops at its ends, and a closed one goes on and on.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `path` | text | The name of a path of the map |
+| `distance` | number | In metres |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `place` | vector | In the map |
+| `direction` | vector | With a length of 1 |
+
+```luau
+function activated(self)
+	-- Something without shapes can follow a path too, step by step.
+	local place, direction = path_place("rails", 1)
+	log(`one metre along the rails is {place}, and they lead to {direction}`)
+end
+```
+
 ## place
 
 `place(entity) -> place`
@@ -646,6 +887,93 @@ function used(self)
 	local player = user(self)
 	if player then
 		player_animate(player, "reach")
+	end
+end
+```
+
+## player_control
+
+`player_control(player, entity?, camera?, direction?, aside?, upward?) -> controls`
+
+Lets a player control an entity instead of themselves, such as a camera or a crane, until they leave, the entity is gone or a script ends it. They stand still meanwhile and hold nothing that reacts to keys. What the entity does is up to its script, with `player_look`, `player_wish`, `is_held` and `was_pressed`. The use key reaches the entity as `used`, wherever the player looks. Calling this again for the same entity only changes their view.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+| `entity` | entity, optional | What they control, instead of what they did before. Nothing ends it |
+| `camera` | vector, optional | The place from where they see, which then moves and turns with the entity. The direction stays up to them. At the end, they look where they did before. Unless given, they see as always |
+| `direction` | vector, optional | Where they look at first, and the middle of what the next two allow. As before unless given |
+| `aside` | number, optional | How far they can look to each side of it, in degrees. All around unless given |
+| `upward` | number, optional | The same up and down. As far as always unless given |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `controls` | yes or no | Whether they control it now. False if someone else does, and then nothing changes |
+
+```luau
+-- A camera that a player looks through, until they press the use key again.
+function used(self)
+	local player = user(self)
+	if not player then
+		return
+	elseif player_controls(player) == self then
+		player_control(player)
+	else
+		local facing = vector.create(0, -1, 0)
+		local lens = place(self) + facing
+		if player_control(player, self, lens, facing, 60, 30) then
+			log("looks through the camera")
+		end
+	end
+end
+```
+
+## player_controls
+
+`player_controls(player) -> entity?`
+
+Tells what a player controls.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `entity` | entity, optional | As in `player_control`. Nothing if they control only themselves |
+
+```luau
+function used(self)
+	local player = user(self)
+	if player and not player_controls(player) then
+		player_control(player, self)
+		if player_controls(player) == self then
+			log("has the controls")
+		end
+	end
+end
+```
+
+## player_delay
+
+`player_delay(player) -> seconds`
+
+Tells how long the connection of a player takes, there and back.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `seconds` | number | Until the server hears what they did about what it told them |
+
+```luau
+function activated(self)
+	for _, player in players() do
+		if player_delay(player) > 0.2 then
+			log("someone has a slow connection")
+		end
 	end
 end
 ```
@@ -719,6 +1047,30 @@ function tick(self)
 		if vector.dot(player_look(player), way) > 0.95 then
 			log("someone looks here")
 		end
+	end
+end
+```
+
+## player_name
+
+`player_name(player) -> name`
+
+Tells what a player is called. Two players never have the same name at a time, but names can look alike, and everyone can choose any. So never decide by a name who may do something.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `name` | text | One line of up to 32 bytes |
+
+```luau
+function used(self)
+	local player = user(self)
+	if player then
+		-- Nobody reads it without a view script or a menu that shows it.
+		send_text(`{player_name(player)} has found the way out`)
 	end
 end
 ```
@@ -829,6 +1181,37 @@ function tick(self)
 		if liquid == "slime" and eyes == 0 then
 			log(`{feet} metres deep, and can breathe`)
 		end
+	end
+end
+```
+
+## player_wish
+
+`player_wish(player) -> forward, right`
+
+Tells where a player wants to go with their keys, also while they can't.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `forward` | number | 1 at full speed where they look, seen from above, and -1 back |
+| `right` | number | The same to the right |
+
+```luau
+-- A crane that the keys for walking move.
+function used(self)
+	player_control(assert(user(self)), self)
+end
+
+function tick(self)
+	local player = controller(self)
+	if player then
+		local forward, right = player_wish(player)
+		log(`wants {forward} ahead and {right} aside`)
+		move_to(self, offset(self) + vector.create(right, forward, 0), 2)
 	end
 end
 ```
@@ -1041,6 +1424,55 @@ function used(self)
 end
 ```
 
+## send_text
+
+`send_text(text, from?, to?, channel?)`
+
+Sends a line to players, such as one that a script heard of with `said`. The view scripts and menus of the game show it, and without them nobody sees it. 256 can be sent in a step, and more are left out.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `text` | text | One line. What comes after 200 bytes is cut off, and nothing is sent if there is nothing to read in it |
+| `from` | player, optional | Who wrote it. Nothing if the game itself says it. From someone who has left, nothing is sent |
+| `to` | any value, optional | A player or a list of players. Those who have left are skipped, and an empty list is nobody. Whoever wrote the text only gets it if they are in it. Everyone unless given |
+| `channel` | text, optional | What the game calls this kind of text, such as `team`: up to 32 small letters, digits, `-` and `_`. None unless given |
+
+```luau
+-- Players only hear those who are at most 20 metres away.
+function said(self, player, channel, text)
+	if is_playing(player) then
+		local near = players((player_place(player)), 20)
+		send_text(text, player, near)
+	end
+end
+```
+
+## server_rule
+
+`server_rule(name) -> value?`
+
+Tells what the owner of the server chose for a rule of the game, in the settings of the server under `[rules]`. The game gives each rule its name and its meaning. Nothing if the owner didn't set it, and always for someone who plays alone, so add the usual value with `or`. For a rule that can be `false`, compare with `nil` instead.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `name` | text | Up to 32 small letters, digits, `-` and `_` |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `value` | any value, optional | A number, true or false, or a text |
+
+```luau
+function activated(self)
+	local minutes = server_rule("round-minutes") or 10
+	set_timer(self, minutes * 60)
+	log(`the round takes {minutes} minutes`)
+end
+
+function timer(self)
+	log("the round is over")
+end
+```
+
 ## set
 
 `set(entity, property, value?)`
@@ -1056,6 +1488,83 @@ Changes a property of any entity. It keeps its kind. Only the script of a type c
 ```luau
 function activated(self)
 	set(find("gate"), "speed", 5)
+end
+```
+
+## set_column
+
+`set_column(player, column, value?)`
+
+Puts a value beside the name of a player in lists of players, such as points. The game of everyone is told it, also of those who can't see the player. It ends when the player leaves, and a saved game does not keep it.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+| `column` | text | What view scripts and menus call it: up to 32 small letters, digits, `-` and `_`. A player can have 8 |
+| `value` | any value, optional | A number, true or false, or a text of up to 32 bytes. Nothing takes it away |
+
+```luau
+-- Goals of each player.
+local goals = {}
+
+function touched(self, player)
+	goals[player] = (goals[player] or 0) + 1
+end
+
+function tick(self)
+	for _, player in players() do
+		set_column(player, "goals", goals[player] or 0)
+	end
+end
+```
+
+## set_light
+
+`set_light(carrier, radius, color?, brightness?, angle?, direction?, offset?)`
+
+Gives something a light that moves along with it, until `take_light` or until it is gone. Each has one at most, so this replaces the last one. It casts no shadows. 64 can shine at once, counting each `moving_light` of the map, and one more is a mistake. Setting the same one again changes nothing.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `carrier` | any value | A player, an entity with shapes, or the number of a flight from `launch` |
+| `radius` | number | Where its light ends, in metres, from 0.1 to 50 |
+| `color` | vector, optional | Red, green and blue from 0 to 255. White unless given |
+| `brightness` | number, optional | As for a [`light` of a map](maps.md#light), up to 100. 1 unless given |
+| `angle` | number, optional | Makes it a spotlight, this wide from edge to edge: 1 to 170 degrees. It shines all around unless given |
+| `direction` | vector, optional | Where a spotlight points, with the axes of `offset`. Along the first one unless given, which for a player is where they look |
+| `offset` | vector, optional | How far it is from the eyes of a player, in metres: forward, to the left and up, as they look. For an entity, from the middle of its shapes: along the axes of the map, and turning with them. For anything else, along these axes |
+
+```luau
+function tick(self)
+	for _, player in players() do
+		if was_pressed(player, "flare") then
+			-- It shines where they look, from beside their head.
+			set_light(player, 20, vector.create(255, 240, 200), 4, 50, nil, vector.create(0, -0.3, 0))
+		end
+	end
+end
+```
+
+## set_shine
+
+`set_shine(entity, pattern)`
+
+Changes how the lights that belong to an entity shine, from the end of this step on. A `lamp` decides this itself: set its `on` and `pattern` instead.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | One that lights of the map name |
+| `pattern` | text | 1 to 32 letters, ten for each second, again and again: from `a` for dark to `z` for as bright as the map says. `z` is on, `a` is off, and `zzzazzaz` flickers |
+
+```luau
+-- Its lights flicker for two seconds, and then go out.
+function used(self)
+	set_shine(self, "zzzazzaz")
+	set_timer(self, 2)
+end
+
+function timer(self)
+	set_shine(self, "a")
 end
 ```
 
@@ -1101,6 +1610,25 @@ function used(self)
 end
 ```
 
+## share
+
+`share(property)`
+
+Lets the game of every player know a property added before, so that view scripts can read it with `shared_value`. It only works for entities with a name, and not for references to entities. Players get nothing in place of a text longer than 128 bytes.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `property` | text | Its name |
+
+```luau
+state("charge", 100, "How full it is, in percent")
+share("charge")
+
+function activated(self)
+	set(self, "charge", get(self, "charge") - 10)
+end
+```
+
 ## shatter
 
 `shatter(entity, comes_back?)`
@@ -1121,6 +1649,27 @@ end
 
 function timer(self)
 	show(self)
+end
+```
+
+## shine
+
+`shine(entity) -> pattern`
+
+Tells how the lights that belong to an entity shine.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | One that lights of the map name |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `pattern` | text | As for `set_shine`. `z` if nothing has changed it, also without any lights |
+
+```luau
+-- A switch for its own lights.
+function activated(self)
+	set_shine(self, if shine(self) == "a" then "z" else "a")
 end
 ```
 
@@ -1237,6 +1786,54 @@ function struck(self, player, strength)
 end
 ```
 
+## take_light
+
+`take_light(carrier)`
+
+Takes away the light that `set_light` gave. Without one, nothing happens.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `carrier` | any value | As for `set_light` |
+
+```luau
+function used(self)
+	-- It glows red for a while.
+	set_light(self, 6, vector.create(255, 40, 20), 2)
+	set_timer(self, 0.3)
+end
+
+function timer(self)
+	take_light(self)
+	log("dark again")
+end
+```
+
+## teleport
+
+`teleport(player, place, direction?) -> had_room`
+
+Puts a player somewhere at once, standing still. Use `push` afterwards to give them speed. They need room there: without it, nothing happens, and the script can try again in a later step. Other functions find them there from now on.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+| `place` | vector | Where their feet arrive |
+| `direction` | vector, optional | Where they look then, seen from above. As before unless given |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `had_room` | yes or no | False if a shape or another player is in that place, or if it is not in the map |
+
+```luau
+function used(self)
+	local player = user(self)
+	if player and not teleport(player, vector.create(0, -6, 0), vector.create(0, 1, 0)) then
+		show_message("Somebody is in the way", 2, player)
+	end
+end
+```
+
 ## tell
 
 `tell(message, a?, b?, c?, d?, e?, f?, g?, h?)`
@@ -1318,6 +1915,50 @@ function activated(self)
 	elseif hit then
 		log("the map is in the way")
 	end
+end
+```
+
+## turn_to
+
+`turn_to(entity, degrees, speed?, delay?, hinge?, axis?)`
+
+Turns the shapes of an entity around a line. They stop if something is in the way. Without a speed they are there at the end of this step, without a sound and without pushing or carrying anyone. If a player is in that place, they stay hidden until it is free.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | Which one |
+| `degrees` | number | From how the map puts them. Seen against the axis, to the left. Negative to the right. Can be more than a whole turn |
+| `speed` | number, optional | Degrees per second. At once unless given. No part goes faster than 36 metres per second |
+| `delay` | number, optional | Seconds until they start. With 0.25, distant players see even the start smoothly |
+| `hinge` | vector, optional | A place on the line, where the map puts it. The middle of the shapes unless given |
+| `axis` | vector, optional | The direction of the line that they turn around. Upright unless given |
+
+```luau
+function used(self)
+	-- A door that opens around one of its edges in half a second.
+	turn_to(self, 90, 180, 0, vector.create(1, 0, 0))
+end
+```
+
+## turned
+
+`turned(entity, axis?) -> degrees`
+
+Tells how far the shapes of an entity are turned from how the map puts them.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | Which one |
+| `axis` | vector, optional | The direction of the line that they turn around. Upright unless given |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `degrees` | number | Seen against the axis, to the left. Negative to the right |
+
+```luau
+function used(self)
+	-- An eighth of a turn more each time.
+	turn_to(self, turned(self) + 45, 360)
 end
 ```
 

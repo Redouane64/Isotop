@@ -5,7 +5,7 @@
 
 use assets::{Asset, Transparency};
 use glam::{BVec3, Vec2, Vec3};
-use map_api::{Map, ModelShape};
+use map_api::{Face, Map, ModelShape};
 use map_build::{Level, PAGE_SIZE, Quality, Settings, Surface, build};
 use render_api::MAX_LIGHT;
 use std::fmt::Write;
@@ -481,11 +481,20 @@ fn light_runs_smoothly_around_curves() {
         let level = build(&map, &[], FULL).unwrap();
         // From one side to the next, over the edges that stand.
         let mut steps = Vec::new();
-        for face in map.brushes.iter().flat_map(|b| b.faces()) {
+        let all = || map.brushes.iter().flat_map(|b| b.faces());
+        // Without the faces that two pieces share, which are dark.
+        let is_open = |face: &&Face| {
+            let is_back = |other: &Face| {
+                let has = |corner| other.corners().contains(corner);
+                other.plane.normal.dot(face.plane.normal) < 0.0 && face.corners().iter().all(has)
+            };
+            !all().any(is_back)
+        };
+        for face in all().filter(is_open) {
             let corners = face.corners().iter().copied();
             let next = corners.clone().cycle().skip(1);
             for (a, b) in corners.zip(next).filter(|(a, b)| a.z < b.z) {
-                let others = map.brushes.iter().flat_map(|b| b.faces());
+                let others = all().filter(is_open);
                 let mut others = others.filter(|f| {
                     let turn = f.plane.normal.dot(face.plane.normal);
                     let has = |p: Vec3| f.corners().iter().any(|c| c.distance(p) < 1e-4);
@@ -509,6 +518,9 @@ fn light_runs_smoothly_around_curves() {
         pillar,
         "arch min -1 -1 0 max 1 1 2 texture a from -90 to 90 thickness 0.3 sides 8",
         "sphere min -1 -1 0.3 max 1 1 2.3 texture a sides 16",
+        // Also where it climbs in the bend, so that its pieces are halves.
+        "path a at -1.5 -1 0.3 at 1 -1 0.3 at 1 2 1.2\n\
+         sweep a min -0.2 0 max 0.2 1 texture a",
     ] {
         let step = steps(round);
         assert!(step < 2.0, "{round}: {step}");
@@ -576,7 +588,7 @@ fn light_is_the_same_on_every_computer() {
         .fold(0xcbf29ce484222325, |sum: u64, byte| {
             (sum ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
         });
-    assert_eq!(checksum, 0x01108f4d8fcad917, "{checksum:#x}");
+    assert_eq!(checksum, 0x1c5af730eccd671b, "{checksum:#x}");
 }
 
 /// The slowest case for a refusal: every line passes through all shapes.

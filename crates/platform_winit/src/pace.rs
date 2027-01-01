@@ -88,7 +88,7 @@ mod tests {
         // As slow as a film, on a screen that saves energy.
         for frame in 0..50 {
             pace.await_frame(ms(frame * 42));
-            assert_eq!(unseen(&mut pace, frame * 42..(frame + 1) * 42), []);
+            assert_eq!(unseen(&mut pace, frame * 42..(frame + 1) * 42), [0; 0]);
             pace.draw();
         }
     }

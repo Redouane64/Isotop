@@ -92,7 +92,7 @@ impl<'a> Edges<'a> {
             let mut found: Vec<Seam> = Vec::new();
             for cell in self.cells(a, b) {
                 let near = self.cells.get(&cell).map_or(&[][..], |edges| edges);
-                *work += near.len() as u64 / 4;
+                *work += near.len() as u64;
                 for &(other, c, d) in near {
                     let is_new = other > index && found.iter().all(|s| s.sheets[1] != other);
                     // The other one lies on the other side, so its edge goes back.
@@ -108,6 +108,8 @@ impl<'a> Edges<'a> {
                     if is_on_line(c)
                         && is_on_line(d)
                         && other_sheet.piece.mover == sheet.piece.mover
+                        // Light ends there while the door is closed.
+                        && other_sheet.piece.under == sheet.piece.under
                         && is_one_surface(from)
                         && is_one_surface(to)
                     {

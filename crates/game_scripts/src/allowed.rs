@@ -100,8 +100,9 @@ pub(crate) fn define(list: &mut List) {
             input(
                 "meaning",
                 Kind::Text,
-                "For a text: `material`, `sound` or `music`. For a vector: `color` with red, green \
-                 and blue from 0 to 255, `place` for one in the map, or `way` for one from the \
+                "For a text: `material`, `sound`, `music`, `model`, or `path` for a path of \
+                 the map. For a vector: `color` with \
+                 red, green and blue from 0 to 255, `place` for one in the map, or `way` for one from the \
                  entity to somewhere else. For a number: `facing`, a direction in degrees",
             ),
         ],

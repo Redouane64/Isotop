@@ -2,7 +2,11 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use crate::map;
-use assets::{Assets, Embedded, Importer, Importers, Mesh, Mistake, Model, Point, Texture};
+use animations::{Adjustments, Ground};
+use assets::{
+    Assets, Bone, Embedded, Importer, Importers, Mesh, Mistake, Model, Point, Skeleton, Skin,
+    Texture, Transform,
+};
 use audio_api::{Audio, Group, Listener, Place, Play, SoundData};
 use audio_mixer::{MAX_VOICES, Mixer};
 use game_client::loading::Contents;
@@ -13,10 +17,10 @@ use game_client::view::View;
 use game_server::{Config, Server};
 use game_shared::gait::{IDLE, Stride};
 use game_shared::protocol::{
-    Angle, Given, MAX_PLAYERS, Moment, Other, Snapshot, ToClient, ToServer,
+    Angle, Change, Doing, Given, MAX_PLAYERS, Moment, Other, Snapshot, ToClient, ToServer,
 };
-use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, tick_time};
-use glam::Vec3;
+use game_shared::{MapGround, TICK_SECONDS, TICKS_PER_SECOND, tick_time};
+use glam::{Mat4, Vec3};
 use map_api::{Map, Spawn};
 use map_build::{Quality, Settings};
 use net_api::{MAX_PACKET, Transport};
@@ -170,6 +174,7 @@ pub fn entities() -> Box<dyn FnMut()> {
 pub fn messages() -> Box<dyn FnMut()> {
     let input = ToServer::Input {
         session: 7,
+        seen: 0,
         last: 100,
         commands: (0..8)
             .map(|tick| Given {
@@ -184,8 +189,15 @@ pub fn messages() -> Box<dyn FnMut()> {
         snapshot: Snapshot {
             usable: None,
             carried: Vec::new(),
-            doings: Vec::new(),
+            doing: None,
+            shared: Vec::new(),
+            base: None,
+            jumps: 0,
+            turned: 0.0,
+            is_alone: false,
             item: None,
+            control: None,
+            tilt: None,
             tick: 1000,
             command: 100,
             you: PlayerState::at(Vec3::ONE),
@@ -199,7 +211,9 @@ pub fn messages() -> Box<dyn FnMut()> {
                     jumps: 0,
                     riding: None,
                     stride: Stride::default(),
+                    doing: Doing::default(),
                 })
+                .map(|other| Change::new(None, &other))
                 .collect(),
             motions: Vec::new(),
             presses: Vec::new(),
@@ -242,6 +256,7 @@ pub fn encryption() -> Box<dyn FnMut()> {
             name: "",
             fingerprint: None,
             folder: None,
+            must_be_known: false,
         };
         let mut guest = Guest::new(Box::new(endpoint), server).unwrap();
         guest.send(address, &INPUT).unwrap();
@@ -330,7 +345,7 @@ pub fn resting() -> Box<dyn FnMut()> {
         let world = server.world();
         let place = |name: &str| {
             let id = world.find(name).next().unwrap();
-            world.body(id).unwrap().motion.at(world.tick())
+            world.pose(id).unwrap().place()
         };
         (place("still"), place("rider"), place("pushed"))
     };
@@ -341,6 +356,56 @@ pub fn resting() -> Box<dyn FnMut()> {
         assert!(after.1.x > before.1.x + 5.0, "{after:?}");
         assert!(after.2.x > before.2.x + 5.0, "{after:?}");
     })
+}
+
+/// A server with four trains of ten wagons, and 16 players who walk up and down in them on
+/// a bad connection, for five seconds.
+pub fn trains() -> Box<dyn FnMut()> {
+    const PLAYERS: usize = 16;
+    let load_map = || map_text::parse(map::trains().as_bytes()).unwrap();
+    let modules: [&dyn modules::Module; 1] = [&mechanisms::MechanismsModule];
+    let network = Network::with_faults(TICK * 3, 5);
+    let endpoint = network.endpoint();
+    let address = endpoint.address();
+    let config = Config {
+        map: &load_map(),
+        map_name: "trains".into(),
+        map_checksum: 1,
+        max_players: PLAYERS,
+        entity_types: modules::assemble(&modules).unwrap().take().unwrap(),
+    };
+    let physics = physics_classic::BACKEND;
+    let mut server = Server::new(Box::new(endpoint), physics, config).unwrap();
+    let mut clients: Vec<Session> = (0..PLAYERS)
+        .map(|_| {
+            let load_map = Box::new(move |_: &str| Ok((load_map(), 1)));
+            Session::new(Box::new(network.endpoint()), address, physics, load_map).unwrap()
+        })
+        .collect();
+    let mut tick = 0;
+    let mut play = move |ticks| {
+        let walk = |turn: f32| Command {
+            forward: 60,
+            yaw: turn,
+            ..Command::default()
+        };
+        for _ in 0..ticks {
+            tick += 1;
+            network.advance(TICK);
+            server.update(TICK * tick);
+            for (i, client) in clients.iter_mut().enumerate() {
+                let turn = client.take_turn(TICK * tick);
+                let way = (tick / 20 + i as u32) % 4;
+                let command = walk(turn + way as f32 * std::f32::consts::FRAC_PI_2);
+                client.update(TICK * tick, command).unwrap();
+            }
+        }
+        let on_trains = server.world().players().iter();
+        let on_trains = on_trains.filter(|player| player.state.position.z > 0.0);
+        assert_eq!(on_trains.count(), PLAYERS);
+    };
+    play(2 * TICKS_PER_SECOND);
+    Box::new(move || play(5 * TICKS_PER_SECOND))
 }
 
 /// As many pieces as there can be fall onto a field with thousands of shapes and
@@ -415,6 +480,7 @@ fn standing(spawn: &Spawn) -> Figure {
     Figure {
         position: spawn.position,
         yaw: spawn.yaw,
+        pitch: 0.0,
         ducked: false,
         animations: vec![IDLE],
         acting: Vec::new(),
@@ -432,7 +498,7 @@ pub fn drawing() -> Box<dyn FnMut()> {
     .unwrap();
     let scene = load_scene(renderer.as_mut(), &map);
     let figures: Vec<Figure> = map.spawns.iter().take(16).map(standing).collect();
-    let figures = scene.pose(&figures);
+    let figures = scene.pose(&figures, None);
     Box::new(move || {
         for turn in 0..4 {
             let yaw = turn as f32 * std::f32::consts::FRAC_PI_2;
@@ -445,6 +511,7 @@ pub fn drawing() -> Box<dyn FnMut()> {
                     fog: None,
                     draws: &scene.draws(None, &figures, &[], Duration::ZERO),
                     overlay: &Overlay::default(),
+                    lights: &[],
                 })
                 .unwrap();
         }
@@ -482,12 +549,41 @@ pub fn drawing_rooms() -> Box<dyn FnMut()> {
                 fog: None,
                 draws,
                 overlay: &Overlay::default(),
+                lights: &[],
             };
             renderer.render(&frame).unwrap();
         }
         let image = renderer.capture().unwrap();
         assert!(black_box(image).rgba.iter().any(|&byte| byte > 100));
     })
+}
+
+/// Everyone in [`poses_field`] aims and stands on the ground.
+const POSED: &[u8] = b"[[adjust]]
+kind = \"aim\"
+front = \"shin\"
+bones = { thigh = 0.1 }
+[[adjust]]
+kind = \"feet\"
+legs = [[\"thigh\", \"shin\", \"foot\"], [\"thigh\", \"shin\", \"foot\"]]";
+
+/// A body with a leg.
+fn simple_skeleton() -> Skeleton {
+    let mut skeleton = Skeleton::still();
+    for (i, name) in ["thigh", "shin", "foot"].into_iter().enumerate() {
+        let place = Vec3::Z * if i == 0 { 0.9 } else { -0.4 };
+        let height = 0.9 - 0.4 * i as f32;
+        skeleton.bones.push(Bone {
+            name: name.into(),
+            parent: Some(i as u8),
+            rest: Transform {
+                position: place,
+                ..Transform::NONE
+            },
+            to_bone: Mat4::from_translation(Vec3::NEG_Z * height),
+        });
+    }
+    skeleton
 }
 
 /// A single triangle. How long real models take is not measured here.
@@ -502,8 +598,13 @@ fn simple_model(_: &[u8]) -> Result<Model, Mistake> {
             material: "skin".into(),
             texture: 0,
             transparency: assets::Transparency::None,
+            look: assets::Look::PLAIN,
+            glow_texture: None,
+            both_sides: false,
+            colors: Vec::new(),
+            moving_look: None,
             points: [Vec3::ZERO, Vec3::X, Vec3::Z].map(point).to_vec(),
-            skins: Vec::new(),
+            skins: vec![Skin::one(0); 3],
             shapes: Vec::new(),
             triangles: vec![[0, 1, 2]],
         }],
@@ -513,18 +614,25 @@ fn simple_model(_: &[u8]) -> Result<Model, Mistake> {
             rgba: vec![255; 4],
             reduced_from: None,
         }],
-        skeleton: None,
+        skeleton: Some(simple_skeleton()),
     })
 }
 
-/// Finds the light on a full server's players for 200 frames, in an open field.
+/// Finds the poses of a full server's players and the light on them for 200 frames, in an open field.
 /// It is smaller, because its light has to be calculated first.
 pub fn poses_field() -> Box<dyn FnMut()> {
     let map = map_text::parse(map::field(16).as_bytes()).unwrap();
     let mut importers = Importers::default();
     let importer = Importer::new("simple", 1, &["glb"], simple_model);
     importers.add(importer).unwrap();
-    let files = Embedded(&[("models/player.glb", b"")]);
+    let known = importers.slot::<Adjustments>();
+    for adjustment in body_poses::ADJUSTMENTS {
+        known.add(adjustment).unwrap();
+    }
+    let files = Embedded(&[
+        ("models/player.glb", b""),
+        ("models/player.animations.toml", POSED),
+    ]);
     let assets = Assets::new(vec![Box::new(files)], importers, None);
     let target = Target::Offscreen {
         width: 1,
@@ -539,15 +647,18 @@ pub fn poses_field() -> Box<dyn FnMut()> {
     let scene = Scene::new(renderer.as_mut(), contents).unwrap();
     let mut figures: Vec<Figure> = map.spawns.iter().take(MAX_PLAYERS).map(standing).collect();
     assert_eq!(figures.len(), MAX_PLAYERS);
+    let physics = (physics_classic::BACKEND.create)(&map);
     Box::new(move || {
+        let ground = MapGround::new(physics.as_ref());
+        let ground: Option<&dyn Ground> = Some(&ground);
         for frame in 0..200 {
             for figure in &mut figures {
                 figure.position.y += if frame < 100 { -0.1 } else { 0.1 };
             }
-            black_box(scene.pose(&figures));
+            black_box(scene.pose(&figures, ground));
         }
         // The light of the map is even, but not the one of players without a floor.
-        let posed = scene.pose(&figures);
+        let posed = scene.pose(&figures, ground);
         let draws = scene.draws(None, &posed, &[], Duration::ZERO);
         let lights = draws.iter().filter_map(|draw| match draw.material {
             Material::Model { light, .. } => Some(light.direct),

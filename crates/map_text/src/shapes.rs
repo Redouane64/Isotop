@@ -4,8 +4,11 @@
 //! The statements that make solid shapes: what they have in common, boxes and
 //! wedges.
 
-use crate::{DEFAULT_TILE, Mistake, Statement, Words, corners, curves, hull, need, texture_index};
-use glam::{Vec2, Vec3, Vec4};
+use crate::{
+    DEFAULT_TILE, Mistake, Statement, Words, check_room, corners, curves, follow, hull, need,
+    sweeps, texture_index,
+};
+use glam::{DVec3, Vec2, Vec3, Vec4};
 use map_api::hull::MAX_POINTS;
 use map_api::*;
 use std::borrow::Cow;
@@ -36,6 +39,8 @@ pub fn kind(statement: &str) -> Option<Kind> {
         "arch" => curves::arch,
         "sphere" => curves::sphere,
         "hull" => hull::hull,
+        "sweep" => sweeps::sweep,
+        "repeat" => sweeps::repeat,
         _ => return None,
     }))
 }
@@ -74,9 +79,15 @@ pub struct Options<'a> {
     pub along: Along,
     pub sides: Option<usize>,
     pub top: f32,
-    /// In degrees.
+    /// The path that it follows.
+    pub path: Option<&'a NamedPath>,
+    /// Of what follows a path, metres on the path. Otherwise degrees.
     pub from: Option<f32>,
     pub to: Option<f32>,
+    /// Metres on the path from one to the next.
+    pub every: Option<f32>,
+    /// How many shapes other lines have.
+    used: usize,
     pub thickness: Option<f32>,
     /// `None` leaves it to the shape.
     pub smooth: Option<bool>,
@@ -91,14 +102,21 @@ pub struct Options<'a> {
 }
 
 impl Kind {
-    /// Returns the shapes, and the name of the entity they belong to, if any.
+    /// `used` is how many shapes other lines have. Returns the shapes, the name of the entity they belong to, if any,
+    /// and whether they block light there.
     pub(crate) fn make<'a>(
         &self,
         known: &Statement,
         map: &mut Map,
         words: &mut Words<'a>,
-    ) -> Result<(Vec<Brush>, Option<String>), Mistake> {
-        let (mut texture, mut entity) = (None, None);
+        (line, used): (usize, usize),
+    ) -> Result<(Vec<Brush>, Option<String>, bool), Mistake> {
+        let path = match known.follows_path() {
+            true => Some(follow(map, line, words)?),
+            false => None,
+        };
+        let is_sweep = known.name == "sweep";
+        let (mut texture, mut entity, mut shadow) = (None, None, false);
         // The last one of each side counts.
         let mut on: Vec<(&str, &str)> = Vec::new();
         let (mut tile, mut tile_v) = (DEFAULT_TILE, None);
@@ -111,8 +129,11 @@ impl Kind {
             along: Along::Z,
             sides: None,
             top: 1.0,
+            path: None,
             from: None,
             to: None,
+            every: None,
+            used,
             thickness: None,
             smooth: None,
             texture: 0,
@@ -129,6 +150,8 @@ impl Kind {
         };
         while let Some(name) = known.next(words)? {
             match name {
+                "min" if is_sweep => options.min = Some(corner(words, "min")?),
+                "max" if is_sweep => options.max = Some(corner(words, "max")? + Vec3::X),
                 "min" => options.min = Some(words.point("min")?),
                 "max" => options.max = Some(words.point("max")?),
                 "at" => {
@@ -173,17 +196,24 @@ impl Kind {
                 }
                 "shift" => options.lay.shift = shift(words, "shift")?,
                 "entity" => entity = Some(words.text("the name of the entity")?),
+                "shadow" => shadow = true,
                 "turn" => options.turn = angle(words, "turn")?,
                 "pitch" => options.pitch = angle(words, "pitch")?,
                 "roll" => options.roll = angle(words, "roll")?,
                 "rises" => options.rises = Some(side(words, "rises")?),
                 "drops" => options.drops = Some(side(words, "drops")?),
                 "along" => options.along = along(words)?,
+                "sides" if is_sweep => {
+                    options.sides = Some(whole_number(words, "sides", 1, sweeps::MAX_SIDES)?);
+                }
                 "sides" => {
                     let sides = whole_number(words, "sides", 3, curves::MAX_SIDES)?;
                     options.sides = Some(sides);
                 }
                 "top" => options.top = words.number("top", 0.0, 1.0)?,
+                "from" if path.is_some() => options.from = Some(distance(words, "from")?),
+                "to" if path.is_some() => options.to = Some(distance(words, "to")?),
+                "every" => options.every = Some(every(words)?),
                 "from" => options.from = Some(angle(words, "from")?),
                 "to" => options.to = Some(angle(words, "to")?),
                 "thickness" => {
@@ -200,7 +230,8 @@ impl Kind {
             options.own(side)?.texture = Some(texture_index(map, texture)?);
         }
         options.lay.tile = Vec2::new(tile, tile_v.unwrap_or(tile));
-        Ok(((self.0)(&options)?, entity))
+        options.path = path.map(|path| &map.paths[path]);
+        Ok(((self.0)(&options)?, entity, shadow))
     }
 }
 
@@ -228,6 +259,21 @@ pub fn side_name<'a>(
         return Err(format!("{what} must be {sides} or {other}, not {word:?}").into());
     }
     Ok(word)
+}
+
+/// Of something seen along a path: to the left, and up.
+fn corner(words: &mut Words, what: &str) -> Result<Vec3, String> {
+    let mut number = || words.number(what, -MAX_COORDINATE, MAX_COORDINATE);
+    Ok(Vec3::new(0.0, number()?, number()?))
+}
+
+/// On a path.
+pub fn distance(words: &mut Words, what: &str) -> Result<f32, String> {
+    words.number(what, 0.0, sweeps::MAX_ALONG)
+}
+
+pub fn every(words: &mut Words) -> Result<f32, String> {
+    words.number("every", sweeps::MIN_EVERY, MAX_COORDINATE)
 }
 
 pub fn angle(words: &mut Words, what: &str) -> Result<f32, String> {
@@ -316,6 +362,17 @@ impl<'a> Options<'a> {
         self.own.iter().map(|(side, _)| *side)
     }
 
+    /// Whether the shape has all sides that the map names.
+    pub fn check_sides(&self, names: &[&str]) -> Result<(), Mistake> {
+        let unknown = self.named_sides().find(|side| !names.contains(side));
+        unknown.map_or(Ok(()), |side| Err(no_side(side, names)))
+    }
+
+    /// Whether the map can have as many shapes more.
+    pub fn check_room(&self, needed: usize) -> Result<(), Mistake> {
+        check_room(needed, self.used, MAX_BRUSHES, "shapes")
+    }
+
     /// The texture of a flat side, if it has one of its own, and how it lies.
     pub fn side(&self, name: Option<&str>) -> (Option<usize>, Lay) {
         let own = self.own.iter().find(|(side, _)| Some(*side) == name);
@@ -346,7 +403,7 @@ impl<'a> Options<'a> {
             let texture = face.texture.unwrap_or(self.texture);
             (
                 corners,
-                self.paint(texture, &rotation, middle, face.u, face.v),
+                self.paint(texture, &rotation, [middle; 2], face.u, face.v),
             )
         });
         let outlines: Vec<_> = outlines.collect();
@@ -363,11 +420,19 @@ impl<'a> Options<'a> {
         Ok(brush)
     }
 
-    fn paint(&self, texture: usize, rotation: &Rotation, middle: Vec3, u: Vec4, v: Vec4) -> Paint {
+    /// `middle` is what the shape turns around, and where that comes to.
+    fn paint(
+        &self,
+        texture: usize,
+        rotation: &Rotation,
+        [middle, place]: [Vec3; 2],
+        u: Vec4,
+        v: Vec4,
+    ) -> Paint {
         Paint {
             texture,
-            u: rotation.turned(u, middle),
-            v: rotation.turned(v, middle),
+            u: rotation.turned(u, middle, place),
+            v: rotation.turned(v, middle, place),
         }
     }
 }
@@ -416,6 +481,17 @@ impl Rotation {
         }
     }
 
+    /// Turns +X to this direction, which is 1 long and not upright, and keeps +Y level.
+    pub fn towards(way: DVec3) -> Self {
+        let level = way.truncate().length();
+        let turn = way.truncate() / level;
+        Self {
+            turn: (turn.y as f32, turn.x as f32),
+            pitch: (-way.z as f32, level as f32),
+            roll: (0.0, 1.0),
+        }
+    }
+
     pub fn apply(&self, v: Vec3) -> Vec3 {
         let ((st, ct), (sp, cp), (sr, cr)) = (self.turn, self.pitch, self.roll);
         let v = Vec3::new(v.x, v.y * cr - v.z * sr, v.y * sr + v.z * cr);
@@ -423,11 +499,12 @@ impl Rotation {
         Vec3::new(v.x * ct - v.y * st, v.x * st + v.y * ct, v.z)
     }
 
-    /// The same function of a point that was then turned around `middle`.
-    fn turned(&self, before: Vec4, middle: Vec3) -> Vec4 {
+    /// The same function of a point that was then turned around `middle`, which came to
+    /// `place`.
+    fn turned(&self, before: Vec4, middle: Vec3, place: Vec3) -> Vec4 {
         let along = before.truncate();
         let after = self.apply(along);
-        after.extend(before.w + along.dot(middle) - after.dot(middle))
+        after.extend(before.w + along.dot(middle) - after.dot(place))
     }
 }
 
@@ -452,6 +529,25 @@ fn wedge(options: &Options) -> Result<Vec<Brush>, Mistake> {
 /// A box, or the part of it on one side of a slope.
 fn flat_sided(options: &Options, slope: Option<Slope>) -> Result<Vec<Brush>, Mistake> {
     let (min, max) = options.bounds()?;
+    let middle = (min + max) / 2.0;
+    let rotation = Rotation::new(options);
+    let brush = flat_brush(options, slope, &rotation, [middle; 2])?;
+    Ok(vec![brush])
+}
+
+/// A box that is given around a point of a path, turned and moved to that point.
+pub fn repeated_box(options: &Options, rotation: &Rotation, to: Vec3) -> Result<Brush, Mistake> {
+    flat_brush(options, None, rotation, [Vec3::ZERO, to])
+}
+
+/// The first of `around` is what the shape turns around, and the second where that comes to.
+fn flat_brush(
+    options: &Options,
+    slope: Option<Slope>,
+    rotation: &Rotation,
+    around: [Vec3; 2],
+) -> Result<Brush, Mistake> {
+    let (min, max) = options.bounds()?;
     let (size, middle) = (max - min, (min + max) / 2.0);
     let mut normals = SIDES.to_vec();
     if let Some(Slope { way, is_below }) = slope {
@@ -462,12 +558,8 @@ fn flat_sided(options: &Options, slope: Option<Slope>) -> Result<Vec<Brush>, Mis
         let normal = up * size.dot(way.abs()) - way * size.z;
         normals.push((SLOPE, normal.normalize()));
     }
-    let has = |side: &str| normals.iter().any(|(name, _)| *name == side);
-    if let Some(side) = options.named_sides().find(|side| !has(side)) {
-        let names: Vec<_> = normals.iter().map(|(name, _)| *name).collect();
-        return Err(no_side(side, &names));
-    }
-    let rotation = Rotation::new(options);
+    let names: Vec<_> = normals.iter().map(|(name, _)| *name).collect();
+    options.check_sides(&names)?;
     let sides = normals.iter().map(|&(name, normal)| {
         // The furthest point of the box along the normal, except that a slope goes
         // through the middle.
@@ -476,7 +568,7 @@ fn flat_sided(options: &Options, slope: Option<Slope>) -> Result<Vec<Brush>, Mis
         } else {
             normal.dot(middle) + normal.abs().dot(size) / 2.0
         };
-        let plane = rotation.turned(normal.extend(-distance), middle);
+        let plane = rotation.turned(normal.extend(-distance), around[0], around[1]);
         let plane = Plane {
             normal: plane.truncate(),
             distance: -plane.w,
@@ -484,7 +576,7 @@ fn flat_sided(options: &Options, slope: Option<Slope>) -> Result<Vec<Brush>, Mis
         let (texture, lay) = options.side(Some(name));
         let (u, v) = lay.flat(normal, (min, max));
         let texture = texture.unwrap_or(options.texture);
-        (plane, options.paint(texture, &rotation, middle, u, v))
+        (plane, options.paint(texture, rotation, around, u, v))
     });
     let mut brush = Brush::new(&sides.collect::<Vec<_>>())?;
     brush.name_sides(|face| {
@@ -501,9 +593,9 @@ fn flat_sided(options: &Options, slope: Option<Slope>) -> Result<Vec<Brush>, Mis
         brush.curve(|face, corner| {
             let normal = face.plane.normal;
             let is_slope = normal.dot(thin) > 1e-6 && normal.dot(thick) > 1e-6;
-            let is_thin = (corner - middle).dot(thin) > 0.0;
+            let is_thin = (corner - around[1]).dot(thin) > 0.0;
             is_slope.then_some(if is_thin { thin } else { thick })
         });
     }
-    Ok(vec![brush])
+    Ok(brush)
 }

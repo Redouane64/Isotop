@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The statement that places a model from a file.
+//! The statements that place a model from a file, once or along a path.
 
-use crate::shapes::{Rotation, angle};
-use crate::{EntityPart, Mistake, Part, Statement, Words, check_name, need};
+use crate::shapes::{Rotation, angle, distance, every};
+use crate::{
+    EntityPart, Mistake, Part, Statement, Words, check_name, check_room, follow, need, sweeps,
+};
 use glam::{Mat3, Vec3};
 use map_api::*;
 
@@ -15,12 +17,24 @@ pub(crate) fn model(
     known: &Statement,
     words: &mut Words,
 ) -> Result<(), Mistake> {
-    let name = words.word("the name of the model")?;
-    check_model_name(name)?;
+    let path = match known.follows_path() {
+        true => Some(follow(map, line, words)?),
+        false => None,
+    };
+    let mut name = None;
+    if path.is_none() {
+        name = Some(model_name(words)?);
+    }
+    let (mut from, mut to, mut spacing) = (None, None, None);
     let (mut position, mut scale, mut solid, mut entity) = (None, 1.0, Solid::default(), None);
     let (mut turn, mut pitch, mut roll) = (0.0, 0.0, 0.0);
+    let mut plays = Plays::default();
     while let Some(value) = known.next(words)? {
         match value {
+            "model" if path.is_some() => name = Some(model_name(words)?),
+            "from" => from = Some(distance(words, "from")?),
+            "to" => to = Some(distance(words, "to")?),
+            "every" => spacing = Some(every(words)?),
             "at" => position = Some(words.point("at")?),
             "turn" => turn = angle(words, "turn")?,
             "pitch" => pitch = angle(words, "pitch")?,
@@ -31,34 +45,88 @@ pub(crate) fn model(
                 let found = Solid::ALL.into_iter().find(|s| s.name() == wanted);
                 solid = found.ok_or("solid must be hull, box or none")?;
             }
+            "animation" => plays = animation(words)?,
             "entity" => entity = Some(words.text("the name of the entity")?),
             _ => return Err(known.unknown(value)),
         }
     }
-    let position = need(position, "at")?;
-    if map.models.len() == MAX_MODELS {
-        return Err("too many models".into());
+    let name = need(name, "model")?;
+    let own = Rotation::degrees(turn, pitch, roll);
+    let mut places = Vec::new();
+    let used = map.models.len();
+    if let Some(path) = path {
+        let (on, from_path) = (&map.paths[path], position.unwrap_or(Vec3::ZERO));
+        let check = |count| check_room(count, used, MAX_MODELS, "models");
+        for distance in sweeps::places(on, [from, to], spacing, check)? {
+            let (place, rotation) = sweeps::rotation(&on.path, distance)?;
+            let position = place + rotation.apply(from_path);
+            if position.abs().max_element() > MAX_COORDINATE {
+                return Err("too far from the middle of the map".into());
+            }
+            places.push((
+                position,
+                Vec3::AXES.map(|axis| rotation.apply(own.apply(axis))),
+            ));
+        }
+    } else {
+        if used == MAX_MODELS {
+            return Err("too many models".into());
+        }
+        let position = need(position, "at")?;
+        places.push((position, Vec3::AXES.map(|axis| own.apply(axis))));
     }
-    let rotation = Rotation::degrees(turn, pitch, roll);
-    if let Some(entity) = entity {
-        parts.push(EntityPart {
-            line,
-            entity,
-            what: Part::Model(map.models.len()),
+    for (position, axes) in places {
+        if let Some(entity) = &entity {
+            parts.push(EntityPart {
+                line,
+                entity: entity.clone(),
+                what: Part::Model(map.models.len()),
+            });
+        }
+        map.models.push(PlacedModel {
+            line: Some(line),
+            name: name.into(),
+            position,
+            rotation: Mat3::from_cols_array_2d(&axes.map(Vec3::into)),
+            scale,
+            solid,
+            plays: plays.clone(),
+            mover: None,
+            shape: None,
+            animations: Default::default(),
+            brushes: Vec::new(),
         });
     }
-    map.models.push(PlacedModel {
-        line: Some(line),
-        name: name.into(),
-        position,
-        rotation: Mat3::from_cols_array_2d(&Vec3::AXES.map(|axis| rotation.apply(axis).into())),
-        scale,
-        solid,
-        mover: None,
-        shape: None,
-        brushes: Vec::new(),
-    });
     Ok(())
+}
+
+fn model_name<'a>(words: &mut Words<'a>) -> Result<&'a str, Mistake> {
+    let name = words.word("the name of the model")?;
+    check_model_name(name)?;
+    Ok(name)
+}
+
+fn animation(words: &mut Words) -> Result<Plays, Mistake> {
+    let name = words.text("the name of the animation")?;
+    check_animation_name(&name)?;
+    Ok(match &*name {
+        Plays::NOTHING => Plays::Nothing,
+        _ => Plays::Named(name),
+    })
+}
+
+/// Any that an animation in Blender can have. Whether the model has it, this can't know.
+pub(crate) fn check_animation_name(name: &str) -> Result<(), String> {
+    match name.len() {
+        0 => Err("the name of the animation is empty".into()),
+        1..=MAX_ANIMATION_NAME => Ok(()),
+        _ => Err("the name of the animation is too long".into()),
+    }
+}
+
+/// Whether a map can call a model so.
+pub fn is_model_name(name: &str) -> bool {
+    check_model_name(name).is_ok()
 }
 
 /// Folders and a file, such as `furniture/chair`.
@@ -137,6 +205,36 @@ mod tests {
         let error = with("model leaf at 0 0 0 entity gate").unwrap_err();
         assert_eq!(error.line, Some(3));
         assert_eq!(error.message, "no entity has the name \"gate\"");
+    }
+
+    #[test]
+    fn a_model_plays_an_animation_with_any_name() {
+        let plays = |more: &str| {
+            let map = with(&format!("model flag at 0 0 0 {more}"));
+            map.map(|map| map.models[0].plays.clone())
+        };
+        let named = |name: &str| Plays::Named(name.into());
+        assert_eq!(plays("").unwrap(), Plays::All);
+        assert_eq!(plays("animation none").unwrap(), Plays::Nothing);
+        assert_eq!(plays("animation sway turn 9").unwrap(), named("sway"));
+        let spaces = plays("animation \"Fan Action # 2\" turn 9").unwrap();
+        assert_eq!(spaces, named("Fan Action # 2"));
+        for (line, message) in [
+            ("animation", "the name of the animation is missing"),
+            ("animation \"\"", "the name of the animation is empty"),
+            (
+                &format!("animation {}", "a".repeat(256)),
+                "the name of the animation is too long",
+            ),
+        ] {
+            assert_eq!(plays(line).unwrap_err().message, message);
+        }
+        let text = "path rails at 0 0 0 at 9 0 0
+repeat-model rails model flag every 3 animation \"Fan Action\"";
+        let map = with(text).unwrap();
+        assert_eq!(map.models.len(), 4);
+        let mut all = map.models.iter();
+        assert!(all.all(|model| model.plays == named("Fan Action")));
     }
 
     #[test]

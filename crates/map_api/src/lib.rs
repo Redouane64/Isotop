@@ -13,6 +13,7 @@ mod model;
 pub use model::*;
 
 use glam::{DMat3, DVec3, Vec3, Vec4};
+use paths::{Path, Paths};
 use std::borrow::Cow;
 use std::fmt;
 
@@ -25,7 +26,19 @@ pub const MAX_TEXTURES: usize = 256;
 pub const MAX_ENTITIES: usize = 8192;
 /// Entities with shapes of their own.
 pub const MAX_MOVERS: usize = 1024;
+/// Entities that can change lights.
+pub const MAX_SWITCHED: usize = 64;
 pub const MAX_VOLUMES: usize = 256;
+/// Of a force: in metres a second, every second. Gravity is a fifth of it.
+pub const MAX_PUSH: f32 = 100.0;
+/// As fast as players can ever be, in metres a second.
+pub const MAX_THROW: f32 = 50.0;
+pub const MAX_CARRY: f32 = 10.0;
+/// How many times as strong as elsewhere.
+pub const MAX_GRAVITY: f32 = 5.0;
+pub const MAX_PATHS: usize = 256;
+/// Of all paths together.
+pub const MAX_PATH_POINTS: usize = 4096;
 /// For each entity.
 pub const MAX_PROPERTIES: usize = 64;
 /// Bytes in the value of one property.
@@ -61,6 +74,10 @@ pub struct Map {
     pub spawns: Vec<Spawn>,
     pub entities: Vec<Entity>,
     pub volumes: Vec<Volume>,
+    /// No two have the same name.
+    pub paths: Vec<NamedPath>,
+    /// The lines whose shapes or models follow a path.
+    pub followers: Vec<Follower>,
     /// Models from files. Some belong to a mover.
     pub models: Vec<PlacedModel>,
 }
@@ -90,6 +107,8 @@ pub struct Light {
     pub size: f32,
     /// `None` shines in all directions.
     pub cone: Option<Cone>,
+    /// The entity that can change it while the game runs, as an index into `Map::entities`.
+    pub entity: Option<usize>,
 }
 
 /// Where a spotlight shines.
@@ -133,6 +152,25 @@ pub struct Entity {
     pub properties: Vec<(String, String)>,
 }
 
+/// A path that something can follow. Nobody sees it.
+#[derive(Clone, Debug)]
+pub struct NamedPath {
+    /// Where it is in the file, if the file has lines.
+    pub line: Option<usize>,
+    pub name: String,
+    pub path: Path,
+}
+
+/// A line of the file whose shapes or models follow a path. They change with it, and have no
+/// place of their own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Follower {
+    /// None if the file has no lines.
+    pub line: Option<usize>,
+    /// Index into `Map::paths`.
+    pub path: usize,
+}
+
 /// The shapes of one entity, which move together. The map puts them where they
 /// start, and they stay there unless something moves the entity.
 #[derive(Clone, Debug)]
@@ -141,9 +179,29 @@ pub struct Mover {
     pub entity: usize,
     /// Empty if only models belong to the entity.
     pub brushes: Vec<Brush>,
+    /// The positions in `brushes` of those that block light while they are where the map
+    /// puts them, in order.
+    pub shadows: Vec<usize>,
 }
 
 impl Map {
+    /// The paths by their position in `paths`, with their names, for what follows them.
+    pub fn numbered_paths(&self) -> Paths {
+        let paths = self.paths.iter();
+        paths
+            .map(|named| (named.name.clone(), named.path.clone()))
+            .collect()
+    }
+
+    /// The entities that can change lights, in order, each once. Everywhere else, lights are
+    /// known by their position in this list.
+    pub fn switched(&self) -> Vec<usize> {
+        let mut entities: Vec<usize> = self.lights.iter().filter_map(|l| l.entity).collect();
+        entities.sort_unstable();
+        entities.dedup();
+        entities
+    }
+
     /// The models that belong to a mover, a position in `movers`.
     pub fn models_of(&self, mover: usize) -> impl Iterator<Item = &PlacedModel> {
         let models = self.models.iter();
@@ -155,6 +213,13 @@ impl Map {
     pub fn solids_of(&self, mover: usize) -> impl Iterator<Item = &Brush> {
         let shapes = self.movers.get(mover).into_iter().flat_map(|m| &m.brushes);
         shapes.chain(self.models_of(mover).flat_map(|model| &model.brushes))
+    }
+
+    /// The path that this line follows, if it follows one.
+    pub fn followed_by(&self, line: usize) -> Option<&NamedPath> {
+        let mut followers = self.followers.iter();
+        let follower = followers.find(|follower| follower.line == Some(line))?;
+        self.paths.get(follower.path)
     }
 
     /// The smallest box around everything solid of a mover, or around its models if
@@ -196,6 +261,83 @@ pub enum VolumeKind {
         /// How fast it carries along what is in it, in metres a second.
         current: Vec3,
     },
+    /// Wind, conveyors, jump pads and other gravity.
+    Force(Force),
+}
+
+/// What an area does to whatever moves in it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Force {
+    /// Speed that everything gains, in metres a second, every second.
+    pub push: Vec3,
+    /// How fast everything flies off, in metres a second. 0 on an axis changes nothing
+    /// there.
+    pub throw: Vec3,
+    /// How fast it carries what stands on the ground, in metres a second. Level.
+    pub carry: Vec3,
+    /// How strong gravity is, compared to elsewhere. 0 or more.
+    pub gravity: f32,
+}
+
+impl Default for Force {
+    fn default() -> Self {
+        Self {
+            push: Vec3::ZERO,
+            throw: Vec3::ZERO,
+            carry: Vec3::ZERO,
+            gravity: 1.0,
+        }
+    }
+}
+
+impl Force {
+    /// What becomes of a velocity. Nothing gets slower than it was in that direction, and
+    /// whoever jumps onto a jump pad straight up keeps their way.
+    pub fn thrown(&self, mut velocity: Vec3) -> Vec3 {
+        if self.throw.z != 0.0 {
+            let sign = self.throw.z.signum();
+            velocity.z = sign * (velocity.z * sign).max(self.throw.z * sign);
+        }
+        let level = self.throw.with_z(0.0);
+        let way = level.normalize_or_zero();
+        velocity + way * (level.length() - velocity.dot(way)).max(0.0)
+    }
+
+    /// How fast it moves what stands on the ground. Friction there leaves a quarter of
+    /// the speed that wind gives in a second.
+    pub fn drift(&self) -> Vec3 {
+        (self.carry + self.push / 4.0).with_z(0.0)
+    }
+
+    /// Whether it takes off the ground what falls with this acceleration elsewhere.
+    pub fn lifts(&self, gravity: f32) -> bool {
+        self.throw.z > 0.0 || self.push.z > gravity * self.gravity
+    }
+}
+
+/// All that the areas of a map do together in a box. Pushes and conveyors add up,
+/// gravity is multiplied, and the last one that throws decides where. Together they are no
+/// stronger than one may be.
+pub fn force_in(volumes: &[Volume], min: Vec3, max: Vec3) -> Force {
+    let mut all = Force::default();
+    for volume in volumes {
+        let VolumeKind::Force(force) = volume.kind else {
+            continue;
+        };
+        if min.cmplt(volume.max).all() && volume.min.cmplt(max).all() {
+            all.push += force.push;
+            all.carry += force.carry;
+            all.gravity *= force.gravity;
+            if force.throw != Vec3::ZERO {
+                all.throw = force.throw;
+            }
+            // Each time, or hundreds of them would leave the numbers that there are.
+            all.gravity = all.gravity.min(MAX_GRAVITY);
+        }
+    }
+    all.push = all.push.clamp_length_max(MAX_PUSH);
+    all.carry = all.carry.clamp_length_max(MAX_CARRY);
+    all
 }
 
 /// What fills an area of water. Rules decide what it does to a player.
@@ -234,7 +376,7 @@ impl Volume {
     pub fn water(&self) -> Option<Brush> {
         match self.kind {
             VolumeKind::Water { paint, .. } => self.shape(paint),
-            VolumeKind::Ladder { .. } => None,
+            VolumeKind::Ladder { .. } | VolumeKind::Force(_) => None,
         }
     }
 

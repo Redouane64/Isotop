@@ -24,6 +24,9 @@ pub struct Allows {
     pub step: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub meaning: Option<Meaning>,
+    /// The type of the entity that it refers to. Loading a map reports others.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub type_name: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -51,10 +54,14 @@ pub enum Meaning {
     Way,
     /// A number: the direction in degrees, seen from above. 0 is +X, and 90 is +Y.
     Facing,
+    /// A text that names a file in `models`, without its ending, such as `furniture/chair`.
+    Model,
+    /// A text that names a path of the map. Loading a map reports others.
+    Path,
 }
 
 impl Meaning {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::Material,
         Self::Sound,
         Self::Music,
@@ -62,6 +69,8 @@ impl Meaning {
         Self::Place,
         Self::Way,
         Self::Facing,
+        Self::Model,
+        Self::Path,
     ];
 
     /// What scripts and commands call it.
@@ -74,12 +83,16 @@ impl Meaning {
             Self::Place => "place",
             Self::Way => "way",
             Self::Facing => "facing",
+            Self::Model => "model",
+            Self::Path => "path",
         }
     }
 
     fn fits(self, value: &Value) -> bool {
         match self {
-            Self::Material | Self::Sound | Self::Music => matches!(value, Value::Text(_)),
+            Self::Material | Self::Sound | Self::Music | Self::Model | Self::Path => {
+                matches!(value, Value::Text(_))
+            }
             Self::Color | Self::Place | Self::Way => matches!(value, Value::Vector(_)),
             Self::Facing => matches!(value, Value::Number(_)),
         }
@@ -117,9 +130,12 @@ impl Allows {
         }
         if self.meaning.is_some_and(|meaning| !meaning.fits(default)) {
             return Some(
-                "its meaning needs another kind of value: `material`, `sound` and `music` a text, \
-                 `color`, `place` and `way` a vector, and `facing` a number",
+                "its meaning needs another kind of value: `material`, `sound`, `music`, \
+                 `model` and `path` a text, `color`, `place` and `way` a vector, and `facing` a number",
             );
+        }
+        if self.type_name.is_some() && !matches!(default, Value::Entity(_)) {
+            return Some("only a reference to an entity has a type");
         }
         let has_range = numbers.into_iter().any(|n| n.is_some());
         match default {

@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+mod players;
+mod servers;
+mod table;
+
+use std::collections::BTreeMap;
+
 use glam::{Vec2, vec2};
 use requests::Request;
 use ui::{Align, Color, Rect, Response, TextStyle, Ui, untrusted};
+use world::TalkText;
 
 use crate::file::{Background, Kind, Menu, Panel, Part, Question, Step};
 use crate::style::{Look, State, StyleFile};
@@ -30,6 +37,8 @@ pub struct Painter<'a> {
     /// Of the whole menu.
     style: StyleFile,
     screen: Rect,
+    /// What is in the fields to type in, by their ids.
+    typed: &'a mut BTreeMap<String, String>,
     /// People can use what is drawn. It is not while a question lies above.
     pub is_live: bool,
     pub did: Vec<Did>,
@@ -39,13 +48,20 @@ pub struct Painter<'a> {
 }
 
 impl<'a> Painter<'a> {
-    pub fn new(ui: &'a mut Ui, context: &'a dyn Context, menu: &'a Menu, screen: Rect) -> Self {
+    pub fn new(
+        ui: &'a mut Ui,
+        context: &'a dyn Context,
+        menu: &'a Menu,
+        screen: Rect,
+        typed: &'a mut BTreeMap<String, String>,
+    ) -> Self {
         Self {
             ui,
             context,
             background: menu.background.as_ref(),
             style: menu.style.unwrap_or_default(),
             screen,
+            typed,
             is_live: true,
             did: Vec::new(),
             run: None,
@@ -135,6 +151,7 @@ impl<'a> Painter<'a> {
             ..
         } = *self;
         let (did, run, chose) = (&mut self.did, &mut self.run, &mut self.chose);
+        let typed = &mut *self.typed;
         let draw = |ui: &mut Ui, whole: Rect| {
             let mut painter = Painter {
                 ui,
@@ -142,6 +159,7 @@ impl<'a> Painter<'a> {
                 background,
                 style,
                 screen,
+                typed,
                 is_live,
                 did: Vec::new(),
                 run: None,
@@ -152,7 +170,7 @@ impl<'a> Painter<'a> {
                 for (i, (number, part)) in row.iter().enumerate() {
                     let left = whole.min.x + i as f32 * (column + gap);
                     let cell = Rect::new(vec2(left, top), vec2(column, height));
-                    painter.part(part, cell, &format!("{ids} {number}"));
+                    painter.part(part, cell, &part_id(ids, *number));
                 }
                 top += height + gap;
             }
@@ -232,6 +250,10 @@ impl<'a> Painter<'a> {
                     count as f32 * row + (count - 1) as f32
                 }
             },
+            // One line, however long the hint is.
+            Kind::Say { .. } | Kind::Address(_) => self.line_height("", &look.text, 1.0) + padding,
+            Kind::Players(players) => self.players_height(players, &look, inner),
+            Kind::Servers(servers) => self.servers_height(servers, &look, inner),
         }
     }
 
@@ -319,6 +341,81 @@ impl<'a> Painter<'a> {
                 question,
                 empty,
             } => self.saves(part, rect, id, (does, question), empty.as_deref()),
+            Kind::Say {
+                channel,
+                text,
+                does,
+            } => {
+                let most = TalkText::MAX_BYTES;
+                self.field(part, rect, id, text.as_deref(), most, |painter, typed| {
+                    let text = TalkText::new(&std::mem::take(typed));
+                    painter.did.extend(text.map(|text| Did::Said {
+                        channel: channel.clone(),
+                        text,
+                    }));
+                    painter.run(does.clone(), &None);
+                });
+            }
+            Kind::Address(text) => {
+                let most = Request::MAX_ADDRESS;
+                self.field(part, rect, id, text.as_deref(), most, |painter, typed| {
+                    let address = typed.trim();
+                    if address.is_empty() {
+                        return;
+                    }
+                    match format!("join {address}").parse() {
+                        Ok(request) => {
+                            typed.clear();
+                            painter.run(vec![request], &None);
+                        }
+                        // The text stays, so that people can correct it.
+                        Err(_) => painter.did.push(Did::WrongAddress),
+                    }
+                });
+            }
+            Kind::Servers(servers) => self.servers(part, servers, rect, id),
+            Kind::Players(players) => self.players(part, players, rect, id),
+        }
+    }
+
+    /// A line to type in, with at most so many bytes and a hint while it is empty. `enter`
+    /// gets the text when someone presses Enter, and leaves what stays in the field.
+    fn field(
+        &mut self,
+        part: &Part,
+        rect: Rect,
+        id: &str,
+        hint: Option<&str>,
+        most: usize,
+        enter: impl FnOnce(&mut Self, &mut String),
+    ) {
+        let context = self.context;
+        let is_enabled = is_enabled(part, context);
+        let is_live = is_enabled && self.is_live;
+        let mut typed = self.typed.remove(id).unwrap_or_default();
+        let response = match is_live {
+            true => self.ui.interact_short_text(id, rect, &mut typed, most),
+            false => Response::default(),
+        };
+        if response.is_chosen {
+            enter(self, &mut typed);
+        }
+        let look = self.choosable_box(part, rect, response, is_enabled);
+        let area = rect.shrink(look.padding);
+        let style = at_start(&look.text);
+        let is_empty = typed.is_empty() && !(response.is_focused && self.ui.is_composing());
+        if let Some(hint) = hint.filter(|_| is_empty) {
+            let [r, g, b, a] = style.color;
+            let color = [r, g, b, a / 2];
+            let hint = context.translate(hint);
+            self.middle_text(area, &hint, &TextStyle { color, ..style });
+        }
+        match is_live {
+            true => self.ui.edited_text(id, area, &typed, &style),
+            false => self.middle_text(area, &typed, &style),
+        }
+        if !typed.is_empty() {
+            self.typed.insert(id.into(), typed);
         }
     }
 
@@ -519,8 +616,7 @@ impl<'a> Painter<'a> {
         for save in saves {
             let row = rest.cut_top(height);
             rest.min.y += 1.0;
-            // By name, so that the focus stays on it when the list changes.
-            let id = format!("{id} {}", &*save.name);
+            let id = save_id(id, save);
             let is_enabled = is_enabled(part, self.context);
             let (response, look) = self.choosable(part, row, &id, is_enabled);
             self.save(row, save, &look, has_pictures);
@@ -552,9 +648,8 @@ impl<'a> Painter<'a> {
             untrusted(&time, MAX_LABEL),
             untrusted(&save.map, MAX_LABEL)
         );
-        self.ui.clip(first, |ui| ui.text(first, &label, &style));
-        self.ui
-            .clip(area, |ui| ui.text(area, &details, &small(&style)));
+        self.middle_text(first, &label, &style);
+        self.middle_text(area, &details, &small(&style));
     }
 
     fn box_of(&mut self, rect: Rect, look: &Look) {
@@ -585,16 +680,27 @@ impl<'a> Painter<'a> {
         self.ui.fill(part, color);
     }
 
-    /// Halfway between the top and the bottom.
+    /// Halfway between the top and the bottom. It shrinks if there is no space for it.
     fn middle_text(&mut self, area: Rect, text: &str, style: &TextStyle) {
         let width = area.size().x.max(1.0);
+        let style = &self.ui.fit(vec2(width, area.size().y), text, style);
         let height = self.line_height(text, style, width);
         let place = area.place(vec2(0.0, 0.5), vec2(width, height));
         self.ui.clip(area, |ui| ui.text(place, text, style));
     }
 }
 
-fn is_enabled(part: &Part, context: &dyn Context) -> bool {
+/// Of a part, from that of its panel.
+pub fn part_id(panel: &str, number: usize) -> String {
+    format!("{panel} {number}")
+}
+
+/// By name, so that the focus stays on it when the list changes.
+pub fn save_id(part: &str, save: &Save) -> String {
+    format!("{part} {}", &*save.name)
+}
+
+pub fn is_enabled(part: &Part, context: &dyn Context) -> bool {
     part.enabled_when
         .as_ref()
         .is_none_or(|when| when.holds(context))

@@ -143,7 +143,7 @@ fn a_project_in_memory_plays_as_it_does_from_its_folder() {
         std::fs::write(file, bytes).unwrap();
     }
     let from_folder = play(Folder::open(&folder).unwrap());
-    std::fs::remove_dir_all(folder).unwrap();
+    let _ = std::fs::remove_dir_all(folder);
     let names = |found: &BTreeMap<String, _>| found.keys().cloned().collect::<Vec<_>>();
     assert_eq!(names(&from_memory), names(&from_folder));
     assert!(from_memory == from_folder, "the contents differ");

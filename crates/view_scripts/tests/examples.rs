@@ -5,13 +5,16 @@
 //! run here, and the list is written from here.
 
 mod common;
+mod people;
 
 use common::{LONG, logged, scripts, with_errors};
 use glam::vec3;
+use people::{heard, player};
+use std::sync::Arc;
 use std::time::Duration;
 use texts::{Translation, TranslationFile};
 use view_scripts::{Action, Form, HeldItem, Known, Pressed, Shape};
-use world::{ScreenPlace, ScreenText};
+use world::{ListedPlayer, ScreenPlace, ScreenText};
 
 struct Example {
     function: &'static str,
@@ -189,6 +192,20 @@ end"#,
         works: |after| matches!(after.shapes[0].form, Form::Text { size: 40.0, .. }),
     },
     Example {
+        function: "shared_value",
+        code: r#"-- Shows how full the entity `generator` is, whose type calls `share("charge")`.
+function draw()
+	local charge = shared_value("generator", "charge")
+	if charge then
+		draw_box("top right", 2 * charge, 10, 0, 40)
+	end
+end"#,
+        works: |after| {
+            let size = (150.0, 10.0).into();
+            after.shapes[0].form == Form::Box { size }
+        },
+    },
+    Example {
         function: "shown_text",
         code: r#"-- Shows the score of the server again, large.
 function draw()
@@ -235,6 +252,95 @@ function draw()
 end"#,
         works: |after| after.texts() == ["Look up"],
     },
+    Example {
+        function: "heard_text",
+        code: r#"-- The newest text, for 5 seconds.
+function draw()
+	local text, from, name, channel, seconds = heard_text(1)
+	if text and seconds < 5 then
+		-- At most 150 bytes, and no half letters.
+		if #text > 150 then
+			text = text:sub(1, utf8.offset(text, 0, 151) - 1)
+		end
+		draw_text("bottom left", text, 0, -40, 16)
+		if name then
+			draw_text("bottom left", name, 0, -60, 16, vector.create(255, 220, 0))
+		end
+	end
+end"#,
+        works: |after| {
+            // The cut is before the letter that is half inside.
+            after.texts() == [&format!("a{}", "é".repeat(74)), "Ben"]
+        },
+    },
+    Example {
+        function: "is_muted",
+        code: r#"-- Names everyone whom this player doesn't want to hear.
+function draw()
+	local down = 0
+	for _, number in players() do
+		if is_muted(number) then
+			draw_text("top left", player_name(number), 0, down, 14)
+			down += 18
+		end
+	end
+end"#,
+        works: |after| after.texts() == ["Ben"],
+    },
+    Example {
+        function: "own_number",
+        code: r#"function draw()
+	local own = own_number()
+	if own then
+		draw_text("bottom left", player_name(own))
+	end
+end"#,
+        works: |after| after.texts() == ["Anna"],
+    },
+    Example {
+        function: "player_column",
+        code: r#"-- Who has the most points, if `set_column(player, "points", 3)` was called on the server.
+function draw()
+	local best, most = nil, 0
+	for _, number in players() do
+		local points = player_column(number, "points") or 0
+		if points > most then
+			best, most = number, points
+		end
+	end
+	if best then
+		draw_text("top", player_name(best))
+	end
+end"#,
+        works: |after| after.texts() == ["Ben"],
+    },
+    Example {
+        function: "player_delay",
+        code: r#"function draw()
+	local own = own_number()
+	local delay = own and player_delay(own)
+	if delay and delay > 0.2 then
+		draw_text("top right", `Slow connection: {math.round(delay * 1000)} ms`)
+	end
+end"#,
+        works: |after| after.texts() == ["Slow connection: 250 ms"],
+    },
+    Example {
+        function: "player_name",
+        code: r#"function draw()
+	for i, number in players() do
+		draw_text("top left", player_name(number), 0, 18 * i, 14)
+	end
+end"#,
+        works: |after| after.texts() == ["Anna", "Ben"],
+    },
+    Example {
+        function: "players",
+        code: r#"function draw()
+	draw_text("top right", `{#players()} players`)
+end"#,
+        works: |after| after.texts() == ["2 players"],
+    },
 ];
 
 fn translation() -> Translation {
@@ -251,6 +357,7 @@ fn run(example: &Example) -> After {
             was_pressed: true,
         }),
     };
+    let shared = [("charge".into(), 75.0.into())];
     let known = Known {
         place: vec3(1.0, 2.0, 3.5),
         speed: vec3(3.0, 4.0, 0.0),
@@ -259,9 +366,26 @@ fn run(example: &Example) -> After {
             values: vec![("on".into(), 1.0), ("charge".into(), 42.5)],
         }),
         texts: vec![(ScreenPlace::TopRight, ScreenText::new("3 : 2").unwrap())],
+        shared: Arc::new([("generator".into(), shared.into())].into()),
         actions: [("flare".into(), flare)].into(),
         settings: [("large-score".into(), settings::Value::Switch(true))].into(),
         translation: translation().into(),
+        players: Arc::new(vec![
+            ListedPlayer {
+                is_you: true,
+                ..player(3, "Anna")
+            },
+            ListedPlayer {
+                is_muted: true,
+                columns: [("points".into(), 3.0.into())].into(),
+                ..player(5, "Ben")
+            },
+        ]),
+        heard: Arc::new(vec![heard(
+            Some((5, "Ben")),
+            &format!("a{}", "é".repeat(99)),
+            1000,
+        )]),
     };
     let (mut shapes, mut sounds, mut requests) = (Vec::new(), Vec::new(), Vec::new());
     let log = logged(|| {

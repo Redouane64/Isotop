@@ -5,18 +5,21 @@
 
 use crate::outline::ModelOutline;
 use assets::{Assets, Error, Mistake};
-use map_api::{MAX_MODEL_FILES, Map, ModelShape, PlacedModel, Reach};
+use map_api::{MAX_MODEL_FILES, Map, ModelShape, PlacedModel, Plays, Reach};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// Of all different models of a map together, as far as light is concerned. They take
 /// 36 MB.
 const MAX_TRIANGLES: usize = 1_000_000;
+/// How many animations of a model a problem names.
+const MAX_NAMES: usize = 20;
 
 /// What a file gives to every model that shows it.
 struct Shape {
     shape: Arc<ModelShape>,
     reach: Reach,
+    animations: Arc<[String]>,
 }
 
 /// Fills in what the models of a map look like and what players bump into. One that
@@ -27,6 +30,8 @@ pub fn place_models(map: &mut Map, assets: &Assets, name: &str) -> Vec<project::
     let mut left = MAX_TRIANGLES;
     let mut shapes: BTreeMap<String, Option<Shape>> = BTreeMap::new();
     let mut problems = Vec::new();
+    // A line can place the same model many times.
+    let mut line_without = None;
     for model in &mut map.models {
         let mut tell = |line, mistake: Mistake| {
             problems.push(project::Error {
@@ -58,6 +63,10 @@ pub fn place_models(map: &mut Map, assets: &Assets, name: &str) -> Vec<project::
         {
             tell(model.line, mistake);
         }
+        if let Some(mistake) = missing_animation(model).filter(|_| line_without != model.line) {
+            line_without = model.line;
+            tell(model.line, mistake);
+        }
     }
     for problem in &problems {
         let project::Error {
@@ -70,6 +79,7 @@ pub fn place_models(map: &mut Map, assets: &Assets, name: &str) -> Vec<project::
 
 fn place(model: &mut PlacedModel, shape: &Shape) -> Result<(), Mistake> {
     model.shape = Some(shape.shape.clone());
+    model.animations = shape.animations.clone();
     model.brushes = shape.reach.place(model).into_iter().collect();
     if model.brushes.is_empty() && model.solid != map_api::Solid::None {
         return Err(Mistake::with_fix(
@@ -83,6 +93,31 @@ fn place(model: &mut PlacedModel, shape: &Shape) -> Result<(), Mistake> {
     Ok(())
 }
 
+/// What is wrong if the model doesn't have the animation that it should play. Nobody can
+/// know that of one that isn't loaded.
+fn missing_animation(model: &PlacedModel) -> Option<Mistake> {
+    let Plays::Named(wanted) = &model.plays else {
+        return None;
+    };
+    if model.shape.is_none() || model.animations.contains(wanted) {
+        return None;
+    }
+    let names = model.animations.iter().take(MAX_NAMES);
+    let mut names: Vec<_> = names.map(|name| format!("{name:?}")).collect();
+    match model.animations.len() {
+        0 => names.push("no animation".into()),
+        count if count > MAX_NAMES => names.push(format!("{} more", count - MAX_NAMES)),
+        _ => {}
+    }
+    Some(Mistake::with_fix(
+        format!(
+            "the model {} stands still, because it has no animation {wanted:?}",
+            model.file()
+        ),
+        format!("use another animation: it has {}", names.join(", ")),
+    ))
+}
+
 /// What a file gives, perhaps with something that its author should know. `left` is how
 /// many triangles there is still room for.
 fn load(
@@ -91,7 +126,11 @@ fn load(
     left: &mut usize,
 ) -> Result<(Shape, Option<Mistake>), Mistake> {
     let outline = ModelOutline::load(file, assets).map_err(|problem| unusable(file, problem))?;
-    let ModelOutline { mut shape, reach } = outline;
+    let ModelOutline {
+        mut shape,
+        reach,
+        animations,
+    } = outline;
     let mistake = match left.checked_sub(shape.opaque.len()) {
         Some(rest) => {
             *left = rest;
@@ -103,7 +142,14 @@ fn load(
         }
     };
     let shape = Arc::new(shape);
-    Ok((Shape { shape, reach }, mistake))
+    Ok((
+        Shape {
+            shape,
+            reach,
+            animations,
+        },
+        mistake,
+    ))
 }
 
 fn unusable(file: &str, problem: Error) -> Mistake {

@@ -5,31 +5,38 @@
 
 use crate::command_line::wrong;
 use crate::maps::{Loaded, Quality, load, rounded};
-use crate::play::{Game, Move, Place, check_actions};
+use crate::play::{Game, Move, Place, check_moves};
+use crate::still_lights::lights_of;
+use animations::Ground;
 use assets::Assets;
 use camera_api::{Cameras, Placement, Player};
 use commands::{Context, Error, Pictures};
 use content::Found;
 use controls::Does;
+use debug_shapes::{Board, MAX_VIEWS, Shape, Views};
+use game_client::carried_lights::HeardLight;
 use game_client::crosshair;
 use game_client::effects::Effects;
 use game_client::flights::Shown;
 use game_client::hands::Hands;
+use game_client::invisible::{Invisible, Moment};
 use game_client::loading::Contents;
-use game_client::outlines::Outlines;
 use game_client::pieces::Pieces;
 use game_client::scene::{Figure, Scene, Statistics, camera};
 use game_client::view::View;
 use game_client::views;
+use game_client::wireframe::{self, Wireframe};
 use glam::Vec3;
 use hitboxes::Body;
-use physics_api::PlayerState;
+use map_api::Map;
+use physics_api::{PlayerState, Pose};
 use project::{MachineSettings, NewFile, Workspace};
 use render_api::{Frame, Image, Renderer, Renderers, Target};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use settings::{Value, name};
 use std::collections::HashSet;
+use std::fmt;
 use std::mem;
 use std::sync::Arc;
 use std::time::Duration;
@@ -44,6 +51,10 @@ pub const OFFSCREEN: Target = Target::Offscreen {
     width: WIDTH,
     height: HEIGHT,
 };
+
+pub fn usual_size() -> [u32; 2] {
+    [WIDTH, HEIGHT]
+}
 
 #[derive(Deserialize, JsonSchema)]
 pub struct Screenshot {
@@ -68,11 +79,17 @@ pub struct Screenshot {
     #[serde(default)]
     #[schemars(length(max = 8))]
     also: Vec<EarlierShot>,
-    /// Shows where lines would hit the player: red is the head, orange the chest,
-    /// yellow the stomach, green the arms and blue the legs. For pictures that
-    /// the player is in.
+    /// Draws lines and labels for what nobody sees in the game: collision (what
+    /// players bump into), hitboxes (where lines hit the player: red is the head,
+    /// orange the chest, yellow the stomach, green the arms and blue the legs),
+    /// skeletons (the bones of the player), triggers (areas that do something to
+    /// whoever enters them), sounds (where they began in the last seconds), lights,
+    /// paths, aim (how the server judged what players aimed at) and scripts (what
+    /// the scripts draw). Modules can add others. A game runs for a fraction of a
+    /// second first, and hitboxes and skeletons need a picture that the player is in.
     #[serde(default)]
-    hitboxes: bool,
+    #[schemars(length(max = MAX_VIEWS))]
+    show: Vec<String>,
     /// How many seconds textures have been scrolling when the moves start.
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 3600.0))]
@@ -187,7 +204,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
     }
 
     let mut loaded = load(context, input.folder, input.map)?;
-    check_actions(&input.moves, &loaded.controls)?;
+    check_moves(&input.moves, &loaded.controls)?;
     if let Some(language) = input.language {
         let set = loaded
             .settings
@@ -209,6 +226,13 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
             return Err(wrong(&field, "a camera or a position", "both"));
         }
     }
+    let views: Views = loaded.registry.take().unwrap_or_default();
+    for (i, name) in input.show.iter().enumerate() {
+        if !views.0.iter().any(|view| view.name == name) {
+            let known: Vec<_> = views.0.iter().map(|view| view.name).collect();
+            return Err(wrong(&format!("show[{i}]"), &known.join(" or "), name));
+        }
+    }
     let renderers: Renderers = loaded.registry.take().map_err(Error::failed)?;
     let mut renderer = open(&renderers, input.renderer, OFFSCREEN)?;
     let settings = input.quality.into();
@@ -216,27 +240,37 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
     let contents = contents.map_err(Error::failed)?;
     let mut scene = Scene::new(renderer.as_mut(), contents).map_err(Error::failed)?;
 
-    let outlines = match input.hitboxes {
-        true => {
-            let body = Body::load(&loaded.assets);
-            let outlines = Outlines::new(renderer.as_mut(), &body).map_err(Error::failed)?;
-            Some((body, outlines))
-        }
-        false => None,
-    };
-
     let mut ui = ui_of(&loaded.assets);
 
     let mut now = Now::at_rest(&loaded, Duration::from_secs_f32(input.time))?;
     now.view_scripts = mem::take(&mut loaded.view_scripts);
-    // A camera of the game needs a player to look at.
+    // A camera of the game needs a player to look at, and shapes need the server.
     let has_player = !input.moves.is_empty()
         || input.start.is_some()
+        || !input.show.is_empty()
         || shots.iter().any(|s| s.2.camera.is_some());
     let mut game = match has_player {
-        true => Some(Game::start(&mut loaded, input.start)?),
-        false => None,
+        true => Some(Game::start(&mut loaded, input.start, &input.show)?),
+        false => {
+            let lights = lights_of(&loaded.entity_types, &loaded.map);
+            now.lights = lights.iter().filter_map(|light| light.heard(&[])).collect();
+            None
+        }
     };
+    let mut lines = match input.show.is_empty() {
+        true => None,
+        false => Some(Lines {
+            wireframe: Wireframe::new(renderer.as_mut()).map_err(Error::failed)?,
+            invisible: Invisible::default(),
+            map: &loaded.map,
+            body: Body::load(&loaded.assets),
+            views: &input.show,
+            shapes: Vec::new(),
+        }),
+    };
+    // Gets what modules draw while the game plays.
+    let mut board = Board::default();
+    board.show(input.show.iter().cloned());
     let mut order: Vec<usize> = (0..shots.len()).collect();
     order.sort_by_key(|&i| shots[i].1);
     let mut order = order.into_iter().peekable();
@@ -251,7 +285,15 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
                 .load_flights(renderer.as_mut(), &loaded.assets, &now.flights)
                 .map_err(Error::failed)?;
         }
+        if let (Some(lines), Some(game)) = (&mut lines, &game) {
+            let all = board.shapes().map(|(_, shape)| shape);
+            lines.shapes = all.chain(game.session.shapes()).cloned().collect();
+        }
+        scene.set_time(now.time);
         while let Some(i) = order.next_if(|&i| shots[i].1 == done) {
+            scene
+                .set_light(renderer.as_mut(), &now.lamps, &now.movers)
+                .map_err(Error::failed)?;
             let shot = &shots[i].2;
             let camera = shot.camera.as_ref().and_then(|name| cameras.get(name));
             let physics = game.as_ref().and_then(|game| game.session.physics());
@@ -262,11 +304,17 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
                 }
                 _ => None,
             };
+            let ground = game
+                .as_ref()
+                .and_then(|game| game.session.map_ground(now.clock));
             pictures[i] = Some(take(
                 renderer.as_mut(),
                 &mut ui,
-                &scene,
-                outlines.as_ref(),
+                (
+                    &mut scene,
+                    ground.as_ref().map(|ground| ground as &dyn Ground),
+                ),
+                lines.as_mut(),
                 &now,
                 shot,
                 placement,
@@ -277,35 +325,45 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
             let before = done.checked_sub(1).and_then(|last| input.moves.get(last));
             // Until the view scripts have heard of it.
             let mut is_new = true;
+            let began = game.now;
             game.play(held, |session, command, time| {
-                let figure = session.own_figure(time, command.yaw);
-                let item = figure.as_ref().and_then(|figure| figure.item.as_ref());
-                let (kick, tilt) = session.take_item_turns();
-                now.hands.use_item(kick, tilt);
-                now.hands.follow(item, command.yaw, command.pitch, time);
-                now.effects.follow(session, time);
-                if now.view_scripts.is_due(time) {
-                    let actions = views::actions(&loaded.controls, |name, _| {
-                        let was_held = before.is_some_and(|before| is_held(before, name));
-                        let is_held = is_held(held, name);
-                        let was_pressed = is_new && is_held && !was_held;
-                        Pressed {
-                            is_held,
-                            was_pressed,
+                board.begin(time);
+                board.collect(|| {
+                    let figure = session.own_figure(time, command.yaw, command.pitch);
+                    let item = figure.as_ref().and_then(|figure| figure.item.as_ref());
+                    let (kick, tilt) = session.take_item_turns();
+                    now.hands.use_item(kick, tilt);
+                    now.hands.follow(item, command.yaw, command.pitch, time);
+                    now.effects.follow(session, time);
+                    if now.view_scripts.is_due(time) {
+                        let actions = views::actions(&loaded.controls, |name, _| {
+                            let was_held = before.is_some_and(|before| is_held(before, name));
+                            let is_held = is_held(held, name);
+                            let was_pressed = is_new && is_held && !was_held;
+                            Pressed {
+                                is_held,
+                                was_pressed,
+                            }
+                        });
+                        let settings = &loaded.settings;
+                        if let Some(known) =
+                            views::known(session, actions, settings, &now.translation)
+                        {
+                            now.view_scripts.run(known, time);
+                            is_new = false;
                         }
-                    });
-                    let settings = &loaded.settings;
-                    if let Some(known) = views::known(session, actions, settings, &now.translation)
-                    {
-                        now.view_scripts.run(known, time);
-                        is_new = false;
                     }
-                }
-                now.flights.follow(session, time);
-                now.pieces
-                    .follow(session, time, |texture| scene.made_of(texture));
+                    if debug_shapes::is_on(debug_shapes::SOUNDS) {
+                        for sound in session.take_sounds() {
+                            game_client::invisible::show_sound(&sound);
+                        }
+                    }
+                    now.flights.follow(session, time);
+                    now.pieces
+                        .follow(session, time, |texture| scene.made_of(texture));
+                })
             })?;
-            now.time += Duration::from_secs_f32(held.seconds);
+            now.time += game.now - began;
         }
     }
 
@@ -347,13 +405,57 @@ pub fn ui_of(assets: &Assets) -> Ui {
     ui
 }
 
+/// For pictures with debugging views.
+struct Lines<'a> {
+    wireframe: Wireframe,
+    invisible: Invisible,
+    map: &'a Map,
+    body: Body,
+    views: &'a [String],
+    /// Those of this moment that no picture has to find: from the server, and from what ran
+    /// in the last tick.
+    shapes: Vec<Shape>,
+}
+
+impl Lines<'_> {
+    /// All shapes for a picture with these players.
+    fn all(
+        &mut self,
+        now: &Now,
+        figures: &[Figure],
+        ground: Option<&dyn Ground>,
+        eye: Vec3,
+    ) -> Vec<Shape> {
+        let mut board = Board::default();
+        board.show(self.views.iter().cloned());
+        let moment = Moment {
+            map: self.map,
+            movers: &now.movers,
+            lamps: &now.lamps,
+            figures,
+            body: &self.body,
+            ground,
+            eye,
+        };
+        board.collect(|| self.invisible.draw(&moment));
+        let found = board.shapes().map(|(_, shape)| shape);
+        found.chain(&self.shapes).cloned().collect()
+    }
+}
+
 /// A moment of the game.
 struct Now {
     eye: Vec3,
     yaw: f32,
+    /// What the player sees instead, while a script lets them see from elsewhere.
+    elsewhere: Option<Placement>,
     /// How long textures have been scrolling.
     time: Duration,
-    movers: Vec<Vec3>,
+    movers: Vec<Pose>,
+    /// The share of its light that each lamp gives.
+    lamps: Vec<f32>,
+    /// Those of entities and players.
+    lights: Vec<HeardLight>,
     /// The player, once there is one.
     figure: Option<Figure>,
     hands: Hands,
@@ -380,8 +482,11 @@ impl Now {
         Ok(Self {
             eye: spawn.position + Vec3::Z * PlayerState::at(spawn.position).eye_height(),
             yaw: spawn.yaw,
+            elsewhere: None,
             time,
             movers: Vec::new(),
+            lamps: Vec::new(),
+            lights: Vec::new(),
             figure: None,
             hands: Hands::default(),
             pieces: Pieces::default(),
@@ -410,10 +515,38 @@ impl Now {
         self.clock = now;
         self.eye = game.session.eye(now).unwrap_or(self.eye);
         self.yaw = game.command.yaw;
-        self.movers = game.session.movers(now);
+        let camera = game.session.controlled_camera(now);
+        self.elsewhere = camera.map(|position| Placement {
+            position,
+            yaw: game.command.yaw,
+            pitch: game.command.pitch,
+            shows_player: true,
+        });
+        self.movers = game.session.shown_movers(now);
+        self.lamps = game.session.lamps();
+        self.lights = (game.session).lights(now, [game.command.yaw, game.command.pitch]);
         self.usable = game.session.usable().map(|_| game.command.use_key);
         self.texts = game.session.texts().to_vec();
-        self.figure = game.session.own_figure(now, self.yaw);
+        self.figure = game.session.own_figure(now, self.yaw, game.command.pitch);
+    }
+}
+
+/// The one in machine.toml unless one is wanted.
+pub fn wanted_renderer(wanted: Option<String>) -> Result<Option<String>, Error> {
+    let (None, Some(folder)) = (&wanted, project::user_folder()) else {
+        return Ok(wanted);
+    };
+    let machine: MachineSettings = project::load(&folder)?;
+    Ok(machine.renderer.map(|name| name.to_string()))
+}
+
+/// `known` are the names of all renderers.
+pub fn cannot_open(error: impl fmt::Display, known: &[&str]) -> Error {
+    Error::Failed {
+        message: error.to_string(),
+        file: None,
+        line: None,
+        fix: Some(format!("use another renderer: {}", known.join(" or "))),
     }
 }
 
@@ -423,22 +556,11 @@ pub fn open(
     wanted: Option<String>,
     target: Target,
 ) -> Result<Box<dyn Renderer>, Error> {
-    let wanted = match (wanted, project::user_folder()) {
-        (None, Some(folder)) => {
-            let machine: MachineSettings = project::load(&folder)?;
-            machine.renderer.map(|name| name.to_string())
-        }
-        (wanted, _) => wanted,
-    };
+    let wanted = wanted_renderer(wanted)?;
     let opened = renderers.open(wanted.as_deref(), target);
     let renderer = opened.map_err(|error| {
         let known: Vec<_> = renderers.0.iter().map(|b| b.name).collect();
-        Error::Failed {
-            message: error.to_string(),
-            file: None,
-            line: None,
-            fix: Some(format!("use another renderer: {}", known.join(" or "))),
-        }
+        cannot_open(error, &known)
     })?;
     let info = renderer.info();
     tracing::info!(
@@ -450,18 +572,19 @@ pub fn open(
 }
 
 /// Returns a PNG file, and what is in it. `placement` is that of a camera of the
-/// game.
+/// game, and the ground is what the player stands on.
 fn take(
     renderer: &mut dyn Renderer,
     ui: &mut Ui,
-    scene: &Scene,
-    outlines: Option<&(Body, Outlines)>,
+    (scene, ground): (&mut Scene, Option<&dyn Ground>),
+    mut lines: Option<&mut Lines>,
     now: &Now,
     shot: &Shot,
     placement: Option<Placement>,
 ) -> Result<(Vec<u8>, Taken), Error> {
     let Player { yaw, pitch, .. } = now.player(shot);
-    let placement = placement.unwrap_or(Placement {
+    let elsewhere = now.elsewhere.filter(|_| shot.position.is_none());
+    let placement = elsewhere.or(placement).unwrap_or(Placement {
         position: shot.position.map_or(now.eye, Vec3::from),
         yaw,
         pitch,
@@ -489,20 +612,28 @@ fn take(
             now.effects.camera(now.eye, &placement, now.clock)
         }
     };
-    let view = View::new(&camera, WIDTH as f32 / HEIGHT as f32);
+    let view = View::new(&camera, WIDTH as f32 / HEIGHT as f32).with_rows(HEIGHT as f32);
     let mut figure = now.figure.clone().filter(|_| placement.shows_player);
     if let Some(figure) = figure.as_mut().filter(|_| shot.camera.is_some()) {
-        figure.yaw = yaw;
+        (figure.yaw, figure.pitch) = (yaw, pitch);
     }
-    let posed = scene.pose(figure.as_slice());
+    scene.set_moving_lights(&now.lights, &view);
+    let scene = &*scene;
+    let posed = scene.pose(figure.as_slice(), ground);
     let mut draws = scene.draws(Some(&view), &posed, &now.movers, now.time);
     draws.extend(scene.piece_draws(Some(&view), &now.pieces));
     draws.extend(scene.flight_draws(Some(&view), &now.flights));
     if let Some(figure) = &now.figure {
         draws.extend(scene.held_draws(&now.hands, figure, now.eye, &placement, &camera));
     }
-    if let (Some((body, outlines)), Some(figure)) = (outlines, &figure) {
-        draws.extend(outlines.draws(&body.places(figure)));
+    let shapes = match &mut lines {
+        Some(lines) => lines.all(now, figure.as_slice(), ground, position),
+        None => Vec::new(),
+    };
+    if let Some(Lines { wireframe, .. }) = lines {
+        let [width, height] = [WIDTH, HEIGHT].map(|n| n as f32);
+        draws.extend(wireframe.draws(&camera, height, width / height, shapes.iter()));
+        wireframe::labels(ui, screen, &camera, shapes.iter());
     }
     let overlay = ui.finish(renderer).map_err(Error::failed)?;
     let frame = Frame {
@@ -513,6 +644,7 @@ fn take(
         fog: scene.fog(camera.position),
         draws: &draws,
         overlay,
+        lights: scene.moving_lights(),
     };
     let image = renderer.render(&frame).and_then(|()| renderer.capture());
     let png = encode(&image.map_err(Error::failed)?).map_err(Error::failed)?;

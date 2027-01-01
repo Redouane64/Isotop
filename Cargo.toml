@@ -14,17 +14,22 @@ animations = { path = "crates/animations" }
 asset_browser = { path = "crates/asset_browser" }
 assets = { path = "crates/assets" }
 audio_api = { path = "crates/audio_api" }
+audio_device = { path = "crates/audio_device" }
 audio_mixer = { path = "crates/audio_mixer" }
+audio_program = { path = "crates/audio_program" }
 audio_silent = { path = "crates/audio_silent" }
 blender = { path = "crates/blender" }
+body_poses = { path = "crates/body_poses" }
 box_tree = { path = "crates/box_tree" }
 camera_api = { path = "crates/camera_api" }
 cameras = { path = "crates/cameras" }
 commands = { path = "crates/commands" }
+console = { path = "crates/console" }
 content = { path = "crates/content" }
 controllers = { path = "crates/controllers" }
 controls = { path = "crates/controls" }
 diagnostics = { path = "crates/diagnostics" }
+debug_shapes = { path = "crates/debug_shapes" }
 editor_api = { path = "crates/editor_api" }
 entity_tools = { path = "crates/entity_tools" }
 game_client = { path = "crates/game_client" }
@@ -32,6 +37,9 @@ game_scripts = { path = "crates/game_scripts" }
 game_server = { path = "crates/game_server" }
 game_shared = { path = "crates/game_shared" }
 game_start = { path = "crates/game_start" }
+git = { path = "crates/git" }
+highlight_api = { path = "crates/highlight_api" }
+highlight_toml = { path = "crates/highlight_toml" }
 hitboxes = { path = "crates/hitboxes" }
 item_scripts = { path = "crates/item_scripts" }
 map_api = { path = "crates/map_api" }
@@ -40,6 +48,7 @@ map_text = { path = "crates/map_text" }
 map_visibility = { path = "crates/map_visibility" }
 material_toml = { path = "crates/material_toml" }
 mechanisms = { path = "crates/mechanisms" }
+measurements = { path = "crates/measurements" }
 menus = { path = "crates/menus" }
 pushables = { path = "crates/pushables" }
 mcp = { path = "crates/mcp" }
@@ -50,7 +59,11 @@ net_api = { path = "crates/net_api" }
 net_memory = { path = "crates/net_memory" }
 net_noise = { path = "crates/net_noise" }
 net_udp = { path = "crates/net_udp" }
+outside_program = { path = "crates/outside_program" }
+package_panel = { path = "crates/package_panel" }
 packages = { path = "crates/packages" }
+path_tools = { path = "crates/path_tools" }
+paths = { path = "crates/paths" }
 physics_api = { path = "crates/physics_api" }
 physics_classic = { path = "crates/physics_classic" }
 platform_api = { path = "crates/platform_api" }
@@ -63,22 +76,30 @@ render_api = { path = "crates/render_api" }
 render_gl = { path = "crates/render_gl" }
 render_soft = { path = "crates/render_soft" }
 requests = { path = "crates/requests" }
+recordings = { path = "crates/recordings" }
 saves = { path = "crates/saves" }
 script_api = { path = "crates/script_api" }
 script_checks = { path = "crates/script_checks" }
 script_luau = { path = "crates/script_luau" }
+script_process = { path = "crates/script_process" }
 script_toy = { path = "crates/script_toy" }
 music_ogg = { path = "crates/music_ogg" }
+server_list = { path = "crates/server_list" }
 settings = { path = "crates/settings" }
 shape_tools = { path = "crates/shape_tools" }
 sound_wav = { path = "crates/sound_wav" }
 texts = { path = "crates/texts" }
+texture_jpeg = { path = "crates/texture_jpeg" }
 texture_png = { path = "crates/texture_png" }
 ui = { path = "crates/ui" }
 ui_egui = { path = "crates/ui_egui" }
 view_scripts = { path = "crates/view_scripts" }
 world = { path = "crates/world" }
 alsa = "0.11"
+# What the standard library uses for the same.
+backtrace = "0.3"
+# Only text, without pictures.
+arboard = { version = "3.7", default-features = false }
 base64 = "0.23"
 cap-std = "4"
 cgl = "0.3"
@@ -94,16 +115,21 @@ glow = "0.18"
 glutin = { version = "0.32.3", default-features = false, features = ["egl", "wgl", "x11", "wayland"] }
 harfrust = "0.16"
 httparse = "1"
+if-addrs = "0.16"
 khronos-egl = { version = "6", features = ["dynamic"] }
 libc = "0.2"
 libm = "0.2"
 # A young port to Rust, so a new version is only taken after a look at it.
 meshopt-pure = { version = "=1.3.0", default-features = false }
 mlua = { version = "0.12", features = ["luau", "send"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSColorSpace", "NSResponder", "NSView", "NSWindow"] }
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSColorSpace", "NSResponder", "NSView", "NSWindow"] }
 png = "0.18"
 raw-window-handle = "0.6"
 rawzip = "0.5"
+rpassword = "8"
+# The version that the libraries for windows use.
+rustix = { version = "1", features = ["event", "pipe"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
@@ -117,8 +143,13 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3.20", features = ["env-filter", "json"] }
 unicode-bidi = "0.3"
 unicode-normalization = "0.1"
+# The version that winit uses, because both talk to the same connection.
+wayland-client = { version = "0.31", features = ["dlopen", "system"] }
+windows-sys = { version = "0.61", features = ["Wdk_System_Threading", "Win32_Graphics_Gdi", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_System_Console", "Win32_System_Diagnostics_Debug", "Win32_System_JobObjects", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Pipes", "Win32_System_StationsAndDesktops", "Win32_System_SystemServices", "Win32_System_Threading"] }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 zeno = "0.3"
+# Without the parts for single processors, it contains no unsafe code.
+zune-jpeg = { version = "0.5.19", default-features = false, features = ["std"] }
 
 # Unoptimised, the CPU renderer and the lighting are too slow to test with.
 [profile.dev]

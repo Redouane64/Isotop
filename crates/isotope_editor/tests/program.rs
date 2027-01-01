@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -33,7 +33,7 @@ impl Agent {
     fn log_folder(&self) -> PathBuf {
         let user = match () {
             _ if cfg!(target_os = "macos") => "settings/Library/Application Support/Isotope",
-            _ if cfg!(windows) => "settings/Isotope",
+            _ if cfg!(windows) => r"settings\Isotope",
             _ => "settings/isotope",
         };
         self.0.join(user).join("logs")
@@ -112,16 +112,16 @@ fn from_an_empty_folder_to_a_picture_of_a_compiled_map() {
     );
 }
 
-/// Only what connects to other computers is missing, and on Linux what a server has no library for.
+/// Only what connects to other computers is missing, also for their scripts, and on Linux what a server has no library for.
 #[test]
 fn the_editor_plays_with_the_modules_of_the_game() {
     let editor = modules::names(isotope_editor::MODULES);
     let missing = modules::names(isotope_game::MODULES);
     let mut missing: Vec<_> = missing.iter().filter(|n| !editor.contains(n)).collect();
     if cfg!(target_os = "linux") {
-        missing.retain(|name| **name != "audio_mixer");
+        missing.retain(|name| **name != "audio_device");
     }
-    assert_eq!(missing, [&"net_noise"]);
+    assert_eq!(missing, [&"net_noise", &"script_process"]);
 }
 
 #[test]
@@ -293,6 +293,19 @@ fn the_licenses_of_what_the_program_contains_are_shown() {
 }
 
 #[test]
+fn crash_reports_are_listed() {
+    let agent = Agent::new("crash-reports");
+    let folder = agent.log_folder();
+    let shown = |reports: &[&str]| json!({ "folder": folder, "reports": reports });
+    assert_eq!(agent.done(&["show-crash-reports"]), shown(&[]));
+    let (old, new) = ("isotope-editor-crash-1.txt", "isotope-editor-crash-2.txt");
+    for file in [old, new, "isotope-game-crash-3.txt"] {
+        fs::write(folder.join(file), "it crashed").unwrap();
+    }
+    assert_eq!(agent.done(&["show-crash-reports"]), shown(&[new, old]));
+}
+
+#[test]
 fn hidden_rooms_are_not_drawn_and_leaks_are_reported() {
     let agent = Agent::new("hidden");
     agent.create_game();
@@ -366,14 +379,14 @@ fn errors_name_the_file_the_line_and_a_fix() {
     let map = agent.0.join("game/maps/bad.map");
     fs::write(&map, "isotope-map 1\nspawn at 0 0 0\n\nbax min 0 0 0\n").unwrap();
     let in_map = ["--folder", "game", "--map", "maps/bad.map"];
-    for command in ["compile-map", "run-game"] {
+    for command in ["compile-map", "run-game", "measure-game"] {
         let error = agent.json(&[&[command], &in_map[..]].concat());
         let expected = json!({
             "error": "failed",
             "message": "unknown statement \"bax\"",
             "file": "game/maps/bad.map",
             "line": 4,
-            "fix": "a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, arch, sphere, hull, model, ladder, water or entity",
+            "fix": "a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, arch, sphere, hull, model, ladder, water, force, path, sweep, repeat, repeat-model or entity",
         });
         assert_eq!(error, (1, expected));
     }
@@ -383,14 +396,14 @@ fn errors_name_the_file_the_line_and_a_fix() {
     assert_eq!(
         String::from_utf8(output.stderr).unwrap(),
         "error: game/maps/bad.map, line 4: unknown statement \"bax\"\n\
-         fix: a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, arch, sphere, hull, model, ladder, water or entity\n"
+         fix: a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, arch, sphere, hull, model, ladder, water, force, path, sweep, repeat, repeat-model or entity\n"
     );
 
     // Spawns where nobody could play.
     let wall = "isotope-map 1\nspawn at 0 0 0\nbox min -9 -9 -1 max 9 9 0 texture tiles\n\n\
         spawn at 2 0 0 # by the wall\nbox min 2.4 -9 0 max 3 9 3 texture bricks";
     fs::write(&map, wall).unwrap();
-    for command in ["compile-map", "run-game"] {
+    for command in ["compile-map", "run-game", "measure-game"] {
         let error = agent.json(&[&[command], &in_map[..]].concat());
         let expected = json!({
             "error": "failed",
@@ -869,6 +882,103 @@ fn pictures_show_a_game_that_plays() {
 }
 
 #[test]
+fn a_picture_without_moves_shows_the_lights_of_entities() {
+    let agent = Agent::new("glow");
+    agent.create_game();
+    let shot = |name: &str, light: &str, more: &[&str]| {
+        let text = format!(
+            "isotope-map 1\nambient 2 2 2\nspawn at 5 -8 0\n\
+             box min -9 -9 -1 max 9 9 0 texture tiles\n\
+             box min -4 2 0 max 4 3 3 texture tiles entity wall\nentity door name wall\n\
+             entity moving_light origin \"0 1 1\" color \"255 0 0\" brightness 3 {light}"
+        );
+        fs::write(agent.0.join("game/maps/start.map"), text).unwrap();
+        let output = format!("{name}.png");
+        let args = ["screenshot", "--folder", "game", "--renderer", "soft"];
+        let place = [
+            "--position",
+            "[0, -3, 1.6]",
+            "--facing",
+            "90",
+            "--output",
+            &output,
+        ];
+        agent.done(&[&args[..], &place, more].concat());
+        agent.picture(&output)
+    };
+    let red = |picture: &[u8]| {
+        let pixels = picture.as_chunks::<4>().0.iter();
+        pixels.filter(|[r, g, ..]| *r > 60 && r / 2 > *g).count()
+    };
+    let on = shot("on", "", &[]);
+    assert!(red(&on) > 50_000, "{}", red(&on));
+    // Its carrier is where the map puts it, and so is the light.
+    assert!(shot("carried", "carrier wall", &[]) == on);
+    for (name, off) in [
+        ("off", "on false"),
+        ("dark", "radius 0.1"),
+        ("wrong", "cone 999"),
+    ] {
+        assert_eq!(red(&shot(name, off, &[])), 0, "{name}");
+    }
+    // A game that has just begun shows the same.
+    let moves = ["--moves", r#"[{ "seconds": 0 }]"#];
+    let (still, played) = (red(&on), red(&shot("played", "", &moves)));
+    assert!(still.abs_diff(played) < still / 10, "{still} and {played}");
+}
+
+#[test]
+fn a_picture_shows_what_is_invisible() {
+    let agent = Agent::new("shapes");
+    agent.create_game();
+    let text = "isotope-map 1\nambient 128 128 128\nspawn at 0 0 0\n\
+        box min -9 -9 -1 max 9 9 0 texture tiles\n\
+        entity trigger name zone min \"2 -1 0.5\" max \"4 1 2.5\"";
+    fs::write(agent.0.join("game/maps/start.map"), text).unwrap();
+    let args = ["screenshot", "--folder", "game", "--renderer", "soft"];
+    let shot = |name: &str, more: &[&str]| {
+        let output = format!("{name}.png");
+        let args = [&args[..], &["--output", &output], more].concat();
+        agent.done(&args);
+        agent.picture(&output)
+    };
+    let without = shot("without", &[]);
+    for (name, more) in [
+        ("collision", &[][..]),
+        // Only the server knows it.
+        ("triggers", &[]),
+        ("hitboxes", &["--position", "[0, -3, 1]", "--facing", "90"]),
+    ] {
+        let views = json!([name]).to_string();
+        let with = shot(name, &[more, &["--show", &views]].concat());
+        let without = match more {
+            [] => &without,
+            // With the player, who is only there while a game runs.
+            _ => &shot(
+                "player",
+                &[more, &["--moves", r#"[{ "seconds": 0 }]"#]].concat(),
+            ),
+        };
+        let (a, b) = (with.as_chunks::<4>().0, without.as_chunks::<4>().0);
+        let changed = a.iter().zip(b).filter(|(a, b)| a != b).count();
+        assert!((500..500_000).contains(&changed), "{name}: {changed}");
+        let again = shot(
+            &format!("{name}-again"),
+            &[more, &["--show", &views]].concat(),
+        );
+        assert!(with == again, "{name} is not the same again");
+    }
+
+    let wrong = ["--output", "no.png", "--show", r#"["collision", "walls"]"#];
+    let (code, error) = agent.json(&[&args[..], &wrong].concat());
+    assert_eq!(code, 2, "{error}");
+    let problem = error.to_string();
+    for part in ["show[1]", "walls", "collision or hitboxes"] {
+        assert!(problem.contains(part), "{problem}");
+    }
+}
+
+#[test]
 fn a_picture_shows_what_view_scripts_draw() {
     let agent = Agent::new("view-scripts");
     agent.create_game();
@@ -1224,6 +1334,7 @@ fn a_model_can_be_looked_at() {
             times: vec![0.0, 1.0],
             weights: vec![1.0, 0.0],
         }],
+        looks: Vec::new(),
     }];
     for mesh in &mut high.meshes {
         let points = mesh.points.iter().zip(0..);
@@ -1510,6 +1621,7 @@ fn an_agent_places_models_alone_and_in_a_group() {
     let drum = include_bytes!("../../../test-files/models/drum.glb");
     fs::write(models.join("yard/drum.glb"), drum).unwrap();
     fs::write(models.join("broken.glb"), "no model").unwrap();
+    let wrench = include_bytes!("../../../test-files/models/wrench.glb");
     let mcp = Mcp::start(&agent);
     let done = |command: &str, input: Value| {
         let (result, value) = mcp.call(command, input);
@@ -1528,12 +1640,58 @@ fn an_agent_places_models_alone_and_in_a_group() {
         "kind": "model", "name": "yard/drum", "file": "models/yard/drum.glb", "package": null,
         "used": false, "min": [-0.302, -0.302, 0.0], "max": [0.302, 0.302, 0.89],
         "triangles": 1216,
+        "limits": {
+            "model_type": "small_prop",
+            "limit": { "triangles": 1500, "texture_size": 512, "bones": 16 },
+            "now": { "triangles": 1216, "texture_size": 512, "bones": 0 },
+            "before": null,
+            "over": false,
+        },
+        "lighter": [{ "triangles": 850 }, { "triangles": 425 }],
     });
     assert_eq!(listed(&all, "yard/drum"), drum);
     assert_eq!(listed(&all, "broken")["min"], Value::Null);
+    // An artist can make one of the lighter versions. Nothing uses the drum yet.
+    fs::write(models.join("yard/drum.farthest.glb"), wrench).unwrap();
+    let all = list(json!("model"));
+    let version = listed(&all, "yard/drum.farthest");
+    assert_eq!(version["used"], false);
+    assert_eq!(version["lighter"], Value::Null);
+    let file = "models/yard/drum.farthest.glb";
+    drum["lighter"] = json!([{ "triangles": 850 }, { "triangles": 60, "file": file }]);
+    assert_eq!(listed(&all, "yard/drum"), drum);
+    // Games leave out what they make themselves if it has more triangles than that, and
+    // use it if the file is broken.
+    let lighter = || listed(&list(json!("model")), "yard/drum")["lighter"].clone();
+    let farthest = models.join("yard/drum.farthest.glb");
+    let far = models.join("yard/drum.far.glb");
+    fs::rename(&farthest, &far).unwrap();
+    let file = "models/yard/drum.far.glb";
+    assert_eq!(lighter(), json!([{ "triangles": 60, "file": file }]));
+    fs::write(&far, "no model").unwrap();
+    assert_eq!(
+        lighter(),
+        json!([{ "triangles": 850 }, { "triangles": 425 }])
+    );
+    fs::remove_file(&far).unwrap();
+    fs::write(&farthest, wrench).unwrap();
     assert_eq!(all["mistakes"][0]["file"], "game/models/broken.glb");
     let quick = listed(&list(Value::Null), "yard/drum");
     assert_eq!(quick["min"], Value::Null, "{quick}");
+
+    // How long sounds and music last.
+    let test_files = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files");
+    for file in ["sounds/button.wav", "music/theme.ogg"] {
+        let to = agent.0.join("game").join(file);
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::copy(test_files.join(file), to).unwrap();
+    }
+    fs::write(agent.0.join("game/sounds/broken.wav"), "no sound").unwrap();
+    let sounds = list(json!("sound"));
+    assert_eq!(listed(&sounds, "button")["seconds"], 0.36);
+    assert_eq!(listed(&sounds, "broken")["seconds"], Value::Null);
+    assert_eq!(sounds["mistakes"][0]["file"], "game/sounds/broken.wav");
+    assert_eq!(listed(&list(json!("music")), "theme")["seconds"], 24.0);
 
     let map = "maps/cellar.map";
     let input = json!({ "folder": "game", "map": map, "lines": SMALL_MAP });
@@ -1578,6 +1736,10 @@ fn an_agent_places_models_alone_and_in_a_group() {
     let all = list(json!("model"));
     drum["used"] = json!(true);
     assert_eq!(listed(&all, "yard/drum"), drum);
+    assert_eq!(
+        listed(&list(json!("model")), "yard/drum.farthest")["used"],
+        true
+    );
     let missing = json!([{
         "kind": "model", "file": "models/yard/drun.glb", "used_by": map, "line": 6,
     }]);
@@ -1921,6 +2083,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "edit-map",
         "export-game",
         "find-in-map",
+        "find-package-versions",
         "import-models",
         "inspect-package",
         "install-package",
@@ -1936,6 +2099,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "list-scripts",
         "list-texts",
         "list-things",
+        "measure-game",
         "place-group",
         "read-file",
         "read-map",
@@ -1944,20 +2108,38 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "reduce-model",
         "remove-package",
         "rename-file",
+        "replay-game",
         "run-game",
         "save-group",
         "screenshot",
         "screenshot-menu",
         "screenshot-model",
+        "show-crash-reports",
         "show-guide",
         "show-in-view",
         "show-licenses",
         "show-view",
+        "try-menu",
         "undo-file",
         "undo-map",
+        "write-definitions",
         "write-file",
     ];
     assert_eq!(names, checked);
+    let (_, crashes) = mcp.call("show-crash-reports", json!({}));
+    assert_eq!(crashes["folder"], json!(agent.log_folder()));
+
+    // One that it may read is only no recorded game.
+    let replay = |file: &str| json!({ "file": file, "folder": "game" });
+    let found = mcp.refused("replay-game", replay("game/isotope.toml"));
+    assert!(found.to_string().contains("recorded game"), "{found}");
+    for file in ["other/isotope.toml", "game/../other/isotope.toml"] {
+        let refused = mcp.refused("replay-game", replay(file));
+        assert!(
+            !refused.to_string().contains("a recorded game"),
+            "{refused}"
+        );
+    }
 
     let drum = include_bytes!("../../../test-files/models/drum.glb");
     for folder in ["game", "other"] {
@@ -2109,8 +2291,10 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             "list-scripts",
             "list-texts",
             "list-things",
+            "measure-game",
             "read-map",
             "run-game",
+            "write-definitions",
         ] {
             mcp.refused(command, json!({ "folder": folder }));
         }
@@ -2139,6 +2323,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         mcp.refused("write-file", new);
         let menu = json!({ "folder": folder, "menu": "a", "output": "game/b.png" });
         mcp.refused("screenshot-menu", menu);
+        mcp.refused("try-menu", json!({ "folder": folder }));
         mcp.refused("screenshot-model", look(folder, model, "game/b.png"));
         mcp.refused("reduce-model", reduce(folder, model, "game/b.glb"));
         mcp.refused("build-package", build(folder, "game/b.package"));
@@ -2279,7 +2464,7 @@ fn list_texts_shows_what_a_language_lacks() {
     );
     write(
         "scripts/a.luau",
-        "function tick()\n show_text('top', 'Run!')\n log('Hidden')\nend",
+        "entity_type('a', 'Runs') function tick()\n show_text('top', 'Run!')\n log('Hidden')\nend",
     );
     let check = || {
         let checked = agent.done(&["check-project", "--folder", "game"]);
@@ -2396,4 +2581,18 @@ fn logs_do_not_follow_a_link_in_the_current_folder() {
     fs::remove_file(agent.0.join("logs")).unwrap();
     assert!(homeless().status().unwrap().success());
     assert_eq!(fs::read_dir(agent.0.join("logs")).unwrap().count(), 1);
+}
+
+#[test]
+fn a_command_ends_with_the_program_that_started_it() {
+    let agent = Agent::new("ends");
+    agent.create_game();
+    // Longer than anyone waits.
+    let moves = format!("[{}]", [r#"{ "seconds": 60 }"#; 60].join(","));
+    let args = ["run-game", "--folder", "game", "--moves", &moves];
+    let mut command = agent.command(&[&args[..], &["--until-input-ends", "--json"]].concat());
+    command.stdin(Stdio::null());
+    let output = command.output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty(), "{output:?}");
 }

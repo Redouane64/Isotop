@@ -12,6 +12,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "addr2line"
+version = "0.27.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e567177890eb1617b1f774005b66b26b2377afd138a2ca37aae7d8f0c81429d4"
+dependencies = [
+ "gimli",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -120,7 +129,25 @@ dependencies = [
  "glam",
  "project",
  "serde",
+ "serde_json",
  "tracing",
+]
+
+[[package]]
+name = "arboard"
+version = "3.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aeb9553e62312c8756a5979254fc6d7da8bbeb5986a1e17037fab932f7037917"
+dependencies = [
+ "clipboard-win",
+ "log",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "parking_lot",
+ "percent-encoding",
+ "windows-sys 0.61.2",
+ "x11rb",
 ]
 
 [[package]]
@@ -141,6 +168,8 @@ version = "0.1.0"
 dependencies = [
  "editor_api",
  "modules",
+ "serde_json",
+ "world",
 ]
 
 [[package]]
@@ -169,17 +198,36 @@ dependencies = [
 ]
 
 [[package]]
-name = "audio_mixer"
+name = "audio_device"
 version = "0.1.0"
 dependencies = [
  "alsa",
  "audio_api",
- "audio_silent",
  "cpal",
+ "modules",
+ "tracing",
+]
+
+[[package]]
+name = "audio_mixer"
+version = "0.1.0"
+dependencies = [
+ "audio_api",
+ "audio_silent",
  "glam",
  "modules",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "audio_program"
+version = "0.1.0"
+dependencies = [
+ "audio_api",
+ "audio_mixer",
+ "modules",
+ "rustix 1.1.7",
 ]
 
 [[package]]
@@ -196,6 +244,21 @@ name = "autocfg"
 version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
+
+[[package]]
+name = "backtrace"
+version = "0.3.77"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "42f4220217f3288537b83684130f42fad43320b1c3b805f1910d683d52ded24f"
+dependencies = [
+ "addr2line",
+ "cfg-if",
+ "libc",
+ "miniz_oxide 0.9.1",
+ "object",
+ "rustc-demangle",
+ "windows-link 0.2.1",
+]
 
 [[package]]
 name = "base16ct"
@@ -223,6 +286,7 @@ dependencies = [
  "assets",
  "audio_api",
  "audio_mixer",
+ "body_poses",
  "game_client",
  "game_server",
  "game_shared",
@@ -284,10 +348,12 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "glam",
- "libc",
  "model_gltf",
+ "modules",
+ "outside_program",
  "serde",
  "serde_json",
+ "texture_png",
  "tracing",
 ]
 
@@ -316,6 +382,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5"
 dependencies = [
  "objc2 0.6.5",
+]
+
+[[package]]
+name = "body_poses"
+version = "0.1.0"
+dependencies = [
+ "animations",
+ "assets",
+ "glam",
+ "model_gltf",
+ "modules",
+ "serde",
+ "serde_json",
+ "texture_png",
 ]
 
 [[package]]
@@ -508,6 +588,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "clipboard-win"
+version = "5.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6972a9d60fcd316c19fb3fd476a164a844692b6941f705552e4787a66217f44c"
+dependencies = [
+ "error-code",
+]
+
+[[package]]
 name = "cmov"
 version = "0.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -540,6 +629,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4ca0197aee26d1ae37445ee532fefce43251d24cc7c166799f4d46817f1d3973"
 dependencies = [
  "crossbeam-utils",
+]
+
+[[package]]
+name = "console"
+version = "0.1.0"
+dependencies = [
+ "commands",
+ "debug_shapes",
+ "diagnostics",
+ "game_shared",
+ "glam",
+ "modules",
+ "net_api",
+ "platform_api",
+ "project",
+ "render_api",
+ "render_soft",
+ "requests",
+ "schemars",
+ "serde",
+ "serde_json",
+ "settings",
+ "tracing",
+ "ui",
 ]
 
 [[package]]
@@ -802,6 +915,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c87e182de0887fd5361989c677c4e8f5000cd9491d6d563161a8f3a5519fc7f"
 
 [[package]]
+name = "debug_shapes"
+version = "0.1.0"
+dependencies = [
+ "glam",
+]
+
+[[package]]
 name = "der"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -815,8 +935,11 @@ dependencies = [
 name = "diagnostics"
 version = "0.1.0"
 dependencies = [
+ "backtrace",
+ "libc",
  "tracing",
  "tracing-subscriber",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -906,6 +1029,7 @@ dependencies = [
  "egui",
  "glam",
  "map_api",
+ "paths",
  "platform_api",
  "serde_json",
  "ui_egui",
@@ -1028,6 +1152,12 @@ dependencies = [
  "libc",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "error-code"
+version = "3.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "95ed5e28ad74ffc073f621053b6e5e3e71a105add6990d4a060a455a52a53057"
 
 [[package]]
 name = "euclid"
@@ -1188,15 +1318,20 @@ dependencies = [
  "animations",
  "assets",
  "audio_api",
+ "body_poses",
  "commands",
  "content",
  "controls",
+ "debug_shapes",
  "editor_api",
  "game_client",
  "game_scripts",
  "game_server",
  "game_shared",
+ "git",
  "glam",
+ "highlight_api",
+ "highlight_toml",
  "hitboxes",
  "item_scripts",
  "map_api",
@@ -1216,12 +1351,15 @@ dependencies = [
  "net_noise",
  "net_udp",
  "packages",
+ "path_tools",
+ "paths",
  "physics_api",
  "physics_classic",
  "platform_api",
  "png",
  "programs",
  "project",
+ "recordings",
  "render_api",
  "render_soft",
  "requests",
@@ -1229,14 +1367,17 @@ dependencies = [
  "schemars",
  "script_api",
  "script_luau",
+ "script_process",
  "serde",
  "serde_json",
+ "server_list",
  "settings",
  "sha2",
  "shape_tools",
  "sound_wav",
  "syn 2.0.119",
  "texts",
+ "texture_jpeg",
  "texture_png",
  "ui",
  "view_scripts",
@@ -1251,31 +1392,42 @@ dependencies = [
  "assets",
  "audio_api",
  "camera_api",
+ "console",
  "content",
  "controls",
+ "debug_shapes",
+ "game_server",
  "game_shared",
  "getrandom 0.3.4",
  "glam",
  "hitboxes",
  "item_scripts",
+ "libm",
  "map_api",
  "map_build",
  "map_text",
  "map_visibility",
+ "measurements",
  "menus",
  "modules",
  "net_api",
+ "net_memory",
+ "paths",
  "physics_api",
+ "physics_classic",
  "platform_api",
  "project",
  "render_api",
+ "render_soft",
  "requests",
  "script_api",
  "script_luau",
  "serde",
+ "serde_json",
  "settings",
  "texts",
  "tracing",
+ "tracing-subscriber",
  "ui",
  "view_scripts",
  "world",
@@ -1285,18 +1437,22 @@ dependencies = [
 name = "game_scripts"
 version = "0.1.0"
 dependencies = [
+ "debug_shapes",
  "game_client",
  "game_server",
  "glam",
  "map_api",
  "map_text",
+ "map_visibility",
  "mechanisms",
  "modules",
  "net_api",
  "net_memory",
+ "paths",
  "physics_api",
  "physics_classic",
  "project",
+ "recordings",
  "script_api",
  "script_luau",
  "script_toy",
@@ -1311,6 +1467,7 @@ version = "0.1.0"
 dependencies = [
  "animations",
  "assets",
+ "debug_shapes",
  "game_shared",
  "getrandom 0.3.4",
  "glam",
@@ -1318,13 +1475,18 @@ dependencies = [
  "item_scripts",
  "map_api",
  "map_text",
+ "map_visibility",
+ "measurements",
  "mechanisms",
  "modules",
  "net_api",
  "net_memory",
+ "net_noise",
+ "paths",
  "physics_api",
  "physics_classic",
  "pushables",
+ "recordings",
  "script_api",
  "script_luau",
  "siphasher",
@@ -1339,8 +1501,10 @@ version = "0.1.0"
 dependencies = [
  "animations",
  "assets",
+ "debug_shapes",
  "glam",
  "item_scripts",
+ "map_api",
  "net_api",
  "physics_api",
  "siphasher",
@@ -1354,8 +1518,10 @@ dependencies = [
  "assets",
  "audio_api",
  "camera_api",
+ "console",
  "content",
  "controls",
+ "diagnostics",
  "game_client",
  "game_server",
  "game_shared",
@@ -1365,13 +1531,16 @@ dependencies = [
  "menus",
  "modules",
  "net_api",
+ "packages",
  "physics_api",
  "platform_api",
  "project",
+ "recordings",
  "render_api",
  "requests",
  "saves",
  "script_api",
+ "server_list",
  "settings",
  "texts",
  "tracing",
@@ -1458,6 +1627,19 @@ dependencies = [
  "wasm-bindgen",
  "web-sys",
  "windows",
+]
+
+[[package]]
+name = "gimli"
+version = "0.34.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b83c778dfa203a4d6e56e6669997027f9ff599f84068cb77b1384f4f2a6628b"
+
+[[package]]
+name = "git"
+version = "0.1.0"
+dependencies = [
+ "outside_program",
 ]
 
 [[package]]
@@ -1613,6 +1795,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 
 [[package]]
+name = "highlight_api"
+version = "0.1.0"
+
+[[package]]
+name = "highlight_toml"
+version = "0.1.0"
+dependencies = [
+ "highlight_api",
+ "modules",
+]
+
+[[package]]
 name = "hitboxes"
 version = "0.1.0"
 dependencies = [
@@ -1662,6 +1856,16 @@ dependencies = [
  "subtle",
  "typenum",
  "zeroize",
+]
+
+[[package]]
+name = "if-addrs"
+version = "0.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "66e27d2dfde140aa27f47efd755d684f7149e8144084b1ccca0c09870b1fca05"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1739,16 +1943,21 @@ dependencies = [
  "asset_browser",
  "assets",
  "audio_api",
+ "audio_device",
  "audio_mixer",
+ "audio_program",
  "audio_silent",
  "base64",
  "blender",
+ "body_poses",
  "camera_api",
  "cameras",
  "commands",
+ "console",
  "content",
  "controllers",
  "controls",
+ "debug_shapes",
  "diagnostics",
  "editor_api",
  "egui_tiles",
@@ -1758,7 +1967,9 @@ dependencies = [
  "game_server",
  "game_shared",
  "game_start",
+ "git",
  "glam",
+ "highlight_toml",
  "hitboxes",
  "isotope_game",
  "item_scripts",
@@ -1768,6 +1979,7 @@ dependencies = [
  "map_visibility",
  "material_toml",
  "mcp",
+ "measurements",
  "mechanisms",
  "menus",
  "model_gltf",
@@ -1777,7 +1989,11 @@ dependencies = [
  "net_api",
  "net_memory",
  "net_udp",
+ "outside_program",
+ "package_panel",
  "packages",
+ "path_tools",
+ "paths",
  "physics_api",
  "physics_classic",
  "platform_api",
@@ -1788,6 +2004,7 @@ dependencies = [
  "project",
  "project_texts",
  "pushables",
+ "recordings",
  "render_api",
  "render_gl",
  "render_soft",
@@ -1804,6 +2021,7 @@ dependencies = [
  "sound_wav",
  "syn 2.0.119",
  "texts",
+ "texture_jpeg",
  "texture_png",
  "toml_edit",
  "tracing",
@@ -1820,14 +2038,18 @@ dependencies = [
  "animations",
  "assets",
  "audio_api",
+ "audio_device",
  "audio_mixer",
  "audio_silent",
+ "body_poses",
  "camera_api",
  "cameras",
  "commands",
+ "console",
  "content",
  "controllers",
  "controls",
+ "debug_shapes",
  "diagnostics",
  "game_client",
  "game_server",
@@ -1840,10 +2062,13 @@ dependencies = [
  "map_api",
  "map_build",
  "map_text",
+ "map_visibility",
  "material_toml",
+ "measurements",
  "mechanisms",
  "menus",
  "model_gltf",
+ "model_reduce",
  "modules",
  "music_ogg",
  "net_api",
@@ -1851,6 +2076,7 @@ dependencies = [
  "net_noise",
  "net_udp",
  "packages",
+ "paths",
  "physics_api",
  "physics_classic",
  "platform_api",
@@ -1860,16 +2086,20 @@ dependencies = [
  "programs",
  "project",
  "pushables",
+ "recordings",
  "render_api",
  "render_gl",
  "render_soft",
  "saves",
  "script_api",
  "script_luau",
+ "script_process",
  "serde_json",
+ "server_list",
  "settings",
  "sound_wav",
  "texts",
+ "texture_jpeg",
  "texture_png",
  "tracing",
  "ui",
@@ -1881,6 +2111,11 @@ dependencies = [
 name = "isotope_server"
 version = "0.1.0"
 dependencies = [
+ "assets",
+ "audio_silent",
+ "body_poses",
+ "camera_api",
+ "cameras",
  "commands",
  "content",
  "controls",
@@ -1889,33 +2124,55 @@ dependencies = [
  "game_client",
  "game_server",
  "game_shared",
+ "game_start",
+ "getrandom 0.3.4",
  "hitboxes",
  "isotope_editor",
+ "item_scripts",
+ "libc",
  "map_api",
  "map_text",
+ "map_visibility",
+ "material_toml",
  "mechanisms",
  "model_gltf",
  "modules",
  "net_api",
+ "net_memory",
  "net_noise",
  "net_udp",
  "packages",
  "physics_api",
  "physics_classic",
+ "platform_api",
  "programs",
  "project",
  "pushables",
+ "render_api",
+ "render_soft",
+ "requests",
+ "rpassword",
+ "saves",
+ "schemars",
  "script_api",
  "script_luau",
+ "script_process",
+ "serde",
  "serde_json",
+ "serde_spanned",
+ "settings",
+ "texture_jpeg",
  "texture_png",
+ "toml_edit",
  "tracing",
+ "world",
 ]
 
 [[package]]
 name = "item_scripts"
 version = "0.1.0"
 dependencies = [
+ "measurements",
  "modules",
  "script_api",
  "script_luau",
@@ -2160,6 +2417,7 @@ name = "map_api"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "paths",
 ]
 
 [[package]]
@@ -2183,6 +2441,7 @@ dependencies = [
  "libm",
  "map_api",
  "modules",
+ "paths",
  "world",
 ]
 
@@ -2196,6 +2455,7 @@ dependencies = [
  "glam",
  "map_api",
  "map_text",
+ "physics_api",
  "render_api",
  "render_soft",
  "tracing",
@@ -2250,12 +2510,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "measurements"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "mechanisms"
 version = "0.1.0"
 dependencies = [
  "game_server",
  "map_text",
  "modules",
+ "paths",
  "physics_api",
  "world",
 ]
@@ -2292,6 +2563,7 @@ dependencies = [
  "texts",
  "tracing",
  "ui",
+ "world",
 ]
 
 [[package]]
@@ -2370,6 +2642,7 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "glam",
+ "libm",
  "meshopt-pure",
  "model_gltf",
  "modules",
@@ -2380,6 +2653,7 @@ dependencies = [
 name = "modules"
 version = "0.1.0"
 dependencies = [
+ "measurements",
  "serde_json",
  "tracing",
 ]
@@ -2453,6 +2727,7 @@ dependencies = [
 name = "net_udp"
 version = "0.1.0"
 dependencies = [
+ "if-addrs",
  "modules",
  "net_api",
 ]
@@ -2576,6 +2851,7 @@ dependencies = [
  "bitflags 2.13.2",
  "objc2 0.6.5",
  "objc2-core-foundation",
+ "objc2-core-graphics",
  "objc2-foundation 0.3.2",
 ]
 
@@ -2678,6 +2954,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-core-graphics"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e022c9d066895efa1345f8e33e584b9f958da2fd4cd116792e15e07e4720a807"
+dependencies = [
+ "bitflags 2.13.2",
+ "dispatch2",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-io-surface",
+]
+
+[[package]]
 name = "objc2-core-image"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2741,6 +3030,17 @@ checksum = "33fafba39597d6dc1fb709123dfa8289d39406734be322956a69f0931c73bb15"
 dependencies = [
  "bitflags 2.13.2",
  "libc",
+ "objc2-core-foundation",
+]
+
+[[package]]
+name = "objc2-io-surface"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "180788110936d59bab6bd83b6060ffdfffb3b922ba1396b312ae795e1de9d81d"
+dependencies = [
+ "bitflags 2.13.2",
+ "objc2 0.6.5",
  "objc2-core-foundation",
 ]
 
@@ -2837,6 +3137,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "object"
+version = "0.40.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dd229a0361b9d0d4396176e02d65897f487eebeab7caa6d443855ee152ca0b9c"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "ogg"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2862,6 +3171,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "outside_program"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "tracing",
+]
+
+[[package]]
 name = "p256"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2871,6 +3188,19 @@ dependencies = [
  "elliptic-curve",
  "primefield",
  "primeorder",
+]
+
+[[package]]
+name = "package_panel"
+version = "0.1.0"
+dependencies = [
+ "commands",
+ "editor_api",
+ "modules",
+ "packages",
+ "serde",
+ "serde_json",
+ "world",
 ]
 
 [[package]]
@@ -2910,6 +3240,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "path_tools"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "glam",
+ "map_api",
+ "map_text",
+ "modules",
+ "paths",
+ "serde_json",
+ "shape_tools",
+ "world",
+]
+
+[[package]]
+name = "paths"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "libm",
+]
+
+[[package]]
 name = "peniko"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2934,6 +3287,7 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "map_api",
+ "paths",
 ]
 
 [[package]]
@@ -2944,6 +3298,7 @@ dependencies = [
  "glam",
  "map_api",
  "map_text",
+ "measurements",
  "modules",
  "physics_api",
 ]
@@ -3016,12 +3371,15 @@ dependencies = [
 name = "platform_winit"
 version = "0.1.0"
 dependencies = [
+ "arboard",
  "libc",
  "modules",
+ "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "platform_api",
  "render_api",
  "tracing",
+ "wayland-client",
  "winit",
 ]
 
@@ -3158,6 +3516,8 @@ version = "0.1.0"
 dependencies = [
  "commands",
  "editor_api",
+ "highlight_api",
+ "map_api",
  "modules",
  "project",
  "serde_json",
@@ -3251,6 +3611,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "recordings"
+version = "0.1.0"
+dependencies = [
+ "game_shared",
+ "glam",
+ "physics_api",
+ "world",
+]
+
+[[package]]
 name = "redox_syscall"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3333,6 +3703,7 @@ dependencies = [
  "glutin",
  "khronos-egl",
  "libc",
+ "measurements",
  "modules",
  "render_api",
  "tracing",
@@ -3343,6 +3714,7 @@ name = "render_soft"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "measurements",
  "modules",
  "render_api",
 ]
@@ -3368,6 +3740,33 @@ dependencies = [
  "untrusted",
  "windows-sys 0.52.0",
 ]
+
+[[package]]
+name = "rpassword"
+version = "8.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "31faf93cc417e2ac862450bc241c6ec2453ad2e35cf3a6721e5fd5617ef6de8f"
+dependencies = [
+ "libc",
+ "rtoolbox",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "rtoolbox"
+version = "0.0.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6fb768b4677f3225ac2d5817e9402bcac0e377ddb2c709013ff1e9728aa46c03"
+dependencies = [
+ "libc",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "rustc-demangle"
+version = "0.1.28"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb"
 
 [[package]]
 name = "rustc-hash"
@@ -3496,10 +3895,27 @@ name = "script_luau"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "highlight_api",
  "mlua",
  "modules",
  "script_api",
  "script_checks",
+ "world",
+]
+
+[[package]]
+name = "script_process"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "libc",
+ "modules",
+ "script_api",
+ "script_checks",
+ "script_luau",
+ "script_toy",
+ "tracing",
+ "windows-sys 0.61.2",
  "world",
 ]
 
@@ -3625,6 +4041,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "server_list"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "game_shared",
+ "getrandom 0.3.4",
+ "net_api",
+ "net_udp",
+ "project",
+ "serde",
+ "toml_edit",
+ "tracing",
+]
+
+[[package]]
 name = "settings"
 version = "0.1.0"
 dependencies = [
@@ -3656,7 +4087,10 @@ dependencies = [
  "glam",
  "map_api",
  "map_text",
+ "mechanisms",
  "modules",
+ "paths",
+ "physics_api",
  "serde_json",
  "world",
 ]
@@ -3883,6 +4317,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "texture_jpeg"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "model_gltf",
+ "modules",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "texture_png"
 version = "0.1.0"
 dependencies = [
@@ -4099,6 +4543,7 @@ dependencies = [
  "egui",
  "platform_api",
  "render_api",
+ "render_soft",
  "ui",
 ]
 
@@ -4223,6 +4668,7 @@ dependencies = [
  "controls",
  "game_scripts",
  "glam",
+ "measurements",
  "modules",
  "project",
  "requests",
@@ -4748,8 +5194,11 @@ dependencies = [
 name = "world"
 version = "0.1.0"
 dependencies = [
+ "debug_shapes",
  "glam",
  "map_api",
+ "measurements",
+ "paths",
  "physics_api",
  "serde",
  "serde_json",
@@ -4907,3 +5356,18 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[package]]
+name = "zune-core"
+version = "0.5.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7a0c9618cb48dd637f299644aee840956c4e0a4c758e53740bed4f0a780c595a"
+
+[[package]]
+name = "zune-jpeg"
+version = "0.5.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e39092388c778273591853da532df6a144145767ed5e4f7ab7c909e1bd59ca15"
+dependencies = [
+ "zune-core",
+]

@@ -25,6 +25,10 @@ pub enum Pane {
 
 /// How much of the window the panels at a side get at first.
 const SIDE: f64 = 0.18;
+/// The same for Properties, which has a column of its own.
+const PROPERTIES: f64 = 0.2;
+/// How far the size of a part may be from that in the old default, which is rounded.
+const SAME: f64 = 0.001;
 /// What is dropped this close to an edge gets the whole side of the window.
 const EDGE: f32 = 12.0;
 const TAB_BAR: f32 = 24.0;
@@ -79,12 +83,21 @@ impl Docking {
             }
             panels.push((name, Pane::Added(i)));
         }
-        let default = default_layout();
-        let kept = kept.unwrap_or(&default);
+        let mut layout = default_layout(&panels);
+        if let Some(kept) = kept {
+            let window = match is_old_default(&kept.window) {
+                true => layout.window,
+                false => kept.window.clone(),
+            };
+            layout = WindowLayout {
+                window,
+                ..kept.clone()
+            };
+        }
         Self {
-            tree: tree(kept, &panels),
+            tree: tree(&layout, &panels),
             panels,
-            has_2d_views: kept.has_2d_views,
+            has_2d_views: layout.has_2d_views,
         }
     }
 
@@ -104,16 +117,8 @@ impl Docking {
         }
     }
 
-    /// Opens a panel and brings its tab to the front.
-    pub fn open(&mut self, pane: Pane) {
-        if let Some(id) = self.tree.tiles.find_pane(&pane) {
-            self.tree.set_visible(id, true);
-            self.tree.make_active(|tile, _| tile == id);
-        }
-    }
-
     pub fn reset(&mut self) {
-        self.tree = tree(&default_layout(), &self.panels);
+        self.tree = tree(&default_layout(&self.panels), &self.panels);
     }
 
     /// Fills the rest of the window. `draw` draws what is inside of a pane.
@@ -235,6 +240,7 @@ impl Docking {
             has_2d_views: self.has_2d_views,
             hides_marks: false,
             hidden_marks: Vec::new(),
+            open_files: Vec::new(),
             window: self.part(self.tree.root()?)?,
         })
     }
@@ -283,31 +289,70 @@ fn name_of<'a>(panels: &'a [(String, Pane)], pane: &Pane) -> Option<&'a str> {
     Some(name)
 }
 
-fn default_layout() -> WindowLayout {
-    let tabs = |size, name: &str| SizedPart {
-        size,
-        part: WindowPart::Tabs {
-            open: name.into(),
-            panels: vec![name.into()],
-        },
+/// The panels of modules are closed at first. They are tabs beside Entities, so that
+/// opening one takes no room from the map and doesn't hide Properties.
+fn default_layout(panels: &[(String, Pane)]) -> WindowLayout {
+    let tabs = |names: Vec<String>| WindowPart::Tabs {
+        open: names[0].clone(),
+        panels: names,
     };
-    let lists = WindowPart::Column(vec![
-        tabs(0.15, "Maps"),
-        tabs(0.35, "Entities"),
-        tabs(0.5, "Properties"),
-    ]);
+    let added = panels.iter().filter(|(_, p)| matches!(p, Pane::Added(_)));
+    let added: Vec<_> = added.map(|(name, _)| name.clone()).collect();
     let sized = |size, part| SizedPart { size, part };
+    let entities = [vec!["Entities".into()], added.clone()].concat();
+    let lists = WindowPart::Column(vec![
+        sized(0.2, tabs(vec!["Maps".into()])),
+        sized(0.8, tabs(entities)),
+    ]);
     WindowLayout {
-        closed: Vec::new(),
+        closed: added,
         has_2d_views: false,
         hides_marks: false,
         hidden_marks: Vec::new(),
-        window: WindowPart::Row(vec![sized(SIDE, lists), sized(1.0 - SIDE, WindowPart::Map)]),
+        open_files: Vec::new(),
+        window: WindowPart::Row(vec![
+            sized(SIDE, lists),
+            sized(1.0 - SIDE - PROPERTIES, WindowPart::Map),
+            sized(PROPERTIES, tabs(vec!["Properties".into()])),
+        ]),
     }
 }
 
+/// Whether nobody moved a panel since Properties was below Entities by default. The
+/// panels of modules then have one place at the right, or one more for each time that an
+/// update brought new ones. Which panels are open does not matter.
+fn is_old_default(window: &WindowPart) -> bool {
+    let is_near = |size: f64, wanted: f64| (size - wanted).abs() < SAME;
+    let WindowPart::Row(parts) = window else {
+        return false;
+    };
+    let [lists, map, added @ ..] = &parts[..] else {
+        return false;
+    };
+    let WindowPart::Column(lists_of) = &lists.part else {
+        return false;
+    };
+    let own = [("Maps", 0.15), ("Entities", 0.35), ("Properties", 0.5)];
+    let is_own = |(part, (name, size)): (&SizedPart, (&str, f64))| {
+        let is_it = matches!(&part.part, WindowPart::Tabs { panels, .. } if *panels == [name]);
+        is_it && is_near(part.size, size)
+    };
+    if lists_of.len() != own.len() || !lists_of.iter().zip(own).all(is_own) {
+        return false;
+    }
+    // Each place at the right took its share from everything before it.
+    let mut all = lists.size + map.size;
+    let mut is_same = map.part == WindowPart::Map && is_near(lists.size / all, SIDE);
+    for SizedPart { size, part } in added {
+        all += size;
+        let is_tabs = matches!(part, WindowPart::Tabs { .. });
+        is_same &= is_tabs && is_near(size / all, SIDE);
+    }
+    is_same
+}
+
 /// Leaves out panels that no longer exist. Those that the layout does not know
-/// get a place on the right, where the ones of modules are closed at first.
+/// get a place on the right, where the ones of modules are closed.
 fn tree(layout: &WindowLayout, panels: &[(String, Pane)]) -> Tree<Pane> {
     let mut tiles = Tiles::default();
     let mut root = insert(&mut tiles, &layout.window, panels);
@@ -492,6 +537,14 @@ mod tests {
             self.frame();
         }
 
+        /// The first tab where a panel is.
+        fn tab(&self, pane: Pane) -> [f32; 2] {
+            let tiles = &self.docking.tree.tiles;
+            let id = tiles.find_pane(&pane).unwrap();
+            let all = tiles.rect(tiles.parent_of(id).unwrap()).unwrap();
+            [all.left() + 20.0, all.top() + 12.0]
+        }
+
         fn window(&self) -> WindowPart {
             self.docking.layout().unwrap().window
         }
@@ -525,26 +578,23 @@ mod tests {
 
         screen.drag(MAPS, [1000.0, 370.0]);
         let window = screen.window();
-        let [left, WindowPart::Map, right, _closed] = parts(&window)[..] else {
-            panic!("{window:?}");
-        };
-        assert_eq!(parts(left).len(), 2);
-        assert_eq!(*right, own);
-
-        // Back into the tabs of the first one at the left, and out of them again,
-        // next to the tab that stays.
-        screen.drag([1110.0, 12.0], [100.0, 12.0]);
-        let window = screen.window();
-        let first = parts(parts(&window)[0])[0];
-        assert_eq!(*first, tabs("Maps", &["Entities", "Maps"]));
-        screen.drag([100.0, 12.0], [115.0, 250.0]);
-        let window = screen.window();
-        let left = parts(parts(&window)[0]);
-        let entities = tabs("Entities", &["Entities"]);
+        let properties = tabs("Properties", &["Properties"]);
+        let entities = tabs("Entities", &["Entities", "Lamps", "Maps 2"]);
         assert_eq!(
-            left,
-            [&entities, &own, &tabs("Properties", &["Properties"])]
+            parts(&window),
+            [&entities, &WindowPart::Map, &own, &properties]
         );
+
+        // Into the tabs of the one at the left, and out of them again, next to the tab
+        // that stays.
+        let maps = screen.tab(Pane::Maps);
+        screen.drag(maps, [200.0, 12.0]);
+        let window = screen.window();
+        let both = tabs("Maps", &["Entities", "Lamps", "Maps 2", "Maps"]);
+        assert_eq!(parts(&window), [&both, &WindowPart::Map, &properties]);
+        screen.drag([100.0, 12.0], [115.0, 690.0]);
+        let window = screen.window();
+        assert_eq!(parts(parts(&window)[0]), [&entities, &own]);
     }
 
     #[test]
@@ -554,8 +604,139 @@ mod tests {
         let WindowPart::Row(parts) = screen.window() else {
             panic!("not a row");
         };
-        let shares = parts[0].size / (parts[0].size + parts[1].size);
-        assert!((shares * 1280.0 - 430.0).abs() < 3.0, "{shares}");
+        assert!((parts[0].size * 1280.0 - 430.0).abs() < 3.0, "{parts:?}");
+    }
+
+    fn sized(size: f64, part: WindowPart) -> SizedPart {
+        SizedPart { size, part }
+    }
+
+    /// What editors kept while Properties was below Entities, if nobody moved a panel.
+    fn old_default() -> WindowLayout {
+        let lists = WindowPart::Column(vec![
+            sized(0.15, tabs("Maps", &["Maps"])),
+            sized(0.35, tabs("Entities", &["Entities"])),
+            sized(0.5, tabs("Properties", &["Properties"])),
+        ]);
+        WindowLayout {
+            closed: vec!["Lamps".into(), "Maps 2".into()],
+            has_2d_views: true,
+            hides_marks: false,
+            hidden_marks: Vec::new(),
+            open_files: Vec::new(),
+            window: WindowPart::Row(vec![
+                sized(0.1476, lists),
+                sized(0.6724, WindowPart::Map),
+                sized(0.18, tabs("Lamps", &["Lamps", "Maps 2"])),
+            ]),
+        }
+    }
+
+    fn opened(kept: Option<&WindowLayout>) -> WindowLayout {
+        let docking = Docking::new(kept, ["Lamps", "Maps"].into_iter());
+        docking.layout().unwrap()
+    }
+
+    #[test]
+    fn who_never_moved_a_panel_gets_the_new_places() {
+        let new = opened(None);
+        let WindowPart::Row(columns) = &new.window else {
+            panic!("{new:?}");
+        };
+        assert_eq!(columns[2].part, tabs("Properties", &["Properties"]));
+
+        let mut old = old_default();
+        let kept = opened(Some(&old));
+        assert_eq!(kept.window, new.window);
+        assert_eq!(kept.closed, new.closed);
+        assert!(kept.has_2d_views);
+
+        // Someone opened a panel of a module, and closed one of the editor.
+        old.closed = vec!["Maps".into(), "Maps 2".into()];
+        let kept = opened(Some(&old));
+        assert_eq!(kept.window, new.window);
+        assert_eq!(kept.closed, old.closed);
+
+        // Without modules, and with one that came later.
+        let WindowPart::Row(parts) = &mut old.window else {
+            unreachable!();
+        };
+        let last = parts.pop().unwrap();
+        assert_eq!(opened(Some(&old)).window, new.window);
+        let WindowPart::Row(parts) = &mut old.window else {
+            unreachable!();
+        };
+        for part in parts.iter_mut() {
+            part.size *= 0.82;
+        }
+        parts.extend([last.clone(), sized(0.18, tabs("Gone", &["Gone"]))]);
+        parts[2].size *= 0.82;
+        assert_eq!(opened(Some(&old)).window, new.window);
+    }
+
+    #[test]
+    fn whatever_someone_moved_stays() {
+        fn columns(layout: &mut WindowLayout) -> &mut Vec<SizedPart> {
+            let WindowPart::Row(parts) = &mut layout.window else {
+                unreachable!();
+            };
+            parts
+        }
+        fn lists(layout: &mut WindowLayout) -> &mut Vec<SizedPart> {
+            let WindowPart::Column(parts) = &mut columns(layout)[0].part else {
+                unreachable!();
+            };
+            parts
+        }
+        let changes: [fn(&mut WindowLayout); 6] = [
+            // Ten pixels at the side of the map, and between two panels.
+            |layout| {
+                columns(layout)[0].size += 0.008;
+                columns(layout)[1].size -= 0.008;
+            },
+            |layout| {
+                columns(layout)[1].size += 0.008;
+                columns(layout)[2].size -= 0.008;
+            },
+            |layout| {
+                lists(layout)[1].size += 0.02;
+                lists(layout)[2].size -= 0.02;
+            },
+            |layout| lists(layout).swap(0, 1),
+            |layout| columns(layout).swap(0, 1),
+            |layout| {
+                lists(layout).pop();
+                columns(layout)[2].part = tabs("Lamps", &["Lamps", "Maps 2", "Properties"]);
+            },
+        ];
+        for change in changes {
+            let mut layout = old_default();
+            change(&mut layout);
+            assert!(!is_old_default(&layout.window), "{layout:?}");
+            assert_eq!(shape(&opened(Some(&layout))), shape(&layout));
+        }
+    }
+
+    #[test]
+    fn a_panel_of_a_module_opens_without_hiding_properties() {
+        let mut screen = Screen::new();
+        let map = |screen: &Screen| {
+            let tiles = &screen.docking.tree.tiles;
+            tiles.rect(tiles.find_pane(&Pane::Map).unwrap())
+        };
+        let before = map(&screen);
+        let tree = &mut screen.docking.tree;
+        let lamps = tree.tiles.find_pane(&Pane::Added(0)).unwrap();
+        tree.set_visible(lamps, true);
+        tree.make_active(|tile, _| tile == lamps);
+        screen.frame();
+        assert_eq!(map(&screen), before);
+        let active = screen.docking.tree.active_tiles();
+        let is_shown = |pane| {
+            let id = screen.docking.tree.tiles.find_pane(&pane);
+            active.contains(&id.unwrap())
+        };
+        assert!(is_shown(Pane::Added(0)) && is_shown(Pane::Properties) && is_shown(Pane::Maps));
     }
 
     #[test]
@@ -565,6 +746,7 @@ mod tests {
             has_2d_views: true,
             hides_marks: false,
             hidden_marks: Vec::new(),
+            open_files: Vec::new(),
             window: WindowPart::Column(vec![
                 SizedPart {
                     size: 0.5,

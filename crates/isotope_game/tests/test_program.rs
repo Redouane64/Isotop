@@ -294,7 +294,17 @@ fn a_new_project_can_be_played() {
         play(Some("maps/other.map")).unwrap_err(),
         "maps/other.map, line 2: there is no floor below this spawn"
     );
-    std::fs::remove_dir_all(parent).unwrap();
+    remove(&parent);
+}
+
+/// On Windows, a folder can't be removed while something looks into it, and the thread that
+/// follows changed files still does for a moment.
+fn remove(folder: &std::path::Path) {
+    let start = Instant::now();
+    while let Err(error) = std::fs::remove_dir_all(folder) {
+        assert!(start.elapsed() < Duration::from_secs(20), "{error}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// The last picture of a new game with this view script.
@@ -331,7 +341,7 @@ fn picture_with(name: &str, script: &str, [width, height]: [u32; 2]) -> render_a
     };
     platform.run(window, &mut client).unwrap();
     let picture = client.capture().unwrap().unwrap();
-    std::fs::remove_dir_all(parent).unwrap();
+    remove(&parent);
     picture
 }
 
@@ -433,7 +443,7 @@ fn a_project_chooses_its_cameras() {
     }
     let error = play("cameras = [\"from_above\"]", 0).unwrap_err();
     assert!(error.contains("no camera \"from_above\""), "{error}");
-    std::fs::remove_dir_all(parent).unwrap();
+    remove(&parent);
 }
 
 #[test]
@@ -451,12 +461,14 @@ fn a_changed_texture_appears_while_the_map_is_open() {
         .unwrap();
     let file = folder.join("textures/wall.png");
     std::fs::write(&file, [100]).unwrap();
+    let own = folder.join("textures/bricks.png");
     let source = Folder::open(&folder).unwrap();
     let mut assets = Assets::new(vec![Box::new(source)], importers, None);
     assets.watch().unwrap();
 
     let map = "isotope-map 1\nambient 255 255 255\nspawn at 0 0 0\n\
-        box min 2 -50 -50 max 3 50 50 texture wall";
+        box min 2 -50 -50 max 3 50 50 texture wall
+        box min -3 -50 -50 max -2 50 50 texture bricks";
     let map = map_text::parse(map.as_bytes()).unwrap();
     let target = render_api::Target::Offscreen {
         width: 8,
@@ -464,20 +476,38 @@ fn a_changed_texture_appears_while_the_map_is_open() {
     };
     let mut renderer = (render_soft::BACKEND.create)(target).unwrap();
     let mut scene = Scene::load(renderer.as_mut(), &map, &assets).unwrap();
-    let mut frame = || {
+    let mut look = |yaw: f32| {
         scene.refresh(renderer.as_mut(), &assets).unwrap();
         let frame = render_api::Frame {
-            camera: camera(glam::Vec3::ZERO, 0.0, 0.0),
+            camera: camera(glam::Vec3::ZERO, yaw, 0.0),
             area: None,
             clear: [0.0; 3],
             sky: None,
             fog: None,
             draws: &scene.draws(None, &[], &[], Duration::ZERO),
             overlay: &render_api::Overlay::default(),
+            lights: &[],
         };
         renderer.render(&frame).unwrap();
-        renderer.capture().unwrap().rgba[0]
+        renderer.capture().unwrap().rgba
     };
+
+    // A new file takes the place of the engine's own texture until it is deleted.
+    let mut wait_for = |is_expected: &dyn Fn(&[u8]) -> bool| {
+        let start = Instant::now();
+        while !is_expected(&look(std::f32::consts::PI)) {
+            assert!(start.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let is_new = |picture: &[u8]| picture[..3] == [50; 3];
+    wait_for(&|picture| !is_new(picture));
+    std::fs::write(&own, [50]).unwrap();
+    wait_for(&is_new);
+    std::fs::remove_file(&own).unwrap();
+    wait_for(&|picture| !is_new(picture));
+
+    let mut frame = || look(0.0)[0];
     assert_eq!(frame(), 100);
     // It should take less than a second. A busy computer can be late, but not each time.
     let mut change = |gray: u8, size: usize| {
@@ -491,7 +521,7 @@ fn a_changed_texture_appears_while_the_map_is_open() {
     };
     let fastest = (2..7).map(|size| change(100 + size as u8, size)).min();
     assert!(fastest < Some(Duration::from_secs(1)), "{fastest:?}");
-    std::fs::remove_dir_all(folder).unwrap();
+    remove(&folder);
 }
 
 #[test]
@@ -534,6 +564,7 @@ fn a_changed_material_appears_while_the_map_is_open() {
             fog: None,
             draws: &scene.draws(None, &[], &[], Duration::ZERO),
             overlay: &render_api::Overlay::default(),
+            lights: &[],
         };
         renderer.render(&frame).unwrap();
         let color = renderer.capture().unwrap().rgba[..3].try_into().unwrap();
@@ -577,7 +608,7 @@ fn a_changed_material_appears_while_the_map_is_open() {
     wait_for(|color| color == [0; 3]);
     std::fs::remove_file(&file).unwrap();
     wait_for(is_placeholder);
-    std::fs::remove_dir_all(folder).unwrap();
+    remove(&folder);
 }
 
 /// What a wall hides is only left out for as long as the wall hides it.
@@ -622,7 +653,7 @@ fn a_wall_that_turns_to_glass_shows_the_room_behind_it() {
         std::thread::sleep(Duration::from_millis(5));
         scene.refresh(renderer.as_mut(), &assets).unwrap();
     }
-    std::fs::remove_dir_all(folder).unwrap();
+    remove(&folder);
 }
 
 /// Otherwise a project could open but not be played.

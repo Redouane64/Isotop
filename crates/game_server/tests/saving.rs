@@ -10,8 +10,8 @@ use net_memory::{Endpoint, Network};
 use physics_api::Command;
 use std::time::Duration;
 use world::{
-    Ask, EntityType, EntityTypes, Error, Item, Player, Projectile, ScreenPlace, ScreenText, Value,
-    Vec3, World,
+    Ask, EntityType, EntityTypes, Error, Item, LookLimits, Player, Projectile, ScreenPlace,
+    ScreenText, Value, Vec3, View, World,
 };
 
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / 60);
@@ -123,6 +123,7 @@ impl Game {
             let view = Moment::new(0.0);
             let input = ToServer::Input {
                 session,
+                seen: 0,
                 last: self.last,
                 commands: vec![Given {
                     command,
@@ -138,7 +139,12 @@ impl Game {
         while let Some((size, _)) = self.client.receive(&mut buffer).unwrap() {
             match ToClient::decode(&buffer[..size]).unwrap() {
                 ToClient::Challenge { nonce, token } => {
-                    let join = ToServer::Join { nonce, token };
+                    let join = ToServer::Join {
+                        nonce,
+                        token,
+                        password: String::new(),
+                        name: None,
+                    };
                     self.client.send(self.address, &join.encode()).unwrap();
                 }
                 ToClient::Welcome {
@@ -182,8 +188,7 @@ impl Game {
 
     fn height(&self, name: &str) -> f32 {
         let id = self.world().find(name).next().unwrap();
-        let motion = self.world().body(id).unwrap().motion;
-        motion.at(self.world().tick()).z
+        self.world().pose(id).unwrap().place().z
     }
 
     fn carries(&self) -> bool {
@@ -478,6 +483,30 @@ fn a_player_goes_along_to_another_map() {
     game.server.receive_traveler(nobody, None).unwrap();
     game.update(None);
     assert_eq!((game.world().steps(), game.world().kept().len()), (1, 1));
+}
+
+#[test]
+fn a_view_from_a_camera_stays_on_its_map() {
+    let camera = EntityType::new("camera", "").logic(|world, id| {
+        let player = world.players().first().map(|player| player.id);
+        if let Some(player) = player.filter(|_| world.steps() == 5) {
+            let view = View {
+                camera: Some(Vec3::Z),
+                limits: LookLimits::new(Vec3::NEG_X, 0.5, 0.5),
+            };
+            assert!(world.control(player, id, view)?);
+        }
+        Ok(())
+    });
+    let mut types = types();
+    types.register(camera).unwrap();
+    let mut game = Game::new(&format!("{MAP}\nentity camera"), types);
+    game.join();
+    game.run(20, look(0.4, -0.2));
+    assert!(game.player().direction.x < -0.8);
+    let player = game.server.traveler().unwrap().player.unwrap();
+    assert!((player.yaw - 0.4).abs() < 1e-5, "{}", player.yaw);
+    assert!((player.pitch + 0.2).abs() < 1e-5, "{}", player.pitch);
 }
 
 #[test]

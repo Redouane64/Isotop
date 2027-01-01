@@ -6,7 +6,7 @@
 use mechanisms::MechanismsModule;
 use physics_api::{Motion, PlayerState};
 use std::time::Duration;
-use world::{EntityId, Player, PlayerId, Vec3, World};
+use world::{Carrier, EntityId, Light, LightOwner, Player, PlayerId, Shine, Vec3, World};
 
 const STEPS: u32 = 60;
 
@@ -31,8 +31,7 @@ fn activate(world: &mut World, name: &str) {
 }
 
 fn height(world: &World, name: &str) -> f32 {
-    let body = world.body(find(world, name)).unwrap();
-    body.motion.at(world.tick()).z
+    world.pose(find(world, name)).unwrap().place().z
 }
 
 fn run(world: &mut World, seconds: f32) {
@@ -53,8 +52,9 @@ fn stand(world: &mut World, at: [f32; 3]) {
 fn block(world: &mut World, name: &str) {
     let tick = world.tick();
     let id = find(world, name);
+    let before = world.body(id).unwrap().motion.at(tick - 1, world.paths());
     let body = world.body_mut(id).unwrap();
-    body.motion = Motion::still(body.motion.at(tick - 1));
+    body.motion = Motion::still(before);
     body.blocked = true;
     world.step();
     world.body_mut(id).unwrap().blocked = false;
@@ -141,14 +141,14 @@ fn a_lift_says_in_time_when_it_starts() {
     };
     ride(&mut world, 1.0 / STEPS as f32);
     let motion = |world: &World| world.body(find(world, "lift")).unwrap().motion;
-    let (_, start, _) = motion(&world).path().unwrap();
+    let (start, _) = motion(&world).time().unwrap();
     assert_eq!(start, world.tick() - 1 + STEPS / 4);
     ride(&mut world, 0.2);
     assert_eq!(height(&world, "lift"), 0.0);
     ride(&mut world, 2.1);
     assert_eq!(height(&world, "lift"), 4.0);
     // The way back is known as soon as it arrives.
-    let (_, start, _) = motion(&world).path().unwrap();
+    let (start, _) = motion(&world).time().unwrap();
     assert!(start > world.tick() + STEPS / 2);
     ride(&mut world, 10.0);
     assert_eq!(height(&world, "lift"), 0.0);
@@ -189,6 +189,108 @@ fn a_trigger_works_when_someone_enters_and_its_wait_is_over() {
     assert_eq!(openings(&format!("{trigger} wait 1"), 10), 4);
     assert_eq!(openings(&format!("{trigger} wait -1"), 10), 1);
     assert_eq!(openings(&trigger.replace("4 0 0", "4 2 0"), 10), 0);
+}
+
+/// Players with these numbers, who all stand in the area of `HOLDER`. Whoever is not among
+/// them walked away or left the game.
+fn inside(world: &mut World, players: &[u64]) {
+    let player = |&id: &u64| {
+        let state = PlayerState::at(Vec3::new(5.0, id as f32, 0.0));
+        Player::new(PlayerId::from_bits(id), state, Vec3::X)
+    };
+    world.set_players(players.iter().map(player).collect());
+}
+
+const HOLDER: &str = "box min 0 0 0 max 1 0.2 2 texture a entity door
+    entity door name door move \"0 0 2\" speed 2 wait 1
+    entity trigger min \"4 0 0\" max \"6 3 1\" target \"door lamp\" holds true left bell
+    entity lamp name lamp on false
+    entity lamp name bell on false";
+
+fn shines(world: &World, name: &str) -> bool {
+    world.shine(find(world, name)) != Shine::dark()
+}
+
+#[test]
+fn a_trigger_holds_a_door_open_until_the_last_player_is_gone() {
+    // The one that comes first in the map runs first.
+    let (shape, rest) = HOLDER.split_once('\n').unwrap();
+    let (door, rest) = rest.split_once('\n').unwrap();
+    for map in [HOLDER, &format!("{shape}\n{rest}\n{door}")] {
+        let mut world = world(map);
+        inside(&mut world, &[1]);
+        run(&mut world, 1.1);
+        for players in [&[1, 2][..], &[2]] {
+            inside(&mut world, players);
+            for _ in 0..10 * STEPS {
+                world.step();
+                assert_eq!(height(&world, "door"), 2.0);
+            }
+            // What can't be held is activated once.
+            assert!(shines(&world, "lamp") && !shines(&world, "bell"));
+        }
+        inside(&mut world, &[]);
+        run(&mut world, 0.9);
+        assert!(shines(&world, "bell"));
+        assert_eq!(height(&world, "door"), 2.0);
+        // Someone is back just before it closes.
+        inside(&mut world, &[1]);
+        run(&mut world, 5.0);
+        assert_eq!(height(&world, "door"), 2.0);
+        inside(&mut world, &[]);
+        run(&mut world, 1.5);
+        let closing = height(&world, "door");
+        assert!((0.5..1.5).contains(&closing), "{closing}");
+        // And now while it does.
+        inside(&mut world, &[2]);
+        run(&mut world, 5.0);
+        assert_eq!(height(&world, "door"), 2.0);
+        inside(&mut world, &[]);
+        run(&mut world, 2.2);
+        assert_eq!(height(&world, "door"), 0.0);
+    }
+}
+
+#[test]
+fn a_held_door_follows_its_own_properties_afterwards() {
+    // It is at the other place, and stays there.
+    let mut stays = world(&HOLDER.replace("wait 1", "wait -1"));
+    inside(&mut stays, &[1]);
+    run(&mut stays, 5.0);
+    assert_eq!(height(&stays, "door"), 2.0);
+    inside(&mut stays, &[]);
+    run(&mut stays, 30.0);
+    assert_eq!(height(&stays, "door"), 2.0);
+
+    // Without `holds`, it closes on whoever is inside, but still says when they have left.
+    let mut world = world(&HOLDER.replace("holds true", ""));
+    inside(&mut world, &[1]);
+    run(&mut world, 5.0);
+    assert_eq!(height(&world, "door"), 0.0);
+    assert!(!shines(&world, "bell"));
+    inside(&mut world, &[]);
+    run(&mut world, 0.1);
+    assert!(shines(&world, "bell"));
+}
+
+#[test]
+fn a_held_lift_and_a_held_swinging_door_wait_too() {
+    let map = HOLDER.replace("entity door name door", "entity lift name door");
+    let map = map.replace("door lamp", "door leaf")
+        + "\nbox min 0 2 0 max 1 2.1 2 texture a entity leaf
+           entity swinging_door name leaf angle 90 speed 90 wait 1";
+    let mut world = world(&map);
+    inside(&mut world, &[1]);
+    run(&mut world, 1.5);
+    for _ in 0..10 * STEPS {
+        world.step();
+        assert_eq!(height(&world, "door"), 2.0);
+        assert_angle(&world, "leaf", 90.0);
+    }
+    inside(&mut world, &[]);
+    run(&mut world, 2.5);
+    assert_eq!(height(&world, "door"), 0.0);
+    assert_angle(&world, "leaf", 0.0);
 }
 
 #[test]
@@ -261,8 +363,7 @@ const TRAIN: &str = "box min 0 0 0 max 2 1 0.2 texture a entity train
     entity door name door move \"0 0 2\" speed 10 wait -1";
 
 fn train(world: &World) -> Vec3 {
-    let body = world.body(find(world, "train")).unwrap();
-    body.motion.at(world.tick())
+    world.pose(find(world, "train")).unwrap().place()
 }
 
 #[test]
@@ -297,6 +398,37 @@ fn a_train_goes_from_stop_to_stop_until_it_is_told_to_stay() {
     activate(&mut world, "train");
     run(&mut world, 30.0);
     assert_eq!(train(&world), a);
+}
+
+#[test]
+fn a_train_reports_what_is_not_a_stop() {
+    let map = "isotope-map 1
+        spawn at 0 0 0
+        box min 0 0 0 max 1 1 1 texture a entity train
+        entity train name train first door
+        entity stop name a next train
+        entity stop name b next a
+        box min 5 0 0 max 6 1 1 texture a entity door
+        entity door name door";
+    let map = map_text::parse(map.as_bytes()).unwrap();
+    let mut registry = modules::assemble(&[&MechanismsModule]).unwrap();
+    let mut world = World::new(registry.take().unwrap(), Duration::from_millis(16));
+    let warnings = game_server::create_entities(&mut world, &map);
+    let messages: Vec<_> = warnings.first.iter().map(|w| w.error.to_string()).collect();
+    assert_eq!(
+        messages,
+        [
+            r#""first" refers to "door", which is not a "stop""#,
+            r#""next" refers to "train", which is not a "stop""#,
+        ]
+    );
+    // It stays where it is.
+    activate(&mut world, "train");
+    run(&mut world, 1.0);
+    assert_eq!(
+        world.body(find(&world, "train")).unwrap().motion,
+        Motion::default()
+    );
 }
 
 #[test]
@@ -395,7 +527,8 @@ fn numbers_of_a_hostile_map_do_no_harm() {
     run(&mut world, 5.0);
     let door = world.body(find(&world, "door")).unwrap();
     for tick in [0, world.tick(), u32::MAX] {
-        assert!(door.motion.at(tick).abs().max_element() <= 2000.0);
+        let place = door.motion.at(tick, world.paths()).place();
+        assert!(place.abs().max_element() <= 2000.0);
     }
 }
 
@@ -424,7 +557,7 @@ fn a_door_that_starts_away_closes_and_opens_again() {
     );
     world.step();
     assert_eq!(
-        world.body(find(&world, "door")).unwrap().motion.path(),
+        world.body(find(&world, "door")).unwrap().motion.time(),
         None
     );
     for _ in 0..2 {
@@ -487,5 +620,454 @@ fn music_goes_on_until_nothing_plays_it_any_more() {
     for (name, left) in [("one", wild), ("three", None)] {
         world.remove(find(&world, name)).unwrap();
         assert_eq!(playing(&world), left);
+    }
+}
+
+#[test]
+fn a_button_switches_a_lamp_off_and_on() {
+    let mut world = world(
+        "box min 0 0 0 max 1 1 1 texture a entity switch
+        entity button name switch target lamp wait 0
+        entity lamp name lamp
+        light at 0 0 3 radius 5 entity lamp",
+    );
+    let (switch, lamp) = (find(&world, "switch"), find(&world, "lamp"));
+    world.step();
+    assert_eq!(world.shine(lamp), Shine::default());
+    for letters in ["a", "z", "a"] {
+        stand(&mut world, [0.5, 0.5, 1.0]);
+        run(&mut world, 0.5);
+        assert_eq!(world.shine(lamp).letters(), letters);
+        stand(&mut world, [5.0, 5.0, 0.0]);
+        run(&mut world, 0.5);
+    }
+    // The lights of anything else stay on.
+    assert_eq!(world.shine(switch), Shine::default());
+}
+
+#[test]
+fn a_lamp_follows_its_properties() {
+    let mut world = world("entity lamp name lamp on false pattern zza");
+    let lamp = find(&world, "lamp");
+    let letters = |world: &mut World| {
+        world.step();
+        world.shine(lamp).letters().to_owned()
+    };
+    assert_eq!(letters(&mut world), "a");
+    activate(&mut world, "lamp");
+    assert_eq!(letters(&mut world), "zza");
+    world.set(lamp, "on", false).unwrap();
+    assert_eq!(letters(&mut world), "a");
+    world.set(lamp, "on", true).unwrap();
+    world.set(lamp, "pattern", "mz").unwrap();
+    assert_eq!(letters(&mut world), "mz");
+    // It stays as it is until the pattern is right again.
+    world.set(lamp, "pattern", "Flicker!").unwrap();
+    assert_eq!(letters(&mut world), "mz");
+    assert_eq!(world.happened().failed.len(), 1);
+    world.set(lamp, "pattern", "az").unwrap();
+    assert_eq!(letters(&mut world), "az");
+    world.remove(lamp).unwrap();
+    assert_eq!(letters(&mut world), "a");
+}
+
+/// In degrees, seen from above.
+fn angle(world: &World, name: &str) -> f32 {
+    let pose = world.pose(find(world, name)).unwrap();
+    pose.yaw().to_degrees()
+}
+
+#[track_caller]
+fn assert_angle(world: &World, name: &str, expected: f32) {
+    let angle = angle(world, name);
+    assert!((angle - expected).abs() < 0.1, "{angle} is not {expected}");
+}
+
+/// Uses it with the key for so long.
+fn hold(world: &mut World, name: &str, seconds: f32) {
+    let id = find(world, name);
+    world.press(id, PLAYER).unwrap();
+    run(world, seconds);
+    world.release(id).unwrap();
+}
+
+/// The left end of the door is its hinge.
+const SWINGING: &str = "box min 0 0 0 max 1 0.2 2 texture a entity door
+    entity swinging_door name door speed 90 wait 1";
+
+#[test]
+fn a_swinging_door_opens_away_from_who_uses_it() {
+    for (y, expected) in [(-1.0, 90.0), (1.0, -90.0)] {
+        for more in ["", " angle -90"] {
+            let mut world = world(&format!("{SWINGING}{more}"));
+            stand(&mut world, [0.5, y, 0.0]);
+            hold(&mut world, "door", 1.1);
+            assert_angle(&world, "door", expected);
+            // Its edge stays where it is.
+            let pose = world.pose(find(&world, "door")).unwrap();
+            let hinge = Vec3::new(0.0, 0.1, 1.0);
+            assert!(pose.apply(hinge).distance(hinge) < 1e-5);
+            run(&mut world, 2.0);
+            assert_eq!(angle(&world, "door"), 0.0);
+        }
+        let one_way = format!("{SWINGING} both_ways false angle 60");
+        let mut world = world(&one_way);
+        stand(&mut world, [0.5, y, 0.0]);
+        hold(&mut world, "door", 1.1);
+        assert_angle(&world, "door", 60.0);
+    }
+}
+
+#[test]
+fn two_leaves_open_together_with_or_without_a_player() {
+    let leaves = "box min 0 0 0 max 1 0.2 2 texture a entity left
+        entity swinging_door name left speed 90 angle -90
+        box min 1 0 0 max 2 0.2 2 texture a entity right
+        entity swinging_door name right speed 90 hinge \"2 0.1 0\"
+        entity relay name both target \"left right\"";
+    // Nobody started it, then someone on each side.
+    for (y, left) in [(None, -90.0), (Some(1.0), -90.0), (Some(-1.0), 90.0)] {
+        let mut world = world(leaves);
+        if let Some(y) = y {
+            stand(&mut world, [1.0, y, 0.0]);
+        }
+        let both = find(&world, "both");
+        world.activate_by(both, y.map(|_| PLAYER)).unwrap();
+        run(&mut world, 1.1);
+        assert_angle(&world, "left", left);
+        assert_angle(&world, "right", -left);
+    }
+}
+
+#[test]
+fn a_blocked_swinging_door_turns_back() {
+    let mut world = world(SWINGING);
+    activate(&mut world, "door");
+    run(&mut world, 2.5);
+    let closing = angle(&world, "door");
+    assert!((20.0..70.0).contains(&closing), "{closing}");
+    block(&mut world, "door");
+    assert!(angle(&world, "door") > closing);
+    run(&mut world, 0.9);
+    assert_angle(&world, "door", 90.0);
+    run(&mut world, 2.1);
+    assert_eq!(angle(&world, "door"), 0.0);
+}
+
+/// Whether something that stays away has been activated an odd number of times.
+fn switched(world: &World, name: &str) -> bool {
+    height(world, name) > 0.0
+}
+
+#[test]
+fn a_lever_tells_others_at_its_ends() {
+    let map = |tells: &str| {
+        format!(
+            "box min 0 0 0 max 0.1 0.1 1 texture a entity lever
+            entity lever name lever axis \"0 1 0\" speed 120 target gate {tells}
+            box min 5 0 0 max 6 1 1 texture a entity gate
+            entity door name gate move \"0 0 1\" speed 36 wait -1"
+        )
+    };
+    // Whether the gate is open after each use of the lever.
+    for (tells, expected) in [
+        ("", [true, false, true]),
+        ("tells_at away", [true, true, false]),
+        ("tells_at home", [false, true, true]),
+    ] {
+        let mut world = world(&map(tells));
+        for (i, expected) in expected.into_iter().enumerate() {
+            let before = switched(&world, "gate");
+            hold(&mut world, "lever", 0.3);
+            assert_eq!(switched(&world, "gate"), before, "it is not there yet");
+            run(&mut world, 0.5);
+            assert_eq!(switched(&world, "gate"), expected, "{tells} {i}");
+        }
+        // It lies on its side now, and its foot is where it was.
+        let pose = world.pose(find(&world, "lever")).unwrap();
+        let top = pose.apply(Vec3::new(0.05, 0.05, 1.0));
+        let way = Vec3::new(60f32.to_radians().sin(), 0.0, 0.5);
+        assert!(
+            top.distance(Vec3::new(0.05, 0.05, 0.0) + way) < 1e-3,
+            "{top}"
+        );
+    }
+    // One that is stopped on its way tells nobody.
+    let mut world = world(&map(""));
+    activate(&mut world, "lever");
+    run(&mut world, 0.3);
+    block(&mut world, "lever");
+    run(&mut world, 2.0);
+    assert!(!switched(&world, "gate"));
+}
+
+const WHEEL: &str = "box min 0 0 0 max 2 2 0.1 texture a entity wheel
+    entity wheel name wheel speed 90 angle 450 target gate
+    box min 5 0 0 max 6 1 1 texture a entity gate
+    entity door name gate move \"0 0 1\" speed 36 wait -1";
+
+#[test]
+fn a_wheel_turns_while_someone_holds_it() {
+    let mut world = world(WHEEL);
+    hold(&mut world, "wheel", 1.0);
+    run(&mut world, 1.0);
+    assert!((88.0..93.0).contains(&angle(&world, "wheel")));
+    // Something in its way does not make it forget that it was turned once around.
+    hold(&mut world, "wheel", 3.5);
+    let id = find(&world, "wheel");
+    world.press(id, PLAYER).unwrap();
+    run(&mut world, 0.1);
+    block(&mut world, "wheel");
+    assert!(!switched(&world, "gate"));
+    run(&mut world, 1.0);
+    world.release(id).unwrap();
+    assert_angle(&world, "wheel", 90.0);
+    assert!(switched(&world, "gate"));
+    let middle = Vec3::new(1.0, 1.0, 0.0);
+    assert!(world.pose(id).unwrap().apply(middle).distance(middle) < 1e-5);
+    // Once it is full, the next one who holds it turns it back.
+    hold(&mut world, "wheel", 1.0);
+    run(&mut world, 1.0);
+    assert!(angle(&world, "wheel").abs() < 3.0);
+    hold(&mut world, "wheel", 4.1);
+    assert_eq!(angle(&world, "wheel"), 0.0);
+    assert!(switched(&world, "gate"), "only the far end tells");
+}
+
+#[test]
+fn a_wheel_that_returns_waits_first() {
+    let mut world = world(&WHEEL.replace("angle 450", "wait 1 angle -90"));
+    hold(&mut world, "wheel", 0.5);
+    let left = angle(&world, "wheel");
+    assert!((-50.0..-40.0).contains(&left), "{left}");
+    run(&mut world, 0.9);
+    assert!((angle(&world, "wheel") - left).abs() < 2.0);
+    // Used again in time, it goes on from there.
+    hold(&mut world, "wheel", 0.3);
+    assert!(angle(&world, "wheel") < left - 20.0);
+    run(&mut world, 2.5);
+    assert_eq!(angle(&world, "wheel"), 0.0);
+    assert!(!switched(&world, "gate"));
+}
+
+#[test]
+fn a_rotor_turns_on_and_on_until_it_is_switched_off() {
+    let map = "box min 0 0 0 max 1 1 0.1 texture a entity fan
+        entity rotor name fan speed 90";
+    let mut world = world(map);
+    run(&mut world, 0.2);
+    assert_eq!(angle(&world, "fan"), 0.0);
+    run(&mut world, 9.05);
+    assert_angle(&world, "fan", 90.0);
+    block(&mut world, "fan");
+    run(&mut world, 1.25);
+    let on = angle(&world, "fan");
+    assert!((170.0..180.1).contains(&on), "{on}");
+    activate(&mut world, "fan");
+    run(&mut world, 1.0);
+    assert_angle(&world, "fan", on);
+    activate(&mut world, "fan");
+    run(&mut world, 1.0);
+    assert!(angle(&world, "fan") < -100.0);
+    let off = map.replace("speed 90", "on false");
+    let mut off = self::world(&off);
+    run(&mut off, 1.0);
+    assert_eq!(angle(&off, "fan"), 0.0);
+}
+
+#[test]
+fn nothing_that_turns_is_faster_than_players_can_be_pushed() {
+    for (center, axis) in [("0 0 0", "0 0 1"), ("-40 3 1", "0 0 1"), ("1 2 3", "1 1 0")] {
+        let map = format!(
+            "box min 0 0 0 max 9 1 1 texture a entity fan
+            entity rotor name fan speed 680 center \"{center}\" axis \"{axis}\""
+        );
+        let mut world = world(&map);
+        run(&mut world, 1.0);
+        let id = find(&world, "fan");
+        let mut fastest = 0.0f32;
+        for _ in 0..STEPS {
+            let before = world.pose(id).unwrap();
+            world.step();
+            let after = world.pose(id).unwrap();
+            for corner in [Vec3::ZERO, Vec3::X * 9.0, Vec3::new(9.0, 1.0, 1.0)] {
+                fastest = fastest.max(before.apply(corner).distance(after.apply(corner)));
+            }
+        }
+        assert!((0.4..0.601).contains(&fastest), "{fastest}");
+    }
+}
+
+const PORTAL: &str = "entity teleporter name portal min \"0 -2 0\" max \"1 2 1\" \
+    exit \"9 0 0\" facing 90 keep_speed true target next
+    entity relay name next wait 9";
+
+#[test]
+fn a_teleporter_sends_one_at_a_time_and_says_who_it_was() {
+    let mut world = world(PORTAL);
+    let other = PlayerId::from_bits(2);
+    let someone = |id, y: f32| {
+        let mut player = Player::new(id, PlayerState::at(Vec3::Y * y), Vec3::X);
+        player.state.velocity = Vec3::X * 5.0;
+        player
+    };
+    world.set_players(vec![someone(PLAYER, 1.0), someone(other, -1.0)]);
+    world.step();
+    let sent = *world.player(PLAYER).unwrap();
+    assert!(sent.was_put && !world.player(other).unwrap().was_put);
+    assert_eq!(sent.state.position, Vec3::X * 9.0);
+    // The speed turns with the look.
+    assert!(sent.state.velocity.distance(Vec3::Y * 5.0) < 1e-5);
+    assert!(sent.direction.distance(Vec3::Y) < 1e-6);
+    assert_eq!(world.user(find(&world, "next")), Ok(Some(PLAYER)));
+}
+
+#[test]
+fn a_teleporter_can_be_turned_off_and_on() {
+    let mut world = world(PORTAL);
+    let mut is_sent = || {
+        activate(&mut world, "portal");
+        stand(&mut world, [0.5, 0.0, 0.0]);
+        world.step();
+        world.players()[0].was_put
+    };
+    assert_eq!([is_sent(), is_sent(), is_sent()], [false, true, false]);
+}
+
+/// What is wrong with the entities of this map.
+fn warnings(entities: &str) -> Vec<String> {
+    let map = format!("isotope-map 1\nspawn at 0 0 0\n{entities}");
+    let map = map_text::parse(map.as_bytes()).unwrap();
+    let mut registry = modules::assemble(&[&MechanismsModule]).unwrap();
+    let mut world = World::new(registry.take().unwrap(), Duration::from_secs(1) / STEPS);
+    let warnings = game_server::create_entities(&mut world, &map).first;
+    warnings.iter().map(|w| w.error.to_string()).collect()
+}
+
+#[test]
+fn a_teleporter_must_lead_out_of_all_others() {
+    let warnings = |exits: [&str; 2]| {
+        let [a, b] = exits;
+        warnings(&format!(
+            "entity teleporter name a min \"0 0 0\" max \"1 1 1\" exit \"{a}\"
+            entity teleporter name b min \"5 0 0\" max \"6 1 1\" exit \"{b}\""
+        ))
+    };
+    assert!(warnings(["6.5 0 0", "-0.5 0 0"]).is_empty());
+    let found = warnings(["4.7 0 0", "5 0.5 -1"]);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].contains("teleporter \"b\""), "{found:?}");
+    assert!(found[1].contains("its own area"), "{found:?}");
+}
+
+const CAR_LIGHTS: &str = "box min 0 0 0 max 2 2 2 texture a entity car
+    entity door name car move \"0 0 2\"
+    entity moving_light name front origin \"2 1 1.5\" carrier car radius 6 cone 40 toward \"9 1 1.5\"
+    entity moving_light name back origin \"0 1 1\" carrier car color \"255 0 0\" brightness 2 on false";
+
+fn light_of(world: &World, name: &str) -> Option<(Carrier, Light)> {
+    let owner = LightOwner::Entity(find(world, name));
+    let shining = world.light_of(owner)?;
+    Some((shining.carrier, shining.light))
+}
+
+#[test]
+fn something_that_moves_has_several_lights() {
+    let mut world = world(CAR_LIGHTS);
+    world.step();
+    let car = Carrier::Entity(find(&world, "car"));
+    let front = Light::new([255; 3], 1.0, 6.0).unwrap();
+    let front = front.spot(40.0, Vec3::X).unwrap();
+    let front = front.at(Vec3::new(1.0, 0.0, 0.5)).unwrap();
+    assert_eq!(light_of(&world, "front"), Some((car, front)));
+    assert_eq!(light_of(&world, "back"), None);
+
+    activate(&mut world, "back");
+    activate(&mut world, "front");
+    world.step();
+    let back = Light::new([255, 0, 0], 2.0, 8.0).unwrap();
+    let back = back.at(Vec3::new(-1.0, 0.0, 0.0)).unwrap();
+    assert_eq!(light_of(&world, "back"), Some((car, back)));
+    assert_eq!(light_of(&world, "front"), None);
+
+    // It follows its properties, and goes out with what carries it.
+    let id = find(&world, "back");
+    world.set(id, "radius", 3.0).unwrap();
+    world.step();
+    assert_eq!(light_of(&world, "back").unwrap().1.radius(), 3.0);
+    world.remove(find(&world, "car")).unwrap();
+    world.step();
+    world.step();
+    assert_eq!(world.lights().count(), 0);
+    assert!(world.happened().failed.is_empty());
+}
+
+#[test]
+fn an_editor_knows_the_lights_of_a_map_before_it_runs() {
+    let mut world = world(&format!(
+        "{CAR_LIGHTS}
+        entity moving_light name here origin \"1 2 3\"
+        entity moving_light name dark brightness 0"
+    ));
+    let names = ["front", "back", "here", "dark", "car"];
+    let at_rest = names.map(|name| world.light_at_rest(find(&world, name)).unwrap());
+    world.step();
+    assert_eq!(at_rest, names.map(|name| light_of(&world, name)));
+    assert_eq!(
+        at_rest.map(|light| light.is_some()),
+        [true, false, true, false, false]
+    );
+
+    let id = find(&world, "here");
+    world.set(id, "cone", 999.0).unwrap();
+    assert!(world.light_at_rest(id).is_err());
+}
+
+#[test]
+fn a_light_can_be_dimmed_until_it_is_dark() {
+    let mut world = world("entity moving_light name light");
+    world.step();
+    assert!(light_of(&world, "light").is_some());
+    let id = find(&world, "light");
+    for (brightness, is_lit) in [(0.0, false), (0.5, true)] {
+        world.set(id, "brightness", brightness).unwrap();
+        world.step();
+        assert_eq!(light_of(&world, "light").is_some(), is_lit);
+        assert!(world.happened().failed.is_empty());
+    }
+}
+
+#[test]
+fn a_light_without_a_carrier_stays_where_it_is() {
+    let mut world = world("entity moving_light name light origin \"1 2 3\"");
+    world.step();
+    let light = Light::new([255; 3], 1.0, 8.0).unwrap();
+    let here = Carrier::Place(Vec3::new(1.0, 2.0, 3.0));
+    assert_eq!(light_of(&world, "light"), Some((here, light)));
+}
+
+#[test]
+fn mistakes_in_moving_lights_are_found_in_the_map() {
+    for (more, why) in [
+        ("carrier relay", "no shapes"),
+        ("cone 40 toward \"1 2 3\"", "points nowhere"),
+        ("cone 171", "degrees"),
+        ("cone -1", "degrees"),
+        ("brightness 101", "brightness"),
+        ("brightness 0", ""),
+        ("radius 51", "radius"),
+        ("color \"0 0 256\"", "from 0 to 255"),
+        ("toward \"1 2 3\"", ""),
+    ] {
+        let found = warnings(&format!(
+            "entity relay name relay\nentity moving_light origin \"1 2 3\" {more}"
+        ));
+        match why {
+            "" => assert!(found.is_empty(), "{found:?}"),
+            _ => assert!(
+                found.len() == 1 && found[0].contains(why),
+                "{more}: {found:?}"
+            ),
+        }
     }
 }

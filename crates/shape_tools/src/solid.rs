@@ -74,8 +74,12 @@ impl Plane {
 }
 
 impl Solid {
-    /// Everything that a line of the map makes. A sphere or an arch is several.
+    /// Everything that a line of the map makes. A sphere or an arch is several. Nothing if it
+    /// follows a path, because other shapes in its place wouldn't any more.
     pub fn of(map: &Map, line: usize) -> Vec<Self> {
+        if map.followed_by(line).is_some() {
+            return Vec::new();
+        }
         let same = brushes(map).filter(|brush| brush.line == Some(line));
         same.map(|brush| Self::new(brush, &map.textures)).collect()
     }

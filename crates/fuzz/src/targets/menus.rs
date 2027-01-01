@@ -7,12 +7,13 @@ use std::borrow::Cow;
 use std::time::Duration;
 
 use crate::{Shape, Target};
-use menus::{Action, Context, Did, Menu, Menus, Picture, Save, Setting, State};
+use menus::{Action, Context, Did, Menu, Menus, Picture, Save, Server, Setting, State};
 use platform_api::{Event, Key, MouseButton};
 use project::ShortName;
 use render_api::TextureId;
 use requests::Request;
 use ui::Ui;
+use world::{ListedPlayer, PlayerName, Value};
 
 const LOOK: &str = "like = 'a'
 pauses = true
@@ -68,6 +69,29 @@ parts = [
 ]
 ";
 
+const PEOPLE: &str = "[[panels]]
+width = 60
+parts = [
+ { kind = 'say', channel = 'team', text = 'a', does = ['open a', 'quit'] },
+ { kind = 'players', columns = ['name', 'delay', 'points', 'flag'], titles = ['a', 'a', 'a', 'a'], \
+sort = 'points', does = 'mute', empty = 'a' },
+ { kind = 'players', columns = ['team'], sort = 'delay', enabled_when = 'alone', does = 'mute' },
+ { kind = 'players', columns = ['name'] },
+ { kind = 'say', enabled_when = 'playing' },
+]
+";
+
+const SERVERS: &str = "[[panels]]
+width = 90
+parts = [
+ { kind = 'servers', columns = ['name', 'address', 'game', 'map', 'players', 'delay', 'state', \
+'favorite'], titles = ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'], does = 'join', empty = 'a' },
+ { kind = 'servers', columns = ['map'], shows = ['recent', 'nearby'], other_games = true, \
+does = 'favorite', enabled_when = 'not playing' },
+ { kind = 'address', text = 'a' },
+]
+";
+
 pub const MENU: Target = Target {
     name: "menu",
     readers: &["menus::file::Menu::read"],
@@ -80,6 +104,14 @@ pub const MENU: Target = Target {
         "'button'",
         "'saves'",
         "'progress'",
+        "'say'",
+        "'players'",
+        "'mute'",
+        "'servers'",
+        "'address'",
+        "'join'",
+        "'favorite'",
+        "'nearby'",
         "'save'",
         "'back'",
         "'../a'",
@@ -96,7 +128,7 @@ pub const MENU: Target = Target {
         "\u{202e}",
         "\\n",
     ]),
-    seeds: || vec![LOOK.into(), PARTS.into()],
+    seeds: || vec![LOOK.into(), PARTS.into(), PEOPLE.into(), SERVERS.into()],
     max_len: 8192,
     max_memory: 64 << 20,
     max_time: Duration::from_secs(5),
@@ -121,6 +153,8 @@ pub const MENU: Target = Target {
 fn play(mut menus: Menus) {
     let game = Game {
         saves: ["a", "b"].map(save).into(),
+        players: [1, 2, 3].map(player).into(),
+        servers: [1, 2, 3].map(server).into(),
     };
     let mut ui = Ui::new();
     let target = render_api::Target::Offscreen {
@@ -136,6 +170,8 @@ fn play(mut menus: Menus) {
     };
     for (size, event) in [
         ([480, 270], key(Key::Down)),
+        ([480, 270], key(Key::Enter)),
+        ([480, 270], Event::Typed('é')),
         ([480, 270], key(Key::Enter)),
         ([1, 900], key(Key::Up)),
         ([960, 540], key(Key::Right)),
@@ -169,6 +205,45 @@ fn save(name: &str) -> Save {
     }
 }
 
+fn player(number: u32) -> ListedPlayer {
+    let text = "\u{5e8}W".repeat(number as usize * 4);
+    let columns = [
+        ("points", Value::Number(1e300 / f64::from(number))),
+        ("flag", Value::Bool(number == 1)),
+        ("team", Value::Text(text.clone())),
+    ];
+    ListedPlayer {
+        number,
+        name: PlayerName::new(&text).unwrap(),
+        is_you: number == 2,
+        is_muted: number != 2,
+        delay: (number > 1).then_some(number as f32),
+        columns: columns.map(|(name, value)| (name.into(), value)).into(),
+    }
+}
+
+fn server(number: u8) -> Server {
+    let text = "\u{202e}\u{5e8}W\n".repeat(usize::from(number) * 5);
+    Server {
+        address: format!("192.0.2.{number}:27500"),
+        name: if number == 1 {
+            String::new()
+        } else {
+            text.clone()
+        },
+        game: text.clone(),
+        map: text,
+        players: (number > 1).then_some([number, 255]),
+        delay: (number > 1).then_some(Duration::MAX),
+        state: "a".into(),
+        can_join: number != 2,
+        is_favorite: number == 1,
+        is_recent: number == 2,
+        is_nearby: true,
+        is_same_game: number != 3,
+    }
+}
+
 /// Nothing draws it here.
 const PICTURE: Picture = Picture {
     texture: TextureId(0),
@@ -177,6 +252,8 @@ const PICTURE: Picture = Picture {
 
 struct Game {
     saves: Vec<Save>,
+    players: Vec<ListedPlayer>,
+    servers: Vec<Server>,
 }
 
 impl Context for Game {
@@ -218,6 +295,14 @@ impl Context for Game {
 
     fn saves(&self) -> &[Save] {
         &self.saves
+    }
+
+    fn players(&self) -> &[ListedPlayer] {
+        &self.players
+    }
+
+    fn servers(&self) -> &[Server] {
+        &self.servers
     }
 
     fn loading(&self) -> f32 {

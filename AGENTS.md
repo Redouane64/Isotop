@@ -67,6 +67,10 @@ How to add them:
 
 Try new features in `examples/test-level`, whether they can be seen or not. Its map says what is where.
 
+## Change the documentation
+
+`crates/isotope_editor/tests/documentation.rs` reads the examples of every page as the programs do and follows all links. `crates/isotope_game/tests/guide.rs` does what the [getting-started guide](docs/getting-started.md) says, step by step. Use a `text` fence for map lines with types that only a game has. `command-reference.md`, `entity-types.md` and `map-statements.md` are made from the code: `UPDATE_DOCS=1 cargo test -p isotope_editor --test references` writes them.
+
 ## Rules
 
 - The engine never defines the game. It offers building blocks, and each game decides what they become. See [The engine and the game](docs/architecture.md#the-engine-and-the-game), and ask its question about everything you add: would a very different game have to change the engine to get rid of this, or to do it another way? If so, it belongs in the project.
@@ -79,9 +83,13 @@ Try new features in `examples/test-level`, whether they can be seen or not. Its 
 - Raise the version in `RECIPE` in `crates/map_build/src/file.rs` when a map would get other triangles, light or areas. Otherwise players keep the old ones from their cache.
 - Raise `IMPORTER` in `crates/isotope_editor/src/import.rs` when a Blender file would become another model. Otherwise projects keep the old ones.
 - What a player can see must never disappear. After a change to `map_visibility`, run `RAYS=100 cargo test --release -p map_visibility`, which looks a hundred times as often as usual.
+- Riders must never end up in a shape or beside their train. After a change to how players or movers move, run `MINUTES=30 cargo test --release -p isotope_game --test wagons`, which rides for 30 minutes instead of 2.
 - Treat maps, models, packets and scripts as hostile: check sizes and indices, and return an error instead of panicking. Every function that reads outside data needs a [fuzz target](docs/fuzzing.md).
 - Never write a test that depends on what is in `examples`, such as walking through a map or playing its scripts. Those maps are for prototyping and change all the time. Test the engine on a tiny map inside the test, such as one room with one lift, and take models and sounds from [`test-files`](test-files/README.md). A single test checks that every example map opens, and another enforces this rule.
 - Report what happens with `tracing` events, not `println!`, and put values in fields: `tracing::info!(map, "map loaded")`. Never log personal data.
+- To find out why frames are slow, use the [performance view](docs/performance-view.md). A module that can take long measures itself with `measurements::time`.
+- To see what is invisible, such as collision, triggers or what a module decided, switch on [debugging shapes](docs/debug-shapes.md), also in a `screenshot` with `--show`. Any module can draw them with `debug_shapes::draw`.
+- A program must call `diagnostics::serve` first in `main`, and end if it returns a code. Without that, crashes outside of Rust leave no report.
 - After a failed run, read the newest file in the [folder for logs](docs/commands.md#logs-and-crash-reports): one JSON object per line, plus a crash report if it panicked.
 - After adding, removing or updating a library, update the [license texts](docs/commands.md#licenses) in the programs. Do the same to solve a conflict in a `licenses.txt`; never merge it by hand. Add fonts and other files made by others to the same list.
 - Start every Rust file with the two license lines that the existing files have. CI checks this.
@@ -115,11 +123,15 @@ In a module's `register`, call `registry.slot::<world::EntityTypes>().register(.
 
 Logic runs on the server at every tick, oldest entity first. Keep its state in properties, not in the closure.
 
-An entity that has shapes in the map also has a `world::Body`. Set its `motion` to move it; the server then carries and pushes players, and clients see it. Removing the entity removes its shapes. Clients see nothing else of entities yet.
+An entity that has shapes in the map also has a `world::Body`. Set its `motion` to move it; the server then carries and pushes players, and clients see it. Removing the entity removes its shapes.
+
+By default, clients know nothing else of an entity. `shares` marks a property that they get to know if the entity has a name; view scripts read it with `shared_value`, and Rust with `Session::shared`. Share only what every player may know, because their programs can show it.
 
 Declare names of other entities with `links` and start them with `World::activate_linked`; types that react call `activatable`. `compile-map` then reports broken links by itself.
 
 To react to the use key, ask `World::take_press` and `World::take_release` in the logic. The server only reports what a player can reach. Let maps choose with a property called `use`, as doors do.
+
+Every type, property and choice of the engine needs a description. After a change to one, or to a statement of maps, `UPDATE_DOCS=1 cargo test -p isotope_editor --test references` writes the lists of [entity types](docs/entity-types.md) and [map statements](docs/map-statements.md).
 
 ## Add a renderer
 
@@ -132,26 +144,37 @@ To react to the use key, ask `World::take_press` and `World::take_release` in th
 1. Create a crate in the layer `view` that implements `editor_api::Panel`, and has a module that adds it to `editor_api::Panels`. Keep it apart from what games contain, because it brings egui with it.
 2. Add the module to `MODULES` in `crates/isotope_editor/src/lib.rs`.
 
-A panel draws with egui and sees the open project and map. To change anything, it asks for a [command](docs/commands.md#add-a-command) by name. `Open::library` has the materials of the project with small pictures, and `editor_api::ChosenTexture` in the registry is the texture that tools use; `crates/asset_browser` shows both. `editor_api::choose_material` is a button that chooses a material by its picture; use it wherever people choose one. `editor_api::fields::Table` shows values with the right control for each, from a `world::Property`; use it instead of fields of your own. `Open::files` has the other texts of the project, and pictures of its menus; `crates/project_texts` changes them. `Panel::answer` gets what a command answered. A panel that shows files has `Panel::open_file`, and one that lists entities can select one with `Panel::take_entity`. `crates/isotope_editor/tests/panels.rs` has a complete example, also of what follows.
+A panel draws with egui and sees the open project and map. To change anything, it asks for a [command](docs/commands.md#add-a-command) by name. `Open::library` has the materials and models of the project with small pictures, and `editor_api::ChosenTexture` in the registry is the texture that tools use; `crates/asset_browser` shows both, with sounds, music and what is unused or missing. `editor_api::choose_material` is a button that chooses a material by its picture, and `choose_model` one for models; use them wherever people choose one. `editor_api::fields::Table` shows values with the right control for each, from a `world::Property`; use it instead of fields of your own. `Open::files` has the other texts of the project, and pictures of its menus; `crates/project_texts` changes them. `Panel::answer` gets what a command answered. A panel that shows files has `Panel::open_file`, and one that lists entities can select one with `Panel::take_entity`. `crates/isotope_editor/tests/panels.rs` has a complete example, also of what follows.
+
+## Color another language in the editor
+
+In a module's `register`, call `registry.slot::<highlight_api::Highlighters>().register(...)` with a `Highlighter`: the ending of its files, and a function that finds the comments, texts, numbers, keywords and names in a text. It runs after every key that someone presses, on half-written texts too, so read the text once and never panic. `crates/highlight_toml` is an example, in the layer `backend`. Add the module to `MODULES` in `crates/isotope_editor/src/lib.rs`, and to `run` in `crates/fuzz/src/targets/colors.rs`.
 
 ## Add a menu entry or a tool to the editor
 
 Make a crate as for a panel, and add to other lists in `register`:
 
 - A `MenuEntry` to `editor_api::MenuEntries`: the title of its menu, its name, its tooltip, and a function that returns the command to run, with its input. The menus are **File**, **Edit**, **View**, **Play**, **Agents** and **Help**. Another title makes a new menu; use **Modules** where nothing fits.
-- An `editor_api::Tool` to `editor_api::Tools`. While people have chosen it in the tool bar, it gets what the left mouse button does in the 3D view, as a ray, and in the 2D views, as a point. It asks for commands, as a panel does, and can draw lines, `handles`, a `gizmo` to move, rotate or scale things, and a `label` in front of the map, show `options` in the row below the tool bar and react to the Delete key and, with `key`, to others. `icon` chooses the icon of its button from `editor_api::Icon`, and `group` names the group: an existing one such as **Shapes**, or a new one. To add an icon, see [crates/ui_egui/fonts](crates/ui_egui/fonts/README.md). Its `hint` is the tooltip of its button, and its `next_step` is what the bottom of the window says while it is chosen: what to do now, or why the last click did nothing. `crates/shape_tools` and `crates/entity_tools` are real ones.
+- An `editor_api::Tool` to `editor_api::Tools`. While people have chosen it in the ribbon, it gets what the left mouse button does in the 3D view, as a ray, and in the 2D views, as a point. It asks for commands, as a panel does, and can draw lines, `handles`, a `gizmo` to move, rotate or scale things, and a `label` in front of the map, show `options` beside the tools and react to the Delete key and, with `key`, to others. `icon` chooses the icon of its button from `editor_api::Icon`, and `group` names the group: an existing one such as **Shapes**, or a new one. `options` adds groups to an `editor_api::Ribbon`: each has a title, and holds large buttons (`RibbonButton`), two `rows` of small controls or a `drop_down`. To add an icon, see [crates/ui_egui/fonts](crates/ui_egui/fonts/README.md). With `takes`, it can also place what people drag from a panel over a view, an `editor_api::Dragged`, whichever tool is chosen. Its `hint` is the tooltip of its button, and its `next_step` is what the bottom of the window says while it is chosen: what to do now, or why the last click did nothing. `crates/shape_tools` and `crates/entity_tools` are real ones.
 
 Every control needs a tooltip with `on_hover_text`, and one that can be gray needs `on_disabled_hover_text` to say why. `crates/isotope_editor/tests/hints.rs` checks the source for this.
+
+## Add a step after the animations
+
+Implement `animations::Adjust`, which changes a pose after its animations, and add an `animations::Adjustment` for it in a module's `register`, with `registry.slot::<assets::Importers>().slot::<animations::Adjustments>().add(...)`. Its `read` gets the values of an [`adjust` entry](docs/models.md#look-where-they-aim-and-stand-on-uneven-ground) and the skeleton, and explains mistakes. Servers ask for poses in the past, so remember nothing and use only what `About` says. Add the module to `MODULES` of all three programs, or hitboxes are not where players see them. `crates/body_poses` is an example.
 
 ## Add a function for scripts
 
 Register it in a `script_api::Functions`: a `Function` with its name, documentation, inputs and results, and the logic. Values are checked before the logic gets them. Avoid names that a language already uses, such as `end` or `error`. The list can be exported as JSON, with `serde`, and as Markdown.
 
-Those for scripts on the server are in `crates/game_scripts/src/functions.rs`. Afterwards, `UPDATE_DOCS=1 cargo test -p game_scripts` writes [their documentation](docs/script-functions.md). Those for the view of each player are in `crates/view_scripts/src/functions.rs`, and the same command with `-p view_scripts` writes [theirs](docs/view-functions.md). Those for items that players hold are in `crates/item_scripts/src/functions.rs`, and `-p item_scripts` writes [theirs](docs/item-functions.md).
+Those for scripts on the server are in `crates/game_scripts/src/functions.rs`. Afterwards, `UPDATE_DOCS=1 cargo test -p game_scripts` writes [their documentation](docs/script-functions.md). Those for the view of each player are in `crates/view_scripts/src/functions.rs`, and the same command with `-p view_scripts` writes [theirs](docs/view-functions.md). Those for items that players hold are in `crates/item_scripts/src/functions.rs`, and `-p item_scripts` writes [theirs](docs/item-functions.md). After a change to any of them, `UPDATE_DOCS=1 cargo test -p isotope_editor definitions` writes the [definitions for code editors](docs/isotope.d.luau).
 
 ## Add a scripting language
 
 1. Create a crate `script_<language>` in the layer `backend` that implements `script_api::Language`, and has a module that adds it to `script_api::Languages`. `crates/script_luau` is the real one, and `crates/script_toy` a small example, only for tests.
 2. Write the `Scripts` of `crates/script_checks` in that language, and pass `check` with them. Test what is special about the language in its own crate, above all its ways out of the sandbox.
-3. Add the crate to `LANGUAGES` in `crates/modules/tests/languages.rs`. No other crate may name the language, except a program in its list of modules.
-4. Add a [fuzz target](docs/fuzzing.md) for `load`.
+3. Give its files [colors in the editor](#color-another-language-in-the-editor), from the same crate, so that both can be replaced together.
+4. Add the crate to `LANGUAGES` in `crates/modules/tests/languages.rs`. No other crate may name the language, except a program in its list of modules.
+5. Add a [fuzz target](docs/fuzzing.md) for `load`.
+
+Scripts from servers run in [a restricted process](docs/multiplayer-security.md#scripts-from-a-server), which every language gets by itself. There it can start threads, but not open files. Add its `Scripts` to `crates/script_process/tests/restricted.rs`. A program that has `script_process` in its modules must call `script_process::serve` first in `main`.

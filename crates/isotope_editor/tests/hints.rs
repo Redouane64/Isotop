@@ -27,23 +27,13 @@ const WITHOUT: &[(&str, &str, &str)] = &[
         "ui",
         "holds the menus, and is no control itself",
     ),
-    (
-        "cell",
-        "allocate_exact_size",
-        "gets its tooltip in `pick_material`",
-    ),
     ("show", "interact", "a whole 2D view"),
     (
         "ui",
-        "interact",
-        "a button of the tool bar, which gets the hint of its `Act`",
+        "allocate_exact_size",
+        "draws a button of the ribbon, which gets its tooltip where it is added",
     ),
     ("views", "interact", "the whole 3D view"),
-    (
-        "text",
-        "add",
-        "a large field, whose text a tooltip would hide",
-    ),
 ];
 
 /// Methods of `egui::Ui` that put a control on the screen.
@@ -330,9 +320,11 @@ fn whatever_modules_add_explains_itself() {
         groups: &[],
         library: &(),
         files: &(),
+        shown_file: None,
+        unsaved: &[],
         visible_marks: &(),
     };
-    assert_eq!(tools.0.len(), 6);
+    assert_eq!(tools.0.len(), 8);
     for tool in &tools.0 {
         assert!(tool.hint().len() > 20, "{} needs a hint", tool.name());
         assert!(
@@ -351,7 +343,7 @@ const FLY: &str = "Hold the right mouse button to look around, and fly with W A 
 const BOX: &str = "Drag from one corner to the other. In the 3D view, start on a surface.";
 /// In the 3D view.
 const FLOOR: [f32; 2] = [700.0, 560.0];
-const SKY: [f32; 2] = [1200.0, TOP + 36.0];
+const SKY: [f32; 2] = [1000.0, TOP + 36.0];
 
 /// Runs the events, and checks that the bottom of the window shows each text before that
 /// frame. Whatever it says, the state beside it must not move.
@@ -382,7 +374,8 @@ fn choosing_a_tool_shows_what_to_do() {
         events.extend(left(10 * i as u32 + 10, on(tool)));
     }
     events.extend(left(70, on("Place")));
-    let select = "Click a shape or a mark to select it. Shift and a click selects several.";
+    let select =
+        "Click a shape, a model or a mark to select it. Shift and a click selects several.";
     let cut = "Click a shape to select it. Then drag a line across it in a 2D view.";
     let corners = "Click a shape to select it. Then drag one of its corners or edges.";
     let paint = "Click a side to paint it with concrete. Shift and a click takes over another.";
@@ -443,7 +436,7 @@ fn a_click_that_does_nothing_says_why() {
     let texts = [
         (
             29,
-            "Nothing is there that can be selected. Click a shape or a mark.",
+            "Nothing is there that can be selected. Click a shape, a model or a mark.",
         ),
         (
             49,

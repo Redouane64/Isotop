@@ -6,6 +6,7 @@ use crate::functions::{Host, Log, functions, to_script};
 use crate::turns::Turns;
 use crate::{File, Times, failed};
 use script_api::{Error, Functions, Languages, Limits, Problem, Script, Value};
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use world::{Detail, EntityId, EntityType, PlayerId, World};
@@ -65,6 +66,9 @@ impl Shared {
     }
 }
 
+/// Names of functions that a script defines.
+pub type Hears = BTreeSet<&'static str>;
+
 /// The script behind an entity type.
 pub struct Scripted {
     shared: Arc<Shared>,
@@ -76,6 +80,8 @@ pub struct Scripted {
 struct Running {
     /// `None` while it rests.
     script: Option<Script>,
+    /// Since the script was loaded.
+    is_seeded: bool,
     /// How often it reached a limit lately.
     stops: u32,
     /// The step in which its last rest ends.
@@ -94,22 +100,31 @@ struct Call {
 }
 
 impl Scripted {
-    pub fn load(shared: Arc<Shared>, file: File, time: Duration) -> Result<EntityType, Error> {
-        let (script, definition) = shared.load(&file, time)?;
+    /// Also returns which of [`EVENTS`] the script hears of.
+    pub fn load(
+        shared: Arc<Shared>,
+        file: &File,
+        time: Duration,
+    ) -> Result<(EntityType, Hears), Error> {
+        let (script, definition) = shared.load(file, time)?;
         let entity_type = definition.finish(|function| script.defines(function));
         let entity_type = entity_type.map_err(|why| failed(&file.name, why))?;
+        let hears = EVENTS.iter().map(|(function, _)| *function);
+        let hears = hears.filter(|function| script.defines(function)).collect();
         let scripted = Self {
             shared,
-            file,
+            file: file.clone(),
             type_name: entity_type.name().into(),
             running: Mutex::new(Running {
                 script: Some(script),
+                is_seeded: false,
                 stops: 0,
                 rests_until: 0,
                 unfinished: Vec::new(),
             }),
         };
-        Ok(entity_type.logic(move |world, id| scripted.run(world, id)))
+        let entity_type = entity_type.logic(move |world, id| scripted.run(world, id));
+        Ok((entity_type, hears))
     }
 
     /// One step of one entity. What happened to it is only taken from the world
@@ -171,7 +186,21 @@ impl Scripted {
             return Ok(());
         };
         let start = Instant::now();
-        let mut host = Host::running(world, &mut state.log, &self.type_name, &self.file.name);
+        if !std::mem::replace(&mut running.is_seeded, true) {
+            // Not the same numbers as another script.
+            let name = self.type_name.bytes();
+            let seed = name.fold(world.random_state(), |seed, byte| {
+                (seed ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+            });
+            script.seed_random(seed ^ seed >> 32);
+        }
+        let mut host = Host::running(
+            world,
+            &mut state.log,
+            call.entity,
+            &self.type_name,
+            &self.file.name,
+        );
         let mut engine = self.shared.functions.on(&mut host);
         let mut inputs = vec![Value::Entity(call.entity)];
         inputs.extend(call.inputs.iter().cloned());
@@ -222,7 +251,10 @@ impl Scripted {
         }
         let start = Instant::now();
         match self.shared.load(&self.file, self.shared.call_time) {
-            Ok((script, _)) => running.script = Some(script),
+            Ok((script, _)) => {
+                running.script = Some(script);
+                running.is_seeded = false;
+            }
             Err(error) => self.rest(running, &error, step),
         }
         turns.spend(start.elapsed());
@@ -233,6 +265,7 @@ const TICK: &str = "tick";
 /// These can happen more often than there are steps, so all of a step are told at once.
 const STRUCK: &str = "struck";
 const TOLD: &str = "told";
+const SAID: &str = "said";
 const FLIGHT_HIT: &str = "flight_hit";
 const FLIGHT_ENDED: &str = "flight_ended";
 
@@ -244,6 +277,7 @@ fn waiting(world: &World, id: EntityId, function: &str) -> Result<usize, world::
     match function {
         STRUCK => world.strikes_waiting(id),
         TOLD => world.messages_waiting(id),
+        SAID => world.said_waiting(id),
         FLIGHT_ENDED => world.flight_ends_waiting(id),
         FLIGHT_HIT => Ok(usize::MAX),
         _ => Ok(1),
@@ -255,7 +289,7 @@ type Happened = fn(&mut World, EntityId) -> Result<Option<Vec<Value>>, world::Er
 
 /// The functions that a script can define, and when they are called. Of several
 /// players who touch something in one step, each gets a step of their own.
-const EVENTS: [(&str, Happened); 15] = [
+const EVENTS: [(&str, Happened); 16] = [
     ("started", |world, id| Ok(alone(world.take_start(id)?))),
     ("changed", |world, id| Ok(alone(world.take_change(id)?))),
     ("arrived", |world, id| Ok(alone(world.take_arrival(id)?))),
@@ -295,6 +329,17 @@ const EVENTS: [(&str, Happened); 15] = [
             });
             let name = Value::Text(message.name().into());
             [name].into_iter().chain(values).collect()
+        }))
+    }),
+    (SAID, |world, id| {
+        let said = world.take_said(id)?;
+        Ok(said.map(|said| {
+            let (channel, text) = (said.channel.as_str(), said.text.as_str());
+            vec![
+                Value::Player(said.player),
+                Value::Text(channel.into()),
+                Value::Text(text.into()),
+            ]
         }))
     }),
     ("used", |world, id| {

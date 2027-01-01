@@ -37,6 +37,26 @@ texts! {
     HOURS_AGO = "{count} hours ago";
     DAY_AGO = "{count} day ago";
     DAYS_AGO = "{count} days ago";
+    NOT_VISITING = "this only works in your own game";
+    ASKING = "Asking {server} for its game";
+    OFFERED = "{server} plays \"{name}\" {version}, which you don't have.";
+    MADE_BY = "By {author}. License: {license}.";
+    CAN_DOWNLOAD = "Download {size} from this server and play?";
+    HAS_CRASHED = "The game crashed earlier.";
+    CRASH_REPORT = "A report about it is on this computer, and was sent to nobody: {report}";
+    CAN_SHOW_REPORT = "Show its folder?";
+    ANSWERS = "Enter: yes. Escape: no.";
+    NEEDS_PASSWORD = "{server} asks for a password.";
+    WRONG_PASSWORD = "That was the wrong password.";
+    CAN_ENTER = "Enter: join. Escape: go back.";
+    TOO_MANY_MAPS = "the server changes its map again and again";
+    DOWNLOADING = "Downloading \"{name}\" from {server}";
+    DOWNLOADED = "{done} of {size}";
+    NO_ANSWER = "No answer";
+    OTHER_VERSION = "Another version";
+    IS_FULL = "Full";
+    HAS_PASSWORD = "Password";
+    CAN_STOP = "Escape: stop. The next time, it goes on from there.";
 }
 
 /// All that the engine shows by itself, for whoever translates a game. Rare problems with
@@ -48,8 +68,14 @@ pub fn own_texts() -> Vec<String> {
         SessionError::NoAnswer.to_string(),
         SessionError::Refused(Refusal::Full).to_string(),
         SessionError::Refused(Refusal::Version).to_string(),
+        SessionError::Refused(Refusal::Password).to_string(),
+        SessionError::Refused(Refusal::WrongPassword).to_string(),
+        SessionError::Refused(Refusal::Wait).to_string(),
+        SessionError::Refused(Refusal::Banned).to_string(),
+        SessionError::Kicked.to_string(),
         SessionError::Lost.to_string(),
         SessionError::Stopped.to_string(),
+        SessionError::OtherOffer.to_string(),
     ];
     // `A` and `F1` are the same everywhere.
     let is_word = |key: &&str| key.contains(char::is_lowercase);

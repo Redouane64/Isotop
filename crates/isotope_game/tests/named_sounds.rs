@@ -167,6 +167,7 @@ fn play_with(
     let mut last = Duration::ZERO;
     let view_scripts = RefCell::new(view_scripts);
     let mut client = Client::new(Config {
+        views: Default::default(),
         title: "Isotope".into(),
         physics,
         load_map: Box::new(move |_| Ok(map())),
@@ -184,11 +185,15 @@ fn play_with(
         load_texts: Box::new(Default::default),
         start_menu: None,
         load_play: Box::new(|_| Default::default()),
+        save_report: None,
+        console: None,
+        list_maps: Box::new(Vec::new),
         cameras: Default::default(),
     })
     .unwrap();
     client
         .join(Connection {
+            password: String::new(),
             transport,
             server: address,
             companion: Some(Box::new(move |now| {

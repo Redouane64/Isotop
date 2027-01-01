@@ -6,13 +6,15 @@
 use std::collections::HashMap;
 
 use assets::{
-    Animation, Mesh, Model, Offset, Skeleton, Skin, Texture, Transform, Transparency, Values,
+    Animation, Look, LookValues, Mesh, Model, Offset, Skeleton, Skin, Texture, Transform,
+    Transparency, Values,
 };
 use glam::Vec3;
 use serde_json::{Value, json};
 
 use crate::FROM_GLTF;
 use crate::file::{F32, Mark, U8, U16, U32};
+use crate::looks::{COLOR_PATH, GLOW_PATH, POINTER, STRENGTH, linear};
 use crate::skeleton::{Facts, Moment};
 
 /// The whole file. What `import` left out of the original is not in it. `mark` says
@@ -55,7 +57,9 @@ pub fn write(model: &Model, mark: Option<&Mark>) -> Vec<u8> {
         mesh["extras"] = json!({ "targetNames": names });
         mesh["weights"] = shapes.iter().map(|shape| shape.rest).collect();
     }
-    let materials: Vec<_> = model.meshes.iter().map(material).collect();
+    let strengths: Vec<_> = model.meshes.iter().map(|m| strength(m, model)).collect();
+    let materials = model.meshes.iter().zip(&strengths);
+    let materials: Vec<_> = materials.map(|(m, s)| material(m, *s, model)).collect();
     let images: Vec<_> = model.textures.iter().map(|t| data.image(t)).collect();
     let textures: Vec<_> = (0..images.len()).map(|i| json!({ "source": i })).collect();
     let mut document = json!({
@@ -77,8 +81,19 @@ pub fn write(model: &Model, mark: Option<&Mark>) -> Vec<u8> {
         let matrices = data.list("MAT4", F32, bytes(matrices));
         document["skins"] = json!([{ "joints": joints, "inverseBindMatrices": matrices }]);
         if !skeleton.animations.is_empty() {
-            document["animations"] = data.animations(skeleton, node_of);
+            document["animations"] = data.animations(model, &strengths, skeleton, node_of);
         }
+    }
+    let animations = model.skeleton.iter().flat_map(|s| &s.animations);
+    let mut looks = animations.flat_map(|animation| &animation.looks);
+    let extensions = [
+        (POINTER, looks.next().is_some()),
+        (STRENGTH, strengths.iter().any(|strength| *strength > 1.0)),
+    ];
+    let used = extensions.iter().filter(|(_, is_used)| *is_used);
+    let used: Vec<_> = used.map(|(name, _)| *name).collect();
+    if !used.is_empty() {
+        document["extensionsUsed"] = json!(used);
     }
     document["nodes"] = nodes.into();
     document["accessors"] = data.accessors.into();
@@ -143,8 +158,35 @@ fn glb(mut description: Vec<u8>, data: &[u8]) -> Vec<u8> {
     .concat()
 }
 
-fn material(mesh: &Mesh) -> Value {
-    json!({
+/// What the glow of a mesh is divided by, because glTF has only numbers up to 1 for it.
+/// The division loses nothing, because this is a power of 2.
+fn strength(mesh: &Mesh, model: &Model) -> f32 {
+    let skeleton = model
+        .skeleton
+        .as_ref()
+        .filter(|_| mesh.moving_look.is_some());
+    let tracks = skeleton.iter().flat_map(|s| &s.animations);
+    let tracks = tracks.flat_map(|animation| &animation.looks);
+    let tracks = tracks.filter(|track| Some(track.look) == mesh.moving_look);
+    let glows = tracks.flat_map(|track| match &track.values {
+        LookValues::Glow(values) => values.as_flattened(),
+        LookValues::Color(_) => &[],
+    });
+    let rest = resting_look(mesh, model).glow;
+    let brightest = glows.chain(&rest).fold(0.0, |max: f32, n| max.max(*n));
+    let powers = (0..).map(|power| 2f32.powi(power));
+    let mut powers = powers.skip_while(|power| *power < brightest);
+    powers.next().expect("glow has a limit")
+}
+
+fn resting_look(mesh: &Mesh, model: &Model) -> Look {
+    let looks = model.skeleton.as_ref().map(Skeleton::resting_looks);
+    mesh.shown_look(&looks.unwrap_or_default())
+}
+
+fn material(mesh: &Mesh, strength: f32, model: &Model) -> Value {
+    let look = resting_look(mesh, model);
+    let mut material = json!({
         "name": mesh.material,
         "alphaMode": match mesh.transparency {
             Transparency::None => "OPAQUE",
@@ -155,7 +197,23 @@ fn material(mesh: &Mesh) -> Value {
             "baseColorTexture": { "index": mesh.texture },
             "metallicFactor": 0,
         },
-    })
+    });
+    if look.color != Look::PLAIN.color {
+        material["pbrMetallicRoughness"]["baseColorFactor"] = json!(look.color);
+    }
+    if look.glow != Look::PLAIN.glow {
+        material["emissiveFactor"] = json!(look.glow.map(|n| n / strength));
+    }
+    if let Some(texture) = mesh.glow_texture {
+        material["emissiveTexture"] = json!({ "index": texture });
+    }
+    if mesh.both_sides {
+        material["doubleSided"] = true.into();
+    }
+    if strength > 1.0 {
+        material["extensions"] = json!({ STRENGTH: { "emissiveStrength": strength } });
+    }
+    material
 }
 
 fn bytes<const N: usize>(numbers: impl Iterator<Item = [f32; N]>) -> Vec<u8> {
@@ -239,6 +297,11 @@ impl Data {
             "NORMAL": self.list("VEC3", F32, normals),
             "TEXCOORD_0": self.list("VEC2", F32, uvs),
         });
+        if !mesh.colors.is_empty() {
+            // Dark ones are too close together for whole numbers of 16 bits.
+            let colors = bytes(mesh.colors.iter().map(|color| linear(*color)));
+            attributes["COLOR_0"] = self.list("VEC4", F32, colors).into();
+        }
         if !mesh.skins.is_empty() {
             let bones = mesh.skins.iter().flat_map(|skin| skin.bones).collect();
             let weights = mesh.skins.iter().flat_map(|skin: &Skin| skin.weights);
@@ -349,8 +412,15 @@ impl Data {
         json!({ "bufferView": self.view(&file), "mimeType": "image/png" })
     }
 
-    /// In a single view, so that the description stays short.
-    fn animations(&mut self, skeleton: &Skeleton, node_of: impl Fn(usize) -> usize) -> Value {
+    /// In a single view, so that the description stays short. `strengths` are those of
+    /// the meshes.
+    fn animations(
+        &mut self,
+        model: &Model,
+        strengths: &[f32],
+        skeleton: &Skeleton,
+        node_of: impl Fn(usize) -> usize,
+    ) -> Value {
         let mut data = Vec::new();
         let view = self.views.len();
         // Most bones have values at the same times.
@@ -404,6 +474,31 @@ impl Data {
                 samplers.push(json!({
                     "input": input, "output": output, "interpolation": interpolation,
                 }));
+            }
+            for track in &animation.looks {
+                let input = add_times(self, &mut data, &track.times);
+                let interpolation = if track.step { "STEP" } else { "LINEAR" };
+                // Each mesh has a material of its own.
+                let meshes = model.meshes.iter().enumerate();
+                for (at, _) in meshes.filter(|(_, mesh)| mesh.moving_look == Some(track.look)) {
+                    let (path, shape, values) = match &track.values {
+                        LookValues::Color(all) => (COLOR_PATH, "VEC4", bytes(all.iter().copied())),
+                        LookValues::Glow(all) => {
+                            let all = all.iter().map(|glow| glow.map(|n| n / strengths[at]));
+                            (GLOW_PATH, "VEC3", bytes(all))
+                        }
+                    };
+                    let output = self.part(view, data.len(), shape, F32, values.len());
+                    data.extend(values);
+                    let pointer = json!({ "pointer": format!("/materials/{at}/{path}") });
+                    channels.push(json!({
+                        "sampler": samplers.len(),
+                        "target": { "path": "pointer", "extensions": { POINTER: pointer } },
+                    }));
+                    samplers.push(json!({
+                        "input": input, "output": output, "interpolation": interpolation,
+                    }));
+                }
             }
             let mut written = json!({
                 "name": animation.name,

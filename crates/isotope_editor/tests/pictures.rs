@@ -6,7 +6,9 @@
 mod editor;
 
 use editor::*;
-use platform_api::{Event, MouseButton};
+use editor_api::{ModelView, Open, Panel, Panels, Request, egui};
+use modules::{Info, Module, RegisterError, Registry};
+use platform_api::{App, Event, MouseButton};
 use render_api::Image;
 use std::fs;
 use std::time::Duration;
@@ -15,10 +17,10 @@ const PINK: [u8; 3] = [255, 0, 255];
 const GREEN: [u8; 3] = [0, 255, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
 
-/// The button that shows what is chosen, behind the sizes of the grid.
-const CHOSEN: [f32; 2] = [433.0, OPTIONS];
+/// The button that shows what is chosen, behind the shapes of the tool Box.
+const CHOSEN: [f32; 2] = [746.0, 52.0];
 /// The first picture of its list, as far from the button as the list places it.
-const FIRST: [f32; 2] = [CHOSEN[0] - 8.0, CHOSEN[1] + 77.0];
+const FIRST: [f32; 2] = [CHOSEN[0] - 52.0, CHOSEN[1] + 78.0];
 
 fn write_picture(project: &Project, name: &str, [r, g, b]: [u8; 3]) {
     let (width, height) = (200, 100);
@@ -66,7 +68,7 @@ fn a_box_gets_a_texture_that_is_chosen_by_its_picture() {
     let [x, y] = FIRST;
     events.push((45, Event::PointerMoved { x, y }));
     events.extend(left(60, FIRST));
-    events.extend(drag(80, MIDDLE, [MIDDLE[0] + 150.0, MIDDLE[1] + 100.0]));
+    events.extend(drag(80, above_map([4.0, 3.0]), above_map([6.0, 5.0])));
     let mut pictures = Vec::new();
     project.open(100, events, |project, frame, editor| {
         if [19, 34, 44, 59, 70].contains(&frame) {
@@ -150,7 +152,7 @@ fn the_list_fits_into_a_small_window() {
     let (width, height) = (640, 360);
     let mut events = vec![(1, Event::Resized { width, height })];
     events.extend(left(10, on("Box")));
-    events.extend(left(20, CHOSEN));
+    events.extend(left(20, on("concrete")));
     events.extend(typed(30, "nowhere"));
     project.open(40, events, |_, frame, editor| {
         if frame == 39 {
@@ -158,4 +160,128 @@ fn the_list_fits_into_a_small_window() {
             assert!(button[1] < height as f32 - 10.0, "{button:?}");
         }
     });
+}
+
+#[test]
+fn a_model_gets_another_one_that_is_chosen_by_its_picture() {
+    let mut project = Project::new("model-chooser");
+    let models = project.workspace.join("game/models");
+    fs::create_dir_all(models.join("garden")).unwrap();
+    for (name, bytes) in [
+        ("drum", DRUM),
+        ("garden/plant", PLANT),
+        ("aa-bad", &b"no model"[..]),
+    ] {
+        fs::write(models.join(format!("{name}.glb")), bytes).unwrap();
+    }
+    project.add("model drum at 1.5 6 0  entity hall");
+    let mut events = left(5, on("Inside of door hall"));
+    events.extend(left(12, on("model drum, line 9")));
+    // So that the others come into view.
+    events.extend(left(20, on("Place rows")));
+    events.extend(left(26, on("Shape rows")));
+    events.extend(left(35, on("model: value")));
+    events.push((50, on_plant()));
+    events.extend(click_there(70));
+    let mut pictures = Vec::new();
+    let mut texts = Vec::new();
+    project.open(90, events, |_, frame, editor| {
+        if [34, 49, 69, 89].contains(&frame) {
+            pictures.push(picture(editor));
+            let has = |text: &str| editor.place_of(text).is_ok();
+            texts.push([has("aa-bad"), has("models/garden/plant.glb")]);
+        }
+    });
+    keep(&pictures, "model");
+    assert_eq!(texts, [[false; 2], [true, false], [true; 2], [false; 2]]);
+    // What is behind each model.
+    let behind = |i: usize| count(&pictures[i], true, [61, 69, 79]);
+    // Two pictures in the list, of which the models hide some, and a large one.
+    assert!((3000..2 * 64 * 64).contains(&behind(1)), "{}", behind(1));
+    assert!(behind(2) > behind(1) + 20_000, "{}", behind(2));
+    let map = project.map();
+    assert!(
+        map.contains("model garden/plant at 1.5 6 0  entity hall"),
+        "{map}"
+    );
+}
+
+const DRUM: &[u8] = include_bytes!("../../../test-files/models/drum.glb");
+const PLANT: &[u8] = include_bytes!("../../../test-files/models/plant.glb");
+
+fn on_plant() -> Event {
+    let [x, y] = on("garden/plant");
+    Event::PointerMoved { x, y }
+}
+
+/// Where the pointer is.
+fn click_there(at: u32) -> Vec<(u32, Event)> {
+    let button = MouseButton::Left;
+    let press = |pressed| Event::MouseButton { button, pressed };
+    vec![(at, press(true)), (at + 1, press(false))]
+}
+
+/// Shows a model that walks.
+struct Walker;
+
+impl Module for Walker {
+    fn info(&self) -> Info {
+        Info {
+            name: "walker",
+            version: env!("CARGO_PKG_VERSION"),
+            provides: &[],
+            needs: &[],
+        }
+    }
+
+    fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        registry.slot::<Panels>().0.push(Box::new(Self));
+        Ok(())
+    }
+}
+
+impl Panel for Walker {
+    fn name(&self) -> &str {
+        "Walker"
+    }
+
+    fn draw(&mut self, ui: &mut egui::Ui, open: &Open, _: &mut Vec<Request>) {
+        let view = ModelView {
+            model: "player".into(),
+            facing: 0.0,
+            pitch: 0.0,
+            zoom: 1.0,
+            animation: Some("walk".into()),
+            has_hitboxes: false,
+            is_lighter: false,
+            size: [150, 150],
+        };
+        if let Some(picture) = open.library.model_view(&view) {
+            ui.image(picture);
+        }
+    }
+}
+
+#[test]
+fn a_model_moves_in_a_panel() {
+    let mut project = Project::new("walker");
+    let models = project.workspace.join("game/models");
+    fs::create_dir_all(&models).unwrap();
+    let player = include_bytes!("../../../test-files/models/player.glb");
+    fs::write(models.join("player.glb"), player).unwrap();
+    let events = menu(2, "View", "Walker");
+    let (mut pictures, mut rests) = (Vec::new(), Vec::new());
+    project.open_adding(&[&Walker], Some("game"), 30, events, |_, frame, editor| {
+        if frame >= 20 {
+            std::thread::sleep(Duration::from_millis(100));
+            pictures.push(picture(editor));
+            let rest = editor.rest(Duration::from_millis(100) * frame).unwrap();
+            rests.push(rest);
+        }
+    });
+    keep(&pictures, "walker");
+    let changes = pictures.windows(2).filter(|two| two[0].rgba != two[1].rgba);
+    assert!(changes.count() >= 5);
+    let soon = Duration::from_millis(20);
+    assert!(rests.iter().all(|rest| *rest <= soon), "{rests:?}");
 }

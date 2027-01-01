@@ -6,15 +6,18 @@
 
 use super::draft::{Changes, Draft, Refused};
 use super::{
-    Added, AxesOf, Axis, AxisName, CutBy, CutPart, Given, KeptSide, LinkTo, NewEntity, NewThing,
-    Parts, Scale, Step,
+    Added, AxesOf, Axis, AxisName, CutBy, CutPart, Given, KeptSide, Lay, LinkTo, NewEntity,
+    NewThing, Parts, PointChange, PutOn, Scale, Step,
 };
 use glam::Vec3;
-use map_api::Entity;
+use map_api::{Entity, NamedPath};
+use path_tools::sets::{Options, Set};
 use shape_tools::alter::{
     Keep, Owner, copied, cut, hollowed, linked, moved_to, renamed, resizing, with_shapes,
 };
 use shape_tools::change::{Axes, Change, axes, changed, middle};
+use shape_tools::path::{Bend, bent, path_line, renamed_path, tidy, with_followers};
+use shape_tools::ride::put_on_path;
 use std::collections::{BTreeMap, BTreeSet};
 use world::{EntityType, EntityTypes, Property, Role, Value};
 
@@ -25,7 +28,7 @@ const MAX_NAMES: usize = 30;
 const MAX_COPIES: usize = 100;
 
 const ACTS: &str = "set, move, rotate, scale, resize, grow, copy, delete, hollow, cut, \
-                    make_entity, add_to, release, link or add";
+                    make_entity, add_to, release, link, points, lay, put_on or add";
 
 /// Makes one step, and returns the things that it is about. `made` has those of the steps
 /// before it.
@@ -34,6 +37,7 @@ pub fn make(
     step: &Step,
     made: &[Vec<usize>],
     types: &EntityTypes,
+    sets: &BTreeMap<String, Set>,
 ) -> Result<Vec<usize>, Refused> {
     check(step)?;
     if let Some(added) = &step.add {
@@ -54,7 +58,15 @@ pub fn make(
         true => Parts::Shapes,
         false => Parts::Both,
     });
-    let lines = in_parts(draft, &base, parts)?;
+    let mut lines = in_parts(draft, &base, parts)?;
+    if step.hollow.is_some() || step.cut.is_some() || step.side.is_some() {
+        // Only the shapes of an entity can do this, not its lights.
+        let is_light = |line: &usize| draft.line(*line).and_then(map_text::kind) == Some("light");
+        lines.retain(|line| base.contains(line) || !is_light(line));
+        if lines.is_empty() {
+            return Err("these entities have no shapes".into());
+        }
+    }
     let mut changes = Changes::default();
     // Of what a step makes, only the new things count.
     let mut is_only_new = false;
@@ -88,7 +100,16 @@ pub fn make(
         }
         is_only_new = true;
     } else if step.delete {
-        changes.gone = lines.clone();
+        changes.gone = with_followers(&draft.map, &lines);
+    } else if let Some(points) = &step.points {
+        changes.texts = bends(draft, &lines, points)?;
+    } else if let Some(lay) = &step.lay {
+        changes.end = laid(draft, &lines, lay, sets)?;
+        is_only_new = true;
+    } else if let Some(PutOn { path, height }) = &step.put_on {
+        let map = (&draft.map, draft.text.as_str());
+        let new = put_on_path(&lines, map, path, *height, types);
+        changes.texts = new.map_err(|why| draft.with_old_number(&why))?;
     } else if step.hollow.is_some() || step.cut.is_some() {
         for line in &lines {
             let new = match (step.hollow, &step.cut) {
@@ -133,6 +154,9 @@ fn check(step: &Step) -> Result<(), Refused> {
         step.add_to.is_some(),
         step.release,
         step.link.is_some(),
+        step.points.is_some(),
+        step.lay.is_some(),
+        step.put_on.is_some(),
         step.add.is_some(),
     ];
     let acts = acts.into_iter().filter(|is_there| *is_there).count();
@@ -142,16 +166,22 @@ fn check(step: &Step) -> Result<(), Refused> {
     }
     let choices = [
         step.names.is_some(),
+        step.paths.is_some(),
         step.lines.is_some(),
         step.new.is_some(),
     ];
     let choices = choices.into_iter().filter(|is_there| *is_there).count();
     if step.add.is_some() && (choices > 0 || step.parts.is_some()) {
-        return Err("add makes new things, so it can't have names, lines, new or parts".into());
+        return Err(
+            "add makes new things, so it can't have names, paths, lines, new or parts".into(),
+        );
     }
     if step.add.is_none() && choices != 1 {
         let message = format!("a step chooses things in one way, and this one in {choices}");
-        return Err(Refused::new(message, "give it one of names, lines or new"));
+        return Err(Refused::new(
+            message,
+            "give it one of names, paths, lines or new",
+        ));
     }
     for (name, is_there, needed, does_fit) in [
         ("side", step.side.is_some(), "set", step.set.is_some()),
@@ -195,10 +225,86 @@ fn chosen(draft: &Draft, step: &Step, made: &[Vec<usize>]) -> Result<Lines, Refu
         let found = named(draft, name)?;
         lines.extend(found.iter().filter_map(|entity| entity.line));
     }
+    for name in step.paths.iter().flatten() {
+        lines.extend(path_called(draft, name)?.line);
+    }
     match lines.is_empty() {
         true => Err("the list of what to change is empty".into()),
         false => Ok(lines),
     }
+}
+
+fn path_called<'a>(draft: &'a Draft, name: &str) -> Result<&'a NamedPath, Refused> {
+    let paths = &draft.map.paths;
+    paths.iter().find(|path| path.name == name).ok_or_else(|| {
+        let names = listed(paths.iter().map(|path| path.name.as_str()));
+        let fix = match names.is_empty() {
+            true => format!("add one first, such as: path {name} at 0 0 0 at 9 0 0"),
+            false => format!("the paths of this map are {names}"),
+        };
+        Refused::new(format!("no path is called {name:?}"), fix)
+    })
+}
+
+/// The chosen paths with other points.
+fn bends(
+    draft: &Draft,
+    lines: &Lines,
+    points: &[PointChange],
+) -> Result<BTreeMap<usize, String>, Refused> {
+    let from_zero = |point: usize| {
+        let point = point.checked_sub(1);
+        point.ok_or_else(|| Refused::from("the points of a path count from 1"))
+    };
+    let place = |place: [f32; 3]| finite("a point", place).map(tidy);
+    let mut texts = BTreeMap::new();
+    for line in lines {
+        let mut text = draft.line(*line).unwrap_or_default().to_owned();
+        for change in points {
+            let count = path_line(&text).map_or(0, |path| path.path_points().len());
+            let bend = match *change {
+                PointChange::Move { point, to } => Bend::Move {
+                    point: from_zero(point)?,
+                    to: place(to)?,
+                },
+                PointChange::Radius { point, radius } => Bend::Radius {
+                    point: from_zero(point)?,
+                    radius: radius.map(|radius| tidy(Vec3::splat(radius)).x),
+                },
+                PointChange::Add { at, after } => Bend::Add {
+                    point: after.unwrap_or(count),
+                    at: place(at)?,
+                },
+                PointChange::Remove { point } => Bend::Remove {
+                    point: from_zero(point)?,
+                },
+            };
+            text = bent(&text, bend).map_err(|why| about(draft, *line, &why))?;
+        }
+        texts.insert(*line, text);
+    }
+    Ok(texts)
+}
+
+/// New lines that follow the chosen paths.
+fn laid(
+    draft: &Draft,
+    lines: &Lines,
+    lay: &Lay,
+    sets: &BTreeMap<String, Set>,
+) -> Result<Vec<String>, Refused> {
+    let set = sets.get(&lay.set).ok_or("this set is not there")?;
+    let options = Options {
+        width: lay.width,
+        materials: lay.materials.clone(),
+    };
+    let mut new = Vec::new();
+    for line in lines {
+        let path = draft.map.paths.iter().find(|path| path.line == Some(*line));
+        let path = path.ok_or_else(|| about(draft, *line, "only paths can have this"))?;
+        new.extend(set.along(&path.name, &options)?);
+    }
+    Ok(new)
 }
 
 /// All entities with this name.
@@ -228,6 +334,10 @@ fn listed<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
         Some(more @ 1..) => format!("{shown} and {more} more"),
         _ => shown,
     }
+}
+
+fn is_path(draft: &Draft, line: usize) -> bool {
+    draft.line(line).and_then(map_text::kind) == Some("path")
 }
 
 fn entity_on(draft: &Draft, line: usize) -> Option<&Entity> {
@@ -366,6 +476,14 @@ fn with_values(
             texts = renamed((&draft.map, &draft.text), *line, new, types)?;
         }
     }
+    let new_path = values.get("path").and_then(Option::as_ref);
+    let mut paths = lines.iter().filter(|line| is_path(draft, **line));
+    if let (Some(new), Some(line)) = (new_path, paths.next()) {
+        if paths.next().is_some() {
+            return Err("only one path at a time can get a name".into());
+        }
+        texts = renamed_path((&draft.map, &draft.text), *line, &new.text(), types)?;
+    }
     for (name, value) in values {
         let takes = |line: &&usize| can_have(draft, **line, name, types);
         let (takers, others): (Vec<&usize>, Vec<&usize>) = lines.iter().partition(takes);
@@ -397,7 +515,7 @@ fn with_values(
             false => entities,
         };
         for line in takers {
-            if name == "name" && new_name.is_some() {
+            if name == "name" && new_name.is_some() || name == "path" && is_path(draft, *line) {
                 continue;
             }
             let text = match texts.get(line) {
@@ -569,7 +687,11 @@ fn owned(
         let text = draft.line(*line).unwrap_or_default();
         let known = map_text::kind(text).and_then(map_text::statement);
         if known.is_none_or(|known| known.value("entity").is_none()) {
-            return Err(about(draft, *line, "only shapes can belong to an entity"));
+            return Err(about(
+                draft,
+                *line,
+                "only shapes, models and lights can belong to an entity",
+            ));
         }
         shapes.insert(*line, text);
     }
@@ -679,6 +801,7 @@ fn added_line(new: &Added, types: &EntityTypes) -> Result<String, Refused> {
     let start = match statement.name {
         "ambient" => "ambient 0 0 0".into(),
         "model" if values.contains_key("model") => "model none".into(),
+        "path" if values.contains_key("path") => "path none".into(),
         name => name.to_owned(),
     };
     let names = statement.values.iter();

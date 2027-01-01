@@ -28,6 +28,7 @@ To see quickly how long the work takes on your own computer, on any system:
 | `encryption` | Encrypt and decrypt what a full server and its players send each other in one second |
 | `multiplayer` | A server and 8 clients play together on a bad connection |
 | `resting` | A server with 600 crates that nobody touches, and four trains that carry and push eight more |
+| `trains` | A server with four trains of ten wagons, and 16 players who walk in them, on a bad connection |
 | `pieces-field` | 256 broken pieces fall onto a field with 6,401 shapes and come to rest |
 | `drawing` | Draw a map and 16 players with the CPU renderer |
 | `drawing-rooms` | Draw the visible part of a map with 50 rooms |
@@ -59,13 +60,33 @@ What this cannot see:
 - **The graphics card**, the sound device, and the time a player really waits for a picture.
 - Anything that these benchmarks do not do.
 
+To see which module of a game takes the time on your own computer, and which frames are slow, play one of its maps with [`measure-game`](commands.md#where-the-time-goes).
+
 `cargo bench -p world` does look at the time: it fails if 10,000 entities need more than 2 ms.
 
 To see how long 32 characters of 5,000 triangles and 64 bones take with each renderer, in 1280 x 720:
 
     cargo test --release -p isotope_editor --test backends -- --ignored --nocapture time_of_32_characters
 
-`time_of_water` in its place compares a pool with the same pool without water, and with glass instead.
+`time_of_water` in its place compares a pool with the same pool without water, and with glass instead. `time_of_8000_panes` counts the draw calls for many panes of glass in two colors. `time_of_moving_lights` lights a whole picture with up to 8 [lights that move](maps.md#lights-that-move).
+
+On a shared 4-core Linux machine without a graphics card, in January 2027, a picture with OpenGL took 2.8 ms without such lights, 3.4 ms with one, 4.5 ms with 4 and 5.8 ms with 8. That is the most they can cost there, because every light reached every pixel. Nobody has measured it on a graphics card yet.
+
+`time_of_backs` draws 500 columns of 5,000 triangles, once with the [backs of their triangles](models.md#both-sides-of-thin-parts). On the same machine, that took 295 ms instead of 193 ms with OpenGL, and 541 ms instead of 389 ms with `soft`: about half as long again. This is why an import leaves out backs that nobody can see, so closed models cost what they did before, whatever Blender asks for.
+
+## Scripts from a server
+
+Scripts that came with a game from a server run in [a restricted process](multiplayer-security.md#scripts-from-a-server). This is what `examples/test-level` took in January 2027, on a shared 4-core Linux machine, each as the median and as the slowest of 100:
+
+| | In the game | In the restricted process |
+| --- | --- | --- |
+| Both view scripts, at most 60 times a second | 0.04 ms, 0.10 ms | 0.25 ms, 0.68 ms |
+| The pistol, for one command of its player | 0.03 ms, 0.09 ms | 0.14 ms, 0.45 ms |
+| To start, once for each game | | about 5 ms |
+
+So a picture takes about 0.3 milliseconds longer, of the 16.7 that it has at 60 pictures a second. The client runs the commands again that the server has not confirmed yet, and each adds a tenth of a millisecond: about one millisecond with a tenth of a second to the server.
+
+Most of this is the way to the other process. `cargo test -p script_process -- time_of_a_call` measures it alone. A call of a script that calls 20 functions of the engine took 0.07 ms on Linux, 0.11 to 0.22 ms on Windows and 0.15 ms on macOS, instead of 0.001 to 0.005 ms.
 
 ## Read the trend
 

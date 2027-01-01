@@ -24,6 +24,9 @@ pub struct WindowLayout {
     /// The kinds of marks that are hidden even if the others are not.
     #[serde(default)]
     pub hidden_marks: Vec<String>,
+    /// The texts that are open in tabs beside the map, such as menus/main.toml.
+    #[serde(default)]
+    pub open_files: Vec<String>,
     /// Has the map once, and no panel twice.
     #[serde(deserialize_with = "window")]
     pub window: WindowPart,

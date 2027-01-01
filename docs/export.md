@@ -34,7 +34,7 @@ The name is also that of the program's file, so it can't have characters such as
 - `fonts/interface.ttf`, `settings.toml`, `LICENSE.txt` or `LICENSE.md`, and the icon
 - The light of all maps, also of those in packages. It is often the largest part: a few MB for most maps, and more than 64 MB at worst. Delete maps that the game doesn't need.
 
-A server only gets maps, models, scripts, item scripts, and the controls, whose actions its scripts hear of.
+A server only gets maps, models, scripts, item scripts, the controls, whose actions its scripts hear of, and the materials, which say [what hides players](multiplayer-security.md#who-is-told-where-others-are).
 
 Nothing else goes in, such as notes, files of Blender, `.git`, or other files whose names start with a dot. The result lists as `content` what the program has, and as `left_out` the files in the folders of the project that it doesn't. The files are not compressed or encrypted, and people who know how can take them out.
 
@@ -42,9 +42,11 @@ The command refuses what [`build-package`](packages.md#build-one) refuses, such 
 
 ### What players can do
 
-The game opens with the project's `start_menu`, or else with its first map. It plays nothing but this project. Started from a terminal, it knows `--connect`, `--map`, `--renderer`, `--licenses` and `--help`; an exported server knows `--listen`, `--map`, `--players`, `--key-folder`, `--licenses` and `--help`.
+The game has no [console](console.md#in-an-exported-game), unless the project asks for one. It opens with the project's `start_menu`, or else with its first map. It plays nothing but this project. Started from a terminal, it knows `--connect`, [`--find-servers`](servers.md#how-players-find-it), `--map`, `--renderer`, [`--record`, `--record-texts` and `--replay`](recordings.md), `--licenses` and `--help`; an exported server knows [`--settings`](servers.md), `--administer`, `--listen`, `--map`, `--players`, `--players-per-address`, `--key-folder`, [`--cheats`](multiplayer-security.md#cheats), [`--record`, `--record-texts`](recordings.md), `--licenses` and `--help`.
 
-What belongs to one player, such as the [log](commands.md#logs-and-crash-reports), is in the [folder of the player](projects.md#player-and-machine-settings), under `games`. A server keeps its log and [its key](multiplayer-security.md#how-players-know-the-server), `server.key`, there too.
+What belongs to one player, such as the [log](commands.md#logs-and-crash-reports), is in the [folder of the player](projects.md#player-and-machine-settings), under `games`. A server keeps its log and [its key](multiplayer-security.md#how-players-know-the-server), `server.key`, there too, and the addresses that it [bans](servers.md#bans).
+
+After a crash, the next start tells the player once that there is a report and that nobody got it, and offers to show its folder. What the game begins with waits until they have answered. Translate [its texts](translations.md), or turn it off with [`crash_question`](projects.md) and tell players in your own way.
 
 `LICENSES.txt` and `--licenses` show the licenses of Isotope and of everything in the program, then the name, author and license of your game with your `LICENSE.txt`, and those of every package. The license of Isotope asks you to pass its notice on, so don't remove the file.
 

@@ -7,12 +7,15 @@
 
 use super::links::Known;
 use super::look::Bounds;
-use crate::maps::{Loaded, Quality, flickers, load};
+use crate::maps::{Loaded, Quality, flickers, load, maps_of};
+use crate::rides::{Found, hits};
+use crate::still_lights::{StillLight, lights_of};
+use crate::used_files::used_files;
 use assets::Assets;
 use commands::Error;
 use editor_api::TextFile;
 use game_client::loading::Contents;
-use map_api::{Brush, Map};
+use map_api::{Brush, Map, PlacedModel};
 use map_build::{Lit, Settings};
 use project::split_package;
 use std::collections::HashSet;
@@ -30,10 +33,16 @@ pub enum News {
         changed: Option<Bounds>,
         /// Scripts and models that were left out.
         mistakes: Vec<String>,
-        known: Known,
+        known: Box<Known>,
         /// Those that run on this map.
         view_scripts: Vec<TextFile>,
+        /// For `Files::used_by_map`.
+        used_files: Option<Vec<String>>,
     },
+    /// What entities give in a draft.
+    Lights(Vec<StillLight>),
+    /// Where trains go through shapes.
+    Found(Found),
     /// What is wrong with the shapes, before the final light.
     Warnings(Vec<Warning>),
     Contents(Box<Contents>, Quality),
@@ -90,20 +99,27 @@ impl Work {
         })
     }
 
-    /// Shows the light that a map would have with this `text`, as soon as possible.
+    /// Shows the light that a map would have with this `text`, as soon as possible. If only
+    /// entities have changed, all but their own light stays, and `News::Lights` is the last.
     pub fn draft(
         workspace: PathBuf,
         project: String,
         map: String,
         text: String,
+        has_only_entities: bool,
         last_light: LastLight,
     ) -> Result<Self, Error> {
         Self::spawn(true, move |news, on_progress| {
             let context = crate::context(workspace);
             let loaded = load(&context, Some(project), Some(map.clone()));
-            let assets = loaded.map_err(|error| error.to_string())?.assets;
+            let loaded = loaded.map_err(|error| error.to_string())?;
+            let assets = loaded.assets;
             let parsed = map_text::parse(text.as_bytes());
             let mut parsed = parsed.map_err(|error| error.to_string())?;
+            let _ = news.send(News::Lights(lights_of(&loaded.entity_types, &parsed)));
+            if has_only_entities {
+                return Ok(());
+            }
             // Without their shapes, models would lose their shadows meanwhile.
             content::place_models(&mut parsed, &assets, &map);
             let map = parsed;
@@ -184,6 +200,7 @@ fn prepare(
     let loaded = loaded.map_err(|error| error.to_string())?;
     let Loaded {
         file,
+        name,
         map,
         assets,
         entity_types,
@@ -192,6 +209,10 @@ fn prepare(
         ..
     } = loaded;
     let map = Arc::new(map);
+    let used_files = maps_of(&context, Some(&project)).ok().and_then(|maps| {
+        let project = maps.project.as_ref()?;
+        used_files(project, &name, &map, &entity_types, &view_scripts).ok()
+    });
     let view_scripts = view_scripts.files().map(|file| {
         let (package, name) = split_package(file);
         TextFile {
@@ -199,13 +220,19 @@ fn prepare(
             package: package.map(String::from),
         }
     });
+    let known = Known::new(entity_types, &map);
+    let rides = known.rides().to_vec();
     let _ = news.send(News::Map {
         changed: changed(&map, new),
         mistakes: mistakes.iter().map(ToString::to_string).collect(),
-        known: Known::new(entity_types, &map),
+        known: Box::new(known),
         view_scripts: view_scripts.collect(),
+        used_files,
         map: map.clone(),
     });
+    if !rides.is_empty() {
+        let _ = news.send(News::Found(hits(&map, &rides)));
+    }
     let left = match relit(&map, &assets, last_light, on_progress) {
         Some(contents) => {
             let _ = news.send(News::Contents(Box::new(contents), Quality::Preview));
@@ -259,6 +286,8 @@ fn changed(map: &Map, new: &HashSet<usize>) -> Option<Bounds> {
     let moving = map.movers.iter().flat_map(|mover| &mover.brushes);
     let mut shapes = map.brushes.iter().chain(moving);
     let shape = shapes.find(|shape| is_new(shape.line)).map(Brush::bounds);
+    let model = map.models.iter().find(|model| is_new(model.line));
+    let shape = shape.or_else(|| model.map(PlacedModel::bounds));
     // An entity can change without its shapes.
     let mut movers = map.movers.iter();
     let mover = movers.position(|mover| is_new(map.entities[mover.entity].line));
@@ -324,6 +353,17 @@ mod tests {
         let moved = MAP.replace("4 4 2", "3 4 2");
         let [first, full] = places(&prepare_all(&workspace, &moved, &last));
         assert_eq!(first, full);
+        // Light that can change is calculated again, without an error.
+        let lamp = moved.replace("radius 12", "radius 12 entity hall") + "entity lamp name hall\n";
+        for map in [&lamp, &lamp.replace("3 4 2", "4 4 2")] {
+            let news = prepare_all(&workspace, map, &last);
+            let [first, full] = places(&news);
+            assert_ne!(first, full);
+            let Some(News::Contents(contents, _)) = news.last() else {
+                panic!("there is no light");
+            };
+            assert_eq!(contents.level.layers.len(), 1);
+        }
         let more = moved + "box min 5 5 0 max 6 6 1 texture crate\n";
         let [first, full] = places(&prepare_all(&workspace, &more, &last));
         assert_ne!(first, full);

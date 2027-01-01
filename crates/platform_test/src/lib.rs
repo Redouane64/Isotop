@@ -41,6 +41,9 @@ struct Offscreen {
     width: u32,
     height: u32,
     scale: f32,
+    /// Its own, so that tests don't change that of the computer.
+    clipboard: Option<String>,
+    is_unsaved: bool,
 }
 
 impl Window for Offscreen {
@@ -54,7 +57,19 @@ impl Window for Offscreen {
         self.scale
     }
     fn set_title(&mut self, _title: &str) {}
+    fn set_unsaved(&mut self, is_unsaved: bool) {
+        self.is_unsaved = is_unsaved;
+    }
+    fn is_unsaved(&self) -> bool {
+        self.is_unsaved
+    }
     fn capture_mouse(&mut self, _captured: bool) {}
+    fn clipboard(&mut self) -> Option<String> {
+        self.clipboard.clone()
+    }
+    fn set_clipboard(&mut self, text: &str) {
+        self.clipboard = Some(text.into());
+    }
 }
 
 impl Platform for Scripted {
@@ -104,6 +119,8 @@ impl Platform for Interrupted {
             width: options.width,
             height: options.height,
             scale: script.scale,
+            clipboard: None,
+            is_unsaved: false,
         };
         app.start(&mut window).map_err(PlatformError::App)?;
         for frame in 0..script.frames {

@@ -44,6 +44,17 @@ pub enum Error {
         property: String,
         target: String,
     },
+    /// A property refers to an entity of a type that is no use there.
+    WrongTarget {
+        property: String,
+        target: String,
+        type_name: String,
+    },
+    /// A map has no path with this name.
+    UnknownPath {
+        property: String,
+        path: String,
+    },
     /// An entity links to one that nothing can activate.
     NotActivatable {
         property: String,
@@ -73,6 +84,8 @@ pub enum Error {
     BadSave(&'static str),
     /// See [`World::keep`](crate::World::keep).
     CantKeep(&'static str),
+    /// See [`World::set_rule`](crate::World::set_rule).
+    BadRule(&'static str),
     /// The logic of an entity gave up, for a reason of its own.
     Logic(String),
 }
@@ -150,6 +163,23 @@ impl fmt::Display for Error {
                     Quoted(target)
                 )
             }
+            Self::WrongTarget {
+                property,
+                target,
+                type_name,
+            } => write!(
+                f,
+                "{} refers to {}, which is not a {}",
+                Quoted(property),
+                Quoted(target),
+                Quoted(type_name)
+            ),
+            Self::UnknownPath { property, path } => write!(
+                f,
+                "{} names the path {}, which does not exist",
+                Quoted(property),
+                Quoted(path)
+            ),
             Self::NotActivatable { property, target } => write!(
                 f,
                 "{} refers to {}, which can't be activated",
@@ -173,6 +203,7 @@ impl fmt::Display for Error {
             }
             Self::BadSave(why) => write!(f, "can't restore a saved world: {why}"),
             Self::CantKeep(why) => write!(f, "can't keep this value: {why}"),
+            Self::BadRule(why) => write!(f, "can't set this rule: {why}"),
             Self::Logic(reason) => f.write_str(reason),
             Self::TooManyEntities => write!(f, "the world is full ({MAX_ENTITIES} entities)"),
         }

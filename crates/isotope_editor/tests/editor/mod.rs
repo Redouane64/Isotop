@@ -6,6 +6,7 @@
 #![allow(dead_code)] // Each test program uses only some of it.
 
 use commands::{Call, Commands, Context};
+use isotope_editor::crashes::CrashReports;
 use isotope_editor::window::Editor;
 use modules::{Module, Registry};
 use platform_api::{
@@ -17,7 +18,7 @@ use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::fs;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const MAP: &str = "isotope-map 1
 ambient 90 90 90
@@ -30,9 +31,9 @@ box min 1 6 0  max 2 6.2 2  texture metal  entity hall
 ";
 
 /// Where the bars at the top end, and the panels and the map begin.
-pub const TOP: f32 = 117.0;
+pub const TOP: f32 = 93.0;
 /// The middle of the row with what people can choose for a tool.
-pub const OPTIONS: f32 = TOP - 15.0;
+pub const OPTIONS: f32 = TOP - 45.0;
 /// Where the map ends, if the bar at the bottom has only its last line.
 const BOTTOM: f32 = 693.5;
 /// The same if it also shows the result of a command, or warnings.
@@ -40,21 +41,31 @@ const BOTTOM_WITH_LINE: f32 = BOTTOM - 24.0;
 /// Between two of the views, and between two panels.
 const GAP: f32 = 2.0;
 
-/// Where the panels at the left begin, if the bar at the bottom has that line. They have
-/// 15, 35 and 50 hundredths of the height.
-pub const ENTITIES: f32 = TOP + GAP + 0.15 * (BOTTOM_WITH_LINE - TOP - 2.0 * GAP);
-pub const PROPERTIES: f32 = TOP + 2.0 * GAP + 0.5 * (BOTTOM_WITH_LINE - TOP - 2.0 * GAP);
+/// Where the list of entities begins, if the bar at the bottom has that line. The panel
+/// Maps above it has 20 hundredths of the height.
+pub const ENTITIES: f32 = TOP + GAP + 0.2 * (BOTTOM_WITH_LINE - TOP - GAP);
+
+/// The width of everything without the gaps beside the map.
+const ALL: f32 = 1280.0 - 2.0 * GAP;
+/// Where the map begins and ends. The panels at the left have 18 hundredths of the width,
+/// and Properties has 20.
+pub const MAP_LEFT: f32 = 0.18 * ALL + GAP;
+const MAP_RIGHT: f32 = 1280.0 - GAP - 0.2 * ALL;
+/// The width of a 2D view.
+const VIEW_WIDTH: f32 = (MAP_RIGHT - MAP_LEFT - GAP) / 2.0;
 
 const HALFWAY: usize = ((TOP + BOTTOM_WITH_LINE) / 2.0) as usize;
 /// What is surely inside of each view of the map, as left, top, right and bottom. With
 /// the 2D views, the one in 3D is as large as the others.
-pub const IN_3D: [usize; 4] = [240, TOP as usize + 6, 750, HALFWAY - 12];
-pub const ABOVE: [usize; 4] = [770, IN_3D[1], 1270, IN_3D[3]];
-pub const FRONT: [usize; 4] = [250, HALFWAY + 28, 750, 660];
-pub const RIGHT: [usize; 4] = [770, FRONT[1], 1270, FRONT[3]];
+pub const IN_3D: [usize; 4] = [240, TOP as usize + 6, 620, HALFWAY - 12];
+pub const ABOVE: [usize; 4] = [636, IN_3D[1], 1016, IN_3D[3]];
+pub const FRONT: [usize; 4] = [246, HALFWAY + 28, 620, 660];
+pub const RIGHT: [usize; 4] = [636, FRONT[1], 1016, FRONT[3]];
+/// What is surely inside of the panel Properties, below its tab.
+pub const PROPERTIES: [usize; 4] = [1028, TOP as usize + 26, 1278, 665];
 
 /// Of the part that no panel covers.
-pub const MIDDLE: [f32; 2] = [760.0, 360.0];
+pub const MIDDLE: [f32; 2] = [627.0, 360.0];
 
 pub struct Project {
     pub workspace: PathBuf,
@@ -62,6 +73,10 @@ pub struct Project {
     pub context: Context,
     /// How often the window drew.
     pub drawn: u32,
+    /// Whether the window says that something is not saved.
+    pub is_unsaved: bool,
+    /// What its window tells about, if anything.
+    pub crashes: Option<CrashReports>,
 }
 
 impl Project {
@@ -77,6 +92,8 @@ impl Project {
             commands,
             context,
             drawn: 0,
+            is_unsaved: false,
+            crashes: None,
         };
         project.run(
             "create-project",
@@ -105,6 +122,13 @@ impl Project {
 
     pub fn map(&self) -> String {
         fs::read_to_string(self.workspace.join("game/maps/test.map")).unwrap()
+    }
+
+    /// A text of the project, such as `menus/main.toml`.
+    pub fn write_file(&self, file: &str, text: &str) {
+        let path = self.workspace.join("game").join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
     }
 
     pub fn write_map(&self, text: &str) {
@@ -173,6 +197,9 @@ impl Project {
         let project = project.map(String::from);
         let mut editor = Editor::open(&mut registry, commands, project, workspace).unwrap();
         editor.watch_places();
+        if let Some(crashes) = self.crashes.clone() {
+            editor.tell_about_crashes(crashes);
+        }
         let mut watched = Watched {
             editor,
             frame: 0,
@@ -223,6 +250,7 @@ impl<F: FnMut(&mut Project, u32, &mut Editor)> App for Watched<'_, F> {
 
     fn frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow> {
         if !self.editor.is_loading() {
+            self.project.is_unsaved = window.is_unsaved();
             (self.at)(self.project, self.frame, &mut self.editor);
             self.frame += 1;
         }
@@ -241,6 +269,17 @@ impl<F: FnMut(&mut Project, u32, &mut Editor)> App for Watched<'_, F> {
 
 pub fn picture(editor: &mut Editor) -> Image {
     editor.capture().unwrap().unwrap()
+}
+
+/// Lets agents connect, which starts in a thread of its own, by the clock of the wall. For
+/// `at`, once the window was told to. The next frame shows it.
+pub fn wait_for_agents(editor: &mut Editor, frame: u32) {
+    let start = Instant::now();
+    while editor.is_starting_agents() {
+        assert!(start.elapsed() < Duration::from_secs(60));
+        std::thread::sleep(Duration::from_millis(1));
+        editor.rest(Duration::from_millis(100) * frame).unwrap();
+    }
 }
 
 /// Says where two pictures differ, without all of their pixels.
@@ -278,7 +317,7 @@ pub fn assert_same_from(top: usize, a: &Image, b: &Image) {
 pub fn difference(a: &Image, b: &Image) -> usize {
     let mut count = 0;
     for y in TOP as usize..600 {
-        for x in 300..1280 {
+        for x in 300..1020 {
             let i = (y * a.width as usize + x) * 4;
             let far = |c: usize| a.rgba[i + c].abs_diff(b.rgba[i + c]) > 12;
             count += usize::from((0..3).any(far));
@@ -359,6 +398,16 @@ pub fn menu(at: u32, title: &'static str, entry: &'static str) -> Vec<(u32, Even
     events
 }
 
+/// Opens the panel Files, in seven frames. It lists the files a bit later.
+pub fn show_files(at: u32) -> Vec<(u32, Event)> {
+    menu(at, "View", "Files")
+}
+
+/// Opens a file, such as `menus/main.toml`, in a tab by a click in that panel.
+pub fn open_file(at: u32, file: &'static str) -> Vec<(u32, Event)> {
+    left(at, on(file))
+}
+
 /// Six frames with the left button.
 pub fn drag(at: u32, from: [f32; 2], to: [f32; 2]) -> Vec<(u32, Event)> {
     let mut events = left(at, from);
@@ -382,8 +431,8 @@ fn view_height(bottom: f32) -> f32 {
 pub fn above([x, y]: [f32; 2], has_line: bool) -> [f32; 2] {
     let bottom = if has_line { BOTTOM_WITH_LINE } else { BOTTOM };
     let middle = TOP + view_height(bottom) / 2.0;
-    let scale = 0.9 * view_height(BOTTOM) / 6.0;
-    [1018.5 + x * scale, middle - y * scale]
+    let scale = 0.9 * (view_height(BOTTOM) / 6.0).min(VIEW_WIDTH / 8.0);
+    [MAP_RIGHT - VIEW_WIDTH / 2.0 + x * scale, middle - y * scale]
 }
 
 /// The same in the view from the front, if the map goes from -0.5 to 0 in height, and with
@@ -391,7 +440,9 @@ pub fn above([x, y]: [f32; 2], has_line: bool) -> [f32; 2] {
 pub fn front([x, z]: [f32; 2]) -> [f32; 2] {
     let height = view_height(BOTTOM_WITH_LINE);
     let middle = TOP + height + GAP + height / 2.0;
-    [493.5 + x * 58.8, middle - (z + 0.25) * 58.8]
+    let scale = 0.9 * VIEW_WIDTH / 8.0;
+    let center = MAP_LEFT + VIEW_WIDTH / 2.0;
+    [center + x * scale, middle - (z + 0.25) * scale]
 }
 
 /// The pixel of a point of `MAP` in the view from above. It has warnings.
@@ -399,7 +450,10 @@ pub fn above_map([x, y]: [f32; 2]) -> [f32; 2] {
     let height = view_height(BOTTOM_WITH_LINE);
     let scale = 0.9 * height / 8.2;
     let middle = TOP + height / 2.0;
-    [1018.5 + (x - 4.0) * scale, middle - (y - 4.1) * scale]
+    [
+        MAP_RIGHT - VIEW_WIDTH / 2.0 + (x - 4.0) * scale,
+        middle - (y - 4.1) * scale,
+    ]
 }
 
 impl Project {

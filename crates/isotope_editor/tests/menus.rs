@@ -32,7 +32,7 @@ fn every_menu_opens_with_what_belongs_there() {
         ("View", ["2D views", "Reset layout", "Look at the change"]),
         ("Play", ["Play here", "200 ms", "10%"]),
         ("Agents", ["Let agents connect"; 3]),
-        ("Help", ["Look around", "Fly", "Open a menu"]),
+        ("Help", ["Look around", "Open a menu", "Show crash reports"]),
     ];
     let titles = menus.iter().enumerate();
     let events = titles.flat_map(|(i, (title, _))| {
@@ -83,7 +83,7 @@ fn the_keyboard_alone_takes_a_change_back() {
         events.push((5, Event::PointerMoved { x, y }));
         let mut in_bar = None;
         project.open(30, events, |project, frame, editor| {
-            // The menu has another one, in front of that in the tool bar.
+            // The menu has another one, in front of that beside the menus.
             let undo = editor.place_of("Undo").ok();
             match frame {
                 9 => in_bar = undo,
@@ -181,6 +181,7 @@ fn nothing_covers_the_titles_in_a_narrow_window() {
         }
         let play = has(editor, "Play: 1 player");
         match frame {
+            9 => wait_for_agents(editor, frame),
             // Text at its full length would begin at the title of the last menu.
             19 => assert!(play && editor.place_of(connected).unwrap()[0] > 250.0 + 100.0),
             29 => assert!(!play),

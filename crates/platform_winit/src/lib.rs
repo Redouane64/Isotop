@@ -21,11 +21,15 @@ use winit::raw_window_handle::{
 };
 use winit::window::{CursorGrabMode, CursorIcon, Fullscreen, WindowId};
 
+mod clipboard;
+mod composing;
 #[cfg(target_os = "linux")]
 mod libraries;
 #[cfg(target_os = "macos")]
 mod macos;
 mod pace;
+#[cfg(target_os = "linux")]
+mod wayland_clipboard;
 
 /// Pixels for each step of a wheel, about three lines of text.
 const LINE: f32 = 50.0;
@@ -67,6 +71,8 @@ impl Platform for Winit {
                  is signed in there",
             )
         })?;
+        #[cfg(target_os = "macos")]
+        macos::ask_before_quitting();
         let mut runner = Runner {
             options,
             app,
@@ -74,6 +80,7 @@ impl Platform for Winit {
             window: None,
             modifiers: ModifiersState::empty(),
             held_before_focus: HashSet::new(),
+            held: Default::default(),
             has_focus: false,
             started: Instant::now(),
             has_news: false,
@@ -132,7 +139,10 @@ impl NativeWindow for Native {
 struct Desktop {
     window: Arc<Native>,
     captured: bool,
+    is_unsaved: bool,
     pointer: PointerShape,
+    clipboard: clipboard::Clipboard,
+    composition: composing::Composition,
 }
 
 impl Window for Desktop {
@@ -151,6 +161,17 @@ impl Window for Desktop {
 
     fn set_title(&mut self, title: &str) {
         self.window.0.set_title(title);
+    }
+
+    fn set_unsaved(&mut self, is_unsaved: bool) {
+        if std::mem::replace(&mut self.is_unsaved, is_unsaved) != is_unsaved {
+            #[cfg(target_os = "macos")]
+            macos::set_unsaved(&self.window.0, is_unsaved);
+        }
+    }
+
+    fn is_unsaved(&self) -> bool {
+        self.is_unsaved
     }
 
     fn capture_mouse(&mut self, captured: bool) {
@@ -192,6 +213,22 @@ impl Window for Desktop {
     fn is_full_screen(&self) -> bool {
         self.window.0.fullscreen().is_some()
     }
+
+    fn clipboard(&mut self) -> Option<String> {
+        self.clipboard.text(&self.window.0)
+    }
+
+    fn set_clipboard(&mut self, text: &str) {
+        self.clipboard.set_text(&self.window.0, text);
+    }
+
+    fn set_caret(&mut self, place: Option<[f32; 4]>) {
+        self.composition.set_caret(&self.window.0, place);
+    }
+
+    fn composing(&self) -> Option<Composing> {
+        self.composition.now().cloned()
+    }
 }
 
 struct Runner<'a> {
@@ -202,6 +239,7 @@ struct Runner<'a> {
     modifiers: ModifiersState,
     /// Keys that were already down when the window got the focus.
     held_before_focus: HashSet<KeyCode>,
+    held: composing::Held,
     has_focus: bool,
     started: Instant,
     /// Whether an event came since the last frame was asked for.
@@ -277,6 +315,13 @@ impl Runner<'_> {
             self.finish(event_loop, Err(error));
         }
     }
+
+    fn release(&mut self, event_loop: &ActiveEventLoop, keys: Vec<KeyCode>) {
+        for key in keys.into_iter().filter_map(key) {
+            let pressed = false;
+            self.send(event_loop, Event::Key { key, pressed });
+        }
+    }
 }
 
 impl ApplicationHandler for Runner<'_> {
@@ -301,7 +346,10 @@ impl ApplicationHandler for Runner<'_> {
         let mut window = Desktop {
             window: Arc::new(Native(window)),
             captured: false,
+            is_unsaved: false,
             pointer: PointerShape::default(),
+            clipboard: Default::default(),
+            composition: Default::default(),
         };
         let result = self.app.start(&mut window).map(|()| Flow::Continue);
         self.window = Some(window);
@@ -328,6 +376,10 @@ impl ApplicationHandler for Runner<'_> {
                     return;
                 };
                 let pressed = event.state == ElementState::Pressed;
+                let composition = self.window.as_ref().map(|window| &window.composition);
+                if pressed && composition.is_some_and(|c| c.takes(code, &event.logical_key)) {
+                    return;
+                }
                 if pressed {
                     let text = event.text.as_deref().unwrap_or_default();
                     for c in typed(self.modifiers, code, text) {
@@ -355,11 +407,19 @@ impl ApplicationHandler for Runner<'_> {
                 let is_new = pressed && !self.held_before_focus.contains(&code);
                 // Alone, Alt opens menus. AltGr is for typing.
                 let is_meant = |key: &Key| {
+                    // On macOS, a letter with Command is only a shortcut.
+                    if let Key::Letter(_) = key
+                        && cfg!(target_os = "macos")
+                        && self.modifiers.super_key()
+                    {
+                        return !pressed;
+                    }
                     *key != Key::Alt
                         || event.logical_key != Logical::Named(NamedKey::AltGraph)
                             && (is_new || !pressed)
                 };
                 if let Some(key) = key(code).filter(is_meant) {
+                    self.held.change(code, pressed);
                     self.send(event_loop, Event::Key { key, pressed });
                 }
                 let letter = shortcut(self.modifiers, code, &event.key_without_modifiers());
@@ -368,6 +428,22 @@ impl ApplicationHandler for Runner<'_> {
                 };
                 Event::Shortcut(letter)
             }
+            WindowEvent::Ime(event) => {
+                let Some(window) = &mut self.window else {
+                    return;
+                };
+                let finished = window.composition.change(event);
+                let is_composing = window.composition.now().is_some();
+                self.has_news = true;
+                if is_composing {
+                    let released = self.held.release();
+                    self.release(event_loop, released);
+                }
+                for c in finished {
+                    self.send(event_loop, Event::Typed(c));
+                }
+                return;
+            }
             // The window can keep its size in pixels, so `Resized` may not come.
             WindowEvent::ScaleFactorChanged { .. } => {
                 self.has_news = true;
@@ -375,6 +451,11 @@ impl ApplicationHandler for Runner<'_> {
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers.state();
+                let window = self.window.as_ref();
+                if window.is_some_and(|window| window.composition.now().is_some()) {
+                    let released = self.held.release_modifiers(self.modifiers);
+                    self.release(event_loop, released);
+                }
                 return;
             }
             WindowEvent::MouseInput { state, button, .. } => {
@@ -409,6 +490,10 @@ impl ApplicationHandler for Runner<'_> {
                 if has_focus || !had_focus {
                     return;
                 }
+                if let Some(window) = &mut self.window {
+                    window.composition.forget();
+                }
+                self.held = Default::default();
                 Event::FocusLost
             }
             WindowEvent::CloseRequested => Event::CloseRequested,
@@ -457,7 +542,7 @@ impl ApplicationHandler for Runner<'_> {
 
     fn exiting(&mut self, event_loop: &ActiveEventLoop) {
         // Command+Q, the Dock and logging out end a program on macOS without
-        // asking. After any other end, `send` does nothing.
+        // asking if nothing is unsaved. After any other end, `send` does nothing.
         self.send(event_loop, Event::CloseRequested);
         self.window = None;
     }
@@ -484,14 +569,16 @@ fn typed(modifiers: ModifiersState, code: KeyCode, text: &str) -> Vec<char> {
     text.chars().filter(allowed).collect()
 }
 
-/// The letter that a key stands for while Control is held. `on_key` is what is on it.
+/// The letter that a key stands for while Control is held, or Command on macOS. `on_key`
+/// is what is on it.
 fn shortcut(modifiers: ModifiersState, code: KeyCode, on_key: &Logical) -> Option<char> {
     let Logical::Character(text) = on_key else {
         return None;
     };
     let c = text.chars().next()?;
+    let is_command = cfg!(target_os = "macos") && modifiers.super_key();
     // Together with Alt, it types characters on some keyboards.
-    if !modifiers.control_key() || modifiers.alt_key() || !c.is_alphabetic() {
+    if !(modifiers.control_key() || is_command) || modifiers.alt_key() || !c.is_alphabetic() {
         return None;
     }
     match key(code) {
@@ -641,6 +728,10 @@ mod tests {
         let shift = ModifiersState::SHIFT;
         assert_eq!(with(control | shift, KeyY, "z"), Some('Z'));
         assert_eq!(with(shift, KeyY, "z"), None);
+        let (command, on_macos) = (ModifiersState::SUPER, cfg!(target_os = "macos"));
+        assert_eq!(with(command, KeyY, "z"), on_macos.then_some('Z'));
+        assert_eq!(with(command | shift, KeyZ, "я"), on_macos.then_some('Z'));
+        assert_eq!(with(command | ModifiersState::ALT, KeyQ, "q"), None);
         assert_eq!(with(control | ModifiersState::ALT, KeyQ, "q"), None);
         let named = Logical::Named(winit::keyboard::NamedKey::Tab);
         assert_eq!(shortcut(control, KeyCode::Tab, &named), None);

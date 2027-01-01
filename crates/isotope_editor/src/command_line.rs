@@ -20,6 +20,8 @@ isotope-editor [options] --mcp PROJECT
                       read that from standard input
   --json              print the result, or the error, as one line of JSON
   --confirm           the user agreed to this very call
+  --until-input-ends  end as soon as standard input does, and so together with
+                      the program that started this one
   --edit PROJECT      open a window that shows the maps of the project in this
                       folder, and every change to them. Without a project, the
                       window lists them all and makes new ones
@@ -60,6 +62,8 @@ pub struct Request {
     pub workspace: PathBuf,
     pub json: bool,
     pub confirmed: bool,
+    /// Whether to call `end_with_input` first.
+    pub until_input_ends: bool,
 }
 
 /// What the program prints before it ends.
@@ -82,6 +86,7 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
     let mut edited = None;
     let mut fields = Map::new();
     let (mut json, mut confirmed, mut help) = (false, false, false);
+    let mut until_input_ends = false;
     let mut args = args.into_iter().peekable();
     while let Some(arg) = args.next() {
         let Some(option) = arg.strip_prefix("--") else {
@@ -101,6 +106,7 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
             "json" => Some(&mut json),
             "confirm" => Some(&mut confirmed),
             "help" => Some(&mut help),
+            "until-input-ends" => Some(&mut until_input_ends),
             _ => None,
         };
         if let Some(flag) = flag {
@@ -112,7 +118,7 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
         }
         let field = name.replace('-', "_");
         let schema = command.map(|info| &info.input_schema["properties"][&field]);
-        if value.is_none() && schema.is_some_and(|schema| takes(schema, "boolean")) {
+        if value.is_none() && schema.is_some_and(|schema| commands::takes(schema, "boolean")) {
             value = Some("true".into());
         }
         let is_last = args.peek().is_none_or(|next| next.starts_with("--"));
@@ -130,10 +136,13 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
             ("mcp", None) => project.replace(value).is_some(),
             ("edit", None) => edited.replace(Some(value)).is_some(),
             ("input", _) => whole_input.replace(value).is_some(),
-            (_, Some(schema)) => fields.insert(field, read_value(schema, value)).is_some(),
+            (_, Some(schema)) => fields
+                .insert(field, commands::read_value(schema, value))
+                .is_some(),
             (_, None) => {
-                let expected = "--workspace, --input, --edit, --mcp, --json, --confirm or --help before the \
-                    name of the command, and its input after that";
+                let expected = "--workspace, --input, --edit, --mcp, --json, --confirm, \
+                    --until-input-ends or --help before the name of the command, and its input \
+                    after that";
                 return Err(wrong(&format!("--{name}"), expected, "another option"));
             }
         };
@@ -148,6 +157,10 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
         }));
     }
     let workspace = workspace.unwrap_or_else(|| ".".into());
+    if until_input_ends && (command.is_none() || whole_input.as_deref() == Some("-")) {
+        let expected = "a command, and its input not from standard input";
+        return Err(wrong("--until-input-ends", expected, "something else"));
+    }
     if let Some(edited) = edited {
         if command.is_some() || whole_input.is_some() || confirmed || project.is_some() {
             let expected = "no command, --input, --confirm or --mcp";
@@ -184,7 +197,24 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
         workspace,
         json,
         confirmed,
+        until_input_ends,
     }))
+}
+
+/// Ends the program together with the one that started it, even if that one crashes, because
+/// the system then closes the input. Every command can stop at any moment: what it writes is
+/// as safe as in a crash.
+pub fn end_with_input() -> Result<(), Error> {
+    let wait = || {
+        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+        // They would go on without their limits.
+        outside_program::end_everything();
+        // Nothing was done to the end, and nobody is left to read why.
+        std::process::exit(FAILED.into());
+    };
+    let thread = std::thread::Builder::new().name("input".into());
+    thread.spawn(wait).map_err(Error::failed)?;
+    Ok(())
 }
 
 /// Stops soon after the largest input there may be.
@@ -203,26 +233,6 @@ fn overview(commands: &Commands) -> String {
         let _ = write!(text, "\n  {}\n      {}\n", info.name, info.description);
     }
     text
-}
-
-fn takes(schema: &Value, kind: &str) -> bool {
-    let is_kind = |own: &Value| own == kind;
-    let options = ["anyOf", "oneOf"]
-        .iter()
-        .filter_map(|k| schema[k].as_array());
-    match &schema["type"] {
-        Value::Array(kinds) => kinds.iter().any(is_kind),
-        own => is_kind(own) || options.flatten().any(|option| takes(option, kind)),
-    }
-}
-
-/// Text stays as it is where the command takes text. Anything else is JSON; if
-/// it isn't, the command says what it expected.
-fn read_value(schema: &Value, text: String) -> Value {
-    if takes(schema, "string") {
-        return text.into();
-    }
-    commands::parse(text.as_bytes()).unwrap_or_else(|_| text.into())
 }
 
 pub fn wrong(field: &str, expected: &str, found: &str) -> Error {
@@ -276,11 +286,7 @@ pub fn run(commands: &Commands, context: &mut Context, request: Request) -> Answ
         Ok(result) if request.command == "show-licenses" => {
             Answer::text(result["text"].as_str().unwrap_or_default().into())
         }
-        Ok(result) => {
-            let mut text = String::new();
-            write_value(&result, 0, &mut text);
-            Answer::text(for_terminal(&text))
-        }
+        Ok(result) => Answer::text(for_terminal(&commands::to_text(&result))),
     }
 }
 
@@ -302,7 +308,8 @@ pub fn instructions(project: &str) -> String {
          materials and isotope.toml are texts too: use list-files, read-file, then write-file or \
          edit-file with the revision, and undo-file. rename-file and copy-file take these, maps \
          and groups, and never replace a file. delete-file needs the user's permission. \
-         list-scripts says which scripts a map uses. screenshot-menu shows a menu. When the \
+         list-scripts says which scripts a map uses. screenshot-menu shows a menu, and \
+         try-menu presses its buttons. When the \
          person says here, this, that wall or what I'm looking at, call show-view first: it \
          shows what they see in the window of the editor, with the lines of the map there. To \
          show the person a place, use show-in-view: it selects things there and moves the view \
@@ -376,40 +383,4 @@ pub fn for_terminal(text: &str) -> String {
         false => c,
     };
     text.chars().map(shown).collect()
-}
-
-/// One line for each value, and deeper values further to the right.
-fn write_value(value: &Value, depth: usize, out: &mut String) {
-    let indent = "  ".repeat(depth);
-    let mut write = |name: &str, value: &Value| {
-        let _ = match one_line(value) {
-            Some(text) => writeln!(out, "{indent}{name} {text}"),
-            None => writeln!(out, "{indent}{name}").map(|()| write_value(value, depth + 1, out)),
-        };
-    };
-    match value {
-        Value::Object(fields) => {
-            for (name, value) in fields {
-                write(&format!("{name}:"), value);
-            }
-        }
-        Value::Array(items) => items.iter().for_each(|item| write("-", item)),
-        _ => {}
-    }
-}
-
-fn one_line(value: &Value) -> Option<String> {
-    let numbers = |items: &Vec<Value>| items.iter().all(Value::is_number);
-    Some(match value {
-        Value::Null => "none".into(),
-        Value::Bool(yes) => if *yes { "yes" } else { "no" }.into(),
-        Value::Number(number) => number.to_string(),
-        Value::String(text) => text.replace('\n', " "),
-        Value::Array(items) if items.is_empty() => "none".into(),
-        Value::Array(items) if numbers(items) => {
-            let items: Vec<_> = items.iter().map(Value::to_string).collect();
-            items.join(" ")
-        }
-        Value::Array(_) | Value::Object(_) => return None,
-    })
 }

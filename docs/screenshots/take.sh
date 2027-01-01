@@ -99,6 +99,10 @@ shot --folder test-level --output breaking-crate.png --position '[0.2, -9.3, 1.6
 ]'
 
 shot --folder test-level --output test-level-yard.png --position '[-12.9, -4.3, 2.3]' --facing 24 --pitch 1
+shot --folder test-level --output moving-light.png --position '[-16.4, -6.0, 2.2]' --facing -10 --pitch -8
+shot --folder test-level --output placed-models.png --position '[-3.7, -2.0, 1.5]' --facing 41 --pitch -10
+shot --folder test-level --output moving-models.png --position '[-1.7, -2.3, 1.5]' --facing 33 --pitch 5 --time 0.25
+shot --folder test-level --output model-looks.png --position '[2.1, -2.75, 1.35]' --facing 78 --pitch -10
 shot --folder test-level --output test-level-walkway.png --position '[13.4, 6.9, 5.1]' --facing 208 --pitch -15
 shot --folder test-level --output flooded-tunnel.png --position '[-12.9, -8.3, -1.0]' --facing -90 --pitch -5 --time 2
 shot --folder test-level --output water-above.png --position '[-5.6, -4.4, 2]' --facing -28 --pitch -30 --time 2
@@ -111,6 +115,19 @@ shot --folder test-level --output test-level-bunker.png --position '[-19.4, -3.9
     { "seconds": 0.1, "use": true, "facing": 0, "pitch": -36 },
     { "seconds": 1 }
 ]'
+# The player turns the lamp off, and then opens the door.
+lamp='"position": [1.9, -9.1, 2.5], "facing": 218, "pitch": -12'
+shot --folder test-level --output door-light.png --position '[1.9, -9.1, 2.5]' --facing 218 --pitch -12 \
+    --start '{ "position": [-2.6, -12.8, 1.63], "facing": 180, "pitch": -8 }' --moves '[
+    { "seconds": 0.3 },
+    { "seconds": 0.1, "use": true },
+    { "seconds": 0.5, "facing": 148, "pitch": 0 },
+    { "seconds": 0.1, "use": true },
+    { "seconds": 1.5 }
+]' --also "[
+    { \"after\": 1, \"output\": \"lamp-on.png\", $lamp },
+    { \"after\": 3, \"output\": \"lamp-off.png\", $lamp }
+]"
 # From the bunker into the yard.
 yard='[
     { "seconds": 0.45, "forward": 1, "facing": 90 },
@@ -125,8 +142,11 @@ shot --folder test-level --output players-walk.png --position '[-20.9, -2.2, 1.4
     --moves '[{ "seconds": 0.95, "forward": 0.4 }]'
 shot --folder test-level --output players-crouch.png --position '[-20.9, -2.2, 1.4]' --facing 140 --pitch -7 \
     --moves '[{ "seconds": 1.04, "forward": 1, "duck": true }]'
-shot --folder test-level --output hitboxes.png --hitboxes --position '[-20.9, -2.2, 1.4]' --facing 140 --pitch -7 \
+shot --folder test-level --output hitboxes.png --show '["hitboxes"]' --position '[-20.9, -2.2, 1.4]' --facing 140 --pitch -7 \
     --moves '[{ "seconds": 0.95, "forward": 0.4 }]'
+shot --folder test-level --output debug-shapes.png --show '["collision", "hitboxes", "skeletons", "triggers"]' \
+    --position '[30, -14, 3.3]' --facing 42 --pitch -20 --start '{ "position": [31.5, -13, 2.1], "facing": 0 }' \
+    --moves '[{ "seconds": 0.3, "forward": 1 }]'
 # Takes the smaller box of the yard, and turns around with it.
 shot --folder test-level --output carrying.png --position '[-7.3, 1.6, 1.6]' --facing 215 --pitch -8 --moves '[
     { "seconds": 0.45, "forward": 1, "facing": 90 },
@@ -165,7 +185,13 @@ shot --folder test-level --output weapon.png --start '{ "position": [-24.8, -4.1
     { "seconds": 0.55, "forward": 1, "facing": 20 },
     { "seconds": 0.6, "facing": 209, "pitch": -7 },
     { "seconds": 0.1, "actions": ["fire"] },
-    { "seconds": 3.23, "pitch": -3 }
+    { "seconds": 3.14, "pitch": -3 }
+]'
+# A light with a battery in the tunnel of the small railway, before its train comes.
+shot --folder test-level --output flashlight.png --start '{ "position": [20, -38.3, 1.7], "facing": 180 }' --moves '[
+    { "seconds": 0.4 },
+    { "seconds": 0.1, "actions": ["flashlight"] },
+    { "seconds": 15 }
 ]'
 # From the bunker through the yard, and halfway up.
 shot --folder test-level --output ladder.png --position '[11.2, 2.6, 2.75]' --facing 57 --pitch -3 --moves '[
@@ -179,9 +205,38 @@ shot --folder test-level --output ladder.png --position '[11.2, 2.6, 2.75]' --fa
     { "seconds": 0.3 }
 ]'
 
+# The player stands across a stair and looks down, and on a ramp and looks up.
+shot --folder test-level --output feet-stairs.png --position '[-10.6, 3.6, 2.2]' --facing 90 --pitch -14 \
+    --start '{ "position": [-10.95, 6.4, 3.3], "facing": -90 }' --moves '[
+    { "seconds": 1, "facing": -75, "pitch": -35 }
+]'
+shot --folder test-level --output feet-ramp.png --position '[6.5, -0.2, 1.6]' --facing 90 --pitch -8 \
+    --start '{ "position": [6.5, 3, 2.5], "facing": -90 }' --moves '[
+    { "seconds": 1, "facing": -60, "pitch": 40 }
+]'
+
+# The player rides over the hill of the train loop, and goes there through its door.
+shot --folder test-level --output curved-path.png --position '[36, -37, 4]' --facing 27 --pitch -8 \
+    --start '{ "position": [25.5, -17.4, 2], "facing": -90 }' --moves '[
+    { "seconds": 0.5, "forward": 1, "facing": -90 },
+    { "seconds": 19.7 }
+]'
+shot --folder test-level --output swinging-door.png --position '[28, -11.2, 2.1]' --facing -115 --pitch -4 \
+    --start '{ "position": [26, -11.6, 2], "facing": -90 }' --moves '[
+    { "seconds": 0.95, "forward": 1, "facing": -90 },
+    { "seconds": 0.3 }
+]'
+
+# The player looks through the camera on the wall, which they control.
+shot --folder test-level --output wall-camera.png \
+    --start '{ "position": [19, 1.7, 4.9], "facing": -90, "pitch": -10 }' --moves '[
+    { "seconds": 0.3 }, { "seconds": 0.1, "use": true }, { "seconds": 0.6 }
+]'
+
 menu() { "$editor" screenshot-menu --renderer gl "$@" >/dev/null; }
 menu --folder menus --menu main --output menu-main.png
 menu --folder menus --menu controls --output menu-controls.png
+menu --folder menus --menu servers --output menu-servers.png
 menu --folder test-level --menu pause --output menu-pause.png
 
 "$editor" create-project --folder my-game --author "Ada Lovelace" >/dev/null
@@ -212,6 +267,8 @@ for renderer in gl soft; do
     "$editor" screenshot --folder showcase --renderer $renderer --output renderer-$renderer.png \
         --position '[21, -1.4, 2.4]' --facing 158 --pitch -8 --time 1 >/dev/null
 done
+
+shot --output shape-edges.png --position '[1.34, 0.715, 3.976]' --facing 64.34 --pitch -8.19
 
 cd - >/dev/null
 for picture in "$work"/*.png; do

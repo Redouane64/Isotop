@@ -10,9 +10,14 @@ use glam::{DVec2, DVec3};
 
 impl ShapeLine<'_> {
     /// Turns the shape to the left or to the right, seen from above. It stays as far
-    /// off the grid as it was. None if something in the line is no number.
+    /// off the grid as it was. None if something in the line is no number, or it
+    /// follows a path.
     pub fn turned(&self, to_left: bool, grid: f32) -> Option<String> {
-        let edits = if self.is_turned() || !self.can_swap(to_left)? {
+        if self.follows_path() {
+            return None;
+        }
+        let has_sides = self.kind != "model";
+        let edits = if self.is_turned() || !has_sides || !self.can_swap(to_left)? {
             let turn = within_a_circle([self.number("turn", 0.0)? + quarter(to_left)]);
             self.set("turn", &number(turn[0]))
         } else {
@@ -39,7 +44,7 @@ impl ShapeLine<'_> {
     fn name_of_angle(&self) -> Option<&'static str> {
         match self.kind {
             "spawn" => Some("facing"),
-            "box" | "wedge" | "cylinder" | "arch" | "sphere" => Some("turn"),
+            "box" | "wedge" | "cylinder" | "arch" | "sphere" | "model" => Some("turn"),
             _ => None,
         }
     }
@@ -143,7 +148,7 @@ impl ShapeLine<'_> {
             let [facing] = within_a_circle([facing]);
             edits.extend(self.set("facing", &number(facing)));
         }
-        for [x, y, _] in self.currents() {
+        for [x, y, _] in self.ways() {
             let [old_x, old_y] = [x, y].map(|place| &self.text[place.clone()]);
             let (new_x, new_y) = match to_left {
                 true => (negated(old_y)?, old_x.into()),
@@ -279,6 +284,11 @@ mod tests {
                 "arch min 0 0 0 max 1 1 1 turn -12.5 texture a",
             ),
             ("spawn at 0 0 0", 0.0, "spawn at 0 0 0  facing -12.5"),
+            (
+                "model turn at 0 0 0",
+                0.0,
+                "model turn at 0 0 0  turn -12.5",
+            ),
         ] {
             let shape = ShapeLine::new(old).unwrap();
             assert_eq!(shape.angle(), Some(angle));
@@ -342,6 +352,11 @@ mod tests {
                 "water min 0 0 0 max 1 1 1 current 1.50 -0.25 2 texture current",
                 "water min 0 0 0 max 1 1 1 current 0.25 1.50 2 texture current",
                 "water min 0 0 0 max 1 1 1 current -0.25 -1.50 2 texture current",
+            ),
+            (
+                "force min 0 0 0 max 1 1 1 push 1 0 2 throw 0 -3 9 carry +2 0.5 0 gravity 0",
+                "force min 0 0 0 max 1 1 1 push 0 1 2 throw 3 0 9 carry -0.5 +2 0 gravity 0",
+                "force min 0 0 0 max 1 1 1 push 0 -1 2 throw -3 0 9 carry 0.5 -2 0 gravity 0",
             ),
             (
                 "box min 0 0 0 max 2 1 1 texture turn turn 270 entity \"turn 1\"",

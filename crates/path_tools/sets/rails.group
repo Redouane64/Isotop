@@ -1,0 +1,6 @@
+isotope-group 1
+# Two rails on sleepers.
+path line  at 0 0 0  at 12 0 0
+sweep line  min -0.8 0.1  max -0.7 0.2  texture metal
+sweep line  min 0.7 0.1  max 0.8 0.2  texture metal
+repeat line  every 0.6  min -0.1 -1.1 0  max 0.1 1.1 0.1  texture planks

@@ -5,41 +5,54 @@
 
 use crate::air::{self, Lit};
 use crate::burst::Sparks;
+use crate::carried_lights::HeardLight;
+use crate::changing_light::ChangingLight;
 use crate::flights::Shown;
 use crate::hands::Hands;
 use crate::item_file::ItemPlace;
 use crate::loading::{Contents, Surface};
+use crate::moving_lights::MovingLights;
+use crate::pictures::{Pictures, Room, Wish};
 use crate::pieces::{Kind, Paint, Pieces};
 use crate::props::ShownProps;
 use crate::shapes::Shapes;
 use crate::sky::Backdrop;
 use crate::view::View;
 use crate::water::{self, Waters};
-use animations::{AnimationSet, Look};
-use assets::{Assets, Live, Model, Skeleton, Texture};
+use animations::{AnimationSet, Ground, Look};
+use assets::{Assets, Live, Model, Texture};
 use camera_api::Placement;
 pub use game_shared::Figure;
 use glam::{Mat4, Vec2, Vec3};
 use hitboxes::Player;
 use map_api::{Brush, Map};
-use map_build::{Air, PAGE_SIZE, Part, Quality, Settings};
+use map_build::{Air, PAGE_SIZE, Part, Quality, Rows, Settings};
 use map_visibility::{Areas, Visibility};
-use physics_api::{DUCKED_HEIGHT, STANDING_HEIGHT};
+use physics_api::{Bounds, DUCKED_HEIGHT, Pose, STANDING_HEIGHT};
 use render_api::*;
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::error::Error;
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 use world::Item;
 
 pub struct Scene {
+    /// With what each shows, which is in `pictures`.
     surfaces: Vec<(Surface, TextureId)>,
+    pictures: Pictures,
+    /// For `pictures`, `props` and `backdrop`.
+    room: Room,
     parts: Vec<ShownPart>,
     /// The lightmaps.
     pages: Vec<TextureId>,
+    /// What changes them. `None` if all light of the map is always there.
+    changing: Option<ChangingLight>,
     /// The light on all that moves.
     air: Air,
+    /// Lights that move themselves.
+    moving: MovingLights,
     /// What broken pieces look like.
     shapes: Shapes,
     /// What bursts look like.
@@ -86,19 +99,12 @@ impl ItemLook {
     /// What is wrong with a file is in the log.
     fn load(item: &str, assets: &Assets) -> Self {
         let name = format!("models/{item}.glb");
-        let mut model = animations::usable(&name, assets);
-        if let Some(skeleton) = model.as_ref().and_then(|model| model.skeleton.as_ref()) {
-            // Shape keys need a bone, but nothing animates them here yet.
-            if skeleton.bones == Skeleton::still().bones {
-                model = model.map(|model| Arc::new(model.at_rest()));
-            } else {
-                model = None;
-                tracing::warn!(
-                    name,
-                    "what players hold and what flies can't have a skeleton yet"
-                );
-            }
-        }
+        let model = animations::usable(&name, assets);
+        // Nothing plays their animations here yet.
+        let model = model.map(|model| match &model.skeleton {
+            Some(_) => Arc::new(model.at_rest()),
+            None => model,
+        });
         Self {
             model,
             place: ItemPlace::load(item, assets),
@@ -114,7 +120,7 @@ struct ShownPart {
     /// What the light in the air means for it. `None` if it never moves.
     lit: Option<Lit>,
     lightmap: TextureId,
-    meshes: Vec<MeshId>,
+    mesh: MeshId,
 }
 
 impl ShownItem {
@@ -136,7 +142,7 @@ impl ShownItem {
         };
         let (mut draws, mut bounds) = (Vec::new(), [Vec3::ZERO; 2]);
         if let Some(model) = &new.model {
-            draws = crate::model::draws(renderer, model, STILL)?;
+            draws = crate::model::draws(renderer, model, &STILL[..1])?;
             bounds = model.bounds().map(Vec3::from);
         }
         destroy_draws(renderer, &std::mem::replace(&mut self.draws, draws));
@@ -145,20 +151,25 @@ impl ShownItem {
         Ok(())
     }
 
-    fn draws<'a>(&self, place: Mat4, light: ModelLight) -> impl Iterator<Item = Draw<'a>> {
-        crate::model::placed(&self.draws, place, light)
+    /// `lights` is as for `Draw::lights`.
+    fn draws<'a>(
+        &self,
+        place: Mat4,
+        light: ModelLight,
+        lights: u8,
+    ) -> impl Iterator<Item = Draw<'a>> {
+        let draws = crate::model::placed(&self.draws, place, light);
+        draws.map(move |draw| Draw { lights, ..draw })
     }
 }
 
 /// The attachment point of the player's model that holds things.
 const GRIP: &str = "grip.R";
-/// How far something held can reach from the hand and still be drawn whenever it can be
-/// seen, in metres.
-const ITEM_REACH: f32 = 1.0;
 /// Different ones in one game. The server names them, but the player's project has to
 /// have them.
 const MAX_ITEMS: usize = 256;
-pub(crate) const STILL: &[Mat4] = &[Mat4::IDENTITY];
+/// As many bones as a model can have, none of which moves.
+pub(crate) const STILL: &[Mat4] = &[Mat4::IDENTITY; MAX_BONES];
 
 /// How much of a map is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -168,9 +179,10 @@ pub struct Statistics {
     /// Those that may be visible from where the camera is, in any direction.
     pub visible_areas: usize,
     /// Triangles of the map and of the models that it places, each as often as it is
-    /// placed. Without other players.
+    /// placed and in full detail. Without other players.
     pub triangles: usize,
-    /// Those that are drawn, because they may be visible and in the picture.
+    /// Those that are drawn, because they may be visible and in the picture. Models far
+    /// away have fewer.
     pub drawn_triangles: usize,
 }
 
@@ -180,6 +192,8 @@ pub struct Posed {
     bones: Vec<Mat4>,
     /// How much of each shape of the model shows.
     shapes: Vec<f32>,
+    /// What its materials show.
+    looks: Vec<assets::Look>,
     /// From `model::shaped`, once it is known that the figure is in view.
     vertices: OnceCell<Vec<Vec<ModelVertex>>>,
     light: ModelLight,
@@ -219,16 +233,26 @@ impl Scene {
             props,
             sky,
             solid,
+            shadows,
+            lamps,
             volumes,
             player,
+            mut room,
         } = contents;
-        let mut shown = Vec::new();
-        for surface in surfaces {
-            let id = create_texture(renderer, surface.texture.get())?;
-            shown.push((surface, id));
+        let wanted = surfaces.iter().map(|surface| surface.texture.get());
+        let (pictures, ids) = Pictures::new(renderer, wanted)?;
+        let shown: Vec<_> = surfaces.into_iter().zip(ids).collect();
+        let mut air = level.air;
+        let mut changing = ChangingLight::new(&level.pages, &level.layers, shadows, lamps);
+        if let Some(changing) = &mut changing {
+            changing.set(&mut air, &[], &[]);
         }
+        let lightmaps = match &changing {
+            Some(changing) => changing.lightmaps(),
+            None => &level.pages,
+        };
         let mut pages = Vec::new();
-        for rgba in &level.pages {
+        for rgba in lightmaps {
             pages.push(renderer.create_texture(&TextureData {
                 width: PAGE_SIZE,
                 height: PAGE_SIZE,
@@ -241,16 +265,16 @@ impl Scene {
         let newest = player.changed(&mut seen).unwrap_or_else(|| player.get());
         let look = newest.look.clone();
         let figure = figure_of(renderer, &look)?;
-        let waters = Waters::new(volumes, &level);
+        let waters = Waters::new(volumes, &level.parts.iter().collect::<Vec<_>>(), lightmaps);
         let mut cuts = water::MAX_CUTS;
         let mut parts = Vec::new();
         for part in level.parts {
             let lit = part
                 .mover
-                .map(|_| Lit::new(&part, &level.pages[part.page], &level.air));
+                .map(|_| Lit::new(&part, &lightmaps[part.page], &air));
             let (surface, _) = &shown[part.texture];
             parts.push(ShownPart {
-                meshes: create_meshes(
+                mesh: create_mesh(
                     renderer,
                     &part,
                     transparency(surface.material.get().transparency),
@@ -265,16 +289,20 @@ impl Scene {
         }
         let shown_sky = sky.as_ref().map(|sky| sky.show(renderer)).transpose()?;
         tracing::info!(
-            meshes = parts.iter().map(|p| p.meshes.len()).sum::<usize>(),
+            meshes = parts.len(),
             lightmaps = pages.len(),
             "map ready to draw"
         );
         Ok(Self {
             surfaces: shown,
+            pictures,
             parts,
             pages,
-            props: ShownProps::new(renderer, props, &level.air)?,
-            air: level.air,
+            changing,
+            props: ShownProps::new(renderer, &mut room, props)?,
+            room,
+            air,
+            moving: MovingLights::default(),
             shapes: Shapes::new(renderer)?,
             sparks: Sparks::new(renderer)?,
             figure,
@@ -291,13 +319,13 @@ impl Scene {
 
     /// Frees everything that the renderer keeps for it.
     pub fn destroy(self, renderer: &mut dyn Renderer) {
-        let mut textures: HashSet<_> = self.surfaces.iter().map(|(_, id)| *id).collect();
+        self.pictures.destroy(renderer);
+        let mut textures = HashSet::from([self.shapes.shard]);
         let mut meshes = self.shapes.meshes();
-        textures.insert(self.shapes.shard);
         self.sparks.destroy(renderer);
         textures.extend(self.pages);
         for part in &self.parts {
-            meshes.extend(&part.meshes);
+            meshes.push(part.mesh);
         }
         destroy_draws(renderer, &self.figure);
         for item in self.items.values() {
@@ -315,48 +343,54 @@ impl Scene {
     }
 
     /// Shows the newest version of every material, texture and model. The light of the
-    /// map stays as it was when the map was opened. Afterwards, [`Self::animations`] can be new.
+    /// map stays as it was when the map was opened. What needs more memory than
+    /// `loading::MAX_TEXTURE_BYTES` stays as it was, too. Afterwards, [`Self::animations`] can be new.
     pub fn refresh(
         &mut self,
         renderer: &mut dyn Renderer,
         assets: &Assets,
     ) -> Result<(), RenderError> {
+        let _time = measurements::time("scene");
         let mut cuts = water::MAX_CUTS;
-        for (index, (surface, id)) in self.surfaces.iter_mut().enumerate() {
+        let mut has_new_textures = false;
+        for (index, (surface, _)) in self.surfaces.iter_mut().enumerate() {
             let old = surface.material.get().clone();
-            let mut is_new_texture = false;
             if surface.material.refresh() {
                 let new = surface.material.get();
                 if new.texture != old.texture {
                     // This frame waits for a picture that nothing else uses.
                     surface.texture = content::texture(assets, new);
-                    is_new_texture = true;
+                    has_new_textures = true;
                 }
                 if new.is_see_through() && !old.is_see_through() {
                     self.visibility = None;
                 }
                 if new.transparency != old.transparency {
                     for shown in self.parts.iter_mut().filter(|s| s.part.texture == index) {
-                        let new = create_meshes(
+                        let new = create_mesh(
                             renderer,
                             &shown.part,
                             transparency(surface.material.get().transparency),
                             &self.waters,
                             &mut cuts,
                         )?;
-                        for old in std::mem::replace(&mut shown.meshes, new) {
-                            renderer.destroy_mesh(old);
-                        }
+                        renderer.destroy_mesh(std::mem::replace(&mut shown.mesh, new));
                     }
                 }
             }
-            if surface.texture.refresh() || is_new_texture {
-                let new = create_texture(renderer, surface.texture.get())?;
-                renderer.destroy_texture(std::mem::replace(id, new));
-            }
+            has_new_textures |= surface.texture.refresh();
+        }
+        if has_new_textures || self.pictures.may_fit_now(&self.room) {
+            let wishes = self.surfaces.iter_mut().map(|(surface, shown)| Wish {
+                picture: surface.texture.get(),
+                file: surface.texture.name(),
+                shown,
+            });
+            let wishes = wishes.collect();
+            self.pictures.refresh(renderer, &mut self.room, wishes)?;
         }
         if let Some(backdrop) = &mut self.backdrop
-            && backdrop.refresh(assets)
+            && backdrop.refresh(assets, &mut self.room)
         {
             let new = backdrop.show(renderer)?;
             let old = self.sky.replace(new).and_then(|sky| sky.panorama);
@@ -373,7 +407,60 @@ impl Scene {
         for item in self.items.values_mut() {
             item.refresh(renderer)?;
         }
-        self.props.refresh(renderer, &self.air)
+        self.props.refresh(renderer, &mut self.room)
+    }
+
+    /// Mixes the light as it is now, once for each frame, before `draws`. `lamps` is the share
+    /// of the light that each of `Map::switched` gives, from 0 to 1, and `movers` as for
+    /// `draws`. Lamps are fully on if the list ends early.
+    pub fn set_light(
+        &mut self,
+        renderer: &mut dyn Renderer,
+        lamps: &[f32],
+        movers: &[Pose],
+    ) -> Result<(), RenderError> {
+        let Some(changing) = &mut self.changing else {
+            return Ok(());
+        };
+        let _time = measurements::time("scene");
+        let Some(changed) = changing.set(&mut self.air, lamps, movers) else {
+            return Ok(());
+        };
+        let lightmaps = changing.lightmaps();
+        for Rows { page, rows } in changed {
+            let row = PAGE_SIZE as usize * 4;
+            let rgba = &lightmaps[page][rows.start as usize * row..rows.end as usize * row];
+            renderer.update_texture_rows(self.pages[page], rows.start, rgba)?;
+        }
+        // What was found out from the light before.
+        for ShownPart { part, lit, .. } in &mut self.parts {
+            if let Some(lit) = lit {
+                let is_closed = part.mover.is_none_or(|mover| changing.is_closed(mover));
+                lit.relight(part, &lightmaps[part.page], &self.air, is_closed);
+            }
+        }
+        self.props.relight();
+        let parts: Vec<&Part> = self.parts.iter().map(|shown| &shown.part).collect();
+        self.waters.relight(&parts, lightmaps);
+        Ok(())
+    }
+
+    /// Chooses which of the lights that move shine in the next picture of a view, before the
+    /// functions that return what to draw.
+    pub fn set_moving_lights(&mut self, heard: &[HeardLight], view: &View) {
+        let visible = self.visible(view.eye);
+        let may_show = |bounds| self.may_show(view, visible, bounds);
+        self.moving = MovingLights::new(heard, view.eye, may_show);
+    }
+
+    /// Those, for `Frame::lights`.
+    pub fn moving_lights(&self) -> &[Light] {
+        self.moving.list()
+    }
+
+    /// Which of them shine on something in a box.
+    fn lights_on(&self, bounds: (Vec3, Vec3)) -> u8 {
+        self.moving.on(bounds, None, self.visibility.as_ref())
     }
 
     /// Those of the players. Figures have to use the same, or the numbers of their
@@ -401,25 +488,25 @@ impl Scene {
     /// What an eye sees everything through while it is under water.
     pub fn fog(&self, eye: Vec3) -> Option<Fog> {
         let look = |texture: usize| {
-            let (surface, _) = &self.surfaces[texture];
-            (&**surface.material.get(), &**surface.texture.get())
+            let (surface, shown) = &self.surfaces[texture];
+            (&**surface.material.get(), &**self.pictures.get(*shown))
         };
         self.waters.fog(eye, look)
     }
 
-    /// The parts of the map that have to be drawn, and how far they have moved.
+    /// The parts of the map that have to be drawn, and where their movers are.
     fn parts<'a>(
         &'a self,
         view: Option<&'a View>,
-        movers: &'a [Vec3],
-    ) -> impl Iterator<Item = (&'a ShownPart, Vec3)> {
+        movers: &'a [Pose],
+    ) -> impl Iterator<Item = (&'a ShownPart, Pose)> {
         let visible = view.and_then(|view| self.visible(view.eye));
         let parts = self.parts.iter().map(|shown| {
-            let place = shown.part.mover.and_then(|mover| movers.get(mover));
-            (shown, place.copied().unwrap_or_default())
+            let pose = shown.part.mover.and_then(|mover| movers.get(mover));
+            (shown, pose.copied().unwrap_or_default())
         });
-        parts.filter(move |(shown, place)| {
-            let bounds = (shown.bounds.0 + *place, shown.bounds.1 + *place);
+        parts.filter(move |(shown, pose)| {
+            let bounds = moved_bounds(*pose, shown.bounds);
             view.is_none_or(|view| match shown.part.mover {
                 Some(_) => self.may_show(view, visible, bounds),
                 None => {
@@ -438,7 +525,7 @@ impl Scene {
     }
 
     /// How much of the map `draws` returns for a view.
-    pub fn statistics(&self, view: &View, movers: &[Vec3]) -> Statistics {
+    pub fn statistics(&self, view: &View, movers: &[Pose]) -> Statistics {
         let areas = self.visibility.as_ref().map_or(1, Visibility::areas);
         let count = |shown: &ShownPart| shown.part.indices.len() / 3;
         let parts: usize = self.parts.iter().map(count).sum();
@@ -448,8 +535,8 @@ impl Scene {
         Statistics {
             areas,
             visible_areas: visible.map_or(areas, Areas::count),
-            triangles: parts + self.props.triangles(movers, |_| true),
-            drawn_triangles: drawn + self.props.triangles(movers, may_show),
+            triangles: parts + self.props.triangles(None, movers, |_| true),
+            drawn_triangles: drawn + self.props.triangles(Some(view), movers, may_show),
         }
     }
 
@@ -498,10 +585,12 @@ impl Scene {
         Ok(())
     }
 
-    /// Moves every figure as its animations say, and finds the light on it.
-    pub fn pose(&self, figures: &[Figure]) -> Vec<Posed> {
+    /// Moves every figure as its animations say, and finds the light on it. `ground` is what
+    /// is below them, as for `Figure::pose`.
+    pub fn pose(&self, figures: &[Figure], ground: Option<&dyn Ground>) -> Vec<Posed> {
+        let _time = measurements::time("scene");
         let pose = |figure: &Figure| {
-            let (mut grip, mut shapes) = (None, Vec::new());
+            let (mut grip, mut shapes, mut looks) = (None, Vec::new(), Vec::new());
             Posed {
                 figure: figure.clone(),
                 bones: self.look.model.as_ref().map_or_else(Vec::new, |model| {
@@ -509,15 +598,17 @@ impl Scene {
                         return crate::model::still(model);
                     };
                     let animations = &self.look.animations;
-                    let pose = animations.pose(skeleton, &figure.animations, &figure.acting);
+                    let pose = figure.pose(animations, skeleton, ground);
                     if figure.item.is_some() {
                         let place = pose.attachment(skeleton, GRIP);
                         grip = place.map(|place| figure.place() * place);
                     }
                     shapes = pose.shapes().to_vec();
+                    looks = pose.looks().to_vec();
                     pose.matrices(skeleton)
                 }),
                 shapes,
+                looks,
                 vertices: OnceCell::new(),
                 light: self.light_on(figure),
                 grip,
@@ -526,34 +617,52 @@ impl Scene {
         figures.iter().map(pose).collect()
     }
 
-    /// Whether something in view moves by itself: a texture, or water.
-    pub fn is_moving(&self, view: &View) -> bool {
-        self.parts(Some(view), &[]).any(|(shown, _)| {
+    /// Whether something in view moves by itself: a texture, water or a model. `movers`
+    /// is as for `draws`.
+    pub fn is_moving(&self, view: &View, movers: &[Pose]) -> bool {
+        let visible = self.visible(view.eye);
+        self.parts(Some(view), movers).any(|(shown, _)| {
             let (surface, _) = &self.surfaces[shown.part.texture];
             shown.part.water.is_some() || surface.material.get().scroll != [0.0; 2]
-        })
+        }) || (self.props).is_moving(movers, |bounds| self.may_show(view, visible, bounds))
+    }
+
+    /// Moves the models of the map that play an animation to where they are at a time,
+    /// before `draws` for the same time. Each pose is calculated only as `draws` needs it,
+    /// and once for all models that share it.
+    pub fn set_time(&mut self, time: Duration) {
+        self.props.set_time(time);
+    }
+
+    /// How many poses `draws` has needed since [`Self::set_time`].
+    pub fn model_poses(&self) -> usize {
+        self.props.poses()
     }
 
     /// Without a view, this returns everything, whether it is hidden or not.
-    /// `movers` are distances from where the map puts them. They are there if the
-    /// list ends early. `time` is how long textures have been scrolling, from any
-    /// start.
+    /// `movers` says where they are. They are where the map puts them if the list
+    /// ends early. `time` is how long textures have been scrolling, from any
+    /// start. Something else has to give it to [`Self::set_time`] first, unless it is 0.
     pub fn draws<'a>(
-        &self,
+        &'a self,
         view: Option<&View>,
         figures: &'a [Posed],
-        movers: &[Vec3],
+        movers: &[Pose],
         time: Duration,
     ) -> Vec<Draw<'a>> {
+        let _time = measurements::time("scene");
         let mut draws = Vec::new();
-        for (shown, place) in self.parts(view, movers) {
+        for (shown, pose) in self.parts(view, movers) {
             let (surface, albedo) = &self.surfaces[shown.part.texture];
             let look = surface.material.get();
             // The rest of whole pictures is enough, and stays exact for days.
             let offset = |speed: f32| -(time.as_secs_f64() * f64::from(speed)).fract() as f32;
-            let (albedo, lightmap, glow) = (*albedo, shown.lightmap, look.glow);
-            let lit = shown.lit.as_ref().filter(|_| place != Vec3::ZERO);
-            let (tint, added) = lit.map_or((Vec3::ONE, Vec3::ZERO), |lit| lit.at(place, &self.air));
+            let (albedo, lightmap) = (*albedo, shown.lightmap);
+            let changing = self.changing.as_ref().zip(shown.part.mover);
+            let share = changing.map_or(1.0, |(changing, mover)| changing.glow(mover));
+            let glow = look.glow * share;
+            let lit = shown.lit.as_ref().filter(|_| pose != Pose::HOME);
+            let (tint, added) = lit.map_or((Vec3::ONE, Vec3::ZERO), |lit| lit.at(pose, &self.air));
             let (uv_scale, uv_offset) = (1.0 / look.scale, look.scroll.map(offset));
             let material = match shown.part.water {
                 Some(_) => Material::Water {
@@ -574,23 +683,29 @@ impl Scene {
                     uv_offset,
                 },
             };
-            let transform = Mat4::from_translation(place);
-            draws.extend(shown.meshes.iter().map(|&mesh| Draw {
-                mesh,
+            let transform = pose.matrix();
+            let areas = shown.part.mover.is_none().then_some(&shown.part.areas);
+            let bounds = moved_bounds(pose, shown.bounds);
+            let lights = self.moving.on(bounds, areas, self.visibility.as_ref());
+            draws.push(Draw {
+                mesh: shown.mesh,
                 material,
                 transform,
                 bones: &[],
                 vertices: &[],
-            }));
+                lights,
+            });
         }
         let visible = view.and_then(|view| self.visible(view.eye));
         let may_show = |bounds| view.is_none_or(|view| self.may_show(view, visible, bounds));
-        draws.extend(self.props.draws(movers, &self.air, may_show));
+        let lights_on = |bounds| self.lights_on(bounds);
+        let props = (self.props).draws(view, movers, &self.air, time, may_show, lights_on);
+        draws.extend(props);
         for posed in figures {
             let f = &posed.figure;
             // What someone holds can reach further than they do.
             let more = Vec3::splat(if posed.grip.is_some() {
-                ITEM_REACH
+                Figure::ITEM_REACH
             } else {
                 0.0
             });
@@ -599,12 +714,15 @@ impl Scene {
             if !may_show(box_around) {
                 continue;
             }
+            let lights = self.lights_on(box_around);
             if let Some(model) = &self.look.model {
                 let place = f.place();
                 let shaped = || crate::model::shaped(model, &posed.shapes);
                 let vertices = posed.vertices.get_or_init(shaped);
-                draws.extend(self.figure.iter().zip(vertices).map(|(part, vertices)| {
+                let parts = self.figure.iter().zip(&model.meshes).zip(vertices);
+                draws.extend(parts.map(|((part, mesh), vertices)| {
                     let mut material = part.material;
+                    crate::model::show_look(&mut material, mesh, &posed.looks);
                     if let Material::Model { light, .. } = &mut material {
                         *light = posed.light;
                     }
@@ -613,12 +731,13 @@ impl Scene {
                         transform: place,
                         bones: &posed.bones,
                         vertices,
+                        lights,
                         ..*part
                     }
                 }));
                 let item = f.item.as_ref().and_then(|item| self.items.get(item.name()));
                 if let (Some(item), Some(grip)) = (item, posed.grip) {
-                    draws.extend(item.draws(grip, posed.light));
+                    draws.extend(item.draws(grip, posed.light, lights));
                 }
                 continue;
             }
@@ -655,7 +774,8 @@ impl Scene {
         };
         let (playing, set) = (&figure.animations, &self.look.animations);
         let place = hands.place(camera, &item.place, item.bounds, playing, set);
-        item.draws(place, self.light_on(figure)).collect()
+        let lights = self.lights_on((eye - Figure::ITEM_REACH, eye + Figure::ITEM_REACH));
+        item.draws(place, self.light_on(figure), lights).collect()
     }
 
     fn light_on(&self, figure: &Figure) -> ModelLight {
@@ -683,10 +803,11 @@ impl Scene {
         for (projectile, turned) in &shown.projectiles {
             let at = projectile.position;
             if let Some(model) = self.items.get(projectile.model.name())
-                && may_show(at, ITEM_REACH)
+                && may_show(at, Figure::ITEM_REACH)
             {
                 let place = Mat4::from_rotation_translation(*turned, at);
-                draws.extend(model.draws(place, self.light(at)));
+                let bounds = (at - Figure::ITEM_REACH, at + Figure::ITEM_REACH);
+                draws.extend(model.draws(place, self.light(at), self.lights_on(bounds)));
             }
         }
         for seen in &shown.bursts {
@@ -697,17 +818,28 @@ impl Scene {
         draws
     }
 
-    /// What broken pieces show, with the picture of a surface of the map.
-    fn piece_paint(&self, paint: Paint) -> Option<(TextureId, Transparency, Option<&Texture>)> {
+    /// What broken pieces show in this light, with the picture of a surface of the map.
+    fn piece_paint(&self, paint: Paint, lit: ModelLight) -> Option<(Material, Option<&Texture>)> {
         match paint {
             Paint::Texture(texture) => {
                 let (surface, albedo) = self.surfaces.get(texture)?;
-                let look = transparency(surface.material.get().transparency);
-                Some((*albedo, look, Some(surface.texture.get())))
+                let material = Material::Model {
+                    albedo: *albedo,
+                    color: [1.0; 4],
+                    glow: Vec3::ZERO,
+                    glow_map: None,
+                    both_sides: false,
+                    transparency: transparency(surface.material.get().transparency),
+                    light: lit,
+                };
+                Some((material, Some(self.pictures.get(*albedo))))
             }
             Paint::Model(model) => {
-                let (albedo, look) = self.props.paint(model)?;
-                Some((albedo, look, None))
+                let mut material = self.props.paint(model)?;
+                if let Material::Model { light, .. } = &mut material {
+                    *light = lit;
+                }
+                Some((material, None))
             }
         }
     }
@@ -722,29 +854,39 @@ impl Scene {
             if view.is_some_and(|view| !self.may_show(view, visible, bounds)) {
                 continue;
             }
-            let Some((albedo, transparency, picture)) = self.piece_paint(piece.paint()) else {
+            let paint = self.piece_paint(piece.paint(), self.light(at));
+            let Some((mut material, picture)) = paint else {
                 continue;
             };
-            let mut light = self.light(at);
-            let (albedo, transparency) = match piece.kind() {
-                Kind::Glass => {
-                    let tint = picture.map_or(Vec3::ONE, tint);
-                    light.shadow *= tint;
-                    light.direct *= tint;
-                    (self.shapes.shard, Transparency::Blended)
-                }
-                _ => (albedo, transparency),
-            };
-            draws.push(Draw {
-                mesh: self.shapes.mesh(piece),
-                material: Material::Model {
+            // Nobody looks into a piece.
+            if let Material::Model { both_sides, .. } = &mut material {
+                *both_sides = false;
+            }
+            if let (
+                Kind::Glass,
+                Material::Model {
                     albedo,
+                    color,
                     transparency,
                     light,
+                    ..
                 },
+            ) = (piece.kind(), &mut material)
+            {
+                let tint = picture.map_or(Vec3::ONE, tint);
+                light.shadow *= tint;
+                light.direct *= tint;
+                // A shard is as clear as its own picture.
+                color[3] = 1.0;
+                (*albedo, *transparency) = (self.shapes.shard, Transparency::Blended);
+            }
+            draws.push(Draw {
+                mesh: self.shapes.mesh(piece),
+                material,
                 transform: piece.transform(),
                 bones: &[Mat4::IDENTITY],
                 vertices: &[],
+                lights: self.lights_on(bounds),
             });
         }
         draws
@@ -780,6 +922,12 @@ pub(crate) fn bounds(part: &Part) -> (Vec3, Vec3) {
     })
 }
 
+/// The upright box around a part of a mover, from the one where the map puts it.
+pub(crate) fn moved_bounds(pose: Pose, (min, max): (Vec3, Vec3)) -> (Vec3, Vec3) {
+    let Bounds { min, max } = pose.bounds(Bounds { min, max });
+    (min, max)
+}
+
 pub(crate) fn transparency(transparency: assets::Transparency) -> Transparency {
     match transparency {
         assets::Transparency::None => Transparency::None,
@@ -788,25 +936,29 @@ pub(crate) fn transparency(transparency: assets::Transparency) -> Transparency {
     }
 }
 
-/// One mesh, or one for each face if it is blended, because renderers sort
-/// blended meshes by distance. Water cuts those, because each side of its surface
-/// has another place in that order.
-fn create_meshes(
+/// With a piece for each face if it is blended, because renderers sort those by
+/// distance. Water cuts them, because each side of its surface has another place in
+/// that order.
+fn create_mesh(
     renderer: &mut dyn Renderer,
     part: &Part,
     transparency: Transparency,
     waters: &Waters,
     cuts: &mut usize,
-) -> Result<Vec<MeshId>, RenderError> {
-    let mut create = |vertices: &[Vertex], indices: &[u32]| {
-        renderer.create_mesh(&MeshData { vertices, indices })
+) -> Result<MeshId, RenderError> {
+    let mut create = |vertices: &[Vertex], indices: &[u32], pieces: &[Range<u32>]| {
+        renderer.create_mesh(&MeshData {
+            vertices,
+            indices,
+            pieces,
+        })
     };
     if part.water.is_some() {
         let indices = water::both_sides(&part.indices);
-        return Ok(vec![create(&part.vertices, &indices)?]);
+        return create(&part.vertices, &indices, &[]);
     }
     if transparency != Transparency::Blended {
-        return Ok(vec![create(&part.vertices, &part.indices)?]);
+        return create(&part.vertices, &part.indices, &[]);
     }
     // All triangles of a face start at the same corner.
     let faces = part
@@ -822,12 +974,14 @@ fn create_meshes(
             None => waters.cut(vertices, cuts),
         }
     });
-    faces
-        .map(|vertices| {
-            let indices: Vec<_> = (0..vertices.len() as u32).collect();
-            create(&vertices, &indices)
-        })
-        .collect()
+    let (mut vertices, mut pieces) = (Vec::new(), Vec::new());
+    for face in faces.filter(|face| !face.is_empty()) {
+        let start = vertices.len() as u32;
+        vertices.extend(face);
+        pieces.push(start..vertices.len() as u32);
+    }
+    let indices: Vec<_> = (0..vertices.len() as u32).collect();
+    create(&vertices, &indices, &pieces)
 }
 
 pub(crate) fn create_texture(
@@ -854,11 +1008,14 @@ fn figure_of(renderer: &mut dyn Renderer, look: &Look) -> Result<Vec<Draw<'stati
 /// Frees the meshes of a model or a figure, and their textures.
 pub(crate) fn destroy_draws(renderer: &mut dyn Renderer, draws: &[Draw]) {
     let meshes: HashSet<_> = draws.iter().map(|draw| draw.mesh).collect();
-    let textures = draws.iter().filter_map(|draw| match draw.material {
-        Material::Unlit { albedo } | Material::Model { albedo, .. } => Some(albedo),
-        _ => None,
+    let textures = draws.iter().flat_map(|draw| match draw.material {
+        Material::Unlit { albedo } => [Some(albedo), None],
+        Material::Model {
+            albedo, glow_map, ..
+        } => [Some(albedo), glow_map],
+        _ => [None; 2],
     });
-    let textures: HashSet<_> = textures.collect();
+    let textures: HashSet<_> = textures.flatten().collect();
     meshes
         .into_iter()
         .for_each(|mesh| renderer.destroy_mesh(mesh));
@@ -885,6 +1042,7 @@ fn figure(renderer: &mut dyn Renderer) -> Result<Vec<Draw<'static>>, RenderError
             transform: Mat4::from_translation(middle.into()) * Mat4::from_scale(size.into()),
             bones: &[],
             vertices: &[],
+            lights: 0,
         });
     }
     Ok(parts)
@@ -929,6 +1087,7 @@ pub(crate) fn create_cube(renderer: &mut dyn Renderer) -> Result<MeshId, RenderE
     renderer.create_mesh(&MeshData {
         vertices: &vertices,
         indices: &indices,
+        pieces: &[],
     })
 }
 
@@ -943,8 +1102,11 @@ pub(crate) fn add_box(vertices: &mut Vec<Vertex>, indices: &mut Vec<u32>, min: V
                 position[axis] = if is_max { max[axis] } else { min[axis] };
                 position[next] = a[next];
                 position[last] = b[last];
+                let mut normal = [0.0; 3];
+                normal[axis] = if is_max { 1.0 } else { -1.0 };
                 vertices.push(Vertex {
                     position,
+                    normal,
                     uv: [(axis as f32 + 0.5) / 3.0, 0.5],
                     light_uv: [0.0; 2],
                 });

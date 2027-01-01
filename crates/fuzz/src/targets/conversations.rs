@@ -7,12 +7,13 @@
 //! Tokens, sessions and nonces are random, so an input cannot contain them. The
 //! hostile side writes in what it was sent, as an attacker would.
 
-use super::packets::{command, given, to_client, to_server};
+use super::packets::{command, given, offer, piece, to_client, to_server};
 use super::scripts::item_scripts;
 use crate::mutate::{Frame, frame, frames};
 use crate::{Shape, Target};
 use game_client::session::Session;
-use game_server::{Config, Server};
+use game_client::transfer::Transfer;
+use game_server::{Config, Download, Server};
 use game_shared::TICK_SECONDS;
 use game_shared::protocol::*;
 use map_api::Map;
@@ -101,21 +102,31 @@ pub const SERVER: Target = Target {
             frames.collect::<Vec<_>>().concat()
         };
         vec![
-            from(0, 0..5),
+            from(0, 0..8),
+            // Asks for the download, before and after it joins.
+            [from(0, 0..1), from(0, 8..10), from(0, 1..4), from(0, 8..10)].concat(),
+            // An order, which is then repeated after its answer.
+            [
+                from(0, 0..1),
+                from(0, 2..3),
+                frame(WAIT, &[9]),
+                from(0, 2..3),
+            ]
+            .concat(),
             // All at once, and one that is dropped for its silence.
             [
                 from(0, 0..2),
                 from(1, 0..2),
-                from(2, 0..4),
+                from(2, 0..5),
                 frame(WAIT, &[255]),
-                from(0, 2..5),
-                from(1, 0..4),
+                from(0, 2..8),
+                from(1, 0..5),
             ]
             .concat(),
         ]
     },
     max_len: 16 << 10,
-    max_memory: 1 << 20,
+    max_memory: 2 << 20,
     max_time: Duration::from_secs(10),
     run: run_server,
 };
@@ -151,8 +162,19 @@ impl Client {
                 | ToClient::Texts { .. }
                 | ToClient::Items { .. }
                 | ToClient::Music { .. }
+                | ToClient::Lamps { .. }
+                | ToClient::Lights { .. }
                 | ToClient::Flights { .. }
+                | ToClient::Shapes { .. }
                 | ToClient::Bursts { .. }
+                | ToClient::Steps { .. }
+                | ToClient::CheatAnswer { .. }
+                | ToClient::Talked { .. }
+                | ToClient::Rows { .. }
+                | ToClient::Delays { .. }
+                | ToClient::Offer { .. }
+                | ToClient::Piece { .. }
+                | ToClient::Administered { .. }
                 | ToClient::Bye { .. } => {}
             }
         }
@@ -161,8 +183,9 @@ impl Client {
     fn send(&mut self, to: SocketAddr, packet: &[u8]) {
         let mut packet = packet.to_vec();
         match packet.get(KIND) {
-            Some(1) => write(&mut packet, SECOND, self.token),
-            Some(2 | 3) => write(&mut packet, FIRST, self.session),
+            // Joining, asking for the download, and orders.
+            Some(1 | 4 | 5 | 7) => write(&mut packet, SECOND, self.token),
+            Some(2 | 3 | 6 | 8) => write(&mut packet, FIRST, self.session),
             _ => {}
         }
         self.endpoint.send(to, &packet).unwrap();
@@ -194,6 +217,12 @@ fn run_server(input: &[u8]) -> bool {
     let actions = ["flare", "open-map"].map(String::from);
     server.set_item_scripts(item_scripts(&["a"], ITEM_SCRIPT, &actions));
     server.set_actions(actions);
+    server.allow_cheats(true);
+    // As in the packets.
+    server.set_administration_password(Some("secret"));
+    let offer = offer();
+    let bytes = vec![1; offer.size as usize].into();
+    server.offer(Download { offer, bytes }, 1 << 20);
     let mut now = Duration::ZERO;
     let mut fair = Client::new(&network);
     for message in &to_server()[..2] {
@@ -219,11 +248,15 @@ fn run_server(input: &[u8]) -> bool {
         last += 1;
         let input = ToServer::Input {
             session: 0,
+            seen: 0,
             last,
             commands: vec![given()],
         };
         fair.send(address, &input.encode());
         server.update(now);
+        for order in server.take_orders() {
+            server.answer_order(order.id, &order.text.repeat(99));
+        }
         clients.iter_mut().for_each(Client::receive);
         fair.receive();
     }
@@ -235,11 +268,18 @@ fn run_server(input: &[u8]) -> bool {
 
 pub const CLIENT: Target = Target {
     name: "client",
-    readers: &["game_client::session::Session::receive"],
+    readers: &["game_client::session::messages_from"],
     shape: Shape::Frames,
     seeds: || {
         let packets = to_client();
         let play = packets[..6].iter().map(|p| frame(0, &p.encode()));
+        let others = packets.iter().filter(|packet| {
+            matches!(
+                packet,
+                ToClient::CheatAnswer { .. } | ToClient::Lights { .. }
+            )
+        });
+        let play = play.chain(others.map(|p| frame(0, &p.encode())));
         vec![play.collect::<Vec<_>>().concat()]
     },
     max_len: 16 << 10,
@@ -267,6 +307,7 @@ fn run_client(input: &[u8]) -> bool {
     session.set_item_scripts(item_scripts(&["torch"], ITEM_SCRIPT, &actions));
     let mut now = Duration::ZERO;
     let mut nonce = [0; 8];
+    let mut has_cheated = false;
     if session.update(now, command()).is_err() {
         return false;
     }
@@ -291,13 +332,110 @@ fn run_client(input: &[u8]) -> bool {
         if session.update(now, command()).is_err() {
             return false;
         }
+        if session.allows_cheats() && !has_cheated {
+            session.cheat(Cheat::GoTo(glam::Vec3::ZERO)).unwrap();
+            has_cheated = true;
+        }
+        assert!(session.take_cheat_answers().len() <= 1);
         if let Some(player) = session.player() {
             assert!(player.position.is_finite() && player.velocity.is_finite());
         }
         assert!(session.eye(now).is_none_or(|e| e.is_finite()));
+        let movers = session.shown_movers(now);
+        assert!(movers.iter().all(|m| m.place().is_finite()));
         for figure in session.figures(now) {
             assert!(figure.position.is_finite() && figure.yaw.is_finite());
         }
+        for light in session.lights(now, [1.0, 0.5]) {
+            let way = light.direction.map_or(glam::Vec3::X, |(way, _)| way);
+            assert!(light.place.is_finite() && light.color.is_finite() && way.is_finite());
+        }
     }
     session.player().is_some()
+}
+
+pub const DOWNLOAD: Target = Target {
+    name: "transfer",
+    readers: &["game_client::session::messages_from"],
+    shape: Shape::Frames,
+    seeds: || {
+        let challenge = ToClient::Challenge { nonce: 7, token: 9 };
+        let offer = ToClient::Offer {
+            nonce: 7,
+            offer: Some(offer()),
+        };
+        // The player has the first half.
+        let pieces = [3, 2, 1].map(piece);
+        let packets = [&challenge, &offer, &challenge].into_iter().chain(&pieces);
+        let frames = packets.map(|p| frame(0, &p.encode()));
+        vec![frames.collect::<Vec<_>>().concat()]
+    },
+    max_len: 16 << 10,
+    max_memory: 1 << 20,
+    max_time: Duration::from_secs(10),
+    run: run_download,
+};
+
+/// Someone asks a hostile server what it offers, and then downloads the second half of it.
+fn run_download(input: &[u8]) -> bool {
+    let network = Network::default();
+    let mut server = network.endpoint();
+    let endpoint = network.endpoint();
+    let mut client = endpoint.address();
+    let mut transfer = Transfer::ask(Box::new(endpoint), server.address()).unwrap();
+    let mut wanted: Option<(Offer, u64)> = None;
+    let mut taken = 0;
+    let mut now = Duration::ZERO;
+    let mut nonce = [0; 8];
+    if transfer.update(now).is_err() {
+        return false;
+    }
+    for Frame { kind, content } in frames(input) {
+        let mut buffer = [0; MAX_PACKET + 1];
+        while let Some((size, _)) = server.receive(&mut buffer).unwrap() {
+            let packet = ToServer::decode(&buffer[..size]).expect("the client sends valid packets");
+            match (packet, &wanted) {
+                (ToServer::Hello { nonce: n }, _) => nonce = n.to_le_bytes(),
+                (ToServer::AskOffer { .. }, None) => {}
+                (ToServer::Fetch { first, wanted, .. }, Some((offer, _))) => {
+                    let last = first + (u64::BITS - 1 - wanted.leading_zeros());
+                    assert!(wanted & 1 == 1 && last < offer.pieces());
+                }
+                (packet, _) => panic!("{packet:?} makes no sense now"),
+            }
+        }
+        now += Duration::from_secs_f32(TICK_SECONDS);
+        if kind % KINDS == WAIT {
+            now += Duration::from_millis(50) * content.first().copied().unwrap_or(0).into();
+        } else {
+            let mut packet = content.to_vec();
+            if matches!(packet.get(KIND), Some(128 | 129 | 141 | 142)) {
+                write(&mut packet, FIRST, nonce);
+            }
+            if let (Some(142), Some((offer, _))) = (packet.get(KIND), &wanted) {
+                write(&mut packet, SECOND, offer.id().to_le_bytes());
+            }
+            server.send(client, &packet).unwrap();
+        }
+        if transfer.update(now).is_err() {
+            return false;
+        }
+        if let Some((offer, from)) = &wanted {
+            taken += transfer.take().len() as u64;
+            assert_eq!(from + taken, transfer.progress());
+            assert_eq!(transfer.is_done(), transfer.progress() == offer.size);
+        } else if let Some(Some(offer)) = transfer.offer() {
+            let (offer, from) = (offer.clone(), offer.size / 2);
+            let endpoint = network.endpoint();
+            client = endpoint.address();
+            transfer =
+                Transfer::fetch(Box::new(endpoint), server.address(), offer.clone(), from).unwrap();
+            wanted = Some((offer, from));
+            // The greeting has to be there before the next packet.
+            if transfer.update(now).is_err() {
+                return false;
+            }
+        }
+    }
+    wanted.is_some() && transfer.is_done()
 }

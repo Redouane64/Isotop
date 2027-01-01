@@ -4,6 +4,7 @@
 //! Players, a server, and someone between them who reads, changes, repeats and
 //! forges packets: the test itself, which carries every packet by hand.
 
+use net_api::ask::{MAX_ABOUT, question, read_answer};
 use net_api::{MAX_DATAGRAM, MAX_PACKET, Server, Transport, Untrusted};
 use net_noise::{Guest, Host, Message, ServerKey};
 use std::cell::{Cell, RefCell};
@@ -122,6 +123,7 @@ impl Player {
             name: "example.org:27500",
             fingerprint,
             folder,
+            must_be_known: false,
         };
         Self {
             guest: Guest::new(Box::new(wire.clone()), server).unwrap(),
@@ -156,6 +158,23 @@ impl Player {
         game.wire.deliver(self.address, &data);
         assert_eq!(game.receive(), (vec![first.to_vec()], 0));
         Ok(vec![hello, cookie, start, reply, data])
+    }
+
+    /// Tries to join, as a game does each time that it asks. A server that limits
+    /// this address does not answer.
+    fn try_to_join(&mut self, game: &mut Game, first: &[u8]) -> bool {
+        let mut leaving = self.send(first);
+        while let Some(packet) = leaving.pop() {
+            game.wire.deliver(self.address, &packet);
+            if game.receive().0 == [first] {
+                return true;
+            }
+            for (_, answer) in game.wire.intercept() {
+                self.receive(&answer).unwrap();
+            }
+            leaving = self.leaving();
+        }
+        false
     }
 }
 
@@ -354,11 +373,60 @@ fn handshakes_are_limited() {
     assert_eq!(all, 64 - 16, "all addresses together");
 }
 
+#[test]
+fn a_question_gets_an_answer_once_there_is_something_to_tell() {
+    let mut game = game();
+    let from = address(2, 5000);
+    let ask = |game: &mut Game| {
+        game.wire.deliver(from, &question(7));
+        let refused = game.receive().1;
+        (game.wire.intercept(), refused)
+    };
+    assert_eq!(ask(&mut game), (vec![], 1));
+    for about in [&b"Friday"[..], &[1; MAX_ABOUT]] {
+        game.host.tell_about(about);
+        let (answers, refused) = ask(&mut game);
+        assert_eq!((answers.len(), refused), (1, 0));
+        assert_eq!(answers[0].0, from);
+        assert_eq!(read_answer(&answers[0].1), Some((7, about)));
+        assert!(answers[0].1.len() <= question(7).len());
+    }
+    for about in [&[][..], &[1; MAX_ABOUT + 1]] {
+        game.host.tell_about(about);
+        assert_eq!(ask(&mut game), (vec![], 1));
+    }
+}
+
+#[test]
+fn questions_are_limited_and_players_keep_their_own_limits() {
+    let mut game = game();
+    game.host.tell_about(b"Friday");
+    let count = |game: &mut Game, host| {
+        for port in 1..=100 {
+            game.wire.deliver(address(host, port), &question(7));
+        }
+        let refused = game.receive().1;
+        let answered = game.wire.intercept().len();
+        assert_eq!(answered + refused, 100);
+        answered
+    };
+    assert_eq!(count(&mut game, 2), 32);
+    player().join(&mut game, b"hello").unwrap();
+    game.wait(SECOND);
+    assert_eq!(count(&mut game, 2), 8);
+    game.wait(10 * SECOND);
+    let all: usize = (1..=100).map(|host| count(&mut game, host)).sum();
+    assert_eq!(all, 1000, "all addresses together");
+}
+
 /// One real address repeats handshakes with valid cookies, and others are forged.
 #[test]
 fn a_flood_of_handshakes_changes_nothing_for_others() {
     let (mut game, mut player) = (game(), player());
     player.join(&mut game, b"hello").unwrap();
+    // The flooder may share the player's place in the limits by chance, and
+    // needs all of it.
+    game.wait(SECOND);
     let flooder = 3;
     let mut starts = Vec::new();
     for port in 1..=32 {
@@ -397,8 +465,16 @@ fn a_flood_of_handshakes_changes_nothing_for_others() {
     assert!(answered < asked / 4, "{answered} of {asked} bytes");
     // The burst, and one for the second that passed.
     assert!((16..=17).contains(&replies.len()), "{}", replies.len());
-    let mut newcomer = Player::new(address(200, 1), None, None);
-    newcomer.join(&mut game, b"hello").unwrap();
+    // By chance, a newcomer may share the place of an address that used it up.
+    // Several never all do, so some join at once. The rest ask again.
+    let newcomers = (200..204).map(|host| Player::new(address(host, 1), None, None));
+    let mut waiting: Vec<Player> = newcomers.collect();
+    waiting.retain_mut(|newcomer| !newcomer.try_to_join(&mut game, b"hello"));
+    assert!(waiting.len() < 4, "nobody could join");
+    game.wait(SECOND);
+    for newcomer in &mut waiting {
+        assert!(newcomer.try_to_join(&mut game, b"hello"));
+    }
 }
 
 /// Someone who sees everything sends with the addresses of both sides.
@@ -528,6 +604,28 @@ fn a_player_notices_a_false_server() {
 }
 
 #[test]
+fn a_server_that_must_be_known_gets_nothing_before_it_is() {
+    let folder = Folder::new("must-be-known");
+    let key = ServerKey::random().unwrap();
+    let fingerprint = key.fingerprint();
+    let mut game = Game::new(key);
+    let server = |fingerprint| Server {
+        address: SERVER,
+        name: "example.org:27500",
+        fingerprint,
+        folder: Some(&folder.0),
+        must_be_known: true,
+    };
+    let refused = Guest::new(Box::new(Wire::default()), server(None));
+    let refused = refused.err().unwrap().downcast::<Untrusted>().unwrap().0;
+    assert!(refused.contains("Add # and the fingerprint"), "{refused}");
+    // Anyone who visits it makes it known.
+    let mut player = Player::new(address(2, 5000), Some(&fingerprint), Some(&folder.0));
+    player.join(&mut game, b"first").unwrap();
+    assert!(Guest::new(Box::new(Wire::default()), server(None)).is_ok());
+}
+
+#[test]
 fn a_fingerprint_with_a_mistake_is_refused() {
     for wrong in ["", "12", &"g".repeat(32), &"1".repeat(33)] {
         let server = Server {
@@ -535,6 +633,7 @@ fn a_fingerprint_with_a_mistake_is_refused() {
             name: "a",
             fingerprint: Some(wrong),
             folder: None,
+            must_be_known: false,
         };
         assert!(Guest::new(Box::new(Wire::default()), server).is_err());
     }
@@ -591,6 +690,7 @@ fn huge_files_are_not_read() {
         name: "a",
         fingerprint: None,
         folder: Some(&folder.0),
+        must_be_known: false,
     };
     let error = Guest::new(Box::new(Wire::default()), server).err().unwrap();
     assert!(error.to_string().contains("too large"), "{error}");

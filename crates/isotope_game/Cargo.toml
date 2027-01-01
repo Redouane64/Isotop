@@ -22,8 +22,10 @@ luau = ["dep:script_luau"]
 
 [dependencies]
 assets.workspace = true
+audio_device.workspace = true
 audio_mixer.workspace = true
 cameras.workspace = true
+console.workspace = true
 content.workspace = true
 controllers.workspace = true
 diagnostics.workspace = true
@@ -32,8 +34,10 @@ game_start.workspace = true
 map_text.workspace = true
 material_toml.workspace = true
 mechanisms.workspace = true
+body_poses.workspace = true
 pushables.workspace = true
 model_gltf.workspace = true
+model_reduce.workspace = true
 modules.workspace = true
 net_memory.workspace = true
 net_noise.workspace = true
@@ -44,17 +48,22 @@ platform_api.workspace = true
 platform_winit.workspace = true
 programs.workspace = true
 project.workspace = true
+recordings.workspace = true
 script_api.workspace = true
+script_process.workspace = true
 render_gl = { workspace = true, optional = true }
 render_soft = { workspace = true, optional = true }
 script_luau = { workspace = true, optional = true }
 music_ogg.workspace = true
 sound_wav.workspace = true
+texture_jpeg.workspace = true
 texture_png.workspace = true
 tracing.workspace = true
 ui.workspace = true
 
 [dev-dependencies]
+debug_shapes.workspace = true
+server_list.workspace = true
 animations.workspace = true
 audio_api.workspace = true
 audio_silent.workspace = true
@@ -66,11 +75,14 @@ game_shared.workspace = true
 glam.workspace = true
 hitboxes.workspace = true
 item_scripts.workspace = true
-isotope_editor = { path = "../isotope_editor", default-features = false, features = ["luau"] }
+isotope_editor = { path = "../isotope_editor", default-features = false, features = ["luau", "soft"] }
 map_api.workspace = true
 map_build.workspace = true
+map_visibility.workspace = true
+measurements.workspace = true
 menus.workspace = true
 net_api.workspace = true
+paths.workspace = true
 physics_api.workspace = true
 platform_test.workspace = true
 png.workspace = true

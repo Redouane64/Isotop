@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::sandbox;
 use crate::values::{Refused, to_engine, to_script};
+use crate::{reading, sandbox};
 use mlua::chunk::ChunkMode;
-use mlua::{Function, Lua, MultiValue, VmState};
+use mlua::{Function, Lua, MultiValue, Table, VmState, ffi};
 use script_api::{Engine, Fault, Limits, Problem, Program, Value};
 use std::any::Any;
+use std::cell::Cell;
+use std::ffi::c_int;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 /// How Luau names the script in its messages.
@@ -36,6 +39,10 @@ pub struct Running {
     /// The `xpcall` of Luau, and what it does with an error.
     protect: Function,
     explain: Function,
+    /// Of Luau, whatever the script made of `math`.
+    randomseed: Function,
+    /// The script has chosen its own numbers.
+    has_seed: Arc<AtomicBool>,
 }
 
 /// What a call leaves behind for its end.
@@ -90,19 +97,21 @@ enum End {
     Panic(Box<dyn Any + Send>),
 }
 
+fn read(source: &str) -> Result<Vec<u8>, Fault> {
+    reading::read(source).map_err(|mistake| {
+        let (line, message) = split_line(&mistake);
+        failed(line, message)
+    })
+}
+
 impl Running {
     pub fn load(source: &str, limits: Limits, engine: &mut dyn Engine) -> Result<Self, Fault> {
         let mut running = Self::new(limits, engine).map_err(without_line)?;
-        let chunk = running.lua.load(source).set_name(format!("={SCRIPT}"));
-        // Compiled code is not checked by Luau and could do anything.
-        let outside = chunk.set_mode(ChunkMode::Text).into_function();
-        let outside = outside.map_err(|error| match error {
-            mlua::Error::SyntaxError { message, .. } => {
-                let (line, message) = split_line(&message);
-                failed(line, message)
-            }
-            other => without_line(other),
-        })?;
+        let code = read(source)?;
+        // Compiled code is trusted by Luau and could do anything, so only `reading` makes it.
+        let chunk = running.lua.load(code).set_name(format!("={SCRIPT}"));
+        let outside = chunk.set_mode(ChunkMode::Binary).into_function();
+        let outside = outside.map_err(without_line)?;
         running.run(&outside, &[], engine)?;
         Ok(running)
     }
@@ -117,6 +126,15 @@ impl Running {
         let lua = sandbox::create()?;
         let protect = lua.globals().get("xpcall")?;
         let throw: Function = lua.globals().get("error")?;
+        let math: Table = lua.globals().get("math")?;
+        let randomseed: Function = math.get("randomseed")?;
+        let has_seed = Arc::new(AtomicBool::new(false));
+        let (chosen, seed) = (has_seed.clone(), randomseed.clone());
+        let choose = lua.create_function(move |_, inputs: MultiValue| {
+            chosen.store(true, Relaxed);
+            seed.call::<()>(inputs)
+        })?;
+        math.set("randomseed", choose)?;
 
         let shared = state.clone();
         let explain = lua.create_function(move |lua, error: mlua::Value| {
@@ -140,6 +158,7 @@ impl Running {
                 }));
             }
             if state.end.is_some() {
+                LOOKED.set(None);
                 return Err(stopped());
             }
             if lua.used_memory() >= state.clean_up_at {
@@ -149,8 +168,14 @@ impl Running {
                 let more = limits.memory.saturating_sub(used).max(limits.memory / 16) / 2;
                 state.clean_up_at = used + more;
             }
+            LOOKED.set(Some(Look {
+                at: state.clock.checked,
+                room: state.clean_up_at.saturating_sub(lua.used_memory()),
+                bytes: 0,
+            }));
             Ok(VmState::Continue)
         });
+        look_less_often(&lua)?;
         lua.sandbox(true)?;
         // Zero would mean no limit.
         lua.set_memory_limit(limits.memory.max(1))?;
@@ -161,6 +186,8 @@ impl Running {
             run,
             protect,
             explain,
+            randomseed,
+            has_seed,
         })
     }
 
@@ -170,9 +197,8 @@ impl Running {
         inputs: &[Value],
         engine: &mut dyn Engine,
     ) -> Result<Vec<Value>, Fault> {
-        let mut state = lock(&self.state);
-        state.mistake = None;
-        drop(state);
+        lock(&self.state).mistake = None;
+        LOOKED.set(None);
 
         let result = self.lua.scope(|scope| {
             let call = scope.create_function_mut(|lua, (place, inputs): (usize, MultiValue)| {
@@ -185,6 +211,7 @@ impl Running {
             self.protect.call::<(bool, MultiValue)>(run)
         });
 
+        LOOKED.set(None);
         let mut state = lock(&self.state);
         match state.end.take() {
             Some(End::Limit(fault)) => return Err(fault),
@@ -219,6 +246,7 @@ impl Running {
     ) -> mlua::Result<MultiValue> {
         let end = |end| {
             lock(&self.state).end = Some(end);
+            LOOKED.set(None);
             Err(stopped())
         };
         let too_much = || End::Limit(fault(line(lua), Problem::MemoryLimit));
@@ -266,6 +294,14 @@ impl Program for Running {
         self.limits.time = time;
     }
 
+    fn seed_random(&mut self, seed: u64) {
+        if self.has_seed.load(Relaxed) {
+            return;
+        }
+        // It only sets a number, which can't fail.
+        let _ = self.randomseed.call::<()>(seed as i32);
+    }
+
     fn call(
         &mut self,
         name: &str,
@@ -280,6 +316,67 @@ impl Program for Running {
             return Err(fault(None, problem));
         };
         self.run(&function, inputs, engine)
+    }
+}
+
+/// Luau asks up to a million times in the time of a call, and the full answer takes
+/// longer than most steps. It doesn't change this soon.
+const BETWEEN_LOOKS: Duration = Duration::from_micros(10);
+
+thread_local! {
+    /// The last full answer to the script on this thread. `None` for one that was
+    /// stopped, which must notice it at every step.
+    static LOOKED: Cell<Option<Look>> = const { Cell::new(None) };
+}
+
+#[derive(Clone, Copy)]
+struct Look {
+    at: Instant,
+    /// Bytes until dropped values are freed.
+    room: usize,
+    /// Bytes in use as Luau counts them, which [`quick_answer`] fills in.
+    bytes: usize,
+}
+
+static FULL_ANSWER: OnceLock<ffi::lua_InterruptFunction> = OnceLock::new();
+
+/// Puts [`quick_answer`] before the function of `Lua::set_interrupt`.
+fn look_less_often(lua: &Lua) -> mlua::Result<()> {
+    // SAFETY: `state` is valid during the call, which only changes a function that
+    // Luau calls. It neither unwinds nor touches the stack.
+    unsafe {
+        lua.exec_raw::<()>((), |state| {
+            let callbacks = ffi::lua_callbacks(state);
+            if let Some(full) = (*callbacks).interrupt {
+                // The same function for every script.
+                FULL_ANSWER.get_or_init(|| full);
+                (*callbacks).interrupt = Some(quick_answer);
+            }
+        })
+    }
+}
+
+unsafe extern "C-unwind" fn quick_answer(state: *mut ffi::lua_State, collecting: c_int) {
+    // Luau also says when it frees memory, which nobody here needs to know.
+    if collecting >= 0 {
+        return;
+    }
+    // SAFETY: `state` is Luau's own, and this only reads a number.
+    let bytes = || unsafe { ffi::lua_totalbytes(state, -1) };
+    if let Some(look) = LOOKED.get()
+        && bytes().saturating_sub(look.bytes) < look.room
+        && look.at.elapsed() < BETWEEN_LOOKS
+    {
+        return;
+    }
+    if let Some(full) = FULL_ANSWER.get() {
+        // SAFETY: Luau's own inputs, for the function that it would have called. An
+        // error goes through here, where nothing has to be dropped.
+        unsafe { full(state, collecting) }
+    }
+    if let Some(look) = LOOKED.get() {
+        let bytes = bytes();
+        LOOKED.set(Some(Look { bytes, ..look }));
     }
 }
 

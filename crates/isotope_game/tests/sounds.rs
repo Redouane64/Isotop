@@ -197,6 +197,7 @@ fn listen_through(
     }));
     let mut frame = 0;
     let mut client = Client::new(Config {
+        views: Default::default(),
         title: "Isotope".into(),
         physics,
         load_map: Box::new(move |_| Ok(map())),
@@ -211,11 +212,15 @@ fn listen_through(
         load_texts: Box::new(Default::default),
         start_menu: None,
         load_play: Box::new(|_| Default::default()),
+        save_report: None,
+        console: None,
+        list_maps: Box::new(Vec::new),
         cameras: Default::default(),
     })
     .unwrap();
     client
         .join(Connection {
+            password: String::new(),
             transport: connect(others.network.endpoint()),
             server: address,
             companion: Some(Box::new(move |now| {

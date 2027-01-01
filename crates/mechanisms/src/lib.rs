@@ -1,18 +1,28 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The parts of a map that move and react: doors, lifts, trains, buttons,
-//! trigger areas, relays and things that break. `docs/maps.md` describes them.
+//! The parts of a map that move and react: doors, lifts, trains, levers, wheels,
+//! buttons, trigger areas, relays, lamps, lights that move, teleporters and things that
+//! break.
+//! `docs/maps.md` describes them.
 //!
 //! They start each other with [`World::activate_linked`]. Whatever is activated
 //! reacts when its own logic runs, once a step, so that things that start each
 //! other in a circle never hold up the game.
 
 mod breakable;
+mod carried_light;
+mod follower;
+mod hinge;
+mod lamp;
 mod music;
+mod rotor;
 mod slide;
 mod starter;
+mod teleporter;
 mod train;
+mod turning;
+mod wheel;
 
 use modules::{Info, Module, RegisterError, Registry};
 use physics_api::Bounds;
@@ -35,13 +45,21 @@ impl Module for MechanismsModule {
         for entity_type in [
             slide::door(),
             slide::lift(),
+            hinge::swinging_door(),
+            hinge::lever(),
+            wheel::wheel(),
+            rotor::rotor(),
             starter::button(),
             starter::trigger(),
             starter::relay(),
+            teleporter::teleporter(),
             train::train(),
             train::stop(),
+            follower::follower(),
             breakable::breakable(),
             music::music(),
+            lamp::lamp(),
+            carried_light::carried_light(),
         ] {
             types.register(entity_type)?;
         }
@@ -52,17 +70,19 @@ impl Module for MechanismsModule {
 /// How close a player has to come to touch something, in metres.
 const REACH: f32 = 0.05;
 
-/// Lifts and trains start this many seconds after it is decided. By then even
+/// Lifts, trains and what turns on and on start this many seconds after it is decided. By then even
 /// distant players know about it, and see them start smoothly.
 const NOTICE: f64 = 0.25;
 
+/// The step of something that never happens.
+const NEVER: f64 = -1.0;
+
 /// The space that an entity's shapes take up now, and a little around it.
 fn reach_of(world: &World, id: EntityId) -> Result<Bounds, Error> {
-    let body = world.body(id)?;
-    let place = body.motion.at(world.tick());
+    let bounds = world.bounds(id)?;
     Ok(Bounds {
-        min: body.bounds.min + place - Vec3::splat(REACH),
-        max: body.bounds.max + place + Vec3::splat(REACH),
+        min: bounds.min - Vec3::splat(REACH),
+        max: bounds.max + Vec3::splat(REACH),
     })
 }
 

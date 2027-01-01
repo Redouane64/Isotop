@@ -205,6 +205,7 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
         fog: None,
         draws: &draws,
         overlay: &Overlay::default(),
+        lights: &[],
     };
     let image = renderer.render(&frame).and_then(|()| renderer.capture());
     let bytes = encode(&image.map_err(Error::failed)?).map_err(Error::failed)?;
@@ -255,6 +256,8 @@ fn bent(model: &Model, name: &str, seconds: f32, file: &str) -> Result<Model, Er
     let mut meshes = model.meshes.clone();
     for mesh in &mut meshes {
         mesh.points = mesh.bent(&bones, pose.shapes());
+        mesh.look = mesh.shown_look(pose.looks());
+        mesh.moving_look = None;
         mesh.skins.clear();
         mesh.shapes.clear();
     }
@@ -285,4 +288,47 @@ pub fn attachments(model: &Model) -> Vec<String> {
 
 fn hundredths(seconds: f32) -> f64 {
     (f64::from(seconds) * 100.0).round() / 100.0
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use assets::{Animation, Asset, Look, LookTrack, LookValues, MovingLook, Skeleton, Skin};
+
+    /// The placeholder, black, which lights up within a second.
+    pub fn lamp() -> Model {
+        let mut lamp = Model::placeholder();
+        let mut skeleton = Skeleton::still();
+        skeleton.looks = vec![MovingLook {
+            material: "lamp".into(),
+            rest: Look {
+                color: [0.0, 0.0, 0.0, 1.0],
+                glow: [0.0; 3],
+            },
+        }];
+        skeleton.animations = vec![Animation {
+            name: "light".into(),
+            repeats: false,
+            events: Vec::new(),
+            tracks: Vec::new(),
+            shapes: Vec::new(),
+            looks: vec![LookTrack {
+                look: 0,
+                step: false,
+                times: vec![0.0, 1.0],
+                values: LookValues::Glow(vec![[0.0; 3], [1.0; 3]]),
+            }],
+        }];
+        let mesh = &mut lamp.meshes[0];
+        mesh.skins = vec![Skin::one(0); mesh.points.len()];
+        mesh.moving_look = Some(0);
+        Model::new(lamp.meshes, lamp.textures, Some(skeleton)).unwrap()
+    }
+
+    #[test]
+    fn a_picture_during_an_animation_shows_its_looks() {
+        let shown = bent(&lamp(), "light", 0.5, "lamp").unwrap();
+        assert_eq!(shown.meshes[0].look.glow, [0.5; 3]);
+        assert_eq!(shown.meshes[0].look.color, [0.0, 0.0, 0.0, 1.0]);
+    }
 }

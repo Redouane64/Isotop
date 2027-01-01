@@ -36,7 +36,8 @@ impl Visibility {
         bytes
     }
 
-    /// Reads one from the start of a file, and returns the rest of the file.
+    /// Reads one from the start of a file, and returns the rest of the file. The file
+    /// doesn't say which outer sides of the map are closed.
     /// What it accepts can be used without any danger, but whether it belongs to
     /// a certain map is not known.
     pub fn decode(bytes: &[u8]) -> Result<(Self, &[u8]), String> {
@@ -88,6 +89,7 @@ impl Visibility {
         let visibility = Self {
             min,
             max,
+            closed: [false; 6],
             nodes,
             visible,
         };

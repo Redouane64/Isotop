@@ -4,7 +4,7 @@
 //! Renders on the CPU. Slow, but it needs no GPU or driver, which suits
 //! automated tests and screenshots, and it keeps the renderer contract honest.
 
-use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
+use glam::{Mat4, Vec2, Vec3, Vec4};
 use modules::{Module, Provides, RegisterError, Registry};
 use render_api::*;
 use std::collections::HashMap;
@@ -40,6 +40,7 @@ const MAX_TEXTURE: u32 = 8192;
 struct Texture {
     /// The largest first, and at least one.
     versions: Vec<Picture>,
+    shape: TextureShape,
     wrap: Wrap,
 }
 
@@ -50,6 +51,11 @@ struct Picture {
 }
 
 impl Texture {
+    fn bytes(&self) -> u64 {
+        let versions = self.versions.iter();
+        versions.map(|v| size_of_val(&v.pixels[..]) as u64).sum()
+    }
+
     fn size(&self) -> Vec2 {
         let first = &self.versions[0];
         Vec2::new(first.width as f32, first.height as f32)
@@ -111,14 +117,42 @@ struct Corner {
     /// Where it is on the lightmap. For models, x is how much it faces the light:
     /// from 0 to 1.
     light_uv: Vec2,
+    /// In the world, for `Frame::lights`. The normal can have any length.
+    place: Vec3,
+    normal: Vec3,
+    /// What the albedo is multiplied with, if `Paint::has_colors`.
+    color: Vec4,
+}
+
+impl Corner {
+    /// The same one, for who sees the back of its triangle.
+    fn seen_from_behind(self) -> Self {
+        Self {
+            light_uv: Vec2::new(1.0 - self.light_uv.x, self.light_uv.y),
+            normal: -self.normal,
+            ..self
+        }
+    }
 }
 
 struct Mesh {
     vertices: Vertices,
+    /// One for each vertex of a model, or none if all are white.
+    colors: Vec<[u8; 4]>,
     indices: Vec<u32>,
-    middle: Vec3,
+    pieces: Vec<Piece>,
     /// How many a draw needs.
     bones: usize,
+}
+
+impl Mesh {
+    fn bytes(&self) -> u64 {
+        let vertices = match &self.vertices {
+            Vertices::Fixed(vertices) => size_of_val(&vertices[..]),
+            Vertices::Model(vertices) => size_of_val(&vertices[..]),
+        };
+        (vertices + size_of_val(&self.colors[..]) + size_of_val(&self.indices[..])) as u64
+    }
 }
 
 enum Vertices {
@@ -136,16 +170,16 @@ impl Vertices {
 }
 
 /// Where bones move a vertex, and its normal there, which stays at right angles
-/// to the surface.
-fn bent(vertex: &ModelVertex, bones: &[Mat4]) -> (Vec3, Vec3) {
+/// to the surface. In a mirror, the back of a triangle is outside. So normals stay
+/// outside there, but not if both sides show, because those of backs are turned around.
+fn bent(vertex: &ModelVertex, bones: &[Mat4], both_sides: bool) -> (Vec3, Vec3) {
     let shares = vertex.weights.map(|w| f32::from(w) / f32::from(u16::MAX));
     let parts = vertex.bones.into_iter().zip(shares);
     let by: Mat4 = parts.map(|(b, share)| bones[usize::from(b)] * share).sum();
-    let [x, y, z] = [by.x_axis, by.y_axis, by.z_axis].map(Vec4::truncate);
-    let normals = Mat3::from_cols(y.cross(z), z.cross(x), x.cross(y));
-    // In a mirror, they would point into the surface.
-    let side = if x.dot(y.cross(z)) < 0.0 { -1.0 } else { 1.0 };
-    let normal = normals * Vec3::from(vertex.normal) * side;
+    let mut normal = turn_of(&by) * Vec3::from(vertex.normal);
+    if both_sides && by.determinant() < 0.0 {
+        normal = -normal;
+    }
     let position = by.transform_point3(vertex.position.into());
     (position, normal.try_normalize().unwrap_or(Vec3::Z))
 }
@@ -157,6 +191,8 @@ struct Soft {
     depth: Vec<f32>,
     meshes: HashMap<MeshId, Mesh>,
     textures: HashMap<TextureId, Texture>,
+    mesh_bytes: u64,
+    texture_bytes: u64,
     next_id: u32,
 }
 
@@ -179,6 +215,8 @@ fn create(target: Target) -> Result<Box<dyn Renderer>, RenderError> {
         depth: vec![1.0; pixels],
         meshes: HashMap::new(),
         textures: HashMap::new(),
+        mesh_bytes: 0,
+        texture_bytes: 0,
         next_id: 1,
     }))
 }
@@ -192,11 +230,16 @@ fn clip_near(tri: [Corner; 3]) -> Vec<Corner> {
             out.push(a);
         }
         if (a.clip.z >= 0.0) != (b.clip.z >= 0.0) {
+            // Both triangles of an edge cut it at the same place, or a gap would open.
+            let (a, b) = if a.clip.z < b.clip.z { (a, b) } else { (b, a) };
             let t = a.clip.z / (a.clip.z - b.clip.z);
             out.push(Corner {
                 clip: a.clip.lerp(b.clip, t),
                 uv: a.uv.lerp(b.uv, t),
                 light_uv: a.light_uv.lerp(b.light_uv, t),
+                place: a.place.lerp(b.place, t),
+                normal: a.normal.lerp(b.normal, t),
+                color: a.color.lerp(b.color, t),
             });
         }
     }
@@ -208,6 +251,13 @@ impl Soft {
         self.next_id += 1;
         self.next_id - 1
     }
+
+    fn add_mesh(&mut self, mesh: Mesh) -> MeshId {
+        let id = MeshId(self.id());
+        self.mesh_bytes += mesh.bytes();
+        self.meshes.insert(id, mesh);
+        id
+    }
 }
 
 /// What a draw looks like.
@@ -215,8 +265,13 @@ struct Paint<'a> {
     albedo: &'a Texture,
     light: Light<'a>,
     transparency: Transparency,
+    /// Whether the corners have colors that are not all white.
+    has_colors: bool,
+    both_sides: bool,
     /// Of water.
     wave: Option<f32>,
+    /// Those of `Frame::lights` that shine on it.
+    lights: Vec<render_api::Light>,
     fog_color: Vec3,
     /// As `Fog::shares` returns them.
     fog: [f32; 2],
@@ -243,7 +298,13 @@ enum Light<'a> {
         tint: Vec3,
         glow: Vec3,
     },
-    Model(ModelLight),
+    Model {
+        light: ModelLight,
+        /// Of the material.
+        color: Vec4,
+        glow: Vec3,
+        glow_map: Option<&'a Texture>,
+    },
 }
 
 struct Raster<'a> {
@@ -256,12 +317,12 @@ struct Raster<'a> {
 }
 
 impl Raster<'_> {
-    fn triangle(&mut self, tri: [Corner; 3], paint: &Paint) {
+    fn triangle(&mut self, mut tri: [Corner; 3], paint: &Paint) {
         let [left, top, width, height] = self.area;
         let start = Vec2::new(left as f32, top as f32);
         let size = Vec2::new(width as f32, height as f32);
         // x, y in pixels; z = depth; w = 1/w for perspective correction.
-        let p = tri.map(|c| {
+        let mut p = tri.map(|c| {
             let ndc = c.clip.truncate() / c.clip.w;
             let screen = Vec2::new(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * size + start;
             Vec4::new(screen.x, screen.y, ndc.z, 1.0 / c.clip.w)
@@ -281,13 +342,19 @@ impl Raster<'_> {
             }
         };
         let sides = [(1, 2), (2, 0), (0, 1)];
-        // A pixel exactly on an edge belongs to one of the two.
-        let has_edge = sides.map(|(a, b)| is_forward(p[a], p[b]));
         // Screen y points down, so counter-clockwise triangles have negative area.
-        let area = edge(p[0], p[1], p[2].x, p[2].y);
+        let mut area = edge(p[0], p[1], p[2].x, p[2].y);
+        if area > 0.0 && paint.both_sides {
+            // From here on, it is like the front of another triangle.
+            tri = [tri[0], tri[2], tri[1]].map(Corner::seen_from_behind);
+            p.swap(1, 2);
+            area = -area;
+        }
         if area >= 0.0 {
             return;
         }
+        // A pixel exactly on an edge belongs to one of the two.
+        let has_edge = sides.map(|(a, b)| is_forward(p[a], p[b]));
         // How the share of each corner, its w and its uv change along the screen.
         let along = sides.map(|(a, b)| p[a] - p[b]);
         let (mut w_right, mut w_down) = (0.0, 0.0);
@@ -324,7 +391,14 @@ impl Raster<'_> {
                 let uv = mix(|c| c.uv);
                 let (right, down) = (uv_right - uv * w_right, uv_down - uv * w_down);
                 let [uv, right, down] = paint.place(uv, right / sum, down / sum);
-                let color = paint.albedo.sample(uv, right, down);
+                let mut color = paint.albedo.sample(uv, right, down);
+                if let Light::Model { color: by, .. } = paint.light {
+                    color *= by;
+                }
+                if paint.has_colors {
+                    let sum_of = tri[0].color * w[0] + tri[1].color * w[1] + tri[2].color * w[2];
+                    color *= sum_of / sum;
+                }
                 if paint.transparency == Transparency::CutOut && color.w < 0.5 {
                     continue;
                 }
@@ -339,12 +413,35 @@ impl Raster<'_> {
                         let light = lightmap.sample(mix(|c| c.light_uv), Vec2::ZERO, Vec2::ZERO);
                         light.truncate() * MAX_LIGHT * tint + glow
                     }
-                    Light::Model(light) => {
+                    Light::Model { light, .. } => {
                         let faces = mix(|c| c.light_uv).x;
                         light.shadow + light.direct * faces * faces
                     }
                 };
-                rgb = (rgb * light).min(Vec3::ONE);
+                let light = match &paint.lights[..] {
+                    [] => light,
+                    lights => {
+                        let mix = |f: fn(&Corner) -> Vec3| {
+                            (f(&tri[0]) * w[0] + f(&tri[1]) * w[1] + f(&tri[2]) * w[2]) / sum
+                        };
+                        let (place, normal) = (mix(|c| c.place), mix(|c| c.normal));
+                        let normal = normal.normalize_or_zero();
+                        let shine =
+                            |light: &render_api::Light| light.color * light.at(place, normal);
+                        let more: Vec3 = lights.iter().map(shine).sum();
+                        (light * light + more).map(f32::sqrt)
+                    }
+                };
+                let glow = match paint.light {
+                    Light::Model {
+                        glow,
+                        glow_map: Some(map),
+                        ..
+                    } => glow * map.sample(uv, right, down).truncate(),
+                    Light::Model { glow, .. } => glow,
+                    _ => Vec3::ZERO,
+                };
+                rgb = (rgb * light + glow).min(Vec3::ONE);
                 // `sum` is 1 / w, and w is the distance along the view.
                 let [near, more] = paint.fog;
                 rgb = rgb.lerp(paint.fog_color, (near + more / sum).min(1.0));
@@ -377,32 +474,24 @@ impl Renderer for Soft {
 
     fn create_mesh(&mut self, data: &MeshData) -> Result<MeshId, RenderError> {
         data.validate()?;
-        let id = MeshId(self.id());
-        self.meshes.insert(
-            id,
-            Mesh {
-                vertices: Vertices::Fixed(data.vertices.to_vec()),
-                indices: data.indices.to_vec(),
-                middle: data.middle(),
-                bones: 0,
-            },
-        );
-        Ok(id)
+        Ok(self.add_mesh(Mesh {
+            vertices: Vertices::Fixed(data.vertices.to_vec()),
+            colors: Vec::new(),
+            indices: data.indices.to_vec(),
+            pieces: data.measured(),
+            bones: 0,
+        }))
     }
 
     fn create_model_mesh(&mut self, data: &ModelMeshData) -> Result<MeshId, RenderError> {
         let bones = data.validate()?;
-        let id = MeshId(self.id());
-        self.meshes.insert(
-            id,
-            Mesh {
-                vertices: Vertices::Model(data.vertices.to_vec()),
-                indices: data.indices.to_vec(),
-                middle: data.middle(),
-                bones,
-            },
-        );
-        Ok(id)
+        Ok(self.add_mesh(Mesh {
+            vertices: Vertices::Model(data.vertices.to_vec()),
+            colors: data.colors.to_vec(),
+            indices: data.indices.to_vec(),
+            pieces: data.measured(),
+            bones,
+        }))
     }
 
     fn create_texture(&mut self, data: &TextureData) -> Result<TextureId, RenderError> {
@@ -413,30 +502,56 @@ impl Renderer for Soft {
             height: height.into(),
             pixels: rgba.as_chunks().0.to_vec(),
         });
-        self.textures.insert(
-            id,
-            Texture {
-                versions: versions.collect(),
-                wrap: data.wrap,
-            },
-        );
+        let texture = Texture {
+            versions: versions.collect(),
+            shape: data.shape(),
+            wrap: data.wrap,
+        };
+        self.texture_bytes += texture.bytes();
+        self.textures.insert(id, texture);
         Ok(id)
     }
 
+    fn update_texture_rows(
+        &mut self,
+        id: TextureId,
+        first_row: u32,
+        rgba: &[u8],
+    ) -> Result<(), RenderError> {
+        let texture = self.textures.get_mut(&id);
+        let texture = texture.ok_or(RenderError::UnknownTexture(id))?;
+        texture.shape.rows(first_row, rgba)?;
+        let first = first_row as usize * texture.shape.width as usize;
+        let pixels = rgba.as_chunks().0;
+        texture.versions[0].pixels[first..first + pixels.len()].copy_from_slice(pixels);
+        Ok(())
+    }
+
     fn destroy_mesh(&mut self, id: MeshId) {
-        self.meshes.remove(&id);
+        if let Some(mesh) = self.meshes.remove(&id) {
+            self.mesh_bytes -= mesh.bytes();
+        }
     }
 
     fn destroy_texture(&mut self, id: TextureId) {
-        self.textures.remove(&id);
+        if let Some(texture) = self.textures.remove(&id) {
+            self.texture_bytes -= texture.bytes();
+        }
     }
 
     fn render(&mut self, frame: &Frame) -> Result<(), RenderError> {
-        frame.overlay.validate()?;
+        frame.validate()?;
         let clear = pixel(frame.background().into());
         self.color.as_chunks_mut::<4>().0.fill(clear);
         self.depth.fill(1.0);
 
+        // The sky is one triangle that fills the picture.
+        let sky = u64::from(frame.visible_sky().is_some());
+        let order = frame.in_order(|id| Some(&self.meshes.get(&id)?.pieces));
+        // As if each run was one call, as it is on a GPU.
+        let draw_calls = sky + (runs(&order).count() + frame.overlay.parts.len()) as u64;
+        let parts = frame.overlay.parts.iter();
+        let mut triangles = sky + parts.map(|part| part.indices.len() as u64 / 3).sum::<u64>();
         let cam = &frame.camera;
         let area = frame.area_in(self.width, self.height);
         let aspect = area[2] as f32 / area[3] as f32;
@@ -458,18 +573,21 @@ impl Renderer for Soft {
                 albedo: texture(albedo)?,
                 light,
                 transparency,
+                has_colors: false,
+                both_sides: false,
                 wave,
+                lights: Vec::new(),
                 fog_color: frame.background().into(),
                 fog: Fog::shares(frame.fog),
             })
         };
-        for draw in frame.in_order(|id| Some(self.meshes.get(&id)?.middle)) {
+        for Step { draw, indices } in order {
             let mesh = self
                 .meshes
                 .get(&draw.mesh)
                 .ok_or(RenderError::UnknownMesh(draw.mesh))?;
             draw.validate(mesh.vertices.len(), mesh.bones)?;
-            let (paint, uv_scale, uv_offset) = match draw.material {
+            let (mut paint, uv_scale, uv_offset) = match draw.material {
                 Material::Unlit { albedo } => {
                     let paint = paint(albedo, Light::Full, Transparency::None, None)?;
                     (paint, 1.0, [0.0; 2])
@@ -511,22 +629,47 @@ impl Renderer for Soft {
                 }
                 Material::Model {
                     albedo,
+                    color,
+                    glow,
+                    glow_map,
+                    both_sides,
                     transparency,
                     light,
                 } => {
-                    let paint = paint(albedo, Light::Model(light), transparency, None)?;
+                    let light = Light::Model {
+                        light,
+                        color: color.into(),
+                        glow,
+                        glow_map: glow_map.map(texture).transpose()?,
+                    };
+                    let mut paint = paint(albedo, light, transparency, None)?;
+                    paint.has_colors = !mesh.colors.is_empty();
+                    paint.both_sides = both_sides;
                     (paint, 1.0, [0.0; 2])
                 }
             };
+            let bits = draw.lit_by(frame.lights);
+            let lights = frame.lights.iter().enumerate();
+            let lights = lights.filter(|(i, _)| bits & 1 << i != 0);
+            paint.lights = lights.map(|(_, light)| *light).collect();
+            let indices = &mesh.indices[indices.start as usize..indices.end as usize];
+            triangles += indices.len() as u64 / 3;
+            // A piece needs few of the vertices.
+            let first = indices.iter().min().map_or(0, |&i| i as usize);
+            let end = indices.iter().max().map_or(0, |&i| i as usize + 1);
             let corners: Vec<_> = match &mesh.vertices {
                 Vertices::Fixed(vertices) => {
                     let mvp = view_proj * draw.transform;
+                    let turn = turn_of(&draw.transform);
                     let corner = |v: &Vertex| Corner {
                         clip: mvp * Vec3::from(v.position).extend(1.0),
                         uv: Vec2::from(v.uv) * uv_scale + Vec2::from(uv_offset),
                         light_uv: v.light_uv.into(),
+                        place: draw.transform.transform_point3(v.position.into()),
+                        normal: turn * Vec3::from(v.normal),
+                        color: Vec4::ONE,
                     };
-                    vertices.iter().map(corner).collect()
+                    vertices[first..end].iter().map(corner).collect()
                 }
                 Vertices::Model(vertices) => {
                     let vertices = match draw.vertices {
@@ -536,28 +679,38 @@ impl Renderer for Soft {
                     let bones = draw.bones.iter().map(|bone| draw.transform * bone);
                     let bones: Vec<_> = bones.collect();
                     let towards = match paint.light {
-                        Light::Model(light) => light.towards,
+                        Light::Model { light, .. } => light.towards,
                         _ => Vec3::ZERO,
                     };
-                    let corner = |v: &ModelVertex| {
-                        let (position, normal) = bent(v, &bones);
+                    let corner = |(i, v): (usize, &ModelVertex)| {
+                        let (position, normal) = bent(v, &bones, paint.both_sides);
+                        let color = mesh.colors.get(first + i).copied().unwrap_or([255; 4]);
                         Corner {
                             clip: view_proj * position.extend(1.0),
                             uv: v.uv.into(),
                             light_uv: Vec2::new((normal.dot(towards) + 1.0) / 2.0, 0.0),
+                            place: position,
+                            normal,
+                            color: Vec4::from(color.map(f32::from)) / 255.0,
                         }
                     };
-                    vertices.iter().map(corner).collect()
+                    let vertices = vertices[first..end].iter().enumerate();
+                    vertices.map(corner).collect()
                 }
             };
-            for tri in mesh.indices.as_chunks::<3>().0 {
-                let poly = clip_near(tri.map(|i| corners[i as usize]));
+            for tri in indices.as_chunks::<3>().0 {
+                let poly = clip_near(tri.map(|i| corners[i as usize - first]));
                 for i in 2..poly.len() {
                     raster.triangle([poly[0], poly[i - 1], poly[i]], &paint);
                 }
             }
         }
-        raster.overlay(frame.overlay, textures)
+        raster.overlay(frame.overlay, textures)?;
+        measurements::add(measurements::DRAW_CALLS, draw_calls);
+        measurements::add(measurements::TRIANGLES, triangles);
+        measurements::set_bytes(measurements::TEXTURE_MEMORY, self.texture_bytes);
+        measurements::set_bytes(measurements::MESH_MEMORY, self.mesh_bytes);
+        Ok(())
     }
 
     fn present(&mut self) -> Result<(), RenderError> {
@@ -595,6 +748,11 @@ mod tests {
             };
             let texture = Texture {
                 versions: vec![picture(3, 2), picture(1, 1)],
+                shape: TextureShape {
+                    width: 3,
+                    height: 2,
+                    has_smaller: true,
+                },
                 wrap,
             };
             for far in [1e30, -1e30, f32::MAX, f32::INFINITY, f32::NAN] {

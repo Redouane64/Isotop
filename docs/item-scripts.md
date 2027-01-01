@@ -120,7 +120,7 @@ A name that the project doesn't have is a mistake, and the log lists those that 
 
 ## Mistakes and limits
 
-The log names the file and the line of a mistake. A script that can't be loaded is left out, so its item does nothing. `check-project` and `compile-map` find such a script before you play. The game and the other scripts go on.
+The log names the file and the line of a mistake. A script that can't be loaded is left out, so its item does nothing. `check-project` and `compile-map` find such a script before you play, and functions that don't exist in the others. The game and the other scripts go on.
 
 When a call of `step` makes a mistake or reaches a limit, none of it counts: no number changes, no sound is heard and no message is sent. A key that was pressed counts in the next call if it is still held.
 
@@ -128,7 +128,7 @@ A mistake ends only that one call. The next one runs as usual, and other players
 
 The limits of time and memory do more, because the script has to start again. When it reaches them a second time, it rests for all players and then goes on by itself. Each rest is about twice as long as the last, from a thirtieth of a second up to about a minute, until `step` was called 1000 times in a row without reaching them. The same happens to a script that removes its own function `step`.
 
-A changed script is read when the game starts again.
+A changed script [counts at once](scripts.md#change-a-script-while-you-play), while the game runs.
 
 - **Time:** one call can take 1 millisecond, and all of them together 4 in a step of the game. When these are over, the remaining calls do nothing in this step. The torch and the pistol need about a hundredth of a millisecond. A [pause](scripts.md#limits) that the system makes counts as 1 millisecond, so it can end a call too. That is no harm, because only that one call is lost.
 - **Memory:** 1 MB for each script.

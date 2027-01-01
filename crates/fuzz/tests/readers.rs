@@ -16,6 +16,46 @@ use syn::visit::{self, Visit};
 /// Functions that look like readers, and why nothing has to fuzz them.
 const NOT_READERS: &[(&str, &str)] = &[
     (
+        "server_list::search::Search::receive",
+        "leaves the packets to ask::read_answer and About::decode",
+    ),
+    (
+        "isotope_server::remote::conversation::Conversation::receive",
+        "leaves the packets to ToClient::decode",
+    ),
+    (
+        "isotope_server::terminal::listen",
+        "only takes lines apart, and leaves them to commands::line",
+    ),
+    (
+        "game_server::next_map::Nowhere::receive",
+        "never receives anything",
+    ),
+    (
+        "game_shared::health::Types::of",
+        "takes a map that was checked, and only looks for its entities",
+    ),
+    (
+        "game_server::next_map::Nowhere::send",
+        "never sends anything",
+    ),
+    (
+        "project::own_files::replace_private_file",
+        "writes our own files",
+    ),
+    (
+        "isotope_server::remote::password",
+        "takes the first line of the person's own file",
+    ),
+    (
+        "isotope_server::remote::run",
+        "sends what the person types as it is",
+    ),
+    (
+        "net_api::call::call",
+        "only takes apart the address that the person writes",
+    ),
+    (
         "controllers::linux::Device::read",
         "reads numbers that the kernel wrote, and only compares them",
     ),
@@ -24,8 +64,24 @@ const NOT_READERS: &[(&str, &str)] = &[
         "only looks which files are there",
     ),
     (
+        "platform_winit::wayland_clipboard::WaylandClipboard::text",
+        "leaves the bytes to String::from_utf8_lossy",
+    ),
+    (
+        "platform_winit::wayland_clipboard::listen",
+        "leaves the messages of the system to wayland-client",
+    ),
+    (
+        "platform_winit::wayland_clipboard::read_all",
+        "copies bytes as they are, up to a limit",
+    ),
+    (
         "controllers::linux::watch",
         "waits for controllers and leaves them to Device::read",
+    ),
+    (
+        "measurements::memory::used",
+        "reads what the system says about this program",
     ),
     (
         "blender::read_model",
@@ -35,9 +91,16 @@ const NOT_READERS: &[(&str, &str)] = &[
         "blender::read_report",
         "reads what our own script writes, with serde_json",
     ),
-    ("blender::run::collect", "copies bytes as they are"),
-    ("blender::run::end_all", "only starts and ends programs"),
-    ("blender::run::run", "copies what a program writes"),
+    (
+        "git::read_list",
+        "copies bytes as they are, and leaves them to git::answers",
+    ),
+    ("outside_program::run::collect", "copies bytes as they are"),
+    (
+        "outside_program::run::end_all",
+        "only starts and ends programs",
+    ),
+    ("outside_program::run::run", "copies what a program writes"),
     (
         "audio_mixer::Mixer::read_streams",
         "leaves the file to music_ogg::Music",
@@ -58,6 +121,54 @@ const NOT_READERS: &[(&str, &str)] = &[
         "game_client::sounds::open_music",
         "leaves the file to music_ogg::Music::open",
     ),
+    (
+        "audio_program::Errors::wait",
+        "copies what a program writes, up to a limit",
+    ),
+    (
+        "audio_program::Playing::play_with",
+        "gives a program what a Stream has read",
+    ),
+    (
+        "audio_program::feed",
+        "writes what a Stream has read, whatever it is",
+    ),
+    (
+        "isotope_editor::window::hearing::Measured::read",
+        "counts what a Stream has read",
+    ),
+    (
+        "isotope_editor::window::model_view::Drawer::follow",
+        "leaves the files to Assets::load, reduce::lighter and Body::with_file",
+    ),
+    (
+        "isotope_editor::sound_details::music_details",
+        "leaves the file to music_ogg::Music::open",
+    ),
+    (
+        "script_process::code::Reader::new",
+        "only keeps the bytes for script_process::message::Answer::decode",
+    ),
+    (
+        "script_process::message::Asked::decode",
+        "reads in the restricted process what the game itself wrote",
+    ),
+    (
+        "script_process::message::Outgoing::add",
+        "sends our own messages",
+    ),
+    (
+        "script_process::message::next_message",
+        "copies bytes as they are, up to a limit",
+    ),
+    (
+        "script_process::process::Process::start",
+        "waits for a thread of ours",
+    ),
+    (
+        "script_process::system::unix::Child::start",
+        "only starts this same program",
+    ),
     ("assets::cache::key", "adds up bytes, whatever they mean"),
     ("assets::engine_file::write", "writes our own files"),
     ("assets::live::derived_file", "writes our own files"),
@@ -67,8 +178,24 @@ const NOT_READERS: &[(&str, &str)] = &[
         "writes our own files",
     ),
     (
-        "packages::content::build_content",
+        "packages::content::pack_content",
         "copies files as they are, and leaves the settings to project::settings::parse",
+    ),
+    (
+        "packages::downloads::Downloads::start",
+        "only adds up bytes, whatever they mean",
+    ),
+    (
+        "packages::downloads::Partial::add",
+        "copies and adds up bytes, whatever they mean",
+    ),
+    (
+        "packages::installed::add_up",
+        "adds up bytes, whatever they mean",
+    ),
+    (
+        "isotope_server::find_all",
+        "only looks whether the maps are there",
     ),
     (
         "isotope_editor::exports::read_program",
@@ -120,8 +247,36 @@ const NOT_READERS: &[(&str, &str)] = &[
         "compares the names in a map that map_text::parse accepted",
     ),
     (
+        "script_luau::checks::add",
+        "reads what Luau's compiler just wrote, and the target `script` goes through it",
+    ),
+    (
         "shape_tools::owner::owners",
         "compares the names in a map that map_text::parse accepted",
+    ),
+    (
+        "isotope_editor::script_names::check",
+        "compares the names in calls that Languages::calls found, which the target `script` reads",
+    ),
+    (
+        "isotope_editor::rides::Found::warnings",
+        "only writes down what rides::hits found",
+    ),
+    (
+        "isotope_editor::rides::Ride::outlines",
+        "takes a checked map, and only adds and multiplies",
+    ),
+    (
+        "isotope_editor::rides::hits",
+        "takes a checked map, and a test of its own shows that it stops in time",
+    ),
+    (
+        "isotope_editor::rides::rides",
+        "asks the types of a world that the target `entities` also makes",
+    ),
+    (
+        "isotope_editor::still_lights::lights_of",
+        "asks the types of a world that the target `entities` also makes",
     ),
     (
         "isotope_editor::window::links::Known::arrows",
@@ -180,7 +335,20 @@ const NOT_READERS: &[(&str, &str)] = &[
         "shape_tools::aim::hits",
         "takes a checked map, and only adds and multiplies",
     ),
-    ("shape_tools::aim::hits_with_water", "the same"),
+    ("shape_tools::aim::hits_with_models", "the same"),
+    ("shape_tools::aim::hits_with_everything", "the same"),
+    (
+        "entity_tools::place::find",
+        "takes a checked map, and only looks where the mouse meets it",
+    ),
+    (
+        "entity_tools::place::end",
+        "only counts the lines of the map",
+    ),
+    (
+        "entity_tools::place::Here::new",
+        "takes the first player start of a checked map",
+    ),
     (
         "shape_tools::select::outline",
         "leaves the line to shape_tools::ShapeLine",
@@ -203,6 +371,22 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     (
         "isotope_editor::reduce::reduce_model",
+        "leaves the file to model_gltf::import_source",
+    ),
+    (
+        "isotope_editor::reduce::Heavy::read",
+        "leaves the file to model_gltf::import_source",
+    ),
+    (
+        "isotope_editor::reduce::Limits::new",
+        "leaves the file to model_gltf::mark",
+    ),
+    (
+        "isotope_editor::library::size",
+        "leaves the file to model_gltf::import and model_gltf::mark",
+    ),
+    (
+        "isotope_editor::window::limits::Reader::run",
         "leaves the file to model_gltf::import_source",
     ),
     (
@@ -257,7 +441,7 @@ const NOT_READERS: &[(&str, &str)] = &[
         "copies files as they are",
     ),
     (
-        "project_texts::Texts::file",
+        "project_texts::editor::TextEditor::file",
         "shows lines as they are, which the window has read",
     ),
     ("isotope_editor::edit::lines", "copies lines as they are"),
@@ -348,18 +532,60 @@ const NOT_READERS: &[(&str, &str)] = &[
         "adds up bytes, whatever they mean",
     ),
     (
-        "content::materials::Found::new",
-        "only looks whether there is a file",
-    ),
-    (
         "audio_mixer::player::run",
         "receives events from inside the program",
+    ),
+    (
+        "diagnostics::watch::read_part",
+        "reads what this same program sends, and only copies it",
+    ),
+    (
+        "diagnostics::watch::Told::collect",
+        "takes what read_part has read",
+    ),
+    (
+        "diagnostics::watch::Watched::start",
+        "only starts a process",
+    ),
+    (
+        "diagnostics::watch::Watched::watch",
+        "gives the input to read_part",
+    ),
+    ("diagnostics::opening::open_folder", "only starts a process"),
+    ("diagnostics::watch::last_lines", "copies our own log"),
+    (
+        "diagnostics::Diagnostics::take_untold_crash",
+        "only compares a text with the name of our own file",
     ),
     ("diagnostics::FileWriter::write", "writes our own log"),
     ("diagnostics::History::write", "writes our own log"),
     (
         "game_client::air::Lit::new",
         "takes a level that Level::decode checked",
+    ),
+    (
+        "game_client::air::Lit::relight",
+        "takes a level that Level::decode checked",
+    ),
+    (
+        "render_api::TextureShape::rows",
+        "takes rows of a lightmap that map_build::Mixer made, and only compares sizes",
+    ),
+    (
+        "render_gl::GlRenderer::update_texture_rows",
+        "leaves the sizes to render_api::TextureShape::rows",
+    ),
+    (
+        "render_gl::context::Attached::update_texture_rows",
+        "the same",
+    ),
+    (
+        "render_soft::Soft::update_texture_rows",
+        "leaves the sizes to render_api::TextureShape::rows",
+    ),
+    (
+        "isotope_editor::things::bounds_of_lights",
+        "takes a checked map, and only looks for lights",
     ),
     (
         "game_client::loading::Contents::lit",
@@ -410,8 +636,16 @@ const NOT_READERS: &[(&str, &str)] = &[
         "takes a map that was checked, and only looks where its shapes are",
     ),
     (
+        "game_client::turning::Turning::follow",
+        "takes a map that was checked, and the target client has packets for it",
+    ),
+    (
         "game_server::create_entities",
         "leaves the entities to world::World::create_from_map",
+    ),
+    (
+        "game_server::lamps::Lamps::new",
+        "takes a map that was checked, and only looks for its entities",
     ),
     ("game_shared::checksum", "adds up bytes, whatever they mean"),
     (
@@ -455,7 +689,7 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to map_text",
     ),
     (
-        "isotope_editor::play_map::end_with_input",
+        "isotope_editor::command_line::end_with_input",
         "only waits for the end of the input",
     ),
     (
@@ -468,7 +702,11 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     (
         "isotope_editor::trial::Trial::end",
-        "leaves what this same program wrote to commands::parse",
+        "reads what this same program wrote",
+    ),
+    (
+        "isotope_editor::trial::read",
+        "reads what this same program wrote",
     ),
     ("mcp::Timed::read", "copies bytes as they are"),
     ("mcp::Timed::write", "copies bytes as they are"),
@@ -490,8 +728,24 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to map_text::parse, and its changes to shape_tools::change, shape_tools::alter and map_text::with_value",
     ),
     (
-        "isotope_editor::scripts::list_scripts",
-        "leaves the map to content::parse, and the scripts to game_scripts::register",
+        "project_texts::explorer::file_menu",
+        "only takes the version of a file that the window has read",
+    ),
+    (
+        "isotope_editor::offers::Repository::read",
+        "passes on what `git::answers` and `packages` read, which have targets",
+    ),
+    (
+        "isotope_editor::offers::Shelf::find",
+        "passes files on to `packages::Package`, which has a target",
+    ),
+    (
+        "isotope_editor::used_files::used_files",
+        "compares the names in a map that content::parse accepted with words of scripts",
+    ),
+    (
+        "isotope_editor::scripts::read_map",
+        "leaves the map to content::parse",
     ),
     (
         "isotope_editor::things::Opened::new",
@@ -500,6 +754,18 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "isotope_editor::window::entities::bounds_on",
         "takes a checked map, and only looks for a line",
+    ),
+    (
+        "editor_api::marks::Mark::edges",
+        "takes a checked map, and draws lines around its things",
+    ),
+    (
+        "isotope_editor::window::path_rows::length",
+        "takes a checked map, and only looks for a line",
+    ),
+    (
+        "shape_tools::surface_under",
+        "leaves the map to shape_tools::aim::hits_with_models",
     ),
     (
         "isotope_editor::window::light::with",
@@ -518,7 +784,7 @@ const NOT_READERS: &[(&str, &str)] = &[
         "copies files as they are",
     ),
     (
-        "project_texts::of_package",
+        "project_texts::editor::TextEditor::of_package",
         "shows a text that the project has read",
     ),
     (
@@ -573,15 +839,7 @@ const NOT_READERS: &[(&str, &str)] = &[
         "takes a package that was checked, and adds up its bytes",
     ),
     (
-        "packages::change::Change::install",
-        "copies files as they are",
-    ),
-    (
         "packages::installed::Locked::new",
-        "adds up bytes, whatever they mean",
-    ),
-    (
-        "packages::installed::checksum",
         "adds up bytes, whatever they mean",
     ),
     (
@@ -604,6 +862,11 @@ const NOT_READERS: &[(&str, &str)] = &[
     ("net_noise::channel::Channel::seal", "sends our own packets"),
     ("net_noise::guest::Guest::send", "sends our own packets"),
     ("net_noise::host::Host::send", "sends our own packets"),
+    (
+        "net_noise::host::Host::tell_about",
+        "keeps what our own server says",
+    ),
+    ("net_api::ask::answer", "puts our own packets together"),
     ("net_noise::keys::ServerKey::create", "reads our own file"),
     (
         "net_noise::keys::read",

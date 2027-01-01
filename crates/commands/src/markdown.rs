@@ -39,7 +39,8 @@ pub fn render(command: &CommandInfo, out: &mut String) {
     }
 }
 
-/// One row for each field, including those inside lists, objects and choices.
+/// One row for each field, including those inside lists, objects and choices. The field
+/// of a choice can have no description of its own, so it gets that of the choice.
 fn add_rows(schema: &Value, path: &str, input: bool, rows: &mut String) {
     let Value::Object(schema) = schema else {
         return;
@@ -60,7 +61,9 @@ fn add_rows(schema: &Value, path: &str, input: bool, rows: &mut String) {
             };
             let _ = write!(rows, " {} |", cell(&default));
         }
-        let description = field["description"].as_str().unwrap_or_default();
+        let described = [field.get("description"), schema.get("description")];
+        let description = described.into_iter().flatten().find_map(Value::as_str);
+        let description = description.unwrap_or_default();
         let _ = writeln!(rows, " {} |", cell(description));
         add_rows(field, &path, input, rows);
     }

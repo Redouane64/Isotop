@@ -205,6 +205,13 @@ mod tests {
     }
 
     #[test]
+    fn what_is_cut_still_blocks_light() {
+        let shape = ShapeLine::new("box min 0 0 0 max 1 1 1 texture a entity hall shadow");
+        let hull = shape.unwrap().as_hull(" at 0 0 0", "");
+        assert!(hull.ends_with("  entity hall  shadow"), "{hull}");
+    }
+
+    #[test]
     fn other_shapes_become_hulls() {
         let wedge =
             "\twedge min 0 0 0 max 2 2 2 rises +x smooth texture a tile 3 entity \"b c\"# d";

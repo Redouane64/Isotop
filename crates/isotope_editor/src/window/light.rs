@@ -13,6 +13,7 @@ use map_text::{kind, option, with_option};
 use world::{Allows, Choice, Property, Role, Value};
 
 pub const SUN: &str = "sun";
+const ENTITY: &str = "entity";
 /// Those that have no place in the map: the statement, its name, what adds it, and the
 /// line for that.
 pub const WORLD: [(&str, &str, &str, &str); 3] = [
@@ -146,6 +147,7 @@ fn property(name: &str, description: String, default: Value) -> Property {
         description,
         default,
         role: Role::Setting,
+        shared: false,
         allows: Allows::default(),
     }
 }
@@ -302,6 +304,17 @@ fn place_for_world(text: &str) -> usize {
     last
 }
 
+fn has_only_entities(drafts: &[(usize, String)]) -> bool {
+    drafts.iter().all(|(_, new)| kind(new) == Some(ENTITY))
+}
+
+impl Lights {
+    /// Whether the draft that is shown has the light of the map itself as it was.
+    pub fn tries_only_entities(&self) -> bool {
+        has_only_entities(&self.tried)
+    }
+}
+
 impl Shown {
     /// The lights that someone is changing: their lines, and what those will say.
     pub(super) fn light_drafts(&self) -> Vec<(usize, String)> {
@@ -309,7 +322,16 @@ impl Shown {
             return Vec::new();
         };
         let mut drafts = self.properties.drafts(map, &self.map_text);
-        drafts.retain(|(_, new)| matches!(kind(new), Some("light" | SUN | "sky" | "ambient")));
+        drafts.retain(|(line, new)| match kind(new) {
+            Some("light" | SUN | "sky" | "ambient") => true,
+            Some(ENTITY) => {
+                let mut all = map.entities.iter();
+                let entity = all.find(|entity| entity.line == Some(*line));
+                let known = entity.and_then(|entity| self.known.types.get(&entity.type_name));
+                known.is_some_and(|known| known.can_light())
+            }
+            _ => false,
+        });
         if drafts.is_empty() {
             drafts.extend(self.lights.dragged.clone());
         }
@@ -408,6 +430,7 @@ impl Editor {
             project.clone(),
             shown.name.clone(),
             lines.join("\n"),
+            has_only_entities(&drafts),
             self.last_light.clone(),
         )?);
         shown.preparing = Some(DRAFT);

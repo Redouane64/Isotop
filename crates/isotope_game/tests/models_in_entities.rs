@@ -16,7 +16,7 @@ use isotope_game::local_server;
 use map_api::Map;
 use map_build::{Quality, Settings};
 use net_memory::Network;
-use physics_api::{Command, Motion};
+use physics_api::{Command, Pose};
 use render_api::{Material, Renderer, Target, TextureId};
 use std::time::Duration;
 use world::{EntityId, EntityTypes, World};
@@ -49,10 +49,19 @@ const YARD: &str = "isotope-map 1
     box min -10 -11 0 max 10 -10 9 texture a
     box min -10 10 0 max 10 11 9 texture a\n";
 
-/// A block of one metre that stands on its origin is the only file.
+const GREEN: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
+
+/// A green block of one metre that stands on its origin is the only file. It glows.
 fn assets() -> Assets {
     let mut importers = Importers::default();
-    let read = |_: &[u8]| Ok(Model::placeholder());
+    let read = |_: &[u8]| {
+        let mut block = Model::placeholder();
+        block.meshes[0].look = assets::Look {
+            color: GREEN,
+            glow: [1.0, 0.0, 0.0],
+        };
+        Ok(block)
+    };
     let importer = Importer::new::<Model>("test", 1, &["glb"], read);
     importers.add(importer).unwrap();
     let files: &[(&str, &[u8])] = &[("models/block.glb", b"block")];
@@ -128,12 +137,12 @@ impl Game {
     /// How far something is from where the map puts it, for the server.
     fn moved(&self, name: &str) -> Vec3 {
         let (world, id) = self.entity(name);
-        world.body(id).unwrap().motion.at(world.tick())
+        world.pose(id).unwrap().place()
     }
 
     /// The same for the player.
     fn seen(&self) -> Vec3 {
-        self.session.movers(self.now)[0]
+        self.session.movers(self.now)[0].place()
     }
 }
 
@@ -158,7 +167,7 @@ impl Studio {
     /// The origins and textures of the models that someone at the left wall sees.
     fn models(&self, game: &Game) -> Vec<(Vec3, TextureId)> {
         let view = View::new(&camera(vec3(-9.5, 0.0, 2.0), 0.0, 0.0), 1.0);
-        let movers = game.session.movers(game.now);
+        let movers = game.session.shown_movers(game.now);
         let draws = self
             .scene
             .draws(Some(&view), &[], &movers, Duration::ZERO)
@@ -276,14 +285,21 @@ fn a_model_breaks_into_pieces_that_look_like_it() {
         assert!(at.distance(place) < 0.01, "{at}");
     }
     assert!(studio.models(&game).is_empty());
-    assert_eq!(game.seen(), Motion::gone().end());
+    assert_eq!(game.seen(), Pose::GONE.place());
     let pieces = studio.scene.piece_draws(None, &game.pieces);
     assert!(pieces.len() >= 12);
     assert_eq!(pieces.len(), game.pieces.iter().count());
     for piece in &pieces {
-        let Material::Model { albedo, .. } = piece.material else {
+        let Material::Model {
+            albedo,
+            color,
+            glow,
+            ..
+        } = piece.material
+        else {
             panic!("{:?}", piece.material);
         };
+        assert_eq!((color, glow), (GREEN, Vec3::X));
         assert_eq!(albedo, models[0].1);
     }
     studio.scene.destroy(studio.renderer.as_mut());
@@ -350,7 +366,7 @@ fn entities_without_anything_solid_harm_nobody() {
                 Some(_) => game.entity("thing"),
                 None => continue,
             };
-            let place = world.body(thing).unwrap().motion.at(world.tick());
+            let place = world.pose(thing).unwrap().place();
             assert!(
                 place.is_finite() && place.z > -1.1,
                 "{entity} {model}: {place}"

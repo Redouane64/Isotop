@@ -11,7 +11,7 @@ A name is the path from the project folder, written with `/` on every system: `t
 
 - A name can't lead outside the project, neither with `..` nor through a link, however deep the link is.
 - A name that some system can't have, such as `textures/aux.png` on Windows, is refused on all of them.
-- Upper and lower case matter on every system. Windows would find `Wall.png` by the name `wall.png`, but Linux would not.
+- Upper and lower case matter on every system. Windows would find `Wall.png` by the name `wall.png`, but Linux would not. To know how a file is really spelled, `Folder` lists its folder once and again after something in it changed.
 
 ## Where assets come from
 
@@ -33,6 +33,7 @@ The game keeps running. A missing or broken texture shows magenta and black squa
 The game does this while it plays a project. After `Assets::watch`, a thread checks the date and size of every loaded file 5 times a second. That works the same on every system and on network folders. A file counts as changed when two checks in a row agree, so that it is not read half written. It is then loaded beside the game, and `Handle::changed` tells the game to use the new one.
 
 - A file that is broken now shows the placeholder, as it would after a restart. Keeping the old picture would hide the mistake. The next good version replaces the placeholder.
+- A file that appears also replaces one with the same name in a source further down the list, or the engine's own texture. When it is deleted, the other one is back.
 - A file that another program has locked is tried again until it can be read.
 - `Assets::follow` does the same for what a program makes of several files, such as [a model with the text files beside it](models.md#changes-while-you-play). The thread makes it again when one of the files it asked for has changed, appeared or disappeared. What is made is swapped at once, so nothing mixes an old file with a new one.
 
@@ -46,7 +47,7 @@ An importer turns a source file into an engine file, which is quick to read. A `
 
 - Several programs and projects can use the same folder at once.
 - A damaged file in it is noticed and made again. The whole folder can be deleted at any time.
-- Opening the cache deletes the oldest files above 1 GiB.
+- It stays below about 1 GiB. The files that were not used for the longest time are deleted, when a program starts and again after every 64 MiB that it writes. The date of a file says when it was last used, to about 10 minutes.
 - The programs keep it in `%LOCALAPPDATA%\Isotope\cache` on Windows, `~/Library/Caches/Isotope` on macOS, and `isotope` in `$XDG_CACHE_HOME` or `~/.cache` on Linux.
 - The folder must belong to the user and lie outside any project, because a project can come from a stranger.
 
@@ -62,7 +63,7 @@ The game reads textures and calculates light in the background, on all processor
 
 ## Textures
 
-`texture_png` reads every kind of PNG up to 32 MiB. Colors are used as they are: color profiles in the file are ignored.
+`texture_png` reads every kind of PNG up to 32 MiB. Colors are used as they are: color profiles in the file are ignored. The files in `textures` have to be PNG. `texture_jpeg` reads the JPEG pictures that [models](models.md#what-is-refused) from other programs often contain, with the same limits. A progressive one of 4096 x 4096 pixels needs up to 260 MiB for a moment.
 
 | Width or height | What happens |
 |---|---|

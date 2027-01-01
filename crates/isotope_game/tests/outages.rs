@@ -311,7 +311,8 @@ fn several_outages_in_a_row_with_packet_loss() {
             game.play(seconds, RUN).unwrap();
             assert!(game.player.is_waiting(game.now), "{cut:?}, {seconds} s");
             game.cut((false, false));
-            game.play(0.5, RUN).unwrap();
+            // The client repeats its commands every 0.3 seconds, and some of that gets lost.
+            game.play(1.3, RUN).unwrap();
             assert!(!game.player.is_waiting(game.now), "{cut:?}, {seconds} s");
         }
         game.play(2.0, STILL).unwrap();
@@ -371,4 +372,36 @@ fn a_game_alone_survives_a_long_pause() {
         assert!(!game.player.is_waiting(game.now));
         assert_eq!(game.server.player_count(), 2);
     }
+}
+
+#[test]
+fn both_ends_measure_the_same_connection() {
+    // 50 ms each way, and 10 % of the packets each way.
+    let mut game = Game::joining(FLOOR, 50, 10);
+    game.play(20.0, RUN).unwrap();
+    let player = game.player.health().unwrap();
+    let listed = game.server.player_list();
+    let server = &listed.iter().find(|p| p.number == 0).unwrap().health;
+    for health in [&player, server] {
+        let delay = health.delay.unwrap().as_secs_f32();
+        assert!((0.1..0.16).contains(&delay), "{health:?}");
+        for lost in [health.lost_to_player, health.lost_from_player] {
+            assert!((0.05..0.16).contains(&lost.unwrap()), "{health:?}");
+        }
+    }
+    // What gets lost is only known where it left.
+    let close = |a: f32, b: f32, most: f32| assert!((a - b).abs() <= most, "{player:?} {server:?}");
+    close(player.to_player / server.to_player, 0.9, 0.1);
+    close(server.from_player / player.from_player, 0.9, 0.1);
+    close(
+        player.lost_to_player.unwrap(),
+        server.lost_to_player.unwrap(),
+        0.02,
+    );
+    close(
+        player.lost_from_player.unwrap(),
+        server.lost_from_player.unwrap(),
+        0.02,
+    );
+    close(player.corrections, server.corrections, 0.5);
 }

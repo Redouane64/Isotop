@@ -7,6 +7,7 @@
 mod common;
 
 use common::{LONG, log::logged};
+use debug_shapes::{Board, SCRIPTS, Shape};
 use game_scripts::Times;
 use glam::Vec3;
 use physics_api::PlayerState;
@@ -15,7 +16,8 @@ use std::fmt::Write;
 use std::rc::Rc;
 use std::time::Duration;
 use world::{
-    Allows, Ask, Burst, EffectKind, EntityId, Meaning, Player, PlayerId, ScreenPlace, ScreenText,
+    Allows, Ask, Burst, Carrier, Channel, EffectKind, EntityId, Light, Listed, Meaning, Player,
+    PlayerId, PlayerName, Said, ScreenPlace, ScreenText, Sent, Shine, Shining, TalkText, Value,
     World,
 };
 
@@ -27,9 +29,11 @@ box min -9 -9 -1 max 9 9 0 texture a
 box min 8 -9 0 max 9 9 4 texture a
 water min -9 -9 0 max 9 9 0.5 texture a liquid slime
 entity door name gate speed 2
-box min 3 -1 0 max 3.2 1 2 texture a entity gate";
+box min 3 -1 0 max 3.2 1 2 texture a entity gate
+path rails at -2.5 0 0 at 2 0 0 radius 2 at 2 6 0";
 const SAMPLE: &str = "box min -3 -0.5 0 max -2 0.5 2 texture a entity sample";
 const PLAYER: PlayerId = PlayerId::from_bits(7);
+const OTHER: PlayerId = PlayerId::from_bits(8);
 
 /// The first line of every example but one.
 const FIRST: &str = "entity_type(\"sample\", \"For an example\")\n";
@@ -53,8 +57,14 @@ struct After {
     bursts: Vec<Burst>,
     /// What players were made to do.
     doings: Vec<Option<String>>,
+    /// What players were sent.
+    sent: Vec<Sent>,
     /// How many entities broke into pieces.
     broken: usize,
+    /// The lights that moved after half of the time.
+    lights: Vec<Shining>,
+    /// What was drawn for whoever develops the game.
+    shapes: Vec<Shape>,
 }
 
 impl After {
@@ -67,8 +77,13 @@ impl After {
     }
 
     fn offset(&self, name: &str) -> Vec3 {
-        let body = self.world.body(self.find(name)).unwrap();
-        body.motion.at(self.world.tick())
+        self.world.pose(self.find(name)).unwrap().place()
+    }
+
+    /// In whole degrees, seen from above.
+    fn angle(&self, name: &str) -> f32 {
+        let pose = self.world.pose(self.find(name)).unwrap();
+        pose.yaw().to_degrees().round()
     }
 
     fn allows(&self, property: &str) -> &Allows {
@@ -102,6 +117,46 @@ choices("mode", "once always")"#,
             let choices = &after.allows("pieces").choices;
             choices.len() == 2 && choices[1].description == "Sharp and clear shards"
         },
+    ),
+    example(
+        "follow_path",
+        r#"function used(self)
+	-- To the middle of the path and not further, without a jerk.
+	follow_path(self, "rails", 2, path_length("rails") / 2, 4)
+end"#,
+        |after| after.offset("sample").x > 0.5,
+    ),
+    example(
+        "path_distance",
+        r#"function used(self)
+	-- Two metres further, wherever it is.
+	follow_path(self, "rails", 9, path_distance(self, "rails") + 2, 20)
+end"#,
+        |after| after.offset("sample").distance(Vec3::X * 2.0) < 0.01,
+    ),
+    example(
+        "path_length",
+        r#"function activated(self)
+	log(`the rails are {path_length("rails") // 1} metres long`)
+end"#,
+        |after| after.says("the rails are 9 metres long"),
+    ),
+    example(
+        "path_nearest",
+        r#"function activated(self)
+	local distance = path_nearest("rails", place(self))
+	log(`it is {distance // 1} metres from the start of the rails`)
+end"#,
+        |after| after.says("it is 0 metres from the start of the rails"),
+    ),
+    example(
+        "path_place",
+        r#"function activated(self)
+	-- Something without shapes can follow a path too, step by step.
+	local place, direction = path_place("rails", 1)
+	log(`one metre along the rails is {place}, and they lead to {direction}`)
+end"#,
+        |after| after.says("one metre along the rails is -1.5, 0, 0, and they lead to 1, 0, 0"),
     ),
     example(
         "range",
@@ -196,6 +251,19 @@ end"#,
         |after| after.says("the gate stays closed") && after.offset("gate") == Vec3::ZERO,
     ),
     example(
+        "server_rule",
+        r#"function activated(self)
+	local minutes = server_rule("round-minutes") or 10
+	set_timer(self, minutes * 60)
+	log(`the round takes {minutes} minutes`)
+end
+
+function timer(self)
+	log("the round is over")
+end"#,
+        |after| after.says("the round takes 10 minutes"),
+    ),
+    example(
         "activate",
         r#"function used(self)
 	activate(find("gate"), user(self))
@@ -228,8 +296,8 @@ end"#,
     ),
     example(
         "entity_type",
-        r#"entity_type("lamp", "Shines until someone uses it")"#,
-        |after| after.world.types().get("lamp").is_some(),
+        r#"entity_type("torch", "Burns until someone uses it")"#,
+        |after| after.world.types().get("torch").is_some(),
     ),
     example(
         "exists",
@@ -485,6 +553,67 @@ end"#,
         |after| after.says("feet at 0, eyes at 1"),
     ),
     example(
+        "player_control",
+        r#"-- A camera that a player looks through, until they press the use key again.
+function used(self)
+	local player = user(self)
+	if not player then
+		return
+	elseif player_controls(player) == self then
+		player_control(player)
+	else
+		local facing = vector.create(0, -1, 0)
+		local lens = place(self) + facing
+		if player_control(player, self, lens, facing, 60, 30) then
+			log("looks through the camera")
+		end
+	end
+end"#,
+        |after| after.says("looks through the camera"),
+    ),
+    example(
+        "player_controls",
+        r#"function used(self)
+	local player = user(self)
+	if player and not player_controls(player) then
+		player_control(player, self)
+		if player_controls(player) == self then
+			log("has the controls")
+		end
+	end
+end"#,
+        |after| after.says("has the controls"),
+    ),
+    example(
+        "controller",
+        r#"function used(self)
+	local player = controller(self)
+	if player then
+		show_message(`{player_name(player)} sits here`, 2, user(self))
+	elseif player_control(assert(user(self)), self) then
+		log("sits down")
+	end
+end"#,
+        |after| after.says("sits down"),
+    ),
+    example(
+        "player_wish",
+        r#"-- A crane that the keys for walking move.
+function used(self)
+	player_control(assert(user(self)), self)
+end
+
+function tick(self)
+	local player = controller(self)
+	if player then
+		local forward, right = player_wish(player)
+		log(`wants {forward} ahead and {right} aside`)
+		move_to(self, offset(self) + vector.create(right, forward, 0), 2)
+	end
+end"#,
+        |after| after.says("wants 0 ahead and 0 aside"),
+    ),
+    example(
         "player_water",
         r#"function tick(self)
 	for _, player in players() do
@@ -564,6 +693,16 @@ end"#,
 	end
 end"#,
         |after| after.says("pushed [0, 0, 8]"),
+    ),
+    example(
+        "teleport",
+        r#"function used(self)
+	local player = user(self)
+	if player and not teleport(player, vector.create(0, -6, 0), vector.create(0, 1, 0)) then
+		show_message("Somebody is in the way", 2, player)
+	end
+end"#,
+        |after| after.effects.is_empty() && after.world.player(PLAYER).is_some(),
     ),
     example(
         "random",
@@ -648,6 +787,41 @@ end"#,
         },
     ),
     example(
+        "share",
+        r#"state("charge", 100, "How full it is, in percent")
+share("charge")
+
+function activated(self)
+	set(self, "charge", get(self, "charge") - 10)
+end"#,
+        |after| {
+            let shared = after.world.shared();
+            let [shared] = shared[..] else { return false };
+            (shared.entity, shared.property) == ("sample", "charge") && shared.value == &90.0.into()
+        },
+    ),
+    example(
+        "set_shine",
+        r#"-- Its lights flicker for two seconds, and then go out.
+function used(self)
+	set_shine(self, "zzzazzaz")
+	set_timer(self, 2)
+end
+
+function timer(self)
+	set_shine(self, "a")
+end"#,
+        |after| after.world.shine(after.find("sample")).letters() == "zzzazzaz",
+    ),
+    example(
+        "shine",
+        r#"-- A switch for its own lights.
+function activated(self)
+	set_shine(self, if shine(self) == "a" then "z" else "a")
+end"#,
+        |after| after.world.shine(after.find("sample")) == Shine::dark(),
+    ),
+    example(
         "show",
         r#"-- Two lamps in the same place, one of them lit.
 function activated(self)
@@ -721,6 +895,22 @@ end"#,
         |after| after.says("a player is in the way"),
     ),
     example(
+        "turn_to",
+        r#"function used(self)
+	-- A door that opens around one of its edges in half a second.
+	turn_to(self, 90, 180, 0, vector.create(1, 0, 0))
+end"#,
+        |after| after.angle("sample") == 90.0,
+    ),
+    example(
+        "turned",
+        r#"function used(self)
+	-- An eighth of a turn more each time.
+	turn_to(self, turned(self) + 45, 360)
+end"#,
+        |after| after.angle("sample") == 45.0,
+    ),
+    example(
         "user",
         r#"function used(self)
 	local player = user(self)
@@ -754,6 +944,99 @@ end"#,
             let green = [[200, 255, 200], [0, 90, 0]];
             let green = Burst::new(middle + Vec3::Z * 3.0, 4.0, &green);
             after.bursts == [Burst::new(middle, 2.0, &[]).unwrap(), green.unwrap()]
+        },
+    ),
+    example(
+        "set_light",
+        r#"function tick(self)
+	for _, player in players() do
+		if was_pressed(player, "flare") then
+			-- It shines where they look, from beside their head.
+			set_light(player, 20, vector.create(255, 240, 200), 4, 50, nil, vector.create(0, -0.3, 0))
+		end
+	end
+end"#,
+        |after| {
+            let light = Light::new([255, 240, 200], 4.0, 20.0).unwrap();
+            let light = light.spot(50.0, Vec3::X).unwrap();
+            let light = light.at(Vec3::Y * -0.3).unwrap();
+            let [shining] = &after.lights[..] else {
+                return false;
+            };
+            (shining.carrier, shining.light) == (Carrier::Player(PLAYER), light)
+        },
+    ),
+    example(
+        "take_light",
+        r#"function used(self)
+	-- It glows red for a while.
+	set_light(self, 6, vector.create(255, 40, 20), 2)
+	set_timer(self, 0.3)
+end
+
+function timer(self)
+	take_light(self)
+	log("dark again")
+end"#,
+        |after| after.says("dark again") && after.lights.is_empty(),
+    ),
+    example(
+        "flash_light",
+        r#"function used(self)
+	-- As bright sparks would.
+	local above = place(self) + vector.create(0, 0, 2)
+	burst(above, 1)
+	flash_light(above, 0.8, 10, vector.create(255, 220, 150), 5)
+end"#,
+        |after| {
+            let [shining] = &after.lights[..] else {
+                return false;
+            };
+            let above = Carrier::Place(Vec3::new(-2.5, 0.0, 3.0));
+            (shining.carrier, shining.fades) == (above, Some(0.8))
+                && after.world.lights().count() == 0
+        },
+    ),
+    example(
+        "debug_line",
+        r#"function tick(self)
+	-- Always from here to the gate.
+	debug_line(place(self), place(find("gate")), vector.create(255, 200, 0))
+end"#,
+        |after| {
+            let line = Shape::line(Vec3::new(-2.5, 0.0, 1.0), Vec3::new(3.1, 0.0, 1.0));
+            after.shapes.len() > 1 && after.shapes[0] == line.color([255, 200, 0])
+        },
+    ),
+    example(
+        "debug_box",
+        r#"function tick(self)
+	-- Where this script looks for players.
+	debug_box(place(self) - vector.one, place(self) + vector.one)
+end"#,
+        |after| {
+            let middle = Vec3::new(-2.5, 0.0, 1.0);
+            let area = Shape::cuboid(middle - Vec3::ONE, middle + Vec3::ONE);
+            after.shapes.first() == Some(&area)
+        },
+    ),
+    example(
+        "debug_sphere",
+        r#"function tick(self)
+	-- How far `reach` gets from here.
+	debug_sphere(place(self), 5)
+end"#,
+        |after| after.shapes.first() == Some(&Shape::sphere(Vec3::new(-2.5, 0.0, 1.0), 5.0)),
+    ),
+    example(
+        "debug_label",
+        r#"function used(self)
+	-- Readable for two seconds, in green.
+	debug_label(place(self), "used", vector.create(0, 255, 0), 2)
+end"#,
+        |after| {
+            let label = Shape::label(Vec3::new(-2.5, 0.0, 1.0), "used");
+            after.shapes.first() == Some(&label.color([0, 255, 0]))
         },
     ),
     example(
@@ -816,7 +1099,68 @@ end"#,
             after.world.written(PLAYER) == [(ScreenPlace::Top, text)]
         },
     ),
+    example(
+        "player_name",
+        r#"function used(self)
+	local player = user(self)
+	if player then
+		-- Nobody reads it without a view script or a menu that shows it.
+		send_text(`{player_name(player)} has found the way out`)
+	end
+end"#,
+        |after| after.sent == [sent(None, "Anna has found the way out", None)],
+    ),
+    example(
+        "player_delay",
+        r#"function activated(self)
+	for _, player in players() do
+		if player_delay(player) > 0.2 then
+			log("someone has a slow connection")
+		end
+	end
+end"#,
+        |after| after.says("someone has a slow connection"),
+    ),
+    example(
+        "send_text",
+        r#"-- Players only hear those who are at most 20 metres away.
+function said(self, player, channel, text)
+	if is_playing(player) then
+		local near = players((player_place(player)), 20)
+		send_text(text, player, near)
+	end
+end"#,
+        |after| after.sent == [sent(Some(PLAYER), "hello", Some(&[PLAYER, OTHER]))],
+    ),
+    example(
+        "set_column",
+        r#"-- Goals of each player.
+local goals = {}
+
+function touched(self, player)
+	goals[player] = (goals[player] or 0) + 1
+end
+
+function tick(self)
+	for _, player in players() do
+		set_column(player, "goals", goals[player] or 0)
+	end
+end"#,
+        |after| {
+            let columns = after.world.columns(OTHER);
+            columns.and_then(|columns| columns.get("goals")) == Some(&Value::Number(0.0))
+        },
+    ),
 ];
+
+fn sent(from: Option<PlayerId>, text: &str, to: Option<&[PlayerId]>) -> Sent {
+    Sent {
+        from,
+        channel: Channel::default(),
+        text: TalkText::new(text).unwrap(),
+        to: to.map(<[_]>::to_vec),
+    }
+}
 
 /// Runs an example for a second. The player who uses it leaves after half of it.
 fn run(example: &Example) -> After {
@@ -851,7 +1195,7 @@ fn run(example: &Example) -> After {
         Player::new(id, state, look)
     };
     let mut user = player(PLAYER, 0.0, 0.0, Vec3::NEG_X);
-    let mut other = player(PlayerId::from_bits(8), 0.0, 5.0, Vec3::X);
+    let mut other = player(OTHER, 0.0, 5.0, Vec3::X);
     if example.function == "riders" {
         other.state = PlayerState::at(Vec3::new(-2.5, 0.0, 2.0));
         other.state.on_ground = true;
@@ -860,6 +1204,15 @@ fn run(example: &Example) -> After {
     (user.actions.held, user.actions.pressed) = (1, 1);
     world.set_players(vec![user, other]);
     world.set_actions(vec!["flare".into()]);
+    for (id, name, delay) in [(PLAYER, "Anna", 0.05), (OTHER, "Ben", 0.25)] {
+        let name = PlayerName::new(name).unwrap();
+        world.set_listed(id, Listed { name, delay });
+    }
+    world.add_said(Said {
+        player: PLAYER,
+        channel: Channel::default(),
+        text: TalkText::new("hello").unwrap(),
+    });
     let sample = world.find("sample").next();
     if let Some(sample) = sample {
         world.activate(sample).unwrap();
@@ -867,10 +1220,15 @@ fn run(example: &Example) -> After {
     }
     let mut doings = Vec::new();
     let (mut sounds, mut effects, mut broken) = (Vec::new(), Vec::new(), 0);
-    let mut bursts = Vec::new();
+    let (mut bursts, mut sent) = (Vec::new(), Vec::new());
+    let (mut shapes, mut lights) = (Vec::new(), Vec::new());
+    let mut board = Board::default();
+    board.show([SCRIPTS.into()]);
     let log = logged(|| {
         for step in 0..STEPS {
-            world.step();
+            board.begin(Duration::ZERO);
+            board.collect(|| world.step());
+            shapes.extend(board.shapes().map(|(_, shape)| shape.clone()));
             if step == 0 {
                 let mut players = world.players().to_vec();
                 players[0].actions.pressed = 0;
@@ -880,11 +1238,13 @@ fn run(example: &Example) -> After {
             sounds.extend(world.sounds().iter().map(|sound| sound.name().to_string()));
             doings.extend(world.doings().iter().map(|(_, action)| action.clone()));
             bursts.extend(world.bursts());
+            sent.extend(world.take_sent());
             for (effect, player) in world.effects() {
                 let is_theirs = *player == Some(PLAYER);
                 effects.push((effect.kind().clone(), is_theirs));
             }
             if step == STEPS / 2 {
+                lights.extend(world.lights().copied());
                 if let Some(user) = world.player(PLAYER).filter(|user| user.push != Vec3::ZERO) {
                     let text = format!("pushed {}", user.push);
                     tracing::info!(text);
@@ -902,7 +1262,10 @@ fn run(example: &Example) -> After {
         effects,
         bursts,
         doings,
+        sent,
         broken,
+        lights,
+        shapes,
     }
 }
 

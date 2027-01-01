@@ -8,48 +8,73 @@
 mod air;
 pub mod burst;
 mod cameras;
+pub mod carried_lights;
+mod changing_light;
 mod choices;
+mod console;
+mod control;
 pub mod effects;
 pub mod flights;
 mod glide;
 pub mod hands;
+mod health;
+pub mod invisible;
 pub mod item_file;
 pub mod items;
 mod keys;
 pub mod loading;
 pub mod model;
 pub mod movers;
+mod moving_lights;
+mod neighbors;
+mod network;
 mod news;
 pub mod outlines;
+mod panel;
+mod performance;
+mod pictures;
 pub mod pieces;
 mod props;
 pub mod scene;
 pub mod screens;
 pub mod session;
 mod shapes;
+mod sharing;
+mod showing;
 mod sky;
 mod sounds;
+mod talk;
+pub mod transfer;
+mod turning;
+pub mod versions;
 pub mod view;
 pub mod views;
+mod watching;
 mod water;
+pub mod wireframe;
 
+use ::console::Console;
+use animations::Ground;
 use assets::Assets;
 use audio_api::{Audio, MusicFormats};
 use camera_api::{Aim, Cameras, Placement, Player};
 use cameras::Chosen;
 use choices::Choices;
-use content::Found;
+use content::{Found, Mistakes};
 use controls::{Does, PlayerControls, Refused};
 use effects::Effects;
 use flights::Shown;
 use glam::{Vec3, vec2};
 use hands::Hands;
+use invisible::Moment;
 use item_scripts::ItemScripts;
 use keys::Keys;
 use loading::Loading;
 use map_api::Map;
+use measurements::Recorder;
 use menus::{Did, Menu, Save, State};
 use net_api::Transport;
+use net_api::slow::Faults;
 use physics_api::Command;
 use pieces::Pieces;
 use platform_api::*;
@@ -59,7 +84,8 @@ use requests::Request;
 use scene::{Figure, Scene};
 use screens::{Known, Screens};
 use session::{Session, SessionError};
-use settings::Settings;
+use settings::{Settings, name};
+use showing::{InGame, Showing};
 use sounds::Sounds;
 use std::collections::{BTreeMap, VecDeque};
 use std::error::Error;
@@ -70,24 +96,31 @@ use std::sync::Arc;
 use std::time::Duration;
 use texts::{Text, Texts};
 use ui::{Font, Ui};
+use versions::LastVersions;
 use view::View;
 use view_scripts::ViewScripts;
-use views::DebugView;
+use views::{DebugView, Shows};
+use watching::Watching;
+use wireframe::Wireframe;
+use world::PlayerName;
 
 pub use keys::{OwnActions, pressed_key};
-pub use sounds::own_sounds;
-pub use views::crosshair;
+pub use performance::SaveReport;
+pub use sounds::{open_music, own_sounds};
+pub use views::{Notice, crosshair};
+pub use watching::{Replayed, Seen};
 
 /// Straight up would leave "forward" undefined.
 const MAX_PITCH: f32 = 89.0 * PI / 180.0;
-/// Shows or hides the debug view.
+/// Goes through the debug views.
 const DEBUG_KEY: Key = Key::Function(3);
 /// Nobody asks for more between two frames.
 const MAX_REQUESTS: usize = 64;
 const NO_ACTION: &str = "The game has no such action.";
 const FIXED_KEYS: &str = "The keys of \"{action}\" can't be changed.";
 /// All that the client itself says, for whoever translates a game.
-pub const OWN_TEXTS: [&str; 3] = [views::LOADING, NO_ACTION, FIXED_KEYS];
+pub const OWN_TEXTS: [&str; 4] = [views::LOADING, NO_ACTION, FIXED_KEYS, WRONG_ADDRESS];
+const WRONG_ADDRESS: &str = "This is not the address of a server.";
 const RUN: i8 = 127;
 const WALK: i8 = 50;
 
@@ -100,6 +133,17 @@ pub type Companion = Box<dyn FnMut(Duration)>;
 /// Loads the scripts that run in this client while a map is open, by the name a server
 /// gives. The connection waits meanwhile, so it must not take many seconds.
 pub type LoadViewScripts = Box<dyn Fn(&str) -> ViewScripts>;
+/// Tells which scripts there are for a map, once they have changed.
+pub type FollowScripts = Box<dyn FnMut(&str) -> Option<ScriptFiles>>;
+
+/// The names and texts of all scripts that run in a client.
+pub struct ScriptFiles {
+    pub views: Vec<(String, String)>,
+    pub items: Vec<(String, String)>,
+    /// Files that can't be read.
+    pub unread: Vec<project::Error>,
+}
+
 /// Loads the keys for a map, by the name a server gives, or those for all maps.
 pub type LoadControls = Box<dyn Fn(Option<&str>) -> PlayerControls>;
 
@@ -108,6 +152,8 @@ pub type LoadControls = Box<dyn Fn(Option<&str>) -> PlayerControls>;
 pub type LoadMenus = Box<dyn Fn() -> BTreeMap<String, Menu>>;
 /// Loads the translations of the game, as often as the menus.
 pub type LoadTexts = Box<dyn Fn() -> Texts>;
+/// The names of the maps of the game.
+pub type ListMaps = Box<dyn Fn() -> Vec<String>>;
 /// Says what the game chose for a map, by the name a server gives, or for all maps.
 pub type LoadPlay = Box<dyn Fn(Option<&str>) -> Play>;
 
@@ -131,14 +177,23 @@ pub struct Config {
     /// See [`Client::open_start_menu`].
     pub start_menu: Option<ShortName>,
     pub load_play: LoadPlay,
+    /// Without it, nothing stores what the performance view measured.
+    pub save_report: Option<SaveReport>,
+    /// Without it, the player can't open one.
+    pub console: Option<Console>,
+    pub list_maps: ListMaps,
     /// Those that the player can choose from. The first game starts with the first.
     pub cameras: Cameras,
+    /// The debugging views that can be shown where the server allows cheats.
+    pub views: debug_shapes::Views,
 }
 
 /// To the server of a game to join.
 pub struct Connection {
     pub transport: Box<dyn Transport>,
     pub server: SocketAddr,
+    /// See [`Session::set_password`].
+    pub password: String,
     pub companion: Option<Companion>,
     /// The scripts of the project's items, for this game only. See [`Session::set_item_scripts`].
     pub item_scripts: ItemScripts,
@@ -153,10 +208,15 @@ struct Present {
     play: Play,
     loading: Option<Loading>,
     scene: Option<Scene>,
+    /// What the last frame showed of its models.
+    versions: LastVersions,
     pieces: Pieces,
     flights: Shown,
     effects: Effects,
     hands: Hands,
+    showing: InGame,
+    /// If this is a recorded game.
+    watching: Option<Watching>,
 }
 
 pub struct Client {
@@ -164,10 +224,16 @@ pub struct Client {
     physics: physics_api::Backend,
     load_map: Rc<LoadMap>,
     load_view_scripts: LoadViewScripts,
+    follow_scripts: Option<FollowScripts>,
+    script_mistakes: Mistakes,
     load_controls: LoadControls,
     load_play: LoadPlay,
+    save_report: Option<SaveReport>,
+    console: Option<console::Shown>,
     start_menu: Option<ShortName>,
     game: Option<Present>,
+    /// See [`Client::set_faults`].
+    faults: Faults,
     clock: Clock,
     /// The window has not been told yet that a game began or ended.
     is_new: bool,
@@ -180,16 +246,27 @@ pub struct Client {
     ui: Ui,
     font: Found<Font>,
     debug_view: DebugView,
+    showing: Showing,
+    recorder: Recorder,
+    is_measured: bool,
     camera: Chosen,
     keys: Keys,
     screens: Screens,
+    notice: Option<Notice>,
+    /// What was typed in the game last.
+    typed: Option<char>,
+    /// The last key that was pressed in the game, with what it types, until it is up. It can
+    /// have opened a menu, and what it types repeats.
+    opener: Option<(Key, char)>,
     /// Whether a menu was open when the window heard of it last.
     has_menu: bool,
-    /// What the player saw of the game before a menu covered it, until they see the game
+    /// What the player saw of the game before a menu or the console covered it, until they see the game
     /// again.
     seen_before_menus: Option<Image>,
     /// What the game asked for, in this order.
     asked: VecDeque<Request>,
+    /// See [`Client::take_favored`].
+    favored: Vec<(String, bool)>,
     looking: bool,
     /// The person went to another window, and has pressed nothing in this one since.
     is_away: bool,
@@ -198,6 +275,8 @@ pub struct Client {
     chosen: Choices,
     yaw: f32,
     pitch: f32,
+    /// Where it was last in the window.
+    pointer: Option<Event>,
 }
 
 /// The time of the games, which stands still during a pause, also while nobody sees the
@@ -212,8 +291,9 @@ struct Clock {
 }
 
 impl Clock {
-    /// `is_own` says that the server is inside this program, so the game can wait for it.
-    fn follow(&mut self, now: Duration, stands_still: bool, is_own: bool) -> Duration {
+    /// With a `pace` of 1, it goes as fast as the one of the platform. `is_own` says that the
+    /// server is inside this program, so the game can wait for it.
+    fn follow(&mut self, now: Duration, pace: f32, is_own: bool) -> Duration {
         /// Without a frame for this long, the whole program stood still, as when the
         /// computer sleeps.
         const FREEZE: Duration = Duration::from_secs(1);
@@ -223,9 +303,10 @@ impl Clock {
         if is_own && passed > FREEZE {
             passed = AFTER_FREEZE;
         }
-        if !stands_still {
-            self.time += passed;
-        }
+        self.time += match pace {
+            1.0 => passed,
+            _ => passed.mul_f32(pace),
+        };
         self.time
     }
 }
@@ -245,15 +326,26 @@ impl Client {
             physics: config.physics,
             load_map: Rc::new(config.load_map),
             load_view_scripts: config.load_view_scripts,
+            follow_scripts: None,
+            script_mistakes: Mistakes::default(),
             keys: Keys::new((config.load_controls)(None)),
             load_controls: config.load_controls,
             load_play: config.load_play,
+            save_report: config.save_report,
+            console: config
+                .console
+                .map(|c| console::Shown::new(c, config.list_maps)),
             start_menu: config.start_menu,
             screens: Screens::new(config.load_menus),
+            notice: None,
+            typed: None,
+            opener: None,
             has_menu: false,
             seen_before_menus: None,
             asked: VecDeque::new(),
+            favored: Vec::new(),
             game: None,
+            faults: Faults::default(),
             clock: Clock::default(),
             is_new: true,
             sounds,
@@ -264,6 +356,9 @@ impl Client {
             ui,
             font,
             debug_view: DebugView::default(),
+            showing: Showing::new(config.views),
+            recorder: Recorder::default(),
+            is_measured: false,
             camera: Chosen::new(&config.cameras),
             looking: false,
             is_away: false,
@@ -271,7 +366,19 @@ impl Client {
             chosen,
             yaw: 0.0,
             pitch: 0.0,
+            pointer: None,
         })
+    }
+
+    /// Takes the window over from another client, which knows what the person did in it.
+    pub fn follow(&mut self, before: &Self) {
+        self.is_away = before.is_away;
+        self.pointer = before.pointer;
+        self.set_faults(before.faults);
+        self.showing.follow(&before.showing);
+        if let Some(pointer) = &self.pointer {
+            self.ui.event(pointer);
+        }
     }
 
     /// Starts to join a game, instead of the present one, and closes all menus. What the
@@ -286,22 +393,50 @@ impl Client {
         let mut session = Session::new(game.transport, game.server, self.physics, load_map)?;
         // What the players look like is known once the scene is there.
         session.set_item_scripts(game.item_scripts);
+        session.set_password(game.password);
+        session.set_faults(self.faults);
+        // Of an empty one, nothing is left.
+        session.set_name(PlayerName::new(
+            &self.chosen.settings.text(name::PLAYER_NAME),
+        ));
         self.end_game();
+        if self.notice.take().is_some() {
+            // As after a menu.
+            self.looking = !self.is_away;
+        }
         self.game = Some(Present {
             session,
             companion: game.companion,
             view_scripts: ViewScripts::default(),
-            play: Play::default(),
+            play: (self.load_play)(None),
             loading: None,
             scene: None,
+            versions: LastVersions::default(),
             pieces: Pieces::default(),
             flights: Shown::default(),
             effects: Effects::default(),
             hands: Hands::default(),
+            showing: InGame::default(),
+            watching: None,
         });
         let menu = (self.load_play)(None).loading_menu;
         self.screens.show_only(menu.as_ref(), true);
         Ok(())
+    }
+
+    /// Makes the connection of this player worse, to test with: in the present game and all
+    /// later ones, until this is called again. Downloads stay as fast as they are.
+    pub fn set_faults(&mut self, faults: Faults) {
+        self.faults = faults;
+        if let Some(game) = &mut self.game {
+            game.session.set_faults(faults);
+        }
+    }
+
+    /// Ends the present game, if there is one, but not its connection, to join again
+    /// through it.
+    pub fn take_connection(&mut self) -> Option<(Box<dyn Transport>, SocketAddr)> {
+        self.end_game().map(Session::into_connection)
     }
 
     /// Ends the present game, if there is one, and closes all menus. The window stays.
@@ -311,6 +446,9 @@ impl Client {
         self.keys.release_all();
         self.keys.controls = (self.load_controls)(None);
         self.looking = false;
+        if let Some(console) = &mut self.console {
+            console.looked = false;
+        }
     }
 
     /// Shows only the menu that the project chose for the time without a game. Returns
@@ -325,6 +463,23 @@ impl Client {
         self.screens.set_saves(saves);
     }
 
+    /// The servers that menus list, in this order. Call it again whenever something about
+    /// them changes, as long as [`shows_servers`](Self::shows_servers).
+    pub fn set_servers(&mut self, servers: Vec<menus::Server>) {
+        self.screens.set_servers(servers);
+    }
+
+    /// Whether a list of servers is on the screen.
+    pub fn shows_servers(&self) -> bool {
+        self.screens.menus().shows_servers()
+    }
+
+    /// The addresses of servers that the person made their favorites since the last call, or
+    /// no longer wants to be.
+    pub fn take_favored(&mut self) -> Vec<(String, bool)> {
+        std::mem::take(&mut self.favored)
+    }
+
     /// Call it after [`set_saves`](Self::set_saves), which forgets all pictures.
     pub fn set_save_picture(&mut self, save: ShortName, picture: Image) {
         self.screens.set_save_picture(save, picture);
@@ -333,7 +488,22 @@ impl Client {
     /// Shows a text above everything else, for some seconds or until the person presses
     /// something. The player reads the translation that the game has, if any.
     pub fn tell(&mut self, text: impl Into<Text>) {
-        self.screens.tell(text.into());
+        let text = text.into();
+        self.tell_in_console(&text);
+        self.screens.tell(text);
+    }
+
+    /// Shows this in the middle of the window, above any menu, until it changes or a game
+    /// begins. It only shows while no game runs, and menus then get no events. The caller
+    /// decides what keys do.
+    pub fn show_notice(&mut self, notice: Option<Notice>) {
+        if self.notice.is_none() && notice.is_some() {
+            // Menus would not notice when something held is let go.
+            self.screens.start_anew(&mut self.ui);
+            // What someone types into the console must not answer a question.
+            self.close_console();
+        }
+        self.notice = notice;
     }
 
     /// Whether the game stands still, because an open menu wants it to and the player is
@@ -352,15 +522,15 @@ impl Client {
     fn say_goodbye(&mut self) {
         // Not every system lets a program end by itself after this.
         self.chosen.settings.save();
+        self.save_measurements();
         if let Some(game) = &mut self.game {
             game.session.leave();
         }
     }
 
-    fn end_game(&mut self) {
-        let Some(mut game) = self.game.take() else {
-            return;
-        };
+    fn end_game(&mut self) -> Option<Session> {
+        let mut game = self.game.take()?;
+        self.save_measurements();
         game.session.leave();
         if let (Some(scene), Some(renderer)) = (game.scene, &mut self.renderer) {
             scene.destroy(renderer.as_mut());
@@ -371,6 +541,7 @@ impl Client {
         self.keys.end_game();
         (self.yaw, self.pitch) = (0.0, 0.0);
         self.is_new = true;
+        Some(game.session)
     }
 
     /// For someone who tries out a map: they look around as soon as they see it, and
@@ -392,6 +563,18 @@ impl Client {
 
     pub fn settings_mut(&mut self) -> &mut Settings {
         &mut self.chosen.settings
+    }
+
+    /// Measures all frames from the next one on, or none. What was measured stays.
+    pub fn measure(&mut self, is_measured: bool) {
+        self.is_measured = is_measured;
+        if !is_measured {
+            self.recorder.pause();
+        }
+    }
+
+    pub fn measurements(&self) -> &Recorder {
+        &self.recorder
     }
 
     /// What the window is called.
@@ -480,6 +663,10 @@ impl Client {
                     }
                 }
                 Request::KeepSettings => self.chosen.settings.keep(),
+                Request::ShowPerformance => self.toggle_performance(),
+                Request::ShowNetwork => self.toggle_network(),
+                Request::ShowConsole => self.ask_for_console(),
+                Request::ShowShapes(view) => self.toggle_shapes(view),
                 _ => {
                     self.screens.handle(&request);
                 }
@@ -493,6 +680,7 @@ impl Client {
         for did in did {
             match did {
                 Did::Asked(request) => self.ask(request),
+                Did::Went(_) => {}
                 Did::Changed { setting, value } => {
                     let changed = self.chosen.settings.change(&setting, value, now);
                     if let Err(error) = changed {
@@ -500,6 +688,23 @@ impl Client {
                     }
                 }
                 Did::ChangeKey(action) => self.screens.wait_for_key(&mut self.ui, action),
+                Did::Said { channel, text } => {
+                    let game = self.game.as_mut();
+                    if !game.is_some_and(|game| game.session.say(channel, text)) {
+                        tracing::warn!("a text could not be sent to the other players");
+                    }
+                }
+                Did::Muted { player, is_muted } => {
+                    let game = self.game.as_mut();
+                    if !game.is_some_and(|game| game.session.mute(player, is_muted)) {
+                        tracing::warn!("a player could not be muted or heard again");
+                    }
+                }
+                Did::Favored {
+                    address,
+                    is_favorite,
+                } => self.favored.push((address, is_favorite)),
+                Did::WrongAddress => self.tell(WRONG_ADDRESS),
                 Did::Heard(sound) => self.sounds.play_menu(&self.assets, &sound)?,
             }
         }
@@ -508,6 +713,7 @@ impl Client {
 
     /// Frees the mouse for the first menu, and takes it again after the last one.
     fn follow_menus(&mut self, window: &mut dyn Window) {
+        self.follow_console(window);
         let is_open = self.screens.menus().is_open();
         if std::mem::replace(&mut self.has_menu, is_open) == is_open {
             return;
@@ -521,7 +727,10 @@ impl Client {
             self.keys.release_all();
             self.chosen.read_texts();
         }
-        let looking = !is_open && !self.is_away;
+        let mut looking = !is_open && !self.is_away;
+        if let Some(console) = console::open(&mut self.console) {
+            console.looked = std::mem::take(&mut looking);
+        }
         match self.scene() {
             Some(_) => self.look(window, looking),
             // It counts as soon as there is something to see.
@@ -546,6 +755,8 @@ impl Client {
             self.ask(request);
         }
         match does.filter(|_| self.scene().is_some()) {
+            Some(Does::NextCamera) if self.next_watched() => {}
+            _ if self.watching().is_some() => {}
             Some(Does::Use) => self.sounds.use_key()?,
             Some(Does::NextCamera) => self.camera.next(),
             _ => {}
@@ -586,6 +797,7 @@ impl Client {
         match self.seen_before_menus.clone() {
             Some(seen) => Some(Ok(seen)),
             None if self.has_menu => None,
+            None if self.console().is_some_and(|c| c.is_open()) => None,
             None => self.capture(),
         }
     }
@@ -599,15 +811,25 @@ impl Client {
     /// and how others would see them. `None` until there is something to see.
     fn see(&mut self, now: Duration) -> Option<(Vec3, Placement, Figure)> {
         self.scene()?;
+        if let Some(placement) = self.watch_now(now) {
+            let session = &self.game.as_ref()?.session;
+            let figure = session.own_figure(now, self.yaw, self.pitch)?;
+            return Some((placement.position, placement, figure));
+        }
         let session = &self.game.as_ref()?.session;
-        let figure = session.own_figure(now, self.yaw)?;
+        let figure = session.own_figure(now, self.yaw, self.pitch)?;
         let player = Player {
             feet: figure.position,
             eye: session.eye(now)?,
             yaw: self.yaw,
             pitch: self.pitch,
         };
-        let placement = self.camera.place(&player, session.physics()?, now);
+        let placement = match session.controlled_camera(now) {
+            Some(position) => self
+                .camera
+                .stand_at(position, [self.yaw, self.pitch], now, true),
+            None => self.camera.place(&player, session.physics()?, now),
+        };
         Some((player.eye, placement, figure))
     }
 
@@ -618,7 +840,31 @@ impl Client {
         self.pitch = (self.pitch - down).clamp(-MAX_PITCH, MAX_PITCH);
     }
 
+    /// Keeps the look of someone who controls something within its limits.
+    fn limit_look(&mut self) {
+        if let Some(game) = &self.game
+            && game.session.is_controlling()
+        {
+            let (yaw, pitch) = game.session.limit_look(self.yaw, self.pitch);
+            (self.yaw, self.pitch) = (yaw.rem_euclid(TAU), pitch);
+        }
+    }
+
+    /// Looks in this direction, in radians as in maps. Without one of the two, that stays.
+    pub fn look_to(&mut self, yaw: Option<f32>, pitch: Option<f32>) {
+        self.yaw = yaw.unwrap_or(self.yaw).rem_euclid(TAU);
+        self.pitch = (pitch.unwrap_or(self.pitch)).clamp(-MAX_PITCH, MAX_PITCH);
+    }
+
+    /// Where the player looks, in radians as in maps.
+    pub fn yaw(&self) -> f32 {
+        self.yaw
+    }
+
     fn command(&self) -> Command {
+        if self.watching().is_some() {
+            return Command::default();
+        }
         // Nobody should walk before they can see.
         let on = |does| self.scene().is_some() && self.keys.is_on(does);
         let speed = if on(Does::Walk) { WALK } else { RUN };
@@ -639,8 +885,15 @@ impl Client {
             duck: on(Does::Duck),
             use_key: on(Does::Use),
         };
+        let controls = self.session().is_some_and(Session::is_controlling);
         let aims = command.use_key || self.session().is_some_and(Session::uses_item);
-        match self.aim().filter(|_| aims) {
+        match self.aim().filter(|_| controls || aims) {
+            // They don't walk, and scripts get the keys as they are.
+            Some(aim) if controls => Command {
+                yaw: aim.yaw,
+                pitch: aim.pitch,
+                ..command
+            },
             Some(aim) => looking(command, aim.yaw, aim.pitch),
             None => command,
         }
@@ -648,9 +901,32 @@ impl Client {
 
     /// What is under the crosshair, for a camera that is not at the eyes.
     fn aim(&self) -> Option<Aim> {
-        let session = self.session()?;
+        // From elsewhere, the player looks where the view does.
+        let session = self.session().filter(|session| !session.sees_elsewhere())?;
         let eye = session.player()?.eye();
         self.camera.aim(eye, session.physics()?)
+    }
+
+    /// Lets every game take over scripts that change while it runs. `follow` is asked
+    /// before each picture.
+    pub fn follow_scripts(&mut self, follow: FollowScripts) {
+        self.follow_scripts = Some(follow);
+    }
+
+    fn take_changed_scripts(&mut self) {
+        let (Some(game), Some(follow)) = (&mut self.game, &mut self.follow_scripts) else {
+            return;
+        };
+        // Before that, neither has all of its scripts.
+        if game.scene.is_none() && game.loading.is_none() {
+            return;
+        }
+        let changed = game.session.map_name().and_then(follow);
+        if let Some(files) = changed {
+            let mut mistakes = game.view_scripts.reload(files.views);
+            mistakes.extend(game.session.reload_item_scripts(files.items));
+            self.script_mistakes.log(files.unread, mistakes);
+        }
     }
 
     /// Starts to prepare the map once it is known, shows how far that is, and
@@ -700,7 +976,7 @@ impl Client {
         let hint = match (looking, self.is_trial) {
             (true, _) => "Esc frees the mouse",
             (false, false) => "click to look around",
-            (false, true) => "click to look around, Esc returns to the editor",
+            (false, true) => "click to look around, Esc goes back",
         };
         window.set_title(&format!("{} - {hint}", self.title));
     }
@@ -736,14 +1012,28 @@ impl Client {
             settings: &self.chosen.settings,
             controls: &self.keys.controls,
             translation: &self.chosen.translation,
+            players: &[],
         };
         let renderer = renderer.as_mut();
         let ui = &mut self.ui;
-        let did = self
-            .screens
-            .draw(ui, screen, renderer, &self.assets, known, now)?;
+        let did = match console::open(&mut self.console) {
+            Some(_) => Vec::new(),
+            None => self
+                .screens
+                .draw(ui, screen, renderer, &self.assets, known, now)?,
+        };
+        if let Some(notice) = &self.notice {
+            views::notice(ui, screen, notice, &self.chosen.translation);
+        }
+        if self.debug_view.shows == Shows::Performance {
+            let view = &mut self.debug_view.performance;
+            view.draw(ui, screen, 8.0, now, &self.recorder);
+        }
+        if let Some(console) = console::open(&mut self.console) {
+            console.draw(ui, screen);
+        }
         let overlay = self.ui.finish(renderer)?;
-        renderer.render(&Frame {
+        let frame = Frame {
             camera: scene::camera(Vec3::ZERO, 0.0, 0.0),
             fog: None,
             area: None,
@@ -751,9 +1041,32 @@ impl Client {
             sky: None,
             draws: &[],
             overlay,
-        })?;
-        renderer.present()?;
+            lights: &[],
+        };
+        show(renderer, &frame)?;
         Ok(did)
+    }
+
+    /// Whether this is only the repeated letter of the held key that opened the menu.
+    fn is_repeated(&mut self, event: &Event) -> bool {
+        let has_menu = self.screens.menus().is_open();
+        match *event {
+            // It comes before its key.
+            Event::Typed(c) if !has_menu => self.typed = Some(c),
+            Event::Typed(c) => return self.opener.is_some_and(|(_, typed)| typed == c),
+            Event::Key { key, pressed: true } if !has_menu => {
+                self.opener = self.typed.take().map(|typed| (key, typed));
+            }
+            Event::Key {
+                key,
+                pressed: false,
+            } => {
+                self.opener.take_if(|(opener, _)| *opener == key);
+            }
+            Event::FocusLost => self.opener = None,
+            _ => {}
+        }
+        false
     }
 
     /// Takes an event while a menu is open. Nothing of it reaches the game.
@@ -787,21 +1100,37 @@ impl Client {
         self.game.as_ref().is_some_and(|g| g.companion.is_some())
     }
 
-    /// The game goes on, unless it is paused. Returns its time.
-    fn advance(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Duration> {
-        let is_paused = self.is_paused();
+    /// The time of the game goes on, unless it is paused.
+    fn follow_clock(&mut self, now: Duration, is_paused: bool) -> Duration {
         self.sounds.pause(is_paused);
         let waits = |game: &Present| game.companion.is_some() && game.loading.is_some();
         let stands_still = is_paused || self.game.as_ref().is_some_and(waits);
-        let now = self.clock.follow(now, stands_still, self.has_own_server());
+        let time = self.clock.time;
+        let game = self.game.as_mut();
+        let pace = match game.and_then(|game| game.watching.as_mut()) {
+            _ if stands_still => 0.0,
+            Some(watching) => watching.pace(time),
+            None => 1.0,
+        };
+        self.clock.follow(now, pace, self.has_own_server())
+    }
+
+    /// The game goes on until `now`, by its own time, unless it is paused.
+    fn advance(
+        &mut self,
+        window: &mut dyn Window,
+        now: Duration,
+        is_paused: bool,
+    ) -> AppResult<()> {
         if let Some(game) = &mut self.game {
             // Nobody should do anything before they can see.
             let held = match game.scene {
-                Some(_) => self.keys.own_names(),
-                None => Vec::new(),
+                Some(_) if game.watching.is_none() => self.keys.own_names(),
+                _ => Vec::new(),
             };
             game.session.hold(&held);
         }
+        self.limit_look();
         let command = self.command();
         if let Some(game) = &mut self.game
             && !is_paused
@@ -810,13 +1139,23 @@ impl Client {
                 companion(now);
             }
             let last = game.session.last_command();
+            let beside = vec2(self.yaw - command.yaw, self.pitch - command.pitch);
+            game.session.look_beside(beside);
             game.session.update(now, command)?;
+            let turn = game.session.take_turn(now);
+            let pitch = game.session.take_pitch(self.pitch);
+            if game.watching.is_none() {
+                self.yaw = (self.yaw + turn).rem_euclid(TAU);
+                self.pitch = pitch.clamp(-MAX_PITCH, MAX_PITCH);
+            }
             if game.session.last_command() != last || game.session.is_waiting(now) {
                 self.keys.end_taps();
             }
             self.load(window)?;
+            self.take_changed_scripts();
         }
-        Ok(now)
+        self.limit_look();
+        Ok(())
     }
 
     /// The player hears what happens on a server while nobody sees the window.
@@ -844,8 +1183,25 @@ impl Client {
     }
 
     fn game_frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Vec<Did>> {
-        let real_time = now;
-        let now = self.advance(window, now)?;
+        let (real_time, is_paused) = (now, self.is_paused());
+        let now = self.follow_clock(now, is_paused);
+        self.fly(real_time);
+        let mut board = self.begin_shapes(now);
+        let did = board.collect(|| self.play_frame(window, [now, real_time], is_paused));
+        if let Some(game) = &mut self.game {
+            game.showing.board = board;
+        }
+        did
+    }
+
+    /// `now` is the time of the game.
+    fn play_frame(
+        &mut self,
+        window: &mut dyn Window,
+        [now, real_time]: [Duration; 2],
+        is_paused: bool,
+    ) -> AppResult<Vec<Did>> {
+        self.advance(window, now, is_paused)?;
         let is_alone = self.is_alone();
         let seen = self.see(now);
         let (Some(renderer), Some(game)) = (&mut self.renderer, &mut self.game) else {
@@ -863,12 +1219,16 @@ impl Client {
         let screen = self
             .ui
             .begin(self.size, window.scale() * self.chosen.text_size);
-        let posed;
-        let (camera, draws) = match (&mut game.scene, seen) {
+        let (posed, collected);
+        let progress = match (&game.scene, &game.loading) {
+            (Some(_), _) => 1.0,
+            (None, loading) => loading.as_ref().map_or(0.0, Loading::progress),
+        };
+        let (camera, draws, fog, sky, lights) = match (&mut game.scene, seen) {
             (Some(scene), Some((eye, placement, own_figure))) => {
                 game.effects.follow(&mut game.session, now);
                 game.effects.draw_flash(&mut self.ui, screen, now);
-                let is_free = !self.screens.menus().is_open();
+                let is_free = !self.screens.menus().is_open() && game.watching.is_none();
                 if is_free && game.play.crosshair != Some(false) {
                     views::crosshair(&mut self.ui, screen);
                 }
@@ -885,7 +1245,7 @@ impl Client {
                 }
                 let translation = &self.chosen.translation;
                 views::texts(&mut self.ui, screen, game.session.texts(), translation);
-                if game.view_scripts.is_due(now) {
+                if game.watching.is_none() && game.view_scripts.is_due(now) {
                     let (actions, settings) = (self.keys.take_known(), &self.chosen.settings);
                     if let Some(known) = views::known(&game.session, actions, settings, translation)
                     {
@@ -919,8 +1279,10 @@ impl Client {
                 let mut camera = game.effects.camera(eye, &placement, now);
                 camera.fov_y = self.chosen.field_of_view;
                 let [width, height] = self.size.map(|n| n as f32);
-                let view = View::new(&camera, width / height);
-                let (mut figures, movers) = (game.session.figures(now), game.session.movers(now));
+                let view = View::new(&camera, width / height).with_rows(height);
+                let view = view.after(&game.versions);
+                let (mut figures, movers) =
+                    (game.session.figures(now), game.session.shown_movers(now));
                 let own = std::slice::from_ref(&own_figure);
                 scene.load_items(renderer.as_mut(), &self.assets, own)?;
                 scene.load_items(renderer.as_mut(), &self.assets, &figures)?;
@@ -932,13 +1294,47 @@ impl Client {
                 game.hands.follow(item, self.yaw, self.pitch, now);
                 let held = scene.held_draws(&game.hands, &own_figure, eye, &placement, &camera);
                 figures.extend(placement.shows_player.then_some(own_figure));
+                if game.watching.is_some() {
+                    watching::hide_watched(&mut figures, eye);
+                }
+                scene.set_time(now);
+                let lamps = game.session.lamps();
+                scene.set_light(renderer.as_mut(), &lamps, &movers)?;
+                let heard = game.session.lights(now, [self.yaw, self.pitch]);
+                scene.set_moving_lights(&heard, &view);
                 let scene = &*scene;
-                posed = scene.pose(&figures);
+                let ground = game.session.map_ground(now);
+                let ground = ground.as_ref().map(|ground| ground as &dyn Ground);
+                posed = scene.pose(&figures, ground);
                 let mut draws = scene.draws(Some(&view), &posed, &movers, now);
                 draws.extend(held);
                 draws.extend(scene.piece_draws(Some(&view), &game.pieces));
                 draws.extend(scene.flight_draws(Some(&view), &game.flights));
-                (camera, draws)
+                if debug_shapes::is_any_on()
+                    && let Some((map, _)) = game.session.map()
+                {
+                    game.showing.invisible.draw(&Moment {
+                        map,
+                        movers: &movers,
+                        lamps: &lamps,
+                        figures: &figures,
+                        body: &hitboxes::Player::follow(&self.assets).get().body,
+                        ground,
+                        eye: camera.position,
+                    });
+                    collected = debug_shapes::collected();
+                    let shapes = || collected.iter().chain(game.session.shapes());
+                    if shapes().next().is_some() {
+                        let wireframe = match &mut self.showing.wireframe {
+                            Some(wireframe) => wireframe,
+                            none => none.insert(Wireframe::new(renderer.as_mut())?),
+                        };
+                        draws.extend(wireframe.draws(&camera, height, width / height, shapes()));
+                        wireframe::labels(&mut self.ui, screen, &camera, shapes());
+                    }
+                }
+                let fog = scene.fog(camera.position);
+                (camera, draws, fog, scene.sky, scene.moving_lights())
             }
             _ => {
                 // Whoever still waits for the map hears and sees nothing.
@@ -949,45 +1345,65 @@ impl Client {
                     let translation = &self.chosen.translation;
                     views::loading(&mut self.ui, screen, loading.progress(), translation);
                 }
-                (scene::camera(Vec3::ZERO, 0.0, 0.0), Vec::new())
+                let scene = game.scene.as_ref();
+                let camera = scene::camera(Vec3::ZERO, 0.0, 0.0);
+                let fog = scene.and_then(|scene| scene.fog(camera.position));
+                let sky = scene.and_then(|scene| scene.sky);
+                (camera, Vec::new(), fog, sky, [].as_slice())
             }
         };
+        let players = game.session.players();
         let known = Known {
             state: State {
                 is_playing: true,
                 is_alone,
             },
-            loading: match (&game.scene, &game.loading) {
-                (Some(_), _) => 1.0,
-                (None, loading) => loading.as_ref().map_or(0.0, Loading::progress),
-            },
+            loading: progress,
             settings: &self.chosen.settings,
             controls: &self.keys.controls,
             translation: &self.chosen.translation,
+            players: &players,
         };
-        let did = self.screens.draw(
+        // The console has the keyboard and the mouse, so a menu waits below it.
+        let did = match console::open(&mut self.console) {
+            Some(_) => Vec::new(),
+            None => self.screens.draw(
+                &mut self.ui,
+                screen,
+                renderer.as_mut(),
+                &self.assets,
+                known,
+                real_time,
+            )?,
+        };
+        if let Some(watching) = game.watching.as_ref().filter(|_| progress == 1.0) {
+            watching.draw(&mut self.ui, screen, real_time);
+        }
+        self.debug_view.count_frame(real_time);
+        self.debug_view.draw(
             &mut self.ui,
             screen,
-            renderer.as_mut(),
-            &self.assets,
-            known,
             real_time,
-        )?;
-        self.debug_view.count_frame(real_time);
-        let position = game.session.player().map(|player| player.position);
-        self.debug_view.draw(&mut self.ui, screen, position);
+            &self.recorder,
+            &game.session,
+            game.companion.is_some(),
+        );
+        if let Some(console) = console::open(&mut self.console) {
+            console.draw(&mut self.ui, screen);
+        }
         let overlay = self.ui.finish(renderer.as_mut())?;
-        renderer.render(&Frame {
+        let frame = Frame {
             camera,
-            fog: game.scene.as_ref().and_then(|s| s.fog(camera.position)),
+            fog,
             area: None,
             clear: [0.0; 3],
-            sky: game.scene.as_ref().and_then(|scene| scene.sky),
+            sky,
             draws: &draws,
             overlay,
-        })?;
-        renderer.present()?;
-        if !self.has_menu {
+            lights,
+        };
+        show(renderer.as_mut(), &frame)?;
+        if !self.has_menu && console::open(&mut self.console).is_none() {
             self.seen_before_menus = None;
         }
         Ok(did)
@@ -1024,6 +1440,16 @@ fn hear(
     Ok(())
 }
 
+/// Draws the picture and lets the screen take it.
+fn show(renderer: &mut dyn Renderer, frame: &Frame) -> Result<(), RenderError> {
+    {
+        let _time = measurements::is_on().then(|| measurements::time(renderer.info().backend));
+        renderer.render(frame)?;
+    }
+    let _time = measurements::time(measurements::WAITING);
+    renderer.present()
+}
+
 /// Why an action can't get a key, for the player.
 fn refused(refused: &Refused) -> Text {
     match refused {
@@ -1041,7 +1467,11 @@ fn is_own(request: &Request) -> bool {
         | Request::Press(_)
         | Request::ResetControls
         | Request::ResetSettings
-        | Request::KeepSettings => true,
+        | Request::KeepSettings
+        | Request::ShowPerformance
+        | Request::ShowNetwork
+        | Request::ShowConsole
+        | Request::ShowShapes(_) => true,
         Request::Play(_)
         | Request::Join(_)
         | Request::Leave
@@ -1079,6 +1509,8 @@ impl App for Client {
             "renderer ready"
         );
         self.renderer = Some(renderer);
+        self.showing.wireframe = None;
+        self.chosen.start(window);
         self.announce(window);
         Ok(())
     }
@@ -1092,6 +1524,12 @@ impl App for Client {
             self.screens.hide_message();
         }
         self.is_away |= event == Event::FocusLost;
+        if matches!(event, Event::PointerMoved { .. }) {
+            self.pointer = Some(event);
+        }
+        if self.is_repeated(&event) {
+            return Ok(Flow::Continue);
+        }
         match event {
             Event::Resized { width, height } => {
                 self.size = [width, height];
@@ -1103,6 +1541,10 @@ impl App for Client {
                 self.say_goodbye();
                 return Ok(Flow::Exit);
             }
+            _ if self.notice.is_some()
+                && self.game.is_none()
+                && !matches!(event, Event::PointerMoved { .. }) => {}
+            _ if self.in_console(&event) => {}
             _ if self.screens.menus().is_open() => self.in_menu(&event),
             // So that a menu knows where it is as soon as it opens.
             Event::PointerMoved { .. } => self.ui.event(&event),
@@ -1114,6 +1556,7 @@ impl App for Client {
                 return Ok(Flow::Exit);
             }
             _ if self.game.is_none() => {}
+            _ if self.in_replay(&event) => {}
             Event::Key {
                 key: Key::Escape,
                 pressed: true,
@@ -1121,7 +1564,7 @@ impl App for Client {
             Event::Key {
                 key: DEBUG_KEY,
                 pressed: true,
-            } => self.debug_view.is_on = !self.debug_view.is_on,
+            } => self.step_debug_view(),
             Event::MouseButton { pressed: true, .. } if !self.looking => self.look(window, true),
             Event::Key { .. } | Event::MouseButton { .. } | Event::Controller { .. } => {
                 match keys::key_of(&event) {
@@ -1163,12 +1606,16 @@ impl App for Client {
     }
 
     fn frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow> {
+        if self.is_measured {
+            self.recorder.begin("game_client");
+        }
         self.announce(window);
         // What had to wait for the program.
         self.carry_out()?;
         self.follow_menus(window);
         self.chosen.apply(window, &mut self.sounds, now);
         self.ui.repeat(now);
+        self.ui.exchange(window);
         let by = self.keys.turn(now);
         if self.scene().is_some() {
             let [turn, tilt] = self.chosen.controller_speed;
@@ -1177,14 +1624,17 @@ impl App for Client {
         self.sounds.pause_menu_music(false);
         let music = self.screens.menus().music();
         self.sounds.play_menu_music(&self.assets, music)?;
+        self.describe_game();
         let did = match self.game {
             Some(_) => self.game_frame(window, now)?,
             None => self.show_nothing(window, now)?,
         };
         self.screens.end_frame(&mut self.ui);
         self.act(did, now)?;
+        self.run_console(now);
         self.carry_out()?;
         self.follow_menus(window);
+        self.recorder.end();
         Ok(Flow::Continue)
     }
 
@@ -1194,13 +1644,17 @@ impl App for Client {
         self.announce(window);
         self.carry_out()?;
         self.follow_menus(window);
+        // Or the next picture counts as a slow one.
+        self.recorder.pause();
         if self.game.is_some() && !self.has_own_server() {
-            let now = self.advance(window, now)?;
+            let is_paused = self.is_paused();
+            let now = self.follow_clock(now, is_paused);
+            self.advance(window, now, is_paused)?;
             self.hear_unseen(now)?;
         } else {
             self.sounds.pause(true);
             self.sounds.pause_menu_music(true);
-            self.clock.follow(now, true, true);
+            self.clock.follow(now, 0.0, true);
         }
         Ok(Flow::Continue)
     }

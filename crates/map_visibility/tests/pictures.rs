@@ -10,9 +10,10 @@ use assets::{Assets, Importers};
 use game_client::scene::{Figure, Scene, camera};
 use game_client::view::View;
 use game_shared::gait::IDLE;
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use map_api::Brush;
 use maps::{Chance, KINDS};
+use physics_api::Pose;
 use render_api::{Frame, Target};
 use std::time::Duration;
 
@@ -47,6 +48,7 @@ fn leaving_out_what_is_hidden_changes_no_picture() {
                 .map(|spawn| Figure {
                     position: spawn.position,
                     yaw: chance.between(0.0, 6.0),
+                    pitch: 0.0,
                     ducked: chance.one_in(2),
                     animations: vec![IDLE],
                     acting: Vec::new(),
@@ -68,9 +70,14 @@ fn leaving_out_what_is_hidden_changes_no_picture() {
                 let camera = camera(eye, chance.between(0.0, 6.3), chance.between(-1.5, 1.5));
                 let view = View::new(&camera, WIDTH as f32 / HEIGHT as f32);
                 let reach = Vec3::new(12.0, 12.0, 4.0);
-                let movers = map.movers.iter();
-                let movers: Vec<_> = movers.map(|_| chance.point(-reach, reach)).collect();
-                let figures = scene.pose(&figures);
+                // Moved, and turned around their middle as what players carry.
+                let movers = (0..map.movers.len()).map(|mover| {
+                    let (min, max) = map.mover_bounds(mover).unwrap();
+                    let turn = Quat::from_rotation_z(chance.between(0.0, 6.3));
+                    Pose::new(chance.point(-reach, reach), turn, (min + max) / 2.0).unwrap()
+                });
+                let movers: Vec<_> = movers.collect();
+                let figures = scene.pose(&figures, None);
                 let mut picture = |view| {
                     let draws = &scene.draws(view, &figures, &movers, Duration::ZERO);
                     let clear = [0.0; 3];
@@ -82,6 +89,7 @@ fn leaving_out_what_is_hidden_changes_no_picture() {
                         fog: scene.fog(eye),
                         draws,
                         overlay: &Default::default(),
+                        lights: &[],
                     };
                     renderer.render(&frame).unwrap();
                     renderer.capture().unwrap().rgba

@@ -3,7 +3,7 @@
 
 //! The map from above, from the front and from the right, next to the 3D view.
 
-use super::flat::{Drawing, Place, Shape, Side};
+use super::flat::{self, Drawing, Place, Shape, Side};
 use super::look::{Bounds, Look};
 use super::marks::{color, color_of_light};
 use super::title;
@@ -196,10 +196,15 @@ impl Canvas {
         let (chosen, others): (Vec<_>, Vec<_>) =
             (entities.into_iter()).partition(|shape| is_selected(shape.entity));
         self.outlines(&world, Stroke::new(1.0, WORLD));
-        let ladders: Vec<_> = drawing.ladders.iter().collect();
-        self.outlines(&ladders, Stroke::new(1.0, color(Kind::Ladder)));
+        for (kind, shapes) in &drawing.unseen {
+            let shapes: Vec<_> = shapes.iter().collect();
+            self.outlines(&shapes, Stroke::new(1.0, color(*kind)));
+        }
         self.outlines(&others, Stroke::new(1.0, ENTITY));
         self.outlines(&chosen, Stroke::new(2.0, SELECTED));
+        for line in &drawing.paths {
+            self.flat_line(*line, Stroke::new(1.0, color(Kind::Path)));
+        }
         for light in &map.lights {
             if let Some(at) = self.visible(self.side.flat(light.position)) {
                 lamp(&self.painter, at, color_of_light(light.color));
@@ -210,6 +215,20 @@ impl Canvas {
             self.arrow(spawn.position, forward, color(Kind::PlayerStart));
         }
         let font = FontId::proportional(12.0);
+        for model in map.models.iter().filter(|model| model.shape.is_none()) {
+            if let Some(at) = self.visible(self.side.flat(model.position)) {
+                let color = color(Kind::Model);
+                square(&self.painter, at, color);
+                let beside = at + vec2(7.0, 0.0);
+                self.painter.text(
+                    beside,
+                    Align2::LEFT_CENTER,
+                    &model.name,
+                    font.clone(),
+                    color,
+                );
+            }
+        }
         for mark in &drawing.marks {
             let Some(at) = self.visible(mark.at) else {
                 continue;
@@ -233,8 +252,11 @@ impl Canvas {
 
     pub fn line(&self, line: &Line, width: f32) {
         let flat = line.ends.map(|p| self.side.flat(p));
-        if let Some(ends) = self.place.cut(flat) {
-            let stroke = Stroke::new(width, line.color);
+        self.flat_line(flat, Stroke::new(width, line.color));
+    }
+
+    fn flat_line(&self, line: flat::Line, stroke: Stroke) {
+        if let Some(ends) = self.place.cut(line) {
             self.painter.line_segment(ends.map(|p| self.at(p)), stroke);
         }
     }

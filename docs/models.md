@@ -10,7 +10,7 @@ A model is a shape from a 3D program, such as a chair, or a person with a skelet
 
        isotope-editor screenshot-model --folder my-game --model models/chair.glb --output my-game/chair.png
 
-4. Put it into a map, with a line [such as](#in-a-map) `model chair at 2 1 0`.
+4. Put it into a map [with the mouse](editor.md#place-models), or with a line [such as](#in-a-map) `model chair at 2 1 0`.
 
 Without the window, such as for a coding agent, this command imports all files that are new or changed:
 
@@ -23,6 +23,7 @@ Both write `models/chair.glb` beside the Blender file. Commit both to Git: games
 - **Which files:** the command takes each `.blend` in `models` and the folders in it that is new or changed. `--model models/chair.blend` imports only that one. Blender's backups, such as `chair.blend1`, don't count.
 - **Limits:** a model with more triangles or larger textures than its type may have [becomes lighter](#heavy-models), and one with too many bones is refused. Name its type in `isotope.toml` as `"models/chair.glb"`.
 - **The result** of the command says for each file whether it was imported, was up to date or failed, and why. It has the warnings, the numbers before and after, the animations and the attachment points. A file that fails doesn't stop the others, and its old model stays. The command itself then still succeeds, so look at each `state`.
+- **How heavy it was:** a model that became lighter keeps the triangles, the largest texture and the bones that Blender gave. [`list-assets`](commands.md#find-unused-and-missing-files) shows them as `before`. Models made by an older version of Isotope don't have these numbers until they are made again.
 - **Exported by hand:** a .glb that Isotope didn't make is never replaced. Remove or rename it if you want Isotope to make it.
 - **Up to date:** the .glb contains the SHA-256 hash of the .blend together with the limits of its type. So a model is made again after its file, its type or its limits have changed, or with a version of Isotope that makes models in another way. A picture that the Blender file uses, but does not contain, is not noticed: delete the .glb after changing one.
 - **Reminder:** `check-project` warns about each Blender file whose model is missing or not up to date. It needs no Blender for that.
@@ -36,12 +37,16 @@ You can also export a model yourself, from Blender or another program, as glTF B
 
 This line of a [map](maps.md#models) shows `models/chair.glb` with its origin at `2 1 0`. In Blender, put the origin where the model touches the floor or the wall, because that makes it easy to place.
 
-1. `isotope-editor list-assets --folder my-game --kind model` says how large each model is, in metres.
+1. `isotope-editor list-assets --folder my-game --kind model` says how large each model is, in metres, and whether it is over its limits.
 2. Write the line into the map, or add it with [`edit-map`](commands.md#change-a-map).
 3. `isotope-editor compile-map --folder my-game` says how many models the map has, and lists those whose file is missing or broken, with their lines.
 4. `isotope-editor screenshot --folder my-game --output my-game/room.png` shows them.
 
-[Models in maps](maps.md#models) explains all values, what players bump into, and the limits. Animations don't play there.
+A model that moves, such as a flag, plays its animations there again and again. If several of them move the same part, the map has to choose one:
+
+    model flag at 0 0 2  animation sway
+
+[Models in maps](maps.md#models) explains all values, what plays, what players bump into, and the limits.
 
 ## Blender files
 
@@ -55,12 +60,13 @@ The Blender of Ubuntu also needs the package `python3-numpy`. One from Flatpak i
 - **What comes along:** all objects that the file shows when it is opened, with an armature that is hidden, and all actions that fit one of them. No settings are needed: the script chooses those of the exporter. Without any action, an armature stays as it was posed.
 - **Modifiers** are applied. On an object with shape keys they are left out, because Blender can't apply them there.
 - **Repeating:** an animation repeats if its action is set to Cyclic Animation, or if all its curves have the modifier Cycles.
-- **Motion** needs bones or shapes. An object that moves by itself, such as a door without an armature, stays where it is, and this is reported.
+- **Objects that move** without an armature, such as a door or a rotor, [do so in the game too](#objects-that-move), with everything that hangs on them. One that only follows others, with a constraint or a driver, needs an action of its own: use Object > Animation > Bake Action. Otherwise it stays where it is, and this is reported.
 - **Markers** of an action become events, with the same name.
 - **Cloth, soft bodies** and other modifiers that change a shape over time are recorded: each frame becomes a shape key. On an armature, this happens once for each of its actions, always from the first frame. Otherwise, it becomes an animation with the name of the object, over the frames of the scene. The number of points must stay the same. A model can have 512 such frames in all, and a file with more is refused at once. Every frame holds all points, so keep both low, and shade the object smooth: a flat one has about four times as many points.
+- **Materials that change** color or glow [do so in the game too](#colors-and-glow).
 - **Pictures** become PNG. A film, a sequence or a picture made of tiles is left out.
 - **Files outside the project** are left out: pictures that are not packed into the file, linked Blender files, volumes and recorded shapes. So are all nodes that import a file, such as Import Text. Otherwise, a file from a stranger could copy something private into the model. Blender still looks for linked files while it opens the file.
-- **Left out:** fluids, particles, rigid bodies, materials that change, and copies made with nodes. Each is reported with the name of the object and what to do about it.
+- **Left out:** fluids, particles, rigid bodies, pictures that a material moves, colors that change because nodes calculate them, and copies made with nodes. Each is reported with the name of the object and what to do about it.
 
 Blender runs without a window, without the settings and add-ons of the person, and in a temporary folder. The .blend file is only read. Scripts and drivers with Python in it never run. After 5 minutes, or when the program that started it is gone, Blender ends.
 
@@ -80,7 +86,7 @@ How light depends on what the model is for. Name its type in the project's `isot
     [model_types]
     "models/guard.glb" = "character"
 
-The settings also describe the [types](projects.md#model-types) and the [limits of each](projects.md#model-budgets). The result has the numbers before and after:
+`list-assets` with `--kind model` says [which models are over their limits](commands.md#find-unused-and-missing-files). The settings also describe the [types](projects.md#model-types) and the [limits of each](projects.md#model-budgets). The result has the numbers before and after:
 
     model: my-game/models/guard-full.glb
     output: my-game/models/guard.glb
@@ -93,12 +99,37 @@ The settings also describe the [types](projects.md#model-types) and the [limits 
       triangles: 261856
     ...
 
-- **Triangles:** points are left out, first where that changes the shape, the light, the texture, the bending and the shape keys least. Those that stay keep their place, their weights and their place on the texture exactly. The edges of materials and of the texture stay together. If too many triangles are left before a tenth of the size of the model would be lost, the command refuses.
+- **Triangles:** points are left out, first where that changes the shape, the light, the texture, the colors of points, the bending and the shape keys least. Those that stay keep their place, their color, their weights and their place on the texture exactly. The edges of materials and of the texture stay together. If too many triangles are left before a tenth of the size of the model would be lost, the command refuses.
 - **Textures:** halved until they fit.
 - **Bones, shape keys and animations:** kept. A model with too many bones is refused, because removing some could break its animations. A cloth that lies flat keeps points where it folds later.
 - **Within the limits:** no file is written, because the model can be used as it is.
 
 The model may have up to 1,000,000 triangles, pictures of up to 4096 x 4096, and 96 MiB. Where thousands of triangles meet at one point, the command can refuse it, because that would take too long. The new file has only [what is read](#what-is-read), so normal maps, for example, are not in it. Keep the old one for changes. Games don't check the limits of types yet, only the hard limit.
+
+## From far away
+
+Where a model is small in the picture, a player can't see all its triangles. So Isotope also makes two lighter versions of each model, from the same `.glb` file and without any setting. The crate `model_reduce` does this when a game or the editor first needs them, and the cache keeps them. Servers never do. Games, the 3D view of the editor and `screenshot` draw them for the [models in a map](#in-a-map). Players, and what they hold or throw, are always drawn whole so far.
+
+- **far** is for a model that fills up to a quarter of the height of the picture, and **farthest** for up to a tenth. They have at most 70% and 50% of the triangles, and down to 35% and 10% if the model still looks the same.
+- **Whether it looks the same** is checked with small pictures from six sides, and in the middle of up to three animations. On a screen with 1080 rows, its outline may seem to move by about one pixel. A version that fails is left out, and the one before is used instead.
+- **When one is drawn:** where the longest side of the model is so short in the picture that the outline moves by at most one pixel, and never above a quarter or a tenth of the height. What counts is the distance to the nearest point of the box that the model stays in. So a picture with more pixels, or with a narrower field of view, shows more detail.
+- **No flickering:** each place in the map remembers its version. It becomes lighter only 15% below the limit, and whole again at the limit itself.
+- **Kept:** the textures and the glow, the colors of points, both sides, the skeleton, the weights and the shape keys, so every animation plays as before. Models with fewer than 64 triangles have no lighter versions.
+
+To make a version yourself, put it beside the model. Each name is enough alone, and replaces one version:
+
+    models/chair.glb
+    models/chair.far.glb
+    models/chair.farthest.glb
+
+Each is a whole model with its own textures. Nobody measures how different it looks, so it is drawn up to a quarter or a tenth of the height of the picture. It has its own skeleton, and plays its animations with the same names as those of the model. Without them, it stands still. `chair.far.blend` works too, and [becomes](#from-blender) `chair.far.glb`. The [limits](projects.md#model-budgets) count each file on its own, and one without a type is a small prop. Such a file counts as used if its model is, and is part of packages, exported games and downloads.
+
+`list-assets` with `--kind model` says how many triangles the versions of each model have:
+
+    lighter:
+      - triangles: 850
+      - triangles: 243
+        file: models/drum.farthest.glb
 
 ## Animations
 
@@ -108,10 +139,21 @@ The result also names the animations of the model and how long they take. This s
 
 `examples/showcase/models/plant.glb` is an example. For your own:
 
-- Use an armature, and give every point a weight for at least one bone. An object can also hang on a bone, as its child, or on none, if it stays where it is.
+- Use an armature, and give every point a weight for at least one bone. An object can also hang on a bone, as its child, or on none. It can [move by itself](#objects-that-move) too.
 - Each action becomes an animation with the same name. It starts at its first key, whatever its first frame is.
 - If you export it yourself, turn on Data > Armature > Export Deformation Bones Only. Then control bones are left out, and what they do is kept.
 - Also keep Animation > Sampling Animations turned on then, as it is unless you change it.
+
+### Objects that move
+
+A door, a lid or a wheel needs no armature: animate the location, rotation or scale of the object.
+
+- Each object that an animation moves becomes a bone with its name, or `lid_2` if another bone is called `lid`. Everything that hangs on it follows, also an armature or another object that moves. Objects that stay still together take one bone.
+- So these objects count with the bones against the limit of 128 and that of the [type](projects.md#model-types). Join objects that always move together (Object > Join).
+- An object that turns inside one with another scale on each axis takes two bones. It works, but applying that scale saves one.
+- Where the object is as you export it is where it is while nothing plays. It can have no size at first, and grow.
+- Each object can have an action of its own. One that several objects share is a single animation.
+- Cameras, lights and empties that carry nothing don't count, unless an empty hangs on a bone and is an [attachment point](#attachment-points). It can then move by itself too.
 
 ### Shape keys
 
@@ -125,6 +167,24 @@ Shape keys move points without bones, such as a smile. Give a mesh some in Blend
 - Blender can write the actions of an armature and of shape keys as separate animations. To get a single one, export it yourself with Animation > Animation mode > Scene, without Split Animation by Object.
 
 A recorded cloth is the same: one shape key for each picture, each of which fades into the next. A model can have 512 shape keys, which together may move 1,000,000 points. That is enough for 10 seconds at 30 pictures a second of a cloth with 3,000 points. All points of a model, counted once for each shape key of their object, may be 32,000,000.
+
+### Colors and glow
+
+A lamp can blink, a sign can fade and glass can appear: animate the material in Blender.
+
+- **What counts:** Base Color, Alpha, Emission Color and Emission Strength of a Principled BSDF, also inside a group of nodes. Instead of typing them, you can link an RGB or Value node. An Emission shader works too. Base Color can also be a picture that is multiplied with a color, with a Mix node set to Multiply: the picture stays, and the color changes.
+- **What doesn't:** other changes of these, such as a picture that moves or a color from a Color Ramp, are left out and reported. Changes of something that the engine never shows, such as roughness, are left out without a word.
+- **The animation** has the name of the action, and repeats and has events as its action says. A driver works during every animation. If the file has no action at all, a driver that uses `frame` makes an animation with the name of the material, over the frames of the scene.
+- **Several actions** for one material: put the others on tracks of the Nonlinear Animation editor (Push Down). An action that nothing uses comes along only if it is clear which material it belongs to.
+- **While nothing plays,** a material looks as it does when you save the file.
+- **Glow** shows where there is no light, but lights up nothing around it. 1 is as bright as a screen can show, and more than 100 counts as 100.
+- **Glow from a picture**, such as for a screen or the windows of a house: connect an Image Texture to **Emission Color**, and set **Emission Strength** above 0, where it starts. What is black in the picture does not glow. The strength can be animated, but not come from a picture. The engine reads this picture where it reads that of the color, so both need the same UV map and the same Mapping. Otherwise, the glow is left out.
+- **Colors of points** need no picture at all, which suits models with few triangles. Paint them in the mode **Vertex Paint**, add a **Color Attribute** node to the material, and connect its Color to **Base Color**, and its Alpha to **Alpha** if parts should be see-through. To multiply them with a picture or another color, put a **Mix Color** node in between, with the blend mode **Multiply** and the Factor 1. Colors that no material uses are left out, because Blender does not show them either.
+- A material whose alpha changes is blended.
+
+An action belongs to one thing before Blender 4.4, so a door and its lamp need one each there. Both [play at once](maps.md#models) in a map.
+
+Another program can write the same with the glTF extension [`KHR_animation_pointer`](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_animation_pointer), for the base color, the emissive factor and the emissive strength of materials.
 
 ### Whether it repeats, and events
 
@@ -183,6 +243,34 @@ The server changes to the new files too, in the game as in `isotope-server --pro
 - **Shared animations** work between skeletons whose bones have the same names and hang together in the same way. The bones can have other lengths. An animation that the model has itself is not replaced. Shape keys are found by their names too, and the animations repeat and have events as in the model that lends them.
 - The server needs the same files as the players, because it decides what a script [finds](script-functions.md#player_trace). If the file has a mistake, the log says so and nothing in it counts.
 
+### Look where they aim, and stand on uneven ground
+
+Two steps can change a pose after its animations. Neither happens unless the file about the animations asks for it with an entry of `adjust`. This is that of the [default player](#the-default-player):
+
+    [[adjust]]
+    kind = "aim"                        # Turns the head to where the player looks.
+    front = "head"                      # The bone that looks there in the end.
+    bones = { spine = 0.2, chest = 0.2, neck = 0.2, head = 0.4 }    # Who turns how much of the way.
+    acting = { "upper_arm.L" = 0.6, "upper_arm.R" = 0.6 }           # Only as far as an action moves them.
+
+    [[adjust]]
+    kind = "feet"                       # Puts each foot on the ground below it.
+    legs = [
+        ["thigh.L", "shin.L", "foot.L", "toe.L"],
+        ["thigh.R", "shin.R", "foot.R", "toe.R"],
+    ]
+
+- **Order:** the entries run one after the other, as the file lists them. There can be 8, also several of the same kind.
+- **When:** `moves = ["idle", "walk"]` names the [ways to move](#the-players-of-a-game) that an entry changes, and it fades in and out with them. Without it, `aim` changes all, and `feet` changes `idle`, `walk`, `run`, `crouch_idle` and `crouch_walk`. An action without `bones`, such as falling down, turns `aim` off while it lasts, and one that moves a foot turns `feet` off.
+- **`aim`:** the shares of a bone and those that it hangs on add up, and can be 1 together. With less, the head doesn't get all the way. An arm in `acting` lifts what it holds, such as a tool, only during an action that moves it. Players turn with their whole body to the side, so this turns them up and down.
+- **Limits of `aim`:** `up`, `down` and `side` say how far to look at most, in degrees from the front: 60, 60 and 70 unless given.
+- **`feet`:** each leg is a thigh, a shin and a foot, and the toes if there are some. The knees bend, the body moves down if a leg is too short, and a sole lies flat on a slope of up to `tilt` degrees, 35 unless given. `reach` says how far below the player a foot can go, up to 0.8 metres, and 0.7 unless given. Without ground there, it stays beside the other one. Ground more than 0.46 metres above the player counts as a wall, as it does for walking.
+- **The model** has to stand with its soles on the ground in its rest pose, because that says how high a foot is above its sole.
+- [Hitboxes](#hitboxes) move along, and the server and all players calculate the same.
+- If an entry has a mistake, the log says so, and only that entry does nothing.
+
+Programs can have [more kinds](../AGENTS.md#add-a-step-after-the-animations).
+
 ## Hitboxes
 
 Rays and flights hit boxes that follow the bones, each with a part of the body: head, chest, stomach, arms or legs. The game finds them by itself: each bone that moves a large enough part of the model gets a box around that part, and the points of smaller ones, such as fingers, belong to the bone they hang on. The part comes from the name of the bone, such as `upper_arm.L` or `Spine1`. A bone whose name says nothing has the part of the bone it hangs on. [Shape keys](#shape-keys) count as far as they show at rest: one that an animation changes doesn't move the boxes.
@@ -191,7 +279,7 @@ This shows them, and lists their bones and corners:
 
     isotope-editor screenshot-model --folder my-game --model models/player.glb --hitboxes --output my-game/hitboxes.png
 
-`screenshot --hitboxes` shows them on the player in a map. To change some, write a file with the name of the model beside it, such as `models/player.hitboxes.toml`:
+`screenshot --show '["hitboxes"]'` shows them on the player in a map, and a [debugging view](debug-shapes.md) in the running game. To change some, write a file with the name of the model beside it, such as `models/player.hitboxes.toml`:
 
     [head]
     part = "head"
@@ -218,7 +306,7 @@ In code, `Pose::attachment` finds a point by its name.
 
 ### Things to hold
 
-The game uses one point: what a player holds is drawn at `grip.R`. A script puts something there with [`player_hold`](script-functions.md#player_hold), which takes the name of any model in `models` without a skeleton. One with only [shape keys](#shape-keys) works too. The origin of that model is where the hand holds it, and its front is -Y. It should not reach more than 1 metre from there, or it can disappear at the edge of the picture. `examples/test-level` has a wrench on the wall of the bunker, behind the first player, with the script `scripts/rack.luau`. What an item does is up to its [script](item-scripts.md).
+The game uses one point: what a player holds is drawn at `grip.R`. A script puts something there with [`player_hold`](script-functions.md#player_hold), which takes the name of any model in `models`. Its animations don't play there yet, so it looks as at rest. The origin of that model is where the hand holds it, and its front is -Y. It should not reach more than 1 metre from there, or it can disappear at the edge of the picture. `examples/test-level` has a wrench on the wall of the bunker, behind the first player, with the script `scripts/rack.luau`. What an item does is up to its [script](item-scripts.md).
 
 Everyone else sees it, and the player too with a camera that shows them. In first person, it is at the lower right of the picture, without hands. It swings a little with the steps, follows quick turns a little late, moves up when it is taken and down when it is put away, and the [script of the item](item-functions.md#kick) can turn it for a moment or until it says otherwise. The light on it is that on the player, and it never goes into a wall.
 
@@ -260,24 +348,45 @@ Edit `examples/test-level/models/player.blend` in Blender. Move the `foot_contro
 
     blender --background --python-exit-code 1 --python examples/test-level/models/player.py
 
+## Both sides of thin parts
+
+A leaf, a cloth or a sheet of paper can be a single layer of triangles. It shows from both sides, and each side has the light that falls on it. In Blender, that needs nothing. Turn on **Backface Culling** in the settings of the material to show only the front.
+
+Drawing backs takes time, and Blender asks for them in nearly every material. So the import leaves them out where nobody can see them:
+
+- **Closed parts**, such as a box, have their backs inside. All materials and objects of a model count together, so a bottle with a label in another material is closed too. Points have to be at exactly the same place. A part with a hole anywhere shows its backs.
+- **Triangles that have others for their back**, such as a poster with another picture behind it, would flicker.
+- **See-through parts that are closed**, such as a bottle of glass, show only their outside.
+
+Parts that are cut out show their backs even if they are closed, because one looks in through the holes. Something closed whose faces point inwards by mistake shows from outside, as in Blender. Shadows in maps are the same from both sides.
+
+[Performance](performance.md#why-it-counts-instructions) says what backs cost.
+
 ## What is read
 
 | In the file | In the engine |
 |---|---|
 | Objects, one inside the other | One model, with every object at its place |
+| Triangles, also in strips and fans | Separate triangles |
 | Normals | Smooth or flat shading. Without them, every triangle is flat. |
-| Base color and its picture | The texture of the material. Only this picture is read. |
+| Base color and its picture, or the diffuse ones of older files (`KHR_materials_pbrSpecularGlossiness`) | The texture of the material, from PNG or JPEG. The metal parts of such older files look dark. |
+| Where the material moves, turns or scales this picture, such as with a Mapping node in Blender | The same, unless it changes during an animation. The picture always repeats beyond its edges. |
+| Glass (`KHR_materials_transmission`, and the color of `KHR_materials_volume`) | See-through, unless the material has a picture of how much light goes through. Dark glass lets less through. |
+| Colors of points (`COLOR_0`) | Multiplied with the texture, as [colors of points](#colors-and-glow) |
+| Emissive factor, its picture, and its strength (`KHR_materials_emissive_strength`) | The [glow](#colors-and-glow) of the material. Left out if the file reads its picture at another place than that of the color. |
+| `doubleSided` | [Both sides](#both-sides-of-thin-parts), where people could see them |
 | Skeleton | Bones with their names, parents and resting places |
 | Weights | The four bones that each point follows most, with weights that make up a whole |
 | Shape keys (morph targets) | How far each moves the points and their normals, its name, and how much of it shows at rest |
-| Animations | Position, rotation and scale of bones, and the values of shape keys, which change in a straight line or in steps |
+| Animations | Position, rotation and scale of bones, the values of shape keys, and the [colors and glow](#colors-and-glow) of materials, which change in a straight line or in steps |
 | `extras.isotope` of an animation | [Whether it repeats, and its events](#whether-it-repeats-and-events) |
 | Empties on bones | [Attachment points](#attachment-points) |
-| Alpha mode | None, cut out or blended, as in [materials](materials.md) |
+| Alpha mode, and where something is cut out | None, cut out or blended, as in [materials](materials.md) |
+| Objects that the file hides (`KHR_node_visibility`) | Left out, with all inside, also if an animation would show them |
 | Name of a material | Kept. What is not a letter, digit, `-` or `_` becomes `_`: `Metal.001` is `Metal_001`. |
-| Cameras, lights, vertex colors, other pictures and settings of materials | Ignored |
+| Cameras, lights, further colors of points, other pictures and settings of materials | Ignored |
 
-Only the front of a triangle is drawn, whatever the file says. If something looks open, turn its faces around in Blender, or give it a second side.
+If something looks open, its file doesn't ask for both sides. Turn its faces around in Blender, or turn off Backface Culling.
 
 ## What is refused
 
@@ -285,14 +394,14 @@ The command says why, and what to do about it.
 
 - More than 50,000 triangles or 64 materials. `reduce-model` makes [heavy models](#heavy-models) lighter.
 - Pictures larger than 2048 x 2048, which `reduce-model` also makes smaller, or with more pixels together than two of those. The project's [`texture_size`](projects.md#project-settings) then makes them smaller, as for textures.
-- Pictures that are not PNG. JPEG is not supported yet.
-- Pictures that the material moves, turns or scales, with a Mapping node in Blender. Change the UV map instead.
-- More than 128 bones or 256 animations, more than 500,000 values in all animations together, and animations longer than an hour. Every key of a mesh with shape keys has a value for each of them.
+- Pictures that are neither PNG nor JPEG, such as WebP, and JPEG files that are damaged or of a rare kind, such as with arithmetic coding or 12 bits. Color profiles and the notes of cameras in a JPEG file are ignored. JPEG works only inside models: the pictures in [`textures`](assets.md#textures) are PNG.
+- More than 128 bones, counting [objects that move](#objects-that-move), or 256 animations, more than 500,000 values in all animations together, and animations longer than an hour. Every key of a mesh with shape keys has a value for each of them.
 - More than 512 shape keys, or shape keys that move more than 1,000,000 points together. Record a cloth for a shorter time, with fewer pictures a second or with fewer points.
 - Shape keys with values below -10 or above 10, and animations with more than 256 events
 - Two bones, two animations or two attachment points with the same name
-- A skeleton that is stretched, mirrored or slanted. Apply its scale in Blender. The same scale in all directions is fine.
+- A skeleton or a moving object that is slanted, because it is turned inside something with another scale on each axis. Apply that scale in Blender.
 - Curves between keys (`CUBICSPLINE`), which Blender only writes without Sampling Animations
-- Animations of anything else than bones and shape keys, such as an object that moves by itself. They are not left out silently, because the model would look wrong.
-- Lines, loose points and triangle strips, compressed files, and files that need others beside them
+- Animations of nothing that shows, such as only of a camera
+- Lines and loose points
+- Files that are compressed (Draco, meshopt), with WebP or KTX2 pictures, with copies of one mesh (`EXT_mesh_gpu_instancing`), or that need others beside them
 - Anything further than 1000 metres from the origin

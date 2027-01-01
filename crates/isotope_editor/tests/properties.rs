@@ -275,3 +275,53 @@ fn shapes_and_links_follow_a_new_name() {
     );
     assert_eq!(project.map(), text);
 }
+
+/// Where the panels were before Properties got a column of its own. The list of entities is
+/// a bit higher here, as if someone had moved it, so that the window keeps this.
+const OLD_PLACES: &str = "closed = []
+window = { row = [
+    { size = 0.18, part = { column = [
+        { size = 0.12, part = { tabs = { open = \"Maps\", panels = [\"Maps\"] } } },
+        { size = 0.38, part = { tabs = { open = \"Entities\", panels = [\"Entities\"] } } },
+        { size = 0.5, part = { tabs = { open = \"Properties\", panels = [\"Properties\"] } } },
+    ] } },
+    { size = 0.82, part = \"map\" },
+] }
+";
+
+#[test]
+fn at_least_twice_as_many_rows_are_seen_as_below_the_list_of_entities() {
+    let mut project = Project::with_map("properties-rows", &format!("{ROOM}entity desk\n"));
+    let mut script = String::from("entity_type(\"desk\", \"Has many drawers\")\n");
+    for i in 0..32 {
+        script += &format!("property(\"drawer_{i}\", {i}, \"What is in it\")\n");
+    }
+    project.write_file("scripts/desk.luau", &script);
+    let mut rows = |kept: Option<&str>, name: &str| {
+        if let Some(kept) = kept {
+            project.write_file(".isotope/window-layout.toml", kept);
+        }
+        let mut events = left(5, on("door (1)"));
+        events.extend(left(10, on("desk unnamed 1")));
+        let mut seen = 0;
+        project.open(20, events, |_, frame, editor| {
+            if frame == 19 {
+                let is_seen = |i: &usize| {
+                    let place = editor.place_of(&format!("drawer_{i}: value"));
+                    // Those further down are there too, but below the panel.
+                    place.is_ok_and(|[_, y]| y < PROPERTIES[3] as f32)
+                };
+                seen = (0..32).filter(is_seen).count();
+                if let Ok(folder) = std::env::var("PICTURES") {
+                    save(&picture(editor), &format!("{folder}/rows-{name}.png"));
+                }
+            }
+        });
+        seen
+    };
+    let new = rows(None, "new");
+    let old = rows(Some(OLD_PLACES), "old");
+    println!("{old} rows before, {new} now");
+    assert!(old > 3 && new >= 2 * old, "{old} before, {new} now");
+    assert!(new < 32, "all of them fit, so this test shows nothing");
+}

@@ -11,7 +11,7 @@ use crate::maps::rounded;
 use crate::things::{Brief, MAX_THINGS, Opened, Thing, WhichMap};
 use commands::{Command, Context, Error};
 use glam::{DVec3, Vec3};
-use map_api::{Brush, Face, MAX_COORDINATE, Map, VolumeKind};
+use map_api::{Brush, Face, MAX_COORDINATE, Map, PlacedModel, VolumeKind};
 use physics_api::{Backend, BadStart, PLAYER_WIDTH, STANDING_HEIGHT};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -166,7 +166,7 @@ struct Hit {
     /// The material there.
     #[serde(skip_serializing_if = "Option::is_none")]
     material: Option<String>,
-    /// Whether it stops players. Water, ladders, the areas of entities and models with
+    /// Whether it stops players. Water, ladders, forces, the areas of entities and models with
     /// solid none don't.
     is_solid: bool,
 }
@@ -377,13 +377,38 @@ impl Line {
     fn hits(&self, opened: &Opened, things: &[Thing]) -> Vec<Hit> {
         let mut parts: Vec<Part> = things
             .iter()
-            .flat_map(|thing| self.through(thing))
+            .flat_map(|thing| match thing.models[..] {
+                [] => self.through(thing).collect::<Vec<_>>(),
+                ref models => (models.iter())
+                    .filter_map(|model| self.seen(thing, model))
+                    .collect(),
+            })
             .collect();
         parts.sort_by(|a, b| a.enter.total_cmp(&b.enter));
         parts
             .into_iter()
             .map(|part| self.hit(opened, part))
             .collect()
+    }
+
+    /// From the first to the last surface of a model that people see. A click in the
+    /// window hits the same.
+    fn seen<'a>(&self, thing: &'a Thing<'a>, model: &PlacedModel) -> Option<Part<'a>> {
+        let (min, max) = thing.bounds?;
+        let point = |along: f64| (self.from + self.way * along).as_vec3();
+        let (share, normal) = model.hit(self.from.as_vec3(), (self.way * FAR).as_vec3())?;
+        let enter = f64::from(share) * FAR;
+        // Nothing of it is further away than that, so the way back finds the end.
+        let far = f64::from(min.distance(max)) + 1.0;
+        let back = model.hit(point(enter + far), (self.way * -far).as_vec3());
+        let leave = enter + far - back.map_or(far, |(share, _)| f64::from(share) * far);
+        let side = SideThere::Normal(normal.as_dvec3());
+        (enter <= self.end + NEAR).then_some(Part {
+            thing,
+            enter,
+            leave,
+            side,
+        })
     }
 
     /// Each time that it gets into the thing on its way. Not where it starts.
@@ -464,15 +489,15 @@ impl Line {
 
     fn hit(&self, opened: &Opened, part: Part) -> Hit {
         let (side, texture) = match part.side {
-            // What players bump into there has no sides that a map can name.
-            _ if part.thing.model.is_some() => (None, None),
+            // A model has no sides that a map can name.
+            _ if !part.thing.models.is_empty() => (None, None),
             SideThere::Face(face) => (face.side.as_deref().map(String::from), Some(face.paint)),
             SideThere::Normal(normal) => {
                 let axis = (0..3).find(|i| normal[*i] != 0.0).unwrap_or(0);
                 let sign = if normal[axis] > 0.0 { '+' } else { '-' };
                 let surface = part.thing.volume.and_then(|volume| match volume.kind {
                     VolumeKind::Water { paint, .. } => Some(paint),
-                    VolumeKind::Ladder { .. } => None,
+                    VolumeKind::Ladder { .. } | VolumeKind::Force(_) => None,
                 });
                 let surface = surface.filter(|_| normal.z > 0.0);
                 (Some(format!("{sign}{}", ["x", "y", "z"][axis])), surface)

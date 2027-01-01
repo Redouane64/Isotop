@@ -7,6 +7,9 @@ version = "0.1.0"
 author = "vrchris (ported to Isotope)"
 license = "CC-BY-4.0"
 
+# The oldest version of Isotope that can use it.
+engine = "0.1.0"
+
 # The map that opens first.
 start_map = "maps/start.map"
 modules = []

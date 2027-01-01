@@ -6,12 +6,13 @@
 //! The client knows how everything in the map moves, so it finds out by itself
 //! what starts and stops. The server only has to say which buttons were pressed.
 
+use crate::invisible::{show_sound, show_sound_at};
 use crate::movers::Movers;
 use crate::pieces::Kind;
 use assets::{Assets, Error, Sound};
 use audio_api::*;
 use content::Found;
-use game_shared::TICKS_PER_SECOND;
+use game_shared::{STEP_RANGE, TICKS_PER_SECOND};
 use glam::Vec3;
 use map_api::Map;
 use physics_api::{Motion, Physics};
@@ -24,7 +25,6 @@ use world::Track;
 const MACHINE_RANGE: f32 = 22.0;
 const BREAK_RANGE: f32 = 25.0;
 const BUTTON_RANGE: f32 = 12.0;
-const STEP_RANGE: f32 = 14.0;
 /// Files that a server and view scripts can name in one game. The project of the player
 /// has to have them, so this only bounds what others cost.
 const MAX_NAMED: usize = 256;
@@ -93,10 +93,18 @@ struct Heard {
     press: Option<u32>,
 }
 
+const START: &str = "move-start";
+const STOP: &str = "move-stop";
+const BUTTON: &str = "button";
+
+fn own_break(kind: Kind) -> String {
+    format!("break-{}", kind.name())
+}
+
 /// The files in the folder `sounds` that every game plays, without their ending.
 pub fn own_sounds() -> [String; 7] {
-    let [wood, glass, metal, stone] = Kind::ALL.map(|kind| format!("break-{}", kind.name()));
-    let [start, stop, button] = ["move-start", "move-stop", "button"].map(String::from);
+    let [wood, glass, metal, stone] = Kind::ALL.map(own_break);
+    let [start, stop, button] = [START, STOP, BUTTON].map(String::from);
     [start, stop, button, wood, glass, metal, stone]
 }
 
@@ -138,6 +146,7 @@ impl Sounds {
 
     /// Uses the newest version of every file.
     pub fn refresh(&mut self) -> Result<(), AudioError> {
+        let _time = measurements::time("audio");
         let machines = [&mut self.start, &mut self.stop, &mut self.button];
         let own = machines.into_iter().chain(&mut self.breaks);
         let named = self.named.values_mut().chain(self.of_menus.values_mut());
@@ -213,6 +222,7 @@ impl Sounds {
 
     /// Plays a sound of a view script, which is nowhere in the world.
     pub fn play_alone(&mut self, assets: &Assets, name: &str) -> Result<(), AudioError> {
+        let _time = measurements::time("audio");
         if let Some(sound) = self.named(assets, name)? {
             let id = self.audio.play(&Play {
                 sound,
@@ -232,6 +242,7 @@ impl Sounds {
 
     /// Plays a sound of a menu.
     pub fn play_menu(&mut self, assets: &Assets, name: &str) -> Result<(), AudioError> {
+        let _time = measurements::time("audio");
         if !self.of_menus.contains_key(name) {
             let file = FromFile::load(self.audio.as_mut(), assets, name)?;
             self.of_menus.insert(name.into(), file);
@@ -321,6 +332,7 @@ impl Sounds {
         let Some(id) = self.named(assets, sound.name())? else {
             return Ok(());
         };
+        show_sound(sound);
         let place = Place {
             position: sound.place(),
             range: sound.range(),
@@ -335,6 +347,7 @@ impl Sounds {
         kind: Kind,
         at: Vec3,
     ) -> Result<(), AudioError> {
+        show_sound_at(|| own_break(kind), at);
         let place = Place {
             position: at,
             range: BREAK_RANGE,
@@ -345,6 +358,7 @@ impl Sounds {
     /// Hears with the player's ears. Call it before the others, once for each picture.
     /// `physics` knows what is in the way of the sounds.
     pub fn listen(&mut self, position: Vec3, yaw: f32, physics: &dyn Physics, now: Duration) {
+        let _time = measurements::time("audio");
         self.ear = position;
         self.audio.set_listener(Listener { position, yaw });
         let passed = now.saturating_sub(self.listened).as_secs_f32();
@@ -375,6 +389,7 @@ impl Sounds {
         mover: Option<usize>,
         priority: u8,
     ) -> Result<(), AudioError> {
+        let _time = measurements::time("audio");
         let Place { position, .. } = place;
         let wall = physics.is_some_and(|p| is_behind_wall(p, self.ear, position, mover));
         let muffled = f32::from(u8::from(wall));
@@ -420,7 +435,10 @@ impl Sounds {
         assets: &Assets,
         name: &str,
     ) -> Result<Option<PlayingId>, AudioError> {
+        let _time = measurements::time("audio");
         let stream = open_music(assets, &self.formats, name);
+        let warn = |problem: &String| tracing::warn!(name, problem, "no music");
+        let stream = stream.inspect_err(warn).ok();
         let play = |stream| self.audio.play_stream(stream, Group::Music, true);
         stream.map(play).transpose()
     }
@@ -433,16 +451,17 @@ impl Sounds {
         map: &Map,
         movers: &Movers,
     ) -> Result<(), AudioError> {
+        let _time = measurements::time("audio");
         self.heard.resize(map.movers.len(), Heard::default());
         let tick = movers.tick();
         let mut news = Vec::new();
         for (i, (heard, motion)) in self.heard.iter_mut().zip(movers.motions()).enumerate() {
             let (starts, stops) = heard.follow(motion, tick);
             if starts {
-                news.push((i, self.start.id, MACHINE_RANGE));
+                news.push((i, START, self.start.id, MACHINE_RANGE));
             }
             if stops {
-                news.push((i, self.stop.id, MACHINE_RANGE));
+                news.push((i, STOP, self.stop.id, MACHINE_RANGE));
             }
         }
         for &(i, press) in movers.presses() {
@@ -450,18 +469,19 @@ impl Sounds {
                 && heard.press.is_none_or(|last| press > last)
             {
                 heard.press = Some(press);
-                news.push((i, self.button.id, BUTTON_RANGE));
+                news.push((i, BUTTON, self.button.id, BUTTON_RANGE));
             }
         }
-        for (i, sound, range) in news {
+        for (i, name, sound, range) in news {
             let Some((min, max)) = map.mover_bounds(i) else {
                 continue;
             };
-            let moved = movers.place(i).unwrap_or_default();
+            let pose = movers.pose(i).unwrap_or_default();
             let place = Place {
-                position: (min + max) / 2.0 + moved,
+                position: pose.apply((min + max) / 2.0),
                 range,
             };
+            show_sound_at(|| name.into(), place.position);
             self.play_at(physics, sound, place, Some(i), 100)?;
         }
         Ok(())
@@ -488,7 +508,12 @@ fn is_behind_wall(physics: &dyn Physics, ear: Vec3, sound: Vec3, mover: Option<u
 /// Of a file.
 const MAX_MUSIC_BYTES: usize = 64 * 1024 * 1024;
 
-fn open_music(assets: &Assets, formats: &MusicFormats, name: &str) -> Option<Box<dyn Stream>> {
+/// Music by its name, from the first file that can be played. An error says what is wrong.
+pub fn open_music(
+    assets: &Assets,
+    formats: &MusicFormats,
+    name: &str,
+) -> Result<Box<dyn Stream>, String> {
     let mut problem = None;
     for format in &formats.0 {
         let file = format!("music/{name}.{}", format.ending);
@@ -501,20 +526,18 @@ fn open_music(assets: &Assets, formats: &MusicFormats, name: &str) -> Option<Box
             }
         };
         match (format.open)(bytes.into()) {
-            Ok(stream) => return Some(stream),
+            Ok(stream) => return Ok(stream),
             Err(error) => problem = Some(format!("{file} {error}")),
         }
     }
-    let problem = problem.unwrap_or_else(|| "there is no such file in the folder music".into());
-    tracing::warn!(name, problem, "no music");
-    None
+    Err(problem.unwrap_or_else(|| "there is no such file in the folder music".into()))
 }
 
 impl Heard {
     /// Whether it starts to move, or turns around, and whether it stops.
     fn follow(&mut self, motion: Motion, tick: u32) -> (bool, bool) {
-        let path = motion.path().filter(|(from, ..)| *from != motion.end());
-        if let Some((_, start, _)) = path
+        let time = motion.time().filter(|_| motion.leads_away());
+        if let Some((start, _)) = time
             && motion.has_started(tick)
             && !motion.has_arrived(tick)
             && self.start != Some(start)
@@ -569,10 +592,11 @@ fn click(rate: u32) -> Vec<i16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use physics_api::Pose;
 
     #[test]
     fn a_motion_is_heard_once_even_if_the_time_goes_back() {
-        let away = Motion::still(Vec3::ZERO).towards(100, Vec3::X * 5.0, 0.1);
+        let away = Motion::line(Pose::HOME, Vec3::X * 5.0, 100, 0.1);
         let mut heard = Heard::default();
         let mut listen = |motion, ticks: &[u32]| {
             let news = ticks.iter().map(|tick| heard.follow(motion, *tick));
@@ -582,7 +606,7 @@ mod tests {
         let news = listen(away, &[99, 100, 101, 100, 102, 150, 149, 150]);
         assert_eq!(news, [none, none, start, none, none, stop, none, none]);
         // It turns around on its way, and then something blocks it.
-        let back = away.towards(135, Vec3::ZERO, 0.1);
+        let back = Motion::line((Vec3::X * 3.5).into(), Vec3::ZERO, 135, 0.1);
         assert_eq!(listen(back, &[136, 137]), [start, none]);
         assert_eq!(listen(Motion::still(Vec3::X), &[137, 138]), [stop, none]);
         // Nor is a jump a movement, as of something that broke.
@@ -600,19 +624,19 @@ mod tests {
             stops += u32::from(stop);
         };
         for start in (100..1000).step_by(16) {
-            let attempt = still.towards(start, Vec3::X * 10.0, 0.1);
+            let attempt = Motion::line(Pose::HOME, Vec3::X * 10.0, start, 0.1);
             (start..start + 3).for_each(|tick| listen(attempt, tick));
             (start + 3..start + 16).for_each(|tick| listen(still, tick));
         }
         // Then the way is free.
-        let last = still.towards(1000, Vec3::X * 10.0, 0.1);
+        let last = Motion::line(Pose::HOME, Vec3::X * 10.0, 1000, 0.1);
         (1000..1200).for_each(|tick| listen(last, tick));
         assert_eq!((starts, stops), (1, 2));
     }
 
     #[test]
     fn who_joins_hears_only_what_is_new() {
-        let long = Motion::still(Vec3::ZERO).towards(100, Vec3::X * 100.0, 0.1);
+        let long = Motion::line(Pose::HOME, Vec3::X * 100.0, 100, 0.1);
         let mut heard = Heard::default();
         assert_eq!(heard.follow(long, 101 + LATE), (false, false));
         assert_eq!(heard.follow(long, 1100), (false, true));

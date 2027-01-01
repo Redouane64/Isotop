@@ -5,41 +5,88 @@
 
 mod abuse;
 mod bursts;
+mod cheats;
+mod connection;
+mod control;
+mod delay;
+mod downloads;
 mod effects;
 mod flights;
+mod gone;
+mod introduction;
 mod items;
+mod known;
+mod lamps;
+mod lights;
+mod moderation;
 mod movers;
+mod mutes;
+mod next_map;
+mod orders;
+mod outbox;
+mod passwords;
+mod recording;
+mod replaying;
+mod rows;
 mod saving;
+mod sharing;
+mod showing;
 mod sight;
+mod sightlines;
 mod sounds;
+mod steps;
+mod talk;
 mod told;
 
 use abuse::{Dropped, Wave};
 use animations::{Act, Acts, AnimationSet};
 use assets::Live;
 use bursts::Bursts;
+use cheats::Cheats;
+use connection::{Connection, Report};
+use debug_shapes::Board;
+use delay::Delay;
+use downloads::Downloads;
 use effects::Effects;
 use flights::Flights;
 use game_shared::gait::{Footing, Gait};
+use game_shared::health::Types;
 use game_shared::protocol::*;
 use game_shared::seen::Seen;
 use game_shared::{
     Figure, MAX_REWIND, TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, USE_REACH, tick_time,
 };
 use glam::Vec3;
+use gone::AllGone;
 use hitboxes::{Body as PlayerBody, Hit};
+use introduction::Introduction;
 use item_scripts::{ItemScripts, ItemState};
+use known::{Known, Sent};
+use lamps::{Lamps, ToldLamps};
+use lights::Lights;
 use map_api::Map;
-use movers::Movers;
+use map_visibility::Visibility;
+use moderation::Moderation;
+use movers::{Moved, Movers};
 use net_api::limit::{Allowance, Limit, Rate, owner};
 use net_api::{MAX_PACKET, Transport};
-use physics_api::{Bounds, Command, PlayerState};
+use orders::Orders;
+use outbox::Outbox;
+use paths::Paths;
+use physics_api::{Bounds, Command, Motion, Physics, PlayerState, Way};
+use recording::Recorder;
+use recordings::Event;
+use replaying::{NOBODY, Replay};
+use rows::{RowNews, Rows};
 use saving::Newcomer;
+use sharing::Sharing;
+use showing::Showing;
 use sight::{Target, figure, targets, trace_targets};
+use sightlines::{Sightlines, Someone};
 use siphasher::sip::SipHasher24;
 use sounds::Sounds;
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::f32::consts::FRAC_PI_2;
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -47,13 +94,20 @@ use std::net::SocketAddr;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
+use steps::Unseen;
+use talk::{Gone, Talk};
 use told::Told;
 use world::{
-    Actions, Ask, Body, EntityId, EntityTypes, Item, MAX_PUSH, MAX_SOUNDS, MapEntity, MapWarnings,
-    PlayerId, ScreenPlace, ScreenText, SharedPhysics, Track, World,
+    Actions, Ask, Body, EntityId, EntityType, EntityTypes, Item, MAX_PUSH, MapEntity, MapWarnings,
+    PlayerId, PlayerName, ScreenPlace, ScreenText, SharedPhysics, Track, World,
 };
 
+pub use downloads::Download;
 pub use items::ItemLuggage;
+pub use moderation::{Ban, BanError, PlayerInfo, TextError};
+pub use orders::Order;
+pub use recording::{About, RecordError};
+pub use replaying::{Difference, Differs, Progress, ReplayError, doubts};
 pub use saving::{SaveError, Traveler, Traveling};
 
 /// A client that stays silent for this long is gone.
@@ -114,8 +168,8 @@ const ALL_JOINS: Rate = Rate {
     burst: 64.0,
     per_second: 32.0,
 };
-/// One address may take half of the places, but at least this many, so that
-/// friends behind one router can play together.
+/// Unless the program chose another number, one address may take half of the places,
+/// but at least this many, so that friends behind one router can play together.
 const MIN_PLACES_PER_ADDRESS: usize = 4;
 /// Whoever joins gets snapshots for this long before any input has arrived, so
 /// that the game starts at once. Longer would let a repeated old packet send
@@ -175,9 +229,19 @@ struct Player {
     address: SocketAddr,
     nonce: u64,
     session: u64,
+    /// Nobody else here has it.
+    name: PlayerName,
     state: PlayerState,
     yaw: f32,
     pitch: f32,
+    /// As in `Snapshot`. It is part of `yaw`, but not of the commands.
+    turned: f32,
+    /// As in `Snapshot`.
+    tilt: Option<(u8, Angle)>,
+    /// The tick of the last tilt, and the first command that was given with it in mind, or
+    /// else `u32::MAX`.
+    tilted: u32,
+    knows_tilt: u32,
     /// How fast the player wants to go forward and to the right, as in a command.
     walk: [i8; 2],
     /// The game's own actions, with short presses too, and those of the last command.
@@ -195,10 +259,21 @@ struct Player {
     /// seconds.
     view: f64,
     credit: u32,
+    joined: Duration,
     last_heard: Duration,
     /// Input has arrived.
     playing: bool,
     inputs: Allowance,
+    cheats: Cheats,
+    talk: Talk,
+    rows: Rows,
+    delay: Delay,
+    /// What logic knows of it, in milliseconds.
+    listed_delay: u16,
+    connection: Connection,
+    showing: Showing,
+    /// The tick at which they were told the delays of all players.
+    delays_told: u32,
     /// How others saw this player in the last snapshots, oldest first.
     track: Rc<VecDeque<Seen>>,
     /// `None` until the first snapshot.
@@ -208,9 +283,14 @@ struct Player {
     /// What the player does on top of moving. It begins with a snapshot, because
     /// clients know nothing about the ticks in between.
     acts: Acts,
+    known: Known,
+    unseen: Unseen,
     texts: Told<Vec<(ScreenPlace, ScreenText)>>,
     items: Told<Held>,
     music: Told<Option<Track>>,
+    lamps: ToldLamps,
+    lights: Told<Vec<SeenLight>>,
+    outbox: Outbox,
     /// Of what the player holds, if that has a script.
     item: Option<ItemState>,
     /// How often the player got or lost what they hold. It starts again after 255.
@@ -233,11 +313,16 @@ pub struct Server {
     physics: SharedPhysics,
     world: World,
     movers: Movers,
+    lamps: Lamps,
+    lights: Lights,
     sounds: Sounds,
     effects: Effects,
     item_scripts: ItemScripts,
     flights: Flights,
     bursts: Bursts,
+    sharing: Sharing,
+    /// `None` if everyone sees everyone.
+    sightlines: Option<Sightlines>,
     /// What a line can hit of players.
     body: Arc<PlayerBody>,
     /// Where `body` comes from, and which version of it that is.
@@ -246,15 +331,29 @@ pub struct Server {
     next_spawn: usize,
     /// Whoever joins next goes on as this player. The world waits for them.
     expected: Option<Newcomer>,
+    /// For people.
+    name: String,
     map_name: String,
     map_checksum: u64,
+    /// Of the entities of the map.
+    types: Arc<Types>,
     /// Makes tokens that nobody else can.
     secret: [u8; 16],
     players: Vec<Option<Player>>,
+    gone: AllGone,
     /// How many have ever joined.
     joined: u64,
+    /// Those who left last.
+    left: VecDeque<Gone>,
     greetings: Limit,
     joins: Limit,
+    moderation: Moderation,
+    introduction: Introduction,
+    allows_cheats: bool,
+    /// The shapes of all views that players ask for.
+    board: Board,
+    downloads: Downloads,
+    orders: Orders,
     malformed: u64,
     wave: Wave,
     flood_until: Duration,
@@ -262,6 +361,10 @@ pub struct Server {
     now: Duration,
     /// When the next tick is due. `None` until the first update.
     next_tick: Option<Duration>,
+    /// Of the random numbers of the world.
+    seed: u64,
+    recorder: Recorder,
+    replay: Option<Replay>,
 }
 
 impl Server {
@@ -281,8 +384,11 @@ impl Server {
         }
         let mut secret = [0; 16];
         getrandom::fill(&mut secret).map_err(SetupError::Random)?;
+        let mut password_key = [0; 16];
+        getrandom::fill(&mut password_key).map_err(SetupError::Random)?;
         let mut world = World::new(config.entity_types, TICK);
-        world.seed_random(getrandom::u64().map_err(SetupError::Random)?);
+        let seed = getrandom::u64().map_err(SetupError::Random)?;
+        world.seed_random(seed);
         create_entities(&mut world, config.map);
         let shared: SharedPhysics = Rc::new(RefCell::new((physics.create)(config.map)));
         world.set_physics(shared.clone());
@@ -299,37 +405,62 @@ impl Server {
         );
         Ok(Self {
             movers: Movers::new(&world),
+            lamps: Lamps::new(&world, config.map),
+            lights: Lights::default(),
             sounds: Sounds::default(),
             effects: Effects::default(),
             item_scripts: ItemScripts::default(),
             flights: Flights::default(),
             bursts: Bursts::default(),
+            sharing: Sharing::default(),
             transport,
             physics: shared,
             world,
+            sightlines: None,
             body: Arc::default(),
             look: None,
             spawns: spawns.collect(),
             next_spawn: 0,
             expected: None,
+            name: String::new(),
             map_name: config.map_name,
             map_checksum: config.map_checksum,
+            types: Arc::new(Types::of(config.map)),
             secret,
             players: (0..config.max_players).map(|_| None).collect(),
+            gone: AllGone::default(),
             joined: 0,
+            left: VecDeque::new(),
             greetings: Limit::new(GREETINGS, ALL_GREETINGS),
             joins: Limit::new(JOINS, ALL_JOINS),
+            moderation: Moderation::new(password_key),
+            introduction: Introduction::default(),
+            allows_cheats: false,
+            board: Board::default(),
+            downloads: Downloads::default(),
+            orders: Orders::new(secret),
             malformed: 0,
             wave: Wave::default(),
             flood_until: Duration::ZERO,
             tick: 0,
             now: Duration::ZERO,
             next_tick: None,
+            seed,
+            recorder: Recorder::default(),
+            replay: None,
         })
+    }
+
+    /// From now on, players are told nothing about others who are behind walls. `reach` is
+    /// how far their cameras can be from their eyes, in metres. If it isn't finite,
+    /// everyone sees everyone, as without this.
+    pub fn hide_unseen(&mut self, visibility: Visibility, reach: f32) {
+        self.sightlines = Some(Sightlines::new(visibility, reach));
     }
 
     /// Says what the players look like. Until then, they are simple figures.
     pub fn set_player_body(&mut self, body: impl Into<Arc<PlayerBody>>) {
+        self.stop_recording_changed();
         self.body = body.into();
         for player in self.players.iter_mut().flatten() {
             player.acts.forget();
@@ -358,6 +489,21 @@ impl Server {
         self.world.set_actions(names.into_iter().collect());
     }
 
+    /// Sets a rule for the scripts of the game, or forgets it: see
+    /// [`World::set_rule`](world::World::set_rule).
+    pub fn set_rule(
+        &mut self,
+        name: &str,
+        value: Option<world::Value>,
+    ) -> Result<(), world::Error> {
+        self.world.set_rule(name, value.clone())?;
+        self.recorder.add(|| Event::Rule {
+            name: name.into(),
+            value,
+        });
+        Ok(())
+    }
+
     /// Lets the first player look from here, or stand on the floor if that is less than
     /// their height below. Returns whether there is room; if not, nothing changes.
     pub fn start_first(&mut self, eye: Vec3, yaw: f32, pitch: f32) -> bool {
@@ -378,6 +524,7 @@ impl Server {
                 pitch: pitch.clamp(-FRAC_PI_2, FRAC_PI_2),
             };
             self.spawns.insert(0, start);
+            self.recorder.add(|| Event::Start { eye, yaw, pitch });
         }
         has_room
     }
@@ -387,13 +534,15 @@ impl Server {
     /// between, so this is also what a look finds.
     pub fn figures(&self) -> impl Iterator<Item = (PlayerId, Figure)> {
         let time = tick_time(self.tick - self.tick % TICKS_PER_SNAPSHOT);
-        self.figures_at(time, |_| Vec3::ZERO)
+        self.figures_at(time, |seen| {
+            (seen.player.position, seen.player.yaw.radians())
+        })
     }
 
     fn figures_at(
         &self,
         time: f64,
-        carried: impl Fn(&Seen) -> Vec3,
+        carried: impl Fn(&Seen) -> (Vec3, f32),
     ) -> impl Iterator<Item = (PlayerId, Figure)> {
         self.players.iter().flatten().filter_map(move |player| {
             let held = self.world.held(player.id);
@@ -412,7 +561,14 @@ impl Server {
         except: Option<PlayerId>,
     ) -> Option<PlayerHit> {
         let others = self.figures().filter(|(id, _)| Some(*id) != except);
-        trace_targets(&self.body, &targets(others), from, to)
+        let physics = self.physics.borrow();
+        trace_targets(
+            &self.body,
+            &targets(others),
+            Some(physics.as_ref()),
+            from,
+            to,
+        )
     }
 
     /// The same, but with the others where this player saw them at the last command
@@ -426,15 +582,17 @@ impl Server {
     ) -> Option<PlayerHit> {
         let mut players = self.players.iter().flatten();
         let view = players.find(|p| p.id == player)?.view;
-        trace_targets(&self.body, &self.targets_as_seen(player, view), from, to)
+        let targets = self.targets_as_seen(player, view);
+        let physics = self.physics.borrow();
+        trace_targets(&self.body, &targets, Some(physics.as_ref()), from, to)
     }
 
     /// The others where this player saw them at `view`.
     fn targets_as_seen(&self, player: PlayerId, view: f64) -> Vec<Target> {
         // Clients show movers where they are when the command runs, and those on
         // them there too.
-        let place = |mover| self.movers.place(mover).unwrap_or_default();
-        let figures = self.figures_at(view, |seen| seen.carried(place));
+        let pose = |mover| self.movers.pose(mover).unwrap_or_default();
+        let figures = self.figures_at(view, |seen| seen.carried(pose));
         targets(figures.filter(|(id, _)| *id != player))
     }
 
@@ -458,15 +616,21 @@ impl Server {
 
     /// Handles what has arrived and runs the ticks that are due. `now` counts
     /// from any fixed moment. Returns how long to wait before the next call, which
-    /// is until the next tick, or less during a flood and after logic has asked the
-    /// program for something: see [`take_asks`](Self::take_asks).
+    /// is until the next tick, or less during a flood or download and after logic has asked
+    /// the program for something: see [`take_asks`](Self::take_asks).
     pub fn update(&mut self, now: Duration) -> Duration {
+        let _time = measurements::time("game_server");
         let stopped = now.saturating_sub(self.now).saturating_sub(PAUSE);
         for player in self.players.iter_mut().flatten() {
             player.last_heard += stopped;
         }
         self.now = now;
+        self.downloads.start_update();
+        for player in self.players.iter_mut().flatten() {
+            player.connection.meter.update(now);
+        }
         self.refresh();
+        self.update_introduction();
         if self.receive() > FLOOD {
             self.flood_until = now + FLOOD_WATCH;
         }
@@ -477,12 +641,17 @@ impl Server {
             tracing::warn!(late = ?(now - next), "the server cannot keep up");
             next = now;
         }
-        if self.expected.is_some() {
+        if self.expected.is_some() && self.replay.is_none() {
             next = now + TICK;
         }
         while next <= now {
             let asked = self.world.asks().len();
+            if !self.feed() {
+                next = now + TICK;
+                break;
+            }
             self.run_tick();
+            self.finish_tick();
             next += TICK;
             if self.world.asks().len() > asked {
                 // Before anything else happens. The next call makes up for it.
@@ -490,9 +659,21 @@ impl Server {
             }
         }
         self.next_tick = Some(next);
-        match now < self.flood_until {
-            true => next.saturating_sub(now).min(FLOOD_WAIT),
-            false => next.saturating_sub(now),
+        measurements::set(measurements::ENTITIES, self.world.count() as u64);
+        let flood_wait = (now < self.flood_until).then_some(FLOOD_WAIT);
+        let waits = [flood_wait, self.downloads.pause()];
+        let wait = next.saturating_sub(now);
+        waits.into_iter().flatten().fold(wait, Duration::min)
+    }
+
+    /// Lets changed types, such as those of a changed script, take the place of those with
+    /// their names, or adds them. See [`World::change_type`].
+    pub fn change_entity_types(&mut self, types: Vec<EntityType>) {
+        self.stop_recording_changed();
+        for entity_type in types {
+            if let Err(error) = self.world.change_type(entity_type) {
+                tracing::warn!(%error, "a type of entity stays as it was");
+            }
         }
     }
 
@@ -504,6 +685,7 @@ impl Server {
 
     /// Tells everyone that the server is closing.
     pub fn close(&mut self) {
+        self.dismiss_watcher();
         for index in 0..self.players.len() {
             self.dismiss(index, Farewell::Stopped);
         }
@@ -511,7 +693,14 @@ impl Server {
     }
 
     fn send(&mut self, to: SocketAddr, message: &ToClient) {
-        if self.transport.send(to, &message.encode()).is_err() {
+        self.send_packet(to, &message.encode());
+    }
+
+    fn send_packet(&mut self, to: SocketAddr, packet: &[u8]) {
+        if to == NOBODY {
+            return;
+        }
+        if self.transport.send(to, packet).is_err() {
             self.wave.count(Dropped::Unsent, self.now);
         }
     }
@@ -530,7 +719,10 @@ impl Server {
                 }
             };
             let result = match ToServer::decode(&buffer[..size]) {
-                Ok(message) => self.handle(from, message),
+                Ok(message) => {
+                    self.count_arrived(from, &message, size);
+                    self.handle(from, message)
+                }
                 Err(Invalid::OtherVersion { nonce }) => {
                     let reason = Refusal::Version;
                     self.greet(from, &ToClient::Refused { nonce, reason })
@@ -549,28 +741,140 @@ impl Server {
     }
 
     fn handle(&mut self, from: SocketAddr, message: ToServer) -> Result<(), Dropped> {
+        let message = match &self.replay {
+            Some(_) => match self.handle_watcher(from, message)? {
+                Some(message) => message,
+                None => return Ok(()),
+            },
+            None => message,
+        };
         match message {
             ToServer::Hello { nonce } => {
                 let token = self.token(from, nonce, self.token_period());
                 self.greet(from, &ToClient::Challenge { nonce, token })
             }
-            ToServer::Join { nonce, token } => self.join(from, nonce, token),
+            ToServer::Join {
+                nonce,
+                token,
+                password,
+                name,
+            } => {
+                self.check_token(from, nonce, token)?;
+                self.join(from, nonce, &password, name)
+            }
+            ToServer::Talk {
+                session,
+                heard,
+                listed,
+                ask,
+            } => self.talk(from, session, [heard, listed], ask),
+            // Nor is this.
+            ToServer::Show { session, views } => self.show(from, session, views),
+            // It is no input, so whoever only sends these is silent.
+            ToServer::Report {
+                session,
+                sent,
+                lost,
+                corrections,
+                farthest,
+            } => {
+                let Ok(index) = self.find(from, session) else {
+                    return self.say_goodbye_again(from, session);
+                };
+                let Some(player) = &mut self.players[index] else {
+                    return Err(Dropped::Unknown);
+                };
+                let report = Report {
+                    sent,
+                    lost,
+                    corrections,
+                    farthest,
+                };
+                player.connection.take_report(report, self.now)
+            }
+            ToServer::Administer {
+                nonce,
+                token,
+                number,
+                password,
+                order,
+            } => {
+                self.check_token(from, nonce, token)?;
+                self.administer((from, nonce), number, &password, order)
+            }
+            ToServer::AskOffer { nonce, token } => {
+                self.check_token(from, nonce, token)?;
+                self.answer_offer(from, nonce)
+            }
+            ToServer::Fetch {
+                nonce,
+                token,
+                id,
+                first,
+                wanted,
+            } => {
+                self.check_token(from, nonce, token)?;
+                self.fetch(from, nonce, id, first, wanted)
+            }
             ToServer::Input {
                 session,
+                seen,
                 last,
                 commands,
             } => {
-                let index = self.find(from, session)?;
+                let Ok(index) = self.find(from, session) else {
+                    return self.say_goodbye_again(from, session);
+                };
                 let Some(player) = &mut self.players[index] else {
                     return Err(Dropped::Unknown);
                 };
                 if !player.inputs.take(INPUTS, self.now) {
                     return Err(Dropped::Excessive);
                 }
+                let before = player.last_received;
                 player.accept(last, commands)?;
+                for &(number, given) in player.queue.iter().filter(|(n, _)| *n > before) {
+                    self.recorder.add(|| Event::Command {
+                        place: index as u8,
+                        number,
+                        given,
+                    });
+                }
+                if player.confirm_tilt(seen, last) {
+                    self.recorder.add(|| Event::KnowsPitch {
+                        place: index as u8,
+                        number: last,
+                    });
+                }
+                player.known.confirm(seen);
+                player.delay.confirm(seen, self.now);
                 player.last_heard = self.now;
                 player.playing = true;
                 Ok(())
+            }
+            ToServer::Cheat {
+                session,
+                number,
+                cheat,
+            } => {
+                let Ok(index) = self.find(from, session) else {
+                    return self.say_goodbye_again(from, session);
+                };
+                let Some(mut player) = self.players[index].take() else {
+                    return Err(Dropped::Unknown);
+                };
+                let result = player.cheats.accept(number, cheat, self.now);
+                if let (Ok(None), Some(cheat)) = (&result, &player.cheats.waiting) {
+                    self.recorder.add(|| Event::Cheat {
+                        place: index as u8,
+                        cheat: cheat.clone(),
+                    });
+                }
+                if let Ok(Some(answer)) = result {
+                    self.answer_cheat(&mut player, answer);
+                }
+                self.players[index] = Some(player);
+                result.map(|_| ())
             }
             ToServer::Bye { session } => {
                 let index = self.find(from, session)?;
@@ -587,6 +891,15 @@ impl Server {
             return Err(Dropped::Excessive);
         }
         self.send(to, answer);
+        Ok(())
+    }
+
+    /// For someone who may not know yet that the next map has come.
+    fn say_goodbye_again(&mut self, to: SocketAddr, session: u64) -> Result<(), Dropped> {
+        if self.gone.hear(to, session, self.now)? {
+            let reason = Farewell::NextMap;
+            self.send(to, &ToClient::Bye { session, reason });
+        }
         Ok(())
     }
 
@@ -610,21 +923,32 @@ impl Server {
         hasher.finish()
     }
 
-    fn join(&mut self, from: SocketAddr, nonce: u64, token: u64) -> Result<(), Dropped> {
+    fn check_token(&self, from: SocketAddr, nonce: u64, token: u64) -> Result<(), Dropped> {
         let period = self.token_period();
         let valid = [Some(period), period.checked_sub(1)]
             .into_iter()
             .flatten()
             .any(|period| self.token(from, nonce, period) == token);
-        if !valid {
-            return Err(Dropped::Unknown);
+        match valid {
+            true => Ok(()),
+            false => Err(Dropped::Unknown),
         }
+    }
+
+    /// For someone whose token is valid.
+    fn join(
+        &mut self,
+        from: SocketAddr,
+        nonce: u64,
+        password: &str,
+        name: Option<PlayerName>,
+    ) -> Result<(), Dropped> {
         let mut players = self.players.iter();
         let same_address = players.position(|p| p.as_ref().is_some_and(|p| p.address == from));
         let same = same_address.and_then(|index| self.players[index].as_ref());
         let waiting = same.filter(|p| p.nonce == nonce && !p.playing);
         // Our welcome was lost.
-        let welcome_again = waiting.map(|p| (p.session, [p.yaw, p.pitch]));
+        let welcome_again = waiting.map(|p| (p.session, [p.yaw - p.turned, p.pitch]));
         let active = |p: &Player| self.now.saturating_sub(p.last_heard) < ACTIVE;
         if welcome_again.is_none() && same.is_some_and(|p| p.nonce == nonce || active(p)) {
             return Err(Dropped::Unknown); // An old packet, repeated.
@@ -635,6 +959,10 @@ impl Server {
         }
         if let Some((session, look)) = welcome_again {
             self.welcome(from, nonce, session, look);
+            return Ok(());
+        }
+        if let Some(reason) = self.turns_away((from, nonce), password) {
+            self.send(from, &ToClient::Refused { nonce, reason });
             return Ok(());
         }
         if let Some(index) = same_address {
@@ -652,19 +980,55 @@ impl Server {
             return Ok(());
         }
         let session = u64::from_le_bytes(session);
+        let look = self.seat(index, (from, nonce, session), name);
+        tracing::info!(player = index, players = self.player_count(), "joined");
+        self.welcome(from, nonce, session, look);
+        Ok(())
+    }
+
+    /// Lets someone play at this place, which is free. Returns how they look.
+    fn seat(
+        &mut self,
+        index: usize,
+        (address, nonce, session): (SocketAddr, u64, u64),
+        name: Option<PlayerName>,
+    ) -> [f32; 2] {
         let newcomer = self.expected.take().unwrap_or_else(|| {
             self.joined += 1;
             Newcomer::new(PlayerId::from_bits(self.joined), self.choose_spawn())
         });
+        let has_name = name.is_some();
+        let player = self.new_player(&newcomer, (address, nonce, session), name);
+        self.moderation.mutes.joined(player.someone());
+        self.recorder.join(index, has_name.then_some(&player.name));
+        self.players[index] = Some(player);
+        self.gone.forget(address);
+        [newcomer.yaw, newcomer.pitch]
+    }
+
+    fn new_player(
+        &self,
+        newcomer: &Newcomer,
+        (address, nonce, session): (SocketAddr, u64, u64),
+        name: Option<PlayerName>,
+    ) -> Player {
         let item = self.unpack_item(newcomer.id, newcomer.item.as_ref());
-        self.players[index] = Some(Player {
+        let players = self.players.iter().flatten();
+        let taken: Vec<&PlayerName> = players.map(|player| &player.name).collect();
+        let name = talk::free_name(name, &taken);
+        Player {
             id: newcomer.id,
-            address: from,
+            address,
             nonce,
             session,
+            name,
             state: newcomer.state,
             yaw: newcomer.yaw,
             pitch: newcomer.pitch,
+            turned: 0.0,
+            tilt: None,
+            tilted: 0,
+            knows_tilt: 0,
             walk: newcomer.walk,
             actions: Actions::default(),
             actions_held: 0,
@@ -676,22 +1040,33 @@ impl Server {
             last_run: 0,
             view: tick_time(self.tick),
             credit: 0,
+            joined: self.now,
             last_heard: self.now,
             playing: false,
             inputs: Allowance::new(INPUTS, self.now),
+            cheats: Cheats::new(self.now),
+            talk: Talk::new(self.now),
+            rows: Rows::default(),
+            delay: Delay::default(),
+            listed_delay: 0,
+            connection: Connection::new(self.types.clone(), self.now),
+            showing: Showing::new(self.now),
+            delays_told: self.tick,
             track: Rc::default(),
             gait: None,
             // Others may still remember who had this place before.
             jumps: (self.joined % 4) as u8,
+            known: Known::default(),
+            unseen: Unseen::default(),
             texts: Told::default(),
             items: Told::default(),
             music: Told::default(),
+            lamps: ToldLamps::new(&self.lamps),
+            lights: Told::default(),
+            outbox: Outbox::new(self.now),
             item,
             takings: 0,
-        });
-        tracing::info!(player = index, players = self.player_count(), "joined");
-        self.welcome(from, nonce, session, [newcomer.yaw, newcomer.pitch]);
-        Ok(())
+        }
     }
 
     /// Whether one address, or one customer's part of IPv6, already has as many
@@ -700,7 +1075,8 @@ impl Server {
         let owner_of = |address: SocketAddr| owner(address.ip());
         let players = self.players.iter().flatten();
         let taken = players.filter(|p| owner_of(p.address) == owner_of(address));
-        let allowed = (self.players.len() / 2).max(MIN_PLACES_PER_ADDRESS);
+        let usual = (self.players.len() / 2).max(MIN_PLACES_PER_ADDRESS);
+        let allowed = self.moderation.places_per_address.unwrap_or(usual);
         !address.ip().to_canonical().is_loopback() && taken.count() >= allowed
     }
 
@@ -708,10 +1084,12 @@ impl Server {
         let message = ToClient::Welcome {
             nonce,
             session,
+            server: self.name.clone(),
             map: self.map_name.clone(),
             checksum: self.map_checksum,
             yaw,
             pitch,
+            allows_cheats: self.allows_cheats,
             actions: self.world.actions().to_vec(),
         };
         self.send(to, &message);
@@ -748,13 +1126,19 @@ impl Server {
         let reason = match reason {
             Farewell::Stopped => "server closed",
             Farewell::Silent => "timed out",
+            Farewell::Kicked => "kicked",
+            Farewell::Banned => "banned",
+            Farewell::NextMap => "next map",
         };
         self.remove(index, reason);
     }
 
     fn remove(&mut self, index: usize, reason: &'static str) {
         if let Some(player) = self.players[index].take() {
+            self.recorder.add(|| Event::Left(index as u8));
             self.release(player.using);
+            self.moderation.mutes.left(player.address);
+            self.remember_name(&player);
             tracing::info!(
                 player = index,
                 players = self.player_count(),
@@ -765,6 +1149,10 @@ impl Server {
     }
 
     fn drop_silent(&mut self) {
+        if self.replay.is_some() {
+            // The recording says who left.
+            return;
+        }
         for index in 0..self.players.len() {
             let silent = self.players[index]
                 .as_ref()
@@ -776,6 +1164,13 @@ impl Server {
     }
 
     fn run_tick(&mut self) {
+        let mut board = self.take_board();
+        board.collect(|| self.run_rest_of_tick());
+        self.send_shapes(&board);
+        self.board = board;
+    }
+
+    fn run_rest_of_tick(&mut self) {
         let sight = self.sight();
         // A client can set the other bits too.
         let known_actions = !u16::MAX
@@ -784,17 +1179,21 @@ impl Server {
         self.tick = self.tick.wrapping_add(1);
         let players = self.players.iter().flatten().map(Player::for_logic);
         self.world.set_players(players.collect());
+        self.list_players();
         self.world.set_sight(Some(sight));
         self.world.step();
         // It shares what this tick will change.
         self.world.set_sight(None);
+        self.show_said();
         self.sounds.step(self.tick, &self.world);
         self.effects.step(self.tick, &self.world);
         self.flights.step(self.tick, &self.world);
         self.bursts.step(self.tick, &self.world);
+        self.lights.step(&self.world);
         self.act();
         self.hand_out_items();
         self.item_scripts.begin(self.now);
+        self.put_players();
         for player in self.players.iter_mut().flatten() {
             if let Some(known) = self.world.player(player.id) {
                 // The physics limits it too, but only when the player's commands
@@ -828,6 +1227,7 @@ impl Server {
                 .flatten()
                 .map(|p| p.state.bounds())
                 .collect();
+            self.cheat(index, &mut player, &others);
             player.credit = (player.credit + CREDIT_PER_TICK).min(MAX_CREDIT);
             // Any that wait run now.
             player.actions = Actions {
@@ -846,13 +1246,26 @@ impl Server {
                     view,
                     actions,
                 } = given;
+                let command = Command {
+                    yaw: command.yaw + player.turned,
+                    pitch: player.pitch_of(number, &command),
+                    ..command
+                };
+                let (command, moves) = self.allowed(&player, command);
                 player.credit -= COMMAND_COST;
-                self.physics.borrow().move_player(
-                    &mut player.state,
-                    &command,
-                    &others,
-                    TICK_SECONDS,
-                );
+                let others = self.players.iter().flatten();
+                let others: Vec<Bounds> = others.map(|p| p.state.bounds()).collect();
+                let before = player.state;
+                self.physics
+                    .borrow()
+                    .move_player(&mut player.state, &moves, &others, TICK_SECONDS);
+                let by = player.state.position - before.position;
+                if player.state.on_ground && by != Vec3::ZERO {
+                    let others = self.players.iter_mut().flatten();
+                    let mut others: Vec<_> = others.map(|p| &mut p.state).collect();
+                    let physics = self.physics.borrow();
+                    physics.carry(&before.bounds(), by, &mut others);
+                }
                 player.last_run = number;
                 player.view = view.seconds(tick_time(self.tick));
                 (player.yaw, player.pitch) = (command.yaw, command.pitch);
@@ -866,13 +1279,42 @@ impl Server {
             }
             if player.state.position.z < -2.0 * map_api::MAX_COORDINATE {
                 // Fell out of a map that has a hole.
-                player.state = PlayerState::at(self.spawns[0].position);
-                player.jumps = (player.jumps + 1) % 4;
+                player.appear(PlayerState::at(self.choose_spawn().position));
             }
             self.players[index] = Some(player);
         }
+        self.hand_out_texts();
         if self.tick.is_multiple_of(TICKS_PER_SNAPSHOT) {
             self.send_snapshots();
+        }
+    }
+
+    /// Takes over whom logic put somewhere else.
+    fn put_players(&mut self) {
+        for index in 0..self.players.len() {
+            let Some(player) = &mut self.players[index] else {
+                continue;
+            };
+            let known = self.world.player(player.id);
+            let Some(known) = known.copied() else {
+                continue;
+            };
+            if known.was_turned {
+                player.tilt_to(known.pitch(), self.tick);
+            }
+            if known.was_turned || known.was_put {
+                player.turn_to(known.yaw);
+            }
+            if !known.was_put {
+                continue;
+            }
+            player.appear(known.state);
+            let using = player.using.take();
+            self.release(using);
+            // Who saw them a moment ago must not learn where they are now.
+            if let Some(sightlines) = &mut self.sightlines {
+                sightlines.forget(known.id);
+            }
         }
     }
 
@@ -881,6 +1323,13 @@ impl Server {
     fn use_things(&mut self, player: &mut Player, command: &Command) {
         let pressed = command.use_key && !player.use_held;
         player.use_held = command.use_key;
+        if self.use_controlled(player, pressed) {
+            // What they pressed before stays so until they let go of the key.
+            if !command.use_key {
+                self.release(player.using.take());
+            }
+            return;
+        }
         if pressed && let Some(id) = self.carried(player.id) {
             // It is not where a look could find it.
             let _ = self.world.press(id, player.id);
@@ -909,6 +1358,9 @@ impl Server {
 
     /// The mover to tell a player about, because it can be used from here.
     fn usable(&self, player: &Player) -> Option<u16> {
+        if self.world.controlled(player.id).is_some() {
+            return None;
+        }
         let command = Command {
             yaw: player.yaw,
             pitch: player.pitch,
@@ -933,21 +1385,26 @@ impl Server {
         if ahead.and_then(says) == Some(true) {
             return ahead;
         }
-        let mut near: Vec<(f32, EntityId, Vec3)> = self
+        let mut near: Vec<(f32, EntityId, [Vec3; 2])> = self
             .movers
             .places(&self.world)
-            .filter(|(id, _)| says(*id) == Some(true))
-            .filter_map(|(id, bounds)| {
-                let way = closest_to_look(&bounds, eye, direction) - eye;
+            .filter(|(id, ..)| says(*id) == Some(true))
+            .filter_map(|(id, bounds, pose)| {
+                // The box fits something turned only where the map puts it.
+                let (from, ahead) = (pose.undo(eye), pose.turn().inverse() * direction);
+                let way = pose.apply(closest_to_look(&bounds, from, ahead)) - eye;
                 let straight = way.normalize_or_zero().dot(direction);
                 let reached = way.length() <= USE_REACH && straight >= USE_AIM;
-                reached.then_some((straight, id, way))
+                // Who looks between the spokes of a wheel means the wheel.
+                let middle = pose.apply((bounds.min + bounds.max) / 2.0) - eye;
+                reached.then_some((straight, id, [way, middle]))
             })
             .collect();
         near.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let sees = |id, way: Vec3| way.length() <= USE_REACH && seen(way) == Some(id);
         near.into_iter()
             .take(USE_CHOICES)
-            .find(|(_, id, way)| seen(*way) == Some(*id))
+            .find(|(_, id, ways)| ways.iter().any(|way| sees(*id, *way)))
             .map(|(_, id, _)| id)
             // Types without the property may react in their own way.
             .or(ahead.filter(|id| says(*id).is_none()))
@@ -1014,31 +1471,41 @@ impl Server {
     fn look_at_players(&mut self) {
         let physics = self.physics.borrow();
         let time = tick_time(self.tick);
-        let bounds = |p: &Player| p.state.bounds();
-        let all: Vec<_> = self
+        let all: Vec<Option<PlayerState>> = self
             .players
             .iter()
-            .map(|p| p.as_ref().map(bounds))
+            .map(|p| p.as_ref().map(|p| p.state))
             .collect();
         for (index, player) in self.players.iter_mut().enumerate() {
             let Some(player) = player else { continue };
             let state = &player.state;
             let others = all.iter().enumerate().filter(|(other, _)| *other != index);
-            let others: Vec<Bounds> = others.filter_map(|(_, bounds)| *bounds).collect();
+            let others: Vec<Bounds> = others
+                .filter_map(|(_, p)| Some(p.as_ref()?.bounds()))
+                .collect();
             let footing = Footing::find(physics.as_ref(), state, &others);
-            let riding = physics.ridden(state);
-            let riding = riding.and_then(|mover| Some((mover, self.movers.place(mover)?)));
+            let riding = find_ridden(physics.as_ref(), state, &all);
+            let riding = riding.and_then(|mover| Some((mover, self.movers.pose(mover)?)));
             let gait = match (&player.gait, player.track.back()) {
                 (Some(gait), Some(last)) => {
+                    let before = last.player.position;
                     let carried = match (last.riding, riding) {
-                        (Some((a, from)), Some((b, to))) if a == b => to - from,
+                        (Some((a, from)), Some((b, to))) if a == b => from.carry_by(to, before),
                         _ => Vec3::ZERO,
                     };
-                    let by = state.position - last.player.position - carried;
+                    let by = match last.player.jumps == player.jumps {
+                        true => state.position - before - carried,
+                        // Nobody hears steps on the way.
+                        false => Vec3::ZERO,
+                    };
                     gait.next(footing, state.ducked, by, player.yaw, time)
                 }
                 _ => Gait::new(self.body.animations(), footing, state.ducked, time),
             };
+            let doing = player.acts.last().map(|(act, begun)| Doing {
+                act,
+                begun: (begun * f64::from(TICKS_PER_SECOND)).round() as u32,
+            });
             let track = Rc::make_mut(&mut player.track);
             if track.len() == REMEMBERED {
                 track.pop_front();
@@ -1054,6 +1521,7 @@ impl Server {
                     jumps: player.jumps,
                     riding: riding.map(|(mover, _)| mover as u16),
                     stride: gait.stride(),
+                    doing: doing.unwrap_or_default(),
                 },
                 riding,
                 animations: gait.animations().clone(),
@@ -1062,15 +1530,91 @@ impl Server {
         }
     }
 
+    /// The other players that each one can see, with a bit for each place in `players`.
+    fn seen_by_each(&mut self) -> Vec<u32> {
+        let cameras = self.players.iter().flatten();
+        let cameras = cameras.filter_map(|p| Some((p.id, self.camera_bounds(p)?)));
+        let cameras: BTreeMap<PlayerId, Bounds> = cameras.collect();
+        let Some(sightlines) = &mut self.sightlines else {
+            return (0..self.players.len() as u32)
+                // A watcher has the place after all others.
+                .map(|viewer| !1u32.checked_shl(viewer).unwrap_or(0))
+                .collect();
+        };
+        let carried = self.movers.carried(&self.world);
+        let carried = carried.filter_map(|(mover, by)| {
+            let body = self.world.body(self.movers.entity(mover.into())?).ok()?;
+            let pose = body.motion.end(self.world.paths());
+            Some((by, pose.bounds(body.bounds)))
+        });
+        let carried: Vec<(PlayerId, Bounds)> = carried.collect();
+        let someone = |player: &Player| {
+            let carried = carried.iter().find(|(by, _)| *by == player.id);
+            Someone::new(
+                player.id,
+                &player.state,
+                sightlines::velocity(player.track.iter()),
+                self.world.held(player.id).is_some(),
+                carried.map(|(_, bounds)| *bounds),
+                sightlines::has_appeared(player.track.iter()),
+            )
+            .looking_from(cameras.get(&player.id).copied())
+        };
+        let players = self.players.iter();
+        let players: Vec<_> = players.map(|p| p.as_ref().map(someone)).collect();
+        sightlines.find(self.tick, &players)
+    }
+
+    /// The sounds in the animations of all players since the last snapshot, and whose they
+    /// are.
+    fn steps(&self) -> Vec<(u8, Step)> {
+        let set = self.body.animations();
+        let mut steps = Vec::new();
+        for (id, player) in self.players.iter().enumerate() {
+            let Some((player, gait)) = player.as_ref().and_then(|p| Some((p, p.gait.as_ref()?)))
+            else {
+                continue;
+            };
+            let sounds = steps::sounds(gait, &player.acts, set, self.tick);
+            // Nobody could tell more of them apart.
+            for name in sounds.take(usize::from(u8::MAX) - steps.len()) {
+                let step = Step {
+                    tick: self.tick,
+                    number: steps.len() as u8,
+                    by: None,
+                    place: player.state.position,
+                    name: name.into(),
+                };
+                steps.push((id as u8, step));
+            }
+        }
+        steps
+    }
+
     fn send_snapshots(&mut self) {
         self.look_at_players();
+        if self.replay.is_none() {
+            return self.send_to(0);
+        }
+        // Nobody else is there to get any.
+        if let Some(watcher) = self.take_watcher() {
+            self.players.push(Some(watcher));
+            self.send_to(self.players.len() - 1);
+            self.put_watcher_back();
+        }
+    }
+
+    /// Tells the players from this place on.
+    fn send_to(&mut self, first: usize) {
+        self.look_at_rows();
+        let delays = self.delays();
         let everyone: Vec<Other> = self
             .players
             .iter()
             .flatten()
             .filter_map(|player| Some(player.track.back()?.player))
             .collect();
-        let motions = self.movers.news(self.tick);
+        let moved: Vec<Moved> = self.movers.moved(&self.world).collect();
         let presses = self.movers.presses(self.tick, &self.world);
         let players = self.players.iter().enumerate();
         let ids: Vec<(PlayerId, u8)> = players
@@ -1081,13 +1625,6 @@ impl Server {
             .carried(&self.world)
             .filter_map(|(mover, by)| Some((mover, ids.iter().find(|(id, _)| *id == by)?.1)))
             .collect();
-        let players = self.players.iter().enumerate();
-        let acts: Vec<(u8, Act, f64)> = players
-            .filter_map(|(id, player)| {
-                let (act, begun) = player.as_ref()?.acts.last()?;
-                Some((id as u8, act, begun))
-            })
-            .collect();
         let usable: Vec<Option<u16>> = self
             .players
             .iter()
@@ -1097,93 +1634,186 @@ impl Server {
             .iter()
             .filter_map(|(player, id)| Some((*id, self.world.held(*player)?.clone())))
             .collect();
+        let controls = self.players.iter().flatten();
+        let controls = controls.map(|p| Some((p.id, self.controlling(p)?)));
+        let controls: BTreeMap<_, _> = controls.flatten().collect();
+        let controlled = |p: &Option<Player>| self.controlled_mover(p.as_ref()?);
+        let controlled: Vec<Option<u16>> = self.players.iter().map(controlled).collect();
+        let seen = self.seen_by_each();
+        let steps = self.steps();
         let flights = self.flights.news(self.tick, &self.world);
         let bursts = self.bursts.news();
+        self.sharing.look(&self.world);
         let mut packets = Vec::new();
-        for (id, player) in self.players.iter_mut().enumerate() {
+        let eyes = self.players.iter();
+        let eyes: Vec<Vec3> = eyes
+            .map(|player| player.as_ref().map_or(Vec3::ZERO, |p| p.state.eye()))
+            .collect();
+        let shines = self.lamps.shines(&self.world);
+        let lights = self.lights.now(&self.world, &self.movers, &ids, &eyes);
+        for (id, player) in self.players.iter_mut().enumerate().skip(first) {
             let Some(player) = player else { continue };
             let index = id;
             if !player.playing && self.now.saturating_sub(player.last_heard) > HEAD_START {
                 continue;
             }
-            let others = everyone.iter().filter(|o| usize::from(o.id) != id);
+            let sees = |other: u8| seen[id] & 1 << other != 0;
+            let others = everyone.iter().filter(|other| sees(other.id));
+            let others: Vec<Other> = others.copied().collect();
+            let shown = carried_by(&carried, id as u8, sees);
+            // Not those that only have no room in `carried`.
+            let hidden = carried.iter();
+            let hidden = hidden.filter(|(_, by)| usize::from(*by) != id && !sees(*by));
+            let hidden: Vec<u16> = hidden.map(|(mover, _)| *mover).collect();
+            let base = player.known.base(self.tick);
+            let arrived = base.map(|base| base.tick);
+            let before = |id| base?.others.iter().find(|other| other.id == id);
+            let changes = others.iter().map(|now| Change::new(before(now.id), now));
+            let mut snapshot = Snapshot {
+                tick: self.tick,
+                base: base.map(|base| base.tick),
+                command: player.last_run,
+                you: player.state,
+                jumps: player.jumps,
+                turned: player.turned,
+                is_alone: everyone.len() == 1 || first > 0,
+                others: changes.collect(),
+                motions: Vec::new(),
+                shared: Vec::new(),
+                presses: presses.clone(),
+                usable: usable[id],
+                carried: shown,
+                doing: player.last_doing(self.tick),
+                item: player.item.map(|state| OwnItem {
+                    state,
+                    taking: player.takings,
+                }),
+                control: controls.get(&player.id).copied(),
+                tilt: player.tilt,
+            };
+            let mut news = player.shared_news(&self.sharing, self.tick);
+            // Neither these nor the movers can keep the others from being sent.
+            player.add_shared(&mut snapshot, &mut news, 4);
+            let paths = self.world.paths();
+            player.add_motions(&mut snapshot, &moved, &hidden, controlled[id], paths);
+            player.add_shared(&mut snapshot, &mut news, 1);
+            let known = others.iter().fold(0, |known, other| known | 1 << other.id);
+            player.known.send(Sent {
+                tick: self.tick,
+                others,
+                motions: snapshot.motions.iter().map(|(mover, _)| *mover).collect(),
+                shared: news.sent,
+            });
             let message = ToClient::Snapshot {
                 session: player.session,
-                snapshot: Snapshot {
-                    tick: self.tick,
-                    command: player.last_run,
-                    you: player.state,
-                    others: others.copied().collect(),
-                    motions: motions.clone(),
-                    presses: presses.clone(),
-                    usable: usable[id],
-                    carried: carried_by(&carried, id as u8),
-                    doings: doings(&acts, id as u8, self.tick),
-                    item: player.item.map(|state| OwnItem {
-                        state,
-                        taking: player.takings,
-                    }),
-                },
+                snapshot,
             };
-            packets.push((player.address, message));
-            let sounds = self.sounds.heard_by(player.id, player.state.eye());
-            for sounds in sounds.chunks(MAX_SOUNDS) {
-                let message = ToClient::Sounds {
-                    session: player.session,
-                    sounds: sounds.to_vec(),
-                };
-                packets.push((player.address, message));
-            }
-            let effects = self.effects.shown_to(player.id);
-            if !effects.is_empty() {
-                let session = player.session;
-                packets.push((player.address, ToClient::Effects { session, effects }));
-            }
-            for flights in flights.chunks(MAX_FLIGHTS) {
-                let message = ToClient::Flights {
-                    session: player.session,
-                    flights: flights.to_vec(),
-                };
-                packets.push((player.address, message));
-            }
-            for bursts in bursts.chunks(MAX_BURSTS) {
-                let message = ToClient::Bursts {
-                    session: player.session,
-                    bursts: bursts.to_vec(),
-                };
-                packets.push((player.address, message));
-            }
+            let (session, eye) = (player.session, player.state.eye());
+            let outbox = &mut player.outbox;
+            outbox.count(&message, self.now);
+            player.delay.sent(self.tick, self.now);
+            packets.push((index, message));
+            outbox.add_effects(session, &self.effects.shown_to(player.id));
+            outbox.add_sounds(session, self.sounds.heard_by(player.id, eye));
+            let by_others = steps.iter().filter(|(by, _)| usize::from(*by) != index);
+            let steps = player
+                .unseen
+                .hear(self.tick, eye, known, arrived, by_others);
+            outbox.add_steps(session, &steps, eye);
+            outbox.add_flights(session, &flights, self.tick, eye);
+            outbox.add_bursts(session, bursts, eye);
             if let Some(texts) = player.texts.news(self.tick, self.world.written(player.id)) {
                 let message = ToClient::Texts {
-                    session: player.session,
+                    session,
                     tick: self.tick,
                     texts,
                 };
-                packets.push((player.address, message));
+                outbox.add(message);
             }
             if let Some(track) = player.music.news(self.tick, self.world.music().cloned()) {
                 let message = ToClient::Music {
-                    session: player.session,
+                    session,
                     tick: self.tick,
                     track,
                 };
-                packets.push((player.address, message));
+                outbox.add(message);
+            }
+            for message in player.lamps.news(session, self.tick, &shines) {
+                outbox.add(message);
+            }
+            let lights = lights::seen_by(&lights, index as u8, eye, sees);
+            if let Some(lights) = player.lights.news(self.tick, lights) {
+                outbox.add(ToClient::Lights {
+                    session,
+                    tick: self.tick,
+                    lights,
+                });
             }
             let own = |id: u8| if usize::from(id) == index { YOU } else { id };
-            let held = held.iter().map(|(id, item)| (own(*id), item.clone()));
+            let held = held
+                .iter()
+                .filter(|(id, _)| usize::from(*id) == index || sees(*id));
+            let held = held.map(|(id, item)| (own(*id), item.clone()));
             let held = (held.collect(), player.takings);
             if let Some((items, taking)) = player.items.news(self.tick, held) {
                 let message = ToClient::Items {
-                    session: player.session,
+                    session,
                     tick: self.tick,
                     items,
                     taking,
                 };
-                packets.push((player.address, message));
+                outbox.add(message);
+            }
+            if let Some((first, lines)) = player.talk.news(self.tick) {
+                let asked = player.talk.asked();
+                outbox.add(ToClient::Talked {
+                    session,
+                    asked,
+                    first,
+                    lines,
+                });
+            }
+            if let Some(RowNews { after, upto, rows }) = player.rows.news(self.tick) {
+                outbox.add(ToClient::Rows {
+                    session,
+                    after,
+                    upto,
+                    rows,
+                });
+            }
+            let waited = self.tick.wrapping_sub(player.delays_told);
+            if waited >= TICKS_PER_SECOND {
+                outbox.add(ToClient::Delays {
+                    session,
+                    tick: self.tick,
+                    delays: delays.clone(),
+                    // `Player::pack` fills these in.
+                    sent: 0,
+                    lost: None,
+                });
+            }
+            for message in outbox.take(self.tick) {
+                match &message {
+                    ToClient::Talked { first, lines, .. } => {
+                        player.talk.sent(*first, lines.len(), self.tick);
+                    }
+                    ToClient::Rows { upto, .. } => player.rows.sent(*upto, self.tick),
+                    ToClient::Delays { .. } => player.delays_told = self.tick,
+                    ToClient::Texts { .. } => player.texts.sent(),
+                    ToClient::Items { .. } => player.items.sent(),
+                    ToClient::Music { .. } => player.music.sent(),
+                    ToClient::Lamps { first, .. } => player.lamps.sent(*first),
+                    ToClient::Lights { .. } => player.lights.sent(),
+                    _ => {}
+                }
+                packets.push((index, message));
             }
         }
-        for (address, message) in packets {
-            self.send(address, &message);
+        for (index, message) in packets {
+            if let Some(player) = &mut self.players[index] {
+                let (address, packet) = player.pack(message);
+                self.send_packet(address, &packet);
+            }
         }
     }
 }
@@ -1196,40 +1826,47 @@ fn action_number(set: &AnimationSet, name: &str) -> Option<u8> {
     number
 }
 
-/// What players carry, for one of them: their own first, and then as many as fit.
-fn carried_by(carried: &[(u16, u8)], player: u8) -> Vec<(u16, u8)> {
+/// The mover that a player stands on, or that carries whoever is under them.
+fn find_ridden(
+    physics: &dyn Physics,
+    player: &PlayerState,
+    all: &[Option<PlayerState>],
+) -> Option<usize> {
+    let mut lowest = *player;
+    for _ in all {
+        let ridden = physics.ridden(&lowest);
+        if ridden.is_some() {
+            return ridden;
+        }
+        let mut others = all.iter().flatten();
+        lowest = *others.find(|other| physics.stands_on(&lowest, &other.bounds()))?;
+    }
+    None
+}
+
+/// What players carry, for one of them: their own first, and then as many as fit of those
+/// whom the player sees.
+fn carried_by(carried: &[(u16, u8)], player: u8, sees: impl Fn(u8) -> bool) -> Vec<(u16, u8)> {
     let own = carried.iter().filter(|(_, by)| *by == player);
-    let others = carried.iter().filter(|(_, by)| *by != player);
+    let others = carried.iter().filter(|(_, by)| *by != player && sees(*by));
     own.map(|(mover, _)| (*mover, YOU))
         .chain(others.copied())
         .take(MAX_CARRIED)
         .collect()
 }
 
-/// What players did last, for one of them: the newest first, their own among them,
-/// and the others in turns.
-fn doings(acts: &[(u8, Act, f64)], player: u8, tick: u32) -> Vec<Doing> {
-    let mut all: Vec<Doing> = acts
-        .iter()
-        .map(|(id, act, begun)| {
-            let ticks = (tick_time(tick) - begun) * f64::from(TICKS_PER_SECOND);
-            Doing {
-                player: if *id == player { YOU } else { *id },
-                act: *act,
-                ago: (ticks / f64::from(TICKS_PER_SNAPSHOT)).round() as u8,
-            }
-        })
-        .collect();
-    all.sort_by_key(|doing| doing.ago);
-    // Half of the room is for what is new.
-    let new = MAX_DOINGS / 2;
-    if all.len() > MAX_DOINGS {
-        let rest = &mut all[new..];
-        let turn = (tick / TICKS_PER_SNAPSHOT) as usize * (MAX_DOINGS - new);
-        rest.rotate_left(turn % rest.len());
-        all.truncate(MAX_DOINGS);
-    }
-    all
+/// Bytes that can still be added to a snapshot.
+fn room_in(snapshot: &Snapshot) -> usize {
+    let message = ToClient::Snapshot {
+        session: 0,
+        snapshot: snapshot.clone(),
+    };
+    MAX_PACKET.saturating_sub(message.encode().len())
+}
+
+/// Of a box from a point, in metres.
+fn distance(bounds: &Bounds, from: Vec3) -> f32 {
+    from.distance(from.max(bounds.min).min(bounds.max))
 }
 
 /// The point of a box that a look passes closest to, or almost, and a little
@@ -1267,6 +1904,7 @@ pub fn create_entities(world: &mut World, map: &Map) -> MapWarnings {
         let body = bounds.map(|(min, max)| Body::new(i, Bounds { min, max }));
         entities[mover.entity].body = body;
     }
+    world.set_paths(map.numbered_paths());
     let warnings = world.create_from_map(&entities);
     for warning in &warnings.first {
         let line = map.entities[warning.entity].line;
@@ -1281,12 +1919,86 @@ pub fn create_entities(world: &mut World, map: &Map) -> MapWarnings {
 }
 
 impl Player {
+    /// Is somewhere else at once, and nobody sees a way to there.
+    fn appear(&mut self, state: PlayerState) {
+        self.state = state;
+        self.jumps = (self.jumps + 1) % 4;
+    }
+
     /// Does something from a time on, or nothing more if this is 0.
     fn begin(&mut self, action: u8, time: f64) {
         let last = self.acts.last().map(|(act, _)| act).unwrap_or_default();
         if action != 0 || last.action != 0 {
             let number = last.number.wrapping_add(1);
             self.acts.begin(Act { action, number }, time);
+        }
+    }
+
+    /// As in [`Snapshot::doing`].
+    fn last_doing(&self, tick: u32) -> Option<(Act, u8)> {
+        let (act, begun) = self.acts.last()?;
+        let ticks = (tick_time(tick) - begun) * f64::from(TICKS_PER_SECOND);
+        Some((act, (ticks / f64::from(TICKS_PER_SNAPSHOT)).round() as u8))
+    }
+
+    /// Fills the room that is left with the movers that the player doesn't know about, the
+    /// nearest first. The longer ago they were sent, the nearer they count, so that each has
+    /// its turn even if the client never says what arrived. `hidden` are carried by someone
+    /// whom the player doesn't see.
+    fn add_motions(
+        &mut self,
+        snapshot: &mut Snapshot,
+        moved: &[Moved],
+        hidden: &[u16],
+        controlled: Option<u16>,
+        paths: &Paths,
+    ) {
+        let tick = snapshot.tick;
+        let is_carried = |index: u16| snapshot.carried.iter().any(|(mover, _)| *mover == index);
+        let mut news: Vec<(f32, u16, Course)> = Vec::new();
+        let from = self.state.eye();
+        // Never nothing, or those that are gone would come first however long the others
+        // wait. What the player controls matters most to them, wherever it is.
+        let away = |moved: &Moved| {
+            let bounds = moved.bounds.filter(|_| controlled != Some(moved.index));
+            1.0 + bounds.map_or(0.0, |bounds| distance(&bounds, from))
+        };
+        for this in moved {
+            let Moved { index, course, .. } = this;
+            if is_carried(*index) {
+                continue;
+            }
+            let gone = Course::Own(Motion::gone());
+            let course = if hidden.contains(index) {
+                &gone
+            } else {
+                course
+            };
+            if let Some(waited) = self.known.motions.waits(index, course, tick) {
+                // What leads others counts as near as the nearest of them.
+                let leads = matches!(course, Course::Own(m) if matches!(m.way(), Way::Follow(_)));
+                let others = moved.iter().filter(|other| {
+                    leads
+                        && matches!(other.course, Course::Behind { leader, .. } if leader == *index)
+                });
+                let away = others.map(away).fold(away(this), f32::min);
+                let turns = 1 + waited / TICKS_PER_SNAPSHOT;
+                news.push((away / turns as f32, *index, *course));
+            }
+        }
+        news.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut room = room_in(snapshot);
+        for (_, index, course) in news.into_iter().take(MAX_MOTIONS) {
+            let told = match course {
+                Course::Own(motion) => Course::Own(motion.since(tick, paths)),
+                behind => behind,
+            };
+            let Some(left) = room.checked_sub(told.size()) else {
+                break;
+            };
+            room = left;
+            snapshot.motions.push((index, told));
+            self.known.motions.tell(index, course, tick);
         }
     }
 
@@ -1302,6 +2014,7 @@ impl Player {
         world::Player {
             wish: ahead.clamp_length_max(1.0),
             actions: self.actions,
+            yaw: self.yaw,
             ..world::Player::new(self.id, self.state, look.direction())
         }
     }

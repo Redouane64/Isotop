@@ -509,7 +509,12 @@ impl Attacker {
 
     fn join(&mut self, game: &mut Game) -> u64 {
         let token = self.token(game);
-        self.send(ToServer::Join { nonce: 1, token });
+        self.send(ToServer::Join {
+            nonce: 1,
+            token,
+            password: String::new(),
+            name: None,
+        });
         game.step(&mut []).unwrap();
         let welcome = self.answers().into_iter().find_map(|m| match m {
             ToClient::Welcome { session, .. } => Some(session),
@@ -525,16 +530,38 @@ fn only_the_address_that_got_a_token_can_use_it() {
     let (mut honest, mut thief) = (Attacker::new(&game), Attacker::new(&game));
     let token = honest.token(&mut game);
     assert_eq!(game.server.player_count(), 0, "a greeting costs nothing");
-    thief.send(ToServer::Join { nonce: 1, token });
+    thief.send(ToServer::Join {
+        nonce: 1,
+        token,
+        password: String::new(),
+        name: None,
+    });
     honest.send(ToServer::Join {
         nonce: 1,
         token: token ^ 1,
+        password: String::new(),
+        name: None,
     });
-    honest.send(ToServer::Join { nonce: 2, token });
+    honest.send(ToServer::Join {
+        nonce: 2,
+        token,
+        password: String::new(),
+        name: None,
+    });
     game.step(&mut []).unwrap();
     assert_eq!(game.server.player_count(), 0);
-    honest.send(ToServer::Join { nonce: 1, token });
-    honest.send(ToServer::Join { nonce: 1, token });
+    honest.send(ToServer::Join {
+        nonce: 1,
+        token,
+        password: String::new(),
+        name: None,
+    });
+    honest.send(ToServer::Join {
+        nonce: 1,
+        token,
+        password: String::new(),
+        name: None,
+    });
     game.step(&mut []).unwrap();
     assert_eq!(
         game.server.player_count(),
@@ -575,6 +602,7 @@ fn sending_more_commands_does_not_make_a_player_faster() {
             };
             player.send(ToServer::Input {
                 session,
+                seen: 0,
                 last,
                 commands: vec![
                     Given {
@@ -680,6 +708,7 @@ fn play_with(
     let mut other = game.session();
     let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
     let mut client = Client::new(Config {
+        views: Default::default(),
         title: "Isotope".into(),
         physics: physics_classic::BACKEND,
         load_map: load_map(),
@@ -694,11 +723,15 @@ fn play_with(
         load_texts: Box::new(Default::default),
         start_menu: None,
         load_play: Box::new(|_| Default::default()),
+        save_report: None,
+        console: None,
+        list_maps: Box::new(Vec::new),
         cameras: Default::default(),
     })
     .unwrap();
     client
         .join(Connection {
+            password: String::new(),
             transport,
             server,
             companion: Some(Box::new(move |now| {
@@ -893,7 +926,7 @@ fn f3_shows_the_debug_view_and_hides_it() {
     };
     let (_, without) = play(vec![], false);
     let (_, shown) = play(vec![press(40)], false);
-    let (_, hidden) = play(vec![press(40), press(60)], false);
+    let (_, hidden) = play(vec![press(40), press(45), press(50), press(60)], false);
     assert_eq!(difference(&without, &hidden), 0);
     let changed = shown.rgba.as_chunks::<4>().0.iter().enumerate();
     let old = without.rgba.as_chunks::<4>().0;
@@ -937,6 +970,7 @@ fn client_on(map: &'static str, assets: Assets) -> Client {
     )
     .unwrap();
     let mut client = Client::new(Config {
+        views: Default::default(),
         title: "Isotope".into(),
         physics: physics_classic::BACKEND,
         load_map: Box::new(move |_| Ok(load())),
@@ -951,11 +985,15 @@ fn client_on(map: &'static str, assets: Assets) -> Client {
         load_texts: Box::new(Default::default),
         start_menu: None,
         load_play: Box::new(|_| Default::default()),
+        save_report: None,
+        console: None,
+        list_maps: Box::new(Vec::new),
         cameras: Default::default(),
     })
     .unwrap();
     client
         .join(Connection {
+            password: String::new(),
             transport: Box::new(network.endpoint()),
             server: address,
             companion: Some(Box::new(move |now| {

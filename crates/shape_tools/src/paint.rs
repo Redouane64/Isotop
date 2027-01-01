@@ -3,12 +3,12 @@
 
 //! Gives shapes, single sides of them, or water another texture, and lines it up.
 
-use crate::aim::{Hit, box_edges, brushes, edges, face_edges, hits_with_water};
+use crate::aim::{Hit, box_edges, brushes, edges, face_edges, hits_with_everything};
 use crate::line::{ShapeLine, number};
 use crate::volume::is_volume;
 use crate::{COLOR, GROUP, PALE, Shared};
 use editor_api::egui::{Button, DragValue, Ui};
-use editor_api::{Action, Icon, Line, Mouse, Open, Request, Tool};
+use editor_api::{Action, Icon, Line, Mouse, Open, Request, Ribbon, Tool, rows};
 use glam::Vec3;
 use map_api::{Face, MAX_COORDINATE, Map};
 use std::cell::{Cell, RefCell};
@@ -59,7 +59,8 @@ impl PaintTool {
     /// The side that a click paints. None for the whole shape, also of those whose
     /// sides can't have a texture of their own.
     fn side<'a>(&self, hit: &'a Hit) -> Option<&'a str> {
-        hit.face.side.as_deref().filter(|_| !self.is_whole)
+        let side = hit.face.as_ref()?.side.as_deref();
+        side.filter(|_| !self.is_whole)
     }
 
     /// None if no shape with a texture is selected.
@@ -94,18 +95,22 @@ impl PaintTool {
     /// Paints what is under the pointer, or with Shift only takes over its texture.
     /// Either way, that is the one to line up from now on.
     fn press(&mut self, map: &Map, mouse: &Mouse, open: &Open) -> Option<Request> {
-        let hits = hits_with_water(map, mouse);
+        let hits = hits_with_everything(map, mouse);
         let mut shared = self.shared.borrow_mut();
-        let Some(hit) = hits.first() else {
-            let why = "Nothing is there. Click a shape.";
+        let first = hits.first();
+        let Some((hit, face)) = first.and_then(|hit| Some((hit, hit.face.as_ref()?))) else {
+            let why = match first {
+                Some(_) => "A model gets its look from its file. Click a shape.",
+                None => "Nothing is there. Click a shape.",
+            };
             self.refusal = Some((why, shared.texture.get()));
             return None;
         };
         self.refusal = None;
         shared.select([hit.line], open);
-        shared.side = hit.face.side.as_ref().map(|_| hit.face.plane.normal);
+        shared.side = face.side.as_ref().map(|_| hit.normal);
         if mouse.has_shift {
-            let texture = &map.textures[hit.face.paint.texture];
+            let texture = &map.textures[face.paint.texture];
             shared.texture.set(texture);
             return None;
         }
@@ -168,22 +173,24 @@ impl PaintTool {
         ((value - old).abs() > rounding).then_some(value)
     }
 
-    /// Draws how the texture lies, and returns the line with what was changed.
+    /// Draws how the texture lies, in two rows, and returns the line with what was changed.
     fn line_up(&mut self, ui: &mut Ui, target: &Target) -> Option<String> {
+        let numbers = ui.horizontal(|ui| self.numbers(ui, target)).inner;
+        if is_volume(&target.shape) {
+            return numbers; // Water has nothing else.
+        }
+        ui.horizontal(|ui| same_or_fit(ui, target))
+            .inner
+            .or(numbers)
+    }
+
+    /// Its size, and how far it is moved.
+    fn numbers(&mut self, ui: &mut Ui, target: &Target) -> Option<String> {
         let (shape, side) = (&target.shape, target.side);
         let limit = f64::from(MAX_COORDINATE);
         let mut new = None;
-        match side {
-            Some((side, _)) => ui.label(format!("Side {side}")).on_hover_text(
-                "These numbers belong to this side, which is orange. Click another side to change \
-                 its numbers, or choose Whole shape.",
-            ),
-            None => ui.label("All sides").on_hover_text(
-                "These numbers count for all sides of the shape that have none of their own",
-            ),
-        };
         ui.weak("Size");
-        let mut is_fit = shape.is_fit();
+        let is_fit = shape.is_fit();
         let mut size = shape.number("tile", 2.0)?;
         let mut hint =
             "How many metres one copy of the texture covers. Drag it, or click it to write.";
@@ -211,7 +218,7 @@ impl PaintTool {
             });
         }
         if is_volume(shape) {
-            return new; // Water has nothing else.
+            return new;
         }
         ui.weak("Shift");
         let own = side.and_then(|(side, _)| shape.shift_on(side));
@@ -234,33 +241,40 @@ impl PaintTool {
                 });
             }
         }
-        let (name, hint, why) = match side {
-            Some(_) => (
-                "Same as shape",
-                "Gives this side the size and the shift of the whole shape again",
-                "This side has no size or shift of its own",
-            ),
-            None => (
-                "Same on all sides",
-                "Takes away the size and the shift that single sides have of their own",
-                "No side has a size or a shift of its own",
-            ),
-        };
-        let same = shape.without_own_numbers(side.map(|(side, _)| side));
-        let button = ui.add_enabled(same != shape.text, Button::new(name));
-        let button = button.on_hover_text(hint).on_disabled_hover_text(why);
-        if button.clicked() {
-            new = Some(same);
-        }
-        ui.separator();
-        let fit = ui.checkbox(&mut is_fit, "Fit");
-        let hint = "Stretches the texture over each side of the whole shape exactly once. A side \
-                    with a size of its own keeps that.";
-        if fit.on_hover_text(hint).changed() {
-            new = Some(shape.with_fit(is_fit));
-        }
         new
     }
+}
+
+/// What takes numbers away again.
+fn same_or_fit(ui: &mut Ui, target: &Target) -> Option<String> {
+    let (shape, side) = (&target.shape, target.side);
+    let mut is_fit = shape.is_fit();
+    let mut new = None;
+    let (name, hint, why) = match side {
+        Some(_) => (
+            "Same as shape",
+            "Gives this side the size and the shift of the whole shape again",
+            "This side has no size or shift of its own",
+        ),
+        None => (
+            "Same on all sides",
+            "Takes away the size and the shift that single sides have of their own",
+            "No side has a size or a shift of its own",
+        ),
+    };
+    let same = shape.without_own_numbers(side.map(|(side, _)| side));
+    let button = ui.add_enabled(same != shape.text, Button::new(name));
+    let button = button.on_hover_text(hint).on_disabled_hover_text(why);
+    if button.clicked() {
+        new = Some(same);
+    }
+    let fit = ui.checkbox(&mut is_fit, "Fit");
+    let hint = "Stretches the texture over each side of the whole shape exactly once. A side \
+                with a size of its own keeps that.";
+    if fit.on_hover_text(hint).changed() {
+        new = Some(shape.with_fit(is_fit));
+    }
+    new
 }
 
 impl Tool for PaintTool {
@@ -314,9 +328,13 @@ impl Tool for PaintTool {
                 .flat_map(|v| box_edges((v.min, v.max)))
                 .for_each(&mut add);
         };
-        let hits = self.mouse.map(|mouse| hits_with_water(map, &mouse));
+        let hits = self.mouse.map(|mouse| hits_with_everything(map, &mouse));
         if let Some(hit) = hits.as_ref().and_then(|hits| hits.first()) {
-            outline(hit.line, self.side(hit).map(|_| &hit.face), PALE);
+            outline(
+                hit.line,
+                hit.face.as_ref().filter(|_| self.side(hit).is_some()),
+                PALE,
+            );
         }
         if let Some(target) = self.target(open) {
             // In front of the other one.
@@ -324,16 +342,17 @@ impl Tool for PaintTool {
         }
     }
 
-    fn options(&mut self, ui: &mut Ui, open: &Open, requests: &mut Vec<Request>) {
-        self.shared.borrow().choose_texture(ui, open);
-        ui.separator();
+    fn options(&mut self, ribbon: &mut Ribbon, open: &Open, requests: &mut Vec<Request>) {
+        self.shared.borrow().texture_group(ribbon, open);
         // Before the click on Whole shape, for a number that this click ends.
         let target = self.target(open);
-        let whole = ui.checkbox(&mut self.is_whole, "Whole shape");
-        whole.on_hover_text(
-            "A click paints all sides of the shape, not only one, and the numbers count for all \
-             of them. Sides keep a size and a shift of their own.",
-        );
+        ribbon.group("Paint", |ui| {
+            let whole = ui.checkbox(&mut self.is_whole, "Whole shape");
+            whole.on_hover_text(
+                "A click paints all sides of the shape, not only one, and the numbers count for \
+                 all of them. Sides keep a size and a shift of their own.",
+            );
+        });
         let owner = target.as_ref().map(|t| {
             let side = t.side.map(|(side, _)| side.to_owned());
             (t.line, side)
@@ -346,21 +365,27 @@ impl Tool for PaintTool {
             return;
         };
         let line = target.line;
-        ui.separator();
-        // What someone writes for one side must not count for the next.
-        let new = ui.push_id(self.owner.clone(), |ui| self.line_up(ui, &target));
-        if let Some(new) = new.inner.filter(|new| new != target.shape.text) {
-            requests.push(self.replace(open, line, new));
-        }
-        let button = ui.button("Select same");
-        let hint = "Selects every shape with this texture, for the tool Select";
-        if button.on_hover_text(hint).clicked() {
-            let mut shared = self.shared.borrow_mut();
-            let side = shared.side;
-            shared.add_same_texture(open);
-            shared.side = side;
-        }
-        ui.weak(format!("Line {line}"));
+        let title = match target.side {
+            Some((side, _)) => format!("Selected: side {side}, line {line}"),
+            None => format!("Selected: all sides, line {line}"),
+        };
+        ribbon.group(&title, |ui| {
+            // What someone writes for one side must not count for the next.
+            let new = ui.push_id(self.owner.clone(), |ui| {
+                rows(ui, |ui| self.line_up(ui, &target))
+            });
+            if let Some(new) = new.inner.filter(|new| new != target.shape.text) {
+                requests.push(self.replace(open, line, new));
+            }
+            let button = ui.button("Select same");
+            let hint = "Selects every shape with this texture, for the tool Select";
+            if button.on_hover_text(hint).clicked() {
+                let mut shared = self.shared.borrow_mut();
+                let side = shared.side;
+                shared.add_same_texture(open);
+                shared.side = side;
+            }
+        });
     }
 }
 
@@ -378,6 +403,8 @@ mod tests {
             &map,
             &Open {
                 files: &(),
+                shown_file: None,
+                unsaved: &[],
                 folder: "game",
                 map_name: "maps/start.map",
                 map: Some(&map),
@@ -425,6 +452,22 @@ mod tests {
             // As the tool Select does it.
             tool.shared.borrow_mut().select([3], open);
             assert_eq!(side(&tool, open), None);
+        });
+    }
+
+    #[test]
+    fn a_model_is_not_painted_and_neither_is_what_is_behind_it() {
+        let table = "box min -9 -9 -1 max 9 9 0 texture a\nmodel table at 1 0 0";
+        with_line(table, |map, open| {
+            let map = crate::aim::tests::with_tables(map.clone());
+            let open = Open {
+                map: Some(&map),
+                ..*open
+            };
+            let mut tool = PaintTool::new(Rc::default());
+            assert!(tool.press(&map, &CLICK, &open).is_none());
+            assert!(tool.refusal.as_ref().unwrap().0.contains("model"));
+            assert!(tool.target(&open).is_none());
         });
     }
 

@@ -6,7 +6,8 @@
 use crate::context::NO_EGL;
 use glutin::config::{ConfigSurfaceTypes, ConfigTemplateBuilder};
 use glutin::context::{
-    ContextApi, ContextAttributesBuilder, NotCurrentGlContext, PossiblyCurrentContext, Version,
+    ContextApi, ContextAttributesBuilder, NotCurrentGlContext, PossiblyCurrentContext,
+    PossiblyCurrentGlContext, Version,
 };
 use glutin::display::{Display, DisplayApiPreference, GetGlDisplay, GlDisplay};
 use glutin::error::{Error, ErrorKind};
@@ -22,6 +23,13 @@ pub struct Windowed {
     surface: Surface<WindowSurface>,
     context: PossiblyCurrentContext,
     window: Arc<dyn NativeWindow>,
+}
+
+impl Drop for Windowed {
+    /// Otherwise some drivers keep the surface for now, and the window can't get another.
+    fn drop(&mut self) {
+        let _ = self.context.make_not_current_in_place();
+    }
 }
 
 impl Windowed {

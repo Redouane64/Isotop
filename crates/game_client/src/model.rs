@@ -4,7 +4,7 @@
 //! Shows a single model, to look at it from all sides.
 
 use crate::scene::{create_texture, transparency};
-use assets::{Mesh, Model, Point, Skin};
+use assets::{Look, Mesh, Model, Point, Skeleton, Skin};
 use glam::{Mat4, Vec3};
 use render_api::*;
 
@@ -40,9 +40,18 @@ fn vertices(mesh: &Mesh, points: &[Point]) -> Vec<ModelVertex> {
 /// For each mesh, what `Draw::vertices` needs while its shapes show this much, from
 /// `Pose::shapes`. Those that look as at rest have none.
 pub fn shaped(model: &Model, shapes: &[f32]) -> Vec<Vec<ModelVertex>> {
-    let rest = model.skeleton.iter().flat_map(|skeleton| &skeleton.shapes);
+    shaped_meshes(&model.meshes, model.skeleton.as_ref(), shapes)
+}
+
+/// The same for other meshes with the skeleton of a model, such as a lighter version.
+pub(crate) fn shaped_meshes(
+    meshes: &[Mesh],
+    skeleton: Option<&Skeleton>,
+    shapes: &[f32],
+) -> Vec<Vec<ModelVertex>> {
+    let rest = skeleton.iter().flat_map(|skeleton| &skeleton.shapes);
     let differs: Vec<_> = rest.zip(shapes).map(|(s, now)| s.rest != *now).collect();
-    let meshes = model.meshes.iter().map(|mesh| {
+    let meshes = meshes.iter().map(|mesh| {
         let mut offsets = mesh.shapes.iter().zip(&differs);
         match offsets.any(|(offsets, differs)| *differs && !offsets.is_empty()) {
             true => vertices(mesh, &mesh.shaped(shapes)),
@@ -52,13 +61,58 @@ pub fn shaped(model: &Model, shapes: &[f32]) -> Vec<Vec<ModelVertex>> {
     meshes.collect()
 }
 
+/// The color and the glow that `Material::Model` needs. Textures have such values,
+/// which are not in proportion to light.
+fn display(look: Look) -> ([f32; 4], Vec3) {
+    let curve = |n: f32| libm::powf(n, 1.0 / 2.2);
+    let [r, g, b, alpha] = look.color;
+    let color = [curve(r), curve(g), curve(b), alpha];
+    (color, look.glow.map(curve).into())
+}
+
+/// Changes the material of a mesh to what it is now. `looks` are from `Pose::looks`.
+/// One whose look never moves stays as `draws` made it.
+pub fn show_look(material: &mut Material, mesh: &Mesh, looks: &[Look]) {
+    if mesh.moving_look.is_none() {
+        return;
+    }
+    if let Material::Model { color, glow, .. } = material {
+        (*color, *glow) = display(mesh.shown_look(looks));
+    }
+}
+
 /// Hands a model to the renderer, in a simple light that stays the same wherever
 /// the camera is. `bones` are from `still` or `Skeleton::matrices`. To show it
 /// again with others or somewhere else, change them in what this returns. Its shapes
-/// show as much as at rest, unless `vertices` are those from `shaped`.
+/// and looks are those at rest, unless `vertices` are from `shaped`, and `show_look`
+/// changes the materials, which are in the order of the meshes.
 pub fn draws<'a>(
     renderer: &mut dyn Renderer,
     model: &Model,
+    bones: &'a [Mat4],
+) -> Result<Vec<Draw<'a>>, RenderError> {
+    let textures = textures(renderer, model)?;
+    let skeleton = model.skeleton.as_ref();
+    mesh_draws(renderer, &model.meshes, &textures, skeleton, bones)
+}
+
+/// Hands only the textures of a model to the renderer.
+pub(crate) fn textures(
+    renderer: &mut dyn Renderer,
+    model: &Model,
+) -> Result<Vec<TextureId>, RenderError> {
+    let textures = model.textures.iter();
+    let textures = textures.map(|texture| create_texture(renderer, texture));
+    textures.collect()
+}
+
+/// The same as `draws`, for meshes with the skeleton and the textures of a model that the
+/// renderer has already.
+pub(crate) fn mesh_draws<'a>(
+    renderer: &mut dyn Renderer,
+    meshes: &[Mesh],
+    textures: &[TextureId],
+    skeleton: Option<&Skeleton>,
     bones: &'a [Mat4],
 ) -> Result<Vec<Draw<'a>>, RenderError> {
     let light = ModelLight {
@@ -67,28 +121,35 @@ pub fn draws<'a>(
         shadow: Vec3::splat(0.3),
         direct: Vec3::splat(0.8),
     };
-    let textures = model.textures.iter();
-    let textures = textures.map(|texture| create_texture(renderer, texture));
-    let textures = textures.collect::<Result<Vec<_>, _>>()?;
-    let skeleton = model.skeleton.as_ref();
     let shapes = skeleton.map_or_else(Vec::new, |skeleton| skeleton.resting_shapes());
-    let meshes = model.meshes.iter().map(|mesh| {
+    let looks = skeleton.map_or_else(Vec::new, |skeleton| skeleton.resting_looks());
+    let meshes = meshes.iter().map(|mesh| {
         let vertices = vertices(mesh, &mesh.shaped(&shapes));
         let mesh_id = renderer.create_model_mesh(&ModelMeshData {
             vertices: &vertices,
+            colors: &mesh.colors,
             indices: mesh.triangles.as_flattened(),
         })?;
-        let texture = textures.get(mesh.texture as usize);
+        let texture = |index: u32| {
+            let texture = textures.get(index as usize).copied();
+            texture.ok_or(RenderError::InvalidData("a mesh without its texture"))
+        };
+        let (color, glow) = display(mesh.shown_look(&looks));
         Ok(Draw {
             mesh: mesh_id,
             material: Material::Model {
-                albedo: *texture.ok_or(RenderError::InvalidData("a mesh without its texture"))?,
+                albedo: texture(mesh.texture)?,
+                color,
+                glow,
+                glow_map: mesh.glow_texture.map(texture).transpose()?,
+                both_sides: mesh.both_sides,
                 transparency: transparency(mesh.transparency),
                 light,
             },
             transform: Mat4::IDENTITY,
             bones,
             vertices: &[],
+            lights: 0,
         })
     });
     meshes.collect()
@@ -116,7 +177,12 @@ pub(crate) fn placed<'a>(
 /// Looks in a direction from where the whole model is in the picture, if that is
 /// at least as wide as high.
 pub fn camera(model: &Model, yaw: f32, pitch: f32) -> Camera {
-    let [min, max] = model.bounds().map(Vec3::from);
+    camera_around(model.bounds(), yaw, pitch)
+}
+
+/// The same for whatever is in a box with these corners.
+pub fn camera_around(corners: [[f32; 3]; 2], yaw: f32, pitch: f32) -> Camera {
+    let [min, max] = corners.map(Vec3::from);
     // Even a flat or tiny one can't be nearer than the camera can see.
     let radius = ((max - min).length() / 2.0).max(0.001);
     let distance = radius / (FOV_Y / 2.0).sin() * 1.05;

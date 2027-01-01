@@ -10,12 +10,12 @@ use super::tool::Sight;
 use super::views::{ENTITY, LINE, REACH, SELECTED};
 use editor_api::{Kind, Line, Mark, Thing, VisibleMarks};
 use glam::Vec3;
-use map_api::{Map, VolumeKind};
+use map_api::{Force, Map, PlacedModel, VolumeKind};
 use project::WindowLayout;
 use ui_egui::egui::containers::menu::{MenuConfig, SubMenuButton};
 use ui_egui::egui::{
     Checkbox, Color32, FontId, Painter, PopupCloseBehavior, Pos2, Rect, Rgba, RichText, Shape,
-    Stroke, Ui, Vec2, pos2, vec2,
+    Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 use world::EntityTypes;
 
@@ -23,6 +23,10 @@ const PLAYER_START: Color32 = Color32::from_rgb(95, 215, 120);
 const SUN: Color32 = Color32::from_rgb(255, 210, 90);
 const SOUND: Color32 = Color32::from_rgb(200, 140, 255);
 const LADDER: Color32 = Color32::from_rgb(70, 205, 195);
+const FORCE: Color32 = Color32::from_rgb(190, 235, 60);
+const PATH: Color32 = Color32::from_rgb(255, 120, 205);
+/// Of a model that can't be shown.
+const BROKEN: Color32 = Color32::from_rgb(255, 100, 90);
 const SHADOW: Color32 = Color32::from_black_alpha(130);
 
 /// Half the width of a mark in points: at first, and far away.
@@ -44,6 +48,9 @@ pub fn color(kind: Kind) -> Color32 {
         Kind::PlayerStart => PLAYER_START,
         Kind::Sound => SOUND,
         Kind::Ladder => LADDER,
+        Kind::Force => FORCE,
+        Kind::Path => PATH,
+        Kind::Model => BROKEN,
         Kind::Area | Kind::Entity => ENTITY,
     }
 }
@@ -52,6 +59,22 @@ pub fn color(kind: Kind) -> Color32 {
 pub fn color_of_light(light: Vec3) -> Color32 {
     let [r, g, b] = (light / light.max_element().max(1e-6)).to_array();
     Rgba::from_rgb(r, g, b).into()
+}
+
+/// What people read about a model that can't be shown.
+pub fn missing(model: &PlacedModel) -> String {
+    format!("{} is missing or broken", model.file())
+}
+
+/// What people call a force, and where it moves things.
+fn force(force: &Force) -> (&'static str, Option<Vec3>) {
+    let ways = [
+        ("jump pad", force.throw),
+        ("wind", force.push),
+        ("conveyor", force.carry),
+    ];
+    let first = ways.into_iter().find(|(_, way)| *way != Vec3::ZERO);
+    first.map_or(("gravity", None), |(name, way)| (name, way.try_normalize()))
 }
 
 /// Those of the open map, and which of them people hide.
@@ -72,6 +95,8 @@ struct Shown {
     /// Where it shines or looks.
     toward: Option<Vec3>,
     name: String,
+    /// The outline of an area, or a whole path.
+    edges: Vec<[Vec3; 2]>,
 }
 
 /// A mark on the screen.
@@ -82,7 +107,6 @@ struct Seen<'a> {
     at: Option<Pos2>,
     distance: f32,
     size: f32,
-    /// The outline of an area.
     edges: Vec<[Pos2; 2]>,
 }
 
@@ -170,6 +194,16 @@ impl Marks {
                     }
                     "ladder".into()
                 }
+                Thing::Force(i) => match &map.volumes[i].kind {
+                    VolumeKind::Force(known) => {
+                        let (name, way) = force(known);
+                        toward = way;
+                        name.into()
+                    }
+                    _ => "force".into(),
+                },
+                Thing::Path(i) => format!("path {}", map.paths[i].name),
+                Thing::Model(i) => missing(&map.models[i]),
                 Thing::Entity(i) => title(&map.entities[i]),
             };
             Shown {
@@ -178,6 +212,7 @@ impl Marks {
                 color,
                 toward,
                 name,
+                edges: mark.edges(map),
             }
         };
         self.all = editor_api::marks(map).into_iter().map(shown).collect();
@@ -191,13 +226,11 @@ impl Marks {
             let middle = shown.mark.middle();
             let distance = sight.distance(middle);
             let share = (NEAR / distance).min(1.0);
-            let mut edges = Vec::new();
-            if shown.mark.has_size() {
-                let color = shown.color;
-                let cut = |ends| sight.cut(&Line { ends, color });
-                edges.extend(box_edges(shown.mark.bounds).filter_map(cut));
-            }
-            let at = sight.point(middle);
+            let color = shown.color;
+            let cut = |ends: &[Vec3; 2]| sight.cut(&Line { ends: *ends, color });
+            let edges: Vec<_> = shown.edges.iter().filter_map(cut).collect();
+            // Nothing of a path is in its middle.
+            let at = sight.point(middle).filter(|_| shown.kind != Kind::Path);
             (at.is_some() || !edges.is_empty()).then(|| Seen {
                 shown,
                 color: shown.color.gamma_multiply(share.max(FAINT)),
@@ -210,6 +243,10 @@ impl Marks {
         let mut seen: Vec<_> = seen.collect();
         seen.sort_by(|a, b| b.distance.total_cmp(&a.distance));
         seen
+    }
+
+    pub fn shows_paths(&self) -> bool {
+        !self.are_hidden && !self.hidden.contains(&Kind::Path)
     }
 
     /// `pointer` is where the mouse points at things, if it does.
@@ -298,7 +335,8 @@ pub fn follow_line(line: usize, old: &str, new: &str) -> Option<usize> {
     same.min_by_key(|other| other.abs_diff(line)).or(in_place)
 }
 
-/// The marks under the pointer from the closest one, and then areas by their outlines.
+/// The marks under the pointer from the closest one, and then areas by their outlines, and
+/// paths.
 fn under<'a>(seen: &[Seen<'a>], pointer: Pos2) -> Vec<&'a Shown> {
     let near = seen.iter().filter_map(|seen| {
         let off = seen.at?.distance(pointer);
@@ -412,6 +450,20 @@ impl Seen<'_> {
                 }
                 arrow(painter, at, way, size, stroke);
             }
+            Kind::Force => {
+                for (y, start, end) in [(-0.5, -0.8, 0.4), (0.0, -0.4, 0.8), (0.5, -0.8, 0.4)] {
+                    painter.line_segment([place(start, y), place(end, y)], stroke);
+                }
+                arrow(painter, at, way, size, stroke);
+            }
+            Kind::Model => {
+                let frame = Rect::from_center_size(at, Vec2::splat(size * 1.5));
+                painter.rect_stroke(frame, 1.0, stroke, StrokeKind::Middle);
+                painter.line_segment([frame.left_top(), frame.right_bottom()], stroke);
+                painter.line_segment([frame.left_bottom(), frame.right_top()], stroke);
+            }
+            // Only its lines show it.
+            Kind::Path => {}
             Kind::Entity => {
                 let square = Rect::from_center_size(at, Vec2::splat(size));
                 painter.rect_filled(square, 1.0, color);
@@ -439,17 +491,6 @@ fn label(painter: &Painter, pointer: Pos2, text: &str) {
     painter.galley(place.min, text, Color32::WHITE);
 }
 
-pub fn box_edges((min, max): (Vec3, Vec3)) -> impl Iterator<Item = [Vec3; 2]> {
-    let corner = move |i: usize| {
-        let is_high = |axis: usize| i >> axis & 1 == 1;
-        Vec3::from_array([0, 1, 2].map(|axis| if is_high(axis) { max[axis] } else { min[axis] }))
-    };
-    let edges = (0..8).flat_map(|i| [1, 2, 4].map(|axis| (i, i | axis)));
-    edges
-        .filter(|(a, b)| a != b)
-        .map(move |(a, b)| [corner(a), corner(b)])
-}
-
 /// The sides of a box that the camera sees from outside. So nothing covers the view
 /// from inside.
 fn faces_toward((min, max): (Vec3, Vec3), sight: &Sight) -> impl Iterator<Item = [Vec3; 4]> {
@@ -472,6 +513,26 @@ fn faces_toward((min, max): (Vec3, Vec3), sight: &Sight) -> impl Iterator<Item =
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_force_is_called_what_it_does() {
+        let named = |more: &str| {
+            let text = format!("isotope-map 1\nspawn at 0 0 0\nforce min 0 0 0 max 1 1 1 {more}");
+            let map = map_text::parse(text.as_bytes()).unwrap();
+            let VolumeKind::Force(known) = &map.volumes[0].kind else {
+                panic!("it is a force");
+            };
+            force(known)
+        };
+        assert_eq!(
+            named("carry 1 0 0 push 0 9 0 throw 0 0 9"),
+            ("jump pad", Some(Vec3::Z))
+        );
+        assert_eq!(named("carry 1 0 0 push 0 9 0"), ("wind", Some(Vec3::Y)));
+        assert_eq!(named("carry -2 0 0"), ("conveyor", Some(Vec3::NEG_X)));
+        assert_eq!(named("gravity 0.5"), ("gravity", None));
+        assert_eq!(named(""), ("gravity", None));
+    }
 
     #[test]
     fn a_line_is_found_again_in_another_version() {

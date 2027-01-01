@@ -10,15 +10,19 @@ mod hull;
 mod models;
 mod shapes;
 mod statements;
+mod sweeps;
 mod values;
 
 pub use edit::{kind, option, with_option, with_property};
-pub use statements::{Group, Setting, Statement, statement, statements};
+pub use models::is_model_name;
+pub use statements::{Group, Repeat, Setting, Statement, statement, statements};
 pub use values::{Side, read_value, sides, with_side, with_value};
 
 use glam::Vec3;
 use map_api::*;
 use modules::{Module, Provides, RegisterError, Registry};
+use paths::{MIN_RADIUS, Path, Point};
+use statements::listed;
 use std::borrow::Cow;
 use std::collections::HashMap;
 
@@ -103,19 +107,28 @@ pub fn parse(bytes: &[u8]) -> Result<Map, MapError> {
     let text = std::str::from_utf8(bytes).map_err(|_| whole("the file is not UTF-8 text"))?;
     let mut map = Map::default();
     let mut parts = Vec::new();
+    // What follows a path, which can come later in the file.
+    let mut following = Vec::new();
     let mut has_header = false;
     for (i, line) in text.lines().enumerate() {
         let mut words = Words(without_comment(line));
         let Some(first) = words.next() else {
             continue;
         };
-        let result = if has_header {
+        let result = if statement(first).is_some_and(Statement::follows_path) && has_header {
+            following.push((i + 1, first, words));
+            continue;
+        } else if has_header {
             read_statement(&mut map, &mut parts, i + 1, first, &mut words)
         } else {
             has_header = true;
             header(first, &mut words)
         };
         result.map_err(|mistake| mistake.on(i + 1))?;
+    }
+    for (line, first, mut words) in following {
+        let result = read_statement(&mut map, &mut parts, line, first, &mut words);
+        result.map_err(|mistake| mistake.on(line))?;
     }
     if !has_header {
         return Err(MapError {
@@ -133,7 +146,7 @@ pub fn parse(bytes: &[u8]) -> Result<Map, MapError> {
     Ok(map)
 }
 
-/// A shape or model that names the entity it belongs to, which can come later in the file.
+/// A shape, model or light that names the entity it belongs to, which can come later in the file.
 struct EntityPart {
     line: usize,
     entity: String,
@@ -141,7 +154,13 @@ struct EntityPart {
 }
 
 enum Part {
-    Brush(Brush),
+    Brush {
+        brush: Brush,
+        /// Whether it blocks light where it is.
+        shadow: bool,
+    },
+    /// Index into `Map::lights`.
+    Light(usize),
     /// Index into `Map::models`.
     Model(usize),
 }
@@ -168,14 +187,22 @@ fn add_movers(map: &mut Map, parts: Vec<EntityPart>) -> Result<(), MapError> {
             _ => {
                 return mistake(
                     format!("several entities have the name {entity:?}"),
-                    "give each entity with shapes a name of its own",
+                    "give each entity with shapes or lights a name of its own",
                 );
             }
         };
+        if let Part::Light(light) = what {
+            map.lights[light].entity = Some(entity);
+            if map.switched().len() > MAX_SWITCHED {
+                return Err(Mistake::from("too many entities have lights").on(line));
+            }
+            continue;
+        }
         let place = *movers.entry(entity).or_insert_with(|| {
             map.movers.push(Mover {
                 entity,
                 brushes: Vec::new(),
+                shadows: Vec::new(),
             });
             map.movers.len() - 1
         });
@@ -183,7 +210,16 @@ fn add_movers(map: &mut Map, parts: Vec<EntityPart>) -> Result<(), MapError> {
             return Err(Mistake::from("too many entities have shapes").on(line));
         }
         match what {
-            Part::Brush(brush) => map.movers[place].brushes.push(brush),
+            Part::Brush { brush, shadow } => {
+                let Mover {
+                    brushes, shadows, ..
+                } = &mut map.movers[place];
+                if shadow {
+                    shadows.push(brushes.len());
+                }
+                brushes.push(brush);
+            }
+            Part::Light(_) => {}
             Part::Model(model) => map.models[model].mover = Some(place),
         }
     }
@@ -333,29 +369,33 @@ fn read_statement(
                 None => Ok(()),
             }
         }
-        "light" => light(map, line, known, words),
+        "light" => light(map, parts, line, known, words),
         "sky" => sky(map, known, words),
         "sun" => sun(map, known, words),
         "spawn" => spawn(map, line, known, words),
         "ladder" => ladder(map, line, known, words),
         "water" => water(map, line, known, words),
-        "model" => models::model(map, parts, line, known, words),
+        "force" => force(map, line, known, words),
+        "path" => path(map, line, known, words),
+        "model" | "repeat-model" => models::model(map, parts, line, known, words),
         _ => {
             let kind = shapes::kind(kind).ok_or_else(unknown)?;
-            let (mut brushes, entity) = kind.make(known, map, words)?;
+            let of_entities = parts
+                .iter()
+                .filter(|p| matches!(p.what, Part::Brush { .. }));
+            let used = map.brushes.len() + of_entities.count();
+            let (mut brushes, entity, shadow) = kind.make(known, map, words, (line, used))?;
             for brush in &mut brushes {
                 brush.line = Some(line);
             }
-            let of_entities = parts.iter().filter(|p| matches!(p.what, Part::Brush(_)));
-            let of_entities = of_entities.count();
-            if map.brushes.len() + of_entities + brushes.len() > MAX_BRUSHES {
+            if used + brushes.len() > MAX_BRUSHES {
                 return Err("too many shapes".into());
             }
             match entity {
                 Some(entity) => parts.extend(brushes.into_iter().map(|brush| EntityPart {
                     line,
                     entity: entity.clone(),
-                    what: Part::Brush(brush),
+                    what: Part::Brush { brush, shadow },
                 })),
                 None => map.brushes.extend(brushes),
             }
@@ -364,7 +404,14 @@ fn read_statement(
     }
 }
 
-fn light(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Result<(), Mistake> {
+fn light(
+    map: &mut Map,
+    parts: &mut Vec<EntityPart>,
+    line: usize,
+    known: &Statement,
+    words: &mut Words,
+) -> Result<(), Mistake> {
+    let mut entity = None;
     let (mut position, mut color, mut brightness, mut radius) = (None, Vec3::ONE, 1.0, None);
     let (mut size, mut toward, mut cone) = (DEFAULT_LIGHT_SIZE, None, None);
     while let Some(name) = known.next(words)? {
@@ -376,6 +423,7 @@ fn light(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Re
             "size" => size = words.number("size", 0.0, 10.0)?,
             "toward" => toward = Some(words.point("toward")?),
             "cone" => cone = Some(words.number("cone", 1.0, 180.0)?),
+            "entity" => entity = Some(words.text("the name of the entity")?),
             _ => return Err(known.unknown(name)),
         }
     }
@@ -398,6 +446,11 @@ fn light(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Re
             return Err(Mistake::new("a light with a cone needs toward".into(), fix));
         }
     };
+    parts.extend(entity.map(|entity| EntityPart {
+        line,
+        entity,
+        what: Part::Light(map.lights.len()),
+    }));
     map.lights.push(Light {
         line: Some(line),
         position,
@@ -405,6 +458,7 @@ fn light(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Re
         radius: need(radius, "radius")?,
         size,
         cone,
+        entity: None,
     });
     Ok(())
 }
@@ -511,11 +565,7 @@ fn water(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Re
             }
             "drag" => drag = Some(words.number("drag", 0.5, 10.0)?),
             "current" => {
-                current = words.point("current")?;
-                if current.length() > MAX_CURRENT {
-                    let most = format!("current must be at most {MAX_CURRENT} metres a second");
-                    return Err(most.into());
-                }
+                current = at_most("current", words.point("current")?, MAX_CURRENT, A_SECOND)?;
             }
             _ => return Err(known.unknown(name)),
         }
@@ -548,9 +598,57 @@ fn water(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Re
     )
 }
 
+const A_SECOND: &str = "metres a second";
+
+fn at_most(name: &str, vector: Vec3, most: f32, unit: &str) -> Result<Vec3, Mistake> {
+    match vector.length() <= most {
+        true => Ok(vector),
+        false => Err(format!("{name} must be at most {most} {unit}").into()),
+    }
+}
+
+fn force(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Result<(), Mistake> {
+    let (mut min, mut max, mut force) = (None, None, Force::default());
+    while let Some(name) = known.next(words)? {
+        match name {
+            "min" => min = Some(words.point("min")?),
+            "max" => max = Some(words.point("max")?),
+            "push" => {
+                let unit = "metres a second, every second";
+                force.push = at_most("push", words.point("push")?, MAX_PUSH, unit)?;
+            }
+            "throw" => {
+                force.throw = at_most("throw", words.point("throw")?, MAX_THROW, A_SECOND)?;
+            }
+            "carry" => {
+                force.carry = at_most("carry", words.point("carry")?, MAX_CARRY, A_SECOND)?;
+                if force.carry.z != 0.0 {
+                    return Err(Mistake::new(
+                        "carry must be level".into(),
+                        "make its third number 0: on a slope, things follow the ground anyway",
+                    ));
+                }
+            }
+            "gravity" => force.gravity = words.number("gravity", 0.0, MAX_GRAVITY)?,
+            _ => return Err(known.unknown(name)),
+        }
+    }
+    let (min, max) = corners(min, max)?;
+    let kind = VolumeKind::Force(force);
+    add_volume(
+        map,
+        Volume {
+            line: Some(line),
+            min,
+            max,
+            kind,
+        },
+    )
+}
+
 fn add_volume(map: &mut Map, volume: Volume) -> Result<(), Mistake> {
     if map.volumes.len() == MAX_VOLUMES {
-        return Err("too many ladders and waters".into());
+        return Err("too many ladders, waters and forces".into());
     }
     map.volumes.push(volume);
     Ok(())
@@ -563,6 +661,94 @@ fn corners(min: Option<Vec3>, max: Option<Vec3>) -> Result<(Vec3, Vec3), String>
         return Err("every number of min must be below the one of max".into());
     }
     Ok((min, max))
+}
+
+fn path(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Result<(), Mistake> {
+    let name = words.word("the name of the path")?;
+    check_name("a path", name)?;
+    if let Some(other) = map.paths.iter().find(|other| other.name == name) {
+        let place = other
+            .line
+            .map_or(String::new(), |line| format!(" on line {line}"));
+        return Err(Mistake::new(
+            format!("the path{place} has the name {name:?} too"),
+            "give each path a name of its own",
+        ));
+    }
+    let used: usize = map
+        .paths
+        .iter()
+        .map(|other| other.path.points().len())
+        .sum();
+    let (mut points, mut is_closed): (Vec<Point>, _) = (Vec::new(), false);
+    while let Some(name) = known.next(words)? {
+        match name {
+            "at" => {
+                if used + points.len() == MAX_PATH_POINTS {
+                    return Err("too many points in all paths together".into());
+                }
+                let (place, radius) = (words.point("at")?, None);
+                points.push(Point { place, radius });
+            }
+            "radius" => {
+                let radius = words.number("radius", MIN_RADIUS, MAX_COORDINATE)?;
+                let last = points.last_mut().ok_or_else(|| {
+                    let fix =
+                        "write it after the point where the bend is, such as: at 9 0 0 radius 4";
+                    Mistake::new("radius is there before the first point".into(), fix)
+                })?;
+                if last.radius.replace(radius).is_some() {
+                    return Err(format!("point {} has radius twice", points.len()).into());
+                }
+            }
+            "closed" => is_closed = true,
+            _ => return Err(known.unknown(name)),
+        }
+    }
+    if map.paths.len() == MAX_PATHS {
+        return Err("too many paths".into());
+    }
+    let path = Path::new(&points, is_closed);
+    let path = path.map_err(|error| Mistake::new(error.to_string(), error.fix()))?;
+    map.paths.push(NamedPath {
+        line: Some(line),
+        name: name.into(),
+        path,
+    });
+    Ok(())
+}
+
+/// Reads which path a statement follows. Returns its index in `Map::paths`.
+fn follow(map: &mut Map, line: usize, words: &mut Words) -> Result<usize, Mistake> {
+    let name = words.word("the name of the path")?;
+    let found = map.paths.iter().position(|path| path.name == name);
+    let path = found.ok_or_else(|| {
+        let names: Vec<&str> = map.paths.iter().map(|path| path.name.as_str()).collect();
+        let fix = match names[..] {
+            [] => format!("add one, such as: path {name} at 0 0 0 at 9 0 0"),
+            _ => format!("the map has {}", listed(&names, "and")),
+        };
+        Mistake::new(format!("there is no path {name:?}"), fix)
+    })?;
+    map.followers.push(Follower {
+        line: Some(line),
+        path,
+    });
+    Ok(path)
+}
+
+/// Whether a line that needs so many shapes or models can have them.
+fn check_room(needed: usize, used: usize, most: usize, what: &str) -> Result<(), Mistake> {
+    if used + needed <= most {
+        return Ok(());
+    }
+    Err(Mistake::new(
+        format!(
+            "this line needs {needed} {what}, but a map can have {most}, and other lines have \
+             {used}"
+        ),
+        "use a part of the path, with from and to, or fewer along it",
+    ))
 }
 
 fn entity(map: &mut Map, line: usize, words: &mut Words) -> Result<(), Mistake> {
@@ -816,6 +1002,48 @@ mod tests {
                 "water min 0 0 0 max 1 1 1 texture a entity b",
                 "water has no \"entity\"",
             ),
+            ("path", "the name of the path is missing"),
+            (
+                "path a/b at 0 0 0 at 1 0 0",
+                "the name of a path has up to 64 letters, digits, - and _",
+            ),
+            ("path a", "a path needs at least 2 points"),
+            (
+                "path a at 0 0 0 at 1 0 0 closed",
+                "a closed path needs at least 3 points",
+            ),
+            (
+                "path a radius 1 at 0 0 0 at 1 0 0",
+                "radius is there before the first point",
+            ),
+            (
+                "path a at 0 0 0 at 1 0 0 radius 1 radius 2",
+                "point 2 has radius twice",
+            ),
+            (
+                "path a at 0 0 0 radius 0 at 1 0 0",
+                "radius must be from 0.01 to 1000, not 0",
+            ),
+            (
+                "path a at 0 0 0 at 1001 0 0",
+                "at must be from -1000 to 1000, not 1001",
+            ),
+            (
+                "path a at 0 0 0 at 1 0 0 at 1 0 0",
+                "points 2 and 3 are at the same place",
+            ),
+            (
+                "path a at 0 0 0 at 5 0 0 at 1 0 0",
+                "the path turns back at point 2",
+            ),
+            (
+                "path a at 0 0 0 at 5 0 0 radius 6 at 5 9 0",
+                "the radius at point 2 is too large",
+            ),
+            (
+                "path a at 0 0 0 at 20 0 0 radius 8 at 20 15 0 radius 8 at 40 15 2",
+                "the radii at points 2 and 3 are too large for the way between them",
+            ),
             ("sun color 1 1 1", "direction is missing"),
             ("sun direction 0 0 0", "direction must not be 0 0 0"),
             ("entity", "the type of the entity is missing"),
@@ -976,7 +1204,51 @@ mod tests {
         };
         assert!(facing.abs_diff_eq(Vec3::Y, 1e-6));
         let error = with(&line.repeat(MAX_VOLUMES + 1)).unwrap_err();
-        assert_eq!(error.message, "too many ladders and waters");
+        assert_eq!(error.message, "too many ladders, waters and forces");
+    }
+
+    #[test]
+    fn paths_have_names_of_their_own_and_are_limited() {
+        let map = with(
+            "path rails at 0 0 0  at 20 0 0 radius 8  at 20 16 0 # up\n\
+             path at  closed at 0 0 0 at 10 0 0 at 10 10 0 at 0 10 0\n\
+             entity a name rails",
+        )
+        .unwrap();
+        let [rails, other] = &map.paths[..] else {
+            panic!("there are two paths");
+        };
+        assert_eq!((rails.line, rails.name.as_str()), (Some(3), "rails"));
+        assert_eq!((other.line, other.name.as_str()), (Some(4), "at"));
+        assert!(!rails.path.is_closed() && other.path.is_closed());
+        let radii: Vec<_> = rails.path.points().iter().map(|p| p.radius).collect();
+        assert_eq!(radii, [None, Some(8.0), None]);
+        assert_eq!(rails.path.at(1e9).place, Vec3::new(20.0, 16.0, 0.0));
+
+        let message = |text: &str| with(text).unwrap_err().message;
+        let paths = |count, points: usize| -> String {
+            let points: String = (0..points)
+                .map(|i| format!(" at 0 0 {}", i as f32 / 5.0))
+                .collect();
+            (0..count).map(|i| format!("path n{i}{points}\n")).collect()
+        };
+        assert_eq!(
+            message(&(paths(1, 2) + &paths(1, 2))),
+            "the path on line 3 has the name \"n0\" too"
+        );
+        let most = MAX_PATH_POINTS / MAX_PATHS;
+        assert_eq!(
+            with(&paths(MAX_PATHS, most)).unwrap().paths.len(),
+            MAX_PATHS
+        );
+        assert_eq!(message(&paths(MAX_PATHS + 1, 2)), "too many paths");
+        let many = paths(MAX_PATHS - 1, most) + &paths(MAX_PATHS, most + 1);
+        let many = many.replacen("n0 ", "m ", 1);
+        let last = many.lines().take(MAX_PATHS - 1).chain(many.lines().last());
+        assert_eq!(
+            message(&last.collect::<Vec<_>>().join("\n")),
+            "too many points in all paths together"
+        );
     }
 
     #[test]
@@ -1015,7 +1287,7 @@ mod tests {
                     current,
                     ..
                 } => (liquid, drag, current),
-                VolumeKind::Ladder { .. } => panic!("it is water"),
+                _ => panic!("it is water"),
             })
         };
         assert_eq!(kind("").unwrap(), (Liquid::Water, 1.0, Vec3::ZERO));
@@ -1031,6 +1303,44 @@ mod tests {
             ("current 4 4 0", "current must be at most 5 metres a second"),
         ] {
             assert_eq!(kind(more).unwrap_err().message, message);
+        }
+    }
+
+    #[test]
+    fn a_force_says_what_it_does() {
+        let force = |more: &str| {
+            let map = with(&format!("force min 0 0 0 max 1 1 1 {more}"));
+            map.map(|map| match map.volumes[0].kind {
+                VolumeKind::Force(force) => force,
+                _ => panic!("it is a force"),
+            })
+        };
+        let all = Force {
+            push: Vec3::new(1.0, -2.0, 30.0),
+            throw: Vec3::new(0.0, 0.0, 9.0),
+            carry: Vec3::new(0.0, -2.0, 0.0),
+            gravity: 0.25,
+        };
+        let text = "push 1 -2 30 throw 0 0 9 carry 0 -2 0 gravity 0.25";
+        assert_eq!(force(text).unwrap(), all);
+        assert_eq!(force("").unwrap(), Force::default());
+        let gravity = Force {
+            gravity: 0.0,
+            ..Force::default()
+        };
+        assert_eq!(force("gravity 0").unwrap(), gravity);
+        for (more, message) in [
+            ("carry 1 0 1", "carry must be level"),
+            ("carry 11 0 0", "carry must be at most 10 metres a second"),
+            ("throw 0 40 40", "throw must be at most 50 metres a second"),
+            (
+                "push 0 0 101",
+                "push must be at most 100 metres a second, every second",
+            ),
+            ("gravity -1", "gravity must be from 0 to 5, not -1"),
+            ("texture a", "a force has no \"texture\""),
+        ] {
+            assert_eq!(force(more).unwrap_err().message, message);
         }
     }
 
@@ -1051,6 +1361,14 @@ mod tests {
             (&format!("{START}spawn size 1"), "a spawn has at"),
             (&format!("{START}ladder size 1"), "a ladder has min, max"),
             (&format!("{START}water size 1"), "water has min, max"),
+            (
+                &format!("{START}path a size 1"),
+                "a path has path, closed, at and radius",
+            ),
+            (
+                &format!("{START}path a at 0 0 0 at 5 0 0 radius 6 at 5 9 0"),
+                "use a radius of at most 5",
+            ),
         ] {
             assert!(fix(text).contains(expected), "{text}: {}", fix(text));
         }
@@ -1132,6 +1450,8 @@ mod tests {
             "ladder",
             "water",
             "facing",
+            "path",
+            "closed",
         ];
         let mut random = 1u64;
         for _ in 0..20_000 {

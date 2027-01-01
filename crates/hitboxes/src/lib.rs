@@ -11,7 +11,7 @@ mod fit;
 use std::cell::OnceCell;
 use std::sync::Arc;
 
-use animations::{AnimationSet, Look, PLAYER_MODEL};
+use animations::{AnimationSet, Ground, Look, PLAYER_MODEL};
 use assets::{Assets, Error, Live, Model, Pose, Skeleton};
 use game_shared::Figure;
 use glam::{Mat4, Vec3};
@@ -160,8 +160,9 @@ impl Body {
         &self.hitboxes
     }
 
-    /// Where the bone of each of `hitboxes` is in the world.
-    pub fn places(&self, figure: &Figure) -> Vec<Mat4> {
+    /// Where the bone of each of `hitboxes` is in the world. `ground` is as for
+    /// [`Figure::pose`], here and below.
+    pub fn places(&self, figure: &Figure, ground: Option<&dyn Ground>) -> Vec<Mat4> {
         let Some(skeleton) = &self.skeleton else {
             let squash = if figure.ducked {
                 self.ducked_height
@@ -171,11 +172,25 @@ impl Body {
             let place = figure.place() * Mat4::from_scale(Vec3::new(1.0, 1.0, squash));
             return vec![place; self.hitboxes.len()];
         };
-        let pose = (self.animations).pose(skeleton, &figure.animations, &figure.acting);
+        let pose = figure.pose(&self.animations, skeleton, ground);
         let mut places = self.places_in(Some(&pose));
         let whole = figure.place();
         places.iter_mut().for_each(|place| *place = whole * *place);
         places
+    }
+
+    /// For each bone with a parent, where the parent and the bone are in the world.
+    /// Nothing without a skeleton.
+    pub fn bones(&self, figure: &Figure, ground: Option<&dyn Ground>) -> Vec<[Vec3; 2]> {
+        let Some(skeleton) = &self.skeleton else {
+            return Vec::new();
+        };
+        let pose = figure.pose(&self.animations, skeleton, ground);
+        let (places, whole) = (pose.places(skeleton), figure.place());
+        let place = |bone: usize| whole.transform_point3(places[bone].w_axis.truncate());
+        let bones = skeleton.bones.iter().enumerate();
+        let bones = bones.filter_map(|(i, bone)| Some([place(bone.parent?.into()), place(i)]));
+        bones.collect()
     }
 
     /// Where they are in the model, for a pose of its skeleton. Without one, they
@@ -191,8 +206,14 @@ impl Body {
     }
 
     /// The first hitbox on the straight way from `from` to `to`.
-    pub fn trace(&self, figure: &Figure, from: Vec3, to: Vec3) -> Option<Hit> {
-        self.trace_again(figure, &OnceCell::new(), from, to)
+    pub fn trace(
+        &self,
+        figure: &Figure,
+        ground: Option<&dyn Ground>,
+        from: Vec3,
+        to: Vec3,
+    ) -> Option<Hit> {
+        self.trace_again(figure, &OnceCell::new(), ground, from, to)
     }
 
     /// The same, for many ways to the same figure. `places` keeps what
@@ -201,6 +222,7 @@ impl Body {
         &self,
         figure: &Figure,
         places: &OnceCell<Vec<Mat4>>,
+        ground: Option<&dyn Ground>,
         from: Vec3,
         to: Vec3,
     ) -> Option<Hit> {
@@ -208,7 +230,7 @@ impl Body {
         let (min, max) = Figure::REACH;
         let near = from - figure.position;
         enters(near, to - from, min, max)?;
-        let places = places.get_or_init(|| self.places(figure));
+        let places = places.get_or_init(|| self.places(figure, ground));
         let hits = self.hitboxes.iter().zip(places);
         let hits = hits.filter_map(|(hitbox, place)| {
             let to_bone = place.inverse();

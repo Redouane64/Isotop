@@ -2,10 +2,17 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use crate::{EntityId, PlayerId, World};
+use debug_shapes::{AIM, Shape};
 use glam::Vec3;
 use physics_api::{Bounds, Physics, PlayerState, Wet};
 use std::cell::{Ref, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
+
+/// How long the view [`AIM`] shows a line, unless the same player aims again.
+const AIM_TIME: Duration = Duration::from_secs(5);
+const AT_PLAYER: [u8; 3] = [255, 60, 60];
+const AT_OTHERS: [u8; 3] = [255, 230, 90];
 
 /// The program that runs the world moves things with the same physics.
 pub type SharedPhysics = Rc<RefCell<Box<dyn Physics>>>;
@@ -29,6 +36,19 @@ pub trait Sight {
     /// The first other player on the straight line `by` from `from`, where this player
     /// saw them. Shapes are not in the way.
     fn trace(&self, world: &World, player: PlayerId, from: Vec3, by: Vec3) -> Option<Sighted>;
+
+    /// Where the others are for such a line, for the view [`AIM`]. `hit` is what the line hit
+    /// in the end.
+    fn shapes(
+        &self,
+        _world: &World,
+        _player: PlayerId,
+        _from: Vec3,
+        _by: Vec3,
+        _hit: Option<&Trace>,
+    ) -> Vec<Shape> {
+        Vec::new()
+    }
 }
 
 /// Someone whom a [`Sight`] found.
@@ -108,7 +128,38 @@ impl World {
             player: Some(seen.player),
             part: Some(seen.part),
         });
-        seen.or(shapes.map(|(_, trace)| trace))
+        let hit = seen.or(shapes.map(|(_, trace)| trace));
+        if debug_shapes::is_on(AIM) {
+            self.show_aim(player, from, by, hit.as_ref());
+        }
+        hit
+    }
+
+    /// Shows how the line of a player was judged, until they aim again in a later step.
+    fn show_aim(&self, player: PlayerId, from: Vec3, by: Vec3, hit: Option<&Trace>) {
+        let to = hit.map_or(from + by, |hit| hit.place);
+        let what = match hit {
+            None => "nothing",
+            Some(hit) => hit.part.unwrap_or_else(|| {
+                let of = hit.entity.and_then(|id| self.type_of(id).ok());
+                of.map_or("map", |of| of.name())
+            }),
+        };
+        let color = match hit.and_then(|hit| hit.player) {
+            Some(_) => AT_PLAYER,
+            None => AT_OTHERS,
+        };
+        let sight = self.sight.as_ref();
+        let mut shapes = sight.map_or(Vec::new(), |sight| {
+            sight.shapes(self, player, from, by, hit)
+        });
+        let own = [
+            Shape::line(from, to),
+            Shape::sphere(to, 0.05),
+            Shape::label(to + Vec3::Z * 0.15, what),
+        ];
+        shapes.extend(own.map(|shape| shape.color(color).in_front()));
+        debug_shapes::renew(AIM, player.to_bits(), shapes, AIM_TIME);
     }
 
     /// How much of the line is before the first shape, and what is there.

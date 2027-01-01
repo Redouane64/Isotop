@@ -3,12 +3,16 @@
 
 //! Every backend must pass these. A new renderer is done when it does.
 
-use assets::{Assets, Model, Name, Point, Skin, Source, Stamp};
+use assets::{Asset, Assets, Model, Name, Point, Skin, Source, Stamp};
+use debug_shapes::Shape;
 use game_client::model;
 use game_client::scene::{Figure, Scene, camera};
+use game_client::wireframe::Wireframe;
 use game_shared::gait::IDLE;
 use glam::{Mat4, Vec3};
+use map_api::Brush;
 use modules::assemble;
+use physics_api::Pose;
 use render_api::*;
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::PI;
@@ -59,7 +63,8 @@ fn inside() -> Camera {
 }
 
 /// Apple's software renderer loses parts of large triangles that it has to
-/// clip. Only virtual Macs without a graphics card use it, such as GitHub's.
+/// clip: those that reach behind the camera, and some that reach far out of the
+/// picture. Only virtual Macs without a graphics card use it, such as GitHub's.
 fn clips_wrongly(info: &Info) -> bool {
     cfg!(target_os = "macos") && info.device.starts_with("Apple Software Renderer")
 }
@@ -73,6 +78,7 @@ fn draw(renderer: &mut dyn Renderer, camera: Camera, draws: &[Draw]) -> Result<(
         fog: None,
         draws,
         overlay: &Overlay::default(),
+        lights: &[],
     })
 }
 
@@ -81,12 +87,13 @@ fn draw_map(renderer: &mut dyn Renderer, map: &[u8], camera: Camera) -> Image {
     let figure = Figure {
         position: Vec3::new(-3.0, -3.0, 0.0),
         yaw: 2.5,
+        pitch: 0.0,
         ducked: false,
         animations: vec![IDLE],
         acting: Vec::new(),
         item: None,
     };
-    let posed = scene.pose(&[figure]);
+    let posed = scene.pose(&[figure], None);
     // Drawing at another size first must leave no trace.
     renderer.resize(64, 64).unwrap();
     draw(
@@ -108,22 +115,23 @@ fn draw_map(renderer: &mut dyn Renderer, map: &[u8], camera: Camera) -> Image {
 
 #[test]
 fn a_camera_can_fill_a_part_of_the_picture() {
-    let map = content::map("room").unwrap();
+    let view = camera(Vec3::new(0.0, -5.0, 1.7), PI / 2.0, 0.0);
     for backend in backends() {
         let mut renderer = open(Some(backend.name)).unwrap();
-        let scene = load(renderer.as_mut(), map);
+        let scene = load(renderer.as_mut(), PANELS.as_bytes());
         let sky = sky(renderer.as_mut());
         let draws = scene.draws(None, &[], &[], Duration::ZERO);
         let mut picture = |[width, height]: [u32; 2], area| {
             renderer.resize(width, height).unwrap();
             let frame = Frame {
-                camera: inside(),
+                camera: view,
                 area,
                 clear: [1.0, 0.0, 1.0],
                 sky: Some(sky),
                 fog: None,
                 draws: &draws,
                 overlay: &Overlay::default(),
+                lights: &[],
             };
             renderer.render(&frame).unwrap();
             renderer.capture().unwrap()
@@ -159,20 +167,20 @@ box min 8 -9 -5 max 9 9 5 texture metal";
     for backend in backends() {
         let mut renderer = open(Some(backend.name)).unwrap();
         let scene = load(renderer.as_mut(), map);
-        let mut picture = |movers: &[Vec3]| {
+        let mut picture = |movers: &[Pose]| {
             let draws = scene.draws(None, &[], movers, Duration::ZERO);
             draw(renderer.as_mut(), camera(Vec3::ZERO, 0.0, 0.0), &draws).unwrap();
             renderer.capture().unwrap()
         };
         let closed = picture(&[]);
         // Not every driver draws the same frame twice without any difference.
-        let percent = difference(&closed, &picture(&[Vec3::ZERO]));
+        let percent = difference(&closed, &picture(&[Pose::HOME]));
         assert!(percent < 0.5, "{}: {percent}% differs", backend.name);
-        let open = picture(&[Vec3::Z * 20.0]);
+        let open = picture(&[(Vec3::Z * 20.0).into()]);
         let percent = difference(&closed, &open);
         assert!(percent > 50.0, "{}: only {percent}% changed", backend.name);
         // Both show the wall.
-        let percent = difference(&open, &picture(&[Vec3::Y * 20.0]));
+        let percent = difference(&open, &picture(&[(Vec3::Y * 20.0).into()]));
         assert!(percent < 0.5, "{}: {percent}% differs", backend.name);
     }
 }
@@ -260,7 +268,7 @@ fn draw_with(
     map: &str,
     files: &[(&'static str, Vec<u8>)],
     camera: Camera,
-    (movers, time): (&[Vec3], Duration),
+    (movers, time): (&[Pose], Duration),
 ) -> Image {
     let mut registry = assemble(isotope_editor::MODULES).unwrap();
     let files = Files(files.iter().cloned().collect());
@@ -279,6 +287,7 @@ fn draw_with(
             fog: scene.fog(camera.position),
             draws: &scene.draws(None, &[], movers, time),
             overlay: &Overlay::default(),
+            lights: &[],
         };
         renderer.render(&frame).unwrap();
     }
@@ -332,6 +341,461 @@ fn backends_draw_models_the_same() {
     }
 }
 
+#[test]
+fn backends_add_colors_and_glow_the_same() {
+    let mut white = Model::placeholder();
+    white.textures = vec![assets::Texture::new(1, 1, vec![255; 4]).unwrap()];
+    let light = ModelLight {
+        towards: Vec3::Z,
+        shadow: Vec3::splat(0.5),
+        direct: Vec3::ZERO,
+    };
+    let (half, clear) = ([1.0, 0.5, 0.0, 1.0], [1.0, 1.0, 1.0, 0.4]);
+    let glow = Vec3::new(0.25, 0.25, 9.0);
+    // In front of blue, and with half of it as fog in the last one.
+    let (blended, cut_out) = (Transparency::Blended, Transparency::CutOut);
+    let cases = [
+        (half, Vec3::ZERO, Transparency::None, [128, 64, 0]),
+        (half, glow, Transparency::None, [191, 128, 255]),
+        (clear, glow, Transparency::None, [191, 191, 255]),
+        (clear, Vec3::ZERO, blended, [51, 51, 204]),
+        (clear, glow, cut_out, [0, 0, 255]),
+        ([1.0; 4], Vec3::ZERO, cut_out, [128; 3]),
+        (half, glow, Transparency::None, [96, 64, 255]),
+    ];
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        let bones = model::still(&white);
+        let mut one = model::draws(renderer.as_mut(), &white, &bones).unwrap()[0];
+        let albedo = match one.material {
+            Material::Model { albedo, .. } => albedo,
+            _ => unreachable!(),
+        };
+        for (i, (color, glow, transparency, expected)) in cases.into_iter().enumerate() {
+            one.material = Material::Model {
+                albedo,
+                color,
+                glow,
+                glow_map: None,
+                both_sides: false,
+                transparency,
+                light,
+            };
+            let fog = Fog {
+                color: [0.0, 0.0, 1.0],
+                near: 0.5,
+                end: 1e6,
+            };
+            renderer
+                .render(&Frame {
+                    camera: model::camera(&white, 0.0, 0.0),
+                    area: None,
+                    clear: [0.0, 0.0, 1.0],
+                    sky: None,
+                    fog: (i == cases.len() - 1).then_some(fog),
+                    draws: &[one],
+                    overlay: &Overlay::default(),
+                    lights: &[],
+                })
+                .unwrap();
+            let image = renderer.capture().unwrap();
+            let [r, g, b, _] = image.rgba.as_chunks::<4>().0[180 * 640 + 320];
+            let near = [r, g, b].into_iter().zip(expected);
+            assert!(
+                near.into_iter().all(|(a, b)| a.abs_diff(b) <= 2),
+                "{}: {:?} instead of {expected:?} in {i}",
+                backend.name,
+                [r, g, b]
+            );
+        }
+    }
+}
+
+/// A square of 2 m around the origin that shows its front to the south. Its picture is
+/// upright there.
+fn square() -> [ModelVertex; 4] {
+    [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].map(|[x, z]| ModelVertex {
+        position: [x, 0.0, z],
+        normal: [0.0, -1.0, 0.0],
+        uv: [(x + 1.0) / 2.0, (1.0 - z) / 2.0],
+        bones: [0; 4],
+        weights: [u16::MAX, 0, 0, 0],
+    })
+}
+
+fn add_square(renderer: &mut dyn Renderer, colors: &[[u8; 4]]) -> MeshId {
+    let data = ModelMeshData {
+        vertices: &square(),
+        colors,
+        indices: &[0, 1, 2, 0, 2, 3],
+    };
+    renderer.create_model_mesh(&data).unwrap()
+}
+
+/// A row of pixels.
+fn add_row(renderer: &mut dyn Renderer, pixels: &[[u8; 4]]) -> TextureId {
+    let data = TextureData {
+        width: pixels.len() as u32,
+        height: 1,
+        rgba: pixels.as_flattened(),
+        wrap: Wrap::Clamp,
+        has_smaller: false,
+    };
+    renderer.create_texture(&data).unwrap()
+}
+
+/// What shows an albedo as it is.
+const BRIGHT: ModelLight = ModelLight {
+    towards: Vec3::Z,
+    shadow: Vec3::ONE,
+    direct: Vec3::ZERO,
+};
+const UNLIT: ModelLight = ModelLight {
+    shadow: Vec3::ZERO,
+    ..BRIGHT
+};
+
+fn plain(albedo: TextureId, light: ModelLight) -> Material {
+    Material::Model {
+        albedo,
+        color: [1.0; 4],
+        glow: Vec3::ZERO,
+        glow_map: None,
+        both_sides: false,
+        transparency: Transparency::None,
+        light,
+    }
+}
+
+fn one(mesh: MeshId, material: Material) -> Draw<'static> {
+    Draw {
+        mesh,
+        transform: Mat4::IDENTITY,
+        material,
+        bones: &[Mat4::IDENTITY],
+        vertices: &[],
+        lights: 1,
+    }
+}
+
+/// 120 x 120 pixels in front of blue. Every second one shows what the first one left behind.
+fn small_picture(
+    renderer: &mut dyn Renderer,
+    camera: Camera,
+    draws: &[Draw],
+    lights: &[Light],
+) -> Image {
+    renderer.resize(120, 120).unwrap();
+    for _ in 0..2 {
+        let frame = Frame {
+            camera,
+            area: None,
+            clear: [0.0, 0.0, 1.0],
+            sky: None,
+            fog: None,
+            draws,
+            overlay: &Overlay::default(),
+            lights,
+        };
+        renderer.render(&frame).unwrap();
+    }
+    renderer.capture().unwrap()
+}
+
+/// Three metres in front of a square, or behind it.
+fn towards_square(is_behind: bool) -> Camera {
+    let side = if is_behind { 1.0 } else { -1.0 };
+    camera(Vec3::Y * 3.0 * side, -side * PI / 2.0, 0.0)
+}
+
+const BLUE: [u8; 3] = [0, 0, 255];
+
+/// Fails unless the picture has this color at a place from 0 to 1.
+fn expect_color(image: &Image, [x, y]: [f32; 2], expected: [u8; 3], what: &str) {
+    let at = |share: f32, size: u32| (share * size as f32) as usize;
+    let i = at(y, image.height) * image.width as usize + at(x, image.width);
+    let found = image.rgba.as_chunks::<4>().0[i];
+    let near = found.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 4);
+    assert!(near, "{what}: {found:?} instead of {expected:?}");
+}
+
+#[test]
+fn backends_draw_colors_of_points_the_same() {
+    let model = Model::placeholder();
+    let points = &model.meshes[0].points;
+    let vertices: Vec<_> = points
+        .iter()
+        .map(|point| ModelVertex {
+            position: point.position,
+            normal: point.normal,
+            uv: point.uv,
+            ..square()[0]
+        })
+        .collect();
+    // Another one at each corner of the box, which fades out towards the ground.
+    let colors: Vec<_> = points
+        .iter()
+        .map(|point| {
+            let [x, y, z] = point.position.map(|p| if p > 0.1 { 255 } else { 0 });
+            [x, y, 255 - x / 2, z]
+        })
+        .collect();
+    let indices = model.meshes[0].triangles.as_flattened();
+    let (red, green) = ([255, 0, 0, 255], [0, 255, 0, 0]);
+    let mut references = Vec::new();
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        let renderer = renderer.as_mut();
+        let albedo = add_row(renderer, &[[255; 4]]);
+        let mut mesh = |colors| {
+            let data = ModelMeshData {
+                vertices: &vertices,
+                colors,
+                indices,
+            };
+            renderer.create_model_mesh(&data).unwrap()
+        };
+        let (white, colored) = (mesh(&[]), mesh(&colors));
+        let flat = add_square(renderer, &[red, green, green, red]);
+        for (i, transparency) in [
+            Transparency::None,
+            Transparency::CutOut,
+            Transparency::Blended,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let what = format!("{} {transparency:?}", backend.name);
+            let mut material = plain(albedo, BRIGHT);
+            if let Material::Model {
+                transparency: of, ..
+            } = &mut material
+            {
+                *of = transparency;
+            }
+            let view = model::camera(&model, 2.2, -0.35);
+            let mut picture = |mesh| small_picture(renderer, view, &[one(mesh, material)], &[]);
+            let (white, colored) = (picture(white), picture(colored));
+            let percent = difference(&white, &colored);
+            assert!(percent > 10.0, "{what}: colors change only {percent}%");
+            if references.len() == i {
+                references.push(colored.clone());
+            }
+            let percent = difference(&references[i], &colored);
+            assert!(percent < 0.5, "{what}: {percent:.3}% differs");
+
+            // From red to green, which is clear.
+            let image = small_picture(renderer, towards_square(false), &[one(flat, material)], &[]);
+            expect_color(&image, [0.02, 0.5], BLUE, &what);
+            let (middle, right) = match transparency {
+                Transparency::None => ([128, 128, 0], [64, 191, 0]),
+                Transparency::CutOut => ([133, 122, 0], BLUE),
+                Transparency::Blended => ([64, 64, 128], [16, 48, 191]),
+            };
+            // The square fills a part of the picture that depends on the field of view.
+            let half = 1.0 / (3.0 * (towards_square(false).fov_y / 2.0).tan()) / 2.0;
+            // Just left of the middle, because what is cut out starts there.
+            let left = if transparency == Transparency::CutOut {
+                0.04
+            } else {
+                0.0
+            };
+            expect_color(&image, [0.5 - left * half, 0.5], middle, &what);
+            expect_color(&image, [0.5 + half / 2.0, 0.5], right, &what);
+        }
+    }
+}
+
+#[test]
+fn a_glow_picture_shows_in_the_dark() {
+    let mut reference = None;
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        let renderer = renderer.as_mut();
+        let albedo = add_row(renderer, &[[90, 200, 90, 255]]);
+        // Its alpha means nothing.
+        let windows = add_row(renderer, &[[0, 0, 0, 255], [255, 255, 255, 0]]);
+        let mesh = add_square(renderer, &[]);
+        let glows = |map| {
+            let mut material = plain(albedo, UNLIT);
+            if let Material::Model { glow, glow_map, .. } = &mut material {
+                (*glow, *glow_map) = (Vec3::new(1.0, 0.5, 0.0), map);
+            }
+            material
+        };
+        let shifted =
+            |z: f32| Mat4::from_translation(Vec3::Z * z) * Mat4::from_scale(Vec3::splat(0.5));
+        // The picture of one draw does not stay for the next.
+        let draws = [(0.6, Some(windows)), (-0.6, None)].map(|(z, map)| Draw {
+            transform: shifted(z),
+            ..one(mesh, glows(map))
+        });
+        let image = small_picture(renderer, towards_square(false), &draws, &[]);
+        let scale = 1.0 / (6.0 * (towards_square(false).fov_y / 2.0).tan());
+        for (x, z, expected) in [
+            (-0.35, 0.6, [0; 3]),
+            (0.35, 0.6, [255, 128, 0]),
+            (-0.35, -0.6, [255, 128, 0]),
+            (0.35, -0.6, [255, 128, 0]),
+        ] {
+            let place = [0.5 + x * scale, 0.5 - z * scale];
+            expect_color(&image, place, expected, backend.name);
+        }
+        let percent = difference(reference.get_or_insert(image.clone()), &image);
+        assert!(percent < 0.5, "{}: {percent:.3}% differs", backend.name);
+    }
+}
+
+#[test]
+fn backs_have_the_light_of_their_side() {
+    let turned = Mat4::from_rotation_z(PI);
+    let mirror = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+    let lit = |y: f32| ModelLight {
+        towards: Vec3::new(0.0, y, 0.6),
+        shadow: Vec3::splat(0.1),
+        direct: Vec3::splat(0.8),
+    };
+    let lamp = |y: f32| [all_around(Vec3::new(0.3, y, 0.2), Vec3::ONE * 3.0, 6.0)];
+    let (none, near, far) = (vec![], lamp(1.5).to_vec(), lamp(-1.5).to_vec());
+    // The back is seen from the north.
+    let cases = [
+        ("light on the back", lit(0.8), &none, 170..=255),
+        ("light on the front", lit(-0.8), &none, 20..=60),
+        ("a lamp at the back", UNLIT, &near, 100..=255),
+        ("a lamp at the front", UNLIT, &far, 0..=0),
+    ];
+    for (name, light, lights, brightness) in cases {
+        let mut reference = None;
+        for backend in backends() {
+            let what = format!("{} with {name}", backend.name);
+            let mut renderer = open(Some(backend.name)).unwrap();
+            let renderer = renderer.as_mut();
+            let albedo = add_row(renderer, &[[255; 4]]);
+            let mesh = add_square(renderer, &[]);
+            let one_side = one(mesh, plain(albedo, light));
+            let mut both = one_side;
+            if let Material::Model { both_sides, .. } = &mut both.material {
+                *both_sides = true;
+            }
+            let mut picture = |is_behind, draw: Draw, transform| {
+                let draw = Draw { transform, ..draw };
+                small_picture(renderer, towards_square(is_behind), &[draw], lights)
+            };
+            let home = Mat4::IDENTITY;
+            let front_of_turned = picture(true, one_side, turned);
+            let middle = front_of_turned.rgba.as_chunks::<4>().0[60 * 120 + 60][0];
+            assert!(brightness.contains(&middle), "{what}: {middle}");
+            let same = |picture: &Image, expected: &Image, which: &str| {
+                let percent = difference(picture, expected);
+                assert!(percent < 1.0, "{what}: {percent:.3}% differs {which}");
+            };
+            let back = picture(true, both, home);
+            same(&back, &front_of_turned, "at the back");
+            same(&back, reference.get_or_insert(back.clone()), "from soft");
+            let front = picture(false, one_side, home);
+            same(&picture(false, both, home), &front, "at the front");
+            // A mirror swaps the sides of triangles, but not what faces the light.
+            same(&picture(true, both, mirror), &back, "behind a mirror");
+            same(&picture(false, both, mirror), &front, "in a mirror");
+
+            let nothing = picture(true, one_side, home);
+            let pixels = nothing.rgba.as_chunks::<4>().0;
+            assert!(pixels.iter().all(|p| p[..3] == BLUE), "{what}");
+            // The next draw has no backs again.
+            let aside = Draw {
+                transform: Mat4::from_translation(Vec3::Y * 0.5),
+                ..one_side
+            };
+            let view = towards_square(true);
+            let image = small_picture(renderer, view, &[both, aside], lights);
+            let percent = difference(&image, &back);
+            assert!(percent < 1.0, "{what}: {percent:.3}% differs with another");
+        }
+    }
+}
+
+#[test]
+fn vertices_of_a_draw_keep_the_colors_of_the_mesh() {
+    let small = square().map(|vertex| ModelVertex {
+        position: vertex.position.map(|p| p * 0.4),
+        ..vertex
+    });
+    let (red, white) = ([255, 0, 0], [255; 3]);
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        let renderer = renderer.as_mut();
+        let albedo = add_row(renderer, &[[255; 4]]);
+        let colored = add_square(renderer, &[[255, 0, 0, 255]; 4]);
+        let uncolored = add_square(renderer, &[]);
+        let scale = 1.0 / (6.0 * (towards_square(false).fov_y / 2.0).tan());
+        // With vertices of their own and without, in every order of colors.
+        let all = [
+            (colored, true, red),
+            (uncolored, true, white),
+            (colored, false, red),
+            (uncolored, false, white),
+            (colored, true, red),
+            (uncolored, false, white),
+            (uncolored, true, white),
+            (colored, false, red),
+            (uncolored, true, white),
+        ];
+        let place = |i: usize| Vec3::new(i as f32 % 3.0 - 1.0, 0.0, (i / 3) as f32 - 1.0);
+        let draws: Vec<_> = (0..)
+            .zip(all)
+            .map(|(i, (mesh, has_own, _))| {
+                let size = if has_own { 1.0 } else { 0.4 };
+                Draw {
+                    transform: Mat4::from_translation(place(i))
+                        * Mat4::from_scale(Vec3::splat(size)),
+                    vertices: if has_own { &small } else { &[] },
+                    ..one(mesh, plain(albedo, BRIGHT))
+                }
+            })
+            .collect();
+        let image = small_picture(renderer, towards_square(false), &draws, &[]);
+        for (i, (.., expected)) in all.into_iter().enumerate() {
+            let at = place(i) * scale;
+            let what = format!("{} {i}", backend.name);
+            expect_color(&image, [0.5 + at.x, 0.5 - at.z], expected, &what);
+        }
+    }
+}
+
+#[test]
+fn only_meshes_with_colors_take_memory_for_them() {
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        let memory = |renderer: &mut dyn Renderer| {
+            let mut recorder = measurements::Recorder::default();
+            recorder.begin("test");
+            draw(renderer, inside(), &[]).unwrap();
+            recorder.pause();
+            let counts = &recorder.frames()[0].counts;
+            let meshes = counts.iter().find(|c| c.name == measurements::MESH_MEMORY);
+            meshes.unwrap().value
+        };
+        let renderer = renderer.as_mut();
+        add_square(renderer, &[]);
+        // Four vertices of 44 bytes and 6 indices.
+        assert_eq!(memory(renderer), 4 * 44 + 6 * 4, "{}", backend.name);
+        let colored = add_square(renderer, &[[9; 4]; 4]);
+        let both = 2 * (4 * 44 + 6 * 4) + 4 * 4;
+        assert_eq!(memory(renderer), both, "{}", backend.name);
+        renderer.destroy_mesh(colored);
+        assert_eq!(memory(renderer), 4 * 44 + 6 * 4, "{}", backend.name);
+
+        for count in [1, 3, 5] {
+            let result = renderer.create_model_mesh(&ModelMeshData {
+                vertices: &square(),
+                colors: &vec![[255; 4]; count],
+                indices: &[0, 1, 2],
+            });
+            assert!(matches!(result, Err(RenderError::InvalidData(_))));
+        }
+    }
+}
+
 /// A round column of 5,000 triangles that stands on the origin, 2 m high, and
 /// bends all the way up.
 fn column(bones: u8) -> (Model, Vec<Mat4>) {
@@ -365,6 +829,11 @@ fn column(bones: u8) -> (Model, Vec<Mat4>) {
         material: "column".into(),
         texture: 0,
         transparency: assets::Transparency::None,
+        look: assets::Look::PLAIN,
+        glow_texture: None,
+        both_sides: false,
+        colors: Vec::new(),
+        moving_look: None,
         points,
         skins,
         shapes: Vec::new(),
@@ -570,6 +1039,54 @@ fn backends_draw_vertices_of_a_draw_the_same() {
     }
 }
 
+#[test]
+fn backends_draw_debugging_shapes_the_same() {
+    // Lines in front of the wall, on it and behind it.
+    let map = b"isotope-map 1
+ambient 54 58 68
+spawn at 0 0 0
+box min 1 -6 -0.5 max 9 6 0 texture tiles
+box min 5 -4 0 max 5.5 4 3 texture bricks";
+    let view = camera(Vec3::Z * 1.5, 0.0, 0.0);
+    let across = |x: f32, z: f32| Shape::line(Vec3::new(x, -9.0, z), Vec3::new(x, 9.0, z));
+    let corners = (Vec3::new(5.0, -3.0, 0.0), Vec3::new(5.5, -1.0, 3.0));
+    let shapes = [
+        across(4.0, 2.0).color([255, 0, 0]),
+        across(7.0, 1.2).color([0, 255, 0]),
+        across(7.0, 1.0).color([0, 128, 255]).in_front(),
+        across(5.0, 1.8).color([255, 255, 0]),
+        Shape::sphere(Vec3::new(4.0, 1.5, 1.0), 0.5).color([255, 0, 255]),
+        Shape::cuboid(corners.0, corners.1),
+    ];
+    let mut first: Option<Image> = None;
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        let scene = load(renderer.as_mut(), map);
+        let mut wireframe = Wireframe::new(renderer.as_mut()).unwrap();
+        let mut draws = scene.draws(None, &[], &[], Duration::ZERO);
+        draws.extend(wireframe.draws(&view, 360.0, 640.0 / 360.0, shapes.iter()));
+        draw(renderer.as_mut(), view, &draws).unwrap();
+        let picture = renderer.capture().unwrap();
+        // How many columns of a part of the picture have a color somewhere.
+        let columns = |from: usize, to: usize, color: [u8; 3]| {
+            let pixels = picture.rgba.as_chunks::<4>().0;
+            let has = |x: &usize| (0..360).any(|y| pixels[y * 640 + x][..3] == color);
+            (from..to).filter(has).count()
+        };
+        let seen = [[255, 0, 0], [0, 255, 0], [0, 128, 255], [255, 255, 0]]
+            // Here is the wall, left of the white box.
+            .map(|color| columns(200, 360, color));
+        assert_eq!(seen, [160, 0, 160, 160], "{}", backend.name);
+        // The wall ends where the line behind it can be seen.
+        assert!(columns(0, 640, [0, 255, 0]) > 50, "{}", backend.name);
+        if let Some(first) = &first {
+            let percent = difference(first, &picture);
+            assert!(percent < 0.5, "{}: {percent}% differs", backend.name);
+        }
+        first.get_or_insert(picture);
+    }
+}
+
 /// Mesa can pretend to be as old as the oldest OpenGL we support. Other drivers
 /// ignore this.
 #[test]
@@ -578,9 +1095,15 @@ fn models_water_and_sky_work_with_opengl_3_1() {
     let status = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
+            "a_glow_picture_shows_in_the_dark",
+            "backs_have_the_light_of_their_side",
+            "backends_draw_colors_of_points_the_same",
+            "vertices_of_a_draw_keep_the_colors_of_the_mesh",
+            "backends_add_colors_and_glow_the_same",
             "backends_bend_models_the_same",
             "backends_draw_models_between_maps_the_same",
             "backends_draw_the_sky_the_same_behind_everything",
+            "backends_draw_lights_that_move_the_same",
             "backends_draw_vertices_of_a_draw_the_same",
             "backends_draw_water_the_same_from_above_and_below",
             "glass_and_water_mix_in_the_right_order",
@@ -589,6 +1112,239 @@ fn models_water_and_sky_work_with_opengl_3_1() {
         .env("MESA_GLSL_VERSION_OVERRIDE", "140")
         .status();
     assert!(status.unwrap().success());
+}
+
+/// A dark room with everything that can get light: flat and curved shapes, one that has
+/// turned, glass and water.
+const DARK: &str = "isotope-map 1
+ambient 12 12 16
+spawn at 0 0 0
+entity gate name gate
+box min -5 -4 -0.5 max 5 4.5 0 texture concrete
+box min -5 4 0 max 5 4.5 4 texture bricks
+cylinder min -3 1 0 max -1 3 2.5 texture concrete
+box min -0.5 0 0 max 0.5 1 1 texture crate entity gate
+box min 1.5 1 0 max 3.5 1.1 2 texture pane
+water min 1 -3 0 max 4 -1 0.3 texture tiles";
+
+fn all_around(position: Vec3, color: Vec3, radius: f32) -> Light {
+    Light {
+        position,
+        color,
+        radius,
+        beam: None,
+    }
+}
+
+fn beam(from: Vec3, to: Vec3, color: Vec3) -> Light {
+    Light {
+        beam: Some(Beam {
+            direction: (to - from).normalize(),
+            edge: 0.9,
+            full: 0.96,
+        }),
+        ..all_around(from, color, 14.0)
+    }
+}
+
+/// One of each material in the dark, and a model whose transform is a mirror.
+fn draw_dark(backend: &str, lights: &[Light], bits: u8) -> Image {
+    let files = Files(HashMap::from([
+        (
+            "materials/pane.toml",
+            b"texture = \"red\"\ntransparency = \"blended\"".to_vec(),
+        ),
+        ("textures/red.png", png(1, 1, &[200, 40, 40, 90])),
+    ]));
+    let mut registry = assemble(isotope_editor::MODULES).unwrap();
+    let importers = registry.take().unwrap();
+    let file = include_bytes!("../../../test-files/models/drum.glb");
+    let model = model_gltf::import(file, &importers).unwrap();
+    let assets = Assets::new(vec![Box::new(files)], importers, None);
+    let map = (map_text::FORMAT.parse)(DARK.as_bytes()).unwrap();
+    let mut renderer = open(Some(backend)).unwrap();
+    let scene = Scene::load(renderer.as_mut(), &map, &assets).unwrap();
+    let bones = model::still(&model);
+    let drums = model::draws(renderer.as_mut(), &model, &bones).unwrap();
+    let turned = Pose::from(Vec3::new(0.3, -1.0, 0.6));
+    let moved = [turned];
+    let mut draws = scene.draws(None, &[], &moved, Duration::ZERO);
+    let place = Mat4::from_translation(Vec3::new(-2.5, -1.5, 0.0))
+        * Mat4::from_rotation_z(0.7)
+        * Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+    draws.extend(drums.iter().map(|drum| Draw {
+        transform: place * drum.transform,
+        ..*drum
+    }));
+    for draw in &mut draws {
+        draw.lights = bits;
+    }
+    let frame = Frame {
+        // Sees everything whole, for the sake of `clips_wrongly`.
+        camera: camera(Vec3::new(-0.7, -10.0, 3.6), 1.5, -0.3),
+        area: None,
+        clear: [0.0; 3],
+        sky: None,
+        fog: None,
+        lights,
+        draws: &draws,
+        overlay: &Overlay::default(),
+    };
+    renderer.render(&frame).unwrap();
+    renderer.capture().unwrap()
+}
+
+#[test]
+fn backends_draw_lights_that_move_the_same() {
+    let lamp = all_around(Vec3::new(0.5, -1.8, 2.0), Vec3::new(3.0, 2.2, 1.2), 7.0);
+    let (from, to) = (Vec3::new(1.0, -5.0, 2.0), Vec3::new(-1.0, 3.0, 1.0));
+    let spot = beam(from, to, Vec3::new(1.0, 2.0, 5.0));
+    let many: Vec<Light> = (0..MAX_LIGHTS)
+        .map(|i| {
+            let color = Vec3::new((i % 3) as f32, (i % 2) as f32, 0.5) * 2.0;
+            all_around(
+                Vec3::new(i as f32 - 3.5, 1.0 - i as f32 * 0.5, 0.8),
+                color,
+                2.5,
+            )
+        })
+        .collect();
+    let dark = draw_dark("soft", &[], 0);
+    for (name, lights, bits) in [
+        ("a lamp", vec![lamp], 1),
+        ("a spotlight", vec![spot], 1),
+        ("the second of two", vec![lamp, spot], 2),
+        ("as many as there can be", many, 255),
+    ] {
+        let reference = draw_dark("soft", &lights, bits);
+        let percent = difference(&dark, &reference);
+        assert!(percent > 5.0, "{name} changes only {percent}%");
+        for backend in backends() {
+            assert!(difference(&dark, &draw_dark(backend.name, &lights, 0)) < 0.5);
+            let percent = difference(&draw_dark(backend.name, &lights, bits), &reference);
+            let report = format!("{}: {percent:.3}% differs with {name}\n", backend.name);
+            std::io::stderr().write_all(report.as_bytes()).unwrap();
+            assert!(percent < 0.5, "{report}");
+        }
+    }
+}
+
+/// A lamp of a map and one that moves shine the same, apart from what surfaces pass on.
+#[test]
+fn a_light_that_moves_looks_like_one_of_the_map() {
+    let map = "isotope-map 1\nspawn at 0 0 0\nambient 0 0 0
+        box min -6 -6 -1 max 6 6 0 texture concrete";
+    let lit = format!("{map}\nlight at 0 1 1.5 size 0 radius 9 brightness 3");
+    let mut pictures = Vec::new();
+    for (map, lights) in [
+        (lit.as_str(), vec![]),
+        (
+            map,
+            vec![all_around(Vec3::new(0.0, 1.0, 1.5), Vec3::splat(3.0), 9.0)],
+        ),
+    ] {
+        let mut renderer = open(Some("soft")).unwrap();
+        let scene = load(renderer.as_mut(), map.as_bytes());
+        let mut draws = scene.draws(None, &[], &[], Duration::ZERO);
+        draws.iter_mut().for_each(|draw| draw.lights = 1);
+        let frame = Frame {
+            camera: camera(Vec3::new(0.0, -5.0, 4.0), 1.57, -0.8),
+            area: None,
+            clear: [0.0; 3],
+            sky: None,
+            fog: None,
+            lights: &lights,
+            draws: &draws,
+            overlay: &Overlay::default(),
+        };
+        renderer.render(&frame).unwrap();
+        pictures.push(renderer.capture().unwrap());
+    }
+    let percent = difference(&pictures[0], &pictures[1]);
+    assert!(percent < 2.0, "{percent}% differs");
+}
+
+/// Not a check, but a measurement of what lights that move cost where they fill the picture.
+#[test]
+#[ignore = "only measures time"]
+fn time_of_moving_lights() {
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        renderer.resize(1280, 720).unwrap();
+        let scene = load(renderer.as_mut(), YARD);
+        for count in [0, 1, 2, 4, 8] {
+            let light = all_around(Vec3::new(-2.0, -2.0, 2.0), Vec3::splat(0.5), 20.0);
+            let lights = vec![light; count];
+            let mut draws = scene.draws(None, &[], &[], Duration::ZERO);
+            draws.iter_mut().for_each(|draw| draw.lights = 255);
+            let frame = Frame {
+                camera: inside(),
+                area: None,
+                clear: [0.0; 3],
+                sky: None,
+                fog: None,
+                lights: &lights,
+                draws: &draws,
+                overlay: &Overlay::default(),
+            };
+            let mut times: Vec<_> = (0..20)
+                .map(|_| {
+                    let start = Instant::now();
+                    renderer.render(&frame).unwrap();
+                    // Waits until the picture is there.
+                    renderer.capture().unwrap();
+                    start.elapsed()
+                })
+                .collect();
+            times.sort();
+            let middle = times[times.len() / 2].as_secs_f64() * 1000.0;
+            println!("{}: {middle:.1} ms with {count} lights", backend.name);
+        }
+    }
+}
+
+/// Not a check, but a measurement: `docs/performance.md` shows how to run it.
+#[test]
+#[ignore = "only measures time"]
+fn time_of_backs() {
+    let (model, bones) = column(2);
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        renderer.resize(1280, 720).unwrap();
+        let one = model::draws(renderer.as_mut(), &model, &bones).unwrap();
+        // 500 of them, which stand in front of each other.
+        let places = (0..500).map(|i| Vec3::new((i / 25) as f32, (i % 25) as f32 - 12.0, 0.0));
+        let places: Vec<_> = places.map(Mat4::from_translation).collect();
+        let camera = camera(Vec3::new(-4.5, 0.0, 2.6), 0.0, -0.3);
+        // The first is thrown away.
+        for both in [false, false, true] {
+            let mut draws: Vec<_> = places
+                .iter()
+                .flat_map(|&transform| one.iter().map(move |&draw| Draw { transform, ..draw }))
+                .collect();
+            for draw in &mut draws {
+                if let Material::Model { both_sides, .. } = &mut draw.material {
+                    *both_sides = both;
+                }
+            }
+            let mut times: Vec<_> = (0..20)
+                .map(|_| {
+                    let start = Instant::now();
+                    draw(renderer.as_mut(), camera, &draws).unwrap();
+                    // Waits until the picture is there.
+                    renderer.capture().unwrap();
+                    start.elapsed()
+                })
+                .collect();
+            times.sort();
+            println!(
+                "{}: {:.1} ms with {} triangles, backs: {both}",
+                backend.name,
+                times[times.len() / 2].as_secs_f64() * 1000.0,
+                draws.len() * model.triangles(),
+            );
+        }
+    }
 }
 
 /// Not a check, but a measurement: `docs/performance.md` shows how to run it.
@@ -695,7 +1451,7 @@ box min 1 -0.1 0 max 4 0.1 3 texture concrete";
         for i in 0..=24 {
             // The eye goes along, and sees only the door.
             let way = Vec3::Y * i as f32 * 0.5;
-            let draws = scene.draws(None, &[], &[way], Duration::ZERO);
+            let draws = scene.draws(None, &[], &[way.into()], Duration::ZERO);
             let eye = camera(way + Vec3::new(-0.8, -6.0, 1.5), PI, 0.0);
             draw(renderer.as_mut(), eye, &draws).unwrap();
             let image = renderer.capture().unwrap();
@@ -714,6 +1470,60 @@ box min 1 -0.1 0 max 4 0.1 3 texture concrete";
     for picture in &pictures[1..] {
         let percent = difference(picture, &pictures[0]);
         assert!(percent < 0.5, "{percent}% differs");
+    }
+}
+
+/// Where shapes meet, no pixel shows what is behind the map. So nothing changes in a
+/// closed room when only the background does.
+#[test]
+fn a_closed_room_hides_what_is_behind_it() {
+    let map = content::map("room").unwrap();
+    let shapes = (map_text::FORMAT.parse)(map).unwrap().brushes;
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        if clips_wrongly(&renderer.info()) {
+            continue; // In a closed room, something is always behind the camera.
+        }
+        let scene = load(renderer.as_mut(), map);
+        renderer.resize(320, 180).unwrap();
+        let draws = scene.draws(None, &[], &[], Duration::ZERO);
+        let mut picture = |camera: Camera, clear: [f32; 3]| {
+            let frame = Frame {
+                camera,
+                area: None,
+                clear,
+                sky: None,
+                fog: None,
+                draws: &draws,
+                lights: &[],
+                overlay: &Overlay::default(),
+            };
+            renderer.render(&frame).unwrap();
+            renderer.capture().unwrap()
+        };
+        // Of 3000 places, `gl` had such pixels at one in 16, and `soft` only at two, which
+        // are among these.
+        for view in 1960..2024 {
+            let share = |step: f32| (view as f32 * step).fract();
+            let (x, y) = (share(0.618_034) * 15.0 - 7.5, share(0.414_214) * 11.0 - 5.5);
+            let place = Vec3::new(x, y, 0.3 + share(0.732_051) * 4.0);
+            let is_near = |brush: &Brush| {
+                let (min, max) = brush.bounds();
+                place.cmpge(min - 0.1).all() && place.cmple(max + 0.1).all()
+            };
+            if shapes.iter().any(is_near) {
+                continue; // It sees the shape from inside.
+            }
+            let view = camera(
+                place,
+                share(0.236_068) * 2.0 * PI,
+                share(0.645_751) * 1.2 - 0.9,
+            );
+            let [dark, bright] = [[0.0; 3], [1.0; 3]].map(|clear| picture(view, clear));
+            let pixels = [&dark, &bright].map(|image| image.rgba.as_chunks::<4>().0);
+            let strays = pixels[0].iter().zip(pixels[1]).filter(|(a, b)| a != b);
+            assert_eq!(strays.count(), 0, "{} from {view:?}", backend.name);
+        }
     }
 }
 
@@ -779,7 +1589,7 @@ fn blended_surfaces_mix_from_far_to_near() {
                     &map(order),
                     &files,
                     camera,
-                    (&[red], Duration::ZERO),
+                    (&[red.into()], Duration::ZERO),
                 );
                 let middle = &image.rgba[(180 * 640 + 320) * 4..][..4];
                 let close = expected
@@ -892,6 +1702,7 @@ fn backends_draw_the_sky_the_same_behind_everything() {
         fog,
         draws: &[],
         overlay: &overlay,
+        lights: &[],
     };
     let sides = [0.0f32, 0.9, 2.2, PI, -1.9, -0.8].map(|yaw| (yaw, 0.2));
     for (yaw, pitch) in [(0.6, 1.5), (0.6, -1.5)].into_iter().chain(sides) {
@@ -962,6 +1773,231 @@ fn backends_draw_the_sky_the_same_behind_everything() {
         renderer.destroy_texture(sky.panorama.unwrap().texture);
         let result = renderer.render(&frame(inside(), sky, None));
         assert!(matches!(result, Err(RenderError::UnknownTexture(_))));
+    }
+}
+
+#[test]
+fn backends_count_what_they_draw() {
+    let quad = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].map(|[x, y]| Vertex {
+        position: [x, y, 0.0],
+        normal: [0.0, 0.0, 1.0],
+        uv: [0.0; 2],
+        light_uv: [0.0; 2],
+    });
+    let corner = |x, y| OverlayVertex {
+        position: [x, y],
+        uv: [0.0; 2],
+        color: [255; 4],
+    };
+    for backend in backends() {
+        let mut renderer = (backend.create)(TARGET).unwrap();
+        let mut texture = |size: u32| {
+            let data = TextureData {
+                width: size,
+                height: size,
+                rgba: &vec![255; (size * size * 4) as usize],
+                wrap: Wrap::Clamp,
+                has_smaller: false,
+            };
+            renderer.create_texture(&data).unwrap()
+        };
+        let (albedo, unused) = (texture(4), texture(16));
+        let mut mesh = |indices: &[u32]| {
+            let vertices = &quad;
+            renderer
+                .create_mesh(&MeshData {
+                    vertices,
+                    indices,
+                    pieces: &[],
+                })
+                .unwrap()
+        };
+        let (square, triangle) = (mesh(&[0, 1, 2, 0, 2, 3]), mesh(&[0, 1, 2]));
+        renderer.destroy_texture(unused);
+        renderer.destroy_mesh(triangle);
+        let draw = Draw {
+            mesh: square,
+            transform: Mat4::IDENTITY,
+            material: Material::Unlit { albedo },
+            bones: &[],
+            vertices: &[],
+            lights: 0,
+        };
+        let part = |indices| OverlayPart {
+            texture: albedo,
+            clip: [0, 0, 640, 360],
+            indices,
+        };
+        let overlay = Overlay {
+            vertices: vec![corner(0.0, 0.0), corner(9.0, 0.0), corner(0.0, 9.0)],
+            indices: [0, 1, 2].repeat(4),
+            parts: vec![part(0..9), part(9..12)],
+        };
+        let sky = Sky {
+            panorama: None,
+            ..sky(renderer.as_mut())
+        };
+        let frame = Frame {
+            camera: camera(Vec3::new(-3.0, 0.0, 3.0), 0.0, -0.8),
+            area: None,
+            clear: [0.0; 3],
+            sky: Some(sky),
+            fog: None,
+            draws: &[draw, draw, draw],
+            overlay: &overlay,
+            lights: &[],
+        };
+        let mut recorder = measurements::Recorder::default();
+        recorder.begin("test");
+        renderer.render(&frame).unwrap();
+        recorder.pause();
+        let counts = &recorder.frames()[0].counts;
+        let count = |name| counts.iter().find(|c| c.name == name).unwrap().value;
+        let name = backend.name;
+        // The sky, three meshes and two parts of the overlay.
+        assert_eq!(count(measurements::DRAW_CALLS), 1 + 3 + 2, "{name}");
+        assert_eq!(count(measurements::TRIANGLES), 1 + 3 * 2 + 4, "{name}");
+        // The square, and what `sky` creates.
+        let pixels = 4 * 4 + 64 * 32;
+        assert_eq!(count(measurements::TEXTURE_MEMORY), pixels * 4, "{name}");
+        // Four vertices of 10 numbers and 6 indices.
+        assert_eq!(count(measurements::MESH_MEMORY), (4 * 10 + 6) * 4, "{name}");
+    }
+}
+
+/// Rows of panes in two colors, which are two meshes, and water through them. A mesh with a
+/// piece for each pane must look like a mesh for each, with fewer draw calls.
+#[test]
+fn pieces_of_a_mesh_look_like_separate_meshes() {
+    // Across x at different places, and seen from both sides.
+    let pane = |x: f32, y: f32| {
+        let corner = |y: f32, z: f32| Vertex {
+            position: [x, y, z],
+            uv: [y, z],
+            light_uv: [0.5; 2],
+            normal: [-1.0, 0.0, 0.0],
+        };
+        let [a, b, c, d] = [
+            corner(y + 0.9, -1.0),
+            corner(y, -1.0),
+            corner(y, 1.0),
+            corner(y + 0.9, 1.0),
+        ];
+        ([a, b, c, d], [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2])
+    };
+    let places = |first: i32| {
+        let rows = (0..3).map(move |row| (row * 2 + first) as f32 * 0.5);
+        rows.flat_map(|x| (0..4).map(move |y| (x, y as f32 - 2.0)))
+    };
+    for backend in backends() {
+        let mut r = (backend.create)(TARGET).unwrap();
+        if clips_wrongly(&r.info()) {
+            continue; // Panes and water reach behind the camera.
+        }
+        let mut texture = |rgba: [u8; 4]| {
+            let data = TextureData {
+                width: 1,
+                height: 1,
+                rgba: &rgba,
+                wrap: Wrap::Repeat,
+                has_smaller: false,
+            };
+            r.create_texture(&data).unwrap()
+        };
+        let lightmap = texture([128; 4]);
+        let colors = [[255, 40, 0, 100], [0, 60, 255, 140]].map(&mut texture);
+        let water = texture([0, 255, 0, 90]);
+        let (mut apart, mut together) = (Vec::new(), Vec::new());
+        let show = |mesh, material| Draw {
+            mesh,
+            material,
+            transform: Mat4::from_rotation_z(0.1),
+            bones: &[],
+            vertices: &[],
+            lights: 0,
+        };
+        for (first, albedo) in (0..).zip(colors) {
+            let glass = Material::Lightmapped {
+                albedo,
+                lightmap,
+                transparency: Transparency::Blended,
+                tint: Vec3::ONE,
+                glow: Vec3::ZERO,
+                uv_scale: 1.0,
+                uv_offset: [0.0; 2],
+            };
+            let (mut vertices, mut indices, mut pieces) = (Vec::new(), Vec::new(), Vec::new());
+            for (x, y) in places(first) {
+                let (corners, triangles) = pane(x, y);
+                let alone = MeshData {
+                    vertices: &corners,
+                    indices: &triangles,
+                    pieces: &[],
+                };
+                apart.push(show(r.create_mesh(&alone).unwrap(), glass));
+                let (start, before) = (indices.len() as u32, vertices.len() as u32);
+                vertices.extend(corners);
+                indices.extend(triangles.map(|i| i + before));
+                pieces.push(start..indices.len() as u32);
+            }
+            let all = MeshData {
+                vertices: &vertices,
+                indices: &indices,
+                pieces: &pieces,
+            };
+            together.push(show(r.create_mesh(&all).unwrap(), glass));
+        }
+        let corner = |x: f32, y: f32| Vertex {
+            position: [x, y, 0.0],
+            uv: [x, y],
+            light_uv: [0.5; 2],
+            normal: [0.0, 0.0, 1.0],
+        };
+        let surface = MeshData {
+            vertices: &[
+                corner(-3.0, -3.0),
+                corner(5.0, -3.0),
+                corner(5.0, 3.0),
+                corner(-3.0, 3.0),
+            ],
+            indices: &[0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2],
+            pieces: &[],
+        };
+        let water = Material::Water {
+            albedo: water,
+            lightmap,
+            glow: 0.0,
+            uv_scale: 1.0,
+            uv_offset: [0.0; 2],
+            wave: 0.2,
+        };
+        let water = show(r.create_mesh(&surface).unwrap(), water);
+        apart.push(water);
+        together.push(water);
+        for (eye, yaw, pitch) in [
+            (Vec3::new(-3.0, 0.0, 0.5), 0.0, 0.0),
+            (Vec3::new(5.5, 0.3, -0.5), PI, 0.1),
+            (Vec3::new(1.2, -4.5, 1.5), PI / 2.0, -0.3),
+            (Vec3::new(-2.0, 3.5, 2.5), -0.8, -0.5),
+            (Vec3::new(0.7, 0.1, 0.4), 0.3, 0.0),
+        ] {
+            let mut picture = |draws: &[Draw]| {
+                let mut recorder = measurements::Recorder::default();
+                recorder.begin("test");
+                draw(r.as_mut(), camera(eye, yaw, pitch), draws).unwrap();
+                recorder.pause();
+                let counts = &recorder.frames()[0].counts;
+                let calls = counts.iter().find(|c| c.name == measurements::DRAW_CALLS);
+                (r.capture().unwrap().rgba, calls.unwrap().value)
+            };
+            let (expected, many) = picture(&apart);
+            let (found, few) = picture(&together);
+            let name = backend.name;
+            assert!(expected == found, "{name} from {eye}");
+            assert!(expected.chunks(4).any(|p| p != [0, 0, 0, 255]), "{name}");
+            assert_eq!(many, 3 * 4 * 2 + 1, "{name}");
+            assert!(few < many, "{name} from {eye}: {few}");
+        }
     }
 }
 
@@ -1043,6 +2079,7 @@ fn time_of_water() {
                     fog: scene.fog(camera.position),
                     draws: &draws,
                     overlay: &Overlay::default(),
+                    lights: &[],
                 };
                 let mut times: Vec<_> = (0..30)
                     .map(|_| {
@@ -1060,6 +2097,166 @@ fn time_of_water() {
     }
 }
 
+/// Not a check, but a measurement: `docs/performance.md` shows how to run it.
+#[test]
+#[ignore = "only measures time"]
+fn time_of_8000_panes() {
+    let look = |name| format!("texture = \"{name}\"\ntransparency = \"blended\"").into_bytes();
+    let files = [
+        ("materials/clear.toml", look("clear")),
+        ("materials/green.toml", look("green")),
+        ("textures/clear.png", png(1, 1, &[60, 90, 90, 90])),
+        ("textures/green.png", png(1, 1, &[60, 120, 90, 120])),
+    ];
+    // 80 rows of 100, where the color changes with each row or only in the middle.
+    let map = |rows: usize| {
+        let mut map = String::from(
+            "isotope-map 1\nambient 90 90 90\nspawn at -4 50 1\n\
+        box min -5 -1 -0.2 max 85 101 0 texture floor\n",
+        );
+        for i in 0..8000 {
+            let (x, y) = (i / 100, i % 100);
+            let name = ["clear", "green"][x / rows % 2];
+            map += &format!("box min {x} {y} 0 max {x}.1 {y}.9 2 texture {name}\n");
+        }
+        map
+    };
+    let maps = [("mixed", map(1)), ("apart", map(40))];
+    for (backend, (colors, map)) in backends().flat_map(|b| maps.iter().map(move |map| (b, map))) {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        renderer.resize(1280, 720).unwrap();
+        let mut registry = assemble(isotope_editor::MODULES).unwrap();
+        let files = Files(files.iter().cloned().collect());
+        let assets = Assets::new(vec![Box::new(files)], registry.take().unwrap(), None);
+        let map = map_text::parse(map.as_bytes()).unwrap();
+        let scene = Scene::load(renderer.as_mut(), &map, &assets).unwrap();
+        let draws = scene.draws(None, &[], &[], Duration::ZERO);
+        for (view, eye, yaw) in [
+            ("across the rows", Vec3::new(-4.0, 50.0, 6.0), 0.0),
+            ("from a corner", Vec3::new(-4.0, 0.0, 6.0), 0.7),
+        ] {
+            let frame = Frame {
+                camera: camera(eye, yaw, -0.2),
+                area: None,
+                clear: [0.0; 3],
+                sky: None,
+                fog: None,
+                draws: &draws,
+                overlay: &Overlay::default(),
+                lights: &[],
+            };
+            let mut recorder = measurements::Recorder::default();
+            recorder.begin("test");
+            renderer.render(&frame).unwrap();
+            recorder.pause();
+            let counts = &recorder.frames()[0].counts;
+            let calls = counts.iter().find(|c| c.name == measurements::DRAW_CALLS);
+            let times = (0..if backend.name == "soft" { 3 } else { 15 }).map(|_| {
+                let start = Instant::now();
+                renderer.render(&frame).unwrap();
+                // Waits until the picture is there.
+                renderer.capture().unwrap();
+                start.elapsed().as_secs_f64() * 1000.0
+            });
+            let mut times: Vec<_> = times.collect();
+            times.sort_by(f64::total_cmp);
+            let (calls, time) = (calls.unwrap().value, times[times.len() / 2]);
+            println!(
+                "{}: colors {colors}, {view}: {calls} draw calls, {time:.1} ms",
+                backend.name
+            );
+        }
+    }
+}
+
+#[test]
+fn backends_draw_the_new_rows_of_a_texture() {
+    let rows = |rows: std::ops::Range<u32>, seed: u32| -> Vec<u8> {
+        let pixels = rows.flat_map(|y| (0..8).map(move |x| (x, y)));
+        pixels
+            .flat_map(|(x, y)| [x * 30 + seed, y * 50, 255 - seed, 255].map(|c| c as u8))
+            .collect()
+    };
+    for backend in backends() {
+        let mut r = open(Some(backend.name)).unwrap();
+        let corner = |y: f32, z: f32| Vertex {
+            position: [1.0, y, z],
+            uv: [0.5 - y / 2.0, 0.5 - z / 2.0],
+            light_uv: [0.0; 2],
+            normal: [-1.0, 0.0, 0.0],
+        };
+        let mesh = MeshData {
+            vertices: &[
+                corner(1.0, -1.0),
+                corner(-1.0, -1.0),
+                corner(-1.0, 1.0),
+                corner(1.0, 1.0),
+            ],
+            indices: &[0, 1, 2, 0, 2, 3],
+            pieces: &[],
+        };
+        let mesh = r.create_mesh(&mesh).unwrap();
+        let mut create = |rgba: &[u8]| {
+            r.create_texture(&TextureData {
+                width: 8,
+                height: 4,
+                rgba,
+                wrap: Wrap::Clamp,
+                has_smaller: false,
+            })
+            .unwrap()
+        };
+        let before = rows(0..4, 0);
+        let after = [rows(0..1, 0), rows(1..3, 40), rows(3..4, 0)].concat();
+        let (changed, expected) = (create(&before), create(&after));
+        let picture = |r: &mut dyn Renderer, albedo| {
+            let wall = Draw {
+                mesh,
+                material: Material::Unlit { albedo },
+                transform: Mat4::IDENTITY,
+                bones: &[],
+                vertices: &[],
+                lights: 0,
+            };
+            draw(r, camera(Vec3::ZERO, 0.0, 0.0), &[wall]).unwrap();
+            r.capture().unwrap()
+        };
+        let old = picture(r.as_mut(), changed);
+        r.update_texture_rows(changed, 1, &rows(1..3, 40)).unwrap();
+        let new = picture(r.as_mut(), changed);
+        assert!(difference(&old, &new) > 1.0, "{}", backend.name);
+        let expected = picture(r.as_mut(), expected);
+        // Apple's own renderer draws single pixels of even the same picture with a
+        // difference of 1. The new rows are 40 away from the old ones.
+        let mut bytes = new.rgba.iter().zip(&expected.rgba);
+        let is_same = bytes.all(|(a, b)| a.abs_diff(*b) <= 2);
+        assert!(is_same, "{}", backend.name);
+
+        let with_smaller = TextureData {
+            width: 2,
+            height: 1,
+            rgba: &[255; 12],
+            wrap: Wrap::Clamp,
+            has_smaller: true,
+        };
+        let with_smaller = r.create_texture(&with_smaller).unwrap();
+        for (id, first, rgba) in [
+            (changed, 0, &[0; 31][..]),
+            (changed, 0, &[]),
+            (changed, 3, &[0; 64]),
+            (changed, 4, &[0; 32]),
+            (changed, u32::MAX, &[0; 32]),
+            (with_smaller, 0, &[0; 8]),
+        ] {
+            let result = r.update_texture_rows(id, first, rgba);
+            assert!(matches!(result, Err(RenderError::InvalidData(_))));
+        }
+        r.destroy_texture(changed);
+        let result = r.update_texture_rows(changed, 0, &[0; 32]);
+        assert!(matches!(result, Err(RenderError::UnknownTexture(id)) if id == changed));
+    }
+}
+
 #[test]
 fn backends_reject_bad_data_and_stale_ids() {
     for backend in backends() {
@@ -1068,15 +2265,25 @@ fn backends_reject_bad_data_and_stale_ids() {
             position: [0.0; 3],
             uv: [0.0; 2],
             light_uv: [0.0; 2],
+            normal: [-1.0, 0.0, 0.0],
         };
-        let bad = MeshData {
-            vertices: &[v; 3],
-            indices: &[0, 1, 3],
+        let mut mesh = |index, pieces| {
+            r.create_mesh(&MeshData {
+                vertices: &[v; 3],
+                indices: &[0, 1, index, 0, 1, 2],
+                pieces,
+            })
         };
-        assert!(matches!(
-            r.create_mesh(&bad),
-            Err(RenderError::InvalidData(_))
-        ));
+        mesh(2, &[0..3, 3..6]).unwrap();
+        for (index, pieces) in [
+            (3, &[][..]),
+            (2, &[0..3, 3..9]),
+            (2, &[0..4, 4..6]),
+            (2, &[3..6, 0..3]),
+        ] {
+            let result = mesh(index, pieces);
+            assert!(matches!(result, Err(RenderError::InvalidData(_))));
+        }
         let v = ModelVertex {
             position: [0.0; 3],
             normal: [0.0, 0.0, 1.0],
@@ -1095,6 +2302,7 @@ fn backends_reject_bad_data_and_stale_ids() {
                     v,
                 ],
                 indices: &[0, 1, index],
+                colors: &[],
             })
         };
         let last = MAX_BONES as u8 - 1;
@@ -1119,6 +2327,10 @@ fn backends_reject_bad_data_and_stale_ids() {
             direct: Vec3::ONE,
         };
         let material = Material::Model {
+            color: [1.0; 4],
+            glow: Vec3::ZERO,
+            glow_map: None,
+            both_sides: false,
             albedo,
             transparency: Transparency::None,
             light,
@@ -1137,6 +2349,7 @@ fn backends_reject_bad_data_and_stale_ids() {
                 transform,
                 bones,
                 vertices,
+                lights: 0,
             };
             draw(r.as_mut(), inside(), &[one])
         };
@@ -1181,7 +2394,8 @@ fn backends_reject_bad_data_and_stale_ids() {
 
         assert!(matches!(r.resize(0, 10), Err(RenderError::InvalidData(_))));
 
-        let draws = load(r.as_mut(), YARD).draws(None, &[], &[], Duration::ZERO);
+        let yard = load(r.as_mut(), YARD);
+        let draws = yard.draws(None, &[], &[], Duration::ZERO);
         let mesh = draws[0].mesh;
         r.destroy_mesh(mesh);
         let result = draw(r.as_mut(), inside(), &draws);
@@ -1256,6 +2470,7 @@ fn game_code_depends_only_on_interfaces() {
         "net_memory",
         "map_text",
         "material_toml",
+        "texture_jpeg",
         "texture_png",
         "model_gltf",
     ];
@@ -1268,6 +2483,20 @@ fn game_code_depends_only_on_interfaces() {
                 "{package} depends on {banned}"
             );
         }
+    }
+}
+
+/// Then it would not start on servers, where its commands must work.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_editor_needs_no_library_for_sound_on_linux() {
+    let found = dependencies("isotope_editor");
+    assert!(found.iter().any(|d| d == "audio_program"));
+    for banned in ["audio_device", "cpal", "alsa", "alsa-sys"] {
+        assert!(
+            !found.iter().any(|d| d == banned),
+            "the editor depends on {banned}"
+        );
     }
 }
 

@@ -70,6 +70,7 @@ impl Studio {
         let figure = Figure {
             position: Vec3::ZERO,
             yaw: 0.0,
+            pitch: 0.0,
             ducked: true,
             animations: vec![IDLE],
             acting: Vec::new(),
@@ -96,7 +97,7 @@ impl Studio {
         let held =
             (self.scene).held_draws(&self.hands, &self.figure, player.eye, &placement, &camera);
         let shown = placement.shows_player.then(|| self.figure.clone());
-        let posed = self.scene.pose(shown.as_slice());
+        let posed = self.scene.pose(shown.as_slice(), None);
         let others = self.scene.draws(None, &posed, &[], Duration::ZERO);
         // The bones and vertices are not compared.
         let others = others.into_iter().map(|draw| Draw {
@@ -129,6 +130,7 @@ impl Studio {
             fog: None,
             draws,
             overlay: &Overlay::default(),
+            lights: &[],
         };
         self.renderer.render(&frame).unwrap();
         self.renderer.capture().unwrap()

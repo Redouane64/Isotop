@@ -27,6 +27,7 @@ const BENCHMARKS: &[(&str, Prepare)] = &[
     ("encryption", work::encryption),
     ("multiplayer", work::multiplayer),
     ("resting", work::resting),
+    ("trains", work::trains),
     ("pieces-field", work::pieces_field),
     ("drawing", work::drawing),
     ("drawing-rooms", work::drawing_rooms),
@@ -95,6 +96,7 @@ mod tests {
                     fog: None,
                     draws,
                     overlay: &Default::default(),
+                    lights: &[],
                 };
                 renderer.render(&frame).unwrap();
                 renderer.capture().unwrap().rgba

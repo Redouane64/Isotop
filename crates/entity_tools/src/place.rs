@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use editor_api::egui::containers::menu::{MenuButton, MenuConfig};
-use editor_api::egui::{Color32, PopupCloseBehavior, ScrollArea, TextEdit, Ui};
-use editor_api::{Action, At, Icon, Line, Mouse, Open, Request, Tool, new_name};
+use editor_api::egui::{Color32, ScrollArea, TextEdit};
+use editor_api::{Action, At, Icon, Line, Mouse, Open, Request, Ribbon, Tool, drop_down, new_name};
 use glam::Vec3;
-use map_api::{Brush, MAX_COORDINATE, Map};
+use map_api::{Brush, MAX_COORDINATE, Map, PlacedModel, Reach, Solid};
 use serde_json::json;
 use world::{EntityType, Value};
 
@@ -19,8 +18,8 @@ const OFF_SURFACE: f32 = 0.25;
 /// How high a light hangs if it is placed from above.
 const OFF_GROUND: f32 = 2.0;
 /// From the middle of the cross to its ends.
-const CROSS: f32 = 0.3;
-const COLOR: Color32 = Color32::WHITE;
+pub const CROSS: f32 = 0.3;
+pub const COLOR: Color32 = Color32::WHITE;
 
 /// What people can place.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -58,22 +57,24 @@ pub struct Place {
 }
 
 /// What it remembers of a map.
-struct Here {
+pub struct Here {
     folder: String,
     map: String,
     /// The last place. A 2D view does not show one of its coordinates, so what is
     /// placed there gets that from here.
-    last: Vec3,
+    pub last: Vec3,
     /// Where the pointer is. In the 3D view, there may be nothing below it.
-    pointer: Option<Spot>,
+    pub pointer: Option<Spot>,
 }
 
 /// Where something new goes.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Spot {
-    at: Vec3,
+pub struct Spot {
+    pub at: Vec3,
     /// The way out of the surface there, along the axis that is closest to it.
-    out: Vec3,
+    pub out: Vec3,
+    /// The same, exactly.
+    pub normal: Vec3,
     seen: Seen,
 }
 
@@ -107,7 +108,7 @@ impl Tool for Place {
         if let What::Entity(name) = &self.chosen
             && let Some(known) = open.entity_types.get(name)
             && !has_area(known)
-            && !has_origin(known)
+            && origin(known).is_none()
         {
             return format!("Click anywhere to add this: {name}. It has no place in the map.");
         }
@@ -125,12 +126,7 @@ impl Tool for Place {
             return;
         };
         if !self.here.as_ref().is_some_and(|here| here.is_in(open)) {
-            self.here = Some(Here {
-                folder: open.folder.into(),
-                map: open.map_name.into(),
-                last: map.spawns.first().map_or(Vec3::ZERO, |s| s.position),
-                pointer: None,
-            });
+            self.here = Some(Here::new(open, map));
         }
         let Some(here) = &mut self.here else {
             return;
@@ -193,32 +189,40 @@ impl Tool for Place {
         }
     }
 
-    fn options(&mut self, ui: &mut Ui, open: &Open, _: &mut Vec<Request>) {
-        // Otherwise it would close when people click where they want to write.
-        let stays = PopupCloseBehavior::CloseOnClickOutside;
-        let menu = MenuButton::new(self.chosen.name());
-        let menu = menu.config(MenuConfig::new().close_behavior(stays));
-        let (button, _) = menu.ui(ui, |ui| {
-            let search = TextEdit::singleline(&mut self.search).hint_text("Search");
-            ui.add(search)
-                .on_hover_text("Write a part of the name or the description to find it");
-            let list = ScrollArea::vertical().max_height(300.0);
-            list.show(ui, |ui| {
-                for (what, description) in choices(open, &self.search) {
-                    let button = ui.selectable_label(what == self.chosen, what.name());
-                    if button.on_hover_text(description).clicked() {
-                        self.chosen = what;
-                        ui.close();
+    fn options(&mut self, ribbon: &mut Ribbon, open: &Open, _: &mut Vec<Request>) {
+        let name = self.chosen.name().to_owned();
+        let hint = "What a click places. Click here to choose something else.";
+        ribbon.group("What to place", |ui| {
+            drop_down(ui, &name, hint, |ui| {
+                let search = TextEdit::singleline(&mut self.search).hint_text("Search");
+                ui.add(search)
+                    .on_hover_text("Write a part of the name or the description to find it");
+                let list = ScrollArea::vertical().max_height(300.0);
+                list.show(ui, |ui| {
+                    for (what, description) in choices(open, &self.search) {
+                        let button = ui.selectable_label(what == self.chosen, what.name());
+                        if button.on_hover_text(description).clicked() {
+                            self.chosen = what;
+                            ui.close();
+                        }
                     }
-                }
+                });
             });
         });
-        button.on_hover_text("What a click places. Click here to choose something else.");
     }
 }
 
 impl Here {
-    fn is_in(&self, open: &Open) -> bool {
+    pub fn new(open: &Open, map: &Map) -> Self {
+        Self {
+            folder: open.folder.into(),
+            map: open.map_name.into(),
+            last: map.spawns.first().map_or(Vec3::ZERO, |s| s.position),
+            pointer: None,
+        }
+    }
+
+    pub fn is_in(&self, open: &Open) -> bool {
         self.folder == open.folder && self.map == open.map_name
     }
 }
@@ -234,7 +238,7 @@ fn choices(open: &Open, search: &str) -> Vec<(What, String)> {
     let types = open.entity_types.iter();
     let types = types.filter(|t| !t.does_need_shapes()).map(|t| {
         let mut text = t.description().to_owned();
-        if !has_area(t) && !has_origin(t) {
+        if !has_area(t) && origin(t).is_none() {
             text += ". It has no place, so it does not matter where you click";
         }
         (What::Entity(t.name().into()), text)
@@ -253,20 +257,31 @@ fn has_vector(entity_type: &EntityType, name: &str) -> bool {
     properties.any(|p| p.name == name && matches!(p.default, Value::Vector(_)))
 }
 
-fn has_origin(entity_type: &EntityType) -> bool {
-    has_vector(entity_type, "origin")
+/// The property that says where such an entity is, as `editor_api::place` reads it.
+fn origin(entity_type: &EntityType) -> Option<&'static str> {
+    let mut names = ["origin", "at"].into_iter();
+    names.find(|name| has_vector(entity_type, name))
 }
 
 fn has_area(entity_type: &EntityType) -> bool {
-    !has_origin(entity_type) && has_vector(entity_type, "min") && has_vector(entity_type, "max")
+    origin(entity_type).is_none()
+        && has_vector(entity_type, "min")
+        && has_vector(entity_type, "max")
 }
 
 /// `last` has the coordinate that a 2D view does not show.
-fn find(at: &At, map: &Map, last: Vec3) -> Option<Spot> {
+pub fn find(at: &At, map: &Map, last: Vec3) -> Option<Spot> {
     match *at {
         At::Ray { from, direction } => {
             let moving = map.movers.iter().flat_map(|mover| &mover.brushes);
-            surface(map.brushes.iter().chain(moving), from, direction)
+            let boxes: Vec<_> = map.models.iter().filter_map(around).collect();
+            let models = map
+                .models
+                .iter()
+                .flat_map(|model| &model.brushes)
+                .chain(&boxes);
+            let all = map.brushes.iter().chain(moving).chain(models);
+            surface(all, from, direction)
         }
         At::Flat { point, along } => {
             let mut at = snap(point);
@@ -274,6 +289,7 @@ fn find(at: &At, map: &Map, last: Vec3) -> Option<Spot> {
             Some(Spot {
                 at,
                 out: Vec3::Z,
+                normal: Vec3::Z,
                 seen: match along {
                     2 => Seen::FromAbove,
                     _ => Seen::FromSide,
@@ -281,6 +297,21 @@ fn find(at: &At, map: &Map, last: Vec3) -> Option<Spot> {
             })
         }
     }
+}
+
+/// The box around a model that players walk through, which has no other shape. People see
+/// it all the same, and put things on it.
+fn around(model: &PlacedModel) -> Option<Brush> {
+    let shape = model.shape.as_ref()?;
+    if model.solid != Solid::None {
+        return None;
+    }
+    let solid = Solid::Box;
+    let model = PlacedModel {
+        solid,
+        ..model.clone()
+    };
+    Reach::of([shape.min, shape.max])?.place(&model)
 }
 
 fn snap(p: Vec3) -> Vec3 {
@@ -305,6 +336,7 @@ fn surface<'a>(
     Some(Spot {
         at,
         out: Vec3::AXES[axis] * normal[axis].signum(),
+        normal,
         seen: Seen::OnSurface,
     })
 }
@@ -325,12 +357,18 @@ fn area(spot: &Spot) -> (Vec3, Vec3) {
 }
 
 /// Behind the last statement that says where it is.
-fn end(map: &Map) -> usize {
+pub fn end(map: &Map) -> usize {
     let moving = map.movers.iter().flat_map(|mover| &mover.brushes);
     let shapes = map.brushes.iter().chain(moving).map(|shape| shape.line);
     let spawns = map.spawns.iter().map(|spawn| spawn.line);
     let entities = map.entities.iter().map(|entity| entity.line);
-    let last = shapes.chain(spawns).chain(entities).flatten().max();
+    let models = map.models.iter().map(|model| model.line);
+    let last = shapes
+        .chain(spawns)
+        .chain(entities)
+        .chain(models)
+        .flatten()
+        .max();
     last.unwrap_or(1) + 1
 }
 
@@ -342,7 +380,9 @@ fn light_line(spot: &Spot) -> String {
 fn entity_line(type_name: &str, spot: &Spot, open: &Open, map: &Map) -> String {
     let start = format!("entity {type_name}  name {}", new_name(type_name, map));
     match open.entity_types.get(type_name) {
-        Some(t) if has_origin(t) => format!("{start}  origin \"{}\"", numbers(spot.at)),
+        Some(t) if let Some(origin) = origin(t) => {
+            format!("{start}  {origin} \"{}\"", numbers(spot.at))
+        }
         Some(t) if has_area(t) => {
             let (min, max) = area(spot);
             format!(
@@ -356,7 +396,7 @@ fn entity_line(type_name: &str, spot: &Spot, open: &Open, map: &Map) -> String {
 }
 
 /// To the millimetre, without -0.
-fn numbers(p: Vec3) -> String {
+pub fn numbers(p: Vec3) -> String {
     let [x, y, z] = p.to_array().map(|n| (n * 1000.0).round() / 1000.0 + 0.0);
     format!("{x} {y} {z}")
 }
@@ -402,6 +442,8 @@ mod tests {
             groups: &[],
             library: &(),
             files: &(),
+            shown_file: None,
+            unsaved: &[],
             visible_marks: &(),
         };
         let mut tool = Place {
@@ -520,6 +562,8 @@ mod tests {
             groups: &["groups/lamps/desk.group".into()],
             library: &(),
             files: &(),
+            shown_file: None,
+            unsaved: &[],
             visible_marks: &(),
         };
         let names = |search: &str| -> Vec<String> {
@@ -554,6 +598,8 @@ mod tests {
             groups: &[],
             library: &(),
             files: &(),
+            shown_file: None,
+            unsaved: &[],
             visible_marks: &(),
         };
         let mut tool = Place {
