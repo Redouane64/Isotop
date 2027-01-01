@@ -83,7 +83,7 @@ impl PerformanceView {
         let rows = ((room / ROW) as usize).saturating_sub(2);
         let (counts, more_counts) = fitting(&report.counts, rows / 3);
         let counts_rows = counts.len() + usize::from(more_counts > 0);
-        let (times, more_times) = fitting(&report.times, rows - counts_rows);
+        let (times, more_times) = fitting(&report.times, rows.saturating_sub(counts_rows));
         let rows = 2 + times.len() + usize::from(more_times > 0) + counts_rows;
         let height = GRAPH_HEIGHT + rows as f32 * ROW + 3.0 * PADDING;
 

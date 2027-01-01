@@ -1002,7 +1002,7 @@ impl Client {
 /// Draws the picture and lets the screen take it.
 fn show(renderer: &mut dyn Renderer, frame: &Frame) -> Result<(), RenderError> {
     {
-        let _time = measurements::time(renderer.info().backend);
+        let _time = measurements::is_on().then(|| measurements::time(renderer.info().backend));
         renderer.render(frame)?;
     }
     let _time = measurements::time(measurements::WAITING);
