@@ -6,7 +6,8 @@
 //! `docs/agents.md` describes it for people.
 //!
 //! Nothing listens until the program calls [`Mcp::start`], and nothing does
-//! after the [`Server`] is dropped. Commands run on the thread that calls
+//! after the [`Server`] is dropped. Agents that start a program of their own talk
+//! to it with [`stdio`], and it passes their calls on with [`client`]. Commands run on the thread that calls
 //! [`Server::answer_next`], one at a time, because their state belongs to it.
 //! Before a command that needs a confirmation, the person gets a [`Question`].
 //! Other commands go on meanwhile.
