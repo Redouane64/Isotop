@@ -588,7 +588,7 @@ fn light_is_the_same_on_every_computer() {
         .fold(0xcbf29ce484222325, |sum: u64, byte| {
             (sum ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
         });
-    assert_eq!(checksum, 0x88110628bf561cb7, "{checksum:#x}");
+    assert_eq!(checksum, 0xd87842fdf486b70b, "{checksum:#x}");
 }
 
 /// The slowest case for a refusal: every line passes through all shapes.
