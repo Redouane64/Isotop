@@ -5,7 +5,9 @@
 //! turns and scales.
 
 use crate::change::{Axes, Change, axes, single};
-use crate::group::{Kind, Names, bounds, copies_with, kind, members, name_of, parts, with_paths};
+use crate::group::{
+    Kind, Names, bounds, copies_with, kind, members, name_of, parts, switched, with_paths,
+};
 use crate::line::{ShapeLine, tidy, without_comment};
 use crate::path::with_followers;
 use crate::solid::{Plane, Solid};
@@ -222,6 +224,15 @@ pub fn renamed(
     for line in own.filter_map(|(line, _)| line) {
         if let Some(shape) = shape(line) {
             changed.insert(line, shape.with_owner(Some(new)));
+        }
+    }
+    for line in switched(map).filter_map(|(i, switch)| i.filter(|_| switch.line == Some(line))) {
+        let now = changed.get(&line).cloned();
+        let now = now.or_else(|| Some(text.lines().nth(line - 1)?.to_owned()));
+        if let Some(now) = now
+            && let Some(shape) = ShapeLine::new(&now)
+        {
+            changed.insert(line, shape.with_switch(new));
         }
     }
     Ok(changed)

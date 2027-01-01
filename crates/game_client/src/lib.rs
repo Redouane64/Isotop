@@ -1271,6 +1271,7 @@ impl Client {
                         map,
                         movers: &movers,
                         lamps: &lamps,
+                        strengths: &game.session.strengths(),
                         figures: &figures,
                         body: &hitboxes::Player::follow(&self.assets).get().body,
                         ground,

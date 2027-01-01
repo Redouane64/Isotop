@@ -432,6 +432,7 @@ impl Lines<'_> {
             map: self.map,
             movers: &now.movers,
             lamps: &now.lamps,
+            strengths: &now.strengths,
             figures,
             body: &self.body,
             ground,
@@ -454,6 +455,7 @@ struct Now {
     movers: Vec<Pose>,
     /// The share of its light that each lamp gives.
     lamps: Vec<f32>,
+    strengths: Vec<f32>,
     /// Those of entities and players.
     lights: Vec<HeardLight>,
     /// The player, once there is one.
@@ -486,6 +488,7 @@ impl Now {
             time,
             movers: Vec::new(),
             lamps: Vec::new(),
+            strengths: Vec::new(),
             lights: Vec::new(),
             figure: None,
             hands: Hands::default(),
@@ -524,6 +527,7 @@ impl Now {
         });
         self.movers = game.session.shown_movers(now);
         self.lamps = game.session.lamps();
+        self.strengths = game.session.strengths();
         self.lights = (game.session).lights(now, [game.command.yaw, game.command.pitch]);
         self.usable = game.session.usable().map(|_| game.command.use_key);
         self.texts = game.session.texts().to_vec();

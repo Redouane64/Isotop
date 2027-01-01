@@ -10,7 +10,7 @@ use std::time::Duration;
 use world::{
     Ask, Body, Carrier, Detail, EntityId, EntityType, EntityTypes, Error, Item, Light, LightOwner,
     MAX_KEPT, MapEntity, Message, Player, PlayerId, Projectile, ScreenPlace, ScreenText, Shine,
-    Track, Value, Vec3, World,
+    Strength, Track, Value, Vec3, World,
 };
 
 const PLAYER: PlayerId = PlayerId::from_bits(1);
@@ -111,6 +111,8 @@ fn used_world() -> World {
         world.set_music(id, Some(track)).unwrap();
     }
     world.set_shine(c, Shine::new("mz").unwrap()).unwrap();
+    let strength = Strength::new(0.5, -1.0, 7, 90).unwrap();
+    world.set_strength(c, strength).unwrap();
     let text = ScreenText::new("2 : 1").unwrap();
     world.write(ScreenPlace::Top, Some(text), None);
     let values = [Detail::Player(PLAYER), Detail::Value(c.into())];
@@ -148,6 +150,9 @@ fn a_world_comes_back_as_it_was() {
     assert_eq!(after.shine(a), Shine::default());
     assert_eq!(after.shine(c).letters(), "mz");
     assert_eq!(after.shine(gone), Shine::dark());
+    assert_eq!(after.strength(a), Strength::default());
+    assert_eq!(after.strength(c), before.strength(c));
+    assert_eq!(after.strength(c).at(u32::MAX), -1.0);
     assert_eq!(after.written(PLAYER), before.written(PLAYER));
     assert_eq!(after.written(PLAYER).len(), 1);
 
@@ -637,6 +642,38 @@ fn lights_need_an_entity_that_they_belong_to() {
         // Another one in its place has lights of its own.
         let new = world.create("thing").unwrap();
         assert_eq!(world.shine(new), Shine::default());
+    }
+}
+
+#[test]
+fn a_strength_needs_an_entity_and_numbers_that_one_can_have() {
+    let mut world = new_world();
+    let a = find(&world, "a");
+    let strength = Strength::new(1.0, 0.25, 7, 90).unwrap();
+    world.set_strength(a, strength).unwrap();
+    let saved = world.save();
+    let entry = |bits: u64, to: f32, ticks: u32| {
+        let numbers = [1f32.to_le_bytes(), to.to_le_bytes(), 7u32.to_le_bytes()];
+        [
+            &bits.to_le_bytes(),
+            numbers.as_flattened(),
+            &ticks.to_le_bytes(),
+        ]
+        .concat()
+    };
+    let good = entry(a.to_bits(), 0.25, 90);
+    let (place, number) = (
+        "the entity of its forces is wrong",
+        "how strong its forces are is wrong",
+    );
+    for (bad, why) in [
+        (entry(u64::MAX, 0.25, 90), place),
+        (entry(a.to_bits(), 1.5, 90), number),
+        (entry(a.to_bits(), f32::NAN, 90), number),
+        (entry(a.to_bits(), 0.25, 65_536), number),
+    ] {
+        let bad = replace(&saved, &good, &bad);
+        assert_eq!(new_world().restore(&bad), Err(Error::BadSave(why)));
     }
 }
 

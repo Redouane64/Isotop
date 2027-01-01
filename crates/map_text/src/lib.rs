@@ -146,7 +146,7 @@ pub fn parse(bytes: &[u8]) -> Result<Map, MapError> {
     Ok(map)
 }
 
-/// A shape, model or light that names the entity it belongs to, which can come later in the file.
+/// A shape, model, light or other place that names the entity it belongs to, which can come later in the file.
 struct EntityPart {
     line: usize,
     entity: String,
@@ -163,6 +163,10 @@ enum Part {
     Light(usize),
     /// Index into `Map::models`.
     Model(usize),
+    /// A force that moves with the entity, as an index into `Map::volumes`.
+    Force(usize),
+    /// A force or water that the entity switches, as an index into `Map::volumes`.
+    Switched(usize),
 }
 
 fn add_movers(map: &mut Map, parts: Vec<EntityPart>) -> Result<(), MapError> {
@@ -174,6 +178,7 @@ fn add_movers(map: &mut Map, parts: Vec<EntityPart>) -> Result<(), MapError> {
         }
     }
     let mut movers: HashMap<usize, usize> = HashMap::new();
+    let mut moved = Vec::new();
     for EntityPart { line, entity, what } in parts {
         let mistake = |what: String, fix| Err(Mistake::new(what, fix).on(line));
         let entity = match named.get(entity.as_str()).map_or(&[][..], Vec::as_slice) {
@@ -187,7 +192,7 @@ fn add_movers(map: &mut Map, parts: Vec<EntityPart>) -> Result<(), MapError> {
             _ => {
                 return mistake(
                     format!("several entities have the name {entity:?}"),
-                    "give each entity with shapes or lights a name of its own",
+                    "give each entity that other lines belong to a name of its own",
                 );
             }
         };
@@ -196,6 +201,18 @@ fn add_movers(map: &mut Map, parts: Vec<EntityPart>) -> Result<(), MapError> {
             if map.switched().len() > MAX_SWITCHED {
                 return Err(Mistake::from("too many entities have lights").on(line));
             }
+            continue;
+        }
+        if let Part::Switched(volume) = what {
+            map.volumes[volume].switch = Some(entity);
+            if map.flows().len() > MAX_FLOWS {
+                return Err(Mistake::from("too many entities switch forces and water").on(line));
+            }
+            continue;
+        }
+        if let Part::Force(volume) = what {
+            // Its shapes can come later in the file.
+            moved.push((line, volume, entity));
             continue;
         }
         let place = *movers.entry(entity).or_insert_with(|| {
@@ -219,9 +236,20 @@ fn add_movers(map: &mut Map, parts: Vec<EntityPart>) -> Result<(), MapError> {
                 }
                 brushes.push(brush);
             }
-            Part::Light(_) => {}
+            Part::Light(_) | Part::Force(_) | Part::Switched(_) => {}
             Part::Model(model) => map.models[model].mover = Some(place),
         }
+    }
+    for (line, volume, entity) in moved {
+        let Some(mover) = movers.get(&entity) else {
+            return Err(Mistake::new(
+                "the entity of this force has no shapes, so it can't take it along".into(),
+                "give the entity a shape, or write switch instead of entity to let it only \
+                 switch the force",
+            )
+            .on(line));
+        };
+        map.volumes[volume].mover = Some(*mover);
     }
     Ok(())
 }
@@ -374,8 +402,8 @@ fn read_statement(
         "sun" => sun(map, known, words),
         "spawn" => spawn(map, line, known, words),
         "ladder" => ladder(map, line, known, words),
-        "water" => water(map, line, known, words),
-        "force" => force(map, line, known, words),
+        "water" => water(map, parts, line, known, words),
+        "force" => force(map, parts, line, known, words),
         "path" => path(map, line, known, words),
         "model" | "repeat-model" => models::model(map, parts, line, known, words),
         _ => {
@@ -545,11 +573,20 @@ fn ladder(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> R
             min,
             max,
             kind: VolumeKind::Ladder { facing },
+            mover: None,
+            switch: None,
         },
     )
 }
 
-fn water(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Result<(), Mistake> {
+fn water(
+    map: &mut Map,
+    parts: &mut Vec<EntityPart>,
+    line: usize,
+    known: &Statement,
+    words: &mut Words,
+) -> Result<(), Mistake> {
+    let mut switch = None;
     let (mut min, mut max, mut texture, mut tile) = (None, None, None, DEFAULT_TILE);
     let (mut liquid, mut drag, mut current) = (Liquid::Water, None, Vec3::ZERO);
     while let Some(name) = known.next(words)? {
@@ -567,6 +604,7 @@ fn water(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Re
             "current" => {
                 current = at_most("current", words.point("current")?, MAX_CURRENT, A_SECOND)?;
             }
+            "switch" => switch = Some(words.text("the name of the entity that switches it")?),
             _ => return Err(known.unknown(name)),
         }
     }
@@ -581,6 +619,11 @@ fn water(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Re
         u: (right / tile).extend(0.0),
         v: (down / tile).extend(0.0),
     };
+    parts.extend(switch.map(|entity| EntityPart {
+        line,
+        entity,
+        what: Part::Switched(map.volumes.len()),
+    }));
     let kind = VolumeKind::Water {
         paint,
         liquid,
@@ -594,6 +637,8 @@ fn water(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Re
             min,
             max,
             kind,
+            mover: None,
+            switch: None,
         },
     )
 }
@@ -607,7 +652,14 @@ fn at_most(name: &str, vector: Vec3, most: f32, unit: &str) -> Result<Vec3, Mist
     }
 }
 
-fn force(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Result<(), Mistake> {
+fn force(
+    map: &mut Map,
+    parts: &mut Vec<EntityPart>,
+    line: usize,
+    known: &Statement,
+    words: &mut Words,
+) -> Result<(), Mistake> {
+    let (mut entity, mut switch) = (None, None);
     let (mut min, mut max, mut force) = (None, None, Force::default());
     while let Some(name) = known.next(words)? {
         match name {
@@ -630,10 +682,22 @@ fn force(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Re
                 }
             }
             "gravity" => force.gravity = words.number("gravity", 0.0, MAX_GRAVITY)?,
+            "entity" => entity = Some(words.text("the name of the entity")?),
+            "switch" => switch = Some(words.text("the name of the entity that switches it")?),
             _ => return Err(known.unknown(name)),
         }
     }
     let (min, max) = corners(min, max)?;
+    parts.extend(entity.map(|entity| EntityPart {
+        line,
+        entity,
+        what: Part::Force(map.volumes.len()),
+    }));
+    parts.extend(switch.map(|entity| EntityPart {
+        line,
+        entity,
+        what: Part::Switched(map.volumes.len()),
+    }));
     let kind = VolumeKind::Force(force);
     add_volume(
         map,
@@ -642,6 +706,8 @@ fn force(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Re
             min,
             max,
             kind,
+            mover: None,
+            switch: None,
         },
     )
 }

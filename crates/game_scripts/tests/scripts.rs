@@ -321,6 +321,7 @@ fn the_functions_of_the_engine_do_what_they_say() {
         ("tostring(exists(self))", "true"),
         ("tostring(time())", "0"),
         ("shine(find('gate'))", "z"),
+        ("tostring(strength(find('gate')))", "1"),
     ];
     for (code, expected) in checks {
         let found = result(&format!("set(self, 'result', {code})"));
@@ -361,12 +362,19 @@ fn hostile_calls_are_refused() {
         ),
         ("set_timer(find('gate'), 1)", "only the script of `door`"),
         ("set_shine(self, 'On')", "1 to 32 letters"),
+        ("set_strength(self, 1.5)", "from -1 to 1"),
+        ("set_strength(self, 0, -1)", "from 0 to 600 seconds"),
         ("set_shine(self, '')", "1 to 32 letters"),
         ("set_shine(self, string.rep('a', 33))", "1 to 32 letters"),
         (
             "local a = create('test') remove(a) shine(a)",
             "no longer exists",
         ),
+        (
+            "local a = create('test') remove(a) set_strength(a, 0)",
+            "removed",
+        ),
+        ("local a = create('test') remove(a) strength(a)", "removed"),
         (
             "local a = create('test') remove(a) set_shine(a, 'z')",
             "no longer exists",
@@ -1036,6 +1044,7 @@ impl Physics for SlowPhysics {
     fn place_mover(&mut self, _: usize, _: Pose) {}
 
     fn set_before(&mut self, _: usize, _: Pose, _: f32) {}
+    fn set_strengths(&mut self, _: &[f32]) {}
 
     fn stands_on(&self, _: &PlayerState, _: &Bounds) -> bool {
         false
@@ -1059,7 +1068,7 @@ impl Physics for SlowPhysics {
         unimplemented!()
     }
 
-    fn force(&self, _: &Bounds) -> map_api::Force {
+    fn force(&self, _: &Bounds, _: Option<usize>) -> map_api::Force {
         map_api::Force::default()
     }
 

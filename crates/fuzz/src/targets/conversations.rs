@@ -163,6 +163,7 @@ impl Client {
                 | ToClient::Items { .. }
                 | ToClient::Music { .. }
                 | ToClient::Lamps { .. }
+                | ToClient::Strengths { .. }
                 | ToClient::Lights { .. }
                 | ToClient::Flights { .. }
                 | ToClient::Shapes { .. }

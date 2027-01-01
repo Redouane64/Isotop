@@ -70,6 +70,7 @@ mod reach;
 mod screen;
 mod shine;
 mod sound;
+mod strength;
 mod strike;
 mod talk;
 mod trace;
@@ -102,6 +103,7 @@ pub use reach::Reached;
 pub use screen::{ScreenPlace, ScreenText};
 pub use shine::Shine;
 pub use sound::{MAX_SOUNDS, Sound, is_name};
+pub use strength::Strength;
 pub use strike::Blow;
 pub use talk::{
     Channel, Columns, HeardText, Listed, ListedPlayer, PlayerName, Said, Sent, TalkText,

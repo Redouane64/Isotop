@@ -67,6 +67,8 @@ pub struct ShapeLine<'a> {
     ups: Vec<Range<usize>>,
     /// The last one counts.
     owners: Vec<Owner>,
+    /// Who switches a force or water, written in the same way.
+    switches: Vec<Owner>,
     /// Whether it blocks light where it is, although it belongs to an entity.
     has_shadow: bool,
     /// Each `fit`, with the spaces before it.
@@ -145,6 +147,7 @@ impl<'a> ShapeLine<'a> {
                 lefts: Vec::new(),
                 ups: Vec::new(),
                 owners: Vec::new(),
+                switches: Vec::new(),
                 has_shadow: false,
                 fits: Vec::new(),
                 shifts: Vec::new(),
@@ -162,6 +165,7 @@ impl<'a> ShapeLine<'a> {
         let (mut points, mut values) = (Vec::new(), Vec::new());
         let (mut texture, mut sides, mut owners) = (None, Vec::new(), Vec::new());
         let mut has_shadow = false;
+        let mut switches = Vec::new();
         let (mut lefts, mut ups) = (Vec::new(), Vec::new());
         let (mut fits, mut shifts, mut ways) = (Vec::new(), Vec::new(), Vec::new());
         loop {
@@ -200,10 +204,14 @@ impl<'a> ShapeLine<'a> {
                             let whole = start..words.at;
                             sides.push(OnSide { whole, side, own });
                         }
-                        "entity" => {
+                        "entity" | "switch" => {
                             let name = words.name();
                             let whole = start..name.end;
-                            owners.push(Owner { whole, name });
+                            let named = Owner { whole, name };
+                            match other {
+                                "entity" => owners.push(named),
+                                _ => switches.push(named),
+                            }
                         }
                         // Any name, also `at`.
                         "animation" => drop(words.name()),
@@ -239,6 +247,7 @@ impl<'a> ShapeLine<'a> {
             lefts,
             ups,
             owners,
+            switches,
             has_shadow,
             fits,
             shifts,
@@ -365,6 +374,13 @@ impl<'a> ShapeLine<'a> {
             }
         };
         self.replaced(edits)
+    }
+
+    /// Gives the entity that switches a force or water another name, if there is one.
+    pub fn with_switch(&self, name: &str) -> String {
+        let last = self.switches.last();
+        let edit = last.map(|switch| (switch.name.clone(), quoted(name)));
+        self.replaced(edit.into_iter().collect())
     }
 
     /// Whether it follows a path, and so has no place of its own.

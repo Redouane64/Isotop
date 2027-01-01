@@ -15,7 +15,7 @@
 //!            <------------   Welcome, or Refused
 //! Input      ------------>
 //!            <------------   Snapshot, and Sounds, Effects, Texts, Items, Music,
-//!                         Lamps, Lights, Flights, Bursts and Steps when there are any
+//!                         Lamps, Strengths, Lights, Flights, Bursts and Steps when there are any
 //! Cheat      ------------>
 //!            <------------   CheatAnswer
 //! ```
@@ -47,18 +47,18 @@ use animations::Act;
 use debug_shapes::{Form, MAX_LABEL, MAX_VIEW_NAME, MAX_VIEWS, Shape, is_view_name};
 use glam::{Quat, Vec3};
 use item_scripts::{ItemState, MAX_VALUES, Turn};
-use map_api::MAX_SWITCHED;
+use map_api::{MAX_FLOWS, MAX_SWITCHED};
 use net_api::MAX_PACKET;
 use physics_api::{Behind, Command, Faces, Follow, Line, Motion, PlayerState, Pose, Way};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::fmt;
 use world::{
     Burst, Effect, EffectKind, Item, Light, LookLimits, MAX_SOUNDS, Path, PlayerName, ProjectileId,
-    ScreenPlace, ScreenText, Shine, Sound, Track, World, is_name,
+    ScreenPlace, ScreenText, Shine, Sound, Strength, Track, World, is_name,
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 36;
+pub const VERSION: u16 = 37;
 /// In the first byte of a motion.
 const TURNED: u8 = 0x80;
 /// Instead of the first byte of a motion, for something that follows another mover.
@@ -356,6 +356,14 @@ pub enum ToClient {
         /// The number of the first one. The others follow it.
         first: u8,
         shines: Vec<Shine>,
+    },
+    /// How strong the forces and currents are that something switches, by position in
+    /// `Map::flows`. The one with the latest tick counts. While nobody was told about them,
+    /// they are as the map says.
+    Strengths {
+        session: u64,
+        tick: u32,
+        strengths: Vec<Strength>,
     },
     /// All lights that move and that this player should see, at most [`MAX_SEEN_LIGHTS`].
     /// The one with the latest tick counts.
@@ -1533,6 +1541,7 @@ const DELAYS: u8 = 147;
 const LAMPS: u8 = 148;
 const SHAPES: u8 = 149;
 const LIGHTS: u8 = 150;
+const STRENGTHS: u8 = 151;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -1938,6 +1947,19 @@ impl ToClient {
                 let w = w.u8(*first).u8(shines.len() as u8);
                 shines.iter().fold(w, |w, shine| w.text(shine.letters())).0
             }
+            Self::Strengths {
+                session,
+                tick,
+                strengths,
+            } => {
+                let w = Writer::new(STRENGTHS).u64(*session).u32(*tick);
+                let w = w.u8(strengths.len() as u8);
+                let add = |w: Writer, s: &Strength| {
+                    let w = w.f32(s.from()).f32(s.to());
+                    w.u32(s.start()).u16(s.ticks())
+                };
+                strengths.iter().fold(w, add).0
+            }
             Self::Lights {
                 session,
                 tick,
@@ -2295,6 +2317,19 @@ impl ToClient {
                     tick,
                     first,
                     shines,
+                }
+            }
+            STRENGTHS => {
+                let (session, tick) = (r.u64()?, r.u32()?);
+                let count = r.count(MAX_FLOWS)?;
+                let strength = |_| {
+                    let strength = Strength::new(r.f32()?, r.f32()?, r.u32()?, r.u16()?);
+                    strength.map_err(|_| Invalid::Malformed)
+                };
+                Self::Strengths {
+                    session,
+                    tick,
+                    strengths: (0..count).map(strength).collect::<Result<_, _>>()?,
                 }
             }
             LIGHTS => {
@@ -2861,6 +2896,11 @@ mod tests {
                 vec![Shine::new(&"k".repeat(Shine::MAX_LENGTH)).unwrap(); MAX_LAMPS],
             ),
             lamps(0, vec![Shine::dark()]),
+            strengths(vec![Strength::default()]),
+            strengths(vec![
+                Strength::new(-1.0, 0.3, u32::MAX, u16::MAX).unwrap();
+                MAX_FLOWS
+            ]),
             lights(vec![
                 seen_light(Holder::Mover(7, Vec3::NEG_X));
                 MAX_SEEN_LIGHTS
@@ -2985,6 +3025,14 @@ mod tests {
             tick: 7,
             first: first as u8,
             shines,
+        }
+    }
+
+    fn strengths(strengths: Vec<Strength>) -> ToClient {
+        ToClient::Strengths {
+            session: 1,
+            tick: 7,
+            strengths,
         }
     }
 
@@ -3119,6 +3167,20 @@ mod tests {
         let mut packet = lamps(0, vec![Shine::dark()]).encode();
         *packet.last_mut().unwrap() = b'A';
         assert_eq!(decode(&packet), Err(Invalid::Malformed));
+    }
+
+    #[test]
+    fn strengths_that_nobody_can_have_are_refused() {
+        let many = strengths(vec![Strength::default(); MAX_FLOWS + 1]);
+        assert_eq!(ToClient::decode(&many.encode()), Err(Invalid::Malformed));
+        let good = strengths(vec![Strength::default()]).encode();
+        // The second strength, before its start and its length.
+        let at = good.len() - 10;
+        for wrong in [1.5, f32::NAN] {
+            let mut packet = good.clone();
+            packet[at..at + 4].copy_from_slice(&wrong.to_le_bytes());
+            assert_eq!(ToClient::decode(&packet), Err(Invalid::Malformed));
+        }
     }
 
     #[test]

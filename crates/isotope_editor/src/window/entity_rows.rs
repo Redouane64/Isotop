@@ -269,6 +269,10 @@ impl<'a> Builder<'a> {
                 shapes.extend(models.filter_map(|model| model.line));
                 let lights = map.lights.iter().filter(|light| light.entity == Some(i));
                 shapes.extend(lights.filter_map(|light| light.line));
+                let forces = map.volumes.iter();
+                let forces =
+                    forces.filter(|v| v.mover.map(owner) == Some(i) || v.switch == Some(i));
+                shapes.extend(forces.filter_map(|force| force.line));
                 // One line can make several.
                 shapes.dedup();
                 let is_open = !shapes.is_empty() && (self.wanted.is_open)(key, false);

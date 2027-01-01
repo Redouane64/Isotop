@@ -690,7 +690,7 @@ fn owned(
             return Err(about(
                 draft,
                 *line,
-                "only shapes, models and lights can belong to an entity",
+                "only shapes, models, lights and forces can belong to an entity",
             ));
         }
         shapes.insert(*line, text);

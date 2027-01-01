@@ -24,6 +24,8 @@ pub struct Moment<'a> {
     pub movers: &'a [Pose],
     /// The share of its light that each lamp gives, as `Session::lamps` has it.
     pub lamps: &'a [f32],
+    /// How strong what each entity switches is, as `Session::strengths` has it.
+    pub strengths: &'a [f32],
     /// The players whose bodies are in the picture.
     pub figures: &'a [Figure],
     pub body: &'a Body,
@@ -93,8 +95,19 @@ impl Invisible {
             show(SKELETONS, lines.take(MAX_SHAPES));
         }
         if is_on(TRIGGERS) {
-            let far = |volume: &&Volume| distance(eye, volume.min, volume.max);
-            let volumes = nearest(&map.volumes, far).flat_map(volume);
+            let flows = map.flows();
+            let volumes = map.volumes.iter().filter_map(|volume| {
+                let pose = volume.mover.and_then(|i| moment.movers.get(i).copied());
+                let pose = pose.unwrap_or_default();
+                let flow = volume.switch.and_then(|i| flows.binary_search(&i).ok());
+                let strength = flow.and_then(|i| moment.strengths.get(i).copied());
+                (!pose.is_gone()).then(|| (volume, pose, strength.unwrap_or(1.0)))
+            });
+            let far = |(volume, pose, _): &(&Volume, Pose, f32)| {
+                distance(pose.undo(eye), volume.min, volume.max)
+            };
+            let volumes = nearest(volumes, far);
+            let volumes = volumes.flat_map(|(v, pose, strength)| volume(v, pose, strength));
             show(TRIGGERS, volumes.take(MAX_SHAPES));
         }
         if is_on(LIGHTS) {
@@ -220,8 +233,9 @@ fn hitboxes(moment: &Moment, figure: &Figure) -> Vec<Shape> {
     boxes.collect()
 }
 
-fn volume(volume: &Volume) -> [Shape; 2] {
-    let (color, text) = match volume.kind {
+/// Where it is now, and as strong as it is.
+fn volume(volume: &Volume, pose: Pose, strength: f32) -> [Shape; 2] {
+    let (color, mut text) = match volume.kind {
         VolumeKind::Ladder { .. } => (LADDER, "ladder".into()),
         VolumeKind::Water { liquid, .. } => {
             let color = match liquid {
@@ -233,7 +247,16 @@ fn volume(volume: &Volume) -> [Shape; 2] {
         }
         VolumeKind::Force(force) => (FORCE, what_it_does(&force)),
     };
-    let space = Shape::cuboid(volume.min, volume.max);
+    if volume.switch.is_some() {
+        text += &format!(" {:.0}%", strength * 100.0);
+    }
+    let space = match pose.is_turned() {
+        true => {
+            let middle = pose.apply((volume.min + volume.max) / 2.0);
+            Shape::turned_box(middle, (volume.max - volume.min) / 2.0, pose.turn())
+        }
+        false => Shape::cuboid(volume.min + pose.place(), volume.max + pose.place()),
+    };
     let label = Shape::label(space.place(), &text);
     [space.color(color), label.color(color)]
 }
@@ -346,6 +369,7 @@ mod tests {
             map,
             movers: &[],
             lamps: &[],
+            strengths: &[],
             figures: &[],
             body,
             ground: None,

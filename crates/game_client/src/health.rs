@@ -180,6 +180,7 @@ pub fn session_of(message: &ToClient) -> Option<u64> {
         | ToClient::Rows { session, .. }
         | ToClient::Delays { session, .. }
         | ToClient::Lamps { session, .. }
+        | ToClient::Strengths { session, .. }
         | ToClient::Lights { session, .. }
         | ToClient::Shapes { session, .. }
         | ToClient::Bye { session, .. } => Some(*session),

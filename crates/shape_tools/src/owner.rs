@@ -48,7 +48,7 @@ pub type NewLines = BTreeMap<usize, Vec<String>>;
 
 /// What the lines of the shapes say afterwards, and what takes the place of each line that
 /// changes. An entity that needs
-/// shapes and loses its last one is removed, unless a light still names it. A new one can get
+/// shapes and loses its last one is removed, unless a light or a force still names it. A new one can get
 /// a `name`.
 pub fn moved_to(
     (map, types): (&Map, &EntityTypes),
@@ -90,6 +90,9 @@ pub fn moved_to(
         let lights = map.lights.iter();
         let lights = lights.filter(|light| light.entity == Some(mover.entity));
         let left = left.chain(lights.map(|light| light.line));
+        let volumes = map.volumes.iter();
+        let volumes = volumes.filter(|v| v.mover == Some(i) || v.switch == Some(mover.entity));
+        let left = left.chain(volumes.map(|volume| volume.line));
         let mut left = left.chain(map.models_of(i).map(|m| m.line)).flatten();
         let is_empty = left.all(|line| shapes.contains_key(&line));
         let entity_type = types.get(&entity.type_name);

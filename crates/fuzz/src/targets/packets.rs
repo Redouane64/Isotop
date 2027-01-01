@@ -18,7 +18,7 @@ use std::net::Ipv4Addr;
 use std::time::Duration;
 use world::{
     Burst, Channel, Columns, Effect, Item, Light, LookLimits, Path, PlayerName, ProjectileId,
-    ScreenPlace, ScreenText, Shine, Sound, TalkText,
+    ScreenPlace, ScreenText, Shine, Sound, Strength, TalkText,
 };
 
 const MAX_LEN: usize = MAX_PACKET + 50;
@@ -455,6 +455,14 @@ pub fn to_client() -> Vec<ToClient> {
             shines: ["a", "mmnmmommommnonmmonqnmmo"]
                 .map(|letters| Shine::new(letters).unwrap())
                 .to_vec(),
+        },
+        ToClient::Strengths {
+            session: 5,
+            tick: 6,
+            strengths: vec![
+                Strength::default(),
+                Strength::new(0.25, -1.0, 700, 90).unwrap(),
+            ],
         },
         ToClient::Lights {
             session: 5,

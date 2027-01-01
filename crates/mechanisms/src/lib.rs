@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! The parts of a map that move and react: doors, lifts, trains, levers, wheels,
-//! buttons, trigger areas, relays, lamps, lights that move, teleporters and things that
+//! buttons, trigger areas, relays, lamps, wind and currents, lights that move, teleporters and things that
 //! break.
 //! `docs/maps.md` describes them.
 //!
@@ -12,6 +12,7 @@
 
 mod breakable;
 mod carried_light;
+mod flow;
 mod follower;
 mod hinge;
 mod lamp;
@@ -59,6 +60,7 @@ impl Module for MechanismsModule {
             breakable::breakable(),
             music::music(),
             lamp::lamp(),
+            flow::flow(),
             carried_light::carried_light(),
         ] {
             types.register(entity_type)?;

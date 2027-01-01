@@ -9,7 +9,7 @@ use physics_api::{Motion, Turn};
 use script_api::{Function, Functions, Kind, MAX_LIST, Parameter, Value};
 use std::mem;
 use std::time::Duration;
-use world::{EntityId, EntityTypes, Role, Shine, Vec3, World};
+use world::{EntityId, EntityTypes, Role, Shine, Strength, Vec3, World};
 
 /// Bytes of a text that an entity keeps or the log gets. Together with the
 /// limits for properties and entities, it bounds what scripts can store.
@@ -173,6 +173,7 @@ pub fn functions() -> Functions<Host> {
     entities(&mut list);
     hiding(&mut list);
     shining(&mut list);
+    strengths(&mut list);
     engine(&mut list);
     paths::define(&mut list);
     surroundings::define(&mut list);
@@ -781,6 +782,78 @@ fn shining(list: &mut List) {
                 // Fails for one that is gone, as all functions do.
                 host.world.type_of(*id).map_err(text)?;
                 Ok(vec![Value::Text(host.world.shine(*id).letters().into())])
+            }
+            _ => unexpected(),
+        },
+    );
+}
+
+fn strengths(list: &mut List) {
+    let input = Parameter::new;
+    let entity = || {
+        input(
+            "entity",
+            Kind::Entity,
+            "One that forces or water of the map name",
+        )
+    };
+    list.while_running(
+        "set_strength",
+        "Changes how strong the wind, conveyors, jump pads and currents are that an entity \
+         switches. It begins a quarter of a second later, so that every player feels it at the \
+         same moment as they see it. To change it slowly, say how long it takes instead of \
+         calling this again and again. A `flow` and a `rotor` decide this themselves: activate \
+         them, or set the `strength` of a flow.",
+        vec![
+            entity(),
+            input(
+                "strength",
+                Kind::Number,
+                "From -1 to 1: 1 is as strong as the map says, 0 is off, and less than 0 goes \
+                 the other way",
+            ),
+            input(
+                "seconds",
+                Kind::Number,
+                "How long the change takes, from 0 to 600. 0 by default",
+            )
+            .optional(),
+        ],
+        vec![],
+        |host, inputs| {
+            let (id, strength, seconds) = match inputs {
+                [Value::Entity(id), Value::Number(strength), Value::Nothing] => {
+                    (*id, *strength, 0.0)
+                }
+                [
+                    Value::Entity(id),
+                    Value::Number(strength),
+                    Value::Number(seconds),
+                ] => (*id, *strength, *seconds),
+                _ => return unexpected(),
+            };
+            let world = &mut host.world;
+            let changed = world.change_strength(id, strength as f32, seconds);
+            changed.map_err(text)?;
+            Ok(vec![])
+        },
+    );
+    list.while_running(
+        "strength",
+        "Tells how strong the forces and currents that an entity switches are now.",
+        vec![entity()],
+        vec![input(
+            "strength",
+            Kind::Number,
+            "As for `set_strength`. 1 if nothing has changed it, also without any",
+        )],
+        |host, inputs| match inputs {
+            [Value::Entity(id)] => {
+                // Fails for one that is gone, as all functions do.
+                host.world.type_of(*id).map_err(text)?;
+                let strength: Strength = host.world.strength(*id);
+                let now = strength.at(host.world.tick());
+                Ok(vec![Value::Number(now.into())])
             }
             _ => unexpected(),
         },

@@ -62,7 +62,7 @@ use hitboxes::{Body as PlayerBody, Hit};
 use introduction::Introduction;
 use item_scripts::{ItemScripts, ItemState};
 use known::{Known, Sent};
-use lamps::{Lamps, ToldLamps};
+use lamps::{Switches, ToldLamps};
 use lights::Lights;
 use map_api::Map;
 use map_visibility::Visibility;
@@ -99,7 +99,7 @@ use talk::{Gone, Talk};
 use told::Told;
 use world::{
     Actions, Ask, Body, EntityId, EntityType, EntityTypes, Item, MAX_PUSH, MapEntity, MapWarnings,
-    PlayerId, PlayerName, ScreenPlace, ScreenText, SharedPhysics, Track, World,
+    PlayerId, PlayerName, ScreenPlace, ScreenText, SharedPhysics, Strength, Track, World,
 };
 
 pub use downloads::Download;
@@ -286,6 +286,7 @@ struct Player {
     items: Told<Held>,
     music: Told<Option<Track>>,
     lamps: ToldLamps,
+    strengths: Told<Vec<Strength>>,
     lights: Told<Vec<SeenLight>>,
     outbox: Outbox,
     /// Of what the player holds, if that has a script.
@@ -310,7 +311,9 @@ pub struct Server {
     physics: SharedPhysics,
     world: World,
     movers: Movers,
-    lamps: Lamps,
+    lamps: Switches,
+    /// Those of forces and currents.
+    flows: Switches,
     lights: Lights,
     sounds: Sounds,
     effects: Effects,
@@ -389,6 +392,12 @@ impl Server {
         create_entities(&mut world, config.map);
         let shared: SharedPhysics = Rc::new(RefCell::new((physics.create)(config.map)));
         world.set_physics(shared.clone());
+        let flows = Switches::new(&world, config.map, config.map.flows());
+        // Who switches them says only in the first step how strong they are. Until then they move
+        // nothing.
+        let strength = |id: &Option<EntityId>| if id.is_some() { 0.0 } else { 1.0 };
+        let strengths: Vec<f32> = flows.0.iter().map(strength).collect();
+        shared.borrow_mut().set_strengths(&strengths);
         let spawns = config.map.spawns.iter().map(|spawn| Start {
             position: spawn.position,
             yaw: spawn.yaw,
@@ -402,7 +411,8 @@ impl Server {
         );
         Ok(Self {
             movers: Movers::new(&world),
-            lamps: Lamps::new(&world, config.map),
+            lamps: Switches::new(&world, config.map, config.map.switched()),
+            flows,
             lights: Lights::default(),
             sounds: Sounds::default(),
             effects: Effects::default(),
@@ -1055,6 +1065,7 @@ impl Server {
             items: Told::default(),
             music: Told::default(),
             lamps: ToldLamps::new(&self.lamps),
+            strengths: Told::knowing(vec![Strength::default(); self.flows.0.len()]),
             lights: Told::default(),
             outbox: Outbox::new(self.now),
             item,
@@ -1175,6 +1186,8 @@ impl Server {
         self.list_players();
         self.world.set_sight(Some(sight));
         self.world.step();
+        self.flows
+            .apply(&self.world, self.physics.borrow_mut().as_mut());
         // It shares what this tick will change.
         self.world.set_sight(None);
         self.show_said();
@@ -1643,6 +1656,7 @@ impl Server {
             .map(|player| player.as_ref().map_or(Vec3::ZERO, |p| p.state.eye()))
             .collect();
         let shines = self.lamps.shines(&self.world);
+        let strengths = self.flows.strengths(&self.world);
         let lights = self.lights.now(&self.world, &self.movers, &ids, &eyes);
         for (id, player) in self.players.iter_mut().enumerate().skip(first) {
             let Some(player) = player else { continue };
@@ -1734,6 +1748,13 @@ impl Server {
             for message in player.lamps.news(session, self.tick, &shines) {
                 outbox.add(message);
             }
+            if let Some(strengths) = player.strengths.news(self.tick, strengths.clone()) {
+                outbox.add(ToClient::Strengths {
+                    session,
+                    tick: self.tick,
+                    strengths,
+                });
+            }
             let lights = lights::seen_by(&lights, index as u8, eye, sees);
             if let Some(lights) = player.lights.news(self.tick, lights) {
                 outbox.add(ToClient::Lights {
@@ -1796,6 +1817,7 @@ impl Server {
                     ToClient::Items { .. } => player.items.sent(),
                     ToClient::Music { .. } => player.music.sent(),
                     ToClient::Lamps { first, .. } => player.lamps.sent(*first),
+                    ToClient::Strengths { .. } => player.strengths.sent(),
                     ToClient::Lights { .. } => player.lights.sent(),
                     _ => {}
                 }

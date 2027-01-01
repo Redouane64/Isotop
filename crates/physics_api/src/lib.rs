@@ -201,8 +201,13 @@ pub trait Physics {
     /// `None` for a point that is not under water.
     fn water(&self, point: Vec3) -> Option<WaterHere>;
 
-    /// What the areas of the map do to something that takes up this space.
-    fn force(&self, space: &Bounds) -> Force;
+    /// What the forces of the map do to something that takes up this space. Those that move
+    /// with the mover `without` are left out: nothing moves itself.
+    fn force(&self, space: &Bounds, without: Option<usize>) -> Force;
+
+    /// How strong the forces and currents are that something switches, from -1 to 1, by
+    /// position in `Map::flows`. Those after the end of the list are as the map says.
+    fn set_strengths(&mut self, strengths: &[f32]);
 
     /// Puts a mover somewhere without touching any player.
     fn place_mover(&mut self, mover: usize, to: Pose);

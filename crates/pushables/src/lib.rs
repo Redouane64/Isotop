@@ -170,11 +170,25 @@ fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
 }
 
 /// Whether neither it nor what it lies on has moved since that was written down.
-/// Then nothing else can make it move: whatever comes into it moves it.
+/// Then only wind or water that has just begun to move can make it move: whatever comes into
+/// it moves it.
 fn lies_as_before(world: &World, id: EntityId, body: &Body) -> Result<bool, Error> {
     let ground = world.get(id, "ground")?;
     Ok(is_still(body.motion, world.tick())
+        && !is_swept(world, body)
         && above(world, body, body.motion, ground) == Some(world.get(id, "above")?))
+}
+
+fn is_swept(world: &World, body: &Body) -> bool {
+    let pose = body.motion.at(world.tick(), world.paths());
+    world.physics().is_some_and(|physics| {
+        let water = physics.water(pose.apply(middle(body)));
+        let force = physics.force(&pose.bounds(body.bounds), Some(body.mover));
+        match water {
+            Some(water) => water.current != Vec3::ZERO || force.throws(),
+            None => force.moves(GRAVITY),
+        }
+    })
 }
 
 /// Where its middle would be if its ground were where the map puts that. `None` if the
@@ -367,9 +381,8 @@ impl<'a> Step<'a> {
         }
         let middle = middle(self.body) + self.place;
         let water = self.physics.water(middle);
-        let force = self
-            .physics
-            .force(&Pose::from(self.place).bounds(self.body.bounds));
+        let space = Pose::from(self.place).bounds(self.body.bounds);
+        let force = self.physics.force(&space, Some(self.body.mover));
         let mut place = self.place;
         let mut ground = self.ground(velocity);
         // In water, only a jump pad is strong enough.
@@ -380,7 +393,7 @@ impl<'a> Step<'a> {
             velocity += self.ride(&ground, middle) / self.seconds;
         }
         velocity = force.thrown(velocity);
-        let is_thrown = force.throw.z > 0.0 || force.throw.with_z(0.0) != Vec3::ZERO;
+        let is_thrown = force.throws();
         let drift = if water.is_none() {
             force.drift()
         } else {

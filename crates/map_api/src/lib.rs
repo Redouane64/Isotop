@@ -29,6 +29,8 @@ pub const MAX_MOVERS: usize = 1024;
 /// Entities that can change lights.
 pub const MAX_SWITCHED: usize = 64;
 pub const MAX_VOLUMES: usize = 256;
+/// Entities that can switch forces and currents.
+pub const MAX_FLOWS: usize = 64;
 /// Of a force: in metres a second, every second. Gravity is a fifth of it.
 pub const MAX_PUSH: f32 = 100.0;
 /// As fast as players can ever be, in metres a second.
@@ -202,6 +204,15 @@ impl Map {
         entities
     }
 
+    /// The entities that can switch forces and currents, in order, each once. Everywhere
+    /// else, they are known by their position in this list.
+    pub fn flows(&self) -> Vec<usize> {
+        let mut entities: Vec<usize> = self.volumes.iter().filter_map(|v| v.switch).collect();
+        entities.sort_unstable();
+        entities.dedup();
+        entities
+    }
+
     /// The models that belong to a mover, a position in `movers`.
     pub fn models_of(&self, mover: usize) -> impl Iterator<Item = &PlacedModel> {
         let models = self.models.iter();
@@ -243,6 +254,12 @@ pub struct Volume {
     pub min: Vec3,
     pub max: Vec3,
     pub kind: VolumeKind,
+    /// What it moves with, as an index into `Map::movers`. Only for forces. The box and all
+    /// directions are as the map puts them.
+    pub mover: Option<usize>,
+    /// The entity that says how strong a force or a current is, as an index into
+    /// `Map::entities`.
+    pub switch: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -309,22 +326,44 @@ impl Force {
         (self.carry + self.push / 4.0).with_z(0.0)
     }
 
+    /// The same with another strength, from -1 to 1: 0 does nothing, and less than 0 goes the
+    /// other way.
+    pub fn scaled(&self, strength: f32) -> Self {
+        if strength == 1.0 {
+            return *self;
+        }
+        Self {
+            push: self.push * strength,
+            throw: self.throw * strength,
+            carry: self.carry * strength,
+            gravity: (1.0 + (self.gravity - 1.0) * strength).max(0.0),
+        }
+    }
+
+    /// Whether it throws something that lies on the ground anywhere.
+    pub fn throws(&self) -> bool {
+        self.throw.z > 0.0 || self.throw.with_z(0.0) != Vec3::ZERO
+    }
+
+    /// Whether something that lies on the ground can't stay there, and falls with this
+    /// acceleration elsewhere.
+    pub fn moves(&self, gravity: f32) -> bool {
+        self.drift() != Vec3::ZERO || self.throws() || self.lifts(gravity)
+    }
+
     /// Whether it takes off the ground what falls with this acceleration elsewhere.
     pub fn lifts(&self, gravity: f32) -> bool {
         self.throw.z > 0.0 || self.push.z > gravity * self.gravity
     }
 }
 
-/// All that the areas of a map do together in a box. Pushes and conveyors add up,
+/// All that several areas do together, in the order of the map. Pushes and conveyors add up,
 /// gravity is multiplied, and the last one that throws decides where. Together they are no
 /// stronger than one may be.
-pub fn force_in(volumes: &[Volume], min: Vec3, max: Vec3) -> Force {
-    let mut all = Force::default();
-    for volume in volumes {
-        let VolumeKind::Force(force) = volume.kind else {
-            continue;
-        };
-        if min.cmplt(volume.max).all() && volume.min.cmplt(max).all() {
+impl std::iter::Sum for Force {
+    fn sum<I: Iterator<Item = Self>>(forces: I) -> Self {
+        let mut all = Self::default();
+        for force in forces {
             all.push += force.push;
             all.carry += force.carry;
             all.gravity *= force.gravity;
@@ -334,10 +373,22 @@ pub fn force_in(volumes: &[Volume], min: Vec3, max: Vec3) -> Force {
             // Each time, or hundreds of them would leave the numbers that there are.
             all.gravity = all.gravity.min(MAX_GRAVITY);
         }
+        all.push = all.push.clamp_length_max(MAX_PUSH);
+        all.carry = all.carry.clamp_length_max(MAX_CARRY);
+        all
     }
-    all.push = all.push.clamp_length_max(MAX_PUSH);
-    all.carry = all.carry.clamp_length_max(MAX_CARRY);
-    all
+}
+
+impl VolumeKind {
+    /// The same with a force or a current of another strength, as [`Force::scaled`].
+    pub fn scaled(mut self, strength: f32) -> Self {
+        match &mut self {
+            Self::Ladder { .. } => {}
+            Self::Water { current, .. } => *current *= strength,
+            Self::Force(force) => *force = force.scaled(strength),
+        }
+        self
+    }
 }
 
 /// What fills an area of water. Rules decide what it does to a player.
@@ -863,12 +914,16 @@ mod tests {
                 drag: 1.0,
                 current: Vec3::ZERO,
             },
+            mover: None,
+            switch: None,
         };
         let ladder = Volume {
             line: None,
             min: Vec3::splat(-9.0),
             max: Vec3::splat(9.0),
             kind: VolumeKind::Ladder { facing: Vec3::X },
+            mover: None,
+            switch: None,
         };
         let volumes = [
             ladder,
