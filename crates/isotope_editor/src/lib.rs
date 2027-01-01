@@ -27,6 +27,7 @@ mod models;
 mod names;
 mod offers;
 mod packs;
+pub mod plans;
 pub mod play;
 pub mod play_map;
 mod point;

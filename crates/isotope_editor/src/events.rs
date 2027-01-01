@@ -8,9 +8,9 @@ use game_shared::TICKS_PER_SECOND;
 use map_api::Map;
 use physics_api::Pose;
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use world::{EntityId, World};
+use world::{EntityId, PlayerId, World};
 
 const MAX_EVENTS: usize = 100;
 /// Lines that scripts write, of one entity and of all together, so that those that write
@@ -28,7 +28,7 @@ const MOVED: f32 = 0.01;
 const RESTS: f32 = 0.001;
 const REST_TICKS: u32 = TICKS_PER_SECOND / 4;
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum What {
     /// A link or a script started it.
@@ -47,6 +47,22 @@ pub enum What {
     Logged,
     /// Something took it out of the game, such as a script.
     Removed,
+}
+
+impl What {
+    /// After "has not".
+    pub fn done(self) -> &'static str {
+        match self {
+            Self::Activated => "been activated",
+            Self::Pressed => "been pressed",
+            Self::Moved => "moved",
+            Self::Rested => "come to rest",
+            Self::Broke => "broken",
+            Self::Failed => "failed",
+            Self::Logged => "written anything with log",
+            Self::Removed => "been removed",
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, JsonSchema)]
@@ -69,6 +85,10 @@ pub struct Event {
     /// Why it failed, or what its script wrote.
     #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<String>,
+    /// Who used, touched, struck or started it last, themselves or through a link. Only
+    /// with several players.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    player: Option<String>,
 }
 
 /// The first events, and how many there were.
@@ -103,6 +123,10 @@ pub struct Watcher {
     lines: usize,
     /// When the player appeared.
     start: u32,
+    /// Whether events say which player was behind them.
+    names_players: bool,
+    /// What somebody waits for, by the name of the entity, and when it happened last.
+    awaited: HashMap<(String, What), Option<u32>>,
 }
 
 impl Watcher {
@@ -131,6 +155,34 @@ impl Watcher {
             count: 0,
             lines: 0,
             start: u32::MAX,
+            names_players: false,
+            awaited: HashMap::new(),
+        }
+    }
+
+    /// From now on, events say which player was behind them.
+    pub fn name_players(&mut self) {
+        self.names_players = true;
+    }
+
+    /// Remembers for [`last`](Self::last) when this happens to an entity with this name.
+    pub fn wait_for(&mut self, name: &str, what: What) {
+        self.awaited.insert((name.into(), what), None);
+    }
+
+    /// The last tick at which this happened, since the world began. It can be noticed a little
+    /// later. `None` also if nobody [waits for it](Self::wait_for).
+    pub fn last(&self, name: &str, what: What) -> Option<u32> {
+        *self.awaited.get(&(name.into(), what))?
+    }
+
+    fn note(&mut self, tick: u32, id: EntityId, what: What) {
+        let name = self.known.get(&id).and_then(|known| known.name.as_ref());
+        // Most games have nobody who waits.
+        if let Some(name) = name.filter(|_| !self.awaited.is_empty())
+            && let Some(last) = self.awaited.get_mut(&(name.clone(), what))
+        {
+            *last = (*last).max(Some(tick));
         }
     }
 
@@ -146,22 +198,23 @@ impl Watcher {
         // So that the same game always gives the same answer.
         broken.sort_by_key(|id| id.to_bits());
         for id in broken {
-            self.add(tick, id, What::Broke, None, None);
+            self.add(world, tick, id, What::Broke, None, None);
         }
         let known = self.known.keys().copied();
         let mut gone: Vec<_> = known.filter(|id| !world.contains(*id)).collect();
         gone.sort_by_key(|id| id.to_bits());
         for id in &gone {
             if !world.broken().contains(id) {
-                self.add(tick, *id, What::Removed, None, None);
+                self.add(world, tick, *id, What::Removed, None, None);
             }
         }
         for id in &world.happened().activated {
             if let Some(watched) = self.watched(world, *id) {
                 // Something can start it again and again.
                 let before = watched.activated.replace(tick);
-                if before.is_none_or(|before| tick - before > REST_TICKS) {
-                    self.add(tick, *id, What::Activated, None, None);
+                match before.is_none_or(|before| tick - before > REST_TICKS) {
+                    true => self.add(world, tick, *id, What::Activated, None, None),
+                    false => self.note(tick, *id, What::Activated),
                 }
             }
         }
@@ -172,14 +225,15 @@ impl Watcher {
             watched.lines += 1;
             if watched.lines <= MAX_LINES_OF_ONE && self.lines < MAX_LINES {
                 self.lines += 1;
-                self.add(tick, *id, What::Logged, None, Some(text.clone()));
+                self.add(world, tick, *id, What::Logged, None, Some(text.clone()));
             } else {
                 self.count += 1;
+                self.note(tick, *id, What::Logged);
             }
         }
         for (id, why) in &world.happened().failed {
             if self.watched(world, *id).is_some() {
-                self.add(tick, *id, What::Failed, None, Some(why.clone()));
+                self.add(world, tick, *id, What::Failed, None, Some(why.clone()));
             }
         }
         for id in gone {
@@ -210,10 +264,10 @@ impl Watcher {
                 moved = Some((since, What::Rested));
             }
             if was_pressed {
-                self.add(tick, id, What::Pressed, None, None);
+                self.add(world, tick, id, What::Pressed, None, None);
             }
             if let Some((tick, what)) = moved {
-                self.add(tick, id, what, Some(pose), None);
+                self.add(world, tick, id, what, Some(pose), None);
             }
         }
     }
@@ -231,7 +285,7 @@ impl Watcher {
             };
             if !body.loose && body.motion.has_arrived(tick) {
                 let (pose, since) = watched.near;
-                self.add(since, id, What::Rested, Some(pose), None);
+                self.add(world, since, id, What::Rested, Some(pose), None);
             }
         }
         self.events.sort_by_key(|(tick, _)| *tick);
@@ -252,12 +306,14 @@ impl Watcher {
 
     fn add(
         &mut self,
+        world: &World,
         tick: u32,
         id: EntityId,
         what: What,
         pose: Option<Pose>,
         message: Option<String>,
     ) {
+        self.note(tick, id, what);
         let Some(watched) = self.known.get(&id) else {
             return;
         };
@@ -266,6 +322,8 @@ impl Watcher {
             return;
         }
         let seconds = f64::from(tick.saturating_sub(self.start)) / f64::from(TICKS_PER_SECOND);
+        let player = user_of(world, id).filter(|_| self.names_players);
+        let player = player.and_then(|player| world.listed(player));
         let event = Event {
             seconds: (seconds * 100.0).round() / 100.0,
             what,
@@ -274,9 +332,18 @@ impl Watcher {
             line: watched.line,
             offset: pose.map(|pose| rounded(pose.place())),
             message,
+            player: player.map(|listed| listed.name.as_str().into()),
         };
         self.events.push((tick, event));
     }
+}
+
+/// Also of what the last step took out.
+fn user_of(world: &World, id: EntityId) -> Option<PlayerId> {
+    let mut removed = world.happened().removed.iter();
+    let removed = removed.find(|(other, _)| *other == id);
+    let user = removed.map(|(_, user)| *user);
+    user.or_else(|| world.user(id).ok().flatten())
 }
 
 /// In metres, or in radians if something turned more than it moved.

@@ -40,7 +40,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `list-texts` | Lists the texts that players read, with their [translations](translations.md#find-what-is-missing), and which are missing |
 | `show-guide` | Shows the guide for `--topic getting-started`, `commands`, `maps`, `materials`, `scripts`, `item-scripts`, `view-scripts`, `menus`, `controls`, `settings`, `translations`, `saves`, `projects` or `export`, or all `script-functions`, `item-functions`, `view-functions`, `entity-types` or `map-statements` |
 | `compile-map` | Builds a map with its light, says what is in it, which lines make many shapes and how long that took, and lists what does not work in it, such as [models](maps.md#models) whose file is missing, or [wrong names in scripts](scripts.md#mistakes). `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
-| `run-game` | Plays a map with the [moves](#moves) you give, faster than real time, and says where the player was after each and [what happened](#what-happened-in-a-game). `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. `screenshot` has the same input. |
+| `run-game` | Plays a map with the [moves](#moves) you give, faster than real time, and says where the player was after each and [what happened](#what-happened-in-a-game). `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. [Several players](#test-with-several-players) can play together. `screenshot` has the same input. |
 | `replay-game` | Plays a [recorded game](recordings.md#play-it-without-a-window) again and says from when on it is different, if it is. `--must-match` fails then. |
 | `measure-game` | Plays a map with the same input and says [where the time and the memory go](#where-the-time-goes): how long each module needs for a frame, what was drawn, which frames were the slowest, and how good the [connection](#a-bad-connection) was |
 | `play-map` | Opens a window where a person [tries out a map](editor.md#try-out-the-map), also with `--start`. [Several people can play](#several-players), also with a bad connection. It is only on the command line, not for agents that connect, who have `run-game`. |
@@ -254,7 +254,7 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - `--until-input-ends` closes the game when its standard input ends. Programs that start it can use that, so that the game never outlives them. It works for every command, which then ends with exit code 1.
 - `join-play-map` opens the windows of the other players. `play-map` runs it by itself.
 
-`run-game` has one player so far.
+`run-game` and `screenshot` play with [several players](#test-with-several-players) without a window.
 
 ## Use a part of a map again
 
@@ -280,6 +280,54 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - It finds no way around walls, and doesn't know heights. If something is in the way, the move ends after its `seconds`, which are 10 unless given. In the result of `run-game`, each place in `after` has `reached`, which is `false` then, and `position` says how far the player got.
 - Without `to`, a move needs `seconds`. `forward` and `side` say how fast to run, from -1 to 1. [Players run 8 metres in a second](maps.md#sizes-that-matter-to-players), and slide about 1.6 metres when they stop.
 - `jump`, `duck`, `use` and `actions` hold keys during any move.
+
+## Test with several players
+
+With `players` instead of `start` and `moves`, `run-game` and `screenshot` play with up to 8 players in the same game. Each has [moves](#moves) of their own, and everyone plays at the same time. Here, `anna` stands on a plate that opens the door `vault`, and `ben` goes through it:
+
+    isotope-editor run-game --folder my-game --players '[
+        { "name": "anna", "moves": [
+            { "to": [3, -4] },
+            { "until": { "player": "ben", "finished": 2 }, "seconds": 20 }
+        ] },
+        { "name": "ben", "start": { "position": [0, 3, 1.7] }, "moves": [
+            { "until": { "entity": "vault", "is": "rested" }, "seconds": 5 },
+            { "to": [9, 3] }
+        ] }
+    ]'
+
+A move with `until` ends as soon as what it waits for is so:
+
+| `until` | Ends the move when |
+|---|---|
+| `{ "entity": "vault", "is": "moved" }` | This has happened to an entity with that name. `is` can be each `what` of the [events](#what-happened-in-a-game). It is enough if it happened before the move began. |
+| `{ "entity": "vault", "is": "moved", "from_now": true }` | The same, but only if it happens after the move began |
+| `{ "player": "ben", "at": [9, 3] }` | Another player is at most half a metre from there, or as far as `within` says. A third number in `at` also counts their height. |
+| `{ "player": "ben", "finished": 2 }` | Another player has finished their first two moves. With 0, they only have to be in the game. |
+
+- That something came to rest is only known a quarter of a second later.
+- It waits for 10 seconds at most, or as long as `seconds` says. Then the next move begins anyway. Meanwhile, the player stands, or does what the rest of the move says, such as `"forward": 1`, `"duck": true` or `"use": true`. It can't be in one move with `to`.
+- `missed` in the result lists every move that didn't get to its place or waited in vain, with the player, the number of the move from 0, and the reason. If it is empty, everything went as planned.
+- `players` in the result says for each one where they started and how they were `after` each move: the `seconds` since the first move of the game, the position, and what they hold (`item`), what they carry (`carries`) and what they control (`controls`).
+- `events` have the `player` who used, touched, struck or started the entity last, also through a link.
+- Who has done all moves stands still, without any key, until the others are done. So give a move that waits to whoever has to hold a key until the end. With `"leaves": true`, the player leaves the game instead.
+- `"joins_after": 5` lets a player join 5 seconds after the first move of the others.
+- `delay` and `loss` make the connection of one player bad, as in [`play-map`](#several-players). What the others do counts as soon as the server knows it, also before this player can see it.
+- Players bump into each other, and only one can start at the same place. Who has no `start`, or no room there, begins at the next free player start of the map.
+- The same input gives the same result each time, also where the scripts of entities use random numbers. What can still differ are random numbers from `math.random` outside of a function or in [item scripts](item-scripts.md), and scripts that reach their time limit.
+
+`screenshot` takes pictures through the eyes of any `player`. These two are from the same moment, when `ben` has finished the second move:
+
+    isotope-editor screenshot --folder my-game --output end.png --player ben --also '[
+        { "after": 2, "moves_of": "ben", "player": "anna", "output": "anna.png" },
+        { "after": 2, "moves_of": "ben", "player": "ben", "output": "ben.png" }
+    ]' --players '[
+        { "name": "anna", "moves": [{ "to": [3, -4] }, { "until": { "player": "ben", "finished": 2 } }] },
+        { "name": "ben", "moves": [{ "until": { "entity": "vault", "is": "rested" } }, { "to": [9, 3] }] }
+    ]'
+
+- `after` counts the moves of `moves_of`, or else of the `player` whose eyes the picture is from. That is the first player unless given.
+- `--output` is the picture when everyone has done all moves. Who left can't take it, so somebody has to stay.
 
 ## What happened in a game
 
@@ -373,7 +421,7 @@ The result then has this too, shortened:
 
 ## Pictures of a game that plays
 
-`screenshot` takes the same [`--moves`](#moves) as `run-game`. This walks into the button of the map `machines`, and saves the opened door and then the raised lift:
+`screenshot` takes the same [`--moves`](#moves) as `run-game`, or the same [`--players`](#test-with-several-players). This walks into the button of the map `machines`, and saves the opened door and then the raised lift:
 
     isotope-editor screenshot --map machines --output lift.png --position '[1.2, -3.8, 2.2]' --facing 40 --moves '[
         { "seconds": 1, "forward": 1, "facing": 14 },
