@@ -17,7 +17,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key as Logical, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::raw_window_handle::{
-    DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle, WindowHandle,
+    DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
 };
 use winit::window::{CursorGrabMode, CursorIcon, Fullscreen, WindowId};
 
@@ -30,6 +30,8 @@ mod macos;
 mod pace;
 #[cfg(target_os = "linux")]
 mod wayland_clipboard;
+#[cfg(target_os = "linux")]
+mod wayland_pictures;
 
 /// Pixels for each step of a wheel, about three lines of text.
 const LINE: f32 = 50.0;
@@ -108,31 +110,74 @@ fn icon(icon: Icon) -> Option<winit::window::Icon> {
         .ok()
 }
 
-/// The window as renderers know it.
-struct Native(winit::window::Window);
+/// The window as renderers know it. Field order matters: the window must outlive what
+/// belongs to it.
+struct Native {
+    /// Only with Wayland.
+    #[cfg(target_os = "linux")]
+    pictures: Option<wayland_pictures::WaylandPictures>,
+    window: winit::window::Window,
+}
+
+impl Native {
+    fn new(window: winit::window::Window) -> Self {
+        Self {
+            #[cfg(target_os = "linux")]
+            pictures: pictures(&window),
+            window,
+        }
+    }
+
+    /// Whether the screen doesn't show what the window gets.
+    fn is_unseen(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        return self.pictures.as_ref().is_some_and(|p| p.is_hidden());
+        #[cfg(not(target_os = "linux"))]
+        false
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn pictures(window: &winit::window::Window) -> Option<wayland_pictures::WaylandPictures> {
+    use winit::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
+    let (display, surface) = (window.display_handle().ok()?, window.window_handle().ok()?);
+    let (RawDisplayHandle::Wayland(display), RawWindowHandle::Wayland(surface)) =
+        (display.as_raw(), surface.as_raw())
+    else {
+        return None;
+    };
+    let (display, surface) = (display.display.as_ptr(), surface.surface.as_ptr());
+    // SAFETY: `Native` drops this before the window, which both belong to.
+    unsafe { wayland_pictures::WaylandPictures::new(display, surface) }
+        .inspect_err(|error| tracing::warn!(%error, "a hidden window may stop the program"))
+        .ok()
+}
 
 impl HasWindowHandle for Native {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
-        self.0.window_handle()
+        self.window.window_handle()
     }
 }
 
 impl HasDisplayHandle for Native {
     fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
-        self.0.display_handle()
+        self.window.display_handle()
     }
 }
 
 impl NativeWindow for Native {
-    /// Only with Wayland, which tells winit when it wants the next picture. Elsewhere,
-    /// frames come as soon as they are asked for, so the renderer waits for the screen.
+    #[cfg(target_os = "linux")]
     fn keeps_pace(&self) -> bool {
-        let display = self.display_handle().map(|display| display.as_raw());
-        matches!(display, Ok(RawDisplayHandle::Wayland(_)))
+        self.pictures.is_some()
     }
 
+    /// `pre_present_notify` of winit would hold back the next frame until the screen has
+    /// shown this one, which leaves too little time to draw it.
+    #[cfg(target_os = "linux")]
     fn before_present(&self) {
-        self.0.pre_present_notify();
+        if let Some(pictures) = &self.pictures {
+            pictures.before_present();
+        }
     }
 }
 
@@ -147,7 +192,7 @@ struct Desktop {
 
 impl Window for Desktop {
     fn target(&self) -> Target {
-        let size = self.window.0.inner_size();
+        let size = self.window.window.inner_size();
         Target::Window {
             window: self.window.clone() as Arc<dyn NativeWindow>,
             width: size.width.max(1),
@@ -156,17 +201,17 @@ impl Window for Desktop {
     }
 
     fn scale(&self) -> f32 {
-        self.window.0.scale_factor() as f32
+        self.window.window.scale_factor() as f32
     }
 
     fn set_title(&mut self, title: &str) {
-        self.window.0.set_title(title);
+        self.window.window.set_title(title);
     }
 
     fn set_unsaved(&mut self, is_unsaved: bool) {
         if std::mem::replace(&mut self.is_unsaved, is_unsaved) != is_unsaved {
             #[cfg(target_os = "macos")]
-            macos::set_unsaved(&self.window.0, is_unsaved);
+            macos::set_unsaved(&self.window.window, is_unsaved);
         }
     }
 
@@ -179,22 +224,22 @@ impl Window for Desktop {
             // Each system supports only one of the two.
             let grabbed = self
                 .window
-                .0
+                .window
                 .set_cursor_grab(CursorGrabMode::Locked)
-                .or_else(|_| self.window.0.set_cursor_grab(CursorGrabMode::Confined));
+                .or_else(|_| self.window.window.set_cursor_grab(CursorGrabMode::Confined));
             if let Err(error) = grabbed {
                 tracing::warn!(%error, "the pointer cannot be kept in the window");
             }
         } else {
-            let _ = self.window.0.set_cursor_grab(CursorGrabMode::None);
+            let _ = self.window.window.set_cursor_grab(CursorGrabMode::None);
         }
-        self.window.0.set_cursor_visible(!captured);
+        self.window.window.set_cursor_visible(!captured);
         self.captured = captured;
     }
 
     fn set_pointer(&mut self, shape: PointerShape) {
         if std::mem::replace(&mut self.pointer, shape) != shape {
-            self.window.0.set_cursor(match shape {
+            self.window.window.set_cursor(match shape {
                 PointerShape::Arrow => CursorIcon::Default,
                 PointerShape::Text => CursorIcon::Text,
                 PointerShape::Grab => CursorIcon::Grab,
@@ -207,23 +252,23 @@ impl Window for Desktop {
 
     fn set_full_screen(&mut self, is_on: bool) {
         let fullscreen = is_on.then_some(Fullscreen::Borderless(None));
-        self.window.0.set_fullscreen(fullscreen);
+        self.window.window.set_fullscreen(fullscreen);
     }
 
     fn is_full_screen(&self) -> bool {
-        self.window.0.fullscreen().is_some()
+        self.window.window.fullscreen().is_some()
     }
 
     fn clipboard(&mut self) -> Option<String> {
-        self.clipboard.text(&self.window.0)
+        self.clipboard.text(&self.window.window)
     }
 
     fn set_clipboard(&mut self, text: &str) {
-        self.clipboard.set_text(&self.window.0, text);
+        self.clipboard.set_text(&self.window.window, text);
     }
 
     fn set_caret(&mut self, place: Option<[f32; 4]>) {
-        self.composition.set_caret(&self.window.0, place);
+        self.composition.set_caret(&self.window.window, place);
     }
 
     fn composing(&self) -> Option<Composing> {
@@ -276,8 +321,10 @@ impl Runner<'_> {
     /// Whether the system says that nobody can see the window.
     fn is_hidden(&self) -> bool {
         // A minimized window never has the focus, and some systems take a while to answer.
-        let is_minimized = |window: &Desktop| window.window.0.is_minimized() == Some(true);
-        self.is_occluded || !self.has_focus && self.window.as_ref().is_some_and(is_minimized)
+        let is_minimized = |window: &Native| window.window.is_minimized() == Some(true);
+        let window = self.window.as_ref().map(|window| &*window.window);
+        self.is_occluded
+            || window.is_some_and(|w| w.is_unseen() || !self.has_focus && is_minimized(w))
     }
 
     /// Asks for a frame if the app wants one. Returns how long the app can rest.
@@ -290,7 +337,7 @@ impl Runner<'_> {
             self.pace.await_frame(now);
             if !self.pace.is_hidden() {
                 self.has_news = false;
-                window.window.0.request_redraw();
+                window.window.window.request_redraw();
             }
         }
         Ok(rest)
@@ -344,7 +391,7 @@ impl ApplicationHandler for Runner<'_> {
         #[cfg(target_os = "macos")]
         macos::use_srgb(&window);
         let mut window = Desktop {
-            window: Arc::new(Native(window)),
+            window: Arc::new(Native::new(window)),
             captured: false,
             is_unsaved: false,
             pointer: PointerShape::default(),

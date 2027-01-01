@@ -3,9 +3,9 @@
 
 //! Finds out whether anybody can see the window, and when to go on if nobody can.
 //!
-//! Systems say so in different ways, or not at all: with Wayland, winit reports neither a
-//! minimized window nor a covered one. But the screen then stops asking for pictures, so a
-//! frame that doesn't come tells the same.
+//! Systems say so in different ways, or not at all. With Wayland, winit reports neither a
+//! minimized window nor a covered one, but the screen stops saying that it has shown a
+//! picture. Elsewhere, a frame that doesn't come tells the same.
 
 use std::time::Duration;
 
