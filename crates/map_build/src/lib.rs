@@ -146,13 +146,16 @@ fn calculate(
     let visibility = Visibility::new(map, &see_through);
     let waters = Water::all(map);
     let solver = Solver::new(map, &waters, surfaces, settings.quality, &visibility)?;
+    let mut work = 0;
+    solver.check(&mut work)?;
+
     let mut workers = Workers {
         threads: settings.threads,
         on_progress: &mut |share| {
             on_progress(VIEW_SHARE + share / (1.0 + AIR_SHARE) * (1.0 - VIEW_SHARE))
         },
         done: 0.0,
-        work: 0,
+        work,
     };
     let (lights, added) = solver.solve(&mut workers)?;
     let quality = settings.quality;

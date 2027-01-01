@@ -18,9 +18,9 @@ use crate::models::{self, Models};
 use crate::pieces::{self, Frame, Piece};
 use crate::rays::{Part, Rays};
 use crate::seams::{self, Seam};
-use crate::sheets::{Coarse, LIFT, OfFace, Sheet};
+use crate::sheets::{Coarse, Grid, LIFT, OfFace, Sheet};
 use crate::surface::Surface;
-use crate::workers::{MAX_WORK, TOO_CROWDED, Workers};
+use crate::workers::{MAX_SOLVE_WORK, TOO_CROWDED, Workers};
 use crate::{Quality, spread};
 use assets::Transparency;
 use glam::{Vec2, Vec3};
@@ -60,6 +60,11 @@ const SAMPLES: usize = 96;
 const SAMPLE_SPACING: f32 = 0.25;
 /// The samples stop when they took this much work: about a second.
 const MAX_SAMPLE_WORK: u64 = 100_000_000;
+/// Points that are tried for each kind of light when the sheets are known: at first, and
+/// at most if they were less work than this.
+const TRIES: usize = 128;
+const MAX_TRIES: usize = 8 * TRIES;
+const ENOUGH_WORK: u64 = 10_000_000;
 
 struct Effort {
     /// Metres between points for the light of the sun, of other lamps, and for
@@ -408,13 +413,15 @@ pub struct Solver<'a> {
     /// Faces that are lamps, by shape and face, in order.
     shining: Vec<(usize, usize)>,
     effort: Effort,
+    /// How much work `solve` is, as a few places of the map suggest.
+    roughly: f32,
     /// By shape and face.
     of_face: Vec<Vec<OfFace>>,
     pub sheets: Vec<Sheet>,
 }
 
 impl<'a> Solver<'a> {
-    /// Fails if the map is too much work, which takes at most about a second.
+    /// Fails if the map is far too much work, which takes at most about a second.
     pub fn new(
         map: &'a Map,
         waters: &'a [Water],
@@ -444,6 +451,7 @@ impl<'a> Solver<'a> {
             lamps,
             shining,
             effort: Effort::new(quality),
+            roughly: 0.0,
             of_face: Vec::new(),
             sheets: Vec::new(),
         };
@@ -507,22 +515,26 @@ impl<'a> Solver<'a> {
         }
         let rays = spread::upwards(32);
         let (sun, others) = self.lamps();
-        let (mut work, mut counts) = ([0; 3], [0; 3]);
+        let (mut work, mut counts) = ([0u64; 3], [0; 3]);
         for (i, (brush, index, face)) in samples.into_iter().enumerate() {
             let sheet = self.sample(brush, index, face, i);
+            let mut added = [0; 3];
             for (kind, points, lamps) in [(0, sheet.fine(), sun), (1, sheet.lamps, others)] {
                 for rows in blocks(points.grid.first[1], points.grid.height) {
-                    self.direct_rows(&sheet, &points, lamps.into(), rows, &mut work[kind]);
+                    let columns = 0..points.grid.width;
+                    let work = &mut added[kind];
+                    self.direct_rows(&sheet, &points, lamps.into(), rows, columns, work);
                 }
                 counts[kind] += points.grid.count();
             }
             let grid = &sheet.bounced.grid;
             let at = i * 7919 % grid.count();
             let place = sheet.bounced.place(at % grid.width, at / grid.width);
-            if let Some(view) = self.view(&sheet, place, &mut work[2]) {
-                self.collect(&view, &rays, &|_, _, _| Vec3::ZERO, &mut work[2]);
+            if let Some(view) = self.view(&sheet, place, &mut added[2]) {
+                self.collect(&view, &rays, &|_, _, _| Vec3::ZERO, &mut added[2]);
             }
             counts[2] += 1;
+            (work.iter_mut().zip(added)).for_each(|(work, added)| *work += added);
             if work.iter().sum::<u64>() > MAX_SAMPLE_WORK {
                 break;
             }
@@ -556,10 +568,11 @@ impl<'a> Solver<'a> {
         let work: f32 = (spacing.iter().zip(each))
             .map(|(&spacing, each)| points(spacing) * each)
             .sum();
-        // The rest is for what the samples missed.
-        if work > MAX_WORK as f32 * 0.7 {
+        // `check` finds out more exactly, but not for maps that are hopeless.
+        if work > MAX_SOLVE_WORK as f32 * 2.0 {
             return Err(TOO_CROWDED);
         }
+        self.roughly = work;
         self.effort.spacing = spacing;
         Ok(())
     }
@@ -632,6 +645,75 @@ impl<'a> Solver<'a> {
             Sheet::new(piece, face, spacing, self.visibility)
         };
         pieces.into_iter().map(sheet).collect()
+    }
+
+    /// Fails if `solve` would be too much work. Some places on the sheets show that in less
+    /// than a second. Adds the work of trying them to `work`.
+    pub fn check(&self, work: &mut u64) -> Result<(), &'static str> {
+        // It is never ten times as much, and someone may be waiting for a small map.
+        if self.roughly < MAX_SOLVE_WORK as f32 / 10.0 {
+            return Ok(());
+        }
+        let sheets = &self.sheets;
+        let (sun, others) = self.lamps();
+        let rays = spread::upwards(32);
+        let collected = self.effort.bounces.iter().sum::<usize>() as f64 / rays.len() as f64;
+        let edges = seams::Edges::new(sheets, self.spacing());
+        // Light that can change is found in the same way again.
+        let times = if self.channels.is_empty() { 1.0 } else { 2.0 };
+        let direct = |lamps: &[Lamp], points: Coarse, sheet: &Sheet, i: usize, work: &mut u64| {
+            if !self.may_light(lamps.into(), sheet) {
+                return 0.0;
+            }
+            let Grid {
+                first,
+                width,
+                height,
+                ..
+            } = points.grid;
+            let around = |axis: usize, count: usize, at: usize| {
+                let block = blocks(first[axis], count).find(|block| block.contains(&at));
+                block.unwrap_or(0..count)
+            };
+            let (columns, rows) = (around(0, width, i % width), around(1, height, i / width));
+            let count = columns.len() * rows.len();
+            self.direct_rows(sheet, &points, lamps.into(), rows, columns, work);
+            *work as f64 / count as f64 * times
+        };
+        let bounced = |sheet: &Sheet, i: usize, work: &mut u64| {
+            let points = &sheet.bounced;
+            let place = points.place(i % points.grid.width, i / points.grid.width);
+            let Some(view) = self.view(sheet, place, work) else {
+                return 0.0;
+            };
+            self.collect(&view, &rays, &|_, _, _| Vec3::ZERO, work);
+            *work as f64 * collected * times * sheet.share(place, view.spot)
+        };
+        type Counts<'a> = &'a dyn Fn(&Sheet) -> usize;
+        type Run<'a> = &'a dyn Fn(usize, usize, &mut u64) -> f64;
+        let kinds: [(Counts, Run); 4] = [
+            (&|_| 1, &|sheet, _, work| {
+                edges.seams(sheet, work);
+                *work as f64
+            }),
+            (&|sheet| sheet.grid.count(), &|sheet, i, work| {
+                direct(sun, sheets[sheet].fine(), &sheets[sheet], i, work)
+            }),
+            (&|sheet| sheet.lamps.grid.count(), &|sheet, i, work| {
+                direct(others, sheets[sheet].lamps, &sheets[sheet], i, work)
+            }),
+            (&|sheet| sheet.bounced.grid.count(), &|sheet, i, work| {
+                bounced(&sheets[sheet], i, work)
+            }),
+        ];
+        let mut left = MAX_SOLVE_WORK as f64;
+        for (count, run) in kinds {
+            left -= estimate(sheets.iter().map(count), left, run, work);
+            if left < 0.0 {
+                return Err(TOO_CROWDED);
+            }
+        }
+        Ok(())
     }
 
     /// The light on every sheet, or `None` where it is covered, and what each channel adds.
@@ -781,7 +863,8 @@ impl<'a> Solver<'a> {
         let parts: Vec<(usize, Range<usize>)> = parts.collect();
         let lights = workers.run(share, parts.len(), |i, work| {
             let (sheet, rows) = (&self.sheets[parts[i].0], parts[i].1.clone());
-            self.direct_rows(sheet, &points(sheet), source, rows, work)
+            let points = points(sheet);
+            self.direct_rows(sheet, &points, source, rows, 0..points.grid.width, work)
         })?;
         let sheets = parts.iter().map(|(sheet, _)| *sheet);
         Ok(self.whole(sheets, lights, |sheet| points(sheet).grid.width))
@@ -806,19 +889,22 @@ impl<'a> Solver<'a> {
 
     /// The direct light on some points of a sheet, in rows that are in the same
     /// blocks. Most lamps are either in view of a whole block or hidden from it. Only
-    /// for the others, and for the sun, rays go to them from every point.
+    /// for the others, and for the sun, rays go to them from every point. Only blocks
+    /// that start in `columns` get light.
     fn direct_rows(
         &self,
         sheet: &Sheet,
         points: &Coarse,
         source: Source,
         rows: Range<usize>,
+        columns: Range<usize>,
         work: &mut u64,
     ) -> Vec<Option<Vec3>> {
         let Coarse { grid, step } = points;
         let reach = SPOT_REACH * *step as f32;
         let mut lights = vec![None; grid.width * rows.len()];
-        for columns in blocks(grid.first[0], grid.width) {
+        let blocks = blocks(grid.first[0], grid.width);
+        for columns in blocks.filter(|block| columns.contains(&block.start)) {
             let low = points.place(columns.start, rows.start) - reach;
             let high = points.place(columns.end - 1, rows.end - 1) + reach;
             let (min, max) = sheet.bounds(low, high);
@@ -1261,6 +1347,44 @@ impl<'a> Solver<'a> {
     }
 }
 
+/// About how much work something is for all points of all sheets. `counts` are the points of
+/// each sheet. `run` tries one, by sheet and position there, with a counter that starts at 0,
+/// and returns its share. This stops early when it is surely more than `most`.
+fn estimate(
+    counts: impl Iterator<Item = usize>,
+    most: f64,
+    run: &dyn Fn(usize, usize, &mut u64) -> f64,
+    work: &mut u64,
+) -> f64 {
+    let ends = counts.scan(0, |sum, count| {
+        *sum += count;
+        Some(*sum)
+    });
+    let ends: Vec<usize> = ends.collect();
+    let all = ends.last().copied().unwrap_or(0);
+    let (mut tried, mut found, mut sum) = (0, 0.0, 0.0);
+    for i in 0..MAX_TRIES {
+        let (round, part) = (i / TRIES, i % TRIES);
+        if all == 0 || sum > most || part == 0 && tried > ENOUGH_WORK {
+            break;
+        }
+        // Each round tries a point in every part of the map. Which one must not follow the
+        // rows of a sheet, and is the same on every computer.
+        let start = all * part / TRIES;
+        let count = (all * (part + 1) / TRIES - start).max(1);
+        let random = (i as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 32;
+        let at = start + random as usize % count;
+        let sheet = ends.partition_point(|end| *end <= at);
+        let first = sheet.checked_sub(1).map_or(0, |before| ends[before]);
+        let mut added = 0;
+        found += run(sheet, at - first, &mut added);
+        tried += added;
+        sum = found * all as f64 / ((round + 1) * TRIES) as f64;
+    }
+    *work += tried;
+    sum
+}
+
 /// The areas that light can get to, however often it bounces.
 fn lit(scene: &Scene, lamps: &[Lamp], visibility: &Visibility) -> Option<Areas> {
     let map = scene.map;
@@ -1367,5 +1491,57 @@ mod tests {
         let points: usize = points.sum();
         assert!(points <= MAX_CUT_POINTS, "{points}");
         assert!(solver.sheets.len() > 250);
+    }
+
+    /// A map in which samples miss most of the work at first. Counted work is the same on
+    /// every computer, as seconds are not.
+    #[test]
+    fn a_crowded_map_is_refused_with_little_work() {
+        let mut random = 1u64;
+        let mut number = |low: f32, high: f32| {
+            random = random
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            low + (random >> 40) as f32 / (1u64 << 24) as f32 * (high - low)
+        };
+        let mut text = String::from("isotope-map 1\nsky\nspawn at 0 0 0\n");
+        for _ in 0..700 {
+            let [x, y, z] = [50.0, 50.0, 10.0].map(|far| number(-far, far));
+            let [a, b, c] = [x, y, z].map(|low| low + number(0.1, 20.0));
+            let turn = number(0.0, 360.0);
+            let shape = format!("cylinder min {x} {y} {z} max {a} {b} {c} top 0 sides 16");
+            writeln!(text, "{shape} texture a turn {turn}").unwrap();
+        }
+        let map = map_text::parse(text.as_bytes()).unwrap();
+        let visibility = Visibility::new(&map, &[]);
+        let solver = Solver::new(&map, &[], &[], Quality::Full, &visibility).unwrap();
+        let mut work = 0;
+        assert_eq!(solver.check(&mut work), Err(TOO_CROWDED));
+        assert!(work < MAX_SOLVE_WORK / 100, "{work}");
+    }
+
+    #[test]
+    fn a_few_points_show_the_work_of_all() {
+        // Every tenth sheet is large, and the points at its start are much more work.
+        let count = |sheet: usize| if sheet.is_multiple_of(10) { 5000 } else { 3 };
+        let each = |sheet: usize, i: usize| (1 + sheet % 7 + 20 * usize::from(i < 500)) as u64;
+        let sheets = 0..1000;
+        let all = sheets
+            .clone()
+            .flat_map(|sheet| (0..count(sheet)).map(move |i| (sheet, i)));
+        let all = all.map(|(sheet, i)| each(sheet, i)).sum::<u64>() as f64;
+        let run = |sheet: usize, i: usize, work: &mut u64| {
+            *work += each(sheet, i);
+            *work as f64
+        };
+        let mut work = 0;
+        let found = estimate(sheets.clone().map(count), f64::MAX, &run, &mut work);
+        assert!((found / all - 1.0).abs() < 0.1, "{found} instead of {all}");
+        assert!((work as f64) < all / 100.0, "{work}");
+        // It stops as soon as it is sure.
+        let mut less = 0;
+        assert!(estimate(sheets.map(count), all / 100.0, &run, &mut less) > all / 100.0);
+        assert!(less < work / 10, "{less}");
+        assert_eq!(estimate([0, 0].into_iter(), 1.0, &run, &mut work), 0.0);
     }
 }

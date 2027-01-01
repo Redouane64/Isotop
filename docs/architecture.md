@@ -184,7 +184,7 @@ The crate `map_build` calculates the light of a map once and keeps it in lightma
 | The same rays from every point, not random ones | No noise, and light changes smoothly from point to point |
 | Only basic arithmetic | The same map has the same light on every computer, with any number of threads. A test compares a checksum on all systems. |
 | Lightmaps hold the square root of light, up to 2 | Multiplying it with a picture is then close to what real light does, for free. The room above 1 lets the middle of a spotlight shine. |
-| Points further apart in large maps | The first start of an exported game must not take minutes. 96 places show in advance how much work a map is, and one that is far too much is refused. |
+| Points further apart in large maps | The first start of an exported game must not take minutes. 96 places show in advance how much work a map is, which decides how far apart they are. When its surfaces are cut, up to 1,000 points for each kind of light show it more exactly, and a map that is too much is refused. |
 | A door lets through a share of its light, everywhere at once | A shadow whose edge moves along needs rays in every frame, or maps of shadows, which old graphics cards draw slowly |
 | Glass colors light, and a fence weakens it evenly | Its wires are finer than the points of a lightmap |
 
