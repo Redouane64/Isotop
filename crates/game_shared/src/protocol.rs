@@ -1644,6 +1644,9 @@ impl ToClient {
                 let (nonce, session, checksum) = (r.u64()?, r.u64()?, r.u64()?);
                 let (yaw, pitch) = (r.f32()?, r.pitch()?);
                 let (server, map) = (r.text(MAX_SERVER_NAME)?, r.text(MAX_NAME)?);
+                if server.contains(char::is_control) {
+                    return Err(Invalid::Malformed);
+                }
                 let allows_cheats = r.flags(1)? != 0;
                 let count = r.count(MAX_ACTIONS)?;
                 let mut actions = Vec::with_capacity(count);
@@ -2293,6 +2296,26 @@ mod tests {
         assert!(!order(1, "a\nb".into()));
         for (part, length) in [(MAX_ANSWER_PARTS as u8, 1), (0, MAX_ANSWER_PART + 1)] {
             let packet = administered(answer_part(part, length)).encode();
+            assert_eq!(ToClient::decode(&packet), Err(Invalid::Malformed));
+        }
+    }
+
+    #[test]
+    fn the_name_of_a_server_has_no_control_characters() {
+        let welcome = |server: &str| ToClient::Welcome {
+            nonce: 1,
+            session: 2,
+            server: server.into(),
+            map: "a".into(),
+            checksum: 3,
+            yaw: 0.0,
+            pitch: 0.0,
+            allows_cheats: false,
+            actions: Vec::new(),
+        };
+        assert!(ToClient::decode(&welcome("Friday night").encode()).is_ok());
+        for name in ["a\nb", "\u{1b}[2J"] {
+            let packet = welcome(name).encode();
             assert_eq!(ToClient::decode(&packet), Err(Invalid::Malformed));
         }
     }

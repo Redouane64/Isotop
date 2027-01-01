@@ -74,12 +74,14 @@ players are warned.";
 /// It has passwords, so it has no `Debug`.
 pub struct Options {
     /// Where the file was.
+    #[cfg(unix)]
     settings: Option<PathBuf>,
     /// For people. Empty if the server has none.
     pub name: String,
     pub password: Option<String>,
     pub players: usize,
-    pub players_per_address: usize,
+    /// `None` for the usual number.
+    pub players_per_address: Option<usize>,
     pub listen: SocketAddr,
     pub project: Option<PathBuf>,
     /// The one to start with, from the command line.
@@ -215,7 +217,7 @@ fn combine(given: Arguments, file: File) -> Options {
         name: file.name.as_deref().unwrap_or_default().into(),
         password: file.password.map(|password| password.0),
         players,
-        players_per_address: per_address.unwrap_or((players / 2).max(4)),
+        players_per_address: per_address,
         listen: given
             .listen
             .or(listen)
@@ -233,6 +235,7 @@ fn combine(given: Arguments, file: File) -> Options {
         rules: rules
             .map(|(name, value)| (name.to_string(), value.0))
             .collect(),
+        #[cfg(unix)]
         settings: given.settings,
     }
 }
@@ -437,7 +440,10 @@ mod tests {
         let options = folder.options(&[]).unwrap();
         assert_eq!(options.name, "Friday night");
         assert_eq!(options.password.as_deref(), Some("open sesame"));
-        assert_eq!((options.players, options.players_per_address), (12, 3));
+        assert_eq!(
+            (options.players, options.players_per_address),
+            (12, Some(3))
+        );
         assert_eq!(options.listen, ([0, 0, 0, 0], 27501).into());
         assert_eq!(options.project, Some(folder.0.join("my-game")));
         assert_eq!(options.maps, ["maps/hill.map", "maps/race.map"]);
@@ -465,7 +471,10 @@ mod tests {
         ];
         let arguments: Vec<&str> = arguments.iter().flat_map(|a| a.split(' ')).collect();
         let options = folder.options(&arguments).unwrap();
-        assert_eq!((options.players, options.players_per_address), (20, 5));
+        assert_eq!(
+            (options.players, options.players_per_address),
+            (20, Some(5))
+        );
         assert_eq!(options.listen, ([127, 0, 0, 1], 1).into());
         assert_eq!(options.project, Some("other".into()));
         assert_eq!(options.map.as_deref(), Some("maps/c.map"));
@@ -478,15 +487,13 @@ mod tests {
         let folder = Folder::new("empty", "");
         for options in [folder.options(&[]), serve(&[])] {
             let options = options.unwrap();
-            assert_eq!((options.players, options.players_per_address), (16, 8));
+            assert_eq!((options.players, options.players_per_address), (16, None));
             assert_eq!(options.listen, ([0, 0, 0, 0], 27500).into());
             assert_eq!(options.downloads, 1000);
             assert!(options.name.is_empty() && !options.cheats && options.rules.is_empty());
             assert!(options.password.is_none() && options.administration_password.is_none());
             assert!(options.project.is_none() && options.key_folder.is_none());
         }
-        let few = serve(&["--players", "2"]).unwrap();
-        assert_eq!(few.players_per_address, 4);
     }
 
     #[test]

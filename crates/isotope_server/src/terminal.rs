@@ -36,6 +36,26 @@ pub fn listen() -> Receiver<Line> {
     lines
 }
 
+/// Calls this when the system asks the program to end, also with Ctrl+C. Signals that
+/// whoever started it wants to be ignored stay so, as `nohup` does it for the end of the
+/// terminal.
+pub fn on_stop(stop: impl FnMut() + Send + 'static) -> Result<(), ctrlc::Error> {
+    #[cfg(unix)]
+    // SAFETY: none of them has a handler of ours yet, and no other thread changes them.
+    let ignored = [libc::SIGHUP, libc::SIGINT].map(|signal| unsafe {
+        let before = libc::signal(signal, libc::SIG_IGN);
+        libc::signal(signal, before);
+        (signal, before == libc::SIG_IGN)
+    });
+    ctrlc::set_handler(stop)?;
+    #[cfg(unix)]
+    for (signal, _) in ignored.into_iter().filter(|(_, is_ignored)| *is_ignored) {
+        // SAFETY: as above.
+        unsafe { libc::signal(signal, libc::SIG_IGN) };
+    }
+    Ok(())
+}
+
 fn read(mut input: impl BufRead, send: &SyncSender<Line>) -> io::Result<()> {
     loop {
         let mut line = Vec::new();

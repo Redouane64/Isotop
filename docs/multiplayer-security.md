@@ -71,7 +71,7 @@ The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the add
 
 `isotope-server` has [settings](servers.md#settings) and [commands](servers.md#commands) for this. A program of your own uses the functions in `crates/game_server/src/moderation.rs`:
 
-- **A password** for everyone: `Server::set_password`. Whoever sends none is told that the server has one, which doesn't count as a guess. After too many wrong ones from an address, even the right one has to wait. It travels encrypted, and the server only keeps a keyed hash of it.
+- **A password** for everyone: `Server::set_password`. Whoever sends none is told that the server has one, which doesn't count as a guess. After too many wrong ones from an address, even the right one has to wait. A packet that the game repeats until the answer arrives is one guess. It travels encrypted, and the server only keeps a keyed hash of it.
 - **Bans** of an address, for a time or forever: `Server::ban`. They end the games of whoever plays from there, and keep that address from joining and downloading. A ban covers everyone who shares the address, and someone with a new address gets past it. `isotope-server` keeps the bans [in a file](servers.md#bans); in a program of your own, they are gone after a restart. The server's own computer can't be banned.
 - **Kicking** a player ends their game, but they can join again: `Server::kick`.
 
@@ -88,6 +88,8 @@ Whoever runs the server can [send it commands](servers.md#from-elsewhere) with a
 ## The password of a server, for the player
 
 If a server wants a password, the game asks for it and shows only dots. It remembers the password as long as the player is on that server, for its next maps and after a download. It is never stored or logged, and no other server gets it.
+
+A server that sends its players from map to map again and again loses them: after 10 maps in a row, they follow only once in 5 seconds on average, and the game ends if there are more.
 
 ## Downloads
 
@@ -197,6 +199,6 @@ A wave of dropped packets gives one event, `dropped packets`, with its length in
 - **Older versions of the game.** Those from before the encryption get no answer at all, instead of a message about the version.
 - **More traffic than the connection or computer can take.** Only the hosting provider can filter that.
 - **Keeping newcomers out.** Someone who forges the address of a newcomer, or very many addresses, can use up the answers to greetings. Players who have joined don't notice.
-- **Many real addresses.** They can take every place. There are no accounts. A [password](#who-may-join) keeps strangers out, but a ban only stops a single address.
+- **Many real addresses.** They can take every place. There are no accounts. A [password](#who-may-join) keeps strangers out, but a ban only stops a single address. Whoever sends wrong passwords from some fifty addresses, which IPv6 makes easy, uses up what all may send together. Then nobody else can join with a password or send commands from elsewhere until it ends. Those who play don't notice, and the server's terminal still works.
 - **A proxy in front of the server** that hides the addresses of players: they would all share one limit.
 - **Cheating with valid inputs,** such as a program that aims.

@@ -21,7 +21,9 @@ const MAX_FAILED: usize = 64;
 pub struct Host {
     pub name: String,
     /// Those to play one after another.
-    pub maps: Vec<String>,
+    maps: Vec<String>,
+    /// Where in `maps` the present one is. A map can be there more than once.
+    place: Option<usize>,
     pub server: Server,
     pub bans: Bans,
     pub stage: Stage,
@@ -41,9 +43,11 @@ impl Host {
         (server, scripts): (Server, Option<LiveScripts>),
         bans: Bans,
     ) -> Self {
+        let place = place_after(&maps, None, server.map().0);
         Self {
             name,
             maps,
+            place,
             server,
             bans,
             stage,
@@ -99,9 +103,21 @@ impl Host {
         let start = Instant::now();
         let scene = self.stage.load(name)?;
         self.scripts = self.stage.change(&mut self.server, scene)?;
+        self.place = place_after(&self.maps, self.place, name);
         self.failed.clear();
         tracing::info!(map = name, took = ?start.elapsed(), "changed the map");
         Ok(())
+    }
+
+    /// Those to play one after another, and the place of the present one.
+    pub fn maps(&self) -> (&[String], Option<usize>) {
+        (&self.maps, self.place)
+    }
+
+    /// The first one follows after the last, and after one that is not in the list.
+    pub fn next_map(&self) -> Option<&String> {
+        let next = self.place.and_then(|place| self.maps.get(place + 1));
+        next.or(self.maps.first())
     }
 
     /// The server ends a moment later.
@@ -111,5 +127,30 @@ impl Host {
 
     pub fn has_stopped(&self) -> bool {
         self.stops.is_some_and(|stops| stops <= Instant::now())
+    }
+}
+
+/// Where this map comes next in the list, which goes round.
+fn place_after(maps: &[String], place: Option<usize>, name: &str) -> Option<usize> {
+    let first = place.map_or(0, |place| place + 1);
+    let mut places = (first..maps.len()).chain(0..first);
+    places.find(|&place| maps.get(place).is_some_and(|map| map == name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_map_can_be_in_the_list_more_than_once() {
+        let maps = ["a", "b", "a", "c"].map(String::from);
+        let place = |before, name| place_after(&maps, before, name);
+        assert_eq!(place(None, "a"), Some(0));
+        assert_eq!(place(Some(1), "a"), Some(2));
+        assert_eq!(place(Some(2), "c"), Some(3));
+        assert_eq!(place(Some(3), "a"), Some(0));
+        assert_eq!(place(Some(3), "c"), Some(3));
+        assert_eq!(place(Some(3), "d"), None);
+        assert_eq!(place_after(&[], None, "a"), None);
     }
 }

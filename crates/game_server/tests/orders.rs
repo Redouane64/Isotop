@@ -190,8 +190,8 @@ fn late_and_hasty_orders_change_nothing() {
 fn orders_need_the_password() {
     let mut game = Game::new();
     let mut someone = game.administrator();
-    for _ in 0..5 {
-        someone.send(1, "open says me", "stop");
+    for guess in ["open", "says", "me", "now", "please"] {
+        someone.send(1, guess, "stop");
     }
     assert_eq!(game.wait(0), []);
     assert_eq!(someone.refusals(), [NoAdministration::WrongPassword; 5]);

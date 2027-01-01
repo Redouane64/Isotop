@@ -165,6 +165,30 @@ fn a_password_keeps_out_whoever_does_not_know_it() {
     assert_eq!(game.server.player_count(), 2);
 }
 
+/// Until the answer arrives, the client repeats its packet.
+#[test]
+fn a_mistake_over_a_slow_connection_is_one_guess() {
+    let mut game = Game::new();
+    game.server.set_password(Some("open sesame")).unwrap();
+    let mut guest = game.client(1);
+    for nonce in 1..=3 {
+        let token = guest.token(&mut game, nonce);
+        let password = "sesame".into();
+        let join = ToServer::Join {
+            nonce,
+            token,
+            password,
+        };
+        for _ in 0..4 {
+            guest.send(&join);
+        }
+        game.step();
+        let wrong = refused(nonce, Refusal::WrongPassword);
+        assert_eq!(guest.receive(), vec![wrong; 4]);
+    }
+    session(guest.join(&mut game, 4, "open sesame"));
+}
+
 #[test]
 fn names_and_passwords_that_nobody_could_use_are_refused() {
     let mut game = Game::new();

@@ -619,6 +619,29 @@ fn a_player_follows_the_server_to_its_next_map() {
     assert_eq!(other.0.borrow().heard, [""]);
 }
 
+/// Each map closes the menus, so nobody could leave.
+#[test]
+fn a_server_cannot_send_players_from_map_to_map_forever() {
+    let mut game = Played::new("forever");
+    game.gate.0.borrow_mut().password = None;
+    game.until_in(START, 1.0);
+    for _ in 0..30 {
+        game.change_map(START);
+        for is_there in [false, true] {
+            game.until(|shell| {
+                let client = shell.client();
+                let map = client.session().and_then(|session| session.map_name());
+                client.has_menu() || map.is_some() == is_there
+            });
+        }
+        if game.shell.client().has_menu() {
+            break;
+        }
+    }
+    let told = game.shell.take_told().expect("the game has ended");
+    assert!(told.contains("again and again"), "{told}");
+}
+
 #[test]
 fn the_game_ends_if_the_server_does_not_come_back() {
     let mut game = Played::new("gone");

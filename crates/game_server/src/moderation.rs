@@ -244,15 +244,15 @@ impl Server {
     }
 
     /// Why someone with a confirmed address can't have a place, whether one is free or not.
-    pub(crate) fn turns_away(&mut self, from: SocketAddr, password: &str) -> Option<Refusal> {
-        if self.is_banned(from.ip()) {
+    pub(crate) fn turns_away(&mut self, who: (SocketAddr, u64), password: &str) -> Option<Refusal> {
+        if self.is_banned(who.0.ip()) {
             return Some(Refusal::Banned);
         }
         let needed = &mut self.moderation.password;
         if needed.is_set() && password.is_empty() {
             return Some(Refusal::Password);
         }
-        match needed.check(password, from.ip(), self.now) {
+        match needed.check(password, who, self.now) {
             Checked::Right => None,
             Checked::Wrong => Some(Refusal::WrongPassword),
             Checked::Wait => Some(Refusal::Wait),

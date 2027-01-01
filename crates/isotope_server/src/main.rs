@@ -201,7 +201,7 @@ fn run(
     let is_stopped = Arc::new(AtomicBool::new(false));
     let stop = is_stopped.clone();
     // Ctrl+C, and what systems send to end a program.
-    ctrlc::set_handler(move || stop.store(true, Relaxed))?;
+    terminal::on_stop(move || stop.store(true, Relaxed))?;
     let transport = network
         .open(options.listen)
         .map_err(|error| no_listening(options.listen, &error))?;
@@ -223,7 +223,7 @@ fn run(
     server.set_name(options.name.clone())?;
     let password = server.set_password(options.password.as_deref());
     password.map_err(|error| format!("this can't be the password of players: {error}"))?;
-    server.set_places_per_address(Some(options.players_per_address));
+    server.set_places_per_address(options.players_per_address);
     // The transport is a secure one.
     server.set_administration_password(options.administration_password.as_deref());
     server.set_bans(bans.list()).map_err(bans::error)?;

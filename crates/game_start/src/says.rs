@@ -46,6 +46,7 @@ texts! {
     NEEDS_PASSWORD = "{server} asks for a password.";
     WRONG_PASSWORD = "That was the wrong password.";
     CAN_ENTER = "Enter: join. Escape: go back.";
+    TOO_MANY_MAPS = "the server changes its map again and again";
     DOWNLOADING = "Downloading \"{name}\" from {server}";
     DOWNLOADED = "{done} of {size}";
     CAN_STOP = "Escape: stop. The next time, it goes on from there.";

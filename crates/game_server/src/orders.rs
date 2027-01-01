@@ -145,7 +145,7 @@ impl Server {
         }
         let refused = match self.orders.password.is_set() {
             false => Some(NoAdministration::Off),
-            true => match self.orders.password.check(password, who.0.ip(), now) {
+            true => match self.orders.password.check(password, who, now) {
                 Checked::Right => None,
                 Checked::Wrong => Some(NoAdministration::WrongPassword),
                 Checked::Wait => Some(NoAdministration::Wait),

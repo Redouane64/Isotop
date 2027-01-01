@@ -336,7 +336,7 @@ impl Host {
     fn keep_ban(&mut self, address: IpAddr, entry: Option<Entry>) -> Result<(), Error> {
         self.bans.change(address, entry).map_err(|error| {
             Error::failed(format!(
-                "this is only until the server stops, because {error}"
+                "this may be over when the server stops, because {error}"
             ))
         })?;
         // Another server can have added some.
@@ -377,13 +377,13 @@ fn say(context: &mut Context, Words { text }: Words) -> Done {
 fn maps(context: &Context, Nothing {}: Nothing) -> Done {
     let host: &Host = context.get()?;
     let (now, _) = host.server.map();
-    let mut lines: Vec<String> = host.maps.clone();
-    if !lines.iter().any(|map| map == now) {
+    let (maps, place) = host.maps();
+    let mut lines = maps.to_vec();
+    let place = place.unwrap_or_else(|| {
         lines.push(now.into());
-    }
-    for line in lines.iter_mut().filter(|map| *map == now) {
-        *line += " (now)";
-    }
+        maps.len()
+    });
+    lines[place] += " (now)";
     answer(lines.join("\n"))
 }
 
@@ -401,9 +401,7 @@ fn change_map(context: &mut Context, map: &str) -> Done {
 
 fn next_map(context: &mut Context, Nothing {}: Nothing) -> Done {
     let host: &Host = context.get()?;
-    let (now, _) = host.server.map();
-    let after = host.maps.iter().skip_while(|map| *map != now).nth(1);
-    let Some(next) = after.or(host.maps.first()).cloned() else {
+    let Some(next) = host.next_map().cloned() else {
         return Err(Error::failed(
             "the server has no list of maps. Add maps = [...] to its settings, or name one with \
              change-map",
