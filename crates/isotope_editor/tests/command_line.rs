@@ -45,6 +45,7 @@ fn request(args: &[&str]) -> Result<Request, Error> {
         Asked::Help(text) => panic!("{text}"),
         Asked::Serve { project, .. } => panic!("{project}"),
         Asked::Edit { project, .. } => panic!("{project:?}"),
+        Asked::Agent => panic!("--agent"),
     }
 }
 
@@ -237,6 +238,9 @@ fn agents_connect_only_when_asked_and_with_no_calls_confirmed() {
     for args in [
         &["--mcp"][..],
         &["--mcp", "game", "--confirm"],
+        &["--agent", "--mcp", "game"],
+        &["--agent", "--json"],
+        &["--agent", "echo"],
         &["--mcp", "game", "echo"],
         &["--mcp", "game", "--input", "{}"],
         &["--mcp", "game", "--mcp", "other"],
