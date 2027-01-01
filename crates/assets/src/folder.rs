@@ -1,15 +1,24 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
 
 use cap_std::ambient_authority;
 use cap_std::fs::{Dir, DirEntry};
 
+use crate::live::lock;
 use crate::source::{read_open, reason, too_many};
 use crate::{Entry, EntryKind, Error, Name, Source, Stamp};
+
+/// A second change within this time can leave the date of a folder as it is: some systems
+/// count in steps of 2 seconds.
+const SETTLED: Duration = Duration::from_secs(3);
 
 /// A folder of loose files, such as a project. It can come from a stranger:
 /// nothing outside it is read, not even through a link inside it. This also holds
@@ -20,32 +29,45 @@ use crate::{Entry, EntryKind, Error, Name, Source, Stamp};
 /// [`open_file`](Self::open_file) or [`dir`](Self::dir) then open that place. If
 /// it has become a link in between, they refuse to leave the folder.
 #[derive(Clone)]
-pub struct Folder(PathBuf);
+pub struct Folder {
+    path: PathBuf,
+    /// The names in each folder inside that was looked at, for all copies of this.
+    listings: Arc<Mutex<HashMap<PathBuf, Listing>>>,
+}
+
+struct Listing {
+    /// The date of the folder. It is another one after a file came, went or was renamed.
+    changed: SystemTime,
+    names: HashSet<OsString>,
+}
 
 impl Folder {
     pub fn open(path: &Path) -> io::Result<Self> {
         // Without links, so that other paths can be compared with it.
-        path.canonicalize().map(Self)
+        Ok(Self {
+            path: path.canonicalize()?,
+            listings: Arc::default(),
+        })
     }
 
     /// Where it is, without links.
     pub fn path(&self) -> &Path {
-        &self.0
+        &self.path
     }
 
     /// For everything else that is done inside. No path leads out of it. Windows
     /// can't rename or delete the folder while this exists.
     pub fn dir(&self) -> io::Result<Dir> {
-        Dir::open_ambient_dir(&self.0, ambient_authority())
+        Dir::open_ambient_dir(&self.path, ambient_authority())
     }
 
     /// Follows links, and returns where a file or folder is, from this folder.
     /// `Dir` alone would refuse links with a full path, as all junctions on
     /// Windows are.
     pub fn find(&self, path: &str) -> Result<PathBuf, Error> {
-        let found = self.0.join(path).canonicalize();
+        let found = self.path.join(path).canonicalize();
         let found = found.map_err(|error| reason(&error))?;
-        let inside = found.strip_prefix(&self.0).map_err(|_| {
+        let inside = found.strip_prefix(&self.path).map_err(|_| {
             let message = "is a link to somewhere outside its folder";
             Error::Other(message.into())
         })?;
@@ -87,18 +109,40 @@ impl Folder {
     /// Windows and macOS also find `Brick.PNG` by the name `brick.png`. A game made
     /// there would then miss it on Linux, so it is missing everywhere.
     fn is_spelled_so(&self, name: &Name) -> io::Result<bool> {
-        let mut path = self.0.clone();
+        let mut path = self.path.clone();
         for part in name.as_str().split('/') {
-            let mut found = false;
-            for entry in fs::read_dir(&path)? {
-                found |= entry?.file_name() == part;
-            }
-            if !found {
+            if !self.has_entry(&path, part.as_ref())? {
                 return Ok(false);
             }
             path.push(part);
         }
         Ok(true)
+    }
+
+    /// Lists a folder only if it has changed, because it can hold thousands of files, and
+    /// each of them asks.
+    fn has_entry(&self, folder: &Path, name: &OsStr) -> io::Result<bool> {
+        let mut listings = lock(&self.listings);
+        let now = SystemTime::now();
+        // Before listing, so that a change in between is noticed.
+        let changed = fs::metadata(folder)?.modified()?;
+        // One without the name may only be too old.
+        if let Some(kept) = listings.get(folder)
+            && kept.changed == changed
+            && kept.names.contains(name)
+        {
+            return Ok(true);
+        }
+        // What is inside can have been swapped for another folder with the same date.
+        listings.retain(|other, _| !other.starts_with(folder));
+        let entries = fs::read_dir(folder)?;
+        let names: io::Result<HashSet<_>> = entries.map(|entry| Ok(entry?.file_name())).collect();
+        let names = names?;
+        let found = names.contains(name);
+        if now.duration_since(changed).is_ok_and(|age| age >= SETTLED) {
+            listings.insert(folder.into(), Listing { changed, names });
+        }
+        Ok(found)
     }
 
     fn kind(&self, dir: &Dir, entry: &DirEntry, path: &str) -> io::Result<EntryKind> {
@@ -123,7 +167,7 @@ impl Source for Folder {
     }
 
     fn stamp(&self, name: &Name) -> Option<Stamp> {
-        let found = fs::metadata(self.0.join(name.as_str())).ok()?;
+        let found = fs::metadata(self.path.join(name.as_str())).ok()?;
         Some((found.modified().ok()?, found.len()))
     }
 
@@ -155,7 +199,7 @@ impl Source for Folder {
         let mut real = Vec::new();
         for part in name.as_str().split('/') {
             // A link may lead out, and what is there is nobody's business.
-            let folder = self.0.join(self.find(&real.join("/")).ok()?);
+            let folder = self.path.join(self.find(&real.join("/")).ok()?);
             let entries = fs::read_dir(folder).ok()?.flatten();
             let names = entries.filter_map(|entry| entry.file_name().into_string().ok());
             let lower = part.to_lowercase();
@@ -169,12 +213,45 @@ impl Source for Folder {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::fs::symlink;
 
+    /// Asks `has_entry`, because `find` already misses what is gone on some systems.
+    #[test]
+    fn names_are_kept_only_until_their_folder_changes() {
+        let name = format!("isotope-listing-{}", std::process::id());
+        let temp = std::env::temp_dir().join(name);
+        fs::create_dir_all(&temp).unwrap();
+        fs::write(temp.join("a"), "").unwrap();
+        let folder = Folder::open(&temp).unwrap();
+        let has = |name: &str| folder.has_entry(folder.path(), name.as_ref()).unwrap();
+        let is_kept = || lock(&folder.listings).contains_key(folder.path());
+
+        // Another change could follow without another date.
+        assert!(has("a"));
+        assert!(!is_kept());
+        std::thread::sleep(SETTLED + Duration::from_millis(100));
+        assert!(has("a"));
+        assert!(is_kept());
+        assert!(!has("A"));
+
+        fs::rename(temp.join("a"), temp.join("b")).unwrap();
+        assert!(!has("a"));
+        assert!(has("b"));
+
+        // As if the folder had got no new date.
+        let changed = fs::metadata(&temp).unwrap().modified().unwrap();
+        let names = HashSet::new();
+        lock(&folder.listings).insert(folder.path().into(), Listing { changed, names });
+        assert!(has("b"));
+        fs::remove_dir_all(&temp).unwrap();
+    }
+
     /// Swaps things between the two steps, as a program that waits for the moment.
+    #[cfg(unix)]
     #[test]
     fn what_becomes_a_link_after_the_check_is_not_followed() {
         let name = format!("isotope-swapped-{}", std::process::id());

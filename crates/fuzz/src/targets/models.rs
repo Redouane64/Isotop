@@ -30,7 +30,7 @@ const MAX_MEMORY: usize = 2 * 64 * MIB + Texture::MAX_FILE_BYTES + 3 * Model::MA
 /// inside another, and one without indices, normals or a material. Then a rig: a
 /// triangle that follows two bones in a turned object, with an animation of both.
 /// The triangles without normals and those of the rig also have shape keys.
-const DESCRIPTION: &str = r#"{ "asset" : { "version" : "2.0" , "extras" : { "isotope" : { "source" : "ab" , "importer" : 1 } } } , "scene" : 0 ,
+const DESCRIPTION: &str = r#"{ "asset" : { "version" : "2.0" , "extras" : { "isotope" : { "source" : "ab" , "importer" : 1 , "before" : { "triangles" : 9 , "texture_size" : 8 , "bones" : 1 } } } } , "scene" : 0 ,
 "scenes" : [ { "nodes" : [ 0 , 2 , 3 , 6 ] } ] ,
 "nodes" : [
 { "children" : [ 1 ] , "translation" : [ 1 , 2 , 3 ] , "rotation" : [ 0 , 1 , 0 , 1 ] } ,

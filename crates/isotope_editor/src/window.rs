@@ -15,11 +15,15 @@ mod flat;
 mod follow;
 mod gizmo;
 mod guides;
+mod hearing;
 mod light;
+mod limits;
 mod links;
+mod listing;
 mod look;
 mod marks;
 mod menus;
+mod model_view;
 mod models;
 mod pictures;
 mod play_menu;
@@ -97,6 +101,8 @@ use views::{ENTITY, LINE, REACH, SELECTED, Views};
 const CHECK: Duration = Duration::from_millis(250);
 /// How often to look whether more of a new version is ready.
 const CHECK_WORK: Duration = Duration::from_millis(50);
+/// The same for the next picture of a model that moves. They come every 50 ms.
+const CHECK_MOVING: Duration = Duration::from_millis(15);
 /// The commands behind the buttons and keys.
 const UNDO: &str = "undo-map";
 const REDO: &str = "redo-map";
@@ -1481,6 +1487,9 @@ impl App for Editor {
         if self.is_loading() {
             rest = rest.min(CHECK_WORK);
         }
+        if self.shown.pictures.is_moving() {
+            rest = rest.min(CHECK_MOVING);
+        }
         Ok(self.egui.rest(now).map_or(rest, |due| rest.min(due)))
     }
 
@@ -1552,13 +1561,14 @@ impl Shown {
         let Some(map) = self.map.clone() else {
             return rest;
         };
+        let is_for_tools = added.chosen.is_some() || tool::is_carrying(ui);
         let hand = &mut added.hand;
         let mut mouse = Vec::new();
         let mut canvases = Vec::new();
         // Without other views, the camera also shows what is behind the panels.
         let mut whole = ui.ctx().content_rect();
         if let Some(views) = views {
-            let tool = added.chosen.map(|_| (&mut *hand, &mut mouse));
+            let tool = is_for_tools.then_some((&mut *hand, &mut mouse));
             let shown = views.show(ui, &map, look, self.entity, tool);
             if let Some(entity) = shown.clicked {
                 (self.entity, self.line, self.lights.world) = (Some(entity), None, None);
@@ -1581,9 +1591,13 @@ impl Shown {
         let mut in_front = InFront::default();
         let sight = Sight::new(camera, whole);
         let view = ui.interact(rest, ui.scope_id().with("3D"), Sense::click_and_drag());
-        if let Some(i) = added.chosen {
+        if is_for_tools {
             let reach = sight.reach(REACH);
             hand.watch(ui, &view, reach, |p| sight.at(p), &mut mouse);
+        }
+        if self.carry(ui, &mut mouse, added, &mut lines, asks) {
+            // The chosen tool and what is selected stay as they are meanwhile.
+        } else if let Some(i) = added.chosen {
             let (tool, open) = (&mut added.tools.0[i], self.open());
             let mut requests = Vec::new();
             let before = tool.selected(&open);

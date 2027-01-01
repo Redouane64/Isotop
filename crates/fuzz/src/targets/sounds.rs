@@ -125,6 +125,7 @@ pub const MUSIC: Target = Target {
         let Ok(mut music) = music_ogg::Music::open(with_checksums(input).into()) else {
             return false;
         };
+        let _ = music.length();
         let mut samples = Vec::new();
         for _ in 0..64 {
             music.read(&mut samples);

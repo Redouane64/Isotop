@@ -74,6 +74,26 @@ const NOT_READERS: &[(&str, &str)] = &[
         "game_client::sounds::open_music",
         "leaves the file to music_ogg::Music::open",
     ),
+    (
+        "audio_program::Playing::play_with",
+        "gives a program what a Stream has read",
+    ),
+    (
+        "audio_program::feed",
+        "writes what a Stream has read, whatever it is",
+    ),
+    (
+        "isotope_editor::window::hearing::Measured::read",
+        "counts what a Stream has read",
+    ),
+    (
+        "isotope_editor::window::model_view::Drawer::follow",
+        "leaves the files to Assets::load, reduce::lighter and Body::with_file",
+    ),
+    (
+        "isotope_editor::sound_details::music_details",
+        "leaves the file to music_ogg::Music::open",
+    ),
     ("assets::cache::key", "adds up bytes, whatever they mean"),
     ("assets::engine_file::write", "writes our own files"),
     ("assets::live::derived_file", "writes our own files"),
@@ -251,6 +271,22 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the file to model_gltf::import_source",
     ),
     (
+        "isotope_editor::reduce::Heavy::read",
+        "leaves the file to model_gltf::import_source",
+    ),
+    (
+        "isotope_editor::reduce::Limits::new",
+        "leaves the file to model_gltf::mark",
+    ),
+    (
+        "isotope_editor::library::size",
+        "leaves the file to model_gltf::import and model_gltf::mark",
+    ),
+    (
+        "isotope_editor::window::limits::Reader::run",
+        "leaves the file to model_gltf::import_source",
+    ),
+    (
         "isotope_editor::packs::problems",
         "leaves the files to their formats, importers and languages",
     ),
@@ -391,10 +427,6 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "project::history::revision",
         "adds up bytes, whatever they mean",
-    ),
-    (
-        "content::materials::Found::new",
-        "only looks whether there is a file",
     ),
     (
         "audio_mixer::player::run",

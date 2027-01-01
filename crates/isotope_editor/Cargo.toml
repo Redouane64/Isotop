@@ -95,6 +95,9 @@ ui_egui.workspace = true
 view_scripts.workspace = true
 world.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+audio_program.workspace = true
+
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 audio_mixer.workspace = true
 

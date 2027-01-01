@@ -244,9 +244,11 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 |---|---|
 | ![](editor-models.png) | ![](editor-place-model.png) |
 
-**`editor-assets.png`**: the panel **Assets**, and the tool **Select** with a crate.
+**`editor-assets.png`, `editor-sounds.png`**: the panel **Assets** with a model, its hitboxes and its limits, and with the sounds of the test level.
 
-![](editor-assets.png)
+| | |
+|---|---|
+| ![](editor-assets.png) | ![](editor-sounds.png) |
 
 **`editor-files.png`**: the panel **Files** with the text of a menu in its colors, whose picture is below it.
 

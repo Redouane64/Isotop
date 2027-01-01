@@ -65,6 +65,11 @@ pub trait Stream: Send {
     fn read(&mut self, out: &mut Vec<[i16; 2]>);
     /// The next part is the first again.
     fn rewind(&mut self);
+    /// How many samples it has for each ear, if its file says so without being read
+    /// through. The file can be wrong.
+    fn length(&self) -> Option<u64> {
+        None
+    }
 }
 
 /// Reads a file, which can come from a stranger. An error says what is wrong with it.
@@ -173,4 +178,15 @@ pub trait Audio {
     fn set_listener(&mut self, listener: Listener);
     /// 1 until it is set.
     fn set_volume(&mut self, group: Group, volume: f32);
+}
+
+/// Plays one sound for someone who chose it in a list, such as in the editor. A program
+/// where nobody hears its `Audio` can have one of these. It plays until the sound ends, or
+/// until this is dropped.
+pub trait Audition {
+    /// Plays it once, instead of what plays now. Returns at once.
+    fn play(&mut self, stream: Box<dyn Stream>);
+    /// Why nobody hears the last one, and what to do about it. It can take a moment until
+    /// that is known.
+    fn problem(&self) -> Option<String>;
 }
