@@ -24,6 +24,18 @@ const NOT_READERS: &[(&str, &str)] = &[
         "only looks which files are there",
     ),
     (
+        "platform_winit::wayland_clipboard::WaylandClipboard::text",
+        "leaves the bytes to String::from_utf8_lossy",
+    ),
+    (
+        "platform_winit::wayland_clipboard::listen",
+        "leaves the messages of the system to wayland-client",
+    ),
+    (
+        "platform_winit::wayland_clipboard::read_all",
+        "copies bytes as they are, up to a limit",
+    ),
+    (
         "controllers::linux::watch",
         "waits for controllers and leaves them to Device::read",
     ),

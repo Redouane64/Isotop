@@ -801,6 +801,46 @@ fn a_script_of_events_can_use_menus() {
 }
 
 #[test]
+fn text_is_copied_from_one_setting_into_another() {
+    let temp = Temp::with_menus("copy");
+    let setting = |name| format!("[{name}]\nusual = ''\n");
+    temp.write("settings.toml", &["one", "two"].map(setting).concat());
+    let part = |name| format!("{{ kind = 'setting', text = 'Name', setting = '{name}' }}");
+    let parts = ["one", "two"].map(part).join(", ");
+    let menu = format!("[[panels]]\nat = 'top left'\nparts = [{parts}]");
+    temp.write("menus/pause.toml", &menu);
+    let press = |at, key| [true, false].map(|pressed| (at, Event::Key { key, pressed }));
+    let mut events = press(30, Key::Escape).to_vec();
+    events.extend("Ada".chars().map(|c| (40, Event::Typed(c))));
+    events.extend(['A', 'C'].map(|letter| (41, Event::Shortcut(letter))));
+    events.extend(press(43, Key::Down));
+    events.extend([44, 45].map(|at| (at, Event::Shortcut('V'))));
+    // Nobody could see such a name, so the setting keeps its text.
+    events.extend([(46, Event::Shortcut('A')), (46, Event::Typed('\u{200b}'))]);
+    let platform = Scripted {
+        frame_time: FRAME,
+        frames: 50,
+        events,
+        scale: 1.0,
+    };
+    let modules = [MODULES, &[&platform]].concat();
+    let mut registry = modules::assemble(&modules).unwrap();
+    let (mut client, games) = prepare(&mut registry, temp.options(), |_| {}).unwrap();
+    games.first(&mut client).unwrap();
+    let platform: Box<dyn Platform> = registry.take().unwrap();
+    let window = WindowOptions {
+        title: String::new(),
+        width: SIZE[0],
+        height: SIZE[1],
+        icon: None,
+    };
+    platform.run(window, &mut client).unwrap();
+    let [one, two] = ["one", "two"].map(|name| client.settings().value(name).unwrap());
+    assert_eq!(one, settings::Value::Text("Ada".into()));
+    assert_eq!(two, settings::Value::Text("AdaAda".into()));
+}
+
+#[test]
 fn a_saved_game_shows_no_menu_that_a_button_has_just_closed() {
     let temp = Temp::with_menus("just-closed");
     let button = "[[panels]]\nat = 'top left'
