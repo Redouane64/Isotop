@@ -9,6 +9,9 @@ mod draft;
 mod editor;
 mod explorer;
 mod kind;
+mod new_file;
+mod row;
+mod tree;
 
 use colors::Colors;
 use editor::TextEditor;

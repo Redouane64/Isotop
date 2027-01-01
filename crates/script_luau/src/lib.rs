@@ -18,6 +18,7 @@
 //! Every script has a Luau of its own, with the part of the standard library
 //! that `sandbox.rs` lists.
 
+mod beginning;
 mod checks;
 mod colors;
 mod reading;
@@ -56,6 +57,10 @@ impl Language for Luau {
 
     fn file_ending(&self) -> &'static str {
         "luau"
+    }
+
+    fn beginning(&self, folder: &str, name: &str) -> Option<String> {
+        beginning::beginning(folder, name)
     }
 
     fn load(
