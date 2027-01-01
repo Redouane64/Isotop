@@ -124,6 +124,8 @@ Declare names of other entities with `links` and start them with `World::activat
 
 To react to the use key, ask `World::take_press` and `World::take_release` in the logic. The server only reports what a player can reach. Let maps choose with a property called `use`, as doors do.
 
+Every type, property and choice of the engine needs a description. After a change to one, or to a statement of maps, `UPDATE_DOCS=1 cargo test -p isotope_editor --test references` writes the lists of [entity types](docs/entity-types.md) and [map statements](docs/map-statements.md).
+
 ## Add a renderer
 
 1. Create a crate that implements `render_api::Renderer` and has a module that adds it to `render_api::Renderers`.

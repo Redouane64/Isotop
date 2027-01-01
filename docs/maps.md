@@ -1,5 +1,7 @@
 # Map files
 
+This page explains maps with examples. Two others are complete lists: [all statements](map-statements.md) and [all entity types](entity-types.md).
+
 A map is a text file. This is a complete one:
 
     isotope-map 1
@@ -313,6 +315,7 @@ It also takes `texture`, `tile`, `tile-v`, `fit`, `shift` and `entity` as other 
 
 ### Sleepers and lamps
 
+    path rails          at 0 0 0  at 40 0 0
     repeat rails        every 5   min -0.1 2 0  max 0.1 2.2 3  texture concrete  from 10  to 30
     repeat-model rails  every 12  model lamp  at 0 2 0  turn 90
 
@@ -361,8 +364,10 @@ The 20 largest places are listed, and then how many more there are.
 
 ## Entities
 
-    entity relay  name both  target "hall cargo"  delay 1.5
-    entity sign  text "Up, \"slowly\""
+```text
+entity relay  name both  target "hall cargo"  delay 1.5
+entity sign  text "Up, \"slowly\""
+```
 
 Which types exist, and which properties they have, depends on the modules of the game. The engine brings those [below](#doors-lifts-trains-buttons-and-triggers). There is no `sign`, so that line is only an example.
 

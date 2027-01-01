@@ -15,11 +15,19 @@ pub struct Statement {
     pub name: &'static str,
     pub description: &'static str,
     pub values: Vec<Setting>,
-    /// What can be there several times, such as the corners of a `hull`, and how many
-    /// words follow each. `sides` reads those of single sides.
-    pub repeats: &'static [(&'static str, usize)],
+    /// What can be there several times, such as the corners of a `hull`.
+    pub repeats: &'static [Repeat],
     /// With its article.
     called: &'static str,
+}
+
+/// A value that a statement can have several times.
+#[derive(Clone, Copy, Debug)]
+pub struct Repeat {
+    pub name: &'static str,
+    pub description: &'static str,
+    /// How many follow its name.
+    pub words: usize,
 }
 
 /// A value of a statement.
@@ -74,8 +82,8 @@ impl Statement {
         if let Some(setting) = self.value(name) {
             return Some(setting.words);
         }
-        let (_, words) = self.repeats.iter().find(|(other, _)| *other == name)?;
-        Some(*words)
+        let repeat = self.repeats.iter().find(|repeat| repeat.name == name)?;
+        Some(repeat.words)
     }
 
     /// The name of the next value in a line.
@@ -96,7 +104,7 @@ impl Statement {
             None => self.called,
         };
         let values = self.values.iter().map(|value| value.property.name.as_str());
-        let repeats = self.repeats.iter().map(|(name, _)| *name);
+        let repeats = self.repeats.iter().map(|repeat| repeat.name);
         let names: Vec<&str> = values.chain(repeats).collect();
         let more = match self.name {
             "ladder" => "; its rails and rungs are boxes",
@@ -397,9 +405,49 @@ fn slope(name: &str, description: &str, what: &str) -> Setting {
         .automatic("a wedge needs either `rises` or `drops`")
 }
 
+const fn repeat(name: &'static str, words: usize, description: &'static str) -> Repeat {
+    Repeat {
+        name,
+        description,
+        words,
+    }
+}
+
+const ON: Repeat = repeat(
+    "on",
+    2,
+    "The material or texture of a single side: the side, such as `+z`, and a name.",
+);
+const TILE_ON: Repeat = repeat(
+    "tile-on",
+    2,
+    "How many metres one copy of the texture covers on a single side: the side and a number.",
+);
+const SHIFT_ON: Repeat = repeat(
+    "shift-on",
+    3,
+    "Moves the texture on a single side: the side and two numbers, as for `shift`.",
+);
 /// Of a shape with flat sides.
-const ON_SIDES: &[(&str, usize)] = &[("on", 2), ("tile-on", 2), ("shift-on", 3)];
-const HULL: &[(&str, usize)] = &[("at", 3), ("on", 2), ("tile-on", 2), ("shift-on", 3)];
+const ON_SIDES: &[Repeat] = &[ON, TILE_ON, SHIFT_ON];
+const HULL: &[Repeat] = &[
+    repeat("at", 3, "A point of the shape. It needs 4 to 32 of them."),
+    ON,
+    TILE_ON,
+    SHIFT_ON,
+];
+const PATH: &[Repeat] = &[
+    repeat(
+        "at",
+        3,
+        "A point of the path, in the order in which it goes. It needs at least 2, or 3 if it is closed.",
+    ),
+    repeat(
+        "radius",
+        1,
+        "The radius in metres of the bend at the point before it. Without it, the bend is as large as fits.",
+    ),
+];
 
 fn all() -> Vec<Statement> {
     let shape = |name, called, description, own: Vec<Setting>| Statement {
@@ -603,7 +651,7 @@ fn all() -> Vec<Statement> {
                     "Goes on from the last point to the first one.",
                 ),
             ],
-            repeats: &[("at", 3), ("radius", 1)],
+            repeats: PATH,
             called: "a path",
         },
         Statement {
@@ -616,7 +664,7 @@ fn all() -> Vec<Statement> {
         Statement {
             name: "repeat",
             description: "A box that is there again and again along a path, such as sleepers. Each is turned to the path.",
-            values: repeat(),
+            values: repeat_box(),
             repeats: ON_SIDES,
             called: "a repeat",
         },
@@ -708,7 +756,7 @@ fn sweep() -> Vec<Setting> {
     .concat()
 }
 
-fn repeat() -> Vec<Setting> {
+fn repeat_box() -> Vec<Setting> {
     let corner = |name, default, description| {
         vector(name, default, Group::Shape, description)
             .range(-FAR, FAR)

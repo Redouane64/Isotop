@@ -4,6 +4,8 @@
 
 In this repository, write `cargo run -p isotope_editor --` instead of `isotope-editor`.
 
+The [command reference](command-reference.md) lists all commands with their inputs and results.
+
 ## From an empty folder to a picture
 
     isotope-editor create-project --folder my-game --author "Ada Lovelace"
@@ -423,3 +425,5 @@ It may download libraries that only other systems need. What isn't a library, su
 ## Add a command
 
 Write a function and describe its input and result, as the documentation of `crates/commands` shows. Then register it in `registry.slot::<commands::Commands>()` from a module, or in `crates/isotope_editor/src/lib.rs` if it belongs to the editor. It appears on the command line by itself. If what it does can't be undone, make it with `Command::needs_confirmation`. Its description is what people read before they allow it, so say what is lost. An input can't be called `workspace`, `input`, `json`, `confirm` or `help`.
+
+Afterwards, `UPDATE_DOCS=1 cargo test -p isotope_editor --test references` writes the [command reference](command-reference.md).

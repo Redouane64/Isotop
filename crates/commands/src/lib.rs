@@ -332,16 +332,19 @@ impl Commands {
         out
     }
 
+    /// Whether the command could run with this input, without running it.
+    pub fn check(&self, command: &str, input: &Value) -> Result<(), Error> {
+        let info = self.get(command).ok_or_else(|| unknown(command))?;
+        schema::check(&info.input_schema, input)
+    }
+
     /// Checks the call, then runs the command. Input is limited to
     /// [`MAX_BYTES`] and 32 levels. Use [`parse`] if it arrives as text.
     pub fn run(&self, context: &mut Context, call: Call) -> Result<Value, Error> {
-        let Some(command) = self.0.get(call.command) else {
-            return Err(Error::UnknownCommand {
-                command: error::shorten(call.command),
-            });
-        };
+        self.check(call.command, &call.input)?;
+        let command = self.0.get(call.command);
+        let command = command.ok_or_else(|| unknown(call.command))?;
         let info = &command.info;
-        schema::check(&info.input_schema, &call.input)?;
         if info.effect == Effect::NeedsConfirmation && !call.confirmed {
             return Err(Error::NeedsConfirmation {
                 command: info.name.clone(),
@@ -352,5 +355,11 @@ impl Commands {
         // Error texts can hold paths or names, so they stay out of the log.
         tracing::debug!(command = info.name, ok = result.is_ok(), "command ran");
         result
+    }
+}
+
+fn unknown(command: &str) -> Error {
+    Error::UnknownCommand {
+        command: error::shorten(command),
     }
 }
