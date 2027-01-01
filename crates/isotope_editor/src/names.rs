@@ -17,6 +17,7 @@ use menus::Needed;
 use project::{GroupPath, MAX_SETTINGS_BYTES, Project, ProjectSettings, SettingsFile, Uses};
 use script_api::{Languages, MAX_SOURCE_BYTES};
 use settings::{GameSettings, Settings};
+use ui::Face;
 
 use crate::groups::read_group;
 use crate::packs::mistake_in;
@@ -178,6 +179,9 @@ fn in_menus(uses: &mut Uses, project: &Project, actions: &BTreeSet<String>, musi
                 Needed::Picture(name) => format!("textures/{name}.png"),
                 Needed::Sound(name) => format!("sounds/{name}.wav"),
                 Needed::Music(name) => format!("music/{name}.ogg"),
+                // The engine has these two, but the game can have its own.
+                Needed::Font(Face::NORMAL_NAME | Face::BOLD_NAME) => continue,
+                Needed::Font(name) => format!("fonts/{name}.ttf"),
                 Needed::Map(name) => name.into(),
                 Needed::Setting(_) | Needed::Action(_) => continue,
             };
@@ -200,6 +204,10 @@ fn in_menus(uses: &mut Uses, project: &Project, actions: &BTreeSet<String>, musi
         Needed::Music(name) => {
             let mut formats = music.0.iter();
             formats.any(|format| has_file(project, &format!("music/{name}.{}", format.ending)))
+        }
+        Needed::Font(name) => {
+            [Face::NORMAL_NAME, Face::BOLD_NAME].contains(&name)
+                || has_file(project, &format!("fonts/{name}.ttf"))
         }
         Needed::Map(name) => has_file(project, name),
         // Nobody knows those of a broken file.

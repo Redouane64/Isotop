@@ -27,9 +27,9 @@ use render_api::TextureId;
 use requests::Request;
 use texts::Text;
 use ui::{Rect, Ui};
-use world::{Channel, ListedPlayer, TalkText};
+use world::{Channel, HeardText, ListedPlayer, TalkText};
 
-use draw::{Painter, Run};
+use draw::{Kept, Painter, Run};
 use file::{Condition, Kind, Panel, Part, Question};
 
 /// How many menus one can take its look from, each `like` the next.
@@ -46,6 +46,10 @@ pub trait Context {
     /// Everyone in the game, in the order to show them in. Empty without a game.
     fn players(&self) -> &[ListedPlayer] {
         &[]
+    }
+    /// What others wrote. Empty without a game.
+    fn heard(&self) -> Heard<'_> {
+        Heard::default()
     }
     /// Servers to join, in the order to show them in.
     fn servers(&self) -> &[Server] {
@@ -64,6 +68,21 @@ pub trait Context {
     /// Every text of a menu, the names of actions and choices, and the times of saved games
     /// pass through here.
     fn translate<'a>(&'a self, text: &'a str) -> Cow<'a, str>;
+}
+
+/// The last texts that arrived. Names and texts come from strangers.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Heard<'a> {
+    /// The newest last.
+    pub texts: &'a [HeardText],
+    /// How many came before these and are gone. So each keeps its number, and people stay at
+    /// what they read while old ones go.
+    pub forgotten: u64,
+    /// [`ListedPlayer::number`] of everyone whose texts the person doesn't want to read, also
+    /// of those who have left.
+    pub muted: &'a [u32],
+    /// By the clock of [`HeardText::at`].
+    pub now: Duration,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -190,8 +209,7 @@ struct Open {
     /// How far down each panel is scrolled.
     offsets: Vec<f32>,
     asking: Option<Asking>,
-    /// What is in its fields to type in, by their ids.
-    typed: BTreeMap<String, String>,
+    kept: Kept,
 }
 
 struct Asking {
@@ -346,7 +364,7 @@ impl Menus {
         self.open.push(Open {
             name: name.into(),
             focus: None,
-            typed: BTreeMap::new(),
+            kept: Kept::default(),
             offsets: vec![0.0; menu.panels.0.len()],
             asking: None,
         });
@@ -381,7 +399,7 @@ impl Menus {
             open.focus = own_focus(ui);
         }
 
-        let mut painter = Painter::new(ui, context, menu, screen, &mut open.typed);
+        let mut painter = Painter::new(ui, context, menu, screen, &mut open.kept);
         painter.background();
         painter.is_live = !is_answer;
         for (i, (panel, offset)) in menu.panels.0.iter().zip(&mut open.offsets).enumerate() {

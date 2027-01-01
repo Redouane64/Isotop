@@ -62,6 +62,12 @@ pub(crate) fn one_line(text: &str) -> impl Iterator<Item = char> {
     one_line.filter(|c| !c.is_control()).filter(allowed)
 }
 
+/// Whether reading this text starts on the right, as it does in Arabic. The first letter
+/// decides, as in every text that is drawn.
+pub fn starts_right(text: &str) -> bool {
+    unicode_bidi::get_base_direction(text) == unicode_bidi::Direction::Rtl
+}
+
 fn is_break(c: char) -> bool {
     matches!(c, '\n' | '\t' | '\u{85}' | '\u{2028}' | '\u{2029}')
 }

@@ -37,6 +37,8 @@ For something that looks different, draw it yourself and call `ui.interact(id, r
 
 `ui.scroll(area, height, &mut offset, |ui, whole| ...)` shows a part of something taller than its place. The wheel moves it, and the keys bring what they choose into sight.
 
+Something that scrolls by itself, such as a long history of which only a part is laid out, asks `ui.interact_view` how far the wheel, the arrow keys, Page Up and Page Down went. The mouse uses it without taking the focus away from a text field.
+
 [Menus](menus.md) are made of these. Games describe them in files.
 
 The game passes events to `ui` only while a menu is open. The loading screen, the crosshair and the debug view have nothing to choose.

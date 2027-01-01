@@ -76,7 +76,7 @@ use keys::Keys;
 use loading::Loading;
 use map_api::Map;
 use measurements::Recorder;
-use menus::{Did, Menu, Save, State};
+use menus::{Did, Heard, Menu, Save, State};
 use net_api::slow::Faults;
 use physics_api::Command;
 use pieces::Pieces;
@@ -1028,6 +1028,7 @@ impl Client {
             controls: &self.keys.controls,
             translation: &self.chosen.translation,
             players: &[],
+            heard: Heard::default(),
         };
         let renderer = renderer.as_mut();
         let ui = &mut self.ui;
@@ -1368,6 +1369,7 @@ impl Client {
             }
         };
         let players = game.session.players();
+        let (texts, muted) = (game.session.heard(), game.session.muted());
         let known = Known {
             state: State {
                 is_playing: true,
@@ -1378,6 +1380,12 @@ impl Client {
             controls: &self.keys.controls,
             translation: &self.chosen.translation,
             players: &players,
+            heard: Heard {
+                texts: &texts,
+                forgotten: game.session.forgotten_texts(),
+                muted: &muted,
+                now,
+            },
         };
         // The console has the keyboard and the mouse, so a menu waits below it.
         let did = match console::open(&mut self.console) {

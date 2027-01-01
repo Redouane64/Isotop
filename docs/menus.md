@@ -71,9 +71,9 @@ A mistake, such as a setting that this page doesn't name, is reported with its l
 
 ## Start from the example
 
-`examples/menus` is a small project with everything that a game usually needs: a start menu, a list of servers to play with others, a pause, settings with pages for sound, picture and controls, places to save in, loading, deleting and credits, and questions before anything is lost. Try it with `isotope-game --project examples/menus`. If you only have the programs, [download the repository](https://github.com/Redouane64/Isotop/archive/refs/heads/main.zip) for its examples.
+`examples/menus` is a small project with everything that a game usually needs: a start menu, a list of servers to play with others, a [chat](#what-others-wrote), a pause, settings with pages for sound, picture and controls, places to save in, loading, deleting and credits, and questions before anything is lost. Try it with `isotope-game --project examples/menus`. If you only have the programs, [download the repository](https://github.com/Redouane64/Isotop/archive/refs/heads/main.zip) for its examples.
 
-**To have your own copy,** which is best if you want to change much, copy these into your project: the folders `menus` and `controls`, `settings.toml`, and `view-scripts/clock.luau`, which one of the settings is for.
+**To have your own copy,** which is best if you want to change much, copy these into your project: the folders `menus` and `controls`, `settings.toml`, and `view-scripts/clock.luau`, which one of the settings is for. The chat also needs `scripts/chat.luau`, and the line `entity chat  name chat` in each of your maps.
 
 **To use it as a package,** which leaves its files in one piece:
 
@@ -99,6 +99,7 @@ Then make them your own:
 
 - `menus/main.toml` has the name of the game, and the look of all of them, because the others are [`like`](#the-screen) it.
 - To change a menu of the package, make your own file with the same name, such as `menus/credits.toml`. It takes the place of the other.
+- The key T opens the chat, `menus/chat.toml`. Each map needs the line `entity chat  name chat`, or nobody gets what others write.
 - To leave out a menu, delete the button that opens it, and the file.
 
 `examples/test-level` shows another way: a pause menu of large words, which saves and loads without other menus, and no start menu.
@@ -133,6 +134,7 @@ Each `[[panels]]` holds parts below each other. If they are taller than the pane
 | `gap` | Between parts, from 0 to 200 | 8 |
 | `padding` | Between the edge and the parts, from 0 to 200 | 12 |
 | `fill`, `border` | Colors | |
+| `corner` | How round the corners are: the radius, from 0 to 200 | 0 |
 | `when` | [Shows it only then](#only-sometimes) | |
 
 ## Parts
@@ -150,6 +152,7 @@ Each `[[panels.parts]]` has a `kind`. A panel has up to 128.
 | `"saves"` | The saved games | [`does`](#saved-games), and maybe a question; `empty`, a text for when there are none |
 | `"progress"` | How much of a map is loaded | `height`, otherwise 8 |
 | `"say"` | A field to [write to other players](#write-to-other-players) | Maybe `channel`, `text` and `does` |
+| `"messages"` | [What others wrote](#what-others-wrote) | Maybe `height`, `gap`, `channels`, `names`, `names_above`, `game`, `time`, `new` and `empty` |
 | `"players"` | [Everyone in the game](#the-list-of-players) | `columns`; maybe `titles`, `sort`, `does` and `empty` |
 | `"servers"` | [Servers to join](#find-servers) | `columns`, `does`; maybe `titles`, `shows`, `other_games` and `empty` |
 | `"address"` | A field for the [address of a server](#find-servers) to join | Maybe `text` |
@@ -235,7 +238,66 @@ request = "open chat"
 
 The field has the focus as soon as the menu opens, so people can write at once. If there are several, the first one has it. What someone typed stays there while the menu is open, also behind other menus, and is gone when it closes. A text has up to 200 bytes: 200 English letters, or about 100 Greek or Arabic ones.
 
-The engine only brings the text to the server. The scripts of the game decide who gets it, and without such a script nobody does: see [Players who write to each other](scripts.md#players-who-write-to-each-other). The menu doesn't show what others wrote.
+The engine only brings the text to the server. The scripts of the game decide who gets it, and without such a script nobody does: see [Players who write to each other](scripts.md#players-who-write-to-each-other). A part of the kind [`messages`](#what-others-wrote) shows what arrived.
+
+## What others wrote
+
+A part of the kind `messages` has the last 200 texts that arrived, the newest at the bottom. With a field below it, it is a whole chat:
+
+    [[panels]]
+    at = "bottom left"
+    width = 420
+    corner = 14
+    fill = "#0c1118c8"
+
+    [[panels.parts]]
+    kind = "messages"
+    height = 260
+    channels = [
+      { channel = "" },
+      { channel = "team", label = "Team", color = "#6fb6ff" },
+    ]
+    names = { color = "#e6b873" }
+    game = { color = "#8d99a8", size = 13 }
+    time = "{count} min"
+    new = "{count} new"
+    empty = "Nobody has written anything yet."
+
+    [[panels.parts]]
+    kind = "say"
+    text = "Write to everyone"
+
+`menus/chat.toml` in `examples/menus` is one to copy. The key T opens it.
+
+| Setting | Value | Without it |
+|---|---|---|
+| `height` | From 1 to 1000 | 200 |
+| `gap` | Between two messages, from 0 to 200 | 8 |
+| `channels` | The only [channels](#write-to-other-players) to show, up to 16. Each has a `channel`, which is empty for texts without one, and maybe a `label` in a small box in front, and a `color` for the label and the names. | All, without labels |
+| `names` | How names look: `font`, `size` and `color` | Bold, otherwise as the texts |
+| `names_above` | Whether a name stands above its text instead of in front of it | `false` |
+| `game` | How the texts look that come from the game itself: `font`, `size` and `color` | A little paler than the others |
+| `time` | A text with `{count}` for the minutes since a message came, such as `"{count} min"`. In the first minute, there is none. | No times |
+| `new` | A text with `{count}` for how many messages came while someone read older ones | Only the number |
+| `empty` | A text for when there are no messages | Nothing |
+
+What people wrote looks as the [`style`](#style) of the part says. Its `focused` is also for the button that leads back to the newest message, and for the line around the part while the keys move it.
+
+It opens at the newest message. Whoever goes up stays at the same message while new ones arrive, and a button says how many:
+
+| | Go up and down | Back to the newest |
+|---|---|---|
+| Mouse | Turn the wheel, or drag the bar | Click the button |
+| Keyboard | Page Up and Page Down, also while writing. Or go to the part, then Up and Down. Home goes to the oldest. | End, or Enter in the part. In a field with text, Home and End move the caret. |
+| Controller | Go to the part, then up and down | Lower button |
+
+Writing something also leads back to the newest.
+
+Nobody can look like someone else or like the game: names, texts, labels and what the game says each keep their own look, whatever someone writes, and only what people wrote has a name. So give `names` and `game` a look that texts don't have. Names and texts are never translated. Messages in Arabic start on the right, with their names.
+
+What a [muted](#the-list-of-players) player wrote is hidden, also what came before, and after they have left. It comes back when they are no longer muted.
+
+The times come from a clock that only runs with the game, so they show minutes and not the time of day.
 
 ## The list of players
 
@@ -346,8 +408,10 @@ In `address`, `text` is what the field shows while it is empty. If nobody can be
 | Setting | Value | Without it |
 |---|---|---|
 | `size` | Of the text, from 6 to 200 | 16 |
+| `font` | Of the text: a file in the folder `fonts`, without the ending. `"bold"` and `"interface"` are always there: see [Fonts](interface.md#fonts). | `"interface"` |
 | `align` | Of texts, pictures and buttons: `"start"`, `"center"` or `"end"`. Texts in Arabic start on the right. | `"start"` |
 | `padding` | Between the edge of a part and its text, from 0 to 200 | 6 |
+| `corner` | How round the corners of boxes are: the radius, from 0 to 200 | 0 |
 | `color` | Of the text, and of what shows a value | White |
 | `fill`, `border` | Of the box. Texts and pictures have none unless their own `style` says so. | Dark gray, and no border |
 | `focused` | `color`, `fill` and `border` of the part that the keys act on | Dark on orange |

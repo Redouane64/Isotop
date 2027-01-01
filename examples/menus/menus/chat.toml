@@ -1,0 +1,42 @@
+# What others wrote, and a field to write to them. The key T opens it: see
+# controls/usual.toml. Who gets a text is up to scripts/chat.luau.
+
+like = "main"
+
+# Nothing lies over the game.
+[background]
+
+[style]
+size = 15
+corner = 8
+color = "#e8ebf0"
+fill = "#ffffff12"
+focused = { color = "#ffffff", fill = "#ffffff24" }
+held = { color = "#1a1712", fill = "#e6b873" }
+
+[[panels]]
+at = "bottom left"
+margin = [20, 20]
+width = 420
+gap = 6
+padding = 10
+corner = 14
+fill = "#0c1118c8"
+
+[[panels.parts]]
+kind = "messages"
+height = 260
+gap = 10
+names = { font = "bold", color = "#e6b873" }
+names_above = true
+game = { color = "#8d99a8", size = 13 }
+time = "{count} min"
+new = "{count} new"
+empty = "Nobody has written anything yet."
+# The button that leads back to the newest, and the line around it while the keys move it.
+style = { padding = 8, focused = { color = "#1a1712", fill = "#e6b873" } }
+
+[[panels.parts]]
+kind = "say"
+text = "Write to everyone"
+style = { padding = 9 }

@@ -269,6 +269,7 @@ impl Ui {
                 for edit in self.input.take_edits() {
                     field.change(text, edit, most, &mut self.outside);
                 }
+                self.input.is_field_empty = text.is_empty();
             }
         } else if !is_new {
             self.field = None;

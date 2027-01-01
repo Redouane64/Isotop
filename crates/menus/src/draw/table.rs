@@ -144,7 +144,7 @@ impl Painter<'_> {
     }
 
     /// As much of a text from [`untrusted`] as fits on the line, and "…" if that is not all.
-    fn shortened(&mut self, text: &str, style: &TextStyle, width: f32) -> String {
+    pub(super) fn shortened(&mut self, text: &str, style: &TextStyle, width: f32) -> String {
         // It was measured in whole pixels.
         let mut fits = |text: &str| self.ui.measure(text, style, f32::INFINITY).x <= width + 0.5;
         if fits(text) {
