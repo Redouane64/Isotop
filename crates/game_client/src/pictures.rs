@@ -550,6 +550,8 @@ model barrel at 2 1 0";
         assert_eq!([32, 64, 128].map(|size| renderer.count(size)), [1; 3]);
 
         let path = std::env::temp_dir().join(format!("isotope-room-{}.log", std::process::id()));
+        // With only one log, a line that another test writes first stays out of it for good.
+        let _other = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
         let log = tracing_subscriber::fmt()
             .with_ansi(false)
             .with_writer(std::fs::File::create(&path).unwrap())

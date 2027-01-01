@@ -48,6 +48,8 @@ pub fn logged(run: impl FnOnce()) -> String {
         .with_ansi(false)
         .with_writer(move || writer.clone())
         .finish();
+    // With only one log, a line that another test writes first stays out of it for good.
+    let _other = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
     tracing::subscriber::with_default(log, run);
     String::from_utf8(written.0.lock().unwrap().clone()).unwrap()
 }
