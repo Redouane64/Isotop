@@ -1073,6 +1073,8 @@ impl Renderer for GlRenderer {
                 glow::COLOR_BUFFER_BIT,
                 glow::NEAREST,
             );
+            // Otherwise the driver may keep all of it until the window gets the picture.
+            gl.flush();
         }
         self.check()
     }

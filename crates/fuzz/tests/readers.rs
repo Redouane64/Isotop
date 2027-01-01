@@ -76,6 +76,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "only looks which files are there",
     ),
     (
+        "platform_winit::wayland_pictures::Pictures::wait",
+        "leaves the events to the system's Wayland library, and only looks which came",
+    ),
+    (
         "platform_winit::wayland_clipboard::WaylandClipboard::text",
         "leaves the bytes to String::from_utf8_lossy",
     ),
