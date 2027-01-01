@@ -1395,6 +1395,7 @@ dependencies = [
  "modules",
  "net_api",
  "net_memory",
+ "net_noise",
  "physics_api",
  "physics_classic",
  "pushables",

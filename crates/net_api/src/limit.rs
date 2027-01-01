@@ -18,6 +18,18 @@ pub struct Rate {
     pub per_second: f32,
 }
 
+impl Rate {
+    /// For an address that so many more people share. Each may need it twice at once,
+    /// because whoever learns that a server has a password comes again.
+    pub fn with_room_for(self, people: usize) -> Self {
+        let times = 1.0 + 2.0 * people as f32 / self.burst;
+        Self {
+            burst: self.burst * times,
+            per_second: self.per_second * times,
+        }
+    }
+}
+
 /// What is left of a rate.
 #[derive(Clone)]
 pub struct Allowance {

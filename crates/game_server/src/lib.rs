@@ -11,7 +11,9 @@ mod effects;
 mod flights;
 mod items;
 mod known;
+mod moderation;
 mod movers;
+mod next_map;
 mod outbox;
 mod passwords;
 mod saving;
@@ -42,6 +44,7 @@ use item_scripts::{ItemScripts, ItemState};
 use known::{Known, Sent};
 use map_api::Map;
 use map_visibility::Visibility;
+use moderation::Moderation;
 use movers::{Moved, Movers};
 use net_api::limit::{Allowance, Limit, Rate, owner};
 use net_api::{MAX_PACKET, Transport};
@@ -71,6 +74,7 @@ use world::{
 
 pub use downloads::Download;
 pub use items::ItemLuggage;
+pub use moderation::{Ban, BanError, PlayerInfo, TextError};
 pub use saving::{SaveError, Traveler, Traveling};
 
 /// A client that stays silent for this long is gone.
@@ -128,8 +132,8 @@ const ALL_JOINS: Rate = Rate {
     burst: 64.0,
     per_second: 32.0,
 };
-/// One address may take half of the places, but at least this many, so that
-/// friends behind one router can play together.
+/// Unless the program chose another number, one address may take half of the places,
+/// but at least this many, so that friends behind one router can play together.
 const MIN_PLACES_PER_ADDRESS: usize = 4;
 /// Whoever joins gets snapshots for this long before any input has arrived, so
 /// that the game starts at once. Longer would let a repeated old packet send
@@ -209,6 +213,7 @@ struct Player {
     /// seconds.
     view: f64,
     credit: u32,
+    joined: Duration,
     last_heard: Duration,
     /// Input has arrived.
     playing: bool,
@@ -278,6 +283,7 @@ pub struct Server {
     joined: u64,
     greetings: Limit,
     joins: Limit,
+    moderation: Moderation,
     allows_cheats: bool,
     downloads: Downloads,
     malformed: u64,
@@ -306,6 +312,8 @@ impl Server {
         }
         let mut secret = [0; 16];
         getrandom::fill(&mut secret).map_err(SetupError::Random)?;
+        let mut password_key = [0; 16];
+        getrandom::fill(&mut password_key).map_err(SetupError::Random)?;
         let mut world = World::new(config.entity_types, TICK);
         world.seed_random(getrandom::u64().map_err(SetupError::Random)?);
         create_entities(&mut world, config.map);
@@ -347,6 +355,7 @@ impl Server {
             joined: 0,
             greetings: Limit::new(GREETINGS, ALL_GREETINGS),
             joins: Limit::new(JOINS, ALL_JOINS),
+            moderation: Moderation::new(password_key),
             allows_cheats: false,
             downloads: Downloads::default(),
             malformed: 0,
@@ -600,9 +609,13 @@ impl Server {
                 let token = self.token(from, nonce, self.token_period());
                 self.greet(from, &ToClient::Challenge { nonce, token })
             }
-            ToServer::Join { nonce, token, .. } => {
+            ToServer::Join {
+                nonce,
+                token,
+                password,
+            } => {
                 self.check_token(from, nonce, token)?;
-                self.join(from, nonce)
+                self.join(from, nonce, &password)
             }
             ToServer::Administer {
                 nonce,
@@ -719,7 +732,7 @@ impl Server {
     }
 
     /// For someone whose token is valid.
-    fn join(&mut self, from: SocketAddr, nonce: u64) -> Result<(), Dropped> {
+    fn join(&mut self, from: SocketAddr, nonce: u64, password: &str) -> Result<(), Dropped> {
         let mut players = self.players.iter();
         let same_address = players.position(|p| p.as_ref().is_some_and(|p| p.address == from));
         let same = same_address.and_then(|index| self.players[index].as_ref());
@@ -736,6 +749,10 @@ impl Server {
         }
         if let Some((session, look)) = welcome_again {
             self.welcome(from, nonce, session, look);
+            return Ok(());
+        }
+        if let Some(reason) = self.turns_away(from, password) {
+            self.send(from, &ToClient::Refused { nonce, reason });
             return Ok(());
         }
         if let Some(index) = same_address {
@@ -777,6 +794,7 @@ impl Server {
             last_run: 0,
             view: tick_time(self.tick),
             credit: 0,
+            joined: self.now,
             last_heard: self.now,
             playing: false,
             inputs: Allowance::new(INPUTS, self.now),
@@ -805,7 +823,8 @@ impl Server {
         let owner_of = |address: SocketAddr| owner(address.ip());
         let players = self.players.iter().flatten();
         let taken = players.filter(|p| owner_of(p.address) == owner_of(address));
-        let allowed = (self.players.len() / 2).max(MIN_PLACES_PER_ADDRESS);
+        let usual = (self.players.len() / 2).max(MIN_PLACES_PER_ADDRESS);
+        let allowed = self.moderation.places_per_address.unwrap_or(usual);
         !address.ip().to_canonical().is_loopback() && taken.count() >= allowed
     }
 
@@ -898,6 +917,7 @@ impl Server {
         self.world.step();
         // It shares what this tick will change.
         self.world.set_sight(None);
+        self.show_said();
         self.sounds.step(self.tick, &self.world);
         self.effects.step(self.tick, &self.world);
         self.flights.step(self.tick, &self.world);

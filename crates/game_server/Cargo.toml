@@ -32,6 +32,7 @@ map_text.workspace = true
 mechanisms.workspace = true
 modules.workspace = true
 net_memory.workspace = true
+net_noise.workspace = true
 physics_classic.workspace = true
 pushables.workspace = true
 script_luau.workspace = true

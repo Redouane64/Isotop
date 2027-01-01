@@ -30,6 +30,9 @@ pub trait Transport {
     fn receive(&mut self, buffer: &mut [u8]) -> io::Result<Option<(usize, SocketAddr)>>;
     /// Where it listens.
     fn address(&self) -> io::Result<SocketAddr>;
+    /// Makes room for so many more peers at each address than usual, if this transport
+    /// limits them. 0 is as at the start.
+    fn make_room(&mut self, _per_address: usize) {}
 }
 
 pub trait Network {

@@ -42,7 +42,8 @@ The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the add
 | Handshakes with a valid cookie | 16 at once, then 1 per second | 64 at once, then 32 per second |
 | Encrypted connections, until 20 seconds of silence | 32 | 1024 |
 | Joins with a valid token | 16 at once, then 1 per second | 64 at once, then 32 per second |
-| Players | Half of the places, but at least 4 | What the server was started with, 32 at most |
+| Wrong passwords of players | 5 at once, then 1 every 10 seconds | 100 at once, then 5 per second |
+| Players | Half of the places, but at least 4, or what the program chose | What the server was started with, 32 at most |
 | Input packets | 120 at once, then 120 per second, for each player | |
 | Commands that run | 8 saved up, then 61 per second, for each player | |
 | Commands that wait | 16 for each player | |
@@ -53,7 +54,9 @@ The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the add
 | Pieces of the download, of 1024 bytes | 128 at once, then 1000 per second or half of the total | What the program chose, and 64 in one update |
 | Packets handled in one update | | 2048 |
 
-- **Address** means one IPv4 address, or all IPv6 addresses with the same first 64 bits. Programs on the server's own computer may take every place. Computers at one home usually share an address when they play on a server elsewhere, and with IPv6 also on a server at that home. Whoever comes after the limit is told that the server is full. A player whose game crashed keeps their place for 10 seconds.
+- **Address** means one IPv4 address, or all IPv6 addresses with the same first 64 bits. Programs on the server's own computer may take every place. Computers at one home usually share an address when they play on a server elsewhere, and with IPv6 also on a server at that home. Whoever comes after the limit is told that the server is full.
+- **Many players at one address,** such as in a school, need `Server::set_places_per_address`. For each of these places, it also makes room for two more joins and handshakes at once and one more connection, and joins and handshakes come back faster. The limits on cookies and greetings stay, because their receivers may be forged. So if 32 people without the password arrive at the same moment, the last ones are in after some seconds.
+- **A player whose game crashed** keeps their place for 10 seconds.
 - **Memory is fixed.** The limits on cookies, handshakes, greetings, joins and downloads use 4096 places each, chosen by a random hash of the address. Two addresses can share a place, and then share its limit.
 - **Impossible inputs are refused:** numbers that are not finite, a look beyond straight up or down, a speed out of range, and commands more than 10 seconds ahead.
 - **Repeated and reordered packets** have no effect. Commands are numbered and run once, and an old join cannot replace someone who is playing.
@@ -61,6 +64,16 @@ The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the add
 - **[Item scripts](item-scripts.md)** follow the clock of the server. Each command takes a tick, but never one that the server has not reached, so more commands don't make an item work faster. After a gap, it can catch up on 7 ticks, for packets that come in bunches. Only what the server counts is true: the numbers of a player's own computer are a guess, which each snapshot corrects.
 - **Going back in time** to what a player saw is limited to half a second, and never goes forward: see [Where a player saw the others](#where-a-player-saw-the-others).
 - **During a flood** the server looks for packets every millisecond instead of every tick, because the system keeps only a few hundred of them, or a handful of large ones. It does so until a second after the last burst of dropped packets.
+
+## Who may join
+
+A program can keep people out with the functions in `crates/game_server/src/moderation.rs`:
+
+- **A password** for everyone: `Server::set_password`. Whoever sends none is told that the server has one, which doesn't count as a guess. After too many wrong ones from an address, even the right one has to wait. It travels encrypted, and the server only keeps a keyed hash of it.
+- **Bans** of an address, for a time or forever: `Server::ban`. They end the games of whoever plays from there, and keep that address from joining and downloading. A ban covers everyone who shares the address, and someone with a new address gets past it. The program has to keep the bans in a file, or they are gone after a restart. The server's own computer can't be banned.
+- **Kicking** a player ends their game, but they can join again: `Server::kick`.
+
+All of this stays when the server goes on with another map, and so does what is used up of the limits.
 
 ## Downloads
 
@@ -81,7 +94,7 @@ Whoever joins `isotope-server --project` without having its map can download its
 
 The program offers a file with `Server::offer`. The code is in `crates/game_server/src/downloads.rs`.
 
-- **No place in the game is needed,** so a full server still lets others download. But every request needs a valid token, as joining does, so nobody can have the file sent to someone else's address. After at most 20 seconds, a client has to greet the server again for a new token.
+- **No place in the game is needed,** so a full server still lets others download. But every request needs a valid token, as joining does, so nobody can have the file sent to someone else's address. Nobody needs the server's password for it, but banned addresses get no answer. After at most 20 seconds, a client has to greet the server again for a new token.
 - **The server remembers nothing** about whoever downloads, apart from the limits. Each request names up to 64 pieces, and the client asks again for those that got lost.
 - **One address** gets at most half of what all may have together.
 - **Whoever asks for too much** gets fewer pieces, which is normal for a client that finds out how fast it can go. Only too many requests count as dropped packets.
@@ -125,7 +138,7 @@ A player can ask the server for two things that the rules of a game don't allow:
 
 ## What the log says
 
-A wave of dropped packets gives one event, `dropped packets`, with its length in seconds and the number of packets for each reason. It is written when 5 seconds pass without any, or every 10 minutes while the wave goes on. Fewer than 100 packets are only a `debug` event. Packets that `net_noise` refuses count as `malformed`, whatever was wrong with them. The server never logs addresses, and nothing logs keys.
+A wave of dropped packets gives one event, `dropped packets`, with its length in seconds and the number of packets for each reason. It is written when 5 seconds pass without any, or every 10 minutes while the wave goes on. Fewer than 100 packets are only a `debug` event. Packets that `net_noise` refuses count as `malformed`, whatever was wrong with them. Each wrong password is a warning, without saying from whom. The server never logs addresses, and nothing logs keys or passwords.
 
 ## What this protects against
 
@@ -147,6 +160,6 @@ A wave of dropped packets gives one event, `dropped packets`, with its length in
 - **Older versions of the game.** Those from before the encryption get no answer at all, instead of a message about the version.
 - **More traffic than the connection or computer can take.** Only the hosting provider can filter that.
 - **Keeping newcomers out.** Someone who forges the address of a newcomer, or very many addresses, can use up the answers to greetings. Players who have joined don't notice.
-- **Many real addresses.** They can take every place. There are no accounts, passwords or bans.
+- **Many real addresses.** They can take every place. There are no accounts. A [password](#who-may-join) keeps strangers out, but a ban only stops a single address.
 - **A proxy in front of the server** that hides the addresses of players: they would all share one limit.
 - **Cheating with valid inputs,** such as a program that aims.
