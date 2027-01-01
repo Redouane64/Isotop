@@ -146,7 +146,7 @@ These are not part of a project, so sharing one reveals nothing about you, and a
 
 | File | Holds | Settings |
 |---|---|---|
-| `player.toml` | What a person likes, on any computer | `mouse_sensitivity`, `invert_mouse`, `controller_sensitivity`, `invert_controller`, `use_hint`, `text_size`, `field_of_view`, `language`, and under `[volume]` `all`, `effects`, `music` and `interface` |
+| `player.toml` | What a person likes, on any computer | `mouse_sensitivity`, `invert_mouse`, `controller_sensitivity`, `invert_controller`, `use_hint`, `text_size`, `field_of_view`, `language`, `player_name`, and under `[volume]` `all`, `effects`, `music` and `interface` |
 | `machine.toml` | What suits one computer | `full_screen`, and `renderer`: `gl`, or `soft`, which can only save pictures. Without it, or if it doesn't work, the game takes the first that does. `blender` is the Blender that [imports models](models.md#from-blender): the full path of the program or its folder. Without it, the editor [looks for one](models.md#blender-files). |
 
 [Settings](settings.md#settings-of-the-engine) says what each does, and which values it can have. The game writes to these files when a player changes a setting in it. A setting that doesn't belong there, or a wrong value, stops the game from starting.

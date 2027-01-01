@@ -6,7 +6,7 @@ In a game without a menu for them, people change the files of the engine's setti
 
 ## Settings of the engine
 
-They apply at once, while the game runs, except for `renderer`.
+They apply at once, while the game runs, except for `player-name` and `renderer`.
 
 | Name | What it does | Values | Usual | Stored as |
 |---|---|---|---|---|
@@ -22,6 +22,7 @@ They apply at once, while the game runs, except for `renderer`.
 | `text-size` | How much larger texts and everything else on the screen are than [the system asks for](interface.md#sizes) | 0.75 to 2 | 1 | `text_size` |
 | `field-of-view` | How much of the world is in the picture, in degrees from top to bottom. 69 is 101 from side to side on a screen of 16:9. | 50 to 90 | 69 | `field_of_view` |
 | `language` | Which [translation](translations.md) of the game its texts have. What a player chooses holds in every game with this language. | the languages of the game | [that of the system](translations.md#which-language-a-player-reads) if the game has it | `language` |
+| `player-name` | What others call the player. The server takes only the first 32 bytes, which are as many letters in English and fewer in many other languages. It changes a name that someone else has, and chooses one for players without a name. **It counts from the next time that the player joins a game**, so a menu should say that. | any text of up to 100 characters, or none | none | `player_name` |
 | `full-screen` | Fills the screen. The keys for it, such as F11, change this setting too, so the game opens the way it was left. | on or off | off | `full_screen` |
 | `renderer` | What draws the picture. **It changes with the next start of the game**, so a menu should say that. | `automatic`, or the name of one in the program | `automatic` | `renderer` |
 

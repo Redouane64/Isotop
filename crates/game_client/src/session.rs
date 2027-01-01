@@ -19,6 +19,7 @@ use crate::movers::{Break, Movers, Neighbor};
 use crate::news::News;
 use crate::scene::Figure;
 use crate::sharing::Sharing;
+use crate::talk::Talk;
 use animations::{Act, Acts, AnimationSet};
 use game_shared::gait::{Animations, Footing, Gait};
 use game_shared::protocol::*;
@@ -229,6 +230,7 @@ struct World {
     bursts: Bursts,
     sharing: Sharing,
     cheats: Cheats,
+    talk: Talk,
 }
 
 /// What this player asked the server for, oldest first. The next one is sent once the first
@@ -370,21 +372,31 @@ impl Session {
 
     /// Everyone in the game, sorted by number.
     pub fn players(&self) -> Arc<Vec<ListedPlayer>> {
-        Arc::default()
+        let world = self.world.as_ref();
+        world.map_or_else(Arc::default, |w| Arc::clone(w.talk.players()))
     }
 
     /// The last texts that arrived, the newest last.
     pub fn heard(&self) -> Arc<Vec<HeardText>> {
-        Arc::default()
+        let world = self.world.as_ref();
+        world.map_or_else(Arc::default, |w| Arc::clone(w.talk.heard()))
     }
 
     /// Writes to others. Returns `false` without a game, or if too many still wait.
-    pub fn say(&mut self, _channel: Channel, _text: TalkText) -> bool {
-        false
+    pub fn say(&mut self, channel: Channel, text: TalkText) -> bool {
+        self.ask(TalkAsk::Say { channel, text })
     }
 
     /// Asks the server for no more texts from a player, by their number, or for them again.
-    pub fn mute(&mut self, _player: u32, _is_muted: bool) {}
+    /// [`players`](Self::players) says so once the server has done it. Returns `false` as
+    /// [`say`](Self::say) does.
+    pub fn mute(&mut self, player: u32, is_muted: bool) -> bool {
+        self.ask(TalkAsk::Mute { player, is_muted })
+    }
+
+    fn ask(&mut self, ask: TalkAsk) -> bool {
+        self.world.as_mut().is_some_and(|w| w.talk.ask(ask))
+    }
 
     /// What the server wants to hear before it lets this player in, at most
     /// [`MAX_PASSWORD`] bytes.
@@ -516,6 +528,7 @@ impl Session {
         }
         let mut packets = world.run_ticks(now, command);
         packets.extend(world.next_cheat(now));
+        packets.extend(world.talk.update(now, world.session));
         world.shown = world.view_time(now);
         for packet in packets {
             self.send(&packet);
@@ -667,6 +680,7 @@ impl Session {
                         next_send: now,
                         answers: Vec::new(),
                     },
+                    talk: Talk::default(),
                 });
             }
             (ToClient::Snapshot { session, snapshot }, Some(world)) if session == world.session => {
@@ -769,6 +783,32 @@ impl Session {
                     cheats.answers.push(answer);
                 }
             }
+            (
+                ToClient::Talked {
+                    session,
+                    asked,
+                    first,
+                    lines,
+                },
+                Some(world),
+            ) if session == world.session => world.talk.hear(now, asked, first, lines),
+            (
+                ToClient::Rows {
+                    session,
+                    after,
+                    upto,
+                    rows,
+                },
+                Some(world),
+            ) if session == world.session => world.talk.list(after, upto, rows),
+            (
+                ToClient::Delays {
+                    session,
+                    tick,
+                    delays,
+                },
+                Some(world),
+            ) if session == world.session => world.talk.set_delays(tick, delays),
             (ToClient::Bye { session, reason }, Some(world)) if session == world.session => {
                 // The server has forgotten this player.
                 self.left = true;
