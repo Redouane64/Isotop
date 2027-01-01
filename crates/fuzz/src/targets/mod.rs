@@ -78,4 +78,5 @@ pub static TARGETS: &[Target] = &[
     encryption::NOISE,
     conversations::SERVER,
     conversations::CLIENT,
+    conversations::DOWNLOAD,
 ];

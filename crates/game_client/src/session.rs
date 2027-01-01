@@ -38,8 +38,8 @@ use std::time::Duration;
 use view_scripts::SharedValues;
 use world::{Item, ScreenPlace, ScreenText};
 
-const RESEND: Duration = Duration::from_millis(300);
-const TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const RESEND: Duration = Duration::from_millis(300);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
 /// When a confirmation is overdue by this long, the player stops moving until it
 /// arrives. A packet only repeats commands for about as long, so the server would
 /// never hear of most that came later, and the player would jump back.
@@ -48,7 +48,7 @@ const PATIENCE: Duration = Duration::from_millis(300);
 const MAX_TRIP: Duration = Duration::from_secs(1);
 /// Without an update for this long, the program was paused. The server then gets
 /// as much time to answer before the connection is lost.
-const PAUSE: Duration = Duration::from_secs(1);
+pub(crate) const PAUSE: Duration = Duration::from_secs(1);
 /// Commands to apply again to every snapshot, whatever the server confirms.
 const MAX_UNCONFIRMED: usize = 2 * TICKS_PER_SECOND as usize;
 /// Snapshots to remember, because later ones say what changed since one of them. A server
@@ -75,6 +75,8 @@ pub enum SessionError {
     Untrusted(Untrusted),
     Lost,
     Stopped,
+    /// During a download. See [`Transfer`](crate::transfer::Transfer).
+    OtherOffer,
 }
 
 impl fmt::Display for SessionError {
@@ -91,6 +93,7 @@ impl fmt::Display for SessionError {
             Self::Untrusted(e) => write!(f, "{e}"),
             Self::Lost => write!(f, "the connection to the server was lost"),
             Self::Stopped => write!(f, "the server was stopped"),
+            Self::OtherOffer => write!(f, "the server now offers another game"),
         }
     }
 }
@@ -244,6 +247,32 @@ struct Predicted {
 /// Where another player was.
 type Track = VecDeque<Seen>;
 
+/// What has arrived from the server, without what makes no sense.
+pub(crate) fn messages_from(
+    transport: &mut dyn Transport,
+    server: SocketAddr,
+) -> Result<Vec<ToClient>, SessionError> {
+    let mut messages = Vec::new();
+    let mut buffer = [0; MAX_PACKET + 1];
+    for _ in 0..MAX_PACKETS {
+        let (size, from) = match transport.receive(&mut buffer) {
+            Ok(Some(received)) => received,
+            Ok(None) => break,
+            Err(error) => match error.downcast() {
+                Ok(untrusted) => return Err(SessionError::Untrusted(untrusted)),
+                Err(error) => {
+                    tracing::warn!(%error, "receiving failed");
+                    break;
+                }
+            },
+        };
+        if from == server {
+            messages.extend(ToClient::decode(&buffer[..size]));
+        }
+    }
+    Ok(messages)
+}
+
 impl Session {
     pub fn new(
         transport: Box<dyn Transport>,
@@ -344,7 +373,9 @@ impl Session {
             }
             world.updated = now;
         }
-        self.receive(now)?;
+        for message in messages_from(self.transport.as_mut(), self.server)? {
+            self.handle(now, message)?;
+        }
         let Some(world) = &mut self.world else {
             if now.saturating_sub(started) > TIMEOUT {
                 return Err(SessionError::NoAnswer);
@@ -375,11 +406,14 @@ impl Session {
         if let Some(world) = &self.world
             && !self.left
         {
-            let session = world.session;
-            for _ in 0..3 {
-                self.send(&ToServer::Bye { session });
-            }
+            self.say_bye(world.session);
             self.left = true;
+        }
+    }
+
+    fn say_bye(&mut self, session: u64) {
+        for _ in 0..3 {
+            self.send(&ToServer::Bye { session });
         }
     }
 
@@ -387,30 +421,6 @@ impl Session {
         if let Err(error) = self.transport.send(self.server, &message.encode()) {
             tracing::debug!(%error, "a packet could not be sent");
         }
-    }
-
-    fn receive(&mut self, now: Duration) -> Result<(), SessionError> {
-        let mut buffer = [0; MAX_PACKET + 1];
-        for _ in 0..MAX_PACKETS {
-            let (size, from) = match self.transport.receive(&mut buffer) {
-                Ok(Some(received)) => received,
-                Ok(None) => break,
-                Err(error) => match error.downcast() {
-                    Ok(untrusted) => return Err(SessionError::Untrusted(untrusted)),
-                    Err(error) => {
-                        tracing::warn!(%error, "receiving failed");
-                        break;
-                    }
-                },
-            };
-            if from != self.server {
-                continue;
-            }
-            if let Ok(message) = ToClient::decode(&buffer[..size]) {
-                self.handle(now, message)?;
-            }
-        }
-        Ok(())
     }
 
     fn handle(&mut self, now: Duration, message: ToClient) -> Result<(), SessionError> {
@@ -434,10 +444,13 @@ impl Session {
                 },
                 None,
             ) if nonce == self.nonce => {
-                let (map, ours) = (self.load_map)(&name).map_err(SessionError::Map)?;
-                if ours != checksum {
-                    return Err(SessionError::OtherMap(name));
-                }
+                let map = match (self.load_map)(&name) {
+                    Ok((map, ours)) if ours == checksum => Ok(map),
+                    Ok(_) => Err(SessionError::OtherMap(name.clone())),
+                    Err(error) => Err(SessionError::Map(error)),
+                };
+                // The server has already given this player a place, which others may want.
+                let map = map.inspect_err(|_| self.say_bye(session))?;
                 tracing::info!(map = name, "joined");
                 self.item_scripts.set_actions(&actions);
                 let movers = Movers::new(map.movers.len());

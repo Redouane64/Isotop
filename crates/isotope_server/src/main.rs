@@ -6,6 +6,8 @@
 use assets::Assets;
 use camera_api::Cameras;
 use content::Maps;
+use game_server::Download;
+use game_shared::protocol::Offer;
 use map_api::Map;
 use map_visibility::Visibility;
 use modules::{Module, Registry};
@@ -57,6 +59,9 @@ isotope-server [options]
   --players NUMBER       how many may join (default 16)
   --key-folder FOLDER    where the server's key is, in server.key (default: your own
                          folder for Isotope)
+  --downloads NUMBER     how many kB per second the server sends at most to players who
+                         don't have the project and download it (default 2000). They
+                         get all of it but its scripts for the server. 0 offers nothing
   --licenses             show the licenses of everything in this program
 
 Keep the server's key secret, and take it along when you move the server, or
@@ -80,6 +85,8 @@ struct Options {
     map: Option<String>,
     players: usize,
     key_folder: Option<PathBuf>,
+    /// In kB per second.
+    downloads: u32,
 }
 
 enum Asked {
@@ -105,6 +112,7 @@ fn options(
         map: None,
         players: 16,
         key_folder: None,
+        downloads: 2000,
     };
     while let Some(name) = args.next() {
         match name.as_str() {
@@ -126,6 +134,10 @@ fn options(
             "--project" if content.is_none() => options.project = Some(value()?.into()),
             "--map" => options.map = Some(value()?),
             "--key-folder" => options.key_folder = Some(value()?.into()),
+            "--downloads" if content.is_none() => {
+                let v = value()?;
+                options.downloads = v.parse().map_err(|_| wrong(&v, "a whole number"))?;
+            }
             "--players" => {
                 let v = value()?;
                 options.players = v.parse().map_err(|_| wrong(&v, "a whole number"))?;
@@ -200,6 +212,34 @@ fn camera_reach(cameras: &Cameras, maps: &Maps) -> f32 {
     }
 }
 
+/// The project for players who don't have it. Without it, they can't join, but everyone
+/// else can.
+fn download(folder: &Path, script_endings: &[&str]) -> Option<Download> {
+    let start = Instant::now();
+    let built = packages::build_download(folder, script_endings);
+    let warn = |error: &project::Error| {
+        let error = project::explain(error);
+        tracing::warn!(error, "players can't download the project from this server");
+    };
+    let built = built.inspect_err(warn).ok()?;
+    let about = built.description;
+    let offer = Offer {
+        sha256: built.sha256,
+        size: built.bytes.len() as u64,
+        name: about.name.to_string(),
+        version: about.version.to_string(),
+        author: about.author.to_string(),
+        license: about.license.to_string(),
+    };
+    tracing::info!(
+        bytes = offer.size,
+        took = ?start.elapsed(),
+        "players who don't have the project can download it"
+    );
+    let bytes = built.bytes.into();
+    Some(Download { offer, bytes })
+}
+
 /// What can be seen from where. This takes some seconds at most.
 fn find_visibility(map: &Map, assets: &Assets) -> Visibility {
     let start = Instant::now();
@@ -224,6 +264,8 @@ fn run(
         None => default_key_folder(content.as_ref())?,
     };
     let names = modules::names(MODULES);
+    let offered = options.project.as_deref().filter(|_| options.downloads > 0);
+    let offered = offered.and_then(|folder| download(folder, script_endings));
     let project = match (content, options.project) {
         (Some(content), _) => Some(content.project(&names)?),
         (None, Some(folder)) => Some(packages::open(&folder, &names, script_endings)?),
@@ -272,6 +314,9 @@ fn run(
         server.hide_unseen(visibility, reach);
     }
     server.follow_player(hitboxes::Player::follow(&assets));
+    if let Some(download) = offered {
+        server.offer(download, options.downloads.saturating_mul(1000));
+    }
     server.set_item_scripts(item_scripts);
     server.set_actions(actions);
     let start = Instant::now();

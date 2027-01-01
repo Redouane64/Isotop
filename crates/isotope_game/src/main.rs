@@ -6,9 +6,9 @@
 use assets::Texture;
 use content::Maps;
 use game_client::Client;
-use isotope_game::{MODULES, Options, Shell};
+use isotope_game::{MODULES, Options, Shell, Visits};
 use modules::Registry;
-use packages::Content;
+use packages::{Content, Downloads};
 use platform_api::{Icon, Platform, WindowOptions};
 use programs::{Attached, Kind, Marker};
 use script_api::Languages;
@@ -28,7 +28,8 @@ isotope-game [options]
   --connect HOST[:PORT][#FINGERPRINT]
                          join a server instead of playing alone. The server shows
                          the fingerprint of its key when it starts. With it, you
-                         can be sure to reach that server the first time too
+                         can be sure to reach that server the first time too. If
+                         you don't have its game, you can download it
   --project FOLDER       play the game in this folder instead of the built-in one
   --map NAME             the map to play alone, such as maps/start.map in a project
                          (default: the one that opens first)
@@ -48,7 +49,7 @@ const EXPORTED_HELP: &str = "  --connect HOST[:PORT][#FINGERPRINT]
   --renderer NAME        use only this renderer (default: the first that works)
   --licenses             show the licenses of everything in this program";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Arguments {
     connect: Option<String>,
     project: Option<String>,
@@ -124,6 +125,25 @@ fn options(
     })
 }
 
+/// Lets the player play on servers whose game they don't have. `None` if there is no place
+/// for downloads.
+fn visits(arguments: Arguments, own: &Options) -> Option<Visits> {
+    let project = own.maps.project.as_ref();
+    let renderer = arguments.renderer.clone();
+    Some(Visits {
+        downloads: Downloads::usual()?,
+        assemble: Box::new(|| Ok(modules::assemble(MODULES)?)),
+        modules: modules::names(MODULES),
+        home: Box::new(move || {
+            let mut registry = modules::assemble(MODULES)?;
+            let endings: Vec<_> = registry.slot::<Languages>().file_endings().collect();
+            Ok(options(arguments.clone(), content(&endings)?, &endings)?)
+        }),
+        has_menu: project.is_some_and(|project| project.settings.start_menu.is_some()),
+        renderer,
+    })
+}
+
 fn icon(client: &Client, name: &str) -> Option<Icon> {
     let picture = client.assets().load::<Texture>(name);
     // The log says so already.
@@ -179,7 +199,10 @@ fn play(is_exported: &mut bool) -> Result<(), Box<dyn Error>> {
             .map_or_else(project::user_folder, Content::player_folder),
         console: "info",
     })?;
-    let options = options(arguments, content, &endings);
+    let options = options(arguments.clone(), content, &endings).map(|options| Options {
+        visits: visits(arguments, &options),
+        ..options
+    });
     options
         .map_err(Box::from)
         .and_then(|options| run(registry, options, &diagnostics))

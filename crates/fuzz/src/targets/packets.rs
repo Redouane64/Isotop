@@ -340,13 +340,23 @@ pub fn to_client() -> Vec<ToClient> {
         },
         ToClient::Offer {
             nonce: 7,
+            offer: None,
+        },
+        ToClient::Offer {
+            nonce: 7,
             offer: Some(offer()),
         },
-        ToClient::Piece {
-            nonce: 7,
-            id: offer().id(),
-            index: 3,
-            bytes: vec![1; 9],
-        },
+        piece(1),
+        piece(2),
     ]
+}
+
+pub fn piece(index: u32) -> ToClient {
+    let left = offer().size as usize - index as usize * PIECE_BYTES;
+    ToClient::Piece {
+        nonce: 7,
+        id: offer().id(),
+        index,
+        bytes: vec![7; left.min(PIECE_BYTES)],
+    }
 }
