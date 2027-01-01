@@ -6,7 +6,7 @@
 mod editor;
 
 use commands::{Call, Error};
-use editor::{Project, left, menu, on, press};
+use editor::{Project, left, menu, on, open_file, picture, press, save, show_files};
 use editor_api::{Open, Panel, Panels, Request, egui};
 use platform_api::{Event, Key};
 use serde_json::{Value, json};
@@ -268,28 +268,36 @@ fn a_file_of_a_package_can_be_read_and_not_changed() {
 #[test]
 fn the_window_shows_a_script_of_a_package_for_reading() {
     let mut project = Project::new("scripts-panel");
-    // Shorter than what the panel says about it.
-    let script = "entity_type('lamp', 'Shines')";
-    install(&mut project, &[("scripts/light.luau", script)]);
-    let shown = "entity_type('lamp', 'Shines')\n";
-    let mut events = menu(5, "View", "Files");
-    events.extend(left(20, on("Package props")));
-    events.extend(left(40, on("light.luau")));
-    events.extend(left(55, on(shown)));
+    let wide = "very ".repeat(60);
+    let script = format!("entity_type('lamp', 'Shines')\n-- {wide}wide");
+    install(&mut project, &[("scripts/light.luau", &script)]);
+    let shown: &str = (script + "\n").leak();
+    let mut events = show_files(5);
+    events.extend(left(20, on("packages")));
+    events.extend(left(30, on("packages/props")));
+    events.extend(open_file(40, "scripts/light.luau"));
+    events.extend(left(55, [600.0, 400.0]));
+    events.push((
+        58,
+        Event::Scrolled {
+            dx: -200.0,
+            dy: 0.0,
+        },
+    ));
     events.extend("no".chars().map(|c| (60, Event::Typed(c))));
     events.extend(press(62, Key::Backspace));
     project.open(80, events, |_, frame, editor| {
-        let has = |text: &str| editor.place_of(text).is_ok();
-        match frame {
-            19 => assert!(!has("light.luau")),
-            79 => {
-                assert!(has(shown) && !has("Save"));
-                let why = "From the package props, so it can't be changed. To replace it, make a \
-                           script here that defines the same type.";
-                assert!(has(why));
-            }
-            _ => {}
+        if frame < 79 {
+            return;
         }
+        if let Ok(folder) = std::env::var("PICTURES") {
+            save(&picture(editor), &format!("{folder}/package.png"));
+        }
+        let has = |text: &str| editor.place_of(text).is_ok();
+        assert!(has(shown) && !has("Save"));
+        let why = "From the package props, so it can't be changed. To replace it, make a script \
+                   here that defines the same type.";
+        assert!(has(why));
     });
     assert!(
         !project

@@ -121,6 +121,8 @@ impl Window {
             groups: &[],
             library: &(),
             files: &(),
+            shown_file: None,
+            unsaved: &[],
             visible_marks: &(),
         };
         let mut edits = Vec::new();

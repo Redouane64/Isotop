@@ -119,6 +119,8 @@ impl Window {
             groups: &[],
             library: &self.library,
             files: &(),
+            shown_file: None,
+            unsaved: &[],
             visible_marks: &(),
         };
         let (chosen, mut is_new) = (&mut self.chosen, false);

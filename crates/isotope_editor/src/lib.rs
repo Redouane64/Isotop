@@ -40,6 +40,7 @@ mod texts;
 mod things;
 mod together;
 mod trial;
+mod used_files;
 pub mod view;
 pub mod window;
 

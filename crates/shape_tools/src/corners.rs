@@ -416,6 +416,8 @@ mod tests {
         fn open(&self) -> Open<'_> {
             Open {
                 files: &(),
+                shown_file: None,
+                unsaved: &[],
                 folder: "game",
                 map_name: "maps/start.map",
                 map: Some(&self.map),

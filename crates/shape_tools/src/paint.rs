@@ -403,6 +403,8 @@ mod tests {
             &map,
             &Open {
                 files: &(),
+                shown_file: None,
+                unsaved: &[],
                 folder: "game",
                 map_name: "maps/start.map",
                 map: Some(&map),
