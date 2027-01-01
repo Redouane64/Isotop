@@ -4,18 +4,21 @@
 //! The panel of the editor with the texts of a project, such as its menus, to make and
 //! change them. `docs/editor.md` explains it to people.
 
+mod colors;
 mod draft;
 mod kind;
 mod scripts;
 
+use colors::Colors;
 use commands::Error;
 use draft::Draft;
 use editor_api::egui::style::ScrollAnimation;
 use editor_api::egui::{
     Align, Button, CollapsingHeader, ComboBox, Image, Key, Label, Margin, Modifiers, RichText,
-    ScrollArea, TextBuffer, TextEdit, TextStyle, Ui, vec2,
+    ScrollArea, TextBuffer, TextEdit, Ui, vec2,
 };
 use editor_api::{FilePicture, FileText, Open, Panel, Panels, PictureOf, Request, TextFile};
+use highlight_api::Highlighters;
 pub use kind::{KINDS, Kind};
 use modules::{Info, Module, RegisterError, Registry};
 use serde_json::{Value, json};
@@ -42,14 +45,15 @@ impl Module for ProjectTextsModule {
     }
 
     fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
-        let texts = Texts::default();
+        let highlighters = registry.slot::<Highlighters>().clone();
+        let texts = Texts::new(Colors::new(highlighters));
         registry.slot::<Panels>().0.push(Box::new(texts));
         Ok(())
     }
 }
 
-#[derive(Default)]
 struct Texts {
+    colors: Colors,
     /// The project that the panel shows.
     folder: String,
     chosen: Option<String>,
@@ -95,7 +99,7 @@ impl Panel for Texts {
         match package.filter(|_| !self.is_changed(&file)) {
             Some(package) => {
                 self.heading(ui, &file);
-                of_package(ui, open, &file, package);
+                of_package(ui, &mut self.colors, open, &file, package);
             }
             None => self.file(
                 ui,
@@ -176,6 +180,22 @@ fn warning(warning: &Value) -> String {
 }
 
 impl Texts {
+    fn new(colors: Colors) -> Self {
+        Self {
+            colors,
+            folder: String::new(),
+            chosen: None,
+            reveals: false,
+            entity: None,
+            drafts: HashMap::new(),
+            kind: 0,
+            name: String::new(),
+            refused: None,
+            size: 0,
+            language: None,
+        }
+    }
+
     /// Leaves what belongs to another project.
     fn follow(&mut self, open: &Open) {
         if self.folder != open.folder {
@@ -367,7 +387,7 @@ impl Texts {
         if let Some(theirs) = theirs {
             conflict(ui, draft, theirs);
         }
-        saves |= text(ui, file, &mut draft.text) && theirs.is_none();
+        saves |= text(ui, &mut self.colors, file, &mut draft.text) && theirs.is_none();
         if is_there && !draft.is_changed() {
             draft.mistake = None;
         }
@@ -442,7 +462,7 @@ impl Texts {
 }
 
 /// People can read and copy it, but not change it.
-fn of_package(ui: &mut Ui, open: &Open, file: &str, package: &str) {
+fn of_package(ui: &mut Ui, colors: &mut Colors, open: &Open, file: &str, package: &str) {
     let instead = match file.starts_with("scripts/") {
         true => "make a script here that defines the same type",
         false => "make a file here with the same name",
@@ -451,7 +471,7 @@ fn of_package(ui: &mut Ui, open: &Open, file: &str, package: &str) {
         "From the package {package}, so it can't be changed. To replace it, {instead}."
     ));
     match open.files.read(file) {
-        Some(Ok(now)) => drop(text(ui, file, &mut now.text.as_str())),
+        Some(Ok(now)) => drop(text(ui, colors, file, &mut now.text.as_str())),
         Some(Err(why)) => drop(ui.colored_label(ui.visuals().error_fg_color, why)),
         None => {}
     }
@@ -477,7 +497,7 @@ fn conflict(ui: &mut Ui, draft: &mut Draft, theirs: &FileText) {
 }
 
 /// The text with the numbers of its lines. Returns whether someone pressed Ctrl+S in it.
-fn text(ui: &mut Ui, file: &str, text: &mut dyn TextBuffer) -> bool {
+fn text(ui: &mut Ui, colors: &mut Colors, file: &str, text: &mut dyn TextBuffer) -> bool {
     let height = (ui.clip_rect().height() / 2.0).max(TEXT_HEIGHT);
     let area = ScrollArea::both().id_salt("text").max_height(height);
     // Otherwise it would get only what the lists above leave of the panel.
@@ -488,12 +508,9 @@ fn text(ui: &mut Ui, file: &str, text: &mut dyn TextBuffer) -> bool {
             let numbers: Vec<_> = (1..=count).map(|n| format!("{n:>3}")).collect();
             let numbers = RichText::new(numbers.join("\n")).monospace().weak();
             ui.add(Label::new(numbers).selectable(false).extend());
-            // Without wrapping, so that the numbers stay beside their lines.
             let mut layout = |ui: &Ui, text: &dyn TextBuffer, _: f32| {
-                let font = TextStyle::Monospace.resolve(ui.style());
-                let color = ui.visuals().widgets.inactive.text_color();
-                let text = text.as_str().to_owned();
-                ui.fonts_mut(|fonts| fonts.layout_no_wrap(text, font, color))
+                let job = colors.layout(ui, file, text.as_str());
+                ui.fonts_mut(|fonts| fonts.layout_job(job))
             };
             let field = TextEdit::multiline(text)
                 .id_salt(file)

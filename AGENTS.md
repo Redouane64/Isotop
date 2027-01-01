@@ -137,6 +137,10 @@ To react to the use key, ask `World::take_press` and `World::take_release` in th
 
 A panel draws with egui and sees the open project and map. To change anything, it asks for a [command](docs/commands.md#add-a-command) by name. `Open::library` has the materials and models of the project with small pictures, and `editor_api::ChosenTexture` in the registry is the texture that tools use; `crates/asset_browser` shows both. `editor_api::choose_material` is a button that chooses a material by its picture, and `choose_model` one for models; use them wherever people choose one. `editor_api::fields::Table` shows values with the right control for each, from a `world::Property`; use it instead of fields of your own. `Open::files` has the other texts of the project, and pictures of its menus; `crates/project_texts` changes them. `Panel::answer` gets what a command answered. A panel that shows files has `Panel::open_file`, and one that lists entities can select one with `Panel::take_entity`. `crates/isotope_editor/tests/panels.rs` has a complete example, also of what follows.
 
+## Color another language in the editor
+
+In a module's `register`, call `registry.slot::<highlight_api::Highlighters>().register(...)` with a `Highlighter`: the ending of its files, and a function that finds the comments, texts, numbers, keywords and names in a text. It runs after every key that someone presses, on half-written texts too, so read the text once and never panic. `crates/highlight_toml` is an example, in the layer `backend`. Add the module to `MODULES` in `crates/isotope_editor/src/lib.rs`, and to `run` in `crates/fuzz/src/targets/colors.rs`.
+
 ## Add a menu entry or a tool to the editor
 
 Make a crate as for a panel, and add to other lists in `register`:
@@ -156,5 +160,6 @@ Those for scripts on the server are in `crates/game_scripts/src/functions.rs`. A
 
 1. Create a crate `script_<language>` in the layer `backend` that implements `script_api::Language`, and has a module that adds it to `script_api::Languages`. `crates/script_luau` is the real one, and `crates/script_toy` a small example, only for tests.
 2. Write the `Scripts` of `crates/script_checks` in that language, and pass `check` with them. Test what is special about the language in its own crate, above all its ways out of the sandbox.
-3. Add the crate to `LANGUAGES` in `crates/modules/tests/languages.rs`. No other crate may name the language, except a program in its list of modules.
-4. Add a [fuzz target](docs/fuzzing.md) for `load`.
+3. Give its files [colors in the editor](#color-another-language-in-the-editor), from the same crate, so that both can be replaced together.
+4. Add the crate to `LANGUAGES` in `crates/modules/tests/languages.rs`. No other crate may name the language, except a program in its list of modules.
+5. Add a [fuzz target](docs/fuzzing.md) for `load`.
