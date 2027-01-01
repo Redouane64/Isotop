@@ -326,6 +326,8 @@ fn whatever_modules_add_explains_itself() {
         groups: &[],
         library: &(),
         files: &(),
+        shown_file: None,
+        unsaved: &[],
         visible_marks: &(),
     };
     assert_eq!(tools.0.len(), 7);

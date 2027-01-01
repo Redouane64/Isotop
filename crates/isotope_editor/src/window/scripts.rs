@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Opens the scripts behind what is in the map, in whichever panel shows files.
+//! Opens the scripts behind what is in the map, in tabs beside the 3D view.
 
 use super::*;
 use project::split_package;
@@ -25,7 +25,7 @@ pub(super) fn open_script(
     };
     let button = ui.add_enabled(script.is_some(), Button::new("Open script"));
     let button = button
-        .on_hover_text("Shows the script that defines this type, in the panel Files")
+        .on_hover_text("Shows the script that defines this type, in a tab beside the 3D view")
         .on_disabled_hover_text(why);
     if let Some(script) = script.filter(|_| button.clicked()) {
         let (_, file) = split_package(script);
@@ -35,11 +35,10 @@ pub(super) fn open_script(
 
 impl Editor {
     pub(super) fn open_file(&mut self, file: &str) {
-        let open = self.shown.open();
-        let mut panels = self.added.panels.0.iter_mut();
-        match panels.position(|panel| panel.open_file(file, &open)) {
-            Some(panel) => self.docking.open(Pane::Added(panel)),
-            None => self.shown.refused = Some(format!("No panel can show {file}")),
+        let mut editors = self.added.editors.0.iter();
+        match editors.position(|editor| editor.can_show(file)) {
+            Some(editor) => self.shown.tabs.open(file, editor),
+            None => self.shown.refused = Some(format!("Nothing here can show {file}")),
         }
     }
 }

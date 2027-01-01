@@ -104,14 +104,6 @@ impl Docking {
         }
     }
 
-    /// Opens a panel and brings its tab to the front.
-    pub fn open(&mut self, pane: Pane) {
-        if let Some(id) = self.tree.tiles.find_pane(&pane) {
-            self.tree.set_visible(id, true);
-            self.tree.make_active(|tile, _| tile == id);
-        }
-    }
-
     pub fn reset(&mut self) {
         self.tree = tree(&default_layout(), &self.panels);
     }

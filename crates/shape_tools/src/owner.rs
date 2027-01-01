@@ -159,6 +159,8 @@ mod tests {
             groups: &[],
             library: &(),
             files: &(),
+            shown_file: None,
+            unsaved: &[],
             visible_marks: &(),
         };
         let mut all: Vec<String> = text.lines().map(String::from).collect();

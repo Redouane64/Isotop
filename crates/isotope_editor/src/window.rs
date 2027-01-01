@@ -29,6 +29,7 @@ mod ribbon;
 mod scripts;
 mod seen;
 mod sheet;
+mod tabs;
 mod tool;
 mod views;
 
@@ -42,7 +43,9 @@ use crate::view::{self, Eyes, Wanted};
 use assets::{Name, Source};
 use commands::{Call, Commands, Context, Error};
 use docking::{Docking, Pane};
-use editor_api::{Action, Mark, MenuEntries, Mouse, Open, Panels, Request, Thing, Tools, place};
+use editor_api::{
+    Action, FileEditors, Mark, MenuEntries, Mouse, Open, Panels, Request, Thing, Tools, place,
+};
 use entities::EntityList;
 use files::ProjectFiles;
 use follow::{LastLight, News, Warning, Work};
@@ -68,7 +71,7 @@ use project::{FileKind, LastView, MapPath, Project, WindowLayout, Workspace, rev
 use properties::Properties;
 use question::Asked;
 use render_api::{Camera, Frame, Image, RenderError, Renderer, Renderers};
-use script_api::MAX_SOURCE_BYTES;
+use script_api::{Languages, MAX_SOURCE_BYTES};
 use seen::Sees;
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashSet};
@@ -78,6 +81,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
+use tabs::Tabs;
 use tool::{Hand, Sight};
 use ui_egui::Egui;
 use ui_egui::egui::containers::menu::MenuConfig;
@@ -226,6 +230,9 @@ struct Shown {
     menus: Menus,
     pictures: Pictures,
     files: ProjectFiles,
+    tabs: Tabs,
+    /// The files with something that is not saved, sorted.
+    unsaved: Vec<String>,
     marks: Marks,
     models: Models,
 }
@@ -233,6 +240,7 @@ struct Shown {
 /// What modules add.
 struct Added {
     panels: Panels,
+    editors: FileEditors,
     menu: MenuEntries,
     tools: Tools,
     /// The tool that is chosen, by its number.
@@ -265,12 +273,12 @@ enum Ask {
     /// A command that needs only the name of the map.
     Run(&'static str),
     RunWith(Request),
-    /// The same for a panel of a module, by its number.
-    RunFor(usize, Request),
+    /// The same for a part of a module, which gets the answer.
+    RunFor(Asker, Request),
     /// The menu entry of a module, by its number.
     OfModule(usize),
     Open(String),
-    /// Shows a text of the project in the panel for it.
+    /// Shows a text of the project in a tab.
     OpenFile(String),
     ListProjects,
     OpenProject(String),
@@ -286,6 +294,13 @@ enum Ask {
     ImportModels,
     LetAgentsConnect(bool),
     LetAgentsPoint(bool),
+}
+
+/// Which part of a module asked for a command, by its number.
+#[derive(Clone, Copy)]
+enum Asker {
+    Panel(usize),
+    Files(usize),
 }
 
 /// What the window needs of a project to start with it.
@@ -356,6 +371,7 @@ impl Editor {
         let convert: Arc<Convert> = Arc::new(convert);
         let added = Added {
             panels: registry.take().unwrap_or_default(),
+            editors: registry.take().unwrap_or_default(),
             menu: registry.take().unwrap_or_default(),
             tools: registry.take().unwrap_or_default(),
             chosen: None,
@@ -439,7 +455,9 @@ impl Editor {
                 play_menu: PlayMenu::default(),
                 menus: Menus::default(),
                 pictures: Pictures::default(),
-                files: ProjectFiles::default(),
+                files: ProjectFiles::new(registry.slot::<Languages>().clone()),
+                tabs: Tabs::default(),
+                unsaved: Vec::new(),
                 marks,
                 models,
             },
@@ -905,7 +923,9 @@ impl Editor {
         self.shown.maps.clear();
         self.shown.project = Some(project);
         self.shown.pictures = Pictures::default();
-        self.shown.files = ProjectFiles::default();
+        let languages = std::mem::take(&mut self.shown.files.languages);
+        self.shown.files = ProjectFiles::new(languages);
+        self.shown.tabs = Tabs::default();
         self.set_title(window);
         Ok(())
     }
@@ -966,7 +986,7 @@ impl Editor {
                 self.run(command, input);
             }
             Ask::RunWith(Request { command, input }) => self.run(&command, input),
-            Ask::RunFor(panel, request) => self.run_for(panel, request),
+            Ask::RunFor(asker, request) => self.run_for(asker, request),
             Ask::OfModule(entry) => {
                 let entry = &self.added.menu.0[entry];
                 let Request { command, input } = (entry.request)(&self.shown.open());
@@ -988,6 +1008,8 @@ impl Editor {
                 shown.selection.clear();
                 shown.known = Known::default();
                 shown.files.view_scripts.clear();
+                shown.files.used_by_map = None;
+                shown.tabs.show_map();
                 shown.list.leave_map();
                 shown.properties.leave_map();
                 shown.lights = Lights::default();
@@ -1220,9 +1242,19 @@ impl App for Editor {
                 return shown.start_page(ui, &mut asks);
             }
             shown.bars(ui, &mut asks, docking, added);
+            let editors = added.editors.0.iter();
+            shown.unsaved = editors.flat_map(|editor| editor.unsaved()).collect();
             let mut views = docking.has_2d_views.then_some(&mut *views);
             docking.show(ui, &mut |ui, pane| match pane {
                 Pane::Map => {
+                    let mut tabs = std::mem::take(&mut shown.tabs);
+                    tabs.bar(ui, &shown.unsaved);
+                    shown.tabs = tabs;
+                    if let Some((file, editor)) = shown.tabs.shown() {
+                        (*free, all_views) = (egui::Rect::NOTHING, egui::Rect::NOTHING);
+                        let file = file.to_owned();
+                        return shown.file_tab(ui, &file, editor, added, &mut asks);
+                    }
                     all_views = ui.available_rect_before_wrap() * scale;
                     let rest =
                         shown.views(ui, views.as_deref_mut(), look, &camera, added, &mut asks);
@@ -1237,8 +1269,10 @@ impl App for Editor {
                         shown.choose_entity(entity);
                         ui.ctx().request_repaint();
                     }
+                    asks.extend(panel.take_file().map(Ask::OpenFile));
                     let requests = requests.into_iter();
-                    asks.extend(requests.map(|request| Ask::RunFor(i, request)));
+                    let asker = Asker::Panel(i);
+                    asks.extend(requests.map(|request| Ask::RunFor(asker, request)));
                 }
                 _ => shown.panel(ui, pane, &mut asks),
             });
@@ -1356,8 +1390,37 @@ impl Shown {
             groups: &self.groups,
             library: &self.pictures,
             files: &self.files,
+            shown_file: self.tabs.shown().map(|(file, _)| file),
+            unsaved: &self.unsaved,
             visible_marks: &self.marks,
         }
+    }
+
+    /// A file in front of the 3D view.
+    fn file_tab(
+        &mut self,
+        ui: &mut egui::Ui,
+        file: &str,
+        editor: usize,
+        added: &mut Added,
+        asks: &mut Vec<Ask>,
+    ) {
+        let shown = &mut added.editors.0[editor];
+        let mut requests = Vec::new();
+        CentralPanel::default().show(ui, |ui| {
+            shown.draw(ui, file, &self.open(), &mut requests);
+        });
+        if let Some(entity) = shown.take_entity() {
+            self.choose_entity(entity);
+            self.tabs.show_map();
+            ui.ctx().request_repaint();
+        }
+        let asker = Asker::Files(editor);
+        asks.extend(
+            requests
+                .into_iter()
+                .map(|request| Ask::RunFor(asker, request)),
+        );
     }
 
     /// The 2D views, if they are on, and what is drawn over all of them: links

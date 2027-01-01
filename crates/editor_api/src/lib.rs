@@ -80,11 +80,11 @@ pub trait Panel {
     /// command answered.
     fn answer(&mut self, _request: &Request, _result: Result<&Value, &Error>) {}
 
-    /// Shows this text of the project, such as `menus/main.toml`, because someone wants to
-    /// see it. Returns whether the panel can do that. The window then brings the first one
-    /// that can to the front. What people have not saved must stay.
-    fn open_file(&mut self, _file: &str, _open: &Open) -> bool {
-        false
+    /// The text of the project that someone clicked in the last `draw`, such as
+    /// `menus/main.toml`, or one that the panel has just made. The window then opens it in a
+    /// tab beside the 3D view.
+    fn take_file(&mut self) -> Option<String> {
+        None
     }
 
     /// The entity that someone clicked in the last `draw`, as an index into `Map::entities`.
@@ -97,6 +97,45 @@ pub trait Panel {
 /// Every panel that modules add, in the order of their registration.
 #[derive(Default)]
 pub struct Panels(pub Vec<Box<dyn Panel>>);
+
+/// Shows texts of the project, such as scripts, and lets people change them. The window gives
+/// each open file a tab beside the 3D view, and asks before something unsaved gets lost. Like
+/// a panel, it changes files only by asking for commands.
+pub trait FileEditor {
+    /// Whether it can show this file. The first one that can gets it.
+    fn can_show(&self, _file: &str) -> bool {
+        true
+    }
+
+    /// Draws one file, in every frame while its tab is in front. What people wrote into
+    /// others stays.
+    fn draw(&mut self, ui: &mut egui::Ui, file: &str, open: &Open, requests: &mut Vec<Request>);
+
+    /// Runs after each command that it asked for, as for a panel.
+    fn answer(&mut self, _request: &Request, _result: Result<&Value, &Error>) {}
+
+    /// The files with something that is not saved, sorted.
+    fn unsaved(&self) -> Vec<String>;
+
+    /// The command that saves what people wrote into this file, if something is not saved.
+    fn save(&mut self, file: &str, open: &Open) -> Option<Request>;
+
+    /// Forgets what is not saved of this file, because its tab is closed.
+    fn forget(&mut self, file: &str);
+
+    /// The file has a new name now. What is not saved goes with it.
+    fn rename(&mut self, file: &str, to: &str);
+
+    /// The entity that someone clicked in the last `draw`, as an index into `Map::entities`.
+    /// The window then selects it, and shows it in the 3D view.
+    fn take_entity(&mut self) -> Option<usize> {
+        None
+    }
+}
+
+/// What modules add to show files, in the order of their registration.
+#[derive(Default)]
+pub struct FileEditors(pub Vec<Box<dyn FileEditor>>);
 
 /// A line in one of the menus at the top, which asks for a command.
 pub struct MenuEntry {
@@ -272,11 +311,15 @@ pub struct Open<'a> {
     pub library: &'a dyn Library,
     /// The other texts of the project, such as its scripts and settings.
     pub files: &'a dyn Files,
+    /// The file whose tab is in front of the 3D view.
+    pub shown_file: Option<&'a str>,
+    /// The files with something that is not saved, sorted.
+    pub unsaved: &'a [String],
     /// People can hide marks in the 3D view, which a click there must not find then.
     pub visible_marks: &'a dyn VisibleMarks,
 }
 
-/// A command to run. One that needs confirmation is refused.
+/// A command to run. The window asks people first if it needs confirmation.
 pub struct Request {
     pub command: String,
     pub input: Value,

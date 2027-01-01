@@ -438,6 +438,8 @@ mod tests {
             groups: &[],
             library: &(),
             files: &(),
+            shown_file: None,
+            unsaved: &[],
             visible_marks: &(),
         };
         let mut tool = Place {
@@ -556,6 +558,8 @@ mod tests {
             groups: &["groups/lamps/desk.group".into()],
             library: &(),
             files: &(),
+            shown_file: None,
+            unsaved: &[],
             visible_marks: &(),
         };
         let names = |search: &str| -> Vec<String> {
@@ -590,6 +594,8 @@ mod tests {
             groups: &[],
             library: &(),
             files: &(),
+            shown_file: None,
+            unsaved: &[],
             visible_marks: &(),
         };
         let mut tool = Place {

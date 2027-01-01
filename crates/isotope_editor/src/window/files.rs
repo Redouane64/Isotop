@@ -9,6 +9,7 @@ use super::*;
 use crate::menu_picture::{Wanted as MenuPicture, draw};
 use assets::{Name, Source, Stamp};
 use editor_api::{FilePicture, FileText, Files, PictureOf, TextFile};
+use script_api::Languages;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -23,6 +24,9 @@ const RENDERER: &str = "soft";
 pub struct ProjectFiles {
     /// Those of the open map. They come with the map, so they stay when nothing is in view.
     pub view_scripts: Vec<TextFile>,
+    /// The same, sorted, for what `used_by_map` says.
+    pub used_by_map: Option<Vec<String>>,
+    pub languages: Languages,
     /// Whether the last frame asked for any of the rest.
     is_in_view: bool,
     list: Option<Vec<TextFile>>,
@@ -77,6 +81,16 @@ impl Files for ProjectFiles {
         &self.view_scripts
     }
 
+    fn used_by_map(&self) -> Option<&[String]> {
+        self.used_by_map.as_deref()
+    }
+
+    fn new_scripts(&self, folder: &str, name: &str) -> Vec<(String, String)> {
+        let new = self.languages.beginnings(folder, name).into_iter();
+        let new = new.map(|(ending, text)| (format!("{folder}/{name}.{ending}"), text));
+        new.collect()
+    }
+
     fn picture(&self, wanted: &PictureOf) -> FilePicture<'_> {
         if menu_of(&wanted.file).is_none() {
             return FilePicture::None;
@@ -100,6 +114,14 @@ fn menu_of(file: &str) -> Option<&str> {
 }
 
 impl ProjectFiles {
+    /// `languages` are those of scripts.
+    pub fn new(languages: Languages) -> Self {
+        Self {
+            languages,
+            ..Self::default()
+        }
+    }
+
     /// Reads everything again that is in view. Returns whether something has changed.
     fn check(&mut self, workspace: &Workspace, project: &str) -> bool {
         if !self.is_in_view {
@@ -153,6 +175,8 @@ impl ProjectFiles {
             if was_in_view {
                 *self = Self {
                     view_scripts: std::mem::take(&mut self.view_scripts),
+                    used_by_map: self.used_by_map.take(),
+                    languages: self.languages.clone(),
                     ..Self::default()
                 };
             }
@@ -260,15 +284,19 @@ impl Editor {
         self.shown.files.check(workspace, project)
     }
 
-    /// Tells a panel what its command answered.
-    pub(super) fn run_for(&mut self, panel: usize, request: Request) {
+    /// Tells a part of a module what its command answered.
+    pub(super) fn run_for(&mut self, asker: Asker, request: Request) {
         let call = Call {
             command: &request.command,
             input: request.input.clone(),
             confirmed: false,
         };
         let result = self.commands.run(&mut self.context, call);
-        self.added.panels.0[panel].answer(&request, result.as_ref());
+        let answer = result.as_ref();
+        match asker {
+            Asker::Panel(panel) => self.added.panels.0[panel].answer(&request, answer),
+            Asker::Files(editor) => self.added.editors.0[editor].answer(&request, answer),
+        }
         self.show_result(&request.command, result);
     }
 }

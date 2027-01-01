@@ -60,6 +60,19 @@ pub trait Files {
         &[]
     }
 
+    /// The files of `list` that the open map needs, sorted: the scripts of its entities, what
+    /// those use, its menus, controls and materials, and what every map needs, such as
+    /// `isotope.toml`. `None` until the map has been read.
+    fn used_by_map(&self) -> Option<&[String]> {
+        None
+    }
+
+    /// What a new script in this folder, such as `scripts`, would be if it gets this name: for
+    /// each language that offers one, the file and its first text.
+    fn new_scripts(&self, _folder: &str, _name: &str) -> Vec<(String, String)> {
+        Vec::new()
+    }
+
     /// What players see of a file, as it was saved last. It is drawn beside the window, once
     /// for each change of a file. Ask for one in each frame, because the others are forgotten.
     fn picture(&self, wanted: &PictureOf) -> FilePicture<'_>;

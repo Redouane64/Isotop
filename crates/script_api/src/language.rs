@@ -25,6 +25,13 @@ pub trait Language: Send + Sync {
     /// Its files end with a dot and this.
     fn file_ending(&self) -> &'static str;
 
+    /// What a new file in this folder of a project says at first, such as `scripts`, if it
+    /// gets this name without its ending. It has to work. `None` if the language has nothing
+    /// to offer for that folder.
+    fn beginning(&self, _folder: &str, _name: &str) -> Option<String> {
+        None
+    }
+
     /// Reads a script and runs the part outside its functions. `source` is always
     /// text to translate, never something already translated.
     ///
@@ -194,6 +201,17 @@ impl Languages {
     /// What the names of scripts end with, after a dot.
     pub fn file_endings(&self) -> impl Iterator<Item = &'static str> {
         self.0.iter().map(|language| language.file_ending())
+    }
+
+    /// For each language that offers one, the ending and the text of a new file. See
+    /// [`Language::beginning`].
+    pub fn beginnings(&self, folder: &str, name: &str) -> Vec<(&'static str, String)> {
+        let languages = self.0.iter();
+        let new = languages.filter_map(|language| {
+            let text = language.beginning(folder, name)?;
+            Some((language.file_ending(), text))
+        });
+        new.collect()
     }
 
     fn get(&self, ending: &str) -> Option<&dyn Language> {
