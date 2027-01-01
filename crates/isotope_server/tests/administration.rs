@@ -419,8 +419,11 @@ fn players_go_on_while_a_large_map_loads() {
     let last = player.last_command();
     let start = Instant::now();
     server.type_line("next-map");
+    server.tell("change-map maps/a.map", "maps/b.map still loads");
+    server.tell("status", "players: 1 of 16");
     let error = play(&mut player, |_| false).unwrap_err();
     assert!(matches!(error, SessionError::NextMap), "{error}");
+    server.answers.wait_for("the map is maps/b.map now");
     let commands = player.last_command() - last;
     println!("{commands} commands in {:?}", start.elapsed());
     // A player without answers stops after 0.3 seconds, which are 18 commands.
@@ -441,8 +444,9 @@ fn a_script_changes_the_map_for_everyone() {
             change_map('maps/gone.map')
             if #players() == 2 then both += 1 end
             -- The last one has to hear of this map first.
-            if both == 30 then
-                keep('coins', 3)
+            -- The map goes on until the next one is ready, but what it keeps then is lost.
+            if both >= 30 then
+                keep('coins', both - 27)
                 change_map('maps/b.map', 'anywhere')
             end
         end",

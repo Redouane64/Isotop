@@ -18,9 +18,11 @@ use std::collections::VecDeque;
 const LOOK_BACK: f64 = 0.07;
 /// Nobody goes on for longer than this without news, in ticks.
 const MAX_TICKS: u32 = 30;
-/// In metres, somewhat more than players climb at once.
-const STEP: f32 = 0.5;
-const SLACK: f32 = 0.01;
+/// In metres. Less than what keeps players apart from walls: whoever is inside of one would
+/// hold up a lift.
+const SLACK: f32 = 0.0004;
+/// Above and below the feet, to find the floor.
+const REACH: f32 = 0.3;
 
 /// Another player, as last heard, and where they go.
 pub struct Neighbor {
@@ -53,8 +55,6 @@ impl Neighbor {
                 false => Vec3::ZERO,
             }
         });
-        // Up a slope, but those who only jump or fall soon do not.
-        let goes_up = by.z.abs() <= by.truncate().length();
         Some(Self {
             state: PlayerState {
                 ducked: last.player.ducked,
@@ -62,7 +62,7 @@ impl Neighbor {
                 ..PlayerState::at(position)
             },
             riding,
-            by: if goes_up { by } else { by.with_z(0.0) },
+            by,
             ticks: 0,
         })
     }
@@ -75,10 +75,13 @@ impl Neighbor {
             return;
         }
         self.ticks += 1;
-        // A little smaller, so that neither the floor nor steps are in the way.
-        let (min, max) = (before.min + Vec3::Z * STEP, before.max);
-        let half = (max - min) / 2.0 - Vec3::splat(SLACK);
-        let wall = physics.sweep((min + max) / 2.0, self.by, half);
+        // Someone who jumps soon falls again, and someone on a slope does not.
+        let feet = self.state.position + Vec3::Z * REACH;
+        if self.by.z != 0.0 && physics.trace(feet, Vec3::NEG_Z * 2.0 * REACH).is_none() {
+            self.by.z = 0.0;
+        }
+        let half = (before.max - before.min) / 2.0 - Vec3::splat(SLACK);
+        let wall = physics.sweep((before.min + before.max) / 2.0, self.by, half);
         let by = self.by * wall.map_or(1.0, |wall| wall.share);
         let after = Bounds {
             min: before.min + by,

@@ -12,9 +12,10 @@ use map_api::Map;
 use map_visibility::Visibility;
 use net_api::Transport;
 use script_api::Languages;
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::time::Instant;
-use world::EntityTypes;
+use world::{EntityTypes, Value};
 
 /// What all maps share.
 pub struct Stage {
@@ -110,14 +111,16 @@ impl Stage {
         Ok((server, scene.scripts))
     }
 
-    /// Goes on with this map. If it fails, the game goes on as it was.
+    /// Goes on with this map, and with these values of scripts instead of those that are kept
+    /// now. If it fails, the game goes on as it was.
     pub fn change(
         &self,
         server: &mut Server,
         scene: Scene,
+        kept: Option<BTreeMap<String, Value>>,
     ) -> Result<Option<LiveScripts>, SetupError> {
         let config = self.config(scene.name, &scene.loaded, scene.entity_types);
-        server.change_map(self.physics, config)?;
+        server.change_map_keeping(self.physics, config, kept)?;
         self.dress(server, scene.look);
         Ok(scene.scripts)
     }

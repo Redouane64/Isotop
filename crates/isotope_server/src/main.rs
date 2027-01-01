@@ -17,7 +17,7 @@ use content::Maps;
 use desk::Desk;
 use game_server::Download;
 use game_shared::protocol::Offer;
-use host::Host;
+use host::{Host, Origin};
 use modules::{Module, Registry};
 use net_api::{OnlineNetwork, SecureConnections};
 use options::{Asked, Options, options};
@@ -158,6 +158,13 @@ fn find_all(maps: &Maps, names: &[String]) -> Result<(), project::Error> {
     names.iter().try_for_each(|name| maps.read(name).map(drop))
 }
 
+fn reply(desk: &mut Desk, to: Origin, answer: &str) {
+    match to {
+        Origin::Terminal => terminal::say(answer),
+        Origin::Order(id) => desk.host().server.answer_order(id, answer),
+    }
+}
+
 fn run(
     mut registry: Registry,
     options: Options,
@@ -242,12 +249,26 @@ fn run(
     let lines = terminal::listen();
     while !is_stopped.load(Relaxed) && !desk.host().has_stopped() {
         let wait = desk.host().update();
-        for order in desk.host().server.take_orders() {
-            let answer = desk.obey(&order.text, true);
-            desk.host().server.answer_order(order.id, &answer);
+        for change in desk.host().take_changes() {
+            let answer = desk.tell(&change);
+            reply(&mut desk, change.origin, &answer);
         }
-        for line in lines.try_iter().take(MAX_LINES) {
-            terminal::say(&line.map_or_else(Into::into, |line| desk.obey(&line, false)));
+        let orders = desk.host().server.take_orders().into_iter();
+        let orders = orders.map(|order| (Origin::Order(order.id), order.text));
+        let typed = lines.try_iter().take(MAX_LINES);
+        for (origin, text) in orders.collect::<Vec<_>>() {
+            if let Some(answer) = desk.obey(&text, origin) {
+                reply(&mut desk, origin, &answer);
+            }
+        }
+        for line in typed {
+            let answer = match line {
+                Ok(line) => desk.obey(&line, Origin::Terminal),
+                Err(why) => Some(why.into()),
+            };
+            if let Some(answer) = answer {
+                reply(&mut desk, Origin::Terminal, &answer);
+            }
         }
         std::thread::sleep(wait);
     }

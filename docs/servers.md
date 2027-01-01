@@ -203,7 +203,7 @@ end
 
 - **Players follow by themselves.** They join again at once, without typing the password a second time.
 - **What stays:** the rules, the bans, and what scripts [keep](script-functions.md#keep). Everything else on the new map is new, and what players held is gone.
-- **The game goes on** while the next map loads, and ends once that one is ready. Our test map takes 2.3 seconds and a very large one more than a minute, almost all of it to find out [which walls hide players](multiplayer-security.md#who-is-told-where-others-are). Commands that you type meanwhile wait until it is done.
+- **The game goes on** while the next map loads, and ends once that one is ready. Our test map takes 2.3 seconds and a very large one more than a minute, almost all of it to find out [which walls hide players](multiplayer-security.md#who-is-told-where-others-are). Other commands work meanwhile. The answer to `change-map` comes when the map is ready, but [from elsewhere](#from-elsewhere) only if that takes less than a minute. What scripts [keep](script-functions.md#keep) after they asked for the map does not go along.
 - **A map with a mistake** changes nothing: the game goes on, and the answer or the log says what is wrong. If a script wanted it, the server doesn't try that map again until another one has started.
 - **Changes to a map,** its scripts and materials count when it starts again, so `change-map` can show them without a restart. But whoever has to [download the project](multiplayer-security.md#downloads) gets the files from when the server started, so restart it after changing them.
 
