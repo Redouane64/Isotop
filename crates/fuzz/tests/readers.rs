@@ -512,6 +512,28 @@ const NOT_READERS: &[(&str, &str)] = &[
         "audio_mixer::player::run",
         "receives events from inside the program",
     ),
+    (
+        "diagnostics::watch::read_part",
+        "reads what this same program sends, and only copies it",
+    ),
+    (
+        "diagnostics::watch::Told::collect",
+        "takes what read_part has read",
+    ),
+    (
+        "diagnostics::watch::Watched::start",
+        "only starts a process",
+    ),
+    (
+        "diagnostics::watch::Watched::watch",
+        "gives the input to read_part",
+    ),
+    ("diagnostics::opening::open_folder", "only starts a process"),
+    ("diagnostics::watch::last_lines", "copies our own log"),
+    (
+        "diagnostics::Diagnostics::take_untold_crash",
+        "only compares a text with the name of our own file",
+    ),
     ("diagnostics::FileWriter::write", "writes our own log"),
     ("diagnostics::History::write", "writes our own log"),
     (
