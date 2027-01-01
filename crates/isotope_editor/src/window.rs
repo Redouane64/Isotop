@@ -651,7 +651,7 @@ impl Editor {
         }
         is_new |= self.follow_trial();
         is_new |= self.follow_apart();
-        is_new |= self.shown.pictures.follow();
+        is_new |= self.shown.pictures.follow(self.is_playing());
         is_new |= self.shown.files.follow();
         is_new |= self.shown.models.follow();
         Ok(self.follow()? || is_new)
@@ -1485,7 +1485,10 @@ impl App for Editor {
     fn rest(&mut self, now: Duration) -> AppResult<Duration> {
         let is_new = self.catch_up(now)?;
         self.is_outdated |= is_new;
-        if self.is_outdated || self.settles || self.look.is_on || self.is_moving {
+        // A game needs the graphics card for itself. Whatever moves here stands still while it
+        // runs, unless something else changes.
+        let is_moving = self.is_moving && !self.is_playing();
+        if self.is_outdated || self.settles || self.look.is_on || is_moving {
             return Ok(Duration::ZERO);
         }
         let checked = self.checked_at.unwrap_or(now);
@@ -1493,7 +1496,7 @@ impl App for Editor {
         if self.is_loading() {
             rest = rest.min(CHECK_WORK);
         }
-        if self.shown.pictures.is_moving() {
+        if self.shown.pictures.is_moving() && !self.is_playing() {
             rest = rest.min(CHECK_MOVING);
         }
         Ok(self.egui.rest(now).map_or(rest, |due| rest.min(due)))

@@ -215,10 +215,10 @@ impl Pictures {
     }
 
     /// Takes over what is ready. Returns whether there was anything.
-    pub fn follow(&mut self) -> bool {
+    pub fn follow(&mut self, is_still: bool) -> bool {
         let mut is_new = self.listing.follow();
         is_new |= self.limits.follow();
-        is_new |= self.views.follow();
+        is_new |= self.views.follow(is_still);
         is_new |= self.hearing.follow();
         while let Some(work) = &self.work {
             match work.news.try_recv() {

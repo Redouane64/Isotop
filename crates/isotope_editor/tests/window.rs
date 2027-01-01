@@ -243,6 +243,54 @@ fn a_window_rests_while_nothing_changes() {
     assert!(between(160, 199) >= 39, "{}", between(160, 199));
 }
 
+/// Both would share the graphics card.
+#[cfg(unix)]
+#[test]
+fn water_stands_still_while_a_game_runs() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut project = Project::new("still-water");
+    project.add("water min 0 0 0  max 8 8 0.5  texture ground");
+    // Stands for the game, until there is a file called `over`, or the window is gone.
+    let [game, over] = ["game.sh", "over"].map(|name| project.workspace.join(name));
+    let script = format!(
+        "#!/bin/sh\nwhile [ -d '{}' ] && [ ! -e '{}' ]; do sleep 0.05; done\necho '{{}}'\n",
+        project.workspace.display(),
+        over.display()
+    );
+    fs::write(&game, script).unwrap();
+    fs::set_permissions(&game, fs::Permissions::from_mode(0o700)).unwrap();
+    let mut events = press(50, Key::Function(5));
+    let [x, y] = MIDDLE;
+    events.push((80, Event::PointerMoved { x, y }));
+    let mut drawn = Vec::new();
+    let mut pictures = Vec::new();
+    project.open(150, events, |project, frame, editor| {
+        drawn.push(project.drawn);
+        match frame {
+            0 => editor.play_with(game.clone()),
+            89 | 99 => pictures.push(picture(editor)),
+            90 => project.add("box min 3 5 0  max 5 6 2  texture crate"),
+            110 => {
+                assert!(editor.is_playing(), "{:?}", editor.refused());
+                fs::write(&over, "").unwrap();
+            }
+            // The time of this window stands still, but not that of the game.
+            111..130 if editor.is_playing() => std::thread::sleep(Duration::from_millis(500)),
+            130 => assert!(!editor.is_playing()),
+            _ => {}
+        }
+    });
+    let between = |from: usize, to: usize| drawn[to] - drawn[from];
+    assert_eq!(between(30, 50), 20);
+    assert_eq!(between(60, 80), 0);
+    // The pointer, and then a change of the map.
+    assert!((1..5).contains(&between(80, 89)), "{}", between(80, 89));
+    assert!(difference(&pictures[0], &pictures[1]) > 5000);
+    assert_eq!(between(100, 110), 0);
+    assert_eq!(between(131, 149), 18);
+}
+
 #[test]
 fn a_file_that_is_gone_for_a_moment_changes_nothing() {
     let mut project = Project::new("moment");
