@@ -6,7 +6,8 @@
 use crate::context::NO_EGL;
 use glutin::config::{ConfigSurfaceTypes, ConfigTemplateBuilder};
 use glutin::context::{
-    ContextApi, ContextAttributesBuilder, NotCurrentGlContext, PossiblyCurrentContext, Version,
+    ContextApi, ContextAttributesBuilder, NotCurrentGlContext, PossiblyCurrentContext,
+    PossiblyCurrentGlContext, Version,
 };
 use glutin::display::{Display, DisplayApiPreference, GetGlDisplay, GlDisplay};
 use glutin::error::{Error, ErrorKind};

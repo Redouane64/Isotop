@@ -101,11 +101,11 @@ pub(crate) struct Visit {
 }
 
 enum Step {
-    Asking(Transfer),
+    Asking(Box<Transfer>),
     /// The player has to decide.
     Offered(Offer),
     Accepted(Offer),
-    Downloading(Download),
+    Downloading(Box<Download>),
 }
 
 struct Download {
@@ -127,7 +127,7 @@ impl Visit {
                 written: server,
                 name: line.name,
             },
-            step: Step::Asking(Transfer::ask(line.transport, line.address)?),
+            step: Step::Asking(Box::new(Transfer::ask(line.transport, line.address)?)),
             why: Some(why),
         })
     }
@@ -228,13 +228,13 @@ impl Visit {
             transport, address, ..
         } = games.call(&self.server.written)?;
         tracing::info!(bytes = offer.size, have = file.len(), "downloading a game");
-        self.step = Step::Downloading(Download {
+        self.step = Step::Downloading(Box::new(Download {
             transfer: Transfer::fetch(transport, address, offer.clone(), file.len())?,
             offer,
             before: file.len(),
             file: Some(file),
             is_second,
-        });
+        }));
         Ok(None)
     }
 
@@ -261,9 +261,10 @@ impl Visit {
                 ];
                 (lines, None)
             }
-            Step::Downloading(Download {
-                offer, transfer, ..
-            }) => {
+            Step::Downloading(download) => {
+                let Download {
+                    offer, transfer, ..
+                } = &**download;
                 let done = transfer.progress();
                 let far = Text::new(DOWNLOADED).with("done", size(done));
                 let lines = vec![
