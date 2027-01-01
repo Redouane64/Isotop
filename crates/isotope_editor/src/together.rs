@@ -9,7 +9,7 @@ use crate::trial::Trial;
 use content::Maps;
 use game_start::{Hosted, Hosting, Place, follow_scripts, host};
 use net_api::OnlineNetwork;
-use net_api::slow::Slow;
+use net_api::slow::{Faults, Slow};
 use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -27,10 +27,8 @@ pub struct Plan {
     /// Where the first player starts, if there is room.
     pub place: Option<Place>,
     pub players: usize,
-    /// One way.
-    pub delay: Duration,
-    /// Each way.
-    pub loss_percent: u64,
+    /// Of the connection, for everyone.
+    pub faults: Faults,
 }
 
 pub struct Together {
@@ -97,8 +95,7 @@ fn serve(
     let network = registry.take::<OnlineNetwork>();
     let slow = Slow {
         network: network.map_err(|error| error.to_string())?.0,
-        delay: plan.delay,
-        loss_percent: plan.loss_percent,
+        faults: plan.faults,
     };
     let game = Hosted {
         map: plan.map.as_deref(),
@@ -194,8 +191,10 @@ mod tests {
             map: None,
             place: None,
             players,
-            delay,
-            loss_percent: 0,
+            faults: Faults {
+                delay,
+                loss_percent: 0,
+            },
         }
     }
 

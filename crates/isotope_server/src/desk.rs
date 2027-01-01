@@ -8,6 +8,7 @@ use crate::bans::Entry;
 use crate::host::Host;
 use commands::{Call, Command, CommandInfo, Commands, Context, Error, RegisterError, line};
 use game_server::{Ban, PlayerInfo};
+use game_shared::health::{Health, kilobytes};
 use net_api::limit::owner;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -60,6 +61,12 @@ struct Player {
 }
 
 #[derive(Deserialize, JsonSchema)]
+struct Someone {
+    /// The number of a player, as `players` shows it. Without it, all of them in short.
+    player: Option<usize>,
+}
+
+#[derive(Deserialize, JsonSchema)]
 struct NewBan {
     /// The number of a player, or an address.
     who: String,
@@ -103,6 +110,11 @@ impl Desk {
             Command::read_only("help", "Lists all commands, or explains one.", help),
             Command::read_only("status", "Shows what the server does.", status),
             Command::read_only("players", "Lists who plays.", players),
+            Command::read_only(
+                "network",
+                "Shows how good the connections are, or all about one.",
+                network,
+            ),
             Command::changes_project(
                 "kick",
                 "Ends the game of a player, who can join again.",
@@ -257,6 +269,46 @@ fn players(context: &Context, Nothing {}: Nothing) -> Done {
         )
     });
     answer(lines.collect::<Vec<_>>().join("\n"))
+}
+
+/// What [`Health::lines`] says, in the same order but short enough for one line.
+const SHORT: [&str; 6] = [
+    "delay",
+    "lost to them",
+    "lost from them",
+    "to them",
+    "from them",
+    "corrections",
+];
+
+fn network(context: &Context, Someone { player }: Someone) -> Done {
+    let players = context.get::<Host>()?.server.player_list();
+    if let Some(number) = player {
+        let player = players.iter().find(|player| player.number == number);
+        return answer(connection(&player.ok_or_else(|| no_player(number))?.health));
+    }
+    if players.is_empty() {
+        return answer("nobody plays");
+    }
+    let lines = players.iter().map(|player| {
+        let values = SHORT.iter().zip(player.health.lines());
+        let values = values.map(|(name, (_, value))| format!("{name} {value}"));
+        let values = values.collect::<Vec<_>>().join(", ");
+        format!("{}: {}, {values}", player.number, player.name.as_str())
+    });
+    answer(lines.collect::<Vec<_>>().join("\n"))
+}
+
+/// All about one connection.
+fn connection(health: &Health) -> String {
+    let lines = health.lines().into_iter();
+    let mut lines: Vec<String> = lines.map(|(what, is)| format!("{what}: {is}")).collect();
+    if !health.kinds.is_empty() {
+        lines.push("Traffic to the player is for:".into());
+    }
+    let kinds = health.kinds.iter();
+    lines.extend(kinds.map(|(kind, size)| format!("  {kind}: {}", kilobytes(*size))));
+    lines.join("\n")
 }
 
 fn no_player(number: usize) -> Error {
@@ -451,6 +503,7 @@ fn set_rule(context: &mut Context, Rule { name, value }: Rule) -> Done {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use game_shared::health::Kind;
 
     #[test]
     fn times_are_easy_to_read() {
@@ -467,6 +520,23 @@ mod tests {
             "1 day 1 hour",
         ];
         assert_eq!(times, expected);
+    }
+
+    #[test]
+    fn all_about_a_connection_is_easy_to_read() {
+        let health = Health {
+            delay: Some(Duration::from_millis(52)),
+            lost_to_player: Some(0.02),
+            to_player: 9_000.0,
+            kinds: vec![(Kind::Entity("door".into()), 6_000.0), (Kind::You, 3_000.0)],
+            ..Health::default()
+        };
+        assert_eq!(health.lines().len(), SHORT.len());
+        let text = connection(&health);
+        let mut lines = text.lines();
+        assert_eq!(lines.next(), Some("Delay there and back: 52 ms"));
+        let end = "Traffic to the player is for:\n  door: 6.0 kB/s\n  this player: 3.0 kB/s";
+        assert!(text.ends_with(end), "{text}");
     }
 
     #[test]

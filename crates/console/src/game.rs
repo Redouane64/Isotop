@@ -2,8 +2,10 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use commands::Error;
+use game_shared::health::Health;
 use game_shared::protocol::{Cheat, CheatAnswer};
 use glam::Vec3;
+use net_api::slow::Faults;
 use requests::Request;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -26,6 +28,10 @@ pub struct Game {
     pub is_online: bool,
     /// The server's permission.
     pub allows_cheats: bool,
+    /// How good the connection is, once that is known.
+    pub health: Option<Health>,
+    /// What is simulated on top.
+    pub faults: Faults,
     pub settings: Vec<Known>,
     /// The names of the actions, and of the maps.
     pub actions: Vec<String>,
@@ -49,6 +55,8 @@ pub enum Ask {
     /// Back to the value that the game chose.
     Reset(String),
     Cheat(Cheat),
+    /// Makes the connection of this player worse, in place of what was simulated before.
+    Simulate(Faults),
 }
 
 /// What the console does itself.

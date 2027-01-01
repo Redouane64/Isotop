@@ -34,6 +34,10 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](chat.png)
 
+**`network-view.png`**: the [network view](../network-view.md) in the test level, on a connection that was made slower, and then lost packets too.
+
+![](network-view.png)
+
 **`console.png`**: the [console](../console.md) in the test level, with messages of the log, two commands, and what Tab suggests.
 
 ![](console.png)

@@ -97,7 +97,8 @@ impl Server {
             answer,
         };
         player.outbox.count(&message, self.now);
-        self.send(player.address, &message);
+        let (address, packet) = player.pack(message);
+        self.send_packet(address, &packet);
     }
 
     fn go_to(&mut self, player: &mut Player, place: Vec3, others: &[Bounds]) -> CheatAnswer {

@@ -205,6 +205,8 @@ impl Client {
             camera: self.camera().into(),
             is_online: game.is_some_and(|game| game.companion.is_none()),
             allows_cheats: session.is_some_and(|s| s.allows_cheats()),
+            health: session.and_then(|s| s.health()),
+            faults: self.faults,
             settings: settings.collect(),
             actions: actions.map(|(name, _)| name.to_string()).collect(),
             ..Game::default()
@@ -272,6 +274,10 @@ impl Client {
                 let game = self.game.as_mut();
                 let sent = game.map_or(Ok(()), |game| game.session.cheat(cheat));
                 sent.err().map(|error| error.to_string())
+            }
+            Ask::Simulate(faults) => {
+                self.set_faults(faults);
+                None
             }
         };
         if let (Some(why), Some(shown)) = (failed, &mut self.console) {

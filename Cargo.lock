@@ -587,6 +587,7 @@ dependencies = [
  "game_shared",
  "glam",
  "modules",
+ "net_api",
  "platform_api",
  "project",
  "render_api",

@@ -5,12 +5,15 @@
 
 use console::{Ask, Console, Game, Known};
 use diagnostics::{Message, Messages};
+use game_shared::health::{Health, Kind};
 use game_shared::protocol::Cheat;
 use glam::Vec3;
+use net_api::slow::Faults;
 use platform_api::{Event, Key, Window};
 use render_api::{Renderer, Target};
 use requests::Request;
 use settings::{Setting, Value};
+use std::time::Duration;
 use tracing::Level;
 use ui::Ui;
 
@@ -36,6 +39,7 @@ struct Person {
     ui: Ui,
     renderer: Box<dyn Renderer>,
     allows_cheats: bool,
+    health: Option<Health>,
 }
 
 const SIZE: [u32; 2] = [480, 270];
@@ -52,6 +56,7 @@ impl Person {
             ui: Ui::new(),
             renderer: (render_soft::BACKEND.create)(Target::Offscreen { width, height }).unwrap(),
             allows_cheats: true,
+            health: None,
         };
         person.console.open(&mut person.ui);
         person.frame();
@@ -79,6 +84,8 @@ impl Person {
             server: Some("Friday evening".into()),
             place: Some(Vec3::new(1.0, -2.0, 0.5)),
             allows_cheats: self.allows_cheats,
+            health: self.health.clone(),
+            faults: Faults::new(100, 0),
             settings: vec![
                 setting("volume", number),
                 setting("volume-music", Setting::Switch(true)),
@@ -179,7 +186,7 @@ fn every_command_can_be_found_and_run() {
             input.map_or("", |(_, input)| input)
         ));
         let lines: Vec<&str> = fresh.console.texts().collect();
-        let own = ["clear", "help", "log", "settings", "status"];
+        let own = ["clear", "help", "log", "network", "settings", "status"];
         assert_eq!(
             asks.is_empty(),
             own.contains(&&*command),
@@ -387,4 +394,50 @@ fn status_names_the_server() {
     let mut person = Person::new();
     person.enter("status");
     assert!(person.shows("server: Friday evening"));
+}
+
+#[test]
+fn network_says_how_good_the_connection_is() {
+    let mut person = Person::new();
+    person.enter("network");
+    assert!(person.shows("nothing is known about the connection yet"));
+    person.health = Some(Health {
+        delay: Some(Duration::from_millis(123)),
+        lost_to_player: Some(0.02),
+        to_player: 2500.0,
+        kinds: vec![
+            (Kind::Players, 1500.0),
+            (Kind::Entity("door".into()), 400.0),
+        ],
+        ..Health::default()
+    });
+    person.enter("network");
+    for text in [
+        "Delay there and back: 123 ms",
+        "Lost on the way to the player: 2 %",
+        "Lost on the way to the server: unknown",
+        "other players: 1.5 kB/s",
+        "door: 0.4 kB/s",
+        "simulated: 100 ms there and back, 0 % lost each way",
+    ] {
+        assert!(person.shows(text), "{text}");
+    }
+}
+
+#[test]
+fn players_can_make_their_own_connection_worse() {
+    let mut person = Person::new();
+    person.allows_cheats = false;
+    for (line, faults) in [
+        ("simulate-network 200 5", Faults::new(200, 5)),
+        ("simulate-network loss=50", Faults::new(0, 50)),
+        ("simulate-network 0 0", Faults::default()),
+        ("simulate-network", Faults::default()),
+    ] {
+        assert_eq!(person.enter(line), [Ask::Simulate(faults)], "{line}");
+        assert!(person.shows(&format!("simulated: {faults}")), "{line}");
+    }
+    for line in ["simulate-network 1001", "simulate-network 0 51"] {
+        assert_eq!(person.enter(line), [], "{line}");
+    }
 }

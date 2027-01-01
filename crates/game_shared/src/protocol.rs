@@ -20,7 +20,8 @@
 //!            <------------   CheatAnswer
 //! ```
 //!
-//! What players write and who plays comes in `Talk`, `Talked`, `Rows` and `Delays`.
+//! What players write and who plays comes in `Talk`, `Talked`, `Rows` and `Delays`. Once a
+//! second, `Report` and `Delays` say how good the connection is.
 //!
 //! Whoever runs the server can send it commands in `Administer`, with a token as in `Join`
 //! but without joining, and gets `Administered` back.
@@ -55,7 +56,7 @@ use world::{
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 29;
+pub const VERSION: u16 = 30;
 /// In the first byte of a motion.
 const TURNED: u8 = 0x80;
 /// Instead of the first byte of a motion, for something that follows another mover.
@@ -165,6 +166,18 @@ pub enum ToServer {
         listed: u32,
         /// The first one has the number 1, and each later one a higher number.
         ask: Option<(u32, TalkAsk)>,
+    },
+    /// How good the connection is, as only the player's end can know. It comes once a second.
+    Report {
+        session: u64,
+        /// The packets with this session so far, this one included.
+        sent: u32,
+        /// Of those from the server, in percent. `None` if the player doesn't know yet.
+        lost: Option<u8>,
+        /// How often the player was corrected in the last `health::SECONDS`.
+        corrections: u16,
+        /// The farthest of these, in metres, from 0.
+        farthest: f32,
     },
     /// A command from whoever runs the server. They repeat it until the whole answer has
     /// arrived. The server runs it once.
@@ -372,11 +385,16 @@ pub enum ToClient {
         rows: Vec<(u8, Option<Row>)>,
     },
     /// How long packets take to each player and back, in milliseconds, by `Other::id`. The
-    /// one with the latest tick counts.
+    /// one with the latest tick counts. It comes once a second, and also says how good the
+    /// connection is.
     Delays {
         session: u64,
         tick: u32,
         delays: Vec<(u8, u16)>,
+        /// The packets with this session so far, this one included.
+        sent: u32,
+        /// Of those from this player, in percent. `None` if the server doesn't know yet.
+        lost: Option<u8>,
     },
     /// Which game the server offers for download, if any.
     Offer {
@@ -741,6 +759,9 @@ impl Writer {
         self.0.extend(v.to_le_bytes());
         self
     }
+    fn percent(self, v: Option<u8>) -> Self {
+        self.u8(v.unwrap_or(UNKNOWN))
+    }
     fn angle(self, v: Angle) -> Self {
         self.u16(v.0 as u16)
     }
@@ -888,6 +909,13 @@ impl<'a> Reader<'a> {
             Ok(v)
         } else {
             Err(Invalid::Malformed)
+        }
+    }
+    fn percent(&mut self) -> Result<Option<u8>, Invalid> {
+        match self.u8()? {
+            UNKNOWN => Ok(None),
+            percent @ 0..=100 => Ok(Some(percent)),
+            _ => Err(Invalid::Malformed),
         }
     }
     /// Only for what is checked later. It can be infinite, or no number.
@@ -1137,6 +1165,9 @@ const ITEM_HELD: u8 = 64;
 const ITEM_BLOCKED: u8 = 128;
 const _: () = assert!(MAX_VALUES <= ITEM_VALUES as usize);
 
+/// Instead of a percentage.
+const UNKNOWN: u8 = u8::MAX;
+
 /// No map has as many.
 const NO_MOVER: u16 = u16::MAX;
 
@@ -1149,6 +1180,7 @@ const FETCH: u8 = 5;
 const CHEAT: u8 = 6;
 const ADMINISTER: u8 = 7;
 const TALK: u8 = 8;
+const REPORT: u8 = 9;
 const REFUSED: u8 = 128;
 const CHALLENGE: u8 = 129;
 const WELCOME: u8 = 130;
@@ -1270,6 +1302,16 @@ impl ToServer {
                     Some((number, ask)) => w.ask(ask).u32(*number).0,
                 }
             }
+            Self::Report {
+                session,
+                sent,
+                lost,
+                corrections,
+                farthest,
+            } => {
+                let w = Writer::new(REPORT).u64(*session).u32(*sent);
+                w.percent(*lost).u16(*corrections).f32(*farthest).0
+            }
             Self::Administer {
                 nonce,
                 token,
@@ -1385,6 +1427,16 @@ impl ToServer {
                 ask: match r.ask()? {
                     None => None,
                     Some(ask) => Some((r.u32()?, ask)),
+                },
+            },
+            REPORT => Self::Report {
+                session: r.u64()?,
+                sent: r.u32()?,
+                lost: r.percent()?,
+                corrections: r.u16()?,
+                farthest: match r.f32()? {
+                    farthest if farthest >= 0.0 => farthest,
+                    _ => return Err(Invalid::Malformed),
                 },
             },
             ADMINISTER => {
@@ -1613,8 +1665,11 @@ impl ToClient {
                 session,
                 tick,
                 delays,
+                sent,
+                lost,
             } => {
                 let w = Writer::new(DELAYS).u64(*session).u32(*tick);
+                let w = w.u32(*sent).percent(*lost);
                 let w = w.u8(delays.len() as u8);
                 delays
                     .iter()
@@ -1954,12 +2009,15 @@ impl ToClient {
             }
             DELAYS => {
                 let (session, tick) = (r.u64()?, r.u32()?);
+                let (sent, lost) = (r.u32()?, r.percent()?);
                 let count = r.count(MAX_PLAYERS)?;
                 let delays = (0..count).map(|_| Ok((r.u8()?, r.u16()?)));
                 Self::Delays {
                     session,
                     tick,
                     delays: delays.collect::<Result<_, _>>()?,
+                    sent,
+                    lost,
                 }
             }
             ADMINISTERED => Self::Administered {
@@ -2054,6 +2112,20 @@ mod tests {
                 token: 9,
                 password: String::new(),
                 name: None,
+            },
+            ToServer::Report {
+                session: 7,
+                sent: 99,
+                lost: None,
+                corrections: 3,
+                farthest: 0.5,
+            },
+            ToServer::Report {
+                session: 7,
+                sent: 99,
+                lost: Some(100),
+                corrections: 0,
+                farthest: 0.0,
             },
             ToServer::Talk {
                 session: 3,
@@ -2307,6 +2379,8 @@ mod tests {
                 session: 5,
                 tick: 7,
                 delays: (0..MAX_PLAYERS as u8).map(|id| (id, 999)).collect(),
+                sent: 99,
+                lost: Some(100),
             },
             cheat_answer(CheatAnswer::Done),
             cheat_answer(CheatAnswer::NotAllowed),
