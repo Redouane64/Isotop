@@ -42,6 +42,9 @@ texts! {
     OFFERED = "{server} plays \"{name}\" {version}, which you don't have.";
     MADE_BY = "By {author}. License: {license}.";
     CAN_DOWNLOAD = "Download {size} from this server and play?";
+    HAS_CRASHED = "The game crashed earlier.";
+    CRASH_REPORT = "A report about it is on this computer, and was sent to nobody: {report}";
+    CAN_SHOW_REPORT = "Show its folder?";
     ANSWERS = "Enter: yes. Escape: no.";
     NEEDS_PASSWORD = "{server} asks for a password.";
     WRONG_PASSWORD = "That was the wrong password.";

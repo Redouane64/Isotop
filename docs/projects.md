@@ -85,6 +85,7 @@ To stop the server, press Ctrl+C, or send it `SIGTERM` on Linux and macOS. It th
 | `cameras` | The cameras that players can choose from with V, or [another key](controls.md): `first_person`, `follow` behind the player, and `shoulder`, which is closer and to the right. The game starts with the first one, so `["follow"]` is third person only. A module can add others. It is first person only unless given. |
 | `language` | The language that the game is written in, such as `"en"`, for a game with [translations](translations.md). May be left out. |
 | `start_menu` | The [menu](menus.md) to show before any game runs, without the folder and the ending. `examples/menus` has some [to start from](menus.md#start-from-the-example). Without it, the start map opens at once. |
+| `crash_question` | `false` keeps the engine from telling players that the game crashed earlier and [asking whether to show the report](export.md#what-players-can-do). The log names the report anyway. |
 | `play` | [What holds while a map is open](#choices-for-all-maps-or-one). May be left out. |
 | `maps` | The same for single maps. May be left out. |
 | `texture_size` | Largest width and height of a texture in a map, in pixels, from 1 to 2048. [Larger ones are reduced](assets.md#textures). It is 2048 unless given. |
