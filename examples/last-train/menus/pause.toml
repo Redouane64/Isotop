@@ -1,0 +1,144 @@
+# The menu that Escape opens while playing. The game goes on behind it, because
+# others may play too.
+# https://github.com/Redouane64/Isotop/blob/main/docs/menus.md explains this file.
+
+like = "main"
+
+[background]
+color = "#070a0e9c"
+
+[[panels]]
+at = "center"
+margin = [-190, 0]
+width = 300
+gap = 8
+padding = 26
+corner = 16
+fill = "#10161de6"
+border = "#27323d"
+
+[[panels.parts]]
+kind = "text"
+text = "Last Train"
+style = { size = 30, font = "bold", color = "#f1ede3", padding = 2 }
+
+[[panels.parts]]
+kind = "space"
+height = 6
+
+[[panels.parts]]
+kind = "button"
+text = "Go on"
+does = "close"
+
+# scripts/back_to_station.luau hears the action `station` of controls/usual.toml.
+[[panels.parts]]
+kind = "button"
+text = "Back to the station"
+does = ["press station", "close"]
+
+[[panels.parts]]
+kind = "button"
+text = "Controls"
+does = "open controls"
+
+[[panels.parts]]
+kind = "button"
+text = "Leave"
+does = "leave"
+asks = "Leave the yard?"
+yes = "Leave"
+no = "Stay"
+
+# A small help: the keys as the game chose them. "Controls" shows and changes the
+# real ones.
+
+[[panels]]
+at = "center"
+margin = [165, 0]
+width = 350
+columns = 2
+gap = 7
+padding = 22
+corner = 16
+fill = "#10161dc8"
+border = "#27323d"
+
+[[panels.parts]]
+kind = "text"
+text = "Keys"
+style = { size = 15, font = "bold", color = "#8ccfae", padding = 0 }
+
+[[panels.parts]]
+kind = "space"
+height = 4
+
+[[panels.parts]]
+kind = "text"
+text = "W A S D"
+style = { size = 14, font = "bold", padding = 0 }
+
+[[panels.parts]]
+kind = "text"
+text = "Walk"
+style = { size = 14, color = "#aab4be", padding = 0 }
+
+[[panels.parts]]
+kind = "text"
+text = "Space, Ctrl"
+style = { size = 14, font = "bold", padding = 0 }
+
+[[panels.parts]]
+kind = "text"
+text = "Jump, duck"
+style = { size = 14, color = "#aab4be", padding = 0 }
+
+[[panels.parts]]
+kind = "text"
+text = "E"
+style = { size = 14, font = "bold", padding = 0 }
+
+[[panels.parts]]
+kind = "text"
+text = "Use, carry, drive"
+style = { size = 14, color = "#aab4be", padding = 0 }
+
+[[panels.parts]]
+kind = "text"
+text = "Left mouse"
+style = { size = 14, font = "bold", padding = 0 }
+
+[[panels.parts]]
+kind = "text"
+text = "Throw, horn, lower"
+style = { size = 14, color = "#aab4be", padding = 0 }
+
+[[panels.parts]]
+kind = "text"
+text = "Right mouse"
+style = { size = 14, font = "bold", padding = 0 }
+
+[[panels.parts]]
+kind = "text"
+text = "Lift the crane"
+style = { size = 14, color = "#aab4be", padding = 0 }
+
+[[panels.parts]]
+kind = "text"
+text = "T"
+style = { size = 14, font = "bold", padding = 0 }
+
+[[panels.parts]]
+kind = "text"
+text = "Write to the others"
+style = { size = 14, color = "#aab4be", padding = 0 }
+
+[[panels.parts]]
+kind = "text"
+text = "F5"
+style = { size = 14, font = "bold", padding = 0 }
+
+[[panels.parts]]
+kind = "text"
+text = "Back to the station"
+style = { size = 14, color = "#aab4be", padding = 0 }

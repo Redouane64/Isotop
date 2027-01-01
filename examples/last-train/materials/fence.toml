@@ -1,0 +1,5 @@
+# Woven wire. The holes in the picture are holes in the fence. One copy covers 1 metre.
+texture = "fence"
+scale = 0.5
+transparency = "cut-out"
+surface = "metal"

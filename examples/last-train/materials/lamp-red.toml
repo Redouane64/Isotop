@@ -1,0 +1,7 @@
+# The cover of a lamp. Red, for the fuse of the bunker, and for signals that say stop.
+# It shines and lights what is around it. One copy covers half a metre.
+texture = "lamp-red"
+scale = 0.25
+glow = 1
+light = 10
+surface = "glass"

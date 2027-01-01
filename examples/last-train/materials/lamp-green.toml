@@ -1,0 +1,7 @@
+# The cover of a lamp. Green, for what works now.
+# It shines and lights what is around it. One copy covers half a metre.
+texture = "lamp-green"
+scale = 0.25
+glow = 1
+light = 10
+surface = "glass"

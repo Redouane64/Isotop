@@ -35,6 +35,8 @@ The [command line](commands.md) offers these:
 | `create-project` | `folder` and `author`; `name` and `license` if wanted | Creates a project with a map to walk around in |
 | `check-project` | `folder` | Checks the settings, the folders and that the start map exists, and warns about mistakes in [menus](menus.md), [keys](controls.md) and [scripts](scripts.md#mistakes), materials without their texture, missing [translations](translations.md), [names](#upper-and-lower-case), [Blender files](models.md#from-blender) that need to be imported, [fonts](interface.md#fonts) that the game leaves out because of their names, and settings without `engine` |
 
+`folder` is the name of the project's folder, never a path. The folder that holds the projects is the current one, or the one after `--workspace`: `isotope-editor --workspace examples check-project --folder last-train`.
+
 Creating needs a folder name that nothing has yet, so it never changes existing files. If it can't finish, it removes what it made. The name of the game is the name of the folder unless given. The license is "All rights reserved" unless given, because only the author can decide what others may do. Choose one such as `MIT` or `CC-BY-4.0` if others may reuse the project.
 
 `check-project` does not know the names of cameras. Playing the game checks them. [`compile-map`](maps.md) finds more mistakes in a map. Both say so if a project still has the folder `weapons` from older versions, which is no longer read: [item scripts](item-scripts.md) do its work.

@@ -1,0 +1,4 @@
+# Corrugated sheets, blue-gray, each 2 metres high with rust at its lower edge.
+# One copy covers 2 metres.
+texture = "metal-sheet"
+surface = "metal"

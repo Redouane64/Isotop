@@ -1,0 +1,6 @@
+# A sign. A warning of the train: half a metre each way.
+# Put it on the side of a thin box of that shape with `fit`. It shines a little by itself,
+# so that it can be read in the dark.
+texture = "sign-train"
+glow = 0.15
+surface = "metal"

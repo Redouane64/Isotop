@@ -459,7 +459,7 @@ The result then has this too, shortened:
 - Every input is an option after the command: the input `start_map` would be `--start-map VALUE`.
 - Text is taken as it is. Numbers and lists are written as JSON, such as `--position '[0, 0, 8]'`. For yes or no, `--name` alone means yes.
 - `--input JSON` gives all inputs at once, and `--input -` reads that JSON from standard input. This avoids trouble with quotes. It may have up to 1 MiB.
-- `--workspace FOLDER` names the folder that holds your projects. It is the current one unless given. Commands can't read projects or write files anywhere else, neither with `..` nor through a link.
+- `--workspace FOLDER` names the folder that holds your projects. It is the current one unless given. Commands can't read projects or write files anywhere else, neither with `..` nor through a link. `--folder` takes only the name of a project's folder, never a path: for the project in `examples/last-train`, write `isotope-editor --workspace examples play-map --folder last-train`.
 
 ## Output
 

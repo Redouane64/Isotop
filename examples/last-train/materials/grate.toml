@@ -1,0 +1,6 @@
+# Slats with gaps to look through, and a bar every half metre, for vents.
+# One copy covers 1 metre.
+texture = "grate"
+scale = 0.5
+transparency = "cut-out"
+surface = "metal"

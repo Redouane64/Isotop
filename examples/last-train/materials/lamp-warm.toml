@@ -1,0 +1,7 @@
+# The cover of a lamp. Warm white, for the lamps that light a way for people.
+# It shines and lights what is around it. One copy covers half a metre.
+texture = "lamp-warm"
+scale = 0.25
+glow = 1
+light = 30
+surface = "glass"
