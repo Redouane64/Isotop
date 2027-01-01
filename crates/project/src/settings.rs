@@ -56,6 +56,8 @@ pub struct ProjectSettings {
     pub language: Option<ShortName>,
     /// The menu to show before any game runs. Without it, the first map opens.
     pub start_menu: Option<ShortName>,
+    /// Without it, players of the exported game have no console.
+    pub console: Option<ConsoleSettings>,
     #[serde(default)]
     play: Play,
     #[serde(default)]
@@ -65,6 +67,29 @@ pub struct ProjectSettings {
     pub models: ModelBudgets,
     #[serde(default)]
     model_types: BTreeMap<ModelPath, ModelType>,
+}
+
+/// What players of an exported game can do with the console. Whoever makes the game has
+/// all of it.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields, expecting = "a table")]
+pub struct ConsoleSettings {
+    /// Shows the messages of the log.
+    pub messages: bool,
+    /// The only commands that there are. Without it, all of them.
+    pub commands: Option<Vec<ShortName>>,
+    /// Players can cheat while they play alone.
+    pub cheats: bool,
+}
+
+impl Default for ConsoleSettings {
+    fn default() -> Self {
+        Self {
+            messages: true,
+            commands: None,
+            cheats: false,
+        }
+    }
 }
 
 /// What a game chooses for the time while a map is open. A setting that is missing means

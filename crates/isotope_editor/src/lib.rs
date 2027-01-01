@@ -75,6 +75,7 @@ pub const MODULES: &[&dyn Module] = &[
     &mechanisms::MechanismsModule,
     &pushables::PushablesModule,
     &cameras::CamerasModule,
+    &console::ConsoleModule,
     &mcp::McpModule,
     &shape_tools::ShapeToolsModule,
     &entity_tools::EntityToolsModule,

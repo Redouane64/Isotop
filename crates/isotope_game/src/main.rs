@@ -39,7 +39,7 @@ isotope-game [options]
 Click to look around, Esc to free the mouse. W A S D move, Space jumps,
 Control ducks, Shift walks, E uses what you look at, V changes the camera. F3
 shows frame times and the position, then also where the time goes, and then
-nothing. F11 or Alt+Enter switches full screen; on macOS, it is
+nothing. The key left of 1 opens the console. F11 or Alt+Enter switches full screen; on macOS, it is
 Control+Command+F.";
 
 /// For an exported game, after its name. Its keys are its own business.
@@ -144,6 +144,7 @@ fn run(
     diagnostics: &diagnostics::Diagnostics,
 ) -> Result<(), Box<dyn Error>> {
     let platform: Box<dyn Platform> = registry.take()?;
+    options.messages = Some(diagnostics.messages());
     let reports = diagnostics.clone();
     options.save_report = Some(Box::new(move |text| {
         reports.save_report("performance", "json", text)

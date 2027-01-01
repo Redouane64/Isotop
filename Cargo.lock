@@ -569,6 +569,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "console"
+version = "0.1.0"
+dependencies = [
+ "commands",
+ "diagnostics",
+ "game_shared",
+ "glam",
+ "modules",
+ "platform_api",
+ "project",
+ "render_api",
+ "render_soft",
+ "requests",
+ "schemars",
+ "serde",
+ "serde_json",
+ "settings",
+ "tracing",
+ "ui",
+]
+
+[[package]]
 name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1285,6 +1307,7 @@ dependencies = [
  "assets",
  "audio_api",
  "camera_api",
+ "console",
  "content",
  "controls",
  "game_shared",
@@ -1395,8 +1418,10 @@ dependencies = [
  "assets",
  "audio_api",
  "camera_api",
+ "console",
  "content",
  "controls",
+ "diagnostics",
  "game_client",
  "game_server",
  "game_shared",
@@ -1799,6 +1824,7 @@ dependencies = [
  "camera_api",
  "cameras",
  "commands",
+ "console",
  "content",
  "controllers",
  "controls",
@@ -1880,6 +1906,7 @@ dependencies = [
  "camera_api",
  "cameras",
  "commands",
+ "console",
  "content",
  "controllers",
  "controls",

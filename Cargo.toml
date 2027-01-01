@@ -21,6 +21,7 @@ box_tree = { path = "crates/box_tree" }
 camera_api = { path = "crates/camera_api" }
 cameras = { path = "crates/cameras" }
 commands = { path = "crates/commands" }
+console = { path = "crates/console" }
 content = { path = "crates/content" }
 controllers = { path = "crates/controllers" }
 controls = { path = "crates/controls" }

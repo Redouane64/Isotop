@@ -8,6 +8,10 @@
 //! one JSON object per line, and to a short in-memory history that goes into the
 //! report if the program crashes.
 
+mod messages;
+
+pub use messages::{Message, Messages};
+
 use std::backtrace::Backtrace;
 use std::collections::{BTreeMap, VecDeque};
 use std::fs::{self, File};
@@ -45,6 +49,7 @@ pub struct Diagnostics {
     directory: PathBuf,
     log_path: PathBuf,
     facts: Arc<Mutex<BTreeMap<String, String>>>,
+    messages: Messages,
 }
 
 impl Diagnostics {
@@ -56,6 +61,11 @@ impl Diagnostics {
     /// card or the current map. Never pass personal data: players share reports.
     pub fn set_fact(&self, name: &str, value: impl Into<String>) {
         lock(&self.facts).insert(name.into(), value.into());
+    }
+
+    /// For whoever shows them while the program runs.
+    pub fn messages(&self) -> Messages {
+        self.messages.clone()
     }
 
     /// Writes a report beside the logs, and returns where. The oldest ones of its kind go.
@@ -227,6 +237,7 @@ pub fn init(config: Config) -> io::Result<Diagnostics> {
 
     let console = EnvFilter::try_from_env(CONSOLE_VARIABLE).unwrap_or_else(|_| console.into());
     let recent = history.clone();
+    let messages = Messages::default();
     tracing_subscriber::registry()
         .with(
             fmt::layer()
@@ -247,6 +258,7 @@ pub fn init(config: Config) -> io::Result<Diagnostics> {
                 .with_writer(move || recent.clone())
                 .with_filter(EnvFilter::new("debug")),
         )
+        .with(messages.clone().with_filter(EnvFilter::new("debug")))
         .try_init()
         .map_err(io::Error::other)?;
 
@@ -255,6 +267,7 @@ pub fn init(config: Config) -> io::Result<Diagnostics> {
         directory: directory.clone(),
         log_path,
         facts: Arc::default(),
+        messages,
     };
     let facts = diagnostics.facts.clone();
     std::panic::set_hook(Box::new(move |panic| {

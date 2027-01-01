@@ -43,9 +43,9 @@ pub use packages::{
 };
 pub use private::{Writer, make_folder};
 pub use settings::{
-    Budget, HARD_LIMIT, MAX_BYTES as MAX_SETTINGS_BYTES, MachineSettings, ModelBudgets, ModelType,
-    Play, PlayerSettings, ProjectSettings, SettingsFile, cache_folder, game_folder, line_at, load,
-    parse, user_folder,
+    Budget, ConsoleSettings, HARD_LIMIT, MAX_BYTES as MAX_SETTINGS_BYTES, MachineSettings,
+    ModelBudgets, ModelType, Play, PlayerSettings, ProjectSettings, SettingsFile, cache_folder,
+    game_folder, line_at, load, parse, user_folder,
 };
 pub use values::{
     Checked, FilePath, FolderName, GroupPath, Line, MAX_MAP_PATH, MapPath, ModelPath, Number,

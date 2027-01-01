@@ -117,6 +117,11 @@ impl Screens {
         }
     }
 
+    /// The action that gets the next key.
+    pub fn waiting(&self) -> Option<&ShortName> {
+        self.waiting.as_ref()
+    }
+
     pub fn wait_for_key(&mut self, ui: &mut Ui, action: ShortName) {
         // What is held now is let go without `ui` noticing.
         ui.event(&Event::FocusLost);
