@@ -7,6 +7,7 @@
 mod common;
 
 use common::{LONG, log::logged};
+use debug_shapes::{Board, SCRIPTS, Shape};
 use game_scripts::Times;
 use glam::Vec3;
 use physics_api::PlayerState;
@@ -59,6 +60,8 @@ struct After {
     sent: Vec<Sent>,
     /// How many entities broke into pieces.
     broken: usize,
+    /// What was drawn for whoever develops the game.
+    shapes: Vec<Shape>,
 }
 
 impl After {
@@ -880,6 +883,48 @@ end"#,
         },
     ),
     example(
+        "draw_line",
+        r#"function tick(self)
+	-- Always from here to the gate.
+	draw_line(place(self), place(find("gate")), vector.create(255, 200, 0))
+end"#,
+        |after| {
+            let line = Shape::line(Vec3::new(-2.5, 0.0, 1.0), Vec3::new(3.1, 0.0, 1.0));
+            after.shapes.len() > 1 && after.shapes[0] == line.color([255, 200, 0])
+        },
+    ),
+    example(
+        "draw_box",
+        r#"function tick(self)
+	-- Where this script looks for players.
+	draw_box(place(self) - vector.one, place(self) + vector.one)
+end"#,
+        |after| {
+            let middle = Vec3::new(-2.5, 0.0, 1.0);
+            let area = Shape::cuboid(middle - Vec3::ONE, middle + Vec3::ONE);
+            after.shapes.first() == Some(&area)
+        },
+    ),
+    example(
+        "draw_sphere",
+        r#"function tick(self)
+	-- How far `reach` gets from here.
+	draw_sphere(place(self), 5)
+end"#,
+        |after| after.shapes.first() == Some(&Shape::sphere(Vec3::new(-2.5, 0.0, 1.0), 5.0)),
+    ),
+    example(
+        "draw_label",
+        r#"function used(self)
+	-- Readable for two seconds, in green.
+	draw_label(place(self), "used", vector.create(0, 255, 0), 2)
+end"#,
+        |after| {
+            let label = Shape::label(Vec3::new(-2.5, 0.0, 1.0), "used");
+            after.shapes.first() == Some(&label.color([0, 255, 0]))
+        },
+    ),
+    example(
         "shake_screen",
         r#"function used(self)
 	-- Felt up to 40 metres away.
@@ -1061,9 +1106,14 @@ fn run(example: &Example) -> After {
     let mut doings = Vec::new();
     let (mut sounds, mut effects, mut broken) = (Vec::new(), Vec::new(), 0);
     let (mut bursts, mut sent) = (Vec::new(), Vec::new());
+    let mut shapes = Vec::new();
+    let mut board = Board::default();
+    board.show([SCRIPTS.into()]);
     let log = logged(|| {
         for step in 0..STEPS {
-            world.step();
+            board.begin(Duration::ZERO);
+            board.collect(|| world.step());
+            shapes.extend(board.shapes().map(|(_, shape)| shape.clone()));
             if step == 0 {
                 let mut players = world.players().to_vec();
                 players[0].actions.pressed = 0;
@@ -1098,6 +1148,7 @@ fn run(example: &Example) -> After {
         doings,
         sent,
         broken,
+        shapes,
     }
 }
 
