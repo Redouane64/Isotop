@@ -29,8 +29,8 @@ use crate::Icon;
 use egui::containers::menu::{MenuButton, MenuConfig};
 use egui::{
     Align, Align2, Button, Color32, FontId, Layout, Popup, PopupCloseBehavior, Pos2, Response,
-    RichText, Role, Sense, SetOpenCommand, Separator, StrokeKind, TextWrapMode, Ui, Vec2, Widget, WidgetInfo, pos2,
-    vec2,
+    RichText, Role, Sense, Separator, SetOpenCommand, StrokeKind, TextWrapMode, Ui, Vec2, Widget,
+    WidgetInfo, pos2, vec2,
 };
 
 const ICON: f32 = 20.0;
