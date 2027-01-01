@@ -37,6 +37,11 @@ impl<T: Asset> Found<T> {
         }
     }
 
+    /// Of the file, whether there is one or not.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     pub fn get(&self) -> &Arc<T> {
         &self.newest
     }

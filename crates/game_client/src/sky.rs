@@ -4,6 +4,7 @@
 //! What the sky of a map looks like.
 
 use crate::loading::Surface;
+use crate::pictures::{Room, log_refused};
 use assets::Assets;
 use glam::Vec3;
 use map_api::Map;
@@ -16,6 +17,10 @@ pub(crate) struct Backdrop {
     top: Vec3,
     sun: Option<SkySun>,
     pub panorama: Option<Surface>,
+    /// What the picture that is shown needs of the memory.
+    shown_bytes: usize,
+    /// Whether there is a newer picture without room.
+    is_refused: bool,
 }
 
 impl Backdrop {
@@ -29,7 +34,7 @@ impl Backdrop {
         let strongest = sky.max_element();
         let horizon = sky.lerp(Vec3::splat(strongest), 0.4);
         let top = sky * sky * 0.85 / strongest.max(f32::MIN_POSITIVE);
-        let backdrop = Self {
+        let mut backdrop = Self {
             horizon: look.horizon.map_or(horizon, shown),
             top: look.top.map_or(top, shown),
             sun: map.sun.map(|sun| {
@@ -46,7 +51,10 @@ impl Backdrop {
                 let texture = content::texture(assets, material.get());
                 Surface { material, texture }
             }),
+            shown_bytes: 0,
+            is_refused: false,
         };
+        backdrop.shown_bytes = backdrop.bytes();
         let is_black = backdrop.horizon == Vec3::ZERO && backdrop.top == Vec3::ZERO;
         let is_empty = is_black && backdrop.sun.is_none() && backdrop.panorama.is_none();
         (!is_empty).then_some(backdrop)
@@ -58,8 +66,8 @@ impl Backdrop {
         picture.map_or(0, |surface| surface.texture.get().rgba.len())
     }
 
-    /// Whether there is a newer version of its picture.
-    pub fn refresh(&mut self, assets: &Assets) -> bool {
+    /// Whether there is a newer version of its picture, and room for it.
+    pub fn refresh(&mut self, assets: &Assets, room: &mut Room) -> bool {
         let Some(surface) = &mut self.panorama else {
             return false;
         };
@@ -67,7 +75,18 @@ impl Backdrop {
         if is_new {
             surface.texture = content::texture(assets, surface.material.get());
         }
-        surface.texture.refresh() || is_new
+        let is_new = surface.texture.refresh() || is_new;
+        if !is_new && !self.is_refused {
+            return false;
+        }
+        let bytes = surface.texture.get().rgba.len();
+        self.is_refused = !room.replace(self.shown_bytes, bytes);
+        if !self.is_refused {
+            self.shown_bytes = bytes;
+        } else if is_new {
+            log_refused(surface.texture.name());
+        }
+        !self.is_refused
     }
 
     /// Hands its picture to the renderer.

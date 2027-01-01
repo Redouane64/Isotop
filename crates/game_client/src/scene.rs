@@ -10,6 +10,7 @@ use crate::flights::Shown;
 use crate::hands::Hands;
 use crate::item_file::ItemPlace;
 use crate::loading::{Contents, Surface};
+use crate::pictures::{Pictures, Room, Wish};
 use crate::pieces::{Kind, Paint, Pieces};
 use crate::props::ShownProps;
 use crate::shapes::Shapes;
@@ -35,7 +36,11 @@ use std::time::Duration;
 use world::Item;
 
 pub struct Scene {
+    /// With what each shows, which is in `pictures`.
     surfaces: Vec<(Surface, TextureId)>,
+    pictures: Pictures,
+    /// For `pictures`, `props` and `backdrop`.
+    room: Room,
     parts: Vec<ShownPart>,
     /// The lightmaps.
     pages: Vec<TextureId>,
@@ -220,12 +225,11 @@ impl Scene {
             lamps,
             volumes,
             player,
+            mut room,
         } = contents;
-        let mut shown = Vec::new();
-        for surface in surfaces {
-            let id = create_texture(renderer, surface.texture.get())?;
-            shown.push((surface, id));
-        }
+        let wanted = surfaces.iter().map(|surface| surface.texture.get());
+        let (pictures, ids) = Pictures::new(renderer, wanted)?;
+        let shown: Vec<_> = surfaces.into_iter().zip(ids).collect();
         let mut air = level.air;
         let mut changing = ChangingLight::new(&level.pages, &level.layers, shadows, lamps);
         if let Some(changing) = &mut changing {
@@ -279,10 +283,12 @@ impl Scene {
         );
         Ok(Self {
             surfaces: shown,
+            pictures,
             parts,
             pages,
             changing,
-            props: ShownProps::new(renderer, props)?,
+            props: ShownProps::new(renderer, &mut room, props)?,
+            room,
             air,
             shapes: Shapes::new(renderer)?,
             sparks: Sparks::new(renderer)?,
@@ -300,9 +306,9 @@ impl Scene {
 
     /// Frees everything that the renderer keeps for it.
     pub fn destroy(self, renderer: &mut dyn Renderer) {
-        let mut textures: HashSet<_> = self.surfaces.iter().map(|(_, id)| *id).collect();
+        self.pictures.destroy(renderer);
+        let mut textures = HashSet::from([self.shapes.shard]);
         let mut meshes = self.shapes.meshes();
-        textures.insert(self.shapes.shard);
         self.sparks.destroy(renderer);
         textures.extend(self.pages);
         for part in &self.parts {
@@ -324,7 +330,8 @@ impl Scene {
     }
 
     /// Shows the newest version of every material, texture and model. The light of the
-    /// map stays as it was when the map was opened. Afterwards, [`Self::animations`] can be new.
+    /// map stays as it was when the map was opened. What needs more memory than
+    /// `loading::MAX_TEXTURE_BYTES` stays as it was, too. Afterwards, [`Self::animations`] can be new.
     pub fn refresh(
         &mut self,
         renderer: &mut dyn Renderer,
@@ -332,15 +339,15 @@ impl Scene {
     ) -> Result<(), RenderError> {
         let _time = measurements::time("scene");
         let mut cuts = water::MAX_CUTS;
-        for (index, (surface, id)) in self.surfaces.iter_mut().enumerate() {
+        let mut has_new_textures = false;
+        for (index, (surface, _)) in self.surfaces.iter_mut().enumerate() {
             let old = surface.material.get().clone();
-            let mut is_new_texture = false;
             if surface.material.refresh() {
                 let new = surface.material.get();
                 if new.texture != old.texture {
                     // This frame waits for a picture that nothing else uses.
                     surface.texture = content::texture(assets, new);
-                    is_new_texture = true;
+                    has_new_textures = true;
                 }
                 if new.is_see_through() && !old.is_see_through() {
                     self.visibility = None;
@@ -360,13 +367,19 @@ impl Scene {
                     }
                 }
             }
-            if surface.texture.refresh() || is_new_texture {
-                let new = create_texture(renderer, surface.texture.get())?;
-                renderer.destroy_texture(std::mem::replace(id, new));
-            }
+            has_new_textures |= surface.texture.refresh();
+        }
+        if has_new_textures || self.pictures.may_fit_now(&self.room) {
+            let wishes = self.surfaces.iter_mut().map(|(surface, shown)| Wish {
+                picture: surface.texture.get(),
+                file: surface.texture.name(),
+                shown,
+            });
+            let wishes = wishes.collect();
+            self.pictures.refresh(renderer, &mut self.room, wishes)?;
         }
         if let Some(backdrop) = &mut self.backdrop
-            && backdrop.refresh(assets)
+            && backdrop.refresh(assets, &mut self.room)
         {
             let new = backdrop.show(renderer)?;
             let old = self.sky.replace(new).and_then(|sky| sky.panorama);
@@ -383,7 +396,7 @@ impl Scene {
         for item in self.items.values_mut() {
             item.refresh(renderer)?;
         }
-        self.props.refresh(renderer)
+        self.props.refresh(renderer, &mut self.room)
     }
 
     /// Mixes the light as it is now, once for each frame, before `draws`. `lamps` is the share
@@ -446,8 +459,8 @@ impl Scene {
     /// What an eye sees everything through while it is under water.
     pub fn fog(&self, eye: Vec3) -> Option<Fog> {
         let look = |texture: usize| {
-            let (surface, _) = &self.surfaces[texture];
-            (&**surface.material.get(), &**surface.texture.get())
+            let (surface, shown) = &self.surfaces[texture];
+            (&**surface.material.get(), &**self.pictures.get(*shown))
         };
         self.waters.fog(eye, look)
     }
@@ -777,7 +790,7 @@ impl Scene {
                     transparency: transparency(surface.material.get().transparency),
                     light: lit,
                 };
-                Some((material, Some(surface.texture.get())))
+                Some((material, Some(self.pictures.get(*albedo))))
             }
             Paint::Model(model) => {
                 let mut material = self.props.paint(model)?;

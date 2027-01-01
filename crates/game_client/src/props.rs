@@ -6,6 +6,7 @@
 
 use crate::air;
 use crate::model;
+use crate::pictures::{Room, log_refused};
 use crate::scene::{STILL, destroy_draws, moved_bounds};
 use crate::versions::{Limit, SHARES};
 use crate::view::View;
@@ -193,6 +194,10 @@ impl PropLook {
         }
     }
 
+    fn texture_bytes(&self) -> usize {
+        self.bodies.iter().map(Body::texture_bytes).sum()
+    }
+
     fn meshes<'a>(&'a self, version: &'a Version) -> &'a [Mesh] {
         let meshes = version.meshes.as_ref();
         meshes.unwrap_or_else(|| &self.bodies[version.body].model.meshes)
@@ -225,6 +230,8 @@ pub(crate) struct Props {
     files: Vec<PropFile>,
     /// Of the first of `files`, as far as they are loaded.
     looks: Vec<Live<PropLook>>,
+    /// What the textures of each of `looks` need.
+    bytes: Vec<usize>,
     /// In the order of the map, up to the first that has no room.
     places: Vec<Place>,
 }
@@ -235,6 +242,7 @@ impl Props {
         let mut props = Self {
             files: Vec::new(),
             looks: Vec::new(),
+            bytes: Vec::new(),
             places: Vec::new(),
         };
         let mut known = HashMap::new();
@@ -287,8 +295,9 @@ impl Props {
         // Another map can show the same file while it plays something else.
         let key = format!("{name}, playing {plays:?}");
         let look = assets.follow(&key, move |assets| PropLook::load(&name, &plays, assets));
-        let bytes = look.get().bodies.iter().map(Body::texture_bytes).sum();
+        let bytes = look.get().texture_bytes();
         self.looks.push(look);
+        self.bytes.push(bytes);
         Some(bytes)
     }
 
@@ -310,8 +319,13 @@ impl Props {
 }
 
 struct ShownFile {
+    name: String,
     /// Which version of it is shown.
     look: (Live<PropLook>, u64),
+    /// The newest version whose textures had no room, or 0.
+    refused: u64,
+    /// What the textures that are shown need.
+    bytes: usize,
     shown: Arc<PropLook>,
     /// For each of `PropLook::versions`, at the origin. Nothing without a model.
     draws: Vec<Vec<Draw<'static>>>,
@@ -407,10 +421,19 @@ pub(crate) struct ShownProps {
 }
 
 impl ShownProps {
-    pub fn new(renderer: &mut dyn Renderer, props: Props) -> Result<Self, RenderError> {
-        let files = props.looks.into_iter().map(|look| ShownFile {
+    /// `room` counts `props` already.
+    pub fn new(
+        renderer: &mut dyn Renderer,
+        room: &mut Room,
+        props: Props,
+    ) -> Result<Self, RenderError> {
+        let files = props.files.into_iter().zip(props.looks).zip(props.bytes);
+        let files = files.map(|((file, look), bytes)| ShownFile {
+            name: file.name,
             shown: look.get(),
             look: (look, 0),
+            refused: 0,
+            bytes,
             draws: Vec::new(),
             posed: Vec::new(),
             vertices: Vec::new(),
@@ -427,17 +450,31 @@ impl ShownProps {
             places: places.collect(),
             time: Duration::ZERO,
         };
-        shown.refresh(renderer)?;
+        shown.refresh(renderer, room)?;
         Ok(shown)
     }
 
-    /// Shows the newest version of every file.
-    pub fn refresh(&mut self, renderer: &mut dyn Renderer) -> Result<(), RenderError> {
+    /// Shows the newest version of every file. One whose textures have no room stays as it was.
+    pub fn refresh(
+        &mut self,
+        renderer: &mut dyn Renderer,
+        room: &mut Room,
+    ) -> Result<(), RenderError> {
         for (index, file) in self.files.iter_mut().enumerate() {
             let (look, seen) = &mut file.look;
-            let Some(new) = look.changed(seen) else {
+            let mut newest = *seen;
+            let Some(new) = look.changed(&mut newest) else {
                 continue;
             };
+            let bytes = new.texture_bytes();
+            if !room.replace(file.bytes, bytes) {
+                if file.refused != newest {
+                    file.refused = newest;
+                    log_refused(&file.name);
+                }
+                continue;
+            }
+            (*seen, file.bytes) = (newest, bytes);
             let draws = version_draws(renderer, &new)?;
             if let Some(whole) = new.bodies.first() {
                 let places = self.places.iter_mut();
