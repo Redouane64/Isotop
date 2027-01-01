@@ -1,0 +1,43 @@
+isotope-map 1
+spawn at 0 0 0
+box min 0 0 0 max 1 0.2 2 texture a entity hall
+hull at 3 3 0 at 4 3 0 at 3 4 0 at 4 4 0 at 3.5 3.5 1 texture a on -z b entity hall
+cylinder min -3 0 0 max -2 1 2 texture a pitch 90 roll 40
+arch min -9 2 0 max -5 4 1 texture a from 20 to 200 thickness 0.2 turn 30 pitch 89.99999
+entity door name hall origin "1 2 3" move "0 0 2"
+entity door name "big hall" first hall
+entity trigger name bell target "hall lamp-2" min "0 0 0" max "1 1.5 2"
+path way at 0 9 0 at 9 9 0 radius 2 at 9 -8.447 1
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 997 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+wedge min 0 2 0 max 1 3 0.5 texture ramp rises -y turn -45 # over the floor
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+sweep way min -1 0 max -0.9 0.2 texture a
+entity lamp name lamp-2 way 300 origin "2 2 2" exit "5 0 0"
+light at 0 0 3 radius 4 toward 1 0 0 cone 90
+force min 5 0 0 max 6 1 1 push 0 0 9 entity hall switch bell
+water min 5 -7.666 0 max 6 6 1 texture a switch lamp-2 # wet
