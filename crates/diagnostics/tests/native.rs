@@ -19,6 +19,8 @@ const LIBRARY: &str = if cfg!(windows) {
 } else {
     "libc.so.6 + 0x"
 };
+/// On Windows, the names of most functions are debug information, which release builds lack.
+const HAS_NAMES: bool = cfg!(not(windows)) || cfg!(debug_assertions);
 const CRASH: &str = "crash-like-this";
 
 fn main() -> ExitCode {
@@ -189,6 +191,11 @@ fn a_crash_leaves_a_report() {
         };
         let always = ["game 1.2.3 crashed\nsystem: ", "Last messages:\n"];
         for expected in expected.iter().chain(&always) {
+            // Then it still says where in the program that is.
+            let expected = match expected.starts_with("native::") && !HAS_NAMES {
+                true => ": native-",
+                false => expected,
+            };
             assert!(
                 report.contains(expected),
                 "{how} has no {expected:?}:\n{report}"
