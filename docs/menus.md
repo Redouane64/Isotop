@@ -381,3 +381,5 @@ Every text can have [translations](translations.md), and so can the names of act
 | `is_paused` | Whether the game stands still |
 
 During a pause, the client gives neither the session nor the server in the same program any time. Both see a clock that stands still, so they can't notice the pause.
+
+The same happens while nobody can see the window of someone who plays alone, such as a minimized one, and music of menus stops too. The platform then calls `App::unseen` instead of `frame`. On a server, the client goes on there with everything but the picture, so the player stays in the game. A longer freeze of the whole program, such as when the computer sleeps, also doesn't count as time in a game alone.

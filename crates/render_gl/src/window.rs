@@ -22,7 +22,7 @@ use std::sync::Arc;
 pub struct Windowed {
     surface: Surface<WindowSurface>,
     context: PossiblyCurrentContext,
-    _window: Arc<dyn NativeWindow>,
+    window: Arc<dyn NativeWindow>,
 }
 
 impl Drop for Windowed {
@@ -34,6 +34,7 @@ impl Drop for Windowed {
 
 impl Windowed {
     pub fn swap(&self) -> Result<(), RenderError> {
+        self.window.before_present();
         self.surface
             .swap_buffers(&self.context)
             .map_err(|e| RenderError::Device(e.to_string()))
@@ -113,8 +114,14 @@ impl Windowed {
                 .create_window_surface(&config, &attributes)
                 .map_err(unavailable)?;
             let context = context.make_current(&surface).map_err(unavailable)?;
+            let interval = match window.keeps_pace() {
+                true => SwapInterval::DontWait,
+                false => SwapInterval::Wait(NonZeroU32::MIN),
+            };
             // Without vertical sync the game still runs, only less smoothly.
-            let _ = surface.set_swap_interval(&context, SwapInterval::Wait(NonZeroU32::MIN));
+            if let Err(error) = surface.set_swap_interval(&context, interval) {
+                tracing::warn!(%error, ?interval, "the driver keeps its own pace");
+            }
 
             let loader = context.display();
             let gl = glow::Context::from_loader_function(|name| {
@@ -123,7 +130,7 @@ impl Windowed {
             let windowed = Windowed {
                 surface,
                 context,
-                _window: window,
+                window,
             };
             Ok((gl, windowed))
         }
