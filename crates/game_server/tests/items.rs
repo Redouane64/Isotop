@@ -597,3 +597,65 @@ fn an_item_goes_along_to_another_map() {
     assert_eq!((values[0], values[2]), (1.0, 1.0));
     assert!((104.0..110.0).contains(&values[1]), "{values:?}");
 }
+
+#[test]
+fn an_item_goes_on_when_its_script_changes() {
+    let mut game = Game::new(&[("clicker", CLICKER)], LONG, 1);
+    game.give(0, Some("clicker"));
+    game.run(4, 0);
+    game.run(4, CLICK);
+    game.run(4, 0);
+    game.run(4, CLICK);
+    let first = game.player().item().unwrap();
+    assert_eq!(first.state.values[..3], [2.0, 15.0, 1.0]);
+
+    // With the same states, nobody takes it anew.
+    let files = |source: &str| vec![("clicker.luau".to_string(), source.to_string())];
+    let faster = CLICKER.replace("+ 1", "+ 10");
+    assert!(game.server.reload_item_scripts(files(&faster)).is_empty());
+    // The key is still held, which is no new press.
+    game.run(4, CLICK);
+    let second = game.player().item().unwrap();
+    assert_eq!(second.taking, first.taking);
+    assert_eq!(second.state.values[..3], [2.0, 19.0, 1.0]);
+    game.run(4, 0);
+    game.run(4, CLICK);
+    assert_eq!(game.player().values()[0], 12.0);
+
+    // With others, the player keeps the numbers that still have the same name.
+    let other = faster.replace(
+        "state(\"clicks\", 0)",
+        "state(\"new\", 7) state(\"clicks\", 0)",
+    );
+    assert_eq!(game.server.reload_item_scripts(files("?")).len(), 1);
+    assert!(game.server.reload_item_scripts(files(&other)).is_empty());
+    game.run(4, CLICK);
+    let third = game.player().item().unwrap();
+    assert_eq!(third.taking, first.taking + 1);
+    assert_eq!(third.state.values[..4], [7.0, 12.0, 31.0, 1.0]);
+    assert_eq!(third.state.tilt.up, 12.0);
+    assert_eq!(
+        game.player().told,
+        Some((Some("clicker".into()), third.taking))
+    );
+}
+
+#[test]
+fn who_holds_an_item_begins_with_the_script_that_it_gets() {
+    let mut game = Game::new(&[], LONG, 2);
+    game.give(0, Some("clicker"));
+    game.run(4, CLICK);
+    assert_eq!(game.player().item(), None);
+    let before = game.player().told.clone().unwrap().1;
+    let files = vec![("clicker.luau".to_string(), CLICKER.to_string())];
+    assert!(game.server.reload_item_scripts(files).is_empty());
+    game.run(4, CLICK);
+    let item = game.player().item().unwrap();
+    assert_eq!(item.taking, before + 1);
+    // The key was held before.
+    assert_eq!(item.state.values[..3], [0.0, 3.0, 1.0]);
+    assert_eq!(game.clients[1].item(), None);
+    game.run(4, 0);
+    game.run(4, CLICK);
+    assert_eq!(game.player().values()[0], 1.0);
+}

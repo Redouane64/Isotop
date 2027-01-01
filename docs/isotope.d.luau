@@ -1,0 +1,538 @@
+--- Made by Isotope: `isotope-editor write-definitions` writes this file again.
+
+--- Something in the world. Only the engine can make one.
+declare extern type Entity with
+end
+
+--- Someone who plays, or did. Only the engine can make one.
+declare extern type Player with
+end
+
+--- Lets the player do something that others see, such as waving, on top of how they move. It replaces the last one.
+--- @param action One of the actions beside the player's model, not a key. Left out, the last one ends early
+--- For: item-scripts
+declare function act(action: string?): ()
+
+--- Starts an entity, such as a door. It reacts in this step or the next.
+--- @param entity Which one
+--- @param player Who is behind it, for the function `user` of that entity
+--- For: scripts
+declare function activate(entity: Entity, player: Player?): ()
+
+--- Starts every entity that a property made with `links` names.
+--- @param entity Which one
+--- @param property The name of the property
+--- For: scripts
+declare function activate_links(entity: Entity, property: string): ()
+
+--- Shows glowing pieces that fly apart from a place and shrink, for less than a second. Everyone sees them, but they touch nothing and make no sound. 64 can be seen at once.
+--- @param place Where in the world it begins
+--- @param size How far the pieces fly, in metres, up to 50
+--- @param colors 1 to 3, from the hottest in the middle to the coldest: red, green and blue from 0 to 255. From light yellow to dark red unless given
+--- For: scripts
+declare function burst(place: vector, size: number, colors: { vector }?): ()
+
+--- Ends this map after this step and starts another. The player takes along what they hold and what `keep` keeps. Everything else on the new map is new. Only for someone who plays alone.
+--- @param map Its file, such as `maps/next.map`
+--- @param place The name of an entity on that map. The player appears where its property `place` says, or else on top of its shapes, and goes on looking and moving the same way. At a spawn unless given
+--- For: scripts
+declare function change_map(map: string, place: string?): ()
+
+--- Says which texts a property can have, so that people choose one from a list. A map with another text gets a warning.
+--- @param property The name of one that `property` has added
+--- @param names All of them, separated by spaces
+--- @param descriptions What each of them means, in the same order
+--- For: scripts
+declare function choices(property: string, names: string, descriptions: { string }?): ()
+
+--- Adds an entity of any type to the world. It has no shapes, and runs from the next step on.
+--- @param type The name of the type
+--- @param name Its own name, if it needs one
+--- For: scripts
+declare function create(type: string, name: string?): Entity
+
+--- Fills a box on the screen, over what was drawn before.
+--- @param place `top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` or `bottom right`
+--- @param width From 0
+--- @param height From 0
+--- @param right How far to move it to the right from there. 0 unless given
+--- @param down How far to move it down. 0 unless given
+--- @param color Red, green and blue from 0 to 255, as in maps. White unless given
+--- @param opacity From 0, which can't be seen, to 1, which hides what is behind it. 1 unless given
+--- For: view-scripts
+declare function draw_box(place: string, width: number, height: number, right: number?, down: number?, color: vector?, opacity: number?): ()
+
+--- Writes on the screen, over what was drawn before. Keeps the distance from the edges that the texts of the server have.
+--- @param place `top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` or `bottom right`
+--- @param text At most 150 bytes in 6 lines
+--- @param right How far to move it to the right from there. 0 unless given
+--- @param down How far to move it down. 0 unless given
+--- @param size Height of the letters, from 8 to 64. 20 unless given
+--- @param color Red, green and blue from 0 to 255, as in maps. White unless given
+--- For: view-scripts
+declare function draw_text(place: string, text: string, right: number?, down: number?, size: number?, color: vector?): ()
+
+--- Names the type of entity that this script defines. Comes before the other functions.
+--- @param name What maps call it
+--- @param description What it does
+--- For: scripts
+declare function entity_type(name: string, description: string): ()
+
+--- Tells whether an entity is still in the world.
+--- @param entity Which one
+--- For: scripts
+declare function exists(entity: Entity): boolean
+
+--- Finds an entity by its name. If several have it, this is the oldest.
+--- @param name The name in the map
+--- For: scripts
+declare function find(name: string): Entity?
+
+--- Finds every entity with a name, the oldest first. At most 1000.
+--- @param name The name in the map
+--- For: scripts
+declare function find_all(name: string): { Entity }
+
+--- Fills the view with a color, which then fades out. No player sees more than 3 flashes in a second, because that is dangerous for some.
+--- @param color Red, green and blue from 0 to 255, as in maps
+--- @param seconds How long it takes to fade out, up to 60
+--- @param player Who sees it. Everyone unless given
+--- For: scripts
+declare function flash_screen(color: vector, seconds: number, player: Player?): ()
+
+--- Reads a property of any entity.
+--- @param entity Which one
+--- @param property The name of the property
+--- For: scripts
+
+--- Reads a number that `state` has declared.
+--- @param name As in `state`
+--- For: item-scripts
+declare get: ((entity: Entity, property: string) -> any?) & ((name: string) -> number)
+
+--- Tells whether the player holds the key of an action. Never while they carry something else, and then not until they let go of the key.
+--- @param action One of the actions of the project
+--- For: item-scripts
+declare function held(action: string): boolean
+
+--- Hides the shapes of an entity from the end of this step on. Players can't see, touch or use them, and `trace` passes through. The entity itself goes on, and can still be activated and moved.
+--- @param entity One with shapes
+--- For: scripts
+declare function hide(entity: Entity): ()
+
+--- Chooses the icon of this type in the editor. One that the editor doesn't know changes nothing.
+--- @param name Such as `lightbulb`
+--- For: scripts
+declare function icon(name: string): ()
+
+--- Tells whether a player holds the key of one of the game's own actions, also if that was only for a moment since the last step.
+--- @param player Which one
+--- @param action Its name in the file of the game's controls. It has neither `does` nor `request` there
+--- For: scripts
+
+--- Tells whether this player holds the key of one of the game's own actions, also if that was only for a moment since the last call of `draw`.
+--- @param action Its name in the file of the game's controls. It has neither `does` nor `request` there
+--- For: view-scripts
+declare is_held: ((player: Player, action: string) -> boolean) & ((action: string) -> boolean)
+
+--- Tells whether a script has hidden an entity.
+--- @param entity One with shapes
+--- For: scripts
+declare function is_hidden(entity: Entity): boolean
+
+--- Tells whether a player is still there. The other functions fail for one who has left.
+--- @param player Which one
+--- For: scripts
+declare function is_playing(player: Player): boolean
+
+--- Keeps a value for the whole game: on the next maps, and in saved games. All scripts share these values, up to 256.
+--- @param name Up to 32 small letters, digits, `-` and `_`
+--- @param value A number, a vector, true or false, or a text of up to 256 bytes. Forgets the name unless given
+--- For: scripts
+declare function keep(name: string, value: any?): ()
+
+--- Tells a value that `keep` has kept, on this map or an earlier one.
+--- @param name Up to 32 small letters, digits, `-` and `_`
+--- For: scripts
+declare function kept(name: string): any?
+
+--- Tells which key does something now, to write it on the screen.
+--- @param action The name of any action in the file of the game's controls
+--- For: view-scripts
+declare function key_of(action: string): string?
+
+--- Turns the item in the player's own view for a moment. It changes neither the aim nor what others see.
+--- @param up Degrees, from -90 to 90
+--- @param left Degrees, from -90 to 90
+--- @param seconds Until it is back, from 0 to 2
+--- For: item-scripts
+declare function kick(up: number, left: number, seconds: number): ()
+
+--- Lets something fly, such as a ball or a paper plane. The first thing that it hits ends its flight, unless it bounces, and it ends after a minute at the latest. What it does besides is up to its owner. 64 can fly at once, and then the oldest ends.
+--- @param model `ball` for the model `models/ball.glb`: small letters, digits, `-` and `_`, at most 32. Its front, -Y, points where it flies
+--- @param from Where it starts, outside all shapes
+--- @param speed In metres per second, at most 200 in all
+--- @param seconds When its flight ends by itself. After a minute unless given
+--- @param bounces It bounces off whatever it hits, and comes to rest. No unless given
+--- @param falls Yes unless given
+--- @param player Whom it passes through for the first quarter of a second, because they launch it
+--- @param owner Whose script hears of it, with `flight_hit` and `flight_ended`
+--- For: scripts
+declare function launch(model: string, from: vector, speed: vector, seconds: number?, bounces: boolean?, falls: boolean?, player: Player?, owner: Entity?): number
+
+--- Adds a property with the names of entities that this one activates.
+--- @param property Its name
+--- @param description What it is for
+--- For: scripts
+declare function links(property: string, description: string): ()
+
+--- Goes on from a saved game after this step, for example when the player has died. Only for someone who plays alone. If there is no such game, nothing happens.
+--- @param name The newest unless given
+--- For: scripts
+declare function load_game(name: string?): ()
+
+--- Writes a line to the log of the server, for whoever makes the game. The log also names the file and the line of the script.
+--- @param text What to write
+--- For: scripts
+
+--- Writes a line to the log of this player's game, with the file and the line of the script.
+--- @param text At most 1024 bytes
+--- For: view-scripts
+declare function log(text: string): ()
+
+--- Says what a property stands for, so that people can choose it in a better way than by writing it.
+--- @param property The name of one that `property` has added
+--- @param meaning For a text: `material`, `sound`, `music` or `model`. For a vector: `color` with red, green and blue from 0 to 255, `place` for one in the map, or `way` for one from the entity to somewhere else. For a number: `facing`, a direction in degrees
+--- For: scripts
+declare function means(property: string, meaning: string): ()
+
+--- Moves the shapes of an entity in a straight line. They stop if something is in the way. Without a speed they are there at the end of this step, without a sound and without pushing or carrying anyone. If a player is in that place, they stay hidden until it is free.
+--- @param entity Which one
+--- @param offset In metres from where the map puts them
+--- @param speed Metres per second. At once unless given
+--- @param delay Seconds until they start. With 0.25, distant players see even the start smoothly
+--- For: scripts
+declare function move_to(entity: Entity, offset: vector, speed: number?, delay: number?): ()
+
+--- Tells the name of an entity.
+--- @param entity Which one
+--- For: scripts
+declare function name(entity: Entity): string
+
+--- Says that this type does nothing without shapes in the map, so that a map without them gets a warning.
+--- For: scripts
+declare function needs_shapes(): ()
+
+--- Tells how far the shapes of an entity are from where the map puts them.
+--- @param entity Which one
+--- For: scripts
+declare function offset(entity: Entity): vector
+
+--- Tells what this player holds.
+--- For: view-scripts
+declare function own_item(): string?
+
+--- Tells where this player is.
+--- For: view-scripts
+declare function own_place(): vector
+
+--- Tells how fast this player moves, and where to.
+--- For: view-scripts
+declare function own_speed(): vector
+
+--- Reads a number that the script of the item in the hand of this player keeps.
+--- @param name As in `state` of that script
+--- For: view-scripts
+declare function own_state(name: string): number?
+
+--- Tells where an entity with shapes is in the world.
+--- @param entity Which one
+--- For: scripts
+declare function place(entity: Entity): vector
+
+--- Plays a sound of the project once, for every player near it. All scripts together can start 8 in a step, and more are left out.
+--- @param sound `alarm` for the file `sounds/alarm.wav`: small letters, digits, `-` and `_`, at most 32. Without the file there is silence
+--- @param at A place in the world, or an entity with shapes, for where it is now
+--- @param distance How many metres away it becomes silent, up to 1000. 22 unless given
+--- For: scripts
+
+--- Plays a sound where the player is, for everyone near. A script can play 4 in a step.
+--- @param sound `click` for the file `sounds/click.wav`. Without the file there is silence
+--- @param distance How many metres away it becomes silent, from 0.1 to 1000. 22 unless given
+--- For: item-scripts
+
+--- Plays a sound that only this player hears. Only 4 new ones are heard in a step, 32 different ones in a game, and none without its file.
+--- @param name The file in the folder `sounds`, without its ending
+--- For: view-scripts
+declare play_sound: ((sound: string, at: any, distance: number?) -> ()) & ((sound: string, distance: number?) -> ()) & ((name: string) -> ())
+
+--- Lets a player do something that others see, such as waving, on top of how they move. It replaces the last one.
+--- @param player Which one
+--- @param action One of the actions in the text file beside the model of the players. Nothing ends the last one
+--- For: scripts
+declare function player_animate(player: Player, action: string?): ()
+
+--- Puts something into the hand of a player, where others see it, instead of what was there. If the item has a [script of its own](item-scripts.md), that begins with its first values, also when the player already held the same one.
+--- @param player Which one
+--- @param item `wrench` for the model `models/wrench.glb`: small letters, digits, `-` and `_`, at most 32. Nothing takes it away
+--- For: scripts
+declare function player_hold(player: Player, item: string?): ()
+
+--- Tells what a player holds.
+--- @param player Which one
+--- For: scripts
+declare function player_holds(player: Player): string?
+
+--- Tells where a player looks.
+--- @param player Which one
+--- For: scripts
+declare function player_look(player: Player): vector
+
+--- Tells where a player is.
+--- @param player Which one
+--- For: scripts
+declare function player_place(player: Player): (vector, vector)
+
+--- Tells how fast a player moves, and where to.
+--- @param player Which one
+--- For: scripts
+declare function player_speed(player: Player): vector
+
+--- Follows a straight line from the eyes of a player to the first thing it hits, as `trace` does. But the other players are where this player saw them, up to half a second ago, because it takes time until news get to a player and back. So it hits whom they aimed at. It never hits the player themselves.
+--- @param player From whose eyes
+--- @param direction Where to, with any length but 0, such as from `player_look`
+--- @param distance How far in metres, more than 0 and up to 1000
+--- For: scripts
+declare function player_trace(player: Player, direction: vector, distance: number): (vector?, vector?, Entity?, Player?, string?)
+
+--- Tells how deep a player is in water, slime or lava.
+--- @param player Which one
+--- For: scripts
+declare function player_water(player: Player): (number, number, string?)
+
+--- Lists everyone who plays, or only those near a place.
+--- @param near A place in the world. The list then begins with whoever is closest to it
+--- @param distance How close their body has to be to `near`, in metres. Any distance unless given
+--- For: scripts
+declare function players(near: vector?, distance: number?): { Player }
+
+--- Tells whether the player has just begun to hold the key of an action. A key that was held before they took the item doesn't count.
+--- @param action One of the actions of the project
+--- For: item-scripts
+declare function pressed(action: string): boolean
+
+--- Adds a property that maps can set.
+--- @param property Its name
+--- @param default What it is at first, which also decides its kind. Nothing for an entity
+--- @param description What it is for
+--- For: scripts
+declare function property(property: string, default: any?, description: string): ()
+
+--- Gives a player more speed at the end of this step, on top of their own. On the ground it wears off within a second. To lift them off the ground takes more than 4.6 upwards.
+--- @param player Which one
+--- @param speed In metres per second
+--- For: scripts
+declare function push(player: Player, speed: vector): ()
+
+--- Picks a random number.
+--- @param low The smallest it can be
+--- @param high It stays below this
+--- For: scripts
+declare function random(low: number, high: number): number
+
+--- Says which numbers make sense for a property, or for each part of a vector. A map can still have others, so the script has to cope with them.
+--- @param property The name of one that `property` has added
+--- @param low The smallest. Any unless given
+--- @param high The largest. Any unless given
+--- For: scripts
+declare function range(property: string, low: number?, high: number?): ()
+
+--- Finds the players and entities near a place that nothing hides, the nearest first. All scripts together can follow 1024 lines in a step to find out what is hidden, 1 to 4 for most bodies, and then nothing else is found.
+--- @param place A place in the world, or an entity with shapes, for the middle of where it is now. Its own shapes then hide nothing
+--- @param radius How close the nearest part of their body has to be, in metres, up to 50
+--- For: scripts
+declare function reach(place: any, radius: number): ({ Entity }, { number }, { Player }, { number })
+
+--- Takes an entity and its shapes out of the world.
+--- @param entity Which one
+--- For: scripts
+declare function remove(entity: Entity): ()
+
+--- Asks for something that a button of a menu can do, such as opening a menu, but not join a server. All view scripts together can ask 4 times a second. More is left out.
+--- @param what As in menus, such as `open map` or `press flare`
+--- For: view-scripts
+declare function request(what: string): ()
+
+--- Lists the players who stand on the shapes of an entity.
+--- @param entity One with shapes
+--- For: scripts
+declare function riders(entity: Entity): { Player }
+
+--- Saves the game after this step, instead of what was saved under the same name. Only for someone who plays alone. On a server for several players it does nothing.
+--- @param name The game chooses it, such as `quick`
+--- For: scripts
+declare function save_game(name: string): ()
+
+--- Changes a property of any entity. It keeps its kind. Only the script of a type can change its state.
+--- @param entity Which one
+--- @param property The name of the property
+--- @param value Nothing for no entity
+--- For: scripts
+
+--- Changes a number that `state` has declared.
+--- @param name As in `state`
+--- @param value About 7 digits are kept
+--- For: item-scripts
+declare set: ((entity: Entity, property: string, value: any?) -> ()) & ((name: string, value: number) -> ())
+
+--- Calls the script's function `timer` once, after some time. Each entity has one timer, so this replaces what was set before.
+--- @param entity One of the script's own type
+--- @param seconds How long. Stops the timer unless given
+--- For: scripts
+declare function set_timer(entity: Entity, seconds: number?): ()
+
+--- Reads a setting of the engine or of the game, as this player has it.
+--- @param name Such as `volume`
+--- For: view-scripts
+declare function setting(name: string): any
+
+--- Shakes the view of players near a place, less with the distance and the time. Where they aim and walk stays the same.
+--- @param place Where in the world it is strongest
+--- @param strength How far the view turns there, in degrees, up to 10. 1 is a lot already
+--- @param seconds How long it takes to calm down, up to 60
+--- @param distance How many metres away nothing shakes, up to 1000. 22 unless given
+--- For: scripts
+declare function shake_screen(place: vector, strength: number, seconds: number, distance: number?): ()
+
+--- Lets the game of every player know a property added before, so that view scripts can read it with `shared_value`. It only works for entities with a name, and not for references to entities. Players get nothing in place of a text longer than 128 bytes.
+--- @param property Its name
+--- For: scripts
+declare function share(property: string): ()
+
+--- Reads a property of an entity, if its type shares it with `share` on the server.
+--- @param entity The name of the entity in the map
+--- @param property The name of the property
+--- For: view-scripts
+declare function shared_value(entity: string, property: string): any?
+
+--- Like `remove`, but players see and hear its shapes break into pieces. What comes back later is only hidden, until `show`.
+--- @param entity Which one
+--- @param comes_back Hides its shapes as `hide` does, and keeps the entity. No unless given
+--- For: scripts
+declare function shatter(entity: Entity, comes_back: boolean?): ()
+
+--- Shows the shapes of an entity again after `hide`. While a player is in their place they stay away, so that nobody is trapped in them.
+--- @param entity One with shapes
+--- For: scripts
+declare function show(entity: Entity): ()
+
+--- Writes a line in the upper middle of the screen. The last 3 are shown. The same text again only stays longer.
+--- @param text At most 200 bytes. Control characters are left out
+--- @param seconds How long it stays, up to 60
+--- @param player Who sees it. Everyone unless given
+--- For: scripts
+declare function show_message(text: string, seconds: number, player: Player?): ()
+
+--- Keeps a text on the screen, such as a score, until it is replaced or taken away. Players who join later see it too.
+--- @param place `top left`, `top`, `top right`, `bottom left`, `bottom` or `bottom right`
+--- @param text At most 150 bytes in 6 lines. Without one, the place is empty again
+--- @param player Who sees it, instead of the text for everyone in this place. Everyone unless given
+--- For: scripts
+declare function show_text(place: string, text: string?, player: Player?): ()
+
+--- Reads what a script on the server keeps on the screen with `show_text`.
+--- @param place `top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` or `bottom right`
+--- For: view-scripts
+declare function shown_text(place: string): string?
+
+--- Adds a property that maps can't set. Everything that an entity has to remember belongs in one, because variables of the script are lost when it starts again.
+--- @param property Its name
+--- @param default What it is at first, which also decides its kind. Nothing for an entity
+--- @param description What it is for
+--- For: scripts
+
+--- Declares a number that the engine keeps for each player who holds the item. Only works outside functions, at most 8 times.
+--- @param name Small letters, digits, `-` and `_`, at most 32
+--- @param value What it is when a player takes the item
+--- For: item-scripts
+declare state: ((property: string, default: any?, description: string) -> ()) & ((name: string, value: number) -> ())
+
+--- Gives an entity a blow. Its script hears of it with `struck`, a `breakable` breaks, and a `pushable` gets the push. 1024 blows count in a step.
+--- @param entity Which one
+--- @param strength What that means is up to the game, from 0 to 1000000. Nothing breaks from 0
+--- @param push Speed that it gets, in metres per second. None unless given
+--- @param player Who is behind it, if anyone
+--- For: scripts
+declare function strike(entity: Entity, strength: number, push: vector?, player: Player?): ()
+
+--- Tells something to every entity whose script has a function `told`, also to this one. That gets the message and the values, once and in order, in this step or the next. The last 1024 messages wait for whoever has not heard them.
+--- @param message What the scripts of the game call it, in 1 to 64 bytes
+--- @param a Any value but a list. A text can have 256 bytes
+--- @param b Any value but a list. A text can have 256 bytes
+--- @param c Any value but a list. A text can have 256 bytes
+--- @param d Any value but a list. A text can have 256 bytes
+--- @param e Any value but a list. A text can have 256 bytes
+--- @param f Any value but a list. A text can have 256 bytes
+--- @param g Any value but a list. A text can have 256 bytes
+--- @param h Any value but a list. A text can have 256 bytes
+--- For: scripts
+
+--- Sends a message to the scripts on the server, which decide what happens in the world. Those that have a function `told` get the message, the player and the values. A script can send 8 in a step.
+--- @param message A name: small letters, digits, `-` and `_`, at most 32
+--- @param a Left out, or a number, a vector, yes or no, or a text of at most 64 bytes
+--- @param b Left out, or a number, a vector, yes or no, or a text of at most 64 bytes
+--- @param c Left out, or a number, a vector, yes or no, or a text of at most 64 bytes
+--- @param d Left out, or a number, a vector, yes or no, or a text of at most 64 bytes
+--- @param e Left out, or a number, a vector, yes or no, or a text of at most 64 bytes
+--- @param f Left out, or a number, a vector, yes or no, or a text of at most 64 bytes
+--- @param g Left out, or a number, a vector, yes or no, or a text of at most 64 bytes
+--- @param h Left out, or a number, a vector, yes or no, or a text of at most 64 bytes
+--- For: item-scripts
+declare function tell(message: string, a: any?, b: any?, c: any?, d: any?, e: any?, f: any?, g: any?, h: any?): ()
+
+--- Turns the item in the player's own view, until the script turns it again. `tilt(0, 0)` holds it as usual.
+--- @param up Degrees, from -90 to 90
+--- @param left Degrees, from -90 to 90
+--- For: item-scripts
+declare function tilt(up: number, left: number): ()
+
+--- Tells how long the world has been running.
+--- For: scripts
+
+--- Tells how long the game has been running on this computer.
+--- For: view-scripts
+declare function time(): number
+
+--- Follows a straight line to the first thing it hits: a player, or shapes of the map or an entity. It passes through whatever it starts in, so it can start at `place(self)` or at the eyes of a player.
+--- @param from Where it starts, at most 1000 metres from the middle of the map
+--- @param to Where it ends, also at most 1000 metres from there
+--- For: scripts
+declare function trace(from: vector, to: vector): (vector?, vector?, Entity?, Player?)
+
+--- Returns a text in the language of this player, or as it is if the game has no translation of it. `draw_text` does this by itself for texts without changing parts.
+--- @param text Such as `{count} of {all} coins`
+--- @param values Numbers and texts for its changing parts, in the order that `text` has them in
+--- For: view-scripts
+declare function translate(text: string, values: { any }?): string
+
+--- Says what the numbers of a property count, and by how much they usually change.
+--- @param property The name of one that `property` has added
+--- @param unit Such as `m`, `m/s`, `s` or `degrees`, up to 16 bytes
+--- @param step More than 0. 1 unless given
+--- For: scripts
+declare function unit(property: string, unit: string, step: number?): ()
+
+--- Tells which player used, touched, struck or activated an entity last, also through a button or other entities in between.
+--- @param entity Which one
+--- For: scripts
+declare function user(entity: Entity): Player?
+
+--- Tells whether a player pressed the key of one of the game's own actions since the last step. Holding it down is one press.
+--- @param player Which one
+--- @param action Its name in the file of the game's controls. It has neither `does` nor `request` there
+--- For: scripts
+
+--- Tells whether this player pressed the key of one of the game's own actions since the last call of `draw`. Holding it down is one press.
+--- @param action Its name in the file of the game's controls. It has neither `does` nor `request` there
+--- For: view-scripts
+declare was_pressed: ((player: Player, action: string) -> boolean) & ((action: string) -> boolean)

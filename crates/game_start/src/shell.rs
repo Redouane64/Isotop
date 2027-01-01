@@ -3,12 +3,13 @@
 
 use crate::saver::Saver;
 use crate::says::*;
+use crate::visits::{Visit, Visits};
 use crate::{Games, Options, OwnServer, prepare};
 use game_client::Client;
 use game_client::session::SessionError;
 use game_server::Server;
 use modules::Registry;
-use platform_api::{App, AppResult, Event, Flow, Window};
+use platform_api::{App, AppResult, ControllerButton, Event, Flow, Key, Window};
 use project::{Line, MapPath, ShortName};
 use render_api::{Image, Info};
 use requests::Request;
@@ -16,6 +17,8 @@ use saves::Listed;
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
+use std::fs::File;
+use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 use texts::Text;
 use world::Ask;
@@ -34,6 +37,14 @@ pub struct Shell {
     told: Option<String>,
     /// The menus may show other saved games than there are.
     has_new_saves: bool,
+    on_renderer: Rc<dyn Fn(Info)>,
+    visits: Option<Visits>,
+    /// The server that the player joined last, as they wrote it.
+    server: Option<String>,
+    /// Gets the game of a server that the player doesn't have.
+    visit: Option<Visit>,
+    /// The game came from a server, and the player's own waits.
+    is_visiting: bool,
 }
 
 enum Playing {
@@ -76,9 +87,19 @@ impl Shell {
     /// menu or its first map. `on_renderer` runs when the renderer is ready.
     pub fn new(
         registry: &mut Registry,
-        mut options: Options,
+        options: Options,
         on_renderer: impl Fn(Info) + 'static,
     ) -> Result<Self, Box<dyn Error>> {
+        Self::build(registry, options, Rc::new(on_renderer))
+    }
+
+    fn build(
+        registry: &mut Registry,
+        mut options: Options,
+        on_renderer: Rc<dyn Fn(Info)>,
+    ) -> Result<Self, Box<dyn Error>> {
+        let visits = options.visits.take();
+        let server = options.connect.clone();
         let saver = options.saves.take().map(Saver::new).transpose()?;
         let project = options.maps.project.as_ref();
         let start_menu = project.and_then(|project| project.settings.start_menu.clone());
@@ -86,7 +107,10 @@ impl Shell {
             || options.map.is_some()
             || options.connect.is_some()
             || options.local_server.is_some();
-        let (mut client, games) = prepare(registry, options, on_renderer)?;
+        let (mut client, games) = prepare(registry, options, {
+            let on_renderer = on_renderer.clone();
+            move |info| on_renderer(info)
+        })?;
         let is_open = start_menu.is_some() && !names_game && client.open_start_menu();
         let playing = if is_open {
             Playing::Nothing
@@ -104,6 +128,11 @@ impl Shell {
             saver,
             told: None,
             has_new_saves: true,
+            on_renderer,
+            visits,
+            server,
+            visit: None,
+            is_visiting: false,
         };
         // Its first button may only be there with a saved game, and gets the focus then.
         shell.show_saves();
@@ -122,6 +151,11 @@ impl Shell {
     /// can't be loaded.
     pub fn take_told(&mut self) -> Option<String> {
         self.told.take()
+    }
+
+    /// What the player has to decide before something is downloaded, in plain words.
+    pub fn question(&self) -> Option<String> {
+        self.visit.as_ref()?.question()
     }
 
     /// The saved games of this project, the newest first, and those that can't be loaded
@@ -177,13 +211,20 @@ impl Shell {
 
     fn carry_out(&mut self, window: &mut dyn Window, request: Request) -> AppResult<Flow> {
         match request {
+            // The menus are those of a stranger.
+            Request::Play(_) if self.is_visiting => self.tell(failed(CANT_START, NOT_VISITING)),
+            Request::Join(_) if self.is_visiting => self.tell(failed(CANT_JOIN, NOT_VISITING)),
+            Request::Leave if self.goes_home() => self.go_home(window)?,
             Request::Play(map) => {
                 if let Err(why) = self.play(map.as_ref()) {
                     self.tell(failed(CANT_START, why));
                 }
             }
             Request::Join(server) => match self.games.join(&mut self.client, &server) {
-                Ok(()) => self.playing = Playing::Joined,
+                Ok(()) => {
+                    self.playing = Playing::Joined;
+                    self.server = Some(server);
+                }
                 Err(why) => self.tell(failed(CANT_JOIN, why)),
             },
             Request::Leave if self.leave() => {}
@@ -226,6 +267,137 @@ impl Shell {
         let is_open = self.client.open_start_menu();
         self.show_saves();
         is_open
+    }
+
+    /// Whether the player's own game has a menu to go back to from that of a server.
+    fn goes_home(&self) -> bool {
+        self.is_visiting && self.visits.as_ref().is_some_and(|visits| visits.has_menu)
+    }
+
+    /// Opens the start menu of the player's own game again.
+    fn go_home(&mut self, window: &mut dyn Window) -> AppResult<()> {
+        let visits = self.visits.as_ref().ok_or(NOT_PLAYING)?;
+        let options = Options {
+            connect: None,
+            map: None,
+            ..(visits.home)()?
+        };
+        let mut registry = (visits.assemble)()?;
+        let home = Self::build(&mut registry, options, self.on_renderer.clone())?;
+        self.turn_into(home, window)
+    }
+
+    /// Plays the game that a server gave, on that server.
+    fn go_visiting(&mut self, window: &mut dyn Window, content: File) -> AppResult<()> {
+        let visits = self.visits.as_ref().ok_or(NOT_PLAYING)?;
+        let server = self.visit.as_ref().ok_or(NOT_PLAYING)?.server().clone();
+        let mut registry = (visits.assemble)()?;
+        // The next game reads them.
+        self.client.settings_mut().save();
+        let user_folder = self.games.user_folder.as_deref();
+        let options = visits.options(&mut registry, content, server, user_folder)?;
+        let mut shell = Self::build(&mut registry, options, self.on_renderer.clone())?;
+        // Leaving leads home, and not to a menu of this game.
+        shell.start_menu = None;
+        shell.is_visiting = true;
+        if self.visits.as_ref().is_some_and(|visits| visits.has_menu) {
+            // This works also if the game has no menu for it.
+            shell.client.end_on_escape();
+        }
+        self.turn_into(shell, window)
+    }
+
+    fn turn_into(&mut self, mut other: Self, window: &mut dyn Window) -> AppResult<()> {
+        other.visits = self.visits.take();
+        other.client.follow(&self.client);
+        // This drops the old one first, so the window is free for another renderer.
+        *self = other;
+        self.client.start(window)
+    }
+
+    /// The game has ended, because of this. The player gets back to a menu if there is
+    /// one.
+    fn end(&mut self, window: &mut dyn Window, why: Box<dyn Error>) -> AppResult<Flow> {
+        tracing::info!(%why, "the game has ended");
+        self.visit = None;
+        self.client.show_notice(None);
+        if self.goes_home() {
+            self.go_home(window)?;
+        } else if !self.leave() {
+            return Err(why);
+        }
+        self.tell(failed(HAS_ENDED, why));
+        Ok(Flow::Continue)
+    }
+
+    /// Asks the server for its game, if the map is the only problem.
+    fn start_visit(&mut self, why: SessionError) -> Result<(), Box<dyn Error>> {
+        let has_no_map = matches!(why, SessionError::Map(_) | SessionError::OtherMap(_));
+        let (false, Playing::Joined, Some(server), Some(_)) =
+            (self.is_visiting, &self.playing, &self.server, &self.visits)
+        else {
+            return Err(why.into());
+        };
+        if !has_no_map {
+            return Err(why.into());
+        }
+        self.visit = Some(Visit::new(&self.games, server.clone(), why)?);
+        self.client.leave();
+        Ok(())
+    }
+
+    fn follow_visit(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow> {
+        let (Some(visit), Some(visits)) = (&mut self.visit, &self.visits) else {
+            return Ok(Flow::Continue);
+        };
+        match visit.update(&self.games, &visits.downloads, now) {
+            Ok(None) => {
+                self.client.show_notice(Some(visit.notice()));
+                Ok(Flow::Continue)
+            }
+            Ok(Some(content)) => {
+                let started = self.go_visiting(window, content);
+                match started {
+                    Err(why) if !self.is_visiting => self.end(window, why),
+                    started => started.map(|()| Flow::Continue),
+                }
+            }
+            Err(why) => self.end(window, why),
+        }
+    }
+
+    /// What the player answers while nothing but a notice is there. `None` if the event is
+    /// for somebody else.
+    fn answer(&mut self, event: Event) -> Option<Flow> {
+        let visit = self.visit.as_mut()?;
+        match event {
+            Event::Key {
+                key: Key::Enter | Key::NumpadEnter,
+                pressed: true,
+            }
+            | Event::Controller {
+                button: ControllerButton::South,
+                pressed: true,
+            } => visit.accept(),
+            Event::Key {
+                key: Key::Escape,
+                pressed: true,
+            }
+            | Event::Controller {
+                button: ControllerButton::East,
+                pressed: true,
+            } => {
+                self.visit = None;
+                self.client.show_notice(None);
+                // Without a menu, nothing is left to do.
+                return Some(match self.leave() {
+                    true => Flow::Continue,
+                    false => Flow::Exit,
+                });
+            }
+            _ => return None,
+        }
+        Some(Flow::Continue)
     }
 
     /// What scripts have asked for in the last step of the world.
@@ -447,7 +619,19 @@ impl App for Shell {
     }
 
     fn event(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Flow> {
+        let answered = self.answer(event);
+        if answered == Some(Flow::Continue) {
+            return Ok(Flow::Continue);
+        }
+        let event = match answered {
+            Some(Flow::Exit) => Event::CloseRequested,
+            _ => event,
+        };
         let flow = self.client.event(window, event)?;
+        if flow == Flow::Exit && event != Event::CloseRequested && self.goes_home() {
+            self.go_home(window)?;
+            return Ok(Flow::Continue);
+        }
         if flow == Flow::Exit {
             // Not every system lets a program end by itself after this.
             self.finish_saving();
@@ -459,10 +643,15 @@ impl App for Shell {
         match self.client.frame(window, now) {
             Ok(Flow::Continue) => {}
             Ok(Flow::Exit) => return Ok(Flow::Exit),
-            Err(error) if error.is::<SessionError>() && self.leave() => {
-                self.tell(failed(HAS_ENDED, error));
+            Err(error) => {
+                let why = *error.downcast::<SessionError>()?;
+                if let Err(why) = self.start_visit(why) {
+                    self.end(window, why)?;
+                }
             }
-            Err(error) => return Err(error),
+        }
+        if self.follow_visit(window, now)? == Flow::Exit {
+            return Ok(Flow::Exit);
         }
         let problems = self.saver.as_mut().map(Saver::problems);
         for problem in problems.unwrap_or_default() {
@@ -479,8 +668,16 @@ impl App for Shell {
                     self.client.forget_requests();
                     break;
                 }
-            } else if self.carry_out(window, request)? == Flow::Exit {
-                return Ok(Flow::Exit);
+            } else {
+                let was_visiting = self.is_visiting;
+                if self.carry_out(window, request)? == Flow::Exit {
+                    return Ok(Flow::Exit);
+                }
+                if self.is_visiting != was_visiting {
+                    // The rest is from the game of a server, and must not reach the
+                    // player's own.
+                    break;
+                }
             }
         }
         Ok(Flow::Continue)

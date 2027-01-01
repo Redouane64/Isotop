@@ -7,13 +7,14 @@
 mod saver;
 mod says;
 mod shell;
+mod visits;
 
 use assets::Assets;
 use audio_api::Audio;
 use camera_api::Cameras;
-use content::Maps;
+use content::{LiveScripts, Maps, ScriptWatch};
 use controls::PlayerControls;
-use game_client::{Client, Companion, LoadMap, SaveReport};
+use game_client::{Client, Companion, LoadMap, SaveReport, ScriptFiles};
 use game_server::{Config, Server};
 use glam::Vec3;
 use hitboxes::Player;
@@ -33,6 +34,7 @@ use world::EntityTypes;
 
 pub use says::own_texts;
 pub use shell::Shell;
+pub use visits::Visits;
 
 const ANY_LOCAL: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
 
@@ -45,6 +47,12 @@ pub struct Options {
     pub local_server: Option<SocketAddr>,
     /// Where to remember the keys of servers.
     pub user_folder: Option<PathBuf>,
+    /// Where the player's own files for this game are. Without it, they are in the folder
+    /// that `user_folder` has for the name of the project.
+    pub game_folder: Option<PathBuf>,
+    /// What a [`Shell`] needs to play the games that servers offer. Without it, only
+    /// those that the player has.
+    pub visits: Option<Visits>,
     /// The maps of a project, or the built-in ones.
     pub maps: Maps,
     /// The map to play alone, instead of the one that opens first.
@@ -149,10 +157,10 @@ pub fn prepare(
     let maps = Rc::new(options.maps);
     let languages: Languages = registry.take().unwrap_or_default();
     let (scripted, view_languages) = (maps.clone(), languages.clone());
-    let game_folder = match (&options.user_folder, &maps.project) {
-        (Some(folder), Some(project)) => Some(project::game_folder(folder, &project.settings.name)),
-        _ => None,
-    };
+    let game_folder = options.game_folder.or_else(|| {
+        let (folder, project) = (options.user_folder.as_ref()?, maps.project.as_ref()?);
+        Some(project::game_folder(folder, &project.settings.name))
+    });
     let (controlled, listed, chosen_for) = (maps.clone(), maps.clone(), maps.clone());
     let (translated, language) = (maps.clone(), options.language);
     let start_menu = maps.project.as_ref();
@@ -194,8 +202,26 @@ pub fn prepare(
     if options.is_trial {
         client.start_trial();
     }
+    let watch = maps.project.as_ref().filter(|_| !options.is_exported);
+    let watch = watch.map(ScriptWatch::start).transpose()?;
+    if let Some(mut watch) = watch.clone() {
+        let maps = maps.clone();
+        client.follow_scripts(Box::new(move |map| {
+            watch.has_changed().then(|| {
+                let (views, mut unread) = view_scripts::files(&maps, Some(map));
+                let (items, more) = maps.item_files();
+                unread.extend(more);
+                ScriptFiles {
+                    views,
+                    items,
+                    unread,
+                }
+            })
+        }));
+    }
     let games = Games {
         maps,
+        watch,
         map_format,
         physics,
         entity_types: registry.take().unwrap_or_default(),
@@ -221,6 +247,8 @@ pub type OwnServer = Rc<RefCell<Server>>;
 /// with what it did before.
 pub struct Games {
     maps: Rc<Maps>,
+    /// For scripts that change. `None` if they can't.
+    watch: Option<ScriptWatch>,
     map_format: Format,
     physics: physics_api::Backend,
     /// Those of the modules.
@@ -232,6 +260,14 @@ pub struct Games {
     secure: Result<SecureConnections, NotRegistered>,
     user_folder: Option<PathBuf>,
     first: First,
+}
+
+/// A connection to a server that nobody has used yet.
+struct Line {
+    transport: Box<dyn Transport>,
+    address: SocketAddr,
+    /// The same however the player wrote it.
+    name: String,
 }
 
 /// What the options ask for.
@@ -292,12 +328,16 @@ impl Games {
         let loaded = (self.map_format, self.physics, client.assets());
         // The scripts can remember something, so each game gets new ones.
         let own = (self.entity_types.clone(), &self.languages);
-        let (mut server, address) = serve(own, network.as_ref(), &self.maps, loaded, game)?;
+        let watch = self.watch.clone();
+        let (mut server, address, mut live) =
+            serve(own, network.as_ref(), &self.maps, watch, loaded, game)?;
         prepare(&mut server)?;
         let server = Rc::new(RefCell::new(server));
         let running = Rc::clone(&server);
         let companion: Companion = Box::new(move |now| {
-            running.borrow_mut().update(now);
+            let mut server = running.borrow_mut();
+            follow_scripts(&mut server, live.as_mut());
+            server.update(now);
         });
         self.enter(client, network.open(ANY_LOCAL)?, address, Some(companion))?;
         Ok(server)
@@ -306,6 +346,14 @@ impl Games {
     /// Joins a server, perhaps with `#` and the fingerprint of its key. Whether it
     /// answers shows later, in the frames of the client.
     pub fn join(&self, client: &mut Client, server: &str) -> Result<(), Box<dyn Error>> {
+        let Line {
+            transport, address, ..
+        } = self.call(server)?;
+        self.enter(client, transport, address, None)
+    }
+
+    /// Prepares to talk to a server, perhaps with `#` and the fingerprint of its key.
+    fn call(&self, server: &str) -> Result<Line, Box<dyn Error>> {
         let OnlineNetwork(network) = found(&self.online)?;
         let SecureConnections(secure) = found(&self.secure)?;
         let (host, fingerprint) = match server.split_once('#') {
@@ -327,7 +375,11 @@ impl Games {
             fingerprint,
             folder: self.user_folder.as_deref(),
         };
-        self.enter(client, secure.join(transport, wanted)?, address, None)
+        Ok(Line {
+            transport: secure.join(transport, wanted)?,
+            address,
+            name,
+        })
     }
 
     fn enter(
@@ -360,25 +412,39 @@ pub struct Hosted<'a> {
     pub max_players: usize,
 }
 
+/// A server from [`host`].
+pub struct Hosting {
+    pub server: Server,
+    pub address: SocketAddr,
+    /// For [`follow_scripts`].
+    pub scripts: Option<LiveScripts>,
+    pub assets: Assets,
+}
+
 /// A server for players on this computer, with everything that the modules and the
-/// project add. Also returns its address, and the assets, which someone has to keep so that
-/// the server follows a project's files.
+/// project add. Someone has to keep the assets, so that the server follows a project's files.
 pub fn host(
     registry: &mut Registry,
     network: &dyn Network,
     maps: &Maps,
     game: Hosted,
-) -> Result<(Server, SocketAddr, Assets), Box<dyn Error>> {
+) -> Result<Hosting, Box<dyn Error>> {
     let (format, physics) = (registry.take()?, registry.take()?);
     let mut assets = maps.assets(registry.take().unwrap_or_default());
     if maps.project.is_some() {
         assets.watch()?;
     }
+    let watch = maps.project.as_ref().map(ScriptWatch::start).transpose()?;
     let types = registry.take().unwrap_or_default();
     let languages = registry.take().unwrap_or_default();
     let loaded = (format, physics, &assets);
-    let (server, address) = serve((types, &languages), network, maps, loaded, game)?;
-    Ok((server, address, assets))
+    let (server, address, live) = serve((types, &languages), network, maps, watch, loaded, game)?;
+    Ok(Hosting {
+        server,
+        address,
+        scripts: live,
+        assets,
+    })
 }
 
 /// `own` are the entity types of the modules, and the languages of scripts.
@@ -386,15 +452,16 @@ fn serve(
     own: (EntityTypes, &Languages),
     network: &dyn Network,
     maps: &Maps,
+    watch: Option<ScriptWatch>,
     (format, physics, assets): (Format, physics_api::Backend, &Assets),
     game: Hosted,
-) -> Result<(Server, SocketAddr), Box<dyn Error>> {
+) -> Result<(Server, SocketAddr, Option<LiveScripts>), Box<dyn Error>> {
     let map = game.map.unwrap_or(maps.start());
     let loaded = maps.load(format, physics, assets, map)?;
     let loaded = (loaded.map, loaded.checksum);
     let players = game.max_players;
     let (types, languages) = own;
-    let (entity_types, _) = maps.with_scripts(types, languages.clone());
+    let (entity_types, live) = maps.with_live_scripts(types, languages.clone(), watch);
     let (mut server, address) = local_server(network, physics, entity_types, map, loaded, players)?;
     server.follow_player(Player::follow(assets));
     let (_, controls, _) = controls::load(maps.project.as_ref(), Some(map));
@@ -404,7 +471,17 @@ fn serve(
     if let Some(place) = game.place {
         server.start_first(place.eye, place.yaw, place.pitch);
     }
-    Ok((server, address))
+    Ok((server, address, live))
+}
+
+/// Takes over the scripts that have changed. Call it before each update of the server.
+pub fn follow_scripts(server: &mut Server, scripts: Option<&mut LiveScripts>) {
+    let Some(scripts) = scripts else { return };
+    if let Some(changed) = scripts.changed() {
+        server.change_entity_types(changed.types);
+        let mistakes = server.reload_item_scripts(changed.items);
+        scripts.log_mistakes(mistakes);
+    }
 }
 
 /// Those that the project allows.

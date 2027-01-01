@@ -1977,6 +1977,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "show-view",
         "undo-file",
         "undo-map",
+        "write-definitions",
         "write-file",
     ];
     assert_eq!(names, checked);
@@ -2134,6 +2135,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             "measure-game",
             "read-map",
             "run-game",
+            "write-definitions",
         ] {
             mcp.refused(command, json!({ "folder": folder }));
         }

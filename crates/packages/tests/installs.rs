@@ -4,7 +4,8 @@
 //! Packages in a project, without the checks that the commands add.
 
 use assets::{Folder, Name, Source};
-use packages::{Change, Content, Package, Purpose, build, build_content, installed};
+use packages::{Change, Content, Package, Purpose};
+use packages::{build, build_content, build_download, installed};
 use project::{Error, FolderName, Project};
 use std::fs;
 use std::path::PathBuf;
@@ -260,7 +261,7 @@ fn content(temp: &Temp, purpose: Purpose) -> Result<Arc<[u8]>, Error> {
     let light = vec![(Name::new("derived/a.asset").unwrap(), b"light".to_vec())];
     let light = match purpose {
         Purpose::Game => light,
-        Purpose::Server => Vec::new(),
+        Purpose::Server | Purpose::Player => Vec::new(),
     };
     Ok(build_content(&project, &own, SCRIPTS, purpose, light)?.into())
 }
@@ -379,4 +380,64 @@ fn an_exported_program_holds_a_project_with_its_packages() {
     fs::remove_file(temp.0.join("game/pictures/icon.png")).unwrap();
     let error = content(&temp, Purpose::Game).unwrap_err();
     assert!(error.message.contains("icon"), "{error}");
+}
+
+#[test]
+fn players_download_a_game_without_what_only_the_server_may_know() {
+    let temp = Temp::new("download");
+    let more = "icon = \"icon.png\"\n";
+    temp.write("game/isotope.toml", settings("Game", "1.0.0", more));
+    let files = [
+        ("scripts/a.script", "secret"),
+        ("groups/a.group", "secret"),
+        ("item-scripts/a.script", "item"),
+        ("view-scripts/a.script", "view"),
+        ("textures/a.png", "picture"),
+    ];
+    for (name, content) in files {
+        temp.write(&format!("game/{name}"), content);
+    }
+    for name in ["icon.png", "settings.toml", "LICENSE.txt"] {
+        temp.write(&format!("game/{name}"), "more");
+    }
+    let theirs = files.map(|(name, content)| (name.replace("/a.", "/b."), content));
+    let theirs = theirs.each_ref().map(|(name, content)| (&**name, *content));
+    temp.install(&temp.package("wood", "1.0.0", "", &theirs))
+        .unwrap();
+
+    let folder = temp.0.join("game");
+    let download = build_download(&folder, SCRIPTS).unwrap();
+    assert_eq!(&*download.description.name, "Game");
+    let again = build_download(&folder, SCRIPTS).unwrap();
+    assert_eq!(download.sha256, again.sha256);
+    assert!(!download.bytes.windows(6).any(|bytes| bytes == b"secret"));
+    temp.write("download", &download.bytes);
+    let open = || Content::open_download(fs::File::open(temp.0.join("download")).unwrap(), SCRIPTS);
+    let opened = open().unwrap();
+    let names: Vec<_> = opened.files().map(|(name, _)| name.to_string()).collect();
+    let expected = [
+        "LICENSE.txt",
+        "icon.png",
+        "isotope.toml",
+        "item-scripts/a.script",
+        "maps/start.map",
+        "packages/wood.package",
+        "settings.toml",
+        "textures/a.png",
+        "view-scripts/a.script",
+    ];
+    assert_eq!(names, expected);
+    let project = opened.project(&[]).unwrap();
+    assert_eq!(read(&project, "maps/start.map"), "own");
+    assert_eq!(read(&project, "textures/b.png"), "picture");
+    assert_eq!(read(&project, "view-scripts/b.script"), "view");
+
+    // An exported game is trusted with more.
+    temp.write("download", content(&temp, Purpose::Game).unwrap());
+    let error = open().err().unwrap();
+    assert_eq!(error.file, "derived/a.asset");
+    // What players would refuse is not built.
+    let lock = temp.read("game/packages/lock.toml");
+    temp.write("game/packages/lock.toml", lock.replace("1.0.0", "2.0.0"));
+    build_download(&folder, SCRIPTS).unwrap_err();
 }
