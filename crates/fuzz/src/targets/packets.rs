@@ -136,7 +136,27 @@ pub fn to_server() -> Vec<ToServer> {
             commands: vec![given(); MAX_COMMANDS],
         },
         ToServer::Bye { session: 5 },
+        ToServer::AskOffer { nonce: 7, token: 9 },
+        ToServer::Fetch {
+            nonce: 7,
+            token: 9,
+            id: offer().id(),
+            first: 1,
+            wanted: 0b101,
+        },
     ]
+}
+
+/// Four pieces, the last one short.
+pub fn offer() -> Offer {
+    Offer {
+        sha256: [5; 32],
+        size: 3 * PIECE_BYTES as u64 + 9,
+        name: "Game".into(),
+        version: "1.0".into(),
+        author: "Someone".into(),
+        license: "MIT".into(),
+    }
 }
 
 pub fn to_client() -> Vec<ToClient> {
@@ -318,5 +338,25 @@ pub fn to_client() -> Vec<ToClient> {
             session: 5,
             reason: Farewell::Silent,
         },
+        ToClient::Offer {
+            nonce: 7,
+            offer: None,
+        },
+        ToClient::Offer {
+            nonce: 7,
+            offer: Some(offer()),
+        },
+        piece(1),
+        piece(2),
     ]
+}
+
+pub fn piece(index: u32) -> ToClient {
+    let left = offer().size as usize - index as usize * PIECE_BYTES;
+    ToClient::Piece {
+        nonce: 7,
+        id: offer().id(),
+        index,
+        bytes: vec![7; left.min(PIECE_BYTES)],
+    }
 }
