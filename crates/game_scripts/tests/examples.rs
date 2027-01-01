@@ -612,6 +612,16 @@ end"#,
         |after| after.says("pushed [0, 0, 8]"),
     ),
     example(
+        "teleport",
+        r#"function used(self)
+	local player = user(self)
+	if player and not teleport(player, vector.create(0, -6, 0), vector.create(0, 1, 0)) then
+		show_message("Somebody is in the way", 2, player)
+	end
+end"#,
+        |after| after.effects.is_empty() && after.world.player(PLAYER).is_some(),
+    ),
+    example(
         "random",
         r#"function activated(self)
 	set_timer(self, random(0.1, 0.5))

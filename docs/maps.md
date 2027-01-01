@@ -375,6 +375,7 @@ A player who walks into this button, or [looks at it and presses the use key](#t
 | `button` | Activates its targets when a player touches it or [uses it](#the-use-key) | yes | no |
 | `trigger` | Activates its targets when a player enters an area that nobody is in | no | no |
 | `relay` | Activates its targets when it is activated, for a chain of things with different delays | no | yes |
+| `teleporter` | [Puts players who enter an area somewhere else](#teleporters) | no | yes |
 
 Properties of `door` and `lift`:
 
@@ -541,6 +542,27 @@ All of them need shapes. Angles are in degrees, and go to the left when you look
 - Players who stand on something that turns go and look around with it.
 - Like doors, they pass through walls. So a door can have its hinge inside the frame.
 - Something that is activated at both ends, such as a door with a negative `wait`, opens with the lever and closes with it.
+
+### Teleporters
+
+    entity teleporter  name cellar  min "4 0 0"  max "5 1 2"  exit "20 3 -4"  facing 90
+
+Whoever enters the area is at the `exit` at once. Others see them disappear and appear, and never on the way. Activating a teleporter turns it off, or on again.
+
+| Property | Default | Meaning |
+|---|---|---|
+| `min`, `max` | none | Two corners of the area |
+| `exit` | `"0 0 0"` | Where the middle of their feet arrives |
+| `facing` | 0 | Where they look then, in degrees: 0 is +X, and 90 is +Y. They look as far up or down as before. |
+| `turns` | `true` | Whether they look along `facing`. If not, they look where they did before. |
+| `keep_speed` | `false` | Whether they go on as fast as before. Their speed turns with their look. If not, they arrive standing still. |
+| `on` | `true` | Whether it works at first |
+| `target` | none | Names of what it activates whenever it puts someone elsewhere |
+
+- While a shape or another player is at the exit, nothing happens, and whoever waits in the area can walk away. They go as soon as there is room. So of two players who enter together, the second goes when the first has left the exit.
+- Players hold on to what they carry, and let go of what they pull or turn.
+- The exit must not be in the area of a teleporter, or whoever arrives is sent on again and again. `compile-map` lists such exits. For a way back, put the exit beside the other teleporter, half a metre or more from its area.
+- Scripts do the same with [`teleport`](script-functions.md#teleport), for a place or a condition of their own.
 
 ### Things that break
 
