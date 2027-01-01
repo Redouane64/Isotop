@@ -4,22 +4,25 @@
 //! Selects anything in a map, alone or together, and moves, turns, scales, copies and
 //! deletes it, with the gizmo or by dragging the thing itself.
 
-use crate::aim::{Surface, Target, box_edges, brushes, edges, targets};
+use crate::aim::{Surface, Target, aimed_at, box_edges, brushes, closest, edges, targets};
 use crate::change::{Axes, Change, changed};
 use crate::hold::{ANGLES, Held, Settings, Things, amount, owners, place};
 use crate::light::Turning;
-use crate::line::ShapeLine;
+use crate::line::{ShapeLine, tidy};
+use crate::path::{Bend, bent, new_point, path_line, with_followers};
 use crate::pull::{Pull, Pulling};
 use crate::select_options::{
     choose_angle, choose_owner, hollow, icon_button, make_volume, more, save_group, turn,
 };
 use crate::{COLOR, GROUP, Shared, edits, size};
-use editor_api::egui::{Button, Ui};
+use editor_api::egui::{Button, Color32, Ui};
 use editor_api::{
     Action, At, Gizmo, GizmoKind, Handle, Icon, Key, Line, Mouse, Open, Part, Request, Tool, marks,
+    path_lines,
 };
 use glam::Vec3;
 use map_api::{MAX_COORDINATE, Map, PlacedModel};
+use paths::Path;
 use serde_json::json;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,6 +44,8 @@ pub struct SelectTool {
     /// What they will say if the mouse lets go of the gizmo, the thing or a single value
     /// now, or why that is not possible.
     result: Option<Changed>,
+    /// The point of the selected path that people chose, after the name of the path.
+    chosen: Option<(String, usize)>,
     /// While the mouse drags the number.
     angle: Option<f64>,
     /// What people write to save a group.
@@ -76,8 +81,10 @@ pub fn outline<'a>(
     let marks = marks.filter(move |mark| mark.line == Some(line));
     let around = marks.flat_map(|mark| {
         let (min, max) = mark.bounds;
-        let size = if min == max { AROUND } else { 0.0 };
-        box_edges((min - size, max + size))
+        match min == max {
+            true => box_edges((min - AROUND, max + AROUND)).collect(),
+            false => mark.edges(map),
+        }
     });
     same.flat_map(edges)
         .chain(models)
@@ -173,6 +180,7 @@ impl SelectTool {
             pulling: None,
             before: Vec::new(),
             result: None,
+            chosen: None,
             angle: None,
             group: String::new(),
             refusal: None,
@@ -189,6 +197,55 @@ impl SelectTool {
             *things = Things::new(open, lines, self.settings).map(Rc::new);
         }
         things.clone()
+    }
+
+    /// The chosen point, if only its path is selected: the line, what that says, and the
+    /// number of the point.
+    fn chosen<'a>(&self, open: &Open<'a>) -> Option<(usize, &'a str, usize)> {
+        let (name, point) = self.chosen.as_ref()?;
+        let (line, shape) = self.only_path(open)?;
+        let is_there = shape.path_name() == Some(name) && *point < shape.path_points().len();
+        is_there.then_some((line, shape.text, *point))
+    }
+
+    /// The only thing that is selected, if it is a path.
+    fn only_path<'a>(&self, open: &Open<'a>) -> Option<(usize, ShapeLine<'a>)> {
+        let found = self.shared.borrow().all_found(open);
+        let (&line, &text) = found.first_key_value().filter(|_| found.len() == 1)?;
+        Some((line, path_line(text)?))
+    }
+
+    /// The handles for what is selected, or for the chosen point of a path.
+    fn free_gizmo(&self, open: &Open) -> Option<Gizmo> {
+        let Some((_, text, point)) = self.chosen(open) else {
+            return self.things(open)?.gizmo;
+        };
+        self.settings.kind?;
+        let place = path_line(text)?.path_points()[point].place;
+        Some(Gizmo::new(place, GizmoKind::Move))
+    }
+
+    /// Adds a point to the selected path where someone clicked its line.
+    fn add_point(&mut self, mouse: &Mouse, map: &Map, open: &Open) -> Option<Request> {
+        let (line, shape) = self.only_path(open)?;
+        let named = map.paths.iter().find(|path| path.line == Some(line))?;
+        let near = path_lines(&named.path).into_iter().filter_map(|edge| {
+            let at = closest(edge, mouse.at);
+            Some((aimed_at(mouse, line, at)?.0, at))
+        });
+        let (_, at) = near.min_by(|a, b| a.0.total_cmp(&b.0))?;
+        let (point, at) = new_point(&named.path, at);
+        match bent(shape.text, Bend::Add { point, at }) {
+            Ok(new) => {
+                self.chosen = Some((named.name.clone(), point));
+                let new = BTreeMap::from([(line, new)]);
+                Some(self.shared.borrow_mut().write(open, new))
+            }
+            Err(why) => {
+                self.refuse(open, format!("No point fits there: {why}."));
+                None
+            }
+        }
     }
 
     /// Lets go of everything without changing it. Returns whether someone held something.
@@ -237,6 +294,14 @@ impl SelectTool {
         let changed =
             |change, around| changed(&things.lines, at, open.entity_types, change, around);
         if let Some(held) = self.held.as_ref().filter(|held| held.is_drag) {
+            if let Some((line, text, point)) = self.chosen(open) {
+                let Some(Change::Move(by)) = held.change else {
+                    return None;
+                };
+                let to = tidy(held.gizmo.at) + tidy(by);
+                let new = bent(text, Bend::Move { point, to });
+                return Some(new.map(|new| BTreeMap::from([(line, new)])));
+            }
             return Some(changed(held.change.as_ref()?, held.gizmo.at));
         }
         let shared = self.shared.borrow();
@@ -289,6 +354,7 @@ impl SelectTool {
     }
 
     fn press(&mut self, mouse: &Mouse, map: &Map, open: &Open) {
+        self.chosen = None;
         let hits = targets(map, mouse, open.visible_marks);
         if hits.is_empty() {
             self.refusal = Some((BTreeSet::new(), NOTHING.into()));
@@ -321,6 +387,9 @@ impl SelectTool {
             }
             if self.turning.is_some() || self.pulling.is_some() {
                 self.refusal = None;
+                let point = self.pulling.as_ref().and_then(Pulling::point);
+                let name = light.path_name().map(String::from);
+                self.chosen = name.zip(point);
                 return shared.select([line], open);
             }
         }
@@ -337,17 +406,25 @@ impl SelectTool {
     }
 
     /// After a press without a drag.
-    fn click(&mut self, mouse: &Mouse, map: &Map, open: &Open) {
-        let is_pulling = self.pulling.take().is_some();
+    fn click(&mut self, mouse: &Mouse, map: &Map, open: &Open) -> Option<Request> {
+        let pulling = self.pulling.take();
+        if pulling.as_ref().and_then(Pulling::point).is_some() {
+            return None;
+        }
+        let is_pulling = pulling.is_some();
         let is_handle = self.turning.take().is_some() || is_pulling;
         let grab = self.grab.take();
         if !is_handle && !grab.is_some_and(|grab| grab.again) {
-            return;
+            return None;
+        }
+        if self.only_path(open).is_some() {
+            return self.add_point(mouse, map, open);
         }
         let mut shared = self.shared.borrow_mut();
         if shared.selected.len() > 1 {
             let one = shared.found(open).map(|(line, _)| line);
-            return shared.select(one, open);
+            shared.select(one, open);
+            return None;
         }
         // After a shape comes its whole entity, and then what is behind it.
         let owners = owners(map);
@@ -364,6 +441,7 @@ impl SelectTool {
         if !is_pulling || !lines.is_empty() {
             shared.select_next(lines.into_iter(), open);
         }
+        None
     }
 
     /// The buttons that choose what the gizmo does.
@@ -456,7 +534,7 @@ impl Tool for SelectTool {
     }
 
     fn hint(&self) -> &str {
-        "Selects shapes, models, water, lights and entities. Click one, and drag it to move it. \
+        "Selects shapes, models, water, lights, paths and entities. Click one, and drag it to move it. \
          Shift and a click selects several, and Delete removes them."
     }
 
@@ -482,6 +560,9 @@ impl Tool for SelectTool {
             .as_ref()
             .and_then(|pulling| pulling.new.as_ref())
         {
+            if let Some(why) = self.pulling.as_ref().and_then(|p| p.refusal.as_ref()) {
+                return format!("This is not possible: {why}. Let go to keep the last that was.");
+            }
             let (name, amount) = (new.name(), new.amount());
             return format!(
                 "Let go to change {name} to {amount}. Hold Shift to go without steps. Escape cancels."
@@ -509,6 +590,17 @@ impl Tool for SelectTool {
             return "Click a shape, a model or a mark to select it. Shift and a click selects several."
                 .into();
         };
+        if self.chosen(open).is_some() {
+            return "Drag the square to move this point, or an arrow to move it along one axis. \
+                    Delete removes it, and Escape goes back to the whole path."
+                .into();
+        }
+        if self.only_path(open).is_some() {
+            return "Drag a square to move a point, and a blue one to change the radius of a \
+                    bend. Click the line to add a point, or drag it to move all. Delete removes \
+                    the path and what follows it."
+                .into();
+        }
         let kind = things.gizmo.map(|gizmo| gizmo.kind);
         let handles = match kind {
             _ if things.refusal.is_some() => things.refusal.as_deref().unwrap_or_default(),
@@ -553,7 +645,7 @@ impl Tool for SelectTool {
             Action::Press => {
                 self.let_go();
                 self.refusal = None;
-                let gizmo = self.things(open).and_then(|things| things.gizmo);
+                let gizmo = self.free_gizmo(open);
                 self.held = gizmo.and_then(|gizmo| Held::new(mouse, gizmo));
                 if self.held.is_none() {
                     self.press(mouse, map, open);
@@ -599,10 +691,10 @@ impl Tool for SelectTool {
                     // A click goes through the gizmo to what is under it.
                     if !targets(map, mouse, open.visible_marks).is_empty() {
                         self.press(&held.start, map, open);
-                        self.click(mouse, map, open);
+                        requests.extend(self.click(mouse, map, open));
                     }
                 } else {
-                    self.click(mouse, map, open);
+                    requests.extend(self.click(mouse, map, open));
                 }
             }
         }
@@ -610,7 +702,7 @@ impl Tool for SelectTool {
 
     fn key(&mut self, key: Key, _: &Open, _: &mut Vec<Request>) -> bool {
         if key == Key::Escape {
-            return self.let_go();
+            return self.let_go() || self.chosen.take().is_some();
         }
         let kind = match key {
             Key::Letter('Q') => None,
@@ -641,12 +733,15 @@ impl Tool for SelectTool {
             return Some((gizmo, Some(held.part)));
         }
         let is_free = self.result.is_none() && !self.turning.as_ref().is_some_and(|t| t.is_drag);
-        Some((self.things(open).filter(|_| is_free)?.gizmo?, None))
+        Some((self.free_gizmo(open).filter(|_| is_free)?, None))
     }
 
     fn label(&self, open: &Open) -> Option<(Vec3, String)> {
         let things = self.things(open).filter(|_| self.has_label)?;
-        let middle = things.middle?;
+        let mut middle = things.middle?;
+        if self.chosen(open).is_some() {
+            middle = self.held.as_ref().map_or(middle, |held| held.gizmo.at);
+        }
         let Some(result) = &self.result else {
             return Some((middle, things.label.clone()));
         };
@@ -685,6 +780,15 @@ impl Tool for SelectTool {
             Some(Grabbed::Move(way)) => by = way,
             None => {}
         }
+        if let (Some((line, ..)), Some(Ok(new))) = (self.chosen(open), &self.result) {
+            let shape = new.get(&line).and_then(|text| path_line(text));
+            let path = shape.map(|shape| Path::new(&shape.path_points(), shape.is_closed()));
+            if let Some(Ok(path)) = path
+                && self.held.is_some()
+            {
+                return path_lines(&path).into_iter().for_each(add);
+            }
+        }
         let held = self.held.as_ref().filter(|_| is_fine);
         let change = held.and_then(|held| Some((held.change?, held.gizmo)));
         let place = |p| match &change {
@@ -703,7 +807,17 @@ impl Tool for SelectTool {
 
     fn handles(&self, open: &Open, handles: &mut Vec<Handle>) {
         if let Some(things) = self.things(open) {
-            handles.extend(self.pulls(&things).iter().map(Pull::handle));
+            let chosen = self.chosen(open).map(|(.., point)| point);
+            handles.extend(self.pulls(&things).iter().map(|pull| {
+                let handle = pull.handle();
+                match pull {
+                    Pull::Path(on) if Some(on.point) == chosen && !on.is_bend() => Handle {
+                        color: Color32::WHITE,
+                        ..handle
+                    },
+                    _ => handle,
+                }
+            }));
         }
     }
 
@@ -778,8 +892,25 @@ impl Tool for SelectTool {
     }
 
     fn delete(&mut self, open: &Open, requests: &mut Vec<Request>) {
+        if let Some((line, text, point)) = self.chosen(open)
+            && let Some(shape) = path_line(text)
+            && shape.path_points().len() > 2 + usize::from(shape.is_closed())
+        {
+            self.let_go();
+            self.chosen = None;
+            match bent(text, Bend::Remove { point }) {
+                Ok(new) => {
+                    let new = BTreeMap::from([(line, new)]);
+                    requests.push(self.shared.borrow_mut().write(open, new));
+                }
+                Err(why) => self.refuse(open, format!("This point can't go: {why}.")),
+            }
+            return;
+        }
         let things = self.things(open);
-        let lines = things.iter().flat_map(|things| &things.all);
+        let lines = things.iter().zip(open.map);
+        // Nothing can follow a path that is gone.
+        let lines = lines.flat_map(|(things, map)| with_followers(map, &things.all));
         let changes: Vec<_> = lines
             .map(|line| json!({ "line": line, "remove": 1 }))
             .collect();
@@ -796,6 +927,10 @@ impl Tool for SelectTool {
         shared.found(open).map(|(line, _)| line)
     }
 
+    fn chosen_point(&self, open: &Open) -> Option<usize> {
+        self.chosen(open).map(|(.., point)| point)
+    }
+
     fn selection(&self, open: &Open) -> Vec<usize> {
         let mut shared = self.shared.borrow_mut();
         shared.follow(open);
@@ -805,7 +940,7 @@ impl Tool for SelectTool {
 
     fn select(&mut self, lines: &[usize], open: &Open) {
         self.let_go();
-        self.refusal = None;
+        (self.refusal, self.chosen) = (None, None);
         self.shared.borrow_mut().select(lines.iter().copied(), open);
     }
 

@@ -4,6 +4,8 @@
 //! The line of a map that makes a shape, or something else with a place. Whatever does not change in it stays as
 //! it was written, also spaces and comments.
 
+mod points;
+
 use glam::{DVec3, Vec3};
 use map_api::MAX_COORDINATE;
 use std::ops::Range;
@@ -59,6 +61,8 @@ pub struct ShapeLine<'a> {
     sides: Vec<OnSide>,
     /// Where the name of a path is written, its own or that of the one it follows.
     path: Option<Range<usize>>,
+    /// Each number of what follows a path that says how far to the left of it something is.
+    lefts: Vec<Range<usize>>,
     /// The last one counts.
     owners: Vec<Owner>,
     /// Each `fit`, with the spaces before it.
@@ -134,6 +138,7 @@ impl<'a> ShapeLine<'a> {
                 texture: None,
                 sides: Vec::new(),
                 path: None,
+                lefts: Vec::new(),
                 owners: Vec::new(),
                 fits: Vec::new(),
                 shifts: Vec::new(),
@@ -150,6 +155,7 @@ impl<'a> ShapeLine<'a> {
         };
         let (mut points, mut values) = (Vec::new(), Vec::new());
         let (mut texture, mut sides, mut owners) = (None, Vec::new(), Vec::new());
+        let mut lefts = Vec::new();
         let (mut fits, mut shifts, mut currents) = (Vec::new(), Vec::new(), Vec::new());
         loop {
             let start = words.at;
@@ -158,9 +164,11 @@ impl<'a> ShapeLine<'a> {
             };
             let name = match &text[word] {
                 "min" | "max" | "at" if follows => {
-                    for _ in 0..if kind == "sweep" { 2 } else { 3 } {
+                    if kind != "sweep" {
                         words.next()?;
                     }
+                    lefts.push(words.next()?);
+                    words.next()?;
                     continue;
                 }
                 "model" if follows => {
@@ -216,6 +224,7 @@ impl<'a> ShapeLine<'a> {
             texture,
             sides,
             path: name.filter(|_| kind != "model"),
+            lefts,
             owners,
             fits,
             shifts,
@@ -419,6 +428,27 @@ impl<'a> ShapeLine<'a> {
     /// Of the whole shape. Single sides can have others.
     pub fn texture(&self) -> Option<&'a str> {
         Some(&self.text[self.texture.clone()?])
+    }
+
+    /// That of the whole shape, and those of single sides.
+    pub fn textures(&self) -> Vec<String> {
+        let places = self.texture_places();
+        places.map(|place| self.text[place].into()).collect()
+    }
+
+    /// Puts others in their places, wherever `new` has one.
+    pub fn with_textures(&self, new: impl Fn(&str) -> Option<String>) -> String {
+        let places = self.texture_places();
+        let edits = places.filter_map(|place| Some((place.clone(), new(&self.text[place])?)));
+        self.replaced(edits.collect())
+    }
+
+    fn texture_places(&self) -> impl Iterator<Item = Range<usize>> {
+        let sides = self.sides.iter().filter_map(|side| match &side.own {
+            Own::Texture(place) => Some(place.clone()),
+            _ => None,
+        });
+        self.texture.clone().into_iter().chain(sides)
     }
 
     /// Whether the texture is stretched over each side. The last word about its size

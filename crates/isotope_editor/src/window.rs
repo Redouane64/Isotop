@@ -20,6 +20,7 @@ mod look;
 mod marks;
 mod menus;
 mod models;
+mod path_rows;
 mod pictures;
 mod play_menu;
 mod pointing;
@@ -188,6 +189,8 @@ struct Shown {
     entity: Option<usize>,
     /// The line of what is selected with the tool.
     line: Option<usize>,
+    /// The chosen point of a path there, from 0.
+    point: Option<usize>,
     /// The lines of all that is selected, in the order in which people selected them.
     selection: Vec<usize>,
     /// The map is new, and `entity` was that of `line` before. The shapes there can
@@ -417,6 +420,7 @@ impl Editor {
                 map_text: String::new(),
                 entity: None,
                 line: None,
+                point: None,
                 selection: Vec::new(),
                 follows_line: false,
                 shows_owner: false,
@@ -1447,11 +1451,12 @@ impl Shown {
                 ui.ctx().request_repaint();
             }
             (self.line, self.selection) = (line, selection);
+            self.point = tool.chosen_point(&self.open());
             if line.is_some() && is_clicked {
                 self.lights.world = None;
             }
         } else {
-            self.follows_line = false;
+            (self.follows_line, self.point) = (false, None);
             if view.clicked()
                 && let Some(at) = view.interact_pointer_pos()
                 && let Some(mark) = self.marks.pick(&sight, at, |mark| self.is_selected(mark))

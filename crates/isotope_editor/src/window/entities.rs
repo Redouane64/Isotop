@@ -258,7 +258,10 @@ pub fn bounds_on(map: &Map, line: usize) -> Option<Bounds> {
     });
     let models = map.models.iter().filter(|model| is_it(model.line));
     let models = models.map(PlacedModel::bounds);
+    let paths = editor_api::marks(map).into_iter();
+    let paths = paths.filter(|m| is_it(m.line) && matches!(m.thing, Thing::Path(_)));
     let all = shapes.chain(volumes).chain(lights);
+    let all = all.chain(paths.map(|mark| mark.bounds));
     let all = all.chain(starts).chain(models);
     let entity = || map.entities.iter().position(|entity| is_it(entity.line));
     all.reduce(union).or_else(|| bounds_of(map, entity()?))
@@ -435,7 +438,9 @@ impl Shown {
         let start = || map.spawns.iter().position(|start| start.line == line);
         let model = || map.models.iter().position(|model| model.line == line);
         let found = light.map(Item::Light).or_else(|| start().map(Item::Spawn));
-        found.or_else(|| model().map(Item::Model))
+        let path = || map.paths.iter().position(|path| path.line == line);
+        let found = found.or_else(|| model().map(Item::Model));
+        found.or_else(|| path().map(Item::Path))
     }
 
     fn choose(&mut self, item: Item, map: &Map) {
@@ -447,6 +452,7 @@ impl Shown {
             Item::Light(i) => (None, map.lights[i].line, None),
             Item::Spawn(i) => (None, map.spawns[i].line, None),
             Item::Model(i) => (None, map.models[i].line, None),
+            Item::Path(i) => (None, map.paths[i].line, None),
             Item::World(kind) => (None, None, Some(kind)),
         };
         if let Item::World(kind) = item {

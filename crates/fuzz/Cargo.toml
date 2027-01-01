@@ -60,6 +60,7 @@ serde.workspace = true
 serde_json.workspace = true
 settings.workspace = true
 sha2.workspace = true
+path_tools.workspace = true
 shape_tools.workspace = true
 music_ogg.workspace = true
 sound_wav.workspace = true

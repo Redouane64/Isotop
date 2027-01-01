@@ -16,6 +16,7 @@ use map_api::{Entity, Map, PlacedModel, Reach};
 use project::revision;
 use serde_json::{Value as Json, json};
 use shape_tools::alter::renamed;
+use shape_tools::path::renamed_path;
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 use ui_egui::egui::{self, Align, Layout, Rect, RichText, Role, WidgetInfo};
@@ -32,6 +33,8 @@ pub struct Properties {
     /// The lines that `table` is about, and what they said before people began to write.
     lines: Vec<usize>,
     before: Vec<String>,
+    /// The chosen point, if that is of a path.
+    point: Option<usize>,
     /// What the table shows, and of which version of the map.
     sheet: Option<(Weak<Map>, Sheet)>,
     changes: Vec<Change>,
@@ -50,6 +53,7 @@ impl Default for Properties {
             table,
             lines: Vec::new(),
             before: Vec::new(),
+            point: None,
             sheet: None,
             changes: Vec::new(),
             opens: None,
@@ -113,9 +117,9 @@ impl Properties {
     /// Gets ready to show these lines. Returns whether there is something to show.
     fn turn_to(&mut self, map: &Arc<Map>, source: &Source, lines: Vec<usize>) -> bool {
         self.is_drawn = true;
-        if self.lines != lines {
+        if (&self.lines, self.point) != (&lines, source.point) {
             self.finish(map, source.text);
-            (self.lines, self.sheet) = (lines, None);
+            (self.lines, self.point, self.sheet) = (lines, source.point, None);
         }
         let is_same = |(of, _): &(Weak<Map>, Sheet)| std::ptr::eq(of.as_ptr(), Arc::as_ptr(map));
         if !self.sheet.as_ref().is_some_and(is_same) {
@@ -311,6 +315,7 @@ impl Shown {
             map: &map,
             text: &self.map_text,
             known: &self.known,
+            point: self.point,
         };
         let mut click = None;
         if properties.turn_to(&map, &source, lines)
@@ -540,6 +545,13 @@ impl Editor {
                     // What means it by its name has to follow, or the map breaks.
                     let all = renamed((map, file), line, new, &types)?.into_iter();
                     let all = all.filter(|(line, new)| lines.get(line - 1) != Some(&&**new));
+                    let edit = |(line, new)| json!({ "line": line, "remove": 1, "insert": [new] });
+                    return Ok(all.map(edit).collect());
+                }
+                if let (Some(new), [_], "path") = (&value, &change.lines[..], &*change.row)
+                    && map.paths.iter().any(|path| path.line == Some(line))
+                {
+                    let all = renamed_path((map, file), line, new)?.into_iter();
                     let edit = |(line, new)| json!({ "line": line, "remove": 1, "insert": [new] });
                     return Ok(all.map(edit).collect());
                 }

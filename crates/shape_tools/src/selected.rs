@@ -8,6 +8,7 @@ use crate::change::with_shapes;
 use crate::group::{bounds, copies, with_paths};
 use crate::line::{ShapeLine, without_comment};
 use crate::owner::{Owner, given};
+use crate::path::with_followers;
 use crate::{Shared, edit, edits};
 use editor_api::{Open, Request, marks};
 use glam::Vec3;
@@ -210,7 +211,7 @@ impl Shared {
     pub fn copy(&mut self, open: &Open) -> Option<Request> {
         let map = open.map?;
         let chosen: BTreeSet<usize> = self.all_found(open).into_keys().collect();
-        let all = with_shapes(map, &chosen);
+        let all = with_followers(map, &with_shapes(map, &chosen));
         let (min, max) = bounds(map, &all)?;
         let lines: Vec<usize> = with_paths(map, &all).into_iter().collect();
         // Without what the computer can't write exactly, such as 0.1.

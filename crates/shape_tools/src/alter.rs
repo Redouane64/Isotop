@@ -7,6 +7,7 @@
 use crate::change::{Axes, Change, axes, single};
 use crate::group::{Kind, Names, bounds, copies_with, kind, members, moving, name_of, with_paths};
 use crate::line::{ShapeLine, tidy, without_comment};
+use crate::path::with_followers;
 use crate::solid::{Plane, Solid};
 use crate::split::{self, Cut};
 use glam::Vec3;
@@ -87,8 +88,8 @@ fn turned_box(model: &PlacedModel) -> Option<(Vec3, Vec3)> {
 
 /// The lines of copies, each this much further than the one before. As with those of the
 /// window, their entities get names that are free, and comments stay with the original.
-/// What follows a path brings the path. An entity that names one shares it with its copy,
-/// as two trains on the same rails do.
+/// What follows a path brings the path, and a path what follows it. An entity that names
+/// one shares it with its copy, as two trains on the same rails do.
 pub fn copied(
     lines: &BTreeSet<usize>,
     (map, text): (&Map, &str),
@@ -100,7 +101,9 @@ pub fn copied(
     if let Some(line) = lines.iter().find(|line| !members.contains(line)) {
         return Err(format!("Line {line} has nothing that can be copied."));
     }
-    let lines: Vec<usize> = with_paths(map, lines).into_iter().collect();
+    let lines: Vec<usize> = with_paths(map, &with_followers(map, lines))
+        .into_iter()
+        .collect();
     let mut names = Names::new(map);
     let (mut all, mut length) = (Vec::new(), text.len());
     for i in 1..=count {

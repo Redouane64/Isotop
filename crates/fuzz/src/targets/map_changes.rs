@@ -11,6 +11,7 @@ use glam::Vec3;
 use map_api::{Map, MapError};
 use shape_tools::alter::{self, Keep, Owner};
 use shape_tools::change::{Allowed, Axes, Change, allowed, axes, changed, middle, with_shapes};
+use shape_tools::path::{Bend, bent, new_path_name, renamed_path, with_followers};
 use shape_tools::with_paths;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -43,6 +44,9 @@ pub const CHANGES: Target = Target {
         "shape_tools::group::Names::new",
         "shape_tools::group::copies_with",
         "shape_tools::group::with_paths",
+        "shape_tools::path::new_path_name",
+        "shape_tools::path::renamed_path",
+        "shape_tools::path::with_followers",
         "shape_tools::group::members",
         "shape_tools::owner::moved_to",
     ],
@@ -79,6 +83,7 @@ pub const CHANGES: Target = Target {
         file.check_cut(line, &mut random);
         file.check_names(line);
         file.check_owner(line, &mut random);
+        file.check_paths(&mut random);
         true
     },
 };
@@ -302,7 +307,7 @@ impl File<'_> {
         let Ok(new) = alter::copied(lines, at, by, count, self.types) else {
             return;
         };
-        let whole = with_paths(self.map, lines);
+        let whole = with_paths(self.map, &with_followers(self.map, lines));
         assert_eq!(new.len(), whole.len() * count);
         let Ok(after) = self.with(&BTreeMap::new(), &new).1 else {
             // Too many of something, or too far away.
@@ -323,6 +328,39 @@ impl File<'_> {
         };
         let old: BTreeSet<_> = old.iter().filter_map(name).collect();
         assert!(new.iter().filter_map(name).all(|name| !old.contains(&name)));
+    }
+
+    fn check_paths(&self, random: &mut Random) {
+        let all = self.map.paths.iter().filter_map(|path| path.line);
+        let Some(line) = all.clone().nth(random.below(all.clone().count().max(1))) else {
+            return;
+        };
+        let text = self.text.lines().nth(line - 1).unwrap();
+        let (point, place) = (random.below(6), vector(random).as_dvec3());
+        let radius = (random.below(4) > 0).then(|| number(random).into());
+        for bend in [
+            Bend::Move { point, to: place },
+            Bend::Radius { point, radius },
+            Bend::Add { point, at: place },
+            Bend::Remove { point },
+        ] {
+            let Ok(new) = bent(text, bend) else {
+                continue;
+            };
+            // What follows the path may not fit any more, and numbers have limits.
+            let alone = format!("isotope-map 1\nspawn at 0 0 0\n{new}");
+            if let Err(error) = map_text::parse(alone.as_bytes()) {
+                assert!(error.message.contains("1000"), "{bend:?}: {error}");
+            }
+        }
+
+        let name = new_path_name(self.map);
+        let new = renamed_path((self.map, self.text), line, &name).unwrap();
+        assert_eq!(new.len(), with_followers(self.map, &[line].into()).len());
+        let new = new.into_iter().map(|(line, text)| (line, vec![text]));
+        let after = self.with(&new.collect(), &[]).1.unwrap();
+        assert!(after.paths.iter().any(|path| path.name == name));
+        assert_eq!(after.followers.len(), self.map.followers.len());
     }
 
     fn check_cut(&self, line: usize, random: &mut Random) {

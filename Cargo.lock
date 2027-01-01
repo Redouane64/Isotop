@@ -932,6 +932,7 @@ dependencies = [
  "egui",
  "glam",
  "map_api",
+ "paths",
  "platform_api",
  "serde_json",
  "ui_egui",
@@ -1250,6 +1251,7 @@ dependencies = [
  "net_noise",
  "net_udp",
  "packages",
+ "path_tools",
  "paths",
  "physics_api",
  "physics_classic",
@@ -1832,6 +1834,8 @@ dependencies = [
  "net_memory",
  "net_udp",
  "packages",
+ "path_tools",
+ "paths",
  "physics_api",
  "physics_classic",
  "platform_api",
@@ -2999,6 +3003,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "path_tools"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "glam",
+ "map_api",
+ "map_text",
+ "modules",
+ "paths",
+ "serde_json",
+ "shape_tools",
+ "world",
+]
+
+[[package]]
 name = "paths"
 version = "0.1.0"
 dependencies = [
@@ -3758,6 +3777,7 @@ dependencies = [
  "map_api",
  "map_text",
  "modules",
+ "paths",
  "serde_json",
  "world",
 ]
