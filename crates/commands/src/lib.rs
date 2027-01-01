@@ -48,6 +48,7 @@
 
 mod context;
 mod error;
+pub mod line;
 mod markdown;
 mod schema;
 mod text;

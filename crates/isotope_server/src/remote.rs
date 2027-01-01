@@ -57,7 +57,7 @@ fn options(args: impl Iterator<Item = String>) -> Result<Options, String> {
     })
 }
 
-/// As `crates/console` reads it. The name of an input stays in front of the quotes.
+/// As `commands::line` reads it. The name of an input stays in front of the quotes.
 fn quoted(word: &str) -> String {
     if !word.is_empty() && !word.contains(|c: char| c.is_whitespace() || c == '"') {
         return word.into();
