@@ -87,7 +87,9 @@ fn install_package(context: &mut Context, input: InstallPackage) -> Result<Insta
     let open = || Package::from_bytes(bytes.clone(), &endings).map_err(in_source);
     let about = open()?.description;
     let mut change = Change::new(&files).map_err(in_folder)?;
-    let (replaced, all) = change.check(open()?, &bytes, &endings).map_err(in_folder)?;
+    let (replaced, all) = change
+        .check(open()?, &bytes, None, &endings)
+        .map_err(in_folder)?;
 
     if let Some(problem) = hidden_texture(&files, &open()?) {
         return Err(in_source(problem).into());
@@ -106,7 +108,7 @@ fn install_package(context: &mut Context, input: InstallPackage) -> Result<Insta
     if let Some(problem) = misfit(project.map_err(in_folder)?)? {
         return Err(in_folder(problem).into());
     }
-    change.install(&about.name, bytes).map_err(in_folder)?;
+    change.install().map_err(in_folder)?;
     Ok(Installed {
         name: about.name.to_string(),
         version: about.version.to_string(),

@@ -778,10 +778,6 @@ const NOT_READERS: &[(&str, &str)] = &[
         "takes a package that was checked, and adds up its bytes",
     ),
     (
-        "packages::change::Change::install",
-        "copies files as they are",
-    ),
-    (
         "packages::installed::Locked::new",
         "adds up bytes, whatever they mean",
     ),

@@ -4,9 +4,10 @@
 //! Packages in a project, without the checks that the commands add.
 
 use assets::{Folder, Name, Source};
-use packages::{Change, Content, Package, Purpose};
+use packages::{Address, Change, Content, Package, Purpose};
 use packages::{build, build_content, build_download, installed};
 use project::{Error, FolderName, Project};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -52,13 +53,44 @@ impl Temp {
     }
 
     fn install(&self, package: &Arc<[u8]>) -> Result<Option<String>, Error> {
+        let replaced = self.install_all(&[package], None)?;
+        Ok(replaced.into_iter().next().unwrap())
+    }
+
+    /// In one change. Returns the versions that were there before.
+    fn install_all(
+        &self,
+        packages: &[&Arc<[u8]>],
+        from: Option<&Address>,
+    ) -> Result<Vec<Option<String>>, Error> {
         let project = Folder::open(&self.0.join("game")).unwrap();
         let mut change = Change::new(&project)?;
-        let new = Package::from_bytes(package.clone(), SCRIPTS)?;
-        let name = new.description.name.clone();
-        let (replaced, _) = change.check(new, package, SCRIPTS)?;
-        change.install(&name, package.clone())?;
-        Ok(replaced.map(|version| version.to_string()))
+        let mut replaced = Vec::new();
+        for package in packages {
+            let new = Package::from_bytes(Arc::clone(package), SCRIPTS)?;
+            let (old, _) = change.check(new, package, from.cloned(), SCRIPTS)?;
+            replaced.push(old.map(|version| version.to_string()));
+        }
+        change.install()?;
+        Ok(replaced)
+    }
+
+    /// Every file of the project but those of the editor, with its content.
+    fn all_files(&self) -> BTreeMap<PathBuf, Vec<u8>> {
+        let (mut files, mut folders) = (BTreeMap::new(), vec![self.0.join("game")]);
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.ends_with(".isotope") {
+                    continue;
+                }
+                match path.is_dir() {
+                    true => folders.push(path),
+                    false => drop(files.insert(path.clone(), fs::read(path).unwrap())),
+                }
+            }
+        }
+        files
     }
 
     fn remove(&self, name: &str) -> Vec<String> {
@@ -251,6 +283,128 @@ fn two_packages_with_the_same_file_are_an_error_unless_the_project_has_it() {
     assert_eq!(temp.refusal().message, message);
     temp.remove("stone");
     assert_eq!(read(&temp.open().unwrap(), "scripts/lamp.script"), "lamp");
+}
+
+#[test]
+fn a_package_and_what_it_needs_are_installed_together_or_not_at_all() {
+    let temp = Temp::new("together");
+    let wood = temp.package("wood", "1.0.0", "", &[("sounds/a.wav", "wood")]);
+    let needs = "packages = { wood = \"1.0.0\" }";
+    let props = temp.package("props", "1.0.0", needs, &[("sounds/b.wav", "props")]);
+    let clash = temp.package("clash", "1.0.0", needs, &[("sounds/a.wav", "clash")]);
+    let before = temp.all_files();
+
+    // The second one is refused: what it needs comes too late, it has the same file as the
+    // first, the same name for some systems, or the same version with other content.
+    let same = temp.package("Wood", "1.0.0", "", &[]);
+    let other = temp.package("wood", "1.0.0", "", &[]);
+    for (packages, message) in [
+        ([&props, &wood], "which is not installed"),
+        ([&wood, &clash], "both have this file"),
+        ([&wood, &same], "same name"),
+        ([&wood, &other], "other content"),
+    ] {
+        let error = temp.install_all(&packages, None).unwrap_err();
+        assert!(error.message.contains(message), "{error}");
+        assert_eq!(temp.all_files(), before, "{message}");
+    }
+
+    // One that is refused does not get in with those that are not.
+    let project = Folder::open(&temp.0.join("game")).unwrap();
+    let mut change = Change::new(&project).unwrap();
+    let mut check = |package: &Arc<[u8]>| {
+        let new = Package::from_bytes(package.clone(), SCRIPTS).unwrap();
+        let checked = change.check(new, package, None, SCRIPTS);
+        checked.map(|(_, all)| Vec::from_iter(all.iter().map(|used| used.name.to_string())))
+    };
+    assert_eq!(check(&wood).unwrap(), ["wood"]);
+    check(&clash).unwrap_err();
+    assert_eq!(check(&props).unwrap(), ["props", "wood"]);
+    let name = FolderName::new("wood").unwrap();
+    let (others, needing) = change.without(&name, SCRIPTS).unwrap();
+    assert_eq!((others.len(), &*needing[0]), (1, "props"));
+    assert_eq!(temp.all_files(), before);
+    change.install().unwrap();
+    let after = temp.all_files();
+    assert_eq!(after.len(), before.len() + 3);
+    let project = temp.open().unwrap();
+    assert_eq!(read(&project, "sounds/a.wav"), "wood");
+    assert_eq!(read(&project, "sounds/b.wav"), "props");
+    drop(project);
+
+    // However far it got, the same change completes it.
+    let [first, second, lock] = ["props.package", "wood.package", "lock.toml"]
+        .map(|file| temp.0.join("game/packages").join(file));
+    let settings = temp.0.join("game/isotope.toml");
+    fs::write(&settings, &before[&settings]).unwrap();
+    for missing in [&lock, &second, &first] {
+        temp.install_all(&[&wood, &props], None).unwrap();
+        assert!(temp.all_files() == after);
+        fs::write(&settings, &before[&settings]).unwrap();
+        fs::remove_file(&lock).unwrap();
+        if missing != &lock {
+            fs::remove_file(missing).unwrap();
+        }
+    }
+
+    // A change without any package writes nothing.
+    let before = temp.all_files();
+    temp.install_all(&[], None).unwrap();
+    assert!(temp.all_files() == before);
+}
+
+#[test]
+fn the_lock_file_says_where_a_package_came_from() {
+    let temp = Temp::new("from");
+    let wood = temp.package("wood", "1.0.0", "", &[]);
+    let from = Address::typed("git@example.com:ada/props.git#packages/wood").unwrap();
+    temp.install_all(&[&wood], Some(&from)).unwrap();
+    let file = "game/packages/lock.toml";
+    let lock = temp.read(file);
+    let end = ", from = \"ssh://git@example.com/ada/props.git#packages/wood\" }\n";
+    assert!(lock.ends_with(end), "{lock}");
+    temp.open().unwrap();
+    let project = Folder::open(&temp.0.join("game")).unwrap();
+    let find = || installed(&project, SCRIPTS).unwrap().remove(0);
+    assert_eq!(find().from.as_ref(), Some(&from));
+
+    // Also if something is wrong with the package.
+    let path = temp.0.join("game/packages/wood.package");
+    fs::remove_file(&path).unwrap();
+    assert!(find().found.is_err() && find().from.as_ref() == Some(&from));
+    // Another package leaves it there.
+    fs::write(&path, &wood).unwrap();
+    temp.install(&temp.package("stone", "1.0.0", "", &[]))
+        .unwrap();
+    assert!(temp.read(file).contains(end));
+    temp.remove("stone");
+    assert_eq!(temp.read(file), lock);
+
+    // A lock file is as hostile as the rest of a project.
+    for wrong in [
+        "http://example.com/a",
+        "https://ada:secret@example.com/a",
+        "ssh://-oProxyCommand=secret/a",
+        "ext::sh -c secret",
+        "https://example.com/a\\u0007secret",
+        "https://example.com/a#../secret",
+        "",
+    ] {
+        temp.write(file, lock.replace(&*from, wrong));
+        let error = temp.refusal();
+        assert_eq!((&*error.file, error.line), ("packages/lock.toml", Some(6)));
+        let text = format!("{error}{}", error.fix.as_ref().unwrap());
+        assert!(text.contains("without a password"), "{text}");
+        assert!(!text.contains("secret"), "{text}");
+        assert!(installed(&project, SCRIPTS).is_err());
+    }
+
+    // The same package from a file, which has no address.
+    temp.write(file, &lock);
+    temp.install(&wood).unwrap();
+    assert_eq!(temp.read(file), lock.replace(end, " }\n"));
+    assert_eq!(find().from, None);
+    temp.open().unwrap();
 }
 
 /// The project as an exported program holds it, with the light of a map.
