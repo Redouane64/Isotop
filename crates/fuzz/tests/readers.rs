@@ -738,6 +738,7 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     ("mcp::Timed::read", "copies bytes as they are"),
     ("mcp::Timed::write", "copies bytes as they are"),
+    ("mcp::client::Patient::read", "copies bytes as they are"),
     (
         "net_memory::Endpoint::receive",
         "copies packets as they are",
