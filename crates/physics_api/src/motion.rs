@@ -94,6 +94,17 @@ pub struct Follow {
     pub faces: Faces,
 }
 
+/// Where something is that follows another one on its path, as a wagon follows a train.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Behind {
+    /// How far behind, in metres along the path.
+    pub distance: f64,
+    /// As in [`Follow`], like the rest.
+    pub home: f64,
+    pub axles: f32,
+    pub faces: Faces,
+}
+
 /// How something turns with its path.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Faces {
@@ -121,6 +132,16 @@ impl Faces {
             Self::Sides => "sides",
             Self::Everywhere => "everywhere",
         }
+    }
+}
+
+impl Behind {
+    /// Whether numbers from outside are in their limits.
+    pub fn is_possible(self) -> bool {
+        let is_near = |distance: f64| distance.abs() <= MAX_DISTANCE;
+        is_near(self.distance)
+            && is_near(self.home)
+            && (0.0..=MAX_COORDINATE).contains(&self.axles)
     }
 }
 
@@ -354,9 +375,11 @@ impl Motion {
         Some(Self(way))
     }
 
-    /// The same from `tick` on, without a past that no longer matters.
+    /// The same from `tick` on, without a past that no longer matters. What is on a path
+    /// stays there, for those that follow it.
     pub fn since(self, tick: u32, paths: &Paths) -> Self {
-        let is_past = !self.is_still() && self.has_arrived(tick) && self.broke().is_none();
+        let has_end = matches!(self.0, Way::Line(_) | Way::Turn(_));
+        let is_past = has_end && self.has_arrived(tick);
         match is_past {
             true => Self::still(self.end(paths)),
             false => self,
@@ -510,6 +533,49 @@ impl Follow {
                 enter: speed,
                 ..fresh
             },
+        }
+    }
+
+    /// That of something behind it. Both start, brake and arrive at the same ticks, so the
+    /// distance between them stays the same.
+    pub fn followed(self, behind: Behind) -> Self {
+        Self {
+            home: behind.home,
+            from: self.from - behind.distance,
+            to: self.to - behind.distance,
+            axles: behind.axles,
+            faces: behind.faces,
+            ..self
+        }
+    }
+
+    /// Whether it is on its way to the start of the path.
+    pub fn goes_back(self) -> bool {
+        self.to < self.from
+    }
+
+    /// Standing where it is at a tick.
+    pub fn stopped(self, tick: u32) -> Self {
+        let here = self.distance(tick.saturating_sub(self.start));
+        Self {
+            from: here,
+            to: here,
+            start: tick,
+            enter: 0.0,
+            ..self
+        }
+    }
+
+    /// Braking gently from `tick` on. `room` is where it can go, as `Path::room` says.
+    pub fn braking(self, tick: u32, room: Option<(f64, f64)>) -> Self {
+        let here = self.stopped(tick);
+        let enter = self.speed_at(tick.saturating_sub(self.start));
+        let way = f64::from(enter).powi(2) / 2.0 / f64::from(self.gain);
+        let to = here.from + if self.goes_back() { -way } else { way };
+        Self {
+            to: room.map_or(to, |(first, last)| to.clamp(first, last)),
+            enter,
+            ..here
         }
     }
 
@@ -739,6 +805,39 @@ mod tests {
             ..second
         };
         assert_eq!((there.ticks(), there.distance(0)), (0, there.to));
+    }
+
+    #[test]
+    fn what_follows_keeps_its_distance_and_can_be_left_alone() {
+        let wagon = Behind {
+            distance: 20.0 / 3.0,
+            home: 7.0,
+            axles: 2.0,
+            faces: Faces::Everywhere,
+        };
+        for to in [51.0, -300.0, f64::INFINITY] {
+            let train = Follow { to, ..around() };
+            let behind = train.followed(wagon);
+            assert_eq!((behind.home, behind.axles), (7.0, 2.0));
+            for passed in 0..4000 {
+                let gap = train.distance(passed) - behind.distance(passed);
+                assert!((gap - wagon.distance).abs() < 1e-6, "{gap} after {passed}");
+            }
+            let tick = 300;
+            let alone = behind.braking(tick, None);
+            let now = behind.distance(tick - 100);
+            assert_eq!(alone.distance(0), now);
+            let first = alone.distance(1) - now;
+            assert!((first.abs() - 0.1).abs() < 0.002, "{first}");
+            assert_eq!(first < 0.0, train.goes_back());
+            // 0.1 m a tick, and 0.001 less in each.
+            let way = alone.distance(u32::MAX) - now;
+            assert!((way.abs() - 5.0).abs() < 0.01, "{way}");
+            let near = behind.braking(tick, Some((now - 1.0, now + 1.0)));
+            assert_eq!((near.to - now).abs(), 1.0);
+            let stopped = behind.stopped(tick);
+            assert_eq!((stopped.distance(0), stopped.distance(99)), (now, now));
+        }
     }
 
     #[test]

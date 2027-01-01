@@ -972,7 +972,7 @@ impl Physics for SlowPhysics {
         unimplemented!()
     }
 
-    fn move_mover(&mut self, _: usize, _: Pose, _: &mut [&mut PlayerState]) -> bool {
+    fn move_movers(&mut self, _: &[(usize, Pose)], _: &mut [&mut PlayerState]) -> bool {
         unimplemented!()
     }
 

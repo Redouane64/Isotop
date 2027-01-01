@@ -267,11 +267,12 @@ fn steps(from: Pose, to: Pose, bounds: Bounds) -> f32 {
 }
 
 impl Classic {
-    /// Like `move_mover`, for one that turns on the way.
+    /// Like `move_one`, for one that turns on the way.
     pub(crate) fn turn_mover(
         &mut self,
         mover: usize,
         to: Pose,
+        ride: &[Option<usize>],
         players: &mut [&mut PlayerState],
     ) -> bool {
         let Mover { pose, bounds, .. } = self.movers.list[mover];
@@ -290,7 +291,6 @@ impl Classic {
             (0..=steps as u32).any(|i| pose(i as f32).bounds(bounds).overlaps(&reach))
         };
         if players.iter().any(|player| is_near(player)) {
-            let ride = self.riders(mover, players);
             let mut moved: Vec<PlayerState> = players.iter().map(|player| **player).collect();
             // Those on a head go where the one below them goes.
             let mut order: Vec<usize> = (0..moved.len()).collect();

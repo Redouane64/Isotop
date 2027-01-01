@@ -491,7 +491,8 @@ impl Classic {
     /// Whether this mover is what the player stands on. Of several that are level
     /// with each other, only the first is, or each would carry the player along.
     fn rides(&self, player: &PlayerState, mover: usize) -> bool {
-        if !player.on_ground {
+        let (min, max) = self.movers.list[mover].space();
+        if !player.on_ground || !below_feet(player).overlaps(&Bounds { min, max }) {
             return false;
         }
         let down = Vec3::NEG_Z * GROUND_REACH;
@@ -534,6 +535,31 @@ impl Classic {
             ride[i] = Some(below);
         }
         ride
+    }
+
+    /// Moves one that has these riders, as `move_movers` does.
+    fn move_one(
+        &mut self,
+        mover: usize,
+        to: Pose,
+        ride: &[Option<usize>],
+        players: &mut [&mut PlayerState],
+    ) -> bool {
+        let from = self.movers.list[mover].pose;
+        if !is_straight(from, to) {
+            return self.turn_mover(mover, to, ride, players);
+        }
+        let by = to.place() - from.place();
+        let pushed = players.iter().zip(ride);
+        let pushed = pushed.map(|(p, rides)| self.pushed(p, mover, by, rides.is_some()));
+        let Some(pushed) = pushed.collect::<Option<Vec<_>>>() else {
+            return false;
+        };
+        for (player, pushed) in players.iter_mut().zip(pushed) {
+            **player = pushed;
+        }
+        self.movers.put(mover, to);
+        true
     }
 
     /// The velocity of the mover under the feet. Zero above anything else.
@@ -1122,26 +1148,30 @@ impl Physics for Classic {
         }
     }
 
-    fn move_mover(&mut self, mover: usize, to: Pose, players: &mut [&mut PlayerState]) -> bool {
+    fn move_movers(&mut self, moves: &[(usize, Pose)], players: &mut [&mut PlayerState]) -> bool {
         let _time = measurements::time("physics_classic");
-        let Some(from) = self.movers.list.get(mover).map(|m| m.pose) else {
-            return true;
-        };
-        if !is_straight(from, to) {
-            return self.turn_mover(mover, to, players);
+        let places = self.movers.list.len();
+        let known = || moves.iter().filter(|(mover, _)| *mover < places);
+        // Before the first one moves, or who stands on two would be carried twice.
+        let rides: Vec<_> = known().map(|(i, _)| self.riders(*i, players)).collect();
+        // One alone never leaves anything half done.
+        let before = (moves.len() > 1).then(|| {
+            let poses = known().map(|(mover, _)| (*mover, self.movers.list[*mover].pose));
+            let players = players.iter().map(|player| **player);
+            (poses.collect::<Vec<_>>(), players.collect::<Vec<_>>())
+        });
+        let has_room = known()
+            .zip(rides)
+            .all(|((mover, to), ride)| self.move_one(*mover, *to, &ride, players));
+        if let Some((poses, states)) = before.filter(|_| !has_room) {
+            for (mover, pose) in poses {
+                self.movers.put(mover, pose);
+            }
+            for (player, state) in players.iter_mut().zip(states) {
+                **player = state;
+            }
         }
-        let by = to.place() - from.place();
-        let ride = self.riders(mover, players);
-        let pushed = players.iter().zip(ride);
-        let pushed = pushed.map(|(p, rides)| self.pushed(p, mover, by, rides.is_some()));
-        let Some(pushed) = pushed.collect::<Option<Vec<_>>>() else {
-            return false;
-        };
-        for (player, pushed) in players.iter_mut().zip(pushed) {
-            **player = pushed;
-        }
-        self.movers.put(mover, to);
-        true
+        has_room
     }
 
     fn sweep_mover(

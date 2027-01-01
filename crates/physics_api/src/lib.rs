@@ -13,7 +13,7 @@ mod carrying;
 mod motion;
 mod pose;
 pub use carrying::{MAX_CARRIED_SIZE, carried_place, carried_reach};
-pub use motion::{Faces, Follow, Line, MAX_PER_TICK, Motion, Turn, Way};
+pub use motion::{Behind, Faces, Follow, Line, MAX_PER_TICK, Motion, Turn, Way};
 pub use pose::Pose;
 
 /// The space a player takes up, in metres: Half-Life's 32 by 32 by 72 units,
@@ -171,7 +171,13 @@ pub trait Physics {
     ///
     /// `mover` is a position in `Map::movers`, and poses are relative to
     /// where the map puts them. Unknown movers are ignored.
-    fn move_mover(&mut self, mover: usize, to: Pose, players: &mut [&mut PlayerState]) -> bool;
+    fn move_mover(&mut self, mover: usize, to: Pose, players: &mut [&mut PlayerState]) -> bool {
+        self.move_movers(&[(mover, to)], players)
+    }
+
+    /// The same for several, one after the other, such as the wagons of a train. Each
+    /// player is carried by one of them at most. If anyone has no room, nothing moves at all.
+    fn move_movers(&mut self, moves: &[(usize, Pose)], players: &mut [&mut PlayerState]) -> bool;
 
     /// The first shape in the way of the box around a mover, on the way from
     /// `pose` by `by`. Its own shapes, those of `without` and players are not in the
