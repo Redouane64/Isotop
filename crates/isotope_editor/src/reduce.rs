@@ -350,3 +350,8 @@ fn too_many_bones(bones: u32, model_type: ModelType, limit: &Budget) -> Mistake 
         ),
     )
 }
+
+/// TEMPORARY stub.
+pub fn lighter(_project: &project::Project, _name: &str) -> Result<Model, String> {
+    Err("not there yet".into())
+}
