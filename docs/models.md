@@ -258,11 +258,11 @@ Two steps can change a pose after its animations. Neither happens unless the fil
         ["thigh.R", "shin.R", "foot.R", "toe.R"],
     ]
 
-- **Order:** the entries run one after the other, as the file lists them. There can be 16, also several of the same kind.
+- **Order:** the entries run one after the other, as the file lists them. There can be 8, also several of the same kind.
 - **When:** `moves = ["idle", "walk"]` names the [ways to move](#the-players-of-a-game) that an entry changes, and it fades in and out with them. Without it, `aim` changes all, and `feet` changes `idle`, `walk`, `run`, `crouch_idle` and `crouch_walk`. An action without `bones`, such as falling down, turns `aim` off while it lasts, and one that moves a foot turns `feet` off.
 - **`aim`:** the shares of a bone and those that it hangs on add up, and can be 1 together. With less, the head doesn't get all the way. An arm in `acting` lifts what it holds, such as a tool, only during an action that moves it. Players turn with their whole body to the side, so this turns them up and down.
 - **Limits of `aim`:** `up`, `down` and `side` say how far to look at most, in degrees from the front: 60, 60 and 70 unless given.
-- **`feet`:** each leg is a thigh, a shin and a foot, and the toes if there are some. The knees bend, the body moves down if a leg is too short, and a sole lies flat on a slope of up to `tilt` degrees, 35 unless given. A foot that is further above or below the player than `reach`, 0.7 metres unless given, stays beside the other one.
+- **`feet`:** each leg is a thigh, a shin and a foot, and the toes if there are some. The knees bend, the body moves down if a leg is too short, and a sole lies flat on a slope of up to `tilt` degrees, 35 unless given. `reach` says how far below the player a foot can go, up to 0.8 metres, and 0.7 unless given. Without ground there, it stays beside the other one. Ground more than 0.46 metres above the player counts as a wall, as it does for walking.
 - **The model** has to stand with its soles on the ground in its rest pose, because that says how high a foot is above its sole.
 - [Hitboxes](#hitboxes) move along, and the server and all players calculate the same.
 - If an entry has a mistake, the log says so, and only that entry does nothing.

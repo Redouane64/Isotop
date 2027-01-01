@@ -118,9 +118,10 @@ impl Feet {
         // Under the heel, the sole and the tip, and a little before and after them.
         let along = (toe - foot).with_z(0.0);
         let place = |i: usize| foot + along * (i as f32 - 1.5);
+        let up = self.reach.min(STEP);
         let found: [Option<Found>; 5] = std::array::from_fn(|i| {
-            let from = place(i).with_z(self.reach);
-            let surface = ground.below(from, 2.0 * self.reach)?;
+            let from = place(i).with_z(up);
+            let surface = ground.below(from, up + self.reach)?;
             let normal = match surface.normal.z > STEEP {
                 true => surface.normal,
                 false => Vec3::Z,
@@ -128,7 +129,7 @@ impl Feet {
             // Below the ankle, if it went on like this.
             let away = (foot - surface.place).with_z(0.0);
             let height = surface.place.z - normal.dot(away) / normal.z;
-            let height = height.clamp(-self.reach, self.reach);
+            let height = height.clamp(-self.reach, up);
             Some(Found { height, normal })
         });
         let highest = found[1..4].iter().flatten();
@@ -144,8 +145,6 @@ impl Feet {
         });
         let flies = (lifted / FLIES).min(1.0);
         let height = highest.height + (sum / whole - highest.height) * flies;
-        // But never through the ground.
-        let height = height.max(highest.height - lifted);
         // Seen from the ankle, the sole is further down on a slope.
         let slope = leg.foot_height.max(0.0) * (1.0 / highest.normal.z - 1.0) * (1.0 - flies);
         let tilt = limited(turn_between(Vec3::Z, highest.normal), self.tilt);
@@ -156,6 +155,9 @@ impl Feet {
     }
 }
 
+/// Players step no higher than this, in metres. What is higher is in their way, and a foot
+/// that swings ahead of them must not jump onto it.
+const STEP: f32 = 0.46;
 /// A foot that is this far above the ground is on its way, in metres.
 const FLIES: f32 = 0.08;
 /// The normal of a steeper surface points up less than this. Feet don't lie flat on it.
@@ -253,7 +255,11 @@ fn bend(posing: &mut Posing, leg: &Leg, to: Vec3) {
     };
     // At least as far as the difference, or there is no such triangle.
     let least = (thigh - shin).abs() + LEAST;
-    let far = (to.distance(hip)).clamp(least, (thigh + shin).max(least));
+    let far = to.distance(hip).min(thigh + shin).max(least);
+    // A model from a stranger can be larger than numbers get.
+    if !far.is_finite() {
+        return;
+    }
     let before = (foot - hip).normalize_or_zero();
     let aside = (knee - hip) - before * (knee - hip).dot(before);
     // For a leg that is straight, knees bend to the front.

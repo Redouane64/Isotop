@@ -40,13 +40,14 @@ pub(crate) fn targets(figures: impl Iterator<Item = (PlayerId, Figure)>) -> Vec<
 pub(crate) fn trace_targets(
     body: &PlayerBody,
     targets: &[Target],
-    physics: &dyn Physics,
+    physics: Option<&dyn Physics>,
     from: Vec3,
     to: Vec3,
 ) -> Option<PlayerHit> {
-    let ground = MapGround::new(physics);
+    let ground = physics.map(MapGround::new);
+    let ground = ground.as_ref().map(|ground| ground as &dyn Ground);
     let hits = targets.iter().filter_map(|target| {
-        let hit = body.trace_again(&target.figure, &target.places, Some(&ground), from, to)?;
+        let hit = body.trace_again(&target.figure, &target.places, ground, from, to)?;
         let player = target.player;
         Some(PlayerHit { player, hit })
     });
@@ -137,9 +138,10 @@ impl world::Sight for Sight {
         let mut targets = self.targets.borrow_mut();
         let targets = targets.entry(player);
         let targets = targets.or_insert_with(|| self.others(world, player, view));
-        let physics = world.physics()?;
+        let physics = world.physics();
+        let physics = physics.as_ref().map(|physics| &***physics);
         let to = from + by;
-        let hit = trace_targets(&self.body, targets, physics.as_ref(), from, to)?;
+        let hit = trace_targets(&self.body, targets, physics, from, to)?;
         let PlayerHit { player, hit } = hit;
         Some(Sighted {
             player,

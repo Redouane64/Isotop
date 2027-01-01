@@ -27,6 +27,8 @@ pub trait Adjust: fmt::Debug + Send + Sync {
     fn rests_on(&self) -> &[usize];
 }
 
+type Read = fn(Map<String, Value>, &Skeleton) -> Result<Arc<dyn Adjust>, String>;
+
 /// One kind of them, which a module adds to [`Adjustments`].
 #[derive(Clone, Copy)]
 pub struct Adjustment {
@@ -36,7 +38,7 @@ pub struct Adjustment {
     pub moves: &'static [&'static str],
     /// Reads the other values of its entry in the text file, for a model with this skeleton.
     /// The message says what is wrong with them.
-    pub read: fn(Map<String, Value>, &Skeleton) -> Result<Arc<dyn Adjust>, String>,
+    pub read: Read,
 }
 
 /// Every kind that the modules of a program have. They add theirs to the list in
@@ -251,7 +253,12 @@ impl AnimationSet {
                 let index = MOVES.iter().position(|other| *other == name);
                 index.is_some_and(|index| moves[index])
             };
-            let layers = playing.iter().map(|p| (counts(p.clip.name), p.share));
+            // The first one has nothing below it, whatever its share.
+            let layers = playing.iter().enumerate();
+            let layers = layers.map(|(i, playing)| {
+                let share = if i == 0 { 1.0 } else { playing.share };
+                (counts(playing.clip.name), share)
+            });
             let rests_on = adjust.rests_on().iter().map(|bone| about.acting(*bone));
             let share = cover(layers) * (1.0 - rests_on.fold(0.0, f32::max));
             if share <= 0.0 {
@@ -259,6 +266,9 @@ impl AnimationSet {
             }
             let before = pose.clone();
             let mut posing = Posing::new(skeleton, &mut pose);
+            if !posing.is_finite() {
+                break;
+            }
             adjust.apply(&mut posing, &about, share);
             if !posing.is_finite() {
                 pose = before;

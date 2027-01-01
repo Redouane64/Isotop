@@ -523,7 +523,13 @@ impl Server {
     ) -> Option<PlayerHit> {
         let others = self.figures().filter(|(id, _)| Some(*id) != except);
         let physics = self.physics.borrow();
-        trace_targets(&self.body, &targets(others), physics.as_ref(), from, to)
+        trace_targets(
+            &self.body,
+            &targets(others),
+            Some(physics.as_ref()),
+            from,
+            to,
+        )
     }
 
     /// The same, but with the others where this player saw them at the last command
@@ -539,7 +545,7 @@ impl Server {
         let view = players.find(|p| p.id == player)?.view;
         let targets = self.targets_as_seen(player, view);
         let physics = self.physics.borrow();
-        trace_targets(&self.body, &targets, physics.as_ref(), from, to)
+        trace_targets(&self.body, &targets, Some(physics.as_ref()), from, to)
     }
 
     /// The others where this player saw them at `view`.

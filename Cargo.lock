@@ -275,6 +275,7 @@ dependencies = [
  "assets",
  "audio_api",
  "audio_mixer",
+ "body_poses",
  "game_client",
  "game_server",
  "game_shared",

@@ -210,6 +210,12 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 |---|---|
 | ![](player.png) | ![](player-run.png) |
 
+**`feet-stairs.png`, `feet-ramp.png`**: a player with each foot on another step who looks down, and one on a ramp who looks up.
+
+| | |
+|---|---|
+| ![](feet-stairs.png) | ![](feet-ramp.png) |
+
 **`hitboxes.png`, `hitboxes-run.png`**: where shots can hit a player who walks through the test level, and the default player running: red is the head, orange the chest, yellow the stomach, green the arms and blue the legs.
 
 | | |

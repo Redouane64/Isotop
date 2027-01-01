@@ -252,7 +252,7 @@ fn both_feet_stand_on_steps_and_slopes() {
 }
 
 #[test]
-fn on_flat_ground_the_steps_change_nothing_and_on_a_stair_no_foot_goes_through_it() {
+fn moving_feet_stay_as_they_are_on_flat_ground_and_hardly_go_into_stairs() {
     let player = Player::new();
     let speeds = [
         ("walk", 1.33, 0.9),
@@ -260,7 +260,6 @@ fn on_flat_ground_the_steps_change_nothing_and_on_a_stair_no_foot_goes_through_i
         ("crouch_walk", 2.71, 0.6),
     ];
     for (name, speed, round) in speeds {
-        let mut last: Option<Vec<Mat4>> = None;
         for i in 0..240 {
             let second = f64::from(i) * round / 60.0;
             let plain = player.places(&[playing(name, second)], &[], Situation::default());
@@ -286,9 +285,7 @@ fn on_flat_ground_the_steps_change_nothing_and_on_a_stair_no_foot_goes_through_i
             for ([low, _], [own, _]) in soles(&player, &places, &stair).iter().zip(allowed) {
                 assert!(*low > own.min(0.0) - 0.05, "{name} {i} {low} {own}");
             }
-            last = Some(places);
         }
-        assert!(last.is_some());
     }
 }
 
@@ -339,5 +336,130 @@ fn mistakes_are_explained_and_turn_off_only_their_entry() {
         };
         let pose = |about| set.adjusted_pose(&skeleton, &[playing("idle", 0.0)], &[], about);
         assert!(pose(about) != pose(Situation::default()), "{entry}");
+    }
+}
+
+/// How far a foot gets at most between two pictures while the player moves ahead.
+fn fastest(player: &Player, name: &'static str, ground: impl Fn(f32, f32) -> f32) -> f32 {
+    let (speed, round) = match name {
+        "walk" => (1.33, 0.9),
+        "run" => (8.13, 0.6),
+        _ => (2.71, 0.6),
+    };
+    let feet = ["foot.L", "foot.R"].map(|name| player.bone(name));
+    let (mut last, mut most) = (None::<[Vec3; 2]>, 0.0f32);
+    for i in 0..600 {
+        let second = f64::from(i) * round / 300.0;
+        let way = second as f32 * speed;
+        let below = Hills(|_, y: f32| Some(ground(way, way - y)));
+        let about = Situation {
+            look: [0.0; 2],
+            ground: Some(&below),
+        };
+        let places = player.places(&[playing(name, second)], &[], about);
+        let now = feet.map(|foot| places[foot].w_axis.truncate());
+        if let Some(last) = last {
+            most = most.max(now[0].distance(last[0]).max(now[1].distance(last[1])));
+        }
+        last = Some(now);
+    }
+    most
+}
+
+#[test]
+fn no_foot_jumps_onto_what_the_player_cannot_step_on() {
+    let player = Player::new();
+    for name in ["walk", "run", "crouch_walk"] {
+        let flat = fastest(&player, name, |_, _| 0.0);
+        // A crate right in front of the box around the player.
+        let high = fastest(
+            &player,
+            name,
+            |way, y| if y - way > 0.42 { 0.65 } else { 0.0 },
+        );
+        assert!(high < flat + 0.01, "{name} {high} {flat}");
+    }
+}
+
+#[test]
+fn both_fade_with_the_animations_and_actions() {
+    let mut player = Player::new();
+    // A whole fall belongs to its animation.
+    player
+        .set
+        .change(&[FILE, b"\n[actions.death]\n"].concat())
+        .unwrap();
+    player.set.fit(&player.skeleton);
+    player.set.fit_adjustments(&player.skeleton, &known());
+    let death = player.set.action_number("death").unwrap();
+    let stair = Hills(|x: f32, _| Some(if x > 0.0 { -0.3 } else { 0.0 }));
+    let about = Situation {
+        look: [0.0, 0.8],
+        ground: Some(&stair),
+    };
+    let apart = |playing: &[Playing], acting: &[Acting]| {
+        let plain = player.places(playing, acting, Situation::default());
+        let places = player.places(playing, acting, about);
+        ["head", "foot.L"].map(|name| {
+            let bone = player.bone(name);
+            let moved = places[bone].w_axis.distance(plain[bone].w_axis);
+            moved.max(rotation(places[bone]).angle_between(rotation(plain[bone])))
+        })
+    };
+    // Feet are free in a jump.
+    let mut before: Option<[f32; 2]> = None;
+    for i in 0..=100 {
+        let share = i as f32 / 100.0;
+        let jump = Playing {
+            share,
+            ..playing("jump", 0.1)
+        };
+        let [head, foot] = apart(&[playing("idle", 0.0), jump], &[]);
+        assert!(head > 0.6);
+        if let Some(before) = before {
+            assert!((foot - before[1]).abs() < 0.03, "{i}");
+        }
+        before = Some([head, foot]);
+    }
+    assert!(before.unwrap()[1] < 1e-3, "{before:?}");
+    // A layer with nothing below it counts as a whole one.
+    let alone = Playing {
+        share: 0.3,
+        ..playing("idle", 0.0)
+    };
+    assert_eq!(apart(&[alone], &[]), apart(&[playing("idle", 0.0)], &[]));
+    let falls = |share| {
+        let acting = [Acting {
+            action: death,
+            seconds: 0.5,
+            share,
+        }];
+        let plain = player.places(&[playing("idle", 0.0)], &acting, Situation::default());
+        let places = player.places(&[playing("idle", 0.0)], &acting, about);
+        let head = player.bone("head");
+        rotation(places[head]).angle_between(rotation(plain[head]))
+    };
+    assert!(falls(0.0) > 0.7 && falls(1.0) < 1e-3);
+    assert!((falls(0.5) - falls(0.51)).abs() < 0.03);
+}
+
+/// Models come from strangers, and only have to have finite numbers.
+#[test]
+fn huge_models_change_nothing_instead_of_a_crash() {
+    for size in [1e10, 1e19, 1e25, 1e30, 1e38] {
+        let mut player = Player::new();
+        for name in ["shin.L", "foot.L", "spine", "toe.R"] {
+            let bone = player.bone(name);
+            player.skeleton.bones[bone].rest.position = Vec3::new(size, -size, 0.1);
+        }
+        player.set.fit_adjustments(&player.skeleton, &known());
+        let slope = Hills(|x: f32, _| Some(x.clamp(-1.0, 1.0) * 0.3));
+        let about = Situation {
+            look: [0.3, 0.5],
+            ground: Some(&slope),
+        };
+        let still = player.set.adjusted_pose(&player.skeleton, &[], &[], about);
+        assert!(still.bones().iter().all(|bone| bone.matrix().is_finite()));
+        player.places(&[playing("walk", 0.2)], &[], about);
     }
 }
