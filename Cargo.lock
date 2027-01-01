@@ -1328,7 +1328,6 @@ dependencies = [
  "glam",
  "map_api",
  "map_text",
- "measurements",
  "mechanisms",
  "modules",
  "net_api",

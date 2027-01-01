@@ -96,15 +96,20 @@ const TAKE: Command = Command {
     ..LOOK
 };
 
-fn scripts() -> ItemScripts {
-    let mut registry = modules::assemble(&[&script_luau::LuauModule]).unwrap();
+/// The script of the bell can be another one.
+fn files(bell: &str) -> Vec<(String, String)> {
     let files = [
-        ("bell.luau", BELL),
+        ("bell.luau", bell),
         ("rattle.luau", RATTLE),
         ("pointer.luau", POINTER),
         ("stamp.luau", STAMP),
     ];
     let files = files.map(|(name, text)| (name.to_string(), text.to_string()));
+    files.into()
+}
+
+fn scripts() -> ItemScripts {
+    let mut registry = modules::assemble(&[&script_luau::LuauModule]).unwrap();
     let long = Duration::from_secs(20);
     let times = Times {
         step: long,
@@ -113,7 +118,7 @@ fn scripts() -> ItemScripts {
     };
     let languages = registry.slot::<Languages>();
     let (scripts, errors) =
-        ItemScripts::new(files.into(), languages, &ACTIONS.map(String::from), times);
+        ItemScripts::new(files(BELL), languages, &ACTIONS.map(String::from), times);
     assert!(errors.is_empty(), "{errors:?}");
     scripts
 }
@@ -257,8 +262,8 @@ impl Game {
     /// How often it rang, as the first player knows it.
     fn rings(&self) -> f32 {
         let (_, values) = self.players[0].own_item().unwrap();
-        assert_eq!(values[0].0, "rings");
-        values[0].1
+        let rings = values.iter().find(|(name, _)| *name == "rings");
+        rings.unwrap().1
     }
 
     fn rang(&self) -> f32 {
@@ -450,4 +455,68 @@ fn a_player_sees_their_own_action_begin_at_once_and_once() {
             );
         }
     }
+}
+
+#[test]
+fn an_item_can_change_while_client_and_server_play() {
+    let same = BELL.replace("ding", "ping").replace("dong", "pong");
+    // The number of rings stands where the time was, and the other way round.
+    let states = "state(\"rings\", 0)\nstate(\"ready\", 0)";
+    let swapped = "state(\"ready\", 0)\nstate(\"rings\", 0)";
+    assert!(same.contains(states));
+    let other = same.replace(states, swapped);
+    for (delay, loss) in [(0, 0), (50, 0), (50, 20)] {
+        for (bell, has_same_states) in [(&same, true), (&other, false)] {
+            // Who is first, and by how many ticks. A press falls in between if it is long.
+            for (client_first, gap) in [(true, 0), (true, 2), (false, 2), (true, 40), (false, 40)] {
+                let case = format!("{delay} {loss} {has_same_states} {client_first} {gap}");
+                let network = Network::with_faults(Duration::from_millis(delay), loss);
+                let mut game = Game::alone(network, "bell");
+                for _ in 0..2 {
+                    assert_eq!(game.hear(1, true)[0], ["ding", "dong"], "{case}");
+                    game.hear(30, false);
+                }
+                // The server has not run this press yet when the first one changes.
+                game.hear(1, true);
+                for is_client in [client_first, !client_first] {
+                    let errors = match is_client {
+                        true => game.players[0].reload_item_scripts(files(bell)),
+                        false => game.server.reload_item_scripts(files(bell)),
+                    };
+                    assert!(errors.is_empty(), "{errors:?}");
+                    if is_client == client_first {
+                        game.hear(gap / 2, false);
+                        game.hear(gap / 2, true);
+                    }
+                }
+                game.hear(60, false);
+                let rang = game.rang();
+                assert_eq!(rang, if gap > 2 { 4.0 } else { 3.0 }, "{case}");
+                assert_eq!(game.rings(), rang, "{case}");
+                for ring in 1..=3 {
+                    assert_eq!(game.hear(1, true)[0], ["ping", "pong"], "{case}");
+                    assert_eq!(game.rings(), rang + ring as f32, "{case}");
+                    let later = game.hear(40, false);
+                    assert!(later.concat().is_empty(), "{case}: {later:?}");
+                    assert_eq!(game.rings(), game.rang(), "{case}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_script_can_change_before_the_player_has_joined() {
+    let network = Network::with_faults(Duration::from_millis(50), 0);
+    let mut game = Game::new(network.clone(), "bell", vec![]);
+    let load = |_: &str| Ok((map_text::parse(MAP.as_bytes()).unwrap(), 1));
+    let (endpoint, physics) = (Box::new(network.endpoint()), physics_classic::BACKEND);
+    let session = Session::new(endpoint, game.address, physics, Box::new(load));
+    let mut session = session.unwrap();
+    session.set_item_scripts(scripts());
+    let new = BELL.replace("ding", "ping");
+    assert!(session.reload_item_scripts(files(&new)).is_empty());
+    game.players.push(session);
+    game.run(60, false);
+    assert_eq!(game.hear(1, true)[0], ["ping", "dong"]);
 }

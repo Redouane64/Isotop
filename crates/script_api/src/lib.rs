@@ -13,6 +13,7 @@ mod value;
 
 pub use functions::{Engine, Function, Functions, Line, Parameter};
 pub use language::{
-    Error, Fault, Language, Languages, Limits, MAX_SOURCE_BYTES, Problem, Program, Script,
+    Callable, Definitions, Error, Fault, Language, Languages, Limits, MAX_SOURCE_BYTES, Problem,
+    Program, Script,
 };
 pub use value::{Kind, MAX_LIST, Value};

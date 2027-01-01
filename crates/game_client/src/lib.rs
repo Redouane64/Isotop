@@ -41,7 +41,7 @@ use audio_api::{Audio, MusicFormats};
 use camera_api::{Aim, Cameras, Placement, Player};
 use cameras::Chosen;
 use choices::Choices;
-use content::Found;
+use content::{Found, Mistakes};
 use controls::{Does, PlayerControls, Refused};
 use effects::Effects;
 use flights::Shown;
@@ -105,6 +105,17 @@ pub type Companion = Box<dyn FnMut(Duration)>;
 /// Loads the scripts that run in this client while a map is open, by the name a server
 /// gives. The connection waits meanwhile, so it must not take many seconds.
 pub type LoadViewScripts = Box<dyn Fn(&str) -> ViewScripts>;
+/// Tells which scripts there are for a map, once they have changed.
+pub type FollowScripts = Box<dyn FnMut(&str) -> Option<ScriptFiles>>;
+
+/// The names and texts of all scripts that run in a client.
+pub struct ScriptFiles {
+    pub views: Vec<(String, String)>,
+    pub items: Vec<(String, String)>,
+    /// Files that can't be read.
+    pub unread: Vec<project::Error>,
+}
+
 /// Loads the keys for a map, by the name a server gives, or those for all maps.
 pub type LoadControls = Box<dyn Fn(Option<&str>) -> PlayerControls>;
 
@@ -171,6 +182,8 @@ pub struct Client {
     physics: physics_api::Backend,
     load_map: Rc<LoadMap>,
     load_view_scripts: LoadViewScripts,
+    follow_scripts: Option<FollowScripts>,
+    script_mistakes: Mistakes,
     load_controls: LoadControls,
     load_play: LoadPlay,
     save_report: Option<SaveReport>,
@@ -248,6 +261,8 @@ impl Client {
             physics: config.physics,
             load_map: Rc::new(config.load_map),
             load_view_scripts: config.load_view_scripts,
+            follow_scripts: None,
+            script_mistakes: Mistakes::default(),
             keys: Keys::new((config.load_controls)(None)),
             load_controls: config.load_controls,
             load_play: config.load_play,
@@ -703,6 +718,28 @@ impl Client {
         self.camera.aim(eye, session.physics()?)
     }
 
+    /// Lets every game take over scripts that change while it runs. `follow` is asked
+    /// before each picture.
+    pub fn follow_scripts(&mut self, follow: FollowScripts) {
+        self.follow_scripts = Some(follow);
+    }
+
+    fn take_changed_scripts(&mut self) {
+        let (Some(game), Some(follow)) = (&mut self.game, &mut self.follow_scripts) else {
+            return;
+        };
+        // Before that, neither has all of its scripts.
+        if game.scene.is_none() && game.loading.is_none() {
+            return;
+        }
+        let changed = game.session.map_name().and_then(follow);
+        if let Some(files) = changed {
+            let mut mistakes = game.view_scripts.reload(files.views);
+            mistakes.extend(game.session.reload_item_scripts(files.items));
+            self.script_mistakes.log(files.unread, mistakes);
+        }
+    }
+
     /// Starts to prepare the map once it is known, shows how far that is, and
     /// opens the map when it is done.
     fn load(&mut self, window: &mut dyn Window) -> AppResult<()> {
@@ -867,6 +904,7 @@ impl Client {
                 self.keys.end_taps();
             }
             self.load(window)?;
+            self.take_changed_scripts();
         }
         let is_alone = self.is_alone();
         let seen = self.see(now);

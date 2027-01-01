@@ -6,6 +6,7 @@
 mod alter;
 mod blocks;
 pub mod command_line;
+mod definitions;
 mod edit;
 mod edited;
 mod events;
@@ -111,6 +112,7 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
     let own = own.chain(texts::commands()).chain(renames::commands());
     let own = own.chain(import::commands()).chain(scripts::commands());
     let own = own.chain(things::commands()).chain(find::commands());
+    let own = own.chain(definitions::commands());
     let own = own.chain(view::commands()).chain(point::commands());
     for command in own {
         commands.register(command)?;

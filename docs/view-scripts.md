@@ -83,7 +83,7 @@ The log names the file and the line of a mistake. `compile-map` and `screenshot`
 
 A script that makes a mistake while the game plays, or reaches a limit, rests and then goes on. Each rest is twice as long as the last, from a thirtieth of a second up to about a minute, until the script has worked for a minute. What it drew disappears with the second rest. After a limit the script starts from the beginning, so it forgets its variables. After a mistake it keeps them.
 
-A changed script is read when the game starts again.
+A changed script [counts at once](scripts.md#change-a-script-while-you-play), while the game runs.
 
 - **Time:** all view scripts together get 2 milliseconds for a call of each. When these are over, the others wait for the next time and go first there, and what they drew stays. One call can take 4 milliseconds, and so can the part outside `draw` when a script starts again. [Pauses](scripts.md#limits) that the system makes count as little as on the server.
 - **Memory:** 4 MB for each script.

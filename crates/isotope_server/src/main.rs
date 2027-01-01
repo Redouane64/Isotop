@@ -5,7 +5,7 @@
 
 use assets::Assets;
 use camera_api::Cameras;
-use content::Maps;
+use content::{Maps, ScriptWatch};
 use game_server::Download;
 use game_shared::protocol::Offer;
 use map_api::Map;
@@ -266,6 +266,7 @@ fn run(
     };
     let names = modules::names(MODULES);
     let folder = options.project.clone().filter(|_| options.downloads > 0);
+    let is_exported = content.is_some();
     let project = match (content, options.project) {
         (Some(content), _) => Some(content.project(&names)?),
         (None, Some(folder)) => Some(packages::open(&folder, &names, script_endings)?),
@@ -282,11 +283,14 @@ fn run(
     let (_, controls, _) = controls::load(maps.project.as_ref(), Some(&map_name));
     let actions: Vec<_> = controls.own().map(|name| name.to_string()).collect();
     let reach = camera_reach(&registry.take().unwrap_or_default(), &maps);
+    let watch = maps.project.as_ref().filter(|_| !is_exported);
+    let watch = watch.map(ScriptWatch::start).transpose()?;
     let (item_scripts, _) = maps.item_scripts(registry.slot(), &actions);
     let mut assets = maps.assets(registry.take()?);
     let loaded = maps.load(map_format, physics, &assets, &map_name)?;
-    // It takes the languages.
-    let (entity_types, _) = maps.entity_types(&mut registry);
+    let types = registry.take().unwrap_or_default();
+    let languages = registry.take().unwrap_or_default();
+    let (entity_types, mut scripts) = maps.with_live_scripts(types, languages, watch);
     if maps.project.is_some() {
         assets.watch()?;
     }
@@ -323,6 +327,12 @@ fn run(
     let start = Instant::now();
     let mut has_warned = false;
     while !is_stopped.load(Relaxed) {
+        if let Some(scripts) = &mut scripts
+            && let Some(changed) = scripts.changed()
+        {
+            server.change_entity_types(changed.types);
+            scripts.log_mistakes(server.reload_item_scripts(changed.items));
+        }
         let wait = server.update(start.elapsed());
         let asks = server.take_asks();
         if !asks.is_empty() && !std::mem::replace(&mut has_warned, true) {

@@ -17,7 +17,7 @@ pub use state::{Input, ItemState, MAX_ACTIONS, MAX_VALUES, Turn};
 
 use functions::Defined;
 use script_api::{Error, Functions, Languages, Limits, Problem, Script, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -29,6 +29,8 @@ const STEP: &str = "step";
 const MEMORY: usize = 1 << 20;
 /// To load all scripts, before the game starts. Each gets an equal part.
 const LOAD_TIME: Duration = Duration::from_secs(2);
+/// The same for those that changed while the game runs, which waits for them.
+const RELOAD_TIME: Duration = Duration::from_millis(250);
 /// A script that reaches limits rests before it goes on, about twice as long each time. It
 /// is never turned off for good, because the computer may just have been busy. That is also
 /// why the first time costs no more than the call. This many doublings make about a minute.
@@ -111,6 +113,8 @@ pub struct ItemScripts {
     host: Host,
     /// By the name of the item.
     scripts: BTreeMap<String, Running>,
+    /// How each file was tried last, also if that failed.
+    tried: BTreeMap<String, Tried>,
     now: Duration,
     /// Since the last [`Self::begin`].
     spent: Duration,
@@ -125,6 +129,13 @@ struct Shared {
     languages: Languages,
     functions: Functions<Host>,
     times: Times,
+}
+
+#[derive(PartialEq)]
+struct Tried {
+    source: String,
+    /// Whether another file before it in the list had the script of its item.
+    is_second: bool,
 }
 
 struct Running {
@@ -164,17 +175,69 @@ impl ItemScripts {
             host: Host::new(actions),
             ..Default::default()
         };
-        let time = LOAD_TIME / files.len().max(1) as u32;
-        let mut errors = Vec::new();
-        for (file, source) in files {
-            match new.load(&file, source, time) {
-                Ok((item, running)) => {
-                    new.scripts.insert(item, running);
-                }
-                Err(error) => errors.push(error),
-            }
-        }
+        let errors = new.load_changed(files, LOAD_TIME);
         (new, errors)
+    }
+
+    /// Takes over what changed in the files while the game runs. `files` are all that there
+    /// are now, as in [`Self::new`]. After a mistake in one, which the errors explain once,
+    /// the script from before goes on. So does one whose file is missing, because many
+    /// programs delete a file for a moment to save it, unless another file has its item now.
+    ///
+    /// If this changes [`Self::state_names`], every [`ItemState`] of that item has to be
+    /// made anew.
+    pub fn reload(&mut self, files: Vec<(String, String)>) -> Vec<Error> {
+        self.load_changed(files, RELOAD_TIME)
+    }
+
+    /// `time` is for all of them together.
+    fn load_changed(&mut self, files: Vec<(String, String)>, time: Duration) -> Vec<Error> {
+        let changed = files.iter().filter(|(file, source)| {
+            let tried = self.tried.get(file);
+            tried.is_none_or(|tried| tried.is_second || tried.source != *source)
+        });
+        let time = time / changed.count().max(1) as u32;
+        let mut errors = Vec::new();
+        let mut earlier = BTreeSet::new();
+        for (file, source) in files {
+            let item = item_of(&file);
+            let other = self.scripts.get(item).map(|running| &running.file);
+            let other = other.filter(|other| earlier.contains(*other));
+            let tried = Tried {
+                source,
+                is_second: other.is_some(),
+            };
+            earlier.insert(file.clone());
+            if self.tried.get(&file) == Some(&tried) {
+                continue;
+            }
+            let loaded = match other {
+                Some(other) => {
+                    let why = format!("`{item}` already has the script {other}");
+                    Err(mistake(&file, why))
+                }
+                None => self.load(&file, &tried.source, time),
+            };
+            match loaded {
+                Ok(running) => {
+                    // If the file from before comes back, it has to be tried again.
+                    if let Some(old) = self.scripts.insert(item.into(), running) {
+                        self.tried.remove(&old.file);
+                    }
+                }
+                Err(error) => {
+                    // The computer may just have been busy, so the next change tries it again.
+                    let is_late = error.problem == Problem::TimeLimit;
+                    errors.push(error);
+                    if is_late {
+                        self.tried.remove(&file);
+                        continue;
+                    }
+                }
+            }
+            self.tried.insert(file, tried);
+        }
+        errors
     }
 
     /// Gives the bits of [`Input::held`] and of every [`ItemState`] other names, as in
@@ -184,22 +247,12 @@ impl ItemScripts {
         self.host.set_actions(names);
     }
 
-    fn load(
-        &mut self,
-        file: &str,
-        source: String,
-        time: Duration,
-    ) -> Result<(String, Running), Error> {
-        let item = item_of(file);
-        Item::new(item).map_err(|why| mistake(file, why))?;
-        if let Some(other) = self.scripts.get(item) {
-            let why = format!("`{item}` already has the script {}", other.file);
-            return Err(mistake(file, why));
-        }
-        let (script, defined) = self.shared.load(file, &source, time, &mut self.host)?;
-        let running = Running {
+    fn load(&mut self, file: &str, source: &str, time: Duration) -> Result<Running, Error> {
+        Item::new(item_of(file)).map_err(|why| mistake(file, why))?;
+        let (script, defined) = self.shared.load(file, source, time, &mut self.host)?;
+        Ok(Running {
             file: file.into(),
-            source,
+            source: source.into(),
             script: Some(script),
             defined: Arc::new(defined),
             stops: 0,
@@ -207,8 +260,7 @@ impl ItemScripts {
             mistakes: 0,
             calls: 0,
             rests_until: Duration::ZERO,
-        };
-        Ok((item.into(), running))
+        })
     }
 
     /// The state for a player who takes this item, whose next command runs in this tick.
@@ -256,7 +308,7 @@ impl ItemScripts {
             }
             // Players already have the numbers from before, in their order.
             Ok(_) => {
-                let why = "it has other states than when the game started".into();
+                let why = "it has other states than when it was loaded first".into();
                 running.rest(&mistake(&running.file, why), now);
             }
             Err(error) => running.rest(&error, now),

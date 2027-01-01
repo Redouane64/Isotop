@@ -62,8 +62,8 @@ use std::time::Duration;
 use steps::Unseen;
 use told::Told;
 use world::{
-    Actions, Ask, Body, EntityId, EntityTypes, Item, MAX_PUSH, MapEntity, MapWarnings, PlayerId,
-    ScreenPlace, ScreenText, SharedPhysics, Track, World,
+    Actions, Ask, Body, EntityId, EntityType, EntityTypes, Item, MAX_PUSH, MapEntity, MapWarnings,
+    PlayerId, ScreenPlace, ScreenText, SharedPhysics, Track, World,
 };
 
 pub use downloads::Download;
@@ -521,6 +521,16 @@ impl Server {
         let waits = [flood_wait, self.downloads.pause()];
         let wait = next.saturating_sub(now);
         waits.into_iter().flatten().fold(wait, Duration::min)
+    }
+
+    /// Lets changed types, such as those of a changed script, take the place of those with
+    /// their names, or adds them. See [`World::change_type`].
+    pub fn change_entity_types(&mut self, types: Vec<EntityType>) {
+        for entity_type in types {
+            if let Err(error) = self.world.change_type(entity_type) {
+                tracing::warn!(%error, "a type of entity stays as it was");
+            }
+        }
     }
 
     /// What logic asks the program to do, such as saving the game. Call it after each
