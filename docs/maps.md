@@ -368,6 +368,7 @@ A player who walks into this button, or [looks at it and presses the use key](#t
 | `door` | Moves away when it is activated, waits, and returns | yes | yes |
 | `lift` | The same, but starts a quarter of a second later, so that everyone sees it start smoothly | yes | yes |
 | `train` | Goes from one `stop` to the next, or [along a path](#trains-on-paths). Activating it starts it, or makes it stay at the next stop. | yes | yes |
+| `follower` | [A wagon](#trains-of-several-wagons) that follows a train on its path | yes | no |
 | `stop` | A place for trains | no | no |
 | `breakable` | [Breaks into pieces](#things-that-break) when it is activated, or something [strikes](script-functions.md#strike) it | yes | yes |
 | `pushable` | [A thing to push, pull, carry and throw](#things-to-push-and-carry) | yes | no |
@@ -452,7 +453,35 @@ With a `path`, a train follows a [path](#paths) through its bends and over its h
 
 **Room for players:** the box around a player never turns, so it needs more room in a wagon that stands at an angle. Make aisles and doors at least 1.2 metres wide. Keep bends wide and hills gentle where players stand: one that climbs more than 45 degrees lets them slide.
 
-`compile-map` lists a `path` that doesn't exist, a train or a stop more than 5 metres away from its path, a path that is shorter than `axles`, and a bend whose radius is smaller than `axles`.
+#### Trains of several wagons
+
+    path rails  at 0 0 0 radius 10  at 60 0 0 radius 10  at 60 30 2 radius 10  at 0 30 0 radius 10  closed
+    entity train     name engine  path rails  speed 8  axles 3  runs true
+    entity follower  name wagon   leader engine
+    entity follower  name last    leader wagon
+    box min 35 -1.2 0.4    max 40 1.2 0.6    texture metal  entity engine
+    box min 29.5 -1.2 0.4  max 34.5 1.2 0.6  texture metal  entity wagon
+    box min 24 -1.2 0.4    max 29 1.2 0.6    texture metal  entity last
+
+Each `follower` goes where its `leader` goes, but further behind on the same path, so a long train bends through a curve. Draw all wagons along a straight part of the path. They then keep the distances they have there. A wagon has its own shapes, models and scripts, like any other entity.
+
+| Property of a `follower` | Default | Meaning |
+|---|---|---|
+| `leader` | none | The one it follows: the train, or another follower. So each wagon can name the train, or the wagon before it. Anything that a script moves [along a path](script-functions.md#follow_path) can lead too. |
+| `distance` | 0 | How many metres it is behind its leader along the path, from middle to middle. 0 is for as far as they are apart when it begins to follow, so where the map puts both. With another number, the wagon can be drawn anywhere on the path, and jumps to its place. A negative number puts it in front. |
+| `axles` | 0 | As of a `train`. 0 is for that of its leader. |
+| `faces` | `leader` | As of a `train`, or `leader` to turn in the same way as its leader |
+
+- **All or nothing:** if someone in the way of one wagon has no room, all of them stay, and go on together.
+- **On an open path**, the train stops early enough that every wagon stays on it. So leave room for the whole train behind its first stop, and after its last one.
+- **In the game**, a script takes a wagon off with `set(wagon, "leader", nil)`. It rolls on and brakes as gently as its train does, and those that follow it do the same. `set(wagon, "leader", train)` puts it on again, at the distance they have then. If the leader is removed, its followers brake too.
+- **Between two wagons**, players can step from one to the next if the gap is less than about 0.8 metres. In a bend, it gets wider at the outer side and narrower at the inner side. Whoever falls into it is pushed along or stops the train.
+
+`compile-map` lists wagons that are in each other, if the path leads along the X or Y axis there, a path that is too short for its train, wagons that follow each other in a circle, and a leader without a path.
+
+#### What is checked
+
+`compile-map` lists a `path` that doesn't exist, a train, a follower or a stop more than 5 metres away from its path, a path that is shorter than `axles`, and a bend whose radius is smaller than `axles`.
 
 ### Things that turn
 

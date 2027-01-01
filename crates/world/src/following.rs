@@ -138,8 +138,10 @@ impl World {
     pub fn room_on(&self, id: EntityId, path: &Path, axles: f64) -> Option<(f64, f64)> {
         let (mut first, mut last) = path.room(axles)?;
         for other in self.by_mover.values() {
+            // One that was just changed may follow nobody any more. The next step knows.
             if let Some((front, behind)) = self.front(*other)
                 && front == id
+                && !self.entity(*other).is_ok_and(|entity| entity.changed)
                 && let Some((from, to)) = path.room(behind.axles.into())
             {
                 first = first.max(from + behind.distance);

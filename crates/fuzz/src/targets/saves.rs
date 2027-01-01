@@ -44,6 +44,8 @@ box min 0 4 0 max 1 5 1 texture a entity fan
 entity button name fan
 box min 4 4 0 max 5 5 1 texture a entity wagon
 entity train name wagon path rails speed 5 axles 0.5 faces sides
+box min 4 6 0 max 5 7 1 texture a entity last
+entity follower name last leader wagon distance -1.25 faces everywhere
 entity stop path rails at \"6 4 0\" wait 0.1
 path rails at 4 4 0 at 8 4 0 at 8 8 0";
 

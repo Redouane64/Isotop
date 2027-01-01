@@ -1455,6 +1455,48 @@ fn a_script_lets_anything_follow_a_path() {
 }
 
 #[test]
+fn a_script_puts_a_wagon_on_and_takes_it_off() {
+    // It goes back to the start of the path, where the wagon stands in between.
+    let script = "set_timer(self, 1)
+        end
+        function timer(self)
+            local wagon = find('wagon')
+            if get(wagon, 'leader') then
+                set(wagon, 'leader', nil)
+            else
+                set(wagon, 'leader', self)
+                set_timer(self, 20)
+            end
+            follow_path(self, 'rails', 5, 0)";
+    let mut world = on_rails(script);
+    let bounds = Bounds {
+        min: Vec3::new(3.0, -1.0, 0.0),
+        max: Vec3::new(5.0, 1.0, 2.0),
+    };
+    world.create_from_map(&[MapEntity {
+        type_name: "follower",
+        properties: vec![("name", "wagon")],
+        body: Some(world::Body::new(1, bounds)),
+    }]);
+    let distances = |world: &World| {
+        let find = |name| world.find(name).next().unwrap();
+        ["it", "wagon"].map(|name| world.distance_on(find(name), 0).unwrap())
+    };
+    (0..1500).for_each(|_| world.step());
+    let [it, wagon] = distances(&world);
+    assert!(
+        (it - 6.0).abs() < 1e-3 && wagon.abs() < 1e-3,
+        "{it} {wagon}"
+    );
+    (0..1500).for_each(|_| world.step());
+    let [it, wagon] = distances(&world);
+    assert!(it.abs() < 1e-3 && wagon.abs() < 1e-3, "{it} {wagon}");
+    // Once for each time that it stopped.
+    let it = world.find("it").next().unwrap();
+    assert_eq!(world.get::<f64>(it, "count"), Ok(2.0));
+}
+
+#[test]
 fn a_script_changes_its_mind_on_the_way_without_a_jerk() {
     let script = "follow_path(self, 'rails', 5, 40, 2, 0, 'sides', 1)
         set_timer(self, 2)
