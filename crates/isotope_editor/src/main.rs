@@ -90,9 +90,10 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
                 assemble: || modules::assemble(isotope_editor::MODULES),
                 crashes: Some(CrashReports::new(diagnostics)),
             };
-            agents::helper::run(options, io::stdin().lock(), io::stdout())?;
+            let ended = agents::helper::run(options, io::stdin().lock(), io::stdout());
             // They would go on without their limits.
             outside_program::end_everything();
+            ended?;
             Ok(Answer::text(String::new()))
         }
         Asked::Edit { project, workspace } => {

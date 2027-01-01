@@ -436,3 +436,18 @@ fn no_in_one_window_counts_for_all_with_the_project() {
     assert!(!agent.call("choose-project", game).0);
     assert!(agent.lists("other").0);
 }
+
+#[test]
+fn an_agent_that_never_pauses_is_seen_too() {
+    let place = Place::new("busy", &["game"]);
+    let (mut agent, _) = Agent::start(&place, &place.project("game"));
+    let ping = json!({ "_meta": { "io.modelcontextprotocol/clientInfo": { "name": "busy" } } });
+    agent.ask("ping", ping.clone());
+    let window = Window::open(&place, "game", None);
+    let start = Instant::now();
+    while window.present.names() != ["busy"] {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        agent.ask("ping", ping.clone());
+        thread::sleep(Duration::from_millis(10));
+    }
+}

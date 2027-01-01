@@ -257,6 +257,13 @@ impl Shared {
     }
 
     fn call(&self, id: &Value, request: &Request, address: &Address) -> Result<Value, CallError> {
+        // While it waited for a window, for example.
+        if lock(&self.calls)
+            .get(&id.to_string())
+            .is_some_and(|call| call.is_cancelled)
+        {
+            return Err(CallError::Cancelled);
+        }
         let sent = client::send(address, request)?;
         if let Some(call) = lock(&self.calls).get_mut(&id.to_string()) {
             if call.is_cancelled {
@@ -278,8 +285,8 @@ fn attend(places: &Mutex<Places>, names: &Receiver<String>) {
                 name = Some(new);
                 there = None;
             }
-            Ok(_) => continue,
-            Err(RecvTimeoutError::Timeout) => {}
+            // An agent can say it with every call, so there may never be a pause.
+            Ok(_) | Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
         let Some(name) = &name else { continue };
