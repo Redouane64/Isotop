@@ -32,6 +32,7 @@ mod screenshot;
 mod scripts;
 pub mod serve;
 mod small_pictures;
+mod sound_details;
 pub mod terminal;
 mod texts;
 mod things;

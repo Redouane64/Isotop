@@ -65,6 +65,11 @@ pub trait Stream: Send {
     fn read(&mut self, out: &mut Vec<[i16; 2]>);
     /// The next part is the first again.
     fn rewind(&mut self);
+    /// How many samples it has for each ear, if its file says so without being read
+    /// through. The file can be wrong.
+    fn length(&self) -> Option<u64> {
+        None
+    }
 }
 
 /// Reads a file, which can come from a stranger. An error says what is wrong with it.

@@ -6,9 +6,12 @@
 use crate::maps::rounded;
 use crate::names::{MAX_FILES, Word, find_uses, find_words};
 use crate::packs::mistake_in;
+use crate::sound_details::{music_details, sound_details};
 use assets::{Assets, EntryKind, Material, Model, Name, Source};
+use audio_api::MusicFormats;
 use commands::{Command, Context, Error};
 use content::{Maps, OWN_TEXTURES};
+use editor_api::{AssetKind, SoundDetails};
 use project::{Project, Uses, Warning, Workspace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -48,6 +51,74 @@ pub fn models(project: Option<&Project>) -> Result<BTreeMap<String, Origin>, pro
     Ok(found)
 }
 
+/// All that a project can use, by kind and name.
+pub type Files = [(Kind, BTreeMap<String, Origin>); 5];
+
+/// Reads only the names of files.
+pub fn files(project: &Project) -> Result<Files, project::Error> {
+    let mut files = Kind::ALL.map(|kind| match kind {
+        Kind::Texture => (kind, own_textures()),
+        _ => (kind, BTreeMap::new()),
+    });
+    for (kind, found) in &mut files {
+        found.extend(kind.files(project)?);
+    }
+    Ok(files)
+}
+
+/// What the project does with its files.
+pub struct Known {
+    /// The files that something uses. Not all of them have to be there.
+    pub used: BTreeSet<String>,
+    /// Files that something names, but that are not there, sorted.
+    pub missing: Vec<Missing>,
+    /// What only these files use is not in `used`.
+    mistakes: Vec<project::Error>,
+}
+
+/// Reads all maps, materials and scripts for it, which can take long.
+pub fn find_used(project: &Project, files: &Files) -> Result<Known, Error> {
+    let Uses { uses, mistakes } = find_uses(project.clone())?;
+    let own_sounds = game_client::own_sounds().map(|name| Kind::Sound.file(&name));
+    let mut missing = BTreeMap::new();
+    for found in &uses {
+        // `find_uses` also names the texture that a map means if it has no material.
+        let kinds = Kind::ALL.into_iter().filter(|kind| *kind != Kind::Material);
+        let named = kinds.filter_map(|kind| Some((kind, kind.name(&found.name)?)));
+        for (kind, name) in named {
+            let is_own = kind == Kind::Texture && OWN_TEXTURES.contains(&name);
+            if !is_own
+                && !own_sounds.contains(&found.name)
+                && !missing.contains_key(&found.name)
+                && !exists(project, &found.name)
+            {
+                let what = Missing {
+                    kind,
+                    file: found.name.clone(),
+                    used_by: found.file.clone(),
+                    line: found.line,
+                };
+                missing.insert(&found.name, what);
+            }
+        }
+    }
+    let missing = missing.into_values().collect();
+    let mut used: BTreeSet<String> = uses.into_iter().map(|found| found.name).collect();
+    used.insert(animations::PLAYER_MODEL.into());
+    used.extend(own_sounds);
+    find_words(project, &mut |_, _, word| {
+        if let Word::Any(word) = word {
+            let has = files.iter().filter(|(_, files)| files.contains_key(word));
+            used.extend(has.map(|(kind, _)| kind.file(word)));
+        }
+    })?;
+    Ok(Known {
+        used,
+        missing,
+        mistakes,
+    })
+}
+
 fn own_textures() -> BTreeMap<String, Origin> {
     OWN_TEXTURES
         .map(|name| (name.into(), Origin::default()))
@@ -60,7 +131,7 @@ pub fn commands() -> [Command; 1] {
         "Lists the materials, textures, models, sounds and music that a project can use: its \
          own, those of its packages and those of the engine. Says where each comes from and \
          whether anything uses it, and which files are named but missing. With the kind \
-         model, it also says how large each is. A map places one with a line such as: model \
+         model, it also says how large each is, and with sound or music how long. A map places one with a line such as: model \
          NAME at 1 2 0.",
         list_assets,
     )]
@@ -70,8 +141,9 @@ pub fn commands() -> [Command; 1] {
 struct ListAssets {
     /// Name of the project's folder.
     folder: String,
-    /// Lists only this kind. All unless given. Only model gives the size of models,
-    /// because all of them have to be read for it.
+    /// Lists only this kind. All unless given. Only model gives the size of models, and
+    /// only sound and music the length of those, because all of them have to be read for
+    /// it.
     #[serde(default)]
     kind: Option<Kind>,
     /// Lists only what has this text in its name, in upper or lower case.
@@ -84,7 +156,7 @@ struct ListAssets {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
-enum Kind {
+pub enum Kind {
     Material,
     Texture,
     Model,
@@ -111,7 +183,17 @@ impl Kind {
         }
     }
 
-    fn file(self, name: &str) -> String {
+    /// Maps don't say which of a material and a texture they mean.
+    pub fn in_panel(self) -> AssetKind {
+        match self {
+            Self::Material | Self::Texture => AssetKind::Material,
+            Self::Model => AssetKind::Model,
+            Self::Sound => AssetKind::Sound,
+            Self::Music => AssetKind::Music,
+        }
+    }
+
+    pub fn file(self, name: &str) -> String {
         let (folder, ending) = self.folder_and_ending();
         format!("{folder}/{name}{ending}")
     }
@@ -184,6 +266,10 @@ struct Asset {
     /// Only with the kind model, and not if the file is broken: how large it is.
     #[serde(flatten)]
     size: Option<Size>,
+    /// Only with the kind sound or music, and not if the file is broken: how long it
+    /// lasts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    seconds: Option<f64>,
 }
 
 /// How large a model is in a map that places it without scale.
@@ -199,15 +285,15 @@ struct Size {
 }
 
 #[derive(Serialize, JsonSchema)]
-struct Missing {
+pub struct Missing {
     /// The kind of file.
-    kind: Kind,
+    pub kind: Kind,
     /// The file that is not there.
-    file: String,
+    pub file: String,
     /// What names it first.
-    used_by: String,
+    pub used_by: String,
     /// The line there, if it is known.
-    line: Option<usize>,
+    pub line: Option<usize>,
 }
 
 fn list_assets(context: &Context, input: ListAssets) -> Result<AssetList, Error> {
@@ -217,48 +303,14 @@ fn list_assets(context: &Context, input: ListAssets) -> Result<AssetList, Error>
     let is_wanted = |kind: Kind, name: &str| {
         input.kind.is_none_or(|wanted| wanted == kind) && name.to_lowercase().contains(&contains)
     };
-    let mut files = Vec::new();
-    for kind in Kind::ALL {
-        let mut found = match kind {
-            Kind::Texture => own_textures(),
-            _ => BTreeMap::new(),
-        };
-        found.extend(kind.files(&project).map_err(|error| error.inside(folder))?);
-        files.push((kind, found));
-    }
-
-    let Uses { uses, mut mistakes } = find_uses(project.clone())?;
-    let own_sounds = game_client::own_sounds().map(|name| Kind::Sound.file(&name));
-    let mut missing = BTreeMap::new();
-    for found in &uses {
-        // `find_uses` also names the texture that a map means if it has no material.
-        let kinds = Kind::ALL.into_iter().filter(|kind| *kind != Kind::Material);
-        let named = kinds.filter_map(|kind| Some((kind, kind.name(&found.name)?)));
-        for (kind, name) in named {
-            let is_own = kind == Kind::Texture && OWN_TEXTURES.contains(&name);
-            if is_wanted(kind, name)
-                && !is_own
-                && !own_sounds.contains(&found.name)
-                && !exists(&project, &found.name)
-            {
-                missing.entry(&found.name).or_insert(Missing {
-                    kind,
-                    file: found.name.clone(),
-                    used_by: found.file.clone(),
-                    line: found.line,
-                });
-            }
-        }
-    }
-    let mut used: BTreeSet<String> = uses.iter().map(|found| found.name.clone()).collect();
-    used.insert(animations::PLAYER_MODEL.into());
-    used.extend(own_sounds);
-    find_words(&project, &mut |_, _, word| {
-        if let Word::Any(word) = word {
-            let has = files.iter().filter(|(_, files)| files.contains_key(word));
-            used.extend(has.map(|(kind, _)| kind.file(word)));
-        }
-    })?;
+    let files = files(&project).map_err(|error| error.inside(folder))?;
+    let known = find_used(&project, &files)?;
+    let Known { used, mistakes, .. } = known;
+    let mut mistakes = mistakes;
+    let missing = known.missing.into_iter().filter(|missing| {
+        let name = missing.kind.name(&missing.file);
+        name.is_some_and(|name| is_wanted(missing.kind, name))
+    });
 
     let files = files.into_iter();
     let assets = files.flat_map(|(kind, files)| files.into_iter().map(move |file| (kind, file)));
@@ -267,16 +319,25 @@ fn list_assets(context: &Context, input: ListAssets) -> Result<AssetList, Error>
         .collect();
     let count = assets.len();
     let assets = assets.into_iter().skip(input.skip).take(MAX_SHOWN);
-    let models = match input.kind {
-        Some(Kind::Model) => Some(models_of(&project)?),
+    let contents = match input.kind {
+        Some(Kind::Model | Kind::Sound | Kind::Music) => Some(contents_of(&project)?),
         _ => None,
     };
     let assets = assets.map(|(kind, (name, origin))| {
         let file = kind.file(&name);
-        let size = models.as_ref().map(|models| size(models, &file));
+        let (mut size, mut seconds) = (None, None);
+        if let Some((assets, music)) = &contents {
+            let read = match kind {
+                Kind::Sound => length(sound_details(assets, &file)).map(|n| seconds = n),
+                Kind::Music => length(music_details(assets, music, &file)).map(|n| seconds = n),
+                _ => self::size(assets, &file).map(|found| size = Some(found)),
+            };
+            mistakes.extend(read.err());
+        }
         Asset {
             used: used.contains(&file),
-            size: size.and_then(|size| size.map_err(|error| mistakes.push(error)).ok()),
+            size,
+            seconds,
             kind,
             name,
             file: origin.file,
@@ -288,17 +349,25 @@ fn list_assets(context: &Context, input: ListAssets) -> Result<AssetList, Error>
     Ok(AssetList {
         assets,
         count,
-        missing: missing.into_values().take(MAX_PROBLEMS).collect(),
+        missing: missing.take(MAX_PROBLEMS).collect(),
         mistakes: mistakes.map(|error| error.inside(folder).into()).collect(),
     })
 }
 
-fn models_of(project: &Project) -> Result<Assets, Error> {
+/// What reads the files of a project.
+fn contents_of(project: &Project) -> Result<(Assets, MusicFormats), Error> {
     let mut registry = modules::assemble(crate::MODULES).map_err(Error::failed)?;
     let maps = Maps {
         project: Some(project.clone()),
     };
-    Ok(maps.assets(registry.take().unwrap_or_default()))
+    let assets = maps.assets(registry.take().unwrap_or_default());
+    Ok((assets, registry.take().unwrap_or_default()))
+}
+
+/// In seconds. `None` if the file doesn't say it.
+fn length(read: Result<SoundDetails, project::Error>) -> Result<Option<f64>, project::Error> {
+    let seconds = f64::from(read?.seconds);
+    Ok((seconds > 0.0).then(|| (seconds * 1000.0).round() / 1000.0))
 }
 
 fn size(assets: &Assets, file: &str) -> Result<Size, project::Error> {

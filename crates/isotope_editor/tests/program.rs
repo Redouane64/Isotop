@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -1534,6 +1534,20 @@ fn an_agent_places_models_alone_and_in_a_group() {
     assert_eq!(all["mistakes"][0]["file"], "game/models/broken.glb");
     let quick = listed(&list(Value::Null), "yard/drum");
     assert_eq!(quick["min"], Value::Null, "{quick}");
+
+    // How long sounds and music last.
+    let test_files = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files");
+    for file in ["sounds/button.wav", "music/theme.ogg"] {
+        let to = agent.0.join("game").join(file);
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::copy(test_files.join(file), to).unwrap();
+    }
+    fs::write(agent.0.join("game/sounds/broken.wav"), "no sound").unwrap();
+    let sounds = list(json!("sound"));
+    assert_eq!(listed(&sounds, "button")["seconds"], 0.36);
+    assert_eq!(listed(&sounds, "broken")["seconds"], Value::Null);
+    assert_eq!(sounds["mistakes"][0]["file"], "game/sounds/broken.wav");
+    assert_eq!(listed(&list(json!("music")), "theme")["seconds"], 24.0);
 
     let map = "maps/cellar.map";
     let input = json!({ "folder": "game", "map": map, "lines": SMALL_MAP });
