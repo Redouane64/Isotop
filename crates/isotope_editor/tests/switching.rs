@@ -22,12 +22,12 @@ const SIZE: u32 = 64;
 /// now and then, in the dark and in the light.
 const NOTHING: f32 = 3.0 * 255.0 / (SIZE * SIZE) as f32;
 
-/// Two closed rooms with a doorway between them. Players start in the first, and touch the
-/// button if they walk ahead.
+/// A closed room and one without a ceiling, with a doorway between them. Players start in
+/// the first, and touch the button if they walk ahead.
 const ROOMS: &str = "isotope-map 1
 spawn at -2 -2 0 facing 180
 box min -4 -3 -0.2 max 4 3 0 texture wall
-box min -4 -3 3 max 4 3 3.2 texture wall
+box min -4 -3 3 max 0.1 3 3.2 texture wall
 box min -4.2 -3 0 max -4 3 3 texture wall
 box min 4 -3 0 max 4.2 3 3 texture wall
 box min -4 -3.2 0 max 4 -3 3 texture wall
@@ -119,8 +119,10 @@ impl Game {
         let (lamps, movers) = (self.session.lamps(), self.session.movers(self.now));
         let shown = self.views.iter_mut().map(|(renderer, scene)| {
             scene.set_light(renderer.as_mut(), &lamps, &movers).unwrap();
+            // From above, with nothing behind the camera. Apple's software renderer loses
+            // parts of triangles that reach there.
             let frame = Frame {
-                camera: camera(Vec3::new(1.2, 0.0, 2.5), 0.0, -1.5),
+                camera: camera(Vec3::new(2.0, 0.0, 4.6), 0.0, -1.5),
                 area: None,
                 clear: [0.0; 3],
                 sky: None,
