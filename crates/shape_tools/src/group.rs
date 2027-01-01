@@ -6,6 +6,7 @@
 
 use crate::aim::brushes;
 use crate::line::{ShapeLine, without_comment};
+use crate::path::with_followers;
 use editor_api::marks;
 use glam::Vec3;
 use map_api::{Brush, Entity, Format, Map, MapError, PlacedModel};
@@ -32,7 +33,7 @@ pub struct Group {
 
 impl Group {
     /// Makes the file of a group from these lines of a map. Shapes and models bring their
-    /// entity, and what follows a path brings the path.
+    /// entity, what follows a path brings the path, and a path what follows it.
     pub fn save(
         lines: &[usize],
         map: &Map,
@@ -47,7 +48,7 @@ impl Group {
         let owners = moving(map).filter(|(line, _)| is_on(*line, &lines));
         let owners: Vec<_> = owners.filter_map(|(_, entity)| entity.line).collect();
         lines.extend(owners);
-        let lines = with_paths(map, &lines);
+        let lines = with_paths(map, &with_followers(map, &lines));
         let origin = bounds(map, &lines).map_or(Vec3::ZERO, |(min, max)| {
             let middle = ((min + max) / 2.0 / GRID).round() * GRID;
             middle.with_z(min.z)

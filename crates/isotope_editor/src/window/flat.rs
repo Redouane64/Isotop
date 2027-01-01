@@ -5,7 +5,7 @@
 //! and Y is up on it.
 
 use super::look::Bounds;
-use editor_api::{Kind, Thing};
+use editor_api::{Kind, Thing, path_lines};
 use glam::{Vec2, Vec3};
 use map_api::{Brush, MAX_COORDINATE, Map, Volume, VolumeKind};
 use world::EntityTypes;
@@ -172,6 +172,7 @@ pub struct Drawing {
     pub shapes: Vec<Shape>,
     pub ladders: Vec<Shape>,
     pub marks: Vec<Mark>,
+    pub paths: Vec<Line>,
 }
 
 impl Drawing {
@@ -190,6 +191,7 @@ impl Drawing {
             let outline = model.outline();
             shapes.extend(outline.map(|brush| Shape::around(side, owner, &brush)));
         }
+        let paths = map.paths.iter().flat_map(|named| path_lines(&named.path));
         let mut marks = Vec::new();
         for mark in editor_api::marks(map) {
             let Thing::Entity(entity) = mark.thing else {
@@ -206,6 +208,7 @@ impl Drawing {
             shapes,
             ladders: ladders.into_iter().map(area).collect(),
             marks,
+            paths: paths.map(|line| line.map(|p| side.flat(p))).collect(),
         }
     }
 

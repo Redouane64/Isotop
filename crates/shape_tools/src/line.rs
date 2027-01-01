@@ -4,6 +4,8 @@
 //! The line of a map that makes a shape, or something else with a place. Whatever does not change in it stays as
 //! it was written, also spaces and comments.
 
+mod points;
+
 use glam::{DVec3, Vec3};
 use map_api::MAX_COORDINATE;
 use std::ops::Range;

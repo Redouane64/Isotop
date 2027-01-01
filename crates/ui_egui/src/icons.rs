@@ -72,6 +72,8 @@ icons! {
     Music = "music", '\u{e122}';
     Package = "package", '\u{e129}';
     PaintRoller = "paint-roller", '\u{e59e}';
+    /// A curve between two points.
+    Path = "path", '\u{e38b}';
     PinPlus = "pin-plus", '\u{e613}';
     Play = "play", '\u{e13c}';
     Pointer = "pointer", '\u{e1c3}';

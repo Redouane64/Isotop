@@ -17,6 +17,7 @@ mod light;
 mod line;
 mod owner;
 mod paint;
+pub mod path;
 mod pull;
 mod reshape;
 mod select;

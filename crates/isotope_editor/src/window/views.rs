@@ -3,7 +3,7 @@
 
 //! The map from above, from the front and from the right, next to the 3D view.
 
-use super::flat::{Drawing, Place, Shape, Side};
+use super::flat::{self, Drawing, Place, Shape, Side};
 use super::look::{Bounds, Look};
 use super::marks::{color, color_of_light};
 use super::title;
@@ -200,6 +200,9 @@ impl Canvas {
         self.outlines(&ladders, Stroke::new(1.0, color(Kind::Ladder)));
         self.outlines(&others, Stroke::new(1.0, ENTITY));
         self.outlines(&chosen, Stroke::new(2.0, SELECTED));
+        for line in &drawing.paths {
+            self.flat_line(*line, Stroke::new(1.0, color(Kind::Path)));
+        }
         for light in &map.lights {
             if let Some(at) = self.visible(self.side.flat(light.position)) {
                 lamp(&self.painter, at, color_of_light(light.color));
@@ -247,8 +250,11 @@ impl Canvas {
 
     pub fn line(&self, line: &Line, width: f32) {
         let flat = line.ends.map(|p| self.side.flat(p));
-        if let Some(ends) = self.place.cut(flat) {
-            let stroke = Stroke::new(width, line.color);
+        self.flat_line(flat, Stroke::new(width, line.color));
+    }
+
+    fn flat_line(&self, line: flat::Line, stroke: Stroke) {
+        if let Some(ends) = self.place.cut(line) {
             self.painter.line_segment(ends.map(|p| self.at(p)), stroke);
         }
     }

@@ -5,13 +5,12 @@
 //! what it is. `point.rs` has the command for that.
 
 use super::entities::{AROUND, at_least, bounds_on, union};
-use super::marks::box_edges;
 use super::views::Canvas;
 use super::*;
 use crate::maps::rounded;
 use crate::point::{Pointed, ShowInView};
 use crate::view::{Request, failed};
-use editor_api::Line;
+use editor_api::{Line, box_edges};
 use seen::thousandths;
 use ui_egui::egui::{Color32, FontId, Painter, Pos2, Rect, vec2};
 
