@@ -383,6 +383,53 @@ fn players_follow_to_the_next_map_unless_it_is_broken() {
     play(&mut player, |player| player.last_command() > last + 30).unwrap();
 }
 
+/// Many rooms of 8 metres with two doors each, so that it takes long to find out what
+/// players see from where.
+fn rooms(count: i32) -> String {
+    let size = 8 * count;
+    let mut map = format!(
+        "isotope-map 1\nspawn at 4 4 0\n\
+         box min -1 -1 -1 max {size} {size} 0 texture a\n\
+         box min -1 -1 4 max {size} {size} 5 texture a\n"
+    );
+    for (i, j) in (0..count).flat_map(|i| (0..count).map(move |j| (i, j))) {
+        // Each door is somewhere else.
+        let door = f64::from(8 * j + 1 + (i * 7 + j * 5) % 6);
+        let wall = f64::from(8 * i);
+        for (from, to) in [(f64::from(8 * j), door), (door + 1.0, f64::from(8 * j + 8))] {
+            for ([x1, x2], [y1, y2]) in [
+                ([wall - 0.2, wall + 0.2], [from, to]),
+                ([from, to], [wall - 0.2, wall + 0.2]),
+            ] {
+                map += &format!("box min {x1} {y1} 0 max {x2} {y2} 4 texture a\n");
+            }
+        }
+    }
+    map
+}
+
+/// Otherwise they would leave, because a server that doesn't answer for 10 seconds is gone.
+#[test]
+fn players_go_on_while_a_large_map_loads() {
+    let folder = Folder::new("large", MAPS);
+    let count = std::env::var("ROOMS").map_or(34, |n| n.parse().unwrap());
+    folder.write("game/maps/b.map", &rooms(count));
+    let mut server = folder.start();
+    let mut player = join(&folder, server.address, "").unwrap();
+    let last = player.last_command();
+    let start = Instant::now();
+    server.type_line("next-map");
+    server.tell("change-map maps/a.map", "maps/b.map still loads");
+    server.tell("status", "players: 1 of 16");
+    let error = play(&mut player, |_| false).unwrap_err();
+    assert!(matches!(error, SessionError::NextMap), "{error}");
+    server.answers.wait_for("the map is maps/b.map now");
+    let commands = player.last_command() - last;
+    println!("{commands} commands in {:?}", start.elapsed());
+    // A player without answers stops after 0.3 seconds, which are 18 commands.
+    assert!(commands > 30, "{commands} commands");
+}
+
 /// It asks at every step, also for a map that isn't there.
 #[test]
 fn a_script_changes_the_map_for_everyone() {
@@ -397,8 +444,9 @@ fn a_script_changes_the_map_for_everyone() {
             change_map('maps/gone.map')
             if #players() == 2 then both += 1 end
             -- The last one has to hear of this map first.
-            if both == 30 then
-                keep('coins', 3)
+            -- The map goes on until the next one is ready, but what it keeps then is lost.
+            if both >= 30 then
+                keep('coins', both - 27)
                 change_map('maps/b.map', 'anywhere')
             end
         end",

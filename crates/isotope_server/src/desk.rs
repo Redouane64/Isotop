@@ -5,7 +5,7 @@
 //! `docs/servers.md` lists them.
 
 use crate::bans::Entry;
-use crate::host::Host;
+use crate::host::{Change, Host, Origin};
 use commands::{Call, Command, CommandInfo, Commands, Context, Error, RegisterError, line};
 use game_server::{Ban, PlayerInfo};
 use game_shared::health::{Health, kilobytes};
@@ -168,13 +168,14 @@ impl Desk {
         self.context.get_mut().expect("`new` has put it there")
     }
 
-    /// Runs a command and returns what to answer. The log only gets its name, because its
-    /// inputs can be addresses.
-    pub fn obey(&mut self, line: &str, is_from_elsewhere: bool) -> String {
+    /// Runs a command and returns what to answer, or `None` if the answer is one of
+    /// [`Host::take_changes`]. The log only gets its name, because its inputs can be addresses.
+    pub fn obey(&mut self, line: &str, origin: Origin) -> Option<String> {
         let (info, input) = match line::parse_sentence(&self.commands, line) {
             Ok(call) => call,
-            Err(why) => return why,
+            Err(why) => return Some(why),
         };
+        let is_from_elsewhere = matches!(origin, Origin::Order(_));
         let command = &info.name;
         let call = Call {
             command,
@@ -186,8 +187,18 @@ impl Desk {
         let worked = result.is_ok();
         tracing::info!(command, worked, is_from_elsewhere, "a command ran");
         match result {
-            Ok(result) => result["text"].as_str().unwrap_or_default().into(),
-            Err(error) => error.to_string(),
+            Ok(_) if self.host().answer_later(origin) => None,
+            Ok(result) => Some(result["text"].as_str().unwrap_or_default().into()),
+            Err(error) => Some(error.to_string()),
+        }
+    }
+
+    /// The answer to a command that changed the map, or could not.
+    pub fn tell(&mut self, change: &Change) -> String {
+        let (now, _) = self.host().server.map();
+        match &change.result {
+            Ok(()) => format!("the map is {} now", change.map),
+            Err(why) => Error::failed(format!("the game goes on with {now}:\n{why}")).to_string(),
         }
     }
 }
@@ -441,14 +452,9 @@ fn maps(context: &Context, Nothing {}: Nothing) -> Done {
 
 fn change_map(context: &mut Context, map: &str) -> Done {
     let host: &mut Host = context.get_mut()?;
-    if let Err(error) = host.change_map(map) {
-        let (now, _) = host.server.map();
-        let why = project::explain(&*error);
-        return Err(Error::failed(format!(
-            "the game goes on with {now}:\n{why}"
-        )));
-    }
-    answer(format!("the map is {map} now"))
+    host.change_map(map).map_err(Error::failed)?;
+    // `Desk::tell` says more once the map is ready.
+    answer("")
 }
 
 fn next_map(context: &mut Context, Nothing {}: Nothing) -> Done {

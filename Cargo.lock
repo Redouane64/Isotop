@@ -2448,6 +2448,7 @@ dependencies = [
  "glam",
  "map_api",
  "map_text",
+ "physics_api",
  "render_api",
  "render_soft",
  "tracing",

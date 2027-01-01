@@ -12,9 +12,10 @@ use map_api::Map;
 use map_visibility::Visibility;
 use net_api::Transport;
 use script_api::Languages;
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::time::Instant;
-use world::EntityTypes;
+use world::{EntityTypes, Value};
 
 /// What all maps share.
 pub struct Stage {
@@ -28,6 +29,13 @@ pub struct Stage {
     pub players: usize,
     /// Whether scripts that change are taken over.
     pub is_live: bool,
+}
+
+/// The part of a map that takes longest to prepare. It can be done while a game goes on.
+pub struct Ground {
+    name: String,
+    loaded: Loaded,
+    visibility: Option<Visibility>,
 }
 
 /// A map that is ready to be played, with its scripts.
@@ -47,13 +55,29 @@ struct Look {
 }
 
 impl Stage {
-    /// Takes some seconds at most, and changes nothing if it fails.
-    pub fn load(&self, name: &str) -> Result<Scene, Box<dyn Error>> {
+    /// Prepares a map. Its scripts come later, with [`finish`](Self::finish).
+    pub fn load(&self, name: &str) -> Result<Ground, project::Error> {
         let (format, physics) = (self.format, self.physics);
         let loaded = self.maps.load(format, physics, &self.assets, name)?;
+        let hides = self.reach.is_finite();
+        let visibility = hides.then(|| find_visibility(&loaded.map, &self.assets));
+        Ok(Ground {
+            name: name.into(),
+            loaded,
+            visibility,
+        })
+    }
+
+    /// Reads the scripts, and changes nothing if it fails.
+    pub fn finish(&self, ground: Ground) -> Result<Scene, Box<dyn Error>> {
+        let Ground {
+            name,
+            loaded,
+            visibility,
+        } = ground;
         // Each map has its own types and languages.
         let mut registry = modules::assemble(MODULES)?;
-        let (_, controls, _) = controls::load(self.maps.project.as_ref(), Some(name));
+        let (_, controls, _) = controls::load(self.maps.project.as_ref(), Some(&name));
         let actions: Vec<_> = controls.own().map(|name| name.to_string()).collect();
         let languages = registry.slot::<Languages>();
         let (item_scripts, _) = self.maps.item_scripts(languages, &actions);
@@ -62,10 +86,8 @@ impl Stage {
         let types = registry.take().unwrap_or_default();
         let languages = registry.take().unwrap_or_default();
         let (entity_types, scripts) = self.maps.with_live_scripts(types, languages, watch);
-        let hides = self.reach.is_finite();
-        let visibility = hides.then(|| find_visibility(&loaded.map, &self.assets));
         Ok(Scene {
-            name: name.into(),
+            name,
             loaded,
             entity_types,
             scripts,
@@ -89,14 +111,16 @@ impl Stage {
         Ok((server, scene.scripts))
     }
 
-    /// Goes on with this map. If it fails, the game goes on as it was.
+    /// Goes on with this map, and with these values of scripts instead of those that are kept
+    /// now. If it fails, the game goes on as it was.
     pub fn change(
         &self,
         server: &mut Server,
         scene: Scene,
+        kept: Option<BTreeMap<String, Value>>,
     ) -> Result<Option<LiveScripts>, SetupError> {
         let config = self.config(scene.name, &scene.loaded, scene.entity_types);
-        server.change_map(self.physics, config)?;
+        server.change_map_keeping(self.physics, config, kept)?;
         self.dress(server, scene.look);
         Ok(scene.scripts)
     }
@@ -126,7 +150,7 @@ impl Stage {
     }
 }
 
-/// What can be seen from where. This takes some seconds at most.
+/// What can be seen from where. This can take many seconds on a large map.
 fn find_visibility(map: &Map, assets: &Assets) -> Visibility {
     let start = Instant::now();
     let materials = map.textures.iter();

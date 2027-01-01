@@ -341,6 +341,8 @@ fn run_client(input: &[u8]) -> bool {
             assert!(player.position.is_finite() && player.velocity.is_finite());
         }
         assert!(session.eye(now).is_none_or(|e| e.is_finite()));
+        let movers = session.shown_movers(now);
+        assert!(movers.iter().all(|m| m.place().is_finite()));
         for figure in session.figures(now) {
             assert!(figure.position.is_finite() && figure.yaw.is_finite());
         }

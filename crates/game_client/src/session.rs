@@ -17,12 +17,14 @@ use crate::flights::{Flights, Projectile};
 use crate::glide::Glide;
 use crate::health::{Connection, Second, session_of};
 use crate::items::{Confirmed, Items, SAME};
-use crate::movers::{Break, Movers, Neighbor};
+use crate::movers::{Break, Movers};
+use crate::neighbors::Neighbor;
 use crate::news::News;
 use crate::scene::Figure;
 use crate::sharing::Sharing;
 use crate::showing::Asked;
 use crate::talk::Talk;
+use crate::turning::Turning;
 use animations::{Act, Acts, AnimationSet};
 use debug_shapes::Shape;
 use game_shared::gait::{Animations, Footing, Gait};
@@ -211,18 +213,28 @@ struct World {
     /// The moment at which the others were shown last, by the server's clock.
     shown: f64,
     others: BTreeMap<u8, Track>,
+    /// Who was in two snapshots that arrived one after the other, and their ticks. All steps
+    /// in between are known. Oldest first.
+    followed: VecDeque<(u8, [u32; 2])>,
+    /// Where these will be when the server runs the last command.
+    neighbors: Vec<Neighbor>,
     movers: Movers,
     /// How far what the player stands on has turned since `take_turn` was called last, and
     /// how much of that in the last tick. To the left, in radians.
     turned: (f32, f32),
     /// `Snapshot::jumps` and `Snapshot::turned`, as the server said last.
     put: (u8, f32),
+    /// How movers are turned because of who carries them, or did.
+    turning: Turning,
     /// With the command of this player that caused it, as in `Played`.
     sounds: News<(Option<u32>, world::Sound)>,
     effects: News<world::Effect>,
     usable: Option<usize>,
     /// Where the player looks, with a length of 1.
     look: Vec3,
+    yaw: f32,
+    /// What the last command said that the server confirmed.
+    told_yaw: f32,
     set: Arc<AnimationSet>,
     /// What others did on top of moving, by their numbers.
     acts: BTreeMap<u8, Doings>,
@@ -745,13 +757,18 @@ impl Session {
                     clock: 0.0,
                     shown: 0.0,
                     others: BTreeMap::new(),
+                    followed: VecDeque::new(),
+                    neighbors: Vec::new(),
                     movers,
                     turned: (0.0, 0.0),
                     put: (0, 0.0),
+                    turning: Turning::default(),
                     sounds: News::default(),
                     effects: News::default(),
                     usable: None,
                     look: Vec3::X,
+                    yaw,
+                    told_yaw: yaw,
                     set: Arc::clone(&self.animations),
                     acts: BTreeMap::new(),
                     steps: VecDeque::new(),
@@ -881,6 +898,13 @@ impl Session {
                 for step in steps {
                     let (tick, number) = (step.tick, step.number);
                     let now = world.snapshot_tick;
+                    // Without this snapshot, nobody knows yet. It comes again.
+                    if step
+                        .by
+                        .is_some_and(|by| tick > now || world.has_followed(by, tick))
+                    {
+                        continue;
+                    }
                     world.told_steps.hear(now, tick, number, step);
                 }
                 // They are heard as late as others are shown, so that nobody seems to
@@ -968,6 +992,7 @@ impl Session {
         let later = world.turned.1 * world.left(now);
         let turn = world.turned.0 - later;
         world.turned.0 = later;
+        world.yaw += turn;
         world.look = Quat::from_rotation_z(turn) * world.look;
         turn
     }
@@ -997,6 +1022,27 @@ impl Session {
             }
         }
         poses
+    }
+
+    /// The same as `movers` for the picture, in which things turn with whoever carries
+    /// them.
+    pub fn shown_movers(&self, now: Duration) -> Vec<Pose> {
+        let Some(world) = &self.world else {
+            return Vec::new();
+        };
+        let mut shown = self.movers(now);
+        for (mover, angle) in world.turning.at(now, |player| world.shown_yaw(player, now)) {
+            if angle != 0.0
+                && let Some(shown) = shown.get_mut(mover)
+                && !shown.is_gone()
+                && let Some((min, max)) = world.map.mover_bounds(mover)
+            {
+                let pose = shown.around((min + max) / 2.0);
+                let turn = Quat::from_rotation_z(angle) * pose.turn();
+                *shown = Pose::new(pose.place(), turn, pose.pivot()).unwrap_or(*shown);
+            }
+        }
+        shown
     }
 
     /// The map and what moves in it, for sounds.
@@ -1348,6 +1394,16 @@ impl World {
         Some((state, self.look))
     }
 
+    /// Where a player is shown to look.
+    fn shown_yaw(&self, player: u8, now: Duration) -> Option<f32> {
+        if player == YOU {
+            return Some(self.yaw);
+        }
+        let track = self.others.get(&player)?;
+        let movers = self.movers.view(self.left(now));
+        Some(between(track, self.view_time(now), &movers)?.yaw)
+    }
+
     /// The share of the current tick that is still to come.
     fn left(&self, now: Duration) -> f32 {
         let left = self.next_tick.saturating_sub(now).as_secs_f32() / TICK_SECONDS;
@@ -1369,7 +1425,7 @@ impl World {
 
     /// Moves the player for every tick that is due, and says what to send.
     fn run_ticks(&mut self, now: Duration, command: Command) -> Vec<ToServer> {
-        self.look = command.direction();
+        (self.look, self.yaw) = (command.direction(), command.yaw);
         let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
         if now > self.next_tick + tick * MAX_COMMANDS as u32 {
             self.next_tick = now; // The program was paused.
@@ -1395,7 +1451,6 @@ impl World {
                 }
                 continue;
             }
-            let mut others = self.others_now();
             let Some(player) = &mut self.player else {
                 // Tells the server that the welcome arrived.
                 packets.push(self.input());
@@ -1404,9 +1459,10 @@ impl World {
             self.last_command += 1;
             let ridden = self.physics.ridden(&player.state);
             let before = ridden.and_then(|mover| self.movers.pose(mover));
+            let others = &mut self.neighbors;
             let physics = self.physics.as_mut();
             self.movers
-                .advance(physics, self.last_command, &mut player.state, &mut others);
+                .advance(physics, self.last_command, &mut player.state, others);
             let after = ridden.and_then(|mover| self.movers.pose(mover));
             let ways = before.zip(after);
             let turn = ways.map_or(0.0, |(before, after)| before.yaw_to(after));
@@ -1428,9 +1484,12 @@ impl World {
             });
             // With the same rounding as on the server.
             let command = turned(given, self.put.1);
-            let obstacles = obstacles(&others);
             self.movers.advance_view();
             let before = player.state;
+            for other in others.iter_mut() {
+                other.walk(self.physics.as_ref(), &player.state);
+            }
+            let obstacles = obstacles(others);
             player.touched =
                 self.physics
                     .move_player(&mut player.state, &command, &obstacles, TICK_SECONDS);
@@ -1496,19 +1555,10 @@ impl World {
 
     /// The other players, as last heard.
     fn others_now(&self) -> Vec<Neighbor> {
-        let latest = self.others.values().filter_map(|t| t.back());
-        latest
-            .map(|seen| {
-                let pose = |mover| self.movers.pose(mover).unwrap_or_default();
-                let (position, _) = seen.carried(pose);
-                let riding = seen.riding.map(|(mover, _)| mover);
-                let state = PlayerState {
-                    ducked: seen.player.ducked,
-                    on_ground: riding.is_some(),
-                    ..PlayerState::at(position)
-                };
-                Neighbor { state, riding }
-            })
+        let pose = |mover| self.movers.pose(mover).unwrap_or_default();
+        let tracks = self.others.values();
+        tracks
+            .filter_map(|track| Neighbor::new(track, pose))
             .collect()
     }
 
@@ -1529,8 +1579,10 @@ impl World {
             self.movers.forget_leads();
             self.waited_after = (snapshot.command <= last).then_some(last);
         }
-        let physics = self.physics.as_mut();
         let poses = self.movers.poses();
+        // Before anyone is forgotten who has left.
+        let angles = self.turning.at(now, |player| self.shown_yaw(player, now));
+        let physics = self.physics.as_mut();
         self.movers.apply(physics, &snapshot);
         let carries = self.movers.carried().iter().any(|(_, by)| *by == YOU);
         self.own_item.confirm(Confirmed {
@@ -1554,23 +1606,29 @@ impl World {
         while let Some(sent) = self.commands.pop_front_if(is_confirmed) {
             self.confirmed = now;
             self.trip = now.saturating_sub(sent.at).min(MAX_TRIP);
+            self.told_yaw = sent.given.command.yaw;
         }
         let was_put = snapshot.jumps != self.put.0;
         // The shorter way around.
         let turn = (snapshot.turned - self.put.1 + PI).rem_euclid(TAU) - PI;
         self.turned.0 += turn;
         self.put = (snapshot.jumps, snapshot.turned);
+        self.turn(now, angles);
         let mut state = snapshot.you;
         let mut others = self.others_now();
         for sent in &self.commands {
             let physics = self.physics.as_mut();
             self.movers
                 .advance(physics, sent.number, &mut state, &mut others);
+            for other in &mut others {
+                other.walk(self.physics.as_ref(), &state);
+            }
             let obstacles = obstacles(&others);
             let command = turned(sent.given.command, self.put.1);
             self.physics
                 .move_player(&mut state, &command, &obstacles, TICK_SECONDS);
         }
+        self.neighbors = others;
         self.run_item_again(now);
         match &mut self.player {
             Some(player) => {
@@ -1625,6 +1683,29 @@ impl World {
             change.apply(before)
         });
         Some(others.collect())
+    }
+
+    /// Turns what is carried now, and what no longer is. `before` is how far everything
+    /// was turned until now.
+    fn turn(&mut self, now: Duration, before: BTreeMap<usize, f32>) {
+        let mut turning = std::mem::take(&mut self.turning);
+        let others = self.seen.back().map_or(&[][..], |(_, others)| others);
+        let told = |player| match player {
+            YOU => Some(self.told_yaw + self.put.1),
+            _ => {
+                let other = others.iter().find(|other| other.id == player)?;
+                Some(other.yaw.radians())
+            }
+        };
+        turning.follow(
+            &self.map,
+            now,
+            self.movers.carried(),
+            self.player.is_some().then_some(&before),
+            told,
+            |player| self.shown_yaw(player, now),
+        );
+        self.turning = turning;
     }
 
     /// Finds out what the script of the item does with all that the server has not
@@ -1692,7 +1773,18 @@ impl World {
         }
     }
 
+    /// Whether the step of a player at this tick is known from the snapshots.
+    fn has_followed(&self, player: u8, tick: u32) -> bool {
+        let mut followed = self.followed.iter();
+        followed.any(|(id, [after, upto])| *id == player && (after + 1..=*upto).contains(&tick))
+    }
+
     fn track(&mut self, now: Duration, tick: u32, others: &[Other]) {
+        /// The server repeats steps for less, in ticks.
+        const REPEATED: u32 = TICKS_PER_SECOND;
+        let is_old = |(_, [_, upto]): &mut (u8, [u32; 2])| tick - *upto > REPEATED;
+        while self.followed.pop_front_if(is_old).is_some() {}
+        let before = self.seen.back().map_or(0, |(tick, _)| *tick);
         let time = tick_time(tick);
         let clock = time - now.as_secs_f64();
         if self.player.is_none() || (clock - self.clock).abs() > 0.25 {
@@ -1709,7 +1801,10 @@ impl World {
                 track.pop_front();
             }
             let animations = match track.back() {
-                Some(last) => last.animations.next(other.stride, time),
+                Some(last) => {
+                    self.followed.push_back((other.id, [before, tick]));
+                    last.animations.next(other.stride, time)
+                }
                 None => Animations::new(&self.set, other.stride, time),
             };
             remember(&mut self.steps, events(&animations, other.id));
