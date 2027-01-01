@@ -29,7 +29,7 @@ use crate::Icon;
 use egui::containers::menu::{MenuButton, MenuConfig};
 use egui::{
     Align, Align2, Button, Color32, FontId, Layout, Popup, PopupCloseBehavior, Pos2, Response,
-    RichText, Role, Sense, Separator, StrokeKind, TextWrapMode, Ui, Vec2, Widget, WidgetInfo, pos2,
+    RichText, Role, Sense, SetOpenCommand, Separator, StrokeKind, TextWrapMode, Ui, Vec2, Widget, WidgetInfo, pos2,
     vec2,
 };
 
@@ -218,7 +218,13 @@ impl<'a> RibbonButton<'a> {
     pub fn list<R>(mut self, ui: &mut Ui, hint: &str, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
         self.opens_list = true;
         let button = ui.add(self).on_hover_text(hint);
-        let list = Popup::menu(&button).close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+        // A click while it is open closes it as any other click outside does: after it was
+        // drawn once more. Otherwise a number that someone still writes there would be lost.
+        let is_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&button));
+        let opens = (button.clicked() && !is_open).then_some(SetOpenCommand::Bool(true));
+        let list = Popup::menu(&button)
+            .open_memory(opens)
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside);
         list.show(add).map(|list| list.inner)
     }
 }

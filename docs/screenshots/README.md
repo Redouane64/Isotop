@@ -216,13 +216,17 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](editor-light.png)
 
-**`editor-turn.png`**: the rings that turn a crate, and the steps for the angle above.
+**`editor-turn.png`**: the rings that turn a crate, and the ribbon with what **Select** offers for it.
 
 ![](editor-turn.png)
 
 **`editor-script.png`**: the script that defines a rack, opened with **Open script**, in its colors and the font for code.
 
 ![](editor-script.png)
+
+**`editor-shapes.png`**: the tool **Box**, about to make an arch to walk through.
+
+![](editor-shapes.png)
 
 **`editor-cut.png`**: the tool **Cut**, about to cut a corner off at an angle.
 ![](editor-cut.png)

@@ -198,14 +198,14 @@ fn the_wheel_shows_the_rest_of_what_a_tool_offers() {
     project.open(60, events, |_, frame, editor| match frame {
         29 => {
             keep(editor, "options-29");
-            assert!(self::x(editor, FIRST_OPTION) > 0.0);
-            assert!(self::x(editor, LAST_OPTION) > 500.0);
+            assert!(x(editor, FIRST_OPTION) > 0.0);
+            assert!(x(editor, LAST_OPTION) > 500.0);
             places.push(["Maps", "Box"].map(|text| editor.place_of(text).unwrap()));
         }
         59 => {
             keep(editor, "options-59");
-            assert!(self::x(editor, FIRST_OPTION) < 200.0);
-            let last = self::x(editor, LAST_OPTION);
+            assert!(x(editor, FIRST_OPTION) < x(editor, "Model"));
+            let last = x(editor, LAST_OPTION);
             assert!((0.0..500.0).contains(&last), "{last}");
             places.push(["Maps", "Box"].map(|text| editor.place_of(text).unwrap()));
         }
@@ -218,6 +218,7 @@ fn the_wheel_shows_the_rest_of_what_a_tool_offers() {
 #[test]
 fn what_is_selected_turns_by_the_chosen_step() {
     let text = "isotope-map 1\nambient 90 90 90\nspawn at 0 0 0\n\
+        box min -4 -3 -0.5  max 8 8 0  texture tiles\n\
         box min 3 -1 0  max 4 1 3  texture tiles\n\
         cylinder min 6 6 0  max 7 7 3  texture tiles\n";
     let mut project = Project::with_map("ribbon-turn", text);

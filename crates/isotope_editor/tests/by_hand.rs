@@ -723,6 +723,16 @@ fn an_angle_is_dragged_in_one_change() {
         .and_then(|line| value(line, "turn"))
         .unwrap();
     assert_eq!(new, text.replace("12.34567", angle));
+    // A number that was only written counts too once the list closes.
+    person.click([x, y]);
+    person.key(Key::Control, true);
+    person.send([Event::Shortcut('A')]);
+    person.key(Key::Control, false);
+    person.write("33");
+    person.click_on("More");
+    person.wait();
+    assert_eq!(person.text(), text.replace("12.34567", "33"));
+    assert!(person.editor.place_of("Turned to °").is_err());
     let angle: f32 = angle.parse().unwrap();
     assert!((50.0..90.0).contains(&angle), "{angle}");
     let which = serde_json::json!({ "folder": "game", "map": "maps/test.map" });

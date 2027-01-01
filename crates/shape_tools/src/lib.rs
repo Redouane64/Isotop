@@ -126,8 +126,7 @@ impl Shared {
     /// chose another one.
     fn choose_grid(&mut self, ui: &mut Ui, verb: &str) -> bool {
         let old = self.grid;
-        let hint = "How far apart the lines are that sides and corners go to. Shift goes without \
-                    steps.";
+        let hint = "How far apart the lines are that sides and corners go to";
         drop_down(ui, &format!("{verb} {old} m"), hint, |ui| {
             for grid in GRIDS {
                 let choice = ui.selectable_value(&mut self.grid, grid, format!("{grid} m"));

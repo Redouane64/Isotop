@@ -117,7 +117,7 @@ pub struct MenuEntry {
 pub struct MenuEntries(pub Vec<MenuEntry>);
 
 /// Gets the left mouse button in the views of the map while it is chosen in the
-/// tool bar. Like a panel, it asks for commands to change something. What it
+/// ribbon. Like a panel, it asks for commands to change something. What it
 /// remembers stays when another tool or map is opened.
 pub trait Tool {
     /// The text of its button.
