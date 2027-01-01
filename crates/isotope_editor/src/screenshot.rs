@@ -30,6 +30,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use settings::{Value, name};
 use std::collections::HashSet;
+use std::fmt;
 use std::mem;
 use std::sync::Arc;
 use std::time::Duration;
@@ -44,6 +45,10 @@ pub const OFFSCREEN: Target = Target::Offscreen {
     width: WIDTH,
     height: HEIGHT,
 };
+
+pub fn usual_size() -> [u32; 2] {
+    [WIDTH, HEIGHT]
+}
 
 #[derive(Deserialize, JsonSchema)]
 pub struct Screenshot {
@@ -417,28 +422,36 @@ impl Now {
     }
 }
 
+/// The one in machine.toml unless one is wanted.
+pub fn wanted_renderer(wanted: Option<String>) -> Result<Option<String>, Error> {
+    let (None, Some(folder)) = (&wanted, project::user_folder()) else {
+        return Ok(wanted);
+    };
+    let machine: MachineSettings = project::load(&folder)?;
+    Ok(machine.renderer.map(|name| name.to_string()))
+}
+
+/// `known` are the names of all renderers.
+pub fn cannot_open(error: impl fmt::Display, known: &[&str]) -> Error {
+    Error::Failed {
+        message: error.to_string(),
+        file: None,
+        line: None,
+        fix: Some(format!("use another renderer: {}", known.join(" or "))),
+    }
+}
+
 /// Takes the renderer in machine.toml unless one is wanted.
 pub fn open(
     renderers: &Renderers,
     wanted: Option<String>,
     target: Target,
 ) -> Result<Box<dyn Renderer>, Error> {
-    let wanted = match (wanted, project::user_folder()) {
-        (None, Some(folder)) => {
-            let machine: MachineSettings = project::load(&folder)?;
-            machine.renderer.map(|name| name.to_string())
-        }
-        (wanted, _) => wanted,
-    };
+    let wanted = wanted_renderer(wanted)?;
     let opened = renderers.open(wanted.as_deref(), target);
     let renderer = opened.map_err(|error| {
         let known: Vec<_> = renderers.0.iter().map(|b| b.name).collect();
-        Error::Failed {
-            message: error.to_string(),
-            file: None,
-            line: None,
-            fix: Some(format!("use another renderer: {}", known.join(" or "))),
-        }
+        cannot_open(error, &known)
     })?;
     let info = renderer.info();
     tracing::info!(

@@ -626,6 +626,12 @@ impl Client {
         self.pitch = (self.pitch - down).clamp(-MAX_PITCH, MAX_PITCH);
     }
 
+    /// Looks in this direction, in radians as in maps. Without one of the two, that stays.
+    pub fn look_to(&mut self, yaw: Option<f32>, pitch: Option<f32>) {
+        self.yaw = yaw.unwrap_or(self.yaw).rem_euclid(TAU);
+        self.pitch = (pitch.unwrap_or(self.pitch)).clamp(-MAX_PITCH, MAX_PITCH);
+    }
+
     fn command(&self) -> Command {
         // Nobody should walk before they can see.
         let on = |does| self.scene().is_some() && self.keys.is_on(does);

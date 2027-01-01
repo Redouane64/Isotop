@@ -37,6 +37,7 @@ With `--json`, the program prints the address and secret as one line of JSON ins
 - It can [change things by name](commands.md#change-things-by-name) with `change-things`: "make the door `hall` half a metre wider" needs no line numbers and no corners. It uses the same code as the tools of the window, so both give the same map.
 - It can [try an edit of a map](commands.md#change-a-map) with `only_try`, also with `change-things`, which says what would change and which problems that would cause or solve, and writes nothing.
 - It can test a map: `run-game` says where the player got, and [which entities](commands.md#what-happened-in-a-game) were activated, moved, broke or failed, and when.
+- It can find out why a map is slow: [`measure-game`](commands.md#where-the-time-goes) plays it and says how long each module needs for a frame.
 - It can do the same with menus, controls, settings, translations, scripts, materials and `isotope.toml`: [`read-file`, `write-file`, `edit-file` and `undo-file`](commands.md#change-menus-settings-and-scripts). `screenshot-menu` shows it what a menu looks like. `list-scripts` says which scripts a map uses.
 - It can [rename, copy and delete](commands.md#rename-copy-and-delete) maps, groups and these files. What names a renamed file in `isotope.toml` and the menus follows. Deleting needs your permission.
 - It can translate a game: [`list-texts`](translations.md#find-what-is-missing) says what is missing.

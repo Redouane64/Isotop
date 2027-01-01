@@ -32,14 +32,17 @@ pub struct Report {
 /// In milliseconds.
 #[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
 pub struct Spread {
+    /// Of all frames.
     pub average: f64,
     /// Only one frame in a hundred took longer.
     pub percentile_99: f64,
+    /// The frame that took the longest.
     pub slowest: f64,
 }
 
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct TimeReport {
+    /// The module.
     pub name: &'static str,
     #[serde(flatten)]
     pub time: Spread,
@@ -47,10 +50,15 @@ pub struct TimeReport {
 
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct CountReport {
+    /// What was counted.
     pub name: &'static str,
+    /// Whether it is a number of things or of bytes.
     pub unit: Unit,
+    /// Of the frames that counted it.
     pub average: f64,
+    /// The highest in one frame.
     pub most: u64,
+    /// In the last frame that counted it.
     pub last: u64,
 }
 
@@ -58,6 +66,7 @@ pub struct CountReport {
 pub struct SlowFrame {
     /// When it began, in seconds after the first frame.
     pub at: f64,
+    /// How long all of it took, in milliseconds.
     pub took: f64,
     /// How long each module needed in it.
     pub times: BTreeMap<&'static str, f64>,
