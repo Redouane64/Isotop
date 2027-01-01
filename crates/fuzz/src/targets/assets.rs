@@ -62,6 +62,35 @@ pub const PNG: Target = Target {
     },
 };
 
+pub const JPEG: Target = Target {
+    name: "jpeg",
+    readers: &["texture_jpeg::import"],
+    shape: Shape::Packet,
+    seeds: || {
+        let files: [&[u8]; 6] = [
+            include_bytes!("../../../texture_jpeg/tests/files/color.jpg"),
+            include_bytes!("../../../texture_jpeg/tests/files/restarts.jpg"),
+            include_bytes!("../../../texture_jpeg/tests/files/progressive.jpg"),
+            include_bytes!("../../../texture_jpeg/tests/files/gray.jpg"),
+            include_bytes!("../../../texture_jpeg/tests/files/gray-progressive.jpg"),
+            include_bytes!("../../../texture_jpeg/tests/files/print.jpg"),
+        ];
+        files.map(Vec::from).into()
+    },
+    max_len: 4096,
+    // The largest picture as RGBA and its copy, and the numbers that a progressive
+    // one collects: two bytes for each of the four values of a pixel.
+    max_memory: 2 * 64 * MIB + 2 * 64 * MIB + 32 * MIB,
+    max_time: Duration::from_secs(5),
+    run: |input| {
+        let Ok(texture) = texture_jpeg::import(input) else {
+            return false;
+        };
+        assert_eq!(Texture::decode(&texture.encode()), Ok(texture));
+        true
+    },
+};
+
 /// Otherwise nearly every damaged picture would be refused for its checksums.
 fn repair_checksums(file: &mut [u8]) {
     let mut at = 8;

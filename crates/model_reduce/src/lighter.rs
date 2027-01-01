@@ -55,7 +55,7 @@ impl Module for LighterModule {
     fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
         // Raise the version also with that of the importer in `model_gltf`, which reads the
         // model.
-        let importer = Importer::with_others("lighter", 3, &["glb"], import);
+        let importer = Importer::with_others("lighter", 4, &["glb"], import);
         Ok(registry.slot::<Importers>().add(importer)?)
     }
 }

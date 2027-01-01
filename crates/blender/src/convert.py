@@ -930,7 +930,7 @@ def prepare_pictures(shown, project):
 
 
 def as_png(image, name):
-    """The exporter keeps JPEG and WebP, which the engine can't read. It goes by
+    """The exporter keeps WebP, which the engine can't read, and JPEG. It goes by
     the name, and converts whatever is not what the name says."""
     if not image.packed_file:
         image.pack()

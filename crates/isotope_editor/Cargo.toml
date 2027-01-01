@@ -91,6 +91,7 @@ sha2.workspace = true
 shape_tools.workspace = true
 sound_wav.workspace = true
 texts.workspace = true
+texture_jpeg.workspace = true
 texture_png.workspace = true
 toml_edit.workspace = true
 tracing.workspace = true

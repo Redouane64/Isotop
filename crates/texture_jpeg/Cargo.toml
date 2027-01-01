@@ -1,0 +1,18 @@
+[package]
+name = "texture_jpeg"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.isotope]
+layer = "backend"
+
+[dependencies]
+assets.workspace = true
+modules.workspace = true
+zune-jpeg.workspace = true
+
+[dev-dependencies]
+model_gltf.workspace = true
