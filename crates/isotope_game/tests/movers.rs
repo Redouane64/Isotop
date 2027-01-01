@@ -303,9 +303,9 @@ fn a_player_on_the_head_of_another_rides_along() {
     let (mut a, mut b) = (game.session(), game.session());
     for tick in 0..480 {
         let before = b.eye(game.now);
-        // Walks a little on the train, and takes the other one along.
+        // Walks a little on the train, not over its edge, and takes the other one along.
         let walk = Command {
-            forward: if (200..230).contains(&tick) { 40 } else { 0 },
+            forward: if (200..225).contains(&tick) { 40 } else { 0 },
             ..STILL
         };
         game.step(&mut [(&mut a, walk), (&mut b, STILL)]);

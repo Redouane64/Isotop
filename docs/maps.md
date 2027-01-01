@@ -492,7 +492,7 @@ With a `path`, a train follows a [path](#paths) through its bends and over its h
 | `path` | none | Name of the path |
 | `at` | `"0 0 0"` | A place near the path |
 
-**Room for players:** the box around a player never turns, so it needs more room in a wagon that stands at an angle. Make aisles and doors at least 1.2 metres wide. Keep bends wide and hills gentle where players stand: one that climbs more than 45 degrees lets them slide.
+**Room for players:** the box around a player never turns, so it needs more room in a wagon that stands at an angle. Riders for whom a corner gets too narrow step aside to the nearest place with room, up to 0.6 metres away. Make aisles and doors at least 1.2 metres wide. Keep bends wide and hills gentle where players stand: one that climbs more than 45 degrees lets them slide.
 
 #### Trains of several wagons
 
