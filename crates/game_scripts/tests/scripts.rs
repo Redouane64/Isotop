@@ -767,7 +767,7 @@ fn a_script_turns_its_shapes_and_knows_how_far() {
             set(self, 'angles', `{get(self, 'angles')}{angle} `)
         end
         function started(self)
-            turn_to(self, 540, 540, 0.1, vector.one)
+            turn_to(self, 450, 450, 0.1, vector.one)
         end
         function arrived(self)
             note(self)
@@ -789,15 +789,11 @@ fn a_script_turns_its_shapes_and_knows_how_far() {
     let corner = world.pose(id).unwrap().apply(Vec3::ONE);
     assert!(corner.distance(Vec3::new(1.0, 1.0, 1.0)) < 1e-4, "{corner}");
     (0..60).for_each(|_| world.step());
-    assert_eq!(world.get::<&str>(id, "angles").unwrap(), "540 -90 ");
-    // Half a turn from above took the corner at 0 0 0 to 2 2 0, and a quarter more
-    // around +x put y up.
+    assert_eq!(world.get::<&str>(id, "angles").unwrap(), "450 -90 ");
+    // The first turn took the corner at 0 0 1 to 2 0 1, and the second one laid it down.
     let pose = world.pose(id).unwrap();
-    let corner = pose.apply(Vec3::ZERO);
-    assert!(
-        corner.distance(Vec3::new(2.0, 0.0, -2.0)) < 1e-3,
-        "{corner}"
-    );
+    let corner = pose.apply(Vec3::Z);
+    assert!(corner.distance(Vec3::new(2.0, 1.0, 0.0)) < 1e-3, "{corner}");
 }
 
 #[test]
