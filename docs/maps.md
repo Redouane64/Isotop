@@ -567,7 +567,7 @@ Each `follower` goes where its `leader` goes, but further behind on the same pat
 - **In the game**, a script takes a wagon off with `set(wagon, "leader", nil)`. It rolls on and brakes as gently as its train does, and those that follow it do the same. `set(wagon, "leader", train)` puts it on again, at the distance they have then. If the leader is removed, its followers brake too.
 - **Between two wagons**, players can step from one to the next if the gap is less than about 0.8 metres. In a bend, it gets wider at the outer side and narrower at the inner side. Whoever falls into it is pushed along or stops the train.
 
-`compile-map` lists wagons that are in each other, if the path leads along the X or Y axis there, a path that is too short for its train, wagons that follow each other in a circle, and a leader without a path.
+`compile-map` lists wagons that are in each other, if the path leads along the X or Y axis there (a load that stands on its wagon, or something beside it, is not in it), a path that is too short for its train, wagons that follow each other in a circle, and a leader without a path.
 
 #### Switch tracks
 
