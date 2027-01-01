@@ -1870,6 +1870,7 @@ dependencies = [
  "game_server",
  "game_shared",
  "game_start",
+ "git",
  "glam",
  "highlight_toml",
  "hitboxes",

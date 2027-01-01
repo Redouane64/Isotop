@@ -1,35 +1,40 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! A game that someone tries out. It is this same program in a process of its own, so
-//! that a crash of the game loses no work.
+//! A command that this same program runs in a process of its own: a game that someone tries
+//! out, so that a crash of it loses no work, or what would keep the window waiting.
 
+use commands::Error;
 use serde_json::Value;
 use std::io::{self, Read};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 
-/// The game closes when this is dropped. If it is started so that it ends with its
-/// input, it also closes when this program crashes.
+/// The command ends when this is dropped, and also when this program crashes, because its
+/// input ends then.
 pub struct Trial {
     process: Child,
-    /// All that the game wrote, once it is over.
+    /// All that it wrote, once it is over.
     answer: Receiver<Vec<u8>>,
 }
 
 impl Trial {
-    /// Runs a command of `program` that opens a window.
+    /// Runs a command of `program`. `confirmed` is whether the person agreed to this very
+    /// call.
     pub fn start(
         program: &Path,
         workspace: &Path,
         command: &str,
         input: &Value,
+        confirmed: bool,
     ) -> io::Result<Self> {
         let mut process = Command::new(program)
             .arg("--workspace")
             .arg(workspace)
-            .args(["--json", command, "--input", &input.to_string()])
+            .args(["--json", "--until-input-ends"])
+            .args(confirmed.then_some("--confirm"))
+            .args([command, "--input", &input.to_string()])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()?;
@@ -37,7 +42,7 @@ impl Trial {
         let mut output = process.stdout.take();
         let trial = Self { process, answer };
         std::thread::Builder::new()
-            .name("game".into())
+            .name("trial".into())
             .spawn(move || {
                 let mut text = Vec::new();
                 if let Some(output) = &mut output {
@@ -49,34 +54,84 @@ impl Trial {
         Ok(trial)
     }
 
-    /// `None` while people play, and then why the game failed, if it did.
-    pub fn end(&mut self) -> Option<Result<(), String>> {
+    /// `None` while it runs, and then what it answered.
+    pub fn end(&mut self) -> Option<Result<Value, Error>> {
         let status = match self.process.try_wait() {
             Ok(status) => status?,
-            Err(error) => return Some(Err(error.to_string())),
+            Err(error) => return Some(Err(Error::failed(error))),
         };
         let answer = self.answer.recv().unwrap_or_default();
-        Some(match status.success() {
-            true => Ok(()),
-            false => Err(reason(&answer).unwrap_or_else(|| status.to_string())),
-        })
+        Some(read(&answer, status.success()).unwrap_or_else(|| {
+            let message = format!("the program ended without an answer ({status})");
+            Err(Error::failed(message))
+        }))
     }
 }
 
 impl Drop for Trial {
     fn drop(&mut self) {
-        // It fails if the game is over, which is as good.
+        // It fails if the command is over, which is as good.
         let _ = self.process.kill();
         let _ = self.process.wait();
     }
 }
 
-/// What the command line answers to programs. `None` if the game had no chance to.
-fn reason(answer: &[u8]) -> Option<String> {
-    let error = commands::parse(answer).ok()?;
-    let message = error["message"].as_str()?;
-    Some(match error["fix"].as_str() {
-        Some(fix) => format!("{message}: {fix}"),
-        None => message.into(),
-    })
+/// What the command line answers to programs. `None` if it had no chance to.
+fn read(answer: &[u8], is_done: bool) -> Option<Result<Value, Error>> {
+    let answer = serde_json::from_slice(answer).ok()?;
+    match is_done {
+        true => Some(Ok(answer)),
+        false => Error::from_json(&answer).map(Err),
+    }
+}
+
+/// In one line, with what to do about it.
+pub fn in_words(error: &Error) -> String {
+    match error {
+        Error::Failed { fix: Some(fix), .. } => format!("{error}: {fix}"),
+        _ => error.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::command_line::Answer;
+    use serde_json::json;
+
+    #[test]
+    fn answers_of_the_command_line_come_back_as_they_were() {
+        assert_eq!(read(b"{\"a\":1}\n", true), Some(Ok(json!({ "a": 1 }))));
+        let errors = [
+            Error::NeedsConfirmation {
+                command: "remove-package".into(),
+                reason: Some("it is still used".into()),
+            },
+            Error::NeedsConfirmation {
+                command: "delete-file".into(),
+                reason: None,
+            },
+            Error::Failed {
+                message: "is not there".into(),
+                file: Some("a.package".into()),
+                line: Some(3),
+                fix: Some("choose another".into()),
+            },
+            crate::command_line::wrong("package", "a file", "nothing"),
+        ];
+        for error in errors {
+            let answer = Answer::error(&error, true).text;
+            assert_eq!(read(answer.as_bytes(), false), Some(Err(error)));
+        }
+    }
+
+    #[test]
+    fn a_crash_says_what_to_do_and_rubbish_is_no_answer() {
+        let crash = br#"{"error":"crashed","message":"it crashed","fix":"read the report"}"#;
+        let error = read(crash, false).unwrap().unwrap_err();
+        assert_eq!(in_words(&error), "it crashed: read the report");
+        for (rubbish, is_done) in [("", true), ("", false), ("{", true), ("[1]", false)] {
+            assert_eq!(read(rubbish.as_bytes(), is_done), None, "{rubbish}");
+        }
+    }
 }

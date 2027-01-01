@@ -138,7 +138,9 @@ fn a_colleague_gets_the_same_packages_and_a_changed_one_is_refused() {
         "replaced": null,
         "author": "Zoë",
         "license": "All rights reserved",
+        "from": null,
         "file": "game/packages/props.package",
+        "also_installed": [],
     });
     assert_eq!((code, installed), (0, expected));
     write(&agent, "game/maps/start.map", MAP);

@@ -23,6 +23,7 @@ mod measure;
 mod menu_picture;
 mod models;
 mod names;
+mod offers;
 mod packs;
 pub mod play;
 pub mod play_map;

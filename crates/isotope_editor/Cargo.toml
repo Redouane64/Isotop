@@ -43,6 +43,7 @@ game_scripts.workspace = true
 game_server.workspace = true
 game_shared.workspace = true
 game_start.workspace = true
+git.workspace = true
 glam.workspace = true
 highlight_toml.workspace = true
 hitboxes.workspace = true
