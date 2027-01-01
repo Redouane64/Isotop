@@ -55,6 +55,19 @@ const BUTTONS: &[(&str, &str, Does)] = &[
     ("menu_bar", "Button", Look("draws one of `ACTS`, Play here")),
     ("panels", "checkbox", Look("shows or hides a panel")),
     (
+        "tab",
+        "interact",
+        Look("closes a file, which stays as it is"),
+    ),
+    ("list", "Button", Look("opens the list of open files")),
+    ("list", "selectable_label", Look("shows another open file")),
+    (
+        "buttons",
+        "Button",
+        Look("lets the person confirm a command, which agents must never do, or save a file"),
+    ),
+    ("buttons", "Button", Look("the same, with a color")),
+    (
         "problems",
         "Button",
         Look("selects the entity; compile-map lists the problems too"),

@@ -27,6 +27,14 @@ pub struct Sees<'a> {
     pub has_2d_views: bool,
 }
 
+/// Why nothing can be seen while a file is in front of the map.
+pub fn hidden() -> Error {
+    failed(
+        "the person has a file open in front of the map",
+        "ask them to choose the tab 3D view, or try again later",
+    )
+}
+
 impl Shown {
     pub(super) fn seen(&self, sees: &Sees) -> Result<Seen, Error> {
         let Some(map) = &self.map else {
