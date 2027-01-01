@@ -76,6 +76,7 @@ fn draw(renderer: &mut dyn Renderer, camera: Camera, draws: &[Draw]) -> Result<(
         fog: None,
         draws,
         overlay: &Overlay::default(),
+        lights: &[],
     })
 }
 
@@ -127,6 +128,7 @@ fn a_camera_can_fill_a_part_of_the_picture() {
                 fog: None,
                 draws: &draws,
                 overlay: &Overlay::default(),
+                lights: &[],
             };
             renderer.render(&frame).unwrap();
             renderer.capture().unwrap()
@@ -282,6 +284,7 @@ fn draw_with(
             fog: scene.fog(camera.position),
             draws: &scene.draws(None, &[], movers, time),
             overlay: &Overlay::default(),
+            lights: &[],
         };
         renderer.render(&frame).unwrap();
     }
@@ -387,6 +390,7 @@ fn backends_add_colors_and_glow_the_same() {
                     fog: (i == cases.len() - 1).then_some(fog),
                     draws: &[one],
                     overlay: &Overlay::default(),
+                    lights: &[],
                 })
                 .unwrap();
             let image = renderer.capture().unwrap();
@@ -702,6 +706,7 @@ fn models_water_and_sky_work_with_opengl_3_1() {
             "backends_bend_models_the_same",
             "backends_draw_models_between_maps_the_same",
             "backends_draw_the_sky_the_same_behind_everything",
+            "backends_draw_lights_that_move_the_same",
             "backends_draw_vertices_of_a_draw_the_same",
             "backends_draw_water_the_same_from_above_and_below",
             "glass_and_water_mix_in_the_right_order",
@@ -710,6 +715,194 @@ fn models_water_and_sky_work_with_opengl_3_1() {
         .env("MESA_GLSL_VERSION_OVERRIDE", "140")
         .status();
     assert!(status.unwrap().success());
+}
+
+/// A dark room with everything that can get light: flat and curved shapes, one that has
+/// turned, glass and water.
+const DARK: &str = "isotope-map 1
+ambient 12 12 16
+spawn at 0 0 0
+entity gate name gate
+box min -6 -6 -1 max 6 6 0 texture concrete
+box min -6 4 0 max 6 4.5 4 texture bricks
+cylinder min -3 1 0 max -1 3 2.5 texture concrete
+box min -0.5 0 0 max 0.5 1 1 texture crate entity gate
+box min 1.5 1 0 max 3.5 1.1 2 texture pane
+water min 1 -3 0 max 4 -1 0.3 texture tiles";
+
+fn all_around(position: Vec3, color: Vec3, radius: f32) -> Light {
+    Light {
+        position,
+        color,
+        radius,
+        beam: None,
+    }
+}
+
+fn beam(from: Vec3, to: Vec3, color: Vec3) -> Light {
+    Light {
+        beam: Some(Beam {
+            direction: (to - from).normalize(),
+            edge: 0.9,
+            full: 0.96,
+        }),
+        ..all_around(from, color, 14.0)
+    }
+}
+
+/// One of each material in the dark, and a model whose transform is a mirror.
+fn draw_dark(backend: &str, lights: &[Light], bits: u8) -> Image {
+    let files = Files(HashMap::from([
+        (
+            "materials/pane.toml",
+            b"texture = \"red\"\ntransparency = \"blended\"".to_vec(),
+        ),
+        ("textures/red.png", png(1, 1, &[200, 40, 40, 90])),
+    ]));
+    let mut registry = assemble(isotope_editor::MODULES).unwrap();
+    let importers = registry.take().unwrap();
+    let file = include_bytes!("../../../test-files/models/drum.glb");
+    let model = model_gltf::import(file, &importers).unwrap();
+    let assets = Assets::new(vec![Box::new(files)], importers, None);
+    let map = (map_text::FORMAT.parse)(DARK.as_bytes()).unwrap();
+    let mut renderer = open(Some(backend)).unwrap();
+    let scene = Scene::load(renderer.as_mut(), &map, &assets).unwrap();
+    let bones = model::still(&model);
+    let drums = model::draws(renderer.as_mut(), &model, &bones).unwrap();
+    let turned = Pose::from(Vec3::new(0.3, -1.0, 0.6));
+    let moved = [turned];
+    let mut draws = scene.draws(None, &[], &moved, Duration::ZERO);
+    let place = Mat4::from_translation(Vec3::new(-2.5, -1.5, 0.0))
+        * Mat4::from_rotation_z(0.7)
+        * Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+    draws.extend(drums.iter().map(|drum| Draw {
+        transform: place * drum.transform,
+        ..*drum
+    }));
+    for draw in &mut draws {
+        draw.lights = bits;
+    }
+    let frame = Frame {
+        camera: camera(Vec3::new(-0.5, -5.5, 2.6), 1.5, -0.3),
+        area: None,
+        clear: [0.0; 3],
+        sky: None,
+        fog: None,
+        lights,
+        draws: &draws,
+        overlay: &Overlay::default(),
+    };
+    renderer.render(&frame).unwrap();
+    renderer.capture().unwrap()
+}
+
+#[test]
+fn backends_draw_lights_that_move_the_same() {
+    let lamp = all_around(Vec3::new(0.5, -1.8, 2.0), Vec3::new(3.0, 2.2, 1.2), 7.0);
+    let (from, to) = (Vec3::new(1.0, -5.0, 2.0), Vec3::new(-1.0, 3.0, 1.0));
+    let spot = beam(from, to, Vec3::new(1.0, 2.0, 5.0));
+    let many: Vec<Light> = (0..MAX_LIGHTS)
+        .map(|i| {
+            let color = Vec3::new((i % 3) as f32, (i % 2) as f32, 0.5) * 2.0;
+            all_around(
+                Vec3::new(i as f32 - 3.5, 1.0 - i as f32 * 0.5, 0.8),
+                color,
+                2.5,
+            )
+        })
+        .collect();
+    let dark = draw_dark("soft", &[], 0);
+    for (name, lights, bits) in [
+        ("a lamp", vec![lamp], 1),
+        ("a spotlight", vec![spot], 1),
+        ("the second of two", vec![lamp, spot], 2),
+        ("as many as there can be", many, 255),
+    ] {
+        let reference = draw_dark("soft", &lights, bits);
+        let percent = difference(&dark, &reference);
+        assert!(percent > 15.0, "{name} changes only {percent}%");
+        for backend in backends() {
+            assert!(difference(&dark, &draw_dark(backend.name, &lights, 0)) < 0.5);
+            let percent = difference(&draw_dark(backend.name, &lights, bits), &reference);
+            let report = format!("{}: {percent:.3}% differs with {name}\n", backend.name);
+            std::io::stderr().write_all(report.as_bytes()).unwrap();
+            assert!(percent < 0.5, "{report}");
+        }
+    }
+}
+
+/// A lamp of a map and one that moves shine the same, apart from what surfaces pass on.
+#[test]
+fn a_light_that_moves_looks_like_one_of_the_map() {
+    let map = "isotope-map 1\nspawn at 0 0 0\nambient 0 0 0
+        box min -6 -6 -1 max 6 6 0 texture concrete";
+    let lit = format!("{map}\nlight at 0 1 1.5 size 0 radius 9 brightness 3");
+    let mut pictures = Vec::new();
+    for (map, lights) in [
+        (lit.as_str(), vec![]),
+        (
+            map,
+            vec![all_around(Vec3::new(0.0, 1.0, 1.5), Vec3::splat(3.0), 9.0)],
+        ),
+    ] {
+        let mut renderer = open(Some("soft")).unwrap();
+        let scene = load(renderer.as_mut(), map.as_bytes());
+        let mut draws = scene.draws(None, &[], &[], Duration::ZERO);
+        draws.iter_mut().for_each(|draw| draw.lights = 1);
+        let frame = Frame {
+            camera: camera(Vec3::new(0.0, -5.0, 4.0), 1.57, -0.8),
+            area: None,
+            clear: [0.0; 3],
+            sky: None,
+            fog: None,
+            lights: &lights,
+            draws: &draws,
+            overlay: &Overlay::default(),
+        };
+        renderer.render(&frame).unwrap();
+        pictures.push(renderer.capture().unwrap());
+    }
+    let percent = difference(&pictures[0], &pictures[1]);
+    assert!(percent < 2.0, "{percent}% differs");
+}
+
+/// Not a check, but a measurement of what lights that move cost where they fill the picture.
+#[test]
+#[ignore = "only measures time"]
+fn time_of_moving_lights() {
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        renderer.resize(1280, 720).unwrap();
+        let scene = load(renderer.as_mut(), YARD);
+        for count in [0, 1, 2, 4, 8] {
+            let light = all_around(Vec3::new(-2.0, -2.0, 2.0), Vec3::splat(0.5), 20.0);
+            let lights = vec![light; count];
+            let mut draws = scene.draws(None, &[], &[], Duration::ZERO);
+            draws.iter_mut().for_each(|draw| draw.lights = 255);
+            let frame = Frame {
+                camera: inside(),
+                area: None,
+                clear: [0.0; 3],
+                sky: None,
+                fog: None,
+                lights: &lights,
+                draws: &draws,
+                overlay: &Overlay::default(),
+            };
+            let mut times: Vec<_> = (0..20)
+                .map(|_| {
+                    let start = Instant::now();
+                    renderer.render(&frame).unwrap();
+                    // Waits until the picture is there.
+                    renderer.capture().unwrap();
+                    start.elapsed()
+                })
+                .collect();
+            times.sort();
+            let middle = times[times.len() / 2].as_secs_f64() * 1000.0;
+            println!("{}: {middle:.1} ms with {count} lights", backend.name);
+        }
+    }
 }
 
 /// Not a check, but a measurement: `docs/performance.md` shows how to run it.
@@ -1013,6 +1206,7 @@ fn backends_draw_the_sky_the_same_behind_everything() {
         fog,
         draws: &[],
         overlay: &overlay,
+        lights: &[],
     };
     let sides = [0.0f32, 0.9, 2.2, PI, -1.9, -0.8].map(|yaw| (yaw, 0.2));
     for (yaw, pitch) in [(0.6, 1.5), (0.6, -1.5)].into_iter().chain(sides) {
@@ -1090,6 +1284,7 @@ fn backends_draw_the_sky_the_same_behind_everything() {
 fn backends_count_what_they_draw() {
     let quad = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].map(|[x, y]| Vertex {
         position: [x, y, 0.0],
+        normal: [0.0, 0.0, 1.0],
         uv: [0.0; 2],
         light_uv: [0.0; 2],
     });
@@ -1126,6 +1321,7 @@ fn backends_count_what_they_draw() {
             material: Material::Unlit { albedo },
             bones: &[],
             vertices: &[],
+            lights: 0,
         };
         let part = |indices| OverlayPart {
             texture: albedo,
@@ -1149,6 +1345,7 @@ fn backends_count_what_they_draw() {
             fog: None,
             draws: &[draw, draw, draw],
             overlay: &overlay,
+            lights: &[],
         };
         let mut recorder = measurements::Recorder::default();
         recorder.begin("test");
@@ -1163,8 +1360,8 @@ fn backends_count_what_they_draw() {
         // The square, and what `sky` creates.
         let pixels = 4 * 4 + 64 * 32;
         assert_eq!(count(measurements::TEXTURE_MEMORY), pixels * 4, "{name}");
-        // Four vertices of 7 numbers and 6 indices.
-        assert_eq!(count(measurements::MESH_MEMORY), (4 * 7 + 6) * 4, "{name}");
+        // Four vertices of 10 numbers and 6 indices.
+        assert_eq!(count(measurements::MESH_MEMORY), (4 * 10 + 6) * 4, "{name}");
     }
 }
 
@@ -1246,6 +1443,7 @@ fn time_of_water() {
                     fog: scene.fog(camera.position),
                     draws: &draws,
                     overlay: &Overlay::default(),
+                    lights: &[],
                 };
                 let mut times: Vec<_> = (0..30)
                     .map(|_| {
@@ -1277,6 +1475,7 @@ fn backends_draw_the_new_rows_of_a_texture() {
             position: [1.0, y, z],
             uv: [0.5 - y / 2.0, 0.5 - z / 2.0],
             light_uv: [0.0; 2],
+            normal: [-1.0, 0.0, 0.0],
         };
         let mesh = MeshData {
             vertices: &[
@@ -1308,6 +1507,7 @@ fn backends_draw_the_new_rows_of_a_texture() {
                 transform: Mat4::IDENTITY,
                 bones: &[],
                 vertices: &[],
+                lights: 0,
             };
             draw(r, camera(Vec3::ZERO, 0.0, 0.0), &[wall]).unwrap();
             r.capture().unwrap()
@@ -1352,6 +1552,7 @@ fn backends_reject_bad_data_and_stale_ids() {
             position: [0.0; 3],
             uv: [0.0; 2],
             light_uv: [0.0; 2],
+            normal: [-1.0, 0.0, 0.0],
         };
         let bad = MeshData {
             vertices: &[v; 3],
@@ -1423,6 +1624,7 @@ fn backends_reject_bad_data_and_stale_ids() {
                 transform,
                 bones,
                 vertices,
+                lights: 0,
             };
             draw(r.as_mut(), inside(), &[one])
         };

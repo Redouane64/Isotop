@@ -2286,6 +2286,7 @@ fn text_looks_the_same_whatever_was_written_before() {
                 fog: None,
                 draws: &[],
                 overlay,
+                lights: &[],
             };
             renderer.render(&frame).unwrap();
         }

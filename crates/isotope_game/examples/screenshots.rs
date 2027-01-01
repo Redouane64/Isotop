@@ -335,6 +335,7 @@ fn players(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
         fog: None,
         draws: &scene.draws(None, &posed, &movers, now),
         overlay: &Overlay::default(),
+        lights: &[],
     })?;
     save(&folder.join("players.png"), &renderer.capture()?)
 }

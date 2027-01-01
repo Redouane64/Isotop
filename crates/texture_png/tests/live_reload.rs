@@ -31,6 +31,7 @@ impl Game {
             position: [1.0, y * 9.0, z * 9.0],
             uv: [0.1; 2],
             light_uv: [0.0; 2],
+            normal: [-1.0, 0.0, 0.0],
         };
         let wall = MeshData {
             vertices: &[
@@ -73,6 +74,7 @@ impl Game {
             transform: Mat4::IDENTITY,
             bones: &[],
             vertices: &[],
+            lights: 0,
         };
         let frame = Frame {
             camera: Camera {
@@ -89,6 +91,7 @@ impl Game {
             fog: None,
             draws: &[wall],
             overlay: &Overlay::default(),
+            lights: &[],
         };
         self.renderer.render(&frame).unwrap();
         let image = self.renderer.capture().unwrap();

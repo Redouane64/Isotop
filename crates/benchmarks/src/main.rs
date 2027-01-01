@@ -96,6 +96,7 @@ mod tests {
                     fog: None,
                     draws,
                     overlay: &Default::default(),
+                    lights: &[],
                 };
                 renderer.render(&frame).unwrap();
                 renderer.capture().unwrap().rgba

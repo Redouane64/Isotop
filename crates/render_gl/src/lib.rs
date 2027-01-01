@@ -30,12 +30,23 @@ const VERTEX: &str = "
 in vec3 a_position;
 in vec2 a_uv;
 in vec2 a_light_uv;
+in vec3 a_normal;
 uniform mat4 u_mvp;
 uniform vec3 u_uv; // Offset and scale.
 out vec2 v_uv;
 out vec2 v_light;
 out float v_distance;
+#ifdef LIGHTS
+uniform mat4 u_transform;
+uniform mat3 u_turn;
+out vec3 v_place;
+out vec3 v_normal;
+#endif
 void main() {
+#ifdef LIGHTS
+    v_place = (u_transform * vec4(a_position, 1.0)).xyz;
+    v_normal = u_turn * a_normal;
+#endif
     v_uv = a_uv * u_uv.z + u_uv.xy;
     v_light = a_light_uv;
     gl_Position = u_mvp * vec4(a_position, 1.0);
@@ -56,6 +67,10 @@ uniform vec3 u_towards;
 out vec2 v_uv;
 out vec2 v_light;
 out float v_distance;
+#ifdef LIGHTS
+out vec3 v_place;
+out vec3 v_normal;
+#endif
 void main() {
     mat4 by = u_bones[a_bones.x] * a_weights.x + u_bones[a_bones.y] * a_weights.y
         + u_bones[a_bones.z] * a_weights.z + u_bones[a_bones.w] * a_weights.w;
@@ -67,7 +82,12 @@ void main() {
     normal = size > 0.0 ? normal / size : vec3(0.0, 0.0, 1.0);
     v_uv = a_uv;
     v_light = vec2((dot(normal, u_towards) + 1.0) / 2.0, 0.0);
-    gl_Position = u_mvp * (by * vec4(a_position, 1.0));
+    vec4 place = by * vec4(a_position, 1.0);
+#ifdef LIGHTS
+    v_place = place.xyz;
+    v_normal = normal;
+#endif
+    gl_Position = u_mvp * place;
     v_distance = gl_Position.w;
 }";
 
@@ -84,11 +104,40 @@ uniform vec2 u_fog; // The share at the camera, and for each metre.
 out vec4 o_color;
 vec2 place();
 vec3 light();
+#ifdef LIGHTS
+in vec3 v_place;
+in vec3 v_normal;
+uniform int u_light_count;
+uniform vec4 u_light_places[8]; // And 1 / radius.
+uniform vec4 u_light_colors[8]; // And the last number of `Light::cone`.
+uniform vec3 u_light_ways[8];
+// As `Light::at`.
+vec3 moving() {
+    vec3 normal = v_normal / max(length(v_normal), 0.000001);
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < u_light_count; i++) {
+        vec3 way = u_light_places[i].xyz - v_place;
+        float far = max(length(way), 0.001);
+        way /= far;
+        float share = far * u_light_places[i].w;
+        float square = share * share;
+        float left = max(1.0 - square * square, 0.0);
+        float inside = clamp(u_light_colors[i].w - dot(u_light_ways[i], way), 0.0, 1.0);
+        sum += u_light_colors[i].rgb * (max(dot(normal, way), 0.0) * left * left
+            / (1.0 + 25.0 * square) * inside * inside * (3.0 - 2.0 * inside));
+    }
+    return sum;
+}
+#endif
 void main() {
     vec4 color = texture(u_albedo, place()) * u_color;
     if (color.a < u_min_alpha) discard;
+    vec3 shine = light();
+#ifdef LIGHTS
+    shine = sqrt(shine * shine + moving());
+#endif
     // Blending needs a color that a screen can show.
-    vec3 lit = min(color.rgb * light() + u_shine, 1.0);
+    vec3 lit = min(color.rgb * shine + u_shine, 1.0);
     o_color = vec4(mix(lit, u_fog_color, min(u_fog.x + v_distance * u_fog.y, 1.0)), color.a);
 }";
 
@@ -160,11 +209,12 @@ impl Layout {
 
 /// Matches `vertex_bytes`.
 const MAP_LAYOUT: Layout = Layout {
-    stride: 28,
+    stride: 40,
     attributes: &[
         (3, glow::FLOAT, 0),
         (2, glow::FLOAT, 12),
         (2, glow::FLOAT, 20),
+        (3, glow::FLOAT, 28),
     ],
 };
 
@@ -198,6 +248,12 @@ struct Shader {
     fog: Option<glow::UniformLocation>,
     wave: Option<glow::UniformLocation>,
     wave_size: Option<glow::UniformLocation>,
+    transform: Option<glow::UniformLocation>,
+    turn: Option<glow::UniformLocation>,
+    light_count: Option<glow::UniformLocation>,
+    light_places: Option<glow::UniformLocation>,
+    light_colors: Option<glow::UniformLocation>,
+    light_ways: Option<glow::UniformLocation>,
 }
 
 impl Shader {
@@ -219,8 +275,60 @@ impl Shader {
             fog: uniform("u_fog"),
             wave: uniform("u_wave"),
             wave_size: uniform("u_wave_size"),
+            transform: uniform("u_transform"),
+            turn: uniform("u_turn"),
+            light_count: uniform("u_light_count"),
+            light_places: uniform("u_light_places"),
+            light_colors: uniform("u_light_colors"),
+            light_ways: uniform("u_light_ways"),
             program,
         }
+    }
+
+    /// For the lights whose bits are set. The program must be the one in use.
+    fn set_lights(&self, gl: &glow::Context, lights: &[Light], bits: u8) {
+        let chosen = lights.iter().enumerate();
+        let chosen = chosen.filter(|(i, _)| bits & 1 << i != 0);
+        let (mut places, mut colors, mut ways) = (Vec::new(), Vec::new(), Vec::new());
+        for (_, light) in chosen {
+            let (along, more) = light.cone();
+            places.extend(light.position.extend(1.0 / light.radius).to_array());
+            colors.extend(light.color.extend(more).to_array());
+            ways.extend(along.to_array());
+        }
+        // SAFETY: plain values for the program in use, which has room for `MAX_LIGHTS`.
+        unsafe {
+            gl.uniform_1_i32(self.light_count.as_ref(), bits.count_ones() as i32);
+            gl.uniform_4_f32_slice(self.light_places.as_ref(), &places);
+            gl.uniform_4_f32_slice(self.light_colors.as_ref(), &colors);
+            gl.uniform_3_f32_slice(self.light_ways.as_ref(), &ways);
+        }
+    }
+}
+
+/// For one kind of material: without `Frame::lights`, and with them. So they cost nothing
+/// where none shines.
+struct Shaders {
+    plain: Shader,
+    lit: Shader,
+}
+
+impl Shaders {
+    fn new(
+        gl: &glow::Context,
+        header: &str,
+        sources: [&str; 2],
+        attributes: &[&str],
+        textures: &[&str],
+    ) -> Result<Self, RenderError> {
+        let shader = |header: &str| {
+            let program = build_program(gl, header, sources, attributes, textures)?;
+            Ok(Shader::new(gl, program))
+        };
+        Ok(Self {
+            plain: shader(header)?,
+            lit: shader(&format!("{header}\n#define LIGHTS"))?,
+        })
     }
 }
 
@@ -237,9 +345,9 @@ pub struct GlRenderer {
     framebuffer: glow::Framebuffer,
     color: glow::Renderbuffer,
     depth: glow::Renderbuffer,
-    map_shader: Shader,
-    water_shader: Shader,
-    model_shader: Shader,
+    map_shaders: Shaders,
+    water_shaders: Shaders,
+    model_shaders: Shaders,
     /// The bones of the model that is being drawn.
     bones: glow::Buffer,
     /// The vertices that a draw has instead of those of its mesh, and the vertex
@@ -362,18 +470,16 @@ impl GlRenderer {
                 )));
             }
         };
-        let attributes = ["a_position", "a_uv", "a_light_uv"];
+        let attributes = ["a_position", "a_uv", "a_light_uv", "a_normal"];
         let textures = ["u_albedo", "u_lightmap"];
-        let map_shader = |place| {
+        let map_shaders = |place| {
             let fragment = format!("{FRAGMENT}{place}{MAP_LIGHT}");
-            let program = build_program(&gl, header, [VERTEX, &fragment], &attributes, &textures)?;
-            Ok(Shader::new(&gl, program))
+            Shaders::new(&gl, header, [VERTEX, &fragment], &attributes, &textures)
         };
-        let (map_shader, water_shader) = (map_shader(STILL)?, map_shader(WAVES)?);
+        let (map_shaders, water_shaders) = (map_shaders(STILL)?, map_shaders(WAVES)?);
         let attributes = ["a_position", "a_normal", "a_uv", "a_bones", "a_weights"];
         let sources = [MODEL_VERTEX, &format!("{FRAGMENT}{STILL}{MODEL_LIGHT}")];
-        let program = build_program(&gl, header, sources, &attributes, &["u_albedo"])?;
-        let model_shader = Shader::new(&gl, program);
+        let model_shaders = Shaders::new(&gl, header, sources, &attributes, &["u_albedo"])?;
         let overlay = OverlayPainter::new(&gl, header)?;
         let sky = SkyPainter::new(&gl, header)?;
         let white = TextureData {
@@ -393,7 +499,9 @@ impl GlRenderer {
             let depth = gl.create_renderbuffer().map_err(device)?;
             let bones = gl.create_buffer().map_err(device)?;
             // The block with the bones is the only one, so it has number 0.
-            gl.uniform_block_binding(model_shader.program, 0, 0);
+            for shader in [&model_shaders.plain, &model_shaders.lit] {
+                gl.uniform_block_binding(shader.program, 0, 0);
+            }
             gl.bind_buffer_base(glow::UNIFORM_BUFFER, 0, Some(bones));
             let own_vao = gl.create_vertex_array().map_err(device)?;
             let own_vertices = gl.create_buffer().map_err(device)?;
@@ -407,9 +515,9 @@ impl GlRenderer {
                 framebuffer,
                 color,
                 depth,
-                map_shader,
-                water_shader,
-                model_shader,
+                map_shaders,
+                water_shaders,
+                model_shaders,
                 bones,
                 own_vertices,
                 own_vao,
@@ -498,13 +606,16 @@ impl GlRenderer {
     }
 }
 
-/// `Vertex` as native-endian floats, in attribute order.
+/// `Vertex` as native-endian floats, in the order of `MAP_LAYOUT`.
 fn vertex_bytes(vertices: &[Vertex]) -> Vec<u8> {
-    vertices
-        .iter()
-        .flat_map(|v| v.position.into_iter().chain(v.uv).chain(v.light_uv))
-        .flat_map(f32::to_ne_bytes)
-        .collect()
+    let mut bytes = Vec::with_capacity(vertices.len() * MAP_LAYOUT.stride as usize);
+    for v in vertices {
+        bytes.extend_from_slice(v.position.map(f32::to_ne_bytes).as_flattened());
+        bytes.extend_from_slice(v.uv.map(f32::to_ne_bytes).as_flattened());
+        bytes.extend_from_slice(v.light_uv.map(f32::to_ne_bytes).as_flattened());
+        bytes.extend_from_slice(v.normal.map(f32::to_ne_bytes).as_flattened());
+    }
+    bytes
 }
 
 /// `ModelVertex` in the same way. Whole attributes at a time, because this can
@@ -612,7 +723,7 @@ impl Renderer for GlRenderer {
     }
 
     fn render(&mut self, frame: &Frame) -> Result<(), RenderError> {
-        frame.overlay.validate()?;
+        frame.validate()?;
         let gl = &self.gl;
         let cam = &frame.camera;
         let area = frame.area_in(self.width as u32, self.height as u32);
@@ -650,7 +761,8 @@ impl Renderer for GlRenderer {
                 let panorama = sky.panorama.map(|p| texture(p.texture)).transpose()?;
                 self.sky.draw(gl, sky, cam.rays(aspect), panorama);
             }
-            for shader in [&self.map_shader, &self.water_shader, &self.model_shader] {
+            let all = [&self.map_shaders, &self.water_shaders, &self.model_shaders];
+            for shader in all.into_iter().flat_map(|s| [&s.plain, &s.lit]) {
                 gl.use_program(Some(shader.program));
                 gl.uniform_3_f32(shader.fog_color.as_ref(), r, g, b);
                 let [near, more] = Fog::shares(frame.fog);
@@ -659,18 +771,37 @@ impl Renderer for GlRenderer {
                 gl.uniform_4_f32(shader.color.as_ref(), 1.0, 1.0, 1.0, 1.0);
                 gl.uniform_3_f32(shader.shine.as_ref(), 0.0, 0.0, 0.0);
             }
+            // The program that got lights last, and which. Draws beside each other mostly
+            // share them.
+            let mut lit = None;
             for draw in frame.in_order(|id| Some(self.meshes.get(&id)?.middle)) {
                 let mesh = self
                     .meshes
                     .get(&draw.mesh)
                     .ok_or(RenderError::UnknownMesh(draw.mesh))?;
                 draw.validate(mesh.vertex_count, mesh.bones)?;
-                let shader = match draw.material {
-                    Material::Unlit { .. } | Material::Lightmapped { .. } => &self.map_shader,
-                    Material::Water { .. } => &self.water_shader,
-                    Material::Model { .. } => &self.model_shader,
+                let shaders = match draw.material {
+                    Material::Unlit { .. } | Material::Lightmapped { .. } => &self.map_shaders,
+                    Material::Water { .. } => &self.water_shaders,
+                    Material::Model { .. } => &self.model_shaders,
+                };
+                let lights = draw.lit_by(frame.lights);
+                let shader = match lights {
+                    0 => &shaders.plain,
+                    _ => &shaders.lit,
                 };
                 gl.use_program(Some(shader.program));
+                if lights != 0 {
+                    if lit != Some((shader.program, lights)) {
+                        shader.set_lights(gl, frame.lights, lights);
+                        lit = Some((shader.program, lights));
+                    }
+                    // Models have all that in their bones.
+                    let transform = draw.transform.to_cols_array();
+                    gl.uniform_matrix_4_f32_slice(shader.transform.as_ref(), false, &transform);
+                    let turn = turn_of(&draw.transform).to_cols_array();
+                    gl.uniform_matrix_3_f32_slice(shader.turn.as_ref(), false, &turn);
+                }
                 let transparency = draw.material.transparency();
                 let mut mvp = view_proj * draw.transform;
                 let (albedo, lightmap, max_light, glow, [x, y], scale) = match draw.material {
@@ -888,9 +1019,10 @@ impl Drop for GlRenderer {
             self.gl.delete_texture(self.white);
             self.overlay.delete(&self.gl);
             self.sky.delete(&self.gl);
-            self.gl.delete_program(self.map_shader.program);
-            self.gl.delete_program(self.water_shader.program);
-            self.gl.delete_program(self.model_shader.program);
+            for shaders in [&self.map_shaders, &self.water_shaders, &self.model_shaders] {
+                self.gl.delete_program(shaders.plain.program);
+                self.gl.delete_program(shaders.lit.program);
+            }
             self.gl.delete_buffer(self.bones);
             self.gl.delete_vertex_array(self.own_vao);
             self.gl.delete_buffer(self.own_vertices);

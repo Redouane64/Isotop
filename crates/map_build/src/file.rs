@@ -18,7 +18,7 @@ use crate::{
 };
 
 /// Raise the version whenever the same map would give another level.
-const RECIPE: (&str, u32) = ("light", 10);
+const RECIPE: (&str, u32) = ("light", 11);
 use crate::solve::MAX_LAYERS;
 /// In all layers together. Small ones need many times more memory than in the file.
 pub const MAX_PATCHES: usize = 1 << 20;
@@ -295,9 +295,9 @@ impl Asset for Level {
             count(&mut bytes, part.indices.len());
             bytes.extend(part.areas.encode(self.visibility.areas()));
             for v in &part.vertices {
-                let ([x, y, z], [u, v], [light_u, light_v]) = (v.position, v.uv, v.light_uv);
-                let numbers = [x, y, z, u, v, light_u, light_v];
-                bytes.extend(numbers.iter().flat_map(|n| n.to_le_bytes()));
+                let places = v.position.iter().chain(&v.normal);
+                let numbers = places.chain(&v.uv).chain(&v.light_uv);
+                bytes.extend(numbers.flat_map(|n| n.to_le_bytes()));
             }
             bytes.extend(part.indices.iter().flat_map(|i| i.to_le_bytes()));
         }
@@ -444,17 +444,20 @@ impl<'a> Rest<'a> {
         let bits = self.take::<1>(areas.div_ceil(8))?.as_flattened();
         let areas = Areas::decode(bits, areas).ok_or("has a part in areas that do not exist")?;
         let mut vertices = Vec::new();
-        for bytes in self.take::<{ 7 * 4 }>(vertex_count)? {
+        for bytes in self.take::<{ 10 * 4 }>(vertex_count)? {
             let mut n = bytes.as_chunks().0.iter().map(|b| f32::from_le_bytes(*b));
-            let [x, y, z, u, v, light_u, light_v] = std::array::from_fn(|_| n.next().unwrap());
+            let [x, y, z, a, b, c, u, v, light_u, light_v] =
+                std::array::from_fn(|_| n.next().unwrap());
             let vertex = Vertex {
                 position: [x, y, z],
+                normal: [a, b, c],
                 uv: [u, v],
                 light_uv: [light_u, light_v],
             };
             let inside = vertex.position.iter().all(|n| n.abs() <= MAX_COORDINATE);
+            let straight = (glam::Vec3::from(vertex.normal).length() - 1.0).abs() < 0.01;
             let lit = vertex.light_uv.iter().all(|n| (0.0..=1.0).contains(n));
-            if !inside || !lit || !u.is_finite() || !v.is_finite() {
+            if !inside || !straight || !lit || !u.is_finite() || !v.is_finite() {
                 return Err("has a corner in an impossible place".into());
             }
             vertices.push(vertex);

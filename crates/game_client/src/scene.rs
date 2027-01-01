@@ -5,11 +5,13 @@
 
 use crate::air::{self, Lit};
 use crate::burst::Sparks;
+use crate::carried_lights::HeardLight;
 use crate::changing_light::ChangingLight;
 use crate::flights::Shown;
 use crate::hands::Hands;
 use crate::item_file::ItemPlace;
 use crate::loading::{Contents, Surface};
+use crate::moving_lights::MovingLights;
 use crate::pictures::{Pictures, Room, Wish};
 use crate::pieces::{Kind, Paint, Pieces};
 use crate::props::ShownProps;
@@ -48,6 +50,8 @@ pub struct Scene {
     changing: Option<ChangingLight>,
     /// The light on all that moves.
     air: Air,
+    /// Lights that move themselves.
+    moving: MovingLights,
     /// What broken pieces look like.
     shapes: Shapes,
     /// What bursts look like.
@@ -146,8 +150,15 @@ impl ShownItem {
         Ok(())
     }
 
-    fn draws<'a>(&self, place: Mat4, light: ModelLight) -> impl Iterator<Item = Draw<'a>> {
-        crate::model::placed(&self.draws, place, light)
+    /// `lights` is as for `Draw::lights`.
+    fn draws<'a>(
+        &self,
+        place: Mat4,
+        light: ModelLight,
+        lights: u8,
+    ) -> impl Iterator<Item = Draw<'a>> {
+        let draws = crate::model::placed(&self.draws, place, light);
+        draws.map(move |draw| Draw { lights, ..draw })
     }
 }
 
@@ -290,6 +301,7 @@ impl Scene {
             props: ShownProps::new(renderer, &mut room, props)?,
             room,
             air,
+            moving: MovingLights::default(),
             shapes: Shapes::new(renderer)?,
             sparks: Sparks::new(renderer)?,
             figure,
@@ -432,6 +444,24 @@ impl Scene {
         let parts: Vec<&Part> = self.parts.iter().map(|shown| &shown.part).collect();
         self.waters.relight(&parts, lightmaps);
         Ok(())
+    }
+
+    /// Chooses which of the lights that move shine in the next picture of a view, before the
+    /// functions that return what to draw.
+    pub fn set_moving_lights(&mut self, heard: &[HeardLight], view: &View) {
+        let visible = self.visible(view.eye);
+        let may_show = |bounds| self.may_show(view, visible, bounds);
+        self.moving = MovingLights::new(heard, view.eye, may_show);
+    }
+
+    /// Those, for `Frame::lights`.
+    pub fn moving_lights(&self) -> &[Light] {
+        self.moving.list()
+    }
+
+    /// Which of them shine on something in a box.
+    fn lights_on(&self, bounds: (Vec3, Vec3)) -> u8 {
+        self.moving.on(bounds, None, self.visibility.as_ref())
     }
 
     /// Those of the players. Figures have to use the same, or the numbers of their
@@ -654,17 +684,23 @@ impl Scene {
                 },
             };
             let transform = pose.matrix();
+            let areas = shown.part.mover.is_none().then_some(&shown.part.areas);
+            let bounds = moved_bounds(pose, shown.bounds);
+            let lights = self.moving.on(bounds, areas, self.visibility.as_ref());
             draws.extend(shown.meshes.iter().map(|&mesh| Draw {
                 mesh,
                 material,
                 transform,
                 bones: &[],
                 vertices: &[],
+                lights,
             }));
         }
         let visible = view.and_then(|view| self.visible(view.eye));
         let may_show = |bounds| view.is_none_or(|view| self.may_show(view, visible, bounds));
-        draws.extend(self.props.draws(view, movers, &self.air, time, may_show));
+        let lights_on = |bounds| self.lights_on(bounds);
+        let props = (self.props).draws(view, movers, &self.air, time, may_show, lights_on);
+        draws.extend(props);
         for posed in figures {
             let f = &posed.figure;
             // What someone holds can reach further than they do.
@@ -678,6 +714,7 @@ impl Scene {
             if !may_show(box_around) {
                 continue;
             }
+            let lights = self.lights_on(box_around);
             if let Some(model) = &self.look.model {
                 let place = f.place();
                 let shaped = || crate::model::shaped(model, &posed.shapes);
@@ -694,12 +731,13 @@ impl Scene {
                         transform: place,
                         bones: &posed.bones,
                         vertices,
+                        lights,
                         ..*part
                     }
                 }));
                 let item = f.item.as_ref().and_then(|item| self.items.get(item.name()));
                 if let (Some(item), Some(grip)) = (item, posed.grip) {
-                    draws.extend(item.draws(grip, posed.light));
+                    draws.extend(item.draws(grip, posed.light, lights));
                 }
                 continue;
             }
@@ -736,7 +774,8 @@ impl Scene {
         };
         let (playing, set) = (&figure.animations, &self.look.animations);
         let place = hands.place(camera, &item.place, item.bounds, playing, set);
-        item.draws(place, self.light_on(figure)).collect()
+        let lights = self.lights_on((eye - Figure::ITEM_REACH, eye + Figure::ITEM_REACH));
+        item.draws(place, self.light_on(figure), lights).collect()
     }
 
     fn light_on(&self, figure: &Figure) -> ModelLight {
@@ -767,7 +806,8 @@ impl Scene {
                 && may_show(at, Figure::ITEM_REACH)
             {
                 let place = Mat4::from_rotation_translation(*turned, at);
-                draws.extend(model.draws(place, self.light(at)));
+                let bounds = (at - Figure::ITEM_REACH, at + Figure::ITEM_REACH);
+                draws.extend(model.draws(place, self.light(at), self.lights_on(bounds)));
             }
         }
         for seen in &shown.bursts {
@@ -840,6 +880,7 @@ impl Scene {
                 transform: piece.transform(),
                 bones: &[Mat4::IDENTITY],
                 vertices: &[],
+                lights: self.lights_on(bounds),
             });
         }
         draws
@@ -986,6 +1027,7 @@ fn figure(renderer: &mut dyn Renderer) -> Result<Vec<Draw<'static>>, RenderError
             transform: Mat4::from_translation(middle.into()) * Mat4::from_scale(size.into()),
             bones: &[],
             vertices: &[],
+            lights: 0,
         });
     }
     Ok(parts)
@@ -1044,8 +1086,11 @@ pub(crate) fn add_box(vertices: &mut Vec<Vertex>, indices: &mut Vec<u32>, min: V
                 position[axis] = if is_max { max[axis] } else { min[axis] };
                 position[next] = a[next];
                 position[last] = b[last];
+                let mut normal = [0.0; 3];
+                normal[axis] = if is_max { 1.0 } else { -1.0 };
                 vertices.push(Vertex {
                     position,
+                    normal,
                     uv: [(axis as f32 + 0.5) / 3.0, 0.5],
                     light_uv: [0.0; 2],
                 });

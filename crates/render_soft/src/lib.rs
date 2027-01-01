@@ -4,7 +4,7 @@
 //! Renders on the CPU. Slow, but it needs no GPU or driver, which suits
 //! automated tests and screenshots, and it keeps the renderer contract honest.
 
-use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
+use glam::{Mat4, Vec2, Vec3, Vec4};
 use modules::{Module, Provides, RegisterError, Registry};
 use render_api::*;
 use std::collections::HashMap;
@@ -117,6 +117,9 @@ struct Corner {
     /// Where it is on the lightmap. For models, x is how much it faces the light:
     /// from 0 to 1.
     light_uv: Vec2,
+    /// In the world, for `Frame::lights`. The normal can have any length.
+    place: Vec3,
+    normal: Vec3,
 }
 
 struct Mesh {
@@ -157,11 +160,7 @@ fn bent(vertex: &ModelVertex, bones: &[Mat4]) -> (Vec3, Vec3) {
     let shares = vertex.weights.map(|w| f32::from(w) / f32::from(u16::MAX));
     let parts = vertex.bones.into_iter().zip(shares);
     let by: Mat4 = parts.map(|(b, share)| bones[usize::from(b)] * share).sum();
-    let [x, y, z] = [by.x_axis, by.y_axis, by.z_axis].map(Vec4::truncate);
-    let normals = Mat3::from_cols(y.cross(z), z.cross(x), x.cross(y));
-    // In a mirror, they would point into the surface.
-    let side = if x.dot(y.cross(z)) < 0.0 { -1.0 } else { 1.0 };
-    let normal = normals * Vec3::from(vertex.normal) * side;
+    let normal = turn_of(&by) * Vec3::from(vertex.normal);
     let position = by.transform_point3(vertex.position.into());
     (position, normal.try_normalize().unwrap_or(Vec3::Z))
 }
@@ -217,6 +216,8 @@ fn clip_near(tri: [Corner; 3]) -> Vec<Corner> {
                 clip: a.clip.lerp(b.clip, t),
                 uv: a.uv.lerp(b.uv, t),
                 light_uv: a.light_uv.lerp(b.light_uv, t),
+                place: a.place.lerp(b.place, t),
+                normal: a.normal.lerp(b.normal, t),
             });
         }
     }
@@ -244,6 +245,8 @@ struct Paint<'a> {
     transparency: Transparency,
     /// Of water.
     wave: Option<f32>,
+    /// Those of `Frame::lights` that shine on it.
+    lights: Vec<render_api::Light>,
     fog_color: Vec3,
     /// As `Fog::shares` returns them.
     fog: [f32; 2],
@@ -375,6 +378,20 @@ impl Raster<'_> {
                         light.shadow + light.direct * faces * faces
                     }
                 };
+                let light = match &paint.lights[..] {
+                    [] => light,
+                    lights => {
+                        let mix = |f: fn(&Corner) -> Vec3| {
+                            (f(&tri[0]) * w[0] + f(&tri[1]) * w[1] + f(&tri[2]) * w[2]) / sum
+                        };
+                        let (place, normal) = (mix(|c| c.place), mix(|c| c.normal));
+                        let normal = normal.normalize_or_zero();
+                        let shine =
+                            |light: &render_api::Light| light.color * light.at(place, normal);
+                        let more: Vec3 = lights.iter().map(shine).sum();
+                        (light * light + more).map(f32::sqrt)
+                    }
+                };
                 let glow = match paint.light {
                     Light::Model(_, _, glow) => glow,
                     _ => Vec3::ZERO,
@@ -476,7 +493,7 @@ impl Renderer for Soft {
     }
 
     fn render(&mut self, frame: &Frame) -> Result<(), RenderError> {
-        frame.overlay.validate()?;
+        frame.validate()?;
         let clear = pixel(frame.background().into());
         self.color.as_chunks_mut::<4>().0.fill(clear);
         self.depth.fill(1.0);
@@ -508,6 +525,7 @@ impl Renderer for Soft {
                 light,
                 transparency,
                 wave,
+                lights: Vec::new(),
                 fog_color: frame.background().into(),
                 fog: Fog::shares(frame.fog),
             })
@@ -518,7 +536,7 @@ impl Renderer for Soft {
                 .get(&draw.mesh)
                 .ok_or(RenderError::UnknownMesh(draw.mesh))?;
             draw.validate(mesh.vertices.len(), mesh.bones)?;
-            let (paint, uv_scale, uv_offset) = match draw.material {
+            let (mut paint, uv_scale, uv_offset) = match draw.material {
                 Material::Unlit { albedo } => {
                     let paint = paint(albedo, Light::Full, Transparency::None, None)?;
                     (paint, 1.0, [0.0; 2])
@@ -570,13 +588,20 @@ impl Renderer for Soft {
                     (paint, 1.0, [0.0; 2])
                 }
             };
+            let bits = draw.lit_by(frame.lights);
+            let lights = frame.lights.iter().enumerate();
+            let lights = lights.filter(|(i, _)| bits & 1 << i != 0);
+            paint.lights = lights.map(|(_, light)| *light).collect();
             let corners: Vec<_> = match &mesh.vertices {
                 Vertices::Fixed(vertices) => {
                     let mvp = view_proj * draw.transform;
+                    let turn = turn_of(&draw.transform);
                     let corner = |v: &Vertex| Corner {
                         clip: mvp * Vec3::from(v.position).extend(1.0),
                         uv: Vec2::from(v.uv) * uv_scale + Vec2::from(uv_offset),
                         light_uv: v.light_uv.into(),
+                        place: draw.transform.transform_point3(v.position.into()),
+                        normal: turn * Vec3::from(v.normal),
                     };
                     vertices.iter().map(corner).collect()
                 }
@@ -597,6 +622,8 @@ impl Renderer for Soft {
                             clip: view_proj * position.extend(1.0),
                             uv: v.uv.into(),
                             light_uv: Vec2::new((normal.dot(towards) + 1.0) / 2.0, 0.0),
+                            place: position,
+                            normal,
                         }
                     };
                     vertices.iter().map(corner).collect()

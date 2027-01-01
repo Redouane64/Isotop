@@ -148,6 +148,7 @@ impl Studio {
             fog: None,
             draws: &draws,
             overlay: &Overlay::default(),
+            lights: &[],
         };
         self.renderer.render(&frame).unwrap();
         self.renderer.capture().unwrap()

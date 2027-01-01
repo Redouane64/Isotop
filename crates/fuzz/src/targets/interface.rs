@@ -100,6 +100,7 @@ fn draw(font: Option<Font>, texts: &[&str]) {
         fog: None,
         draws: &[],
         overlay,
+        lights: &[],
     };
     renderer.render(&frame).unwrap();
 }

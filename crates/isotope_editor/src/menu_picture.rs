@@ -348,6 +348,7 @@ impl Picture<'_> {
             fog: None,
             draws: &[],
             overlay,
+            lights: &[],
         };
         self.renderer.render(&frame).map_err(Error::failed)?;
         self.screens.end_frame(&mut self.ui);

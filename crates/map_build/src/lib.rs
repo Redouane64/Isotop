@@ -315,6 +315,7 @@ fn add_piece(part: &mut Part, sheet: &Sheet, face: &Face, corner: Vec2, is_even:
         let light = (corner + place + 0.5) / PAGE_SIZE as f32;
         part.vertices.push(Vertex {
             position: position.into(),
+            normal: sheet.facing(position).into(),
             uv: [paint(face.paint.u), paint(face.paint.v)],
             light_uv: light.into(),
         });

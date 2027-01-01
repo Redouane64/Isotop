@@ -51,6 +51,7 @@ impl Outlines {
             transform: *place,
             bones: &[],
             vertices: &[],
+            lights: 0,
         });
         outlines.collect()
     }

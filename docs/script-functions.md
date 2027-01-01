@@ -1403,7 +1403,7 @@ end
 
 `set_light(carrier, radius, color?, brightness?, angle?, direction?, offset?)`
 
-Gives something a light that moves along with it, until `take_light` or until it is gone. Each has one at most, so this replaces the last one. It casts no shadows. 64 can shine at once, counting each `moving-light` of the map, and one more is a mistake. Saved games don't keep it, but `tick` can set it again and again: the same light goes on as it is.
+Gives something a light that moves along with it, until `take_light` or until it is gone. Each has one at most, so this replaces the last one. It casts no shadows. 64 can shine at once, counting each `moving_light` of the map, and one more is a mistake. Saved games don't keep it, but `tick` can set it again and again: the same light goes on as it is.
 
 | Input | Value | Description |
 | --- | --- | --- |

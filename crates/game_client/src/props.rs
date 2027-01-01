@@ -572,7 +572,7 @@ impl ShownProps {
             })
     }
 
-    /// `time` must be the last one that `set_time` got.
+    /// `time` must be the last one that `set_time` got, and `lights_on` is for `Draw::lights`.
     pub fn draws<'a>(
         &'a self,
         view: Option<&View>,
@@ -580,12 +580,14 @@ impl ShownProps {
         air: &Air,
         time: Duration,
         may_show: impl Fn((Vec3, Vec3)) -> bool,
+        lights_on: impl Fn((Vec3, Vec3)) -> u8,
     ) -> impl Iterator<Item = Draw<'a>> {
         let visible = self.visible(view, movers, may_show);
         visible.flat_map(move |(file, shown, moved, version)| {
             let transform = moved.matrix() * shown.place.transform;
             let posed = file.posed(version, &shown.place, self.time);
             debug_assert!(posed.is_none() || time == self.time, "call set_time first");
+            let lights = lights_on(shown.bounds(moved));
             let draws = model::placed(&file.draws[version], transform, shown.light(moved, air));
             let version = &file.shown.versions[version];
             let meshes = file.shown.meshes(version);
@@ -594,6 +596,7 @@ impl ShownProps {
                 .zip(meshes)
                 .enumerate()
                 .map(move |(index, (mut draw, mesh))| {
+                    draw.lights = lights;
                     let Some((posed, vertices)) = posed else {
                         return Draw {
                             bones: still,

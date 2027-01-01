@@ -71,6 +71,7 @@ fn brightness(renderer: &mut dyn Renderer, scene: &Scene) -> f64 {
         fog: None,
         draws: &scene.draws(None, &[], &[Pose::GONE], Duration::ZERO),
         overlay: &Overlay::default(),
+        lights: &[],
     };
     renderer.render(&frame).unwrap();
     let image = renderer.capture().unwrap();

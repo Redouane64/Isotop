@@ -12,6 +12,7 @@ use commands::{Context, Error, Pictures};
 use content::Found;
 use controls::Does;
 use debug_shapes::{Board, MAX_VIEWS, Shape, Views};
+use game_client::carried_lights::HeardLight;
 use game_client::crosshair;
 use game_client::effects::Effects;
 use game_client::flights::Shown;
@@ -300,7 +301,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
             pictures[i] = Some(take(
                 renderer.as_mut(),
                 &mut ui,
-                &scene,
+                &mut scene,
                 lines.as_mut(),
                 &now,
                 shot,
@@ -431,6 +432,8 @@ struct Now {
     movers: Vec<Pose>,
     /// The share of its light that each lamp gives.
     lamps: Vec<f32>,
+    /// Those that move.
+    lights: Vec<HeardLight>,
     /// The player, once there is one.
     figure: Option<Figure>,
     hands: Hands,
@@ -460,6 +463,7 @@ impl Now {
             time,
             movers: Vec::new(),
             lamps: Vec::new(),
+            lights: Vec::new(),
             figure: None,
             hands: Hands::default(),
             pieces: Pieces::default(),
@@ -490,6 +494,7 @@ impl Now {
         self.yaw = game.command.yaw;
         self.movers = game.session.movers(now);
         self.lamps = game.session.lamps();
+        self.lights = (game.session).lights(now, [game.command.yaw, game.command.pitch]);
         self.usable = game.session.usable().map(|_| game.command.use_key);
         self.texts = game.session.texts().to_vec();
         self.figure = game.session.own_figure(now, self.yaw);
@@ -541,7 +546,7 @@ pub fn open(
 fn take(
     renderer: &mut dyn Renderer,
     ui: &mut Ui,
-    scene: &Scene,
+    scene: &mut Scene,
     mut lines: Option<&mut Lines>,
     now: &Now,
     shot: &Shot,
@@ -581,6 +586,8 @@ fn take(
     if let Some(figure) = figure.as_mut().filter(|_| shot.camera.is_some()) {
         figure.yaw = yaw;
     }
+    scene.set_moving_lights(&now.lights, &view);
+    let scene = &*scene;
     let posed = scene.pose(figure.as_slice());
     let mut draws = scene.draws(Some(&view), &posed, &now.movers, now.time);
     draws.extend(scene.piece_draws(Some(&view), &now.pieces));
@@ -606,6 +613,7 @@ fn take(
         fog: scene.fog(camera.position),
         draws: &draws,
         overlay,
+        lights: scene.moving_lights(),
     };
     let image = renderer.render(&frame).and_then(|()| renderer.capture());
     let png = encode(&image.map_err(Error::failed)?).map_err(Error::failed)?;

@@ -12,7 +12,7 @@
 //! * The camera is passed as angles and distances, not as a projection matrix,
 //!   because clip-space depth differs between OpenGL, Direct3D and Metal.
 
-use glam::{Mat4, Vec3};
+use glam::{Mat3, Mat4, Vec3, Vec4};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::fmt;
 use std::ops::Range;
@@ -28,6 +28,8 @@ pub struct TextureId(pub u32);
 #[derive(Clone, Copy, Debug)]
 pub struct Vertex {
     pub position: [f32; 3],
+    /// Away from the surface, with a length of 1. Only `Frame::lights` need it.
+    pub normal: [f32; 3],
     pub uv: [f32; 2],
     pub light_uv: [f32; 2],
 }
@@ -297,6 +299,86 @@ impl Material {
     }
 }
 
+/// Turns normals when something moves its surface, so that they stay at right angles to it, and
+/// outside of it in a mirror. They don't keep their length.
+pub fn turn_of(transform: &Mat4) -> Mat3 {
+    let [x, y, z] = [transform.x_axis, transform.y_axis, transform.z_axis].map(Vec4::truncate);
+    let turn = Mat3::from_cols(y.cross(z), z.cross(x), x.cross(y));
+    let side = if x.dot(y.cross(z)) < 0.0 { -1.0 } else { 1.0 };
+    turn * side
+}
+
+/// How many of them one picture can have.
+pub const MAX_LIGHTS: usize = 8;
+
+/// A light that no lightmap has, because it moves. It casts no shadows.
+///
+/// It is linear, and what surfaces already have is the square root of light. So where
+/// `light` is what a material says and `more` the sum of `at` of all these lights, each times
+/// its color, the surface gets `sqrt(light² + more)`, at each pixel and for each color.
+/// `Material::Unlit` gets nothing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Light {
+    pub position: Vec3,
+    /// Red, green and blue of something white right beside it. 1 shows an albedo as it is.
+    pub color: Vec3,
+    /// Where it ends, in metres.
+    pub radius: f32,
+    /// `None` shines all around.
+    pub beam: Option<Beam>,
+}
+
+/// Where a spotlight shines.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Beam {
+    /// 1 long.
+    pub direction: Vec3,
+    /// The cosine of the angle between the direction and the edge of the light.
+    pub edge: f32,
+    /// The same for the part with the full light, so it is larger.
+    pub full: f32,
+}
+
+impl Light {
+    /// Backends call this before they draw with it.
+    pub fn validate(&self) -> Result<(), RenderError> {
+        let is_finite = self.position.is_finite() && self.color.is_finite();
+        // All of these are false for what is not a number.
+        let is_right = is_finite && self.color.min_element() >= 0.0 && self.radius > 0.0;
+        let beam = self
+            .beam
+            .is_none_or(|b| b.direction.is_finite() && b.full > b.edge);
+        match is_right && beam {
+            true => Ok(()),
+            false => Err(RenderError::InvalidData("light out of range")),
+        }
+    }
+
+    /// The share of its color that a place gets which faces along `normal`, 1 long. That is
+    /// how lamps of maps shine too.
+    pub fn at(&self, place: Vec3, normal: Vec3) -> f32 {
+        let way = self.position - place;
+        let distance = way.length().max(0.001);
+        let way = way / distance;
+        let share = distance / self.radius;
+        let square = share * share;
+        let left = (1.0 - square * square).max(0.0);
+        let (along, more) = self.cone();
+        let inside = (more - along.dot(way)).clamp(0.0, 1.0);
+        let facing = normal.dot(way).max(0.0);
+        facing * left * left / (1.0 + 25.0 * square) * inside * inside * (3.0 - 2.0 * inside)
+    }
+
+    /// Shaders calculate the same. How far inside of the beam something is, from 0 to 1: the
+    /// last number plus the way from the light to there times the first three.
+    pub fn cone(&self) -> (Vec3, f32) {
+        self.beam.map_or((Vec3::ZERO, 1.0), |beam| {
+            let steep = 1.0 / (beam.full - beam.edge);
+            (beam.direction * steep, -beam.edge * steep)
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Draw<'a> {
     pub mesh: MeshId,
@@ -308,9 +390,21 @@ pub struct Draw<'a> {
     /// Used instead of the vertices of the mesh in this draw, as many and in the
     /// same order. Empty for those of the mesh.
     pub vertices: &'a [ModelVertex],
+    /// Which of `Frame::lights` shine on it: the first if the lowest bit is set, and so on.
+    /// The fewer, the faster.
+    pub lights: u8,
 }
 
 impl Draw<'_> {
+    /// Those of `Frame::lights` that shine on it. Backends leave out the bits of lights that
+    /// are not there.
+    pub fn lit_by(&self, lights: &[Light]) -> u8 {
+        match self.material {
+            Material::Unlit { .. } => 0,
+            _ => self.lights & (1u16 << lights.len().min(MAX_LIGHTS)).wrapping_sub(1) as u8,
+        }
+    }
+
     /// Backends call this before they draw it. `vertices` is how many the mesh
     /// has, and `bones` is what `ModelMeshData::validate` returned, or 0 for a
     /// mesh from `create_mesh`.
@@ -451,6 +545,8 @@ pub struct Frame<'a> {
     pub clear: [f32; 3],
     pub sky: Option<Sky>,
     pub fog: Option<Fog>,
+    /// At most `MAX_LIGHTS`.
+    pub lights: &'a [Light],
     pub draws: &'a [Draw<'a>],
     pub overlay: &'a Overlay,
 }
@@ -515,6 +611,15 @@ impl Overlay {
 }
 
 impl<'a> Frame<'a> {
+    /// Backends call this before they draw anything.
+    pub fn validate(&self) -> Result<(), RenderError> {
+        if self.lights.len() > MAX_LIGHTS {
+            return Err(RenderError::InvalidData("too many lights"));
+        }
+        self.lights.iter().try_for_each(Light::validate)?;
+        self.overlay.validate()
+    }
+
     /// The left and top edge of `area`, and its width and height. It is always
     /// inside a picture of this size and at least one pixel large.
     pub fn area_in(&self, width: u32, height: u32) -> [u32; 4] {
@@ -713,6 +818,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_light_gets_weaker_as_those_of_maps_do() {
+        let all_around = Light {
+            position: Vec3::Z * 2.0,
+            color: Vec3::ONE,
+            radius: 10.0,
+            beam: None,
+        };
+        let below = |light: &Light, distance: f32| light.at(Vec3::Z * (2.0 - distance), Vec3::Z);
+        assert!(below(&all_around, 0.01) > 0.99);
+        assert!((below(&all_around, 2.0) - 0.5).abs() < 0.01);
+        assert_eq!(below(&all_around, 10.0), 0.0);
+        assert_eq!(below(&all_around, 50.0), 0.0);
+        assert_eq!(all_around.at(Vec3::ZERO, Vec3::NEG_Z), 0.0);
+        let spot = |direction| Light {
+            beam: Some(Beam {
+                direction,
+                edge: 0.5,
+                full: 0.8,
+            }),
+            ..all_around
+        };
+        assert_eq!(below(&spot(Vec3::NEG_Z), 2.0), below(&all_around, 2.0));
+        assert_eq!(below(&spot(Vec3::X), 2.0), 0.0);
+        for bad in [0.0, -1.0, f32::NAN] {
+            let radius = Light {
+                radius: bad,
+                ..all_around
+            };
+            assert!(radius.validate().is_err());
+        }
+        assert!(all_around.validate().is_ok());
+    }
+
+    #[test]
     fn blended_draws_come_last_and_from_far_to_near() {
         let draw = |mesh, transparency, x: f32| Draw {
             mesh: MeshId(mesh),
@@ -728,6 +867,7 @@ mod tests {
             transform: Mat4::from_translation(Vec3::X * x),
             bones: &[],
             vertices: &[],
+            lights: 0,
         };
         let draws = [
             draw(1, Transparency::Blended, 2.0),
@@ -752,6 +892,7 @@ mod tests {
             fog: None,
             draws: &draws,
             overlay: &Overlay::default(),
+            lights: &[],
         };
         // The last one is the nearest, but its middle is the furthest away.
         let middle = |mesh| Some(Vec3::Y * if mesh == MeshId(6) { 20.0 } else { 0.0 });
@@ -787,6 +928,7 @@ mod tests {
             transform: Mat4::from_translation(place),
             bones: &[],
             vertices: &[],
+            lights: 0,
         };
         // The middles of the waters are far away, as those of large ones are.
         let draws = [
@@ -813,6 +955,7 @@ mod tests {
                 fog: None,
                 draws: &draws,
                 overlay: &Overlay::default(),
+                lights: &[],
             };
             let order = frame.in_order(|_| Some(Vec3::ZERO));
             order.iter().map(|draw| draw.mesh.0).collect::<Vec<_>>()

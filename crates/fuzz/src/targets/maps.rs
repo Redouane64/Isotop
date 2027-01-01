@@ -876,6 +876,7 @@ pub const LEVEL: Target = Target {
             position: [x, y, 0.0],
             uv: [2.0 * x, -y],
             light_uv: [x / 4.0, y / 4.0],
+            normal: [0.0, 0.0, 1.0],
         };
         let map = map_text::parse(ROOMS.as_bytes()).unwrap();
         let visibility = Visibility::new(&map, &[]);

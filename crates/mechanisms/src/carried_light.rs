@@ -7,7 +7,7 @@ use world::{Carrier, EntityId, EntityType, Error, Light, LightOwner, Meaning, Ve
 
 pub fn carried_light() -> EntityType {
     EntityType::new(
-        "moving-light",
+        "moving_light",
         "A light that moves along with something, and casts no shadows. Activating it turns it \
          on or off",
     )

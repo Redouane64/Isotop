@@ -143,6 +143,7 @@ pub(crate) fn mesh_draws<'a>(
             transform: Mat4::IDENTITY,
             bones,
             vertices: &[],
+            lights: 0,
         })
     });
     meshes.collect()

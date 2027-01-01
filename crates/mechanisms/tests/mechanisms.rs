@@ -860,8 +860,8 @@ fn a_teleporter_must_lead_out_of_all_others() {
 
 const CAR_LIGHTS: &str = "box min 0 0 0 max 2 2 2 texture a entity car
     entity door name car move \"0 0 2\"
-    entity moving-light name front origin \"2 1 1.5\" carrier car radius 6 cone 40 toward \"9 1 1.5\"
-    entity moving-light name back origin \"0 1 1\" carrier car color \"255 0 0\" brightness 2 on false";
+    entity moving_light name front origin \"2 1 1.5\" carrier car radius 6 cone 40 toward \"9 1 1.5\"
+    entity moving_light name back origin \"0 1 1\" carrier car color \"255 0 0\" brightness 2 on false";
 
 fn light_of(world: &World, name: &str) -> Option<(Carrier, Light)> {
     let owner = LightOwner::Entity(find(world, name));
@@ -902,7 +902,7 @@ fn something_that_moves_has_several_lights() {
 
 #[test]
 fn a_light_without_a_carrier_stays_where_it_is() {
-    let mut world = world("entity moving-light name light origin \"1 2 3\"");
+    let mut world = world("entity moving_light name light origin \"1 2 3\"");
     world.step();
     let light = Light::new([255; 3], 1.0, 8.0).unwrap();
     let here = Carrier::Place(Vec3::new(1.0, 2.0, 3.0));
@@ -922,7 +922,7 @@ fn mistakes_in_moving_lights_are_found_in_the_map() {
         ("toward \"1 2 3\"", ""),
     ] {
         let found = warnings(&format!(
-            "entity relay name relay\nentity moving-light origin \"1 2 3\" {more}"
+            "entity relay name relay\nentity moving_light origin \"1 2 3\" {more}"
         ));
         match why {
             "" => assert!(found.is_empty(), "{found:?}"),

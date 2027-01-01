@@ -504,6 +504,7 @@ pub fn drawing() -> Box<dyn FnMut()> {
                     fog: None,
                     draws: &scene.draws(None, &figures, &[], Duration::ZERO),
                     overlay: &Overlay::default(),
+                    lights: &[],
                 })
                 .unwrap();
         }
@@ -541,6 +542,7 @@ pub fn drawing_rooms() -> Box<dyn FnMut()> {
                 fog: None,
                 draws,
                 overlay: &Overlay::default(),
+                lights: &[],
             };
             renderer.render(&frame).unwrap();
         }

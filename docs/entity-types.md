@@ -151,7 +151,7 @@ It remembers:
 | `away` | `true` or `false` | `false` | It is to leave where it was at first, or to stay away |
 | `touched` | `true` or `false` | `false` | A player touches it |
 
-## moving-light
+## moving_light
 
 A light that moves along with something, and casts no shadows. Activating it turns it on or off. It needs no shapes. Others can activate it.
 

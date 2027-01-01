@@ -284,8 +284,8 @@ Put one into the map, without shapes: `entity player_lights`. Everyone sees the 
 
 - **With an `angle`**, it is a spotlight. By itself, that of a player points where they look.
 - **[`flash_light`](script-functions.md#flash_light)** shows a light that fades within seconds, also in a place where nothing is, such as beside a `burst`.
-- **They cast no shadows and cost frame rate**, as [all lights that move](maps.md#lights-that-move). For one on a lift or a train, the map can have a `moving-light`, without any script.
-- **A saved game** doesn't keep those of scripts. Where that matters, remember in a `state` whether the light is on, and call `set_light` in every `tick`. That changes nothing while the light is the same.
+- **They cast no shadows and cost frame rate**, as [all lights that move](maps.md#lights-that-move). For one on a lift or a train, the map can have a `moving_light`, without any script.
+- **A saved game** keeps those of players and entities, but not those of what flies. The script above forgets who has it on, because variables aren't saved: where that matters, keep it in a `state`.
 
 ## Game modes
 

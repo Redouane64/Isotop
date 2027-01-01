@@ -124,6 +124,7 @@ impl Game {
                 fog: None,
                 draws: &scene.draws(None, &[], &movers, Duration::ZERO),
                 overlay: &Overlay::default(),
+                lights: &[],
             };
             renderer.render(&frame).unwrap();
             let image = renderer.capture().unwrap();
