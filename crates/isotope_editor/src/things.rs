@@ -537,7 +537,8 @@ impl<'a> Lister<'a> {
     fn listed(&mut self, thing: &Thing) -> Listed {
         let size = |(min, max): (Vec3, Vec3)| (min != max).then_some(max - min);
         let known = statement(thing.kind);
-        let is_from_points = known.is_some_and(|k| k.repeats.iter().any(|(name, _)| *name == "at"));
+        let is_from_points =
+            known.is_some_and(|k| k.repeats.iter().any(|repeat| repeat.name == "at"));
         let mut corners: Vec<[f64; 3]> = Vec::new();
         if is_from_points {
             let faces = thing.brushes.iter().flat_map(|brush| brush.faces());
