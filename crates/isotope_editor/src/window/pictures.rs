@@ -284,6 +284,11 @@ impl Pictures {
         Ok(())
     }
 
+    /// Whether something in view moves, so that new pictures keep coming.
+    pub fn is_moving(&self) -> bool {
+        self.views.is_moving()
+    }
+
     /// Whether something that is in view is not ready yet.
     pub fn is_loading(&self) -> bool {
         let is_ready = |key: &Key| self.shown.contains_key(key);
@@ -551,7 +556,7 @@ impl Made {
     }
 }
 
-fn model_file(name: &str) -> String {
+pub fn model_file(name: &str) -> String {
     format!("models/{name}.glb")
 }
 

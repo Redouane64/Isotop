@@ -95,6 +95,8 @@ use views::{ENTITY, LINE, REACH, SELECTED, Views};
 const CHECK: Duration = Duration::from_millis(250);
 /// How often to look whether more of a new version is ready.
 const CHECK_WORK: Duration = Duration::from_millis(50);
+/// The same for the next picture of a model that moves. They come every 50 ms.
+const CHECK_MOVING: Duration = Duration::from_millis(15);
 /// The commands behind the buttons and keys.
 const UNDO: &str = "undo-map";
 const REDO: &str = "redo-map";
@@ -1337,6 +1339,9 @@ impl App for Editor {
         let mut rest = (checked + CHECK).saturating_sub(now);
         if self.is_loading() {
             rest = rest.min(CHECK_WORK);
+        }
+        if self.shown.pictures.is_moving() {
+            rest = rest.min(CHECK_MOVING);
         }
         Ok(self.egui.rest(now).map_or(rest, |due| rest.min(due)))
     }
