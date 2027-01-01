@@ -275,7 +275,12 @@ impl Editor {
         self.show_result(&request.command, result);
     }
 
-    fn tell(&mut self, asker: Option<Asker>, request: &Request, answer: Result<&Value, &Error>) {
+    pub(super) fn tell(
+        &mut self,
+        asker: Option<Asker>,
+        request: &Request,
+        answer: Result<&Value, &Error>,
+    ) {
         match asker {
             Some(Asker::Panel(panel)) => self.added.panels.0[panel].answer(request, answer),
             Some(Asker::Files(editor)) => self.added.editors.0[editor].answer(request, answer),

@@ -64,6 +64,7 @@ music_ogg.workspace = true
 net_api.workspace = true
 net_memory.workspace = true
 net_udp.workspace = true
+outside_program.workspace = true
 package_panel.workspace = true
 packages.workspace = true
 path_tools.workspace = true

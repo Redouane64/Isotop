@@ -347,3 +347,61 @@ fn hostile_repositories_and_addresses_change_nothing() {
     let (code, installed) = install(&agent, ADDRESS, &["--version", "1.0.0"]);
     assert_eq!(code, 0, "{installed}");
 }
+
+/// Git must not go on without whoever watches its limits.
+#[cfg(unix)]
+#[test]
+fn git_ends_with_the_program() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Stdio;
+    use std::time::Duration;
+    let agent = Agent::new("git-ends");
+    write(
+        &agent,
+        "bin/git",
+        "#!/bin/sh\necho $$ > \"$0.new\"\nmv \"$0.new\" \"$0.number\"\nexec sleep 600\n",
+    );
+    let bin = agent.0.join("bin");
+    fs::set_permissions(bin.join("git"), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::create_dir(agent.0.join("temporary")).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let wait = |what: &str, is_done: &dyn Fn() -> bool| {
+        let is_done = (0..500).any(|_| {
+            std::thread::sleep(Duration::from_millis(20));
+            is_done()
+        });
+        assert!(is_done, "{what}");
+    };
+    // Only Linux also ends it after a kill, which leaves the folder.
+    for is_killed in [false, true] {
+        if is_killed && !cfg!(target_os = "linux") {
+            continue;
+        }
+        let find = ["find-package-versions", "--package", ADDRESS];
+        let mut program = agent
+            .command(&[&["--until-input-ends", "--json"], &find[..]].concat())
+            .env("PATH", &path)
+            .env("TMPDIR", agent.0.join("temporary"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let number = bin.join("git.number");
+        wait("git starts", &|| number.exists());
+        let id = fs::read_to_string(&number).unwrap();
+        fs::remove_file(number).unwrap();
+        match is_killed {
+            true => program.kill().unwrap(),
+            false => drop(program.stdin.take()),
+        }
+        let output = program.wait_with_output().unwrap();
+        assert!(output.stdout.is_empty() && !output.status.success());
+        wait("git ends", &|| {
+            let mut ask = Command::new("/bin/sh");
+            ask.args(["-c", &format!("kill -0 {id}")]);
+            !ask.output().unwrap().status.success()
+        });
+        let left = fs::read_dir(agent.0.join("temporary")).unwrap().count();
+        assert_eq!(left, usize::from(is_killed));
+    }
+}

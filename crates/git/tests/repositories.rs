@@ -194,6 +194,25 @@ fn failures_are_explained() {
     assert!(problem.message.contains("not done after"), "{problem}");
 }
 
+/// A small download can need a lot of memory.
+#[cfg(target_os = "linux")]
+#[test]
+fn memory_is_limited() {
+    let test = Test::new();
+    test.write("a", "a");
+    test.commit("v1");
+    let message = vec![b'a'; 300 << 20];
+    let commit = test.git(&["rev-parse", "HEAD^{tree}"]);
+    let commit = test.git_with(&["commit-tree", &commit], &message);
+    test.git(&["tag", "huge", &commit]);
+
+    let mut reader = test.reader();
+    reader.max_memory = 250 << 20;
+    assert!(reader.fetch(ADDRESS, "v1").is_ok());
+    let problem = refused(reader.fetch(ADDRESS, "huge"));
+    assert!(problem.message.contains("too much memory"), "{problem}");
+}
+
 /// Even when the settings of the person lead there.
 #[test]
 fn other_protocols_are_refused() {

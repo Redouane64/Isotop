@@ -82,6 +82,11 @@ const BUTTONS: &[(&str, &str, Does)] = &[
         "Stop",
         Look("stops this window's own work on the light"),
     ),
+    (
+        "state",
+        "Stop",
+        Look("stops a command of this window; agents end the program that runs theirs"),
+    ),
     ("show", "Import", Command("import-models")),
     ("line", "Hide", Look("hides a line about a model")),
     ("show", "selectable_value", Look("chooses the players")),

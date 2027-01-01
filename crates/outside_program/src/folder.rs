@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
+use crate::all;
+
 pub struct Folder(PathBuf);
 
 impl Folder {
@@ -20,12 +22,16 @@ impl Folder {
         // It can hold a script that will run, so nobody else may write into it.
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        let mut all = all::lock();
         loop {
             let number = NEXT.fetch_add(1, Ordering::Relaxed);
             let name = format!("isotope-{program}-{}-{number}", std::process::id());
             let path = std::env::temp_dir().join(name);
             match builder.create(&path) {
-                Ok(()) => return Ok(Self(path)),
+                Ok(()) => {
+                    all.folders.push(path.clone());
+                    return Ok(Self(path));
+                }
                 // Left over from a crash.
                 Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error),
@@ -57,15 +63,20 @@ fn size(folder: &Path) -> u64 {
 
 impl Drop for Folder {
     fn drop(&mut self) {
-        // On Windows, files stay open for a moment after a program was ended.
-        for _ in 0..20 {
-            match fs::remove_dir_all(&self.0) {
-                Err(error) if error.kind() != ErrorKind::NotFound => {
-                    std::thread::sleep(Duration::from_millis(50));
-                }
-                _ => return,
-            }
-        }
-        tracing::warn!("a temporary folder can't be removed");
+        remove(&self.0);
+        all::lock().folders.retain(|path| *path != self.0);
     }
+}
+
+pub(crate) fn remove(folder: &Path) {
+    // A program that was ended can still write or have files open for a moment.
+    for _ in 0..20 {
+        match fs::remove_dir_all(folder) {
+            Err(error) if error.kind() != ErrorKind::NotFound => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            _ => return,
+        }
+    }
+    tracing::warn!("a temporary folder can't be removed");
 }

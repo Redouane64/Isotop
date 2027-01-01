@@ -320,6 +320,8 @@ enum Ask {
     CreateProject,
     LookAt(Bounds),
     StopLight,
+    /// The one that runs beside the window.
+    StopCommand,
     /// The tool that gets the mouse, by its number.
     ChooseTool(Option<usize>),
     Show2dViews(bool),
@@ -1102,6 +1104,7 @@ impl Editor {
                     self.views.look_at(bounds);
                 }
             }
+            Ask::StopCommand => self.stop_apart(),
             Ask::StopLight => {
                 self.work = None;
                 self.shown.percent = None;
