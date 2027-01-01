@@ -70,6 +70,20 @@ To see how long 32 characters of 5,000 triangles and 64 bones take with each ren
 
 `time_of_water` in its place compares a pool with the same pool without water, and with glass instead.
 
+## Scripts from a server
+
+Scripts that came with a game from a server run in [a restricted process](multiplayer-security.md#scripts-from-a-server). This is what `examples/test-level` took in January 2027, on a shared 4-core Linux machine, each as the median and as the slowest of 100:
+
+| | In the game | In the restricted process |
+| --- | --- | --- |
+| Both view scripts, at most 60 times a second | 0.04 ms, 0.10 ms | 0.25 ms, 0.68 ms |
+| The pistol, for one command of its player | 0.03 ms, 0.09 ms | 0.14 ms, 0.45 ms |
+| To start, once for each game | | about 5 ms |
+
+So a picture takes about 0.3 milliseconds longer, of the 16.7 that it has at 60 pictures a second. The client runs the commands again that the server has not confirmed yet, and each adds a tenth of a millisecond: about one millisecond with a tenth of a second to the server.
+
+Most of this is the way to the other process. `cargo test -p script_process -- time_of_a_call` measures it alone. A call of a script that calls 20 functions of the engine took 0.07 ms on Linux, 0.11 to 0.22 ms on Windows and 0.15 ms on macOS, instead of 0.001 to 0.005 ms.
+
 ## Read the trend
 
 Each run keeps `result.json` as the artifact `performance` for 90 days. `before` is `main` at that moment and `after` is the pull request merged into it, so the `before` values in order of time are the history of `main`. They are empty where `main` did not build:

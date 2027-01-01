@@ -373,10 +373,16 @@ fn a_translated_text_does_not_grow_without_limit() {
         local ok, why = pcall(translate, ('{a}'):rep(1e5), { ('x'):rep(1e6) })
         draw_text('top', ok and 'done' or why)
         draw_text('middle', translate('{a} {a}', { 'x' }))
+        local names = table.create(20000)
+        for i = 1, 20000 do names[i] = `{i}` end
+        ok, why = pcall(translate, '{' .. table.concat(names, '}{') .. '}', {})
+        draw_text('bottom', ok and 'done' or why)
     end";
     let mut scripts = scripts(&[bad]);
     run(&mut scripts, 1);
     let texts = texts(&scripts);
     assert!(texts[0].contains("at most 2000 bytes"), "{texts:?}");
     assert_eq!(texts[1], "x x");
+    // Nobody even looks for so many names, which would take seconds.
+    assert!(texts[2].contains("at most 2000 bytes"), "{texts:?}");
 }

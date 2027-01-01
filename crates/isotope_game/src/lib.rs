@@ -32,6 +32,8 @@ pub const MODULES: &[&dyn Module] = &[
     &pushables::PushablesModule,
     &cameras::CamerasModule,
     &console::ConsoleModule,
+    // `main` has to call `script_process::serve` first.
+    &script_process::ProcessModule,
     #[cfg(feature = "luau")]
     &script_luau::LuauModule,
 ];
