@@ -256,7 +256,12 @@ impl Splitter<'_> {
         };
         let closed = std::array::from_fn(|side| {
             let inside = walls[side].back_by(-INSIDE);
-            self.holes(&whole, &inside).is_empty()
+            // Often a few places show at once that it is open.
+            let mut samples = self.samples(&whole, &inside).unwrap_or_default();
+            for outline in (self.crossing(&whole, &inside)).filter_map(|s| s.outline(&inside)) {
+                samples.retain(|p| outline.iter().any(|edge| edge.height(*p) > 0.0));
+            }
+            samples.is_empty() && self.holes(&whole, &inside).is_empty()
         });
         Split {
             nodes,
@@ -300,13 +305,13 @@ impl Splitter<'_> {
             }
             self.work += reached.len() + unused.len();
             let sides = [plane, plane.flipped()];
-            let [front, back] = sides.map(|side| count(&reached, &side));
+            let [front, back] = count(&reached, &plane);
             let shared = front.min(back);
             // A room gets rid of the unused space around it last, because that
             // takes many areas. It would otherwise see its neighbors through it.
             let is_shared = shared >= MIN_PLACES;
             let rest = &sides[usize::from(back < front)];
-            if front.max(back) < MIN_PLACES || !is_shared && count(&unused, rest) < MIN_PLACES {
+            if front.max(back) < MIN_PLACES || !is_shared && count(&unused, rest)[0] < MIN_PLACES {
                 continue;
             }
             compared += 1;
@@ -336,13 +341,9 @@ impl Splitter<'_> {
         solids.filter(|solid| solid.crosses(plane))
     }
 
-    /// How much of the plane is wall, as a share of that and what is open.
-    /// Neither counts where no player gets, and nor does what goes on inside of
-    /// shapes behind the plane, such as in a floor. An estimate from samples.
-    fn covered(&mut self, cell: &Cell, plane: &Plane, half: f64) -> f64 {
-        let Some(slice) = self.slice(cell, plane) else {
-            return 0.0;
-        };
+    /// Places in a grid on the part of a cell that is on the plane.
+    fn samples(&self, cell: &Cell, plane: &Plane) -> Option<Vec<DVec3>> {
+        let slice = self.slice(cell, plane)?;
         let (u, v) = plane.normal.any_orthonormal_pair();
         let range = |axis: DVec3| {
             let zero = Plane {
@@ -364,6 +365,16 @@ impl Splitter<'_> {
             }
         }
         samples.retain(|p| cell.planes.iter().all(|wall| wall.height(*p) >= 0.0));
+        Some(samples)
+    }
+
+    /// How much of the plane is wall, as a share of that and what is open.
+    /// Neither counts where no player gets, and nor does what goes on inside of
+    /// shapes behind the plane, such as in a floor. An estimate from samples.
+    fn covered(&mut self, cell: &Cell, plane: &Plane, half: f64) -> f64 {
+        let Some(mut samples) = self.samples(cell, plane) else {
+            return 0.0;
+        };
         let mut work = samples.len();
         let to_side = plane.normal * (half + self.space.spacing());
         let is_reached = |p: DVec3| self.space.is_reached(p);
@@ -372,8 +383,8 @@ impl Splitter<'_> {
             work += samples.len() + outline.len();
             samples.retain(|&p| {
                 let is_open = outline.iter().any(|edge| edge.height(p) > 0.0);
-                let is_wall = is_reached(p + to_side) || is_reached(p - to_side);
-                wall += usize::from(!is_open && is_wall);
+                let is_wall = || is_reached(p + to_side) || is_reached(p - to_side);
+                wall += usize::from(!is_open && is_wall());
                 is_open
             });
         }
@@ -435,10 +446,14 @@ impl Splitter<'_> {
     }
 }
 
-/// How many places are in front of a plane.
-fn count(places: &[DVec3], plane: &Plane) -> usize {
-    let is_in_front = |p: &&DVec3| plane.height(**p) > MIN_DEPTH;
-    places.iter().filter(is_in_front).count()
+/// How many places are in front of a plane, and how many behind it.
+fn count(places: &[DVec3], plane: &Plane) -> [usize; 2] {
+    let heights = places.iter().map(|p| plane.height(*p));
+    heights.fold([0; 2], |[front, back], height| {
+        let is_front = usize::from(height > MIN_DEPTH);
+        let is_back = usize::from(height < -MIN_DEPTH);
+        [front + is_front, back + is_back]
+    })
 }
 
 /// Joins pieces that are one simple shape together, and more if there are many.

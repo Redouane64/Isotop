@@ -191,6 +191,108 @@ fn a_trigger_works_when_someone_enters_and_its_wait_is_over() {
     assert_eq!(openings(&trigger.replace("4 0 0", "4 2 0"), 10), 0);
 }
 
+/// Players with these numbers, who all stand in the area of `HOLDER`. Whoever is not among
+/// them walked away or left the game.
+fn inside(world: &mut World, players: &[u64]) {
+    let player = |&id: &u64| {
+        let state = PlayerState::at(Vec3::new(5.0, id as f32, 0.0));
+        Player::new(PlayerId::from_bits(id), state, Vec3::X)
+    };
+    world.set_players(players.iter().map(player).collect());
+}
+
+const HOLDER: &str = "box min 0 0 0 max 1 0.2 2 texture a entity door
+    entity door name door move \"0 0 2\" speed 2 wait 1
+    entity trigger min \"4 0 0\" max \"6 3 1\" target \"door lamp\" holds true left bell
+    entity lamp name lamp on false
+    entity lamp name bell on false";
+
+fn shines(world: &World, name: &str) -> bool {
+    world.shine(find(world, name)) != Shine::dark()
+}
+
+#[test]
+fn a_trigger_holds_a_door_open_until_the_last_player_is_gone() {
+    // The one that comes first in the map runs first.
+    let (shape, rest) = HOLDER.split_once('\n').unwrap();
+    let (door, rest) = rest.split_once('\n').unwrap();
+    for map in [HOLDER, &format!("{shape}\n{rest}\n{door}")] {
+        let mut world = world(map);
+        inside(&mut world, &[1]);
+        run(&mut world, 1.1);
+        for players in [&[1, 2][..], &[2]] {
+            inside(&mut world, players);
+            for _ in 0..10 * STEPS {
+                world.step();
+                assert_eq!(height(&world, "door"), 2.0);
+            }
+            // What can't be held is activated once.
+            assert!(shines(&world, "lamp") && !shines(&world, "bell"));
+        }
+        inside(&mut world, &[]);
+        run(&mut world, 0.9);
+        assert!(shines(&world, "bell"));
+        assert_eq!(height(&world, "door"), 2.0);
+        // Someone is back just before it closes.
+        inside(&mut world, &[1]);
+        run(&mut world, 5.0);
+        assert_eq!(height(&world, "door"), 2.0);
+        inside(&mut world, &[]);
+        run(&mut world, 1.5);
+        let closing = height(&world, "door");
+        assert!((0.5..1.5).contains(&closing), "{closing}");
+        // And now while it does.
+        inside(&mut world, &[2]);
+        run(&mut world, 5.0);
+        assert_eq!(height(&world, "door"), 2.0);
+        inside(&mut world, &[]);
+        run(&mut world, 2.2);
+        assert_eq!(height(&world, "door"), 0.0);
+    }
+}
+
+#[test]
+fn a_held_door_follows_its_own_properties_afterwards() {
+    // It is at the other place, and stays there.
+    let mut stays = world(&HOLDER.replace("wait 1", "wait -1"));
+    inside(&mut stays, &[1]);
+    run(&mut stays, 5.0);
+    assert_eq!(height(&stays, "door"), 2.0);
+    inside(&mut stays, &[]);
+    run(&mut stays, 30.0);
+    assert_eq!(height(&stays, "door"), 2.0);
+
+    // Without `holds`, it closes on whoever is inside, but still says when they have left.
+    let mut world = world(&HOLDER.replace("holds true", ""));
+    inside(&mut world, &[1]);
+    run(&mut world, 5.0);
+    assert_eq!(height(&world, "door"), 0.0);
+    assert!(!shines(&world, "bell"));
+    inside(&mut world, &[]);
+    run(&mut world, 0.1);
+    assert!(shines(&world, "bell"));
+}
+
+#[test]
+fn a_held_lift_and_a_held_swinging_door_wait_too() {
+    let map = HOLDER.replace("entity door name door", "entity lift name door");
+    let map = map.replace("door lamp", "door leaf")
+        + "\nbox min 0 2 0 max 1 2.1 2 texture a entity leaf
+           entity swinging_door name leaf angle 90 speed 90 wait 1";
+    let mut world = world(&map);
+    inside(&mut world, &[1]);
+    run(&mut world, 1.5);
+    for _ in 0..10 * STEPS {
+        world.step();
+        assert_eq!(height(&world, "door"), 2.0);
+        assert_angle(&world, "leaf", 90.0);
+    }
+    inside(&mut world, &[]);
+    run(&mut world, 2.5);
+    assert_eq!(height(&world, "door"), 0.0);
+    assert_angle(&world, "leaf", 0.0);
+}
+
 #[test]
 fn a_button_starts_several_things_after_a_delay() {
     let mut world = world(
