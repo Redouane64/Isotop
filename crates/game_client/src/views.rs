@@ -159,6 +159,7 @@ pub fn use_hint(ui: &mut Ui, screen: Rect, key: &str, is_held: bool) {
         size: 16.0,
         color: letter,
         align: Align::Center,
+        face: ui::Face::NORMAL,
     };
     let size = ui.measure(key, &style, screen.size().x);
     // A square around a single letter.
@@ -262,6 +263,7 @@ pub fn shapes<'a>(
                     size: *size,
                     color: shape.color,
                     align: Align::Center,
+                    face: ui::Face::NORMAL,
                 };
                 let text = plain(text, translation);
                 let size = ui.measure(&text, &style, free.size().x);

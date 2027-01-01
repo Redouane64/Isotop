@@ -4,7 +4,7 @@
 //! Changing a line of text: the caret, what is selected, the clipboard and input methods.
 
 use crate::input::{Edit, Kind, Motion, Response};
-use crate::text::{MAX_CHARS, one_line};
+use crate::text::{Letters, MAX_CHARS, one_line};
 use crate::{Rect, TextStyle, Ui};
 use glam::{Vec2, vec2};
 use platform_api::{Composing, Window};
@@ -280,17 +280,17 @@ impl Ui {
     /// has the focus. The mouse can select there.
     pub fn edited_text(&mut self, id: &str, rect: Rect, text: &str, style: &TextStyle) {
         let mut field = self.field.take_if(|field| field.id == id);
-        let size = self.text_size(style);
+        let letters = self.letters(style);
         let height = self.measure(text, style, f32::INFINITY).y;
         let inner = rect.place(vec2(0.5, 0.5), vec2(rect.size().x, height));
         if let Some(field) = &mut field {
             field.follow(text);
-            self.point_in(field, inner, text, size);
+            self.point_in(field, inner, text, letters);
         }
         let shown = Shown::new(text, field.as_ref(), self.outside.composing.as_ref());
 
         let caret = shown.caret.unwrap_or(shown.composing.end);
-        let at = self.shaper.caret(&shown.text, caret, size) / self.scale;
+        let at = self.shaper.caret(&shown.text, caret, letters) / self.scale;
         let width = self.measure(&shown.text, style, f32::INFINITY).x;
         // What doesn't fit, with the place for the caret at the end.
         let too_much = width + 1.0 - inner.size().x;
@@ -308,7 +308,7 @@ impl Ui {
         };
         let start = inner.min - vec2(hidden, 0.0);
         let [selected, composing] = [&shown.selected, &shown.composing]
-            .map(|part| self.shaper.sides(&shown.text, part, size));
+            .map(|part| self.shaper.sides(&shown.text, part, letters));
         let scale = self.scale;
         // From the top of the line, of all letters between two sides.
         let part = |(left, right): (f32, f32), top: f32, height: f32| {
@@ -341,7 +341,7 @@ impl Ui {
 
     /// Moves the caret to where the mouse button went down, and selects up to where the
     /// pointer is now.
-    fn point_in(&mut self, field: &mut Field, line: Rect, text: &str, size: u32) {
+    fn point_in(&mut self, field: &mut Field, line: Rect, text: &str, letters: Letters) {
         let drag = self.drag().filter(|_| self.input.is_pressed(&field.id));
         let Some([from, to]) = drag else {
             field.is_dragged = false;
@@ -349,7 +349,7 @@ impl Ui {
         };
         let place = |at: Vec2| {
             let x = (at.x - line.min.x + field.hidden) * self.scale;
-            self.shaper.place_at(text, x, size)
+            self.shaper.place_at(text, x, letters)
         };
         let (from, to) = (place(from), place(to));
         if !field.is_dragged {

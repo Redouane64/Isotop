@@ -103,6 +103,7 @@ fn sample(ui: &mut Ui, screen: ui::Rect, picture: TextureId) {
             size: 40.0,
             color: [255, 90, 90, 255],
             align: Align::Center,
+            face: ui::Face::NORMAL,
         };
         ui.text(row, "Cut off here, below and on the right", &style);
     });

@@ -24,11 +24,12 @@ mod font;
 mod glyphs;
 mod input;
 mod rect;
+mod round;
 mod scroll;
 mod text;
 mod widgets;
 
-pub use font::{Font, FontModule, OWN_FONTS, import};
+pub use font::{Face, Font, FontModule, OWN_FONTS, import};
 pub use input::Response;
 pub use rect::Rect;
 pub use text::{Align, MAX_CHARS, untrusted};
@@ -40,7 +41,7 @@ use input::Input;
 use render_api::{Overlay, OverlayPart, OverlayVertex, RenderError, Renderer, TextureId};
 use std::rc::Rc;
 use std::sync::Arc;
-use text::{Block, Shaper};
+use text::{Block, Letters, Shaper};
 
 /// Red, green, blue and alpha.
 pub type Color = [u8; 4];
@@ -57,6 +58,16 @@ pub struct TextStyle {
     pub size: f32,
     pub color: Color,
     pub align: Align,
+    pub face: Face,
+}
+
+/// A piece of a text with a look of its own, such as a bold name in front of what someone
+/// wrote.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Part<'a> {
+    pub text: &'a str,
+    /// The `align` of the first part counts for all.
+    pub style: TextStyle,
 }
 
 impl Default for TextStyle {
@@ -65,6 +76,7 @@ impl Default for TextStyle {
             size: 16.0,
             color: [255; 4],
             align: Align::Start,
+            face: Face::NORMAL,
         }
     }
 }
@@ -91,6 +103,8 @@ enum Source {
 /// The interface of one window.
 pub struct Ui {
     shaper: Shaper,
+    /// The names of the faces after the first two.
+    faces: Vec<String>,
     glyphs: Glyphs,
     scale: f32,
     /// In pixels.
@@ -116,6 +130,7 @@ impl Ui {
     pub fn new() -> Self {
         Self {
             shaper: Shaper::new(),
+            faces: Vec::new(),
             glyphs: Glyphs::new(),
             scale: 1.0,
             clip: Rect::default(),
@@ -131,8 +146,44 @@ impl Ui {
     /// Uses this font for all text. Letters that it lacks come from the engine's
     /// own fonts. Call it between two frames.
     pub fn set_font(&mut self, font: Arc<Font>) {
-        self.shaper.set_font(font);
+        self.set_fonts([(Face::NORMAL_NAME.into(), font)]);
+    }
+
+    /// Uses these fonts, each with the name that [`Ui::face`] finds it by, and forgets those
+    /// from before. [`Face::NORMAL_NAME`] and [`Face::BOLD_NAME`] replace the engine's own.
+    /// Letters that a font lacks come from the normal one, and then from the engine's. Call
+    /// it between two frames.
+    pub fn set_fonts(&mut self, fonts: impl IntoIterator<Item = (String, Arc<Font>)>) {
+        let (mut normal, mut bold) = (None, None);
+        let (mut names, mut others) = (Vec::new(), Vec::new());
+        for (name, font) in fonts {
+            match &*name {
+                Face::NORMAL_NAME => normal = Some(font),
+                Face::BOLD_NAME => bold = Some(font),
+                _ if others.len() + 2 == Face::MAX => {
+                    tracing::warn!(font = name, "left out a font, because there are too many");
+                }
+                _ => {
+                    names.push(name);
+                    others.push(font);
+                }
+            }
+        }
+        self.shaper.set_fonts(normal, bold, others);
+        self.faces = names;
         self.glyphs.clear();
+    }
+
+    /// The font with this name, if there is one.
+    pub fn face(&self, name: &str) -> Option<Face> {
+        match name {
+            Face::NORMAL_NAME => Some(Face::NORMAL),
+            Face::BOLD_NAME => Some(Face::BOLD),
+            _ => {
+                let place = self.faces.iter().position(|face| face == name)?;
+                Some(Face(place as u8 + 2))
+            }
+        }
     }
 
     /// Starts a frame with nothing on it. `scale` is what the platform says:
@@ -248,32 +299,64 @@ impl Ui {
     /// Any text is safe to draw. If it has parts from other players, pass those
     /// through [`untrusted`] first.
     pub fn text(&mut self, area: Rect, text: &str, style: &TextStyle) -> Vec2 {
-        let size = self.text_size(style);
-        let block = self.block(text, style, area.size().x);
+        self.parts(
+            area,
+            &[Part {
+                text,
+                style: *style,
+            }],
+        )
+    }
+
+    /// The same for a text whose parts look different. They share their lines, which break
+    /// between words, and stand on the same height. Letters of different parts don't join.
+    ///
+    /// Parts from other players can't reach into others if they passed [`untrusted`].
+    pub fn parts(&mut self, area: Rect, parts: &[Part]) -> Vec2 {
+        let block = self.block(parts, area.size().x);
+        let sizes = parts.iter().map(|part| self.text_size(&part.style));
+        let sizes: Vec<u32> = sizes.collect();
+        let largest = sizes.iter().max().copied().unwrap_or_default() as f32;
         let area = self.to_pixels(area);
         // All letters of what is out of sight would cost time and memory.
-        let above = self.clip.min.y - area.min.y - 2.0 * size as f32;
-        let below = self.clip.max.y - area.min.y + 2.0 * size as f32;
+        let above = self.clip.min.y - area.min.y - 2.0 * largest;
+        let below = self.clip.max.y - area.min.y + 2.0 * largest;
         let shown = block.glyphs.iter().filter(|g| g.y > above && g.y < below);
         for glyph in shown {
             let font = (self.shaper.font(glyph.font), glyph.font);
-            let (picture, x) = self
-                .glyphs
-                .picture(font, glyph.id, size, area.min.x + glyph.x);
+            let (picture, x) =
+                self.glyphs
+                    .picture(font, glyph.id, sizes[glyph.run], area.min.x + glyph.x);
             let Some(picture) = picture else { continue };
             let [left, top] = picture.offset.map(|p| p as f32);
             let min = vec2(x + left, area.min.y + glyph.y.round() + top);
             let rect = Rect::new(min, Vec2::from(picture.size.map(|p| p as f32)));
             let corner = Vec2::from(picture.corner.map(|p| p as f32));
             let uv = [corner, corner + rect.size()].map(|p| p / PAGE_SIZE as f32);
-            self.push_box(Source::Page(picture.page), rect, uv, style.color);
+            self.push_box(
+                Source::Page(picture.page),
+                rect,
+                uv,
+                parts[glyph.run].style.color,
+            );
         }
         vec2(block.width, block.height) / self.scale
     }
 
     /// The size that text takes if no line may be wider than `max_width`.
     pub fn measure(&mut self, text: &str, style: &TextStyle, max_width: f32) -> Vec2 {
-        let block = self.block(text, style, max_width);
+        self.measure_parts(
+            &[Part {
+                text,
+                style: *style,
+            }],
+            max_width,
+        )
+    }
+
+    /// The size that [`Ui::parts`] take if no line may be wider than `max_width`.
+    pub fn measure_parts(&mut self, parts: &[Part], max_width: f32) -> Vec2 {
+        let block = self.block(parts, max_width);
         vec2(block.width, block.height) / self.scale
     }
 
@@ -315,11 +398,22 @@ impl Ui {
         Ok(&self.overlay)
     }
 
-    fn block(&mut self, text: &str, style: &TextStyle, max_width: f32) -> Rc<Block> {
+    fn block(&mut self, parts: &[Part], max_width: f32) -> Rc<Block> {
         // An area that was made for the text can be off by a tiny bit.
         let max = (max_width * self.scale).round();
-        let size = self.text_size(style);
-        self.shaper.block(text, size, max, style.align)
+        let align = parts.first().map_or(Align::Start, |part| part.style.align);
+        let parts: Vec<_> = parts
+            .iter()
+            .map(|part| (part.text, self.letters(&part.style)))
+            .collect();
+        self.shaper.block(parts, max, align)
+    }
+
+    fn letters(&self, style: &TextStyle) -> Letters {
+        Letters {
+            size: self.text_size(style),
+            face: style.face,
+        }
     }
 
     /// In whole pixels, because letters are drawn for exactly one size.

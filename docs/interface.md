@@ -70,6 +70,16 @@ Any Unicode text can be drawn. Letters join, and Arabic runs from right to left,
 
 A letter that no font has shows as a box. The engine's fonts have Latin, Greek, Cyrillic and Arabic letters, but no Hebrew, Chinese, Japanese or Korean ones yet.
 
+### Several looks in one text
+
+`ui.parts` writes a text whose parts have their own font, size and color. They break into lines together:
+
+    ui.parts(area, &[
+        Part { text: &untrusted(name, 32), style: TextStyle { face: Face::BOLD, ..style } },
+        Part { text: ": ", style },
+        Part { text: &untrusted(message, 200), style },
+    ]);
+
 ### Text from other players
 
 Drawing any text is safe: control characters are left out, and nothing after 8192 characters is drawn. But a name could still pretend to be something else, by turning the direction of the text after it or by adding lines. Pass every part that comes from a player or a server through `untrusted` before you put it together with other text:
@@ -82,9 +92,15 @@ It returns one line of limited length that can't change the order of what is aro
 
 A project replaces the engine's font with a file of its own, `fonts/interface.ttf`. Letters that it lacks still come from the engine's fonts. While the game plays a project, a change to that file shows at once.
 
-The file must be a TrueType font (`.ttf`) of up to 8 MiB. Fonts with PostScript outlines, usually `.otf`, are refused, because we test only TrueType ones with hostile input. A broken font is reported in the log, and the engine's own is used instead.
+It can bring more of them. `fonts/bold.ttf` replaces the engine's bold letters, and any other file in the folder, such as `fonts/title.ttf`, is there under its name, here `title`. Letters that it lacks come from `interface.ttf`, and then from the engine's fonts. A game can have up to 16 fonts. `ui.face("title")` finds one for a `TextStyle`.
 
-The engine's fonts are part of the program, 197 KB in all, so nothing has to be installed. [Their page](../crates/ui/fonts/README.md) says where they are from, and has their license.
+Each file must be a TrueType font (`.ttf`) of up to 8 MiB. Fonts with PostScript outlines, usually `.otf`, are refused, because we test only TrueType ones with hostile input. A broken font is reported in the log, and the engine's own is used instead.
+
+The engine's fonts are part of the program, 394 KB in all, of which the bold ones take 197 KB, so nothing has to be installed. [Their page](../crates/ui/fonts/README.md) says where they are from, and has their license.
+
+## Round corners
+
+`ui.fill_round` and `ui.frame_round` draw boxes and their edges with round corners, smooth at any scale. Without a radius, they draw the same as `ui.fill` and `ui.frame`.
 
 ## Crosshair
 

@@ -16,6 +16,7 @@ harfrust.workspace = true
 modules.workspace = true
 platform_api.workspace = true
 render_api.workspace = true
+tracing.workspace = true
 unicode-bidi.workspace = true
 zeno.workspace = true
 

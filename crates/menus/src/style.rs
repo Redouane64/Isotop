@@ -119,6 +119,7 @@ impl StyleFile {
                 size,
                 color: colors.color.map_or([255; 4], |color| color.0),
                 align,
+                face: ui::Face::NORMAL,
             },
             padding: self.padding.or(menu.padding).map_or(6.0, |n| n.0 as f32),
             fill: colors.fill.map(|color| color.0),
