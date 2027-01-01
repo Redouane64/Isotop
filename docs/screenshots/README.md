@@ -86,6 +86,10 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](moving-models.png)
 
+**`model-looks.png`**: a terminal with the colors of its points instead of a picture, a screen that glows where its picture says so, and a cloth whose back shows.
+
+![](model-looks.png)
+
 **`view-script.png`**: a view script of the test level shows the speed of the player at the lower left.
 
 ![](view-script.png)

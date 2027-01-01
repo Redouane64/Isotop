@@ -1305,6 +1305,50 @@ fn time_of_moving_lights() {
 /// Not a check, but a measurement: `docs/performance.md` shows how to run it.
 #[test]
 #[ignore = "only measures time"]
+fn time_of_backs() {
+    let (model, bones) = column(2);
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        renderer.resize(1280, 720).unwrap();
+        let one = model::draws(renderer.as_mut(), &model, &bones).unwrap();
+        // 500 of them, which stand in front of each other.
+        let places = (0..500).map(|i| Vec3::new((i / 25) as f32, (i % 25) as f32 - 12.0, 0.0));
+        let places: Vec<_> = places.map(Mat4::from_translation).collect();
+        let camera = camera(Vec3::new(-4.5, 0.0, 2.6), 0.0, -0.3);
+        // The first is thrown away.
+        for both in [false, false, true] {
+            let mut draws: Vec<_> = places
+                .iter()
+                .flat_map(|&transform| one.iter().map(move |&draw| Draw { transform, ..draw }))
+                .collect();
+            for draw in &mut draws {
+                if let Material::Model { both_sides, .. } = &mut draw.material {
+                    *both_sides = both;
+                }
+            }
+            let mut times: Vec<_> = (0..20)
+                .map(|_| {
+                    let start = Instant::now();
+                    draw(renderer.as_mut(), camera, &draws).unwrap();
+                    // Waits until the picture is there.
+                    renderer.capture().unwrap();
+                    start.elapsed()
+                })
+                .collect();
+            times.sort();
+            println!(
+                "{}: {:.1} ms with {} triangles, backs: {both}",
+                backend.name,
+                times[times.len() / 2].as_secs_f64() * 1000.0,
+                draws.len() * model.triangles(),
+            );
+        }
+    }
+}
+
+/// Not a check, but a measurement: `docs/performance.md` shows how to run it.
+#[test]
+#[ignore = "only measures time"]
 fn time_of_32_characters() {
     let (model, bones) = column(64);
     for backend in backends() {

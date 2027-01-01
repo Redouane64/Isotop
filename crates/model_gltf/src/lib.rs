@@ -441,8 +441,9 @@ impl Builder<'_> {
         if has_colors {
             mesh.colors.resize(mesh.points.len(), WHITE);
         }
-        // Without glass, the alpha of such a material means nothing.
-        let is_glass = material.is_some_and(|material| material.transmission() > 0.0);
+        // Alpha means nothing there, also in glass. It would only take memory.
+        let is_opaque =
+            material.is_none_or(|material| matches!(material.alpha_mode, AlphaMode::Opaque));
         let corners = primitive.indices;
         let corners = corners.map(|index| file.elements(index, "SCALAR", &[U8, U16, U32]));
         let corners = corners.transpose()?;
@@ -502,7 +503,7 @@ impl Builder<'_> {
                 if has_colors {
                     let color = colors.as_ref().map(|colors| colors.at(index));
                     let mut color = color.transpose()?.map_or(WHITE, looks::curved);
-                    if is_glass {
+                    if is_opaque {
                         color[3] = 255;
                     }
                     mesh.colors.push(color);
