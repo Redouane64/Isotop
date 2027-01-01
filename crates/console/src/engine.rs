@@ -4,8 +4,10 @@
 //! The commands that every game has.
 
 use commands::{Command, Context, Error, RegisterError};
+use game_shared::health::kilobytes;
 use game_shared::protocol::Cheat;
 use glam::Vec3;
+use net_api::slow::Faults;
 use project::{Checked, MapPath, Rule, ShortName};
 use requests::Request;
 use schemars::JsonSchema;
@@ -117,6 +119,34 @@ struct Log {
     level: Least,
     /// Only messages with this in them, such as the name of a module.
     search: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct Simulate {
+    /// Milliseconds that packets need longer, there and back. 0 unless given.
+    #[serde(default)]
+    #[schemars(range(min = 0, max = Faults::MAX_DELAY))]
+    delay: u32,
+    /// Percent of the packets that get lost each way. 0 unless given.
+    #[serde(default)]
+    #[schemars(range(min = 0, max = Faults::MAX_LOSS))]
+    loss: u32,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Simulated {
+    /// What is simulated from now on.
+    simulated: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Network {
+    /// Each value with what it is.
+    connection: Vec<String>,
+    /// What the traffic to the player is for, the largest part first.
+    traffic: Vec<String>,
+    /// What simulate-network adds.
+    simulated: String,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -259,6 +289,34 @@ fn status(game: &mut Game, _: Nothing) -> Result<Status, Error> {
     })
 }
 
+fn network(game: &mut Game, _: Nothing) -> Result<Network, Error> {
+    let Some(health) = &game.health else {
+        return Err(Error::failed(match game.map {
+            Some(_) => "nothing is known about the connection yet",
+            None => "no map is open",
+        }));
+    };
+    let lines = health.lines().into_iter();
+    let kinds = health.kinds.iter();
+    Ok(Network {
+        connection: lines
+            .map(|(name, value)| format!("{name}: {value}"))
+            .collect(),
+        traffic: kinds
+            .map(|(kind, size)| format!("{kind}: {}", kilobytes(*size)))
+            .collect(),
+        simulated: game.faults.to_string(),
+    })
+}
+
+fn simulate(game: &mut Game, Simulate { delay, loss }: Simulate) -> Result<Simulated, Error> {
+    let faults = Faults::new(delay, loss);
+    game.asks.push(Ask::Simulate(faults));
+    Ok(Simulated {
+        simulated: faults.to_string(),
+    })
+}
+
 pub fn add(commands: &mut GameCommands) -> Result<(), RegisterError> {
     for (name, description, request) in [
         ("back", "Closes the menu on top.", Request::Back),
@@ -372,6 +430,16 @@ pub fn add(commands: &mut GameCommands) -> Result<(), RegisterError> {
         "status",
         "Says which map is open, where the player is and who decides.",
         status,
+    ))?;
+    commands.add(command(
+        "network",
+        "Says how good the connection to the server is, and what the traffic is for.",
+        network,
+    ))?;
+    commands.add(command(
+        "simulate-network",
+        "Makes your own connection worse, to test with. Without inputs, it ends that.",
+        simulate,
     ))?;
 
     commands.add(command(

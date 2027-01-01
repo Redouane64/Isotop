@@ -48,15 +48,13 @@ pub struct Connection {
 }
 
 impl Connection {
-    /// Call it for the `Welcome`, which counts as the first packet.
+    /// Call it for the `Welcome`, which neither end counts.
     pub fn new(types: Types, now: Duration) -> Self {
-        let mut losses = Losses::default();
-        losses.count();
         Self {
             meter: Meter::new(Arc::new(types), now),
-            losses,
+            losses: Losses::default(),
             sent: 0,
-            arrived: 1,
+            arrived: 0,
             reported: (0, 0),
             tick: 0,
             lost_from_player: None,
@@ -162,11 +160,11 @@ impl Connection {
     }
 }
 
-/// Which session a packet belongs to. `None` for those that come before one.
+/// Which session a packet belongs to. `None` for those that come before one, and for
+/// `Welcome`.
 pub fn session_of(message: &ToClient) -> Option<u64> {
     match message {
-        ToClient::Welcome { session, .. }
-        | ToClient::Snapshot { session, .. }
+        ToClient::Snapshot { session, .. }
         | ToClient::Sounds { session, .. }
         | ToClient::Steps { session, .. }
         | ToClient::Effects { session, .. }
@@ -180,7 +178,8 @@ pub fn session_of(message: &ToClient) -> Option<u64> {
         | ToClient::Rows { session, .. }
         | ToClient::Delays { session, .. }
         | ToClient::Bye { session, .. } => Some(*session),
-        ToClient::Challenge { .. }
+        ToClient::Welcome { .. }
+        | ToClient::Challenge { .. }
         | ToClient::Refused { .. }
         | ToClient::Offer { .. }
         | ToClient::Piece { .. }
@@ -214,7 +213,7 @@ mod tests {
     #[test]
     fn each_second_says_what_happened_in_it() {
         let mut connection = Connection::new(Types::default(), Duration::ZERO);
-        connection.arrived(&delays(1, 2), 20);
+        connection.arrived(&delays(1, 1), 20);
         let good = Second {
             delay: Some(Duration::from_millis(40)),
             ..Second::default()

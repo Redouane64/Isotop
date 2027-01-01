@@ -13,6 +13,7 @@ use diagnostics::{Diagnostics, Messages};
 use game_client::SaveReport;
 use game_start::{Options, Shell};
 use modules::Registry;
+use net_api::slow::Faults;
 use platform_api::{Platform, WindowOptions};
 use project::Workspace;
 use saves::Folder;
@@ -21,7 +22,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::time::Duration;
 
 /// As many as one address may take of the places on a server.
 pub const MAX_PLAYERS: u8 = 4;
@@ -43,11 +43,11 @@ struct PlayMap {
     players: u8,
     /// Milliseconds that packets need to the server and back, as if it was far away.
     #[serde(default)]
-    #[schemars(range(min = 0, max = 1000))]
+    #[schemars(range(min = 0, max = Faults::MAX_DELAY))]
     delay: u32,
     /// Percent of the packets that get lost each way.
     #[serde(default)]
-    #[schemars(range(min = 0, max = 50))]
+    #[schemars(range(min = 0, max = Faults::MAX_LOSS))]
     loss: u32,
     /// Closes the game as soon as standard input ends, so that it ends with the program
     /// that started it.
@@ -92,8 +92,7 @@ pub fn play_map() -> Command {
                     map: input.map.clone(),
                     place,
                     players: input.players.into(),
-                    delay: Duration::from_millis(input.delay.into()) / 2,
-                    loss_percent: input.loss.into(),
+                    faults: Faults::new(input.delay, input.loss),
                 };
                 let workspace = context.get::<Workspace>()?.folder().to_path_buf();
                 let program = std::env::current_exe().map_err(Error::failed)?;

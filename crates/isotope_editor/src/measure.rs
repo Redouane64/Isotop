@@ -12,8 +12,10 @@ use commands::{Command, Context, Error};
 use controls::{Action, Controls, Does, Effect, Key};
 use game_client::pressed_key;
 use game_shared::TICKS_PER_SECOND;
+use game_shared::health::Health;
 use game_start::{Options, Place, Shell};
 use measurements::Report;
+use net_api::slow::Faults;
 use platform_api::{App, ControllerButton, ControllerStick, Event, Flow, MouseButton, Window};
 use project::Warning;
 use render_api::{Renderers, Target};
@@ -39,6 +41,74 @@ struct MeasureGame {
     #[serde(default = "usual_size")]
     #[schemars(inner(range(min = 100, max = 4096)))]
     size: [u32; 2],
+    /// Milliseconds that packets need to the server and back, as if it was far away. It
+    /// counts in the time of the game, however long the frames take.
+    #[serde(default)]
+    #[schemars(range(min = 0, max = Faults::MAX_DELAY))]
+    delay: u32,
+    /// Percent of the packets that get lost each way.
+    #[serde(default)]
+    #[schemars(range(min = 0, max = Faults::MAX_LOSS))]
+    loss: u32,
+}
+
+/// Over the last 5 seconds of the game, and the last 10 for lost packets.
+#[derive(Debug, PartialEq, Serialize, JsonSchema)]
+struct Network {
+    /// How long packets need to the player and back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    delay_ms: Option<f64>,
+    /// How many packets got lost on the way to the player.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lost_to_player_percent: Option<f64>,
+    /// How many got lost on the way to the server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lost_from_player_percent: Option<f64>,
+    /// With what encryption, UDP and IP add to each packet.
+    to_player_bytes_per_second: f64,
+    /// The same in the other direction.
+    from_player_bytes_per_second: f64,
+    /// How often the server put the player somewhere else than their own game did.
+    corrections_per_second: f64,
+    /// In metres.
+    farthest_correction: f64,
+    /// What the traffic to the player is for, the largest part first.
+    to_player_by_kind: Vec<Traffic>,
+}
+
+#[derive(Debug, PartialEq, Serialize, JsonSchema)]
+struct Traffic {
+    /// The type of an entity, or what else it is.
+    name: String,
+    /// Its part of the traffic.
+    bytes_per_second: f64,
+}
+
+impl Network {
+    /// `None` if nothing was measured, as in the first second.
+    fn of(health: &Health) -> Option<Self> {
+        let rounded = |value: f32| (f64::from(value) * 100.0).round() / 100.0;
+        let percent = |share: f32| rounded(share * 100.0);
+        let kinds = health.kinds.iter();
+        let was_measured = health.to_player > 0.0 || health.from_player > 0.0;
+        was_measured.then(|| Self {
+            delay_ms: health
+                .delay
+                .map(|delay| rounded(delay.as_secs_f32() * 1000.0)),
+            lost_to_player_percent: health.lost_to_player.map(percent),
+            lost_from_player_percent: health.lost_from_player.map(percent),
+            to_player_bytes_per_second: rounded(health.to_player),
+            from_player_bytes_per_second: rounded(health.from_player),
+            corrections_per_second: rounded(health.corrections),
+            farthest_correction: rounded(health.farthest),
+            to_player_by_kind: kinds
+                .map(|(kind, size)| Traffic {
+                    name: kind.to_string(),
+                    bytes_per_second: rounded(*size),
+                })
+                .collect(),
+        })
+    }
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -50,6 +120,10 @@ struct Measured {
     /// About the last 3600 frames, which are a minute of the game.
     #[serde(flatten)]
     report: Report,
+    /// How good the connection was at the end. Missing if the game was shorter than a
+    /// second or ended early.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    network: Option<Network>,
     /// What the game left out, such as a script with a mistake.
     warnings: Vec<Warning>,
 }
@@ -58,8 +132,8 @@ pub fn measure_game() -> Command {
     Command::read_only(
         "measure-game",
         "Plays a map without a window, with the moves of run-game, and says how long each module \
-         needed for a frame, what was drawn, how much memory that took, and which frames were the \
-         slowest. It draws all 60 frames of each second as fast as it can. That can be faster than \
+         needed for a frame, what was drawn, how much memory that took, which frames were the \
+         slowest, and how good the connection was. It can make the connection bad. It draws all 60 frames of each second as fast as it can. That can be faster than \
          real time with gl, but a second of the game can take 20 seconds with soft: so give short \
          moves, and a smaller size. Loading the map comes on top and isn't measured. With gl, the \
          times leave out what the graphics card does by itself.",
@@ -110,16 +184,21 @@ fn run(context: &Context, input: MeasureGame) -> Result<Measured, Error> {
         window: Offscreen(input.size),
         now: Duration::ZERO,
     };
+    let faults = Faults::new(input.delay, input.loss);
+    game.shell.client_mut().set_faults(faults);
     let started = game.shell.start(&mut game.window);
     started.map_err(|error| cannot_open(error, &renderers))?;
     game.play(&moves, &keys).map_err(Error::failed)?;
     let report = game.shell.client().measurements().report();
+    let session = game.shell.client().session();
+    let health = session.and_then(|session| session.health());
     let why = game.shell.take_told();
     Ok(Measured {
         report: report.ok_or_else(|| {
             let why = why.map_or(String::new(), |why| format!(": {why}"));
             Error::failed(format!("the game ended before anything was measured{why}"))
         })?,
+        network: health.as_ref().and_then(Network::of),
         map: loaded.file,
         renderer: drawn_by.get().into(),
         warnings,
@@ -296,11 +375,38 @@ fn event_of(key: Key, pressed: bool) -> Option<Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use game_shared::health::Kind;
+    use serde_json::json;
 
     #[test]
     fn every_key_but_the_wheel_can_be_held() {
         let without = Key::all().filter(|key| event_of(*key, true).is_none());
         let without: Vec<_> = without.map(Key::name).collect();
         assert_eq!(without, ["wheel up", "wheel down"]);
+    }
+
+    #[test]
+    fn the_connection_is_told_in_numbers() {
+        assert_eq!(Network::of(&Health::default()), None);
+        let network = Network::of(&Health {
+            delay: Some(Duration::from_millis(123)),
+            lost_to_player: Some(0.025),
+            to_player: 2500.0,
+            from_player: 100.5,
+            corrections: 0.4,
+            farthest: 1.25,
+            kinds: vec![(Kind::Entity("door".into()), 400.0)],
+            ..Health::default()
+        });
+        let expected = json!({
+            "delay_ms": 123.0,
+            "lost_to_player_percent": 2.5,
+            "to_player_bytes_per_second": 2500.0,
+            "from_player_bytes_per_second": 100.5,
+            "corrections_per_second": 0.4,
+            "farthest_correction": 1.25,
+            "to_player_by_kind": [{ "name": "door", "bytes_per_second": 400.0 }],
+        });
+        assert_eq!(serde_json::to_value(network).unwrap(), expected);
     }
 }

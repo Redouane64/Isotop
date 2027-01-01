@@ -34,6 +34,8 @@ A command has a name and then its inputs: `set volume 0.5`. Put a text with spac
 | `save`, `load`, `delete` | For saved games |
 | `open`, `back`, `close` | For the menus of the game |
 | `press`, `reset-controls` | For the [actions](controls.md) of the game |
+| `network` | Says how good the connection is, and [what the traffic is for](#the-connection) |
+| `simulate-network` | Makes your own connection [worse](#the-connection), to test with |
 | `show-performance` | Opens the [performance view](performance-view.md), or closes it |
 | `show-network` | Opens the [network view](network-view.md), or closes it |
 | `go-to`, `activate` | [Cheats](#cheats): put the player somewhere, or start something in the map, such as a door |
@@ -50,6 +52,22 @@ The console shows the same messages as the [log file](commands.md#logs-and-crash
     log off
 
 It starts with `log info`. The newest 2000 lines stay.
+
+## The connection
+
+`network` tells problems of the connection from those of the engine. It shows how long packets take to the server and back, how many get lost each way, how much traffic there is, and how often the server corrected where the player is. Below that is what the traffic to the player is for, by type of entity, with the largest part first. The numbers are of the last 5 seconds, and of the last 10 for lost packets.
+
+`simulate-network DELAY LOSS` shows how the game feels on a bad connection, also when you play alone:
+
+    simulate-network 150 5      # 150 ms longer there and back, and 5 % lost each way
+    simulate-network 0 0        # as good as before; without inputs, it does the same
+
+- The delay can be up to 1000 milliseconds, and the loss up to 50 percent. Both come on top of what the connection does by itself.
+- The game handles packets once in each frame, so they can take up to a frame longer each way.
+- It starts at once, and stays in later games and maps until you end it or close the program. Downloads from a server stay as fast as they are.
+- It is no cheat, so it works on every server. It only makes your own connection worse, which every player could do anyway, and the server treats you like anyone with such a connection.
+
+To give several players a bad connection, use [`play-map`](commands.md#several-players).
 
 ## Cheats
 

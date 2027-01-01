@@ -240,7 +240,7 @@ fn a_good_connection_loses_nothing_and_its_traffic_is_counted() {
     let input = game.input().encode().len() + ADDED;
     let inputs = (input as u32 * SECOND) as f32;
     assert!((inputs..inputs * 1.03).contains(&health.from_player));
-    for ((name, share), bytes) in [("score", 0.02), ("block", 0.15)]
+    for ((name, share), bytes) in [("score", 0.02), ("block", 0.02)]
         .into_iter()
         .zip(game.types)
     {

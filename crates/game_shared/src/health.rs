@@ -265,7 +265,7 @@ fn split(snapshot: &Snapshot, types: &Types, add: &mut impl FnMut(Kind, usize)) 
         add(Kind::Players, change.size());
     }
     for (mover, course) in &snapshot.motions {
-        add(types.mover(*mover), 2 + course.size());
+        add(types.mover(*mover), course.size());
     }
     for shared in &snapshot.shared {
         add(types.named(shared.entity()), shared.size());
@@ -399,7 +399,7 @@ mod tests {
         assert_eq!(health.to_player, 60.0 * (size + ADDED) as f32);
         assert_eq!(health.from_player, 60.0 * (47 + ADDED) as f32);
         let of = |kind: Kind| health.kinds.iter().find(|(k, _)| *k == kind).unwrap().1;
-        assert_eq!(of(Kind::Entity("door".into())), 60.0 * 20.0);
+        assert_eq!(of(Kind::Entity("door".into())), 60.0 * 18.0);
         let red = Shared::new("red", "points", &Value::Number(1.0)).unwrap();
         assert_eq!(of(Kind::Entity("score".into())), 60.0 * red.size() as f32);
         assert!(of(Kind::OtherEntities) > 0.0);

@@ -15,6 +15,7 @@ diagnostics.workspace = true
 game_shared.workspace = true
 glam.workspace = true
 modules.workspace = true
+net_api.workspace = true
 platform_api.workspace = true
 project.workspace = true
 requests.workspace = true
