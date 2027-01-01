@@ -7,8 +7,6 @@
 //! The file can come from a stranger, so nothing in it that is a script may run.
 
 mod find;
-mod folder;
-mod run;
 
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -21,36 +19,12 @@ use assets::{Asset, Model};
 use serde::Deserialize;
 
 pub use find::{Version, find};
-use folder::Folder;
-use run::{Ended, Input, run};
+pub use outside_program::Problem;
+use outside_program::{Ended, Folder, Input, Limits, Output};
 
 /// What Blender runs. It writes the model and a [`Report`] into a folder.
 const SCRIPT: &str = include_str!("convert.py");
 const MAX_REPORT_BYTES: u64 = 1 << 20;
-
-/// What went wrong, and what a person can do about it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Problem {
-    pub message: String,
-    pub fix: String,
-}
-
-impl Problem {
-    pub(crate) fn new(message: impl Into<String>, fix: impl Into<String>) -> Self {
-        Self {
-            message: message.into(),
-            fix: fix.into(),
-        }
-    }
-}
-
-impl std::fmt::Display for Problem {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "{}: {}", self.message, self.fix)
-    }
-}
-
-impl std::error::Error for Problem {}
 
 /// An installed Blender that is new enough.
 #[derive(Clone, Debug)]
@@ -98,7 +72,7 @@ impl Blender {
                 "check its name",
             ));
         }
-        let folder = Folder::new().map_err(no_folder)?;
+        let folder = Folder::new("blender").map_err(no_folder)?;
         let script = folder.path().join("convert.py");
         fs::write(&script, SCRIPT).map_err(no_folder)?;
         // Blender runs in another folder.
@@ -134,7 +108,7 @@ impl Blender {
             )
         })?;
         match ended {
-            Ended::Itself => {}
+            Ended::Itself(_) | Ended::TooLarge => {}
             Ended::Cancelled => {
                 return Err(Problem::new(
                     "the conversion was cancelled",
@@ -176,6 +150,24 @@ impl Blender {
             warnings: report.warnings,
         })
     }
+}
+
+fn run(
+    mut command: Command,
+    input: Input,
+    folder: &Folder,
+    time: Duration,
+    cancel: &AtomicBool,
+) -> io::Result<(Ended, String)> {
+    // Otherwise, Blender runs the scripts that a person installed.
+    for name in ["RESOURCES", "CONFIG", "SCRIPTS", "EXTENSIONS", "DATAFILES"] {
+        command.env(format!("BLENDER_USER_{name}"), folder.path());
+    }
+    let limits = Limits {
+        time,
+        folder_bytes: None,
+    };
+    outside_program::run(command, input, Output::WithErrors, folder, limits, cancel)
 }
 
 /// `\\?\C:\game` as `C:\game`. Rust writes full paths of Windows in the first way, and

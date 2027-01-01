@@ -311,9 +311,9 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "glam",
- "libc",
  "model_gltf",
  "modules",
+ "outside_program",
  "serde",
  "serde_json",
  "texture_png",
@@ -1264,6 +1264,7 @@ dependencies = [
  "game_scripts",
  "game_server",
  "game_shared",
+ "git",
  "glam",
  "highlight_api",
  "highlight_toml",
@@ -1548,6 +1549,13 @@ dependencies = [
  "wasm-bindgen",
  "web-sys",
  "windows",
+]
+
+[[package]]
+name = "git"
+version = "0.1.0"
+dependencies = [
+ "outside_program",
 ]
 
 [[package]]
@@ -3039,6 +3047,14 @@ checksum = "5df339f526ea9a60e371768d50efc2f2508c7203290731565d1f7a6f71d21747"
 dependencies = [
  "libc",
  "libredox",
+]
+
+[[package]]
+name = "outside_program"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "tracing",
 ]
 
 [[package]]

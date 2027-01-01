@@ -34,6 +34,7 @@ game_scripts = { path = "crates/game_scripts" }
 game_server = { path = "crates/game_server" }
 game_shared = { path = "crates/game_shared" }
 game_start = { path = "crates/game_start" }
+git = { path = "crates/git" }
 highlight_api = { path = "crates/highlight_api" }
 highlight_toml = { path = "crates/highlight_toml" }
 hitboxes = { path = "crates/hitboxes" }
@@ -55,6 +56,7 @@ net_api = { path = "crates/net_api" }
 net_memory = { path = "crates/net_memory" }
 net_noise = { path = "crates/net_noise" }
 net_udp = { path = "crates/net_udp" }
+outside_program = { path = "crates/outside_program" }
 packages = { path = "crates/packages" }
 path_tools = { path = "crates/path_tools" }
 paths = { path = "crates/paths" }
