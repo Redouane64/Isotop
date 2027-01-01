@@ -3,19 +3,21 @@
 
 //! Players who go on where they were: in a saved game, or on another map.
 //!
-//! A saved server is a version, a list of players and the world. Every number is
-//! little-endian. The present game has one player at most in it.
+//! A saved server is a version, a list of players, the entities that can change lights and
+//! the world. Every number is little-endian. The present game has one player at most in it.
 
+use crate::lamps::Lamps;
 use crate::{ItemLuggage, Player, Server, Start};
 use glam::Vec3;
 use item_scripts::{MAX_VALUES, Turn};
+use map_api::MAX_SWITCHED;
 use physics_api::{Bounds, PlayerState};
 use std::collections::BTreeMap;
 use std::f32::consts::FRAC_PI_2;
 use std::fmt;
 use world::{EntityId, Item, MAX_PUSH, PlayerId, Value};
 
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 /// How far a player can be from the middle of the map, also while they fall out of it.
 const FURTHEST: f32 = 3.0 * map_api::MAX_COORDINATE;
 /// A player this far inside a shape, in metres, is not stuck, only badly rounded.
@@ -226,6 +228,33 @@ impl ItemLuggage {
     }
 }
 
+/// Entities keep their ids in a saved world.
+impl Lamps {
+    fn write(&self, bytes: &mut Vec<u8>) {
+        bytes.push(self.0.len() as u8);
+        for id in &self.0 {
+            bytes.push(id.is_some().into());
+            if let Some(id) = id {
+                bytes.extend(id.to_bits().to_le_bytes());
+            }
+        }
+    }
+
+    fn read(r: &mut &[u8]) -> Result<Self, SaveError> {
+        let [count] = take(r)?;
+        if usize::from(count) > MAX_SWITCHED {
+            return Err(SaveError::Damaged("it has too many lamps"));
+        }
+        let id = |_| {
+            Ok(match take_bool(r)? {
+                true => Some(EntityId::from_bits(u64::from_le_bytes(take(r)?))),
+                false => None,
+            })
+        };
+        (0..count).map(id).collect::<Result<_, _>>().map(Self)
+    }
+}
+
 /// The length of every name is limited.
 fn write_name(name: &str, bytes: &mut Vec<u8>) {
     bytes.push(name.len() as u8);
@@ -271,6 +300,7 @@ impl Server {
         if let Some(player) = &player {
             player.write(&mut bytes);
         }
+        self.lamps.write(&mut bytes);
         let players: Vec<_> = player.iter().map(|p| (p.id, p.using)).collect();
         bytes.extend(self.world.save_with(&players));
         Ok(bytes)
@@ -295,10 +325,16 @@ impl Server {
             1 => Some(Newcomer::read(&mut r, id)?),
             _ => return Err(SaveError::SeveralPlayers),
         };
+        let lamps = Lamps::read(&mut r)?;
         let ids: Vec<PlayerId> = player.iter().map(|player| player.id).collect();
         let using = self.world.restore_with(r, &ids).map_err(SaveError::World)?;
         self.tick = self.world.tick();
         self.movers.restore(&self.world);
+        // What the save lacks shines as the map says.
+        self.lamps.0.fill(None);
+        for (lamp, saved) in self.lamps.0.iter_mut().zip(lamps.0) {
+            *lamp = saved;
+        }
         let Some(mut player) = player else {
             return Ok(());
         };

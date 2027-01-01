@@ -131,7 +131,7 @@ Names the type of entity that this script defines. Comes before the other functi
 | `description` | text | What it does |
 
 ```luau
-entity_type("lamp", "Shines until someone uses it")
+entity_type("torch", "Burns until someone uses it")
 ```
 
 ## exists
@@ -1295,6 +1295,29 @@ function tick(self)
 end
 ```
 
+## set_shine
+
+`set_shine(entity, pattern)`
+
+Changes how the lights that belong to an entity shine, from the end of this step on. A `lamp` decides this itself: set its `on` and `pattern` instead.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | One that lights of the map name |
+| `pattern` | text | 1 to 32 letters, ten for each second, again and again: from `a` for dark to `z` for as bright as the map says. `z` is on, `a` is off, and `zzzazzaz` flickers |
+
+```luau
+-- Its lights flicker for two seconds, and then go out.
+function used(self)
+	set_shine(self, "zzzazzaz")
+	set_timer(self, 2)
+end
+
+function timer(self)
+	set_shine(self, "a")
+end
+```
+
 ## set_timer
 
 `set_timer(entity, seconds?)`
@@ -1376,6 +1399,27 @@ end
 
 function timer(self)
 	show(self)
+end
+```
+
+## shine
+
+`shine(entity) -> pattern`
+
+Tells how the lights that belong to an entity shine.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | One that lights of the map name |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `pattern` | text | As for `set_shine`. `z` if nothing has changed it, also without any lights |
+
+```luau
+-- A switch for its own lights.
+function activated(self)
+	set_shine(self, if shine(self) == "a" then "z" else "a")
 end
 ```
 

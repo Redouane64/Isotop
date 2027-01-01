@@ -9,7 +9,8 @@ use physics_api::{Bounds, Faces, Follow, Motion, PlayerState, Pose, Turn, Way};
 use std::time::Duration;
 use world::{
     Ask, Body, Detail, EntityId, EntityType, EntityTypes, Error, Item, MAX_KEPT, MapEntity,
-    Message, Player, PlayerId, Projectile, ScreenPlace, ScreenText, Track, Value, Vec3, World,
+    Message, Player, PlayerId, Projectile, ScreenPlace, ScreenText, Shine, Track, Value, Vec3,
+    World,
 };
 
 const PLAYER: PlayerId = PlayerId::from_bits(1);
@@ -109,6 +110,7 @@ fn used_world() -> World {
         let track = Track::new(track).unwrap();
         world.set_music(id, Some(track)).unwrap();
     }
+    world.set_shine(c, Shine::new("mz").unwrap()).unwrap();
     let text = ScreenText::new("2 : 1").unwrap();
     world.write(ScreenPlace::Top, Some(text), None);
     let values = [Detail::Player(PLAYER), Detail::Value(c.into())];
@@ -143,6 +145,9 @@ fn a_world_comes_back_as_it_was() {
     assert_eq!(after.get(a, "friend"), Ok(Some(c)));
     assert_eq!((after.entity_of(0), after.entity_of(1)), (Some(a), None));
     assert_eq!(after.music(), before.music());
+    assert_eq!(after.shine(a), Shine::default());
+    assert_eq!(after.shine(c).letters(), "mz");
+    assert_eq!(after.shine(gone), Shine::dark());
     assert_eq!(after.written(PLAYER), before.written(PLAYER));
     assert_eq!(after.written(PLAYER).len(), 1);
 
@@ -601,6 +606,38 @@ fn music_needs_an_entity_that_plays_it() {
     assert_eq!(restored(&world.save()).music(), None);
     let track = Track::new("wild").unwrap();
     assert_eq!(world.set_music(a, Some(track)), Err(Error::Removed(a)));
+}
+
+#[test]
+fn lights_need_an_entity_that_they_belong_to() {
+    let mut world = new_world();
+    let [a, b] = ["a", "b"].map(|name| find(&world, name));
+    for id in [a, b] {
+        world.set_shine(id, Shine::new("azaz").unwrap()).unwrap();
+    }
+    let saved = world.save();
+    let entry = |bits: u64, letters: &[u8; 4]| {
+        [&bits.to_le_bytes(), &4u32.to_le_bytes()[..], letters].concat()
+    };
+    let good = entry(b.to_bits(), b"azaz");
+    let wrong = Error::BadSave("the entity of its lights is wrong");
+    for bits in [a.to_bits(), b.to_bits() + 1, u64::MAX] {
+        let bad = replace(&saved, &good, &entry(bits, b"azaz"));
+        assert_eq!(new_world().restore(&bad), Err(wrong.clone()));
+    }
+    let bad = replace(&saved, &good, &entry(b.to_bits(), b"azAz"));
+    let wrong = Error::BadSave("how its lights shine is wrong");
+    assert_eq!(new_world().restore(&bad), Err(wrong));
+
+    world.remove(b).unwrap();
+    let mut after = restored(&world.save());
+    for world in [&mut world, &mut after] {
+        assert_eq!(world.shine(a).letters(), "azaz");
+        assert_eq!(world.shine(b), Shine::dark());
+        // Another one in its place has lights of its own.
+        let new = world.create("thing").unwrap();
+        assert_eq!(world.shine(new), Shine::default());
+    }
 }
 
 #[test]

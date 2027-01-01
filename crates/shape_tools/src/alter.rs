@@ -5,7 +5,7 @@
 //! turns and scales.
 
 use crate::change::{Axes, Change, axes, single};
-use crate::group::{Kind, Names, bounds, copies_with, kind, members, moving, name_of, with_paths};
+use crate::group::{Kind, Names, bounds, copies_with, kind, members, name_of, parts, with_paths};
 use crate::line::{ShapeLine, tidy, without_comment};
 use crate::path::with_followers;
 use crate::solid::{Plane, Solid};
@@ -165,7 +165,7 @@ pub fn cut(
 }
 
 /// What lines say after the entity on this line got another name, by their numbers. Its
-/// shapes and models follow, and so do links to it, if nothing else has the old name.
+/// shapes, models and lights follow, and so do links to it, if nothing else has the old name.
 pub fn renamed(
     (map, text): (&Map, &str),
     line: usize,
@@ -218,7 +218,7 @@ pub fn renamed(
         let new = shape.with_new("name", new);
         changed.insert(line, shape.replaced(vec![new]));
     }
-    let own = moving(map).filter(|(_, owner)| owner.line == Some(line));
+    let own = parts(map).filter(|(_, owner)| owner.line == Some(line));
     for line in own.filter_map(|(line, _)| line) {
         if let Some(shape) = shape(line) {
             changed.insert(line, shape.with_owner(Some(new)));

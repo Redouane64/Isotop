@@ -94,6 +94,9 @@ impl Renderer for Blind {
     fn create_texture(&mut self, _: &TextureData) -> Result<TextureId, RenderError> {
         Ok(TextureId(self.next()))
     }
+    fn update_texture_rows(&mut self, _: TextureId, _: u32, _: &[u8]) -> Result<(), RenderError> {
+        Ok(())
+    }
     fn destroy_mesh(&mut self, _: MeshId) {}
     fn destroy_texture(&mut self, _: TextureId) {}
     fn render(&mut self, _: &Frame) -> Result<(), RenderError> {

@@ -84,6 +84,12 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 |---|---|
 | ![](test-level-bunker.png) | ![](test-level-walkway.png) |
 
+**`lamp-on.png`, `lamp-off.png`, `door-light.png`**: a room of the test level whose lamp a player turns off. Then only the door keeps out the light of the tunnel, until it opens.
+
+| | | |
+|---|---|---|
+| ![](lamp-on.png) | ![](lamp-off.png) | ![](door-light.png) |
+
 **`room.png`**: the engine's own map, `room`, with light and shadows that are calculated when the map is compiled.
 
 ![](room.png)

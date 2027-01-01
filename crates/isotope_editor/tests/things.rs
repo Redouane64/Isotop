@@ -117,6 +117,24 @@ fn things_say_what_their_lines_mean() {
 }
 
 #[test]
+fn a_light_says_what_switches_it() {
+    let text = "isotope-map 1\nspawn at 0 0 0\nentity lamp name hall\nlight at 1 2 3 radius 4 entity hall\n";
+    let mut project = project("lamps", text);
+    let list = project.run("list-things", input(json!({})));
+    let (lamp, light) = (&list["things"][1], &list["things"][2]);
+    assert_eq!(
+        (&lamp["shapes"], &lamp["middle"]),
+        (&json!([4]), &json!([1.0, 2.0, 3.0]))
+    );
+    assert_eq!(
+        light["entity"],
+        json!({ "type": "lamp", "name": "hall", "line": 3 })
+    );
+    let list = project.run("list-things", input(json!({ "belongs_to": "hall" })));
+    assert_eq!(lines(&list), [4]);
+}
+
+#[test]
 fn filters_combine_and_long_lists_go_on() {
     let mut project = project("filters", MAP);
     for (filter, expected) in [

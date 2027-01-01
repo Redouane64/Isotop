@@ -146,7 +146,7 @@ pub fn parse(bytes: &[u8]) -> Result<Map, MapError> {
     Ok(map)
 }
 
-/// A shape or model that names the entity it belongs to, which can come later in the file.
+/// A shape, model or light that names the entity it belongs to, which can come later in the file.
 struct EntityPart {
     line: usize,
     entity: String,
@@ -154,7 +154,13 @@ struct EntityPart {
 }
 
 enum Part {
-    Brush(Brush),
+    Brush {
+        brush: Brush,
+        /// Whether it blocks light where it is.
+        shadow: bool,
+    },
+    /// Index into `Map::lights`.
+    Light(usize),
     /// Index into `Map::models`.
     Model(usize),
 }
@@ -181,14 +187,22 @@ fn add_movers(map: &mut Map, parts: Vec<EntityPart>) -> Result<(), MapError> {
             _ => {
                 return mistake(
                     format!("several entities have the name {entity:?}"),
-                    "give each entity with shapes a name of its own",
+                    "give each entity with shapes or lights a name of its own",
                 );
             }
         };
+        if let Part::Light(light) = what {
+            map.lights[light].entity = Some(entity);
+            if map.switched().len() > MAX_SWITCHED {
+                return Err(Mistake::from("too many entities have lights").on(line));
+            }
+            continue;
+        }
         let place = *movers.entry(entity).or_insert_with(|| {
             map.movers.push(Mover {
                 entity,
                 brushes: Vec::new(),
+                shadows: Vec::new(),
             });
             map.movers.len() - 1
         });
@@ -196,7 +210,16 @@ fn add_movers(map: &mut Map, parts: Vec<EntityPart>) -> Result<(), MapError> {
             return Err(Mistake::from("too many entities have shapes").on(line));
         }
         match what {
-            Part::Brush(brush) => map.movers[place].brushes.push(brush),
+            Part::Brush { brush, shadow } => {
+                let Mover {
+                    brushes, shadows, ..
+                } = &mut map.movers[place];
+                if shadow {
+                    shadows.push(brushes.len());
+                }
+                brushes.push(brush);
+            }
+            Part::Light(_) => {}
             Part::Model(model) => map.models[model].mover = Some(place),
         }
     }
@@ -346,7 +369,7 @@ fn read_statement(
                 None => Ok(()),
             }
         }
-        "light" => light(map, line, known, words),
+        "light" => light(map, parts, line, known, words),
         "sky" => sky(map, known, words),
         "sun" => sun(map, known, words),
         "spawn" => spawn(map, line, known, words),
@@ -357,9 +380,11 @@ fn read_statement(
         "model" | "repeat-model" => models::model(map, parts, line, known, words),
         _ => {
             let kind = shapes::kind(kind).ok_or_else(unknown)?;
-            let of_entities = parts.iter().filter(|p| matches!(p.what, Part::Brush(_)));
+            let of_entities = parts
+                .iter()
+                .filter(|p| matches!(p.what, Part::Brush { .. }));
             let used = map.brushes.len() + of_entities.count();
-            let (mut brushes, entity) = kind.make(known, map, words, (line, used))?;
+            let (mut brushes, entity, shadow) = kind.make(known, map, words, (line, used))?;
             for brush in &mut brushes {
                 brush.line = Some(line);
             }
@@ -370,7 +395,7 @@ fn read_statement(
                 Some(entity) => parts.extend(brushes.into_iter().map(|brush| EntityPart {
                     line,
                     entity: entity.clone(),
-                    what: Part::Brush(brush),
+                    what: Part::Brush { brush, shadow },
                 })),
                 None => map.brushes.extend(brushes),
             }
@@ -379,7 +404,14 @@ fn read_statement(
     }
 }
 
-fn light(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Result<(), Mistake> {
+fn light(
+    map: &mut Map,
+    parts: &mut Vec<EntityPart>,
+    line: usize,
+    known: &Statement,
+    words: &mut Words,
+) -> Result<(), Mistake> {
+    let mut entity = None;
     let (mut position, mut color, mut brightness, mut radius) = (None, Vec3::ONE, 1.0, None);
     let (mut size, mut toward, mut cone) = (DEFAULT_LIGHT_SIZE, None, None);
     while let Some(name) = known.next(words)? {
@@ -391,6 +423,7 @@ fn light(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Re
             "size" => size = words.number("size", 0.0, 10.0)?,
             "toward" => toward = Some(words.point("toward")?),
             "cone" => cone = Some(words.number("cone", 1.0, 180.0)?),
+            "entity" => entity = Some(words.text("the name of the entity")?),
             _ => return Err(known.unknown(name)),
         }
     }
@@ -413,6 +446,11 @@ fn light(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Re
             return Err(Mistake::new("a light with a cone needs toward".into(), fix));
         }
     };
+    parts.extend(entity.map(|entity| EntityPart {
+        line,
+        entity,
+        what: Part::Light(map.lights.len()),
+    }));
     map.lights.push(Light {
         line: Some(line),
         position,
@@ -420,6 +458,7 @@ fn light(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Re
         radius: need(radius, "radius")?,
         size,
         cone,
+        entity: None,
     });
     Ok(())
 }

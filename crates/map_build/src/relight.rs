@@ -60,6 +60,13 @@ impl Lit {
         if still(map, surfaces) != self.still {
             return Err("more than lights has changed");
         }
+        let can_change = |map: &Map| {
+            map.lights.iter().any(|light| light.entity.is_some())
+                || map.movers.iter().any(|mover| !mover.shadows.is_empty())
+        };
+        if can_change(map) || can_change(&self.map) || !self.level.layers.is_empty() {
+            return Err("its light can change while the game runs");
+        }
         let start = Instant::now();
         // The points are only in the same places with the old lights.
         let (waters, visibility) = (Water::all(&self.map), &self.level.visibility);
@@ -80,7 +87,7 @@ impl Lit {
                 }
             }
         }
-        let mut level = assemble(map, &solver, lights, visibility)?;
+        let mut level = assemble(map, &solver, lights, Vec::new(), visibility)?;
         level.air = self.level.air.clone();
         tracing::info!(
             work = workers.work,

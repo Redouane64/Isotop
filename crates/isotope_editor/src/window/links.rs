@@ -6,6 +6,7 @@
 
 use crate::play::TICK;
 use crate::rides::{Found, Ride, rides};
+use crate::things::bounds_of_lights;
 use editor_api::{Line, place};
 use glam::Vec3;
 use map_api::{Entity, Map};
@@ -115,7 +116,9 @@ impl Known {
         let shapes = shapes.filter_map(|(i, mover)| Some((mover.entity, map.mover_bounds(i)?)));
         let shapes: HashMap<_, _> = shapes.collect();
         let middle = |i: usize| {
-            let bounds = shapes.get(&i).copied().or_else(|| place(&map.entities[i]));
+            let bounds = shapes.get(&i).copied();
+            let bounds = bounds.or_else(|| bounds_of_lights(map, i));
+            let bounds = bounds.or_else(|| place(&map.entities[i]));
             bounds.map(|(min, max)| (min + max) / 2.0)
         };
         let links = self.links.iter().filter(|(a, b)| match of {
