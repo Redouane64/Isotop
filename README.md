@@ -53,7 +53,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 
 | Crate | Role |
 |---|---|
-| `isotope_game`, `isotope_server` | The game and the dedicated server |
+| `isotope_game`, `isotope_server` | The game and the [dedicated server](docs/servers.md) |
 | `isotope_editor` | The Isotope Editor: a [command line](docs/commands.md), and a [window](docs/editor.md) that shows maps while they change |
 | `game_client`, `game_server`, `game_shared`, `game_start` | The game: the player's side, the server's side, the packets between them, and what starts it all in the game and the editor, with [limits on abuse](docs/multiplayer-security.md) |
 | `camera_api` | Interface for [cameras](docs/architecture.md#cameras), and what they share: staying out of walls, and aiming. `cameras` follows the player and looks over the shoulder. |
@@ -77,7 +77,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `game_scripts` | Lets [scripts](docs/scripts.md) define what entities do |
 | `view_scripts` | Runs the [scripts that draw](docs/view-scripts.md) on the screen of each player |
 | `item_scripts` | Runs the [scripts of items](docs/item-scripts.md) that players hold |
-| `script_api` | Interface for scripting languages: `script_luau` runs [Luau](docs/scripts.md), `script_checks` tests a language, `script_toy` is one for tests |
+| `script_api` | Interface for scripting languages: `script_luau` runs [Luau](docs/scripts.md), `script_checks` tests a language, `script_toy` is one for tests, and `script_process` runs scripts from servers in a restricted process |
 | `project` | The [folder and settings](docs/projects.md) of a game |
 | `settings` | What [players choose](docs/settings.md), by name, and where it is stored |
 | `texts` | The [translations](docs/translations.md) of a game |

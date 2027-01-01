@@ -16,6 +16,7 @@ impl World {
     pub fn change_type(&mut self, entity_type: EntityType) -> Result<(), Error> {
         entity_type.check()?;
         let messages = self.messages.count;
+        let said = self.talk.count();
         let types = Arc::make_mut(&mut self.types);
         let entities = self
             .slots
@@ -28,7 +29,7 @@ impl World {
                 for entity in entities.filter(|entity| entity.type_index == place) {
                     entity.change_type(&old, new);
                     if new.hears_more {
-                        entity.forget_events(messages);
+                        entity.forget_events(messages, said);
                     }
                 }
             }
@@ -63,8 +64,9 @@ impl Entity {
         self.failing = false;
     }
 
-    fn forget_events(&mut self, messages: u64) {
+    fn forget_events(&mut self, messages: u64, said: u64) {
         self.messages_heard = messages;
+        self.said_heard = said;
         self.strikes.clear();
         self.blow = Blow::default();
         self.flight_news = FlightNews::default();

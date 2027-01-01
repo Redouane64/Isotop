@@ -1298,6 +1298,7 @@ dependencies = [
  "schemars",
  "script_api",
  "script_luau",
+ "script_process",
  "serde",
  "serde_json",
  "settings",
@@ -1400,6 +1401,7 @@ dependencies = [
  "modules",
  "net_api",
  "net_memory",
+ "net_noise",
  "paths",
  "physics_api",
  "physics_classic",
@@ -1970,6 +1972,7 @@ dependencies = [
  "saves",
  "script_api",
  "script_luau",
+ "script_process",
  "serde_json",
  "settings",
  "sound_wav",
@@ -1998,8 +2001,11 @@ dependencies = [
  "game_server",
  "game_shared",
  "game_start",
+ "getrandom 0.3.4",
  "hitboxes",
  "isotope_editor",
+ "item_scripts",
+ "libc",
  "map_api",
  "map_text",
  "map_visibility",
@@ -2021,13 +2027,20 @@ dependencies = [
  "render_api",
  "render_soft",
  "requests",
+ "rpassword",
  "saves",
+ "schemars",
  "script_api",
  "script_luau",
+ "script_process",
+ "serde",
  "serde_json",
+ "serde_spanned",
  "settings",
  "texture_png",
+ "toml_edit",
  "tracing",
+ "world",
 ]
 
 [[package]]
@@ -2424,6 +2437,7 @@ dependencies = [
  "texts",
  "tracing",
  "ui",
+ "world",
 ]
 
 [[package]]
@@ -3558,6 +3572,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "rpassword"
+version = "8.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "31faf93cc417e2ac862450bc241c6ec2453ad2e35cf3a6721e5fd5617ef6de8f"
+dependencies = [
+ "libc",
+ "rtoolbox",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "rtoolbox"
+version = "0.0.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6fb768b4677f3225ac2d5817e9402bcac0e377ddb2c709013ff1e9728aa46c03"
+dependencies = [
+ "libc",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "rustc-hash"
 version = "2.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3689,6 +3724,22 @@ dependencies = [
  "modules",
  "script_api",
  "script_checks",
+ "world",
+]
+
+[[package]]
+name = "script_process"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "libc",
+ "modules",
+ "script_api",
+ "script_checks",
+ "script_luau",
+ "script_toy",
+ "tracing",
+ "windows-sys 0.61.2",
  "world",
 ]
 

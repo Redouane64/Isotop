@@ -427,6 +427,7 @@ fn the_game_shows_and_plays_what_breaks_also_without_sound_files() {
     .unwrap();
     client
         .join(Connection {
+            password: String::new(),
             transport: Box::new(game.network.endpoint()),
             server: game.address,
             companion: Some(Box::new(move |now| {

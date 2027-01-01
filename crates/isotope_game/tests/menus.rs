@@ -537,6 +537,42 @@ fn nothing_reaches_the_game_while_a_menu_is_open() {
     assert!(person.position().z > 0.1);
 }
 
+#[test]
+fn the_held_key_that_opens_a_menu_types_nothing_there() {
+    let temp = Temp::with_menus("opener");
+    temp.write(
+        "menus/write.toml",
+        "[[panels]]\nparts = [{ kind = 'setting', text = 'Name', setting = 'player-name' }]",
+    );
+    let open = "[write]\nkeys = ['T']\nrequest = 'open write'";
+    temp.write("controls/usual.toml", open);
+    let settings = fs::read_to_string(temp.0.join("game/isotope.toml")).unwrap();
+    let settings = settings.replace("[play]", "[play]\ncontrols = 'usual'");
+    temp.write("isotope.toml", &settings);
+    let mut person = Person::new(&temp);
+    person.play(None);
+    let name = |person: &Person| person.client.settings().text("player-name");
+    // The system repeats only what is typed.
+    person.send(Event::Typed('t'));
+    person.hold(Key::Letter('T'), true);
+    for _ in 0..3 {
+        person.send(Event::Typed('t'));
+        person.frame();
+    }
+    assert!(person.client.has_menu());
+    assert_eq!(name(&person), "");
+    // Who writes fast presses the next key before this one is up.
+    person.send(Event::Typed('o'));
+    person.hold(Key::Letter('O'), true);
+    person.hold(Key::Letter('T'), false);
+    person.hold(Key::Letter('O'), false);
+    person.send(Event::Typed('t'));
+    person.hold(Key::Letter('T'), true);
+    person.send(Event::Typed('t'));
+    person.frames(2);
+    assert_eq!(name(&person), "ott");
+}
+
 /// Where the parts of `OPTIONS` are.
 const VOLUME: [f32; 2] = [390.0, 15.0];
 const JUMP: [f32; 2] = [100.0, 52.0];
@@ -1014,7 +1050,11 @@ fn a_notice_lies_above_the_menu_until_a_game_begins() {
     let menu = person.picture().rgba;
     let notice = |lines: &[&'static str], progress| {
         let lines = lines.iter().map(|line| texts::Text::new(*line)).collect();
-        Some(Notice { lines, progress })
+        Some(Notice {
+            lines,
+            progress,
+            secret: None,
+        })
     };
     let mut pictures = vec![menu.clone()];
     let long = "Do you want to download this game, which has a very long name? ";

@@ -93,7 +93,7 @@ pub struct Target {
 }
 
 /// Everything that can be selected under the pointer. The marks come first, and then
-/// paths and the outlines of areas and ladders, because both are drawn in front of all shapes.
+/// paths and the outlines of areas, ladders and forces, because both are drawn in front of all shapes.
 pub fn targets(map: &Map, mouse: &Mouse, visible: &dyn VisibleMarks) -> Vec<Target> {
     let mut near = Vec::new();
     let all = shapes(map, mouse).chain(models(map, mouse));
@@ -115,10 +115,10 @@ pub fn targets(map: &Map, mouse: &Mouse, visible: &dyn VisibleMarks) -> Vec<Targ
         // The 2D views always show them.
         let is_seen = || matches!(mouse.at, At::Flat { .. }) || visible.shows(&mark);
         near.extend(found.filter(|_| is_seen()));
-        if let Thing::Ladder(i) = mark.thing
+        if let Thing::Ladder(i) | Thing::Force(i) = mark.thing
             && is_seen()
         {
-            all.extend(ladder(&map.volumes[i], mouse));
+            all.extend(unseen(&map.volumes[i], mouse));
         }
     }
     near.sort_by(|a, b| (a.0.cmp(&b.0)).then(a.1.total_cmp(&b.1)));
@@ -128,7 +128,7 @@ pub fn targets(map: &Map, mouse: &Mouse, visible: &dyn VisibleMarks) -> Vec<Targ
         surface: hit.way(mouse.at),
     });
     let near = near.into_iter().map(|(.., target)| target);
-    // A ladder can be there twice.
+    // A ladder or a force can be there twice.
     let mut lines = HashSet::new();
     let targets = near.chain(all);
     targets.filter(|target| lines.insert(target.line)).collect()
@@ -260,9 +260,9 @@ fn waters(map: &Map, mouse: &Mouse) -> impl Iterator<Item = Hit> {
     })
 }
 
-/// The space of a ladder, which nothing shows but its mark. So in 3D it comes after
+/// The space of a ladder or a force, which nothing shows but its mark. So in 3D it comes after
 /// everything else.
-fn ladder(volume: &Volume, mouse: &Mouse) -> Option<Hit> {
+fn unseen(volume: &Volume, mouse: &Mouse) -> Option<Hit> {
     let hit = hit(&volume.shape(NO_PAINT)?, volume.line?, mouse)?;
     let size = match mouse.at {
         At::Flat { .. } => hit.size,

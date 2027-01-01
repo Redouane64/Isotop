@@ -164,3 +164,5 @@ Those for scripts on the server are in `crates/game_scripts/src/functions.rs`. A
 3. Give its files [colors in the editor](#color-another-language-in-the-editor), from the same crate, so that both can be replaced together.
 4. Add the crate to `LANGUAGES` in `crates/modules/tests/languages.rs`. No other crate may name the language, except a program in its list of modules.
 5. Add a [fuzz target](docs/fuzzing.md) for `load`.
+
+Scripts from servers run in [a restricted process](docs/multiplayer-security.md#scripts-from-a-server), which every language gets by itself. There it can start threads, but not open files. Add its `Scripts` to `crates/script_process/tests/restricted.rs`. A program that has `script_process` in its modules must call `script_process::serve` first in `main`.

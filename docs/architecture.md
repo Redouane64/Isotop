@@ -259,7 +259,7 @@ The basic interactions of a Half-Life-style game are part of the engine, so that
 | Using things | A use key for buttons, doors, levers and objects | Built |
 | Breaking | Crates and glass break into pieces that fall, bounce and fade | [Built](maps.md#things-that-break) for touch and triggers; [hits, strength and items inside planned](https://github.com/Redouane64/Isotop/issues/116) |
 | Moving objects | Push, pull, carry and throw | [Built](maps.md#things-to-push-and-carry) |
-| Getting around | [Ladders](maps.md#ladders), [water and swimming](maps.md#water), [conveyors, jump pads and teleporters](https://github.com/Redouane64/Isotop/issues/120) | Ladders, water and swimming built; the rest planned |
+| Getting around | [Ladders](maps.md#ladders), [water and swimming](maps.md#water), [wind, conveyors and jump pads](maps.md#wind-conveyors-jump-pads-and-gravity), [teleporters](maps.md#teleporters) | Built |
 | Turning parts | Swinging doors, levers, wheels, and trains with wagons on curved paths | Built: [things that turn](maps.md#things-that-turn) and [trains on paths](maps.md#trains-on-paths) |
 | Examples of damage, built from scripts | [Health and pickups](https://github.com/Redouane64/Isotop/issues/39), [weapons](https://github.com/Redouane64/Isotop/issues/38), [explosions](https://github.com/Redouane64/Isotop/issues/124) | [Weapons and explosions built](weapons.md); health and pickups planned |
 | Feedback | [Flashlight](https://github.com/Redouane64/Isotop/issues/122), [bullet holes and marks](https://github.com/Redouane64/Isotop/issues/123), [particles](https://github.com/Redouane64/Isotop/issues/21), [surface sounds](https://github.com/Redouane64/Isotop/issues/34) | Planned |
@@ -423,11 +423,11 @@ The server decides everything, as in Half-Life. Clients send only their inputs, 
 - **Abusive traffic:** the server confirms an address before it keeps anything about a player, and limits what each address can make it do. [Security of multiplayer games](multiplayer-security.md) lists the limits.
 - **Hidden players:** the dedicated server tells players nothing about others who are behind walls, so that a changed client can't show them. [Who is told where others are](multiplayer-security.md#who-is-told-where-others-are) says how exact that is.
 - **Encryption:** everything between computers is encrypted with the Noise protocol, and players recognise a server by its key. A module wraps any transport, so another one can replace it. The same page says what this does not protect against.
-- **Downloads:** a server can send its game to players who don't have it, but never native code. [Downloads](multiplayer-security.md#downloads) says how the player's own files stay safe. Scripts in it don't run on the player's computer before they have a process of their own.
+- **Downloads:** a server can send its game to players who don't have it, but never native code. [Downloads](multiplayer-security.md#downloads) says how the player's own files stay safe. Scripts in it run in [a restricted process](multiplayer-security.md#scripts-from-a-server).
 - **Scripts:** they get no file, network or system access, only the functions the engine offers.
 - **Limits:** each script has a memory cap and a time limit.
 
-Luau’s authors say its sandbox [isn’t formally proven](https://luau.org/sandbox), and that running out of memory can still end the host process. Before we allow scripts from unknown servers, the client should run them in a separate, restricted process.
+Luau’s authors say its sandbox [isn’t formally proven](https://luau.org/sandbox), and that running out of memory can still end the host process. So the client runs scripts from servers in a separate process that can only calculate and answer, which the crate `script_process` starts and restricts. It is a module like any other, and works with every language.
 
 ## Logging and diagnostics
 

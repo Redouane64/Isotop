@@ -188,6 +188,8 @@ pub fn messages() -> Box<dyn FnMut()> {
             doing: None,
             shared: Vec::new(),
             base: None,
+            jumps: 0,
+            turned: 0.0,
             is_alone: false,
             item: None,
             tick: 1000,
@@ -248,6 +250,7 @@ pub fn encryption() -> Box<dyn FnMut()> {
             name: "",
             fingerprint: None,
             folder: None,
+            must_be_known: false,
         };
         let mut guest = Guest::new(Box::new(endpoint), server).unwrap();
         guest.send(address, &INPUT).unwrap();

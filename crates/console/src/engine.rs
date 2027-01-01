@@ -129,6 +129,9 @@ struct Settings {
 struct Status {
     /// The open map.
     map: Option<String>,
+    /// The name of the server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    server: Option<String>,
     /// Where the player stands, in metres. As input of go-to, it leads back here.
     place: Option<String>,
     /// Where they look, in degrees: around, and how far up.
@@ -245,6 +248,7 @@ fn status(game: &mut Game, _: Nothing) -> Result<Status, Error> {
     let rounded = |degrees: f32| (degrees * 10.0).round() / 10.0;
     Ok(Status {
         map: game.map.clone(),
+        server: game.server.clone(),
         place: game
             .place
             .map(|Vec3 { x, y, z }| format!("{x:.2} {y:.2} {z:.2}")),

@@ -10,7 +10,7 @@ use super::tool::Sight;
 use super::views::{ENTITY, LINE, REACH, SELECTED};
 use editor_api::{Kind, Line, Mark, Thing, VisibleMarks};
 use glam::Vec3;
-use map_api::{Map, PlacedModel, VolumeKind};
+use map_api::{Force, Map, PlacedModel, VolumeKind};
 use project::WindowLayout;
 use ui_egui::egui::containers::menu::{MenuConfig, SubMenuButton};
 use ui_egui::egui::{
@@ -23,6 +23,7 @@ const PLAYER_START: Color32 = Color32::from_rgb(95, 215, 120);
 const SUN: Color32 = Color32::from_rgb(255, 210, 90);
 const SOUND: Color32 = Color32::from_rgb(200, 140, 255);
 const LADDER: Color32 = Color32::from_rgb(70, 205, 195);
+const FORCE: Color32 = Color32::from_rgb(190, 235, 60);
 const PATH: Color32 = Color32::from_rgb(255, 120, 205);
 /// Of a model that can't be shown.
 const BROKEN: Color32 = Color32::from_rgb(255, 100, 90);
@@ -47,6 +48,7 @@ pub fn color(kind: Kind) -> Color32 {
         Kind::PlayerStart => PLAYER_START,
         Kind::Sound => SOUND,
         Kind::Ladder => LADDER,
+        Kind::Force => FORCE,
         Kind::Path => PATH,
         Kind::Model => BROKEN,
         Kind::Area | Kind::Entity => ENTITY,
@@ -62,6 +64,17 @@ pub fn color_of_light(light: Vec3) -> Color32 {
 /// What people read about a model that can't be shown.
 pub fn missing(model: &PlacedModel) -> String {
     format!("{} is missing or broken", model.file())
+}
+
+/// What people call a force, and where it moves things.
+fn force(force: &Force) -> (&'static str, Option<Vec3>) {
+    let ways = [
+        ("jump pad", force.throw),
+        ("wind", force.push),
+        ("conveyor", force.carry),
+    ];
+    let first = ways.into_iter().find(|(_, way)| *way != Vec3::ZERO);
+    first.map_or(("gravity", None), |(name, way)| (name, way.try_normalize()))
 }
 
 /// Those of the open map, and which of them people hide.
@@ -181,6 +194,14 @@ impl Marks {
                     }
                     "ladder".into()
                 }
+                Thing::Force(i) => match &map.volumes[i].kind {
+                    VolumeKind::Force(known) => {
+                        let (name, way) = force(known);
+                        toward = way;
+                        name.into()
+                    }
+                    _ => "force".into(),
+                },
                 Thing::Path(i) => format!("path {}", map.paths[i].name),
                 Thing::Model(i) => missing(&map.models[i]),
                 Thing::Entity(i) => title(&map.entities[i]),
@@ -429,6 +450,12 @@ impl Seen<'_> {
                 }
                 arrow(painter, at, way, size, stroke);
             }
+            Kind::Force => {
+                for (y, start, end) in [(-0.5, -0.8, 0.4), (0.0, -0.4, 0.8), (0.5, -0.8, 0.4)] {
+                    painter.line_segment([place(start, y), place(end, y)], stroke);
+                }
+                arrow(painter, at, way, size, stroke);
+            }
             Kind::Model => {
                 let frame = Rect::from_center_size(at, Vec2::splat(size * 1.5));
                 painter.rect_stroke(frame, 1.0, stroke, StrokeKind::Middle);
@@ -486,6 +513,26 @@ fn faces_toward((min, max): (Vec3, Vec3), sight: &Sight) -> impl Iterator<Item =
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_force_is_called_what_it_does() {
+        let named = |more: &str| {
+            let text = format!("isotope-map 1\nspawn at 0 0 0\nforce min 0 0 0 max 1 1 1 {more}");
+            let map = map_text::parse(text.as_bytes()).unwrap();
+            let VolumeKind::Force(known) = &map.volumes[0].kind else {
+                panic!("it is a force");
+            };
+            force(known)
+        };
+        assert_eq!(
+            named("carry 1 0 0 push 0 9 0 throw 0 0 9"),
+            ("jump pad", Some(Vec3::Z))
+        );
+        assert_eq!(named("carry 1 0 0 push 0 9 0"), ("wind", Some(Vec3::Y)));
+        assert_eq!(named("carry -2 0 0"), ("conveyor", Some(Vec3::NEG_X)));
+        assert_eq!(named("gravity 0.5"), ("gravity", None));
+        assert_eq!(named(""), ("gravity", None));
+    }
 
     #[test]
     fn a_line_is_found_again_in_another_version() {

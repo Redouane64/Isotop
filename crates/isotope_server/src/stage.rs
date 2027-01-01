@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Loads the maps that the server plays, one after another.
+
+use crate::MODULES;
+use assets::Assets;
+use content::{LiveScripts, Loaded, Maps, ScriptWatch};
+use game_server::{Config, Server, SetupError};
+use item_scripts::ItemScripts;
+use map_api::Map;
+use map_visibility::Visibility;
+use net_api::Transport;
+use script_api::Languages;
+use std::error::Error;
+use std::time::Instant;
+use world::EntityTypes;
+
+/// What all maps share.
+pub struct Stage {
+    pub maps: Maps,
+    pub physics: physics_api::Backend,
+    pub format: map_api::Format,
+    pub assets: Assets,
+    /// How far the camera of a player can be from their eyes, in metres. Infinite if
+    /// nobody knows, and then nobody is hidden.
+    pub reach: f32,
+    pub players: usize,
+    /// Whether scripts that change are taken over.
+    pub is_live: bool,
+}
+
+/// A map that is ready to be played, with its scripts.
+pub struct Scene {
+    name: String,
+    loaded: Loaded,
+    entity_types: EntityTypes,
+    scripts: Option<LiveScripts>,
+    look: Look,
+}
+
+/// What a server gets once it has the map.
+struct Look {
+    visibility: Option<Visibility>,
+    item_scripts: ItemScripts,
+    actions: Vec<String>,
+}
+
+impl Stage {
+    /// Takes some seconds at most, and changes nothing if it fails.
+    pub fn load(&self, name: &str) -> Result<Scene, Box<dyn Error>> {
+        let (format, physics) = (self.format, self.physics);
+        let loaded = self.maps.load(format, physics, &self.assets, name)?;
+        // Each map has its own types and languages.
+        let mut registry = modules::assemble(MODULES)?;
+        let (_, controls, _) = controls::load(self.maps.project.as_ref(), Some(name));
+        let actions: Vec<_> = controls.own().map(|name| name.to_string()).collect();
+        let languages = registry.slot::<Languages>();
+        let (item_scripts, _) = self.maps.item_scripts(languages, &actions);
+        let watch = self.maps.project.as_ref().filter(|_| self.is_live);
+        let watch = watch.map(ScriptWatch::start).transpose()?;
+        let types = registry.take().unwrap_or_default();
+        let languages = registry.take().unwrap_or_default();
+        let (entity_types, scripts) = self.maps.with_live_scripts(types, languages, watch);
+        let hides = self.reach.is_finite();
+        let visibility = hides.then(|| find_visibility(&loaded.map, &self.assets));
+        Ok(Scene {
+            name: name.into(),
+            loaded,
+            entity_types,
+            scripts,
+            look: Look {
+                visibility,
+                item_scripts,
+                actions,
+            },
+        })
+    }
+
+    /// Starts a server with this map.
+    pub fn open(
+        &self,
+        scene: Scene,
+        transport: Box<dyn Transport>,
+    ) -> Result<(Server, Option<LiveScripts>), SetupError> {
+        let config = self.config(scene.name, &scene.loaded, scene.entity_types);
+        let mut server = Server::new(transport, self.physics, config)?;
+        self.dress(&mut server, scene.look);
+        Ok((server, scene.scripts))
+    }
+
+    /// Goes on with this map. If it fails, the game goes on as it was.
+    pub fn change(
+        &self,
+        server: &mut Server,
+        scene: Scene,
+    ) -> Result<Option<LiveScripts>, SetupError> {
+        let config = self.config(scene.name, &scene.loaded, scene.entity_types);
+        server.change_map(self.physics, config)?;
+        self.dress(server, scene.look);
+        Ok(scene.scripts)
+    }
+
+    fn config<'a>(
+        &self,
+        map_name: String,
+        loaded: &'a Loaded,
+        entity_types: EntityTypes,
+    ) -> Config<'a> {
+        Config {
+            map: &loaded.map,
+            map_name,
+            map_checksum: loaded.checksum,
+            max_players: self.players,
+            entity_types,
+        }
+    }
+
+    fn dress(&self, server: &mut Server, look: Look) {
+        if let Some(visibility) = look.visibility {
+            server.hide_unseen(visibility, self.reach);
+        }
+        server.follow_player(hitboxes::Player::follow(&self.assets));
+        server.set_item_scripts(look.item_scripts);
+        server.set_actions(look.actions);
+    }
+}
+
+/// What can be seen from where. This takes some seconds at most.
+fn find_visibility(map: &Map, assets: &Assets) -> Visibility {
+    let start = Instant::now();
+    let materials = map.textures.iter();
+    let materials = materials.map(|name| content::material(assets, name));
+    // With a broken file, nobody knows. Then it must not hide anyone.
+    let see_through = materials.map(|m| m.problem().is_some() || m.get().is_see_through());
+    let see_through: Vec<bool> = see_through.collect();
+    let visibility = Visibility::new(map, &see_through);
+    tracing::info!(took = ?start.elapsed(), "ready to hide players behind walls");
+    visibility
+}

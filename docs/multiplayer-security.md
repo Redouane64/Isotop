@@ -42,10 +42,14 @@ The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the add
 | Handshakes with a valid cookie | 16 at once, then 1 per second | 64 at once, then 32 per second |
 | Encrypted connections, until 20 seconds of silence | 32 | 1024 |
 | Joins with a valid token | 16 at once, then 1 per second | 64 at once, then 32 per second |
-| Players | Half of the places, but at least 4 | What the server was started with, 32 at most |
+| Wrong passwords of players | 5 at once, then 1 every 10 seconds | 100 at once, then 5 per second |
+| Wrong passwords for [commands](#commands-from-elsewhere), counted apart | 5 at once, then 1 every 10 seconds | 100 at once, then 5 per second |
+| Commands from elsewhere | One at a time, for each program that sends them | From 16 programs, and 512 bytes each |
+| Players | Half of the places, but at least 4, or what the program chose | What the server was started with, 32 at most |
 | Input packets | 120 at once, then 120 per second, for each player | |
 | Commands that run | 8 saved up, then 61 per second, for each player | |
 | Commands that wait | 16 for each player | |
+| Texts to other players | 5 at once, then 1 per second, for each player, and 1 at first. More wait | |
 | Cheats and their repeats | 20 at once, then 10 per second, for each player; only one waits | |
 | Data that the server sends | 64 kB in any second, for each player | |
 | Requests for the [download](#downloads), with a valid token | 64 at once, then 200 per second | 512 at once, then 4000 per second |
@@ -53,7 +57,9 @@ The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the add
 | Pieces of the download, of 1024 bytes | 128 at once, then 1000 per second or half of the total | What the program chose, and 64 in one update |
 | Packets handled in one update | | 2048 |
 
-- **Address** means one IPv4 address, or all IPv6 addresses with the same first 64 bits. Programs on the server's own computer may take every place. Computers at one home usually share an address when they play on a server elsewhere, and with IPv6 also on a server at that home. Whoever comes after the limit is told that the server is full. A player whose game crashed keeps their place for 10 seconds.
+- **Address** means one IPv4 address, or all IPv6 addresses with the same first 64 bits. Programs on the server's own computer may take every place. Computers at one home usually share an address when they play on a server elsewhere, and with IPv6 also on a server at that home. Whoever comes after the limit is told that the server is full.
+- **Many players at one address,** such as in a school, need `Server::set_places_per_address`. For each of these places, it also makes room for two more joins and handshakes at once and one more connection, and joins and handshakes come back faster. The limits on cookies and greetings stay, because their receivers may be forged. So if 32 people without the password arrive at the same moment, the last ones are in after some seconds.
+- **A player whose game crashed** keeps their place for 10 seconds.
 - **Memory is fixed.** The limits on cookies, handshakes, greetings, joins and downloads use 4096 places each, chosen by a random hash of the address. Two addresses can share a place, and then share its limit.
 - **Impossible inputs are refused:** numbers that are not finite, a look beyond straight up or down, a speed out of range, and commands more than 10 seconds ahead.
 - **Repeated and reordered packets** have no effect. Commands are numbered and run once, and an old join cannot replace someone who is playing.
@@ -61,6 +67,30 @@ The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the add
 - **[Item scripts](item-scripts.md)** follow the clock of the server. Each command takes a tick, but never one that the server has not reached, so more commands don't make an item work faster. After a gap, it can catch up on 7 ticks, for packets that come in bunches. Only what the server counts is true: the numbers of a player's own computer are a guess, which each snapshot corrects.
 - **Going back in time** to what a player saw is limited to half a second, and never goes forward: see [Where a player saw the others](#where-a-player-saw-the-others).
 - **During a flood** the server looks for packets every millisecond instead of every tick, because the system keeps only a few hundred of them, or a handful of large ones. It does so until a second after the last burst of dropped packets.
+
+## Who may join
+
+`isotope-server` has [settings](servers.md#settings) and [commands](servers.md#commands) for this. A program of your own uses the functions in `crates/game_server/src/moderation.rs`:
+
+- **A password** for everyone: `Server::set_password`. Whoever sends none is told that the server has one, which doesn't count as a guess. After too many wrong ones from an address, even the right one has to wait. A packet that the game repeats until the answer arrives is one guess. It travels encrypted, and the server only keeps a keyed hash of it.
+- **Bans** of an address, for a time or forever: `Server::ban`. They end the games of whoever plays from there, and keep that address from joining and downloading. A ban covers everyone who shares the address, and someone with a new address gets past it. `isotope-server` keeps the bans [in a file](servers.md#bans); in a program of your own, they are gone after a restart. The server's own computer can't be banned.
+- **Kicking** a player ends their game, but they can join again: `Server::kick`.
+
+All of this stays when the server goes on with another map, and so does what is used up of the limits.
+
+## Commands from elsewhere
+
+Whoever runs the server can [send it commands](servers.md#from-elsewhere) with a password of its own. This is off until the settings have one. The code is in `crates/game_server/src/orders.rs`.
+
+- **Whoever has this password** can do everything that the commands do, and sees the addresses of all players, which are personal data.
+- **Only over an encrypted connection,** and only to a server whose key is known. Nobody can send a command with a forged address, and a repeated packet doesn't run a command twice.
+- **Slow guesses:** the limits above count wrong passwords for each address. A long password makes guessing hopeless.
+
+## The password of a server, for the player
+
+If a server wants a password, the game asks for it and shows only dots. It remembers the password as long as the player is on that server, for its next maps and after a download. It is never stored or logged, and no other server gets it.
+
+A server that sends its players from map to map again and again loses them: after 10 maps in a row, they follow only once in 5 seconds on average, and the game ends if there are more.
 
 ## Downloads
 
@@ -75,13 +105,36 @@ Whoever joins `isotope-server --project` without having its map can download its
 - **Interrupted downloads go on,** also after the program was closed, and from another server with the same file.
 - **Away from the player's own files:** downloads are in the folder `downloads` of this person's cache, named by checksum and never by the server. At most 4 GiB stay, and the ones that were not used for longest go first. You can delete the folder at any time.
 - **A game from a server can't touch the player's own.** The keys and settings that someone chooses in it are in the folder `servers` beside `games`, apart for each server, even if it has the name of a game that they own. The settings for all games apply, but changes to them end with the visit. It can't save, load or delete games, start another game or join another server. Leaving leads back to the player's own start menu, if there is one.
-- **Its scripts don't run on the player's computer yet,** neither view scripts nor item scripts, because no sandbox is perfect and there is no second barrier around it so far ([issue 58](https://github.com/Redouane64/Isotop/issues/58)). So such a player doesn't see what view scripts draw, and items answer a little later, when the server does. Scripts on the server run as always, and whoever has the project themselves gets everything.
+- **Its view scripts and item scripts run in [a restricted process](#scripts-from-a-server),** behind a second barrier.
+
+### Scripts from a server
+
+Scripts already run in a sandbox of their language, which gives them nothing but the functions of the engine. No such sandbox is proven perfect, so those that came from a server also run in a process of their own. Whoever broke out of the language would only control that process, which can do no more than calculate and answer the game. It is the same program, started once more, so nothing has to be installed. Scripts of the player's own games don't need it.
+
+| | Linux | Windows | macOS |
+| --- | --- | --- | --- |
+| How | A seccomp filter that allows a short list of system calls | A token that belongs to nobody, in an AppContainer without capabilities | A sandbox that denies everything |
+| Files, network, starting programs, other processes | refused | refused | refused |
+| The screen and the clipboard | refused, as they need the network or files | refused, with a desktop of its own | refused |
+| New code in memory | refused | refused | not refused |
+| 512 MiB for all scripts of a game | limit of the system | limit of the system | the game looks every 20 milliseconds |
+| Ends with a game that crashes | yes | yes | if it is idle, or after an hour of calculating |
+
+The tests try all of this with a language that breaks out on purpose, on each system: `cargo test -p script_process`.
+
+- **It can't start or can't be restricted:** then these scripts don't run, and the log says why. Everything else in the game works. This is so on other systems and processors than x86-64 and ARM64. On Windows, drives with FAT or exFAT have no permissions, so a game that is installed on one should refuse to run them; nobody has tried that yet.
+- **It ends, whatever the reason:** the game goes on. Scripts that were in it count as stopped, rest as after any other [limit](scripts.md), and then start again in a new process.
+- **It answers late or wrongly:** the game ends it. For all calls together, it may take 250 milliseconds longer than the limits of its scripts, and a fiftieth of the time comes back. It is also ended if it goes on calculating while nobody waits for it.
+- **What it asks of the engine** is checked as for any script, and a whole message before that.
+- **What is left:** it can still do what scripts may do, such as drawing over the whole screen. Windows lets it call the part of the system that draws windows, which has had security holes, because our program needs that part to start.
+
+A script costs more time there, because each function of the engine that it calls is a question to the other process. [Performance](performance.md#scripts-from-a-server) has the numbers.
 
 ### On the server
 
 The program offers a file with `Server::offer`. The code is in `crates/game_server/src/downloads.rs`.
 
-- **No place in the game is needed,** so a full server still lets others download. But every request needs a valid token, as joining does, so nobody can have the file sent to someone else's address. After at most 20 seconds, a client has to greet the server again for a new token.
+- **No place in the game is needed,** so a full server still lets others download. But every request needs a valid token, as joining does, so nobody can have the file sent to someone else's address. Nobody needs the server's password for it, but banned addresses get no answer. After at most 20 seconds, a client has to greet the server again for a new token.
 - **The server remembers nothing** about whoever downloads, apart from the limits. Each request names up to 64 pieces, and the client asks again for those that got lost.
 - **One address** gets at most half of what all may have together.
 - **Whoever asks for too much** gets fewer pieces, which is normal for a client that finds out how fast it can go. Only too many requests count as dropped packets.
@@ -111,6 +164,14 @@ Without a limit, a changed game could show players through walls. So `isotope-se
 
 A server inside the game, for a game that someone plays alone or that the editor starts, hides nobody. A program of your own calls `Server::hide_unseen`.
 
+## What players write
+
+- **The scripts of the game decide** [who gets a text](scripts.md#players-who-write-to-each-other). The engine sends it to nobody and shows it nowhere by itself.
+- **Nobody can write in the name of someone else.** A text carries who wrote it beside it, as the server knows them, and what the game itself says has nobody there. How a game shows the two is up to its view scripts: names belong [on their own](view-scripts.md#chat-and-a-list-of-players).
+- **Names are different:** the server adds a number if someone is called the same, whether in small or large letters. It removes control characters, and letters that can't be seen or that turn the text around, from names and texts. But a name can still look like another one with letters of another alphabet, so it proves nothing.
+- **Muting** works in two ways. Each player can choose whom they don't want to read, and whoever runs the server can [mute someone for everyone](servers.md#mutes). Both hold when the muted player joins again.
+- **The log** has neither names nor texts.
+
 ## Cheats
 
 People ask for them in the [console](console.md#cheats).
@@ -125,7 +186,7 @@ A player can ask the server for two things that the rules of a game don't allow:
 
 ## What the log says
 
-A wave of dropped packets gives one event, `dropped packets`, with its length in seconds and the number of packets for each reason. It is written when 5 seconds pass without any, or every 10 minutes while the wave goes on. Fewer than 100 packets are only a `debug` event. Packets that `net_noise` refuses count as `malformed`, whatever was wrong with them. The server never logs addresses, and nothing logs keys.
+A wave of dropped packets gives one event, `dropped packets`, with its length in seconds and the number of packets for each reason. It is written when 5 seconds pass without any, or every 10 minutes while the wave goes on. Fewer than 100 packets are only a `debug` event. Packets that `net_noise` refuses count as `malformed`, whatever was wrong with them. Each wrong password is a warning, which says whether it was for playing or for administration, but not from whom. Commands of whoever runs the server are logged by their name, with whether they worked and came from elsewhere, but without their inputs. The server never logs addresses, and nothing logs keys or passwords.
 
 ## What this protects against
 
@@ -147,6 +208,6 @@ A wave of dropped packets gives one event, `dropped packets`, with its length in
 - **Older versions of the game.** Those from before the encryption get no answer at all, instead of a message about the version.
 - **More traffic than the connection or computer can take.** Only the hosting provider can filter that.
 - **Keeping newcomers out.** Someone who forges the address of a newcomer, or very many addresses, can use up the answers to greetings. Players who have joined don't notice.
-- **Many real addresses.** They can take every place. There are no accounts, passwords or bans.
+- **Many real addresses.** They can take every place. There are no accounts. A [password](#who-may-join) keeps strangers out, but a ban only stops a single address. Whoever sends wrong passwords from some fifty addresses, which IPv6 makes easy, uses up what all may send together. Then nobody else can join with a password or send commands from elsewhere until it ends. Those who play don't notice, and the server's terminal still works.
 - **A proxy in front of the server** that hides the addresses of players: they would all share one limit.
 - **Cheating with valid inputs,** such as a program that aims.

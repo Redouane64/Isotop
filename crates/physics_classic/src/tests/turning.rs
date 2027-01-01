@@ -529,3 +529,58 @@ fn a_floor_that_tilts_says_how_far_a_box_is_sunk_into_it() {
     );
     assert_eq!(sunk(&world), None);
 }
+
+/// A closed wagon with a bench, which goes around bends and over hills.
+#[test]
+fn riders_who_lean_on_things_never_stop_their_wagon() {
+    const WAGON: &str = "isotope-map 1
+        spawn at 0 0 0
+        entity wagon name wagon
+        box min -2.2 -1.2 0 max 2.2 1.2 0.14 texture a entity wagon
+        box min -2.2 -1.2 0.14 max 2.2 -1.1 2.34 texture a entity wagon
+        box min -2.2 1.1 0.14 max 2.2 1.2 2.34 texture a entity wagon
+        box min -2.2 -1.1 0.14 max -2.1 1.1 2.34 texture a entity wagon
+        box min 2.1 -1.1 0.14 max 2.2 1.1 2.34 texture a entity wagon
+        box min -2.2 -1.2 2.34 max 2.2 1.2 2.44 texture a entity wagon
+        box min -0.9 -1.1 0.14 max 0.9 -0.7 0.58 texture a entity wagon";
+    let map = map_text::parse(WAGON.as_bytes()).unwrap();
+    let mut random = Random(77);
+    for ride in 0..40 {
+        let mut world = Classic::new(&map);
+        let start = Vec3::new(random.between(-1.6, 1.6), 0.3, 0.2);
+        let mut player = walk(&world, start, STAND, 30);
+        let (mut place, mut yaw, mut pitch) = (Vec3::ZERO, 0.0, 0.0);
+        let (mut bend, mut climb, mut command) = (0.0, 0.0, STAND);
+        for i in 0..1200 {
+            if i % 60 == 0 {
+                // Bends of at least 8 metres, at 6 metres a second.
+                bend = random.between(-1.0, 1.0) * 6.0 / 8.0 * TICK;
+                climb = random.between(-0.2, 0.2);
+                let forward = [0, 127][(random.between(0.0, 2.0)) as usize % 2];
+                let yaw = random.between(-PI, PI);
+                command = Command {
+                    forward,
+                    yaw,
+                    ..RUN
+                };
+            }
+            yaw += bend;
+            pitch += f32::clamp(climb - pitch, -0.01, 0.01);
+            let turn = Quat::from_rotation_z(yaw) * Quat::from_rotation_y(-pitch);
+            place += turn * Vec3::X * 6.0 * TICK;
+            let moved = tick(
+                &mut world,
+                pose(place, turn, Vec3::ZERO),
+                &mut player,
+                &command,
+            );
+            assert!(moved, "{ride}: {i} {}", place_on(&world, &player));
+            let inside = place_on(&world, &player);
+            let is_inside = inside.x.abs() < 2.1 && inside.y.abs() < 1.1;
+            assert!(
+                is_inside && (0.1..1.0).contains(&inside.z),
+                "{ride}: {i} {inside}"
+            );
+        }
+    }
+}

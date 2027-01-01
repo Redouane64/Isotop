@@ -7,7 +7,9 @@
 
 use box_tree::{Box3, BoxTree};
 use glam::Vec3;
-use map_api::{Brush, MAX_COORDINATE, Map, Plane, Volume, VolumeKind, under_water};
+use map_api::{
+    Brush, Force, MAX_COORDINATE, Map, Plane, Volume, VolumeKind, force_in, under_water,
+};
 use modules::{Module, Provides, RegisterError, Registry};
 use physics_api::*;
 
@@ -104,7 +106,7 @@ pub struct Classic {
     fixed: Fixed,
     movers: Movers,
     ladders: Vec<Ladder>,
-    /// All of the map. Those that are no water are not used.
+    /// All of the map. Ladders are not used.
     volumes: Vec<Volume>,
 }
 
@@ -457,7 +459,7 @@ impl Classic {
                 },
                 facing,
             }),
-            VolumeKind::Water { .. } => None,
+            VolumeKind::Water { .. } | VolumeKind::Force(_) => None,
         };
         Self {
             fixed: Fixed::new(map.brushes.iter().map(Solid::new).chain(models).collect()),
@@ -477,6 +479,7 @@ impl Classic {
             volumes: &self.volumes,
             near: None,
             others: Vec::new(),
+            force: Force::default(),
             seconds: 0.0,
         }
     }
@@ -701,13 +704,22 @@ struct Step<'a> {
     /// many short ways of one step.
     near: Option<(Bounds, Vec<&'a Solid>, Vec<usize>)>,
     others: Vec<Solid>,
+    /// Where the player was at first.
+    force: Force,
     seconds: f32,
 }
 
 impl Step<'_> {
     /// Sweeps the player's box by `by`.
     fn sweep(&self, player: &PlayerState, by: Vec3) -> Hit<'_> {
+        self.sweep_thinner(player, by, 0.0)
+    }
+
+    /// The same for a box that is smaller by this much on each side, so that it doesn't get
+    /// caught on what it only touches.
+    fn sweep_thinner(&self, player: &PlayerState, by: Vec3, less: f32) -> Hit<'_> {
         sweep(player, by, |from, to, half, hit| {
+            let half = half - less;
             let space = reach(from, to, half);
             let found;
             let movers = match &self.near {
@@ -741,7 +753,7 @@ impl Step<'_> {
         let wet = wet(self.volumes, player)?;
         match self.volumes[wet.volume].kind {
             VolumeKind::Water { drag, current, .. } => Some((wet, drag, current)),
-            VolumeKind::Ladder { .. } => None,
+            VolumeKind::Ladder { .. } | VolumeKind::Force(_) => None,
         }
     }
 
@@ -768,7 +780,8 @@ impl Step<'_> {
             self.free(player);
             hit = self.sweep(player, down);
         }
-        if hit.stuck || hit.fraction == 1.0 {
+        let flies = self.force.throw.z > 0.0 || !swims && self.force.lifts(GRAVITY);
+        if flies || hit.stuck || hit.fraction == 1.0 {
             return None;
         }
         if hit.normal.z >= WALKABLE {
@@ -785,7 +798,7 @@ impl Step<'_> {
     /// Whether steep slopes hold the player from several sides: nothing is
     /// level enough to stand on, but the player cannot fall either.
     fn is_wedged(&self, player: &PlayerState) -> bool {
-        let fall = GRAVITY * self.seconds;
+        let fall = GRAVITY * self.force.gravity * self.seconds;
         let mut falling = *player;
         falling.velocity = Vec3::NEG_Z * fall;
         self.slide(&mut falling);
@@ -1026,6 +1039,7 @@ impl Physics for Classic {
                 .filter(|o| !o.overlaps(&here))
                 .map(Solid::from_box)
                 .collect(),
+            force: self.force(&here),
             seconds,
             ..self.step(None)
         };
@@ -1069,6 +1083,8 @@ impl Physics for Classic {
         let swims = wet.is_some_and(|(wet, ..)| wet.swims);
         let mut ladder = step.ladder(player);
         player.off_ladder &= ladder.is_some() && !player.on_ground;
+        let is_thrown = step.force.throw != Vec3::ZERO;
+        player.off_ladder |= is_thrown && ladder.is_some();
         if player.off_ladder {
             ladder = None;
         }
@@ -1083,6 +1099,7 @@ impl Physics for Classic {
             }
         }
         player.jump_held = command.jump;
+        player.velocity = step.force.thrown(player.velocity);
 
         let (sin, cos) = command.yaw.sin_cos();
         let forward = Vec3::new(cos, sin, 0.0) * f32::from(command.forward);
@@ -1093,7 +1110,7 @@ impl Physics for Classic {
         if player.ducked {
             speed *= DUCKED_SPEED;
         }
-        let mut current = Vec3::ZERO;
+        let mut current = step.force.drift();
         if let Some((wet, drag, flow)) = wet
             && player.on_ground
         {
@@ -1101,7 +1118,7 @@ impl Physics for Classic {
             let half = (player.bounds().max.z - player.position.z) / 2.0;
             let share = (wet.feet / half).clamp(0.0, 1.0);
             speed *= 1.0 - share * (1.0 - (SWIM_SPEED / drag).min(1.0));
-            current = flow.with_z(0.0) * share;
+            current += flow.with_z(0.0) * share;
         }
 
         let climbing = ladder.and_then(|ladder| step.climb(player, command, ladder));
@@ -1113,6 +1130,7 @@ impl Physics for Classic {
             // climbs. More would throw whoever ducks at the top or leaves sideways.
             player.velocity.z = player.velocity.z.min(NUDGE);
         } else if let Some((wet, ..)) = wet
+            && !is_thrown
             && let Some(inward) = step.way_out(player, command, &wet)
         {
             player.on_ground = false;
@@ -1152,9 +1170,11 @@ impl Physics for Classic {
             accelerate(&mut player.velocity, direction, speed, AIR_SPEED, seconds);
             // Half before and half after moving gives the same jump height at
             // every step length.
-            player.velocity.z -= GRAVITY * seconds / 2.0;
+            let Force { push, gravity, .. } = step.force;
+            let gain = (push - Vec3::Z * GRAVITY * gravity) * seconds;
+            player.velocity = (player.velocity + gain / 2.0).clamp_length_max(MAX_VELOCITY);
             step.slide(player);
-            player.velocity.z -= GRAVITY * seconds / 2.0;
+            player.velocity += gain / 2.0;
         }
         let (ground, _) = find_ground(player, frame);
         player.velocity = player.velocity.clamp_length_max(MAX_VELOCITY);
@@ -1241,8 +1261,12 @@ impl Physics for Classic {
                 drag,
                 current,
             }),
-            VolumeKind::Ladder { .. } => None,
+            VolumeKind::Ladder { .. } | VolumeKind::Force(_) => None,
         }
+    }
+
+    fn force(&self, space: &Bounds) -> Force {
+        force_in(&self.volumes, space.min, space.max)
     }
 
     fn place_mover(&mut self, mover: usize, to: Pose) {
@@ -1330,6 +1354,7 @@ impl Physics for Classic {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::f32::consts::PI;
 
     mod turning;
 
@@ -1571,6 +1596,146 @@ mod tests {
             world.move_player(&mut player, &RUN, &[other], TICK);
         }
         assert!(player.position.x > 3.0, "walks out of an overlap");
+    }
+
+    #[test]
+    fn a_conveyor_carries_whoever_stands_on_it() {
+        let world = world("force min -3 -3 0 max 3 3 0.2 carry 1.5 0 0");
+        let still = Command::default();
+        let player = walk(&world, Vec3::ZERO, still, 60);
+        assert!((player.velocity - Vec3::X * 1.5).length() < 0.01);
+        // At the end it puts them down.
+        let player = walk(&world, Vec3::ZERO, still, 240);
+        assert!(player.velocity == Vec3::ZERO && (3.0..4.0).contains(&player.position.x));
+        // Walking on it adds up, in both directions.
+        let back = Command { yaw: PI, ..RUN };
+        let speed = |command| walk(&world, Vec3::ZERO, command, 20).velocity.x;
+        assert!((speed(RUN) + speed(back) - 3.0).abs() < 0.1);
+        // In the air above it, nothing happens.
+        let above = walk(&world, Vec3::Z, still, 10);
+        assert_eq!(above.velocity.x, 0.0);
+    }
+
+    #[test]
+    fn a_jump_pad_throws_to_the_same_place_every_time() {
+        let world = world("force min -1 -1 0 max 1 1 0.1 throw 4 0 8");
+        let still = Command::default();
+        let fall = |height: f32| {
+            let mut player = PlayerState::at(Vec3::Z * height);
+            let (mut top, mut thrown) = (0.0f32, false);
+            for _ in 0..600 {
+                world.move_player(&mut player, &still, &[], TICK);
+                thrown |= player.velocity.z > 4.0;
+                if thrown {
+                    top = top.max(player.position.z);
+                }
+                if thrown && player.on_ground && player.velocity == Vec3::ZERO {
+                    break;
+                }
+            }
+            (top, player.position.x)
+        };
+        let (top, x) = fall(0.0);
+        assert!(
+            (1.5..1.8).contains(&top) && (3.0..4.5).contains(&x),
+            "{top} {x}"
+        );
+        let (other_top, other_x) = fall(3.0);
+        assert!(
+            (top - other_top).abs() < 0.15 && (x - other_x).abs() < 0.3,
+            "{top} {x}, {other_top} {other_x}"
+        );
+    }
+
+    #[test]
+    fn a_throw_straight_up_keeps_the_way_of_a_runner() {
+        let world = world("force min -1 -9 0 max 1 9 0.1 throw 0 0 9");
+        let player = walk(&world, Vec3::X * -5.0, RUN, 60);
+        assert!(!player.on_ground && (player.velocity.x - MAX_SPEED).abs() < 0.1);
+        // Less than someone's own speed changes nothing.
+        let force = Force {
+            throw: Vec3::new(3.0, 0.0, -2.0),
+            ..Force::default()
+        };
+        assert_eq!(
+            force.thrown(Vec3::new(5.0, 1.0, -4.0)),
+            Vec3::new(5.0, 1.0, -4.0)
+        );
+        assert_eq!(
+            force.thrown(Vec3::new(-5.0, 1.0, 4.0)),
+            Vec3::new(3.0, 1.0, -2.0)
+        );
+    }
+
+    #[test]
+    fn a_jump_pad_throws_climbers_and_frees_who_is_stuck() {
+        let world = world(
+            "ladder min 2 -1 0 max 2.5 1 5 facing 0
+            force min 1 -2 0 max 3 2 0.3 throw 0 0 9",
+        );
+        let player = walk(&world, Vec3::X * 2.0, Command::default(), 20);
+        assert!(player.position.z > 1.5, "{player:?}");
+        // By as much as rounding can add up to.
+        let player = walk(&world, Vec3::new(1.5, 0.0, -0.0015), RUN, 20);
+        assert!(player.position.z > 1.5, "{player:?}");
+    }
+
+    #[test]
+    fn the_strongest_forces_of_a_map_stay_numbers() {
+        for force in [
+            "gravity 5",
+            "push 0 90 -40",
+            "carry 10 0 0",
+            "throw 30 30 -5",
+        ] {
+            let all = format!("force min -9 -9 0 max 9 9 5 {force}\n").repeat(200);
+            let world = world(&all);
+            let player = walk(&world, Vec3::Z * 2.0, RUN, 100);
+            assert!(
+                player.position.abs().max_element() < 9.0,
+                "{force}: {player:?}"
+            );
+            assert!(player.on_ground, "{force}: {player:?}");
+        }
+    }
+
+    #[test]
+    fn wind_pushes_and_lifts() {
+        let still = Command::default();
+        let side = world("force min -5 -5 0 max 5 5 4.9 push 0 8 0");
+        let player = walk(&side, Vec3::ZERO, still, 60);
+        assert!(player.on_ground && (player.velocity.y - 2.0).abs() < 0.05);
+        let player = walk(&side, Vec3::Z * 3.0, still, 15);
+        assert!(!player.on_ground && (player.velocity.y - 2.0).abs() < 0.05);
+        let fan = world("force min -5 -5 0 max 5 5 4 push 0 0 25");
+        let lifted = walk(&fan, Vec3::ZERO, still, 60);
+        assert!(lifted.position.z > 1.5, "{lifted:?}");
+        let weak = world("force min -5 -5 0 max 5 5 4 push 0 0 20");
+        assert!(walk(&weak, Vec3::ZERO, still, 60).on_ground);
+    }
+
+    #[test]
+    fn jumps_are_higher_with_less_gravity() {
+        let jump = Command {
+            jump: true,
+            ..Command::default()
+        };
+        let top = |more: &str| {
+            let world = world(more);
+            let mut player = walk(&world, Vec3::ZERO, Command::default(), 1);
+            let mut top = 0.0f32;
+            for _ in 0..120 {
+                world.move_player(&mut player, &jump, &[], TICK);
+                top = top.max(player.position.z);
+            }
+            top
+        };
+        let half = "force min -5 -5 0 max 5 5 4.9 gravity 0.5\n";
+        assert!((top(half) - 2.0 * JUMP_HEIGHT).abs() < 0.03);
+        // Two in the same place.
+        let quarter = top(&half.repeat(2));
+        assert!(quarter > 2.5 * JUMP_HEIGHT, "{quarter}");
+        assert!((top("force min 3 3 0 max 5 5 5 gravity 0") - JUMP_HEIGHT).abs() < 0.03);
     }
 
     /// A basin, 2.2 metres deep, with an edge this high above the surface at x = 4.

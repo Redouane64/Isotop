@@ -414,6 +414,7 @@ fn hostile_calls_are_refused() {
         ("change_map('/etc/passwd')", "`map` needs"),
         (&format!("change_map('maps/a.map', {long})"), "1024 bytes"),
         ("keep('', 1)", "`name` needs"),
+        ("server_rule('Round')", "`name` needs"),
         ("keep('a', self)", "can't be kept"),
         ("keep('a', {1})", "can't be kept"),
         ("keep('a', 0/0)", "finite"),
@@ -422,6 +423,23 @@ fn hostile_calls_are_refused() {
         let found = mistake(code);
         assert!(found.contains(expected), "{code}: {found}");
     }
+}
+
+#[test]
+fn a_script_gets_the_rules_of_the_server() {
+    let code = "set(self, 'result', `{server_rule('minutes') or 10} {server_rule('fire')} \
+        {server_rule('greeting')} {server_rule('other')}`)";
+    let mut world = world(&[("test.luau", &at_every_tick(code))]);
+    let id = world.create("test").unwrap();
+    let told = |world: &mut World| {
+        world.step();
+        world.get::<String>(id, "result").unwrap()
+    };
+    assert_eq!(told(&mut world), "10 nil nil nil");
+    world.set_rule("minutes", Some(2.5.into())).unwrap();
+    world.set_rule("fire", Some(false.into())).unwrap();
+    world.set_rule("greeting", Some("hello".into())).unwrap();
+    assert_eq!(told(&mut world), "2.5 false hello nil");
 }
 
 #[test]
@@ -690,6 +708,23 @@ fn players_are_listed_by_how_close_they_are() {
     ]);
     world.step();
     assert_eq!(world.get::<&str>(id, "result").unwrap(), "3 2 1 0 0, 9");
+}
+
+#[test]
+fn a_script_puts_players_where_there_is_room() {
+    let code = "local a, b = players()[1], players()[2]
+        local there, up = vector.create(9, 0, 0), vector.create(0, 0, 1)
+        local first = teleport(a, there, vector.create(0, 2, 5))
+        local second = teleport(b, there)
+        local _, why = pcall(teleport, a, there, up)
+        set(self, 'result', `{first} {second} {player_place(a).x} {player_look(a).y > 0.999} {why}`)";
+    let mut world = world(&[("test.luau", &at_every_tick(code))]);
+    let id = world.create("test").unwrap();
+    world.set_players(vec![player(1, [0.0; 3]), player(2, [4.0, 0.0, 0.0])]);
+    world.step();
+    let result: String = world.get(id, "result").unwrap();
+    assert!(result.starts_with("true false 9 true "), "{result}");
+    assert!(result.contains("straight up"), "{result}");
 }
 
 #[test]
@@ -1000,6 +1035,10 @@ impl Physics for SlowPhysics {
 
     fn water(&self, _: Vec3) -> Option<WaterHere> {
         unimplemented!()
+    }
+
+    fn force(&self, _: &Bounds) -> map_api::Force {
+        map_api::Force::default()
     }
 
     fn ridden(&self, _: &PlayerState) -> Option<usize> {

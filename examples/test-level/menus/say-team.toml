@@ -1,0 +1,12 @@
+# A field to write to the own team. scripts/teams.luau decides who gets it.
+
+[[panels]]
+at = "bottom left"
+width = 400
+fill = "#000000b0"
+
+[[panels.parts]]
+kind = "say"
+channel = "team"
+text = "Write to your team"
+does = "close"

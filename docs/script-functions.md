@@ -64,12 +64,12 @@ end
 
 `change_map(map, place?)`
 
-Ends this map after this step and starts another. The player takes along what they hold and what `keep` keeps. Everything else on the new map is new. Only for someone who plays alone.
+Ends this map after this step and starts another. What `keep` keeps goes along, and so does what the player holds if they play alone. Everything else on the new map is new. On a server it changes the map for everyone, and if that fails, the game goes on and the server doesn't try this map again.
 
 | Input | Value | Description |
 | --- | --- | --- |
 | `map` | text | Its file, such as `maps/next.map` |
-| `place` | text, optional | The name of an entity on that map. The player appears where its property `place` says, or else on top of its shapes, and goes on looking and moving the same way. At a spawn unless given |
+| `place` | text, optional | The name of an entity on that map. The player appears where its property `place` says, or else on top of its shapes, and goes on looking and moving the same way. At a spawn unless given, and always on a server for several players |
 
 ```luau
 function used(self)
@@ -762,6 +762,30 @@ function used(self)
 end
 ```
 
+## player_delay
+
+`player_delay(player) -> seconds`
+
+Tells how long the connection of a player takes, there and back.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `seconds` | number | Until the server hears what they did about what it told them |
+
+```luau
+function activated(self)
+	for _, player in players() do
+		if player_delay(player) > 0.2 then
+			log("someone has a slow connection")
+		end
+	end
+end
+```
+
 ## player_hold
 
 `player_hold(player, item?)`
@@ -831,6 +855,30 @@ function tick(self)
 		if vector.dot(player_look(player), way) > 0.95 then
 			log("someone looks here")
 		end
+	end
+end
+```
+
+## player_name
+
+`player_name(player) -> name`
+
+Tells what a player is called. Two players never have the same name at a time, but names can look alike, and everyone can choose any. So never decide by a name who may do something.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `name` | text | One line of up to 32 bytes |
+
+```luau
+function used(self)
+	local player = user(self)
+	if player then
+		-- Nobody reads it without a view script or a menu that shows it.
+		send_text(`{player_name(player)} has found the way out`)
 	end
 end
 ```
@@ -1153,6 +1201,55 @@ function used(self)
 end
 ```
 
+## send_text
+
+`send_text(text, from?, to?, channel?)`
+
+Sends a line to players, such as one that a script heard of with `said`. The view scripts and menus of the game show it, and without them nobody sees it. 256 can be sent in a step, and more are left out.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `text` | text | One line. What comes after 200 bytes is cut off, and nothing is sent if there is nothing to read in it |
+| `from` | player, optional | Who wrote it. Nothing if the game itself says it. From someone who has left, nothing is sent |
+| `to` | any value, optional | A player or a list of players. Those who have left are skipped, and an empty list is nobody. Whoever wrote the text only gets it if they are in it. Everyone unless given |
+| `channel` | text, optional | What the game calls this kind of text, such as `team`: up to 32 small letters, digits, `-` and `_`. None unless given |
+
+```luau
+-- Players only hear those who are at most 20 metres away.
+function said(self, player, channel, text)
+	if is_playing(player) then
+		local near = players((player_place(player)), 20)
+		send_text(text, player, near)
+	end
+end
+```
+
+## server_rule
+
+`server_rule(name) -> value?`
+
+Tells what the owner of the server chose for a rule of the game, in the settings of the server under `[rules]`. The game gives each rule its name and its meaning. Nothing if the owner didn't set it, and always for someone who plays alone, so add the usual value with `or`. For a rule that can be `false`, compare with `nil` instead.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `name` | text | Up to 32 small letters, digits, `-` and `_` |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `value` | any value, optional | A number, true or false, or a text |
+
+```luau
+function activated(self)
+	local minutes = server_rule("round-minutes") or 10
+	set_timer(self, minutes * 60)
+	log(`the round takes {minutes} minutes`)
+end
+
+function timer(self)
+	log("the round is over")
+end
+```
+
 ## set
 
 `set(entity, property, value?)`
@@ -1168,6 +1265,33 @@ Changes a property of any entity. It keeps its kind. Only the script of a type c
 ```luau
 function activated(self)
 	set(find("gate"), "speed", 5)
+end
+```
+
+## set_column
+
+`set_column(player, column, value?)`
+
+Puts a value beside the name of a player in lists of players, such as points. The game of everyone is told it, also of those who can't see the player. It ends when the player leaves, and a saved game does not keep it.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+| `column` | text | What view scripts and menus call it: up to 32 small letters, digits, `-` and `_`. A player can have 8 |
+| `value` | any value, optional | A number, true or false, or a text of up to 32 bytes. Nothing takes it away |
+
+```luau
+-- Goals of each player.
+local goals = {}
+
+function touched(self, player)
+	goals[player] = (goals[player] or 0) + 1
+end
+
+function tick(self)
+	for _, player in players() do
+		set_column(player, "goals", goals[player] or 0)
+	end
 end
 ```
 
@@ -1364,6 +1488,31 @@ function struck(self, player, strength)
 	set(self, "left", get(self, "left") - strength)
 	if get(self, "left") <= 0 then
 		shatter(self)
+	end
+end
+```
+
+## teleport
+
+`teleport(player, place, direction?) -> had_room`
+
+Puts a player somewhere at once, standing still. Use `push` afterwards to give them speed. They need room there: without it, nothing happens, and the script can try again in a later step. Other functions find them there from now on.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+| `place` | vector | Where their feet arrive |
+| `direction` | vector, optional | Where they look then, seen from above. As before unless given |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `had_room` | yes or no | False if a shape or another player is in that place, or if it is not in the map |
+
+```luau
+function used(self)
+	local player = user(self)
+	if player and not teleport(player, vector.create(0, -6, 0), vector.create(0, 1, 0)) then
+		show_message("Somebody is in the way", 2, player)
 	end
 end
 ```

@@ -148,7 +148,7 @@ impl ShapeLine<'_> {
             let [facing] = within_a_circle([facing]);
             edits.extend(self.set("facing", &number(facing)));
         }
-        for [x, y, _] in self.currents() {
+        for [x, y, _] in self.ways() {
             let [old_x, old_y] = [x, y].map(|place| &self.text[place.clone()]);
             let (new_x, new_y) = match to_left {
                 true => (negated(old_y)?, old_x.into()),
@@ -352,6 +352,11 @@ mod tests {
                 "water min 0 0 0 max 1 1 1 current 1.50 -0.25 2 texture current",
                 "water min 0 0 0 max 1 1 1 current 0.25 1.50 2 texture current",
                 "water min 0 0 0 max 1 1 1 current -0.25 -1.50 2 texture current",
+            ),
+            (
+                "force min 0 0 0 max 1 1 1 push 1 0 2 throw 0 -3 9 carry +2 0.5 0 gravity 0",
+                "force min 0 0 0 max 1 1 1 push 0 1 2 throw 3 0 9 carry -0.5 +2 0 gravity 0",
+                "force min 0 0 0 max 1 1 1 push 0 -1 2 throw -3 0 9 carry 0.5 -2 0 gravity 0",
             ),
             (
                 "box min 0 0 0 max 2 1 1 texture turn turn 270 entity \"turn 1\"",

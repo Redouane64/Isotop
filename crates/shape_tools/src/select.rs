@@ -998,7 +998,8 @@ impl Tool for SelectTool {
             let all = found.iter().copied().collect();
             choose_owner(ui, &mut self.shared.borrow_mut(), open, &all, requests);
             refused = choose_path(ui, &mut self.shared.borrow_mut(), open, &all, requests);
-            let hint = "An exact angle, and making a group, water or a ladder of what is selected";
+            let hint = "An exact angle, and making a group, water, a ladder or a force of what is \
+                        selected";
             RibbonButton::new(Icon::Dots, "More").list(ui, hint, |ui| {
                 self.more(ui, open, &things, one.as_ref(), requests);
             });
@@ -1382,6 +1383,25 @@ mod tests {
             assert_eq!([click(middle), click(middle)], [Some(6), Some(4)]);
             // From above it is the smallest, wherever the click is on it.
             assert_eq!(click(above(3.2, 7.7)), Some(6));
+        });
+    }
+
+    #[test]
+    fn clicks_on_the_mark_and_in_the_space_of_a_force_select_it() {
+        let text = "isotope-map 1\nspawn at 9 9 0\nbox min 0 0 -1 max 8 8 0 texture a\n\
+            force min 2 2 0 max 4 4 2 carry 1.5 0 0\n";
+        with(text, |open| {
+            let click = |at| {
+                let mut tool = tool();
+                drag(&mut tool, open, at, at);
+                tool.selected(open)
+            };
+            let eye = [3.0, -3.0, 3.0];
+            assert_eq!(click(ray(eye, [3.0, 3.0, 1.0])), Some(4));
+            assert_eq!(click(ray(eye, [2.5, 2.0, 0.0])), Some(4));
+            // The floor is in front of its space, and the mark is elsewhere.
+            assert_eq!(click(ray(eye, [3.5, 3.0, 0.0])), Some(3));
+            assert_eq!(click(above(2.5, 2.5)), Some(4));
         });
     }
 

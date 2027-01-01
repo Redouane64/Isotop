@@ -16,6 +16,38 @@ use syn::visit::{self, Visit};
 /// Functions that look like readers, and why nothing has to fuzz them.
 const NOT_READERS: &[(&str, &str)] = &[
     (
+        "isotope_server::remote::conversation::Conversation::receive",
+        "leaves the packets to ToClient::decode",
+    ),
+    (
+        "isotope_server::terminal::listen",
+        "only takes lines apart, and leaves them to commands::line",
+    ),
+    (
+        "game_server::next_map::Nowhere::receive",
+        "never receives anything",
+    ),
+    (
+        "game_server::next_map::Nowhere::send",
+        "never sends anything",
+    ),
+    (
+        "project::own_files::replace_private_file",
+        "writes our own files",
+    ),
+    (
+        "isotope_server::remote::password",
+        "takes the first line of the person's own file",
+    ),
+    (
+        "isotope_server::remote::run",
+        "sends what the person types as it is",
+    ),
+    (
+        "net_api::call::call",
+        "only takes apart the address that the person writes",
+    ),
+    (
         "controllers::linux::Device::read",
         "reads numbers that the kernel wrote, and only compares them",
     ),
@@ -94,6 +126,30 @@ const NOT_READERS: &[(&str, &str)] = &[
         "isotope_editor::sound_details::music_details",
         "leaves the file to music_ogg::Music::open",
     ),
+    (
+        "script_process::code::Reader::new",
+        "only keeps the bytes for script_process::message::Answer::decode",
+    ),
+    (
+        "script_process::message::Asked::decode",
+        "reads in the restricted process what the game itself wrote",
+    ),
+    (
+        "script_process::message::Outgoing::add",
+        "sends our own messages",
+    ),
+    (
+        "script_process::message::next_message",
+        "copies bytes as they are, up to a limit",
+    ),
+    (
+        "script_process::process::Process::start",
+        "waits for a thread of ours",
+    ),
+    (
+        "script_process::system::unix::Child::start",
+        "only starts this same program",
+    ),
     ("assets::cache::key", "adds up bytes, whatever they mean"),
     ("assets::engine_file::write", "writes our own files"),
     ("assets::live::derived_file", "writes our own files"),
@@ -117,6 +173,10 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "packages::installed::add_up",
         "adds up bytes, whatever they mean",
+    ),
+    (
+        "isotope_server::find_all",
+        "only looks whether the maps are there",
     ),
     (
         "isotope_editor::exports::read_program",

@@ -7,7 +7,7 @@
 //! show its own movement at once and rarely has to correct it.
 
 use glam::Vec3;
-use map_api::{Liquid, MAX_COORDINATE, Map, MapError};
+use map_api::{Force, Liquid, MAX_COORDINATE, Map, MapError};
 
 mod carrying;
 mod motion;
@@ -200,6 +200,9 @@ pub trait Physics {
 
     /// `None` for a point that is not under water.
     fn water(&self, point: Vec3) -> Option<WaterHere>;
+
+    /// What the areas of the map do to something that takes up this space.
+    fn force(&self, space: &Bounds) -> Force;
 
     /// Puts a mover somewhere without touching any player.
     fn place_mover(&mut self, mover: usize, to: Pose);

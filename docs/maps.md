@@ -56,6 +56,7 @@ To try something out, use the test level in `examples/test-level`. It has an ope
 | `model NAME` | A model from a file, such as a barrel, [described below](#models). `at X Y Z` is required. |
 | `ladder` | A place where players climb, [described below](#ladders). `min X Y Z`, `max X Y Z` and `facing` are required. |
 | `water` | A place full of water, [described below](#water). `min X Y Z`, `max X Y Z` and `texture NAME` are required, and `tile SIZE` is as for a box. |
+| `force` | Wind, a conveyor, a jump pad or other gravity, [described below](#wind-conveyors-jump-pads-and-gravity). `min X Y Z` and `max X Y Z` are required. |
 | `path NAME` | A smooth way through the map, such as for rails, [described below](#paths). |
 | `sweep PATH` | A rail, a road or a wall [along a path](#rails-roads-and-tunnels). `min LEFT UP`, `max LEFT UP` and `texture NAME` are required. |
 | `repeat PATH` | A box [again and again along a path](#sleepers-and-lamps), such as sleepers. `every`, `min X Y Z`, `max X Y Z` and `texture NAME` are required. |
@@ -237,6 +238,33 @@ A `ladder` is the space in front of the rungs, where a player holds on. It is no
 
 A game asks `map_api::under_water` whether a point is under water, and how deep. The server and the clients get the same answer.
 
+## Wind, conveyors, jump pads and gravity
+
+    force min 0 0 0  max 2 8 0.3   carry 0 1.5 0       # a conveyor
+    force min 4 0 0  max 5 1 0.2   throw 0 3 12        # a jump pad
+    force min 7 0 0  max 9 2 5     push 0 0 28         # a fan in the floor
+    force min 0 9 0  max 20 30 20  gravity 0.3         # on the moon
+
+A `force` is a place that moves whatever is in it. It is no shape and can't be seen, so build the belt, the pad or the fan from boxes. One of them can do several things at once.
+
+| | Meaning |
+|---|---|
+| `carry` | How fast it carries whatever stands on the ground, in metres a second. It is level, so the third number is 0. At most 10. |
+| `throw` | How fast whatever touches it flies off, in metres a second. At most 50. |
+| `push` | How much speed it gives every second, like wind. At most 100. |
+| `gravity` | How strong gravity is, compared to elsewhere, from 0 to 5 |
+
+- **Players, and [things to push](#things-to-push-and-carry)**, move in it, and the pieces of what broke. What [flies as a projectile](weapons.md) doesn't notice it, and neither do doors, lifts and trains. Who is on a ladder notices only `throw`, which takes them off it.
+- **A conveyor** begins right above its belt and needs only 10 to 50 cm of height. Walking on it is faster one way and slower the other. Let its texture `scroll` to show where it goes.
+- **A jump pad** throws to the same height every time, however fast players fall onto it. To throw them `h` metres high, use the square root of 40.6 x `h` as the third number: 9 for 2 metres, and 12.7 for 4. On an axis with 0, they keep their own speed. So a pad that throws only upwards lets runners fly on, and one without a third number makes them faster.
+- **Wind** of more than 20.3 upwards is stronger than gravity and lifts players, who go up and down at its upper end. On the ground, friction holds against it: a push of 4 moves players there at 1 metre a second.
+- **With half the gravity**, players jump twice as high, and with 0 they fly on until something stops them. So give them a way out.
+- Who swims, and a crate in water, notices only `throw`, because water has a [`current`](#water) of its own.
+- Where several overlap, `push` and `carry` add up, `gravity` is multiplied, and the last `throw` in the map counts. Together they are never stronger than one can be.
+- It never moves, can't belong to an entity, and can't be switched off. To push players only at times, call [`push`](script-functions.md#push) in a script.
+
+Each player's computer calculates all this too, so that a slow connection doesn't delay it.
+
 ## Paths
 
     path rails  at 0 0 0  at 20 0 0 radius 8  at 20 16 0 radius 8  at 40 16 2
@@ -375,6 +403,7 @@ A player who walks into this button, or [looks at it and presses the use key](#t
 | `button` | Activates its targets when a player touches it or [uses it](#the-use-key) | yes | no |
 | `trigger` | Activates its targets when a player enters an area that nobody is in | no | no |
 | `relay` | Activates its targets when it is activated, for a chain of things with different delays | no | yes |
+| `teleporter` | [Puts players who enter an area somewhere else](#teleporters) | no | yes |
 
 Properties of `door` and `lift`:
 
@@ -451,7 +480,7 @@ With a `path`, a train follows a [path](#paths) through its bends and over its h
 | `path` | none | Name of the path |
 | `at` | `"0 0 0"` | A place near the path |
 
-**Room for players:** the box around a player never turns, so it needs more room in a wagon that stands at an angle. Make aisles and doors at least 1.2 metres wide. Keep bends wide and hills gentle where players stand: one that climbs more than 45 degrees lets them slide.
+**Room for players:** the box around a player never turns, so it needs more room in a wagon that stands at an angle. Riders for whom a corner gets too narrow step aside to the nearest place with room, up to 0.6 metres away. Make aisles and doors at least 1.2 metres wide. Keep bends wide and hills gentle where players stand: one that climbs more than 45 degrees lets them slide.
 
 #### Trains of several wagons
 
@@ -541,6 +570,27 @@ All of them need shapes. Angles are in degrees, and go to the left when you look
 - Players who stand on something that turns go and look around with it.
 - Like doors, they pass through walls. So a door can have its hinge inside the frame.
 - Something that is activated at both ends, such as a door with a negative `wait`, opens with the lever and closes with it.
+
+### Teleporters
+
+    entity teleporter  name cellar  min "4 0 0"  max "5 1 2"  exit "20 3 -4"  facing 90
+
+Whoever enters the area is at the `exit` at once. Others see them disappear and appear, and never on the way. Activating a teleporter turns it off, or on again.
+
+| Property | Default | Meaning |
+|---|---|---|
+| `min`, `max` | none | Two corners of the area |
+| `exit` | `"0 0 0"` | Where the middle of their feet arrives |
+| `facing` | 0 | Where they look then, in degrees: 0 is +X, and 90 is +Y. They look as far up or down as before. |
+| `turns` | `true` | Whether they look along `facing`. If not, they look where they did before. |
+| `keep_speed` | `false` | Whether they go on as fast as before, without the speed of a lift under them. Their speed turns with their look. If not, they arrive standing still. |
+| `on` | `true` | Whether it works at first |
+| `target` | none | Names of what it activates whenever it puts someone elsewhere |
+
+- While a shape or another player is at the exit, nothing happens, and whoever waits in the area can walk away. They go as soon as there is room. So of two players who enter together, the second goes when the first has left the exit.
+- Players hold on to what they carry, and let go of what they pull or turn.
+- The exit must not be in the area of a teleporter, or whoever arrives is sent on again and again. `compile-map` lists such exits. For a way back, put the exit beside the other teleporter, half a metre or more from its area.
+- Scripts do the same with [`teleport`](script-functions.md#teleport), for a place or a condition of their own.
 
 ### Things that break
 
@@ -633,10 +683,10 @@ A group is a part of a map that is used more than once. It is a file in the fold
     entity door  name flap  move "0 0 0.3"
     box min 0.5 -0.5 0.8  max 1 0.5 0.85  texture planks  entity flap
 
-After the first line, it has the same lines as a map, but only shapes, models, water, ladders, lights, player starts, paths, what follows them, and entities. A shape or model can only belong to an entity in the same file, and follow a path in it. A file can have up to 1 MiB, and the limits below apply too.
+After the first line, it has the same lines as a map, but only shapes, models, water, ladders, forces, lights, player starts, paths, what follows them, and entities. A shape or model can only belong to an entity in the same file, and follow a path in it. A file can have up to 1 MiB, and the limits below apply too.
 
 [The editor](editor.md#use-something-again) and [commands](commands.md#use-a-part-of-a-map-again) save groups and place them. They then copy the lines into the map, move them, and give entities and paths names that are still free. A train brings the path that it names into a group. A copy of it in the same map shares the path instead, unless you copy the path with it. A map doesn't mention the groups that it was made with, and the game never reads them.
 
 ## Limits
 
-4 MB a file, 8,192 shapes, 2,048 models from 256 files, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together with those of models (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 256 ladders and waters together, 256 paths with 4,096 points together, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take more than about a minute of one processor core to calculate. That is known after a few seconds. The server logs the first 20 warnings about entities, and how many there were.
+4 MB a file, 8,192 shapes, 2,048 models from 256 files, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together with those of models (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 256 ladders, waters and forces together, 256 paths with 4,096 points together, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take more than about a minute of one processor core to calculate. That is known after a few seconds. The server logs the first 20 warnings about entities, and how many there were.

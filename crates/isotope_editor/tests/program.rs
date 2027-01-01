@@ -112,7 +112,7 @@ fn from_an_empty_folder_to_a_picture_of_a_compiled_map() {
     );
 }
 
-/// Only what connects to other computers is missing, and on Linux what a server has no library for.
+/// Only what connects to other computers is missing, also for their scripts, and on Linux what a server has no library for.
 #[test]
 fn the_editor_plays_with_the_modules_of_the_game() {
     let editor = modules::names(isotope_editor::MODULES);
@@ -121,7 +121,7 @@ fn the_editor_plays_with_the_modules_of_the_game() {
     if cfg!(target_os = "linux") {
         missing.retain(|name| **name != "audio_mixer");
     }
-    assert_eq!(missing, [&"net_noise"]);
+    assert_eq!(missing, [&"net_noise", &"script_process"]);
 }
 
 #[test]
@@ -373,7 +373,7 @@ fn errors_name_the_file_the_line_and_a_fix() {
             "message": "unknown statement \"bax\"",
             "file": "game/maps/bad.map",
             "line": 4,
-            "fix": "a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, arch, sphere, hull, model, ladder, water, path, sweep, repeat, repeat-model or entity",
+            "fix": "a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, arch, sphere, hull, model, ladder, water, force, path, sweep, repeat, repeat-model or entity",
         });
         assert_eq!(error, (1, expected));
     }
@@ -383,7 +383,7 @@ fn errors_name_the_file_the_line_and_a_fix() {
     assert_eq!(
         String::from_utf8(output.stderr).unwrap(),
         "error: game/maps/bad.map, line 4: unknown statement \"bax\"\n\
-         fix: a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, arch, sphere, hull, model, ladder, water, path, sweep, repeat, repeat-model or entity\n"
+         fix: a statement is ambient, light, sky, sun, spawn, box, wedge, cylinder, arch, sphere, hull, model, ladder, water, force, path, sweep, repeat, repeat-model or entity\n"
     );
 
     // Spawns where nobody could play.

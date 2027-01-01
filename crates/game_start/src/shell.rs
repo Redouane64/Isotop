@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+use crate::password::{Entered, Prompt};
 use crate::saver::Saver;
 use crate::says::*;
-use crate::visits::{Visit, Visits};
+use crate::visits::{Visit, Visits, in_words};
 use crate::{Games, Options, OwnServer, prepare};
 use diagnostics::Messages;
 use game_client::Client;
 use game_client::session::SessionError;
 use game_server::Server;
+use game_shared::protocol::Refusal;
 use modules::Registry;
+use net_api::limit::{Allowance, Rate};
 use platform_api::{App, AppResult, ControllerButton, Event, Flow, Key, Window};
 use project::{Line, MapPath, ShortName};
 use render_api::{Image, Info};
@@ -26,6 +29,13 @@ use world::Ask;
 
 /// The game as a program runs it: a client, and whatever the game asks for with keys,
 /// menus and scripts. It starts one game after another, saves and loads.
+/// Maps to which a server can send the player on. Each closes the menus, so more could keep
+/// someone from leaving.
+const NEXT_MAPS: Rate = Rate {
+    burst: 10.0,
+    per_second: 0.2,
+};
+
 pub struct Shell {
     client: Client,
     games: Games,
@@ -42,10 +52,10 @@ pub struct Shell {
     /// For the console of the player's own game.
     messages: Option<Messages>,
     visits: Option<Visits>,
-    /// The server that the player joined last, as they wrote it.
-    server: Option<String>,
     /// Gets the game of a server that the player doesn't have.
     visit: Option<Visit>,
+    /// The player has to enter the password of the server.
+    prompt: Option<Prompt>,
     /// The game came from a server, and the player's own waits.
     is_visiting: bool,
 }
@@ -53,8 +63,27 @@ pub struct Shell {
 enum Playing {
     Nothing,
     /// On a server that somebody else runs, or that others can join.
-    Joined,
+    Joined(Remote),
     Alone(Alone),
+}
+
+struct Remote {
+    /// As the player wrote it. `None` for [`Options::local_server`].
+    server: Option<String>,
+    /// Empty until the server asks for it. It goes to no other server, and is stored
+    /// nowhere.
+    password: String,
+    next_maps: Allowance,
+}
+
+impl Remote {
+    fn new(server: Option<String>, password: String) -> Self {
+        Self {
+            server,
+            password,
+            next_maps: Allowance::new(NEXT_MAPS, Duration::ZERO),
+        }
+    }
 }
 
 struct Alone {
@@ -102,7 +131,7 @@ impl Shell {
         on_renderer: Rc<dyn Fn(Info)>,
     ) -> Result<Self, Box<dyn Error>> {
         let visits = options.visits.take();
-        let server = options.connect.clone();
+        let remote = Remote::new(options.connect.clone(), options.password.clone());
         let messages = options.messages.clone();
         let saver = options.saves.take().map(Saver::new).transpose()?;
         let project = options.maps.project.as_ref();
@@ -121,7 +150,7 @@ impl Shell {
         } else {
             match games.first(&mut client)? {
                 Some(server) => Playing::Alone(Alone::new(server, Duration::ZERO)),
-                None => Playing::Joined,
+                None => Playing::Joined(remote),
             }
         };
         let mut shell = Self {
@@ -135,8 +164,8 @@ impl Shell {
             on_renderer,
             messages,
             visits,
-            server,
             visit: None,
+            prompt: None,
             is_visiting: false,
         };
         // Its first button may only be there with a saved game, and gets the focus then.
@@ -158,9 +187,13 @@ impl Shell {
         self.told.take()
     }
 
-    /// What the player has to decide before something is downloaded, in plain words.
+    /// What the player has to answer before the game goes on, in plain words: whether to
+    /// download something, or the password of a server.
     pub fn question(&self) -> Option<String> {
-        self.visit.as_ref()?.question()
+        match &self.prompt {
+            Some(prompt) => Some(in_words(&prompt.notice())),
+            None => self.visit.as_ref()?.question(),
+        }
     }
 
     /// The saved games of this project, the newest first, and those that can't be loaded
@@ -219,7 +252,8 @@ impl Shell {
             // The menus are those of a stranger.
             Request::Play(_) if self.is_visiting => self.tell(failed(CANT_START, NOT_VISITING)),
             Request::Join(_) if self.is_visiting => self.tell(failed(CANT_JOIN, NOT_VISITING)),
-            Request::Leave if self.goes_home() => self.go_home(window)?,
+            // A script of a stranger may have asked, and must not end the player's program.
+            Request::Leave | Request::Quit if self.goes_home() => self.go_home(window)?,
             Request::Play(map) => {
                 if let Err(why) = self.play(map.as_ref()) {
                     self.tell(failed(CANT_START, why));
@@ -227,8 +261,7 @@ impl Shell {
             }
             Request::Join(server) => match self.games.join(&mut self.client, &server) {
                 Ok(()) => {
-                    self.playing = Playing::Joined;
-                    self.server = Some(server);
+                    self.playing = Playing::Joined(Remote::new(Some(server), String::new()));
                 }
                 Err(why) => self.tell(failed(CANT_JOIN, why)),
             },
@@ -297,11 +330,15 @@ impl Shell {
     fn go_visiting(&mut self, window: &mut dyn Window, content: File) -> AppResult<()> {
         let visits = self.visits.as_ref().ok_or(NOT_PLAYING)?;
         let server = self.visit.as_ref().ok_or(NOT_PLAYING)?.server().clone();
+        let password = match &self.playing {
+            Playing::Joined(remote) => remote.password.clone(),
+            _ => String::new(),
+        };
         let mut registry = (visits.assemble)()?;
         // The next game reads them.
         self.client.settings_mut().save();
         let user_folder = self.games.user_folder.as_deref();
-        let options = visits.options(&mut registry, content, server, user_folder)?;
+        let options = visits.options(&mut registry, content, server, password, user_folder)?;
         let mut shell = Self::build(&mut registry, options, self.on_renderer.clone())?;
         // Leaving leads home, and not to a menu of this game.
         shell.start_menu = None;
@@ -326,8 +363,7 @@ impl Shell {
     /// one.
     fn end(&mut self, window: &mut dyn Window, why: Box<dyn Error>) -> AppResult<Flow> {
         tracing::info!(%why, "the game has ended");
-        self.visit = None;
-        self.client.show_notice(None);
+        self.stop_asking();
         if self.goes_home() {
             self.go_home(window)?;
         } else if !self.leave() {
@@ -337,14 +373,86 @@ impl Shell {
         Ok(Flow::Continue)
     }
 
+    fn stop_asking(&mut self) {
+        self.visit = None;
+        self.prompt = None;
+        self.client.show_notice(None);
+    }
+
+    /// Joins the server again after it ended the game with this, if that helps.
+    fn go_on(&mut self, why: SessionError, now: Duration) -> Result<(), Box<dyn Error>> {
+        let Playing::Joined(remote) = &mut self.playing else {
+            return Err(why.into());
+        };
+        let was_wrong = match why {
+            SessionError::NextMap if !remote.next_maps.take(NEXT_MAPS, now) => {
+                return Err(TOO_MANY_MAPS.into());
+            }
+            SessionError::NextMap => None,
+            SessionError::Refused(Refusal::Password) => Some(false),
+            SessionError::Refused(Refusal::WrongPassword) => Some(true),
+            _ => return self.start_visit(why),
+        };
+        let Some(connection) = self.client.take_connection() else {
+            return Err(why.into());
+        };
+        match was_wrong {
+            None => {
+                let password = remote.password.clone();
+                self.games
+                    .enter(&mut self.client, connection, password, None)
+            }
+            Some(was_wrong) => {
+                let server = remote.server.as_deref();
+                self.prompt = Some(Prompt::new(server, was_wrong, connection));
+                self.client.leave();
+                Ok(())
+            }
+        }
+    }
+
+    /// Shows the question for the password, and joins with the answer.
+    fn follow_prompt(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<()> {
+        let Some(prompt) = &mut self.prompt else {
+            return Ok(());
+        };
+        prompt.show(now);
+        let notice = prompt.notice();
+        self.client.show_notice(Some(notice));
+        let entered = self.prompt.take_if(|prompt| prompt.is_entered());
+        let (Some(prompt), Playing::Joined(remote)) = (entered, &mut self.playing) else {
+            return Ok(());
+        };
+        let Entered {
+            password,
+            connection,
+        } = prompt.finish(now);
+        remote.password.clone_from(&password);
+        let client = &mut self.client;
+        let joined = match (connection, &remote.server) {
+            (Some(connection), _) => self.games.enter(client, connection, password, None),
+            (None, Some(server)) => self.games.join_with(client, server, password),
+            (None, None) => Err(SessionError::Lost.into()),
+        };
+        if let Err(why) = joined {
+            self.end(window, why)?;
+        }
+        Ok(())
+    }
+
     /// Asks the server for its game, if the map is the only problem.
     fn start_visit(&mut self, why: SessionError) -> Result<(), Box<dyn Error>> {
         let has_no_map = matches!(why, SessionError::Map(_) | SessionError::OtherMap(_));
-        let (false, Playing::Joined, Some(server), Some(_)) =
-            (self.is_visiting, &self.playing, &self.server, &self.visits)
+        let Playing::Joined(Remote {
+            server: Some(server),
+            ..
+        }) = &self.playing
         else {
             return Err(why.into());
         };
+        if self.is_visiting || self.visits.is_none() {
+            return Err(why.into());
+        }
         if !has_no_map {
             return Err(why.into());
         }
@@ -375,8 +483,14 @@ impl Shell {
 
     /// What the player answers while nothing but a notice is there. `None` if the event is
     /// for somebody else.
-    fn answer(&mut self, event: Event) -> Option<Flow> {
-        let visit = self.visit.as_mut()?;
+    fn answer(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Option<Flow>> {
+        if let Some(prompt) = &mut self.prompt {
+            if prompt.edit(window, event) {
+                return Ok(Some(Flow::Continue));
+            }
+        } else if self.visit.is_none() {
+            return Ok(None);
+        }
         match event {
             Event::Key {
                 key: Key::Enter | Key::NumpadEnter,
@@ -385,7 +499,13 @@ impl Shell {
             | Event::Controller {
                 button: ControllerButton::South,
                 pressed: true,
-            } => visit.accept(),
+            } => {
+                if let Some(prompt) = &mut self.prompt {
+                    prompt.enter();
+                } else if let Some(visit) = &mut self.visit {
+                    visit.accept();
+                }
+            }
             Event::Key {
                 key: Key::Escape,
                 pressed: true,
@@ -394,17 +514,17 @@ impl Shell {
                 button: ControllerButton::East,
                 pressed: true,
             } => {
-                self.visit = None;
-                self.client.show_notice(None);
-                // Without a menu, nothing is left to do.
-                return Some(match self.leave() {
-                    true => Flow::Continue,
-                    false => Flow::Exit,
-                });
+                self.stop_asking();
+                if self.goes_home() {
+                    self.go_home(window)?;
+                } else if !self.leave() {
+                    // Without a menu, nothing is left to do.
+                    return Ok(Some(Flow::Exit));
+                }
             }
-            _ => return None,
+            _ => return Ok(None),
         }
-        Some(Flow::Continue)
+        Ok(Some(Flow::Continue))
     }
 
     /// What scripts have asked for in the last step of the world.
@@ -475,7 +595,7 @@ impl Shell {
     fn start_saving(&mut self, name: ShortName) -> Result<(), Box<dyn Error>> {
         let game = match &self.playing {
             Playing::Nothing => return Err(NOT_PLAYING.into()),
-            Playing::Joined => return Err(NOT_ALONE.into()),
+            Playing::Joined(_) => return Err(NOT_ALONE.into()),
             Playing::Alone(game) => game,
         };
         let (Some(saver), Some(project)) = (&mut self.saver, &self.games.maps.project) else {
@@ -517,7 +637,7 @@ impl Shell {
     }
 
     fn start_saved(&mut self, name: Option<ShortName>) -> Result<(), Box<dyn Error>> {
-        if matches!(self.playing, Playing::Joined) {
+        if matches!(self.playing, Playing::Joined(_)) {
             return Err(NOT_ALONE.into());
         }
         let (Some(saver), Some(project)) = (&self.saver, &self.games.maps.project) else {
@@ -626,7 +746,7 @@ impl App for Shell {
     }
 
     fn event(&mut self, window: &mut dyn Window, event: Event) -> AppResult<Flow> {
-        let answered = self.answer(event);
+        let answered = self.answer(window, event)?;
         if answered == Some(Flow::Continue) {
             return Ok(Flow::Continue);
         }
@@ -652,7 +772,7 @@ impl App for Shell {
             Ok(Flow::Exit) => return Ok(Flow::Exit),
             Err(error) => {
                 let why = *error.downcast::<SessionError>()?;
-                if let Err(why) = self.start_visit(why) {
+                if let Err(why) = self.go_on(why, now) {
                     self.end(window, why)?;
                 }
             }
@@ -660,6 +780,7 @@ impl App for Shell {
         if self.follow_visit(window, now)? == Flow::Exit {
             return Ok(Flow::Exit);
         }
+        self.follow_prompt(window, now)?;
         let problems = self.saver.as_mut().map(Saver::problems);
         for problem in problems.unwrap_or_default() {
             self.tell(problem);

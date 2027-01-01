@@ -7,7 +7,7 @@
 use crate::movers::Break;
 use crate::session::Session;
 use glam::{Mat4, Quat, Vec3};
-use map_api::{Brush, Map, Volume, VolumeKind, under_water};
+use map_api::{Brush, Map, Volume, VolumeKind, force_in, under_water};
 use physics_api::{Contact, Physics, Pose};
 use std::collections::VecDeque;
 use std::f32::consts::TAU;
@@ -209,8 +209,11 @@ impl Piece {
         let water = under_water(volumes, self.position);
         let water = water.and_then(|water| match volumes[water.volume].kind {
             VolumeKind::Water { drag, current, .. } => Some((water.depth, drag, current)),
-            VolumeKind::Ladder { .. } => None,
+            VolumeKind::Ladder { .. } | VolumeKind::Force(_) => None,
         });
+        let half = Vec3::splat(self.half_thickness());
+        let force = force_in(volumes, self.position - half, self.position + half);
+        self.velocity = force.thrown(self.velocity);
         if let Some((depth, drag, current)) = water {
             let wanted = match self.kind {
                 // Just enough to get to the surface and stay there.
@@ -222,9 +225,8 @@ impl Piece {
             self.velocity += (wanted - self.velocity) * share;
             self.spin *= 1.0 - share;
         } else {
-            self.velocity.z -= GRAVITY * seconds;
+            self.velocity += (force.push - Vec3::Z * GRAVITY * force.gravity) * seconds;
         }
-        let half = Vec3::splat(self.half_thickness());
         let mut left = seconds;
         for _ in 0..3 {
             let by = self.velocity * left;
@@ -259,7 +261,10 @@ impl Piece {
             if is_level {
                 self.floor = Some(normal);
                 self.spin = normal * self.spin.dot(normal) * 0.5;
-                if self.velocity.length() < REST_SPEED {
+                let drift = force.drift();
+                if drift != Vec3::ZERO {
+                    self.velocity = drift;
+                } else if self.velocity.length() < REST_SPEED {
                     self.velocity = Vec3::ZERO;
                     self.spin = Vec3::ZERO;
                     let on = contact.mover;

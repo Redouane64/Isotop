@@ -117,7 +117,12 @@ impl Game {
             while let Some((size, _)) = endpoint.receive(&mut buffer).unwrap() {
                 match ToClient::decode(&buffer[..size]).unwrap() {
                     ToClient::Challenge { nonce, token } => {
-                        packet = ToServer::Join { nonce, token };
+                        packet = ToServer::Join {
+                            nonce,
+                            token,
+                            password: String::new(),
+                            name: None,
+                        };
                     }
                     ToClient::Welcome { session, .. } => {
                         self.players.push(Player {
@@ -184,6 +189,17 @@ impl Game {
                         }
                     }
                     ToClient::Music { track, .. } => player.track = track,
+                    // Or they would be repeated all the time.
+                    ToClient::Rows { upto, .. } => {
+                        let talk = ToServer::Talk {
+                            session: player.session,
+                            heard: 0,
+                            listed: upto,
+                            ask: None,
+                        };
+                        let packet = talk.encode();
+                        player.endpoint.send(self.address, &packet).unwrap();
+                    }
                     _ => {}
                 }
             }
