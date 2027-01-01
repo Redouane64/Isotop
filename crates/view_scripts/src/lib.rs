@@ -31,6 +31,8 @@ const STEP: Duration = Duration::from_nanos(1_000_000_000 / 60);
 const MEMORY: usize = 4 << 20;
 /// To load all scripts, before the game starts. Each gets an equal part.
 const LOAD_TIME: Duration = Duration::from_secs(2);
+/// The same for those that changed while the game runs, which waits for them.
+const RELOAD_TIME: Duration = Duration::from_millis(250);
 /// Texts and boxes of all scripts together. Each gets an equal part.
 const MAX_SHAPES: usize = 256;
 /// Bytes of all texts together, in equal parts too. The time limits don't include
@@ -132,6 +134,8 @@ pub struct ViewScripts {
     shared: Shared,
     host: Host,
     scripts: Vec<Running>,
+    /// The text of each file as it was tried last, also if that failed.
+    tried: BTreeMap<String, String>,
     /// The script that comes first in the next step.
     turn: usize,
     /// When the next step begins.
@@ -166,6 +170,14 @@ pub fn load(
     map: Option<&str>,
     languages: &Languages,
 ) -> (ViewScripts, Vec<project::Error>) {
+    let (files, errors) = files(maps, map);
+    let (scripts, mistakes) = ViewScripts::new(files, languages, Times::default());
+    (scripts, content::left_out_scripts(errors, mistakes))
+}
+
+/// The names and texts of the view scripts that [`load`] loads, as they are now, and what
+/// is wrong with their files.
+pub fn files(maps: &Maps, map: Option<&str>) -> (Vec<(String, String)>, Vec<project::Error>) {
     let Some(project) = &maps.project else {
         return Default::default();
     };
@@ -184,8 +196,7 @@ pub fn load(
         }
         files.retain(|(file, _)| chosen.iter().any(|name| name_of(file) == &**name));
     }
-    let (scripts, mistakes) = ViewScripts::new(files, languages, Times::default());
-    (scripts, content::left_out_scripts(errors, mistakes))
+    (files, errors)
 }
 
 /// Without the folder and the ending.
@@ -215,22 +226,86 @@ impl ViewScripts {
             },
             ..Default::default()
         };
-        let time = LOAD_TIME / files.len().max(1) as u32;
+        let errors = new.load_changed(files, LOAD_TIME);
+        (new, errors)
+    }
+
+    /// Takes over what changed in the files while the game runs. `files` are all that there
+    /// are now, as in [`Self::new`]. After a mistake in one, which the errors explain once,
+    /// the script from before goes on. So does one whose file is missing, because many
+    /// programs delete a file for a moment to save it, unless a new file has the same name
+    /// in another folder or language.
+    pub fn reload(&mut self, files: Vec<(String, String)>) -> Vec<Error> {
+        self.load_changed(files, RELOAD_TIME)
+    }
+
+    /// `time` is for all of them together.
+    fn load_changed(&mut self, files: Vec<(String, String)>, time: Duration) -> Vec<Error> {
+        let order = files.iter().enumerate();
+        let order: BTreeMap<_, _> = order.map(|(i, (file, _))| (file.clone(), i + 1)).collect();
+        let turn = self.scripts.get(self.turn).map(|next| next.file.clone());
+        let mut changed = files;
+        changed.retain(|(file, source)| self.tried.get(file) != Some(source));
+        let time = time / changed.len().max(1) as u32;
         let mut errors = Vec::new();
-        for (file, source) in files {
-            match new.shared.load(&file, &source, time, &mut new.host) {
-                Ok(script) => new.scripts.push(Running {
-                    file,
-                    source,
-                    script: Some(script),
-                    stops: 0,
-                    rests_until: Duration::ZERO,
-                    shapes: Vec::new(),
-                }),
-                Err(error) => errors.push(error),
+        for (file, source) in changed {
+            self.tried.insert(file.clone(), source.clone());
+            match self.shared.load(&file, &source, time, &mut self.host) {
+                Ok(script) => self.replace(file, source, script, &order),
+                Err(error) => {
+                    // The computer may just have been busy, so the next change tries it again.
+                    if error.problem == Problem::TimeLimit {
+                        self.tried.remove(&file);
+                    }
+                    errors.push(error);
+                }
             }
         }
-        (new, errors)
+        // Those whose files are missing stay behind the one that they were behind.
+        let mut last = 0;
+        self.scripts.sort_by_cached_key(|running| {
+            let place = order.get(&running.file);
+            last = place.copied().unwrap_or(last);
+            (last, place.is_none())
+        });
+        let turn = turn.and_then(|turn| self.files().position(|file| file == turn));
+        self.turn = turn.unwrap_or(0);
+        errors
+    }
+
+    /// Lets a script run instead of the one from the same file, or from a missing one with
+    /// the same name. `listed` has the files that are not missing.
+    fn replace(
+        &mut self,
+        file: String,
+        source: String,
+        script: Script,
+        listed: &BTreeMap<String, usize>,
+    ) {
+        let mut new = Running {
+            file,
+            source,
+            script: Some(script),
+            stops: 0,
+            rests_until: Duration::ZERO,
+            shapes: Vec::new(),
+        };
+        let is_same = |old: &Running| old.file == new.file;
+        let is_missing = |old: &Running| {
+            !listed.contains_key(&old.file) && name_of(&old.file) == name_of(&new.file)
+        };
+        let place = self.scripts.iter().position(is_same);
+        let place = place.or_else(|| self.scripts.iter().position(is_missing));
+        let Some(old) = place.map(|place| &mut self.scripts[place]) else {
+            self.scripts.push(new);
+            return;
+        };
+        if old.file != new.file {
+            // If that file comes back, it has to be tried again.
+            self.tried.remove(&old.file);
+        }
+        new.shapes = mem::take(&mut old.shapes);
+        *old = new;
     }
 
     /// Whether [`Self::run`] would do anything now.

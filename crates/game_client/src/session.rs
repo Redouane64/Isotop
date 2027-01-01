@@ -282,6 +282,16 @@ impl Session {
         }
     }
 
+    /// Takes over what changed in their files while the game runs. See [`ItemScripts::reload`].
+    pub fn reload_item_scripts(&mut self, files: Vec<(String, String)>) -> Vec<script_api::Error> {
+        let Some(world) = &mut self.world else {
+            return self.item_scripts.reload(files);
+        };
+        let errors = world.own_item.reload(files);
+        world.run_item_again(world.updated);
+        errors
+    }
+
     /// Says how the model of the players moves. The server has to use the same. While
     /// that stays the same, this does nothing.
     pub fn set_animations(&mut self, animations: Arc<AnimationSet>) {
