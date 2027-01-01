@@ -497,9 +497,11 @@ impl Server {
             return;
         }
         let mut players = self.players.iter_mut().flatten();
-        let using = players
-            .find(|one| one.id == player)
-            .and_then(|player| player.using.take());
+        let using = players.find(|one| one.id == player).and_then(|player| {
+            // Or others would see them sink while they still stand.
+            player.appear(player.state);
+            player.using.take()
+        });
         self.release(using);
     }
 
