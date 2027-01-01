@@ -43,6 +43,10 @@ texts! {
     MADE_BY = "By {author}. License: {license}.";
     CAN_DOWNLOAD = "Download {size} from this server and play?";
     ANSWERS = "Enter: yes. Escape: no.";
+    NEEDS_PASSWORD = "{server} asks for a password.";
+    WRONG_PASSWORD = "That was the wrong password.";
+    CAN_ENTER = "Enter: join. Escape: go back.";
+    TOO_MANY_MAPS = "the server changes its map again and again";
     DOWNLOADING = "Downloading \"{name}\" from {server}";
     DOWNLOADED = "{done} of {size}";
     CAN_STOP = "Escape: stop. The next time, it goes on from there.";
@@ -57,6 +61,11 @@ pub fn own_texts() -> Vec<String> {
         SessionError::NoAnswer.to_string(),
         SessionError::Refused(Refusal::Full).to_string(),
         SessionError::Refused(Refusal::Version).to_string(),
+        SessionError::Refused(Refusal::Password).to_string(),
+        SessionError::Refused(Refusal::WrongPassword).to_string(),
+        SessionError::Refused(Refusal::Wait).to_string(),
+        SessionError::Refused(Refusal::Banned).to_string(),
+        SessionError::Kicked.to_string(),
         SessionError::Lost.to_string(),
         SessionError::Stopped.to_string(),
         SessionError::OtherOffer.to_string(),

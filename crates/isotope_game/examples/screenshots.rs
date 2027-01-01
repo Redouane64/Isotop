@@ -119,6 +119,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         cameras: Default::default(),
     })?;
     client.join(Connection {
+        password: String::new(),
         transport: Box::new(network.endpoint()),
         server: address,
         companion: None,

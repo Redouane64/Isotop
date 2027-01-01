@@ -84,7 +84,7 @@ pub use following::Follows;
 pub use glam::Vec3;
 pub use happened::Happened;
 pub use held::Item;
-pub use keeping::MAX_KEPT;
+pub use keeping::{MAX_KEPT, MAX_KEPT_TEXT};
 pub use links::MAX_LINKED;
 pub use map::{MAX_WARNINGS, MapEntity, MapWarning, MapWarnings, parse_vector};
 pub use messages::{Detail, Message};

@@ -250,6 +250,7 @@ pub fn encryption() -> Box<dyn FnMut()> {
             name: "",
             fingerprint: None,
             folder: None,
+            must_be_known: false,
         };
         let mut guest = Guest::new(Box::new(endpoint), server).unwrap();
         guest.send(address, &INPUT).unwrap();

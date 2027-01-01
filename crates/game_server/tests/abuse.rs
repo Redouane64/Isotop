@@ -75,7 +75,11 @@ impl Game {
     fn player(&mut self, ip: IpAddr) -> Client {
         let mut client = self.client(ip);
         let token = client.token(self).unwrap();
-        client.send(&ToServer::Join { nonce: 1, token });
+        client.send(&ToServer::Join {
+            nonce: 1,
+            token,
+            password: String::new(),
+        });
         self.server.update(self.now);
         client.session = client.welcome().unwrap();
         client
@@ -225,7 +229,12 @@ fn forged_greetings_cannot_flood_someone_else() {
     let kinds = [
         ToServer::Hello { nonce: 5 }.encode(),
         other_version,
-        ToServer::Join { nonce: 5, token: 5 }.encode(),
+        ToServer::Join {
+            nonce: 5,
+            token: 5,
+            password: String::new(),
+        }
+        .encode(),
         vec![0; MAX_PACKET],
     ];
     let mut received = Vec::new();
@@ -250,7 +259,11 @@ fn forged_packets_cannot_keep_the_real_owner_of_an_address_out() {
     let forge = |victim: &Client, session| {
         for token in 0..100 {
             victim.send(&ToServer::Hello { nonce: 1 });
-            victim.send(&ToServer::Join { nonce: 1, token });
+            victim.send(&ToServer::Join {
+                nonce: 1,
+                token,
+                password: String::new(),
+            });
             victim.send(&ToServer::Bye { session });
             victim.send(&ToServer::Input {
                 session,
@@ -261,7 +274,11 @@ fn forged_packets_cannot_keep_the_real_owner_of_an_address_out() {
         }
     };
     forge(&victim, 0);
-    victim.send(&ToServer::Join { nonce: 1, token });
+    victim.send(&ToServer::Join {
+        nonce: 1,
+        token,
+        password: String::new(),
+    });
     game.step();
     victim.session = victim.welcome().expect("still let in");
     for _ in 0..TICKS_PER_SECOND {
@@ -298,7 +315,11 @@ fn joining_over_and_over_is_limited() {
     let token = attacker.token(&mut game).unwrap();
     let mut joins = 0;
     for _ in 0..5 * TICKS_PER_SECOND {
-        attacker.send(&ToServer::Join { nonce: 1, token });
+        attacker.send(&ToServer::Join {
+            nonce: 1,
+            token,
+            password: String::new(),
+        });
         game.step();
         if let Some(session) = attacker.welcome() {
             joins += 1;
@@ -315,7 +336,11 @@ fn one_address_cannot_take_every_place() {
     let _taken: Vec<Client> = (0..5).map(|_| game.player(ATTACKER)).collect();
     let mut sixth = game.client(ATTACKER);
     let token = sixth.token(&mut game).unwrap();
-    sixth.send(&ToServer::Join { nonce: 1, token });
+    sixth.send(&ToServer::Join {
+        nonce: 1,
+        token,
+        password: String::new(),
+    });
     game.step();
     let reason = Refusal::Full;
     assert_eq!(sixth.receive(), [ToClient::Refused { nonce: 1, reason }]);
@@ -363,14 +388,22 @@ fn a_repeated_join_neither_ends_a_game_nor_starts_a_stream() {
     let mut game = Game::new(4);
     let mut player = game.client(ATTACKER);
     let token = player.token(&mut game).unwrap();
-    let old = ToServer::Join { nonce: 1, token };
+    let old = ToServer::Join {
+        nonce: 1,
+        token,
+        password: String::new(),
+    };
     // Joins again with another nonce, as after a restart.
     player.send(&ToServer::Hello { nonce: 2 });
     game.step();
     let [ToClient::Challenge { token, .. }] = player.receive()[..] else {
         panic!("no challenge");
     };
-    let new = ToServer::Join { nonce: 2, token };
+    let new = ToServer::Join {
+        nonce: 2,
+        token,
+        password: String::new(),
+    };
     player.send(&new);
     game.step();
     player.session = player.welcome().unwrap();
@@ -526,7 +559,12 @@ fn a_hundred_thousand_junk_packets_a_second_do_not_disconnect_players() {
         damaged,
         vec![0xff; 100],
         ToServer::Hello { nonce: 3 }.encode(),
-        ToServer::Join { nonce: 3, token: 3 }.encode(),
+        ToServer::Join {
+            nonce: 3,
+            token: 3,
+            password: String::new(),
+        }
+        .encode(),
         input.encode(),
     ];
     let start = game.now;

@@ -509,7 +509,11 @@ impl Attacker {
 
     fn join(&mut self, game: &mut Game) -> u64 {
         let token = self.token(game);
-        self.send(ToServer::Join { nonce: 1, token });
+        self.send(ToServer::Join {
+            nonce: 1,
+            token,
+            password: String::new(),
+        });
         game.step(&mut []).unwrap();
         let welcome = self.answers().into_iter().find_map(|m| match m {
             ToClient::Welcome { session, .. } => Some(session),
@@ -525,16 +529,33 @@ fn only_the_address_that_got_a_token_can_use_it() {
     let (mut honest, mut thief) = (Attacker::new(&game), Attacker::new(&game));
     let token = honest.token(&mut game);
     assert_eq!(game.server.player_count(), 0, "a greeting costs nothing");
-    thief.send(ToServer::Join { nonce: 1, token });
+    thief.send(ToServer::Join {
+        nonce: 1,
+        token,
+        password: String::new(),
+    });
     honest.send(ToServer::Join {
         nonce: 1,
         token: token ^ 1,
+        password: String::new(),
     });
-    honest.send(ToServer::Join { nonce: 2, token });
+    honest.send(ToServer::Join {
+        nonce: 2,
+        token,
+        password: String::new(),
+    });
     game.step(&mut []).unwrap();
     assert_eq!(game.server.player_count(), 0);
-    honest.send(ToServer::Join { nonce: 1, token });
-    honest.send(ToServer::Join { nonce: 1, token });
+    honest.send(ToServer::Join {
+        nonce: 1,
+        token,
+        password: String::new(),
+    });
+    honest.send(ToServer::Join {
+        nonce: 1,
+        token,
+        password: String::new(),
+    });
     game.step(&mut []).unwrap();
     assert_eq!(
         game.server.player_count(),
@@ -703,6 +724,7 @@ fn play_with(
     .unwrap();
     client
         .join(Connection {
+            password: String::new(),
             transport,
             server,
             companion: Some(Box::new(move |now| {
@@ -963,6 +985,7 @@ fn client_on(map: &'static str, assets: Assets) -> Client {
     .unwrap();
     client
         .join(Connection {
+            password: String::new(),
             transport: Box::new(network.endpoint()),
             server: address,
             companion: Some(Box::new(move |now| {

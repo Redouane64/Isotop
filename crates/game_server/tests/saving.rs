@@ -139,7 +139,11 @@ impl Game {
         while let Some((size, _)) = self.client.receive(&mut buffer).unwrap() {
             match ToClient::decode(&buffer[..size]).unwrap() {
                 ToClient::Challenge { nonce, token } => {
-                    let join = ToServer::Join { nonce, token };
+                    let join = ToServer::Join {
+                        nonce,
+                        token,
+                        password: String::new(),
+                    };
                     self.client.send(self.address, &join.encode()).unwrap();
                 }
                 ToClient::Welcome {

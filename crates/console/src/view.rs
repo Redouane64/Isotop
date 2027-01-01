@@ -105,8 +105,8 @@ fn hint(console: &Console, game: &Game) -> String {
     let name = typed.split_whitespace().next().unwrap_or_default();
     match console.commands.commands.get(name) {
         Some(_) if typed.contains(char::is_whitespace) && !choices.is_empty() => choices,
-        Some(info) => format!("{}: {}", line::usage(info), info.description),
-        None if choices.is_empty() => line::unknown(name),
+        Some(info) => format!("{}: {}", commands::line::usage(info), info.description),
+        None if choices.is_empty() => commands::line::unknown(name),
         None => choices,
     }
 }

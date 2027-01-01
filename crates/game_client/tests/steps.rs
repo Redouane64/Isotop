@@ -36,6 +36,7 @@ fn welcome(server: &mut Endpoint) -> Option<(SocketAddr, u32)> {
             ToServer::Join { nonce, .. } => ToClient::Welcome {
                 nonce,
                 session: SESSION,
+                server: "Friday".into(),
                 map: "room".into(),
                 checksum: 1,
                 yaw: 0.0,
