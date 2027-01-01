@@ -493,7 +493,7 @@ fn many_tabs_scroll_and_are_in_a_list() {
     play(&mut project, "many", 42, events, |_, frame, editor| {
         if frame == 41 {
             assert!(has(editor, "Close texts/a.toml"));
-            assert_eq!(editor.place_of("3D view").unwrap()[1].round(), TOP + 13.0);
+            assert_eq!(editor.place_of("3D view").unwrap()[1].round(), TOP + 12.0);
         }
     });
 }

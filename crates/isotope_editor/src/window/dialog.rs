@@ -54,6 +54,9 @@ pub(super) enum Answer {
     Cancel,
 }
 
+/// The text of a button, its tooltip and its color.
+type Choice<'a> = (&'a str, &'a str, Option<Color32>);
+
 fn name_of(file: &str) -> &str {
     file.rsplit('/').next().unwrap_or_default()
 }
@@ -177,11 +180,11 @@ impl Dialog {
         self.buttons(ui, &choices, 0)
     }
 
-    /// Each with its text, its tooltip and its color. The keyboard starts at `first`.
+    /// The keyboard starts at `first`.
     fn buttons(
         &self,
         ui: &mut egui::Ui,
-        choices: &[((&str, &str, Option<Color32>), Answer)],
+        choices: &[(Choice, Answer)],
         first: usize,
     ) -> Option<Answer> {
         let mut answer = None;

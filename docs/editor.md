@@ -518,7 +518,9 @@ At the top, **Scripts of this map** lists the scripts that the open map uses. Be
 
 - Comments, texts, numbers, words of the language and names have different colors, in TOML files and scripts. Other files have one color.
 - A file with a mistake is not saved. The panel says below the text what is wrong, in which line and what to write instead. What you wrote stays.
-- Other files can be opened meanwhile, even another project. The list says "not saved" beside each file with something unsaved. Closing the editor loses that.
+- Each file has a tab beside **3D view**. A dot there means that something is not saved. Ctrl+S saves the file in front, and Ctrl+W or the middle mouse button closes it. While a file is in front, no key changes the map behind it.
+- Before a tab or the window closes, or another project opens, the editor asks whether to save. Only Command+Q, the Dock and logging out on macOS end it without waiting for your answer, and what is not saved is lost then.
+- The files that are open come back with the project, but not what you did not save.
 - If an agent or a text editor changes the open file, the new text appears by itself. If you have written something too, choose **Keep mine** or **Take theirs**.
 - A yellow text below names what doesn't work yet, such as a file that is still missing.
 - The panel can't make scripts yet, only change them. To delete a file, use [`delete-file`](commands.md) or remove it from the folder.
