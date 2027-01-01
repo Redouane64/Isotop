@@ -506,6 +506,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "game_server::create_entities",
         "leaves the entities to world::World::create_from_map",
     ),
+    (
+        "game_server::lamps::Lamps::new",
+        "takes a map that was checked, and only looks for its entities",
+    ),
     ("game_shared::checksum", "adds up bytes, whatever they mean"),
     (
         "isotope_editor::answer",

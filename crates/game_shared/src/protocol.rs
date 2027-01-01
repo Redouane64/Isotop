@@ -15,7 +15,7 @@
 //!            <------------   Welcome, or Refused
 //! Input      ------------>
 //!            <------------   Snapshot, and Sounds, Effects, Texts, Items, Music,
-//!                         Flights, Bursts and Steps when there are any
+//!                         Lamps, Flights, Bursts and Steps when there are any
 //! Cheat      ------------>
 //!            <------------   CheatAnswer
 //! ```
@@ -37,17 +37,18 @@ use crate::gait::Stride;
 use animations::Act;
 use glam::{Quat, Vec3};
 use item_scripts::{ItemState, MAX_VALUES, Turn};
+use map_api::MAX_SWITCHED;
 use net_api::MAX_PACKET;
 use physics_api::{Behind, Command, Faces, Follow, Line, Motion, PlayerState, Pose, Way};
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::fmt;
 use world::{
     Burst, Effect, EffectKind, Item, MAX_SOUNDS, Path, ProjectileId, ScreenPlace, ScreenText,
-    Sound, Track, is_name,
+    Shine, Sound, Track, is_name,
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 25;
+pub const VERSION: u16 = 26;
 /// In the first byte of a motion.
 const TURNED: u8 = 0x80;
 /// Instead of the first byte of a motion, for something that follows another mover.
@@ -82,6 +83,8 @@ pub const MAX_FLIGHTS: usize = 16;
 pub const MAX_BURSTS: usize = 32;
 /// Steps in one packet. A server sends several packets if there are more.
 pub const MAX_STEPS: usize = 20;
+/// Lamps in one packet. All of a map, each with the longest pattern, would not fit.
+pub const MAX_LAMPS: usize = 32;
 /// In one [`ToClient::Piece`].
 pub const PIECE_BYTES: usize = 1024;
 /// The largest game that a server can offer, as large as a package can be.
@@ -234,6 +237,16 @@ pub enum ToClient {
         session: u64,
         tick: u32,
         track: Option<Track>,
+    },
+    /// How some of the lamps shine now, at most [`MAX_LAMPS`]. Lamps are known by their
+    /// positions in `Map::switched`. For each, the one with the latest tick counts. Those
+    /// that nobody was told about shine as the map says.
+    Lamps {
+        session: u64,
+        tick: u32,
+        /// The number of the first one. The others follow it.
+        first: u8,
+        shines: Vec<Shine>,
     },
     /// What became of things that fly, each in several packets, because some get lost.
     /// At most [`MAX_FLIGHTS`].
@@ -1007,6 +1020,7 @@ const STEPS: u8 = 140;
 const OFFER: u8 = 141;
 const PIECE: u8 = 142;
 const CHEAT_ANSWER: u8 = 143;
+const LAMPS: u8 = 144;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -1291,6 +1305,16 @@ impl ToClient {
                 let name = track.as_ref().map_or("", Track::name);
                 Writer::new(MUSIC).u64(*session).u32(*tick).text(name).0
             }
+            Self::Lamps {
+                session,
+                tick,
+                first,
+                shines,
+            } => {
+                let w = Writer::new(LAMPS).u64(*session).u32(*tick);
+                let w = w.u8(*first).u8(shines.len() as u8);
+                shines.iter().fold(w, |w, shine| w.text(shine.letters())).0
+            }
             Self::Flights { session, flights } => {
                 let w = Writer::new(FLIGHTS).u64(*session);
                 let w = w.u8(flights.len() as u8);
@@ -1531,6 +1555,24 @@ impl ToClient {
                     name => Some(Track::new(name).map_err(|_| Invalid::Malformed)?),
                 },
             },
+            LAMPS => {
+                let (session, tick, first) = (r.u64()?, r.u32()?, r.u8()?);
+                let count = r.count(MAX_LAMPS)?;
+                if usize::from(first) + count > MAX_SWITCHED {
+                    return Err(Invalid::Malformed);
+                }
+                let mut shines = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let shine = Shine::new(r.text(Shine::MAX_LENGTH)?);
+                    shines.push(shine.map_err(|_| Invalid::Malformed)?);
+                }
+                Self::Lamps {
+                    session,
+                    tick,
+                    first,
+                    shines,
+                }
+            }
             FLIGHTS => {
                 let session = r.u64()?;
                 let count = r.count(MAX_FLIGHTS)?;
@@ -1839,6 +1881,11 @@ mod tests {
                 tick: 8,
                 track: None,
             },
+            lamps(
+                MAX_SWITCHED - MAX_LAMPS,
+                vec![Shine::new(&"k".repeat(Shine::MAX_LENGTH)).unwrap(); MAX_LAMPS],
+            ),
+            lamps(0, vec![Shine::dark()]),
             flights((0..MAX_FLIGHTS as u32).map(|_| flight()).collect()),
             flights(vec![Flight::End { tick: 7, part: 8 }]),
             bursts(MAX_BURSTS as u8),
@@ -1860,6 +1907,27 @@ mod tests {
             bye(Farewell::Stopped),
             bye(Farewell::Silent),
         ]
+    }
+
+    fn lamps(first: usize, shines: Vec<Shine>) -> ToClient {
+        ToClient::Lamps {
+            session: 1,
+            tick: 7,
+            first: first as u8,
+            shines,
+        }
+    }
+
+    #[test]
+    fn lamps_that_no_map_has_and_wrong_patterns_are_refused() {
+        let decode = |packet: &[u8]| ToClient::decode(packet);
+        let beyond = lamps(MAX_SWITCHED - 1, vec![Shine::dark(); 2]);
+        assert_eq!(decode(&beyond.encode()), Err(Invalid::Malformed));
+        let many = lamps(0, vec![Shine::dark(); MAX_LAMPS + 1]);
+        assert_eq!(decode(&many.encode()), Err(Invalid::Malformed));
+        let mut packet = lamps(0, vec![Shine::dark()]).encode();
+        *packet.last_mut().unwrap() = b'A';
+        assert_eq!(decode(&packet), Err(Invalid::Malformed));
     }
 
     fn own_item() -> OwnItem {

@@ -15,7 +15,7 @@ use physics_api::{Behind, Command, Faces, Follow, Motion, PlayerState, Pose};
 use std::cell::RefCell;
 use std::net::Ipv4Addr;
 use std::time::Duration;
-use world::{Burst, Effect, Item, Path, ProjectileId, ScreenPlace, ScreenText, Sound};
+use world::{Burst, Effect, Item, Path, ProjectileId, ScreenPlace, ScreenText, Shine, Sound};
 
 const MAX_LEN: usize = MAX_PACKET + 50;
 const MAX_MEMORY: usize = 64 << 10;
@@ -341,6 +341,14 @@ pub fn to_client() -> Vec<ToClient> {
             ]
             .map(|(place, text)| (place, ScreenText::new(text).unwrap()))
             .to_vec(),
+        },
+        ToClient::Lamps {
+            session: 5,
+            tick: 6,
+            first: 2,
+            shines: ["a", "mmnmmommommnonmmonqnmmo"]
+                .map(|letters| Shine::new(letters).unwrap())
+                .to_vec(),
         },
         ToClient::Flights {
             session: 5,
