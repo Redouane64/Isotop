@@ -310,23 +310,23 @@ The result then has this too, shortened:
 
 ```json
 "network": {
-  "delay_ms": 118.0,
-  "lost_to_player_percent": 4.67,
-  "lost_from_player_percent": 5.14,
-  "to_player_bytes_per_second": 3160.4,
-  "from_player_bytes_per_second": 7830.2,
-  "corrections_per_second": 0.4,
-  "farthest_correction": 0.12,
+  "delay_ms": 150.0,
+  "lost_to_player_percent": 5.16,
+  "lost_from_player_percent": 5.0,
+  "to_player_bytes_per_second": 3613.0,
+  "from_player_bytes_per_second": 11601.8,
+  "corrections_per_second": 0.0,
+  "farthest_correction": 0.0,
   "to_player_by_kind": [
-    { "name": "this player", "bytes_per_second": 2710.0 },
-    { "name": "door", "bytes_per_second": 310.4 }
+    { "name": "this player", "bytes_per_second": 3232.4 },
+    { "name": "signal_bulb", "bytes_per_second": 272.0 }
   ]
 }
 ```
 
 - The values are those at the end of the moves: of the last 5 seconds of the game, and of the last 10 for lost packets. So play for more than 10 seconds to measure a loss.
 - What isn't known yet is missing, such as the delay in a very short game. `network` is missing if the game was shorter than a second or ended early.
-- `--delay` counts in the time of the game, so it is right however long the frames take to draw.
+- `--delay` counts in the time of the game, so it doesn't matter how long the frames take to draw. `delay_ms` is a few frames more, because the game handles packets once in each frame. Without `--delay`, it is about 16.
 - `corrections_per_second` is how often the server put the player somewhere else than their own game did, and `farthest_correction` how far, in metres.
 - `to_player_by_kind` says what the traffic to the player is for: the types of entities, the player, and other packets.
 
