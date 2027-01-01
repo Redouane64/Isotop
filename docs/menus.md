@@ -71,7 +71,7 @@ A mistake, such as a setting that this page doesn't name, is reported with its l
 
 ## Start from the example
 
-`examples/menus` is a small project with everything that a game for one player usually needs: a start menu, a pause, settings with pages for sound, picture and controls, places to save in, loading, deleting and credits, and questions before anything is lost. Try it with `isotope-game --project examples/menus`.
+`examples/menus` is a small project with everything that a game usually needs: a start menu, a list of servers to play with others, a pause, settings with pages for sound, picture and controls, places to save in, loading, deleting and credits, and questions before anything is lost. Try it with `isotope-game --project examples/menus`.
 
 **To have your own copy,** which is best if you want to change much, copy these into your project: the folders `menus` and `controls`, `settings.toml`, and `view-scripts/clock.luau`, which one of the settings is for.
 
@@ -101,7 +101,7 @@ Then make them your own:
 - To change a menu of the package, make your own file with the same name, such as `menus/credits.toml`. It takes the place of the other.
 - To leave out a menu, delete the button that opens it, and the file.
 
-`examples/test-level` shows another way: a single pause menu of large words, which saves and loads without other menus, and no start menu.
+`examples/test-level` shows another way: a pause menu of large words, which saves and loads without other menus, and no start menu.
 
 ## The screen
 
@@ -151,6 +151,8 @@ Each `[[panels.parts]]` has a `kind`. A panel has up to 128.
 | `"progress"` | How much of a map is loaded | `height`, otherwise 8 |
 | `"say"` | A field to [write to other players](#write-to-other-players) | Maybe `channel`, `text` and `does` |
 | `"players"` | [Everyone in the game](#the-list-of-players) | `columns`; maybe `titles`, `sort`, `does` and `empty` |
+| `"servers"` | [Servers to join](#find-servers) | `columns`, `does`; maybe `titles`, `shows`, `other_games` and `empty` |
+| `"address"` | A field for the [address of a server](#find-servers) to join | Maybe `text` |
 
 All have `style` and `when`, and those that people can choose have `enabled_when`.
 
@@ -166,7 +168,7 @@ How a setting looks depends on what it is. One that is on or off has a box. A nu
 | `back` | Goes back to the menu before |
 | `close` | Closes all menus |
 | `play`, `play maps/NAME.map` | Starts anew in the start map, or in this one |
-| `join ADDRESS` | Joins a server |
+| `join ADDRESS` | Joins a server. In a [list of servers](#find-servers), `join` without an address is for the chosen one. |
 | `leave` | Ends the running game |
 | `quit` | Ends the program |
 | `save NAME` | Saves the game under this name, in place of an older one |
@@ -279,6 +281,49 @@ These are the columns:
 The person's own row has a bar at its left side. A muted player has a line through the name, or through the first column if the list has no names. Only this person gets no more texts from them; the others still do. Nobody can mute themselves.
 
 Names and columns are shown as they are, and never translated.
+
+## Find servers
+
+A part of the kind `servers` has a row for each server that the game found. One of the kind `address` is a text field: Enter joins the server with the address in it. This is `menus/servers.toml`:
+
+    [[panels]]
+    width = 460
+
+    [[panels.parts]]
+    kind = "servers"
+    columns = ["name", "map", "players", "delay", "state"]
+    titles = ["Server", "Map", "Players", "ms", "State"]
+    does = "join"
+    empty = "Nobody plays nearby."
+
+    [[panels.parts]]
+    kind = "address"
+    text = "Or write an address"
+
+| Setting of `servers` | Value | Without it |
+|---|---|---|
+| `columns` | From 1 to 8 different ones, from left to right | It is needed |
+| `does` | `"join"`: choosing a server joins it. `"favorite"`: choosing one makes it a favorite, and choosing it again ends that. | It is needed |
+| `titles` | A text above each column, as many as there are columns | No titles |
+| `shows` | A list of `"favorites"`, `"recent"` for those where the person was before, and `"nearby"` for those on the same network | All three |
+| `other_games` | Whether servers nearby that play another game are there too | `false` |
+| `empty` | A text for when there are no servers | Nothing |
+
+These are the columns:
+
+| Column | Shows |
+|---|---|
+| `name` | The name, or the address if it has none. It is cut off with `…` if it is too long. |
+| `address` | The address |
+| `game`, `map` | What it plays |
+| `players` | How many play and how many can, such as `3/16` |
+| `delay` | How long the connection takes, there and back, in milliseconds |
+| `state` | What else there is to know, such as that it has a password |
+| `favorite` | `×` for a favorite |
+
+What isn't known stays empty. A server that can't be joined, such as one with another version of Isotope, is there but can't be chosen with `"join"`. Names, games and maps come from the servers: they can be false, and are never translated.
+
+In `address`, `text` is what the field shows while it is empty. Something that can't be an address stays in the field, and the game says so. The field has the focus only after someone goes to it.
 
 ## Only sometimes
 

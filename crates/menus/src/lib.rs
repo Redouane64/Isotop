@@ -178,7 +178,7 @@ struct Open {
     /// How far down each panel is scrolled.
     offsets: Vec<f32>,
     asking: Option<Asking>,
-    /// What is in its fields to write to others, by their ids.
+    /// What is in its fields to type in, by their ids.
     typed: BTreeMap<String, String>,
 }
 
@@ -237,7 +237,7 @@ impl Menus {
 
     /// Whether the menu on top lists servers, so that someone has to look for them.
     pub fn shows_servers(&self) -> bool {
-        false
+        self.all_open().last().is_some_and(Menu::has_servers)
     }
 
     fn all_open(&self) -> impl Iterator<Item = &Menu> {
