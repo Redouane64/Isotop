@@ -25,6 +25,31 @@ declare function activate(entity: Entity, player: Player?): ()
 --- For: scripts
 declare function activate_links(entity: Entity, property: string): ()
 
+--- Puts a box behind the last text of the block. Before the first text, it lies behind the whole block. It is as wide as the block and as high as what is in it.
+--- @param color Black unless given
+--- @param opacity From 0 to 1. 0.5 unless given
+--- @param corner Radius of its round corners. 0 unless given
+--- @param padding From its edges to the text. 6 unless given
+--- For: view-scripts
+declare function add_box(color: vector?, opacity: number?, corner: number?, padding: number?): ()
+
+--- Goes on with the last text of the block in the same lines, but looks different. So a bold name can stand in front of what someone wrote.
+--- @param text As in `add_text`
+--- @param size That of the text before it unless given
+--- @param color White unless given
+--- @param font `bold`, or the name of a file in the folder `fonts`, without its ending. The normal one unless given, or if the game has no such file
+--- For: view-scripts
+declare function add_part(text: string, size: number?, color: vector?, font: string?): ()
+
+--- Adds a text below the others of the block that `start_block` started. Texts of strangers are safe here, however long they are: nothing in them adds a line, changes how other texts look or is a mistake. Shows a translation as `draw_text` does.
+--- @param text Ends of lines in it become spaces
+--- @param size Height of the letters, from 8 to 64. 20 unless given
+--- @param color Red, green and blue from 0 to 255, as in maps. White unless given
+--- @param font `bold`, or the name of a file in the folder `fonts`, without its ending. The normal one unless given, or if the game has no such file
+--- @param opacity Of the whole text, with its parts and its box, from 0 to 1. It keeps its room at 0. 1 unless given
+--- For: view-scripts
+declare function add_text(text: string, size: number?, color: vector?, font: string?, opacity: number?): ()
+
 --- Shows glowing pieces that fly apart from a place and shrink, for less than a second. Everyone sees them, but they touch nothing and make no sound. 64 can be seen at once.
 --- @param place Where in the world it begins
 --- @param size How far the pieces fly, in metres, up to 50
@@ -96,18 +121,20 @@ declare function debug_sphere(center: vector, radius: number, color: vector?, se
 --- @param down How far to move it down. 0 unless given
 --- @param color Red, green and blue from 0 to 255, as in maps. White unless given
 --- @param opacity From 0, which can't be seen, to 1, which hides what is behind it. 1 unless given
+--- @param corner Radius of its round corners. 0 unless given
 --- For: view-scripts
-declare function draw_box(place: string, width: number, height: number, right: number?, down: number?, color: vector?, opacity: number?): ()
+declare function draw_box(place: string, width: number, height: number, right: number?, down: number?, color: vector?, opacity: number?, corner: number?): ()
 
---- Writes on the screen, over what was drawn before. Keeps the distance from the edges that the texts of the server have.
+--- Writes on the screen, over what was drawn before. Keeps the distance from the edges that the texts of the server have. For longer texts, or several below each other, use `start_block`.
 --- @param place `top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` or `bottom right`
 --- @param text At most 150 bytes in 6 lines
 --- @param right How far to move it to the right from there. 0 unless given
 --- @param down How far to move it down. 0 unless given
 --- @param size Height of the letters, from 8 to 64. 20 unless given
 --- @param color Red, green and blue from 0 to 255, as in maps. White unless given
+--- @param font `bold`, or the name of a file in the folder `fonts`, without its ending. The normal one unless given, or if the game has no such file
 --- For: view-scripts
-declare function draw_text(place: string, text: string, right: number?, down: number?, size: number?, color: vector?): ()
+declare function draw_text(place: string, text: string, right: number?, down: number?, size: number?, color: vector?, font: string?): ()
 
 --- Names the type of entity that this script defines. Comes before the other functions.
 --- @param name What maps call it
@@ -169,7 +196,7 @@ declare function follow_path(entity: Entity, path: string, speed: number, distan
 --- For: item-scripts
 declare get: ((entity: Entity, property: string) -> any?) & ((name: string) -> number)
 
---- Reads one of the last texts that a script on the server sent to this player with `send_text`. Strangers can have written the text and the name, so be ready for anything: `draw_text` fails for more than 150 bytes, and `translate` for a text with `{` and `}` in it.
+--- Reads one of the last texts that a script on the server sent to this player with `send_text`. Strangers can have written the text and the name, so be ready for anything. `add_text` and `add_part` can show all of them. `draw_text` fails for more than 150 bytes, and `translate` for a text with `{` and `}` in it.
 --- @param place 1 for the newest, 2 for the one before it, and so on
 --- For: view-scripts
 declare function heard_text(place: number): (string?, number?, string?, string?, number?)
@@ -661,6 +688,16 @@ declare function show_text(place: string, text: string?, player: Player?): ()
 --- @param place `top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` or `bottom right`
 --- For: view-scripts
 declare function shown_text(place: string): string?
+
+--- Starts a block of texts below each other, which `add_text` adds. The engine breaks their lines between words and stacks them, so a script needs no sizes. A block at the top of the screen grows down, and one at the bottom grows up, so that the newest text is always the lowest. It lies over what was drawn before, and under what is drawn later.
+--- @param place `top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` or `bottom right`
+--- @param width Of the block with its boxes, from 1
+--- @param right How far to move it to the right from there. 0 unless given
+--- @param down How far to move it down. 0 unless given
+--- @param gap Between two texts. 4 unless given
+--- @param height What it can have at most. The oldest texts that don't fit are left out. As high as the screen unless given
+--- For: view-scripts
+declare function start_block(place: string, width: number, right: number?, down: number?, gap: number?, height: number?): ()
 
 --- Adds a property that maps can't set. Everything that an entity has to remember belongs in one, because variables of the script are lost when it starts again.
 --- @param property Its name

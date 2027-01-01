@@ -16,6 +16,7 @@ mod console;
 mod control;
 pub mod effects;
 pub mod flights;
+pub mod fonts;
 mod glide;
 pub mod hands;
 mod health;
@@ -45,6 +46,7 @@ mod showing;
 mod sky;
 mod sounds;
 mod talk;
+mod text_blocks;
 pub mod transfer;
 mod turning;
 pub mod versions;
@@ -54,6 +56,7 @@ mod watching;
 mod water;
 pub mod wireframe;
 
+use crate::fonts::Fonts;
 use ::console::Console;
 use animations::Ground;
 use assets::Assets;
@@ -61,7 +64,7 @@ use audio_api::{Audio, MusicFormats};
 use camera_api::{Aim, Cameras, Placement, Player};
 use cameras::Chosen;
 use choices::Choices;
-use content::{Found, Mistakes};
+use content::Mistakes;
 use controls::{Does, PlayerControls, Refused};
 use effects::Effects;
 use flights::Shown;
@@ -94,7 +97,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 use texts::{Text, Texts};
-use ui::{Font, Ui};
+use ui::Ui;
 use versions::LastVersions;
 use view::View;
 use view_scripts::ViewScripts;
@@ -163,7 +166,7 @@ pub struct Config {
     pub title: String,
     pub physics: physics_api::Backend,
     pub load_map: LoadMap,
-    /// The materials and textures of maps, the font and the sounds.
+    /// The materials and textures of maps, the fonts and the sounds.
     pub assets: Assets,
     pub open_renderer: OpenRenderer,
     pub audio: Box<dyn Audio>,
@@ -243,7 +246,7 @@ pub struct Client {
     /// Of the picture, in pixels.
     size: [u32; 2],
     ui: Ui,
-    font: Found<Font>,
+    fonts: Fonts,
     debug_view: DebugView,
     showing: Showing,
     recorder: Recorder,
@@ -314,10 +317,9 @@ impl Client {
     /// Without a game, the window stays black until [`Client::join`] or
     /// [`Client::open_start_menu`].
     pub fn new(config: Config) -> Result<Self, Box<dyn Error>> {
-        let own_font = (*Font::built_in()).clone();
-        let font = Found::new(&config.assets, Font::NAME.into(), Some(own_font));
+        let mut fonts = Fonts::new(&config.assets);
         let mut ui = Ui::new();
-        ui.set_font(font.get().clone());
+        fonts.refresh(&mut ui);
         let mut sounds = Sounds::new(config.audio, config.music, &config.assets)?;
         let chosen = Choices::new(config.settings, config.load_texts, &mut sounds);
         Ok(Self {
@@ -353,7 +355,7 @@ impl Client {
             renderer: None,
             size: [1; 2],
             ui,
-            font,
+            fonts,
             debug_view: DebugView::default(),
             showing: Showing::new(config.views),
             recorder: Recorder::default(),
@@ -1015,9 +1017,7 @@ impl Client {
             return Ok(Vec::new());
         };
         self.sounds.refresh()?;
-        if self.font.refresh() {
-            self.ui.set_font(self.font.get().clone());
-        }
+        self.fonts.refresh(&mut self.ui);
         let screen = self
             .ui
             .begin(self.size, window.scale() * self.chosen.text_size);
@@ -1229,9 +1229,7 @@ impl Client {
             game.session.set_body(&scene.body());
         }
         self.sounds.refresh()?;
-        if self.font.refresh() {
-            self.ui.set_font(self.font.get().clone());
-        }
+        self.fonts.refresh(&mut self.ui);
         let screen = self
             .ui
             .begin(self.size, window.scale() * self.chosen.text_size);

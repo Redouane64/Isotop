@@ -7,6 +7,7 @@ use crate::network::NetworkView;
 use crate::performance::PerformanceView;
 use crate::screens::MAX_MESSAGE;
 use crate::session::Session;
+use crate::text_blocks;
 use controls::{Controls, Effect};
 use glam::{Vec2, Vec3, vec2};
 use measurements::Recorder;
@@ -16,7 +17,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 use texts::{Text, Translation};
-use ui::{Align, Color, Cross, Rect, TextStyle, Ui};
+use ui::{Align, Color, Cross, Face, Rect, TextStyle, Ui};
 use view_scripts::{Action, Form, HeldItem, Known, Pressed, Shape};
 use world::{ScreenPlace, ScreenText};
 
@@ -249,8 +250,10 @@ pub fn shapes<'a>(
     translation: &Translation,
 ) {
     let free = screen.shrink(MARGIN);
-    let area_of = |rect: Rect| rect.size().element_product();
-    let mut left = MAX_FILLED * area_of(screen);
+    let mut filler = Filler {
+        screen,
+        left: MAX_FILLED * screen.size().element_product(),
+    };
     for shape in shapes {
         let at = shape.place.map_or(vec2(0.5, 0.5), corner);
         let area = |size| {
@@ -258,27 +261,48 @@ pub fn shapes<'a>(
             Rect::new(area.min + shape.offset, size)
         };
         match &shape.form {
-            Form::Text { text, size } => {
+            Form::Text { text, size, font } => {
                 let style = TextStyle {
                     size: *size,
                     color: shape.color,
                     align: Align::Center,
-                    face: ui::Face::NORMAL,
+                    face: face(ui, font.as_ref()),
                 };
                 let text = plain(text, translation);
                 let size = ui.measure(&text, &style, free.size().x);
                 ui.text(area(size), &text, &style);
             }
-            Form::Box { size } => {
-                let area = area(*size);
-                let filled = area_of(area.overlap(&screen));
-                if filled <= left {
-                    left -= filled;
-                    ui.fill(area, shape.color);
-                }
+            Form::Box { size, corner } => filler.fill(ui, area(*size), *corner, shape.color),
+            Form::Block(block) => {
+                // What moves it away from its edge is missing at the other one.
+                let mut room = free;
+                room.max.y -= shape.offset.y.abs();
+                text_blocks::draw(ui, room, area, block, translation, &mut filler);
             }
         }
     }
+}
+
+/// Fills boxes as long as it has something left.
+pub(crate) struct Filler {
+    screen: Rect,
+    /// In square units.
+    left: f32,
+}
+
+impl Filler {
+    pub fn fill(&mut self, ui: &mut Ui, area: Rect, corner: f32, color: Color) {
+        let filled = area.overlap(&self.screen).size().element_product();
+        if filled <= self.left {
+            self.left -= filled;
+            ui.fill_round(area, corner, color);
+        }
+    }
+}
+
+/// The normal one if the game has no font with this name.
+pub(crate) fn face(ui: &Ui, font: Option<&ShortName>) -> Face {
+    font.and_then(|font| ui.face(font)).unwrap_or_default()
 }
 
 /// As `Rect::place` takes it.

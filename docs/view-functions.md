@@ -4,9 +4,86 @@ What a script in the game of each player can call. [View scripts](view-scripts.m
 
 The examples are in Luau.
 
+## add_box
+
+`add_box(color?, opacity?, corner?, padding?)`
+
+Puts a box behind the last text of the block. Before the first text, it lies behind the whole block. It is as wide as the block and as high as what is in it.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `color` | vector, optional | Black unless given |
+| `opacity` | number, optional | From 0 to 1. 0.5 unless given |
+| `corner` | number, optional | Radius of its round corners. 0 unless given |
+| `padding` | number, optional | From its edges to the text. 6 unless given |
+
+```luau
+function draw()
+	start_block("top right", 200)
+	-- Behind everything.
+	add_box(vector.zero, 0.6, 8, 10)
+	add_text("Goals", 16, nil, "bold")
+	add_text("Find the key", 14)
+	-- Only behind the last one.
+	add_box(vector.create(217, 153, 51), 1, 4)
+end
+```
+
+## add_part
+
+`add_part(text, size?, color?, font?)`
+
+Goes on with the last text of the block in the same lines, but looks different. So a bold name can stand in front of what someone wrote.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `text` | text | As in `add_text` |
+| `size` | number, optional | That of the text before it unless given |
+| `color` | vector, optional | White unless given |
+| `font` | text, optional | `bold`, or the name of a file in the folder `fonts`, without its ending. The normal one unless given, or if the game has no such file |
+
+```luau
+function draw()
+	local text, from, name = heard_text(1)
+	if text and from then
+		start_block("bottom left", 300)
+		add_text(name, 14, vector.create(255, 220, 0), "bold")
+		add_part(" ")
+		add_part(text)
+	end
+end
+```
+
+## add_text
+
+`add_text(text, size?, color?, font?, opacity?)`
+
+Adds a text below the others of the block that `start_block` started. Texts of strangers are safe here, however long they are: nothing in them adds a line, changes how other texts look or is a mistake. Shows a translation as `draw_text` does.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `text` | text | Ends of lines in it become spaces |
+| `size` | number, optional | Height of the letters, from 8 to 64. 20 unless given |
+| `color` | vector, optional | Red, green and blue from 0 to 255, as in maps. White unless given |
+| `font` | text, optional | `bold`, or the name of a file in the folder `fonts`, without its ending. The normal one unless given, or if the game has no such file |
+| `opacity` | number, optional | Of the whole text, with its parts and its box, from 0 to 1. It keeps its room at 0. 1 unless given |
+
+```luau
+-- Each of the last texts fades out after 5 seconds.
+function draw()
+	start_block("bottom", 400)
+	for place = 5, 1, -1 do
+		local text, _, _, _, seconds = heard_text(place)
+		if text then
+			add_text(text, 16, nil, nil, math.clamp(6 - seconds, 0, 1))
+		end
+	end
+end
+```
+
 ## draw_box
 
-`draw_box(place, width, height, right?, down?, color?, opacity?)`
+`draw_box(place, width, height, right?, down?, color?, opacity?, corner?)`
 
 Fills a box on the screen, over what was drawn before.
 
@@ -19,6 +96,7 @@ Fills a box on the screen, over what was drawn before.
 | `down` | number, optional | How far to move it down. 0 unless given |
 | `color` | vector, optional | Red, green and blue from 0 to 255, as in maps. White unless given |
 | `opacity` | number, optional | From 0, which can't be seen, to 1, which hides what is behind it. 1 unless given |
+| `corner` | number, optional | Radius of its round corners. 0 unless given |
 
 ```luau
 -- A bar that shows how full the battery of a torch is.
@@ -33,9 +111,9 @@ end
 
 ## draw_text
 
-`draw_text(place, text, right?, down?, size?, color?)`
+`draw_text(place, text, right?, down?, size?, color?, font?)`
 
-Writes on the screen, over what was drawn before. Keeps the distance from the edges that the texts of the server have.
+Writes on the screen, over what was drawn before. Keeps the distance from the edges that the texts of the server have. For longer texts, or several below each other, use `start_block`.
 
 | Input | Value | Description |
 | --- | --- | --- |
@@ -45,6 +123,7 @@ Writes on the screen, over what was drawn before. Keeps the distance from the ed
 | `down` | number, optional | How far to move it down. 0 unless given |
 | `size` | number, optional | Height of the letters, from 8 to 64. 20 unless given |
 | `color` | vector, optional | Red, green and blue from 0 to 255, as in maps. White unless given |
+| `font` | text, optional | `bold`, or the name of a file in the folder `fonts`, without its ending. The normal one unless given, or if the game has no such file |
 
 ```luau
 function draw()
@@ -57,7 +136,7 @@ end
 
 `heard_text(place) -> text?, from?, name?, channel?, seconds?`
 
-Reads one of the last texts that a script on the server sent to this player with `send_text`. Strangers can have written the text and the name, so be ready for anything: `draw_text` fails for more than 150 bytes, and `translate` for a text with `{` and `}` in it.
+Reads one of the last texts that a script on the server sent to this player with `send_text`. Strangers can have written the text and the name, so be ready for anything. `add_text` and `add_part` can show all of them. `draw_text` fails for more than 150 bytes, and `translate` for a text with `{` and `}` in it.
 
 | Input | Value | Description |
 | --- | --- | --- |
@@ -482,6 +561,30 @@ function draw()
 	if score then
 		draw_text("top", score, 0, 40, 48)
 	end
+end
+```
+
+## start_block
+
+`start_block(place, width, right?, down?, gap?, height?)`
+
+Starts a block of texts below each other, which `add_text` adds. The engine breaks their lines between words and stacks them, so a script needs no sizes. A block at the top of the screen grows down, and one at the bottom grows up, so that the newest text is always the lowest. It lies over what was drawn before, and under what is drawn later.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `place` | text | `top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` or `bottom right` |
+| `width` | number | Of the block with its boxes, from 1 |
+| `right` | number, optional | How far to move it to the right from there. 0 unless given |
+| `down` | number, optional | How far to move it down. 0 unless given |
+| `gap` | number, optional | Between two texts. 4 unless given |
+| `height` | number, optional | What it can have at most. The oldest texts that don't fit are left out. As high as the screen unless given |
+
+```luau
+function draw()
+	-- 260 units wide, and at most 120 high.
+	start_block("top left", 260, 0, 40, 6, 120)
+	add_text("The bridge is out. Find another way over the river before it gets dark.", 16)
+	add_text("The ranger has a boat.", 16)
 end
 ```
 

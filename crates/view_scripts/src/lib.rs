@@ -6,14 +6,17 @@
 //! return what to show, and what to ask the program for, as a menu can.
 //! `docs/view-scripts.md` describes them for people who write scripts.
 
+mod blocks;
 mod functions;
 mod talk;
 
+pub use blocks::{Back, BlockPart, BlockText, TextBlock};
 pub use functions::{Host, functions};
 
 use content::Maps;
 use controls::Key;
 use glam::{Vec2, Vec3};
+use project::ShortName;
 use requests::Request;
 use script_api::{Error, Functions, Languages, Limits, MAX_SOURCE_BYTES, Problem, Script};
 use settings::Value;
@@ -34,11 +37,11 @@ const MEMORY: usize = 4 << 20;
 const LOAD_TIME: Duration = Duration::from_secs(2);
 /// The same for those that changed while the game runs, which waits for them.
 const RELOAD_TIME: Duration = Duration::from_millis(250);
-/// Texts and boxes of all scripts together. Each gets an equal part.
+/// Texts, their parts and boxes of all scripts together. Each gets an equal part.
 const MAX_SHAPES: usize = 256;
 /// Bytes of all texts together, in equal parts too. The time limits don't include
-/// what it takes to draw them.
-const MAX_TEXT: usize = 4096;
+/// what it takes to draw them. Two scripts can each show 10 texts of players with names.
+const MAX_TEXT: usize = 8192;
 /// A script that makes a mistake or reaches a limit rests before it goes on, and twice
 /// as long each time. It is never turned off for good, because the computer may just
 /// have been busy. This many doublings make 4096 steps, about a minute.
@@ -122,15 +125,25 @@ pub struct Shape {
     pub place: Option<ScreenPlace>,
     /// To the right and down from there, in units of the interface.
     pub offset: Vec2,
-    /// Red, green, blue and alpha.
+    /// Red, green, blue and alpha. Blocks have colors of their own.
     pub color: [u8; 4],
     pub form: Form,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Form {
-    Text { text: ScreenText, size: f32 },
-    Box { size: Vec2 },
+    Text {
+        text: ScreenText,
+        size: f32,
+        /// `None` for the normal one.
+        font: Option<ShortName>,
+    },
+    Box {
+        size: Vec2,
+        /// The radius of its corners.
+        corner: f32,
+    },
+    Block(TextBlock),
 }
 
 /// The scripts of a project that run beside the picture.

@@ -11,7 +11,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use assets::{DERIVED, Folder, Name, Source};
-use project::{Error, FolderName, MAX_SETTINGS_BYTES, Project, ProjectSettings, SettingsFile};
+use project::{
+    Error, FolderName, FontFile, MAX_FONTS, MAX_SETTINGS_BYTES, Project, ProjectSettings,
+    SettingsFile,
+};
 use project::{PACKAGES, package_file};
 use rawzip::{FileReader, ReaderAt};
 use sha2::{Digest, Sha256};
@@ -33,16 +36,16 @@ const LIMITS: Limits = Limits {
 };
 /// For what comes from a stranger.
 const DOWNLOAD_LIMITS: Limits = Limits {
-    // Also the packages, a license in both forms, the files below and the icon.
-    files: MAX_FILES + MAX_PACKAGES + 5,
+    // Also the packages, a license in both forms, the settings below, the icon and the fonts.
+    files: MAX_FILES + MAX_PACKAGES + 4 + MAX_FONTS,
     file_bytes: MAX_BYTES,
     bytes: MAX_BYTES,
 };
 /// What errors call a download itself.
 const DOWNLOAD: &str = "the download";
 const LICENSES: [&str; 2] = ["LICENSE.txt", "LICENSE.md"];
-/// Files that a package can't have. The icon is another.
-const MORE_FILES: [&str; 2] = ["fonts/interface.ttf", "settings.toml"];
+/// A file that a package can't have. The fonts and the icon are others.
+const GAME_SETTINGS: &str = "settings.toml";
 /// The folders that a server reads.
 const SERVER_FOLDERS: [&str; 6] = [
     "controls",
@@ -109,10 +112,13 @@ fn pack_content<R: ReaderAt + Send + Sync>(
     files.extend(derived.into_iter().map(|(name, file)| (name, Some(file))));
 
     let settings = project::read_settings(own)?;
+    let fonts;
     let mut more = LICENSES.to_vec();
     if purpose != Purpose::Server {
-        more.extend(MORE_FILES);
+        more.push(GAME_SETTINGS);
         more.extend(settings.icon.as_deref());
+        fonts = FontFile::all(|folder, max| project.list(folder, max))?;
+        more.extend(fonts.iter().map(|font| font.file.as_str()));
     }
     for path in more {
         let name = names::parse(path)?;
@@ -304,7 +310,8 @@ impl Content {
         let is_known = |name: &str| {
             let (folder, _) = name.split_once('/').unwrap_or_default();
             LICENSES.contains(&name)
-                || MORE_FILES.contains(&name)
+                || name == GAME_SETTINGS
+                || FontFile::new(name).is_some()
                 || settings.icon.as_deref() == Some(name)
                 || [DERIVED, PACKAGES].contains(&folder)
         };

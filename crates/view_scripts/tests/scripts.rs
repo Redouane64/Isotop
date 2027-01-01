@@ -26,7 +26,7 @@ fn run_from(scripts: &mut ViewScripts, first: u32, steps: u32) {
 fn texts(scripts: &ViewScripts) -> Vec<&str> {
     let texts = scripts.shapes().filter_map(|shape| match &shape.form {
         Form::Text { text, .. } => Some(text.as_str()),
-        Form::Box { .. } => None,
+        _ => None,
     });
     texts.collect()
 }
@@ -360,8 +360,8 @@ fn a_script_can_only_write_so_much_and_name_so_many_sounds() {
         run_from(&mut scripts, step, 1);
         names.extend(scripts.take_sounds());
     }
-    // Half of 4096 bytes for each, and "good" is not left out.
-    assert_eq!(texts(&scripts).len(), 20 + 1);
+    // Half of 8192 bytes for each, and "good" is not left out.
+    assert_eq!(texts(&scripts).len(), 40 + 1);
     assert_eq!(names[31], "sound32");
     assert!(names.len() > 32 && names[32..].iter().all(|name| name == "sound1"));
 }
@@ -385,4 +385,70 @@ fn a_translated_text_does_not_grow_without_limit() {
     assert_eq!(texts[1], "x x");
     // Nobody even looks for so many names, which would take seconds.
     assert!(texts[2].contains("at most 2000 bytes"), "{texts:?}");
+}
+
+#[test]
+fn a_block_needs_a_start_in_the_same_call() {
+    let begin = "start_block('top', 100)";
+    for (code, problem) in [
+        ("add_text('a')", "call `start_block` first"),
+        ("add_part('a')", "call `start_block` first"),
+        ("add_box()", "call `start_block` first"),
+        (
+            "start_block('top', 100) add_part('a')",
+            "call `add_text` first",
+        ),
+        ("start_block('top', 0)", "`width` must be from 1"),
+        (
+            "draw_text('top', 'a', 0, 0, 20, nil, 'My Font')",
+            "`font` needs",
+        ),
+        (
+            "draw_box('top', 9, 9, 0, 0, nil, 1, -1)",
+            "`corner` must be",
+        ),
+    ] {
+        let first = format!("function draw() if time() > 0 then {code} else {begin} end end");
+        let mut scripts = scripts(&[&first]);
+        let log = logged(|| run(&mut scripts, 2));
+        assert!(log.contains(problem), "{code}: {log}");
+    }
+}
+
+/// What is left out must not end up in the text of someone else.
+#[test]
+fn parts_of_a_text_without_room_have_none_either() {
+    let code = "function draw()
+        start_block('top', 100)
+        add_text('first', 30, nil, nil, 0.5)
+        add_part('small', 10)
+        add_part('also small')
+        add_text(('a'):rep(9000))
+        add_part('lost')
+        add_box()
+        add_text('last')
+        for i = 1, 300 do add_part('b') end
+    end";
+    let mut scripts = scripts(&[code]);
+    let log = logged(|| run(&mut scripts, 1));
+    assert_eq!(log, "");
+    let shapes: Vec<_> = scripts.shapes().collect();
+    let [Form::Block(block)] = shapes.iter().map(|s| &s.form).collect::<Vec<_>>()[..] else {
+        panic!("{shapes:?}");
+    };
+    let parts = |i: usize| block.texts[i].parts.iter();
+    assert!(
+        parts(0)
+            .map(|part| &*part.text)
+            .eq(["first", "small", "also small"])
+    );
+    assert!(parts(0).map(|part| part.size).eq([30.0, 10.0, 10.0]));
+    assert!(parts(0).all(|part| part.color[3] == 128));
+    assert_eq!(
+        (block.texts.len(), &*block.texts[1].parts[0].text),
+        (2, "last")
+    );
+    assert!(block.texts[0].back.is_none());
+    // With the block and the three others, as many as there can be.
+    assert_eq!(parts(1).count(), 256 - 4);
 }
