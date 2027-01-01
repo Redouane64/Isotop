@@ -63,7 +63,8 @@ fn inside() -> Camera {
 }
 
 /// Apple's software renderer loses parts of large triangles that it has to
-/// clip. Only virtual Macs without a graphics card use it, such as GitHub's.
+/// clip: those that reach behind the camera, and some that reach far out of the
+/// picture. Only virtual Macs without a graphics card use it, such as GitHub's.
 fn clips_wrongly(info: &Info) -> bool {
     cfg!(target_os = "macos") && info.device.starts_with("Apple Software Renderer")
 }
@@ -725,8 +726,8 @@ const DARK: &str = "isotope-map 1
 ambient 12 12 16
 spawn at 0 0 0
 entity gate name gate
-box min -6 -6 -1 max 6 6 0 texture concrete
-box min -6 4 0 max 6 4.5 4 texture bricks
+box min -5 -4 -0.5 max 5 4.5 0 texture concrete
+box min -5 4 0 max 5 4.5 4 texture bricks
 cylinder min -3 1 0 max -1 3 2.5 texture concrete
 box min -0.5 0 0 max 0.5 1 1 texture crate entity gate
 box min 1.5 1 0 max 3.5 1.1 2 texture pane
@@ -785,8 +786,8 @@ fn draw_dark(backend: &str, lights: &[Light], bits: u8) -> Image {
         draw.lights = bits;
     }
     let frame = Frame {
-        // Nothing is behind it, for the sake of `clips_wrongly`.
-        camera: camera(Vec3::new(-0.5, -6.6, 2.6), 1.5, -0.3),
+        // Sees everything whole, for the sake of `clips_wrongly`.
+        camera: camera(Vec3::new(-0.7, -10.0, 3.6), 1.5, -0.3),
         area: None,
         clear: [0.0; 3],
         sky: None,
@@ -823,7 +824,7 @@ fn backends_draw_lights_that_move_the_same() {
     ] {
         let reference = draw_dark("soft", &lights, bits);
         let percent = difference(&dark, &reference);
-        assert!(percent > 10.0, "{name} changes only {percent}%");
+        assert!(percent > 5.0, "{name} changes only {percent}%");
         for backend in backends() {
             assert!(difference(&dark, &draw_dark(backend.name, &lights, 0)) < 0.5);
             let percent = difference(&draw_dark(backend.name, &lights, bits), &reference);
