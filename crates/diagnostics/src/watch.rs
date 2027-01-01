@@ -219,7 +219,8 @@ impl Call {
             Self::Other(text) => return text.clone(),
         };
         // This is the same program, only at another place in memory.
-        let here = crash::own_start().wrapping_add(place);
+        // `resolve` expects where a call returns to, and looks at the byte before that.
+        let here = crash::own_start().wrapping_add(place).wrapping_add(1);
         let mut names = Vec::new();
         backtrace::resolve(here as *mut _, |symbol| {
             let Some(name) = symbol.name() else {
