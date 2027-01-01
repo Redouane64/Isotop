@@ -94,6 +94,7 @@ pub fn check(module: &dyn Module, scripts: &Scripts) {
         ("scripts remember, each on its own", remembering),
         ("mistakes are found in their line", mistakes),
         ("unknown functions are reported", unknown_functions),
+        ("unknown calls are found without running", calls),
         ("a stopped script stays stopped", stopping),
         ("the time limit holds", time_limit),
         ("endless recursion does no harm", recursion),
@@ -372,6 +373,19 @@ fn unknown_functions(bench: &Bench) {
         assert!(!script.defines(name));
     }
     assert!(script.defines("run"));
+}
+
+/// A language that can't tell finds nothing.
+fn calls(bench: &Bench) {
+    let scripts = bench.scripts;
+    let unknown = &scripts.unknown;
+    let is_known = |name: &str| bench.functions.list().iter().any(|f| f.name == name);
+    for source in [scripts.echo, scripts.swap, scripts.turn, unknown.source] {
+        for call in bench.languages.calls(&bench.file(), source) {
+            let is_unknown = call.function == "missing" && source == unknown.source;
+            assert!(is_unknown && call.line == unknown.line || is_known(&call.function));
+        }
+    }
 }
 
 fn stopping(bench: &Bench) {

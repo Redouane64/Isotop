@@ -164,6 +164,12 @@ fn run(input: &[u8]) -> bool {
             assert!(!message.contains(".rs"), "{message}");
         }
     };
+    let calls = languages.calls(&file, &source);
+    for call in &calls {
+        assert!((1..=lines).contains(&call.line));
+        let line = source.split('\n').nth(call.line - 1);
+        assert!(line.is_some_and(|line| line.contains(&call.function)));
+    }
     let mut script = match languages.load(&file, &source, LIMITS, &mut functions.on(&mut ())) {
         Ok(script) => script,
         Err(error) => {
@@ -171,6 +177,8 @@ fn run(input: &[u8]) -> bool {
             return false;
         }
     };
+    // What the script defines itself is no mistake.
+    assert!(!calls.iter().any(|call| script.defines(&call.function)));
     let inputs = [Value::Text("two words".into()), Value::Number(2.0)];
     for _ in 0..2 {
         match script.call("run", &inputs, &mut functions.on(&mut ())) {

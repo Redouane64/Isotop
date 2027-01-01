@@ -19,17 +19,21 @@
 //! that `sandbox.rs` lists.
 
 mod beginning;
+mod calls;
 mod checks;
 mod colors;
 mod definitions;
 mod reading;
 mod running;
 mod sandbox;
+mod tokens;
 mod values;
 
 use highlight_api::Highlighters;
 use modules::{Module, Provides, RegisterError, Registry};
-use script_api::{Callable, Definitions, Engine, Fault, Language, Languages, Limits, Program};
+use script_api::{
+    Call, Callable, Definitions, Engine, Fault, Language, Languages, Limits, Program,
+};
 
 pub struct LuauModule;
 
@@ -75,5 +79,9 @@ impl Language for Luau {
 
     fn definitions(&self, folders: &[Callable]) -> Option<Definitions> {
         Some(definitions::write(folders))
+    }
+
+    fn calls(&self, source: &str) -> Vec<Call> {
+        calls::calls(source)
     }
 }

@@ -4,6 +4,7 @@
 //! Colors for scripts in the editor. It only looks at words and signs, one after the
 //! other, so it also works for scripts that do not run yet.
 
+use crate::tokens::{KEYWORDS, Kind, Token, is_line_end, is_space, is_word, long_bracket, tokens};
 use highlight_api::{Highlighter, Part, Span};
 
 pub struct Colors;
@@ -14,51 +15,24 @@ impl Highlighter for Colors {
     }
 
     fn spans(&self, text: &str) -> Vec<Span> {
-        let mut scanner = Scanner {
-            text,
+        let mut painter = Painter {
             bytes: text.as_bytes(),
             at: 0,
             before: b"",
             begins_line: true,
             in_definition: false,
-            expressions: Vec::new(),
             spans: Vec::new(),
         };
-        while let Some(byte) = scanner.peek(0) {
-            scanner.step(byte);
+        for token in tokens(text) {
+            painter.step(token);
         }
-        scanner.spans
+        painter.spans
     }
 }
 
-const KEYWORDS: [&[u8]; 21] = [
-    b"and",
-    b"break",
-    b"do",
-    b"else",
-    b"elseif",
-    b"end",
-    b"false",
-    b"for",
-    b"function",
-    b"if",
-    b"in",
-    b"local",
-    b"nil",
-    b"not",
-    b"or",
-    b"repeat",
-    b"return",
-    b"then",
-    b"true",
-    b"until",
-    b"while",
-];
-
-/// Every span ends before an ASCII character or at the end, so never within a character.
-struct Scanner<'a> {
-    text: &'a str,
+struct Painter<'a> {
     bytes: &'a [u8],
+    /// After the newest word or sign.
     at: usize,
     /// The last word, number, text or sign.
     before: &'a [u8],
@@ -66,167 +40,55 @@ struct Scanner<'a> {
     begins_line: bool,
     /// Within the name after `function`, such as `a.b:c`.
     in_definition: bool,
-    /// For every `{` in a backtick string that is still open, how many tables are open in it.
-    expressions: Vec<usize>,
     spans: Vec<Span>,
 }
 
-impl<'a> Scanner<'a> {
-    fn peek(&self, ahead: usize) -> Option<u8> {
-        self.bytes.get(self.at + ahead).copied()
-    }
-
-    fn skip(&mut self, wanted: impl Fn(u8) -> bool) {
-        while self.peek(0).is_some_and(&wanted) {
-            self.at += 1;
+impl<'a> Painter<'a> {
+    fn add(&mut self, start: usize, end: usize, part: Part) {
+        if start < end {
+            self.spans.push((start..end, part));
         }
     }
 
-    fn add(&mut self, start: usize, part: Part) {
-        if start < self.at {
-            self.spans.push((start..self.at, part));
-        }
-    }
-
-    fn step(&mut self, byte: u8) {
-        let start = self.at;
-        if is_line_end(byte) || byte.is_ascii_whitespace() {
-            self.at += 1;
-            self.begins_line |= is_line_end(byte);
-            return;
-        }
-        if self.bytes[start..].starts_with(b"--") {
-            self.at += 2;
-            match long_bracket(&self.bytes[self.at..]) {
-                Some(level) => self.long(level),
-                None => self.skip(|byte| !is_line_end(byte)),
+    fn step(&mut self, token: Token) {
+        let Token { start, end, kind } = token;
+        self.at = end;
+        match kind {
+            Kind::LineEnd => {
+                self.begins_line = true;
+                return;
             }
-            self.add(start, Part::Comment);
-            return;
-        }
-
-        match byte {
-            b'"' | b'\'' | b'`' => {
-                self.at += 1;
-                self.quoted(start, byte);
+            Kind::Comment => {
+                self.add(start, end, Part::Comment);
+                return;
             }
-            b'0'..=b'9' => self.number(),
-            b'.' if self.peek(1).is_some_and(|next| next.is_ascii_digit()) => self.number(),
-            // Together, so that the last dot of `a..5` does not begin a number.
-            b'.' => self.skip(|byte| byte == b'.'),
-            b'{' => {
-                self.at += 1;
-                if let Some(tables) = self.expressions.last_mut() {
-                    *tables += 1;
-                }
-            }
-            b'}' => {
-                self.at += 1;
-                match self.expressions.last_mut() {
-                    Some(0) => {
-                        self.expressions.pop();
-                        self.quoted(self.at, b'`');
-                    }
-                    Some(tables) => *tables -= 1,
-                    None => {}
-                }
-            }
-            _ if is_word(byte) => self.word(),
-            _ => match long_bracket(&self.bytes[start..]) {
-                Some(level) => {
-                    self.long(level);
-                    self.add(start, Part::Text);
-                }
-                None => self.at += 1,
-            },
+            Kind::Word => self.word(start),
+            Kind::Number => self.add(start, end, Part::Number),
+            Kind::Text => self.add(start, end, Part::Text),
+            // Without the braces of expressions.
+            Kind::Backtick { begins, opens } => self.add(
+                start + usize::from(!begins),
+                end - usize::from(opens),
+                Part::Text,
+            ),
+            Kind::Sign => {}
         }
 
-        self.before = &self.bytes[start..self.at];
+        self.before = &self.bytes[start..end];
         self.in_definition = match self.before {
             b"function" => true,
             b"." | b":" => self.in_definition,
-            _ => self.in_definition && is_word(byte),
+            _ => self.in_definition && kind == Kind::Word,
         };
         self.begins_line = false;
     }
 
-    /// The rest of a text in quotes, or of a backtick string up to the next expression.
-    fn quoted(&mut self, start: usize, quote: u8) {
-        let mut opens_expression = false;
-        while let Some(byte) = self.peek(0) {
-            match byte {
-                b'\\' => {
-                    self.escape();
-                    continue;
-                }
-                b'{' if quote == b'`' => opens_expression = true,
-                _ if is_line_end(byte) => {}
-                _ => {
-                    self.at += 1;
-                    if byte != quote {
-                        continue;
-                    }
-                }
-            }
-            break;
-        }
-        self.add(start, Part::Text);
-        if opens_expression {
-            self.at += 1;
-            self.expressions.push(0);
-        }
-    }
-
-    fn escape(&mut self) {
-        let escaped = self.peek(1);
-        self.at = (self.at + 2).min(self.bytes.len());
-        match (escaped, self.peek(0)) {
-            // One line end, or the `{` of `\u{7A}`, which is no expression.
-            (Some(b'\r'), Some(b'\n')) | (Some(b'u'), Some(b'{')) => self.at += 1,
-            (Some(b'z'), _) => self.skip(|byte| is_line_end(byte) || is_space(byte)),
-            _ => {}
-        }
-    }
-
-    /// From `[[` to `]]`, with `level` times `=` in between. Without an end, everything
-    /// that follows belongs to it, so nothing is searched twice.
-    fn long(&mut self, level: usize) {
-        let inside = self.at + level + 2;
-        let end = format!("]{}]", "=".repeat(level));
-        self.at = match self.text[inside..].find(&end) {
-            Some(length) => inside + length + end.len(),
-            None => self.text.len(),
-        };
-    }
-
-    fn number(&mut self) {
-        let start = self.at;
-        let is_digit = |byte: u8| byte.is_ascii_digit() || byte == b'_';
-        if !matches!(self.bytes[start..], [b'0', b'x' | b'X' | b'b' | b'B', ..]) {
-            self.skip(is_digit);
-            if self.peek(0) == Some(b'.') && self.peek(1) != Some(b'.') {
-                self.at += 1;
-                self.skip(is_digit);
-            }
-            if matches!(self.peek(0), Some(b'e' | b'E')) {
-                self.at += 1;
-                if matches!(self.peek(0), Some(b'+' | b'-')) {
-                    self.at += 1;
-                }
-            }
-        }
-        self.skip(is_word);
-        self.add(start, Part::Number);
-    }
-
-    fn word(&mut self) {
-        let start = self.at;
-        self.skip(is_word);
+    fn word(&mut self, start: usize) {
         let word = &self.bytes[start..self.at];
         if KEYWORDS.contains(&word) || self.is_keyword_here(word) {
-            self.add(start, Part::Keyword);
+            self.add(start, self.at, Part::Keyword);
         } else if self.is_function() {
-            self.add(start, Part::Name);
+            self.add(start, self.at, Part::Name);
         }
     }
 
@@ -275,26 +137,6 @@ impl<'a> Scanner<'a> {
             _ => long_bracket(following).is_some(),
         }
     }
-}
-
-/// How many `=` are in the `[==[` that this begins with.
-fn long_bracket(bytes: &[u8]) -> Option<usize> {
-    let rest = bytes.strip_prefix(b"[")?;
-    let level = rest.iter().take_while(|byte| **byte == b'=').count();
-    (rest.get(level) == Some(&b'[')).then_some(level)
-}
-
-/// All of other alphabets too. Luau does not allow them in names, but people write them.
-fn is_word(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || byte == b'_' || !byte.is_ascii()
-}
-
-fn is_space(byte: u8) -> bool {
-    matches!(byte, b' ' | b'\t' | 0x0B | 0x0C)
-}
-
-fn is_line_end(byte: u8) -> bool {
-    matches!(byte, b'\n' | b'\r')
 }
 
 #[cfg(test)]
