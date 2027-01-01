@@ -3,8 +3,8 @@
 
 //! Reads and changes any value of a line, whatever its statement is.
 
-use crate::edit::{Written, edited, quoted, replaced, split, written};
-use crate::models::check_model_name;
+use crate::edit::{Written, can_have_spaces, edited, quoted, replaced, split, written};
+use crate::models::{check_animation_name, check_model_name};
 use crate::statements::listed;
 use crate::{Setting, Words, check_name, kind, shapes, with_property, without_comment};
 use map_api::{MAX_FACES, MAX_VALUE};
@@ -41,7 +41,7 @@ pub fn read_value(line: &str, name: &str) -> Option<String> {
     let (last, _) = counting.rfind(|(value, counts)| *counts && value.name == name)?;
     match setting.property.default {
         Value::Bool(_) => Some("true".into()),
-        _ if name == "entity" => Words(&line[last.values[0].clone()]).text(name).ok(),
+        _ if can_have_spaces(name) => Words(&line[last.values[0].clone()]).text(name).ok(),
         _ => Some(joined(line, last, 0)),
     }
 }
@@ -228,8 +228,11 @@ fn words(setting: &Setting, value: Option<&str>) -> Result<Option<Vec<String>>, 
         Value::Text(_) if value.is_empty() && !setting.is_required => return Ok(None),
         _ => {}
     }
-    if name == "entity" {
+    if can_have_spaces(name) {
         check_text(name, value)?;
+        if name == "animation" {
+            check_animation_name(value)?;
+        }
         return Ok(Some(vec![quoted(value)]));
     }
     let words = split(name, value, setting.words)?;

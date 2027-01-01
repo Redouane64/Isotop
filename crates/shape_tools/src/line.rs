@@ -201,6 +201,8 @@ impl<'a> ShapeLine<'a> {
                             let whole = start..name.end;
                             owners.push(Owner { whole, name });
                         }
+                        // Any name, also `at`.
+                        "animation" => drop(words.name()),
                         "fit" => fits.push(start..words.at),
                         "shift" => shifts.push([words.next()?, words.next()?]),
                         "current" => currents.push([words.next()?, words.next()?, words.next()?]),

@@ -1424,10 +1424,14 @@ impl App for Editor {
             [(left, right), (top, bottom)].map(|(from, to)| to.saturating_sub(from).max(1))
         });
         let view = View::new(&camera, width as f32 / height as f32);
+        if let Some(scene) = &mut self.scene {
+            scene.set_time(now);
+        }
         let scene = self.scene.as_ref().filter(|_| !is_hidden);
-        self.is_moving = scene.is_some_and(|scene| scene.is_moving(&view));
+        let movers = self.shown.poses();
+        self.is_moving = scene.is_some_and(|scene| scene.is_moving(&view, &movers));
         let draws = scene.map_or_else(Vec::new, |scene| {
-            scene.draws(Some(&view), &[], &self.shown.poses(), now)
+            scene.draws(Some(&view), &[], &movers, now)
         });
         let frame = Frame {
             camera,

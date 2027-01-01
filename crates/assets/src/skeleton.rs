@@ -100,6 +100,18 @@ pub enum Values {
     Scale(Vec<Vec3>),
 }
 
+/// Something that an animation changes. Two animations with the same one can't play at
+/// once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Change {
+    /// Of this bone.
+    Position(u8),
+    Rotation(u8),
+    Scale(u8),
+    /// How much of this shape shows.
+    Shape(u32),
+}
+
 impl Transform {
     pub const NONE: Self = Self {
         position: Vec3::ZERO,
@@ -136,6 +148,31 @@ impl Animation {
         all.filter_map(|times| times.last())
             .copied()
             .fold(0.0, f32::max)
+    }
+
+    /// Everything that it changes, each once.
+    pub fn changes(&self) -> impl Iterator<Item = Change> {
+        let bones = self.tracks.iter().map(|track| match track.values {
+            Values::Position(_) => Change::Position(track.bone),
+            Values::Rotation(_) => Change::Rotation(track.bone),
+            Values::Scale(_) => Change::Scale(track.bone),
+        });
+        bones.chain(self.shapes.iter().map(|track| Change::Shape(track.shape)))
+    }
+
+    /// Changes a pose of its skeleton to what it is after that many seconds. What it
+    /// doesn't change stays.
+    pub(crate) fn apply(&self, seconds: f32, pose: &mut Pose) {
+        for track in &self.tracks {
+            if let Some(bone) = pose.bones.get_mut(usize::from(track.bone)) {
+                track.apply(seconds, bone);
+            }
+        }
+        for track in &self.shapes {
+            if let Some(weight) = pose.shapes.get_mut(track.shape as usize) {
+                *weight = track.at(seconds);
+            }
+        }
     }
 
     /// Every time at which any shape has a weight, in order.
@@ -184,19 +221,14 @@ impl Skeleton {
     /// With an animation of this skeleton, as it is after that many seconds:
     /// before its start and after its end, it stands still.
     pub fn pose(&self, animation: Option<&Animation>, seconds: f32) -> Pose {
-        let mut bones: Vec<_> = self.bones.iter().map(|bone| bone.rest).collect();
-        let mut shapes = self.resting_shapes();
-        for track in animation.iter().flat_map(|animation| &animation.tracks) {
-            if let Some(bone) = bones.get_mut(usize::from(track.bone)) {
-                track.apply(seconds, bone);
-            }
+        let mut pose = Pose {
+            bones: self.bones.iter().map(|bone| bone.rest).collect(),
+            shapes: self.resting_shapes(),
+        };
+        if let Some(animation) = animation {
+            animation.apply(seconds, &mut pose);
         }
-        for track in animation.iter().flat_map(|animation| &animation.shapes) {
-            if let Some(weight) = shapes.get_mut(track.shape as usize) {
-                *weight = track.at(seconds);
-            }
-        }
-        Pose { bones, shapes }
+        pose
     }
 
     /// How much of each shape shows while no animation moves it, for `Mesh::shaped`.
