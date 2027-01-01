@@ -382,3 +382,66 @@ fn whatever_happens_a_train_stays_on_its_path_and_never_jumps() {
         }
     }
 }
+
+#[test]
+fn a_preview_shows_the_train_exactly_where_the_game_moves_it() {
+    for (map, train) in [
+        (ROUND, "path round axles 3 speed 6"),
+        (LINE, "path line ends return faces sides axles 1.2 speed 4"),
+    ] {
+        let mut world = world(&format!("{map}\nentity train name train runs true {train}"));
+        let id = find(&world, "train");
+        let paths = world.paths().clone();
+        let tour = world.tour(id).unwrap();
+        let [(same, motion)] = tour[..] else {
+            panic!("{tour:?}");
+        };
+        let Way::Follow(preview) = motion.way() else {
+            panic!("{motion:?}");
+        };
+        assert_eq!(same, id);
+        let (mut low, mut high) = (f64::MAX, f64::MIN);
+        for _ in 0..60 * STEPS {
+            world.step();
+            let Way::Follow(now) = world.body(id).unwrap().motion.way() else {
+                continue;
+            };
+            let numbers =
+                |f: physics_api::Follow| (f.path, f.home, f.speed, f.gain, f.axles, f.faces);
+            assert_eq!(numbers(now), numbers(preview));
+            let length = preview.to - preview.from;
+            let distance = now.distance(world.tick().saturating_sub(now.start));
+            let share = (distance - preview.from) / length;
+            (low, high) = (low.min(share), high.max(share));
+            let (shown, real) = (motion.at_share(share, &paths), world.pose(id).unwrap());
+            for p in [Vec3::ZERO, Vec3::new(9.0, 2.0, 1.0)] {
+                let away = shown.apply(p).distance(real.apply(p));
+                assert!(away < 1e-3, "{away} at {share}");
+            }
+        }
+        // The whole way, and no further on an open path.
+        assert!(high > 0.999, "{low} {high}");
+        assert!(map == ROUND || low < 0.001 && high < 1.001, "{low} {high}");
+    }
+}
+
+#[test]
+fn a_preview_opens_doors_as_the_game_does() {
+    let mut world = world(
+        "box min 1 0 0 max 2 0.1 2 texture a entity slides
+        entity door name slides move \"0 0 2\" wait -1
+        box min 4 0 0 max 5 0.1 2 texture a entity swings
+        entity swinging_door name swings angle -70 wait -1",
+    );
+    let paths = world.paths().clone();
+    for name in ["slides", "swings"] {
+        let id = find(&world, name);
+        let tour = world.tour(id).unwrap();
+        assert!(!tour[0].1.at_share(0.0, &paths).is_turned());
+        world.activate(id).unwrap();
+        run(&mut world, 5.0);
+        let (shown, real) = (tour[0].1.at_share(1.0, &paths), world.pose(id).unwrap());
+        assert!(real.apply(Vec3::ONE).distance(Vec3::ONE) > 1.0);
+        assert!(shown.apply(Vec3::ONE).distance(real.apply(Vec3::ONE)) < 1e-4);
+    }
+}

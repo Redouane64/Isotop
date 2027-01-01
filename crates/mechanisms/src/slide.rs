@@ -4,7 +4,7 @@
 //! Doors and lifts: shapes that go to another place, wait there and return.
 
 use crate::{NOTICE, newly_touched, reach_of, seconds_to_steps, steps};
-use physics_api::Motion;
+use physics_api::{Motion, Pose};
 use world::{EntityId, EntityType, Error, Meaning, Vec3, World};
 
 pub fn door() -> EntityType {
@@ -62,6 +62,10 @@ fn slider(entity_type: EntityType, way: Vec3, notice: f64) -> EntityType {
         .needs_shapes()
         .activatable()
         .logic(move |world, id| run(world, id, notice))
+        .tours(|world, id| {
+            let (to, speed) = (world.get(id, "move")?, per_step(world, id)?);
+            Ok(vec![(id, Motion::line(Pose::HOME, to, 0, speed))])
+        })
 }
 
 fn run(world: &mut World, id: EntityId, notice: f64) -> Result<(), Error> {
@@ -77,10 +81,14 @@ fn run(world: &mut World, id: EntityId, notice: f64) -> Result<(), Error> {
         return Ok(());
     };
     let to = if goes_away { other } else { home };
-    let speed: f64 = world.get(id, "speed")?;
-    let per_step = (speed * world.step_length().as_secs_f64()) as f32;
-    world.body_mut(id)?.motion = Motion::line(world.pose(id)?, to, start, per_step);
+    let motion = Motion::line(world.pose(id)?, to, start, per_step(world, id)?);
+    world.body_mut(id)?.motion = motion;
     Ok(())
+}
+
+fn per_step(world: &World, id: EntityId) -> Result<f32, Error> {
+    let speed: f64 = world.get(id, "speed")?;
+    Ok((speed * world.step_length().as_secs_f64()) as f32)
 }
 
 /// Whether something that goes to another place and returns sets off now: whether it goes

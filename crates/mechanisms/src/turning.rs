@@ -3,7 +3,7 @@
 
 //! What everything that turns shares. Angles are in degrees.
 
-use physics_api::{Bounds, Pose, Turn, Way};
+use physics_api::{Bounds, Motion, Pose, Turn, Way};
 use world::{EntityId, EntityType, Error, Meaning, Vec3, World};
 
 /// Angles that are as close as this are the same.
@@ -133,20 +133,39 @@ pub fn turn(
     to: f64,
     start: u32,
 ) -> Result<(), Error> {
+    let from: f64 = world.get(id, "turned")?;
+    let turn = Turn {
+        start,
+        ..turn_of(world, id, around, from, to)?
+    };
+    world.turn_to(id, turn)
+}
+
+fn turn_of(world: &World, id: EntityId, around: Around, from: f64, to: f64) -> Result<Turn, Error> {
     let (place, axis) = line(world, id, around)?;
     let base = Pose::new(Vec3::ZERO, Pose::HOME.turn(), place);
     let base =
         base.ok_or_else(|| Error::Logic("it can't turn around a place so far away".into()))?;
-    let from: f64 = world.get(id, "turned")?;
     let speed: f64 = world.get(id, "speed")?;
     let per_step = speed * world.step_length().as_secs_f64();
-    let turn = Turn {
+    Ok(Turn {
         base,
         axis,
         from: (from as f32).to_radians(),
         to: (to as f32).to_radians(),
-        start,
+        start: 0,
         speed: (per_step as f32).to_radians(),
-    };
-    world.turn_to(id, turn)
+    })
+}
+
+/// From where the map puts it to another angle, in degrees, for
+/// [`EntityType::tours`](world::EntityType::tours).
+pub fn tour(
+    world: &World,
+    id: EntityId,
+    around: Around,
+    to: f64,
+) -> Result<Vec<(EntityId, Motion)>, Error> {
+    let motion = Motion::turning(turn_of(world, id, around, 0.0, to)?);
+    Ok(motion.map(|motion| (id, motion)).into_iter().collect())
 }

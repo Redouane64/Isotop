@@ -80,6 +80,7 @@ pub fn train() -> EntityType {
         "" => run(world, id),
         _ => ride::run(world, id),
     })
+    .tours(ride::tour)
     .also_check(checks::is_near_its_path)
     .also_check(checks::fits_its_path)
 }

@@ -170,27 +170,23 @@ pub fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
         if follow.is_none() && place.to_end() <= SAME {
             place.way = -place.way;
         }
-        let per_step = world.step_length().as_secs_f64();
-        let (speed, gain): (f64, f64) = (world.get(id, "speed")?, world.get(id, "gain")?);
-        let (speed, gain) = (speed * per_step, gain * per_step * per_step);
+        let home = world.get(id, "home")?;
+        let fresh = Follow {
+            start: now.saturating_add(pause),
+            ..follow_of(world, id, number, home)?
+        };
         // The shortest way to stop gently, if it only begins once distant players know.
         let shortest = follow.map_or(0.0, |follow| {
             let soon = passed(&follow).saturating_add(notice);
             let speed = f64::from(follow.speed_at(soon));
-            (follow.distance(soon) - place.at).abs() + speed * speed / 2.0 / gain.max(1e-9)
+            (follow.distance(soon) - place.at).abs()
+                + speed * speed / 2.0 / f64::from(fresh.gain).max(1e-9)
         });
         let way = way_to_stop(world, &place, &stops, going, shortest)?;
         let fresh = Follow {
-            path: number,
-            home: world.get(id, "home")?,
             from: place.at,
             to: place.at + way * place.way,
-            start: now.saturating_add(pause),
-            enter: 0.0,
-            speed: speed as f32,
-            gain: gain as f32,
-            axles: axles as f32,
-            faces: Faces::named(world.get(id, "faces")?).unwrap_or_default(),
+            ..fresh
         };
         let motion = follow.map_or(fresh, |old| old.redirected(fresh, now));
         travelling = way > SAME;
@@ -204,6 +200,39 @@ pub fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
     world.set(id, "back", place.way < 0.0)?;
     world.set(id, "going", going)?;
     world.set(id, "travelling", travelling)
+}
+
+/// How a train follows its path, from the place where the map puts it, `home`, to the same
+/// place. Whoever moves it says from where to where, and when.
+fn follow_of(world: &World, id: EntityId, path: u16, home: f64) -> Result<Follow, Error> {
+    let per_step = world.step_length().as_secs_f64();
+    let (speed, gain): (f64, f64) = (world.get(id, "speed")?, world.get(id, "gain")?);
+    let axles: f64 = world.get(id, "axles")?;
+    Ok(Follow {
+        path,
+        home,
+        from: home,
+        to: home,
+        start: 0,
+        enter: 0.0,
+        speed: (speed * per_step) as f32,
+        gain: (gain * per_step * per_step) as f32,
+        axles: axles as f32,
+        faces: Faces::named(world.get(id, "faces")?).unwrap_or_default(),
+    })
+}
+
+/// From one end of its path to the other, or once around a closed one. Without a path it
+/// goes nowhere, because that depends on its stops.
+pub fn tour(world: &World, id: EntityId) -> Result<Vec<(EntityId, Motion)>, Error> {
+    let Some((number, path)) = world.paths().find(world.get(id, "path")?) else {
+        return Ok(Vec::new());
+    };
+    let axles = world.get(id, "axles")?;
+    let home = world.home_on(id, path, axles)?;
+    let (from, to) = path.room(axles).unwrap_or((home, home + path.length()));
+    let follow = follow_of(world, id, number, home)?;
+    Ok(vec![(id, Follow { from, to, ..follow }.into())])
 }
 
 /// Where the next stop is, or where no train ever gets.

@@ -4,7 +4,7 @@
 use crate::{EntityId, Error, World};
 use glam::Vec3;
 use paths::Path;
-use physics_api::Way;
+use physics_api::{Motion, Way};
 
 impl World {
     /// The distance on a path that belongs to where the map puts the shapes of an entity,
@@ -30,6 +30,14 @@ impl World {
         let place = self.pose(id)?.apply(self.lowest(id)?);
         let path = self.paths().get(number);
         Ok(path.map_or(0.0, |path| path.nearest(place)))
+    }
+
+    /// What its type says with [`EntityType::tours`](crate::EntityType::tours).
+    pub fn tour(&self, id: EntityId) -> Result<Vec<(EntityId, Motion)>, Error> {
+        match self.type_of(id)?.tour {
+            Some(tour) => tour(self, id),
+            None => Ok(Vec::new()),
+        }
     }
 
     /// The middle of the lowest side of its shapes, where the map puts them.

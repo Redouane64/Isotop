@@ -306,6 +306,24 @@ impl Motion {
         self.at(self.time().map_or(0, |(_, end)| end), paths)
     }
 
+    /// Where it is after a share of its way, from 0 to 1, however long that takes. One that
+    /// never stops stays where it starts.
+    pub fn at_share(self, share: f64, paths: &Paths) -> Pose {
+        let between = |from: f64, to: f64| match to.is_finite() {
+            true => from + (to - from) * share,
+            false => from,
+        };
+        match self.0 {
+            Way::Still(pose) | Way::Broken { pose, .. } => pose,
+            Way::Line(line) => {
+                let place = line.from.place().lerp(line.to, share as f32);
+                line.from.moved_to(place)
+            }
+            Way::Turn(turn) => turn.at(between(turn.from.into(), turn.to.into()) as f32),
+            Way::Follow(follow) => follow.at(between(follow.from, follow.to), paths),
+        }
+    }
+
     /// The pose on its way that is nearest to one, to find out where it was stopped.
     pub fn nearest(self, to: Pose, paths: &Paths) -> Pose {
         match self.0 {
@@ -531,7 +549,7 @@ impl Follow {
     }
 
     /// The middle between the two places that touch the path, and how it is turned there.
-    fn touch(self, distance: f64, path: &Path) -> (Vec3, Quat) {
+    pub fn touch(self, distance: f64, path: &Path) -> (Vec3, Quat) {
         let half = f64::from(self.axles) / 2.0;
         let distance = match path.room(self.axles.into()) {
             Some((first, last)) => distance.clamp(first, last),
