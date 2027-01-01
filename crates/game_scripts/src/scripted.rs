@@ -183,7 +183,13 @@ impl Scripted {
             return Ok(());
         };
         let start = Instant::now();
-        let mut host = Host::running(world, &mut state.log, &self.type_name, &self.file.name);
+        let mut host = Host::running(
+            world,
+            &mut state.log,
+            call.entity,
+            &self.type_name,
+            &self.file.name,
+        );
         let mut engine = self.shared.functions.on(&mut host);
         let mut inputs = vec![Value::Entity(call.entity)];
         inputs.extend(call.inputs.iter().cloned());

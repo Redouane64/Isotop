@@ -251,6 +251,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "compares the names in a map that map_text::parse accepted",
     ),
     (
+        "isotope_editor::script_names::check",
+        "compares the names in calls that Languages::calls found, which the target `script` reads",
+    ),
+    (
         "isotope_editor::rides::Found::warnings",
         "only writes down what rides::hits found",
     ),

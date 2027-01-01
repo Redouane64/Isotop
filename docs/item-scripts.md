@@ -120,7 +120,7 @@ A name that the project doesn't have is a mistake, and the log lists those that 
 
 ## Mistakes and limits
 
-The log names the file and the line of a mistake. A script that can't be loaded is left out, so its item does nothing. `check-project` and `compile-map` find such a script before you play. The game and the other scripts go on.
+The log names the file and the line of a mistake. A script that can't be loaded is left out, so its item does nothing. `check-project` and `compile-map` find such a script before you play, and functions that don't exist in the others. The game and the other scripts go on.
 
 When a call of `step` makes a mistake or reaches a limit, none of it counts: no number changes, no sound is heard and no message is sent. A key that was pressed counts in the next call if it is still held.
 

@@ -262,8 +262,11 @@ impl Player {
         panic!("{id} is out of reach: {by:?}");
     }
 
+    /// Without what the menus did themselves.
     fn did(&mut self) -> Vec<Did> {
-        std::mem::take(&mut self.did)
+        let mut did = std::mem::take(&mut self.did);
+        did.retain(|did| !matches!(did, Did::Went(_)));
+        did
     }
 
     /// What the program was asked to do, as text.
@@ -514,6 +517,9 @@ fn what_follows_a_request_waits_for_the_program() {
     let leave = format!("[[panels]]\n{}", button("Leave", does));
     let mut player = Player::new(&[("a", &leave), ("b", "[[panels]]")]);
     player.choose(By::Keyboard);
+    let went = player.did.iter().filter(|did| matches!(did, Did::Went(_)));
+    let open = Did::Went("open b".parse().unwrap());
+    assert_eq!(went.collect::<Vec<_>>(), [&open]);
     assert_eq!(player.asked(), ["leave", "open a", "back"]);
     assert!(player.menus.is_open());
     // Without a game, the first menu can't be closed.

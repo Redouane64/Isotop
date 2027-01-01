@@ -13,6 +13,10 @@ use std::collections::HashMap;
 use world::{EntityId, World};
 
 const MAX_EVENTS: usize = 100;
+/// Lines that scripts write, of one entity and of all together, so that those that write
+/// at every tick leave room for everything else.
+const MAX_LINES_OF_ONE: usize = 10;
+const MAX_LINES: usize = 50;
 /// Those kept until they are sorted. An entity that comes to rest is only noticed later.
 const MAX_KEPT: usize = 1000;
 /// Entities in a row that the world may have left out, so that a hostile map can't make
@@ -39,6 +43,10 @@ pub enum What {
     Broke,
     /// Its logic began to fail, such as a script with a mistake.
     Failed,
+    /// Its script wrote a line with `log`.
+    Logged,
+    /// Something took it out of the game, such as a script.
+    Removed,
 }
 
 #[derive(Clone, Debug, Serialize, JsonSchema)]
@@ -58,7 +66,7 @@ pub struct Event {
     /// came to rest.
     #[serde(skip_serializing_if = "Option::is_none")]
     offset: Option<[f64; 3]>,
-    /// Why it failed.
+    /// Why it failed, or what its script wrote.
     #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<String>,
 }
@@ -82,6 +90,8 @@ struct Watched {
     pressed: Option<u32>,
     /// The last tick at which something started it.
     activated: Option<u32>,
+    /// How many lines its script wrote.
+    lines: usize,
 }
 
 /// Looks at the world after every tick, and changes nothing in it.
@@ -89,6 +99,8 @@ pub struct Watcher {
     known: HashMap<EntityId, Watched>,
     events: Vec<(u32, Event)>,
     count: usize,
+    /// How many lines of scripts are among the events.
+    lines: usize,
     /// When the player appeared.
     start: u32,
 }
@@ -117,6 +129,7 @@ impl Watcher {
             known,
             events: Vec::new(),
             count: 0,
+            lines: 0,
             start: u32::MAX,
         }
     }
@@ -135,6 +148,14 @@ impl Watcher {
         for id in broken {
             self.add(tick, id, What::Broke, None, None);
         }
+        let known = self.known.keys().copied();
+        let mut gone: Vec<_> = known.filter(|id| !world.contains(*id)).collect();
+        gone.sort_by_key(|id| id.to_bits());
+        for id in &gone {
+            if !world.broken().contains(id) {
+                self.add(tick, *id, What::Removed, None, None);
+            }
+        }
         for id in &world.happened().activated {
             if let Some(watched) = self.watched(world, *id) {
                 // Something can start it again and again.
@@ -144,16 +165,32 @@ impl Watcher {
                 }
             }
         }
+        for (id, text) in &world.happened().logged {
+            let Some(watched) = self.watched(world, *id) else {
+                continue;
+            };
+            watched.lines += 1;
+            if watched.lines <= MAX_LINES_OF_ONE && self.lines < MAX_LINES {
+                self.lines += 1;
+                self.add(tick, *id, What::Logged, None, Some(text.clone()));
+            } else {
+                self.count += 1;
+            }
+        }
         for (id, why) in &world.happened().failed {
             if self.watched(world, *id).is_some() {
                 self.add(tick, *id, What::Failed, None, Some(why.clone()));
             }
         }
+        for id in gone {
+            self.known.remove(&id);
+        }
         for id in world.ids() {
-            let Ok(body) = world.body(id) else {
+            // Also those without shapes, to notice when they are removed.
+            let Some(watched) = self.watched(world, id) else {
                 continue;
             };
-            let Some(watched) = self.watched(world, id) else {
+            let Ok(body) = world.body(id) else {
                 continue;
             };
             let pose = body.motion.at(tick, world.paths());
@@ -266,6 +303,7 @@ impl Watched {
             near: (pose, world.tick()),
             pressed: body.and_then(|body| body.pressed),
             activated: None,
+            lines: 0,
         }
     }
 

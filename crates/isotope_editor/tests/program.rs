@@ -2072,6 +2072,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "show-in-view",
         "show-licenses",
         "show-view",
+        "try-menu",
         "undo-file",
         "undo-map",
         "write-definitions",
@@ -2263,6 +2264,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         mcp.refused("write-file", new);
         let menu = json!({ "folder": folder, "menu": "a", "output": "game/b.png" });
         mcp.refused("screenshot-menu", menu);
+        mcp.refused("try-menu", json!({ "folder": folder }));
         mcp.refused("screenshot-model", look(folder, model, "game/b.png"));
         mcp.refused("reduce-model", reduce(folder, model, "game/b.glb"));
         mcp.refused("build-package", build(folder, "game/b.package"));
@@ -2403,7 +2405,7 @@ fn list_texts_shows_what_a_language_lacks() {
     );
     write(
         "scripts/a.luau",
-        "function tick()\n show_text('top', 'Run!')\n log('Hidden')\nend",
+        "entity_type('a', 'Runs') function tick()\n show_text('top', 'Run!')\n log('Hidden')\nend",
     );
     let check = || {
         let checked = agent.done(&["check-project", "--folder", "game"]);
