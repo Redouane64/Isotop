@@ -56,8 +56,12 @@ impl Server {
             let _ = next.set_rule(name, Some(value.clone()));
         }
         for index in 0..self.players.len() {
+            if let Some(player) = &self.players[index] {
+                self.gone.add(player.address, player.session, self.now);
+            }
             self.dismiss(index, Farewell::NextMap);
         }
+        swap(&mut next.gone, &mut self.gone);
         swap(&mut next.transport, &mut self.transport);
         swap(&mut next.name, &mut self.name);
         swap(&mut next.secret, &mut self.secret);
