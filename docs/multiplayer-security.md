@@ -46,6 +46,7 @@ The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the add
 | Input packets | 120 at once, then 120 per second, for each player | |
 | Commands that run | 8 saved up, then 61 per second, for each player | |
 | Commands that wait | 16 for each player | |
+| Cheats and their repeats | 20 at once, then 10 per second, for each player; only one waits | |
 | Data that the server sends | 64 kB in any second, for each player | |
 | Packets handled in one update | | 2048 |
 
@@ -81,6 +82,16 @@ Without a limit, a changed game could show players through walls. So `isotope-se
 - **What still gives a place away:** sounds, things that fly and bursts are told to everyone near enough or to all, as they are without this. So are doors, lifts and all else that moves or breaks, buttons that are pressed, and [properties that entities share](view-scripts.md#what-the-server-shares). Nobody is told who carries a thing that they can't see, but that it is picked up, and where it is when it is put down or pushed. Everyone also knows whether anyone else plays.
 
 A server inside the game, for a game that someone plays alone or that the editor starts, hides nobody. A program of your own calls `Server::hide_unseen`.
+
+## Cheats
+
+A player can ask the server for two things that the rules of a game don't allow: to be at another place at once, and to activate every entity with a name, as a script does. This helps to try out a map.
+
+- **The server decides.** It refuses everything unless whoever runs it allowed cheats, with `isotope-server --cheats` or `Server::allow_cheats` in a program of your own. Then every player can cheat. The log warns about that at the start, and says what each player did, by their number.
+- **A changed client gains nothing.** It can only ask, and the server asks nobody but itself whether cheats are allowed. What a client believes changes nothing on the server.
+- **Each cheat happens once,** also if its packet arrives several times. The client repeats it until the answer arrives, and then sends the next one.
+- **Impossible places are refused:** outside the map, without a floor, inside a shape or inside another player.
+- **Nobody sends commands to a client.** Neither a server nor another player can make your game run a command. The server only says whether it allows cheats, and what became of those that you asked for.
 
 ## What the log says
 

@@ -101,14 +101,14 @@ pub const SERVER: Target = Target {
             frames.collect::<Vec<_>>().concat()
         };
         vec![
-            from(0, 0..5),
+            from(0, 0..7),
             // All at once, and one that is dropped for its silence.
             [
                 from(0, 0..2),
                 from(1, 0..2),
                 from(2, 0..4),
                 frame(WAIT, &[255]),
-                from(0, 2..5),
+                from(0, 2..7),
                 from(1, 0..4),
             ]
             .concat(),
@@ -154,6 +154,7 @@ impl Client {
                 | ToClient::Flights { .. }
                 | ToClient::Bursts { .. }
                 | ToClient::Steps { .. }
+                | ToClient::CheatAnswer { .. }
                 | ToClient::Bye { .. } => {}
             }
         }
@@ -163,7 +164,7 @@ impl Client {
         let mut packet = packet.to_vec();
         match packet.get(KIND) {
             Some(1) => write(&mut packet, SECOND, self.token),
-            Some(2 | 3) => write(&mut packet, FIRST, self.session),
+            Some(2..=4) => write(&mut packet, FIRST, self.session),
             _ => {}
         }
         self.endpoint.send(to, &packet).unwrap();
@@ -195,6 +196,7 @@ fn run_server(input: &[u8]) -> bool {
     let actions = ["flare", "open-map"].map(String::from);
     server.set_item_scripts(item_scripts(&["a"], ITEM_SCRIPT, &actions));
     server.set_actions(actions);
+    server.allow_cheats(true);
     let mut now = Duration::ZERO;
     let mut fair = Client::new(&network);
     for message in &to_server()[..2] {
