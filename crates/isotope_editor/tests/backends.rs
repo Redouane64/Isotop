@@ -4,8 +4,10 @@
 //! Every backend must pass these. A new renderer is done when it does.
 
 use assets::{Asset, Assets, Model, Name, Point, Skin, Source, Stamp};
+use debug_shapes::Shape;
 use game_client::model;
 use game_client::scene::{Figure, Scene, camera};
+use game_client::wireframe::Wireframe;
 use game_shared::gait::IDLE;
 use glam::{Mat4, Vec3};
 use modules::assemble;
@@ -637,6 +639,54 @@ fn backends_draw_vertices_of_a_draw_the_same() {
         check([&shapes[0], &shapes[1], &shapes[2]], &expected);
         // Nothing of them stays for the next frame.
         check([&[]; 3], &unchanged);
+    }
+}
+
+#[test]
+fn backends_draw_debugging_shapes_the_same() {
+    // Lines in front of the wall, on it and behind it.
+    let map = b"isotope-map 1
+ambient 54 58 68
+spawn at 0 0 0
+box min 1 -6 -0.5 max 9 6 0 texture tiles
+box min 5 -4 0 max 5.5 4 3 texture bricks";
+    let view = camera(Vec3::Z * 1.5, 0.0, 0.0);
+    let across = |x: f32, z: f32| Shape::line(Vec3::new(x, -9.0, z), Vec3::new(x, 9.0, z));
+    let corners = (Vec3::new(5.0, -3.0, 0.0), Vec3::new(5.5, -1.0, 3.0));
+    let shapes = [
+        across(4.0, 2.0).color([255, 0, 0]),
+        across(7.0, 1.2).color([0, 255, 0]),
+        across(7.0, 1.0).color([0, 128, 255]).in_front(),
+        across(5.0, 1.8).color([255, 255, 0]),
+        Shape::sphere(Vec3::new(4.0, 1.5, 1.0), 0.5).color([255, 0, 255]),
+        Shape::cuboid(corners.0, corners.1),
+    ];
+    let mut first: Option<Image> = None;
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        let scene = load(renderer.as_mut(), map);
+        let mut wireframe = Wireframe::new(renderer.as_mut()).unwrap();
+        let mut draws = scene.draws(None, &[], &[], Duration::ZERO);
+        draws.extend(wireframe.draws(&view, 360.0, 640.0 / 360.0, shapes.iter()));
+        draw(renderer.as_mut(), view, &draws).unwrap();
+        let picture = renderer.capture().unwrap();
+        // How many columns of a part of the picture have a color somewhere.
+        let columns = |from: usize, to: usize, color: [u8; 3]| {
+            let pixels = picture.rgba.as_chunks::<4>().0;
+            let has = |x: &usize| (0..360).any(|y| pixels[y * 640 + x][..3] == color);
+            (from..to).filter(has).count()
+        };
+        let seen = [[255, 0, 0], [0, 255, 0], [0, 128, 255], [255, 255, 0]]
+            // Here is the wall, left of the white box.
+            .map(|color| columns(200, 360, color));
+        assert_eq!(seen, [160, 0, 160, 160], "{}", backend.name);
+        // The wall ends where the line behind it can be seen.
+        assert!(columns(0, 640, [0, 255, 0]) > 50, "{}", backend.name);
+        if let Some(first) = &first {
+            let percent = difference(first, &picture);
+            assert!(percent < 0.5, "{}: {percent}% differs", backend.name);
+        }
+        first.get_or_insert(picture);
     }
 }
 

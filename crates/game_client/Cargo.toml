@@ -52,4 +52,5 @@ map_text.workspace = true
 modules.workspace = true
 net_memory.workspace = true
 physics_classic.workspace = true
+render_soft.workspace = true
 script_luau.workspace = true
