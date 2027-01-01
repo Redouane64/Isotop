@@ -1,0 +1,61 @@
+# The menu that Escape opens while playing.
+# https://github.com/Redouane64/Isotop/blob/main/docs/menus.md explains this file.
+
+[background]
+color = "#05080ca0"
+
+[style]
+size = 18
+align = "center"
+color = "#e8e2d4"
+fill = "#1b222cdd"
+padding = 8
+focused = { fill = "#d9a441", color = "#101010" }
+disabled = { color = "#e8e2d450" }
+
+[question]
+width = 300
+padding = 20
+fill = "#10151cf0"
+border = "#d9a441"
+
+[[panels]]
+at = "center"
+width = 300
+gap = 6
+padding = 20
+fill = "#10151ce6"
+border = "#3a4552"
+
+[[panels.parts]]
+kind = "text"
+text = "Last Train"
+style = { size = 30, color = "#d9a441", fill = "#00000000" }
+
+[[panels.parts]]
+kind = "space"
+height = 6
+
+[[panels.parts]]
+kind = "button"
+text = "Go on"
+does = "close"
+
+# scripts/back_to_station.luau hears the action `station` of controls/usual.toml.
+[[panels.parts]]
+kind = "button"
+text = "Back to the station"
+does = ["press station", "close"]
+
+[[panels.parts]]
+kind = "button"
+text = "Controls"
+does = "open controls"
+
+[[panels.parts]]
+kind = "button"
+text = "Leave"
+does = "leave"
+asks = "Leave the yard?"
+yes = "Leave"
+no = "Stay"

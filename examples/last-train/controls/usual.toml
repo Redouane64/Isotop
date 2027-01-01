@@ -52,3 +52,9 @@ keys = ["mouse left", "controller right trigger"]
 [secondary]
 label = "Lift the crane"
 keys = ["mouse right", "controller left trigger"]
+
+# The button "Back to the station" of menus/pause.toml presses this one, and
+# scripts/back_to_station.luau brings the player back. F5 does the same.
+[station]
+label = "Back to the station"
+keys = ["F5"]

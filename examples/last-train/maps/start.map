@@ -40,21 +40,34 @@ box min -20.1 9 0  max -19.9 12 2.8  texture metal entity bunker-gate
 # Bunker: wire fences between the track and the room, up to the ceiling, no gaps.
 box min -39.1 8.2 0  max -38.9 29.1 6  texture metal  # fence
 box min -38.9 28.9 0  max -20.2 29.1 6  texture metal  # fence
-# Bunker: the red fuse will stand at about -30 20 0 (step 2).
-# plate: gate, step 2
-box min -24.75 9.75 0  max -23.25 11.25 0.05  texture metal
-# Bunker: two crates, pushable in step 2
-box min -28.6 13.5 0  max -27.6 14.5 1  texture crate
-box min -27.2 13.7 0  max -26.2 14.7 1  texture crate
-# Bunker: lights
-light at -30 13 5  color 255 225 190  brightness 2  radius 14
-light at -30 23 3.4  color 255 225 190  brightness 2  radius 12
-light at -24 20 3.4  color 255 225 190  brightness 1.5  radius 10
-light at -44.5 18 5.2  color 255 225 190  brightness 2  radius 14
-light at -44.5 33 5.2  color 255 225 190  brightness 2  radius 14
-light at -30 34.5 5.2  color 255 225 190  brightness 2  radius 14
+# Bunker: the red fuse `fuse-red` stands at -30 20 0. Its lines are at "# Fuse (red)".
+# Bunker: the plate that holds the gate open while a player or a crate is on it (scripts/plate.luau)
+entity plate  name plate-gate  target bunker-gate
+box min -24.75 9.75 0  max -23.25 11.25 0.05  texture metal  entity plate-gate
+# Bunker: two crates to push. One on plate-gate lets a single player out with the fuse.
+entity pushable  name bunker-crate-1
+box min -28.6 13.5 0  max -27.6 14.5 1  texture crate fit  entity bunker-crate-1
+entity pushable  name bunker-crate-2
+box min -27.2 13.7 0  max -26.2 14.7 1  texture crate fit  entity bunker-crate-2
+# Bunker: the button on the wall north of the gate puts both crates back (scripts/reset_button.luau)
+entity reset_button  name reset-bunker-crates  things "bunker-crate-1 bunker-crate-2"  done "The crates are back in their places"
+box min -20.3 12.5 1.1  max -20.2 12.8 1.4  texture lamp  entity reset-bunker-crates
+# Bunker: lights. They go out while plate-fan in the control room is pressed.
+entity lamp  name bunker-lights
+light at -30 13 5  color 255 225 190  brightness 2  radius 14  entity bunker-lights
+light at -30 23 3.4  color 255 225 190  brightness 2  radius 12  entity bunker-lights
+light at -24 20 3.4  color 255 225 190  brightness 1.5  radius 10  entity bunker-lights
+light at -44.5 18 5.2  color 255 225 190  brightness 2  radius 14  entity bunker-lights
+light at -44.5 33 5.2  color 255 225 190  brightness 2  radius 14  entity bunker-lights
+light at -30 34.5 5.2  color 255 225 190  brightness 2  radius 14  entity bunker-lights
 # Vent (inside 1.2 wide, 1.1 high, floor at 4.3): from the walkway's west end west, north at x -26, west at y 22, to x -32.4.
-# grate: breaks after three knocks, step 2 (at the entrance, x -20, y 15.4..16.6; open for now)
+# Vent: the grate at the entrance breaks after three knocks with the use key (scripts/grate.luau)
+entity grate  name vent-grate  knocks 3  shake "-0.04 0 0"
+box min -19.92 15.4 4.30  max -19.86 16.6 4.44  texture metal  entity vent-grate
+box min -19.92 15.4 4.54  max -19.86 16.6 4.68  texture metal  entity vent-grate
+box min -19.92 15.4 4.78  max -19.86 16.6 4.92  texture metal  entity vent-grate
+box min -19.92 15.4 5.02  max -19.86 16.6 5.16  texture metal  entity vent-grate
+box min -19.92 15.4 5.26  max -19.86 16.6 5.40  texture metal  entity vent-grate
 # Vent: floor
 box min -25 15.2 4.1  max -20.2 16.8 4.3  texture metal
 box min -26.6 15.2 4.1  max -25 22.8 4.3  texture metal
@@ -62,8 +75,9 @@ box min -31 21.2 4.1  max -26.6 22.8 4.3  texture metal
 box min -32.2 21.2 4.1  max -31 21.4 4.3  texture metal
 box min -32.2 22.6 4.1  max -31 22.8 4.3  texture metal
 box min -32.6 21.2 4.1  max -32.2 22.8 4.3  texture metal
-# loose panel: gives way in step 2. In step 1 it is left OUT, so players drop into the bunker here. Its line:
-# box min -32.2 21.4 4.1  max -31 22.6 4.3  texture metal
+# Vent: the last piece of the floor gives way below a player, and is back after 20 seconds (scripts/loose_panel.luau)
+entity loose_panel  name vent-panel  creak 0.6  return_after 20
+box min -32.2 21.4 4.1  max -31 22.6 4.3  texture metal  entity vent-panel
 # Vent: sides
 box min -26.4 15.2 4.3  max -20.2 15.4 5.4  texture metal
 box min -25.2 16.6 4.3  max -20.2 16.8 5.4  texture metal
@@ -87,10 +101,22 @@ box min -23.05 15.95 5.6  max -22.95 16.05 6  texture metal
 box min -25.85 19.45 5.6  max -25.75 19.55 6  texture metal
 box min -29.05 21.95 5.6  max -28.95 22.05 6  texture metal
 box min -32.05 21.95 5.6  max -31.95 22.05 6  texture metal
-# Vent: lights (they go out with the fan in step 2)
-light at -23 16 5.2  color 255 210 170  brightness 0.6  radius 4
-light at -25.8 19.5 5.2  color 255 210 170  brightness 0.6  radius 4
-light at -29 22 5.2  color 255 210 170  brightness 0.6  radius 4
+# Vent: the fan in the recess blows everyone back out to the walkway. plate-fan in the control room stops it, and the wind dies within 2 seconds.
+entity rotor  name vent-fan  axis "1 0 0"  speed 400  settle 2
+box min -27.05 15.5 4.8  max -26.95 16.5 4.9  texture metal  entity vent-fan
+box min -27.05 15.95 4.35  max -26.95 16.05 5.35  texture metal  entity vent-fan
+force min -26.2 15.4 4.3  max -20 16.6 5.4  push 40 0 0  switch vent-fan
+# Vent: grille in front of the fan. The wind passes, players don't.
+box min -26.5 15.4 4.30  max -26.4 16.6 4.44  texture metal
+box min -26.5 15.4 4.54  max -26.4 16.6 4.68  texture metal
+box min -26.5 15.4 4.78  max -26.4 16.6 4.92  texture metal
+box min -26.5 15.4 5.02  max -26.4 16.6 5.16  texture metal
+box min -26.5 15.4 5.26  max -26.4 16.6 5.40  texture metal
+# Vent: lights. They go out while plate-fan is pressed, so the crawl is dark.
+entity lamp  name vent-lights
+light at -23 16 5.2  color 255 210 170  brightness 0.6  radius 4  entity vent-lights
+light at -25.8 19.5 5.2  color 255 210 170  brightness 0.6  radius 4  entity vent-lights
+light at -29 22 5.2  color 255 210 170  brightness 0.6  radius 4  entity vent-lights
 # Hill tunnel (x -46..-42, y -8..8): dark, 3.6 free above the track, which is 0.95 high at y 0.
 box min -46.2 -7.8 0  max -45.8 7.8 5  texture bricks
 box min -42.2 -7.8 0  max -41.8 7.8 5  texture bricks
@@ -194,14 +220,14 @@ box min 19.8 -13 2.6  max 20.2 -11 5  texture bricks
 box min 19.8 -11 0  max 20.2 -9.8 5  texture bricks
 # Pump room: ceiling
 box min 19.8 -26.2 5  max 49.8 -9.8 5.4  texture concrete
-# Pump room: the door is locked from outside. Only the button on the inside wall opens it, and it stays open until the button is used again.
+# Pump room: the door is locked from outside. Only the button on the inside wall opens it, once, and then it stays open.
 entity door  name pump-door  move "0 0 2.6"  wait -1
 box min 19.9 -13 0  max 20.1 -11 2.6  texture metal  entity pump-door
-entity button  name pump-door-button  target pump-door  touch false  use true
+entity button  name pump-door-button  target pump-door  touch false  use true  wait -1
 box min 20.2 -13.6 1.1  max 20.3 -13.3 1.4  texture lamp  entity pump-door-button
 # Pump room: wire between the track and the room, without a gap  # fence
 box min 39.95 -25.8 0  max 40.05 -10.2 5  texture metal
-# fuse A (blue): stands against the fence at about 38.5 -14 0, in sight of the train. Step 2.
+# fuse A (blue): `fuse-blue` stands against the fence at 38.5 -14 0, in sight of the train. Its lines are at "# Fuse (blue)".
 # Pump room: rim around the pool (the hole x 32..36, y -18..-14 is in the ground)
 box min 31.7 -18.3 0  max 36.3 -18 0.15  texture concrete
 box min 31.7 -14 0  max 36.3 -13.7 0.15  texture concrete
@@ -251,10 +277,10 @@ box min 42.8 8 4  max 43 10 4.3  texture metal
 box min 45 8 4  max 45.2 10 4.3  texture metal
 # Control room and store: west wall, with the door of the store (y 2..5, 2.8 high), the window (y 2..12, 5 to 7) and the door to the walkway (y 14.5..17.5, 4 to 6.4)
 box min 19.8 -1.2 0  max 20.2 2 7.4  texture bricks
-box min 19.8 2 2.8  max 20.2 5 5  texture bricks
-box min 19.8 5 0  max 20.2 12 5  texture bricks
+box min 19.8 2 2.8  max 20.2 5 4.4  texture bricks
+box min 19.8 5 0  max 20.2 12 4.4  texture bricks
 box min 19.8 2 7  max 20.2 12 7.4  texture bricks
-# window: glass comes with the final look
+# window: its sill is at 4.4, so that the socket panel is seen from the rail yard. Glass comes with the final look
 box min 19.8 12 0  max 20.2 14.5 7.4  texture bricks
 box min 19.8 14.5 0  max 20.2 17.5 4  texture bricks
 box min 19.8 14.5 6.4  max 20.2 17.5 7.4  texture bricks
@@ -276,10 +302,16 @@ box min 46 -1.2 0  max 49.8 -0.8 7.4  texture bricks
 box min 19.8 -1.2 7.4  max 49.8 18.2 7.8  texture concrete
 # Control room: the panel for the three sockets stands free and faces west, so that it is seen through the window
 box min 22.8 5.8 4  max 23.2 8.2 5.8  texture metal
-# sockets: three in a row on the west side of the panel (x 22.8, y 6.2, 7 and 7.8, at height 5.2). Step 2.
-# plate: fan power, step 2
-box min 27.25 13.25 4  max 28.75 14.75 4.05  texture metal
-# crate for the plate: a box of 1 x 1 x 1 at about 30 14 4, beside the plate. Step 2.
+# sockets: `socket-blue`, `socket-yellow` and `socket-red` in a row on the west side of the panel (y 6.2, 7 and 7.8). Their lines are at "# Sockets".
+# Control room: the plate that cuts the power of the vent's fan and of the lights in the vent and the bunker while a player or a crate is on it (scripts/plate.luau)
+entity plate  name plate-fan  target "vent-fan vent-lights bunker-lights"
+box min 27.25 13.25 4  max 28.75 14.75 4.05  texture metal  entity plate-fan
+# Control room: a crate beside the plate, for who plays alone
+entity pushable  name control-crate
+box min 29.5 13.5 4  max 30.5 14.5 5  texture crate fit  entity control-crate
+# Control room: the button on the north wall puts the crate back (scripts/reset_button.luau)
+entity reset_button  name reset-control-crates  things control-crate  done "The crate is back in its place"
+box min 27.85 17.7 5.1  max 28.15 17.8 5.4  texture lamp  entity reset-control-crates
 # Control room: lights
 light at 26 3 7  color 255 240 210  brightness 1.5  radius 12
 light at 26 12 7  color 255 240 210  brightness 1.5  radius 12
@@ -315,7 +347,7 @@ box min 34 28.9 5  max 37.9 29 6  texture metal
 # Crane yard: the base for the container (top at 2.6) and the tower (top at 5). The yard is open to the track: people get off here.
 box min 25 25.8 0  max 31 28.2 2.6  texture concrete
 box min 18 25 0  max 22 29 5  texture concrete
-# fuse B (yellow): stands on the tower at about 20 27 5. Step 2.
+# fuse B (yellow): `fuse-yellow` stands on the tower at 20 27 5. Its lines are at "# Fuse (yellow)".
 # Crane: legs and rails at x 17 and x 39, from y 20 to 38, with the top of the rails at 9.5
 box min 16.7 19.7 0  max 17.3 20.3 9  texture metal
 box min 16.7 37.7 0  max 17.3 38.3 9  texture metal
@@ -323,9 +355,25 @@ box min 16.7 19.7 9  max 17.3 38.3 9.5  texture metal
 box min 38.7 19.7 0  max 39.3 20.3 9  texture metal
 box min 38.7 37.7 0  max 39.3 38.3 9  texture metal
 box min 38.7 19.7 9  max 39.3 38.3 9.5  texture metal
-# Crane: the bridge across, which step 2 lets move
-entity lift  name crane-bridge  move "0 0 0"
-box min 16.7 27 10  max 39.3 28 10.5  texture metal  entity crane-bridge
+# Crane: bridge, trolley, hook and the container on the hook, drawn where the hook is highest, above the base. scripts/crane.luau moves them.
+# The bridge runs north and south on the rails, the trolley east and west on the bridge, the hook up and down.
+entity crane_part  name crane-bridge
+box min 16.7 26.5 10  max 39.3 27.5 10.5  texture metal  entity crane-bridge
+entity crane_part  name crane-trolley
+box min 27 26.2 10.5  max 29 27.8 10.9  texture metal  entity crane-trolley
+box min 27 26.2 9.8  max 29 26.5 10.5  texture metal  entity crane-trolley
+box min 27 27.5 9.8  max 29 27.8 10.5  texture metal  entity crane-trolley
+entity crane_part  name crane-hook
+box min 27.6 26.6 8  max 28.4 27.4 8.4  texture metal  entity crane-hook
+box min 27.95 26.95 8.4  max 28.05 27.05 15.2  texture metal  entity crane-hook
+# Crane: the container while it hangs on the hook or stands on the base (its top is then at 5). Hidden while `container-on-wagon` is on the flat wagon.
+entity crane_part  name crane-load
+box min 25 25.8 5.6  max 31 28.2 8  texture crate  entity crane-load
+# Crane: the controls in the cabin. The use key takes them; forward and back move the trolley west and east, left and right the bridge south and north,
+# the right mouse button lifts and the left one lowers. The wagon has to stand on the track at y 34 with the container between x 24.2 and 31.8: `stop-crane-load`.
+entity crane  name crane-controls  bridge crane-bridge  trolley crane-trolley  hook crane-hook  load crane-load  wagon_load container-on-wagon  base "0 0 -3"  from "-2.8 -0.5 0"  to "2.8 9 0"  free 1.6  snap 1  speed 3  lift_speed 2  forward "-1 0 0"  camera "38.6 22 9"  view "-10 8 -6"  aside 60  upward 40  lift secondary  lower primary
+box min 39.1 21.8 6  max 39.4 22.2 6.9  texture metal
+box min 39.1 21.8 6.9  max 39.4 22.2 7.2  texture lamp  fit  entity crane-controls
 # Crane: cabin of the driver, a platform at height 6 east of the rail, with a ladder on its north side
 box min 39 21 5.8  max 41 23 6  texture metal
 box min 39 21 0  max 39.3 21.3 5.8  texture metal
@@ -396,8 +444,6 @@ light at 62 -34.5 3.7  color 255 200 130  brightness 3  radius 12
 light at 80 -34.5 3.7  color 255 200 130  brightness 3  radius 12
 light at 98 -34.5 3.7  color 255 200 130  brightness 3  radius 12
 light at 116 -34.5 3.7  color 255 200 130  brightness 3  radius 12
-# barrier: placeholder until the exit is built
-box min 53.8 -37.8 0  max 54.2 -31.2 4  texture planks
 # Track: the loop around the whole map, and the way out through the exit tunnel. Both are the same along the station, up to x 34.
 # The paths are at the top of the rails. Keep 3.6 m free above them and 2 m to each side.
 path loop  at -44 -34 0.15 radius 10  at 44 -34 0.15 radius 10  at 44 34 0.15 radius 10  at 12 34 0.15 radius 10  at 12 0 0.15 radius 10  at -12 0 0.15 radius 10  at -12 34 0.15 radius 10  at -44 34 0.15 radius 10  at -44 7 0.15 radius 30  at -44 0 0.95 radius 30  at -44 -7 0.15 radius 30  closed
@@ -470,7 +516,7 @@ entity stop  name stop-workshop  path loop  at "-44 -18 0.15"  wait 0
 entity call_button  name call-station  train engine  stop station-loop
 box min 13.95 -27.05 0.95  max 14.05 -26.95 1.85  texture metal
 box min 13.85 -27.15 1.85  max 14.15 -26.85 2.15  texture lamp  fit  entity call-station
-entity call_button  name call-crane  train engine  stop stop-crane
+entity call_button  name call-crane  train engine  stop stop-crane-load
 box min 39.95 29.95 0  max 40.05 30.05 0.9  texture metal
 box min 39.85 29.85 0.9  max 40.15 30.15 1.2  texture lamp  fit  entity call-crane
 entity call_button  name call-bunker  train engine  stop stop-bunker
@@ -482,3 +528,307 @@ box min -38.15 -18.15 0.9  max -37.85 -17.85 1.2  texture lamp  fit  entity call
 # Hill tunnel: the bank that carries the track over the hill
 wedge min -45.6 -7 0  max -42.4 0 0.5  texture concrete  rises +y
 wedge min -45.6 0 0  max -42.4 7 0.5  texture concrete  rises -y
+# Workshop (agent "workshop"): the shaft fan on the floor below the roof opening. Its wind lifts players up the shaft and over its rim onto the roof.
+# It runs from the start; the lever west of it stops and starts it.
+entity rotor  name shaft-fan  speed 300  settle 2
+box min -31.3 -19.15 0.1  max -28.7 -18.85 0.2  texture metal  entity shaft-fan
+box min -30.15 -20.3 0.1  max -29.85 -17.7 0.2  texture metal  entity shaft-fan
+cylinder min -30.3 -19.3 0.05  max -29.7 -18.7 0.3  texture metal  entity shaft-fan
+force min -31.5 -20.5 0  max -28.5 -17.5 8.5  push 0 0 28  switch shaft-fan
+# Workshop: frame around the fan
+box min -31.7 -20.7 0  max -31.5 -17.3 0.3  texture metal
+box min -28.5 -20.7 0  max -28.3 -17.3 0.3  texture metal
+box min -31.5 -20.7 0  max -28.5 -20.5 0.3  texture metal
+box min -31.5 -17.5 0  max -28.5 -17.3 0.3  texture metal
+# Workshop: lever of the fan, on a post west of it
+entity button  name shaft-fan-lever  target shaft-fan  touch false  use true
+box min -33.05 -19.05 0  max -32.95 -18.95 1.1  texture metal
+box min -33.15 -19.15 1.1  max -32.85 -18.85 1.4  texture lamp  fit  entity shaft-fan-lever
+# Workshop: shelf along the south wall (top at 2.5), a bridge from it to the platform south of the shaft (top at 3.4). From the platform, one step north into the wind.
+box min -38 -27.8 2.35  max -28 -26.2 2.5  texture planks
+box min -38 -26.3 0  max -37.9 -26.2 2.35  texture metal
+box min -33.05 -26.3 0  max -32.95 -26.2 2.35  texture metal
+box min -28.1 -26.3 0  max -28 -26.2 2.35  texture metal
+box min -30.75 -26.2 2.35  max -29.25 -23.5 2.5  texture planks
+box min -31.5 -23.5 3.25  max -28.5 -20.5 3.4  texture planks
+box min -31.5 -23.5 0  max -31.4 -23.4 3.25  texture metal
+box min -28.6 -23.5 0  max -28.5 -23.4 3.25  texture metal
+box min -31.5 -20.6 3.4  max -31.4 -20.5 6  texture metal
+box min -28.6 -20.6 3.4  max -28.5 -20.5 6  texture metal
+box min -31.5 -23.5 3.4  max -31.42 -20.6 4.4  texture metal  # railing
+# Workshop: jump pad 1 (east) throws onto the platform beside the shaft; jump pad 2 (west) throws onto the shelf.
+box min -24.6 -24.6 0  max -23.4 -23.4 0.1  texture lamp  fit
+force min -24.6 -24.6 0.1  max -23.4 -23.4 0.5  throw -6.95 2.3 12.6
+box min -36.6 -24.6 0  max -35.4 -23.4 0.1  texture lamp  fit
+force min -36.6 -24.6 0.1  max -35.4 -23.4 0.5  throw 1.3 -3.8 11.1
+# Workshop: conveyor that runs in a circle, against the clock, around -32 -12: four belts 1.5 wide and 0.2 high, with a crate that rides round
+box min -37 -15 0  max -28.5 -13.5 0.2  texture metal  on +z planks
+force min -37 -15 0.2  max -28.5 -13.5 0.6  carry 2 0 0
+box min -28.5 -15 0  max -27 -10.5 0.2  texture metal  on +z planks
+force min -28.5 -15 0.2  max -27 -10.5 0.6  carry 0 2 0
+box min -35.5 -10.5 0  max -27 -9 0.2  texture metal  on +z planks
+force min -35.5 -10.5 0.2  max -27 -9 0.6  carry -2 0 0
+box min -37 -13.5 0  max -35.5 -9 0.2  texture metal  on +z planks
+force min -37 -13.5 0.2  max -35.5 -9 0.6  carry 0 -2 0
+entity pushable  name belt-crate
+box min -34 -14.75 0.2  max -33 -13.75 1.2  texture crate  fit  entity belt-crate
+# Workshop: above the rim of the shaft, the fan's wind turns east and sets players down on the roof
+force min -31.5 -20.5 9.4  max -28.5 -17.5 12.5  push 6 0 0  switch shaft-fan
+# Fuse (blue): in the pump room against the fence, in sight of the train. Picked up with the use key, thrown with the left mouse button (the action `primary`). scripts/fuse.luau brings it back after 3 minutes.
+entity pushable  name fuse-blue  carry true  throw_action primary
+box min 38.325 -14.175 0  max 38.675 -13.825 0.6  texture lamp  fit  entity fuse-blue
+entity moving_light  name fuse-blue-glow  carrier fuse-blue  origin "38.5 -14 0.75"  radius 3.5  brightness 2.5  color "90 140 255"
+entity fuse  name fuse-blue-home  thing fuse-blue  after 180  returned "The blue fuse is back where it was found"
+# Fuse (yellow): on the tower in the crane yard. Picked up with the use key, thrown with the left mouse button (the action `primary`). scripts/fuse.luau brings it back after 3 minutes.
+entity pushable  name fuse-yellow  carry true  throw_action primary
+box min 19.825 26.825 5  max 20.175 27.175 5.6  texture lamp  fit  entity fuse-yellow
+entity moving_light  name fuse-yellow-glow  carrier fuse-yellow  origin "20 27 5.75"  radius 3.5  brightness 2.5  color "255 205 60"
+entity fuse  name fuse-yellow-home  thing fuse-yellow  after 180  returned "The yellow fuse is back where it was found"
+# Fuse (red): in the bunker. Picked up with the use key, thrown with the left mouse button (the action `primary`). scripts/fuse.luau brings it back after 3 minutes.
+entity pushable  name fuse-red  carry true  throw_action primary
+box min -30.175 19.825 0  max -29.825 20.175 0.6  texture lamp  fit  entity fuse-red
+entity moving_light  name fuse-red-glow  carrier fuse-red  origin "-30 20 0.75"  radius 3.5  brightness 2.5  color "255 70 50"
+entity fuse  name fuse-red-home  thing fuse-red  after 180  returned "The red fuse is back where it was found"
+# Sockets: three on the west side of the panel in the control room, seen through the window from the rail yard. scripts/socket.luau
+# Each takes the fuse of its colour that is carried or thrown within 1.2 m, keeps it for good (the shapes of `socket-*-fuse` appear) and switches its lamps in the yard on.
+# Its own small lamp glows dimly from the start and fully once filled. The last one activates `exit-power` (agent "exit").
+entity socket  name socket-blue  fuse fuse-blue  placed socket-blue-fuse  lamps lamps-blue  all "socket-blue socket-yellow socket-red"  when_all exit-power  message "The blue fuse is in place"
+box min 22.68 5.98 4.9  max 22.8 6.42 5  texture metal  entity socket-blue
+box min 22.74 6.1 5.64  max 22.8 6.3 5.76  texture lamp  fit  entity socket-blue
+light at 22.55 6.2 5.7  color 90 140 255  brightness 3  radius 3.5  entity socket-blue
+entity lamp  name socket-blue-fuse  on false
+box min 22.45 6.025 5  max 22.8 6.375 5.6  texture lamp  fit  entity socket-blue-fuse
+light at 22.3 6.2 5.3  color 90 140 255  brightness 3  radius 4  entity socket-blue-fuse
+entity socket  name socket-yellow  fuse fuse-yellow  placed socket-yellow-fuse  lamps lamps-yellow  all "socket-blue socket-yellow socket-red"  when_all exit-power  message "The yellow fuse is in place"
+box min 22.68 6.78 4.9  max 22.8 7.22 5  texture metal  entity socket-yellow
+box min 22.74 6.9 5.64  max 22.8 7.1 5.76  texture lamp  fit  entity socket-yellow
+light at 22.55 7 5.7  color 255 205 60  brightness 3  radius 3.5  entity socket-yellow
+entity lamp  name socket-yellow-fuse  on false
+box min 22.45 6.825 5  max 22.8 7.175 5.6  texture lamp  fit  entity socket-yellow-fuse
+light at 22.3 7 5.3  color 255 205 60  brightness 3  radius 4  entity socket-yellow-fuse
+entity socket  name socket-red  fuse fuse-red  placed socket-red-fuse  lamps lamps-red  all "socket-blue socket-yellow socket-red"  when_all exit-power  message "The red fuse is in place"
+box min 22.68 7.58 4.9  max 22.8 8.02 5  texture metal  entity socket-red
+box min 22.74 7.7 5.64  max 22.8 7.9 5.76  texture lamp  fit  entity socket-red
+light at 22.55 7.8 5.7  color 255 70 50  brightness 3  radius 3.5  entity socket-red
+entity lamp  name socket-red-fuse  on false
+box min 22.45 7.625 5  max 22.8 7.975 5.6  texture lamp  fit  entity socket-red-fuse
+light at 22.3 7.8 5.3  color 255 70 50  brightness 3  radius 4  entity socket-red-fuse
+# Yard lamps (blue): off until `socket-blue` is filled. They lead from the bridge along the channel to the dive and to the door of the pump room.
+entity lamp  name lamps-blue  on false
+box min 4.44 -15.36 0  max 4.56 -15.24 3.6  texture metal
+box min 4.56 -15.42 3.45  max 5 -15.18 3.6  texture lamp  fit  entity lamps-blue
+light at 4.78 -15.3 3.2  color 90 140 255  brightness 4  radius 10  entity lamps-blue
+box min 10.94 -15.36 0  max 11.06 -15.24 3.6  texture metal
+box min 11.06 -15.42 3.45  max 11.5 -15.18 3.6  texture lamp  fit  entity lamps-blue
+light at 11.28 -15.3 3.2  color 90 140 255  brightness 4  radius 10  entity lamps-blue
+box min 17.44 -15.36 0  max 17.56 -15.24 3.6  texture metal
+box min 17.56 -15.42 3.45  max 18 -15.18 3.6  texture lamp  fit  entity lamps-blue
+light at 17.78 -15.3 3.2  color 90 140 255  brightness 4  radius 10  entity lamps-blue
+box min 19.34 -9.66 0  max 19.46 -9.54 3.6  texture metal
+box min 18.9 -9.72 3.45  max 19.34 -9.48 3.6  texture lamp  fit  entity lamps-blue
+light at 19.12 -9.6 3.2  color 90 140 255  brightness 4  radius 10  entity lamps-blue
+# Yard lamps (yellow): off until `socket-yellow` is filled. Along the yard stairs, at the walkway's east end and toward the crane yard.
+entity lamp  name lamps-yellow  on false
+box min 17.24 4.44 0  max 17.36 4.56 3.6  texture metal
+box min 17.36 4.38 3.45  max 17.8 4.62 3.6  texture lamp  fit  entity lamps-yellow
+light at 17.58 4.5 3.2  color 255 205 60  brightness 4  radius 10  entity lamps-yellow
+box min 17.24 10.44 0  max 17.36 10.56 3.6  texture metal
+box min 17.36 10.38 3.45  max 17.8 10.62 3.6  texture lamp  fit  entity lamps-yellow
+light at 17.58 10.5 3.2  color 255 205 60  brightness 4  radius 10  entity lamps-yellow
+box min 19.14 17.64 4  max 19.26 17.76 6.4  texture metal
+box min 18.7 17.58 6.25  max 19.14 17.82 6.4  texture lamp  fit  entity lamps-yellow
+light at 18.92 17.7 6  color 255 205 60  brightness 4  radius 10  entity lamps-yellow
+box min 14.74 21.44 0  max 14.86 21.56 3.6  texture metal
+box min 14.86 21.38 3.45  max 15.3 21.62 3.6  texture lamp  fit  entity lamps-yellow
+light at 15.08 21.5 3.2  color 255 205 60  brightness 4  radius 10  entity lamps-yellow
+# Yard lamps (red): off until `socket-red` is filled. Toward the gate of the bunker and at the vent's end of the walkway.
+entity lamp  name lamps-red  on false
+box min -14.56 2.94 0  max -14.44 3.06 3.6  texture metal
+box min -14.44 2.88 3.45  max -14 3.12 3.6  texture lamp  fit  entity lamps-red
+light at -14.22 3 3.2  color 255 70 50  brightness 4  radius 10  entity lamps-red
+box min -19.26 8.54 0  max -19.14 8.66 3.6  texture metal
+box min -19.14 8.48 3.45  max -18.7 8.72 3.6  texture lamp  fit  entity lamps-red
+light at -18.92 8.6 3.2  color 255 70 50  brightness 4  radius 10  entity lamps-red
+box min -19.26 12.54 0  max -19.14 12.66 3.6  texture metal
+box min -19.14 12.48 3.45  max -18.7 12.72 3.6  texture lamp  fit  entity lamps-red
+light at -18.92 12.6 3.2  color 255 70 50  brightness 4  radius 10  entity lamps-red
+box min -19.26 17.64 4  max -19.14 17.76 6.4  texture metal
+box min -19.14 17.58 6.25  max -18.7 17.82 6.4  texture lamp  fit  entity lamps-red
+light at -18.92 17.7 6  color 255 70 50  brightness 4  radius 10  entity lamps-red
+# Pump room: the valve wheel at the east end of the pool's north rim. Holding the use key turns it fully (2 s), which stops the stream; turning it back starts it again.
+box min 35.54 -13.91 0.15  max 35.66 -13.79 0.95  texture metal
+entity wheel  name stream-valve  target stream  tells_at both  angle 360  speed 180
+box min 35.3 -14.15 0.95  max 35.9 -13.55 1.03  texture metal  entity stream-valve
+box min 35.55 -13.9 1.03  max 35.65 -13.8 1.1  texture lamp  fit  entity stream-valve
+# Dive: blue lamps above the opening in the channel's east wall and at each of the three bends of the flooded tunnel. They are always on.
+box min 19.9 -18.8 -2.75  max 20 -18.2 -2.6  texture lamp  fit
+light at 19.5 -18.5 -3.2  color 90 140 255  brightness 4  radius 7
+box min 29.8 -18.7 -2.88  max 30.2 -18.3 -2.8  texture lamp  fit
+light at 30 -18.5 -3.3  color 90 140 255  brightness 4  radius 6
+box min 29.8 -24.2 -2.88  max 30.2 -23.8 -2.8  texture lamp  fit
+light at 30 -24 -3.3  color 90 140 255  brightness 4  radius 6
+box min 33.8 -24.2 -2.88  max 34.2 -23.8 -2.8  texture lamp  fit
+light at 34 -24 -3.3  color 90 140 255  brightness 4  radius 6
+# Rail yard (agent "workshop"): crates to push, stack, carry and throw, inside the U of the track. The button near the yard stairs puts them back (scripts/reset_button.luau).
+entity pushable  name yard-crate-1
+box min -6 6 0  max -5 7 1  texture crate  fit  entity yard-crate-1
+entity pushable  name yard-crate-2
+box min -4.8 6.2 0  max -3.8 7.2 1  texture crate  fit  entity yard-crate-2
+entity pushable  name yard-crate-3
+box min -5.5 7.5 0  max -4.5 8.5 1  texture crate  fit  entity yard-crate-3
+entity pushable  name yard-crate-4
+box min -5.4 6.1 1  max -4.4 7.1 2  texture crate  fit  entity yard-crate-4
+# Rail yard: two small crates to carry and throw
+entity pushable  name yard-crate-5  carry true  throw_action primary
+box min 3 5 0  max 3.7 5.7 0.7  texture crate  fit  entity yard-crate-5
+entity pushable  name yard-crate-6  carry true  throw_action primary
+box min 4.4 6.3 0  max 5.1000000000000005 7.0 0.7  texture crate  fit  entity yard-crate-6
+# Rail yard: two old boxes that break after two knocks with the use key, and are whole again a minute later (scripts/grate.luau)
+entity grate  name yard-box-1  knocks 2  return_after 60  shake "0 0.04 0"
+box min 6 9 0  max 6.9 9.9 0.9  texture planks  fit  entity yard-box-1
+entity grate  name yard-box-2  knocks 2  return_after 60  shake "0 0.04 0"
+box min 7.1 9.3 0  max 8 10.2 0.9  texture planks  fit  entity yard-box-2
+# Rail yard: three drums that tip over and roll
+entity pushable  name yard-drum-1  turns true
+cylinder min 0 10 0  max 0.6 10.6 0.9  texture metal  sides 12  entity yard-drum-1
+entity pushable  name yard-drum-2  turns true
+cylinder min 1 10.6 0  max 1.6 11.2 0.9  texture metal  sides 12  entity yard-drum-2
+entity pushable  name yard-drum-3  turns true
+cylinder min -1.5 11.2 0  max -0.9 11.799999999999999 0.9  texture metal  sides 12  entity yard-drum-3
+# Rail yard: the button for the crates and drums, on a post at the foot of the yard stairs
+entity reset_button  name reset-yard-crates  things "yard-crate-1 yard-crate-2 yard-crate-3 yard-crate-4 yard-crate-5 yard-crate-6 yard-drum-1 yard-drum-2 yard-drum-3"  done "The crates and drums are back in their places"
+box min 14.25 2.95 0  max 14.35 3.05 1.1  texture metal
+box min 14.15 2.85 1.1  max 14.45 3.15 1.4  texture lamp  fit  entity reset-yard-crates
+# Rail yard: crossings of planks, so that crates can be pushed over the rails: a ramp up to the rail on each side and planks between the rails, with a gap for the wheels. All stay below the top of the rails.
+# Crossing at x 12, y 10.5..13.5 (to the stairs and the store)
+wedge min 12.75 10.5 0  max 13.75 13.5 0.14  texture planks  rises -x
+box min 11.42 10.5 0  max 12.58 13.5 0.14  texture planks
+wedge min 10.25 10.5 0  max 11.25 13.5 0.14  texture planks  rises +x
+# Crossing at x -12, y 10..13 (to the gate of the bunker)
+wedge min -13.75 10 0  max -12.75 13 0.14  texture planks  rises +x
+box min -12.58 10 0  max -11.42 13 0.14  texture planks
+wedge min -11.25 10 0  max -10.25 13 0.14  texture planks  rises -x
+# Crossing at y 0, x -1.5..1.5 (to the south of the yard, the workshop and the bridge)
+wedge min -1.5 0.75 0  max 1.5 1.75 0.14  texture planks  rises -y
+box min -1.5 -0.58 0  max 1.5 0.58 0.14  texture planks
+wedge min -1.5 -1.75 0  max 1.5 -0.75 0.14  texture planks  rises +y
+# Secret room (agent "workshop"): the loose grate at the duct on the walkway swings open with the use key and stays open
+entity swinging_door  name secret-grate  wait -1  use true
+box min -0.6 17.93 4.3  max 0.6 17.97 5.4  texture metal  entity secret-grate
+# Secret room: a table with the radio. Its music comes with the sounds step.
+box min -6.4 27.4 4.7  max -4.4 28.6 4.8  texture planks
+box min -6.3 27.5 4  max -6.2 28.5 4.7  texture planks
+box min -4.6 27.5 4  max -4.5 28.5 4.7  texture planks
+box min -5.75 27.85 4.8  max -5.05 28.15 5.2  texture metal
+box min -5.65 27.84 4.95  max -5.45 27.85 5.1  texture lamp  fit
+box min -5.13 28.05 5.2  max -5.11 28.07 5.7  texture metal
+# Secret room: a table with a model of the yard at 1:80, its middle at 3.2 25: ground, outer walls, buildings, channel, walkway and the loop
+box min 2.2 24 4.7  max 4.2 26 4.8  texture planks
+box min 2.3 24.1 4  max 2.4 25.9 4.7  texture planks
+box min 4 24.1 4  max 4.1 25.9 4.7  texture planks
+box min 2.575 24.525 4.8  max 3.825 25.5 4.81  texture concrete  tile 0.25
+box min 2.57 24.52 4.81  max 3.83 24.53 4.91  texture bricks  tile 0.25
+box min 2.57 25.495 4.81  max 3.83 25.505 4.91  texture bricks  tile 0.25
+box min 2.57 24.53 4.81  max 2.58 25.495 4.91  texture bricks  tile 0.25
+box min 3.82 24.53 4.81  max 3.83 25.495 4.91  texture bricks  tile 0.25
+box min 2.58 25.1 4.81  max 2.95 25.495 4.89  texture concrete  tile 0.25
+box min 2.58 24.65 4.81  max 2.95 24.9 4.89  texture metal  tile 0.25
+box min 3.45 24.675 4.81  max 3.82 24.875 4.8775  texture bricks  tile 0.25
+box min 3.45 24.9875 4.81  max 3.82 25.225 4.9075  texture bricks  tile 0.25
+box min 3.1125 25.25 4.81  max 3.2875 25.375 4.9075  texture lamp  tile 0.25
+box min 2.95 24.5912 4.81  max 3.45 24.675 4.822  texture concrete  tile 0.25
+box min 2.95 24.7375 4.81  max 3.45 24.8 4.812  texture water  tile 0.25
+box min 2.95 25.175 4.855  max 3.45 25.225 4.86  texture metal  tile 0.25
+box min 2.775 24.565 4.812  max 3.625 24.585 4.815  texture metal  tile 0.25
+box min 3.74 24.7 4.812  max 3.76 25.3 4.815  texture metal  tile 0.25
+box min 3.475 25.415 4.812  max 3.625 25.435 4.815  texture metal  tile 0.25
+box min 3.34 25.125 4.812  max 3.36 25.3 4.815  texture metal  tile 0.25
+box min 3.175 24.99 4.812  max 3.225 25.01 4.815  texture metal  tile 0.25
+box min 3.04 25.125 4.812  max 3.06 25.3 4.815  texture metal  tile 0.25
+box min 2.775 25.415 4.812  max 2.925 25.435 4.815  texture metal  tile 0.25
+box min 2.64 24.7 4.812  max 2.66 25.3 4.815  texture metal  tile 0.25
+box min 3.5975 24.6275 4.812  max 3.7775 24.6475 4.815  texture metal  tile 0.25  turn 45
+box min 3.5975 25.3525 4.812  max 3.7775 25.3725 4.815  texture metal  tile 0.25  turn -45
+box min 3.3225 25.3525 4.812  max 3.5025 25.3725 4.815  texture metal  tile 0.25  turn 45
+box min 3.1975 25.0525 4.812  max 3.3775 25.0725 4.815  texture metal  tile 0.25  turn 45
+box min 3.0225 25.0525 4.812  max 3.2025 25.0725 4.815  texture metal  tile 0.25  turn -45
+box min 2.8975 25.3525 4.812  max 3.0775 25.3725 4.815  texture metal  tile 0.25  turn -45
+box min 2.6225 25.3525 4.812  max 2.8025 25.3725 4.815  texture metal  tile 0.25  turn 45
+box min 2.6225 24.6275 4.812  max 2.8025 24.6475 4.815  texture metal  tile 0.25  turn -45
+# Crane: where the train stops so that the flat wagon with the container stands below the crane, at 28 34. The button `call-crane` calls it here.
+entity stop  name stop-crane-load  path loop  at "21 34 0.15"  wait 0
+# ===== EXIT (agent "exit"): track switch, signals, barrier, ending, station return, crossings =====
+# Exit: `exit-power` is what the sockets activate when all three fuses are in. It gives the lever of the track switch its power. scripts/track_switch.luau
+entity relay  name exit-power  target exit-lever  wait -1
+# Exit: the lever of the track switch, a box on a post at the east end of the platform. The use key throws it once it has power.
+entity track_switch  name exit-lever  train engine  main loop  branch way_out  signals exit-signals  red switch-red  green switch-green
+box min 17.95 -27.05 0.95  max 18.05 -26.95 1.85  texture metal
+box min 17.8 -27.2 1.85  max 18.2 -26.8 2.05  texture metal  entity exit-lever
+box min 17.96 -27.04 2.05  max 18.04 -26.96 2.45  texture planks  entity exit-lever
+# Exit: the signal at the points, where the way out leaves the loop. Dark without power, then red, and green while the lever leads to the way out.
+box min 33.95 -31.55 0  max 34.05 -31.45 2.6  texture metal
+box min 33.8 -31.6 2.6  max 34.2 -31.4 3.4  texture metal
+entity lamp  name switch-red  on false
+box min 33.88 -31.66 2.7  max 34.12 -31.6 2.94  texture lamp  fit  entity switch-red
+light at 34 -32 2.82  color 255 50 30  brightness 2.5  radius 5  entity switch-red
+entity lamp  name switch-green  on false
+box min 33.88 -31.66 3.06  max 34.12 -31.6 3.3  texture lamp  fit  entity switch-green
+light at 34 -32 3.18  color 60 255 100  brightness 2.5  radius 5  entity switch-green
+# Exit: signals along the way out, on the south wall and in the tunnel. They come on with the power.
+entity lamp  name exit-signals  on false
+box min 39.85 -37.8 2.6  max 40.15 -37.65 2.9  texture lamp  fit  entity exit-signals
+box min 46.85 -37.8 2.6  max 47.15 -37.65 2.9  texture lamp  fit  entity exit-signals
+box min 52.35 -31.35 2.6  max 52.65 -31.2 2.9  texture lamp  fit  entity exit-signals
+box min 52.35 -37.8 2.6  max 52.65 -37.65 2.9  texture lamp  fit  entity exit-signals
+box min 69.85 -31.35 2.6  max 70.15 -31.2 2.9  texture lamp  fit  entity exit-signals
+box min 89.85 -31.35 2.6  max 90.15 -31.2 2.9  texture lamp  fit  entity exit-signals
+box min 109.85 -31.35 2.6  max 110.15 -31.2 2.9  texture lamp  fit  entity exit-signals
+light at 43.5 -36.8 2.75  color 120 255 150  brightness 2  radius 8  entity exit-signals
+light at 52.5 -34.5 2.75  color 120 255 150  brightness 2  radius 6  entity exit-signals
+# Exit: the barrier across the tunnel. It breaks only when the train hits it at `breaks_at` or faster: from the platform it gets to about 11 m/s, so the driver backs up first. scripts/exit.luau
+# Behind `end_place` the screens go dark and the ending shows. Then the map starts again, or with the rule `after-exit = "stay"` of a server the riders and the train return and the barrier is whole again.
+entity barrier  name barrier  train engine  path way_out  breaks_at 12  depth 0.5  end_place "110 -34 0.15"  seconds 30  map maps/start.map  home "9 -34 0.15"  switch exit-lever
+box min 53.8 -37.8 0  max 54.2 -37.3 4  texture metal
+box min 53.8 -31.7 0  max 54.2 -31.2 4  texture metal
+box min 53.85 -37.3 0.25  max 54.15 -31.7 0.9  texture planks  entity barrier
+box min 53.85 -37.3 1.2  max 54.15 -31.7 1.8  texture planks  entity barrier
+box min 53.85 -37.3 2.1  max 54.15 -31.7 2.7  texture planks  entity barrier
+box min 53.85 -37.3 3  max 54.15 -31.7 3.55  texture planks  entity barrier
+box min 53.75 -35.75 0  max 53.85 -35.45 4  texture planks  entity barrier
+box min 53.75 -32.55 0  max 53.85 -32.25 4  texture planks  entity barrier
+box min 53.8 -37.3 3.7  max 54.2 -31.7 4  texture planks  entity barrier
+# Station: where players return to from the pause menu (action `station`), on `tell("to_station", player)`, and when they block the train for more than 3 seconds, which also tells `reset_crates`. scripts/back_to_station.luau
+entity station  name station  at "-6 -28 0.95"  step "3 0 0"  count 5  facing "0 -1 0"  train engine  wagons "flat open container-on-wagon"
+# Crossings: a lamp blinks from 4 seconds before the train arrives until it has passed. scripts/crossing.luau
+# Crossing: the station, on a post beside the steps on the side of the bridge
+box min 4.35 -25.85 0  max 4.45 -25.75 2  texture metal
+entity lamp  name warn-station  on false  pattern aaaaazzzzz
+box min 4.28 -25.92 2  max 4.52 -25.68 2.24  texture lamp  fit  entity warn-station
+entity crossing  name crossing-station  train engine  at "0 -34 0.15"  lamp warn-station
+# Crossing: the rail yard, east and west, on posts 2.4 m from the track
+box min 9.35 7.95 0  max 9.45 8.05 2  texture metal
+entity lamp  name warn-yard-east  on false  pattern aaaaazzzzz
+box min 9.28 7.88 2  max 9.52 8.12 2.24  texture lamp  fit  entity warn-yard-east
+entity crossing  name crossing-yard-east  train engine  at "11.8 8 0.15"  lamp warn-yard-east
+box min -9.45 7.95 0  max -9.35 8.05 2  texture metal
+entity lamp  name warn-yard-west  on false  pattern aaaaazzzzz
+box min -9.52 7.88 2  max -9.28 8.12 2.24  texture lamp  fit  entity warn-yard-west
+entity crossing  name crossing-yard-west  train engine  at "-11.8 8 0.15"  lamp warn-yard-west
+# Crossing: the north mouth of the hill tunnel, which is the bunker's south opening. The lamp is above it, inside the bunker.
+entity lamp  name warn-bunker-south  on false  pattern aaaaazzzzz
+box min -44.15 8.2 4.7  max -43.85 8.32 4.95  texture lamp  fit  entity warn-bunker-south
+entity crossing  name crossing-bunker-south  train engine  at "-44 8 0.2"  lamp warn-bunker-south
+# Crossing: the bunker's east opening, with a lamp above it on both sides of the wall
+entity lamp  name warn-bunker-east  on false  pattern aaaaazzzzz
+box min -19.8 33.5 3.8  max -19.68 33.8 4.05  texture lamp  fit  entity warn-bunker-east
+box min -20.32 33.5 3.8  max -20.2 33.8 4.05  texture lamp  fit  entity warn-bunker-east
+entity crossing  name crossing-bunker-east  train engine  at "-20 33.7 0.15"  lamp warn-bunker-east
+# Crossing: the south mouth of the hill tunnel, which is the workshop's north opening. The lamp is above it, inside the workshop.
+entity lamp  name warn-workshop-north  on false  pattern aaaaazzzzz
+box min -44.15 -8.32 4.7  max -43.85 -8.2 4.95  texture lamp  fit  entity warn-workshop-north
+entity crossing  name crossing-workshop-north  train engine  at "-44 -8 0.2"  lamp warn-workshop-north
+# Crossing: the workshop's south opening, with a lamp above it on both sides of the wall
+entity lamp  name warn-workshop-south  on false  pattern aaaaazzzzz
+box min -43.75 -28.32 3.8  max -43.45 -28.2 4.05  texture lamp  fit  entity warn-workshop-south
+box min -43.75 -27.8 3.8  max -43.45 -27.68 4.05  texture lamp  fit  entity warn-workshop-south
+entity crossing  name crossing-workshop-south  train engine  at "-43.2 -28 0.15"  lamp warn-workshop-south

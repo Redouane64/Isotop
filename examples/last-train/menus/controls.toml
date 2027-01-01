@@ -1,0 +1,90 @@
+# The keys and the mouse: choose an action, and then press the new key.
+# https://github.com/Redouane64/Isotop/blob/main/docs/menus.md explains this file.
+
+like = "pause"
+
+[[panels]]
+at = "center"
+width = 420
+gap = 3
+padding = 20
+fill = "#10151ce6"
+border = "#3a4552"
+
+[[panels.parts]]
+kind = "text"
+text = "Controls"
+style = { size = 24, color = "#d9a441", fill = "#00000000" }
+
+[[panels.parts]]
+kind = "setting"
+text = "Mouse speed"
+setting = "mouse-sensitivity"
+
+[[panels.parts]]
+kind = "setting"
+text = "Invert the mouse"
+setting = "invert-mouse"
+
+[[panels.parts]]
+kind = "key"
+action = "forward"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "key"
+action = "back"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "key"
+action = "left"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "key"
+action = "right"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "key"
+action = "walk"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "key"
+action = "jump"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "key"
+action = "duck"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "key"
+action = "use"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "key"
+action = "primary"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "key"
+action = "secondary"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "button"
+text = "Usual keys"
+does = "reset controls"
+asks = "Give all actions their usual keys?"
+yes = "Yes"
+no = "No"
+
+[[panels.parts]]
+kind = "button"
+text = "Back"
+does = "back"

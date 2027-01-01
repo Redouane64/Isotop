@@ -19,6 +19,8 @@ modules = []
 # The keys and the game's own actions: controls/usual.toml.
 [play]
 controls = "usual"
+# Escape opens it: menus/pause.toml.
+pause_menu = "pause"
 
 # Detail budgets of this project's models. Without them the engine's own apply.
 # [models.character]
