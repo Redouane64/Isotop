@@ -40,13 +40,14 @@ fn welcome(server: &mut Endpoint) -> Option<(SocketAddr, u32)> {
                 checksum: 1,
                 yaw: 0.0,
                 pitch: 0.0,
+                allows_cheats: false,
                 actions: Vec::new(),
             },
             ToServer::Input { last, .. } => {
                 client = Some((from, last));
                 continue;
             }
-            ToServer::Bye { .. } => continue,
+            ToServer::Cheat { .. } | ToServer::Bye { .. } => continue,
         };
         server.send(from, &answer.encode()).unwrap();
     }

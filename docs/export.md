@@ -42,7 +42,7 @@ The command refuses what [`build-package`](packages.md#build-one) refuses, such 
 
 ### What players can do
 
-The game opens with the project's `start_menu`, or else with its first map. It plays nothing but this project. Started from a terminal, it knows `--connect`, `--map`, `--renderer`, `--licenses` and `--help`; an exported server knows `--listen`, `--map`, `--players`, `--key-folder`, `--licenses` and `--help`.
+The game opens with the project's `start_menu`, or else with its first map. It plays nothing but this project. Started from a terminal, it knows `--connect`, `--map`, `--renderer`, `--licenses` and `--help`; an exported server knows `--listen`, `--map`, `--players`, `--key-folder`, [`--cheats`](multiplayer-security.md#cheats), `--licenses` and `--help`.
 
 What belongs to one player, such as the [log](commands.md#logs-and-crash-reports), is in the [folder of the player](projects.md#player-and-machine-settings), under `games`. A server keeps its log and [its key](multiplayer-security.md#how-players-know-the-server), `server.key`, there too.
 

@@ -16,6 +16,8 @@
 //! Input      ------------>
 //!            <------------   Snapshot, and Sounds, Effects, Texts, Items, Music,
 //!                         Flights, Bursts and Steps when there are any
+//! Cheat      ------------>
+//!            <------------   CheatAnswer
 //! ```
 //!
 //! After that every packet carries a random session number, which someone who
@@ -38,13 +40,14 @@ use item_scripts::{ItemState, MAX_VALUES, Turn};
 use net_api::MAX_PACKET;
 use physics_api::{Command, Motion, PlayerState};
 use std::f32::consts::{FRAC_PI_2, PI};
+use std::fmt;
 use world::{
     Burst, Effect, EffectKind, Item, MAX_SOUNDS, Path, ProjectileId, ScreenPlace, ScreenText,
     Sound, Track, is_name,
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 22;
+pub const VERSION: u16 = 23;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -94,9 +97,49 @@ pub enum ToServer {
         last: u32,
         commands: Vec<Given>,
     },
+    /// Asks for something that the rules of the game don't allow. The client repeats it
+    /// until the answer arrives, and only then asks for the next one.
+    Cheat {
+        session: u64,
+        /// The first one has the number 1, and each later one a higher number.
+        number: u32,
+        cheat: Cheat,
+    },
     Bye {
         session: u64,
     },
+}
+
+/// What a player can ask for, if the server allows it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cheat {
+    /// To be here at once, with the feet at this place.
+    GoTo(Vec3),
+    /// To start every entity with this name, as a script does. It follows
+    /// [`is_name`], with at most [`MAX_NAME`] bytes.
+    Activate(String),
+}
+
+/// What became of a [`Cheat`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheatAnswer {
+    Done,
+    NotAllowed,
+    /// Nobody can stand at that place.
+    NoRoom,
+    /// Nothing with that name can be started.
+    NoEntity,
+}
+
+impl fmt::Display for CheatAnswer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Done => "done",
+            Self::NotAllowed => "this server doesn't allow cheats",
+            Self::NoRoom => "nobody can stand there",
+            Self::NoEntity => "nothing with this name can be activated",
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -117,6 +160,8 @@ pub enum ToClient {
         /// Which way to look at first, and how far up.
         yaw: f32,
         pitch: f32,
+        /// Whether the server does what a [`Cheat`] asks for.
+        allows_cheats: bool,
         /// The names of the game's own actions, at most [`MAX_ACTIONS`]. Their order says
         /// which bits they have, so that a client with other files can't mix them up.
         actions: Vec<String>,
@@ -176,6 +221,12 @@ pub enum ToClient {
     Steps {
         session: u64,
         steps: Vec<Step>,
+    },
+    /// What became of the cheat with this number.
+    CheatAnswer {
+        session: u64,
+        number: u32,
+        answer: CheatAnswer,
     },
     /// The game is over for this player.
     Bye {
@@ -714,6 +765,7 @@ const HELLO: u8 = 0;
 const JOIN: u8 = 1;
 const INPUT: u8 = 2;
 const CLIENT_BYE: u8 = 3;
+const CHEAT: u8 = 4;
 const REFUSED: u8 = 128;
 const CHALLENGE: u8 = 129;
 const WELCOME: u8 = 130;
@@ -727,6 +779,7 @@ const MUSIC: u8 = 137;
 const FLIGHTS: u8 = 138;
 const BURSTS: u8 = 139;
 const STEPS: u8 = 140;
+const CHEAT_ANSWER: u8 = 141;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -783,6 +836,17 @@ impl ToServer {
                         }
                     })
                     .0
+            }
+            Self::Cheat {
+                session,
+                number,
+                cheat,
+            } => {
+                let w = Writer::new(CHEAT).u64(*session).u32(*number);
+                match cheat {
+                    Cheat::GoTo(place) => w.u8(0).vec3(*place).0,
+                    Cheat::Activate(name) => w.u8(1).text(name).0,
+                }
             }
             Self::Bye { session } => Writer::new(CLIENT_BYE).u64(*session).0,
         }
@@ -851,6 +915,21 @@ impl ToServer {
                     commands,
                 }
             }
+            CHEAT => Self::Cheat {
+                session: r.u64()?,
+                number: r.u32()?,
+                cheat: match r.u8()? {
+                    0 => Cheat::GoTo(r.vec3()?),
+                    1 => {
+                        let name = r.text(MAX_NAME)?;
+                        if !is_name(name, MAX_NAME) {
+                            return Err(Invalid::Malformed);
+                        }
+                        Cheat::Activate(name.into())
+                    }
+                    _ => return Err(Invalid::Malformed),
+                },
+            },
             CLIENT_BYE => Self::Bye { session: r.u64()? },
             _ => return Err(Invalid::Malformed),
         };
@@ -876,11 +955,12 @@ impl ToClient {
                 checksum,
                 yaw,
                 pitch,
+                allows_cheats,
                 actions,
             } => {
                 let w = Writer::new(WELCOME).u64(*nonce).u64(*session);
                 let w = w.u64(*checksum).f32(*yaw).f32(*pitch).text(map);
-                let w = w.u8(actions.len() as u8);
+                let w = w.u8(u8::from(*allows_cheats)).u8(actions.len() as u8);
                 actions.iter().fold(w, |w, name| w.text(name)).0
             }
             Self::Snapshot { session, snapshot } => {
@@ -979,6 +1059,20 @@ impl ToClient {
                 };
                 steps.iter().fold(w, add).0
             }
+            Self::CheatAnswer {
+                session,
+                number,
+                answer,
+            } => {
+                let w = Writer::new(CHEAT_ANSWER).u64(*session).u32(*number);
+                w.u8(match answer {
+                    CheatAnswer::Done => 0,
+                    CheatAnswer::NotAllowed => 1,
+                    CheatAnswer::NoRoom => 2,
+                    CheatAnswer::NoEntity => 3,
+                })
+                .0
+            }
             Self::Bye { session, reason } => {
                 let reason = match reason {
                     Farewell::Stopped => 0,
@@ -1011,6 +1105,7 @@ impl ToClient {
                 let (nonce, session, checksum) = (r.u64()?, r.u64()?, r.u64()?);
                 let (yaw, pitch) = (r.f32()?, r.pitch()?);
                 let map = r.text(MAX_NAME)?;
+                let allows_cheats = r.flags(1)? != 0;
                 let count = r.count(MAX_ACTIONS)?;
                 let mut actions = Vec::with_capacity(count);
                 for _ in 0..count {
@@ -1027,6 +1122,7 @@ impl ToClient {
                     checksum,
                     yaw,
                     pitch,
+                    allows_cheats,
                     actions,
                 }
             }
@@ -1196,6 +1292,17 @@ impl ToClient {
                 }
                 Self::Steps { session, steps }
             }
+            CHEAT_ANSWER => Self::CheatAnswer {
+                session: r.u64()?,
+                number: r.u32()?,
+                answer: match r.u8()? {
+                    0 => CheatAnswer::Done,
+                    1 => CheatAnswer::NotAllowed,
+                    2 => CheatAnswer::NoRoom,
+                    3 => CheatAnswer::NoEntity,
+                    _ => return Err(Invalid::Malformed),
+                },
+            },
             SERVER_BYE => Self::Bye {
                 session: r.u64()?,
                 reason: match r.u8()? {
@@ -1245,8 +1352,53 @@ mod tests {
                 last: 100,
                 commands: (0..MAX_COMMANDS as u8).map(|n| given(command(n))).collect(),
             },
+            cheat(Cheat::GoTo(Vec3::new(1.0, -2.0, 3.0))),
+            cheat(Cheat::Activate("a".repeat(MAX_NAME))),
             ToServer::Bye { session: 3 },
         ]
+    }
+
+    fn cheat(cheat: Cheat) -> ToServer {
+        ToServer::Cheat {
+            session: 3,
+            number: u32::MAX,
+            cheat,
+        }
+    }
+
+    #[test]
+    fn cheats_that_no_client_can_ask_for_are_refused() {
+        let decode = |bad| ToServer::decode(&cheat(bad).encode());
+        for place in [f32::NAN, f32::INFINITY, 1e9].map(|bad| Vec3::new(0.0, bad, 0.0)) {
+            assert_eq!(decode(Cheat::GoTo(place)), Err(Invalid::Malformed));
+        }
+        for name in ["", "../a", "a b", "é", &"a".repeat(MAX_NAME + 1)] {
+            let result = decode(Cheat::Activate(name.into()));
+            assert_eq!(result, Err(Invalid::Malformed), "{name}");
+        }
+        for good in to_server() {
+            let longer = [good.encode(), vec![0]].concat();
+            assert!(ToServer::decode(&longer).is_err(), "{good:?}");
+        }
+        let mut unknown = cheat(Cheat::GoTo(Vec3::ZERO)).encode();
+        // After the start of a packet, the session and the number.
+        unknown[5 + 8 + 4] = 2;
+        assert_eq!(ToServer::decode(&unknown), Err(Invalid::Malformed));
+    }
+
+    fn cheat_answer(answer: CheatAnswer) -> ToClient {
+        ToClient::CheatAnswer {
+            session: 3,
+            number: 7,
+            answer,
+        }
+    }
+
+    #[test]
+    fn an_unknown_answer_to_a_cheat_is_refused() {
+        let mut packet = cheat_answer(CheatAnswer::Done).encode();
+        *packet.last_mut().unwrap() = 4;
+        assert_eq!(ToClient::decode(&packet), Err(Invalid::Malformed));
     }
 
     fn to_client() -> Vec<ToClient> {
@@ -1293,6 +1445,7 @@ mod tests {
                 checksum: 3,
                 yaw: 0.5,
                 pitch: -0.25,
+                allows_cheats: true,
                 actions: vec!["a".repeat(MAX_ACTION_NAME); MAX_ACTIONS],
             },
             ToClient::Snapshot {
@@ -1386,6 +1539,10 @@ mod tests {
             flights(vec![Flight::End { tick: 7, part: 8 }]),
             bursts(MAX_BURSTS as u8),
             steps(MAX_STEPS as u8),
+            cheat_answer(CheatAnswer::Done),
+            cheat_answer(CheatAnswer::NotAllowed),
+            cheat_answer(CheatAnswer::NoRoom),
+            cheat_answer(CheatAnswer::NoEntity),
             bye(Farewell::Stopped),
             bye(Farewell::Silent),
         ]

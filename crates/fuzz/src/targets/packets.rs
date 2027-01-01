@@ -135,6 +135,16 @@ pub fn to_server() -> Vec<ToServer> {
             last: 19,
             commands: vec![given(); MAX_COMMANDS],
         },
+        ToServer::Cheat {
+            session: 5,
+            number: 1,
+            cheat: Cheat::GoTo(Vec3::new(1.0, 2.0, 0.5)),
+        },
+        ToServer::Cheat {
+            session: 5,
+            number: 2,
+            cheat: Cheat::Activate("door".into()),
+        },
         ToServer::Bye { session: 5 },
     ]
 }
@@ -219,6 +229,7 @@ pub fn to_client() -> Vec<ToClient> {
             checksum: 0,
             yaw: 0.5,
             pitch: 0.25,
+            allows_cheats: true,
             actions: vec!["flare".into(), "open-map".into()],
         },
         // Before the snapshots, so that a client goes on with the item in them.
@@ -313,6 +324,11 @@ pub fn to_client() -> Vec<ToClient> {
                     name: "footstep".into(),
                 })
                 .collect(),
+        },
+        ToClient::CheatAnswer {
+            session: 5,
+            number: 1,
+            answer: CheatAnswer::NoRoom,
         },
         ToClient::Bye {
             session: 5,

@@ -151,6 +151,7 @@ fn an_exported_server_runs_and_players_join_it() {
     let (_, help) = print("--help");
     assert!(help.starts_with("Server of Range 0.1.0"), "{help}");
     assert!(!help.contains("--project") && !help.contains("Isotope"));
+    assert!(help.contains("--cheats"));
     let (is_done, refusal) = print("--project");
     assert!(!is_done && refusal.contains("unknown option"), "{refusal}");
     let (_, licenses) = print("--licenses");

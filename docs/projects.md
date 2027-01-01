@@ -50,6 +50,8 @@ Windows and macOS also find `Brick.png` by the name `brick.png`, and Linux does 
 
 To give it to others, [export it](export.md). Without `--project`, both play the map that is built into them. To join a server, a player needs the same project, with the same files.
 
+With `--cheats`, the server lets every player [cheat](multiplayer-security.md#cheats), such as to try out a map. `isotope-server --help` lists its other options.
+
 To stop the server, press Ctrl+C, or send it `SIGTERM` on Linux and macOS. It then tells its players, whose games end at once with that reason. Don't just close its window on Windows, because that can end it before it tells them.
 
 ## Project settings
