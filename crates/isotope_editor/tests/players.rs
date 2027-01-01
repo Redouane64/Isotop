@@ -142,6 +142,27 @@ fn a_test_says_what_did_not_happen() {
 }
 
 #[test]
+fn the_order_of_the_players_does_not_decide_what_they_see() {
+    let agent = vault("players-order");
+    // The time runs out in the same tick.
+    let anna = json!({ "name": "anna", "moves": [
+        { "seconds": 2, "until": { "player": "ben", "finished": 1 } },
+    ] });
+    let ben = json!({ "name": "ben", "moves": [{ "seconds": 2 }] });
+    for players in [json!([anna, ben]), json!([ben, anna])] {
+        let played = play(&agent, players);
+        assert_eq!(played["missed"], json!([]), "{played}");
+    }
+    // Each waits for the other.
+    let other = json!({ "name": "ben", "moves": [
+        { "seconds": 2, "until": { "player": "anna", "finished": 1 } },
+    ] });
+    let played = play(&agent, json!([anna, other]));
+    let missed = played["missed"].as_array().unwrap();
+    assert_eq!(missed.len(), 2, "{played}");
+}
+
+#[test]
 fn players_wait_for_places_and_for_what_happens_from_now_on() {
     let agent = vault("players-waits");
     let players = json!([

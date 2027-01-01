@@ -226,7 +226,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
     }
     let eyes = number_of(plans, "player", input.last.player.as_deref())?;
     if plans.get(eyes).is_some_and(|plan| plan.leaves) {
-        let expected = "a player who is still there at the end, or only pictures in also";
+        let expected = "a player who is still there at the end";
         return Err(wrong("player", expected, &plans[eyes].name));
     }
     shots.push(Wanted {

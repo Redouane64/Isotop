@@ -685,17 +685,40 @@ impl Game {
             for i in self.step(watch)? {
                 watch.between(self, i)?;
             }
+            self.end_moves(watch)?;
+        }
+    }
+
+    /// Those that are over after this tick, whatever the order of the players is.
+    fn end_moves(&mut self, watch: &mut impl Watch) -> Result<(), Error> {
+        // One that ends can be what another one waits for.
+        let mut has_ended = true;
+        while has_ended {
+            has_ended = false;
             for i in 0..self.seats.len() {
-                let current = self.seats[i].current.as_ref();
-                let is_over = |current: &Current| {
-                    let Outcome { reached, happened } = self.outcome(i);
-                    current.ticks_left == 0 || reached == Some(true) || happened == Some(true)
+                let Some(current) = &self.seats[i].current else {
+                    continue;
                 };
-                if current.is_some_and(is_over) {
-                    self.end_move(i, watch)?;
+                let outcome = self.outcome(i);
+                let is_late = current.ticks_left == 0;
+                let Outcome { reached, happened } = outcome;
+                if reached == Some(true) || happened.unwrap_or(is_late) {
+                    self.end_move(i, self.ended(i), watch)?;
+                    has_ended = true;
                 }
             }
         }
+        // All that is left waits in vain.
+        let is_late = |i: &usize| {
+            let current = self.seats[*i].current.as_ref();
+            current.is_some_and(|current| current.ticks_left == 0)
+        };
+        let late = (0..self.seats.len()).filter(is_late);
+        let late: Vec<_> = late.map(|i| (i, self.ended(i))).collect();
+        for (i, ended) in late {
+            self.end_move(i, ended, watch)?;
+        }
+        Ok(())
     }
 
     /// The next move of a player who has finished the one before, if there is one.
@@ -706,7 +729,7 @@ impl Game {
             if current.is_some_and(|current| current.ticks_left > 0) {
                 return Ok(());
             }
-            self.end_move(i, watch)?;
+            self.end_move(i, self.ended(i), watch)?;
         }
         let seconds = self.seconds();
         let seat = &mut self.seats[i];
@@ -718,11 +741,21 @@ impl Game {
         Ok(())
     }
 
-    fn end_move(&mut self, i: usize, watch: &mut impl Watch) -> Result<(), Error> {
+    /// What becomes of a move that ends now, and why it missed its aim, if it did.
+    fn ended(&self, i: usize) -> (Outcome, Option<String>) {
         let outcome = self.outcome(i);
         let has_missed = [outcome.reached, outcome.happened].contains(&Some(false));
-        if has_missed && !self.is_alone() {
-            let message = self.why_missed(i);
+        let why = (has_missed && !self.is_alone()).then(|| self.why_missed(i));
+        (outcome, why)
+    }
+
+    fn end_move(
+        &mut self,
+        i: usize,
+        (outcome, why): (Outcome, Option<String>),
+        watch: &mut impl Watch,
+    ) -> Result<(), Error> {
+        if let Some(message) = why {
             self.missed.push(Missed {
                 player: self.seats[i].name().into(),
                 number: self.seats[i].done,

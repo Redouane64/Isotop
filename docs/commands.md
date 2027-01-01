@@ -314,7 +314,7 @@ A move with `until` ends as soon as what it waits for is so:
 - `"joins_after": 5` lets a player join 5 seconds after the first move of the others.
 - `delay` and `loss` make the connection of one player bad, as in [`play-map`](#several-players). What the others do counts as soon as the server knows it, also before this player can see it.
 - Players bump into each other, and only one can start at the same place. Who has no `start`, or no room there, begins at the next free player start of the map.
-- The same input gives the same result each time, also where scripts use random numbers. Only a script that reaches its time limit can change that.
+- The same input gives the same result each time, also where the scripts of entities use random numbers. What can still differ are random numbers from `math.random` outside of a function or in [item scripts](item-scripts.md), and scripts that reach their time limit.
 
 `screenshot` takes pictures through the eyes of any `player`. These two are from the same moment, when `ben` has finished the second move:
 
@@ -327,7 +327,7 @@ A move with `until` ends as soon as what it waits for is so:
     ]'
 
 - `after` counts the moves of `moves_of`, or else of the `player` whose eyes the picture is from. That is the first player unless given.
-- `--output` is the picture when everyone has done all moves. Who left can't take it.
+- `--output` is the picture when everyone has done all moves. Who left can't take it, so somebody has to stay.
 
 ## What happened in a game
 
