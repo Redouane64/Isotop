@@ -99,6 +99,7 @@ shot --folder test-level --output breaking-crate.png --position '[0.2, -9.3, 1.6
 ]'
 
 shot --folder test-level --output test-level-yard.png --position '[-12.9, -4.3, 2.3]' --facing 24 --pitch 1
+shot --folder test-level --output moving-light.png --position '[-16.4, -6.0, 2.2]' --facing -10 --pitch -8
 shot --folder test-level --output placed-models.png --position '[-3.7, -2.0, 1.5]' --facing 41 --pitch -10
 shot --folder test-level --output moving-models.png --position '[-1.7, -2.3, 1.5]' --facing 33 --pitch 5 --time 0.25
 shot --folder test-level --output test-level-walkway.png --position '[13.4, 6.9, 5.1]' --facing 208 --pitch -15
