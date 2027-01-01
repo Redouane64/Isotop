@@ -43,6 +43,7 @@ mod library;
 mod map_scripts;
 mod marks;
 mod names;
+mod ribbon;
 
 pub use choose::{
     PictureGrid, UNUSED, choose_material, choose_model, draw_picture, origin, search_field,
@@ -59,6 +60,7 @@ pub use library::{
 pub use map_scripts::{MapScript, map_scripts};
 pub use marks::{Kind, Mark, Thing, VisibleMarks, marks, place};
 pub use names::new_name;
+pub use ribbon::{Ribbon, RibbonButton, drop_down, rows, title_width};
 
 use commands::Error;
 use glam::Vec3;
@@ -119,7 +121,7 @@ pub struct MenuEntry {
 pub struct MenuEntries(pub Vec<MenuEntry>);
 
 /// Gets the left mouse button in the views of the map while it is chosen in the
-/// tool bar. Like a panel, it asks for commands to change something. What it
+/// ribbon. Like a panel, it asks for commands to change something. What it
 /// remembers stays when another tool or map is opened.
 pub trait Tool {
     /// The text of its button.
@@ -170,10 +172,11 @@ pub trait Tool {
         None
     }
 
-    /// Draws what people can choose for the tool, in the row below the tool bar and as
-    /// high as a button. A longer list goes into a menu. Runs for every frame while the tool is
-    /// chosen, also before there is a map. The commands run after the frame, in order.
-    fn options(&mut self, _ui: &mut egui::Ui, _open: &Open, _requests: &mut Vec<Request>) {}
+    /// Adds what people can choose for the tool to the ribbon, beside the tools: groups of
+    /// controls, each with a title that says what they are for. Long lists go into a
+    /// [`drop_down`]. Runs for every frame while the tool is chosen, also before there is a
+    /// map. The commands run after the frame, in order.
+    fn options(&mut self, _ribbon: &mut Ribbon, _open: &Open, _requests: &mut Vec<Request>) {}
 
     /// Whether it can put this into the map, which people drag from a panel over a view. The
     /// first tool that can gets the mouse and draws until they let go: `mouse` gets moves,

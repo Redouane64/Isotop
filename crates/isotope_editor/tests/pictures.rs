@@ -17,10 +17,10 @@ const PINK: [u8; 3] = [255, 0, 255];
 const GREEN: [u8; 3] = [0, 255, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
 
-/// The button that shows what is chosen, behind the sizes of the grid.
-const CHOSEN: [f32; 2] = [433.0, OPTIONS];
+/// The button that shows what is chosen, behind the shapes of the tool Box.
+const CHOSEN: [f32; 2] = [696.0, 52.0];
 /// The first picture of its list, as far from the button as the list places it.
-const FIRST: [f32; 2] = [CHOSEN[0] - 8.0, CHOSEN[1] + 77.0];
+const FIRST: [f32; 2] = [CHOSEN[0] - 52.0, CHOSEN[1] + 78.0];
 
 fn write_picture(project: &Project, name: &str, [r, g, b]: [u8; 3]) {
     let (width, height) = (200, 100);
@@ -152,7 +152,7 @@ fn the_list_fits_into_a_small_window() {
     let (width, height) = (640, 360);
     let mut events = vec![(1, Event::Resized { width, height })];
     events.extend(left(10, on("Box")));
-    events.extend(left(20, CHOSEN));
+    events.extend(left(20, on("concrete")));
     events.extend(typed(30, "nowhere"));
     project.open(40, events, |_, frame, editor| {
         if frame == 39 {

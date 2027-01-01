@@ -30,8 +30,8 @@ const WITHOUT: &[(&str, &str, &str)] = &[
     ("show", "interact", "a whole 2D view"),
     (
         "ui",
-        "interact",
-        "a button of the tool bar, which gets the hint of its `Act`",
+        "allocate_exact_size",
+        "draws a button of the ribbon, which gets its tooltip where it is added",
     ),
     ("views", "interact", "the whole 3D view"),
     (
