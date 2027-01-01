@@ -7,6 +7,7 @@ use project::Error;
 use requests::Request;
 
 use crate::file::{Kind, Menu, Players, Question, Servers, Step};
+use crate::style::StyleFile;
 
 /// Something that a menu names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,6 +18,8 @@ pub enum Needed<'a> {
     Picture(&'a str),
     Sound(&'a str),
     Music(&'a str),
+    /// A file in the folder `fonts`, without its ending, or one of the engine's own.
+    Font(&'a str),
     /// Such as `maps/start.map`.
     Map(&'a str),
     Setting(&'a str),
@@ -32,6 +35,8 @@ impl Menu {
         let picture = background.and_then(|background| background.picture.as_deref());
         needs.extend(picture.map(Needed::Picture));
         needs.extend(self.music.as_deref().map(Needed::Music));
+        let style = self.style.as_ref();
+        needs.extend(style.and_then(font).map(Needed::Font));
         let sounds = self.sounds.iter();
         let sounds = sounds.flat_map(|sounds| [&sounds.moved, &sounds.choose]);
         needs.extend(sounds.flatten().map(|name| Needed::Sound(name)));
@@ -39,7 +44,12 @@ impl Menu {
         for part in self.parts() {
             let line = Some(self.line(part));
             let mut asked: Vec<&Request> = Vec::new();
-            match &part.get_ref().kind {
+            let part = part.get_ref();
+            needs.extend(font(&part.style).map(|font| (line, Needed::Font(font))));
+            match &part.kind {
+                Kind::Messages(messages) => {
+                    needs.extend(messages.fonts().map(|font| (line, Needed::Font(font))));
+                }
                 Kind::Picture { name, .. } => needs.push((line, Needed::Picture(name))),
                 Kind::Setting { name, .. } => needs.push((line, Needed::Setting(name))),
                 Kind::Key { action, .. } => needs.push((line, Needed::Action(action))),
@@ -104,6 +114,10 @@ impl Menu {
                     table.texts().for_each(&mut add);
                     &None
                 }
+                Kind::Messages(messages) => {
+                    messages.texts().for_each(&mut add);
+                    &None
+                }
                 Kind::Servers(Servers { table, .. }) => {
                     table.texts().for_each(&mut add);
                     &None
@@ -116,6 +130,10 @@ impl Menu {
         }
         texts
     }
+}
+
+fn font(style: &StyleFile) -> Option<&str> {
+    style.font.as_deref()
 }
 
 /// Finds what menus name but the game doesn't have. `menus` have their names without
@@ -134,6 +152,7 @@ pub fn check(menus: &BTreeMap<String, Menu>, has: impl Fn(Needed) -> bool) -> Ve
                 Needed::Picture(name) => missing_file("textures", name, "png"),
                 Needed::Sound(name) => missing_file("sounds", name, "wav"),
                 Needed::Music(name) => missing_file("music", name, "ogg"),
+                Needed::Font(name) => missing_file("fonts", name, "ttf"),
                 Needed::Map(map) => (
                     format!("there is no {map}"),
                     "write the name of a map".into(),

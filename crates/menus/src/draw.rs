@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+mod messages;
 mod players;
 mod servers;
 mod table;
@@ -13,7 +14,9 @@ use ui::{Align, Color, Rect, Response, TextStyle, Ui, untrusted};
 use world::TalkText;
 
 use crate::file::{Background, Kind, Menu, Panel, Part, Question, Step};
-use crate::style::{Look, State, StyleFile};
+use crate::style::{self, Look, State, StyleFile};
+use messages::Reading;
+
 use crate::{Context, Did, Picture, Save, Setting, Value};
 
 /// Between the name of a setting and its value, and between a picture and its text.
@@ -23,6 +26,15 @@ const SMALL: f32 = 0.75;
 /// Characters of a text that can come from a stranger.
 const MAX_LABEL: usize = 100;
 const BAR: f32 = 4.0;
+
+/// What parts remember while their menu is open, by their ids.
+#[derive(Default)]
+pub struct Kept {
+    /// What is in the fields to type in.
+    typed: BTreeMap<String, String>,
+    /// Where someone is in each history of messages.
+    readings: BTreeMap<String, Reading>,
+}
 
 /// What a button does, and the question before it.
 pub struct Run {
@@ -35,10 +47,9 @@ pub struct Painter<'a> {
     context: &'a dyn Context,
     background: Option<&'a Background>,
     /// Of the whole menu.
-    style: StyleFile,
+    style: &'a StyleFile,
     screen: Rect,
-    /// What is in the fields to type in, by their ids.
-    typed: &'a mut BTreeMap<String, String>,
+    kept: &'a mut Kept,
     /// People can use what is drawn. It is not while a question lies above.
     pub is_live: bool,
     pub did: Vec<Did>,
@@ -53,15 +64,15 @@ impl<'a> Painter<'a> {
         context: &'a dyn Context,
         menu: &'a Menu,
         screen: Rect,
-        typed: &'a mut BTreeMap<String, String>,
+        kept: &'a mut Kept,
     ) -> Self {
         Self {
             ui,
             context,
             background: menu.background.as_ref(),
-            style: menu.style.unwrap_or_default(),
+            style: menu.style.as_ref().unwrap_or(&style::PLAIN),
             screen,
-            typed,
+            kept,
             is_live: true,
             did: Vec::new(),
             run: None,
@@ -130,11 +141,12 @@ impl<'a> Painter<'a> {
             .min(self.screen.max - size)
             .max(self.screen.min);
         let rect = Rect::new(corner, size);
+        let corner = units(panel.corner.map(|n| n.0), 0.0);
         if let Some(fill) = panel.fill {
-            self.ui.fill(rect, fill.0);
+            self.ui.fill_round(rect, corner, fill.0);
         }
         if let Some(border) = panel.border {
-            self.ui.frame(rect, 1.0, border.0);
+            self.ui.frame_round(rect, corner, 1.0, border.0);
         }
 
         let area = Rect {
@@ -151,7 +163,7 @@ impl<'a> Painter<'a> {
             ..
         } = *self;
         let (did, run, chose) = (&mut self.did, &mut self.run, &mut self.chose);
-        let typed = &mut *self.typed;
+        let kept = &mut *self.kept;
         let draw = |ui: &mut Ui, whole: Rect| {
             let mut painter = Painter {
                 ui,
@@ -159,7 +171,7 @@ impl<'a> Painter<'a> {
                 background,
                 style,
                 screen,
-                typed,
+                kept,
                 is_live,
                 did: Vec::new(),
                 run: None,
@@ -197,7 +209,7 @@ impl<'a> Painter<'a> {
         }
         let [r, g, b, a] = self
             .style
-            .look(&self.style, false, State::Normal)
+            .look(self.style, false, State::Normal, self.ui)
             .text
             .color;
         let share = height / content;
@@ -210,9 +222,9 @@ impl<'a> Painter<'a> {
     fn look(&self, part: &Part, state: State) -> Look {
         let is_box = !matches!(
             part.kind,
-            Kind::Text(_) | Kind::Picture { .. } | Kind::Space(_)
+            Kind::Text(_) | Kind::Picture { .. } | Kind::Space(_) | Kind::Messages(_)
         );
-        part.style.look(&self.style, is_box, state)
+        part.style.look(self.style, is_box, state, self.ui)
     }
 
     fn height(&mut self, part: &Part, width: f32) -> f32 {
@@ -252,6 +264,7 @@ impl<'a> Painter<'a> {
             },
             // One line, however long the hint is.
             Kind::Say { .. } | Kind::Address(_) => self.line_height("", &look.text, 1.0) + padding,
+            Kind::Messages(messages) => messages.height,
             Kind::Players(players) => self.players_height(players, &look, inner),
             Kind::Servers(servers) => self.servers_height(servers, &look, inner),
         }
@@ -349,6 +362,11 @@ impl<'a> Painter<'a> {
                 let most = TalkText::MAX_BYTES;
                 self.field(part, rect, id, text.as_deref(), most, |painter, typed| {
                     let text = TalkText::new(&std::mem::take(typed));
+                    if text.is_some() {
+                        // They want to see it arrive.
+                        let readings = painter.kept.readings.values_mut();
+                        readings.for_each(Reading::go_to_newest);
+                    }
                     painter.did.extend(text.map(|text| Did::Said {
                         channel: channel.clone(),
                         text,
@@ -373,6 +391,7 @@ impl<'a> Painter<'a> {
                     }
                 });
             }
+            Kind::Messages(messages) => self.messages(part, messages, rect, id),
             Kind::Servers(servers) => self.servers(part, servers, rect, id),
             Kind::Players(players) => self.players(part, players, rect, id),
         }
@@ -392,7 +411,7 @@ impl<'a> Painter<'a> {
         let context = self.context;
         let is_enabled = is_enabled(part, context);
         let is_live = is_enabled && self.is_live;
-        let mut typed = self.typed.remove(id).unwrap_or_default();
+        let mut typed = self.kept.typed.remove(id).unwrap_or_default();
         let response = match is_live {
             true => self.ui.interact_short_text(id, rect, &mut typed, most),
             false => Response::default(),
@@ -415,7 +434,7 @@ impl<'a> Painter<'a> {
             false => self.middle_text(area, &typed, &style),
         }
         if !typed.is_empty() {
-            self.typed.insert(id.into(), typed);
+            self.kept.typed.insert(id.into(), typed);
         }
     }
 
@@ -654,10 +673,10 @@ impl<'a> Painter<'a> {
 
     fn box_of(&mut self, rect: Rect, look: &Look) {
         if let Some(fill) = look.fill {
-            self.ui.fill(rect, fill);
+            self.ui.fill_round(rect, look.corner, fill);
         }
         if let Some(border) = look.border {
-            self.ui.frame(rect, 1.0, border);
+            self.ui.frame_round(rect, look.corner, 1.0, border);
         }
     }
 

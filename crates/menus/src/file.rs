@@ -4,6 +4,7 @@
 //! The text file about a menu. It can come from a stranger.
 
 mod lists;
+mod messages;
 
 use std::fmt;
 use std::marker::PhantomData;
@@ -18,13 +19,15 @@ use serde_spanned::Spanned;
 use world::Channel;
 
 pub use lists::{Column, Players, ServerColumn, Servers, Shown, Table};
+pub use messages::{Messages, Writing};
 
-use crate::style::StyleFile;
+use crate::style::{Corner, StyleFile};
+use messages::{ChannelFile, MAX_CHANNELS, MessagesFile};
 
 const MAX_PANELS: usize = 16;
 const MAX_PARTS: usize = 128;
 const MAX_REQUESTS: usize = 16;
-/// Each can show a row for hundreds of saved games, players or servers. So many of each kind.
+/// Each can show a row for hundreds of saved games, players, servers or messages. So many of each kind.
 const MAX_LISTS: usize = 4;
 /// Beside each other in a list of players or servers.
 const MAX_COLUMNS: usize = 8;
@@ -92,6 +95,7 @@ pub struct Panel {
     pub columns: Option<Number<1, 8>>,
     pub fill: Option<Color>,
     pub border: Option<Color>,
+    pub corner: Option<Corner>,
     pub when: Option<Condition>,
     #[serde(default)]
     pub parts: Few<Spanned<Part>, MAX_PARTS>,
@@ -210,6 +214,8 @@ pub enum Kind {
         does: Vec<Request>,
     },
     Players(Players),
+    /// What others wrote.
+    Messages(Messages),
     Servers(Servers),
     /// A text field for the address of a server, with a text for while it is empty.
     Address(Option<String>),
@@ -224,7 +230,7 @@ pub struct Question {
 }
 
 const KINDS: &str = "one of `text`, `picture`, `space`, `button`, `setting`, `key`, `saves`, \
-    `progress`, `say`, `players`, `servers`, `address`";
+    `progress`, `say`, `players`, `messages`, `servers`, `address`";
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -239,6 +245,7 @@ enum KindName {
     Progress,
     Say,
     Players,
+    Messages,
     Servers,
     Address,
 }
@@ -264,6 +271,13 @@ struct PartFile {
     sort: Option<Column>,
     shows: Option<Few<Shown, { Shown::ALL.len() }>>,
     other_games: Option<bool>,
+    channels: Option<Few<ChannelFile, MAX_CHANNELS>>,
+    gap: Option<Number<0, 200>>,
+    names: Option<Writing>,
+    names_above: Option<bool>,
+    game: Option<Writing>,
+    time: Option<Text>,
+    new: Option<Text>,
     when: Option<Condition>,
     enabled_when: Option<Condition>,
     #[serde(default)]
@@ -357,6 +371,17 @@ impl TryFrom<PartFile> for Part {
                     mutes,
                 })
             }
+            KindName::Messages => Kind::Messages(Messages::read(MessagesFile {
+                height,
+                channels: file.channels,
+                gap: file.gap.map(|n| n.0 as f32),
+                names: file.names,
+                names_above: file.names_above,
+                game: file.game,
+                time: file.time,
+                new: file.new,
+                empty: file.empty,
+            })?),
             KindName::Servers => {
                 const DOES: &str = "\"join\" or \"favorite\"";
                 let does = file.does.ok_or_else(|| missing("does", DOES))?;
@@ -416,6 +441,20 @@ impl PartFile {
                 "players",
                 &["columns", "titles", "sort", "does", "empty", "enabled_when"],
             ),
+            KindName::Messages => (
+                "messages",
+                &[
+                    "height",
+                    "gap",
+                    "channels",
+                    "names",
+                    "names_above",
+                    "game",
+                    "time",
+                    "new",
+                    "empty",
+                ],
+            ),
             KindName::Servers => (
                 "servers",
                 &[
@@ -448,6 +487,13 @@ impl PartFile {
             ("sort", self.sort.is_some()),
             ("shows", self.shows.is_some()),
             ("other_games", self.other_games.is_some()),
+            ("channels", self.channels.is_some()),
+            ("gap", self.gap.is_some()),
+            ("names", self.names.is_some()),
+            ("names_above", self.names_above.is_some()),
+            ("game", self.game.is_some()),
+            ("time", self.time.is_some()),
+            ("new", self.new.is_some()),
             ("enabled_when", self.enabled_when.is_some()),
         ] {
             if is_there && !allowed.contains(&field) {
@@ -724,12 +770,13 @@ impl Menu {
             let message = "[question] only says how questions look, so it has no parts";
             return Err(mistake(message, "use asks, yes and no of a button"));
         }
-        let (mut saves, mut players, mut servers) = (0, 0, 0);
+        let (mut saves, mut players, mut servers, mut messages) = (0, 0, 0, 0);
         for part in menu.parts() {
             match &part.get_ref().kind {
                 Kind::Saves { .. } => saves += 1,
                 Kind::Players(_) => players += 1,
                 Kind::Servers(_) => servers += 1,
+                Kind::Messages(_) => messages += 1,
                 _ => {}
             }
         }
@@ -737,6 +784,7 @@ impl Menu {
             (saves, "saved games", "saves"),
             (players, "players", "players"),
             (servers, "servers", "servers"),
+            (messages, "messages", "messages"),
         ] {
             if count > MAX_LISTS {
                 let message = format!("a menu can have at most {MAX_LISTS} lists of {what}");
@@ -783,6 +831,15 @@ impl Menu {
     pub(crate) fn has_servers(&self) -> bool {
         let mut parts = self.parts();
         parts.any(|part| matches!(part.get_ref().kind, Kind::Servers(_)))
+    }
+
+    /// Those that its histories of messages show, if they don't show all.
+    pub fn channels(&self) -> impl Iterator<Item = &Channel> {
+        let parts = self.parts().filter_map(|part| match &part.get_ref().kind {
+            Kind::Messages(messages) => Some(messages),
+            _ => None,
+        });
+        parts.flat_map(|messages| messages.channels.iter().map(|shown| &shown.channel))
     }
 
     /// Where a part is in the file, counted from 1.

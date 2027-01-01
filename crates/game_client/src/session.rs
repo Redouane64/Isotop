@@ -465,9 +465,25 @@ impl Session {
     /// The last texts that arrived, the newest last, also those from earlier maps of the
     /// server.
     pub fn heard(&self) -> Arc<Vec<HeardText>> {
+        self.talk()
+            .map_or_else(Arc::default, |talk| Arc::clone(talk.heard()))
+    }
+
+    /// How many texts came before the first of [`Self::heard`] and are gone.
+    pub fn forgotten_texts(&self) -> u64 {
+        self.talk().map_or(0, Talk::forgotten)
+    }
+
+    /// [`ListedPlayer::number`] of everyone whom this player muted, also of those who have
+    /// left since.
+    pub fn muted(&self) -> Arc<Vec<u32>> {
+        self.talk()
+            .map_or_else(Arc::default, |talk| Arc::clone(talk.muted()))
+    }
+
+    fn talk(&self) -> Option<&Talk> {
         let past = self.past.as_ref().map(|past| &past.talk);
-        let talk = self.world.as_ref().map(|world| &world.talk).or(past);
-        talk.map_or_else(Arc::default, |talk| Arc::clone(talk.heard()))
+        self.world.as_ref().map(|world| &world.talk).or(past)
     }
 
     /// Writes to others. Returns `false` without a game, or if too many still wait.

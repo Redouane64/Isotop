@@ -13,7 +13,7 @@ use controls::PlayerControls;
 use game_client::scene::camera;
 use game_client::screens::{Known, Screens};
 use glam::Vec3;
-use menus::{Button, Did, Save, Server, State};
+use menus::{Button, Did, Heard, Save, Server, State};
 use modules::Registry;
 use platform_api::{Event, Key};
 use project::{NewFile, ShortName, Workspace};
@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use settings::{Settings, Value, name};
 use texts::Translation;
 use ui::Ui;
+use world::{Channel, HeardText, PlayerName, TalkText};
 
 use crate::command_line::wrong;
 use crate::maps::load_parts;
@@ -31,6 +32,8 @@ use crate::screenshot::{encode, open as open_renderer, ui_of, usual_size};
 
 /// Of the menu, before the picture is taken, so that it can scroll to the focus.
 const FRAMES: usize = 3;
+/// When the last of the example messages came.
+const EXAMPLE_TIME: Duration = Duration::from_secs(3600);
 /// What is behind the menu, instead of a game.
 const BEHIND: [f32; 3] = [0.12, 0.16, 0.2];
 
@@ -38,7 +41,7 @@ pub fn commands() -> [Command; 1] {
     [Command::changes_project(
         "screenshot-menu",
         "Saves a picture of a menu as a new PNG file, as the game shows it, with example saved \
-         games and servers, and the settings and keys that the game chose. Needs no graphics card.",
+         games, servers and messages, and the settings and keys that the game chose. Needs no graphics card.",
         screenshot_menu,
     )]
 }
@@ -61,7 +64,8 @@ struct ScreenshotMenu {
     #[schemars(range(min = 1, max = 1000))]
     focus: usize,
     /// Whether a game runs behind the menu, for parts that are only there then. Unless
-    /// given, only if isotope.toml names it as a pause_menu.
+    /// given, only if isotope.toml names it as a pause_menu. If false, there are no
+    /// messages either, as before anyone wrote something.
     #[serde(default)]
     playing: Option<bool>,
     /// Shows texts in this language of the project, such as de, or as they are
@@ -187,6 +191,8 @@ pub fn open(context: &Context, input: Wanted) -> Result<Opened, Error> {
         };
         return Err(wrong("menu", &expected, &format!("{menu:?}")));
     };
+    // Those that the menu shows, or it would seem empty.
+    let channels: Vec<Channel> = menus[&*name].channels().cloned().collect();
     let renderers: Renderers = registry.take().map_err(Error::failed)?;
     let mut settings = Settings::open(None, Some(project)).map_err(in_folder)?;
     settings.offer_renderers(renderers.0.iter().map(|renderer| renderer.name));
@@ -233,6 +239,10 @@ pub fn open(context: &Context, input: Wanted) -> Result<Opened, Error> {
         size: input.size,
         around: Around {
             is_playing,
+            heard: match input.playing {
+                Some(false) => Vec::new(),
+                _ => example_messages(&channels),
+            },
             translation: texts.translation(&settings.language()),
             settings,
             controls: PlayerControls::new(controls, controls_name, None),
@@ -301,6 +311,42 @@ fn example_servers(game: &str, map: &str) -> Vec<Server> {
     ]
 }
 
+/// Two people and the game, in turn on each of the channels, one a minute.
+fn example_messages(channels: &[Channel]) -> Vec<HeardText> {
+    const TEXTS: [(u32, &str, &str); 9] = [
+        (1, "Anna", "Hello! Is this the right way?"),
+        (2, "Ben", "I think so."),
+        (0, "", "The door is open."),
+        (
+            3,
+            "ليلى",
+            "مرحبا، أنا في الطريق. انتظروني قليلا عند الباب من فضلكم.",
+        ),
+        (
+            1,
+            "Anna",
+            "There is a long way around the house, past the garden and the old well, and a \
+             short one through the cellar, but for that one of us needs a lamp.",
+        ),
+        (2, "Ben", "I have one."),
+        (1, "Anna", "Then let's take the short way."),
+        (3, "ليلى", "حسنا"),
+        (0, "", "Ben has found the key."),
+    ];
+    let message = |(i, (number, name, text)): (usize, (u32, &str, &str))| {
+        let channel = i.checked_rem(channels.len()).map(|i| channels[i].clone());
+        Some(HeardText {
+            from: PlayerName::new(name).map(|name| (number, name)),
+            channel: channel.unwrap_or_default(),
+            text: TalkText::new(text)?,
+            at: EXAMPLE_TIME - Duration::from_secs(60 * (TEXTS.len() - 1 - i) as u64),
+        })
+    };
+    (TEXTS.into_iter().enumerate())
+        .filter_map(message)
+        .collect()
+}
+
 /// From dark to light, so that people see its edges.
 fn example_picture() -> Image {
     let (width, height) = (160, 90);
@@ -327,6 +373,7 @@ pub struct Stage {
 /// What menus show of the program around them.
 pub struct Around {
     pub is_playing: bool,
+    heard: Vec<HeardText>,
     translation: Arc<Translation>,
     settings: Settings,
     controls: PlayerControls,
@@ -344,6 +391,11 @@ impl Around {
             controls: &self.controls,
             translation: &self.translation,
             players: &[],
+            heard: Heard {
+                texts: &self.heard,
+                now: EXAMPLE_TIME,
+                ..Heard::default()
+            },
         }
     }
 }

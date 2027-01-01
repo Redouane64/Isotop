@@ -32,7 +32,8 @@ mod widgets;
 pub use font::{Face, Font, FontModule, OWN_FONTS, import};
 pub use input::Response;
 pub use rect::Rect;
-pub use text::{Align, MAX_CHARS, untrusted};
+pub use scroll::ViewMoves;
+pub use text::{Align, MAX_CHARS, starts_right, untrusted};
 
 use field::{Field, Outside};
 use glam::{Vec2, Vec4, vec2};
@@ -203,6 +204,11 @@ impl Ui {
         self.wanted = None;
         self.outside.caret = None;
         Rect::new(Vec2::ZERO, pixels / self.scale)
+    }
+
+    /// How many pixels a unit has in this frame.
+    pub fn scale(&self) -> f32 {
+        self.scale
     }
 
     /// Fills a box. Its edges move to whole pixels, so that they are sharp.
