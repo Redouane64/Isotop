@@ -32,7 +32,7 @@ Steps 1 to 3 also run in the game of the player, without waiting for the server.
 
 The names `fire`, `shot` and `damage` mean nothing to the engine. You can choose others, as long as your files agree.
 
-A grenade says `tell("throw")` instead. `weapons.luau` lets it fly with [`launch`](script-functions.md#launch) and hears of its end in `flight_ended`. Then it makes the explosion from [`burst`](script-functions.md#burst), `shake_screen`, `flash_screen` and `play_sound`. [`reach`](script-functions.md#reach) finds who and what is near and not behind a wall.
+A grenade says `tell("throw")` instead. `weapons.luau` lets it fly with [`launch`](script-functions.md#launch) and hears of its end in `flight_ended`. Then it makes the explosion from [`burst`](script-functions.md#burst), [`flash_light`](script-functions.md#flash_light), `shake_screen`, `flash_screen` and `play_sound`. [`reach`](script-functions.md#reach) finds who and what is near and not behind a wall.
 
 ## Copy them into your project
 

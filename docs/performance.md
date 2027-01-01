@@ -68,7 +68,9 @@ To see how long 32 characters of 5,000 triangles and 64 bones take with each ren
 
     cargo test --release -p isotope_editor --test backends -- --ignored --nocapture time_of_32_characters
 
-`time_of_water` in its place compares a pool with the same pool without water, and with glass instead. `time_of_8000_panes` counts the draw calls for many panes of glass in two colors.
+`time_of_water` in its place compares a pool with the same pool without water, and with glass instead. `time_of_8000_panes` counts the draw calls for many panes of glass in two colors. `time_of_moving_lights` lights a whole picture with up to 8 [lights that move](maps.md#lights-that-move).
+
+On a shared 4-core Linux machine without a graphics card, in January 2027, a picture with OpenGL took 2.8 ms without such lights, 3.4 ms with one, 4.5 ms with 4 and 5.8 ms with 8. That is the most they can cost there, because every light reached every pixel. Nobody has measured it on a graphics card yet.
 
 ## Scripts from a server
 
