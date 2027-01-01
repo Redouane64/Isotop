@@ -123,9 +123,9 @@ fn differing(whole: &Image, part: &Image, [left, top]: [u32; 2]) -> f64 {
     differ.sum::<usize>() as f64 / f64::from(part.width * part.height)
 }
 
-/// Where a picture was cut out of the window, whose panels are on the left.
+/// Where a picture was cut out of the window, whose panels are on both sides.
 fn place(window: &Image, part: &Image) -> [u32; 2] {
-    let left = window.width - part.width;
+    let left = MAP_LEFT.round() as u32;
     let tops = 0..=window.height - part.height;
     let place = tops.map(|top| [left, top]);
     let mut place = place.filter(|at| differing(window, part, *at) < 0.001);

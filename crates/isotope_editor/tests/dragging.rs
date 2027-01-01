@@ -16,7 +16,7 @@ const FLOOR: &str = "isotope-map 1
 spawn at -3 0 0  facing 0
 box min -4 -3 -0.5  max 4 3 0  texture concrete
 ";
-/// On the floor in the 3D view, and in the view from above. The panel is right of both.
+/// On the floor in the 3D view, and in the view from above. The panel is left of both.
 const IN_3D: [f32; 2] = [640.0, 520.0];
 const ABOVE: [f32; 2] = [860.0, 250.0];
 
@@ -147,7 +147,7 @@ fn nothing_is_placed_or_left_behind_if_people_change_their_mind() {
             // Another window gets the release.
             "away" => *events.last_mut().unwrap() = (39, Event::FocusLost),
             // Below the labels in the panel, before the release.
-            _ => events.insert(3, (39, moved([1150.0, 500.0]))),
+            _ => events.insert(3, (39, moved([115.0, 500.0]))),
         }
         // Neither do later clicks place it.
         events.extend(left(50, [640.0, 500.0]));

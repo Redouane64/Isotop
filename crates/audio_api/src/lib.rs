@@ -12,6 +12,8 @@
 //!   is not an error, because a wrong number must not stop a game.
 
 use glam::Vec3;
+use std::any::Any;
+use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
 
@@ -147,7 +149,7 @@ impl fmt::Display for AudioError {
     }
 }
 
-impl std::error::Error for AudioError {}
+impl Error for AudioError {}
 
 pub trait Audio {
     fn create_sound(&mut self, data: &SoundData) -> Result<SoundId, AudioError>;
@@ -180,9 +182,27 @@ pub trait Audio {
     fn set_volume(&mut self, group: Group, volume: f32);
 }
 
-/// Plays one sound for someone who chose it in a list, such as in the editor. A program
-/// where nobody hears its `Audio` can have one of these. It plays until the sound ends, or
-/// until this is dropped.
+/// Where speakers get their samples. They can ask for them on any thread.
+pub trait Feed: Send + Sync {
+    /// How many samples the speakers play in a second.
+    fn set_rate(&self, rate: u32) -> Result<(), AudioError>;
+    /// Fills `out` with the next samples, left and right, from -1 to 1.
+    fn fill(&self, out: &mut [[f32; 2]]);
+    /// The speakers have stopped, for example because they were unplugged.
+    fn fail(&self, why: &str);
+}
+
+/// Finds what the player of the game wants to hear, and starts it. It plays until the
+/// value that comes back is dropped.
+pub type OpenSpeakers =
+    Box<dyn FnMut(Arc<dyn Feed>) -> Result<Box<dyn Any>, Box<dyn Error>> + Send>;
+
+/// A module provides it for an audio system that calculates samples itself.
+pub struct Speakers(pub OpenSpeakers);
+
+/// Plays one sound for someone who chose it in a list, such as in the editor, and can say
+/// why nobody hears it. Without one of these, a program can play it with its `Audio`. It
+/// plays until the sound ends, or until this is dropped.
 pub trait Audition {
     /// Plays it once, instead of what plays now. Returns at once.
     fn play(&mut self, stream: Box<dyn Stream>);

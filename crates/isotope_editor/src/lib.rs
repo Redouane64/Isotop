@@ -39,6 +39,7 @@ mod scripts;
 pub mod serve;
 mod small_pictures;
 mod sound_details;
+mod still_lights;
 pub mod terminal;
 mod texts;
 mod things;
@@ -67,10 +68,9 @@ pub const MODULES: &[&dyn Module] = &[
     &controllers::ControllersModule,
     // The commands also work on servers, where Linux has no library for sound.
     #[cfg(target_os = "linux")]
-    &audio_silent::SilentModule,
-    #[cfg(target_os = "linux")]
     &audio_program::ProgramModule,
     #[cfg(not(target_os = "linux"))]
+    &audio_device::DeviceModule,
     &audio_mixer::MixerModule,
     &net_memory::MemoryModule,
     &net_udp::UdpModule,

@@ -198,13 +198,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "audio_mixer"
+name = "audio_device"
 version = "0.1.0"
 dependencies = [
  "alsa",
  "audio_api",
- "audio_silent",
  "cpal",
+ "modules",
+ "tracing",
+]
+
+[[package]]
+name = "audio_mixer"
+version = "0.1.0"
+dependencies = [
+ "audio_api",
+ "audio_silent",
  "glam",
  "modules",
  "tracing",
@@ -216,7 +225,9 @@ name = "audio_program"
 version = "0.1.0"
 dependencies = [
  "audio_api",
+ "audio_mixer",
  "modules",
+ "rustix 1.1.7",
 ]
 
 [[package]]
@@ -1928,6 +1939,7 @@ dependencies = [
  "asset_browser",
  "assets",
  "audio_api",
+ "audio_device",
  "audio_mixer",
  "audio_program",
  "audio_silent",
@@ -2021,6 +2033,7 @@ dependencies = [
  "animations",
  "assets",
  "audio_api",
+ "audio_device",
  "audio_mixer",
  "audio_silent",
  "body_poses",
@@ -3355,6 +3368,7 @@ dependencies = [
  "arboard",
  "libc",
  "modules",
+ "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "platform_api",
  "render_api",

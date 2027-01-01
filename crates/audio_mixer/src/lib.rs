@@ -1,29 +1,28 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Turns playing sounds into stereo samples on the CPU, and plays them on the
-//! sound device of the computer.
+//! Turns playing sounds into stereo samples on the CPU, and has speakers play them.
 //!
-//! [`Mixer`] calculates the samples and needs no device. [`Player`] feeds a
-//! device from it, and [`MixerModule`] does so with the real one.
+//! [`Mixer`] calculates the samples and needs no speakers. [`Player`] feeds some from
+//! it, and [`MixerModule`] does so with those that another module provides.
 //!
 //! Time is cut into steps of 5 ms. What the game changes counts from the next
 //! step on, and volumes slide to their new value within it. So nothing clicks,
 //! and the result does not depend on how many samples are asked for at a time.
 
-mod device;
 mod player;
 mod source;
 
-pub use device::MixerModule;
-pub use player::{Feed, Open, Player};
+pub use player::Player;
 use source::Source;
 
 use audio_api::*;
 use glam::Vec3;
+use modules::{Module, Provides, RegisterError, Registry};
 use std::collections::{HashMap, VecDeque};
 use std::f32::consts::{FRAC_PI_4, SQRT_2, TAU};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// How many sounds play at once. Those that were dropped or stopped fade out in
 /// addition, for one step.
@@ -44,6 +43,27 @@ const MUFFLED_VOLUME: f32 = 0.6;
 
 /// Seconds of a stream that wait to be heard.
 const WAITING: u32 = 1;
+
+/// How long to wait before looking for speakers again.
+const RETRY: Duration = Duration::from_secs(2);
+
+pub struct MixerModule;
+
+impl Module for MixerModule {
+    fn info(&self) -> modules::Info {
+        modules::Info {
+            name: "audio_mixer",
+            version: env!("CARGO_PKG_VERSION"),
+            provides: &[Provides::Only("audio")],
+            needs: &["speakers"],
+        }
+    }
+
+    fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        let player = Player::start(registry.take()?, RETRY)?;
+        registry.provide::<Box<dyn Audio>>(Box::new(player))
+    }
+}
 
 #[derive(Clone)]
 struct Sound {

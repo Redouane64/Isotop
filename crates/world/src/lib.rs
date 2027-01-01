@@ -108,6 +108,6 @@ pub use talk::{
     is_column_value,
 };
 pub use trace::{SharedPhysics, Sight, Sighted, Trace};
-pub use types::{EntityType, EntityTypes, Property, Role, Tour};
+pub use types::{EntityType, EntityTypes, GivenLight, Property, Role, Tour};
 pub use value::{EntityId, Value};
 pub use world::{MAX_ENTITIES, MAX_PUSH, SharedValue, World};

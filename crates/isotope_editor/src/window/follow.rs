@@ -9,6 +9,7 @@ use super::links::Known;
 use super::look::Bounds;
 use crate::maps::{Loaded, Quality, flickers, load, maps_of};
 use crate::rides::{Found, hits};
+use crate::still_lights::{StillLight, lights_of};
 use crate::used_files::used_files;
 use assets::Assets;
 use commands::Error;
@@ -38,6 +39,8 @@ pub enum News {
         /// For `Files::used_by_map`.
         used_files: Option<Vec<String>>,
     },
+    /// What entities give in a draft.
+    Lights(Vec<StillLight>),
     /// Where trains go through shapes.
     Found(Found),
     /// What is wrong with the shapes, before the final light.
@@ -96,20 +99,27 @@ impl Work {
         })
     }
 
-    /// Shows the light that a map would have with this `text`, as soon as possible.
+    /// Shows the light that a map would have with this `text`, as soon as possible. If only
+    /// entities have changed, all but their own light stays, and `News::Lights` is the last.
     pub fn draft(
         workspace: PathBuf,
         project: String,
         map: String,
         text: String,
+        has_only_entities: bool,
         last_light: LastLight,
     ) -> Result<Self, Error> {
         Self::spawn(true, move |news, on_progress| {
             let context = crate::context(workspace);
             let loaded = load(&context, Some(project), Some(map.clone()));
-            let assets = loaded.map_err(|error| error.to_string())?.assets;
+            let loaded = loaded.map_err(|error| error.to_string())?;
+            let assets = loaded.assets;
             let parsed = map_text::parse(text.as_bytes());
             let mut parsed = parsed.map_err(|error| error.to_string())?;
+            let _ = news.send(News::Lights(lights_of(&loaded.entity_types, &parsed)));
+            if has_only_entities {
+                return Ok(());
+            }
             // Without their shapes, models would lose their shadows meanwhile.
             content::place_models(&mut parsed, &assets, &map);
             let map = parsed;
