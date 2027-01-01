@@ -43,6 +43,10 @@ end
 function timer(self)
 	set(self, 'steps', get(self, 'steps') + 1)
 	show_text('top', tostring(get(self, 'steps')))
+	-- The player is there by now.
+	if get(self, 'steps') == 3 then
+		send_text('hello')
+	end
 	if get(self, 'steps') == 5 then
 		player_hold(players()[1], 'purse')
 	end
@@ -449,7 +453,6 @@ fn two_maps(temp: &Temp) {
     let exit = "entity_type('exit', '')
 state('steps', 0, '')
 function started(self)
-	send_text('hello')
 	set_timer(self, 0.1)
 end
 function timer(self)
