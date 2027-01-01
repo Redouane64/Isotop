@@ -796,3 +796,33 @@ fn an_agent_puts_a_train_and_its_stops_on_a_path() {
         assert!(message.to_lowercase().contains(expected), "{message}");
     }
 }
+
+#[test]
+fn a_closed_path_gets_rails_and_a_train_and_compile_map_says_what_is_in_its_way() {
+    let game = Game::new("ride");
+    let text = game.after(json!([
+        { "add": ["path loop  at 0 30 0 radius 6  at 20 30 0 radius 6  at 20 50 0 radius 6  at 0 50 0 radius 6  closed"] },
+        { "paths": ["loop"], "lay": { "set": "rails" } },
+        { "add": ["box min 8 24 0  max 12 26 0.3  texture metal"] },
+        { "new": 2, "make_entity": { "type": "train", "name": "tram",
+            "values": { "axles": 2.5, "speed": 6, "runs": true } } },
+        { "names": ["tram"], "put_on": { "path": "loop" } },
+        { "add": ["entity stop  name market  path loop  at \"20 40 0\"  wait 5"] }
+    ]));
+    let hits = || {
+        let compiled = game.done("compile-map", json!({ "quality": "preview" }));
+        let warnings = compiled["warnings"].as_array().unwrap().iter();
+        let messages = warnings.map(|w| w["message"].as_str().unwrap().to_owned());
+        messages
+            .filter(|message| message.contains("path"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(hits(), [""; 0]);
+    game.write(&(text.clone() + "box min 10 49 0  max 10.5 51 3  texture tiles\n"));
+    let wall = text.lines().count() + 1;
+    let [hit] = &hits()[..] else {
+        panic!("{:?}", hits());
+    };
+    let expected = format!("the train goes through the shape on line {wall} from ");
+    assert!(hit.starts_with(&expected), "{hit}");
+}

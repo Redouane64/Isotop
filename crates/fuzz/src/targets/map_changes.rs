@@ -12,6 +12,7 @@ use map_api::{Map, MapError};
 use shape_tools::alter::{self, Keep, Owner};
 use shape_tools::change::{Allowed, Axes, Change, allowed, axes, changed, middle, with_shapes};
 use shape_tools::path::{Bend, bent, new_path_name, renamed_path, with_followers};
+use shape_tools::ride::{made_on_path, put_on_path};
 use shape_tools::with_paths;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -27,6 +28,9 @@ arch min -9 2 0 max -5 4 1 texture a from 20 to 200 thickness 0.2 turn 30 pitch 
 entity door name hall origin \"1 2 3\" move \"0 0 2\"
 entity door name \"big hall\" first hall
 entity trigger name bell target \"hall lamp-2\" min \"0 0 0\" max \"1 1.5 2\"
+path way at 0 9 0 at 9 9 0 radius 2 at 9 18 1
+sweep way min -1 0 max -0.9 0.2 texture a
+entity stop path way at \"8 9 1\"
 entity lamp name lamp-2 way 300 origin \"2 2 2\" exit \"5 0 0\"
 light at 0 0 3 radius 4 toward 1 0 0 cone 90";
 
@@ -49,6 +53,8 @@ pub const CHANGES: Target = Target {
         "shape_tools::path::with_followers",
         "shape_tools::group::members",
         "shape_tools::owner::moved_to",
+        "shape_tools::ride::made_on_path",
+        "shape_tools::ride::put_on_path",
     ],
     shape: WORDS,
     seeds: || vec![SMALL.into(), LINKED.into()],
@@ -78,6 +84,7 @@ pub const CHANGES: Target = Target {
                 .collect();
             file.check_changes(&lines, &mut random);
             file.check_copies(&lines, &mut random);
+            file.check_rides(&lines, &mut random);
         }
         let line = random.below(count + 2);
         file.check_cut(line, &mut random);
@@ -101,9 +108,19 @@ fn types() -> EntityTypes {
         .property("exit", Vec3::ZERO, "")
         .means(Meaning::Place)
         .activatable();
+    let train = EntityType::new("train", "")
+        .property("path", "", "")
+        .means(Meaning::Path)
+        .property("axles", 0.5, "")
+        .needs_shapes();
+    let stop = EntityType::new("stop", "")
+        .property("path", "", "")
+        .means(Meaning::Path)
+        .property("at", Vec3::ZERO, "")
+        .means(Meaning::Place);
     let trigger = EntityType::new("trigger", "").links("target", "");
     let mut types = EntityTypes::default();
-    for new in [door, lamp, trigger] {
+    for new in [door, lamp, train, stop, trigger] {
         types.register(new).unwrap();
     }
     types
@@ -259,8 +276,10 @@ impl File<'_> {
                 // The same if a path gets too steep for something, or bends too much.
                 let follows = kind.and_then(map_text::statement);
                 let follows = follows.is_some_and(map_text::Statement::follows_path);
+                // Around a place far outside of any map, no digits are left for the shape.
+                let is_far = around.abs().max_element() > 1e6;
                 let is_extreme =
-                    self.has_extreme(&all) || is_squashed(change) || is_arch || follows;
+                    self.has_extreme(&all) || is_squashed(change) || is_arch || follows || is_far;
                 assert!(is_extreme, "{change:?} around {around}: {error}\n{new:#?}");
                 return;
             }
@@ -274,7 +293,7 @@ impl File<'_> {
                 axis,
                 degrees: -degrees,
             },
-            Change::Scale { .. } => return,
+            Change::Scale { .. } | Change::Place { .. } => return,
         };
         let Ok(new) = changed(lines, (&after, &text), self.types, &back, around) else {
             return;
@@ -328,6 +347,47 @@ impl File<'_> {
         };
         let old: BTreeSet<_> = old.iter().filter_map(name).collect();
         assert!(new.iter().filter_map(name).all(|name| !old.contains(&name)));
+    }
+
+    fn check_rides(&self, lines: &BTreeSet<usize>, random: &mut Random) {
+        let Some(named) = self.map.paths.get(random.below(4)) else {
+            return;
+        };
+        let (at, name) = ((self.map, self.text), &*named.name);
+        let height = (random.below(2) > 0).then(|| number(random));
+        let shapes = lines.iter().filter(|line| {
+            let mut still = self.map.brushes.iter();
+            still.any(|brush| brush.line == Some(**line))
+        });
+        let text = |line: usize| self.text.lines().nth(line - 1).unwrap();
+        let shapes: BTreeMap<_, _> = shapes.map(|line| (*line, text(*line))).collect();
+        let put = put_on_path(lines, at, name, height, self.types).map(|new| {
+            let new = new.into_iter().map(|(line, text)| (line, vec![text]));
+            new.collect()
+        });
+        let made = made_on_path(&shapes, at, name, self.types).map(|(_, new)| new);
+        for result in [put, made] {
+            let new = match result {
+                Ok(new) => new,
+                Err(why) => {
+                    assert!(!why.is_empty());
+                    continue;
+                }
+            };
+            let (text, after) = self.with(&new, &[]);
+            let is_known = match &after {
+                Ok(after) => {
+                    assert_eq!(own_brushes(after).count(), own_brushes(self.map).count());
+                    true
+                }
+                Err(error) => {
+                    let why = ["too many", "too long", "1000"];
+                    self.has_extreme(&with_shapes(self.map, lines))
+                        || why.iter().any(|why| error.message.contains(why))
+                }
+            };
+            assert!(is_known, "{:?}\n{text}", after.err());
+        }
     }
 
     fn check_paths(&self, random: &mut Random) {

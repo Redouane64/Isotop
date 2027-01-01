@@ -452,7 +452,22 @@ With a `path`, a train follows a [path](#paths) through its bends and over its h
 
 **Room for players:** the box around a player never turns, so it needs more room in a wagon that stands at an angle. Make aisles and doors at least 1.2 metres wide. Keep bends wide and hills gentle where players stand: one that climbs more than 45 degrees lets them slide.
 
-`compile-map` lists a `path` that doesn't exist, a train or a stop more than 5 metres away from its path, a path that is shorter than `axles`, and a bend whose radius is smaller than `axles`.
+`compile-map` lists a `path` that doesn't exist, a train or a stop more than 5 metres away from its path, a path that is shorter than `axles`, and a bend whose radius is smaller than `axles`. It also tries the whole path, and says where the shapes of the train would go through others: `the train goes through the shape on line 41 from 12.3 m to 14.0 m on its path "rails", first near 12.3 0 0`. Its own rails don't count, nor anything less than 5 cm deep, or shapes that move. Such a train passes through the wall in the game, but the players in it can't.
+
+This draws a closed path, lays rails, and puts a small train and a stop on them:
+
+    isotope-editor change-things --folder my-game --map maps/start.map --steps '[
+        { "add": ["path loop  at 0 0 0 radius 6  at 20 0 0 radius 6  at 20 20 0 radius 6  at 0 20 0 radius 6  closed"] },
+        { "paths": ["loop"], "lay": { "set": "rails" } },
+        { "add": ["box min 8 4 0  max 12 6 0.3  texture metal"] },
+        { "new": 2, "make_entity": { "type": "train", "name": "tram",
+            "values": { "axles": 2.5, "speed": 6, "runs": true } } },
+        { "names": ["tram"], "put_on": { "path": "loop" } },
+        { "add": ["entity stop  name market  path loop  at \"20 10 0\"  wait 5"] }
+    ]'
+    isotope-editor compile-map --folder my-game --map maps/start.map
+
+In the window, [the same takes a few clicks](editor.md#let-a-train-ride).
 
 ### Things that turn
 

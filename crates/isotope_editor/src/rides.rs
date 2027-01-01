@@ -24,8 +24,8 @@ const GAP: f32 = 0.05;
 /// train is its rails.
 const RAILS: f32 = 0.25;
 const MAX_HITS: usize = 20;
-/// Keeps a hostile map from taking forever. In numbers that are compared, so about a second.
-const MAX_WORK: usize = 1_000_000_000;
+/// Keeps a hostile map from taking forever. In numbers that are compared, so less than a second.
+const MAX_WORK: usize = 300_000_000;
 
 /// Where an entity can go, with all that moves along with it.
 #[derive(Clone)]
@@ -354,13 +354,17 @@ mod tests {
         box min 1 -0.5 0.2 max 3 0.5 1.5 texture a entity train\n\
         entity train name train path line axles 1\n";
 
-    fn found(lines: &str) -> Vec<(f64, f64, Option<usize>)> {
+    fn tried(lines: &str) -> Found {
         let map = format!("isotope-map 1\nspawn at 0 0 9\n{lines}");
         let map = map_text::parse(map.as_bytes()).unwrap();
         let mut registry = modules::assemble(crate::MODULES).unwrap();
         let mut world = World::new(registry.take().unwrap(), TICK);
         assert_eq!(game_server::create_entities(&mut world, &map).total, 0);
-        let found = hits(&map, &rides(&world, &map));
+        hits(&map, &rides(&world, &map))
+    }
+
+    fn found(lines: &str) -> Vec<(f64, f64, Option<usize>)> {
+        let found = tried(lines);
         assert!(!found.is_cut);
         let hits = found.hits.iter();
         hits.map(|hit| (hit.from, hit.to, hit.line)).collect()
@@ -414,5 +418,28 @@ mod tests {
         assert_eq!(found(round), []);
         let wall = "box min 4 9 0 max 4.5 11 3 texture a";
         assert_eq!(found(&format!("{round}{wall}")).len(), 1);
+    }
+
+    #[test]
+    fn a_hostile_map_is_not_tried_forever() {
+        let mut map = "path long  at -900 0 0  at 900 0 0\n".to_owned();
+        for i in 0..200 {
+            map += &format!(
+                "box min {i} 0 0 max {i}.5 1 1 texture a entity t{i}\n\
+                 entity train name t{i} path long\n"
+            );
+        }
+        map += &"box min 0 50 0 max 1 51 1 texture a\n".repeat(4000);
+        let start = std::time::Instant::now();
+        assert!(tried(&map).is_cut);
+        assert!(start.elapsed().as_secs() < 20);
+        // Too many hits end it too.
+        let walls =
+            (0..40).map(|i| format!("box min {} -1 0 max {} 1 3 texture a\n", 4 * i, 4 * i + 1));
+        let walls: String = walls.collect();
+        let train = "path line at -9 0 0 at 300 0 0\nbox min -8 -0.5 0 max -7 0.5 1 texture a entity t\n\
+            entity train name t path line\n";
+        let found = tried(&format!("{train}{walls}"));
+        assert!(found.is_cut && found.hits.len() == MAX_HITS);
     }
 }

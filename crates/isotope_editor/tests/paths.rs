@@ -174,3 +174,26 @@ fn a_slider_moves_a_train_along_its_path_until_it_is_let_go() {
     assert!(difference(before, during) > 500);
     assert!(difference(before, after) < 100);
 }
+
+#[test]
+fn shapes_are_put_on_a_path_as_a_train() {
+    let text = format!("{ROOM}{LINE}box min -1 1 1  max 0 1.5 1.5  texture metal\n");
+    let mut project = Project::with_map("path-put-on", &text);
+    let mut events = menu(3, "View", "2D views");
+    events.extend(left(10, on("Select")));
+    events.extend(left(20, above([-0.5, 1.25], false)));
+    events.extend(left(30, on("Put on path")));
+    events.extend(left(36, on("line")));
+    let (maps, _) = play(&mut project, &[29, 34, 60], events, "put-on");
+    assert_eq!(maps[0], text);
+    let new = maps[2].strip_prefix(&format!("{ROOM}{LINE}")).unwrap();
+    // On the rail, whose upper side is 20 cm above the floor.
+    assert!(
+        new.contains("box min -1 -2.25 0.2  max 0 -1.75 0.7  texture metal  entity "),
+        "{new}"
+    );
+    assert!(
+        new.contains("entity train ") && new.contains("path line"),
+        "{new}"
+    );
+}
