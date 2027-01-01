@@ -6,6 +6,7 @@
 //! program hands it the modules.
 
 mod air;
+mod bodies;
 pub mod burst;
 mod cameras;
 pub mod carried_lights;
@@ -1157,6 +1158,7 @@ impl Client {
             scene.refresh(renderer.as_mut(), &self.assets)?;
             // Both have to mean the same by the number of an action.
             game.session.set_animations(scene.animations());
+            game.session.set_body(&scene.body());
         }
         self.sounds.refresh()?;
         if self.font.refresh() {
@@ -1249,7 +1251,7 @@ impl Client {
                 let held = scene.held_draws(&game.hands, &own_figure, eye, &placement, &camera);
                 figures.extend(placement.shows_player.then_some(own_figure));
                 if game.watching.is_some() {
-                    watching::hide_watched(&mut figures, eye);
+                    watching::hide_watched(&mut figures, &game.session, eye);
                 }
                 scene.set_time(now);
                 let lamps = game.session.lamps();

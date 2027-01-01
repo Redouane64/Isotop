@@ -323,9 +323,9 @@ impl Game {
         };
         let mut server = Server::new(transport, loaded.physics, config).map_err(Error::failed)?;
         let mut watcher = Watcher::new(server.world(), &loaded.map);
-        let body = Body::load(&loaded.assets);
+        let body = Arc::new(Body::load(&loaded.assets));
         let animations = Arc::clone(body.animations());
-        server.set_player_body(body);
+        server.set_player_body(Arc::clone(&body));
         let [for_server, for_client] = std::mem::take(&mut loaded.item_scripts);
         server.set_item_scripts(for_server);
         server.set_actions(loaded.controls.own().map(|name| name.to_string()));
@@ -339,6 +339,7 @@ impl Game {
         let session = Session::new(open()?, address, loaded.physics, Box::new(load_map));
         let mut session = session.map_err(Error::failed)?;
         session.set_animations(animations);
+        session.set_body(&body);
         session.set_item_scripts(for_client);
         session.show_shapes(views.iter().cloned());
 

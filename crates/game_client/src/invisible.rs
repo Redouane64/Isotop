@@ -183,7 +183,9 @@ fn edges(brush: &Brush) -> impl Iterator<Item = [Vec3; 2]> {
 }
 
 fn collision(solids: &[Solid], moment: &Moment) -> impl Iterator<Item = Shape> {
-    let players = figures(moment).map(|figure| {
+    // Nobody bumps into a body that lies.
+    let players = figures(moment).filter(|figure| figure.limp.is_none());
+    let players = players.map(|figure| {
         let player = PlayerState {
             ducked: figure.ducked,
             ..PlayerState::at(figure.position)

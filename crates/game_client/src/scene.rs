@@ -470,6 +470,11 @@ impl Scene {
         Arc::clone(&self.look.animations)
     }
 
+    /// The parts of their model. A session has to know the same.
+    pub fn body(&self) -> Arc<hitboxes::Body> {
+        Arc::clone(&self.player.0.get().body)
+    }
+
     /// What a surface of the map is made of, such as `metal`, for sounds and
     /// effects. `texture` is its position in `Map::textures`, as in
     /// `physics_api::Touched`.
