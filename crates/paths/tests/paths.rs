@@ -391,3 +391,113 @@ fn a_very_long_path_is_as_exact_as_a_short_one() {
     let many: Vec<Point> = (0..100_000).map(point).collect();
     assert!(Path::new(&many, false).unwrap().parts().len() > 90_000);
 }
+
+/// A straight of 40 m, and another path that leaves it at X = 20 with a bend.
+fn fork() -> [Path; 2] {
+    let main = path(&[([0.0; 3], None), ([40.0, 0.0, 0.0], None)], false).unwrap();
+    let branch = [
+        ([-10.0, 0.0, 0.0], None),
+        ([25.0, 0.0, 0.0], Some(5.0)),
+        ([25.0, 30.0, 0.0], None),
+    ];
+    [main, path(&branch, false).unwrap()]
+}
+
+#[test]
+fn two_paths_share_what_is_the_same_on_both() {
+    let [main, branch] = fork();
+    let near = |found: Option<f64>, there: f64| (found.unwrap() - there).abs() < 1e-3;
+    assert!(near(main.shared(&branch, 12.0, (2.0, 20.0)), 22.0));
+    assert!(near(branch.shared(&main, 22.0, (12.0, 30.0)), 12.0));
+    // Alone at a single place, and where both are just about to part.
+    assert!(near(main.shared(&branch, 12.0, (12.0, 12.0)), 22.0));
+    assert!(near(main.shared(&branch, 20.0, (2.0, 20.03)), 30.0));
+    // Its front or its back is where only one of them is.
+    assert_eq!(main.shared(&branch, 12.0, (2.0, 21.0)), None);
+    assert_eq!(main.shared(&branch, 21.0, (18.0, 24.0)), None);
+    assert_eq!(branch.shared(&main, 12.0, (9.0, 15.0)), None);
+    // No path goes on behind its ends.
+    assert!(near(main.shared(&branch, 1.0, (-3.0, 5.0)), 11.0));
+}
+
+#[test]
+fn paths_that_cross_or_lead_back_share_nothing() {
+    let [main, _] = fork();
+    let straight = |from, to| path(&[(from, None), (to, None)], false).unwrap();
+    for other in [
+        straight([10.0, -9.0, 0.0], [10.0, 9.0, 0.0]),
+        straight([40.0, 0.0, 0.0], [0.0; 3]),
+        straight([0.0, 0.1, 0.0], [40.0, 0.1, 0.0]),
+        straight([0.0, 0.0, 3.0], [40.0, 0.0, 3.0]),
+    ] {
+        assert_eq!(main.shared(&other, 10.0, (10.0, 10.0)), None);
+    }
+}
+
+#[test]
+fn closed_paths_share_over_their_beginning_too() {
+    let corners = [[0.0, 0.0], [20.0, 0.0], [20.0, 20.0], [0.0, 20.0]];
+    // The same circle of four bends, begun at each corner, and a larger one.
+    let round = |first: usize, size: f32| {
+        let corner = |i: usize| {
+            let [x, y] = corners[(first + i) % 4];
+            ([x, y * size, 0.0], Some(5.0))
+        };
+        path(&[corner(0), corner(1), corner(2), corner(3)], true).unwrap()
+    };
+    let (one, other, long) = (round(0, 1.0), round(2, 1.0), round(0, 1.5));
+    let length = one.length();
+    for i in -40..40 {
+        let at = f64::from(i) * 3.3;
+        let there = one.shared(&other, at, (at - 9.0, at + 9.0)).unwrap();
+        let (here, there) = (one.at(at), other.at(there));
+        assert!(here.place.distance(there.place) < 1e-3, "{at}");
+    }
+    let from = -0.4 * length;
+    assert!(one.shared(&long, 0.0, (-4.0, 9.0)).is_some());
+    assert_eq!(one.shared(&long, 0.0, (from, 9.0)), None);
+    // More than a whole round.
+    assert_eq!(one.shared(&other, 0.0, (from, 0.7 * length)), None);
+}
+
+#[test]
+fn a_path_that_passes_twice_is_shared_where_it_goes_on_in_the_same_way() {
+    // Both pass X = 0 to 10. Only the second time, the long one goes on to the right.
+    let long = [
+        ([0.0, 0.0, 0.0], Some(4.0)),
+        ([20.0, 0.0, 0.0], Some(4.0)),
+        ([20.0, 20.0, 0.0], Some(4.0)),
+        ([-20.0, 20.0, 0.0], Some(4.0)),
+        ([-20.0, 0.0, 0.0], Some(4.0)),
+        ([20.0, 0.0, 0.0], Some(4.0)),
+        ([20.0, -20.0, 0.0], None),
+    ];
+    let right = [
+        ([-5.0, 0.0, 0.0], None),
+        ([20.0, 0.0, 0.0], Some(4.0)),
+        ([20.0, -20.0, 0.0], None),
+    ];
+    let (long, right) = (path(&long, false).unwrap(), path(&right, false).unwrap());
+    let there = right.shared(&long, 15.0, (10.0, 24.0)).unwrap();
+    assert!(there > 90.0, "{there}");
+    assert!(long.at(there).place.distance(Vec3::X * 10.0) < 1e-3);
+}
+
+/// Like any numbers from scripts and saved games.
+#[test]
+fn whatever_is_compared_ends_soon() {
+    let mut random = Random(5);
+    let paths: Vec<Path> = (0..200)
+        .filter_map(|i| random.path([0.05, 20.0, 1e6][i % 3]).ok())
+        .collect();
+    assert!(paths.len() > 50);
+    for pair in paths.windows(2) {
+        for at in [0.0, 1e9, -1e9, 1e300, f64::NAN, f64::INFINITY] {
+            for reach in [0.0, 5.0, 1e9, f64::NAN] {
+                for other in pair {
+                    let _ = pair[0].shared(other, at, (at - reach, at + reach));
+                }
+            }
+        }
+    }
+}

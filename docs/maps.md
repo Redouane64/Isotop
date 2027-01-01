@@ -569,9 +569,26 @@ Each `follower` goes where its `leader` goes, but further behind on the same pat
 
 `compile-map` lists wagons that are in each other, if the path leads along the X or Y axis there, a path that is too short for its train, wagons that follow each other in a circle, and a leader without a path.
 
+#### Switch tracks
+
+    path main  at 0 0 0  at 90 0 0
+    path side  at 0 0 0  at 50 0 0 radius 10  at 50 -40 0
+    entity train  name engine  path main  speed 8  axles 3  runs true
+    box min 10 -1.2 0.4  max 16 1.2 0.6  texture metal  entity engine
+
+Draw a path for each way that a train can take, and let them lie on each other where they share the track. A script then lets the train take another one with `set(train, "path", "side")`, for instance when a player pulls a lever. A moving train goes on without a jerk and as fast as before, and a standing one is ready for its next start.
+
+- **It changes as soon as all of it, with every wagon, is where both paths are the same.** Until then it goes on along its old path, so nothing happens if it is already past the points, and a train on a closed path takes the other way on its next round. If the paths are the same nowhere, it never changes.
+- **The same** is what is less than 1 cm apart and leads the same way, so give both paths the same points and radii there. The shared part must be longer than the train, and some metres more, so that players far away hear in time which way it takes.
+- **Back again** works too, also for a train that goes backwards: where the paths come together, it returns to the first one.
+- **Stops** belong to one path. Put one on each path for a station where trains on both are to stop.
+- **Shapes that `follow_path` moves** change in the same way. [`path_shared`](script-functions.md#path_shared) tells whether they can, because otherwise they are put on the nearest place of the other path at once.
+
+Nothing about rails or levers is built in: the lever, a signal and blades that move are up to the map and its scripts.
+
 #### What is checked
 
-`compile-map` lists a `path` that doesn't exist, a train, a follower or a stop more than 5 metres away from its path, a path that is shorter than `axles`, and a bend whose radius is smaller than `axles`. It also tries the whole path, and says where the shapes of the train would go through others: `the train goes through the shape on line 41 from 12.3 m to 14.0 m on its path "rails", first near 12.3 0 0`. Its own rails don't count, nor anything less than 5 cm deep, or shapes that move. Such a train passes through the wall in the game, but the players in it can't.
+`compile-map` lists a `path` that doesn't exist, a train, a follower or a stop more than 5 metres away from its path, a path that is shorter than `axles`, and a bend whose radius is smaller than `axles`. It also tries the whole path, and says where the shapes of the train would go through others: `the train goes through the shape on line 41 from 12.3 m to 14.0 m on its path "rails", first near 12.3 0 0`. Its own rails don't count, nor anything less than 5 cm deep, or shapes that move. Such a train passes through the wall in the game, but the players in it can't. It only tries the path that the train begins on. To try another one that it can switch to, name that as its `path` for a moment.
 
 This draws a closed path, lays rails, and puts a small train and a stop on them:
 

@@ -665,7 +665,7 @@ impl Course {
     pub fn size(self) -> usize {
         match self {
             Self::Own(motion) => motion_size(motion),
-            Self::Behind { .. } => 26,
+            Self::Behind { .. } => 28,
         }
     }
 }
@@ -826,7 +826,7 @@ fn motion_size(motion: Motion) -> usize {
         Way::Still(pose) => (15, pose),
         Way::Line(line) => (35, line.from),
         Way::Turn(turn) => (43, turn.base),
-        Way::Follow(_) => return 50,
+        Way::Follow(_) => return 52,
         Way::Broken { pose, .. } => (19, pose),
         Way::Tumble(tumble) => (51, tumble.from),
     };
@@ -994,7 +994,8 @@ impl Writer {
             Course::Own(motion) => self.motion(motion),
             Course::Behind { leader, behind } => {
                 let w = self.u8(BEHIND).u16(leader).f64(behind.distance);
-                w.f64(behind.home).f32(behind.axles).u8(behind.faces as u8)
+                let w = w.f64(behind.home).u16(behind.home_path);
+                w.f32(behind.axles).u8(behind.faces as u8)
             }
         }
     }
@@ -1023,6 +1024,7 @@ impl Writer {
             }
             Way::Follow(follow) => {
                 let w = self.u8(3).u16(follow.path).f64(follow.home);
+                let w = w.u16(follow.home_path);
                 let w = w.f64(follow.from).f64(follow.to).u32(follow.start);
                 let w = w.f32(follow.enter).f32(follow.speed).f32(follow.gain);
                 w.f32(follow.axles).u8(follow.faces as u8)
@@ -1301,6 +1303,7 @@ impl<'a> Reader<'a> {
         let behind = Behind {
             distance: self.f64()?,
             home: self.f64()?,
+            home_path: self.u16()?,
             axles: self.f32()?,
             faces: self.faces()?,
         };
@@ -1335,6 +1338,7 @@ impl<'a> Reader<'a> {
             3 if !has_turn => Way::Follow(Follow {
                 path: self.u16()?,
                 home: self.f64()?,
+                home_path: self.u16()?,
                 from: self.f64()?,
                 to: self.f64()?,
                 start: self.u32()?,
@@ -3710,6 +3714,7 @@ mod tests {
             behind: Behind {
                 distance: 20.0 / 3.0,
                 home: -7.25,
+                home_path: 3,
                 axles: 4.5,
                 faces: Faces::Sides,
             },
@@ -3732,10 +3737,10 @@ mod tests {
         }
         for axles in [f32::NAN, f32::INFINITY, -1.0, 90_000.0] {
             let mut bad = good.clone();
-            bad[19..23].copy_from_slice(&axles.to_le_bytes());
+            bad[21..25].copy_from_slice(&axles.to_le_bytes());
             assert!(Reader(&bad).course().is_err(), "{axles}");
         }
-        let bad = [&good[..23], &[3]].concat();
+        let bad = [&good[..25], &[3]].concat();
         assert!(Reader(&bad).course().is_err());
     }
 
@@ -3781,6 +3786,7 @@ mod tests {
                 motions.push(Motion::from(Follow {
                     path: 300,
                     home: 1.0 / 3.0,
+                    home_path: 299,
                     from: 200_000.1,
                     to,
                     start: 11,

@@ -225,6 +225,7 @@ fn courses(tick: u32) -> Vec<Course> {
     let follow = Follow {
         path: 0,
         home: 1.0,
+        home_path: 0,
         from: 2.0,
         to: 30.0,
         start: tick,
@@ -246,6 +247,7 @@ fn courses(tick: u32) -> Vec<Course> {
         behind: Behind {
             distance: 5.0,
             home: -4.0,
+            home_path: 0,
             axles: 2.0,
             faces: Faces::Everywhere,
         },

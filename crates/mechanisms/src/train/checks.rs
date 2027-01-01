@@ -75,7 +75,7 @@ fn spot(world: &World, id: EntityId, path: &Path) -> Result<f64, Error> {
 pub(super) fn behind(
     world: &World,
     train: EntityId,
-    path: &Path,
+    (number, path): (u16, &Path),
     home: f64,
 ) -> Result<Vec<(EntityId, Behind)>, Error> {
     let mut all = Vec::new();
@@ -92,6 +92,7 @@ pub(super) fn behind(
                 distance
             },
             home: world.home_on(id, path, axles)?,
+            home_path: number,
             axles: axles as f32,
             faces: faces(world, id),
         };

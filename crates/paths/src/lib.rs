@@ -22,6 +22,12 @@ const STRAIGHT: f64 = 1e-4;
 /// How much more room corners can take than there is, in metres, because the numbers of
 /// a map are rounded. They get that much smaller.
 const SLACK: f64 = 1e-3;
+/// Two paths that are closer than this, in metres, are the same there.
+const SAME: f64 = 0.01;
+/// The cosine of the largest angle between them, half a degree.
+const SAME_WAY: f64 = 0.99996;
+/// No part of two paths that is shorter than this, in metres, is compared on its own.
+const SHORT: f64 = 1e-3;
 /// A straight part shorter than this is left out.
 const NOTHING: f64 = 1e-6;
 
@@ -62,6 +68,12 @@ impl FromIterator<Path> for Paths {
 impl Paths {
     pub fn get(&self, number: u16) -> Option<&Path> {
         self.0.get(usize::from(number)).map(|(_, path)| path)
+    }
+
+    /// Empty if there is no such path.
+    pub fn name(&self, number: u16) -> &str {
+        let found = self.0.get(usize::from(number));
+        found.map_or("", |(name, _)| name)
     }
 
     /// The path with this name, and its number. An empty name finds nothing.
@@ -227,6 +239,14 @@ impl Path {
     /// What is this far from the start. A closed path goes on and on, in both directions,
     /// and an open one stops at its ends.
     pub fn at(&self, distance: f64) -> Spot {
+        let (place, direction) = self.exactly_at(distance);
+        Spot {
+            place: place.as_vec3(),
+            direction: direction.as_vec3(),
+        }
+    }
+
+    fn exactly_at(&self, distance: f64) -> (DVec3, DVec3) {
         let distance = match self.is_closed {
             true => distance.rem_euclid(self.length()),
             false => distance.clamp(0.0, self.length()),
@@ -234,11 +254,7 @@ impl Path {
         let distance = if distance.is_nan() { 0.0 } else { distance };
         let next = self.parts.partition_point(|part| part.start <= distance);
         let part = &self.parts[next.saturating_sub(1)];
-        let (place, direction) = part.at(distance - part.start);
-        Spot {
-            place: place.as_vec3(),
-            direction: direction.as_vec3(),
-        }
+        part.at(distance - part.start)
     }
 
     /// The distance on the path that is nearest to a place. The first one if there are
@@ -254,6 +270,78 @@ impl Path {
         });
         let nearest = nearest.min_by(|a, b| a.0.total_cmp(&b.0));
         nearest.map_or(0.0, |(_, distance)| distance)
+    }
+
+    /// The distance on another path of what is at a distance on this one. `None` unless
+    /// both are the same, and lead the same way, everywhere from `from` to `to` on this
+    /// one. So something that reaches from there to there can change to the other path
+    /// without a jerk.
+    pub fn shared(&self, other: &Self, distance: f64, (from, to): (f64, f64)) -> Option<f64> {
+        let (from, to) = match self.is_closed {
+            true => (from, to),
+            false => (from.max(0.0), to.min(self.length())),
+        };
+        // What is longer than its round is on no piece of it.
+        let is_piece = distance.is_finite() && (0.0..=self.length()).contains(&(to - from));
+        if !is_piece {
+            return None;
+        }
+        let (place, direction) = self.exactly_at(distance);
+        let mut near: Vec<(f64, f64)> = other
+            .parts
+            .iter()
+            .filter_map(|part| {
+                let along = part.nearest(place);
+                let (there, way) = part.at(along);
+                let is_same = there.distance(place) < SAME && way.dot(direction) > SAME_WAY;
+                is_same.then(|| (there.distance(place), part.start + along))
+            })
+            .collect();
+        // Several if the other path crosses itself here, or passes here more than once.
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut near = near.into_iter().map(|(_, there)| there);
+        near.find(|there| self.is_same(other, there - distance, from, to))
+    }
+
+    /// Whether this path, from one distance to another, is the same as another path that
+    /// far further along it. Two straight pieces or parts of a circle are if their ends and
+    /// their middles are.
+    fn is_same(&self, other: &Self, further: f64, from: f64, to: f64) -> bool {
+        let agree = |distance: f64| {
+            let (here, way) = self.exactly_at(distance);
+            let (there, other_way) = other.exactly_at(distance + further);
+            here.distance(there) < SAME && way.dot(other_way) > SAME_WAY
+        };
+        let mut at = from;
+        while at < to {
+            let next = self
+                .next_part(at)
+                .min(other.next_part(at + further) - further);
+            let next = next.max(at + SHORT).min(to);
+            if !agree(at) || !agree((at + next) / 2.0) {
+                return false;
+            }
+            at = next;
+        }
+        agree(to)
+    }
+
+    /// Where the next part begins after a distance. Infinitely far after the last one of an
+    /// open path.
+    fn next_part(&self, distance: f64) -> f64 {
+        let (round, along) = match self.is_closed {
+            true => {
+                let along = distance.rem_euclid(self.length());
+                (distance - along, along)
+            }
+            false => (0.0, distance),
+        };
+        let next = self.parts.partition_point(|part| part.start <= along);
+        match self.parts.get(next) {
+            Some(part) => round + part.start,
+            None if self.is_closed => round + self.length(),
+            None => f64::INFINITY,
+        }
     }
 }
 
