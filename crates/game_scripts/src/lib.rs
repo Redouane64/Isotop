@@ -220,7 +220,9 @@ impl Scripts {
         if self.own.contains(&name) {
             return taken(String::new());
         }
-        let mut entity_type = entity_type.with_script(&file.name);
+        let mut entity_type = entity_type
+            .with_script(&file.name)
+            .of_module("game_scripts");
         if let Some(other) = self.definers.get(&name) {
             if other.file != file.name && listed.contains(&other.file) {
                 if file.is_replaceable == other.is_replaceable {

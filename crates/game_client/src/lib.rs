@@ -21,6 +21,7 @@ pub mod model;
 pub mod movers;
 mod news;
 pub mod outlines;
+mod performance;
 pub mod pieces;
 mod props;
 pub mod scene;
@@ -49,6 +50,7 @@ use item_scripts::ItemScripts;
 use keys::Keys;
 use loading::Loading;
 use map_api::Map;
+use measurements::Recorder;
 use menus::{Did, Menu, Save, State};
 use net_api::Transport;
 use physics_api::Command;
@@ -73,15 +75,16 @@ use texts::{Text, Texts};
 use ui::{Font, Ui};
 use view::View;
 use view_scripts::ViewScripts;
-use views::DebugView;
+use views::{DebugView, Shows};
 
 pub use keys::{OwnActions, pressed_key};
+pub use performance::SaveReport;
 pub use sounds::own_sounds;
 pub use views::crosshair;
 
 /// Straight up would leave "forward" undefined.
 const MAX_PITCH: f32 = 89.0 * PI / 180.0;
-/// Shows or hides the debug view.
+/// Goes through the debug views.
 const DEBUG_KEY: Key = Key::Function(3);
 /// Nobody asks for more between two frames.
 const MAX_REQUESTS: usize = 64;
@@ -143,6 +146,8 @@ pub struct Config {
     /// See [`Client::open_start_menu`].
     pub start_menu: Option<ShortName>,
     pub load_play: LoadPlay,
+    /// Without it, nothing stores what the performance view measured.
+    pub save_report: Option<SaveReport>,
     /// Those that the player can choose from. The first game starts with the first.
     pub cameras: Cameras,
 }
@@ -180,6 +185,7 @@ pub struct Client {
     script_mistakes: Mistakes,
     load_controls: LoadControls,
     load_play: LoadPlay,
+    save_report: Option<SaveReport>,
     start_menu: Option<ShortName>,
     game: Option<Present>,
     clock: Clock,
@@ -194,6 +200,8 @@ pub struct Client {
     ui: Ui,
     font: Found<Font>,
     debug_view: DebugView,
+    recorder: Recorder,
+    is_measured: bool,
     camera: Chosen,
     keys: Keys,
     screens: Screens,
@@ -254,6 +262,7 @@ impl Client {
             keys: Keys::new((config.load_controls)(None)),
             load_controls: config.load_controls,
             load_play: config.load_play,
+            save_report: config.save_report,
             start_menu: config.start_menu,
             screens: Screens::new(config.load_menus),
             has_menu: false,
@@ -270,6 +279,8 @@ impl Client {
             ui,
             font,
             debug_view: DebugView::default(),
+            recorder: Recorder::default(),
+            is_measured: false,
             camera: Chosen::new(&config.cameras),
             looking: false,
             is_away: false,
@@ -297,7 +308,7 @@ impl Client {
             session,
             companion: game.companion,
             view_scripts: ViewScripts::default(),
-            play: Play::default(),
+            play: (self.load_play)(None),
             loading: None,
             scene: None,
             pieces: Pieces::default(),
@@ -358,6 +369,7 @@ impl Client {
     fn say_goodbye(&mut self) {
         // Not every system lets a program end by itself after this.
         self.chosen.settings.save();
+        self.save_measurements();
         if let Some(game) = &mut self.game {
             game.session.leave();
         }
@@ -367,6 +379,7 @@ impl Client {
         let Some(mut game) = self.game.take() else {
             return;
         };
+        self.save_measurements();
         game.session.leave();
         if let (Some(scene), Some(renderer)) = (game.scene, &mut self.renderer) {
             scene.destroy(renderer.as_mut());
@@ -398,6 +411,18 @@ impl Client {
 
     pub fn settings_mut(&mut self) -> &mut Settings {
         &mut self.chosen.settings
+    }
+
+    /// Measures all frames from the next one on, or none. What was measured stays.
+    pub fn measure(&mut self, is_measured: bool) {
+        self.is_measured = is_measured;
+        if !is_measured {
+            self.recorder.pause();
+        }
+    }
+
+    pub fn measurements(&self) -> &Recorder {
+        &self.recorder
     }
 
     /// What the window is called.
@@ -486,6 +511,7 @@ impl Client {
                     }
                 }
                 Request::KeepSettings => self.chosen.settings.keep(),
+                Request::ShowPerformance => self.toggle_performance(),
                 _ => {
                     self.screens.handle(&request);
                 }
@@ -622,6 +648,12 @@ impl Client {
         // Wrapping keeps the angle precise after many turns.
         self.yaw = (self.yaw - right).rem_euclid(TAU);
         self.pitch = (self.pitch - down).clamp(-MAX_PITCH, MAX_PITCH);
+    }
+
+    /// Looks in this direction, in radians as in maps. Without one of the two, that stays.
+    pub fn look_to(&mut self, yaw: Option<f32>, pitch: Option<f32>) {
+        self.yaw = yaw.unwrap_or(self.yaw).rem_euclid(TAU);
+        self.pitch = (pitch.unwrap_or(self.pitch)).clamp(-MAX_PITCH, MAX_PITCH);
     }
 
     fn command(&self) -> Command {
@@ -770,8 +802,12 @@ impl Client {
         let did = self
             .screens
             .draw(ui, screen, renderer, &self.assets, known, now)?;
+        if self.debug_view.shows == Shows::Performance {
+            let view = &mut self.debug_view.performance;
+            view.draw(ui, screen, 8.0, now, &self.recorder);
+        }
         let overlay = self.ui.finish(renderer)?;
-        renderer.render(&Frame {
+        let frame = Frame {
             camera: scene::camera(Vec3::ZERO, 0.0, 0.0),
             fog: None,
             area: None,
@@ -779,8 +815,8 @@ impl Client {
             sky: None,
             draws: &[],
             overlay,
-        })?;
-        renderer.present()?;
+        };
+        show(renderer, &frame)?;
         Ok(did)
     }
 
@@ -980,9 +1016,11 @@ impl Client {
         )?;
         self.debug_view.count_frame(real_time);
         let position = game.session.player().map(|player| player.position);
-        self.debug_view.draw(&mut self.ui, screen, position);
+        let recorder = &self.recorder;
+        self.debug_view
+            .draw(&mut self.ui, screen, position, real_time, recorder);
         let overlay = self.ui.finish(renderer.as_mut())?;
-        renderer.render(&Frame {
+        let frame = Frame {
             camera,
             fog: game.scene.as_ref().and_then(|s| s.fog(camera.position)),
             area: None,
@@ -990,13 +1028,23 @@ impl Client {
             sky: game.scene.as_ref().and_then(|scene| scene.sky),
             draws: &draws,
             overlay,
-        })?;
-        renderer.present()?;
+        };
+        show(renderer.as_mut(), &frame)?;
         if !self.has_menu {
             self.seen_before_menus = None;
         }
         Ok(did)
     }
+}
+
+/// Draws the picture and lets the screen take it.
+fn show(renderer: &mut dyn Renderer, frame: &Frame) -> Result<(), RenderError> {
+    {
+        let _time = measurements::is_on().then(|| measurements::time(renderer.info().backend));
+        renderer.render(frame)?;
+    }
+    let _time = measurements::time(measurements::WAITING);
+    renderer.present()
 }
 
 /// Why an action can't get a key, for the player.
@@ -1016,7 +1064,8 @@ fn is_own(request: &Request) -> bool {
         | Request::Press(_)
         | Request::ResetControls
         | Request::ResetSettings
-        | Request::KeepSettings => true,
+        | Request::KeepSettings
+        | Request::ShowPerformance => true,
         Request::Play(_)
         | Request::Join(_)
         | Request::Leave
@@ -1096,7 +1145,7 @@ impl App for Client {
             Event::Key {
                 key: DEBUG_KEY,
                 pressed: true,
-            } => self.debug_view.is_on = !self.debug_view.is_on,
+            } => self.step_debug_view(),
             Event::MouseButton { pressed: true, .. } if !self.looking => self.look(window, true),
             Event::Key { .. } | Event::MouseButton { .. } | Event::Controller { .. } => {
                 match keys::key_of(&event) {
@@ -1138,6 +1187,9 @@ impl App for Client {
     }
 
     fn frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow> {
+        if self.is_measured {
+            self.recorder.begin("game_client");
+        }
         self.announce(window);
         // What had to wait for the program.
         self.carry_out()?;
@@ -1160,6 +1212,7 @@ impl App for Client {
         self.act(did, now)?;
         self.carry_out()?;
         self.follow_menus(window);
+        self.recorder.end();
         Ok(Flow::Continue)
     }
 

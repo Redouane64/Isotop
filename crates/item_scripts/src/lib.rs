@@ -288,6 +288,7 @@ impl ItemScripts {
     /// and once before those that a client runs at a time. `now` only decides how long
     /// scripts rest.
     pub fn begin(&mut self, now: Duration) {
+        let _time = measurements::time("item_scripts");
         self.now = now;
         self.spent = Duration::ZERO;
         self.is_late = false;
@@ -317,6 +318,7 @@ impl ItemScripts {
     /// Runs the script of an item for one command. If it fails, rests or has no time left,
     /// this call has no effect: only the time goes on, and a press waits as long as it is held.
     pub fn step(&mut self, item: &str, state: &mut ItemState, input: Input) -> Outcome {
+        let _time = measurements::time("item_scripts");
         let held = state.advance(input);
         match self.run(item, *state, held) {
             Some((new, outcome)) => {

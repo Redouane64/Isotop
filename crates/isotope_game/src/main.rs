@@ -38,7 +38,8 @@ isotope-game [options]
 
 Click to look around, Esc to free the mouse. W A S D move, Space jumps,
 Control ducks, Shift walks, E uses what you look at, V changes the camera. F3
-shows frame times and the position. F11 or Alt+Enter switches full screen; on macOS, it is
+shows frame times and the position, then also where the time goes, and then
+nothing. F11 or Alt+Enter switches full screen; on macOS, it is
 Control+Command+F.";
 
 /// For an exported game, after its name. Its keys are its own business.
@@ -139,10 +140,14 @@ fn icon(client: &Client, name: &str) -> Option<Icon> {
 
 fn run(
     mut registry: Registry,
-    options: Options,
+    mut options: Options,
     diagnostics: &diagnostics::Diagnostics,
 ) -> Result<(), Box<dyn Error>> {
     let platform: Box<dyn Platform> = registry.take()?;
+    let reports = diagnostics.clone();
+    options.save_report = Some(Box::new(move |text| {
+        reports.save_report("performance", "json", text)
+    }));
     let facts = diagnostics.clone();
     let project = options.maps.project.as_ref();
     let icon_name = project.and_then(|project| project.settings.icon.clone());

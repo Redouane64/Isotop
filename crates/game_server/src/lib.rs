@@ -484,6 +484,7 @@ impl Server {
     /// is until the next tick, or less during a flood and after logic has asked the
     /// program for something: see [`take_asks`](Self::take_asks).
     pub fn update(&mut self, now: Duration) -> Duration {
+        let _time = measurements::time("game_server");
         self.now = now;
         self.refresh();
         if self.receive() > FLOOD {
@@ -509,6 +510,7 @@ impl Server {
             }
         }
         self.next_tick = Some(next);
+        measurements::set(measurements::ENTITIES, self.world.count() as u64);
         match now < self.flood_until {
             true => next.saturating_sub(now).min(FLOOD_WAIT),
             false => next.saturating_sub(now),

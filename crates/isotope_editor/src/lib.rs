@@ -19,6 +19,7 @@ mod installs;
 mod library;
 mod links;
 mod maps;
+mod measure;
 mod menu_picture;
 mod models;
 mod names;
@@ -116,6 +117,7 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
     for command in own {
         commands.register(command)?;
     }
+    commands.register(measure::measure_game())?;
     commands.register(Command::read_only(
         "show-licenses",
         "Shows the licenses of this program and of everything it contains. The text is long.",
