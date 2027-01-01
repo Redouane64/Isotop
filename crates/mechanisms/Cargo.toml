@@ -11,6 +11,7 @@ layer = "rules"
 
 [dependencies]
 modules.workspace = true
+paths.workspace = true
 physics_api.workspace = true
 world.workspace = true
 

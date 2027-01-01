@@ -6,6 +6,7 @@ use serde::Serialize;
 use std::sync::Arc;
 
 type Logic = Arc<dyn Fn(&mut World, EntityId) -> Result<(), Error> + Send + Sync>;
+type Check = fn(&World, EntityId) -> Result<(), Error>;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Property {
@@ -99,6 +100,8 @@ pub struct EntityType {
     script: Option<String>,
     #[serde(skip)]
     pub(crate) logic: Option<Logic>,
+    #[serde(skip)]
+    pub(crate) checks: Vec<Check>,
 }
 
 impl EntityType {
@@ -113,6 +116,7 @@ impl EntityType {
             icon: None,
             script: None,
             logic: None,
+            checks: Vec::new(),
         }
     }
 
@@ -265,6 +269,13 @@ impl EntityType {
         logic: impl Fn(&mut World, EntityId) -> Result<(), Error> + Send + Sync + 'static,
     ) -> Self {
         self.logic = Some(Arc::new(logic));
+        self
+    }
+
+    /// Finds out what is wrong with an entity that a map has just made, among all the
+    /// others. Loading the map reports it. Each check finds one mistake.
+    pub fn check(mut self, check: fn(&World, EntityId) -> Result<(), Error>) -> Self {
+        self.checks.push(check);
         self
     }
 

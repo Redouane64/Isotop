@@ -41,19 +41,34 @@ pub struct Path {
     is_closed: bool,
 }
 
-/// All paths of a map, by their number. Copies share them.
+/// All paths of a map, by their number, with their names. Copies share them.
 #[derive(Clone, Debug, Default)]
-pub struct Paths(Arc<[Path]>);
+pub struct Paths(Arc<[(String, Path)]>);
 
+impl FromIterator<(String, Path)> for Paths {
+    fn from_iter<T: IntoIterator<Item = (String, Path)>>(paths: T) -> Self {
+        Self(paths.into_iter().collect())
+    }
+}
+
+/// Without names.
 impl FromIterator<Path> for Paths {
     fn from_iter<T: IntoIterator<Item = Path>>(paths: T) -> Self {
-        Self(paths.into_iter().collect())
+        let paths = paths.into_iter();
+        paths.map(|path| (String::new(), path)).collect()
     }
 }
 
 impl Paths {
     pub fn get(&self, number: u16) -> Option<&Path> {
-        self.0.get(usize::from(number))
+        self.0.get(usize::from(number)).map(|(_, path)| path)
+    }
+
+    /// The path with this name, and its number. An empty name finds nothing.
+    pub fn find(&self, name: &str) -> Option<(u16, &Path)> {
+        let number = self.0.iter().position(|(other, _)| other == name)?;
+        let number = u16::try_from(number).ok().filter(|_| !name.is_empty())?;
+        Some((number, self.get(number)?))
     }
 }
 
@@ -199,6 +214,14 @@ impl Path {
         self.parts
             .last()
             .map_or(0.0, |part| part.start + part.length)
+    }
+
+    /// From where to where the middle of something can go that touches the path at two
+    /// places, `axles` apart. `None` for a closed path, where it can go on and on. What is
+    /// longer than the path stays in its middle.
+    pub fn room(&self, axles: f64) -> Option<(f64, f64)> {
+        let (half, middle) = (axles / 2.0, self.length() / 2.0);
+        (!self.is_closed).then(|| (half.min(middle), (self.length() - half).max(middle)))
     }
 
     /// What is this far from the start. A closed path goes on and on, in both directions,

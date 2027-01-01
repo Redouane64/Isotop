@@ -52,6 +52,7 @@ mod body;
 mod burst;
 mod effect;
 mod error;
+mod following;
 mod happened;
 mod held;
 mod keeping;

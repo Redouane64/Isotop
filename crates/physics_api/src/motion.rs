@@ -109,6 +109,15 @@ pub enum Faces {
 impl Faces {
     /// In the order of their numbers.
     pub const ALL: [Self; 3] = [Self::Nowhere, Self::Sides, Self::Everywhere];
+
+    /// What maps and scripts call it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Nowhere => "nowhere",
+            Self::Sides => "sides",
+            Self::Everywhere => "everywhere",
+        }
+    }
 }
 
 impl Default for Motion {
@@ -492,13 +501,9 @@ impl Follow {
     /// The middle between the two places that touch the path, and how it is turned there.
     fn touch(self, distance: f64, path: &Path) -> (Vec3, Quat) {
         let half = f64::from(self.axles) / 2.0;
-        let distance = match path.is_closed() {
-            true => distance,
-            // At the ends, both have to be on the path.
-            false => distance.clamp(
-                half.min(path.length() / 2.0),
-                (path.length() - half).max(path.length() / 2.0),
-            ),
+        let distance = match path.room(self.axles.into()) {
+            Some((first, last)) => distance.clamp(first, last),
+            None => distance,
         };
         let spot = path.at(distance);
         let (behind, ahead) = (

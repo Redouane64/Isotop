@@ -2318,6 +2318,7 @@ dependencies = [
  "game_server",
  "map_text",
  "modules",
+ "paths",
  "physics_api",
  "world",
 ]

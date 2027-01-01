@@ -34,7 +34,7 @@ pub const MAX_ENTITIES: usize = 65_536;
 pub const MAX_PUSH: f32 = 1000.0;
 
 pub(crate) struct Entity {
-    type_index: usize,
+    pub(crate) type_index: usize,
     name: String,
     /// In the order the type lists its properties.
     values: Vec<Value>,
@@ -157,7 +157,7 @@ pub struct World {
     /// The mover that each player stands on, once something has asked. Only during
     /// a step, while neither players nor movers change their place.
     pub(crate) ridden: Option<RefCell<HashMap<PlayerId, Option<usize>>>>,
-    /// What links have started during this step.
+    /// What links have started, and what was found by its type, during this step.
     pub(crate) activations: usize,
     /// How often the logic of an entity began to fail.
     failures: usize,
@@ -393,8 +393,8 @@ impl World {
         &self.paths
     }
 
-    /// The program that makes the world from a map also gives it the paths, before the
-    /// first step.
+    /// The program that makes the world from a map also gives it the paths, before
+    /// [`create_from_map`](Self::create_from_map).
     pub fn set_paths(&mut self, paths: Paths) {
         self.paths = paths;
     }
