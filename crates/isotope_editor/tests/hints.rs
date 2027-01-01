@@ -35,11 +35,6 @@ const WITHOUT: &[(&str, &str, &str)] = &[
         "a button of the tool bar, which gets the hint of its `Act`",
     ),
     ("views", "interact", "the whole 3D view"),
-    (
-        "text",
-        "add",
-        "a large field, whose text a tooltip would hide",
-    ),
 ];
 
 /// Methods of `egui::Ui` that put a control on the screen.

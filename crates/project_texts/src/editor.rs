@@ -3,22 +3,24 @@
 
 //! What a tab beside the 3D view shows of one text of the project.
 
+use crate::button::button;
 use crate::colors::Colors;
-use crate::draft::Draft;
+use crate::draft::{Draft, Note};
+use crate::picture::Picture;
+use crate::text::{Code, text};
+use crate::users::users;
 use commands::Error;
 use editor_api::egui::{
-    Button, ComboBox, Image, Key, Label, Margin, Modifiers, RichText, ScrollArea, TextBuffer,
-    TextEdit, Ui, vec2,
+    Color32, CursorIcon, Frame, Label, Margin, Panel, RichText, ScrollArea, Sense, Ui,
 };
-use editor_api::{FileEditor, FilePicture, FileText, Open, PictureOf, Request, TextFile};
+use editor_api::{FileEditor, FileText, Icon, Open, Request};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
 pub(crate) const WRITE: &str = "write-file";
-/// Of the text, at least.
-const TEXT_HEIGHT: f32 = 160.0;
-/// Of screens that people can see a picture for.
-const SIZES: [[u32; 2]; 4] = [[1280, 720], [1920, 1080], [1024, 768], [720, 1280]];
+/// Of the strip with mistakes and warnings, at most.
+const NOTES_HEIGHT: f32 = 110.0;
+const ICON: f32 = 14.0;
 
 pub(crate) struct TextEditor {
     colors: Colors,
@@ -26,9 +28,7 @@ pub(crate) struct TextEditor {
     folder: String,
     /// By file. What is not saved stays here, whatever else is shown.
     drafts: HashMap<String, Draft>,
-    /// Which of `SIZES` the picture has.
-    size: usize,
-    language: Option<String>,
+    picture: Picture,
     entity: Option<usize>,
 }
 
@@ -37,7 +37,7 @@ impl FileEditor for TextEditor {
         if self.folder != open.folder {
             self.folder = open.folder.into();
             self.drafts.clear();
-            self.language = None;
+            self.picture.forget_language();
         }
         if let Some(problem) = open.files.problem() {
             ui.colored_label(ui.visuals().error_fg_color, problem);
@@ -48,13 +48,12 @@ impl FileEditor for TextEditor {
         let found = files.iter().find(|other| other.name == file);
         let package = found.and_then(|file| file.package.as_deref());
         match package.filter(|_| !self.is_changed(file)) {
-            Some(package) => of_package(ui, &mut self.colors, open, file, package),
+            Some(package) => self.of_package(ui, open, file, package),
             None => {
                 let is_there = found.is_some() && package.is_none();
                 self.file(ui, open, file, is_there, requests);
             }
         }
-        self.picture(ui, open, file, files);
     }
 
     fn answer(&mut self, request: &Request, result: Result<&Value, &Error>) {
@@ -75,9 +74,13 @@ impl FileEditor for TextEditor {
                 let text: String = lines.flat_map(|line| [line, "\n"]).collect();
                 let revision = answer["revision"].as_str().unwrap_or_default();
                 let warnings = answer["warnings"].as_array().into_iter().flatten();
-                draft.saved(text, revision.into(), warnings.map(warning).collect());
+                draft.saved(
+                    text,
+                    revision.into(),
+                    warnings.map(|one| warning(file, one)).collect(),
+                );
             }
-            Err(error) => draft.mistake = Some(explained(error)),
+            Err(error) => draft.mistake = Some(mistake(file, error)),
         }
     }
 
@@ -117,7 +120,21 @@ pub(crate) fn explained(error: &Error) -> String {
     }
 }
 
-fn warning(warning: &Value) -> String {
+/// With the line, if it is one of this file.
+fn mistake(file: &str, error: &Error) -> Note {
+    let line = match error {
+        Error::Failed {
+            file: Some(other),
+            line,
+            ..
+        } if other.ends_with(file) => *line,
+        _ => None,
+    };
+    let text = explained(error);
+    Note { text, line }
+}
+
+fn warning(file: &str, warning: &Value) -> Note {
     let text = |field: &str| warning[field].as_str().unwrap_or_default();
     let error = Error::Failed {
         message: text("message").into(),
@@ -125,7 +142,7 @@ fn warning(warning: &Value) -> String {
         line: warning["line"].as_u64().map(|line| line as usize),
         fix: warning["fix"].as_str().map(String::from),
     };
-    explained(&error)
+    mistake(file, &error)
 }
 
 /// Without a revision, only a new file.
@@ -143,8 +160,7 @@ impl TextEditor {
             colors,
             folder: String::new(),
             drafts: HashMap::new(),
-            size: 0,
-            language: None,
+            picture: Picture::default(),
             entity: None,
         }
     }
@@ -163,166 +179,162 @@ impl TextEditor {
         is_there: bool,
         requests: &mut Vec<Request>,
     ) {
-        let now = open.files.read(file).filter(|_| is_there);
-        let key = file.to_owned();
-        let now = match now {
-            Some(Ok(now)) => Some(now),
-            Some(Err(why)) => {
-                ui.colored_label(ui.visuals().error_fg_color, why);
-                None
-            }
-            None => None,
+        let (now, problem) = match open.files.read(file).filter(|_| is_there) {
+            Some(Ok(now)) => (Some(now), None),
+            Some(Err(why)) => (None, Some(why)),
+            None => (None, None),
         };
         // Nothing to show until it has been read once.
-        if now.is_none() && !self.drafts.contains_key(&key) {
+        if now.is_none() && !self.drafts.contains_key(file) {
+            if let Some(why) = problem {
+                ui.colored_label(ui.visuals().error_fg_color, why);
+            }
             return;
         }
-        let draft = self.drafts.entry(key).or_default();
+        let draft = self.drafts.entry(file.into()).or_default();
         let theirs = now.filter(|now| draft.follow(now));
-        let mut saves = false;
-        ui.horizontal_wrapped(|ui| {
-            let can_save = theirs.is_none() && (draft.is_changed() || !is_there);
-            let save = ui.add_enabled(can_save, Button::new("Save"));
-            let save = save
-                .on_hover_text("Writes the file, unless it has a mistake\nCtrl+S")
-                .on_disabled_hover_text(match theirs {
-                    Some(_) => "Choose first which of the two versions to keep",
-                    None => "Everything is saved",
-                });
-            saves = save.clicked();
-            let steps = now.map_or((0, 0), |now| now.steps);
-            for (text, command, count, hint, why) in [
-                (
-                    "Undo save",
-                    "undo-file",
-                    steps.0,
-                    "Takes back the last change of this file, also one of an agent",
-                    "No command has changed this file, or everything was taken back",
-                ),
-                (
-                    "Redo save",
-                    "redo-file",
-                    steps.1,
-                    "Makes the change again that was taken back last",
-                    "Nothing was taken back",
-                ),
-            ] {
-                let is_changed = draft.is_changed();
-                let button = ui.add_enabled(count > 0 && !is_changed, Button::new(text));
-                let button = button
-                    .on_hover_text(hint)
-                    .on_disabled_hover_text(match is_changed {
-                        true => "Save first, or take back what you wrote with Ctrl+Z in the text",
-                        false => why,
-                    });
-                if button.clicked() {
-                    requests.push(Request {
-                        command: command.into(),
-                        input: json!({ "folder": open.folder, "file": file }),
-                    });
-                }
-            }
-        });
-        if !is_there {
-            let gone = "Somebody deleted this file. Save makes it again.";
-            ui.colored_label(ui.visuals().warn_fg_color, gone);
-        }
-        if let Some(theirs) = theirs {
-            conflict(ui, draft, theirs);
-        }
-        saves |= text(ui, &mut self.colors, file, &mut draft.text) && theirs.is_none();
         if is_there && !draft.is_changed() {
             draft.mistake = None;
         }
-        if let Some(mistake) = &draft.mistake {
-            ui.colored_label(ui.visuals().error_fg_color, mistake);
+        let mut saves = false;
+        ui.horizontal(|ui| {
+            let why = match theirs {
+                Some(_) => Some("Choose first which of the two versions to keep"),
+                None if draft.is_changed() || !is_there => None,
+                None => Some("Everything is saved"),
+            };
+            let hint = "Writes the file, unless it has a mistake\nCtrl+S";
+            saves = button(ui, Icon::Save, "Save", hint, why).clicked();
+            let steps = now.map_or((0, 0), |now| now.steps);
+            requests.extend(undo_and_redo(ui, open, file, draft, steps));
+            path(ui, file);
+        });
+        self.entity = users(ui, file, open).or(self.entity);
+        self.picture.show(ui, open, file);
+        let mut line = None;
+        if problem.is_some() || !is_there || theirs.is_some() || draft.has_notes() {
+            strip(ui, |ui| {
+                let (error, warn) = (ui.visuals().error_fg_color, ui.visuals().warn_fg_color);
+                if let Some(why) = problem {
+                    ui.colored_label(error, why);
+                }
+                if !is_there {
+                    let gone = "Somebody deleted this file. Save makes it again.";
+                    ui.colored_label(warn, gone);
+                }
+                if let Some(theirs) = theirs {
+                    conflict(ui, draft, theirs);
+                }
+                if let Some(mistake) = &draft.mistake {
+                    line = note(ui, mistake, error);
+                }
+                for warning in &draft.warnings {
+                    line = note(ui, warning, warn).or(line);
+                }
+            });
         }
-        for warning in &draft.warnings {
-            ui.colored_label(ui.visuals().warn_fg_color, warning);
-        }
+        let mut code = Code(&mut draft.text);
+        saves |= text(ui, &mut self.colors, file, &mut code, line) && theirs.is_none();
         if saves && (draft.is_changed() || !is_there) {
-            let (text, revision) = (draft.text.clone(), draft.revision().to_owned());
-            requests.push(write(
-                open.folder,
-                file,
-                &text,
-                is_there.then_some(&revision),
-            ));
+            let revision = is_there.then_some(draft.revision());
+            requests.push(write(open.folder, file, &draft.text, revision));
         }
     }
 
-    fn picture(&mut self, ui: &mut Ui, open: &Open, file: &str, files: &[TextFile]) {
-        let mut wanted = PictureOf {
-            file: file.into(),
-            size: SIZES[self.size],
-            language: self.language.clone(),
-        };
-        if let FilePicture::None = open.files.picture(&wanted) {
-            return;
-        }
-        ui.separator();
-        ui.horizontal_wrapped(|ui| {
-            let title = |[width, height]: [u32; 2]| format!("{width} x {height}");
-            let sizes = ComboBox::from_id_salt("size").selected_text(title(wanted.size));
-            let sizes = sizes.show_ui(ui, |ui| {
-                for (i, size) in SIZES.into_iter().enumerate() {
-                    ui.selectable_value(&mut self.size, i, title(size))
-                        .on_hover_text("Shows it on a screen of this size, in pixels");
-                }
-            });
-            sizes.response.on_hover_text("The size of the screen");
-            let languages = files.iter().filter_map(|file| {
-                let name = file.name.strip_prefix("texts/")?;
-                name.strip_suffix(".toml")
-            });
-            let mut languages = languages.peekable();
-            if languages.peek().is_none() {
-                return;
-            }
-            const WRITTEN: &str = "As written";
-            let shown = self.language.as_deref().unwrap_or(WRITTEN).to_owned();
-            let choice = ComboBox::from_id_salt("language").selected_text(shown);
-            let choice = choice.show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.language, None, WRITTEN)
-                    .on_hover_text("Shows its texts without a translation");
-                for language in languages {
-                    ui.selectable_value(&mut self.language, Some(language.into()), language)
-                        .on_hover_text("Shows its texts in this language");
-                }
-            });
-            choice.response.on_hover_text("The language of the texts");
+    /// People can read and copy it, but not change it.
+    fn of_package(&mut self, ui: &mut Ui, open: &Open, file: &str, package: &str) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(Icon::Lock.letter()).font(Icon::font(ICON)));
+            ui.label("Read only");
+            path(ui, file);
         });
-        (wanted.size, wanted.language) = (SIZES[self.size], self.language.clone());
-        match open.files.picture(&wanted) {
-            FilePicture::None => {}
-            FilePicture::Loading => drop(ui.weak("Drawing the picture")),
-            FilePicture::Failed(why) => {
-                ui.colored_label(ui.visuals().error_fg_color, why);
+        let instead = match file.starts_with("scripts/") {
+            true => "make a script here that defines the same type",
+            false => "make a file here with the same name",
+        };
+        ui.weak(format!(
+            "From the package {package}, so it can't be changed. To replace it, {instead}."
+        ));
+        self.entity = users(ui, file, open).or(self.entity);
+        self.picture.show(ui, open, file);
+        match open.files.read(file) {
+            Some(Ok(now)) => {
+                text(ui, &mut self.colors, file, &mut now.text.as_str(), None);
             }
-            FilePicture::Ready(picture) => {
-                let width = ui.available_width().min(picture.size.x);
-                let size = vec2(width, width * picture.size.y / picture.size.x);
-                ui.add(Image::from_texture(picture).fit_to_exact_size(size))
-                    .on_hover_text("What players see, as it was saved last");
-            }
+            Some(Err(why)) => drop(ui.colored_label(ui.visuals().error_fg_color, why)),
+            None => {}
         }
     }
 }
 
-/// People can read and copy it, but not change it.
-fn of_package(ui: &mut Ui, colors: &mut Colors, open: &Open, file: &str, package: &str) {
-    let instead = match file.starts_with("scripts/") {
-        true => "make a script here that defines the same type",
-        false => "make a file here with the same name",
-    };
-    ui.weak(format!(
-        "From the package {package}, so it can't be changed. To replace it, {instead}."
-    ));
-    match open.files.read(file) {
-        Some(Ok(now)) => drop(text(ui, colors, file, &mut now.text.as_str())),
-        Some(Err(why)) => drop(ui.colored_label(ui.visuals().error_fg_color, why)),
-        None => {}
+/// Of the whole file, as it was saved. `steps` is how many there are of each.
+fn undo_and_redo(
+    ui: &mut Ui,
+    open: &Open,
+    file: &str,
+    draft: &Draft,
+    steps: (usize, usize),
+) -> Option<Request> {
+    let mut asked = None;
+    for (icon, text, command, count, hint, why) in [
+        (
+            Icon::Undo,
+            "Undo save",
+            "undo-file",
+            steps.0,
+            "Takes back the last change of this file, also one of an agent",
+            "No command has changed this file, or everything was taken back",
+        ),
+        (
+            Icon::Redo,
+            "Redo save",
+            "redo-file",
+            steps.1,
+            "Makes the change again that was taken back last",
+            "Nothing was taken back",
+        ),
+    ] {
+        let why = match draft.is_changed() {
+            true => Some("Save first, or take back what you wrote with Ctrl+Z in the text"),
+            false => (count == 0).then_some(why),
+        };
+        if button(ui, icon, text, hint, why).clicked() {
+            asked = Some(Request {
+                command: command.into(),
+                input: json!({ "folder": open.folder, "file": file }),
+            });
+        }
     }
+    asked
+}
+
+fn path(ui: &mut Ui, file: &str) {
+    let path = Label::new(RichText::new(file).weak()).truncate();
+    ui.add(path).on_hover_text(file);
+}
+
+/// Below the text, which then stays where it is when something appears here.
+fn strip(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    let panel = Panel::bottom("notes of a file").show_separator_line(false);
+    let panel = panel.frame(Frame::NONE.inner_margin(Margin::symmetric(0, 4)));
+    panel.show(ui, |ui| {
+        let list = ScrollArea::vertical().id_salt("notes");
+        let list = list.max_height(NOTES_HEIGHT).auto_shrink([false, true]);
+        list.show(ui, add);
+    });
+}
+
+/// Returns the line to go to, if someone clicked it.
+fn note(ui: &mut Ui, note: &Note, color: Color32) -> Option<usize> {
+    let text = RichText::new(&note.text).color(color);
+    let Some(line) = note.line else {
+        ui.label(text);
+        return None;
+    };
+    let text = ui.add(Label::new(text).sense(Sense::click()));
+    let text = text.on_hover_cursor(CursorIcon::PointingHand);
+    let text = text.on_hover_text(format!("Goes to line {line}"));
+    text.clicked().then_some(line)
 }
 
 /// Somebody else changed the file meanwhile.
@@ -342,32 +354,4 @@ fn conflict(ui: &mut Ui, draft: &mut Draft, theirs: &FileText) {
             draft.take(theirs);
         }
     });
-}
-
-/// The text with the numbers of its lines. Returns whether someone pressed Ctrl+S in it.
-fn text(ui: &mut Ui, colors: &mut Colors, file: &str, text: &mut dyn TextBuffer) -> bool {
-    let height = (ui.clip_rect().height() / 2.0).max(TEXT_HEIGHT);
-    let area = ScrollArea::both().id_salt("text").max_height(height);
-    // Otherwise it would get only what the lists above leave of the panel.
-    let area = area.min_scrolled_height(height);
-    let area = area.auto_shrink([false, true]).show(ui, |ui| {
-        ui.horizontal_top(|ui| {
-            let count = text.as_str().matches('\n').count() + 1;
-            let numbers: Vec<_> = (1..=count).map(|n| format!("{n:>3}")).collect();
-            let numbers = RichText::new(numbers.join("\n")).monospace().weak();
-            ui.add(Label::new(numbers).selectable(false).extend());
-            let mut layout = |ui: &Ui, text: &dyn TextBuffer, _: f32| {
-                let job = colors.layout(ui, file, text.as_str());
-                ui.fonts_mut(|fonts| fonts.layout_job(job))
-            };
-            let field = TextEdit::multiline(text)
-                .id_salt(file)
-                .code_editor()
-                .layouter(&mut layout)
-                .margin(Margin::ZERO)
-                .desired_width(f32::INFINITY);
-            ui.add(field).has_focus()
-        })
-    });
-    area.inner.inner && ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::S))
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Makes and changes the texts of a project in the panel "Files".
+//! Changes the texts of a project in tabs beside the 3D view.
 
 mod editor;
 
@@ -13,7 +13,7 @@ use serde_json::json;
 use std::fs;
 
 const MENU: &str = "menus/main.toml";
-/// What the panel writes into a new menu.
+/// What it says before the window opens.
 const FIRST: &str = "[[panels]]\n\n[[panels.parts]]\nkind = \"button\"\ntext = \"Go on\"\n\
                      does = \"close\"\n";
 const RED: &str = "background = { color = \"#ff0000\" }\npanels = [{}]";
@@ -50,11 +50,10 @@ fn save_key(at: u32) -> Vec<(u32, Event)> {
     ]
 }
 
-/// Opens the panel and makes a menu, until frame 40.
-fn make_menu() -> Vec<(u32, Event)> {
-    let mut events = menu(5, "View", "Files");
-    events.extend(write(20, on("Name"), "main"));
-    events.extend(left(30, on("Create")));
+/// Opens the panel and the menu, until frame 40.
+fn open_menu() -> Vec<(u32, Event)> {
+    let mut events = show_files(5);
+    events.extend(open_file(30, MENU));
     events
 }
 
@@ -66,6 +65,7 @@ fn run(
     mut at: impl FnMut(&mut Project, u32, &mut Editor),
 ) -> Vec<Image> {
     let mut project = Project::new(test);
+    project.write_file(MENU, FIRST);
     let mut pictures = Vec::new();
     let end = frames.last().unwrap() + 1;
     project.open(end, events, |project, frame, editor| {
@@ -82,8 +82,8 @@ fn run(
 }
 
 #[test]
-fn a_menu_is_made_and_repaired_and_its_picture_follows() {
-    let mut events = make_menu();
+fn a_menu_is_repaired_and_its_picture_follows() {
+    let mut events = open_menu();
     events.extend(write(50, on(FIRST), "background = 5"));
     events.extend(save_key(60));
     events.extend(rewrite(80, "background = 5", RED));
@@ -91,27 +91,26 @@ fn a_menu_is_made_and_repaired_and_its_picture_follows() {
     let pictures = run("files-menu", events, &[49, 75, 110], |project, frame, _| {
         let text = read(project);
         match frame {
-            0..=30 => assert_eq!(text, "", "{frame}"),
-            40..=90 => assert_eq!(text, FIRST, "{frame}"),
+            0..=90 => assert_eq!(text, FIRST, "{frame}"),
             110 => assert_eq!(text, format!("{RED}\n")),
             _ => {}
         }
     });
-    let [made, _, repaired] = &pictures[..] else {
+    let [first, _, repaired] = &pictures[..] else {
         panic!("{} pictures", pictures.len());
     };
-    assert_eq!(red(made), 0);
+    assert_eq!(red(first), 0);
     assert!(red(repaired) > 1000, "{}", red(repaired));
 }
 
 #[test]
 fn a_mistake_says_where_it_is_and_loses_nothing() {
-    let mut events = make_menu();
+    let mut events = open_menu();
     events.extend(write(50, on(FIRST), "background = 5"));
     events.extend(save_key(60));
     // Another file and back.
-    events.extend(left(80, on("isotope.toml")));
-    events.extend(left(100, on("main.toml (not saved)")));
+    events.extend(open_file(80, "isotope.toml"));
+    events.extend(open_file(100, MENU));
     let mut why = None;
     run("files-mistake", events, &[70, 119], |_, frame, editor| {
         match frame {
@@ -122,7 +121,12 @@ fn a_mistake_says_where_it_is_and_loses_nothing() {
             }
             // The bottom of the window has other things to say by then.
             95 => assert!(!has(editor, "background = 5")),
-            119 => editor.place_of("background = 5").map(drop).unwrap(),
+            119 => {
+                editor.place_of("background = 5").map(drop).unwrap();
+                // Below the text, with what to do about it.
+                let why = format!("{}\nwrite a table", why.as_ref().unwrap());
+                assert!(has(editor, &why), "{why}");
+            }
             _ => {}
         }
     });
@@ -141,7 +145,7 @@ fn an_agent_and_a_person_change_the_same_file() {
             json!({ "folder": "game", "file": MENU, "lines": lines, "revision": revision }),
         );
     };
-    let mut events = make_menu();
+    let mut events = open_menu();
     events.extend(rewrite(60, first, mine));
     events.extend(save_key(80));
     events.extend(left(90, on("Keep mine")));
@@ -182,7 +186,7 @@ fn an_agent_and_a_person_change_the_same_file() {
 #[test]
 fn the_window_rests_while_nothing_changes() {
     let mut drawn = 0;
-    run("files-rest", make_menu(), &[90], |project, frame, _| {
+    run("files-rest", open_menu(), &[90], |project, frame, _| {
         if frame == 60 {
             drawn = project.drawn;
         }
@@ -193,7 +197,7 @@ fn the_window_rests_while_nothing_changes() {
 
 #[test]
 fn a_deleted_file_can_be_made_again() {
-    let mut events = make_menu();
+    let mut events = open_menu();
     events.extend(left(70, on("Save")));
     run(
         "files-deleted",
@@ -208,21 +212,8 @@ fn a_deleted_file_can_be_made_again() {
 }
 
 #[test]
-fn every_kind_begins_with_a_file_that_works() {
-    let mut project = Project::new("files-kinds");
-    for kind in project_texts::KINDS {
-        let (file, text) = kind.new_file("first");
-        let lines: Vec<_> = text.lines().collect();
-        let input = json!({ "folder": "game", "file": file, "lines": lines });
-        project.run("write-file", input);
-    }
-    let list = project.run("list-files", json!({ "folder": "game" }));
-    let count = list["files"].as_array().unwrap().len();
-    assert_eq!(count, project_texts::KINDS.len() + 1, "{list:#}");
-}
-
-#[test]
-fn text_is_copied_from_one_field_into_another() {
+fn text_is_copied_from_one_file_into_another() {
+    const OTHER: &str = "scripts/other.luau";
     let shortcuts = |at, letters: &[char]| {
         let mut events = vec![(at, key(Key::Control, true))];
         for &letter in letters {
@@ -233,20 +224,18 @@ fn text_is_copied_from_one_field_into_another() {
         events.push((at, key(Key::Control, false)));
         events
     };
-    let mut events = make_menu();
-    events.extend(write(50, on(FIRST), "second"));
+    let mut events = open_menu();
+    events.extend(write(50, on(FIRST), "-- second"));
     events.extend(shortcuts(60, &['A', 'C', 'X']));
-    // Into the name of a new file.
-    events.extend(left(65, on("Name")));
-    events.extend(shortcuts(70, &['V', 'V']));
-    events.extend(left(75, on("Create")));
-    let made = |project: &Project| project.workspace.join("game/menus/secondsecond.toml");
-    let at = |project: &mut Project, frame, _: &mut Editor| match frame {
-        74 => assert!(!made(project).exists()),
-        94 => assert!(made(project).exists()),
+    events.extend(open_file(70, OTHER));
+    events.extend(left(80, on("-- other\n")));
+    events.extend(shortcuts(90, &['A', 'V', 'V']));
+    let at = |project: &mut Project, frame, editor: &mut Editor| match frame {
+        0 => project.write_file(OTHER, "-- other\n"),
+        100 => assert!(has(editor, "-- second-- second")),
         _ => {}
     };
-    run("files-paste", events, &[94], at);
+    run("files-paste", events, &[100], at);
 }
 
 #[test]
@@ -260,14 +249,12 @@ fn texts_and_scripts_get_colors() {
         };
         pixels.filter(is_near).count()
     };
-    let mut events = make_menu();
-    events.extend(left(60, on("isotope.toml")));
-    events.extend(left(80, on("a.luau")));
+    let mut events = open_menu();
+    events.extend(open_file(80, "view-scripts/a.luau"));
     let pictures = run("files-colors", events, &[4, 49, 99], |project, frame, _| {
         if frame == 50 {
-            let lines = ["function draw()", "    log(\"a door\")", "end"];
-            let input = json!({ "folder": "game", "file": "view-scripts/a.luau", "lines": lines });
-            project.run("write-file", input);
+            let text = "function draw()\n    log(\"a door\")\nend\n";
+            project.write_file("view-scripts/a.luau", text);
         }
     });
     let [closed, menu, script] = [0, 1, 2].map(|i| quoted(&pictures[i]));
@@ -275,4 +262,28 @@ fn texts_and_scripts_get_colors() {
         menu > closed + 20 && script > closed + 10,
         "{closed}, {menu}, {script}"
     );
+}
+
+#[test]
+fn a_click_on_a_mistake_goes_to_its_line() {
+    // Far below what can be seen.
+    let lines = "#\n".repeat(68);
+    let wide = format!("# {}", "wide ".repeat(60));
+    let text = |line| format!("panels = [{{}}]\n{lines}{line}\n{wide}\n{lines}");
+    let mut events = show_files(5);
+    events.extend(open_file(30, MENU));
+    // Any change, so that it can be saved.
+    events.extend(left(42, [400.0, 300.0]));
+    events.push((46, Event::Typed('#')));
+    events.extend(save_key(50));
+    // The mistake, which is below the text.
+    events.extend(left(60, [400.0, 608.0]));
+    events.push((70, Event::Typed('#')));
+    events.extend(save_key(75));
+    let at = |project: &mut Project, frame, _: &mut Editor| match frame {
+        0 => project.write_file(MENU, &text("background = 5")),
+        100 => assert!(read(project).contains("\n#background = 5\n")),
+        _ => {}
+    };
+    run("files-line", events, &[49, 59, 69, 100], at);
 }

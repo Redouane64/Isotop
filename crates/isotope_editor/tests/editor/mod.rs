@@ -107,6 +107,13 @@ impl Project {
         fs::read_to_string(self.workspace.join("game/maps/test.map")).unwrap()
     }
 
+    /// A text of the project, such as `menus/main.toml`.
+    pub fn write_file(&self, file: &str, text: &str) {
+        let path = self.workspace.join("game").join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
     pub fn write_map(&self, text: &str) {
         fs::write(self.workspace.join("game/maps/test.map"), text).unwrap();
     }
@@ -357,6 +364,16 @@ pub fn menu(at: u32, title: &'static str, entry: &'static str) -> Vec<(u32, Even
     // egui measures it in the frame of the click, and shows it in the next one.
     events.extend(left(at + 4, on(entry)));
     events
+}
+
+/// Opens the panel Files, in seven frames. It lists the files a bit later.
+pub fn show_files(at: u32) -> Vec<(u32, Event)> {
+    menu(at, "View", "Files")
+}
+
+/// Opens a file, such as `menus/main.toml`, in a tab by a click in that panel.
+pub fn open_file(at: u32, file: &'static str) -> Vec<(u32, Event)> {
+    left(at, on(file))
 }
 
 /// Six frames with the left button.

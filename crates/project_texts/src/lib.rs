@@ -4,11 +4,15 @@
 //! The panel of the editor with the files of a project, such as its menus and scripts, and what
 //! a tab beside the 3D view shows of one. `docs/editor.md` explains both to people.
 
+mod button;
 mod colors;
 mod draft;
 mod editor;
 mod explorer;
 mod kind;
+mod picture;
+mod text;
+mod users;
 
 use colors::Colors;
 use editor::TextEditor;

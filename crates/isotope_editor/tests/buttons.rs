@@ -85,7 +85,7 @@ const BUTTONS: &[(&str, &str, Does)] = &[
     ("unknown", "Remove", Command("edit-map")),
     (
         "open_script",
-        "Open script",
+        "Button",
         Look("shows the file; list-entity-types says which it is, and read-file reads it"),
     ),
     ("world_light", "Remove", Command("edit-map")),

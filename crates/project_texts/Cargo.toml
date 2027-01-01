@@ -13,6 +13,7 @@ layer = "view"
 commands.workspace = true
 editor_api.workspace = true
 highlight_api.workspace = true
+map_api.workspace = true
 modules.workspace = true
 project.workspace = true
 serde_json.workspace = true
