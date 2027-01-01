@@ -50,6 +50,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `inspect-package` | Says what a [package](packages.md#inspect-one) is, what it needs, which files are in it and what is wrong with them, without unpacking it |
 | `export-game` | Makes a [program that people can play](export.md) of a project, for Windows, Linux or macOS, or its server |
 | `install-package`, `remove-package`, `list-packages` | Put a [package](packages.md#use-one) into a project, take it out again, and list those that are there. Removing one that is still used needs `--confirm`. |
+| `show-crash-reports` | Says where the [crash reports](#logs-and-crash-reports) of the editor are. `--open` also opens their folder. |
 | `show-licenses` | Shows the [licenses](#licenses) of everything in this program |
 | `list-commands` | Lists every command of this program, with all inputs and results |
 
@@ -390,6 +391,8 @@ The editor, the game and the server write their logs and crash reports to one fo
 | Linux | `~/.config/isotope/logs`, or `isotope/logs` in `$XDG_CONFIG_HOME` if that is set |
 
 An [exported game](export.md) has its own folder `logs`, in its folder under `games` beside this one.
+
+After a crash, the window of the editor says so once, the next time it opens, and can open the folder. `isotope-editor show-crash-reports` and **Help**, **Show crash reports** lead there too. Isotope never sends a report to anyone.
 
 To use another folder, name it in `ISOTOPE_LOG_FOLDER`. This also works for exported games:
 

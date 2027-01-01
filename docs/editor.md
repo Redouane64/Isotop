@@ -37,7 +37,7 @@ The [menu bar](#menus) at the top has everything that isn't in a panel or a tool
 - **View** has the [panels](#arrange-the-panels), the [2D views](#2d-views), **Reset layout** and **Look at the change**.
 - **Play** starts the game, and has the [choices for that](#with-several-players-or-a-bad-connection).
 - **Agents** lets coding agents connect, and select things and move the view.
-- **Help** lists the most important controls.
+- **Help** lists the most important controls, and opens the folder with the [crash reports](commands.md#logs-and-crash-reports).
 
 Modules can add entries to these menus, and menus of their own. The keys that do the same as an entry are at its right. What can't be used now is gray. Point at an entry to read what it does, or why it can't be used.
 
