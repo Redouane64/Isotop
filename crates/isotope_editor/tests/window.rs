@@ -1964,8 +1964,8 @@ fn a_click_paints_the_side_under_the_pointer() {
 }
 
 /// The numbers that the tool Paint has in the ribbon.
-const SIZE: [f32; 2] = [754.0, 40.0];
-const SHIFT_U: [f32; 2] = [832.0, 40.0];
+const SIZE: [f32; 2] = [804.0, 40.0];
+const SHIFT_U: [f32; 2] = [882.0, 40.0];
 
 #[test]
 fn a_texture_is_lined_up_with_the_mouse() {
@@ -2322,6 +2322,16 @@ fn a_button_a_door_and_a_lift_are_built_with_the_mouse() {
     events.extend(left(112, on("0.25 m")));
     events.extend(drag(115, front([-2.0, 1.0]), front([-2.0, 0.25])));
     events.extend(make(130, "lift"));
+    // The row with `touch` is further down.
+    let [x, y] = on("speed");
+    events.push((144, Event::PointerMoved { x, y }));
+    events.push((
+        145,
+        Event::Scrolled {
+            dx: 0.0,
+            dy: -300.0,
+        },
+    ));
     events.extend(left(150, on(TOUCH)));
     events.extend(left(160, up([0.75, 1.5])));
     events.extend(make(165, "button"));
