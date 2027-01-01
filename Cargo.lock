@@ -1359,6 +1359,7 @@ dependencies = [
  "platform_api",
  "project",
  "render_api",
+ "render_soft",
  "requests",
  "script_api",
  "script_luau",
