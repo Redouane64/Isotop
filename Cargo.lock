@@ -1397,6 +1397,7 @@ dependencies = [
  "settings",
  "texts",
  "tracing",
+ "tracing-subscriber",
  "ui",
  "view_scripts",
  "world",

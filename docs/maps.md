@@ -762,3 +762,5 @@ After the first line, it has the same lines as a map, but only shapes, models, w
 ## Limits
 
 4 MB a file, 8,192 shapes, 2,048 models from 256 files, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together with those of models (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 256 ladders, waters and forces together, 256 paths with 4,096 points together, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take more than about a minute of one processor core to calculate. That is known after a few seconds. The server logs the first 20 warnings about entities, and how many there were.
+
+Materials with the same texture share it, so it counts once. The limit for textures also holds when files change while someone plays: a picture or a model that would pass it is not shown. The old one stays, and the log names the file once for each change. The new one shows as soon as there is room.

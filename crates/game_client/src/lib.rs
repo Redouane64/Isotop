@@ -29,6 +29,7 @@ mod news;
 pub mod outlines;
 mod panel;
 mod performance;
+mod pictures;
 pub mod pieces;
 mod props;
 pub mod scene;
