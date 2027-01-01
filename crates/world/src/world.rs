@@ -13,6 +13,7 @@ use crate::{
     Player, PlayerId, SharedPhysics, Sight, Sound, Value,
 };
 use glam::Vec3;
+use measurements::Timing;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -20,6 +21,7 @@ use std::{
     time::Duration,
 };
 
+mod changing;
 mod saving;
 mod sharing;
 
@@ -405,6 +407,8 @@ impl World {
         self.ridden = Some(RefCell::default());
         let types = Arc::clone(&self.types);
         let ids: Vec<EntityId> = self.ids().collect();
+        // One for all that follow each other and belong to the same module.
+        let mut timing: Option<(&str, Timing)> = None;
         for id in ids {
             let Ok(entity) = entity_mut(&mut self.slots, id) else {
                 continue;
@@ -414,6 +418,12 @@ impl World {
             let Some(logic) = &entity_type.logic else {
                 continue;
             };
+            let module = entity_type.module;
+            if timing.as_ref().is_none_or(|(last, _)| *last != module) {
+                // The last one has to end before the next one begins.
+                drop(timing.take());
+                timing = Some((module, measurements::time(module)));
+            }
             let result = logic(self, id);
             let was_failing = match entity_mut(&mut self.slots, id) {
                 Ok(entity) => std::mem::replace(&mut entity.failing, result.is_err()),
@@ -430,6 +440,7 @@ impl World {
                 tracing::warn!(entity = %id, entity_type = entity_type.name(), %error, "entity logic failed");
             }
         }
+        drop(timing);
         self.ridden = None;
         self.fly();
         self.steps += 1;

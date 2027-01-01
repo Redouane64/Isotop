@@ -82,6 +82,7 @@ Try new features in `examples/test-level`, whether they can be seen or not. Its 
 - Treat maps, models, packets and scripts as hostile: check sizes and indices, and return an error instead of panicking. Every function that reads outside data needs a [fuzz target](docs/fuzzing.md).
 - Never write a test that depends on what is in `examples`, such as walking through a map or playing its scripts. Those maps are for prototyping and change all the time. Test the engine on a tiny map inside the test, such as one room with one lift, and take models and sounds from [`test-files`](test-files/README.md). A single test checks that every example map opens, and another enforces this rule.
 - Report what happens with `tracing` events, not `println!`, and put values in fields: `tracing::info!(map, "map loaded")`. Never log personal data.
+- To find out why frames are slow, use the [performance view](docs/performance-view.md). A module that can take long measures itself with `measurements::time`.
 - After a failed run, read the newest file in the [folder for logs](docs/commands.md#logs-and-crash-reports): one JSON object per line, plus a crash report if it panicked.
 - After adding, removing or updating a library, update the [license texts](docs/commands.md#licenses) in the programs. Do the same to solve a conflict in a `licenses.txt`; never merge it by hand. Add fonts and other files made by others to the same list.
 - Start every Rust file with the two license lines that the existing files have. CI checks this.
@@ -153,7 +154,7 @@ Every control needs a tooltip with `on_hover_text`, and one that can be gray nee
 
 Register it in a `script_api::Functions`: a `Function` with its name, documentation, inputs and results, and the logic. Values are checked before the logic gets them. Avoid names that a language already uses, such as `end` or `error`. The list can be exported as JSON, with `serde`, and as Markdown.
 
-Those for scripts on the server are in `crates/game_scripts/src/functions.rs`. Afterwards, `UPDATE_DOCS=1 cargo test -p game_scripts` writes [their documentation](docs/script-functions.md). Those for the view of each player are in `crates/view_scripts/src/functions.rs`, and the same command with `-p view_scripts` writes [theirs](docs/view-functions.md). Those for items that players hold are in `crates/item_scripts/src/functions.rs`, and `-p item_scripts` writes [theirs](docs/item-functions.md).
+Those for scripts on the server are in `crates/game_scripts/src/functions.rs`. Afterwards, `UPDATE_DOCS=1 cargo test -p game_scripts` writes [their documentation](docs/script-functions.md). Those for the view of each player are in `crates/view_scripts/src/functions.rs`, and the same command with `-p view_scripts` writes [theirs](docs/view-functions.md). Those for items that players hold are in `crates/item_scripts/src/functions.rs`, and `-p item_scripts` writes [theirs](docs/item-functions.md). After a change to any of them, `UPDATE_DOCS=1 cargo test -p isotope_editor definitions` writes the [definitions for code editors](docs/isotope.d.luau).
 
 ## Add a scripting language
 

@@ -3,9 +3,11 @@
 
 //! What is written on top of the 3D view.
 
+use crate::performance::PerformanceView;
 use crate::session::Session;
 use controls::{Controls, Effect};
 use glam::{Vec2, Vec3, vec2};
+use measurements::Recorder;
 use project::ShortName;
 use settings::Settings;
 use std::collections::BTreeMap;
@@ -17,7 +19,7 @@ use view_scripts::{Action, Form, HeldItem, Known, Pressed, Shape};
 use world::{ScreenPlace, ScreenText};
 
 /// How often the numbers change. Faster, nobody could read them.
-const REFRESH: Duration = Duration::from_millis(250);
+pub(crate) const REFRESH: Duration = Duration::from_millis(250);
 /// From texts to the edges of the screen, in units.
 const MARGIN: f32 = 20.0;
 /// From texts to the edges of the box behind them.
@@ -222,10 +224,21 @@ fn plain(text: &ScreenText, translation: &Translation) -> String {
     lines.join("\n")
 }
 
-/// Frame times and the player's position. Off until someone asks for it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Shows {
+    #[default]
+    Nothing,
+    /// Frame times and the player's position.
+    Numbers,
+    /// Those, and the [`PerformanceView`].
+    Performance,
+}
+
+/// Shows nothing until someone asks for it.
 #[derive(Default)]
 pub struct DebugView {
-    pub is_on: bool,
+    pub shows: Shows,
+    pub performance: PerformanceView,
     last_frame: Option<Duration>,
     /// Since the numbers changed last.
     frames: u32,
@@ -256,8 +269,15 @@ impl DebugView {
         }
     }
 
-    pub fn draw(&self, ui: &mut Ui, screen: Rect, position: Option<Vec3>) {
-        if !self.is_on {
+    pub fn draw(
+        &mut self,
+        ui: &mut Ui,
+        screen: Rect,
+        position: Option<Vec3>,
+        now: Duration,
+        recorder: &Recorder,
+    ) {
+        if self.shows == Shows::Nothing {
             return;
         }
         let mut text = self.text.clone();
@@ -273,5 +293,9 @@ impl DebugView {
         let area = Rect::new(area.min, size);
         ui.fill(area.shrink(-4.0), [0, 0, 0, 160]);
         ui.text(area, &text, &style);
+        if self.shows == Shows::Performance {
+            let top = area.max.y + 10.0;
+            self.performance.draw(ui, screen, top, now, recorder);
+        }
     }
 }

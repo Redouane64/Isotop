@@ -120,6 +120,7 @@ struct Mesh {
     indices: glow::Buffer,
     count: i32,
     vertex_count: usize,
+    bytes: u64,
     middle: Vec3,
     /// How many a draw needs.
     bones: usize,
@@ -238,7 +239,10 @@ pub struct GlRenderer {
     /// Bound as the lightmap of unlit materials, so one shader serves both.
     white: glow::Texture,
     meshes: HashMap<MeshId, Mesh>,
-    textures: HashMap<TextureId, glow::Texture>,
+    /// Each with its bytes.
+    textures: HashMap<TextureId, (glow::Texture, u64)>,
+    mesh_bytes: u64,
+    texture_bytes: u64,
     next_id: u32,
     max_texture: u32,
     max_target: u32,
@@ -403,6 +407,8 @@ impl GlRenderer {
                 white,
                 meshes: HashMap::new(),
                 textures: HashMap::new(),
+                mesh_bytes: 0,
+                texture_bytes: 0,
                 next_id: 1,
                 max_texture,
                 max_target,
@@ -459,12 +465,14 @@ impl GlRenderer {
                 indices: index_buffer,
                 count: indices.len() as i32,
                 vertex_count: vertices.len() / layout.stride as usize,
+                bytes: (vertices.len() + bytes.len()) as u64,
                 middle,
                 bones,
             }
         };
         self.check()?;
         let id = MeshId(self.id());
+        self.mesh_bytes += mesh.bytes;
         self.meshes.insert(id, mesh);
         Ok(id)
     }
@@ -538,18 +546,22 @@ impl Renderer for GlRenderer {
         let texture = upload_texture(&self.gl, data)?;
         self.check()?;
         let id = TextureId(self.id());
-        self.textures.insert(id, texture);
+        let bytes = data.rgba.len() as u64;
+        self.texture_bytes += bytes;
+        self.textures.insert(id, (texture, bytes));
         Ok(id)
     }
 
     fn destroy_mesh(&mut self, id: MeshId) {
         if let Some(mesh) = self.meshes.remove(&id) {
+            self.mesh_bytes -= mesh.bytes;
             self.delete_mesh(&mesh);
         }
     }
 
     fn destroy_texture(&mut self, id: TextureId) {
-        if let Some(texture) = self.textures.remove(&id) {
+        if let Some((texture, bytes)) = self.textures.remove(&id) {
+            self.texture_bytes -= bytes;
             // SAFETY: the texture belongs to this context.
             unsafe { self.gl.delete_texture(texture) };
         }
@@ -567,9 +579,14 @@ impl Renderer for GlRenderer {
         let texture = |id| {
             self.textures
                 .get(&id)
-                .copied()
+                .map(|(texture, _)| *texture)
                 .ok_or(RenderError::UnknownTexture(id))
         };
+        // The sky is one triangle that fills the picture.
+        let sky = u64::from(frame.visible_sky().is_some());
+        let draw_calls = sky + (frame.draws.len() + frame.overlay.parts.len()) as u64;
+        let parts = frame.overlay.parts.iter();
+        let mut triangles = sky + parts.map(|part| part.indices.len() as u64 / 3).sum::<u64>();
         let [r, g, b] = frame.background();
         // SAFETY: all objects come from this renderer's own tables.
         unsafe {
@@ -707,6 +724,7 @@ impl Renderer for GlRenderer {
                     // The driver keeps the old contents for draws that still need them.
                     gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &vertices, glow::STREAM_DRAW);
                 }
+                triangles += mesh.count as u64 / 3;
                 gl.draw_elements(glow::TRIANGLES, mesh.count, glow::UNSIGNED_INT, 0);
             }
             gl.bind_vertex_array(None);
@@ -714,6 +732,10 @@ impl Renderer for GlRenderer {
         }
         let size = [self.width, self.height];
         self.overlay.draw(gl, frame.overlay, size, texture)?;
+        measurements::add(measurements::DRAW_CALLS, draw_calls);
+        measurements::add(measurements::TRIANGLES, triangles);
+        measurements::set_bytes(measurements::TEXTURE_MEMORY, self.texture_bytes);
+        measurements::set_bytes(measurements::MESH_MEMORY, self.mesh_bytes);
         self.check()
     }
 
@@ -807,7 +829,7 @@ impl Drop for GlRenderer {
         unsafe {
             self.textures
                 .values()
-                .for_each(|t| self.gl.delete_texture(*t));
+                .for_each(|(t, _)| self.gl.delete_texture(*t));
             self.gl.delete_texture(self.white);
             self.overlay.delete(&self.gl);
             self.sky.delete(&self.gl);

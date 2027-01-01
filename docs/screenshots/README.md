@@ -30,6 +30,10 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](players.png)
 
+**`performance-view.png`**: where the time of each frame goes, after pressing F3 twice, in the test level.
+
+![](performance-view.png)
+
 **`players-walk.png`, `players-crouch.png`**: a player who walks, and one who walks ducked.
 
 | | |

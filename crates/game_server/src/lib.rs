@@ -60,8 +60,8 @@ use std::time::Duration;
 use steps::Unseen;
 use told::Told;
 use world::{
-    Actions, Ask, Body, EntityId, EntityTypes, Item, MAX_PUSH, MapEntity, MapWarnings, PlayerId,
-    ScreenPlace, ScreenText, SharedPhysics, Track, World,
+    Actions, Ask, Body, EntityId, EntityType, EntityTypes, Item, MAX_PUSH, MapEntity, MapWarnings,
+    PlayerId, ScreenPlace, ScreenText, SharedPhysics, Track, World,
 };
 
 pub use items::ItemLuggage;
@@ -484,6 +484,7 @@ impl Server {
     /// is until the next tick, or less during a flood and after logic has asked the
     /// program for something: see [`take_asks`](Self::take_asks).
     pub fn update(&mut self, now: Duration) -> Duration {
+        let _time = measurements::time("game_server");
         self.now = now;
         self.refresh();
         if self.receive() > FLOOD {
@@ -509,9 +510,20 @@ impl Server {
             }
         }
         self.next_tick = Some(next);
+        measurements::set(measurements::ENTITIES, self.world.count() as u64);
         match now < self.flood_until {
             true => next.saturating_sub(now).min(FLOOD_WAIT),
             false => next.saturating_sub(now),
+        }
+    }
+
+    /// Lets changed types, such as those of a changed script, take the place of those with
+    /// their names, or adds them. See [`World::change_type`].
+    pub fn change_entity_types(&mut self, types: Vec<EntityType>) {
+        for entity_type in types {
+            if let Err(error) = self.world.change_type(entity_type) {
+                tracing::warn!(%error, "a type of entity stays as it was");
+            }
         }
     }
 

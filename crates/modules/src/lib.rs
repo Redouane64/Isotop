@@ -228,12 +228,12 @@ pub fn assemble(modules: &[&dyn Module]) -> Result<Registry, AssembleError> {
             ..
         } = infos[i];
         registry.used = false;
-        modules[i]
-            .register(&mut registry)
-            .map_err(|source| AssembleError::Register {
+        measurements::registering(name, || modules[i].register(&mut registry)).map_err(
+            |source| AssembleError::Register {
                 module: name,
                 source,
-            })?;
+            },
+        )?;
         if !registry.used
             && let Some(claim) = provides.first()
         {

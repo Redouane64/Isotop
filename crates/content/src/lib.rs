@@ -4,11 +4,13 @@
 //! The maps, materials and textures of a game: the engine's own, built into every program
 //! that needs them, and those of a project.
 
+mod live;
 mod maps;
 mod materials;
 mod models;
 mod outline;
 
+pub use live::{ChangedScripts, LiveScripts, Mistakes, ScriptWatch};
 pub use maps::{Loaded, Maps, left_out_scripts, parse};
 pub use materials::{Found, OWN_TEXTURES, material, texture};
 pub use models::place_models;

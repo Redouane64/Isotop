@@ -97,8 +97,14 @@ pub struct EntityType {
     icon: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     script: Option<String>,
+    /// See [`EntityType::hears_more`].
+    #[serde(skip)]
+    pub(crate) hears_more: bool,
     #[serde(skip)]
     pub(crate) logic: Option<Logic>,
+    /// The module that registered it, which gets the time of the logic.
+    #[serde(skip)]
+    pub(crate) module: &'static str,
 }
 
 impl EntityType {
@@ -112,7 +118,9 @@ impl EntityType {
             missing: None,
             icon: None,
             script: None,
+            hears_more: false,
             logic: None,
+            module: "world",
         }
     }
 
@@ -241,6 +249,13 @@ impl EntityType {
         self
     }
 
+    /// The module that gets the time of the logic, for types that are not made while a
+    /// module registers itself.
+    pub fn of_module(mut self, module: &'static str) -> Self {
+        self.module = module;
+        self
+    }
+
     /// Without shapes in the map it does nothing, so loading a map reports that.
     pub fn needs_shapes(mut self) -> Self {
         self.needs_shapes = true;
@@ -250,6 +265,13 @@ impl EntityType {
     /// Others can link to it. Its logic asks [`World::take_activation`].
     pub fn activatable(mut self) -> Self {
         self.activatable = true;
+        self
+    }
+
+    /// Its logic asks for something that the logic before never took, so
+    /// [`World::change_type`] drops what has piled up for its entities, such as blows.
+    pub fn hears_more(mut self) -> Self {
+        self.hears_more = true;
         self
     }
 
@@ -302,6 +324,15 @@ impl EntityType {
             })
     }
 
+    pub(crate) fn check(&self) -> Result<(), Error> {
+        self.problem().map_or(Ok(()), |reason| {
+            Err(Error::InvalidType {
+                type_name: self.name.clone(),
+                reason,
+            })
+        })
+    }
+
     fn problem(&self) -> Option<String> {
         if self.name.is_empty() {
             return Some("it has no name".into());
@@ -346,17 +377,17 @@ pub struct EntityTypes {
 }
 
 impl EntityTypes {
-    pub fn register(&mut self, entity_type: EntityType) -> Result<(), Error> {
-        let invalid = |reason| Error::InvalidType {
-            type_name: entity_type.name.clone(),
-            reason,
-        };
-        if let Some(reason) = entity_type.problem() {
-            return Err(invalid(reason));
-        }
+    pub fn register(&mut self, mut entity_type: EntityType) -> Result<(), Error> {
+        entity_type.check()?;
         match self.position(&entity_type.name) {
-            Ok(_) => Err(invalid("the name is already taken".into())),
+            Ok(_) => Err(Error::InvalidType {
+                reason: "the name is already taken".into(),
+                type_name: entity_type.name,
+            }),
             Err(place) => {
+                if let Some(module) = measurements::module() {
+                    entity_type.module = module;
+                }
                 self.list.insert(place, entity_type);
                 Ok(())
             }

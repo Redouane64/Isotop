@@ -2,7 +2,9 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use crate::models::{place_models, solid_text};
+use crate::{LiveScripts, ScriptWatch};
 use assets::{Assets, Cache, Importers, Source};
+use game_scripts::{File, Scripts};
 use item_scripts::{ItemScripts, item_of};
 use map_api::{Format, Map, MapError};
 use modules::Registry;
@@ -59,28 +61,46 @@ impl Maps {
     pub fn entity_types(&self, registry: &mut Registry) -> (EntityTypes, Vec<Error>) {
         // A game may have none of its own.
         let types = registry.take().unwrap_or_default();
-        self.with_scripts(types, registry.take().unwrap_or_default())
+        let languages = registry.take().unwrap_or_default();
+        let (types, _, errors) = self.load_scripts(types, languages);
+        (types, errors)
     }
 
-    /// The same without a registry, for a program that needs them more than once.
-    pub fn with_scripts(
+    /// The same for a server that follows changes of the scripts, if it has a watch.
+    pub fn with_live_scripts(
+        &self,
+        types: EntityTypes,
+        languages: Languages,
+        watch: Option<ScriptWatch>,
+    ) -> (EntityTypes, Option<LiveScripts>) {
+        let (types, scripts, _) = self.load_scripts(types, languages);
+        let live = self.project.clone().zip(watch);
+        let live = live.map(|(project, watch)| LiveScripts::new(project, watch, scripts));
+        (types, live)
+    }
+
+    fn load_scripts(
         &self,
         mut types: EntityTypes,
         languages: Languages,
-    ) -> (EntityTypes, Vec<Error>) {
+    ) -> (EntityTypes, Scripts, Vec<Error>) {
+        let (files, errors) = self.script_files();
+        let (scripts, mistakes) = Scripts::load(files, languages, Default::default(), &mut types);
+        (types, scripts, left_out_scripts(errors, mistakes))
+    }
+
+    /// The scripts that define entity types, as they are now.
+    pub(crate) fn script_files(&self) -> (Vec<File>, Vec<Error>) {
         let Some(project) = &self.project else {
-            return (types, Vec::new());
+            return Default::default();
         };
         let (scripts, errors) = project.read_scripts(MAX_SOURCE_BYTES);
-        let files = scripts.into_iter();
-        let files = files.map(|(name, source)| game_scripts::File {
+        let files = scripts.into_iter().map(|(name, source)| File {
             is_replaceable: is_from_package(&name),
             name,
             source,
         });
-        let mistakes =
-            game_scripts::register(files.collect(), languages, Default::default(), &mut types);
-        (types, left_out_scripts(errors, mistakes))
+        (files.collect(), errors)
     }
 
     /// The scripts of the items that players hold, of the project and its packages. One with
@@ -93,6 +113,13 @@ impl Maps {
         languages: &Languages,
         actions: &[String],
     ) -> (ItemScripts, Vec<Error>) {
+        let (files, errors) = self.item_files();
+        let (scripts, mistakes) = ItemScripts::new(files, languages, actions, Default::default());
+        (scripts, left_out_scripts(errors, mistakes))
+    }
+
+    /// The names and texts of those scripts, as they are now.
+    pub fn item_files(&self) -> (Vec<(String, String)>, Vec<Error>) {
         let Some(project) = &self.project else {
             return Default::default();
         };
@@ -101,8 +128,7 @@ impl Maps {
         let own = files.iter().filter(|(file, _)| !is_from_package(file));
         let own: BTreeSet<String> = own.map(|(file, _)| item_of(file).into()).collect();
         files.retain(|(file, _)| !is_from_package(file) || !own.contains(item_of(file)));
-        let (scripts, mistakes) = ItemScripts::new(files, languages, actions, Default::default());
-        (scripts, left_out_scripts(errors, mistakes))
+        (files, errors)
     }
 
     /// Says so, also in the log, if the project has files in a folder that Isotope no longer
@@ -163,12 +189,7 @@ impl Maps {
 
 /// Adds the mistakes in scripts to those with their files, and writes all to the log.
 pub fn left_out_scripts(mut errors: Vec<Error>, mistakes: Vec<script_api::Error>) -> Vec<Error> {
-    errors.extend(mistakes.into_iter().map(|error| Error {
-        message: error.problem.to_string(),
-        file: error.file,
-        line: error.line,
-        fix: None,
-    }));
+    errors.extend(as_errors(mistakes));
     for Error {
         file,
         line,
@@ -179,6 +200,16 @@ pub fn left_out_scripts(mut errors: Vec<Error>, mistakes: Vec<script_api::Error>
         tracing::warn!(script = file, line, error = message, "left out a script");
     }
     errors
+}
+
+pub(crate) fn as_errors(mistakes: Vec<script_api::Error>) -> Vec<Error> {
+    let errors = mistakes.into_iter().map(|error| Error {
+        message: error.problem.to_string(),
+        file: error.file,
+        line: error.line,
+        fix: None,
+    });
+    errors.collect()
 }
 
 /// Reads the contents of a map, finds its models and checks its spawns. `name` is for

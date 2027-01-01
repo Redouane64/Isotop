@@ -7,7 +7,7 @@
 
 use crate::trial::Trial;
 use content::Maps;
-use game_start::{Hosted, Place, host};
+use game_start::{Hosted, Hosting, Place, follow_scripts, host};
 use net_api::OnlineNetwork;
 use net_api::slow::Slow;
 use std::io;
@@ -106,7 +106,12 @@ fn serve(
         max_players: plan.players,
     };
     let hosted = host(&mut registry, &slow, &plan.maps, game);
-    let (mut server, address, _assets) = hosted.map_err(|error| error.to_string())?;
+    let Hosting {
+        mut server,
+        address,
+        mut scripts,
+        assets: _assets,
+    } = hosted.map_err(|error| error.to_string())?;
     // Whoever waits for this is there until it comes.
     let _ = ready.send(address);
 
@@ -114,6 +119,7 @@ fn serve(
     let mut start_others = Some(start_others);
     let mut others = Ok(Vec::new());
     while goes_on.load(Relaxed) {
+        follow_scripts(&mut server, scripts.as_mut());
         let wait = server.update(start.elapsed());
         if server.player_count() > 0
             && let Some(start_others) = start_others.take()

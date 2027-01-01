@@ -41,6 +41,8 @@ pub struct Config {
 /// A handle for the running program's log.
 #[derive(Clone)]
 pub struct Diagnostics {
+    program: &'static str,
+    directory: PathBuf,
     log_path: PathBuf,
     facts: Arc<Mutex<BTreeMap<String, String>>>,
 }
@@ -54,6 +56,12 @@ impl Diagnostics {
     /// card or the current map. Never pass personal data: players share reports.
     pub fn set_fact(&self, name: &str, value: impl Into<String>) {
         lock(&self.facts).insert(name.into(), value.into());
+    }
+
+    /// Writes a report beside the logs, and returns where. The oldest ones of its kind go.
+    /// `kind` is a part of its name, such as `performance`, and so is `ending`.
+    pub fn save_report(&self, kind: &str, ending: &str, text: &str) -> io::Result<PathBuf> {
+        save_report(&self.directory, self.program, kind, ending, text)
     }
 }
 
@@ -180,6 +188,20 @@ fn write_new(path: &Path, text: &str) -> io::Result<()> {
     File::create_new(path)?.write_all(text.as_bytes())
 }
 
+fn save_report(
+    directory: &Path,
+    program: &str,
+    kind: &str,
+    ending: &str,
+    text: &str,
+) -> io::Result<PathBuf> {
+    let prefix = format!("{program}-{kind}-");
+    remove_old(directory, &prefix)?;
+    let path = directory.join(format!("{prefix}{}.{ending}", stamp()));
+    write_new(&path, text)?;
+    Ok(path)
+}
+
 /// Call once, first thing in `main`.
 pub fn init(config: Config) -> io::Result<Diagnostics> {
     let Config {
@@ -229,6 +251,8 @@ pub fn init(config: Config) -> io::Result<Diagnostics> {
         .map_err(io::Error::other)?;
 
     let diagnostics = Diagnostics {
+        program,
+        directory: directory.clone(),
         log_path,
         facts: Arc::default(),
     };
@@ -253,17 +277,14 @@ pub fn init(config: Config) -> io::Result<Diagnostics> {
         );
         report.extend(lock(&history.0).iter().map(String::as_str));
 
-        let prefix = format!("{program}-crash-");
-        let path = directory.join(format!("{prefix}{}.txt", stamp()));
-        let saved = remove_old(&directory, &prefix).and_then(|()| write_new(&path, &report));
-        match saved {
-            Ok(()) => {
+        match save_report(&directory, program, "crash", "txt", &report) {
+            Ok(path) => {
                 eprintln!("A crash report was saved to {}", path.display());
                 *lock(&CRASH_REPORT) = Some(path);
             }
             Err(e) => eprintln!(
                 "The crash report could not be saved to {}: {e}",
-                path.display()
+                directory.display()
             ),
         }
     }));
@@ -309,6 +330,19 @@ mod tests {
         assert!(dir.join("save-game").exists());
         assert!(!dir.join("game-log-20").exists());
         assert!(dir.join("game-log-21").exists());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), MAX_FILES_PER_KIND);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn only_the_newest_reports_stay() {
+        let dir = folder("reports");
+        for i in 0..20 {
+            File::create(dir.join(format!("game-performance-{i:013}.json"))).unwrap();
+        }
+        let path = save_report(&dir, "game", "performance", "json", "{}").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{}");
+        assert_eq!(path.parent(), Some(&*dir));
         assert_eq!(fs::read_dir(&dir).unwrap().count(), MAX_FILES_PER_KIND);
         fs::remove_dir_all(dir).unwrap();
     }

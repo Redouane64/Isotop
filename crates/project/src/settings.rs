@@ -87,6 +87,8 @@ pub struct Play {
     /// Whether the engine shows the use key when it reaches something, as it does unless
     /// given. Players can also turn that off.
     pub use_hint: Option<bool>,
+    /// Whether F3 shows frame times and more, as it does unless given.
+    pub debug_view: Option<bool>,
 }
 
 impl ProjectSettings {
@@ -102,6 +104,7 @@ impl ProjectSettings {
             view_scripts: own.view_scripts.or(all.view_scripts),
             crosshair: own.crosshair.or(all.crosshair),
             use_hint: own.use_hint.or(all.use_hint),
+            debug_view: own.debug_view.or(all.debug_view),
         }
     }
 
@@ -474,7 +477,7 @@ mod tests {
         let start = "format = 1\nname = 'a'\nversion = '1.0.0'\nauthor = 'a'\nlicense = 'a'\n\
             start_map = 'maps/a.map'\n";
         let choices = "start_menu = 'main'\n[play]\npause_menu = 'pause'\ncontrols = 'usual'\n\
-            [maps.'maps/b.map']\npause_menu = 'other'\nview_scripts = []\n";
+            debug_view = false\n[maps.'maps/b.map']\npause_menu = 'other'\nview_scripts = []\n";
         let settings: ProjectSettings = parse(format!("{start}{choices}").as_bytes()).unwrap();
         let (a, b) = (settings.play("maps/a.map"), settings.play("maps/b.map"));
         assert_eq!(a.pause_menu.as_deref(), Some("pause"));
@@ -482,6 +485,7 @@ mod tests {
         assert_eq!(b.pause_menu.as_deref(), Some("other"));
         assert_eq!(b.controls.as_deref(), Some("usual"));
         assert_eq!(b.view_scripts, Some(vec![]));
+        assert_eq!(b.debug_view, Some(false));
         let settings: ProjectSettings = parse(start.as_bytes()).unwrap();
         assert_eq!(settings.play("maps/a.map"), Play::default());
         for wrong in ["start_menu = 'Main'", "[play]\nmenu = 'a'", "[maps.a]"] {
