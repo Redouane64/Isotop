@@ -942,7 +942,7 @@ Read-only.
 | `start.position` | a list of 3 items (each: a number) | required | Where the eyes are, in metres, as for a screenshot. Closer to the floor, the player stands on it. |
 | `start.facing` | a number from -360.0 to 360.0 | `0.0` | Direction in degrees, as in maps. |
 | `start.pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the player looks, in degrees. |
-| `moves` | a list from 1 to 100 items (each: an object) | `[{"seconds":3.0,"to":null,"forward":0.0,"side":0.0,"facing":null,"pitch":null,"jump":false,"duck":false,"use":false,"actions":[]}]` | What the player does, in this order. Stands still for 3 seconds unless given. |
+| `moves` | a list from 1 to 100 items (each: an object) or null | `null` | What the player does, in this order. Stands still for 3 seconds unless given. |
 | `moves[].seconds` | a number from 0.0 to 60.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
 | `moves[].to` | a list of 2 items (each: a number from -1000.0 to 1000.0) or null | `null` | Walks straight to this place, x and y in metres, instead of `forward` and `side`. The move ends when the player stands there, or something was in the way for too long. |
 | `moves[].forward` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed backwards, to 1. |
@@ -1256,7 +1256,7 @@ Read-only.
 
 ## run-game
 
-Plays a map without a window, faster than real time, and says where the player got and what happened: which entities were activated, moved, came to rest, broke or were removed, which scripts failed, and what they wrote with log.
+Plays a map without a window, faster than real time, and says where the player got and what happened: which entities were activated, moved, came to rest, broke or were removed, which scripts failed, and what they wrote with log. Several players can play together, and wait for each other and for what happens.
 
 Read-only.
 
@@ -1268,7 +1268,7 @@ Read-only.
 | `start.position` | a list of 3 items (each: a number) | required | Where the eyes are, in metres, as for a screenshot. Closer to the floor, the player stands on it. |
 | `start.facing` | a number from -360.0 to 360.0 | `0.0` | Direction in degrees, as in maps. |
 | `start.pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the player looks, in degrees. |
-| `moves` | a list from 1 to 100 items (each: an object) | `[{"seconds":3.0,"to":null,"forward":0.0,"side":0.0,"facing":null,"pitch":null,"jump":false,"duck":false,"use":false,"actions":[]}]` | What the player does, in this order. Stands still for 3 seconds unless given. |
+| `moves` | a list from 1 to 100 items (each: an object) or null | `null` | What the player does, in this order. Stands still for 3 seconds unless given. |
 | `moves[].seconds` | a number from 0.0 to 60.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
 | `moves[].to` | a list of 2 items (each: a number from -1000.0 to 1000.0) or null | `null` | Walks straight to this place, x and y in metres, instead of `forward` and `side`. The move ends when the player stands there, or something was in the way for too long. |
 | `moves[].forward` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed backwards, to 1. |
@@ -1279,20 +1279,72 @@ Read-only.
 | `moves[].duck` | true or false | `false` | Holds the key to duck. |
 | `moves[].use` | true or false | `false` | Holds the key to use what the player looks at. |
 | `moves[].actions` | a list of at most 16 items (each: text) | `[]` | Holds the keys of these actions that only the game knows, by their names in its controls. |
+| `players` | a list of at most 8 items (each: an object) | `[]` | Several players in the same game, instead of `start` and `moves`. Each has moves of their own, and everyone plays at the same time. |
+| `players[].name` | text | required | What the others, the result and the game call this player. Everyone needs another name. |
+| `players[].start` | an object or null | `null` | Where to start instead of a player start. |
+| `players[].start.position` | a list of 3 items (each: a number) | required | Where the eyes are, in metres, as for a screenshot. Closer to the floor, the player stands on it. |
+| `players[].start.facing` | a number from -360.0 to 360.0 | `0.0` | Direction in degrees, as in maps. |
+| `players[].start.pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the player looks, in degrees. |
+| `players[].moves` | a list of at most 100 items (each: an object) | `[]` | What this player does, in this order, while the others do their own moves. Then the player stands still, without any key, until the others are done. |
+| `players[].moves[].seconds` | a number from 0.0 to 60.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
+| `players[].moves[].to` | a list of 2 items (each: a number from -1000.0 to 1000.0) or null | `null` | Walks straight to this place, x and y in metres, instead of `forward` and `side`. The move ends when the player stands there, or something was in the way for too long. |
+| `players[].moves[].forward` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed backwards, to 1. |
+| `players[].moves[].side` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed to the left, to 1. |
+| `players[].moves[].facing` | a number from -360.0 to 360.0 or null | `null` | Direction in degrees, as in maps. As before unless given, and at first as the spawn faces. |
+| `players[].moves[].pitch` | a number from -89.0 to 89.0 or null | `null` | How far up the player looks, in degrees. As before unless given. |
+| `players[].moves[].jump` | true or false | `false` | Holds the key to jump. |
+| `players[].moves[].duck` | true or false | `false` | Holds the key to duck. |
+| `players[].moves[].use` | true or false | `false` | Holds the key to use what the player looks at. |
+| `players[].moves[].actions` | a list of at most 16 items (each: text) | `[]` | Holds the keys of these actions that only the game knows, by their names in its controls. |
+| `players[].moves[].until` | an object or null | `null` | The move ends as soon as this is so, but after `seconds` at the latest, which is 10 unless given. Meanwhile, the player stands or does what the rest of the move says. |
+| `players[].moves[].until.entity` | text or null | `null` | The name of an entity. If several have it, one of them is enough. |
+| `players[].moves[].until.is` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or null | `null` | What has to happen to the entity, as in the events of the result. |
+| `players[].moves[].until.from_now` | true or false | `false` | Only counts what happens to the entity after this move began. Otherwise it is enough if it happened at any time in this game. |
+| `players[].moves[].until.player` | text or null | `null` | The name of another player. |
+| `players[].moves[].until.at` | a list from 2 to 3 items (each: a number from -1000.0 to 1000.0) or null | `null` | The other player is at this place: x, y and if wanted z of their feet, in metres. |
+| `players[].moves[].until.within` | a number from 0.1 to 100.0 or null | `null` | How close to the place is enough, in metres. 0.5 unless given. |
+| `players[].moves[].until.finished` | a whole number from 0 to 100 or null | `null` | The other player has finished so many moves. 0 is as soon as they have joined. |
+| `players[].joins_after` | a number from 0.0 to 600.0 | `0.0` | How many seconds after the others this player begins to join. Otherwise everyone is there before the first move. |
+| `players[].leaves` | true or false | `false` | Leaves the game after the last move. |
+| `players[].delay` | a whole number from 0 to 1000 | `0` | Milliseconds that the packets of this player need to the server and back. For those who are there from the start, it begins with the first move. |
+| `players[].loss` | a whole number from 0 to 50 | `0` | Percent of these packets that get lost each way. |
 
 | Result | Value | Description |
 | --- | --- | --- |
 | `map` | text | The map that was played. |
-| `start` | an object | Where the player appeared. |
+| `start` | an object | Where the player appeared. Only with one player. |
 | `start.position` | a list of 3 items (each: a number) | The middle of the feet, in metres. |
 | `start.on_ground` | true or false | Whether the player stands on something. |
 | `start.surface` | text or null | What that is made of, if its material says so. Sounds and effects will depend on it. |
 | `start.reached` | true or false or null | Whether the player got to the place in `to`. Missing for other moves. |
-| `after` | a list (each: an object) | Where the player was after each move. |
+| `after` | a list (each: an object) | Where the player was after each move. Only with one player. |
 | `after[].position` | a list of 3 items (each: a number) | The middle of the feet, in metres. |
 | `after[].on_ground` | true or false | Whether the player stands on something. |
 | `after[].surface` | text or null | What that is made of, if its material says so. Sounds and effects will depend on it. |
 | `after[].reached` | true or false or null | Whether the player got to the place in `to`. Missing for other moves. |
+| `players` | a list (each: an object) | What became of each player, in the order of the input. Only with several players. |
+| `players[].name` | text | The name of the player. |
+| `players[].joined` | a number | When the player appeared, in seconds after the first move of the game began. |
+| `players[].start` | an object | Where that was. |
+| `players[].start.position` | a list of 3 items (each: a number) | The middle of the feet, in metres. |
+| `players[].start.on_ground` | true or false | Whether the player stands on something. |
+| `players[].start.surface` | text or null | What that is made of, if its material says so. Sounds and effects will depend on it. |
+| `players[].start.reached` | true or false or null | Whether the player got to the place in `to`. Missing for other moves. |
+| `players[].after` | a list (each: an object) | How it was after each move. |
+| `players[].after[].seconds` | a number | When the move ended, in seconds after the first move of the game began. |
+| `players[].after[].position` | a list of 3 items (each: a number) | The middle of the feet, in metres. |
+| `players[].after[].on_ground` | true or false | Whether the player stands on something. |
+| `players[].after[].surface` | text or null | What that is made of, if its material says so. Sounds and effects will depend on it. |
+| `players[].after[].reached` | true or false or null | Whether the player got to the place in `to`. Missing for other moves. |
+| `players[].after[].happened` | true or false or null | Whether what the move waited for was so. Missing for moves without `until`. |
+| `players[].after[].item` | text or null | The item that the player holds. |
+| `players[].after[].carries` | text or null | The entity that the player carries, by its name, or its type if it has none. |
+| `players[].after[].controls` | text or null | The entity that the player controls, in the same way. |
+| `players[].left` | a number or null | When the player left, if they did. |
+| `missed` | a list (each: an object) | Moves that didn't get to their place, or waited for something that didn't happen in time. Empty if everything went as planned. Only with several players. |
+| `missed[].player` | text | Whose move it was. |
+| `missed[].move` | a whole number of at least 0 | Which one, counted from 0 as in `after`. |
+| `missed[].message` | text | What was missing. |
 | `events` | a list (each: an object) | What entities did, in the order of time. The first 100. |
 | `events[].seconds` | a number | How long after the player appeared. 0 for what happened before. |
 | `events[].what` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" | What the entity did. |
@@ -1301,6 +1353,7 @@ Read-only.
 | `events[].line` | a whole number of at least 0 or null | Its line in the map. Not known for what a script made. |
 | `events[].offset` | a list of 3 items (each: a number) or null | How far it is from where the map puts it, in metres, when it began to move or came to rest. |
 | `events[].message` | text or null | Why it failed, or what its script wrote. |
+| `events[].player` | text or null | Who used, touched, struck or started it last, themselves or through a link. Only with several players. |
 | `event_count` | a whole number of at least 0 | How many events there were. |
 | `warnings` | a list (each: an object) | What the game left out, such as a script with a mistake. |
 | `warnings[].file` | text | The map, a script, or another file such as a material. |
@@ -1340,6 +1393,7 @@ Changes the project.
 | `facing` | a number from -360.0 to 360.0 or null | `null` | Where the camera looks, in degrees, as in maps. As the player does unless given. |
 | `pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the camera looks, in degrees. |
 | `camera` | text or null | `null` | The camera to see the player with, instead of a position: first_person, follow or shoulder. Then `facing` and `pitch` are where the player looks, and the picture has a crosshair. |
+| `player` | text or null | `null` | With several players, whose eyes the picture is from, or whom the camera of the game follows. The first one unless given. |
 | `folder` | text or null | `null` | Name of the project's folder. The engine's own maps unless given. |
 | `map` | text or null | `null` | The map, such as maps/start.map. The one that opens first unless given. |
 | `start` | an object or null | `null` | Where the player starts instead of a player start, as in run-game. |
@@ -1357,13 +1411,44 @@ Changes the project.
 | `moves[].duck` | true or false | `false` | Holds the key to duck. |
 | `moves[].use` | true or false | `false` | Holds the key to use what the player looks at. |
 | `moves[].actions` | a list of at most 16 items (each: text) | `[]` | Holds the keys of these actions that only the game knows, by their names in its controls. |
+| `players` | a list of at most 8 items (each: an object) | `[]` | Several players in the same game, as in run-game, instead of `start` and `moves`. |
+| `players[].name` | text | required | What the others, the result and the game call this player. Everyone needs another name. |
+| `players[].start` | an object or null | `null` | Where to start instead of a player start. |
+| `players[].start.position` | a list of 3 items (each: a number) | required | Where the eyes are, in metres, as for a screenshot. Closer to the floor, the player stands on it. |
+| `players[].start.facing` | a number from -360.0 to 360.0 | `0.0` | Direction in degrees, as in maps. |
+| `players[].start.pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the player looks, in degrees. |
+| `players[].moves` | a list of at most 100 items (each: an object) | `[]` | What this player does, in this order, while the others do their own moves. Then the player stands still, without any key, until the others are done. |
+| `players[].moves[].seconds` | a number from 0.0 to 60.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
+| `players[].moves[].to` | a list of 2 items (each: a number from -1000.0 to 1000.0) or null | `null` | Walks straight to this place, x and y in metres, instead of `forward` and `side`. The move ends when the player stands there, or something was in the way for too long. |
+| `players[].moves[].forward` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed backwards, to 1. |
+| `players[].moves[].side` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed to the left, to 1. |
+| `players[].moves[].facing` | a number from -360.0 to 360.0 or null | `null` | Direction in degrees, as in maps. As before unless given, and at first as the spawn faces. |
+| `players[].moves[].pitch` | a number from -89.0 to 89.0 or null | `null` | How far up the player looks, in degrees. As before unless given. |
+| `players[].moves[].jump` | true or false | `false` | Holds the key to jump. |
+| `players[].moves[].duck` | true or false | `false` | Holds the key to duck. |
+| `players[].moves[].use` | true or false | `false` | Holds the key to use what the player looks at. |
+| `players[].moves[].actions` | a list of at most 16 items (each: text) | `[]` | Holds the keys of these actions that only the game knows, by their names in its controls. |
+| `players[].moves[].until` | an object or null | `null` | The move ends as soon as this is so, but after `seconds` at the latest, which is 10 unless given. Meanwhile, the player stands or does what the rest of the move says. |
+| `players[].moves[].until.entity` | text or null | `null` | The name of an entity. If several have it, one of them is enough. |
+| `players[].moves[].until.is` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or null | `null` | What has to happen to the entity, as in the events of the result. |
+| `players[].moves[].until.from_now` | true or false | `false` | Only counts what happens to the entity after this move began. Otherwise it is enough if it happened at any time in this game. |
+| `players[].moves[].until.player` | text or null | `null` | The name of another player. |
+| `players[].moves[].until.at` | a list from 2 to 3 items (each: a number from -1000.0 to 1000.0) or null | `null` | The other player is at this place: x, y and if wanted z of their feet, in metres. |
+| `players[].moves[].until.within` | a number from 0.1 to 100.0 or null | `null` | How close to the place is enough, in metres. 0.5 unless given. |
+| `players[].moves[].until.finished` | a whole number from 0 to 100 or null | `null` | The other player has finished so many moves. 0 is as soon as they have joined. |
+| `players[].joins_after` | a number from 0.0 to 600.0 | `0.0` | How many seconds after the others this player begins to join. Otherwise everyone is there before the first move. |
+| `players[].leaves` | true or false | `false` | Leaves the game after the last move. |
+| `players[].delay` | a whole number from 0 to 1000 | `0` | Milliseconds that the packets of this player need to the server and back. For those who are there from the start, it begins with the first move. |
+| `players[].loss` | a whole number from 0 to 50 | `0` | Percent of these packets that get lost each way. |
 | `also` | a list of at most 8 items (each: an object) | optional | More pictures from the same game. |
 | `also[].after` | a whole number from 0 to 100 | required | How many of the moves come before the picture. |
+| `also[].moves_of` | text or null | `null` | With several players, whose moves those are. The player whose eyes the picture is from, unless given. Two pictures after the same move are of the same moment. |
 | `also[].output` | text | required | The new file, such as my-game/room.png. Never replaces one. |
 | `also[].position` | a list of 3 items (each: a number) or null | `null` | Where the camera is, in metres. Unless given, at the eyes of the player, who starts at the first spawn. From elsewhere, the player is in the picture too if there are moves. |
 | `also[].facing` | a number from -360.0 to 360.0 or null | `null` | Where the camera looks, in degrees, as in maps. As the player does unless given. |
 | `also[].pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the camera looks, in degrees. |
 | `also[].camera` | text or null | `null` | The camera to see the player with, instead of a position: first_person, follow or shoulder. Then `facing` and `pitch` are where the player looks, and the picture has a crosshair. |
+| `also[].player` | text or null | `null` | With several players, whose eyes the picture is from, or whom the camera of the game follows. The first one unless given. |
 | `show` | a list of at most 16 items (each: text) | `[]` | Draws lines and labels for what nobody sees in the game: collision (what players bump into), hitboxes (where lines hit the player: red is the head, orange the chest, yellow the stomach, green the arms and blue the legs), skeletons (the bones of the player), triggers (areas that do something to whoever enters them), sounds (where they began in the last seconds), lights, paths, aim (how the server judged what players aimed at) and scripts (what the scripts draw). Modules can add others. A game runs for a fraction of a second first, and hitboxes and skeletons need a picture that the player is in. |
 | `time` | a number from 0.0 to 3600.0 | `0.0` | How many seconds textures have been scrolling when the moves start. |
 | `renderer` | text or null | `null` | The only renderer to use, such as soft, which needs no graphics card. The one in machine.toml unless given, or else the first that works. |

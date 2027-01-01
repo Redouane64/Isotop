@@ -6,7 +6,7 @@
 
 use crate::command_line::wrong;
 use crate::maps::{load, load_parts};
-use crate::play::{Move, RunGame, TICK, check_moves, warnings};
+use crate::play::{Alone, Move, TICK, check_moves, stand_still, warnings};
 use crate::screenshot::{cannot_open, usual_size, wanted_renderer};
 use commands::{Command, Context, Error};
 use controls::{Action, Controls, Does, Effect, Key};
@@ -31,7 +31,7 @@ const FRAMES_BEFORE: u32 = 10;
 #[derive(Deserialize, JsonSchema)]
 struct MeasureGame {
     #[serde(flatten)]
-    game: RunGame,
+    game: Alone,
     /// The only renderer to use, such as soft, which needs no graphics card. The one in
     /// machine.toml unless given, or else the first that works.
     #[serde(default)]
@@ -141,12 +141,13 @@ pub fn measure_game() -> Command {
 }
 
 fn run(context: &Context, input: MeasureGame) -> Result<Measured, Error> {
-    let RunGame {
+    let Alone {
         folder,
         map,
         start,
         moves,
     } = input.game;
+    let moves = moves.unwrap_or_else(stand_still);
     // For the same errors and warnings as in `run-game`.
     let loaded = load(context, folder.clone(), map)?;
     check_moves(&moves, &loaded.controls)?;

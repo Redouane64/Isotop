@@ -21,6 +21,7 @@ use map_build::Settings;
 use modules::Registry;
 use project::{Warning, Workspace};
 use schemars::JsonSchema;
+use script_api::Languages;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashSet};
@@ -42,7 +43,8 @@ pub fn commands() -> [Command; 5] {
             "run-game",
             "Plays a map without a window, faster than real time, and says where the player got \
              and what happened: which entities were activated, moved, came to rest, broke or were \
-             removed, which scripts failed, and what they wrote with log.",
+             removed, which scripts failed, and what they wrote with log. Several players can \
+             play together, and wait for each other and for what happens.",
             run_game,
         ),
         Command::changes_project(
@@ -95,6 +97,22 @@ pub struct Loaded {
     /// The scripts and models that were left out, and what is wrong with models.
     pub mistakes: Vec<project::Error>,
     pub registry: Registry,
+    maps: Maps,
+    languages: Languages,
+}
+
+impl Loaded {
+    /// The scripts of items for one more player. They remember things, so nobody can share
+    /// them.
+    pub fn more_item_scripts(&self) -> ItemScripts {
+        let actions: Vec<_> = self.controls.own().map(|name| name.to_string()).collect();
+        self.maps.item_scripts(&self.languages, &actions).0
+    }
+
+    /// The same for what runs beside the picture.
+    pub fn more_view_scripts(&self) -> ViewScripts {
+        view_scripts::load(&self.maps, Some(&self.name), &self.languages).0
+    }
 }
 
 /// The maps of a project, or the engine's own, and the modules. These start afresh
@@ -139,6 +157,7 @@ pub fn load(
     let (for_server, in_items) = maps.item_scripts(registry.slot(), &actions);
     let (for_client, _) = maps.item_scripts(registry.slot(), &actions);
     let (view_scripts, more) = view_scripts::load(&maps, Some(&name), registry.slot());
+    let languages = registry.slot::<Languages>().clone();
     // It takes the languages.
     let (entity_types, mut mistakes) = maps.entity_types(&mut registry);
     mistakes.extend(more);
@@ -169,6 +188,8 @@ pub fn load(
         texts,
         mistakes,
         registry,
+        maps,
+        languages,
     })
 }
 

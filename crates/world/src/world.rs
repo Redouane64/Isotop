@@ -278,6 +278,7 @@ impl World {
 
     /// Takes effect at once: an entity removed during a step doesn't run again.
     pub fn remove(&mut self, id: EntityId) -> Result<(), Error> {
+        self.add_removed(id);
         self.set_name(id, "")?;
         let order = self.entity(id)?.order;
         self.by_order.remove(&order);
@@ -460,6 +461,7 @@ impl World {
         self.happened.activated.clear();
         self.happened.failed.clear();
         self.happened.logged.clear();
+        self.happened.removed.clear();
         self.ended.clear();
         self.blows = 0;
         self.lines = 0;
