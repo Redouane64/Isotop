@@ -32,13 +32,13 @@ This shows the description, the needed packages and the files with their sizes. 
     isotope-editor list-packages --folder my-game
     isotope-editor remove-package --folder my-game --package "City props"
 
-`--package` is a file for the first command, and the package's own name for the last. An installed package stays one file:
+`--package` is a file or [an address](#from-a-git-repository) for the first command, and the package's own name for the last. In the editor's window, the panel [**Packages**](editor.md#add-and-remove-packages) does the same. An installed package stays one file:
 
     my-game/
       isotope.toml                 names the package and its version
       packages/
         City props.package         a copy of what you installed
-        lock.toml                  the version and the checksum of each package
+        lock.toml                  the version and the checksum of each package, and its address
 
 Put all of them into Git. Then everybody who opens the project has exactly the same packages. If a file in `packages` is not the one that was installed, or if one is missing, the project doesn't open, and the error says what to do. This notices changes and damage. It can't tell whether you should trust an author, or someone who can also change `lock.toml`.
 
@@ -47,7 +47,7 @@ A project uses the files of its packages as its own, by the same names: a map wr
 **Installing** checks the package as `build-package` does, and also that it fits. These are refused, and the project stays as it was:
 
 - Other content with the name and the version of a package that the project has. A package with another version replaces the old one, newer or not.
-- A package that needs others which are not there in exactly that version, and a version that doesn't suit the packages which need it. The error names both. To change two packages that belong together, remove the one that needs the other, and then install both.
+- A package that needs others which are not there in exactly that version and [can't be found](#what-a-package-needs) either, and a version that doesn't suit the packages which need it. The error names both. To change two packages that belong together, remove the one that needs the other, and then install both.
 - A package with a material that the project would then show instead of its own texture with the same name
 - Two packages with the same file or the same entity type, as [below](#who-wins)
 - More than 64 packages, or more scripts than [a project can have](#who-wins)
@@ -55,6 +55,29 @@ A project uses the files of its packages as its own, by the same names: a map wr
 **Removing** first looks for what still uses the package: the maps, groups, materials, models and scripts of the project and of its other packages. If there is anything, the command lists it and changes nothing until you add `--confirm`. In scripts it looks for the names in quotes. It can't find a name that a script puts together from parts.
 
 If the computer stops in the middle of either, the project may not open and says why. The same command once more completes it.
+
+### From a Git repository
+
+    isotope-editor find-package-versions --package https://github.com/ada/city-props
+    isotope-editor install-package --folder my-game --package https://github.com/ada/city-props --version 1.2.0
+
+The repository holds the project itself, not a `.package` file. To publish a version, write it into `isotope.toml`, commit, and add the tag `v1.2.0` or `1.2.0`. Whoever installs it gets the files at that tag as the same package that `build-package` makes of them, with all the checks and limits of a file.
+
+- **The address** is `https://host/path`, `ssh://git@host/path` or `git@host:path`. If the project is in a folder of the repository, add that folder: `https://github.com/ada/packages#city-props`. Its tags can then start with the folder, such as `city-props/v1.2.0`, so that each package there has versions of its own.
+- **The program `git`** must be installed. It logs in as it always does, for example with your SSH key, but it can't ask for a password meanwhile. An address with a password or a token in it is refused, because the project stores the address for everybody to see.
+- **Refused** are files in Git LFS, and links and other repositories in the folders of the project, because they are not in the repository itself. So is a tag with another version than the one in `isotope.toml`, and a repository with more than 1 GiB at that tag. Getting everything can take up to about three minutes.
+- **An author can move a tag.** That changes nothing for projects that have the package, and the other content is refused under the same version.
+
+Nothing in a repository runs: Isotope never checks it out, which is when Git runs filters and hooks and follows links and submodules. It only reads the files of the package out of a copy in a temporary folder.
+
+### What a package needs
+
+If a package needs others that the project doesn't have, `install-package` looks for them where the package itself is:
+
+- For an address, in the folder `packages` of the project there. They are in it if the author put them into Git, as described above.
+- For a file, in the other `.package` files of the same folder.
+
+Then it lists them with their authors and licenses, and installs all of them together once you agree with `--confirm`. It never contacts an address that a package names.
 
 ### Who wins
 
@@ -135,6 +158,6 @@ The contents then go through the same importers, limits and sandbox as those of 
 
 `packages::build` takes the folder of a project and returns the bytes and what was left out. `Package::open` opens a file, and `Package::from_bytes` does the same in memory. All of them take the endings of the program's scripting languages, because no other crate knows a language. An open package has its `description` and its `files`, and implements `assets::Source`, so that `Assets` loads from it as from a folder.
 
-`packages::open` opens a project with its packages, for a game or a server. `packages::Change` installs and removes them, without the checks that need importers and languages.
+`packages::open` opens a project with its packages, for a game or a server. `packages::Change` installs and removes them, without the checks that need importers and languages. `packages::choose` and `build_from` build a package from files that are not in a folder. The crate `git` reads those of a repository, and `crates/isotope_editor/src/offers.rs` puts both together.
 
 `packages::build_download` makes one file of a project with its packages, for the players of a server. It is [the content of an exported game](export.md#for-programmers) without `scripts` and `groups`, which only the server may know, and without `derived`. `Content::open_download` opens it with all the checks of a package, and refuses more than 512 MiB. `packages::Downloads` keeps such files in a folder that several programs share, named by their SHA-256 checksums. It goes on with interrupted downloads, never returns a file with other bytes, and deletes what was not used for the longest time when the folder reaches 4 GiB.

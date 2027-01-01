@@ -53,7 +53,8 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `build-package` | Packs a project into one new [`.package` file](packages.md#build-one), to share it |
 | `inspect-package` | Says what a [package](packages.md#inspect-one) is, what it needs, which files are in it and what is wrong with them, without unpacking it |
 | `export-game` | Makes a [program that people can play](export.md) of a project, for Windows, Linux or macOS, or its server |
-| `install-package`, `remove-package`, `list-packages` | Put a [package](packages.md#use-one) into a project, take it out again, and list those that are there. Removing one that is still used needs `--confirm`. |
+| `install-package`, `remove-package`, `list-packages` | Put a [package](packages.md#use-one) from a file or a Git repository into a project, take it out again, and list those that are there. Installing one that needs others and removing one that is still used need `--confirm`. |
+| `find-package-versions` | Ask [a Git repository](packages.md#from-a-git-repository) which versions of a package it has. |
 | `show-licenses` | Shows the [licenses](#licenses) of everything in this program |
 | `list-commands` | Lists every command of this program, with all inputs and results |
 

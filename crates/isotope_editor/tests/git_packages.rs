@@ -55,7 +55,7 @@ fn project(agent: &Agent, folder: &str, name: &str, version: &str) {
     write(
         agent,
         &format!("{folder}/maps/start.map"),
-        "isotope-map 1\nambient 255 255 255\nspawn at 0 0 0\nbox min -4 -4 -1  max 4 4 0\n",
+        "isotope-map 1\nambient 255 255 255\nspawn at 0 0 0\nbox min -4 -4 -1  max 4 4 0  texture crate\n",
     );
 }
 
