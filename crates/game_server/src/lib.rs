@@ -781,7 +781,7 @@ impl Server {
             self.welcome(from, nonce, session, look);
             return Ok(());
         }
-        if let Some(reason) = self.turns_away(from, password) {
+        if let Some(reason) = self.turns_away((from, nonce), password) {
             self.send(from, &ToClient::Refused { nonce, reason });
             return Ok(());
         }
