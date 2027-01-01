@@ -1,0 +1,7 @@
+# A painted wall: green up to 1.1 metres, a dark line, and cream above.
+# One copy covers 4 metres, a whole wall from the floor to the ceiling, so it only repeats
+# sideways. Its lower edge belongs on the floor: where the floor is not at 0, 4 or 8 metres,
+# move it with `shift`.
+texture = "plaster-green"
+scale = 2
+surface = "stone"

@@ -1,0 +1,4 @@
+# The side of the other containers: flat ribs, red-brown paint and rust.
+# One copy covers 2 metres.
+texture = "container-rust"
+surface = "metal"

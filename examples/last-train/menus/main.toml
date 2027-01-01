@@ -1,0 +1,111 @@
+# The first thing that people see. Every other menu is `like` this one, so the colors,
+# sizes and corners of Last Train are only here.
+# https://github.com/Redouane64/Isotop/blob/main/docs/menus.md explains this file.
+#
+# The look: dark panels that the yard shines through, warm white letters and one calm
+# green, that of a signal. Blue, yellow and red belong to the three fuses, so no menu
+# uses them.
+
+[background]
+color = "#0b1015"
+
+[style]
+size = 17
+padding = 9
+corner = 8
+color = "#e6e2d8"
+fill = "#ffffff12"
+focused = { color = "#0d1511", fill = "#8ccfae" }
+held = { color = "#0d1511", fill = "#b9e4cf" }
+disabled = { color = "#e6e2d855", fill = "#ffffff08" }
+
+[question]
+width = 320
+padding = 22
+gap = 8
+corner = 14
+fill = "#10161df4"
+border = "#8ccfae"
+
+# A band of rail-yard dusk behind the menu, made of boxes.
+
+[[panels]]
+at = "bottom"
+margin = [0, 0]
+width = 4000
+height = 210
+fill = "#0e151c"
+
+[[panels]]
+at = "bottom"
+margin = [0, 0]
+width = 4000
+height = 120
+fill = "#121b23"
+
+[[panels]]
+at = "bottom"
+margin = [0, 0]
+width = 4000
+height = 48
+fill = "#18232c"
+
+# The menu itself.
+
+[[panels]]
+at = "left"
+margin = [72, 0]
+width = 300
+gap = 8
+padding = 26
+corner = 16
+fill = "#10161de6"
+border = "#27323d"
+
+[[panels.parts]]
+kind = "text"
+text = "Last Train"
+style = { size = 40, font = "bold", color = "#f1ede3", padding = 2 }
+
+[[panels.parts]]
+kind = "text"
+text = "Three fuses, one train, and a way out of the yard. Alone or with up to eight."
+style = { size = 14, color = "#9aa5b0", padding = 2 }
+
+[[panels.parts]]
+kind = "space"
+height = 10
+
+[[panels.parts]]
+kind = "button"
+text = "Play"
+does = "play"
+
+[[panels.parts]]
+kind = "button"
+text = "Join a game"
+does = "open servers"
+
+[[panels.parts]]
+kind = "button"
+text = "Controls"
+does = "open controls"
+
+[[panels.parts]]
+kind = "button"
+text = "Quit"
+does = "quit"
+asks = "Quit Last Train?"
+yes = "Quit"
+no = "Stay"
+
+[[panels]]
+at = "bottom left"
+margin = [98, 22]
+width = 420
+padding = 0
+
+[[panels.parts]]
+kind = "text"
+text = "T writes to the others   ·   Esc opens the menu"
+style = { size = 13, color = "#6f7a86", padding = 0 }

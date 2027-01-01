@@ -16,12 +16,27 @@ start_map = "maps/start.map"
 # Engine modules that the game can't run without, by name.
 modules = []
 
+# menus/main.toml, before any game runs. It has to stand above the first [table].
+start_menu = "main"
+
 # The keys and the game's own actions: controls/usual.toml.
 [play]
 controls = "usual"
 # Escape opens it: menus/pause.toml.
 pause_menu = "pause"
+# While the yard loads: menus/loading.toml.
+loading_menu = "loading"
 
 # Detail budgets of this project's models. Without them the engine's own apply.
 # [models.character]
 # triangles = 8000
+
+# Which budget each model has. One that is not named is a small prop.
+[model_types]
+"models/crane-bridge.glb" = "large_object"
+"models/crane-trolley.glb" = "large_object"
+"models/crane-hook.glb" = "large_object"
+"models/crane-cabin.glb" = "large_object"
+"models/engine.glb" = "large_object"
+"models/wagon-flat.glb" = "large_object"
+"models/wagon-open.glb" = "large_object"

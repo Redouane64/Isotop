@@ -1,0 +1,20 @@
+# Shown while the yard loads, and while the game connects to a server.
+
+like = "main"
+
+[[panels]]
+at = "bottom"
+margin = [0, 56]
+width = 320
+padding = 0
+gap = 10
+
+[[panels.parts]]
+kind = "text"
+text = "The yard wakes up"
+style = { align = "center", size = 15, color = "#9aa5b0", padding = 0 }
+
+[[panels.parts]]
+kind = "progress"
+height = 4
+style = { color = "#8ccfae", corner = 2 }

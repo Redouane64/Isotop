@@ -87,7 +87,9 @@ end
 
 local function switch(self, pressed)
 	local all = targets(self)
-	if pressed then
+	-- Only the first time, while every target still is as the map has it. Later a target can be on its way,
+	-- such as a door that someone stands under, and what it does then says nothing about how it rests.
+	if pressed and get(self, "resting") == "" then
 		local resting = ""
 		for _, entity in all do
 			resting ..= state_of(entity)

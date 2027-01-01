@@ -1,20 +1,39 @@
 # The keys and the mouse: choose an action, and then press the new key.
 # https://github.com/Redouane64/Isotop/blob/main/docs/menus.md explains this file.
 
-like = "pause"
+like = "main"
+
+# It also opens from the pause menu, so the yard shines through a little.
+[background]
+color = "#070a0ed8"
+
+[style]
+size = 14
+padding = 5
+corner = 6
+color = "#e6e2d8"
+fill = "#ffffff0d"
+focused = { color = "#0d1511", fill = "#8ccfae" }
+held = { color = "#0d1511", fill = "#b9e4cf" }
+disabled = { color = "#e6e2d855", fill = "#ffffff08" }
 
 [[panels]]
 at = "center"
-width = 420
-gap = 3
+width = 580
+gap = 2
 padding = 20
-fill = "#10151ce6"
-border = "#3a4552"
+corner = 16
+fill = "#10161dee"
+border = "#27323d"
 
 [[panels.parts]]
 kind = "text"
 text = "Controls"
-style = { size = 24, color = "#d9a441", fill = "#00000000" }
+style = { size = 26, font = "bold", color = "#f1ede3", padding = 2 }
+
+[[panels.parts]]
+kind = "space"
+height = 4
 
 [[panels.parts]]
 kind = "setting"
@@ -25,6 +44,10 @@ setting = "mouse-sensitivity"
 kind = "setting"
 text = "Invert the mouse"
 setting = "invert-mouse"
+
+[[panels.parts]]
+kind = "space"
+height = 4
 
 [[panels.parts]]
 kind = "key"
@@ -77,14 +100,30 @@ action = "secondary"
 waiting = "Press a key"
 
 [[panels.parts]]
+kind = "key"
+action = "chat"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "key"
+action = "station"
+waiting = "Press a key"
+
+[[panels.parts]]
+kind = "space"
+height = 4
+
+[[panels.parts]]
 kind = "button"
 text = "Usual keys"
 does = "reset controls"
 asks = "Give all actions their usual keys?"
 yes = "Yes"
 no = "No"
+style = { align = "center" }
 
 [[panels.parts]]
 kind = "button"
 text = "Back"
 does = "back"
+style = { align = "center" }

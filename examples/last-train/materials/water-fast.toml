@@ -1,0 +1,6 @@
+# The same water where the current flows: it moves eight times as fast.
+texture = "water"
+transparency = "blended"
+scroll = [0.16, 0.03]
+glow = 0.2
+surface = "water"

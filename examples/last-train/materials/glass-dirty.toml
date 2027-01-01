@@ -1,0 +1,5 @@
+# A dusty pane. What is behind it shows through. One copy covers 1 metre.
+texture = "glass-dirty"
+scale = 0.5
+transparency = "blended"
+surface = "glass"

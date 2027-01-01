@@ -1,0 +1,4 @@
+# Gray boards, 25 centimetres wide, that lie along the picture: sleepers, the bridge and
+# the crossings. One copy covers 2 metres.
+texture = "planks-old"
+surface = "wood"

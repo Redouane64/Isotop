@@ -832,3 +832,10 @@ entity lamp  name warn-workshop-south  on false  pattern aaaaazzzzz
 box min -43.75 -28.32 3.8  max -43.45 -28.2 4.05  texture lamp  fit  entity warn-workshop-south
 box min -43.75 -27.8 3.8  max -43.45 -27.68 4.05  texture lamp  fit  entity warn-workshop-south
 entity crossing  name crossing-workshop-south  train engine  at "-43.2 -28 0.15"  lamp warn-workshop-south
+# Chat: passes on what players write, and says who joined or left, which fuse is in place, when the way out is open and when the train has left. scripts/chat.luau (agent "chat")
+entity chat  name chat  sockets "socket-blue socket-yellow socket-red"  switch exit-lever  barrier barrier
+# Station: steps at both ends of the platform, for who got off the train beside it
+box min 20 -30 0  max 20.35 -28 0.63  texture planks
+box min 20 -30 0  max 20.7 -28 0.32  texture planks
+box min -20.35 -30 0  max -20 -28 0.63  texture planks
+box min -20.7 -30 0  max -20 -28 0.32  texture planks

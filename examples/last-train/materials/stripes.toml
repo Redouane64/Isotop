@@ -1,0 +1,6 @@
+# Orange and black, for the edges of whatever moves. It shines a little by itself, so
+# that it shows in the dark. One copy covers 1 metre.
+texture = "stripes"
+scale = 0.5
+glow = 0.12
+surface = "metal"

@@ -1,0 +1,3 @@
+# The side of the container that moves: flat ribs and blue paint. One copy covers 2 metres.
+texture = "container-blue"
+surface = "metal"

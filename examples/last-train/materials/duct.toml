@@ -1,0 +1,4 @@
+# Bare sheet metal with a folded joint and rivets every metre, for vents.
+# One copy covers 2 metres.
+texture = "duct"
+surface = "metal"

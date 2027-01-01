@@ -1,0 +1,7 @@
+# The cover of a lamp. Yellow, for the fuse of the crane yard and what leads to it.
+# It shines and lights what is around it. One copy covers half a metre.
+texture = "lamp-yellow"
+scale = 0.25
+glow = 1
+light = 10
+surface = "glass"

@@ -1,0 +1,4 @@
+# Plain gray paint on steel, scratched. It has no joints, so it fits doors, beams and
+# frames of any size. One copy covers 2 metres.
+texture = "metal-painted"
+surface = "metal"

@@ -1,0 +1,63 @@
+# The chat: everything that was written, and a field to write in. The key T opens it
+# (controls/usual.toml). Enter sends and closes it, Escape only closes it.
+# scripts/chat.luau decides who gets a text, and view-scripts/chat.luau shows the
+# newest ones while people play. Both use the colors of this file.
+
+like = "main"
+
+# Nothing lies over the game: people go on watching the yard while they write.
+[background]
+
+[style]
+size = 15
+padding = 8
+corner = 8
+color = "#e6e2d8"
+fill = "#ffffff14"
+focused = { color = "#ffffff", fill = "#ffffff22", border = "#8ccfae" }
+held = { color = "#0d1511", fill = "#8ccfae" }
+
+# It stands where the fading messages were, so nothing jumps when it opens.
+[[panels]]
+at = "bottom left"
+margin = [16, 16]
+width = 420
+gap = 8
+padding = 12
+corner = 14
+fill = "#0b1015d9"
+border = "#27323d"
+
+[[panels.parts]]
+kind = "messages"
+height = 300
+# Room below each message for a line with its translation, once the game has one.
+gap = 11
+# One chat for everyone. What the game says about a fuse comes with the name of that
+# fuse as its channel, and gets a mark in its color: the only place outside the yard
+# where these three colors appear.
+channels = [
+  { channel = "" },
+  { channel = "fuse-blue", label = "fuse", color = "#5a8cff" },
+  { channel = "fuse-yellow", label = "fuse", color = "#ffcd3c" },
+  { channel = "fuse-red", label = "fuse", color = "#ff4632" },
+]
+# Names are bold and green, which no text can be.
+names = { font = "bold", color = "#8ccfae" }
+# What the game says: smaller and gray, without a name.
+game = { color = "#97a2ad", size = 13 }
+time = "{count} min"
+new = "{count} new"
+empty = "Nobody has written anything yet. Say hello."
+style = { padding = 6, fill = "#00000000", focused = { color = "#0d1511", fill = "#8ccfae" } }
+
+[[panels.parts]]
+kind = "say"
+text = "Write to everyone"
+does = "close"
+style = { padding = 10 }
+
+[[panels.parts]]
+kind = "text"
+text = "Enter sends   ·   Esc closes   ·   Page Up and Down show older ones"
+style = { size = 12, color = "#6f7a86", padding = 0, fill = "#00000000" }

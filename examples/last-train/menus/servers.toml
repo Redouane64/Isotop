@@ -1,0 +1,35 @@
+# Games on the same network, and those where the person played before. Others can be
+# joined by their address.
+
+like = "main"
+
+[[panels]]
+width = 560
+gap = 8
+padding = 24
+corner = 16
+fill = "#10161de6"
+border = "#27323d"
+
+[[panels.parts]]
+kind = "text"
+text = "Join a game"
+style = { size = 26, font = "bold", color = "#f1ede3", padding = 2 }
+
+[[panels.parts]]
+kind = "servers"
+columns = ["name", "players", "delay", "state"]
+titles = ["Game", "Players", "ms", "State"]
+does = "join"
+empty = "Nobody plays nearby."
+style = { size = 15 }
+
+[[panels.parts]]
+kind = "address"
+text = "Or write an address here, then Enter"
+
+[[panels.parts]]
+kind = "button"
+text = "Back"
+does = "back"
+style = { align = "center" }

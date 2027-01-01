@@ -1,0 +1,6 @@
+# A sign. CONTROL ROOM: 2 metres by a half.
+# Put it on the side of a thin box of that shape with `fit`. It shines a little by itself,
+# so that it can be read in the dark.
+texture = "sign-control-room"
+glow = 0.15
+surface = "metal"
