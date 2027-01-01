@@ -50,7 +50,9 @@ fn broadcast(interface: &Interface) -> Option<IpAddr> {
     };
     // Networks of one or two computers have no such address.
     let has_one = !address.is_loopback() && !interface.is_p2p && address.prefixlen <= 30;
-    has_one.then(|| (address.ip | !address.netmask).into())
+    // Windows can give the mask of something else that belongs to the adapter.
+    let others = u32::MAX.checked_shr(address.prefixlen.into());
+    has_one.then(|| Ipv4Addr::from_bits(address.ip.to_bits() | others.unwrap_or(0)).into())
 }
 
 fn own(interfaces: &[Interface]) -> Vec<IpAddr> {

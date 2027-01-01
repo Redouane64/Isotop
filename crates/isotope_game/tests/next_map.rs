@@ -295,7 +295,8 @@ impl Played {
         let online = Online::default();
         let gate = gate(Box::new(online.network.endpoint()), Some(PASSWORD));
         let server = serve(&temp, &gate, START);
-        Self::join(temp, online, gate, server)
+        let address = server.address.to_string();
+        Self::join(temp, online, gate, server, Some(address))
     }
 
     /// The server itself asks for the password, through an encrypted connection. It allows
@@ -317,13 +318,21 @@ impl Played {
         let mut server = serve(&temp, &gate, START);
         server.server.set_password(Some(PASSWORD)).unwrap();
         server.server.allow_cheats(true);
-        Self::join(temp, online, gate, server)
+        let address = server.address.to_string();
+        Self::join(temp, online, gate, server, Some(address))
     }
 
-    fn join(temp: Temp, online: Online, gate: Gate, server: Hosting) -> Self {
+    /// Starts in the menu without an address.
+    fn join(
+        temp: Temp,
+        online: Online,
+        gate: Gate,
+        server: Hosting,
+        connect: Option<String>,
+    ) -> Self {
         let (user, game) = (temp.0.join("user"), temp.game("player"));
         let options = Options {
-            connect: Some(server.address.to_string()),
+            connect,
             visits: Some(Visits {
                 downloads: Downloads::new(temp.0.join("downloads")),
                 assemble: Box::new({
@@ -575,6 +584,46 @@ fn too_many_wrong_passwords_end_the_game() {
     game.until(|shell| shell.client().has_menu());
     let told = game.shell.take_told().unwrap();
     assert!(told.contains("too many wrong passwords"), "{told}");
+}
+
+#[test]
+fn a_server_is_chosen_in_a_menu_and_remembered() {
+    let temp = Temp::new("chosen");
+    let menu = "[[panels]]\nparts = [{ kind = 'servers', columns = ['name'], does = 'join' }]";
+    temp.write("player", "menus/main.toml", menu);
+    let online = Online {
+        is_encrypted: true,
+        ..Online::default()
+    };
+    let (key, start) = (ServerKey::random().unwrap(), Instant::now());
+    let endpoint = Box::new(online.network.endpoint());
+    let host = Host::new(endpoint, key, Box::new(move || start.elapsed())).unwrap();
+    let gate = gate(Box::new(host), None);
+    let mut server = serve(&temp, &gate, START);
+    server.server.introduce(Some("Game".into()));
+    server.server.set_name("Friday".into()).unwrap();
+    // The person was there before.
+    let file = project::game_folder(&temp.0.join("user"), &Line::new("Game").unwrap());
+    let file = file.join("servers.toml");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let address = server.address;
+    let text = format!("servers = [{{ address = '{address}', joined = 1 }}]");
+    fs::write(&file, text).unwrap();
+
+    let mut game = Played::join(temp, online, gate, server, None);
+    for _ in 0..5 {
+        game.frame();
+    }
+    assert!(game.shell.client().session().is_none());
+    game.press(Key::Down);
+    game.press(Key::Enter);
+    game.until_in(START, 1.0);
+    let kept = server_list::read(&fs::read(&file).unwrap()).unwrap();
+    let [kept] = &kept.servers[..] else {
+        panic!("{kept:?}");
+    };
+    assert_eq!((&*kept.name, kept.favorite), ("Friday", false));
+    assert!(kept.joined > Some(1));
 }
 
 #[test]

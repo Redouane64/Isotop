@@ -207,6 +207,33 @@ end
 - **A map with a mistake** changes nothing: the game goes on, and the answer or the log says what is wrong. If a script wanted it, the server doesn't try that map again until another one has started.
 - **Changes to a map,** its scripts and materials count when it starts again, so `change-map` can show them without a restart. But whoever has to [download the project](multiplayer-security.md#downloads) gets the files from when the server started, so restart it after changing them.
 
+## How players find it
+
+Players on the same network find the server by themselves, in [a menu of the game](menus.md#find-servers) or with:
+
+    isotope-game --find-servers
+
+The game asks all computers of the network at the ports 27500 to 27503 what runs there. If a server is not in the list:
+
+- **It listens on another port,** or on a single address of the computer instead of `0.0.0.0`. Choose a port from 27500 to 27503, or let players write the address.
+- **A firewall keeps the question out,** or the answer. Allow the port of the server for UDP on its computer. On the computer of the player, some firewalls on Linux drop all answers to a question that went to everyone. Writing the address works there.
+- **The computers are not on the same network.** Many wireless networks for guests keep them apart, and the question never goes through the internet. IPv6 isn't searched either, but works with an address.
+- **It plays another game.** Menus show only servers of the same game, unless they say otherwise.
+- **It has `visible = false`** in its settings.
+
+Each player's favorites and the last 20 servers where they were are in `servers.toml`, in [the folder of the game](saves.md#where-they-are). These servers are asked wherever they are, so they are in the list also over the internet.
+
+### A list for the internet
+
+There is none yet. To find strangers on the internet, somebody would have to run a service for it. It would need:
+
+- **Entries that expire.** A server reports itself every minute or so, over an encrypted connection, and is gone from the list soon after it stops. The service must ask back at the address, so that nobody can list someone else's.
+- **Nothing that must be believed.** The list needs only addresses, each with the fingerprint of the server's key. The game then asks each server itself, as it does now, and the key is checked at joining.
+- **Limits** for each address, for the number of servers, and for how often someone asks, as the [server has them](multiplayer-security.md#limits).
+- **Consent.** The list makes the address of a server public, which for a server at home is personal data. So it must be off until the owner turns it on, and the operator needs rules for privacy.
+- **Someone who looks after it:** hosting, costs, false names, complaints, and what happens to games when the service ends. Each game should be able to name a service of its own, or none.
+- **A way through routers at home.** A server behind one can't be reached without opening a port there. A list alone doesn't solve that.
+
 ## Run it as a service
 
 A service starts with the computer, needs nobody at the screen, and starts again after a crash. The server works as one without changes: a service has no terminal for commands, so send them [from elsewhere](#from-elsewhere) or from the same computer with `127.0.0.1`.

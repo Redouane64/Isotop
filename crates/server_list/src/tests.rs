@@ -142,6 +142,26 @@ fn servers_nearby_come_and_go() {
     assert!(list.list().is_empty());
 }
 
+/// It listens only on one address of this computer, and not on the one for itself.
+#[test]
+fn an_own_server_is_asked_where_the_person_says() {
+    let air = Air::default();
+    let mut list = ServerList::default();
+    let own = at(OWN, DEFAULT_PORT);
+    list.update(&air, ms(0));
+    air.answer(own, air.number(at(EVERYONE, DEFAULT_PORT)), "Own");
+    list.update(&air, ms(10));
+    assert_eq!(list.list()[0].address, own.to_string());
+    list.set_favorite(&own.to_string(), true);
+    list.update(&air, ms(2000));
+    air.answer(own, air.number(at(EVERYONE, DEFAULT_PORT)), "Own");
+    air.answer(own, air.number(own), "Own");
+    list.update(&air, ms(2010));
+    let found = list.list();
+    assert_eq!((found.len(), &*found[0].address), (1, &*own.to_string()));
+    assert!(found[0].is_nearby && found[0].about.is_some());
+}
+
 #[test]
 fn false_answers_change_nothing() {
     let air = Air::default();
@@ -248,7 +268,7 @@ fn a_name_is_looked_up_beside_the_game() {
         .borrow()
         .sent
         .iter()
-        .all(|(to, _)| to.ip().is_loopback() == false)
+        .all(|(to, _)| !to.ip().is_loopback())
     {
         assert!(start.elapsed() < Duration::from_secs(30));
         list.update(&air, ms(0));

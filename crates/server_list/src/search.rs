@@ -5,10 +5,11 @@
 
 use game_shared::DEFAULT_PORT;
 use game_shared::about::About;
+use net_api::call::find;
 use net_api::{MAX_DATAGRAM, Nearby, Network, Transport, ask};
-use std::collections::{BTreeMap, VecDeque};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
-use std::sync::mpsc::{Receiver, channel};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
 /// Where to look for servers on each computer nearby. The next one on the same computer
@@ -34,6 +35,8 @@ pub struct Answer {
     /// The last question that it answered.
     number: u64,
     is_nearby: bool,
+    /// From where it answered.
+    address: SocketAddr,
 }
 
 impl Answer {
@@ -41,6 +44,11 @@ impl Answer {
     /// then.
     pub fn delay(&self) -> Duration {
         self.delays.iter().min().copied().unwrap_or_default()
+    }
+
+    /// For joining it.
+    pub fn address(&self) -> SocketAddr {
+        self.address
     }
 }
 
@@ -60,11 +68,14 @@ pub struct Search {
     now: Duration,
     next: Duration,
     asked: Vec<Question>,
+    /// By [`Search::same`].
     answers: BTreeMap<SocketAddr, Answer>,
     /// Of the servers that the person knows. `None` while an address is looked up, or if it
     /// can't be found.
     places: BTreeMap<String, Option<SocketAddr>>,
-    lookups: Vec<Receiver<(String, SocketAddr)>>,
+    lookups: Vec<(String, Receiver<Option<SocketAddr>>)>,
+    /// Those of them from which an answer to the question for everyone came, perhaps false.
+    heard_nearby: BTreeSet<SocketAddr>,
 }
 
 impl Search {
@@ -92,17 +103,20 @@ impl Search {
             answers: BTreeMap::new(),
             places: BTreeMap::new(),
             lookups: Vec::new(),
+            heard_nearby: BTreeSet::new(),
         }
     }
 
-    /// Whether a server had enough time to answer.
-    pub fn has_waited(&self) -> bool {
-        self.now.saturating_sub(self.start) >= PAUSE
+    /// Whether the server with this address had enough time to answer.
+    pub fn has_waited(&self, address: &str) -> bool {
+        let is_looked_up = self.lookups.iter().all(|(name, _)| name != address);
+        is_looked_up && self.now.saturating_sub(self.start) >= PAUSE
     }
 
-    /// Where a server is that the person knows by this address.
+    /// Where a server is that the person knows by this address, for [`answer`](Self::answer).
     pub fn place(&self, address: &str) -> Option<SocketAddr> {
-        *self.places.get(address)?
+        let place = *self.places.get(address)?;
+        place.map(|place| self.same(place))
     }
 
     pub fn answer(&self, place: SocketAddr) -> Option<&Answer> {
@@ -132,44 +146,40 @@ impl Search {
         }
     }
 
-    /// Finding the address for a name can take many seconds, so it happens beside the game.
+    /// Finding the address for a name can take many seconds, so it happens beside the game,
+    /// and for each name alone.
     fn look_up<'a>(&mut self, known: impl Iterator<Item = &'a str>) {
-        let mut names = Vec::new();
-        for name in known
-            .filter(|name| !self.places.contains_key(*name))
-            .collect::<Vec<_>>()
-        {
+        for name in known {
+            if self.places.contains_key(name) {
+                continue;
+            }
             let place = name.parse().ok();
-            self.places
-                .insert(name.into(), place.map(|place| self.same(place)));
+            self.places.insert(name.into(), place);
             if place.is_none() {
-                names.push(name.to_string());
+                let (sender, receiver) = channel();
+                let wanted = name.to_string();
+                std::thread::spawn(move || {
+                    // Nobody may want to know it any more.
+                    let _ = sender.send(find(&wanted, DEFAULT_PORT));
+                });
+                self.lookups.push((name.into(), receiver));
             }
         }
-        if !names.is_empty() {
-            let (sender, receiver) = channel();
-            self.lookups.push(receiver);
-            std::thread::spawn(move || {
-                for name in names {
-                    let found = name.to_socket_addrs().ok();
-                    let Some(place) = found.and_then(|mut all| all.next()) else {
-                        continue;
-                    };
-                    if sender.send((name, place)).is_err() {
-                        break;
-                    }
+        for (name, receiver) in std::mem::take(&mut self.lookups) {
+            match receiver.try_recv() {
+                Err(TryRecvError::Empty) => self.lookups.push((name, receiver)),
+                Ok(Some(place)) => {
+                    self.places.insert(name, Some(place));
+                    // Without waiting for the next time.
+                    self.next = self.now;
                 }
-            });
-        }
-        let found: Vec<_> = self.lookups.iter().flat_map(Receiver::try_iter).collect();
-        for (name, place) in found {
-            self.places.insert(name, Some(self.same(place)));
-            // Without waiting for the next time.
-            self.next = self.now;
+                _ => {}
+            }
         }
     }
 
-    /// A server on this computer answers from several addresses. This is the same for all.
+    /// A server on this computer answers from several addresses. This is the same for all,
+    /// but only to compare: not every server listens everywhere.
     fn same(&self, place: SocketAddr) -> SocketAddr {
         let ip = place.ip().to_canonical();
         let is_own = self
@@ -264,16 +274,18 @@ impl Search {
         };
         let (place, sent) = (self.same(from), asked.sent);
         let is_nearby = match asked.to {
-            Some(to) if to == place => false,
+            Some(to) if self.same(to) == place => false,
             Some(_) => return,
             None if PORTS.contains(&place.port()) => true,
             None => return,
         };
         // Everyone nearby got this number, so someone else could answer for a server that
         // the person knows. That one has to answer its own.
-        let is_known = self.places.values().any(|known| *known == Some(place));
+        let mut known = self.places.values().flatten();
+        let is_known = known.any(|known| self.same(*known) == place);
         let answer = self.answers.get_mut(&place);
         if is_nearby && is_known {
+            self.heard_nearby.insert(place);
             if let Some(answer) = answer {
                 answer.is_nearby = true;
             }
@@ -281,7 +293,12 @@ impl Search {
         }
         let delay = self.now.saturating_sub(sent);
         match answer {
-            Some(answer) if answer.number == number => {}
+            Some(answer) if answer.number == number => {
+                // This one works also after the computer went to another network.
+                if from.ip().is_loopback() {
+                    answer.address = from;
+                }
+            }
             Some(answer) => {
                 answer.about = about;
                 answer.delays.truncate(DELAYS - 1);
@@ -294,7 +311,9 @@ impl Search {
                 if is_nearby && count >= MAX_NEARBY {
                     return;
                 }
+                let is_nearby = is_nearby || self.heard_nearby.contains(&place);
                 let answer = Answer {
+                    address: from,
                     about,
                     delays: [delay].into(),
                     heard: self.now,

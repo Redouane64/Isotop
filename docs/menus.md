@@ -323,7 +323,7 @@ These are the columns:
 
 What isn't known stays empty. A server that can't be joined, such as one with another version of Isotope, is there but can't be chosen with `"join"`. Names, games and maps come from the servers: they can be false, and are never translated.
 
-In `address`, `text` is what the field shows while it is empty. Something that can't be an address stays in the field, and the game says so. The field has the focus only after someone goes to it.
+In `address`, `text` is what the field shows while it is empty. If nobody can be found there, the game says so. The field has the focus only after someone goes to it.
 
 ## Only sometimes
 

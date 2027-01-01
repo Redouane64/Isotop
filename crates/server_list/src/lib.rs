@@ -93,7 +93,8 @@ impl ServerList {
                         Some(about) => about.name.clone(),
                         None => saved.name.clone(),
                     },
-                    is_silent: about.is_none() && search.is_some_and(Search::has_waited),
+                    is_silent: about.is_none()
+                        && search.is_some_and(|search| search.has_waited(&saved.address)),
                     about,
                     delay: answer.map(|answer| answer.delay()),
                     is_favorite: saved.favorite,
@@ -102,8 +103,8 @@ impl ServerList {
                 }
             })
             .collect();
-        list.extend(nearby.into_iter().map(|(place, answer)| Listed {
-            address: place.to_string(),
+        list.extend(nearby.into_iter().map(|(_, answer)| Listed {
+            address: answer.address().to_string(),
             name: answer.about.name.clone(),
             about: Some(answer.about.clone()),
             delay: Some(answer.delay()),

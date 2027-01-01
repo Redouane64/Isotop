@@ -11,6 +11,7 @@ mod encryption;
 mod entities;
 mod game_settings;
 mod interface;
+mod known_servers;
 mod map_changes;
 mod maps;
 mod menus;
@@ -66,6 +67,7 @@ pub static TARGETS: &[Target] = &[
     agents::HTTP,
     agents::MESSAGE,
     settings::SETTINGS,
+    known_servers::KNOWN_SERVERS,
     game_settings::GAME_SETTINGS,
     texts::TRANSLATION,
     scripts::SCRIPT,
