@@ -6,8 +6,10 @@
 #![allow(dead_code)] // Each test program uses only some of it.
 
 use commands::{Call, Commands, Context};
+use isotope_editor::agents::announce::{Announcement, find};
 use isotope_editor::crashes::CrashReports;
 use isotope_editor::window::Editor;
+use mcp::client::Address;
 use modules::{Module, Registry};
 use platform_api::{
     App, AppResult, Event, Flow, Key, MouseButton, Platform, Window, WindowOptions,
@@ -17,7 +19,7 @@ use render_api::Image;
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub const MAP: &str = "isotope-map 1
@@ -75,6 +77,8 @@ pub struct Project {
     pub drawn: u32,
     /// Whether the window says that something is not saved.
     pub is_unsaved: bool,
+    /// What the window copied last.
+    pub clipboard: Option<String>,
     /// What its window tells about, if anything.
     pub crashes: Option<CrashReports>,
 }
@@ -93,6 +97,7 @@ impl Project {
             context,
             drawn: 0,
             is_unsaved: false,
+            clipboard: None,
             crashes: None,
         };
         project.run(
@@ -122,6 +127,23 @@ impl Project {
 
     pub fn map(&self) -> String {
         fs::read_to_string(self.workspace.join("game/maps/test.map")).unwrap()
+    }
+
+    /// For `Editor::announce_in`.
+    pub fn agents_folder(&self) -> PathBuf {
+        self.workspace.join("agents")
+    }
+
+    /// The project that the window announces, and where agents reach it.
+    pub fn announced(&self) -> Option<(String, Option<Address>)> {
+        let mut found = find(&self.agents_folder());
+        assert!(found.len() < 2, "{} announcements", found.len());
+        let Announcement {
+            project, address, ..
+        } = found.pop()?;
+        let workspace = self.workspace.canonicalize().unwrap();
+        let name = project.strip_prefix(workspace).unwrap();
+        Some((name.to_str().unwrap().into(), address))
     }
 
     /// A text of the project, such as `menus/main.toml`.
@@ -251,6 +273,7 @@ impl<F: FnMut(&mut Project, u32, &mut Editor)> App for Watched<'_, F> {
     fn frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow> {
         if !self.editor.is_loading() {
             self.project.is_unsaved = window.is_unsaved();
+            self.project.clipboard = window.clipboard();
             (self.at)(self.project, self.frame, &mut self.editor);
             self.frame += 1;
         }
@@ -279,6 +302,29 @@ pub fn wait_for_agents(editor: &mut Editor, frame: u32) {
         assert!(start.elapsed() < Duration::from_secs(60));
         std::thread::sleep(Duration::from_millis(1));
         editor.rest(Duration::from_millis(100) * frame).unwrap();
+    }
+}
+
+/// Waits until the top right of the window says this about agents, by the clock of the wall.
+pub fn wait_for_status(editor: &mut Editor, frame: u32, status: &str) {
+    let start = Instant::now();
+    while editor.agents() != status {
+        let waited = start.elapsed();
+        assert!(waited < Duration::from_secs(60), "{}", editor.agents());
+        std::thread::sleep(Duration::from_millis(1));
+        editor.rest(Duration::from_millis(100) * frame).unwrap();
+    }
+}
+
+/// Where agents reach a window that announces itself in `folder`, and goes on meanwhile.
+pub fn wait_for_address(folder: &Path) -> Address {
+    let start = Instant::now();
+    loop {
+        if let Some(address) = find(folder).into_iter().find_map(|found| found.address) {
+            return address;
+        }
+        assert!(start.elapsed() < Duration::from_secs(60));
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 

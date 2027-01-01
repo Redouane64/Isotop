@@ -20,6 +20,8 @@ const CURRENT: &str = "2026-07-28";
 const OLDER: [&str; 2] = ["2025-11-25", "2025-06-18"];
 /// How long a client may keep the list of tools, in milliseconds.
 const KEEP: u64 = 60_000;
+/// Far more than any real name needs, and far less than `http` reads.
+const MAX_HEADER: usize = 1024;
 
 const PARSE_ERROR: i64 = -32700;
 pub const INVALID_REQUEST: i64 = -32600;
@@ -68,6 +70,25 @@ pub fn error(id: Option<Value>, code: i64, message: &str, data: Option<Value>) -
         body["error"]["data"] = data;
     }
     body.to_string()
+}
+
+/// The answer to a call that can't run here, so that the model gets to know why.
+pub fn failed(request: &Request, id: &Value, error: &Error) -> String {
+    let mut result = failed_result(&error.to_json());
+    if request.version.as_deref() == Some(CURRENT) {
+        add_current(&mut result);
+    }
+    json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string()
+}
+
+/// What every result of the current version has.
+fn add_current(result: &mut Value) {
+    result["resultType"] = "complete".into();
+    result["_meta"] = json!({ "io.modelcontextprotocol/serverInfo": server_info() });
+}
+
+fn failed_result(error: &Value) -> Value {
+    json!({ "content": [{ "type": "text", "text": error.to_string() }], "isError": true })
 }
 
 /// Runs what the request asks for. `instructions` tell a model how to use the
@@ -202,7 +223,10 @@ fn check_version(
         return Ok(false);
     }
     let Some(version) = request.version.as_deref() else {
-        return Err(mismatch("the header MCP-Protocol-Version is missing"));
+        return Err(mismatch(
+            "the version of the protocol is missing. Start with initialize, or repeat the version \
+             in each request: in _meta and, over HTTP, in the header MCP-Protocol-Version",
+        ));
     };
     if declared.is_some_and(|declared| declared != version) {
         return Err(mismatch(
@@ -247,6 +271,19 @@ fn decode(header: &str) -> Option<String> {
         None => Some(header.into()),
         Some(encoded) => String::from_utf8(BASE64_STANDARD.decode(encoded).ok()?).ok(),
     }
+}
+
+/// Whether clients can send it in a header as it is.
+pub(crate) fn fits_in_header(text: &str) -> bool {
+    text.len() <= MAX_HEADER && text.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
+/// The opposite of `decode`. `None` if the name is too long.
+pub(crate) fn encode(name: &str) -> Option<String> {
+    if fits_in_header(name) && !name.starts_with("=?base64?") {
+        return Some(name.into());
+    }
+    (name.len() <= MAX_HEADER).then(|| format!("=?base64?{}?=", BASE64_STANDARD.encode(name)))
 }
 
 fn versions() -> Vec<&'static str> {
@@ -296,8 +333,7 @@ impl Asked {
             }
         };
         if self.current {
-            result["resultType"] = "complete".into();
-            result["_meta"] = json!({ "io.modelcontextprotocol/serverInfo": server_info() });
+            add_current(&mut result);
             if keep {
                 result["ttlMs"] = KEEP.into();
                 result["cacheScope"] = "private".into();
@@ -402,7 +438,6 @@ fn call(mut params: Map<String, Value>, state: &mut State) -> Result<Value, Fail
         confirmed: *permission == Permission::Allowed,
     };
     let text = |text: String| json!({ "type": "text", "text": text });
-    let failed = |error: Value| json!({ "content": [text(error.to_string())], "isError": true });
     // The caller of `answer` gets rid of what a crash leaves half done.
     let Ok(result) = catch_unwind(AssertUnwindSafe(|| commands.run(context, call))) else {
         *crashed = true;
@@ -410,7 +445,7 @@ fn call(mut params: Map<String, Value>, state: &mut State) -> Result<Value, Fail
             Some(path) => format!("The crash report {}", path.display()),
             None => "Standard error of the program".into(),
         };
-        return Ok(failed(json!({
+        return Ok(failed_result(&json!({
             "error": "crashed",
             "message": "the command crashed, which is a mistake in Isotope. It may have done \
                 part of its work. Commands still work",
@@ -443,7 +478,7 @@ fn call(mut params: Map<String, Value>, state: &mut State) -> Result<Value, Fail
                     });
                 }
             }
-            return Ok(failed(value));
+            return Ok(failed_result(&value));
         }
     };
     let mut content = vec![text(result.to_string())];
