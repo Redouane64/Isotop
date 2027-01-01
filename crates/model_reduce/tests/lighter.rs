@@ -109,6 +109,8 @@ fn white() -> Vec<Texture> {
 fn the_file_of_a_model_also_gives_its_lighter_versions() {
     let assets = assets(&[("models/player.glb", PLAYER), ("models/wrench.glb", WRENCH)]);
     let model = assets.load::<Model>("models/player.glb").get();
+    assert!(assets.can_make::<Lighter>("models/player.glb"));
+    assert!(!assets.can_make::<Lighter>("models/player.png"));
     let handle = assets.load::<Lighter>("models/player.glb");
     assert_eq!(handle.problem(), None);
     let lighter = handle.get();
