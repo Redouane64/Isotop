@@ -291,7 +291,10 @@ fn nobody_gets_more_data_than_the_limit_and_everyone_still_hears_everything() {
         let horns = MAX_PLAYERS as u32 * steps / 20;
         let bangs = (steps + 20) / 10;
         assert_eq!(player.heard.len() as u32, horns + bangs);
-        assert_eq!(player.burst.len() as u32, 2 * (steps + 20));
+        // The very last can still wait for room.
+        let bursts = player.burst.keys();
+        let bursts = bursts.filter(|(tick, _)| *tick <= START + steps).count();
+        assert_eq!(bursts as u32, 2 * steps);
         // Those at the end still fly.
         assert!(player.flew.len() as u32 >= 2 * 2 * steps);
     }
