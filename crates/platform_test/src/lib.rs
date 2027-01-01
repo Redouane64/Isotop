@@ -40,6 +40,8 @@ struct Offscreen {
     width: u32,
     height: u32,
     scale: f32,
+    /// Its own, so that tests don't change that of the computer.
+    clipboard: Option<String>,
 }
 
 impl Window for Offscreen {
@@ -54,6 +56,12 @@ impl Window for Offscreen {
     }
     fn set_title(&mut self, _title: &str) {}
     fn capture_mouse(&mut self, _captured: bool) {}
+    fn clipboard(&mut self) -> Option<String> {
+        self.clipboard.clone()
+    }
+    fn set_clipboard(&mut self, text: &str) {
+        self.clipboard = Some(text.into());
+    }
 }
 
 impl Platform for Scripted {
@@ -66,6 +74,7 @@ impl Platform for Scripted {
             width: options.width,
             height: options.height,
             scale: self.scale,
+            clipboard: None,
         };
         app.start(&mut window).map_err(PlatformError::App)?;
         for frame in 0..self.frames {

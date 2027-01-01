@@ -11,6 +11,7 @@ layer = "backend"
 
 [dependencies]
 glam.workspace = true
+highlight_api.workspace = true
 mlua.workspace = true
 modules.workspace = true
 script_api.workspace = true

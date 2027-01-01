@@ -1,4 +1,16 @@
-# Icons
+# Fonts
+
+## Monospaced text
+
+`jetbrains-mono.ttf` is for text in columns, such as scripts. It is [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304) 2.304, under the SIL Open Font License in [JetBrainsMono-OFL.txt](JetBrainsMono-OFL.txt). That license reserves no font name, so a smaller version may keep the name.
+
+"NL" in the name of the original file means that it has no ligatures, so `->` stays two characters. Ours has only Latin, Greek and Cyrillic letters, punctuation, arrows, mathematical signs and box drawing, and no hinting. For anything else, egui takes the fonts of the crate `ui`. To make it again from `fonts/ttf/JetBrainsMonoNL-Regular.ttf` of that release, with fonttools 4.60.1:
+
+    pyftsubset JetBrainsMonoNL-Regular.ttf --output-file=crates/ui_egui/fonts/jetbrains-mono.ttf \
+      --no-hinting --name-IDs=* --notdef-outline --no-glyph-names --drop-tables+=GSUB,GPOS,GDEF \
+      --unicodes=U+0020-024F,U+0300-052F,U+1E00-1FFF,U+2000-20CF,U+2100-22FF,U+2500-25FF,U+FFFD
+
+## Icons
 
 `lucide.ttf` holds the icons that `Icon` in `src/icons.rs` names. They are from [Lucide](https://lucide.dev) 1.98.0, under the ISC License and, for some, the MIT License, both in [LICENSE.txt](LICENSE.txt).
 
