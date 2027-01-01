@@ -340,8 +340,8 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
                         }
                     }
                     if debug_shapes::is_on(debug_shapes::SOUNDS) {
-                        for _sound in session.take_sounds() {
-                            // TODO(#65): game_client::invisible::show_sound(&_sound), once dbg-find is merged.
+                        for sound in session.take_sounds() {
+                            game_client::invisible::show_sound(&sound);
                         }
                     }
                     now.flights.follow(session, time);
