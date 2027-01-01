@@ -758,3 +758,71 @@ fn an_agent_lays_rails_or_a_group_of_the_project_along_a_path() {
     assert!(pipe.trim().starts_with("sweep rails "), "{pipe}");
     assert_eq!(pipe.trim().lines().count(), 1, "{pipe}");
 }
+
+#[test]
+fn an_agent_puts_a_train_and_its_stops_on_a_path() {
+    let game = Game::new("put-on");
+    let text = game.after(json!([
+        { "add": [PATH.trim()] },
+        { "add": ["box min -2 3 7  max 2 5 8  texture metal", "entity stop  name end"] },
+        { "new": 1, "parts": "shapes", "make_entity": { "type": "train", "name": "tram" } },
+        { "names": ["tram"], "put_on": { "path": "rails", "height": 0.5 } },
+        { "names": ["end"], "set": { "at": [30, 9, 0] } },
+        { "names": ["end"], "put_on": { "path": "rails" } },
+    ]));
+    let new = text.strip_prefix(&format!("{MAP}{PATH}")).unwrap();
+    assert_eq!(
+        new,
+        "entity train  name tram  path rails\n\
+         box min -2 -1 5.5  max 2 1 6.5  texture metal  entity tram\n\
+         entity stop  name end  at \"20 9 5\"  path rails\n"
+    );
+
+    for (step, expected) in [
+        (
+            json!({ "names": ["hall"], "put_on": { "path": "rails" } }),
+            "the door on line 5 can't follow a path",
+        ),
+        (
+            json!({ "names": ["bell"], "put_on": { "path": "metro" } }),
+            "the map has rails",
+        ),
+        (
+            json!({ "paths": ["rails"], "put_on": { "path": "rails" } }),
+            "only entities can",
+        ),
+    ] {
+        let (message, _) = game.refused(json!([{ "add": [PATH.trim()] }, step]));
+        assert!(message.to_lowercase().contains(expected), "{message}");
+    }
+}
+
+#[test]
+fn a_closed_path_gets_rails_and_a_train_and_compile_map_says_what_is_in_its_way() {
+    let game = Game::new("ride");
+    let text = game.after(json!([
+        { "add": ["path loop  at 0 30 0 radius 6  at 20 30 0 radius 6  at 20 50 0 radius 6  at 0 50 0 radius 6  closed"] },
+        { "paths": ["loop"], "lay": { "set": "rails" } },
+        { "add": ["box min 8 24 0  max 12 26 0.3  texture metal"] },
+        { "new": 2, "make_entity": { "type": "train", "name": "tram",
+            "values": { "axles": 2.5, "speed": 6, "runs": true } } },
+        { "names": ["tram"], "put_on": { "path": "loop" } },
+        { "add": ["entity stop  name market  path loop  at \"20 40 0\"  wait 5"] }
+    ]));
+    let hits = || {
+        let compiled = game.done("compile-map", json!({ "quality": "preview" }));
+        let warnings = compiled["warnings"].as_array().unwrap().iter();
+        let messages = warnings.map(|w| w["message"].as_str().unwrap().to_owned());
+        messages
+            .filter(|message| message.contains("path"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(hits(), [""; 0]);
+    game.write(&(text.clone() + "box min 10 49 0  max 10.5 51 3  texture tiles\n"));
+    let wall = text.lines().count() + 1;
+    let [hit] = &hits()[..] else {
+        panic!("{:?}", hits());
+    };
+    let expected = format!("the train goes through the shape on line {wall} from ");
+    assert!(hit.starts_with(&expected), "{hit}");
+}

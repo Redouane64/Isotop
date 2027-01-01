@@ -126,6 +126,7 @@ Each step chooses things in one way:
 | `link` | Lets the entity activate the one called `to`. `property` is only needed if its type has several for links. |
 | `points` | Changes the points of a path, one after another: see [below](#change-a-path) |
 | `lay` | Lays rails, a road or a tunnel along a path: see [below](#change-a-path) |
+| `put_on` | Puts trains and stops on a path, such as `{ "path": "rails" }`: see [below](#change-a-path) |
 | `add` | Adds things at the end of the map, and chooses nothing: whole lines, or such as `{ "kind": "light", "values": { "at": [0, 0, 2.8], "radius": 8 } }` and `{ "kind": "entity", "type": "relay", "values": { "name": "later" } }` |
 
 - `rotate` and `scale` keep the middle in its place, or the point `around`. A single model turns and grows around its origin instead of its middle. With `"axes": "own"`, x, y and z are those of a single shape or model that is turned.
@@ -156,9 +157,11 @@ Each step chooses things in one way:
 | `{ "remove": { "point": 3 } }` | Takes a point out |
 
 - If a bend doesn't fit, nothing changes, and the error says which radius would.
-- `set` with `"closed": true` closes a path, and `null` opens it. `"path": "metro"` renames it, also in everything that follows it.
+- `set` with `"closed": true` closes a path, and `null` opens it. `"path": "metro"` renames it, also in everything that follows it, and in trains and stops.
 - `copy` and `delete` take what follows the path along.
 - `lay` adds the lines of a `set` after the path: `rails`, `road`, `tunnel`, or a [group of the project](maps.md#your-own-sets-for-paths) such as `groups/fence.group`. `width` is from the left to the right side of all of it. `materials` replaces materials of the set by others.
+- `put_on` moves and turns the shapes of an entity to the nearest place on a `path`, and gives the entity that `path`. They stand on what lies there, such as rails, or `height` metres above the path. A `stop` gets its place on the path. [An example](maps.md#trains-on-paths) goes from the path to a train that rides.
+- `compile-map` says where a train would go through a wall.
 
 ## Change menus, settings and scripts
 

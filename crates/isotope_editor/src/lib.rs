@@ -30,6 +30,7 @@ mod point;
 mod reduce;
 mod references;
 mod renames;
+mod rides;
 mod screenshot;
 mod scripts;
 pub mod serve;

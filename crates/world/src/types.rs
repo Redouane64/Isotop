@@ -2,11 +2,14 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use crate::{Allows, Choice, EntityId, Error, Meaning, Value, World, parse_vector};
+use physics_api::Motion;
 use serde::Serialize;
 use std::sync::Arc;
 
 type Logic = Arc<dyn Fn(&mut World, EntityId) -> Result<(), Error> + Send + Sync>;
 type Check = fn(&World, EntityId) -> Result<(), Error>;
+/// What moves together, and how.
+pub type Tour = fn(&World, EntityId) -> Result<Vec<(EntityId, Motion)>, Error>;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Property {
@@ -105,6 +108,8 @@ pub struct EntityType {
     pub(crate) logic: Option<Logic>,
     #[serde(skip)]
     pub(crate) checks: Vec<Check>,
+    #[serde(skip)]
+    pub(crate) tour: Option<Tour>,
     /// The module that registered it, which gets the time of the logic.
     #[serde(skip)]
     pub(crate) module: &'static str,
@@ -124,6 +129,7 @@ impl EntityType {
             hears_more: false,
             logic: None,
             checks: Vec::new(),
+            tour: None,
             module: "world",
         }
     }
@@ -298,6 +304,15 @@ impl EntityType {
     /// others. Loading the map reports it. Each check finds one mistake.
     pub fn also_check(mut self, check: fn(&World, EntityId) -> Result<(), Error>) -> Self {
         self.checks.push(check);
+        self
+    }
+
+    /// Says where its shapes can go, from one end to the other, for an editor that shows it
+    /// without running the game. All motions in the list belong together, such as those of a
+    /// train and its wagons, and are always at the same share of their ways. The logic has to
+    /// use the same numbers. The list is empty for one that goes nowhere.
+    pub fn tours(mut self, tour: Tour) -> Self {
+        self.tour = Some(tour);
         self
     }
 

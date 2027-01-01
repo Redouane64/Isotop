@@ -11,7 +11,9 @@ use crate::light::Turning;
 use crate::line::{ShapeLine, tidy};
 use crate::path::{Bend, bent, new_point, path_line, with_followers};
 use crate::pull::{Pull, Pulling};
-use crate::select_options::{choose_angle, choose_owner, hollow, make_volume, save_group};
+use crate::select_options::{
+    choose_angle, choose_owner, choose_path, hollow, make_volume, save_group,
+};
 use crate::{COLOR, GROUP, Shared, edits, size};
 use editor_api::egui::{Checkbox, Color32, Ui};
 use editor_api::{
@@ -689,7 +691,9 @@ impl Tool for SelectTool {
             let amount = new.map_or_else(String::new, |new| amount(change, things, new));
             let what = match change {
                 Change::Move(_) => format!("Let go to move it by {amount}."),
-                Change::Rotate { .. } => format!("Let go to turn it by {amount}."),
+                Change::Rotate { .. } | Change::Place { .. } => {
+                    format!("Let go to turn it by {amount}.")
+                }
                 Change::Scale { .. } => format!("{amount}. Let go to resize it."),
             };
             return what + " Hold Shift to go without steps. Escape cancels.";
@@ -973,6 +977,7 @@ impl Tool for SelectTool {
             [(line, text)] => format!("Selected: {}", called(line, text)),
             _ => format!("Selected: {} things", found.len()),
         };
+        let mut refused = None;
         ribbon.group(&title, |ui| {
             let copy = ui.add(RibbonButton::new(Icon::Copy, "Copy"));
             let hint = "Puts a copy next to what is selected, towards +X, and selects that instead";
@@ -992,11 +997,15 @@ impl Tool for SelectTool {
             }
             let all = found.iter().copied().collect();
             choose_owner(ui, &mut self.shared.borrow_mut(), open, &all, requests);
+            refused = choose_path(ui, &mut self.shared.borrow_mut(), open, &all, requests);
             let hint = "An exact angle, and making a group, water or a ladder of what is selected";
             RibbonButton::new(Icon::Dots, "More").list(ui, hint, |ui| {
                 self.more(ui, open, &things, one.as_ref(), requests);
             });
         });
+        if let Some(why) = refused {
+            self.refuse(open, why);
+        }
     }
 
     fn delete(&mut self, open: &Open, requests: &mut Vec<Request>) {

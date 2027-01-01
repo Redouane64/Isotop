@@ -173,13 +173,14 @@ pub fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
         if follow.is_none() && place.to_end() <= SAME {
             place.way = -place.way;
         }
-        let settings = settings(world, id, number, axles)?;
+        let settings = settings(world, id, number, axles, world.get(id, "home")?)?;
         let gain = f64::from(settings.gain);
         // The shortest way to stop gently, if it only begins once distant players know.
         let shortest = follow.map_or(0.0, |follow| {
             let soon = passed(&follow).saturating_add(notice);
             let speed = f64::from(follow.speed_at(soon));
-            (follow.distance(soon) - place.at).abs() + speed * speed / 2.0 / gain.max(1e-9)
+            (follow.distance(soon) - place.at).abs()
+                + speed * speed / 2.0 / f64::from(fresh.gain).max(1e-9)
         });
         let way = way_to_stop(world, &place, &stops, going, shortest)?;
         let fresh = Follow {
@@ -202,11 +203,17 @@ pub fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
     world.set(id, "travelling", travelling)
 }
 
-/// What the properties of a train say, which stands at its home.
-fn settings(world: &World, id: EntityId, path: u16, axles: f64) -> Result<Follow, Error> {
+/// What the properties of a train say, which stands at the place of its path that belongs
+/// to where the map puts it, `home`.
+fn settings(
+    world: &World,
+    id: EntityId,
+    path: u16,
+    axles: f64,
+    home: f64,
+) -> Result<Follow, Error> {
     let per_step = world.step_length().as_secs_f64();
     let (speed, gain): (f64, f64) = (world.get(id, "speed")?, world.get(id, "gain")?);
-    let home = world.get(id, "home")?;
     Ok(Follow {
         path,
         home,
@@ -219,6 +226,19 @@ fn settings(world: &World, id: EntityId, path: u16, axles: f64) -> Result<Follow
         axles: axles as f32,
         faces: Faces::named(world.get(id, "faces")?).unwrap_or_default(),
     })
+}
+
+/// From one end of its path to the other, or once around a closed one. Without a path it
+/// goes nowhere, because that depends on its stops.
+pub fn tour(world: &World, id: EntityId) -> Result<Vec<(EntityId, Motion)>, Error> {
+    let Some((number, path)) = world.paths().find(world.get(id, "path")?) else {
+        return Ok(Vec::new());
+    };
+    let axles = world.get(id, "axles")?;
+    let home = world.home_on(id, path, axles)?;
+    let (from, to) = path.room(axles).unwrap_or((home, home + path.length()));
+    let follow = settings(world, id, number, axles, home)?;
+    Ok(vec![(id, Follow { from, to, ..follow }.into())])
 }
 
 /// Where the next stop is, or where no train ever gets.

@@ -5,10 +5,9 @@
 
 use crate::group::{self, bounds, moving};
 use crate::line::{ShapeLine, number, quoted};
-use editor_api::{Open, new_name};
+use editor_api::new_name;
 use glam::Vec3;
 use map_api::{Entity, Map};
-use serde_json::{Value as Json, json};
 use std::collections::{BTreeMap, HashMap};
 use world::{EntityType, EntityTypes, Value};
 
@@ -44,22 +43,11 @@ fn name_of(entity: &Entity) -> &str {
     group::name_of(&entity.properties).unwrap_or_default()
 }
 
-/// What the lines of the shapes say afterwards, and the edits that do it.
-pub fn given(
-    open: &Open,
-    shapes: &BTreeMap<usize, &str>,
-    to: &Owner,
-) -> Option<(Vec<String>, Vec<Json>)> {
-    let (lines, new) = moved_to((open.map?, open.entity_types), shapes, to, None)?;
-    let edits = new.into_iter();
-    let edits = edits.map(|(line, new)| json!({ "line": line, "remove": 1, "insert": new }));
-    Some((lines, edits.collect()))
-}
-
 /// What takes the place of lines, by their numbers.
 pub type NewLines = BTreeMap<usize, Vec<String>>;
 
-/// The same with what takes the place of each line that changes. An entity that needs
+/// What the lines of the shapes say afterwards, and what takes the place of each line that
+/// changes. An entity that needs
 /// shapes and loses its last one is removed. A new one can get a `name`.
 pub fn moved_to(
     (map, types): (&Map, &EntityTypes),
@@ -188,28 +176,12 @@ mod tests {
     /// The map after shapes on these lines got another owner.
     fn give(text: &str, lines: &[usize], to: impl Fn(&EntityTypes) -> Owner<'_>) -> String {
         let (map, types) = (map_text::parse(text.as_bytes()).unwrap(), types());
-        let open = Open {
-            folder: "game",
-            map_name: "maps/start.map",
-            map: Some(&map),
-            text,
-            revision: "1",
-            entity_types: &types,
-            groups: &[],
-            library: &(),
-            files: &(),
-            visible_marks: &(),
-        };
         let mut all: Vec<String> = text.lines().map(String::from).collect();
         let shapes = lines.iter().map(|line| (*line, text.lines().nth(line - 1)));
         let shapes = shapes.map(|(line, text)| (line, text.unwrap())).collect();
-        let (new, mut edits) = given(&open, &shapes, &to(&types)).unwrap();
-        edits.sort_by_key(|edit| std::cmp::Reverse(edit["line"].as_u64()));
-        for edit in edits {
-            let start = edit["line"].as_u64().unwrap() as usize - 1;
-            let insert = edit["insert"].as_array().into_iter().flatten();
-            let insert: Vec<_> = insert.map(|l| l.as_str().unwrap().to_owned()).collect();
-            all.splice(start..start + 1, insert);
+        let (new, edits) = moved_to((&map, &types), &shapes, &to(&types), None).unwrap();
+        for (line, insert) in edits.into_iter().rev() {
+            all.splice(line - 1..line, insert);
         }
         let after = all.join("\n") + "\n";
         map_text::parse(after.as_bytes()).unwrap();

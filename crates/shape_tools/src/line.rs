@@ -63,6 +63,8 @@ pub struct ShapeLine<'a> {
     path: Option<Range<usize>>,
     /// Each number of what follows a path that says how far to the left of it something is.
     lefts: Vec<Range<usize>>,
+    /// The same for how far above it its corners are.
+    ups: Vec<Range<usize>>,
     /// The last one counts.
     owners: Vec<Owner>,
     /// Each `fit`, with the spaces before it.
@@ -139,6 +141,7 @@ impl<'a> ShapeLine<'a> {
                 sides: Vec::new(),
                 path: None,
                 lefts: Vec::new(),
+                ups: Vec::new(),
                 owners: Vec::new(),
                 fits: Vec::new(),
                 shifts: Vec::new(),
@@ -155,7 +158,7 @@ impl<'a> ShapeLine<'a> {
         };
         let (mut points, mut values) = (Vec::new(), Vec::new());
         let (mut texture, mut sides, mut owners) = (None, Vec::new(), Vec::new());
-        let mut lefts = Vec::new();
+        let (mut lefts, mut ups) = (Vec::new(), Vec::new());
         let (mut fits, mut shifts, mut currents) = (Vec::new(), Vec::new(), Vec::new());
         loop {
             let start = words.at;
@@ -168,7 +171,7 @@ impl<'a> ShapeLine<'a> {
                         words.next()?;
                     }
                     lefts.push(words.next()?);
-                    words.next()?;
+                    ups.push(words.next()?);
                     continue;
                 }
                 "model" if follows => {
@@ -225,6 +228,7 @@ impl<'a> ShapeLine<'a> {
             sides,
             path: name.filter(|_| kind != "model"),
             lefts,
+            ups,
             owners,
             fits,
             shifts,

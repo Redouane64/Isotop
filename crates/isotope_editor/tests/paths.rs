@@ -6,7 +6,7 @@
 mod editor;
 
 use editor::*;
-use platform_api::{Event, Key};
+use platform_api::{Event, Key, MouseButton};
 use render_api::Image;
 
 const ROOM: &str = "isotope-map 1
@@ -43,13 +43,17 @@ fn play(
     (maps, pictures)
 }
 
-fn pink(image: &Image, [left, top, right, bottom]: [usize; 4]) -> usize {
+fn pink(image: &Image, view: [usize; 4]) -> usize {
+    count(image, view, PATH)
+}
+
+fn count(image: &Image, [left, top, right, bottom]: [usize; 4], color: [u8; 3]) -> usize {
     let places = (top..bottom).flat_map(|y| (left..right).map(move |x| (x, y)));
-    let is_pink = |&(x, y): &(usize, usize)| {
+    let is_it = |&(x, y): &(usize, usize)| {
         let i = (y * image.width as usize + x) * 4;
-        (0..3).all(|c| image.rgba[i + c].abs_diff(PATH[c]) < 30)
+        (0..3).all(|c| image.rgba[i + c].abs_diff(color[c]) < 30)
     };
-    places.filter(is_pink).count()
+    places.filter(is_it).count()
 }
 
 #[test]
@@ -128,4 +132,68 @@ fn the_list_and_the_properties_show_a_path_and_rename_it_with_what_follows_it() 
         .replace("path line", "path metro")
         .replace("sweep line", "sweep metro");
     assert_eq!(maps[1], format!("{ROOM}{renamed}"));
+}
+
+/// A small train on a path through a wall, and a stop in the middle.
+const TRAIN: &str = "path line  at -3.5 0 0  at 3.5 0 0
+box min -3.2 -0.4 0.1  max -2.2 0.4 1  texture metal  entity train
+entity train  name train  path line  axles 0.5
+entity stop  path line  at \"0 0 0\"
+box min 2 -1 0  max 2.2 1 2  texture tiles
+";
+
+const RED: [u8; 3] = [255, 50, 40];
+
+#[test]
+fn a_slider_moves_a_train_along_its_path_until_it_is_let_go() {
+    let text = format!("{ROOM}{TRAIN}");
+    let mut project = Project::with_map("path-ride", &text);
+    let mut events = menu(3, "View", "2D views");
+    events.extend(left(20, on("train train")));
+    let mouse = |pressed| Event::MouseButton {
+        button: MouseButton::Left,
+        pressed,
+    };
+    let to = |[x, y]: [f32; 2]| Event::PointerMoved { x, y };
+    events.extend([
+        (40, to(beside("Ride", 40.0))),
+        (41, mouse(true)),
+        (43, to(beside("Ride", 80.0))),
+        (60, mouse(false)),
+        (61, to(above([0.0, 2.5], true))),
+    ]);
+    let (maps, pictures) = play(&mut project, &[38, 58, 80], events, "ride");
+    assert_eq!(maps, [&*text; 3]);
+    // The path is red at the wall, in all views.
+    for view in [IN_3D, ABOVE, FRONT] {
+        assert!(count(&pictures[0], view, RED) > 5, "{view:?}");
+    }
+    let [before, during, after] = &pictures[..] else {
+        panic!();
+    };
+    assert!(difference(before, during) > 500);
+    assert!(difference(before, after) < 100);
+}
+
+#[test]
+fn shapes_are_put_on_a_path_as_a_train() {
+    let text = format!("{ROOM}{LINE}box min -1 1 1  max 0 1.5 1.5  texture metal\n");
+    let mut project = Project::with_map("path-put-on", &text);
+    let mut events = menu(3, "View", "2D views");
+    events.extend(left(10, on("Select")));
+    events.extend(left(20, above([-0.5, 1.25], false)));
+    events.extend(left(30, on("Put on path")));
+    events.extend(left(36, on("line")));
+    let (maps, _) = play(&mut project, &[29, 34, 60], events, "put-on");
+    assert_eq!(maps[0], text);
+    let new = maps[2].strip_prefix(&format!("{ROOM}{LINE}")).unwrap();
+    // On the rail, whose upper side is 20 cm above the floor.
+    assert!(
+        new.contains("box min -1 -2.25 0.2  max 0 -1.75 0.7  texture metal  entity "),
+        "{new}"
+    );
+    assert!(
+        new.contains("entity train ") && new.contains("path line"),
+        "{new}"
+    );
 }

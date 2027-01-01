@@ -7,7 +7,7 @@
 use super::draft::{Changes, Draft, Refused};
 use super::{
     Added, AxesOf, Axis, AxisName, CutBy, CutPart, Given, KeptSide, Lay, LinkTo, NewEntity,
-    NewThing, Parts, PointChange, Scale, Step,
+    NewThing, Parts, PointChange, PutOn, Scale, Step,
 };
 use glam::Vec3;
 use map_api::{Entity, NamedPath};
@@ -17,6 +17,7 @@ use shape_tools::alter::{
 };
 use shape_tools::change::{Axes, Change, axes, changed, middle};
 use shape_tools::path::{Bend, bent, path_line, renamed_path, tidy, with_followers};
+use shape_tools::ride::put_on_path;
 use std::collections::{BTreeMap, BTreeSet};
 use world::{EntityType, EntityTypes, Property, Role, Value};
 
@@ -27,7 +28,7 @@ const MAX_NAMES: usize = 30;
 const MAX_COPIES: usize = 100;
 
 const ACTS: &str = "set, move, rotate, scale, resize, grow, copy, delete, hollow, cut, \
-                    make_entity, add_to, release, link, points, lay or add";
+                    make_entity, add_to, release, link, points, lay, put_on or add";
 
 /// Makes one step, and returns the things that it is about. `made` has those of the steps
 /// before it.
@@ -97,6 +98,10 @@ pub fn make(
     } else if let Some(lay) = &step.lay {
         changes.end = laid(draft, &lines, lay, sets)?;
         is_only_new = true;
+    } else if let Some(PutOn { path, height }) = &step.put_on {
+        let map = (&draft.map, draft.text.as_str());
+        let new = put_on_path(&lines, map, path, *height, types);
+        changes.texts = new.map_err(|why| draft.with_old_number(&why))?;
     } else if step.hollow.is_some() || step.cut.is_some() {
         for line in &lines {
             let new = match (step.hollow, &step.cut) {
@@ -143,6 +148,7 @@ fn check(step: &Step) -> Result<(), Refused> {
         step.link.is_some(),
         step.points.is_some(),
         step.lay.is_some(),
+        step.put_on.is_some(),
         step.add.is_some(),
     ];
     let acts = acts.into_iter().filter(|is_there| *is_there).count();
@@ -468,7 +474,7 @@ fn with_values(
         if paths.next().is_some() {
             return Err("only one path at a time can get a name".into());
         }
-        texts = renamed_path((&draft.map, &draft.text), *line, &new.text())?;
+        texts = renamed_path((&draft.map, &draft.text), *line, &new.text(), types)?;
     }
     for (name, value) in values {
         let takes = |line: &&usize| can_have(draft, **line, name, types);

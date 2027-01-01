@@ -21,6 +21,7 @@ mod paint;
 pub mod path;
 mod pull;
 mod reshape;
+pub mod ride;
 mod select;
 mod select_options;
 mod selected;

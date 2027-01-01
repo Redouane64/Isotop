@@ -38,6 +38,8 @@ pub enum Change {
     Move(Vec3),
     /// Counter-clockwise, seen from where the axis points to.
     Rotate { axis: Vec3, degrees: f64 },
+    /// The same, and then a move in metres.
+    Place { axis: Vec3, degrees: f64, by: Vec3 },
     /// How many times as large along each of the axes.
     Scale { by: Vec3, axes: Axes },
 }
@@ -245,7 +247,9 @@ impl Step {
         };
         match *change {
             Change::Move(by) if by.is_finite() => step.shift = tidy_near(by),
-            Change::Rotate { axis, degrees } if axis.is_finite() && degrees.is_finite() => {
+            Change::Rotate { axis, degrees } | Change::Place { axis, degrees, .. }
+                if axis.is_finite() && degrees.is_finite() =>
+            {
                 let axis = axis.as_dvec3().try_normalize();
                 let axis = axis.ok_or("Turn around an axis that is not 0 0 0.")?;
                 let degrees = degrees % 360.0;
@@ -280,6 +284,12 @@ impl Step {
             }
             _ => return Err(NOT_FINITE),
         }
+        if let Change::Place { by, .. } = *change {
+            if !by.is_finite() {
+                return Err(NOT_FINITE);
+            }
+            step.shift = tidy_near(by);
+        }
         Ok(step)
     }
 
@@ -290,7 +300,7 @@ impl Step {
     fn place(&self, p: DVec3) -> DVec3 {
         match self.how {
             How::Move => p + self.shift,
-            _ => self.around + self.linear * (p - self.around),
+            _ => self.around + self.linear * (p - self.around) + self.shift,
         }
     }
 

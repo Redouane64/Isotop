@@ -86,6 +86,14 @@ impl World {
         Ok(path.map_or(0.0, |path| path.nearest(place)))
     }
 
+    /// What its type says with [`EntityType::tours`](crate::EntityType::tours).
+    pub fn tour(&self, id: EntityId) -> Result<Vec<(EntityId, Motion)>, Error> {
+        match self.type_of(id)?.tour {
+            Some(tour) => tour(self, id),
+            None => Ok(Vec::new()),
+        }
+    }
+
     /// The middle of the lowest side of its shapes, where the map puts them.
     fn lowest(&self, id: EntityId) -> Result<Vec3, Error> {
         let bounds = self.body(id)?.bounds;

@@ -3,7 +3,7 @@
 
 //! Machines that turn on and on, such as fans.
 
-use crate::turning::{Around, turn, turned, turning};
+use crate::turning::{Around, tour, turn, turned, turning};
 use crate::{NOTICE, seconds_to_steps};
 use physics_api::Motion;
 use world::{EntityId, EntityType, Error, World};
@@ -20,6 +20,7 @@ pub fn rotor() -> EntityType {
         .state("turning", false, "It turns, or will soon")
         .activatable()
         .logic(run)
+        .tours(|world, id| tour(world, id, Around::Middle, 360.0))
 }
 
 fn run(world: &mut World, id: EntityId) -> Result<(), Error> {

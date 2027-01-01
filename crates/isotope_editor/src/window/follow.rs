@@ -8,6 +8,7 @@
 use super::links::Known;
 use super::look::Bounds;
 use crate::maps::{Loaded, Quality, flickers, load};
+use crate::rides::{Found, hits};
 use assets::Assets;
 use commands::Error;
 use editor_api::TextFile;
@@ -30,10 +31,12 @@ pub enum News {
         changed: Option<Bounds>,
         /// Scripts and models that were left out.
         mistakes: Vec<String>,
-        known: Known,
+        known: Box<Known>,
         /// Those that run on this map.
         view_scripts: Vec<TextFile>,
     },
+    /// Where trains go through shapes.
+    Found(Found),
     /// What is wrong with the shapes, before the final light.
     Warnings(Vec<Warning>),
     Contents(Box<Contents>, Quality),
@@ -199,13 +202,18 @@ fn prepare(
             package: package.map(String::from),
         }
     });
+    let known = Known::new(entity_types, &map);
+    let rides = known.rides().to_vec();
     let _ = news.send(News::Map {
         changed: changed(&map, new),
         mistakes: mistakes.iter().map(ToString::to_string).collect(),
-        known: Known::new(entity_types, &map),
+        known: Box::new(known),
         view_scripts: view_scripts.collect(),
         map: map.clone(),
     });
+    if !rides.is_empty() {
+        let _ = news.send(News::Found(hits(&map, &rides)));
+    }
     let left = match relit(&map, &assets, last_light, on_progress) {
         Some(contents) => {
             let _ = news.send(News::Contents(Box::new(contents), Quality::Preview));

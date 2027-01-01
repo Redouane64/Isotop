@@ -176,6 +176,22 @@ const NOT_READERS: &[(&str, &str)] = &[
         "compares the names in a map that map_text::parse accepted",
     ),
     (
+        "isotope_editor::rides::Found::warnings",
+        "only writes down what rides::hits found",
+    ),
+    (
+        "isotope_editor::rides::Ride::outlines",
+        "takes a checked map, and only adds and multiplies",
+    ),
+    (
+        "isotope_editor::rides::hits",
+        "takes a checked map, and a test of its own shows that it stops in time",
+    ),
+    (
+        "isotope_editor::rides::rides",
+        "asks the types of a world that the target `entities` also makes",
+    ),
+    (
         "isotope_editor::window::links::Known::arrows",
         "compares the names in a map that map_text::parse accepted",
     ),

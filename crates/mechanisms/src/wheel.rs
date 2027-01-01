@@ -3,7 +3,7 @@
 
 //! Wheels, which turn while somebody holds the use key.
 
-use crate::turning::{Around, is_near, tell, telling, turn, turned, turning};
+use crate::turning::{Around, is_near, tell, telling, tour, turn, turned, turning};
 use crate::{NOTICE, seconds_to_steps, steps};
 use physics_api::{Motion, Way};
 use world::{EntityId, EntityType, Error, World};
@@ -37,6 +37,7 @@ pub fn wheel() -> EntityType {
             "Holding it turns it away from where it was first",
         )
         .logic(run)
+        .tours(|world, id| tour(world, id, Around::Middle, world.get(id, "angle")?))
 }
 
 fn run(world: &mut World, id: EntityId) -> Result<(), Error> {

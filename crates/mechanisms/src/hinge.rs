@@ -4,7 +4,7 @@
 //! Swinging doors and levers: shapes that turn to another angle, wait there and return.
 
 use crate::slide::next_way;
-use crate::turning::{Around, is_near, line, tell, telling, turn, turned, turning};
+use crate::turning::{Around, is_near, line, tell, telling, tour, turn, turned, turning};
 use world::{EntityId, EntityType, Error, World};
 
 pub fn swinging_door() -> EntityType {
@@ -65,6 +65,7 @@ fn hinged(
         .state("turns_back", false, "It turns against `angle` this time")
         .activatable()
         .logic(run)
+        .tours(|world, id| tour(world, id, Around::Edge, world.get(id, "angle")?))
 }
 
 fn run(world: &mut World, id: EntityId) -> Result<(), Error> {

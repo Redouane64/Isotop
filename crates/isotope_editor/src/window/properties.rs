@@ -329,6 +329,7 @@ impl Shown {
                 let known = self.known.types.get(&entity.type_name);
                 super::scripts::open_script(ui, known, &mut properties.opens);
             }
+            self.ride_slider(ui);
             if let Some(warning) = sheet.warning {
                 ui.colored_label(ui.visuals().warn_fg_color, warning);
             }
@@ -415,6 +416,7 @@ impl Editor {
         keeps_lines: bool,
     ) {
         let shown = &mut self.shown;
+        shown.ride = None;
         if let Some(old) = &shown.map {
             let entity = shown.entity;
             let on_line = |line| entity_on(old, line) == entity;
@@ -480,6 +482,7 @@ impl Editor {
         if let Some(map) = self.shown.map.as_ref().filter(|_| !was_drawn) {
             properties.finish(map, &self.shown.map_text);
             properties.place = Rect::NOTHING;
+            self.shown.ride = None;
         }
         let refused = self.write_changes(false);
         let lost = self.write_lights();
@@ -551,7 +554,7 @@ impl Editor {
                 if let (Some(new), [_], "path") = (&value, &change.lines[..], &*change.row)
                     && map.paths.iter().any(|path| path.line == Some(line))
                 {
-                    let all = renamed_path((map, file), line, new)?.into_iter();
+                    let all = renamed_path((map, file), line, new, &types)?.into_iter();
                     let edit = |(line, new)| json!({ "line": line, "remove": 1, "insert": [new] });
                     return Ok(all.map(edit).collect());
                 }

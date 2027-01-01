@@ -3817,8 +3817,10 @@ dependencies = [
  "glam",
  "map_api",
  "map_text",
+ "mechanisms",
  "modules",
  "paths",
+ "physics_api",
  "serde_json",
  "world",
 ]

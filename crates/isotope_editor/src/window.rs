@@ -31,6 +31,7 @@ mod pointing;
 mod properties;
 mod question;
 mod ribbon;
+mod ride;
 mod scripts;
 mod seen;
 mod sheet;
@@ -56,7 +57,7 @@ use game_client::view::View;
 use gizmo::InFront;
 use glam::Vec3;
 use light::Lights;
-use links::Known;
+use links::{Known, Of};
 use look::{Bounds, Look};
 use map_api::{Entity, Map, Mover};
 use marks::Marks;
@@ -209,6 +210,8 @@ struct Shown {
     known: Known,
     list: EntityList,
     properties: Properties,
+    /// The entity whose slider someone moves, and the share of its way.
+    ride: Option<(usize, f64)>,
     lights: Lights,
     /// What the last change added or replaced.
     changed: Option<Bounds>,
@@ -433,6 +436,7 @@ impl Editor {
                 known: Known::default(),
                 list: EntityList::default(),
                 properties: Properties::default(),
+                ride: None,
                 lights: Lights::default(),
                 changed: None,
                 note: None,
@@ -749,7 +753,7 @@ impl Editor {
                         self.look = Look::from(spawn.position + Vec3::Z * eyes, spawn.yaw);
                     }
                     // Of a file that changed meanwhile, this is too old, so edits are refused.
-                    shown.known = known;
+                    shown.known = *known;
                     shown.files.view_scripts = view_scripts;
                     let (revision, text) = (shown.revision.clone(), shown.text.clone());
                     self.take_map(map, revision, text, false);
@@ -758,6 +762,7 @@ impl Editor {
                     shown.warnings = mistakes.into_iter().map(Warning::from).collect();
                     shown.preparing = Some("Preparing a preview");
                 }
+                News::Found(found) => shown.take_found(found),
                 News::Warnings(warnings) => shown.warnings.extend(warnings),
                 News::Contents(contents, quality) => {
                     let is_draft = self.work.as_ref().is_some_and(|work| work.is_draft);
@@ -1278,7 +1283,9 @@ impl App for Editor {
         let view = View::new(&camera, width as f32 / height as f32);
         let scene = self.scene.as_ref();
         self.is_moving = scene.is_some_and(|scene| scene.is_moving(&view));
-        let draws = scene.map_or_else(Vec::new, |scene| scene.draws(Some(&view), &[], &[], now));
+        let draws = scene.map_or_else(Vec::new, |scene| {
+            scene.draws(Some(&view), &[], &self.shown.poses(), now)
+        });
         let frame = Frame {
             camera,
             fog: scene.and_then(|scene| scene.fog(camera.position)),
@@ -1407,15 +1414,23 @@ impl Shown {
         }
         // In 3D, those of all entities would hide the map.
         if !canvases.is_empty() {
-            for line in &self.known.arrows(&map, None, ENTITY.gamma_multiply(0.6)) {
+            for line in &self.known.arrows(&map, Of::All, ENTITY.gamma_multiply(0.6)) {
                 canvases.iter().for_each(|canvas| canvas.line(line, 1.0));
             }
         }
         self.lights.dragged = None;
         let mut lines = match self.entity {
-            Some(entity) => self.known.arrows(&map, Some(entity), SELECTED),
-            None => Vec::new(),
+            Some(entity) => self.known.arrows(&map, Of::Entity(entity), SELECTED),
+            None => match map
+                .paths
+                .iter()
+                .position(|path| path.line.is_some() && path.line == self.line)
+            {
+                Some(path) => self.known.arrows(&map, Of::Path(path), SELECTED),
+                None => Vec::new(),
+            },
         };
+        self.draw_rides(&map, &canvases, &mut lines);
         let mut in_front = InFront::default();
         let sight = Sight::new(camera, whole);
         let view = ui.interact(rest, ui.scope_id().with("3D"), Sense::click_and_drag());
