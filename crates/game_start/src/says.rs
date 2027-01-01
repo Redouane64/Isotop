@@ -37,6 +37,15 @@ texts! {
     HOURS_AGO = "{count} hours ago";
     DAY_AGO = "{count} day ago";
     DAYS_AGO = "{count} days ago";
+    NOT_VISITING = "this only works in your own game";
+    ASKING = "Asking {server} for its game";
+    OFFERED = "{server} plays \"{name}\" {version}, which you don't have.";
+    MADE_BY = "By {author}. License: {license}.";
+    CAN_DOWNLOAD = "Download {size} from this server and play?";
+    ANSWERS = "Enter: yes. Escape: no.";
+    DOWNLOADING = "Downloading \"{name}\" from {server}";
+    DOWNLOADED = "{done} of {size}";
+    CAN_STOP = "Escape: stop. The next time, it goes on from there.";
 }
 
 /// All that the engine shows by itself, for whoever translates a game. Rare problems with
@@ -50,6 +59,7 @@ pub fn own_texts() -> Vec<String> {
         SessionError::Refused(Refusal::Version).to_string(),
         SessionError::Lost.to_string(),
         SessionError::Stopped.to_string(),
+        SessionError::OtherOffer.to_string(),
     ];
     // `A` and `F1` are the same everywhere.
     let is_word = |key: &&str| key.contains(char::is_lowercase);

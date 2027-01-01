@@ -592,3 +592,48 @@ fn a_new_press_outlasts_an_older_release() {
     assert!(world.press(id, player).is_err() && world.release(id).is_err());
     assert!(!world.take_press(new).unwrap() && !world.take_release(new).unwrap());
 }
+
+#[test]
+fn a_changed_type_keeps_what_its_entities_have() {
+    let lamp = EntityType::new("lamp", "")
+        .property("power", 60.0, "")
+        .property("color", "red", "")
+        .property("old", 1.0, "")
+        .property("place", 1.0, "")
+        .state("count", 0.0, "");
+    let mut world = world([door(), lamp, EntityType::new("wall", "")]);
+    let [first, second] = [(); 2].map(|()| world.create("lamp").unwrap());
+    let others = ["door", "wall"].map(|name| world.create(name).unwrap());
+    world.set_name(first, "main").unwrap();
+    world.set(first, "power", 5.0).unwrap();
+    world.set(first, "count", 3.0).unwrap();
+
+    let changed = EntityType::new("lamp", "Shines")
+        .state("count", 7.0, "")
+        .property("new", true, "")
+        .property("place", Vec3::X, "")
+        .property("power", 80.0, "")
+        .property("color", "red", "")
+        .logic(|world, id| {
+            let count: f64 = world.get(id, "count")?;
+            world.set(id, "count", count + 1.0)
+        });
+    world.change_type(changed).unwrap();
+    // It comes before the others in the list.
+    world.change_type(EntityType::new("alarm", "")).unwrap();
+    world.step();
+
+    assert_eq!(world.find("main").collect::<Vec<_>>(), [first]);
+    assert_eq!(world.get(first, "power"), Ok(5.0));
+    assert_eq!(world.get(second, "power"), Ok(80.0));
+    assert_eq!(world.get(first, "count"), Ok(4.0));
+    assert_eq!(world.get(second, "count"), Ok(1.0));
+    assert_eq!(world.get(first, "color"), Ok("red"));
+    assert_eq!(world.get(first, "new"), Ok(true));
+    assert_eq!(world.get(first, "place"), Ok(Vec3::X));
+    assert!(world.value(first, "old").is_err());
+    let names = others.map(|id| world.type_of(id).unwrap().name());
+    assert_eq!(names, ["door", "wall"]);
+    let alarm = world.create("alarm").unwrap();
+    assert_eq!(world.type_of(alarm).unwrap().name(), "alarm");
+}

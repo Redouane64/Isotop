@@ -124,6 +124,15 @@ impl Client {
         }
     }
 
+    /// At once, while no game runs.
+    pub(crate) fn close_console(&mut self) {
+        if let Some(shown) = open(&mut self.console) {
+            shown.console.close(&mut self.ui);
+            shown.looked = false;
+            shown.is_asked_for = false;
+        }
+    }
+
     /// Gathers what the console shows and completes.
     pub(crate) fn describe_game(&mut self) {
         if open(&mut self.console).is_none() {

@@ -78,6 +78,13 @@ impl Items {
         self.scripts = scripts;
     }
 
+    /// See [`ItemScripts::reload`]. Call [`Self::run_again`] afterwards. While only one of
+    /// the server and this client has new states, the numbers may stand for others. The
+    /// server gives the item anew then, which ends this.
+    pub fn reload(&mut self, files: Vec<(String, String)>) -> Vec<script_api::Error> {
+        self.scripts.reload(files)
+    }
+
     /// The server says what the player holds. Returns whether that is new, so that the
     /// script has to [run again](Self::run_again).
     pub fn hold(&mut self, name: Option<String>, taking: u8) -> bool {

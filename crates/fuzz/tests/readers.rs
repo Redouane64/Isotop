@@ -83,8 +83,20 @@ const NOT_READERS: &[(&str, &str)] = &[
         "writes our own files",
     ),
     (
-        "packages::content::build_content",
+        "packages::content::pack_content",
         "copies files as they are, and leaves the settings to project::settings::parse",
+    ),
+    (
+        "packages::downloads::Downloads::start",
+        "only adds up bytes, whatever they mean",
+    ),
+    (
+        "packages::downloads::Partial::add",
+        "copies and adds up bytes, whatever they mean",
+    ),
+    (
+        "packages::installed::add_up",
+        "adds up bytes, whatever they mean",
     ),
     (
         "isotope_editor::exports::read_program",
@@ -611,10 +623,6 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     (
         "packages::installed::Locked::new",
-        "adds up bytes, whatever they mean",
-    ),
-    (
-        "packages::installed::checksum",
         "adds up bytes, whatever they mean",
     ),
     (

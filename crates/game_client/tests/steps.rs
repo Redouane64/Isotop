@@ -47,7 +47,7 @@ fn welcome(server: &mut Endpoint) -> Option<(SocketAddr, u32)> {
                 client = Some((from, last));
                 continue;
             }
-            ToServer::Cheat { .. } | ToServer::Bye { .. } => continue,
+            _ => continue,
         };
         server.send(from, &answer.encode()).unwrap();
     }
