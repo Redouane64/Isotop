@@ -6,8 +6,8 @@
 use crate::{Shape, Target};
 use animations::{Act, Acts, AnimationSet};
 use assets::{
-    Animation, Asset, Attachment, Bone, Event, Importers, Model, Offset, ShapeTrack, Skeleton,
-    Skin, Texture, Track, Transform, Values,
+    Animation, Asset, Attachment, Bone, Event, Importers, Lighter, LighterVersion, Model, Offset,
+    ShapeTrack, Skeleton, Skin, Texture, Track, Transform, Values,
 };
 use content::ModelOutline;
 use game_client::item_file::ItemPlace;
@@ -154,6 +154,7 @@ fn import(file: &[u8]) -> bool {
     match IMPORTERS.with(|importers| model_gltf::import(file, importers)) {
         Ok(model) => {
             check(&model);
+            check_lighter(&model);
             assert_eq!(Model::decode(&model.encode()), Ok(model));
             true
         }
@@ -181,6 +182,20 @@ fn reduce(file: &[u8], importers: &Importers) {
         if let Ok(read) = model_gltf::import(&model_gltf::write(&reduced, None), importers) {
             assert_eq!(read.triangles(), reduced.triangles());
         }
+    }
+}
+
+/// Each version is lighter than the one before, and belongs to the model.
+fn check_lighter(model: &Model) {
+    let lighter = model_reduce::lighter(model);
+    assert_eq!(Lighter::decode(&lighter.encode()).as_ref(), Ok(&lighter));
+    let mut before = model.triangles();
+    for version in lighter.of(model).into_iter().flatten() {
+        assert!((1..before).contains(&version.triangles()));
+        before = version.triangles();
+        let mut meshes = model.clone();
+        meshes.meshes.clone_from(&version.meshes);
+        check(&meshes);
     }
 }
 
@@ -398,6 +413,44 @@ pub const MODEL: Target = Target {
         };
         check(&model);
         assert_eq!(model.encode(), input);
+        true
+    },
+};
+
+/// What the cache keeps of the lighter versions of a model, without the header.
+pub const LIGHTER: Target = Target {
+    name: "lighter_model",
+    readers: &["assets::lighter::Lighter::decode"],
+    shape: Shape::Packet,
+    seeds: || {
+        let version = |model: &Model, triangles, change| {
+            let mut meshes = model.meshes.clone();
+            meshes[0].triangles.truncate(triangles);
+            meshes[0].points.truncate(triangles * 2);
+            meshes[0].skins.truncate(triangles * 2);
+            LighterVersion { meshes, change }
+        };
+        let of = |model: &Model| {
+            let versions = [version(model, 6, 0.01), version(model, 4, 0.02)];
+            Lighter::new(versions).encode()
+        };
+        let moving = of(&moving());
+        vec![moving, of(&Model::placeholder()), Lighter::none().encode()]
+    },
+    max_len: 4096,
+    max_memory: MIB,
+    max_time: Duration::from_secs(3),
+    run: |input| {
+        let Ok(lighter) = Lighter::decode(input) else {
+            return false;
+        };
+        for model in [moving(), Model::placeholder()] {
+            for version in lighter.of(&model).into_iter().flatten() {
+                let mut model = model.clone();
+                model.meshes.clone_from(&version.meshes);
+                check(&model);
+            }
+        }
         true
     },
 };

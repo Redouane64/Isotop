@@ -101,6 +101,29 @@ How light depends on what the model is for. Name its type in the project's `isot
 
 The model may have up to 1,000,000 triangles, pictures of up to 4096 x 4096, and 96 MiB. Where thousands of triangles meet at one point, the command can refuse it, because that would take too long. The new file has only [what is read](#what-is-read), so normal maps, for example, are not in it. Keep the old one for changes. Games don't check the limits of types yet, only the hard limit.
 
+## From far away
+
+Where a model is small in the picture, a player can't see all its triangles. So Isotope also makes two lighter versions of each model, from the same `.glb` file and without any setting. The crate `model_reduce` does this when a game or the editor first needs them, and the cache keeps them. Servers never do. Games don't draw them yet.
+
+- **far** is for a model that fills up to a quarter of the height of the picture, and **farthest** for up to a tenth. They have at most 70% and 50% of the triangles, and down to 35% and 10% if the model still looks the same.
+- **Whether it looks the same** is checked with small pictures from six sides, and in the middle of up to three animations. On a screen with 1080 rows, its outline may seem to move by about one pixel. A version that fails is left out, and the one before is used instead.
+- **Kept:** the textures, the skeleton, the weights and the shape keys, so every animation plays as before. Models with fewer than 64 triangles have no lighter versions.
+
+To make a version yourself, put it beside the model. Each name is enough alone, and replaces one version:
+
+    models/chair.glb
+    models/chair.far.glb
+    models/chair.farthest.glb
+
+Each is a whole model with its own textures. It needs the same bones and animations as the model, with the same names. `chair.far.blend` works too, and [becomes](#from-blender) `chair.far.glb`. The [limits](projects.md#model-budgets) count each file on its own, and one without a type is a small prop. Such a file counts as used if its model is, and is part of packages, exported games and downloads.
+
+`list-assets` with `--kind model` says how many triangles the versions of each model have:
+
+    lighter:
+      - triangles: 850
+      - triangles: 243
+        file: models/drum.farthest.glb
+
 ## Animations
 
 The result also names the animations of the model and how long they take. This shows one after half a second:

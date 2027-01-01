@@ -347,7 +347,7 @@ Redouane approved these limits. We will check them against a real map.
 - **Over budget:** the editor makes a lighter copy for the game and shows both side by side. The Blender file is never changed. So far, the commands [`import-models`](models.md#from-blender) and [`reduce-model`](models.md#heavy-models) make the copy.
 - **Too many bones:** the editor names the problem and asks for a simpler rig, because removing bones automatically could break animations.
 - **Over the hard limit after reduction:** the model is refused with a clear reason. The game applies the same limit to anything a server sends.
-- **Far away:** the editor also makes two lighter versions of each model, which the game uses at a distance.
+- **Far away:** each model also gets [two lighter versions](models.md#from-far-away) for the game to use at a distance. They are an asset of their own, `assets::Lighter`, which the crate `model_reduce` makes from the same file, so servers never calculate them. They hold only meshes, and use the textures and the skeleton of the model. Drawing them comes later.
 - **Whole map:** the editor shows the total cost of what is on screen and warns when a scene gets too heavy.
 
 A game can raise or lower its budgets in its [settings](projects.md#model-budgets), up to the hard limit. The hard limit is part of the engine, because it protects players from harmful downloads.
