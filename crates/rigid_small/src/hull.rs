@@ -237,13 +237,13 @@ impl Hull {
         heights.fold(f32::NEG_INFINITY, f32::max)
     }
 
-    /// The face where a line enters, if it starts outside and gets in by more than `least`.
-    pub fn entry(&self, from: Vec3, to: Vec3, least: f32) -> Option<usize> {
+    /// The face where a line enters if it starts outside, and how much of it is inside.
+    pub fn cut(&self, from: Vec3, to: Vec3) -> (Option<usize>, f32) {
         let (mut enter, mut leave, mut face) = (0.0f32, 1.0f32, None);
         for (i, (normal, distance)) in self.normals.iter().zip(&self.distances).enumerate() {
             let (a, b) = (normal.dot(from) - distance, normal.dot(to) - distance);
             if a > 0.0 && b > 0.0 {
-                return None;
+                return (None, 0.0);
             }
             if a > 0.0 && a / (a - b) >= enter {
                 (enter, face) = (a / (a - b), Some(i));
@@ -251,7 +251,10 @@ impl Hull {
                 leave = leave.min(a / (a - b));
             }
         }
-        face.filter(|_| (leave - enter) * from.distance(to) > least)
+        match leave > enter {
+            true => (face, (leave - enter) * from.distance(to)),
+            false => (None, 0.0),
+        }
     }
 }
 
@@ -477,10 +480,12 @@ mod tests {
     #[test]
     fn a_line_enters_where_it_comes_from() {
         let hull = Hull::of_box(Vec3::new(0.05, 1.0, 1.0), Place::HOME).unwrap();
-        let face = hull.entry(Vec3::NEG_X, Vec3::X, 0.01).unwrap();
-        assert!(hull.normals[face].distance(Vec3::NEG_X) < 1e-6);
-        assert_eq!(hull.entry(Vec3::ZERO, Vec3::X, 0.01), None);
-        assert_eq!(hull.entry(Vec3::NEG_X, Vec3::X * -0.045, 0.01), None);
-        assert_eq!(hull.entry(Vec3::NEG_X + Vec3::Y * 3.0, Vec3::X, 0.01), None);
+        let (face, inside) = hull.cut(Vec3::NEG_X, Vec3::X);
+        assert!(hull.normals[face.unwrap()].distance(Vec3::NEG_X) < 1e-6);
+        assert!((inside - 0.1).abs() < 1e-6);
+        let (face, inside) = hull.cut(Vec3::ZERO, Vec3::X);
+        assert!(face.is_none() && (inside - 0.05).abs() < 1e-6);
+        let beside = hull.cut(Vec3::NEG_X + Vec3::Y * 3.0, Vec3::X);
+        assert_eq!(beside, (None, 0.0));
     }
 }

@@ -26,6 +26,8 @@ const STIFF: f32 = 0.02;
 /// The share of the weight of a part that its joints hold by rubbing.
 const RUBBING: f32 = 0.08;
 const WEIGHT: f32 = 20.0;
+/// How much more that is for each radian a second, so that no arm swings for long.
+const STIRRING: f32 = 0.5;
 
 /// A part while it moves, or something that nothing can push.
 #[derive(Clone, Copy)]
@@ -446,8 +448,9 @@ impl Hinge {
     }
 
     pub fn solve(&mut self, a: &mut Body, b: &mut Body, spring: Option<Soft>, seconds: f32) {
-        let wanted = self.rub - self.rub_mass * (b.spin - a.spin);
-        let rub = wanted.clamp_length_max(self.rubbing * seconds);
+        let spin = b.spin - a.spin;
+        let most = self.rubbing * (1.0 + STIRRING * spin.length()) * seconds;
+        let rub = (self.rub - self.rub_mass * spin).clamp_length_max(most);
         let change = rub - self.rub;
         self.rub = rub;
         a.spin -= a.loose * change;

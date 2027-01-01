@@ -57,6 +57,12 @@ const MARGIN: f32 = 0.01;
 const REST_WAY: f32 = 0.005;
 const REST_TURN: f32 = 0.03;
 const REST_TIME: f32 = 0.5;
+/// What has been slower than this for long, in metres a second, is tired: every second, it
+/// may move and turn by this share more, up to the last, and still comes to rest. So a heap
+/// in which someone is squeezed doesn't tremble for ever.
+const TIRED_SPEED: f32 = 1.0;
+const TIRED_SHARE: f32 = 0.5;
+const MOST_TIRED: f32 = 6.0;
 /// The share of the spin that everything loses every second, as in thick air.
 const SPIN_LOSS: f32 = 0.5;
 /// The most that a speed usually grows in a step, in metres a second.
@@ -111,6 +117,8 @@ struct Item {
     speed: f32,
     /// For how long it has hardly moved.
     still: f32,
+    /// For how long it has been slow.
+    slow: f32,
     /// Those that came to rest together have the same number.
     resting: Option<u32>,
 }
@@ -200,12 +208,12 @@ impl Small {
     }
 
     fn wake(&mut self, index: usize) {
-        self.items[index].still = 0.0;
+        (self.items[index].still, self.items[index].slow) = (0.0, 0.0);
         if let Some(number) = self.items[index].resting {
             for item in &mut self.items {
                 if item.resting == Some(number) {
                     item.resting = None;
-                    item.still = 0.0;
+                    (item.still, item.slow) = (0.0, 0.0);
                 }
             }
         }
@@ -298,13 +306,13 @@ impl Small {
             bodies,
             around: around_bodies,
         };
-        for i in 0..self.items.len() {
-            if self.items[i].resting.is_none() {
-                awake.add(i, &self.items[i], around);
+        for (i, item) in self.items.iter().enumerate() {
+            if item.resting.is_none() {
+                awake.add(i, item, around);
             }
         }
 
-        let mut contacts: Vec<Contact> = Vec::new();
+        let mut found: Vec<(solve::Key, [usize; 2], Touch)> = Vec::new();
         self.touching.clear();
         // Whoever is touched wakes up, which makes the list longer.
         let mut next = 0;
@@ -312,7 +320,6 @@ impl Small {
             let is_done = |j: usize| awake.order[..=next].contains(&j);
             self.find_lost(i);
             let start = awake.start(i);
-            let mut found = Vec::new();
             self.touch_map(i, seconds, &mut |key, part, touch| {
                 found.push((key, [0, start + part], touch));
             });
@@ -334,9 +341,9 @@ impl Small {
                 }
                 self.touching.push((i, j));
                 if let Some(number) = self.items[j].resting {
-                    for k in 0..self.items.len() {
-                        if self.items[k].resting == Some(number) {
-                            awake.add(k, &self.items[k], around);
+                    for (k, item) in self.items.iter().enumerate() {
+                        if item.resting == Some(number) {
+                            awake.add(k, item, around);
                         }
                     }
                     self.wake(j);
@@ -345,13 +352,11 @@ impl Small {
                     *parts = [0, 1].map(|side| awake.start(pair[side]) + parts[side]);
                 }
             }
-            for (key, pair, touch) in found {
-                contacts.push(Contact::new(key, pair, &touch, &awake.bodies));
-            }
             next += 1;
         }
         awake.order.sort_unstable();
-        contacts.sort_by_key(|contact| contact.key);
+        // No key comes twice.
+        found.sort_unstable_by_key(|(key, ..)| *key);
 
         let short = seconds / short_steps as f32;
         let longer = match self.short > 0.0 {
@@ -359,11 +364,14 @@ impl Small {
             false => 1.0,
         };
         self.short = short;
-        for contact in &mut contacts {
+        let mut contacts = Vec::with_capacity(found.len());
+        for (key, pair, touch) in &found {
+            let mut contact = Contact::new(*key, *pair, touch, &awake.bodies);
             let old = self.contacts.binary_search_by_key(&contact.key, |c| c.key);
             if let Ok(old) = old {
                 contact.remember(&self.contacts[old], longer);
             }
+            contacts.push(contact);
         }
         for round in 0..short_steps {
             let longer = if round == 0 { longer } else { 1.0 };
@@ -400,7 +408,7 @@ impl Small {
         seconds: f32,
         longer: f32,
     ) {
-        let spring = Soft::new(30.0, 8.0, seconds);
+        let springs = [30.0, 60.0].map(|often| Soft::new(often, 8.0, seconds));
         let hold = Soft::new(60.0, 3.0, seconds);
         for &i in &awake.order {
             let (item, start) = (&mut self.items[i], awake.starts[i].unwrap_or(0));
@@ -434,6 +442,9 @@ impl Small {
                 }
             }
             for contact in contacts.iter_mut() {
+                // Harder where one of the two can't give way.
+                let is_hard = !matches!(contact.key.0, Whose::Free(..));
+                let spring = springs[usize::from(is_hard)];
                 contact.solve(&mut awake.bodies, correct.then_some(spring), seconds);
             }
             if correct {
@@ -467,13 +478,16 @@ impl Small {
             };
             let known = behind.iter().filter(|(part, ..)| *part == from);
             let mut new: Vec<_> = known.map(|(_, brush, face)| (to, *brush, *face)).collect();
-            for (a, b) in [(start, end), (end, goal)] {
-                for brush in self.places.near(a.min(b), a.max(b)) {
-                    let is_new = !new.iter().any(|(_, other, _)| *other == brush);
-                    if let Some(face) = self.brushes[brush].entry(a, b, THROUGH).filter(|_| is_new)
-                    {
-                        new.push((to, brush, face));
-                    }
+            let (min, max) = (start.min(goal).min(end), start.max(goal).max(end));
+            for brush in self.places.near(min, max) {
+                let hull = &self.brushes[brush];
+                let (one, other) = (hull.cut(start, end), hull.cut(end, goal));
+                let is_new = !new.iter().any(|(_, other, _)| *other == brush);
+                if let Some(face) = one.0.or(other.0)
+                    && is_new
+                    && one.1 + other.1 > THROUGH
+                {
+                    new.push((to, brush, face));
                 }
             }
             behind.extend(
@@ -783,6 +797,7 @@ impl Item {
             max: Vec3::ZERO,
             speed: 0.0,
             still: 0.0,
+            slow: 0.0,
             resting: None,
         };
         let moving: Vec<Moving> = assembly.parts.iter().map(|part| part.moving).collect();
@@ -835,7 +850,7 @@ impl Item {
         for (_, joint) in &mut self.joints {
             joint.forget();
         }
-        self.still = 0.0;
+        (self.still, self.slow) = (0.0, 0.0);
         self.is_lost = true;
         self.refresh();
     }
@@ -873,12 +888,17 @@ impl Item {
     /// Whether it has hardly moved for a while.
     fn is_still(&mut self, seconds: f32) -> bool {
         self.still += seconds;
+        self.slow = match self.speed < TIRED_SPEED {
+            true => self.slow + seconds,
+            false => 0.0,
+        };
+        let tired = (1.0 + TIRED_SHARE * self.slow).min(MOST_TIRED);
         let has_moved = self.pieces.iter().any(|piece| {
             let (position, turn) = piece.rested;
             let way = piece.body.position.distance(position);
             // Half the sine of the angle, which needs no slow functions.
             let angle = (piece.body.turn * turn.inverse()).xyz().length() * 2.0;
-            way > REST_WAY || angle > REST_TURN
+            way > REST_WAY * tired || angle > REST_TURN * tired
         });
         if has_moved {
             self.still = 0.0;
