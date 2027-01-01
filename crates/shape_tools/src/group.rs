@@ -22,7 +22,7 @@ const MAX_PATH_BASE: usize = 56;
 /// The middle of a group is at a multiple of this, in metres, like what is placed.
 const GRID: f32 = 0.25;
 
-/// Shapes, models, water, ladders, lights, player starts, paths and entities, around the
+/// Shapes, models, water, ladders, forces, lights, player starts, paths and entities, around the
 /// point 0 0 0.
 pub struct Group {
     map: Map,
@@ -398,7 +398,8 @@ fn is_empty(line: &str) -> bool {
 
 fn not_a_member(line: usize) -> MapError {
     let message = "this line can't be in a group";
-    let fix = "use only shapes, models, water, ladders, lights, player starts, paths and entities";
+    let fix = "use only shapes, models, water, ladders, forces, lights, player starts, paths and \
+               entities";
     mistake(Some(line), message, Some(fix))
 }
 
@@ -469,13 +470,15 @@ mod tests {
     }
 
     #[test]
-    fn water_and_ladders_can_be_in_a_group() {
+    fn water_ladders_and_forces_can_be_in_a_group() {
         let text = "isotope-map 1\nspawn at 9 9 0\n\
             water min 0 0 -2 max 4 4 0 current 1 0 0 texture a # deep\n\
-            ladder min 1 3.5 -2 max 2 4 1 facing 90\n";
-        let file = Group::save(&[3, 4], &map(text), text, map_text::FORMAT, &types()).unwrap();
+            ladder min 1 3.5 -2 max 2 4 1 facing 90\n\
+            force min 0 0 0 max 4 1 2 push 0 5 0\n";
+        let file = Group::save(&[3, 4, 5], &map(text), text, map_text::FORMAT, &types()).unwrap();
         let expected = "isotope-group 1\nwater min -2 -2 0 max 2 2 2 current 1 0 0 texture a # deep\n\
-            ladder min -1 1.5 0 max 0 2 3 facing 90\n";
+            ladder min -1 1.5 0 max 0 2 3 facing 90\n\
+            force min -2 -2 2 max 2 -1 4 push 0 5 0\n";
         assert_eq!(file, expected);
         let group = read(&file).unwrap();
         let placed = group.placed(Vec3::new(2.0, 2.0, -2.0), &map(text), &types());

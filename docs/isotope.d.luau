@@ -572,6 +572,13 @@ declare state: ((property: string, default: any?, description: string) -> ()) & 
 --- For: scripts
 declare function strike(entity: Entity, strength: number, push: vector?, player: Player?): ()
 
+--- Puts a player somewhere at once, standing still. Use `push` afterwards to give them speed. They need room there: without it, nothing happens, and the script can try again in a later step. Other functions find them there from now on.
+--- @param player Which one
+--- @param place Where their feet arrive
+--- @param direction Where they look then, seen from above. As before unless given
+--- For: scripts
+declare function teleport(player: Player, place: vector, direction: vector?): boolean
+
 --- Tells something to every entity whose script has a function `told`, also to this one. That gets the message and the values, once and in order, in this step or the next. The last 1024 messages wait for whoever has not heard them.
 --- @param message What the scripts of the game call it, in 1 to 64 bytes
 --- @param a Any value but a list. A text can have 256 bytes

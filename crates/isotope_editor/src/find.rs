@@ -166,7 +166,7 @@ struct Hit {
     /// The material there.
     #[serde(skip_serializing_if = "Option::is_none")]
     material: Option<String>,
-    /// Whether it stops players. Water, ladders, the areas of entities and models with
+    /// Whether it stops players. Water, ladders, forces, the areas of entities and models with
     /// solid none don't.
     is_solid: bool,
 }
@@ -497,7 +497,7 @@ impl Line {
                 let sign = if normal[axis] > 0.0 { '+' } else { '-' };
                 let surface = part.thing.volume.and_then(|volume| match volume.kind {
                     VolumeKind::Water { paint, .. } => Some(paint),
-                    VolumeKind::Ladder { .. } => None,
+                    VolumeKind::Ladder { .. } | VolumeKind::Force(_) => None,
                 });
                 let surface = surface.filter(|_| normal.z > 0.0);
                 (Some(format!("{sign}{}", ["x", "y", "z"][axis])), surface)

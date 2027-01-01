@@ -8,7 +8,7 @@ use map_text::*;
 use world::{Allows, Value};
 
 /// The shortest line of each statement, and `toward`, which a `cone` needs.
-const LINES: [&str; 18] = [
+const LINES: [&str; 19] = [
     "ambient 1 2 3",
     "light at 0 0 3 radius 5 toward 1 0 0",
     "sky",
@@ -23,6 +23,7 @@ const LINES: [&str; 18] = [
     "model barrel at 0 0 0",
     "ladder min 0 0 0 max 1 1 1 facing 0",
     "water min 0 0 0 max 1 1 1 texture a",
+    "force min 0 0 0 max 1 1 1",
     "path a at 0 0 0 at 9 0 0 at 9 9 0",
     "sweep rails min -1 0 max 1 1 texture a",
     "repeat rails every 2 min -1 -1 -1 max 1 1 1 texture a",

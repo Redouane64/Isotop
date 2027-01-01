@@ -1468,6 +1468,28 @@ box min 29.3 -13.3 0.42  max 29.9 -12.7 1.02  texture crate fit entity load-69
 entity pushable  name load-70  carry true  throw_action fire
 box min 24.1 -11.7 0.42  max 24.7 -11.1 1.02  texture crate fit entity load-70
 
+# A conveyor along the wall, for players and crates.
+box min 24.2 -13.7 0.42  max 27.8 -12.7 0.52   texture plate tile 1
+box min 24.2 -13.8 0.42  max 27.8 -13.7 0.56   texture stripes tile 1
+box min 24.2 -12.7 0.42  max 27.8 -12.6 0.56   texture stripes tile 1
+force min 24.2 -13.7 0.5  max 27.8 -12.7 0.9   carry 1.5 0 0
+# A jump pad.
+box min 24.9 -9.9 0.42  max 25.9 -8.9 0.46     texture stripes fit
+force min 25 -9.8 0.42  max 25.8 -9 0.6        throw 0 0 10
+# A fan in the floor.
+cylinder min 33.1 -9.8 0.42  max 34.3 -8.6 0.48  texture metal sides 16
+force min 33.1 -9.8 0.42  max 34.3 -8.6 2.4      push 0 0 28
+# Players jump twice as high above this square.
+box min 21 -9.8 0.42  max 22.2 -8.6 0.46       texture tiles tile 1
+force min 21 -9.8 0.42  max 22.2 -8.6 5.5      gravity 0.5
+# A teleporter to the other loading hall, and one back.
+entity teleporter  name to-west  min "33.6 -13.6 0.42"  max "34.6 -12.6 2.4"  exit "-37.2 -9 0.42"  facing 0
+box min 33.5 -13.7 0.42  max 34.7 -12.5 0.46   texture lamp fit
+light at 34.1 -13.1 1.4  color 90 170 255  brightness 1.5  radius 3
+entity teleporter  name to-east  min "-38.4 -13.6 0.42"  max "-37.4 -12.6 2.4"  exit "31 -11.4 0.42"  facing 0
+box min -38.5 -13.7 0.42  max -37.3 -12.5 0.46  texture lamp fit
+light at -37.9 -13.1 1.4  color 90 170 255  brightness 1.5  radius 3
+
 # ---- Outdoor lamps, for the night ----
 
 # Floodlights on the walls and the crane, and small lamps above doors.

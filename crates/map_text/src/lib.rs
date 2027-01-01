@@ -375,6 +375,7 @@ fn read_statement(
         "spawn" => spawn(map, line, known, words),
         "ladder" => ladder(map, line, known, words),
         "water" => water(map, line, known, words),
+        "force" => force(map, line, known, words),
         "path" => path(map, line, known, words),
         "model" | "repeat-model" => models::model(map, parts, line, known, words),
         _ => {
@@ -564,11 +565,7 @@ fn water(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Re
             }
             "drag" => drag = Some(words.number("drag", 0.5, 10.0)?),
             "current" => {
-                current = words.point("current")?;
-                if current.length() > MAX_CURRENT {
-                    let most = format!("current must be at most {MAX_CURRENT} metres a second");
-                    return Err(most.into());
-                }
+                current = at_most("current", words.point("current")?, MAX_CURRENT, A_SECOND)?;
             }
             _ => return Err(known.unknown(name)),
         }
@@ -601,9 +598,57 @@ fn water(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Re
     )
 }
 
+const A_SECOND: &str = "metres a second";
+
+fn at_most(name: &str, vector: Vec3, most: f32, unit: &str) -> Result<Vec3, Mistake> {
+    match vector.length() <= most {
+        true => Ok(vector),
+        false => Err(format!("{name} must be at most {most} {unit}").into()),
+    }
+}
+
+fn force(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Result<(), Mistake> {
+    let (mut min, mut max, mut force) = (None, None, Force::default());
+    while let Some(name) = known.next(words)? {
+        match name {
+            "min" => min = Some(words.point("min")?),
+            "max" => max = Some(words.point("max")?),
+            "push" => {
+                let unit = "metres a second, every second";
+                force.push = at_most("push", words.point("push")?, MAX_PUSH, unit)?;
+            }
+            "throw" => {
+                force.throw = at_most("throw", words.point("throw")?, MAX_THROW, A_SECOND)?;
+            }
+            "carry" => {
+                force.carry = at_most("carry", words.point("carry")?, MAX_CARRY, A_SECOND)?;
+                if force.carry.z != 0.0 {
+                    return Err(Mistake::new(
+                        "carry must be level".into(),
+                        "make its third number 0: on a slope, things follow the ground anyway",
+                    ));
+                }
+            }
+            "gravity" => force.gravity = words.number("gravity", 0.0, MAX_GRAVITY)?,
+            _ => return Err(known.unknown(name)),
+        }
+    }
+    let (min, max) = corners(min, max)?;
+    let kind = VolumeKind::Force(force);
+    add_volume(
+        map,
+        Volume {
+            line: Some(line),
+            min,
+            max,
+            kind,
+        },
+    )
+}
+
 fn add_volume(map: &mut Map, volume: Volume) -> Result<(), Mistake> {
     if map.volumes.len() == MAX_VOLUMES {
-        return Err("too many ladders and waters".into());
+        return Err("too many ladders, waters and forces".into());
     }
     map.volumes.push(volume);
     Ok(())
@@ -1159,7 +1204,7 @@ mod tests {
         };
         assert!(facing.abs_diff_eq(Vec3::Y, 1e-6));
         let error = with(&line.repeat(MAX_VOLUMES + 1)).unwrap_err();
-        assert_eq!(error.message, "too many ladders and waters");
+        assert_eq!(error.message, "too many ladders, waters and forces");
     }
 
     #[test]
@@ -1242,7 +1287,7 @@ mod tests {
                     current,
                     ..
                 } => (liquid, drag, current),
-                VolumeKind::Ladder { .. } => panic!("it is water"),
+                _ => panic!("it is water"),
             })
         };
         assert_eq!(kind("").unwrap(), (Liquid::Water, 1.0, Vec3::ZERO));
@@ -1258,6 +1303,44 @@ mod tests {
             ("current 4 4 0", "current must be at most 5 metres a second"),
         ] {
             assert_eq!(kind(more).unwrap_err().message, message);
+        }
+    }
+
+    #[test]
+    fn a_force_says_what_it_does() {
+        let force = |more: &str| {
+            let map = with(&format!("force min 0 0 0 max 1 1 1 {more}"));
+            map.map(|map| match map.volumes[0].kind {
+                VolumeKind::Force(force) => force,
+                _ => panic!("it is a force"),
+            })
+        };
+        let all = Force {
+            push: Vec3::new(1.0, -2.0, 30.0),
+            throw: Vec3::new(0.0, 0.0, 9.0),
+            carry: Vec3::new(0.0, -2.0, 0.0),
+            gravity: 0.25,
+        };
+        let text = "push 1 -2 30 throw 0 0 9 carry 0 -2 0 gravity 0.25";
+        assert_eq!(force(text).unwrap(), all);
+        assert_eq!(force("").unwrap(), Force::default());
+        let gravity = Force {
+            gravity: 0.0,
+            ..Force::default()
+        };
+        assert_eq!(force("gravity 0").unwrap(), gravity);
+        for (more, message) in [
+            ("carry 1 0 1", "carry must be level"),
+            ("carry 11 0 0", "carry must be at most 10 metres a second"),
+            ("throw 0 40 40", "throw must be at most 50 metres a second"),
+            (
+                "push 0 0 101",
+                "push must be at most 100 metres a second, every second",
+            ),
+            ("gravity -1", "gravity must be from 0 to 5, not -1"),
+            ("texture a", "a force has no \"texture\""),
+        ] {
+            assert_eq!(force(more).unwrap_err().message, message);
         }
     }
 

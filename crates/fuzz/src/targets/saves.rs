@@ -40,6 +40,7 @@ entity stop name one next two
 entity stop name two move \"2 0 0\" next one
 entity relay name relay target crate
 entity own name own friend door
+entity teleporter name portal min \"-7 -1 0\" max \"-6 1 2\" exit \"-5 5 0\" facing 90 target crate
 box min 0 4 0 max 1 5 1 texture a entity fan
 entity button name fan
 box min 4 4 0 max 5 5 1 texture a entity wagon

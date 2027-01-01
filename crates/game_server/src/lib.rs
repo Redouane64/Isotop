@@ -71,7 +71,7 @@ use siphasher::sip::SipHasher24;
 use sounds::Sounds;
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, TAU};
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::net::SocketAddr;
@@ -213,6 +213,8 @@ struct Player {
     state: PlayerState,
     yaw: f32,
     pitch: f32,
+    /// As in `Snapshot`. It is part of `yaw`, but not of the commands.
+    turned: f32,
     /// How fast the player wants to go forward and to the right, as in a command.
     walk: [i8; 2],
     /// The game's own actions, with short presses too, and those of the last command.
@@ -804,7 +806,7 @@ impl Server {
         let same = same_address.and_then(|index| self.players[index].as_ref());
         let waiting = same.filter(|p| p.nonce == nonce && !p.playing);
         // Our welcome was lost.
-        let welcome_again = waiting.map(|p| (p.session, [p.yaw, p.pitch]));
+        let welcome_again = waiting.map(|p| (p.session, [p.yaw - p.turned, p.pitch]));
         let active = |p: &Player| self.now.saturating_sub(p.last_heard) < ACTIVE;
         if welcome_again.is_none() && same.is_some_and(|p| p.nonce == nonce || active(p)) {
             return Err(Dropped::Unknown); // An old packet, repeated.
@@ -853,6 +855,7 @@ impl Server {
             state: newcomer.state,
             yaw: newcomer.yaw,
             pitch: newcomer.pitch,
+            turned: 0.0,
             walk: newcomer.walk,
             actions: Actions::default(),
             actions_held: 0,
@@ -1006,6 +1009,7 @@ impl Server {
         self.act();
         self.hand_out_items();
         self.item_scripts.begin(self.now);
+        self.put_players();
         for player in self.players.iter_mut().flatten() {
             if let Some(known) = self.world.player(player.id) {
                 // The physics limits it too, but only when the player's commands
@@ -1058,6 +1062,10 @@ impl Server {
                     view,
                     actions,
                 } = given;
+                let command = Command {
+                    yaw: command.yaw + player.turned,
+                    ..command
+                };
                 player.credit -= COMMAND_COST;
                 let others = self.players.iter().flatten();
                 let others: Vec<Bounds> = others.map(|p| p.state.bounds()).collect();
@@ -1095,6 +1103,28 @@ impl Server {
         self.hand_out_texts();
         if self.tick.is_multiple_of(TICKS_PER_SNAPSHOT) {
             self.send_snapshots();
+        }
+    }
+
+    /// Takes over whom logic put somewhere else.
+    fn put_players(&mut self) {
+        for index in 0..self.players.len() {
+            let Some(player) = &mut self.players[index] else {
+                continue;
+            };
+            let known = self.world.player(player.id);
+            let Some(known) = known.filter(|known| known.was_put).copied() else {
+                continue;
+            };
+            player.appear(known.state);
+            player.turned = (player.turned + known.yaw - player.yaw).rem_euclid(TAU);
+            player.yaw = known.yaw;
+            let using = player.using.take();
+            self.release(using);
+            // Who saw them a moment ago must not learn where they are now.
+            if let Some(sightlines) = &mut self.sightlines {
+                sightlines.forget(known.id);
+            }
         }
     }
 
@@ -1414,6 +1444,8 @@ impl Server {
                 base: base.map(|base| base.tick),
                 command: player.last_run,
                 you: player.state,
+                jumps: player.jumps,
+                turned: player.turned,
                 is_alone: everyone.len() == 1,
                 others: changes.collect(),
                 motions: Vec::new(),
@@ -1733,6 +1765,7 @@ impl Player {
         world::Player {
             wish: ahead.clamp_length_max(1.0),
             actions: self.actions,
+            yaw: self.yaw,
             ..world::Player::new(self.id, self.state, look.direction())
         }
     }

@@ -147,7 +147,9 @@ impl Shown {
             Some(Marked::Light(_)) => Kind::Light,
             Some(Marked::Spawn(_)) => Kind::Spawn,
             Some(Marked::Entity(_)) => Kind::Entity,
-            Some(Marked::Ladder(_) | Marked::Sun | Marked::Path(_)) => Kind::Shape,
+            Some(Marked::Ladder(_) | Marked::Force(_) | Marked::Sun | Marked::Path(_)) => {
+                Kind::Shape
+            }
             Some(Marked::Model(_)) => Kind::Model,
             None if self.is_world_light(line) => Kind::Light,
             None if owner.is_some_and(|entity| entity.line == at) => Kind::Entity,
