@@ -254,7 +254,7 @@ impl Input {
         self.items.iter().position(|item| item.id == *id)
     }
 
-    fn is_typing(&self) -> bool {
+    pub fn is_typing(&self) -> bool {
         self.has_focus(Kind::TextField)
     }
 

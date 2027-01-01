@@ -105,6 +105,27 @@ fn a_server_that_is_stopped_tells_its_players() {
     }
 }
 
+#[test]
+fn players_can_cheat_only_if_whoever_starts_the_server_says_so() {
+    for (name, arguments) in [
+        ("fair", KEY_HERE),
+        ("cheats", &["--cheats", "--key-folder", "."]),
+    ] {
+        let folder = std::env::temp_dir().join(format!("isotope-{name}-{}", std::process::id()));
+        let (server, address) = start(SERVER.as_ref(), &folder, arguments);
+        let mut session = session(&folder, address);
+        let start = Instant::now();
+        while session.player().is_none() {
+            assert!(start.elapsed() < Duration::from_secs(60), "nobody joined");
+            session.update(start.elapsed(), Input::default()).unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        drop(server);
+        std::fs::remove_dir_all(folder).unwrap();
+        assert_eq!(session.allows_cheats(), name == "cheats");
+    }
+}
+
 /// The current folder can be a project from a stranger, who has a copy of the key in it.
 #[test]
 fn a_key_in_the_current_folder_is_not_used() {

@@ -102,16 +102,16 @@ pub const SERVER: Target = Target {
             frames.collect::<Vec<_>>().concat()
         };
         vec![
-            from(0, 0..5),
+            from(0, 0..7),
             // Asks for the download, before and after it joins.
-            [from(0, 0..1), from(0, 5..7), from(0, 1..3), from(0, 5..7)].concat(),
+            [from(0, 0..1), from(0, 7..9), from(0, 1..3), from(0, 7..9)].concat(),
             // All at once, and one that is dropped for its silence.
             [
                 from(0, 0..2),
                 from(1, 0..2),
                 from(2, 0..4),
                 frame(WAIT, &[255]),
-                from(0, 2..5),
+                from(0, 2..7),
                 from(1, 0..4),
             ]
             .concat(),
@@ -157,6 +157,7 @@ impl Client {
                 | ToClient::Flights { .. }
                 | ToClient::Bursts { .. }
                 | ToClient::Steps { .. }
+                | ToClient::CheatAnswer { .. }
                 | ToClient::Offer { .. }
                 | ToClient::Piece { .. }
                 | ToClient::Bye { .. } => {}
@@ -169,7 +170,7 @@ impl Client {
         match packet.get(KIND) {
             // Joining, and asking for the download.
             Some(1 | 4 | 5) => write(&mut packet, SECOND, self.token),
-            Some(2 | 3) => write(&mut packet, FIRST, self.session),
+            Some(2 | 3 | 6) => write(&mut packet, FIRST, self.session),
             _ => {}
         }
         self.endpoint.send(to, &packet).unwrap();
@@ -201,6 +202,7 @@ fn run_server(input: &[u8]) -> bool {
     let actions = ["flare", "open-map"].map(String::from);
     server.set_item_scripts(item_scripts(&["a"], ITEM_SCRIPT, &actions));
     server.set_actions(actions);
+    server.allow_cheats(true);
     let offer = offer();
     let bytes = vec![1; offer.size as usize].into();
     server.offer(Download { offer, bytes }, 1 << 20);
@@ -251,6 +253,10 @@ pub const CLIENT: Target = Target {
     seeds: || {
         let packets = to_client();
         let play = packets[..6].iter().map(|p| frame(0, &p.encode()));
+        let answers = packets
+            .iter()
+            .filter(|packet| matches!(packet, ToClient::CheatAnswer { .. }));
+        let play = play.chain(answers.map(|p| frame(0, &p.encode())));
         vec![play.collect::<Vec<_>>().concat()]
     },
     max_len: 16 << 10,
@@ -278,6 +284,7 @@ fn run_client(input: &[u8]) -> bool {
     session.set_item_scripts(item_scripts(&["torch"], ITEM_SCRIPT, &actions));
     let mut now = Duration::ZERO;
     let mut nonce = [0; 8];
+    let mut has_cheated = false;
     if session.update(now, command()).is_err() {
         return false;
     }
@@ -302,6 +309,11 @@ fn run_client(input: &[u8]) -> bool {
         if session.update(now, command()).is_err() {
             return false;
         }
+        if session.allows_cheats() && !has_cheated {
+            session.cheat(Cheat::GoTo(glam::Vec3::ZERO)).unwrap();
+            has_cheated = true;
+        }
+        assert!(session.take_cheat_answers().len() <= 1);
         if let Some(player) = session.player() {
             assert!(player.position.is_finite() && player.velocity.is_finite());
         }

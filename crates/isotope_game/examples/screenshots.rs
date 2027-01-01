@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Saves the pictures in `docs/screenshots` that `isotope-editor screenshot`
-//! can't take, because they need the real game: `loading.png`,
+//! can't take, because they need the real game: `console.png`, `loading.png`,
 //! `multiplayer.png`, where six players are on one server, `players.png` and
 //! `performance-view.png`.
 //!
@@ -75,6 +75,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let folder = Path::new(&folder);
     players(&test_level, folder)?;
     performance_view(&test_level, folder)?;
+    console(&test_level, folder)?;
 
     let project = project::open(showcase.as_ref(), &modules::names(MODULES))?;
 
@@ -113,6 +114,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         start_menu: None,
         load_play: Box::new(|_| Default::default()),
         save_report: None,
+        console: None,
+        list_maps: Box::new(Vec::new),
         cameras: Default::default(),
     })?;
     client.join(Connection {
@@ -328,6 +331,54 @@ fn players(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
 
 /// Someone who plays alone and has pressed F3 twice.
 fn performance_view(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
+    let picture = play(project, None, 200, |seen| match seen {
+        30 | 31 => press(Key::Function(3)),
+        _ => Vec::new(),
+    })?;
+    save(&folder.join("performance-view.png"), &picture)
+}
+
+fn console(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
+    let diagnostics = diagnostics::init(diagnostics::Config {
+        program: "screenshots",
+        version: env!("CARGO_PKG_VERSION"),
+        user_folder: Some(std::env::temp_dir()),
+        console: "warn",
+    })?;
+    let enter = |line: &str| {
+        let typed = line.chars().map(Event::Typed);
+        typed.chain(press(Key::Enter)).collect()
+    };
+    let picture = play(
+        project,
+        Some(diagnostics.messages()),
+        90,
+        |seen| match seen {
+            30 => press(Key::Backquote),
+            40 => enter("log info"),
+            50 => enter("go-to 3 -4 -9"),
+            60 => enter("status"),
+            70 => "set vol".chars().map(Event::Typed).collect(),
+            80 => press(Key::Tab),
+            _ => Vec::new(),
+        },
+    )?;
+    save(&folder.join("console.png"), &picture)
+}
+
+fn press(key: Key) -> Vec<Event> {
+    let event = |pressed| Event::Key { key, pressed };
+    vec![event(true), event(false)]
+}
+
+/// Plays until so many pictures of the map were drawn, and returns the last one. `events`
+/// has what happens after each.
+fn play(
+    project: &str,
+    messages: Option<diagnostics::Messages>,
+    pictures: u32,
+    events: impl Fn(u32) -> Vec<Event>,
+) -> Result<Image, Box<dyn Error>> {
     let project = project::open(project.as_ref(), &modules::names(MODULES))?;
     let mut registry = modules::assemble(MODULES)?;
     let _: Box<dyn audio_api::Audio> = registry.take()?;
@@ -339,6 +390,7 @@ fn performance_view(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> 
             project: Some(project),
         },
         is_trial: true,
+        messages,
         ..Default::default()
     };
     let mut shell = Shell::new(&mut registry, options, |_| {})?;
@@ -350,23 +402,19 @@ fn performance_view(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> 
     let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
     let mut now = Duration::ZERO;
     let mut seen = 0;
-    while seen < 200 {
+    while seen < pictures {
         now += tick;
         shell.frame(&mut window, now)?;
         // As a screen does it.
         std::thread::sleep(Duration::from_millis(4));
         if shell.client().placement().is_some() {
             seen += 1;
-        }
-        if seen == 30 || seen == 31 {
-            let key = Key::Function(3);
-            for pressed in [true, false] {
-                shell.event(&mut window, Event::Key { key, pressed })?;
+            for event in events(seen) {
+                shell.event(&mut window, event)?;
             }
         }
     }
-    let picture = capture(shell.client_mut())?;
-    save(&folder.join("performance-view.png"), &picture)
+    capture(shell.client_mut())
 }
 
 fn capture(client: &mut Client) -> Result<Image, Box<dyn Error>> {

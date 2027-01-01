@@ -80,7 +80,7 @@ Keys of the keyboard go by their place, named after the US layout. So `W`, `A`, 
 
 In TOML, write the backslash in single quotes: `'\'`. A menu shows these names, and [translations](translations.md) can replace them, such as `Space` by `Leertaste`. The file of the controls always has the names from here.
 
-No action can have Escape, because it must always free the mouse. F3 shows the [debug view](interface.md#debug-view) and the [performance view](performance-view.md), and F11 switches full screen on some systems.
+No action can have Escape, because it must always free the mouse. F3 shows the [debug view](interface.md#debug-view) and the [performance view](performance-view.md), and F11 switches full screen on some systems. The key left of 1 opens the [console](console.md), unless an action has it.
 
 While the mouse is free, the first click only catches it again. Each step of the wheel presses its key once.
 

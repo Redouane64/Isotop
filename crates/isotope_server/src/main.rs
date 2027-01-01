@@ -59,6 +59,7 @@ isotope-server [options]
   --players NUMBER       how many may join (default 16)
   --key-folder FOLDER    where the server's key is, in server.key (default: your own
                          folder for Isotope)
+  --cheats               let players cheat, such as going anywhere at once
   --downloads NUMBER     how many kB per second the server sends at most to players who
                          don't have the project and download it (default 1000). They
                          get all maps and everything else in it but the folders scripts
@@ -75,6 +76,7 @@ const EXPORTED_HELP: &str =
   --players NUMBER       how many may join (default 16)
   --key-folder FOLDER    where the server's key is, in server.key (default: your own
                          folder for this game)
+  --cheats               let players cheat, such as going anywhere at once
   --licenses             show the licenses of everything in this program
 
 Keep the server's key secret, and take it along when you move the server, or
@@ -86,6 +88,7 @@ struct Options {
     map: Option<String>,
     players: usize,
     key_folder: Option<PathBuf>,
+    cheats: bool,
     /// In kB per second.
     downloads: u32,
 }
@@ -113,6 +116,7 @@ fn options(
         map: None,
         players: 16,
         key_folder: None,
+        cheats: false,
         downloads: 1000,
     };
     while let Some(name) = args.next() {
@@ -121,6 +125,10 @@ fn options(
             "--licenses" => {
                 let credits = content.map(Content::credits).unwrap_or_default();
                 return Ok(Asked::Text(format!("{LICENSES}{credits}")));
+            }
+            "--cheats" => {
+                options.cheats = true;
+                continue;
             }
             _ => {}
         }
@@ -324,6 +332,10 @@ fn run(
     }
     server.set_item_scripts(item_scripts);
     server.set_actions(actions);
+    if options.cheats {
+        tracing::warn!("players can cheat on this server");
+        server.allow_cheats(true);
+    }
     let start = Instant::now();
     let mut has_warned = false;
     while !is_stopped.load(Relaxed) {

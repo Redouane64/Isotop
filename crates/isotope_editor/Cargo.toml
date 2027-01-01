@@ -30,6 +30,7 @@ blender.workspace = true
 camera_api.workspace = true
 cameras.workspace = true
 commands.workspace = true
+console.workspace = true
 content.workspace = true
 controllers.workspace = true
 controls.workspace = true

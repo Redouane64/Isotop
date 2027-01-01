@@ -30,6 +30,10 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](players.png)
 
+**`console.png`**: the [console](../console.md) in the test level, with messages of the log, two commands, and what Tab suggests.
+
+![](console.png)
+
 **`performance-view.png`**: where the time of each frame goes, after pressing F3 twice, in the test level.
 
 ![](performance-view.png)

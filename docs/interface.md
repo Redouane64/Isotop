@@ -1,6 +1,6 @@
 # Text and interface
 
-The crate `ui` draws text, pictures, boxes and lines on top of the 3D view. The loading screen, the crosshair and the debug view use it, as do [menus](menus.md), and the rest of the HUD and the console will. It looks the same with every renderer.
+The crate `ui` draws text, pictures, boxes and lines on top of the 3D view. The loading screen, the crosshair and the debug view use it, as do [menus](menus.md) and the [console](console.md), and the rest of the HUD will. It looks the same with every renderer.
 
 Nothing is kept between frames: the game says in every frame what is on the screen.
 

@@ -5,6 +5,7 @@ use crate::saver::Saver;
 use crate::says::*;
 use crate::visits::{Visit, Visits};
 use crate::{Games, Options, OwnServer, prepare};
+use diagnostics::Messages;
 use game_client::Client;
 use game_client::session::SessionError;
 use game_server::Server;
@@ -38,6 +39,8 @@ pub struct Shell {
     /// The menus may show other saved games than there are.
     has_new_saves: bool,
     on_renderer: Rc<dyn Fn(Info)>,
+    /// For the console of the player's own game.
+    messages: Option<Messages>,
     visits: Option<Visits>,
     /// The server that the player joined last, as they wrote it.
     server: Option<String>,
@@ -100,6 +103,7 @@ impl Shell {
     ) -> Result<Self, Box<dyn Error>> {
         let visits = options.visits.take();
         let server = options.connect.clone();
+        let messages = options.messages.clone();
         let saver = options.saves.take().map(Saver::new).transpose()?;
         let project = options.maps.project.as_ref();
         let start_menu = project.and_then(|project| project.settings.start_menu.clone());
@@ -129,6 +133,7 @@ impl Shell {
             told: None,
             has_new_saves: true,
             on_renderer,
+            messages,
             visits,
             server,
             visit: None,
@@ -280,6 +285,7 @@ impl Shell {
         let options = Options {
             connect: None,
             map: None,
+            messages: self.messages.clone(),
             ..(visits.home)()?
         };
         let mut registry = (visits.assemble)()?;
@@ -309,6 +315,7 @@ impl Shell {
 
     fn turn_into(&mut self, mut other: Self, window: &mut dyn Window) -> AppResult<()> {
         other.visits = self.visits.take();
+        other.messages = self.messages.take();
         other.client.follow(&self.client);
         // This drops the old one first, so the window is free for another renderer.
         *self = other;
