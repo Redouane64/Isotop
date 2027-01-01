@@ -190,8 +190,13 @@ fn the_wheel_shows_the_rest_of_what_a_tool_offers() {
     events.extend(left(10, on("Select")));
     // On the box in front of the camera.
     events.extend(left(20, [250.0, 360.0]));
-    let (x, y) = (250.0, OPTIONS);
-    events.push((30, Event::PointerMoved { x, y }));
+    events.push((
+        30,
+        Event::PointerMoved {
+            x: 400.0,
+            y: OPTIONS,
+        },
+    ));
     let wheel = |dy| Event::Scrolled { dx: 0.0, dy };
     events.extend((31..40).map(|at| (at, wheel(-200.0))));
     let mut places = Vec::new();

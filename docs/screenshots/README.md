@@ -204,7 +204,7 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ## Interface
 
-**`editor.png`**: the window of the editor with a lift that is selected, the arrows that move it, its properties, and the 2D views.
+**`editor.png`**: the window of the editor with a crate that is selected, the arrows that move it, its properties, and the 2D views.
 
 ![](editor.png)
 

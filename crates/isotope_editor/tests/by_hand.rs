@@ -723,6 +723,14 @@ fn an_angle_is_dragged_in_one_change() {
         .and_then(|line| value(line, "turn"))
         .unwrap();
     assert_eq!(new, text.replace("12.34567", angle));
+    let angle: f32 = angle.parse().unwrap();
+    assert!((50.0..90.0).contains(&angle), "{angle}");
+    let which = serde_json::json!({ "folder": "game", "map": "maps/test.map" });
+    project.run("undo-map", which);
+    assert_eq!(project.map(), text);
+    if let Some(folder) = pictures() {
+        save(&picture(&mut person.editor), &format!("{folder}/angle.png"));
+    }
     // A number that was only written counts too once the list closes.
     person.click([x, y]);
     person.key(Key::Control, true);
@@ -733,14 +741,6 @@ fn an_angle_is_dragged_in_one_change() {
     person.wait();
     assert_eq!(person.text(), text.replace("12.34567", "33"));
     assert!(person.editor.place_of("Turned to °").is_err());
-    let angle: f32 = angle.parse().unwrap();
-    assert!((50.0..90.0).contains(&angle), "{angle}");
-    let which = serde_json::json!({ "folder": "game", "map": "maps/test.map" });
-    project.run("undo-map", which);
-    assert_eq!(project.map(), text);
-    if let Some(folder) = pictures() {
-        save(&picture(&mut person.editor), &format!("{folder}/angle.png"));
-    }
 }
 
 /// The same map as someone could have written it, with the line ends of Windows.
