@@ -717,7 +717,8 @@ fn costs() {
                         bytes[tick / 60] = std::mem::take(&mut game.clients[16].bytes);
                     }
                 }
-                game.step(400);
+                // So that snapshots come at the same ticks in each round.
+                game.step(401);
             }
             let average = fastest.iter().sum::<Duration>() / 180;
             let slowest = fastest.iter().max().unwrap();
