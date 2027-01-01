@@ -489,10 +489,9 @@ impl Scene {
 
     /// The areas that may be visible from a point, or `None` for everything.
     fn visible(&self, eye: Vec3) -> Option<&Areas> {
-        let visibility = self.visibility.as_ref()?;
-        let area = visibility.area(eye)?;
+        let visible = self.visibility.as_ref()?.seen(eye)?;
         let is_free = !self.solid.iter().any(|brush| brush.contains(eye));
-        is_free.then(|| visibility.visible(area))
+        is_free.then_some(visible)
     }
 
     /// What an eye sees everything through while it is under water.

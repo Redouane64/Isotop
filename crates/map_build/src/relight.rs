@@ -87,7 +87,7 @@ impl Lit {
                 }
             }
         }
-        let mut level = assemble(map, &solver, lights, Vec::new(), visibility)?;
+        let mut level = assemble(map, &solver, lights, Vec::new(), visibility, None)?;
         level.air = self.level.air.clone();
         tracing::info!(
             work = workers.work,

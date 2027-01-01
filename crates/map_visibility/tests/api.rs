@@ -38,6 +38,21 @@ fn rooms(visibility: &Visibility) -> [[bool; 4]; 4] {
     MIDDLES.map(|eye| MIDDLES.map(|p| visibility.sees_box(eye, p - 0.3, p + 0.3)))
 }
 
+/// Whether rooms hide each other as they should. From anywhere in the second one, the
+/// fourth can be seen, but not from its middle.
+fn is_in_a_row(visibility: &Visibility, place: impl Fn(Vec3) -> Vec3) -> bool {
+    let areas = MIDDLES.map(|p| visibility.area(place(p)).unwrap());
+    let all = areas.map(|a| areas.map(|b| visibility.visible(a).has(b)));
+    let sees = |a: usize, b: usize| {
+        let (eye, p) = (place(MIDDLES[a]), place(MIDDLES[b]));
+        visibility.sees_box(eye, p - 0.3, p + 0.3)
+    };
+    let pairs = || (0..4).flat_map(|a| (0..4).map(move |b| (a, b)));
+    all == IN_A_ROW
+        && pairs().all(|(a, b)| IN_A_ROW[a][b] || !sees(a, b))
+        && pairs().all(|(a, b)| a.abs_diff(b) > 1 || sees(a, b))
+}
+
 const IN_A_ROW: [[bool; 4]; 4] = [
     [true, true, true, false],
     [true; 4],
@@ -50,7 +65,8 @@ fn rooms_around_corners_are_hidden() {
     let map = parse(ROOMS);
     let visibility = Visibility::new(&map, &[]);
     assert_eq!(visibility.areas(), 4);
-    assert_eq!(rooms(&visibility), IN_A_ROW);
+    assert!(is_in_a_row(&visibility, |p| p));
+    assert!(!rooms(&visibility)[1][3]);
     let [first, .., last] = MIDDLES.map(|p| visibility.area(p).unwrap());
     assert!(!visibility.visible(first).has(last));
     // A box that reaches into a visible room counts, and so does all of it from
@@ -90,11 +106,15 @@ fn a_box_around_an_eye_sees_more() {
     };
     let hidden = |by| !sees(&visibility, eye, by, last, 0.3);
     assert!(hidden(Vec3::ZERO) && hidden(Vec3::X * 2.0));
-    assert!(!hidden(Vec3::X * 2.5));
+    // Not even from the next room, except from a corner of it.
+    assert!(hidden(Vec3::X * 2.5) && !hidden(Vec3::new(4.8, -1.9, 0.0)));
     // The last room is not visible from here, so nobody gets there at once.
     let first = visibility.area(eye).unwrap();
     let all = visibility.seen_around(eye, eye, last);
-    assert_eq!(all, visibility.seen_around(eye, eye, MIDDLES[2]));
+    assert_eq!(
+        all,
+        visibility.seen_around(eye, eye, MIDDLES[2] + Vec3::X * 2.0)
+    );
     assert_ne!(all, *visibility.visible(first));
 
     let high = last + Vec3::Z * 0.5;
@@ -108,7 +128,8 @@ fn a_box_around_an_eye_sees_more() {
     let open = parse(&ROOMS.replace(ceiling, "box min -0.5 -0.5 3 max 17 4.5 3.5 texture floor"));
     let open = Visibility::new(&open, &[]);
     let (read, _) = Visibility::decode(&visibility.encode()).unwrap();
-    for visibility in [window, open, read] {
+    assert!(sees(&window, eye, Vec3::ZERO, high, 2.2));
+    for visibility in [open, read] {
         assert!(sees(&visibility, eye, Vec3::ZERO, high, 2.2));
         assert!(sees(&visibility, eye, Vec3::Z * 9.0, last, 0.3));
     }
@@ -138,8 +159,7 @@ fn walls_that_stand_at_an_angle_hide_as_well() {
     });
     let map = parse(&turned.collect::<Vec<_>>().join("\n"));
     let visibility = Visibility::new(&map, &[]);
-    let sees = MIDDLES.map(|a| MIDDLES.map(|b| visibility.sees_box(turn(a), turn(b), turn(b))));
-    assert_eq!(sees, IN_A_ROW);
+    assert!(is_in_a_row(&visibility, turn));
 }
 
 /// Too many in a row to follow a line through all of them.
@@ -216,8 +236,8 @@ fn damaged_files_are_refused() {
     assert!((0..good.len()).all(|len| Visibility::decode(&good[..len]).is_err()));
 
     // The box, the number of areas, 3 nodes of 24 bytes, and 4 rows of a byte. For the
-    // places where someone can be, 4 boxes of 24 bytes and another 4 rows.
-    assert_eq!(good.len(), 28 + 3 * 24 + 4 + 4 * 24 + 4);
+    // places where someone can be, 4 boxes of 36 bytes, and a row for each half of them.
+    assert_eq!(good.len(), 28 + 3 * 24 + 4 + 4 * 36 + 8);
     let number = |n: f32| n.to_le_bytes();
     for (at, bytes, why) in [
         (0, number(f32::NAN), "size"),
@@ -235,8 +255,13 @@ fn damaged_files_are_refused() {
         // A fifth area, and one that does not see itself.
         (100, [0b11111, good[101], good[102], good[103]], "exist"),
         (100, [0b1110, good[101], good[102], good[103]], "itself"),
-        (200, [0b11111, good[201], good[202], good[203]], "exist"),
-        (200, [0b1110, good[201], good[202], good[203]], "itself"),
+        (248, [0b11111, good[249], good[250], good[251]], "exist"),
+        (248, [0b1110, good[249], good[250], good[251]], "itself"),
+        // Places for eyes in a box without size, and in too many.
+        (104, number(f32::NAN), "impossible"),
+        (104, number(99.0), "impossible"),
+        (128, u32::MAX.to_le_bytes(), "impossible"),
+        (128, 5000u32.to_le_bytes(), "impossible"),
     ] {
         let mut bad = good.clone();
         bad[at..at + 4].copy_from_slice(&bytes);
@@ -319,7 +344,7 @@ fn a_crack_leads_nobody_out() {
     for text in [cracked, wide] {
         let map = parse(&text);
         let (visibility, unseen) = Visibility::find(&map, &[]);
-        assert_eq!(rooms(&visibility), IN_A_ROW);
+        assert!(is_in_a_row(&visibility, |p| p));
         assert!(MIDDLES.iter().all(|&p| unseen.is_inside(&visibility, p)));
         let outside = Vec3::new(3.0, 6.0, 1.0);
         assert!(!unseen.is_inside(&visibility, outside), "{text}");

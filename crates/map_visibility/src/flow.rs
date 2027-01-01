@@ -30,6 +30,8 @@ const MAX_OPENINGS: usize = 8192;
 const MAX_STEPS: usize = 2_000_000;
 /// The same for what eyes see, in addition.
 const MAX_EYE_STEPS: usize = 2_000_000;
+/// And from the small boxes.
+const MAX_BOX_STEPS: usize = 3_000_000;
 /// Openings in one chain.
 const MAX_LENGTH: usize = 64;
 /// Larger than what rounding does.
@@ -38,16 +40,20 @@ const TINY: f64 = 1e-6;
 /// a plane through points close together is less exact far away.
 const MARGIN: f64 = 1e-3;
 
-/// What can be seen from each zone: from anywhere in it, and from where eyes are.
+/// What can be seen: from anywhere in each zone, and from where eyes are.
 pub struct Seen {
     /// One that sees another is also seen by it.
     pub from_all: Vec<Areas>,
-    /// Empty for zones without eyes.
-    pub from_eyes: Vec<Areas>,
+    /// From each of the boxes.
+    pub from_boxes: Vec<Areas>,
 }
 
-/// Zones in groups without eyes are not worth the work, so all of a group sees each other.
-pub fn visible(openings: &[Opening], zones: &[Zone]) -> Seen {
+/// The lowest and the highest corner.
+type Box = (DVec3, DVec3);
+
+/// `boxes` are smaller parts of zones with eyes. Zones in groups without eyes are not worth
+/// the work, so all of a group sees each other.
+pub fn visible(openings: &[Opening], zones: &[Zone], boxes: &[(usize, Box)]) -> Seen {
     let count = zones.len();
     let has_eyes = |zone: &Zone| zone.eyes.is_some();
     let group = |zone: usize| -> Areas {
@@ -56,12 +62,8 @@ pub fn visible(openings: &[Opening], zones: &[Zone]) -> Seen {
     };
     if openings.len() > MAX_OPENINGS {
         let from_all: Vec<Areas> = (0..count).map(group).collect();
-        let from_eyes = zones.iter().zip(&from_all).map(|(zone, all)| {
-            let none = Areas::default();
-            if has_eyes(zone) { *all } else { none }
-        });
         return Seen {
-            from_eyes: from_eyes.collect(),
+            from_boxes: boxes.iter().map(|(zone, _)| from_all[*zone]).collect(),
             from_all,
         };
     }
@@ -113,34 +115,25 @@ pub fn visible(openings: &[Opening], zones: &[Zone]) -> Seen {
     };
     let from_all: Vec<Areas> = (0..count).map(both).collect();
 
-    let mut left = MAX_EYE_STEPS;
+    // First from the whole zone, and then from each box only what that allows.
     let mut from_eyes = vec![Areas::default(); count];
-    for (done, &i) in order.iter().enumerate() {
-        flow.steps = left / (order.len() - done);
-        left -= flow.steps;
-        let Opening { from, polygon, .. } = &openings[i];
-        flow.limits = zones[*from]
-            .eyes
-            .map_or(Vec::new(), |eyes| limits(eyes, polygon));
-        let might = flow.beyond[i].and(&from_all[*from]);
-        let seen = flow.through(i, might).unwrap_or(might);
-        from_eyes[*from] = from_eyes[*from].or(&seen.and(&from_all[*from]));
-        left += flow.steps;
+    let whole = zones.iter().enumerate();
+    let whole = whole.filter_map(|(zone, kind)| Some((zone, kind.eyes?)));
+    let whole: Vec<(usize, Box)> = whole.collect();
+    let seen = flow.from_boxes(&whole, &from_all, MAX_EYE_STEPS);
+    for ((zone, _), seen) in whole.iter().zip(seen) {
+        from_eyes[*zone] = seen;
     }
-    for (zone, seen) in from_eyes.iter_mut().enumerate() {
-        if has_eyes(&zones[zone]) {
-            seen.add(zone);
-        }
-    }
+    let from_boxes = flow.from_boxes(boxes, &from_eyes, MAX_BOX_STEPS);
     Seen {
         from_all,
-        from_eyes,
+        from_boxes,
     }
 }
 
 /// Planes that all lines from a box through an opening are in front of, once they are
 /// through.
-fn limits(eyes: (DVec3, DVec3), opening: &Polygon) -> Vec<Plane> {
+fn limits(eyes: Box, opening: &Polygon) -> Vec<Plane> {
     let corner = |i: usize| {
         let pick = |axis: usize| if i >> axis & 1 == 0 { eyes.0 } else { eyes.1 };
         DVec3::new(pick(0).x, pick(1).y, pick(2).z)
@@ -225,6 +218,28 @@ impl Flow<'_> {
             }
         }
         areas
+    }
+
+    /// What can be seen from boxes in zones, of what `might` says for each zone.
+    fn from_boxes(&mut self, boxes: &[(usize, Box)], might: &[Areas], steps: usize) -> Vec<Areas> {
+        let mut left = steps;
+        let see = |(done, (zone, eyes)): (usize, &(usize, Box))| {
+            let mut seen = Areas::from_iter([*zone]);
+            let share = left / (boxes.len() - done);
+            self.steps = share;
+            for i in self.out[*zone].clone() {
+                let might = self.beyond[i].and(&might[*zone]);
+                if !might.has_more_than(&seen) {
+                    continue;
+                }
+                self.limits = limits(*eyes, &self.openings[i].polygon);
+                let through = self.through(i, might).unwrap_or(might);
+                seen = seen.or(&through.and(&might));
+            }
+            left -= share - self.steps;
+            seen
+        };
+        boxes.iter().enumerate().map(see).collect()
     }
 
     /// Everything of `might` that lines through an opening can reach. `None` if that takes

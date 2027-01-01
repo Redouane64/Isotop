@@ -39,7 +39,13 @@ pub const MAX_AREAS: usize = 1024;
 /// it, in metres.
 const NEAR: f32 = 1e-3;
 
-/// The visible parts of a map. It needs at most about 150 kB.
+/// How large the boxes are that views are found for, in metres. Larger ones would show what
+/// only others see, who stand somewhere else in the same yard.
+const BOX: f32 = 4.0;
+/// How many of them a map can have. With more, all are larger.
+const MAX_BOXES: usize = 4096;
+
+/// The visible parts of a map. It needs at most about 700 kB, and mostly a few.
 #[derive(Clone, Debug)]
 pub struct Visibility {
     /// The smallest box around the map.
@@ -56,12 +62,55 @@ pub struct Visibility {
 }
 
 /// What can be seen from the part of an area where someone can be.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct Eyes {
-    /// The box around that part. `None` if nobody can be in the area.
-    around: Option<(Vec3, Vec3)>,
-    /// Empty without that part.
-    seen: Areas,
+    /// The box around that part. Without size if nobody can be in the area.
+    min: Vec3,
+    max: Vec3,
+    /// How many smaller boxes of the same size that one is divided into, along x, y and z.
+    counts: [usize; 3],
+    /// What can be seen from each of them, row by row along x, and layer by layer. Empty if
+    /// nobody can be in the area.
+    seen: Vec<Areas>,
+}
+
+impl Eyes {
+    /// The box that a place is in, along each axis. The closest one from outside.
+    fn place(&self, place: Vec3) -> [usize; 3] {
+        let size = (self.max - self.min).max(Vec3::splat(NEAR));
+        let at = ((place - self.min) / size).to_array();
+        [0, 1, 2].map(|axis| {
+            let count = self.counts[axis];
+            ((at[axis] * count as f32) as usize).min(count.max(1) - 1)
+        })
+    }
+
+    fn index(&self, [x, y, z]: [usize; 3]) -> usize {
+        (z * self.counts[1] + y) * self.counts[0] + x
+    }
+
+    fn has(&self, place: Vec3) -> bool {
+        let is_in = place.cmpge(self.min).all() && place.cmple(self.max).all();
+        is_in && !self.seen.is_empty()
+    }
+
+    /// From anywhere in a box.
+    fn seen_from(&self, min: Vec3, max: Vec3) -> Areas {
+        let mut seen = Areas::default();
+        let apart = min.cmpgt(self.max).any() || max.cmplt(self.min).any();
+        if apart || self.seen.is_empty() {
+            return seen;
+        }
+        let (low, high) = (self.place(min), self.place(max));
+        for z in low[2]..=high[2] {
+            for y in low[1]..=high[1] {
+                for x in low[0]..=high[0] {
+                    seen = seen.or(&self.seen[self.index([x, y, z])]);
+                }
+            }
+        }
+        seen
+    }
 }
 
 /// Which space of a map nobody ever sees.
@@ -158,37 +207,55 @@ impl Visibility {
             return (visibility, unseen);
         };
         let zones = &leaves.kinds;
-        let seen = flow::visible(&openings, zones);
+        let mut eyes = boxes(zones, split.areas);
+        let mut places = Vec::new();
+        let mut boxes = Vec::new();
+        for (area, eyes) in eyes.iter().enumerate() {
+            for (i, (low, high)) in small_boxes(eyes).enumerate() {
+                for zone in leaves.zones_in(area, (low, high)) {
+                    places.push((area, i));
+                    boxes.push((zone, (low, high)));
+                }
+            }
+        }
+        let seen = flow::visible(&openings, zones, &boxes);
         let of_zones = |list: &Areas| -> Areas {
             let zones = zones.iter().enumerate().filter(|(zone, _)| list.has(*zone));
             zones.map(|(_, zone)| zone.area).collect()
         };
         visibility.visible = (0..split.areas)
-            .map(|area| [area].into_iter().collect())
+            .map(|area| Areas::from_iter([area]))
             .collect();
-        visibility.eyes = vec![Eyes::default(); split.areas];
-        let mut all = Areas::default();
-        for (i, zone) in zones.iter().enumerate() {
+        for (zone, from_all) in zones.iter().zip(&seen.from_all) {
             let visible = &mut visibility.visible[zone.area];
-            *visible = visible.or(&of_zones(&seen.from_all[i]));
-            let Zone {
-                eyes: Some(eyes), ..
-            } = zone
-            else {
-                continue;
-            };
-            all = all.or(&seen.from_eyes[i]);
-            let here = &mut visibility.eyes[zone.area];
-            here.seen = here.seen.or(&of_zones(&seen.from_eyes[i]));
-            let (low, high) = (eyes.0.as_vec3() - NEAR, eyes.1.as_vec3() + NEAR);
-            let around = here.around.get_or_insert((low, high));
-            *around = (around.0.min(low), around.1.max(high));
+            *visible = visible.or(&of_zones(from_all));
         }
+        let mut all = Areas::default();
+        for ((area, i), seen) in places.into_iter().zip(&seen.from_boxes) {
+            all = all.or(seen);
+            let row = &mut eyes[area].seen[i];
+            *row = row.or(&of_zones(seen));
+        }
+        // Rounding may put an eye into a box that no free space is in.
+        for eyes in &mut eyes {
+            let any = eyes
+                .seen
+                .iter()
+                .fold(Areas::default(), |any, row| any.or(row));
+            let empty = eyes.seen.iter_mut().filter(|row| **row == Areas::default());
+            empty.for_each(|row| *row = any);
+        }
+        visibility.eyes = eyes;
         visibility.nodes = split.nodes;
         visibility.closed = split.closed;
         tracing::info!(
             areas = split.areas,
             zones = zones.len(),
+            boxes = visibility
+                .eyes
+                .iter()
+                .map(|eyes| eyes.seen.len())
+                .sum::<usize>(),
             openings = openings.len() / 2,
             "found what is visible from where"
         );
@@ -218,9 +285,22 @@ impl Visibility {
     /// The areas of which anything may be visible from an eye. `None` for all of them, if it
     /// is where nobody can be: outside of the map, or above an open yard.
     pub fn seen(&self, eye: Vec3) -> Option<&Areas> {
-        let Eyes { around, seen } = &self.eyes[self.area(eye)?];
-        let (min, max) = (*around)?;
-        (eye.cmpge(min).all() && eye.cmple(max).all()).then_some(seen)
+        let eyes = &self.eyes[self.area(eye)?];
+        eyes.has(eye)
+            .then(|| &eyes.seen[eyes.index(eyes.place(eye))])
+    }
+
+    /// The places from where anything of some areas may be visible, one bit for each. They
+    /// only tell how much is seen from the same places.
+    pub fn watchers(&self, areas: &Areas) -> Vec<u64> {
+        let rows: Vec<&Areas> = self.eyes.iter().flat_map(|eyes| &eyes.seen).collect();
+        let word = |rows: &[&Areas]| {
+            let bits = rows.iter().enumerate();
+            bits.fold(0, |word, (i, row)| {
+                word | u64::from(row.overlaps(areas)) << i
+            })
+        };
+        rows.chunks(64).map(word).collect()
     }
 
     /// The area that a point is in. `None` outside of the map, from where
@@ -264,7 +344,7 @@ impl Visibility {
         let mut seen = *from;
         self.touches(min, max, |area| {
             if from.has(area) {
-                seen = seen.or(&self.eyes[area].seen);
+                seen = seen.or(&self.eyes[area].seen_from(min, max));
             }
             false
         });
@@ -325,6 +405,54 @@ impl Visibility {
             false => Place::Node(0),
         }
     }
+}
+
+/// For each area the box around its zones with eyes, and how it is divided.
+fn boxes(zones: &[Zone], areas: usize) -> Vec<Eyes> {
+    let mut eyes = vec![Eyes::default(); areas];
+    for zone in zones {
+        let Some((min, max)) = zone.eyes else {
+            continue;
+        };
+        let (min, max) = (min.as_vec3() - NEAR, max.as_vec3() + NEAR);
+        let eyes = &mut eyes[zone.area];
+        let is_first = eyes.min == eyes.max;
+        eyes.min = if is_first { min } else { eyes.min.min(min) };
+        eyes.max = if is_first { max } else { eyes.max.max(max) };
+    }
+    let mut size = BOX;
+    loop {
+        for eyes in &mut eyes {
+            let counts = ((eyes.max - eyes.min) / size).ceil();
+            eyes.counts = counts.to_array().map(|count| count as usize);
+        }
+        let count = |eyes: &Eyes| eyes.counts.iter().product::<usize>();
+        if eyes.iter().map(count).sum::<usize>() <= MAX_BOXES.max(areas) {
+            break;
+        }
+        size *= 1.2;
+    }
+    for eyes in &mut eyes {
+        eyes.seen = vec![Areas::default(); eyes.counts.iter().product()];
+    }
+    eyes
+}
+
+/// The boxes that one is divided into, in the order of `Eyes::seen`.
+fn small_boxes(eyes: &Eyes) -> impl Iterator<Item = (DVec3, DVec3)> {
+    let Eyes {
+        min, max, counts, ..
+    } = eyes;
+    let size = (max - min) / Vec3::from_array(counts.map(|count| count.max(1) as f32));
+    (0..eyes.seen.len()).map(move |i| {
+        let at = [
+            i % counts[0],
+            i / counts[0] % counts[1],
+            i / counts[0] / counts[1],
+        ];
+        let low = min + size * Vec3::from_array(at.map(|n| n as f32));
+        ((low - NEAR).as_dvec3(), (low + size + NEAR).as_dvec3())
+    })
 }
 
 /// Places where someone or something is. Whatever is connected to one of them counts as

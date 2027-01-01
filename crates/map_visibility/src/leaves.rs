@@ -681,6 +681,17 @@ impl Leaves {
         Some(self.zones[leaf])
     }
 
+    /// The zones with eyes that have a part in a box in an area.
+    pub fn zones_in(&self, area: usize, (min, max): (DVec3, DVec3)) -> BTreeSet<usize> {
+        let leaves = self
+            .of_area(area)
+            .filter(|&i| self.all[i].touches(min, max));
+        let zones = leaves.map(|i| self.zones[i]);
+        zones
+            .filter(|&zone| self.kinds[zone].eyes.is_some())
+            .collect()
+    }
+
     /// Whether the front of a flat convex surface in an area borders on any of some zones.
     pub fn borders(
         &self,

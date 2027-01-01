@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::{Areas, Eyes, MAX_AREAS, Node, Place, Visibility};
+use crate::{Areas, Eyes, MAX_AREAS, MAX_BOXES, Node, Place, Visibility};
 use glam::Vec3;
 use map_api::{MAX_COORDINATE, Plane};
 
@@ -10,13 +10,12 @@ const HEAD: usize = 7 * 4;
 /// The plane, and the two children: twice their index, plus 1 for areas.
 const NODE: usize = 6 * 4;
 
-/// The box around the places where someone can be in an area.
-const AROUND: usize = 6 * 4;
+/// The box around the places where someone can be in an area, and how it is divided.
+const AROUND: usize = 9 * 4;
 
 /// After the head come the nodes, one fewer than areas, and for each area a row
 /// of bits that says which ones it sees. Then comes for each area the box where
-/// someone can be, or one that is too small for anything, and after all of
-/// these for each a row with what they see from there.
+/// someone can be, and after all of these a row for each smaller box in them.
 impl Visibility {
     pub fn encode(&self) -> Vec<u8> {
         let mut bytes = Vec::new();
@@ -38,12 +37,12 @@ impl Visibility {
         }
         let rows = self.visible.iter();
         bytes.extend(rows.flat_map(|row| row.encode(self.areas())));
-        for Eyes { around, .. } in &self.eyes {
-            let (min, max) = around.unwrap_or((Vec3::MAX, Vec3::MIN));
-            let numbers = min.to_array().into_iter().chain(max.to_array());
+        for eyes in &self.eyes {
+            let numbers = eyes.min.to_array().into_iter().chain(eyes.max.to_array());
             bytes.extend(numbers.flat_map(|n| n.to_le_bytes()));
+            bytes.extend(eyes.counts.iter().flat_map(|&n| (n as u32).to_le_bytes()));
         }
-        let rows = self.eyes.iter().map(|eyes| &eyes.seen);
+        let rows = self.eyes.iter().flat_map(|eyes| &eyes.seen);
         bytes.extend(rows.flat_map(|row| row.encode(self.areas())));
         bytes
     }
@@ -99,20 +98,38 @@ impl Visibility {
             visible.push(row);
         }
         let boxes = rows.1.split_at_checked(areas * AROUND).ok_or(short)?;
-        let rows = boxes.1.split_at_checked(areas * row).ok_or(short)?;
+        let mut rest = boxes.1;
         let mut eyes = Vec::with_capacity(areas);
-        let boxes = boxes.0.as_chunks::<AROUND>().0;
-        for (area, (around, row)) in boxes.iter().zip(rows.0.chunks_exact(row)).enumerate() {
+        let mut left = MAX_BOXES.max(areas);
+        for (area, around) in boxes.0.as_chunks::<AROUND>().0.iter().enumerate() {
             let numbers = around.as_chunks::<4>().0;
             let number = |i: usize| f32::from_le_bytes(numbers[i]);
             let min = Vec3::from_array([0, 1, 2].map(number));
             let max = Vec3::from_array([3, 4, 5].map(number));
-            let around = min.cmple(max).all().then_some((min, max));
-            let seen = Areas::decode(row, areas).ok_or("sees areas that do not exist")?;
-            if around.is_some() && !seen.has(area) {
-                return Err("has an area that does not see itself".into());
+            let counts = [6, 7, 8].map(|i| u32::from_le_bytes(numbers[i]) as usize);
+            let count = counts
+                .iter()
+                .try_fold(1, |all: usize, n| all.checked_mul(*n));
+            let is_box = min.is_finite() && max.is_finite() && min.cmple(max).all();
+            let count = count.filter(|count| *count <= left && is_box);
+            let count = count.ok_or("has places for eyes that are impossible")?;
+            left -= count;
+            let rows = rest.split_at_checked(count * row).ok_or(short)?;
+            rest = rows.1;
+            let mut seen = Vec::with_capacity(count);
+            for row in rows.0.chunks_exact(row) {
+                let row = Areas::decode(row, areas).ok_or("sees areas that do not exist")?;
+                if !row.has(area) {
+                    return Err("has an area that does not see itself".into());
+                }
+                seen.push(row);
             }
-            eyes.push(Eyes { around, seen });
+            eyes.push(Eyes {
+                min,
+                max,
+                counts,
+                seen,
+            });
         }
         let visibility = Self {
             min,
@@ -122,7 +139,7 @@ impl Visibility {
             visible,
             eyes,
         };
-        Ok((visibility, rows.1))
+        Ok((visibility, rest))
     }
 }
 
