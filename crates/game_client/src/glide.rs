@@ -6,7 +6,7 @@ use glam::{Quat, Vec3};
 use physics_api::Pose;
 
 /// A correction is spread out unless it is larger than this.
-const MAX_SMOOTHED: f32 = 2.0;
+const MAX_SMOOTHED: f32 = 4.0;
 /// The same in radians, for things that turn.
 const MAX_TURNED: f32 = 1.0;
 /// How fast corrections fade from the view: the part left after a second.

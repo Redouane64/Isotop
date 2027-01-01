@@ -171,6 +171,34 @@ fn a_lift_is_smooth_with_a_long_delay() {
     assert!(announced < 0.035, "the view jumped by {announced} m");
 }
 
+/// The one who rides along must not be expected inside of the wall, where there is no room
+/// for them on a lift that goes on.
+#[test]
+fn someone_who_walks_into_the_wall_of_a_shaft_does_not_hold_up_the_lift() {
+    let shaft = LIFT.replace("name lift", "name lift notice 18")
+        + "
+        box min 1.5 -3 0 max 3 3 12 texture a
+        box min -3 1.5 0 max 1.5 3 12 texture a";
+    let mut game = Game::new(far_away(), shuttles(), &shaft);
+    let (mut a, mut b) = (game.session(), game.session());
+    for _ in 0..60 {
+        game.step(&mut [(&mut a, STILL), (&mut b, STILL)]);
+    }
+    let mut largest = 0.0f32;
+    for tick in 0..1200 {
+        let before = a.eye(game.now).unwrap();
+        let walk = Command {
+            forward: if tick % 40 < 20 { 127 } else { -40 },
+            yaw: 0.5,
+            ..STILL
+        };
+        game.step(&mut [(&mut a, STILL), (&mut b, walk)]);
+        largest = largest.max((a.eye(game.now).unwrap().z - before.z).abs());
+    }
+    println!("largest change of height in one tick: {largest} m");
+    assert!(largest < 0.035, "{largest}");
+}
+
 #[test]
 fn whoever_blocks_a_door_stops_it() {
     // The door pushes the player from the side against a pillar.

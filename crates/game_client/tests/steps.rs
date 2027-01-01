@@ -96,8 +96,8 @@ fn snapshot(tick: u32, command: u32, other: Option<&Other>) -> Snapshot {
 }
 
 /// The ticks at which a player hears someone who runs past, and where that was. The runner
-/// is not seen in these ticks, and shoots at the others.
-fn heard(hidden: &[Range<u32>], shots: &[u32]) -> Vec<(u32, String, Vec3)> {
+/// is not seen in these ticks, and shoots at the others. The snapshots of `lost` don't arrive.
+fn heard(hidden: &[Range<u32>], shots: &[u32], lost: &[u32]) -> Vec<(u32, String, Vec3)> {
     let mut set = AnimationSet::default();
     let file = r#"
         [moves.run]
@@ -113,7 +113,6 @@ fn heard(hidden: &[Range<u32>], shots: &[u32]) -> Vec<(u32, String, Vec3)> {
     let mut gait = Gait::new(&set, Footing::Ground, false, 0.0);
     let mut acts = Acts::default();
     let mut doing = Doing::default();
-    let mut was_seen = false;
     let mut told: Vec<Vec<Step>> = Vec::new();
     let mut heard = Vec::new();
     for tick in 1..=6 * TICKS_PER_SECOND {
@@ -137,12 +136,12 @@ fn heard(hidden: &[Range<u32>], shots: &[u32]) -> Vec<(u32, String, Vec3)> {
             let steps = names.zip(0..).map(|(name, number)| Step {
                 tick,
                 number,
+                by: is_seen.then_some(1),
                 place,
                 name: name.into(),
             });
-            let is_told = !(is_seen && was_seen);
-            told.push(steps.filter(|_| is_told).collect());
-            was_seen = is_seen;
+            // All of them, as if it never knew which snapshots arrived.
+            told.push(steps.collect());
             let runner = Other {
                 position: place,
                 stride: gait.stride(),
@@ -152,7 +151,8 @@ fn heard(hidden: &[Range<u32>], shots: &[u32]) -> Vec<(u32, String, Vec3)> {
             if let Some((client, last)) = client {
                 let snapshot = snapshot(tick, last, is_seen.then_some(&runner));
                 let steps = told.iter().rev().take(REPEATED).flatten().cloned();
-                for packet in [
+                let is_lost = lost.contains(&tick);
+                let packets = [
                     ToClient::Steps {
                         session: SESSION,
                         steps: steps.collect(),
@@ -161,7 +161,8 @@ fn heard(hidden: &[Range<u32>], shots: &[u32]) -> Vec<(u32, String, Vec3)> {
                         session: SESSION,
                         snapshot,
                     },
-                ] {
+                ];
+                for packet in packets.iter().take(if is_lost { 1 } else { 2 }) {
                     server.send(client, &packet.encode()).unwrap();
                 }
             }
@@ -177,7 +178,7 @@ fn heard(hidden: &[Range<u32>], shots: &[u32]) -> Vec<(u32, String, Vec3)> {
 fn someone_who_goes_out_of_sight_is_heard_as_before() {
     // Some shots are right when the runner goes out of sight or comes back, and just before.
     let shots = [90, 118, 120, 150, 178, 180, 182, 240];
-    let expected = heard(&[], &shots);
+    let expected = heard(&[], &shots, &[]);
     let count = |heard: &[(u32, String, Vec3)], name| {
         heard.iter().filter(|(_, sound, _)| sound == name).count()
     };
@@ -191,18 +192,30 @@ fn someone_who_goes_out_of_sight_is_heard_as_before() {
         // With the feet at another point of a round each time.
         (0..6).map(|i| 100 + i * 40..114 + i * 46).collect(),
     ] {
-        let heard = heard(&hidden, &shots);
-        let of = |heard: &[(u32, String, Vec3)], name: &str| -> Vec<(u32, Vec3)> {
-            let found = heard.iter().filter(|(_, sound, _)| sound == name);
-            found.map(|(tick, _, place)| (*tick, *place)).collect()
+        // Snapshots around the moments at which the runner goes and comes back are lost.
+        let edges = hidden.iter().flat_map(|hidden| [hidden.start, hidden.end]);
+        let edges: Vec<u32> = edges.collect();
+        let around = |by: u32| {
+            edges
+                .iter()
+                .map(|edge| edge.saturating_sub(2) + by)
+                .collect()
         };
-        for name in ["left", "right", "shot"] {
-            let (expected, heard) = (of(&expected, name), of(&heard, name));
-            assert_eq!(expected.len(), heard.len(), "{name} {hidden:?} {heard:?}");
-            for ((tick, place), (as_seen, seen_at)) in heard.iter().zip(&expected) {
-                // A shot right before the runner is gone waits for the last known place.
-                assert!(tick.abs_diff(*as_seen) <= 4, "{name} {tick} {as_seen}");
-                assert!(place.distance(*seen_at) < 0.6, "{name} {place} {seen_at}");
+        let losses: [Vec<u32>; 4] = [Vec::new(), around(0), around(2), around(4)];
+        for lost in losses {
+            let heard = heard(&hidden, &shots, &lost);
+            let of = |heard: &[(u32, String, Vec3)], name: &str| -> Vec<(u32, Vec3)> {
+                let found = heard.iter().filter(|(_, sound, _)| sound == name);
+                found.map(|(tick, _, place)| (*tick, *place)).collect()
+            };
+            for name in ["left", "right", "shot"] {
+                let (expected, heard) = (of(&expected, name), of(&heard, name));
+                assert_eq!(expected.len(), heard.len(), "{name} {hidden:?} {heard:?}");
+                for ((tick, place), (as_seen, seen_at)) in heard.iter().zip(&expected) {
+                    // A shot right before the runner is gone waits for the last known place.
+                    assert!(tick.abs_diff(*as_seen) <= 4, "{name} {tick} {as_seen}");
+                    assert!(place.distance(*seen_at) < 0.6, "{name} {place} {seen_at}");
+                }
             }
         }
     }

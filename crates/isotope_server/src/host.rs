@@ -4,13 +4,16 @@
 //! The running server and everything that belongs to it, for the commands.
 
 use crate::bans::Bans;
-use crate::stage::Stage;
+use crate::stage::{Ground, Stage};
 use content::LiveScripts;
 use game_server::Server;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::error::Error;
+use std::io;
+use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use world::Ask;
+use world::{Ask, Value};
 
 /// How long the server goes on after it is told to stop, so that whoever told it from
 /// elsewhere gets the answer, also if it is lost at first.
@@ -26,13 +29,46 @@ pub struct Host {
     place: Option<usize>,
     pub server: Server,
     pub bans: Bans,
-    pub stage: Stage,
+    pub stage: Arc<Stage>,
     scripts: Option<LiveScripts>,
     started: Instant,
     stops: Option<Instant>,
     /// What scripts on this map asked for in vain.
     failed: BTreeSet<String>,
+    /// The maps that scripts asked for, in their order, each once. What they kept until then
+    /// goes along, because the present map only goes on until the next one is ready.
+    wanted: VecDeque<(String, Kept)>,
     has_warned: bool,
+    loading: Option<Loading>,
+    done: Vec<Change>,
+}
+
+type Kept = BTreeMap<String, Value>;
+
+/// Who gave a command, and waits for the answer.
+#[derive(Clone, Copy)]
+pub enum Origin {
+    Terminal,
+    /// From elsewhere, with [`Order::id`](game_server::Order::id).
+    Order(u64),
+}
+
+/// A map that is prepared while the game goes on.
+struct Loading {
+    map: String,
+    /// `None` if it was no script that asked.
+    kept: Option<Kept>,
+    origin: Option<Origin>,
+    start: Instant,
+    worker: JoinHandle<Result<Ground, project::Error>>,
+}
+
+/// What became of a change of the map that someone asked for.
+pub struct Change {
+    pub origin: Origin,
+    pub map: String,
+    /// Or why the game goes on as it was.
+    pub result: Result<(), String>,
 }
 
 impl Host {
@@ -50,12 +86,15 @@ impl Host {
             place,
             server,
             bans,
-            stage,
+            stage: Arc::new(stage),
             scripts,
             started: Instant::now(),
             stops: None,
             failed: BTreeSet::new(),
+            wanted: VecDeque::new(),
             has_warned: false,
+            loading: None,
+            done: Vec::new(),
         }
     }
 
@@ -73,6 +112,26 @@ impl Host {
             scripts.log_mistakes(self.server.reload_item_scripts(changed.items));
         }
         let wait = self.server.update(self.age());
+        self.hear_asks();
+        if let Some(loading) = self.loading.take_if(|loading| loading.worker.is_finished()) {
+            self.finish(loading);
+        }
+        while self.loading.is_none()
+            && let Some((map, kept)) = self.wanted.pop_front()
+        {
+            // A script can ask again at every tick.
+            if self.failed.contains(&map) || self.failed.len() >= MAX_FAILED {
+                continue;
+            }
+            if let Err(error) = self.load(&map, Some(kept)) {
+                tracing::warn!(map, %error, "can't change the map, as a script wants");
+                self.failed.insert(map);
+            }
+        }
+        wait
+    }
+
+    fn hear_asks(&mut self) {
         for ask in self.server.take_asks() {
             let Ask::ChangeMap { map, .. } = ask else {
                 if !std::mem::replace(&mut self.has_warned, true) {
@@ -80,32 +139,95 @@ impl Host {
                 }
                 continue;
             };
-            // A script can ask again at every tick.
-            if self.failed.contains(&map) || self.failed.len() >= MAX_FAILED {
-                continue;
-            }
-            match self.change_map(&map) {
-                // What else the scripts of the last map wanted is over.
-                Ok(()) => break,
-                Err(error) => {
-                    let error = project::explain(&*error);
-                    tracing::warn!(map, error, "can't change the map, as a script wants");
-                    self.failed.insert(map);
-                }
+            let loading = self.loading.as_ref();
+            let is_known = self.failed.contains(&map)
+                || self.wanted.iter().any(|(wanted, _)| *wanted == map)
+                || loading.is_some_and(|loading| loading.kept.is_some() && loading.map == map);
+            if !is_known && self.wanted.len() < MAX_FAILED {
+                let kept = self.server.world().kept().clone();
+                self.wanted.push_back((map, kept));
             }
         }
-        wait
     }
 
-    /// Goes on with another map, or with this one from its start. Nobody can play while it
-    /// loads. If it fails, the game goes on as it was.
-    pub fn change_map(&mut self, name: &str) -> Result<(), Box<dyn Error>> {
-        let start = Instant::now();
-        let scene = self.stage.load(name)?;
-        self.scripts = self.stage.change(&mut self.server, scene)?;
-        self.place = place_after(&self.maps, self.place, name);
+    /// Goes on with another map, or with this one from its start, once it is ready. Until
+    /// then the present game goes on, because players whom the server doesn't answer would
+    /// give up. [`take_changes`](Self::take_changes) says what became of it.
+    pub fn change_map(&mut self, name: &str) -> Result<(), String> {
+        if let Some(Loading { map, .. }) = &self.loading {
+            return Err(format!("{map} still loads. Try again when it is ready"));
+        }
+        self.load(name, None).map_err(|error| error.to_string())
+    }
+
+    fn load(&mut self, name: &str, kept: Option<Kept>) -> io::Result<()> {
+        let (stage, map) = (self.stage.clone(), name.to_string());
+        let worker = std::thread::Builder::new().name("map".into());
+        self.loading = Some(Loading {
+            map: name.into(),
+            kept,
+            origin: None,
+            start: Instant::now(),
+            worker: worker.spawn(move || stage.load(&map))?,
+        });
+        Ok(())
+    }
+
+    /// Whether the last command began to change the map. Then this one gets the answer.
+    pub fn answer_later(&mut self, to: Origin) -> bool {
+        let loading = self.loading.as_mut();
+        let begun = loading.filter(|loading| loading.kept.is_none() && loading.origin.is_none());
+        begun.is_some_and(|loading| {
+            loading.origin = Some(to);
+            true
+        })
+    }
+
+    /// Those that are over since the last call, and that a command asked for.
+    pub fn take_changes(&mut self) -> Vec<Change> {
+        std::mem::take(&mut self.done)
+    }
+
+    fn finish(&mut self, loading: Loading) {
+        let Loading {
+            map,
+            kept,
+            origin,
+            start,
+            worker,
+        } = loading;
+        let is_asked_by_script = kept.is_some();
+        let result = self.begin(&map, kept, worker);
+        let result = result.map_err(|error| project::explain(&*error));
+        match &result {
+            Ok(()) => tracing::info!(map, took = ?start.elapsed(), "changed the map"),
+            Err(error) if is_asked_by_script => {
+                tracing::warn!(map, error, "can't change the map, as a script wants");
+                self.failed.insert(map.clone());
+            }
+            Err(error) => tracing::warn!(map, error, "can't change the map"),
+        }
+        self.done.extend(origin.map(|origin| Change {
+            origin,
+            map,
+            result,
+        }));
+    }
+
+    fn begin(
+        &mut self,
+        map: &str,
+        kept: Option<Kept>,
+        worker: JoinHandle<Result<Ground, project::Error>>,
+    ) -> Result<(), Box<dyn Error>> {
+        let ground = worker.join();
+        let ground = ground.map_err(|_| "the program made a mistake with this map")??;
+        let scene = self.stage.finish(ground)?;
+        self.scripts = self.stage.change(&mut self.server, scene, kept)?;
+        self.place = place_after(&self.maps, self.place, map);
         self.failed.clear();
-        tracing::info!(map = name, took = ?start.elapsed(), "changed the map");
+        // What else the scripts of the last map wanted is over.
+        self.wanted.clear();
         Ok(())
     }
 

@@ -26,6 +26,7 @@ pub mod loading;
 pub mod model;
 pub mod movers;
 mod moving_lights;
+mod neighbors;
 mod network;
 mod news;
 pub mod outlines;
@@ -44,6 +45,7 @@ mod sky;
 mod sounds;
 mod talk;
 pub mod transfer;
+mod turning;
 pub mod versions;
 pub mod view;
 pub mod views;
@@ -1202,7 +1204,8 @@ impl Client {
                 let [width, height] = self.size.map(|n| n as f32);
                 let view = View::new(&camera, width / height).with_rows(height);
                 let view = view.after(&game.versions);
-                let (mut figures, movers) = (game.session.figures(now), game.session.movers(now));
+                let (mut figures, movers) =
+                    (game.session.figures(now), game.session.shown_movers(now));
                 let own = std::slice::from_ref(&own_figure);
                 scene.load_items(renderer.as_mut(), &self.assets, own)?;
                 scene.load_items(renderer.as_mut(), &self.assets, &figures)?;

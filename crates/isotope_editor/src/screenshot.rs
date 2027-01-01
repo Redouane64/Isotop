@@ -517,7 +517,7 @@ impl Now {
             pitch: game.command.pitch,
             shows_player: true,
         });
-        self.movers = game.session.movers(now);
+        self.movers = game.session.shown_movers(now);
         self.lamps = game.session.lamps();
         self.lights = (game.session).lights(now, [game.command.yaw, game.command.pitch]);
         self.usable = game.session.usable().map(|_| game.command.use_key);

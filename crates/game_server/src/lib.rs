@@ -1485,6 +1485,7 @@ impl Server {
                 let step = Step {
                     tick: self.tick,
                     number: steps.len() as u8,
+                    by: None,
                     place: player.state.position,
                     name: name.into(),
                 };
@@ -1556,6 +1557,7 @@ impl Server {
             let hidden = hidden.filter(|(_, by)| usize::from(*by) != id && !sees(*by));
             let hidden: Vec<u16> = hidden.map(|(mover, _)| *mover).collect();
             let base = player.known.base(self.tick);
+            let arrived = base.map(|base| base.tick);
             let before = |id| base?.others.iter().find(|other| other.id == id);
             let changes = others.iter().map(|now| Change::new(before(now.id), now));
             let mut snapshot = Snapshot {
@@ -1605,8 +1607,10 @@ impl Server {
             outbox.add_effects(session, &self.effects.shown_to(player.id));
             outbox.add_sounds(session, self.sounds.heard_by(player.id, eye));
             let by_others = steps.iter().filter(|(by, _)| usize::from(*by) != index);
-            let steps = player.unseen.hear(self.tick, eye, known, by_others);
-            outbox.add_steps(session, steps, eye);
+            let steps = player
+                .unseen
+                .hear(self.tick, eye, known, arrived, by_others);
+            outbox.add_steps(session, &steps, eye);
             outbox.add_flights(session, &flights, self.tick, eye);
             outbox.add_bursts(session, bursts, eye);
             if let Some(texts) = player.texts.news(self.tick, self.world.written(player.id)) {

@@ -32,7 +32,7 @@ declare function activate_links(entity: Entity, property: string): ()
 --- For: scripts
 declare function burst(place: vector, size: number, colors: { vector }?): ()
 
---- Ends this map after this step and starts another. What `keep` keeps goes along, and so does what the player holds if they play alone. Everything else on the new map is new. On a server it changes the map for everyone, and if that fails, the game goes on and the server doesn't try this map again.
+--- Ends this map after this step and starts another. What `keep` keeps goes along, and so does what the player holds if they play alone. Everything else on the new map is new. On a server it changes the map for everyone once it is loaded, which can take seconds. Until then this map goes on, but what `keep` keeps later is lost. If it fails, the game goes on and the server doesn't try this map again.
 --- @param map Its file, such as `maps/next.map`
 --- @param place The name of an entity on that map. The player appears where its property `place` says, or else on top of its shapes, and goes on looking and moving the same way. At a spawn unless given, and always on a server for several players
 --- For: scripts
