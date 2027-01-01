@@ -22,7 +22,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 |---|---|
 | `create-project` | Creates a project with a map to walk around in |
 | `list-projects` | Lists the folders of your projects |
-| `check-project` | Checks its settings, its folders and that the start map exists, and warns about wrong upper and lower case in names, and about [Blender files](models.md#from-blender) that need to be imported |
+| `check-project` | Checks its settings, its folders and that the start map exists, and warns about wrong upper and lower case in names, [Blender files](models.md#from-blender) that need to be imported, and settings without `engine`, which an export needs |
 | `list-maps`, `read-map` | List the maps of a project, and show the numbered lines of one. Those of [packages](packages.md) can only be read. |
 | `list-things`, `find-in-map` | Say [what is in a map and what is where](#ask-what-is-in-a-map), as data |
 | `create-map`, `edit-map` | Add a map, and [change the lines of one](#change-a-map) |
