@@ -218,18 +218,22 @@ impl Shown {
                     self.of_modules(ui, title, added, asks);
                 });
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.reset_style();
-                let text = format!("Play: {}", self.play_menu.title());
-                let galley = WidgetText::from(&text).into_galley(
+            let text = format!("Play: {}", self.play_menu.title());
+            let width = |text: &str| {
+                let text = WidgetText::from(text).into_galley(
                     ui,
                     Some(TextWrapMode::Extend),
                     f32::INFINITY,
                     TextStyle::Button,
                 );
-                // In a narrow window, it would cover the menus, which have it too.
-                let width = galley.size().x + 2.0 * ui.spacing().button_padding.x;
-                if width <= ui.available_width() {
+                text.size().x + 2.0 * ui.spacing().button_padding.x
+            };
+            let (play, agents) = (width(&text), width(self.agents));
+            self.quick(ui, docking, play + agents, asks);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.reset_style();
+                // In a narrow window, it would cover the rest, which has it too.
+                if play <= ui.available_width() {
                     self.play_here().show(ui, Button::new(text), asks);
                     ui.add(Label::new(RichText::new(self.agents).weak()).truncate());
                 }

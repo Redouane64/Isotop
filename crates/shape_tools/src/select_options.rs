@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! What people can choose for the tool Select, in the row below the tool bar.
+//! What people can choose for the tool Select, in the ribbon.
 
 use crate::Shared;
 use crate::aim::brushes;
@@ -9,22 +9,10 @@ use crate::line::ShapeLine;
 use crate::owner::{Owner, owners};
 use crate::split::hollowed;
 use crate::volume::{is_volume, ladder, water};
-use editor_api::egui::containers::menu::{MenuButton, MenuConfig};
-use editor_api::egui::{
-    Button, DragValue, PopupCloseBehavior, Response, RichText, Role, ScrollArea, TextEdit, Ui,
-    WidgetInfo,
-};
-use editor_api::{Icon, Open, Request};
+use editor_api::egui::{Button, DragValue, ScrollArea, TextEdit, Ui};
+use editor_api::{Icon, Open, Request, RibbonButton};
 use serde_json::json;
 use std::collections::BTreeMap;
-
-/// A small button with only an icon. Its name is for screen readers.
-pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str, hint: &str, is_on: bool) -> Response {
-    let icon = RichText::new(icon.letter()).font(Icon::font(16.0));
-    let button = ui.add(Button::selectable(is_on, icon));
-    button.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, name));
-    button.on_hover_text(hint)
-}
 
 /// Returns the new angle once the mouse lets go of it, or it was written.
 pub fn choose_angle(ui: &mut Ui, dragged: &mut Option<f64>, old: f64) -> Option<f64> {
@@ -35,7 +23,7 @@ pub fn choose_angle(ui: &mut Ui, dragged: &mut Option<f64>, old: f64) -> Option<
         // As many as `line::number` writes.
         .max_decimals(6)
         .update_while_editing(false)
-        .prefix("Angle ")
+        .prefix("Turned to ")
         .suffix("°");
     let hint = "How far it is turned to the left, seen from above. 0 is towards +X. Drag it, or \
                 click it to write.";
@@ -68,7 +56,7 @@ pub fn choose_owner(
     if shapes.is_empty() {
         let mut others = found.values().filter_map(|text| ShapeLine::new(text));
         if others.any(|other| is_volume(&other)) {
-            ui.add_enabled(false, Button::new("Make entity"))
+            ui.add_enabled(false, RibbonButton::new(Icon::Puzzle, "Make entity"))
                 .on_hover_text(MAKE_ENTITY)
                 .on_disabled_hover_text(
                     "Water and ladders can't belong to an entity, because they never move",
@@ -76,7 +64,7 @@ pub fn choose_owner(
         }
         return;
     }
-    let menu = ui.menu_button("Make entity", |ui| {
+    RibbonButton::new(Icon::Puzzle, "Make entity").list(ui, MAKE_ENTITY, |ui| {
         let owners = owners(map, &shapes);
         let mut chosen = None;
         for name in owners.iter().flatten().filter(|_| owners.len() > 1) {
@@ -109,26 +97,6 @@ pub fn choose_owner(
             ui.close();
         }
     });
-    menu.response.on_hover_text(MAKE_ENTITY);
-}
-
-/// The buttons that turn a single shape.
-pub fn turn(
-    ui: &mut Ui,
-    shared: &mut Shared,
-    open: &Open,
-    (line, shape): (usize, &ShapeLine),
-    requests: &mut Vec<Request>,
-) {
-    for (name, to_left) in [("Turn left", true), ("Turn right", false)] {
-        let button = ui.button(name);
-        let button = button.on_hover_text("By 90 degrees, seen from above");
-        if button.clicked()
-            && let Some(new) = shape.turned(to_left, shared.grid)
-        {
-            requests.push(shared.replace(open, line, &[new]));
-        }
-    }
 }
 
 pub fn hollow(
@@ -139,7 +107,8 @@ pub fn hollow(
     requests: &mut Vec<Request>,
 ) {
     let room = hollowed(shape, shared.grid);
-    let button = ui.add_enabled(room.is_ok(), Button::new("Hollow"));
+    let button = RibbonButton::new(Icon::Hollow, "Hollow");
+    let button = ui.add_enabled(room.is_ok(), button);
     let button = button.on_hover_text("Makes a room, with walls as thick as the grid");
     match room {
         Ok(room) if button.clicked() => requests.push(shared.replace(open, line, &room)),
@@ -180,14 +149,6 @@ pub fn make_volume(
             Err(why) => drop(button.on_disabled_hover_text(why)),
         }
     }
-}
-
-/// A menu for what people need less often, so that the rest fits into a narrow window.
-pub fn more(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    // Otherwise a click into its field would close it.
-    let config = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
-    let (button, _) = MenuButton::new("More actions").config(config).ui(ui, add);
-    button.on_hover_text("Makes water, a ladder or a group of what is selected");
 }
 
 /// `name` is what people wrote so far.

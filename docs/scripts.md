@@ -277,7 +277,7 @@ Between calls and loops, Luau would not notice that the time is over. So the eng
 Reading a script can't be interrupted, so these rules keep it short:
 
 - A script can have 256 KB. Those over 16 KB are not optimized, and run a little slower.
-- A script over 16 KB that takes more than 100 milliseconds to read is refused. An ordinary one of 256 KB takes about 15 milliseconds. Only hundreds of blocks inside each other take that long.
+- In a script over 16 KB, about 200 blocks can be inside each other. Each `elseif`, and each part of a long calculation, counts like a block.
 - Attributes, such as `@native`, and the character zero are refused. Comments such as `--!optimize 2` and `--!native` do nothing.
 
 The memory for reading is not counted. The worst script that we found took 54 MB for a moment.

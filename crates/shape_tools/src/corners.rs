@@ -9,8 +9,8 @@ use crate::reshape::{moved, only};
 use crate::select::outline;
 use crate::solid::{NEAR, Solid};
 use crate::{COLOR, GROUP, Shared, numbers};
-use editor_api::egui::{Color32, Ui};
-use editor_api::{Action, At, Handle, Icon, Line, Mouse, Open, Request, Tool};
+use editor_api::egui::Color32;
+use editor_api::{Action, At, Handle, Icon, Line, Mouse, Open, Request, Ribbon, Tool};
 use glam::{DVec3, Vec3};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -367,8 +367,8 @@ impl Tool for CornersTool {
         handles.sort_by_key(|handle| handle.color == COLOR);
     }
 
-    fn options(&mut self, ui: &mut Ui, _: &Open, _: &mut Vec<Request>) {
-        self.shared.borrow_mut().choose_grid(ui);
+    fn options(&mut self, ribbon: &mut Ribbon, _: &Open, _: &mut Vec<Request>) {
+        self.shared.borrow_mut().grid_group(ribbon);
     }
 }
 

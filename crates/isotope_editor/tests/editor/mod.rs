@@ -30,9 +30,9 @@ box min 1 6 0  max 2 6.2 2  texture metal  entity hall
 ";
 
 /// Where the bars at the top end, and the panels and the map begin.
-pub const TOP: f32 = 117.0;
+pub const TOP: f32 = 93.0;
 /// The middle of the row with what people can choose for a tool.
-pub const OPTIONS: f32 = TOP - 15.0;
+pub const OPTIONS: f32 = TOP - 45.0;
 /// Where the map ends, if the bar at the bottom has only its last line.
 const BOTTOM: f32 = 693.5;
 /// The same if it also shows the result of a command, or warnings.
