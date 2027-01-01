@@ -259,12 +259,15 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 | `pressed` | It worked as a button |
 | `moved`, `rested` | It began to move by more than 1 cm, or came to rest. `offset` is how far it is then from where the map puts it, in metres. |
 | `broke` | It broke |
+| `removed` | Something took it out of the game, such as a script with `remove` |
 | `failed` | A script failed, or took too long. `message` has the reason with the file and the line. |
+| `logged` | Its script wrote the text in `message` with [`log`](script-functions.md) |
 
 - These are the first 100 events, and `event_count` says how many there were. An entity that is started again and again counts once until that stops for a quarter of a second.
+- Of what scripts write with `log`, the first 10 lines of each entity are listed, and at most 50 of all together, so that a script that writes at every tick doesn't push out the rest. `event_count` counts all of them.
+- What is created and removed in the same tick is not listed.
 - `warnings` lists scripts and other files that the game left out because of a mistake.
-- View scripts don't run, and texts on the screen are not listed. [`screenshot` with the same moves](#pictures-of-a-game-that-plays) shows both.
-- What scripts write with `log` is in the [log](#logs-and-crash-reports).
+- View scripts don't run, what [item scripts](item-scripts.md) write with `log` is only in the [log](#logs-and-crash-reports), and texts on the screen are not listed. [`screenshot` with the same moves](#pictures-of-a-game-that-plays) shows both.
 
 ## Where the time goes
 

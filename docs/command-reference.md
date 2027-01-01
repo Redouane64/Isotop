@@ -1201,7 +1201,7 @@ Changes the project.
 
 ## run-game
 
-Plays a map without a window, faster than real time, and says where the player got and what happened: which entities were activated, moved, came to rest or broke, and which scripts failed.
+Plays a map without a window, faster than real time, and says where the player got and what happened: which entities were activated, moved, came to rest, broke or were removed, which scripts failed, and what they wrote with log.
 
 Read-only.
 
@@ -1237,12 +1237,12 @@ Read-only.
 | `after[].surface` | text or null | What that is made of, if its material says so. Sounds and effects will depend on it. |
 | `events` | a list (each: an object) | What entities did, in the order of time. The first 100. |
 | `events[].seconds` | a number | How long after the player appeared. 0 for what happened before. |
-| `events[].what` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" | What the entity did. |
+| `events[].what` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" | What the entity did. |
 | `events[].name` | text or null | Its name, if it has one. |
 | `events[].type` | text | Its type. |
 | `events[].line` | a whole number of at least 0 or null | Its line in the map. Not known for what a script made. |
 | `events[].offset` | a list of 3 items (each: a number) or null | How far it is from where the map puts it, in metres, when it began to move or came to rest. |
-| `events[].message` | text or null | Why it failed. |
+| `events[].message` | text or null | Why it failed, or what its script wrote. |
 | `event_count` | a whole number of at least 0 | How many events there were. |
 | `warnings` | a list (each: an object) | What the game left out, such as a script with a mistake. |
 | `warnings[].file` | text | The map, a script, or another file such as a material. |

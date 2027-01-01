@@ -277,7 +277,7 @@ The log names the file and the line:
 
 A script that can't be loaded is left out, so the map has no entities of its type. `compile-map` lists such mistakes.
 
-A mistake inside a function, such as the one above or a wrong name, shows only when that function runs, and ends only that call. [`run-game`](commands.md#what-happened-in-a-game) plays the map without a window and lists those that happened on the way.
+A mistake inside a function, such as the one above or a wrong name, shows only when that function runs, and ends only that call. [`run-game`](commands.md#what-happened-in-a-game) plays the map without a window and lists those that happened on the way, and also what the scripts of entities wrote with `log`.
 
 ## Change a script while you play
 

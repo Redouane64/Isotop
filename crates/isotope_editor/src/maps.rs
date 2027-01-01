@@ -40,8 +40,8 @@ pub fn commands() -> [Command; 5] {
         Command::read_only(
             "run-game",
             "Plays a map without a window, faster than real time, and says where the player got \
-             and what happened: which entities were activated, moved, came to rest or broke, and \
-             which scripts failed.",
+             and what happened: which entities were activated, moved, came to rest, broke or were \
+             removed, which scripts failed, and what they wrote with log.",
             run_game,
         ),
         Command::changes_project(

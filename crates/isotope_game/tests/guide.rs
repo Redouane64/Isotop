@@ -181,6 +181,9 @@ fn whoever_follows_the_guide_has_a_game() {
     assert_eq!(
         events.collect::<Vec<_>>(),
         [
+            ["relic-1", "removed"],
+            ["relic-2", "removed"],
+            ["relic-3", "removed"],
             ["gate", "activated"],
             ["gate", "moved"],
             ["gate", "rested"],

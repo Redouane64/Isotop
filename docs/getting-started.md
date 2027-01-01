@@ -309,7 +309,7 @@ In PowerShell on Windows:
 Get-Content play.json | ./isotope-editor run-game --input -
 ```
 
-It walks through the first relic, to the left one, to the right one, and through the door. At the end, `events` says that `gate` was `activated`, `moved` and `rested`, and that `vault` was `activated`, which is the win. `warnings` is `none`, so no script made a mistake on the way. If you change the map, change the moves too. [Players run 8 metres in a second](maps.md#sizes-that-matter-to-players), and slide about 1.6 metres when they stop. So change one move, look at the `position` after it, and go on from there.
+It walks through the first relic, to the left one, to the right one, and through the door. `events` says that each relic was `removed`, which is how the script collects it, that `gate` was `activated`, `moved` and `rested`, and that `vault` was `activated`, which is the win. `warnings` is `none`, so no script made a mistake on the way. If you change the map, change the moves too. [Players run 8 metres in a second](maps.md#sizes-that-matter-to-players), and slide about 1.6 metres when they stop. So change one move, look at the `position` after it, and go on from there.
 
 `run-game` doesn't show what is on the screen. `screenshot` does, and both can start anywhere. Save this as `picture.json`:
 
@@ -350,9 +350,9 @@ All players collect relics together then, and all see who has won.
 |---|---|
 | `check-project` | Mistakes in `isotope.toml`, menus and keys |
 | `compile-map` | Mistakes in the map, and scripts that can't be loaded |
-| `run-game` | Mistakes that scripts make while they run, and what entities do |
+| `run-game` | Mistakes that scripts make while they run, what they write with `log`, and what entities do |
 | `screenshot` | What people see, with texts on the screen and view scripts |
-| The [log](commands.md#logs-and-crash-reports) | Everything else, also what scripts write with `log` |
+| The [log](commands.md#logs-and-crash-reports) | Everything else, also what view scripts write with `log` |
 
 - **An entity does nothing:** its name must be the same in the line with `entity` and in those of its boxes.
 - **Nothing is on the screen:** the name in `shared_value` must be that of the entity, and the script must `share` the value.
