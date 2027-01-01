@@ -436,6 +436,8 @@ struct Viewer {
     board: Board,
     /// The move that the view scripts have heard of last.
     heard: Option<usize>,
+    /// Those of the project, for the view scripts that measure texts.
+    fonts: view_scripts::Fonts,
 }
 
 impl Viewer {
@@ -453,11 +455,17 @@ impl Viewer {
             now,
             board,
             heard: None,
+            fonts: Fonts::new(&loaded.assets).now(),
         })
     }
 
     fn follow(&mut self, seat: &mut Seat, time: Duration, loaded: &Loaded, scene: &Scene) {
-        let Self { now, board, heard } = self;
+        let Self {
+            now,
+            board,
+            heard,
+            fonts,
+        } = self;
         board.begin(time);
         board.collect(|| {
             let Command { yaw, pitch, .. } = seat.command;
@@ -487,6 +495,12 @@ impl Viewer {
                     actions,
                     &loaded.settings,
                     &now.translation,
+                    view_scripts::Screen {
+                        // As `take` begins its pictures.
+                        size: glam::vec2(WIDTH as f32, HEIGHT as f32),
+                        scale: 1.0,
+                        fonts: fonts.clone(),
+                    },
                 );
                 if let Some(known) = known {
                     now.view_scripts.run(known, time);

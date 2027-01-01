@@ -165,3 +165,32 @@ fn places_count_from_one() {
         assert!(log.contains("a whole number from 1"), "{place}: {log}");
     }
 }
+
+/// The same players get the same places as in a menu: `each_player_has_a_color_for_their_name`
+/// in `crates/menus/tests/messages.rs` has these numbers too.
+#[test]
+fn the_guide_gives_each_player_the_color_that_a_menu_gives_them() {
+    let mut chat = from_guide(3);
+    let colors = [[140, 207, 174], [230, 184, 115], [111, 182, 255]];
+    for (step, (number, place)) in [(0, 0), (7, 1), (8, 2), (9, 0), (10, 1), (u32::MAX, 0)]
+        .into_iter()
+        .enumerate()
+    {
+        let all = vec![heard(Some((number, "Anna")), "hello", 0)];
+        let log = logged(|| chat.run(with_heard(all), Duration::from_secs(step as u64)));
+        assert_eq!(log, "");
+        let shapes: Vec<_> = chat.shapes().map(|shape| &shape.form).collect();
+        let [Form::Block(block)] = shapes[..] else {
+            panic!("{shapes:?}");
+        };
+        let name = &block.texts[0].parts[0];
+        assert_eq!(
+            (&*name.text, &name.color[..3]),
+            ("Anna", &colors[place][..])
+        );
+    }
+    // What the game says has no name.
+    let all = vec![heard(None, "The train leaves", 0)];
+    chat.run(with_heard(all), Duration::from_secs(9));
+    assert_eq!(chat.shapes().count(), 0);
+}

@@ -110,6 +110,40 @@ end"#,
         works: |after| after.block().texts.len() == 1,
     },
     Example {
+        function: "screen_size",
+        code: r#"-- A bar below the crosshair, which lies lower in a high window.
+function draw()
+	local width, height = screen_size()
+	draw_box("middle", width / 4, 4, 0, height / 8)
+end"#,
+        works: |after| match &after.shapes[..] {
+            [shape] => {
+                let size = glam::vec2(120.0, 4.0);
+                shape.offset.y == 33.75
+                    && matches!(shape.form, Form::Box { size: own, .. } if own == size)
+            }
+            _ => false,
+        },
+    },
+    Example {
+        function: "text_width",
+        code: r#"-- The name of what the player holds, in a box that is just as wide.
+function draw()
+	local item = own_item()
+	if item then
+		local width = text_width(item, 16, "bold")
+		draw_box("bottom right", width + 20, 28, 0, 0, vector.zero, 0.6, 6)
+		draw_text("bottom right", item, -10, -4, 16, nil, "bold")
+	end
+end"#,
+        works: |after| match &after.shapes[..] {
+            [box_, _] => {
+                matches!(box_.form, Form::Box { size, .. } if size.x > 50.0 && size.x < 80.0)
+            }
+            _ => false,
+        },
+    },
+    Example {
         function: "start_block",
         code: r#"function draw()
 	-- 260 units wide, and at most 120 high.
@@ -465,6 +499,7 @@ fn run(example: &Example) -> After {
         actions: [("flare".into(), flare)].into(),
         settings: [("large-score".into(), settings::Value::Switch(true))].into(),
         translation: translation().into(),
+        screen: view_scripts::Screen::default(),
         players: Arc::new(vec![
             ListedPlayer {
                 is_you: true,

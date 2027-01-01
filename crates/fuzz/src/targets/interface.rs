@@ -66,8 +66,16 @@ fn draw(font: Option<Font>, texts: &[&str]) {
     let (width, height) = (480, 270);
     let mut renderer = (render_soft::BACKEND.create)(Place::Offscreen { width, height }).unwrap();
     let mut ui = Ui::new();
+    let font = font.map(Arc::new);
+    for text in texts {
+        // None twice, and only what the text has.
+        let missing = ui::missing_letters(text, font.as_slice());
+        assert!(missing.iter().all(|letter| text.contains(*letter)));
+        let twice = |(i, letter): (usize, &char)| missing[..i].contains(letter);
+        assert!(!missing.iter().enumerate().any(twice));
+    }
     if let Some(font) = font {
-        ui.set_font(Arc::new(font));
+        ui.set_font(font);
     }
     let screen = ui.begin([width, height], 1.0);
     for text in texts {

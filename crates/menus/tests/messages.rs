@@ -475,6 +475,52 @@ fn nobody_can_look_like_someone_else_or_the_game() {
 }
 
 #[test]
+fn each_player_has_a_color_for_their_name() {
+    let more = "name_colors = ['#0a0203', '#0b0203', '#0c0203']";
+    let own = |place: u8| [10 + place, 2, 3, 255];
+    let mut player = Player::new(&file(more), 0);
+    // Whatever number a server gives someone.
+    for (number, place) in [(0, 0), (7, 1), (8, 2), (9, 0), (10, 1), (u32::MAX, 0)] {
+        player.game.texts = vec![HeardText {
+            from: PlayerName::new("Stranger").map(|name| (number, name)),
+            ..heard("c5", "hello")
+        }];
+        player.frame();
+        for other in 0..3 {
+            assert_eq!(player.has(own(other)), other == place, "{number}");
+        }
+        // Not the color of the channel, which is only for its label now.
+        assert!(player.seen().is_empty() && player.has(TEXT));
+    }
+    // The same one as long as they are there, whatever they write and wherever.
+    player.game.texts = vec![
+        HeardText {
+            from: PlayerName::new("Stranger").map(|name| (7, name)),
+            ..heard("c1", "one")
+        },
+        HeardText {
+            from: PlayerName::new("Other name").map(|name| (7, name)),
+            ..heard("c2", "two")
+        },
+    ];
+    player.frame();
+    assert!(player.has(own(1)) && !player.has(own(0)) && !player.has(own(2)));
+    // What the game says has no name, and so none of these colors.
+    player.game.texts = vec![heard("c5", "The train leaves")];
+    player.frame();
+    assert!(player.has(GAME) && (0..3).all(|place| !player.has(own(place))));
+
+    // Without the list, names have the color of their channel, as before.
+    let mut player = Player::new(&file(""), 0);
+    player.game.texts = vec![HeardText {
+        from: PlayerName::new("Stranger").map(|name| (7, name)),
+        ..heard("c5", "hello")
+    }];
+    player.frame();
+    assert!(player.is_at(5));
+}
+
+#[test]
 fn an_arabic_message_starts_on_the_right_with_its_name() {
     for more in ["", "names_above = true"] {
         let mut player = Player::new(&file(more), 1);
@@ -505,6 +551,16 @@ fn mistakes_say_what_belongs_there() {
         ("style.font = '../a'", "small letters"),
         ("style.corner = 300", "from 0 to 200"),
         ("text = 'a'", "`names_above`"),
+        ("name_colors = []", "leave it out"),
+        ("name_colors = ['green']", "#rrggbb"),
+        (
+            "name_colors = ['#000000', '#000000', '#000000', '#000000', '#000000', '#000000', \
+             '#000000', '#000000', '#000000', '#000000', '#000000', '#000000', '#000000', \
+             '#000000', '#000000', '#000000', '#000000', '#000000', '#000000', '#000000', \
+             '#000000', '#000000', '#000000', '#000000', '#000000', '#000000', '#000000', \
+             '#000000', '#000000', '#000000', '#000000', '#000000', '#000000']",
+            "at most 32",
+        ),
     ] {
         let file = format!("[[panels]]\n[[panels.parts]]\nkind = 'messages'\n{more}");
         let error = Menu::read(file.as_bytes()).unwrap_err();

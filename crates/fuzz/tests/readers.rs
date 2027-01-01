@@ -536,6 +536,11 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the file to controls::Controls::read",
     ),
     (
+        "isotope_editor::texts::without_letters",
+        "leaves each font to ui::font::import, and each line to ui::missing_letters, which \
+         the targets font and player_text run",
+    ),
+    (
         "texts::load::load",
         "leaves each file to texts::TranslationFile::read",
     ),

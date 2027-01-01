@@ -22,7 +22,7 @@ pub use lists::{Column, Players, ServerColumn, Servers, Shown, Table};
 pub use messages::{Messages, Writing};
 
 use crate::style::{Corner, StyleFile};
-use messages::{ChannelFile, MAX_CHANNELS, MessagesFile};
+use messages::{ChannelFile, MAX_CHANNELS, MAX_NAME_COLORS, MessagesFile};
 
 const MAX_PANELS: usize = 16;
 const MAX_PARTS: usize = 128;
@@ -274,6 +274,7 @@ struct PartFile {
     channels: Option<Few<ChannelFile, MAX_CHANNELS>>,
     gap: Option<Number<0, 200>>,
     names: Option<Writing>,
+    name_colors: Option<Few<Color, MAX_NAME_COLORS>>,
     names_above: Option<bool>,
     game: Option<Writing>,
     time: Option<Text>,
@@ -376,6 +377,7 @@ impl TryFrom<PartFile> for Part {
                 channels: file.channels,
                 gap: file.gap.map(|n| n.0 as f32),
                 names: file.names,
+                name_colors: file.name_colors,
                 names_above: file.names_above,
                 game: file.game,
                 time: file.time,
@@ -448,6 +450,7 @@ impl PartFile {
                     "gap",
                     "channels",
                     "names",
+                    "name_colors",
                     "names_above",
                     "game",
                     "time",
@@ -490,6 +493,7 @@ impl PartFile {
             ("channels", self.channels.is_some()),
             ("gap", self.gap.is_some()),
             ("names", self.names.is_some()),
+            ("name_colors", self.name_colors.is_some()),
             ("names_above", self.names_above.is_some()),
             ("game", self.game.is_some()),
             ("time", self.time.is_some()),

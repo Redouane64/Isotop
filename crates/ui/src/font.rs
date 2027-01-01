@@ -55,6 +55,13 @@ pub struct Font {
     pub(crate) descent: f32,
 }
 
+impl std::fmt::Debug for Font {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let bytes = self.file.len();
+        f.debug_struct("Font").field("bytes", &bytes).finish()
+    }
+}
+
 impl Font {
     /// A project's file with this name replaces the engine's font.
     pub const NAME: &str = "fonts/interface.ttf";
@@ -88,6 +95,11 @@ impl Font {
             descent: share(-line.descender.to_f32(), 0.0),
             font,
         })
+    }
+
+    /// Whether it has a picture of this character.
+    pub fn has(&self, letter: char) -> bool {
+        self.font.charmap().map_unicode(letter).is_some()
     }
 
     /// The engine's own font for Latin, Greek and Cyrillic letters.

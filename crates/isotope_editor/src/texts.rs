@@ -8,18 +8,24 @@ use assets::{Name, Source};
 use commands::{Command, Context, Error};
 use controls::Controls;
 use menus::Needed;
-use project::{MAX_SETTINGS_BYTES, Project, ProjectSettings, SettingsFile, Warning, Workspace};
+use project::{
+    FontFile, MAX_SETTINGS_BYTES, Project, ProjectSettings, SettingsFile, Warning, Workspace,
+};
 use schemars::JsonSchema;
 use script_api::MAX_SOURCE_BYTES;
 use serde::{Deserialize, Serialize};
 use settings::{GameSettings, Setting, Settings, name};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use texts::Texts;
+use std::sync::Arc;
+use texts::{Texts, TranslationFile};
+use ui::Font;
 use world::ScreenPlace;
 
 /// So that an answer stays readable.
 const MAX_SHOWN: usize = 1000;
 const MAX_PROBLEMS: usize = 100;
+/// Characters without a font that `check-project` names for one file.
+const MAX_LETTERS: usize = 5;
 /// Functions of scripts that show a text.
 const SHOW: [&str; 6] = [
     "show_text(",
@@ -264,6 +270,7 @@ pub fn check(project: &Project) -> Vec<project::Error> {
         message,
         fix: Some(fix),
     };
+    mistakes.extend(without_letters(project));
     if translated.is_empty() {
         return mistakes;
     }
@@ -308,6 +315,96 @@ pub fn check(project: &Project) -> Vec<project::Error> {
         }
     }
     mistakes
+}
+
+/// Warnings about the characters in the texts of menus, translations and scripts that
+/// players would see as empty boxes, because no font of the game has them: at most
+/// [`MAX_LETTERS`] for a file, each with the first line that has the character.
+fn without_letters(project: &Project) -> Vec<project::Error> {
+    // A broken font is left out, as in the game. Its own check reports it.
+    let list = |folder: &Name, max| project.files().list(folder, max);
+    let fonts = FontFile::all(list).unwrap_or_default().into_iter();
+    let fonts = fonts.filter_map(|font| {
+        let file = (project.files()).read(&font.file, <Font as assets::Asset>::MAX_FILE_BYTES);
+        ui::import(&file.ok()?).ok().map(Arc::new)
+    });
+    let fonts: Vec<Arc<Font>> = fonts.collect();
+
+    let mut warnings = Vec::new();
+    let mut check = |file: &str, texts: &mut dyn Iterator<Item = (usize, &str)>| {
+        warnings.extend(letters_missing_in(file, texts, &fonts));
+    };
+    let (menus, _) = menus::load(Some(project));
+    for (name, menu) in &menus {
+        let file = format!("menus/{name}.toml");
+        check(&file, &mut menu.texts().into_iter());
+    }
+    let files = project.names_in(texts::FOLDER, MAX_FILES);
+    for file in files
+        .iter()
+        .flatten()
+        .filter(|file| file.ends_with(".toml"))
+    {
+        let name = Name::new(file);
+        let bytes = name.and_then(|name| project.files().read(&name, TranslationFile::MAX_BYTES));
+        let Ok(text) = bytes.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()) else {
+            continue;
+        };
+        // Also what a comment says would be no harm, but nobody reads it in the game.
+        let lines = (1..).zip(text.lines());
+        let mut lines = lines.filter(|(_, line)| !line.trim_start().starts_with('#'));
+        check(file, &mut lines);
+    }
+    let (scripts, _) = project.read_scripts(MAX_SOURCE_BYTES);
+    let (view_scripts, _) = project.read_view_scripts(MAX_SOURCE_BYTES);
+    for (file, source) in scripts.iter().chain(&view_scripts) {
+        let shown = shown_by(source);
+        let mut shown = shown.iter().map(|(line, text)| (*line, &**text));
+        check(file, &mut shown);
+    }
+    warnings
+}
+
+/// The warnings for one file, whose texts come with their lines.
+fn letters_missing_in(
+    file: &str,
+    texts: &mut dyn Iterator<Item = (usize, &str)>,
+    fonts: &[Arc<Font>],
+) -> Vec<project::Error> {
+    // Each character with the first line that has it.
+    let mut found: Vec<(char, usize)> = Vec::new();
+    for (line, text) in texts {
+        for letter in ui::missing_letters(text, fonts) {
+            match found.iter_mut().find(|(other, _)| *other == letter) {
+                Some((_, first)) => *first = (*first).min(line),
+                None => found.push((letter, line)),
+            }
+        }
+    }
+    found.sort_by_key(|(letter, line)| (*line, *letter));
+    let more = found.len().saturating_sub(MAX_LETTERS);
+    let warnings = found.iter().take(MAX_LETTERS).enumerate();
+    let warnings = warnings.map(|(place, (letter, line))| {
+        let code = u32::from(*letter);
+        let mut message = format!(
+            "players see an empty box instead of \"{letter}\" (U+{code:04X}), because no font \
+             of the game has this character"
+        );
+        if more > 0 && place + 1 == MAX_LETTERS {
+            message += &format!(", and {more} more characters of this file");
+        }
+        project::Error {
+            file: file.into(),
+            line: Some(*line),
+            message,
+            fix: Some(
+                "use another character, or add a font that has it: fonts/interface.ttf is for \
+                 all texts"
+                    .into(),
+            ),
+        }
+    });
+    warnings.collect()
 }
 
 type Named<'a> = (&'a str, &'a str);

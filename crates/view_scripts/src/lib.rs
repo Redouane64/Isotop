@@ -95,6 +95,33 @@ pub struct Known {
     pub settings: BTreeMap<String, Value>,
     /// What this player reads instead of the texts of the game.
     pub translation: Arc<Translation>,
+    /// What the window shows, for `screen_size` and `text_width`.
+    pub screen: Screen,
+}
+
+/// The window of the player, as it is in the picture that shows what the scripts draw.
+#[derive(Clone, Debug)]
+pub struct Screen {
+    /// Of the whole window, in units of the interface.
+    pub size: Vec2,
+    /// How many pixels a unit has: `ui::Ui::scale`.
+    pub scale: f32,
+    /// The fonts of the game with their names, as `ui::Ui::set_fonts` got them. When they
+    /// change, hand over another list.
+    pub fonts: Fonts,
+}
+
+pub type Fonts = Arc<Vec<(String, Arc<ui::Font>)>>;
+
+impl Default for Screen {
+    /// The smallest window, with the engine's own fonts.
+    fn default() -> Self {
+        Self {
+            size: ui::MIN_SCREEN,
+            scale: 1.0,
+            fonts: Fonts::default(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
