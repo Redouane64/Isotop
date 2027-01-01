@@ -1276,6 +1276,7 @@ dependencies = [
  "script_api",
  "script_luau",
  "serde",
+ "serde_json",
  "settings",
  "texts",
  "tracing",

@@ -21,6 +21,7 @@ pub mod model;
 pub mod movers;
 mod news;
 pub mod outlines;
+mod performance;
 pub mod pieces;
 mod props;
 pub mod scene;
@@ -74,15 +75,16 @@ use texts::{Text, Texts};
 use ui::{Font, Ui};
 use view::View;
 use view_scripts::ViewScripts;
-use views::DebugView;
+use views::{DebugView, Shows};
 
 pub use keys::{OwnActions, pressed_key};
+pub use performance::SaveReport;
 pub use sounds::own_sounds;
 pub use views::crosshair;
 
 /// Straight up would leave "forward" undefined.
 const MAX_PITCH: f32 = 89.0 * PI / 180.0;
-/// Shows or hides the debug view.
+/// Goes through the debug views.
 const DEBUG_KEY: Key = Key::Function(3);
 /// Nobody asks for more between two frames.
 const MAX_REQUESTS: usize = 64;
@@ -133,6 +135,8 @@ pub struct Config {
     /// See [`Client::open_start_menu`].
     pub start_menu: Option<ShortName>,
     pub load_play: LoadPlay,
+    /// Without it, nothing stores what the performance view measured.
+    pub save_report: Option<SaveReport>,
     /// Those that the player can choose from. The first game starts with the first.
     pub cameras: Cameras,
 }
@@ -168,6 +172,7 @@ pub struct Client {
     load_view_scripts: LoadViewScripts,
     load_controls: LoadControls,
     load_play: LoadPlay,
+    save_report: Option<SaveReport>,
     start_menu: Option<ShortName>,
     game: Option<Present>,
     clock: Clock,
@@ -242,6 +247,7 @@ impl Client {
             keys: Keys::new((config.load_controls)(None)),
             load_controls: config.load_controls,
             load_play: config.load_play,
+            save_report: config.save_report,
             start_menu: config.start_menu,
             screens: Screens::new(config.load_menus),
             has_menu: false,
@@ -287,7 +293,7 @@ impl Client {
             session,
             companion: game.companion,
             view_scripts: ViewScripts::default(),
-            play: Play::default(),
+            play: (self.load_play)(None),
             loading: None,
             scene: None,
             pieces: Pieces::default(),
@@ -348,6 +354,7 @@ impl Client {
     fn say_goodbye(&mut self) {
         // Not every system lets a program end by itself after this.
         self.chosen.settings.save();
+        self.save_measurements();
         if let Some(game) = &mut self.game {
             game.session.leave();
         }
@@ -357,6 +364,7 @@ impl Client {
         let Some(mut game) = self.game.take() else {
             return;
         };
+        self.save_measurements();
         game.session.leave();
         if let (Some(scene), Some(renderer)) = (game.scene, &mut self.renderer) {
             scene.destroy(renderer.as_mut());
@@ -488,6 +496,7 @@ impl Client {
                     }
                 }
                 Request::KeepSettings => self.chosen.settings.keep(),
+                Request::ShowPerformance => self.toggle_performance(),
                 _ => {
                     self.screens.handle(&request);
                 }
@@ -750,6 +759,10 @@ impl Client {
         let did = self
             .screens
             .draw(ui, screen, renderer, &self.assets, known, now)?;
+        if self.debug_view.shows == Shows::Performance {
+            let view = &mut self.debug_view.performance;
+            view.draw(ui, screen, 8.0, now, &self.recorder);
+        }
         let overlay = self.ui.finish(renderer)?;
         renderer.render(&Frame {
             camera: scene::camera(Vec3::ZERO, 0.0, 0.0),
@@ -959,7 +972,9 @@ impl Client {
         )?;
         self.debug_view.count_frame(real_time);
         let position = game.session.player().map(|player| player.position);
-        self.debug_view.draw(&mut self.ui, screen, position);
+        let recorder = &self.recorder;
+        self.debug_view
+            .draw(&mut self.ui, screen, position, real_time, recorder);
         let overlay = self.ui.finish(renderer.as_mut())?;
         renderer.render(&Frame {
             camera,
@@ -995,7 +1010,8 @@ fn is_own(request: &Request) -> bool {
         | Request::Press(_)
         | Request::ResetControls
         | Request::ResetSettings
-        | Request::KeepSettings => true,
+        | Request::KeepSettings
+        | Request::ShowPerformance => true,
         Request::Play(_)
         | Request::Join(_)
         | Request::Leave
@@ -1075,7 +1091,7 @@ impl App for Client {
             Event::Key {
                 key: DEBUG_KEY,
                 pressed: true,
-            } => self.debug_view.is_on = !self.debug_view.is_on,
+            } => self.step_debug_view(),
             Event::MouseButton { pressed: true, .. } if !self.looking => self.look(window, true),
             Event::Key { .. } | Event::MouseButton { .. } | Event::Controller { .. } => {
                 match keys::key_of(&event) {

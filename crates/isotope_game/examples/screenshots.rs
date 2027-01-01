@@ -99,6 +99,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         load_texts: Box::new(Default::default),
         start_menu: None,
         load_play: Box::new(|_| Default::default()),
+        save_report: None,
         cameras: Default::default(),
     })?;
     client.join(Connection {

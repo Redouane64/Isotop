@@ -33,6 +33,7 @@ project.workspace = true
 render_api.workspace = true
 requests.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 settings.workspace = true
 texts.workspace = true
 tracing.workspace = true
