@@ -359,7 +359,7 @@ fn the_default_player_becomes_a_ragdoll_of_a_person() {
 #[test]
 fn the_default_player_falls_from_any_pose_without_coming_apart() {
     let (_, body) = player();
-    let air = |_: Vec3| Around {
+    let air = |_: rigid_api::AssemblyId, _: Vec3| Around {
         gain: Vec3::NEG_Z * 20.32,
         ..Around::default()
     };

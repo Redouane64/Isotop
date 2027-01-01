@@ -1104,7 +1104,7 @@ mod tests {
         // One arm reaches into all of it.
         let beside = person(Vec3::new(3.35, 0.0, 0.1), 0.0, Vec3::X);
         small.add(&beside).unwrap();
-        small.step(1.0 / 60.0, &|_| Around::default());
+        small.step(1.0 / 60.0, &|_, _| Around::default());
         let item = &small.items[0];
         assert!(!item.behind.is_empty());
         assert!(item.behind.len() <= item.pieces.len() * MAX_NEAR);
