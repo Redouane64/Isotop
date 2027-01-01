@@ -6,11 +6,12 @@
 use game_client::session::Session;
 use game_server::Server;
 use game_shared::TICKS_PER_SECOND;
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use isotope_game::local_server;
 use net_memory::Network;
 use physics_api::{Bounds, Command, Pose};
 use std::f32::consts::{FRAC_PI_2, PI};
+use std::net::SocketAddr;
 use std::time::Duration;
 use world::{EntityId, EntityType, EntityTypes, World};
 
@@ -52,6 +53,16 @@ impl modules::Module for TestModule {
                 ("hide", 4) => world.body_mut(thing)?.hidden = true,
                 ("hide", 6) => world.body_mut(thing)?.hidden = false,
                 ("stand", 4) => world.set(thing, "turns", false)?,
+                // It lies, or stands on its narrow side.
+                ("lie", 0) => {
+                    let Bounds { min, max } = world.body(thing)?.bounds;
+                    let middle = (min + max) / 2.0;
+                    let up = (max - min).y / 2.0 - middle.z;
+                    let turn = Quat::from_rotation_x(FRAC_PI_2);
+                    let pose = Pose::new(Vec3::Z * up, turn, middle).unwrap();
+                    world.body_mut(thing)?.jump(pose);
+                }
+                ("lie", 4) => world.set(thing, "turns", false)?,
                 ("shatter", 4) => world.shatter(thing)?,
                 _ => {}
             }
@@ -67,6 +78,8 @@ const DELAY: Duration = Duration::from_millis(100);
 struct Game {
     network: Network,
     server: Server,
+    address: SocketAddr,
+    map: String,
     players: Vec<Session>,
     now: Duration,
 }
@@ -83,7 +96,7 @@ impl Game {
             box min -10 10 0 max 10 11 9 texture a
             {map}"
         );
-        let parsed = move || map_text::parse(map.as_bytes()).unwrap();
+        let parsed = || map_text::parse(map.as_bytes()).unwrap();
         let physics = physics_classic::BACKEND;
         let modules: [&dyn modules::Module; 3] = [
             &mechanisms::MechanismsModule,
@@ -107,18 +120,23 @@ impl Game {
         let mut game = Self {
             network,
             server,
+            address,
+            map,
             players: Vec::new(),
             now: Duration::ZERO,
         };
-        for _ in 0..players {
-            let parsed = parsed.clone();
-            let load_map = move |_: &str| Ok((parsed(), 1));
-            let transport = Box::new(game.network.endpoint());
-            let session = Session::new(transport, address, physics, Box::new(load_map));
-            game.players.push(session.unwrap());
-            game.run(1.0, |_| STILL);
-        }
+        (0..players).for_each(|_| game.join());
         game
+    }
+
+    fn join(&mut self) {
+        let map = self.map.clone();
+        let load_map = move |_: &str| Ok((map_text::parse(map.as_bytes()).unwrap(), 1));
+        let transport = Box::new(self.network.endpoint());
+        let physics = physics_classic::BACKEND;
+        let session = Session::new(transport, self.address, physics, Box::new(load_map));
+        self.players.push(session.unwrap());
+        self.run(1.0, |_| STILL);
     }
 
     fn step(&mut self, mut command: impl FnMut(Vec3) -> Command) {
@@ -554,6 +572,55 @@ fn logic_can_still_put_hide_and_break_it() {
         breaks.len() == 1 && breaks[0].pose.is_turned(),
         "{breaks:?}"
     );
+}
+
+#[test]
+fn what_is_told_to_stand_gets_out_of_the_floor_and_walls() {
+    // A post that lies, and a board on its edge beside a wall that stands.
+    for (shape, wall, height) in [
+        ("min -0.3 -0.3 0 max 0.3 0.3 1.9", 3.0, 0.95),
+        ("min -0.5 -0.5 0 max 0.5 0.5 0.1", 0.07, 0.05),
+    ] {
+        let map = format!(
+            "spawn at -8 -8 0
+            box min -5 {wall} 0 max 5 9 3 texture a
+            entity pushable name thing turns true
+            box {shape} texture a entity thing
+            entity trick how lie"
+        );
+        let mut game = Game::new(Network::default(), 0, &map, true);
+        game.run(1.9, |_| STILL);
+        let lies = game.middle("thing");
+        assert!(flat(game.pose("thing")) > 0.99 && (lies.z - height).abs() > 0.4);
+        game.run(1.0, |_| STILL);
+        let stands = game.middle("thing");
+        assert!(!game.pose("thing").is_turned());
+        assert!((stands.z - height).abs() < 0.01, "{lies} {stands}");
+        let world = game.world();
+        let space = world.bounds(game.id("thing")).unwrap();
+        assert!(space.max.y < wall + 0.001, "{space:?}");
+    }
+}
+
+#[test]
+fn a_saved_player_a_little_inside_it_does_not_make_it_disappear() {
+    let map = "spawn at -3 0 0
+        entity pushable name thing turns true
+        box min -1 -1 0 max 1 1 1 texture a entity thing";
+    let mut game = Game::new(Network::default(), 1, map, true);
+    game.run(2.0, |_| STILL);
+    let mut saved = game.server.save().unwrap();
+    // Where the player is, after the version and the number of players.
+    let inside = game
+        .at(0)
+        .with_x(-1.0 - physics_api::PLAYER_WIDTH / 2.0 + 0.01);
+    saved[8..12].copy_from_slice(&inside.x.to_le_bytes());
+    let mut again = Game::new(Network::default(), 0, map, true);
+    again.server.restore(&saved).unwrap();
+    again.join();
+    assert!((again.at(0).x - inside.x).abs() < 0.02);
+    let world = again.world();
+    assert!(world.body(again.id("thing")).unwrap().is_there);
 }
 
 /// The same numbers every time.

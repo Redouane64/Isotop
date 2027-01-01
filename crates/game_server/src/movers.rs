@@ -248,7 +248,10 @@ impl Movers {
             return None;
         }
         if body.free.is_some() && !body.hidden && !mover.pose.is_gone() {
-            if !has_jumped && body.motion == mover.motion {
+            if !has_jumped && (body.motion == mover.motion || to == mover.pose) {
+                // It stays, also if a player is a little inside it.
+                let motion = body.motion;
+                self.tell(i, motion);
                 return None;
             }
         } else if !body.hidden && (to == mover.pose || !appears) {

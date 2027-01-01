@@ -76,6 +76,9 @@ const THROWN_SPIN: f32 = 0.5;
 /// The same as `GRIP` for something that turns freely: its friction is not part of this, and
 /// others may lie on it.
 const STRENGTH: f32 = 80.0;
+/// What turns freely can be this far in what it lies on or leans against, in metres, and has
+/// to get out of it to stand up.
+const ROOM: f32 = 0.01;
 
 fn pushable() -> EntityType {
     EntityType::new(
@@ -205,17 +208,38 @@ fn follow_choice(world: &mut World, id: EntityId) -> Result<bool, Error> {
             world.body_mut(id)?.free = Some(free);
         }
         Some(_) if !turns => {
-            // It stands up where its middle is.
-            let middle = middle(&body);
-            let place = world.pose(id)?.apply(middle) - middle;
-            let body = world.body_mut(id)?;
-            body.free = None;
-            body.jump(place);
-            world.set(id, "rest", 0.0)?;
+            world.body_mut(id)?.free = None;
+            stand_up(world, id)?;
         }
+        // The program could not let it turn after all, such as one from a saved game.
+        None if body.stays_upright && world.pose(id)?.is_turned() => stand_up(world, id)?,
         _ => {}
     }
     Ok(turns)
+}
+
+/// Puts it upright where its middle is, or beside that if it has no room there: on the same
+/// ground, and away from a wall that it leans against.
+fn stand_up(world: &mut World, id: EntityId) -> Result<(), Error> {
+    let body = *world.body(id)?;
+    let (pose, middle) = (world.pose(id)?, middle(&body));
+    let here = pose.apply(middle) - middle;
+    let half = |bounds: Bounds| (bounds.max - bounds.min) / 2.0;
+    let missing = half(body.bounds) - half(pose.bounds(body.bounds)) + ROOM;
+    let missing = missing.max(Vec3::ZERO);
+    let sides = [0.0, 1.0, -1.0];
+    let ways = sides
+        .iter()
+        .flat_map(|x| sides.map(|y| Vec3::new(*x, y, 1.0)));
+    let free = world.physics().and_then(|physics| {
+        let mut places = ways.map(|way| here + way * missing);
+        places.find(|place| {
+            let inside = physics.sweep_mover(body.mover, (*place).into(), Vec3::ZERO, None);
+            inside.is_none()
+        })
+    });
+    world.body_mut(id)?.jump(free.unwrap_or(here));
+    world.set(id, "rest", 0.0)
 }
 
 /// For one that turns freely: players and blows only change how fast it is, and the program
