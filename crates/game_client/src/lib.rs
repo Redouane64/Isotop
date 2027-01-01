@@ -8,6 +8,7 @@
 mod air;
 pub mod burst;
 mod cameras;
+pub mod carried_lights;
 mod changing_light;
 mod choices;
 mod console;

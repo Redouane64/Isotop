@@ -16,6 +16,7 @@ mod introduction;
 mod items;
 mod known;
 mod lamps;
+mod lights;
 mod moderation;
 mod movers;
 mod mutes;
@@ -59,6 +60,7 @@ use introduction::Introduction;
 use item_scripts::{ItemScripts, ItemState};
 use known::{Known, Sent};
 use lamps::{Lamps, ToldLamps};
+use lights::Lights;
 use map_api::Map;
 use map_visibility::Visibility;
 use moderation::Moderation;
@@ -268,6 +270,7 @@ struct Player {
     items: Told<Held>,
     music: Told<Option<Track>>,
     lamps: ToldLamps,
+    lights: Told<Vec<SeenLight>>,
     outbox: Outbox,
     /// Of what the player holds, if that has a script.
     item: Option<ItemState>,
@@ -292,6 +295,7 @@ pub struct Server {
     world: World,
     movers: Movers,
     lamps: Lamps,
+    lights: Lights,
     sounds: Sounds,
     effects: Effects,
     item_scripts: ItemScripts,
@@ -378,6 +382,7 @@ impl Server {
         Ok(Self {
             movers: Movers::new(&world),
             lamps: Lamps::new(&world, config.map),
+            lights: Lights::default(),
             sounds: Sounds::default(),
             effects: Effects::default(),
             item_scripts: ItemScripts::default(),
@@ -941,6 +946,7 @@ impl Server {
             items: Told::default(),
             music: Told::default(),
             lamps: ToldLamps::new(&self.lamps),
+            lights: Told::default(),
             outbox: Outbox::new(self.now),
             item,
             takings: 0,
@@ -1068,6 +1074,7 @@ impl Server {
         self.effects.step(self.tick, &self.world);
         self.flights.step(self.tick, &self.world);
         self.bursts.step(self.tick, &self.world);
+        self.lights.step(&self.world);
         self.act();
         self.hand_out_items();
         self.item_scripts.begin(self.now);
@@ -1483,7 +1490,12 @@ impl Server {
         let bursts = self.bursts.news();
         self.sharing.look(&self.world);
         let mut packets = Vec::new();
+        let eyes = self.players.iter();
+        let eyes: Vec<Vec3> = eyes
+            .map(|player| player.as_ref().map_or(Vec3::ZERO, |p| p.state.eye()))
+            .collect();
         let shines = self.lamps.shines(&self.world);
+        let lights = self.lights.now(&self.world, &self.movers, &ids, &eyes);
         for (id, player) in self.players.iter_mut().enumerate() {
             let Some(player) = player else { continue };
             let index = id;
@@ -1568,6 +1580,14 @@ impl Server {
             for message in player.lamps.news(session, self.tick, &shines) {
                 outbox.add(message);
             }
+            let lights = lights::seen_by(&lights, index as u8, eye, sees);
+            if let Some(lights) = player.lights.news(self.tick, lights) {
+                outbox.add(ToClient::Lights {
+                    session,
+                    tick: self.tick,
+                    lights,
+                });
+            }
             let own = |id: u8| if usize::from(id) == index { YOU } else { id };
             let held = held
                 .iter()
@@ -1622,6 +1642,7 @@ impl Server {
                     ToClient::Items { .. } => player.items.sent(),
                     ToClient::Music { .. } => player.music.sent(),
                     ToClient::Lamps { first, .. } => player.lamps.sent(*first),
+                    ToClient::Lights { .. } => player.lights.sent(),
                     _ => {}
                 }
                 packets.push((index, message));

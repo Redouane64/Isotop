@@ -15,7 +15,7 @@
 //!            <------------   Welcome, or Refused
 //! Input      ------------>
 //!            <------------   Snapshot, and Sounds, Effects, Texts, Items, Music,
-//!                         Lamps, Flights, Bursts and Steps when there are any
+//!                         Lamps, Lights, Flights, Bursts and Steps when there are any
 //! Cheat      ------------>
 //!            <------------   CheatAnswer
 //! ```
@@ -53,12 +53,12 @@ use physics_api::{Behind, Command, Faces, Follow, Line, Motion, PlayerState, Pos
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::fmt;
 use world::{
-    Burst, Effect, EffectKind, Item, MAX_SOUNDS, Path, PlayerName, ProjectileId, ScreenPlace,
-    ScreenText, Shine, Sound, Track, is_name,
+    Burst, Effect, EffectKind, Item, Light, MAX_SOUNDS, Path, PlayerName, ProjectileId,
+    ScreenPlace, ScreenText, Shine, Sound, Track, World, is_name,
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 32;
+pub const VERSION: u16 = 33;
 /// In the first byte of a motion.
 const TURNED: u8 = 0x80;
 /// Instead of the first byte of a motion, for something that follows another mover.
@@ -95,6 +95,8 @@ pub const MAX_BURSTS: usize = 32;
 pub const MAX_STEPS: usize = 20;
 /// Lamps in one packet. All of a map, each with the longest pattern, would not fit.
 pub const MAX_LAMPS: usize = 32;
+/// Lights that move, for one player at once. They all fit in one packet.
+pub const MAX_SEEN_LIGHTS: usize = 32;
 /// How long a server remembers a [`ToServer::Show`].
 pub const SHOW_SECONDS: u64 = 4;
 /// Ticks between two rounds of [`ToClient::Shapes`], and the packets of one.
@@ -352,6 +354,13 @@ pub enum ToClient {
         /// The number of the first one. The others follow it.
         first: u8,
         shines: Vec<Shine>,
+    },
+    /// All lights that move and that this player should see, at most [`MAX_SEEN_LIGHTS`].
+    /// The one with the latest tick counts.
+    Lights {
+        session: u64,
+        tick: u32,
+        lights: Vec<SeenLight>,
     },
     /// What became of things that fly, each in several packets, because some get lost.
     /// At most [`MAX_FLIGHTS`].
@@ -697,6 +706,30 @@ pub struct ShownBurst {
     pub burst: Burst,
 }
 
+/// A light that can move. Packets round its numbers a little.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SeenLight {
+    pub light: Light,
+    pub holder: Holder,
+    /// As in `world::Shining`. A flash can stay in the list after its end.
+    pub since: u32,
+    pub fades: Option<f32>,
+}
+
+/// What a light moves with, as clients know it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Holder {
+    /// Nothing. A packet adds the light's offset to this place, and then has none.
+    Place(Vec3),
+    /// By `Other::id`, or `YOU`. The offset is from the eyes, as they look.
+    Player(u8),
+    /// By its position in `Map::movers`, with a point of it where the map puts it. A packet
+    /// adds the offset to that too. The point and the direction of the light turn with the
+    /// mover.
+    Mover(u16, Vec3),
+    Flight(ProjectileId),
+}
+
 /// A footstep, or another sound in the animation of a player. No other one has the same
 /// tick and number.
 #[derive(Clone, Debug, PartialEq)]
@@ -926,6 +959,59 @@ impl Writer {
         w = w.vec3(burst.place()).f32(burst.size());
         w.0.extend(burst.colors().as_flattened());
         w
+    }
+    /// The first byte has the kind of the holder, and which other parts follow. At most 34
+    /// bytes.
+    fn light(self, seen: &SeenLight) -> Self {
+        let light = &seen.light;
+        let kind = match seen.holder {
+            Holder::Place(_) => 0,
+            Holder::Player(_) => 1,
+            Holder::Mover(..) => 2,
+            Holder::Flight(_) => 3,
+        };
+        let flags = kind
+            | if light.beam().is_some() {
+                LIGHT_SPOT
+            } else {
+                0
+            };
+        let flags = flags | if seen.fades.is_some() { LIGHT_FADES } else { 0 };
+        let [r, g, b] = light.color();
+        let w = self.u8(flags).u8(r).u8(g).u8(b).u32(seen.since);
+        let w = w.parts(light.brightness(), BRIGHTNESS_PARTS);
+        let mut w = w.parts(light.radius(), RADIUS_PARTS);
+        if let Some(beam) = light.beam() {
+            w = w.parts(beam.angle, ANGLE_PARTS).direction(beam.direction);
+        }
+        if let Some(seconds) = seen.fades {
+            w = w.parts(seconds, FADE_PARTS);
+        }
+        let offset = light.offset();
+        match seen.holder {
+            Holder::Place(at) => w.vec3(at + offset),
+            Holder::Mover(mover, point) => w.u16(mover).vec3(point + offset),
+            Holder::Player(id) => w.u8(id).offset(offset),
+            Holder::Flight(id) => w.u32(id.0).offset(offset),
+        }
+    }
+    /// More than 0, in this many parts of 1. It is rounded up, so that it never gets too
+    /// small.
+    fn parts(self, v: f32, parts: f32) -> Self {
+        self.u16((v * parts).ceil() as u16)
+    }
+    fn offset(self, v: Vec3) -> Self {
+        let parts = (v * OFFSET_PARTS).round().to_array();
+        parts.into_iter().fold(self, |w, v| w.u16(v as i16 as u16))
+    }
+    /// As how far to turn left and then up. Straight up and down need no turn.
+    fn direction(self, v: Vec3) -> Self {
+        let up = Angle::new(v.z.atan2(v.truncate().length()));
+        let left = match up.0.abs() {
+            STRAIGHT_UP => Angle::default(),
+            _ => Angle::new(v.y.atan2(v.x)),
+        };
+        self.angle(left).angle(up)
     }
 }
 
@@ -1171,6 +1257,61 @@ impl<'a> Reader<'a> {
             burst,
         })
     }
+    fn light(&mut self) -> Result<SeenLight, Invalid> {
+        let wrong = |_| Invalid::Malformed;
+        let flags = self.flags(LIGHT_HOLDER | LIGHT_SPOT | LIGHT_FADES)?;
+        let (color, since) = (self.array()?, self.u32()?);
+        let brightness = self.parts(BRIGHTNESS_PARTS)?;
+        let radius = self.parts(RADIUS_PARTS)?;
+        let mut light = Light::new(color, brightness, radius).map_err(wrong)?;
+        if flags & LIGHT_SPOT != 0 {
+            let angle = self.parts(ANGLE_PARTS)?;
+            light = light.spot(angle, self.direction()?).map_err(wrong)?;
+        }
+        let fades = match flags & LIGHT_FADES {
+            0 => None,
+            _ => Some(self.parts(FADE_PARTS)?),
+        };
+        if fades.is_some_and(|seconds| !(seconds > 0.0 && seconds <= World::MAX_FLASH)) {
+            return Err(Invalid::Malformed);
+        }
+        let holder = match flags & LIGHT_HOLDER {
+            0 => Holder::Place(self.vec3()?),
+            1 => Holder::Player(self.u8()?),
+            2 => Holder::Mover(self.u16()?, self.vec3()?),
+            _ => Holder::Flight(ProjectileId(self.u32()?)),
+        };
+        if let Holder::Player(_) | Holder::Flight(_) = holder {
+            light = light.at(self.offset()?).map_err(wrong)?;
+        }
+        Ok(SeenLight {
+            light,
+            holder,
+            since,
+            fades,
+        })
+    }
+    fn parts(&mut self, parts: f32) -> Result<f32, Invalid> {
+        Ok(f32::from(self.u16()?) / parts)
+    }
+    fn offset(&mut self) -> Result<Vec3, Invalid> {
+        let mut part = || Ok(f32::from(self.u16()? as i16) / OFFSET_PARTS);
+        Ok(Vec3::new(part()?, part()?, part()?))
+    }
+    fn direction(&mut self) -> Result<Vec3, Invalid> {
+        let (left, up) = (self.angle()?, self.angle()?);
+        match up.0 {
+            STRAIGHT_UP if left.0 == 0 => Ok(Vec3::Z),
+            STRAIGHT_DOWN if left.0 == 0 => Ok(Vec3::NEG_Z),
+            _ if up.0.unsigned_abs() < STRAIGHT_UP as u16 => Ok(Command {
+                yaw: left.radians(),
+                pitch: up.radians(),
+                ..Command::default()
+            }
+            .direction()),
+            _ => Err(Invalid::Malformed),
+        }
+    }
     fn flags(&mut self, known: u8) -> Result<u8, Invalid> {
         let v = self.u8()?;
         if v & !known == 0 {
@@ -1233,6 +1374,21 @@ const ITEM: u8 = 16;
 const ITEM_TILTED: u8 = 32;
 const ITEM_HELD: u8 = 64;
 const ITEM_BLOCKED: u8 = 128;
+
+/// The bits of the first byte of a light.
+const LIGHT_HOLDER: u8 = 3;
+const LIGHT_SPOT: u8 = 4;
+const LIGHT_FADES: u8 = 8;
+/// Into how many parts of 1 the numbers of lights are divided, so that the largest just
+/// fit in two bytes. Powers of two survive each trip as they are.
+const BRIGHTNESS_PARTS: f32 = 512.0;
+const RADIUS_PARTS: f32 = 1024.0;
+const ANGLE_PARTS: f32 = 256.0;
+const FADE_PARTS: f32 = 4096.0;
+const OFFSET_PARTS: f32 = 256.0;
+/// A quarter of a turn, in an [`Angle`].
+const STRAIGHT_UP: i16 = 1 << 14;
+const STRAIGHT_DOWN: i16 = -STRAIGHT_UP;
 const _: () = assert!(MAX_VALUES <= ITEM_VALUES as usize);
 
 /// In the first byte of a shape.
@@ -1277,6 +1433,7 @@ const ROWS: u8 = 146;
 const DELAYS: u8 = 147;
 const LAMPS: u8 = 148;
 const SHAPES: u8 = 149;
+const LIGHTS: u8 = 150;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -1680,6 +1837,15 @@ impl ToClient {
                 let w = w.u8(*first).u8(shines.len() as u8);
                 shines.iter().fold(w, |w, shine| w.text(shine.letters())).0
             }
+            Self::Lights {
+                session,
+                tick,
+                lights,
+            } => {
+                let w = Writer::new(LIGHTS).u64(*session).u32(*tick);
+                let w = w.u8(lights.len() as u8);
+                lights.iter().fold(w, Writer::light).0
+            }
             Self::Shapes {
                 session,
                 tick,
@@ -2023,6 +2189,16 @@ impl ToClient {
                     tick,
                     first,
                     shines,
+                }
+            }
+            LIGHTS => {
+                let (session, tick) = (r.u64()?, r.u32()?);
+                let count = r.count(MAX_SEEN_LIGHTS)?;
+                let lights = (0..count).map(|_| r.light()).collect::<Result<_, _>>()?;
+                Self::Lights {
+                    session,
+                    tick,
+                    lights,
                 }
             }
             SHAPES => {
@@ -2532,6 +2708,26 @@ mod tests {
                 vec![Shine::new(&"k".repeat(Shine::MAX_LENGTH)).unwrap(); MAX_LAMPS],
             ),
             lamps(0, vec![Shine::dark()]),
+            lights(vec![
+                seen_light(Holder::Mover(7, Vec3::NEG_X));
+                MAX_SEEN_LIGHTS
+            ]),
+            lights(
+                [
+                    Holder::Place(Vec3::X),
+                    Holder::Player(YOU),
+                    Holder::Flight(ProjectileId(u32::MAX)),
+                ]
+                .map(seen_light)
+                .to_vec(),
+            ),
+            lights(vec![SeenLight {
+                light: Light::new([1, 2, 3], 100.0, 50.0).unwrap(),
+                holder: Holder::Player(3),
+                since: 0,
+                fades: None,
+            }]),
+            lights(Vec::new()),
             flights((0..MAX_FLIGHTS as u32).map(|_| flight()).collect()),
             flights(vec![Flight::End { tick: 7, part: 8 }]),
             bursts(MAX_BURSTS as u8),
@@ -2637,6 +2833,111 @@ mod tests {
             first: first as u8,
             shines,
         }
+    }
+
+    fn lights(lights: Vec<SeenLight>) -> ToClient {
+        ToClient::Lights {
+            session: 1,
+            tick: 7,
+            lights,
+        }
+    }
+
+    /// With everything that a light can have.
+    fn seen_light(holder: Holder) -> SeenLight {
+        let light = Light::new([255, 0, 7], 2.5, 12.0).unwrap();
+        let light = light.spot(60.0, Vec3::X).unwrap();
+        let offset = match holder {
+            Holder::Player(_) | Holder::Flight(_) => Vec3::new(0.25, -100.0, 100.0),
+            _ => Vec3::ZERO,
+        };
+        SeenLight {
+            light: light.at(offset).unwrap(),
+            holder,
+            since: u32::MAX,
+            fades: Some(0.5),
+        }
+    }
+
+    fn after_trip(seen: SeenLight) -> SeenLight {
+        match ToClient::decode(&lights(vec![seen]).encode()) {
+            Ok(ToClient::Lights { lights, .. }) => lights[0],
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn any_light_of_a_server_arrives_almost_as_it_is() {
+        // Also the smallest ones, which must not be refused.
+        for (brightness, radius, angle, fades) in
+            [(1e-9, 0.1, 1.0, 1e-9), (99.99, 49.999, 169.999, 9.9999)]
+        {
+            for way in [Vec3::Z, Vec3::NEG_Z, Vec3::NEG_X, Vec3::new(-1.0, 2.0, 0.3)] {
+                let light = Light::new([9; 3], brightness, radius).unwrap();
+                let light = light.spot(angle, way).unwrap();
+                let seen = SeenLight {
+                    light: light.at(Vec3::new(1.0, 2.001, -99.999)).unwrap(),
+                    holder: Holder::Player(1),
+                    since: 9,
+                    fades: Some(fades),
+                };
+                let arrived = after_trip(seen);
+                assert_eq!(after_trip(arrived), arrived);
+                let beam = arrived.light.beam().unwrap();
+                assert!(beam.direction.dot(way.normalize()) > 1.0 - 1e-6, "{way}");
+                assert!((beam.angle - angle).abs() < 0.01);
+                assert!((arrived.light.brightness() - brightness).abs() < 0.01);
+                assert!((arrived.light.radius() - radius).abs() < 0.01);
+                assert!(arrived.light.offset().distance(seen.light.offset()) < 0.01);
+                // What is carried by no player has one place.
+                for holder in [Holder::Place(Vec3::Y), Holder::Mover(3, Vec3::Y)] {
+                    let arrived = after_trip(SeenLight { holder, ..seen });
+                    assert_eq!(arrived.light.offset(), Vec3::ZERO);
+                    let (Holder::Place(at) | Holder::Mover(3, at)) = arrived.holder else {
+                        panic!("{arrived:?}");
+                    };
+                    assert_eq!(at, Vec3::Y + seen.light.offset());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn lights_that_no_server_can_show_are_refused() {
+        let good = lights(vec![seen_light(Holder::Player(1))]).encode();
+        // After the start of a packet, the session, the tick and the count.
+        let flags = 5 + 8 + 4 + 1;
+        let brightness = flags + 1 + 3 + 4;
+        let high = i16::MAX as u16;
+        for (at, bad) in [
+            (brightness, [0, 51_201]),
+            (brightness + 2, [102, 51_201]),
+            // The angle, and then straight up, but turned, and more than that.
+            (brightness + 4, [255, 43_521]),
+            (brightness + 8, [16_385, high]),
+            (brightness + 10, [0, 40_961]),
+            (brightness + 13, [25_601, high]),
+        ] {
+            for bad in bad {
+                let mut packet = good.clone();
+                packet[at..at + 2].copy_from_slice(&bad.to_le_bytes());
+                assert!(ToClient::decode(&packet).is_err(), "{bad} at {at}");
+            }
+        }
+        let mut turned = good.clone();
+        turned[brightness + 6] = 1;
+        assert!(ToClient::decode(&turned).is_ok());
+        turned[brightness + 8..brightness + 10].copy_from_slice(&16_384u16.to_le_bytes());
+        assert!(ToClient::decode(&turned).is_err());
+        let mut packet = good.clone();
+        packet[flags] |= 16;
+        assert!(ToClient::decode(&packet).is_err());
+        let mut packet = lights(vec![seen_light(Holder::Place(Vec3::X))]).encode();
+        let at = packet.len() - 4;
+        packet[at..].copy_from_slice(&f32::NAN.to_le_bytes());
+        assert!(ToClient::decode(&packet).is_err());
+        let many = vec![seen_light(Holder::Player(1)); MAX_SEEN_LIGHTS + 1];
+        assert!(ToClient::decode(&lights(many).encode()).is_err());
     }
 
     fn administered(answer: Administered) -> ToClient {

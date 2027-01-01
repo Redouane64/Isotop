@@ -66,7 +66,11 @@ impl Light {
             let max = Self::MAX_ANGLE;
             return Err(format!("the angle is from 1 to {max} degrees"));
         }
-        let direction = direction.try_normalize();
+        // What was saved stays exactly the same.
+        let direction = match direction.is_normalized() {
+            true => Some(direction),
+            false => direction.try_normalize(),
+        };
         let direction = direction.ok_or("the direction of the light points nowhere")?;
         self.spot = Some(Spot { angle, direction });
         Ok(self)

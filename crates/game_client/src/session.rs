@@ -12,6 +12,7 @@
 
 use crate::LoadMap;
 use crate::burst::{Bursts, SeenBurst};
+use crate::carried_lights::{CarriedLights, HeardLight};
 use crate::flights::{Flights, Projectile};
 use crate::glide::Glide;
 use crate::health::{Connection, Second, session_of};
@@ -238,6 +239,7 @@ struct World {
     music: (u32, Option<world::Track>),
     /// How each of `Map::switched` shines, and the tick from which this is known.
     lamps: Vec<(u32, world::Shine)>,
+    lights: CarriedLights,
     flights: Flights,
     bursts: Bursts,
     sharing: Sharing,
@@ -758,6 +760,7 @@ impl Session {
                     items: Default::default(),
                     own_item,
                     music: Default::default(),
+                    lights: CarriedLights::default(),
                     flights: Flights::default(),
                     bursts: Bursts::default(),
                     sharing: Sharing::default(),
@@ -856,6 +859,14 @@ impl Session {
                     *lamp = (tick, shine);
                 }
             }
+            (
+                ToClient::Lights {
+                    session,
+                    tick,
+                    lights,
+                },
+                Some(world),
+            ) if session == world.session => world.lights.hear(tick, lights),
             (ToClient::Flights { session, flights }, Some(world)) if session == world.session => {
                 for (id, flight) in flights {
                     world.flights.hear(world.snapshot_tick, id, flight);
@@ -1088,6 +1099,44 @@ impl Session {
         world.map_or_else(Vec::new, |world| world.flights.at(world.view_time(now)))
     }
 
+    /// The lights that move, where they shine now. `look` is how far this player looks to the
+    /// left and up now, in radians, which is newer than any command.
+    pub fn lights(&self, now: Duration, look: [f32; 2]) -> Vec<HeardLight> {
+        let world = self.world.as_ref();
+        let Some(world) = world.filter(|world| !world.lights.is_empty()) else {
+            return Vec::new();
+        };
+        let time = world.view_time(now);
+        let ridden = world.movers.view(world.left(now));
+        // Those that players carry are shown elsewhere.
+        let movers = self.movers(now);
+        let flights = world.flights.at(time);
+        let holder = |holder: &Holder| match *holder {
+            Holder::Place(at) => Some((at, Quat::IDENTITY)),
+            Holder::Player(YOU) => Some((self.eye(now)?, turned_as(look))),
+            Holder::Player(id) => {
+                let track = world.others.get(&id)?;
+                let figure = between(track, time, &ridden)?;
+                let player = PlayerState {
+                    ducked: figure.ducked,
+                    ..PlayerState::at(figure.position)
+                };
+                let up = seen::pitch(track, time)?;
+                Some((player.eye(), turned_as([figure.yaw, up])))
+            }
+            Holder::Mover(mover, point) => {
+                let pose = movers.get(usize::from(mover))?;
+                (!pose.is_gone()).then(|| (pose.apply(point), pose.turn()))
+            }
+            Holder::Flight(id) => {
+                let flying = flights.iter().find(|flying| flying.id == id)?;
+                Some((flying.position, Quat::IDENTITY))
+            }
+        };
+        // What this player carries isn't shown in the past.
+        world.lights.at([time + VIEW_DELAY, time], holder)
+    }
+
     /// The bursts that can be seen now.
     pub fn bursts(&self, now: Duration) -> Vec<SeenBurst> {
         let world = self.world.as_ref();
@@ -1215,6 +1264,12 @@ fn holder(track: &Track, time: f64, movers: &[Pose]) -> Option<(PlayerState, Vec
         ..PlayerState::at(figure.position)
     };
     Some((player, look.direction()))
+}
+
+/// From forward, left and up of someone who looks so far to the left and up to the
+/// directions of the map.
+fn turned_as([yaw, pitch]: [f32; 2]) -> Quat {
+    Quat::from_rotation_z(yaw) * Quat::from_rotation_y(-pitch)
 }
 
 /// Notes what happens. If nobody asks for it, the oldest is forgotten.
