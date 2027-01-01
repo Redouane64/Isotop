@@ -6,7 +6,7 @@
 //! that the bone takes. So it holds for every mix of moments, and animations can repeat
 //! after different times.
 
-use glam::{Mat3, Mat4, Quat, Vec3};
+use glam::{Mat3, Mat4, Quat, Vec3, Vec4};
 
 use crate::skeleton::turn;
 use crate::{Animation, Mesh, Model, Motion, ShapeTrack, Skeleton, Skin, Values};
@@ -231,8 +231,8 @@ fn ways<'a>(motion: &Motion, skeleton: &'a Skeleton) -> Vec<Ways<'a>> {
     ways
 }
 
-/// `None` if the matrix of a bone could have numbers that are too large, also of one that
-/// no point follows, because renderers calculate with all of them.
+/// `None` if the matrix of a bone makes no sense or could have numbers that are too large,
+/// also of one that no point follows, because renderers calculate with all of them.
 fn check(skeleton: &Skeleton, ways: &[Ways]) -> Option<()> {
     let mut all: Vec<(f32, f32)> = Vec::with_capacity(ways.len());
     for (bone, ways) in skeleton.bones.iter().zip(ways) {
@@ -242,7 +242,9 @@ fn check(skeleton: &Skeleton, ways: &[Ways]) -> Option<()> {
         let size = size * ways.scales.farthest().max_element();
         let to_bone = bone.to_bone.to_cols_array();
         let is_small = |n: f32| n.abs() <= MAX_BONE;
-        if !is_small(far) || !is_small(size) || !to_bone.into_iter().all(is_small) {
+        // Others bend space, which no program needs here.
+        let is_plain = bone.to_bone.row(3) == Vec4::W;
+        if !is_plain || !is_small(far) || !is_small(size) || !to_bone.into_iter().all(is_small) {
             return None;
         }
         all.push((far, size));

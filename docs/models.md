@@ -42,7 +42,11 @@ This line of a [map](maps.md#models) shows `models/chair.glb` with its origin at
 3. `isotope-editor compile-map --folder my-game` says how many models the map has, and lists those whose file is missing or broken, with their lines.
 4. `isotope-editor screenshot --folder my-game --output my-game/room.png` shows them.
 
-[Models in maps](maps.md#models) explains all values, what players bump into, and the limits. Animations don't play there.
+A model that moves, such as a flag, plays its animations there again and again. If several of them move the same part, the map has to choose one:
+
+    model flag at 0 0 2  animation sway
+
+[Models in maps](maps.md#models) explains all values, what plays, what players bump into, and the limits.
 
 ## Blender files
 
