@@ -279,3 +279,58 @@ fn a_saved_train_goes_on_along_its_new_track() {
         assert!(first.save() == second.save());
     }
 }
+
+/// Both paths have a stop at the same place, and the train brakes for it in 8 m.
+#[test]
+fn a_train_that_is_about_to_stop_still_does_after_a_switch() {
+    let stops = "\nentity stop path rails at \"65 0 0\" wait -1
+        entity stop path exit at \"65 0 0\" wait -1";
+    for (left, is_told) in [
+        (12.0, true),
+        (9.0, true),
+        (7.0, true),
+        (9.0, false),
+        (0.5, false),
+    ] {
+        let map = train("speed 8 gain 4 runs true");
+        let mut world = world(&format!("{TRACKS}{map}{stops}"));
+        ride_until(&mut world, |world| ends(world)[0].x > 52.0);
+        if is_told {
+            world.activate(wagon(&world, 0)).unwrap();
+        }
+        ride_until(&mut world, |world| ends(world)[0].x > 67.0 - left);
+        take(&mut world, "exit");
+        ride(&mut world, 10 * STEPS);
+        assert_eq!(spot(&world, 0).0, 1);
+        let front = ends(&world)[0].x;
+        assert!((front - 67.0).abs() < 0.02, "{front} from {left}");
+    }
+}
+
+#[test]
+fn a_train_does_not_brake_hard_for_a_stop_that_it_hears_of_too_late() {
+    let stop = "\nentity stop path exit at \"65 0 0\" wait -1 target late
+        entity relay name late";
+    let mut world = world(&format!(
+        "{TRACKS}{}{stop}",
+        train("speed 8 gain 4 runs true")
+    ));
+    ride_until(&mut world, |world| ends(world)[0].x > 66.0);
+    take(&mut world, "exit");
+    let (slow, _) = ride(&mut world, 5 * STEPS);
+    assert!(slow > 7.99 && ends(&world)[0].y < -5.0, "{slow}");
+}
+
+#[test]
+fn a_train_that_a_script_led_to_another_track_goes_on_from_there() {
+    let mut world = world(&format!("{TRACKS}{}", train("speed 8 gain 4")));
+    let id = wagon(&world, 0);
+    let (exit, _) = world.paths().find("exit").unwrap();
+    assert!(world.switch_path(id, exit).unwrap());
+    take(&mut world, "exit");
+    ride(&mut world, 2);
+    assert_eq!(world.get::<&str>(id, "rides"), Ok("exit"));
+    world.activate(id).unwrap();
+    ride(&mut world, 10 * STEPS);
+    assert!(ends(&world)[0].y < -5.0);
+}
