@@ -265,13 +265,13 @@ fn run(
         None => default_key_folder(content.as_ref())?,
     };
     let names = modules::names(MODULES);
-    let offered = options.project.as_deref().filter(|_| options.downloads > 0);
-    let offered = offered.and_then(|folder| download(folder, script_endings));
+    let folder = options.project.clone().filter(|_| options.downloads > 0);
     let project = match (content, options.project) {
         (Some(content), _) => Some(content.project(&names)?),
         (None, Some(folder)) => Some(packages::open(&folder, &names, script_endings)?),
         (None, None) => None,
     };
+    let offered = folder.and_then(|folder| download(&folder, script_endings));
     let maps = Maps { project };
     maps.unread_folder();
     let physics: physics_api::Backend = registry.take()?;

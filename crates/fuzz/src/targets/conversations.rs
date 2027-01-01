@@ -314,7 +314,7 @@ fn run_client(input: &[u8]) -> bool {
 }
 
 pub const DOWNLOAD: Target = Target {
-    name: "download",
+    name: "transfer",
     readers: &["game_client::session::messages_from"],
     shape: Shape::Frames,
     seeds: || {
@@ -324,8 +324,10 @@ pub const DOWNLOAD: Target = Target {
             offer: Some(offer()),
         };
         // The player has the first half.
-        let packets = [&challenge, &offer, &challenge, &piece(2), &piece(1)];
-        vec![packets.map(|p| frame(0, &p.encode())).concat()]
+        let pieces = [3, 2, 1].map(piece);
+        let packets = [&challenge, &offer, &challenge].into_iter().chain(&pieces);
+        let frames = packets.map(|p| frame(0, &p.encode()));
+        vec![frames.collect::<Vec<_>>().concat()]
     },
     max_len: 16 << 10,
     max_memory: 1 << 20,
