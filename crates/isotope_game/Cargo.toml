@@ -59,6 +59,7 @@ ui.workspace = true
 
 [dev-dependencies]
 debug_shapes.workspace = true
+server_list.workspace = true
 animations.workspace = true
 audio_api.workspace = true
 audio_silent.workspace = true

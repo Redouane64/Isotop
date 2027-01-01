@@ -20,6 +20,7 @@ pub use settings::{Setting, Value};
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use project::ShortName;
 use render_api::TextureId;
@@ -44,6 +45,10 @@ pub trait Context {
     fn action(&self, name: &str) -> Option<Action>;
     /// Everyone in the game, in the order to show them in. Empty without a game.
     fn players(&self) -> &[ListedPlayer] {
+        &[]
+    }
+    /// Servers to join, in the order to show them in.
+    fn servers(&self) -> &[Server] {
         &[]
     }
     /// The action that gets the next key that the person presses. Menus should get no
@@ -87,6 +92,33 @@ pub struct Save {
     pub picture: Option<Picture>,
 }
 
+/// One that someone can join. Its name, game and map come from a stranger, so they are
+/// neither translated nor shown before they pass `ui::untrusted`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Server {
+    /// For `join`. No other one in the list has the same.
+    pub address: String,
+    /// Empty if it has none.
+    pub name: String,
+    pub game: String,
+    pub map: String,
+    /// How many play, and how many can. `None` as long as it doesn't answer.
+    pub players: Option<[u8; 2]>,
+    pub delay: Option<Duration>,
+    /// What else there is to know, for people, such as that it has a password. Empty if
+    /// nothing. This is translated.
+    pub state: Text,
+    /// Nobody can join one with another version of the engine.
+    pub can_join: bool,
+    pub is_favorite: bool,
+    /// The person was there before.
+    pub is_recent: bool,
+    /// On the network of the person's computer.
+    pub is_nearby: bool,
+    /// It plays the same game as the person. Favorites and recent ones always count so.
+    pub is_same_game: bool,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Picture {
     pub texture: TextureId,
@@ -116,6 +148,13 @@ pub enum Did {
         player: u32,
         is_muted: bool,
     },
+    /// Wants to find this server at the top of the list from now on, or no more.
+    Favored {
+        address: String,
+        is_favorite: bool,
+    },
+    /// Wrote something that can't be the address of a server.
+    WrongAddress,
     /// Plays a sound of the game once.
     Heard(ShortName),
 }
@@ -139,7 +178,7 @@ struct Open {
     /// How far down each panel is scrolled.
     offsets: Vec<f32>,
     asking: Option<Asking>,
-    /// What is in its fields to write to others, by their ids.
+    /// What is in its fields to type in, by their ids.
     typed: BTreeMap<String, String>,
 }
 
@@ -194,6 +233,11 @@ impl Menus {
     /// Every setting that a menu of the game shows, some maybe twice.
     pub fn settings(&self) -> impl Iterator<Item = &ShortName> {
         self.menus.values().flat_map(Menu::settings)
+    }
+
+    /// Whether the menu on top lists servers, so that someone has to look for them.
+    pub fn shows_servers(&self) -> bool {
+        self.all_open().last().is_some_and(Menu::has_servers)
     }
 
     fn all_open(&self) -> impl Iterator<Item = &Menu> {

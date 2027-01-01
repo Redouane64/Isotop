@@ -16,6 +16,10 @@ use syn::visit::{self, Visit};
 /// Functions that look like readers, and why nothing has to fuzz them.
 const NOT_READERS: &[(&str, &str)] = &[
     (
+        "server_list::search::Search::receive",
+        "leaves the packets to ask::read_answer and About::decode",
+    ),
+    (
         "isotope_server::remote::conversation::Conversation::receive",
         "leaves the packets to ToClient::decode",
     ),
@@ -512,6 +516,28 @@ const NOT_READERS: &[(&str, &str)] = &[
         "audio_mixer::player::run",
         "receives events from inside the program",
     ),
+    (
+        "diagnostics::watch::read_part",
+        "reads what this same program sends, and only copies it",
+    ),
+    (
+        "diagnostics::watch::Told::collect",
+        "takes what read_part has read",
+    ),
+    (
+        "diagnostics::watch::Watched::start",
+        "only starts a process",
+    ),
+    (
+        "diagnostics::watch::Watched::watch",
+        "gives the input to read_part",
+    ),
+    ("diagnostics::opening::open_folder", "only starts a process"),
+    ("diagnostics::watch::last_lines", "copies our own log"),
+    (
+        "diagnostics::Diagnostics::take_untold_crash",
+        "only compares a text with the name of our own file",
+    ),
     ("diagnostics::FileWriter::write", "writes our own log"),
     ("diagnostics::History::write", "writes our own log"),
     (
@@ -805,6 +831,11 @@ const NOT_READERS: &[(&str, &str)] = &[
     ("net_noise::channel::Channel::seal", "sends our own packets"),
     ("net_noise::guest::Guest::send", "sends our own packets"),
     ("net_noise::host::Host::send", "sends our own packets"),
+    (
+        "net_noise::host::Host::tell_about",
+        "keeps what our own server says",
+    ),
+    ("net_api::ask::answer", "puts our own packets together"),
     ("net_noise::keys::ServerKey::create", "reads our own file"),
     (
         "net_noise::keys::read",

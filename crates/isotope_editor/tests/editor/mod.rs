@@ -6,6 +6,7 @@
 #![allow(dead_code)] // Each test program uses only some of it.
 
 use commands::{Call, Commands, Context};
+use isotope_editor::crashes::CrashReports;
 use isotope_editor::window::Editor;
 use modules::{Module, Registry};
 use platform_api::{
@@ -62,6 +63,8 @@ pub struct Project {
     pub context: Context,
     /// How often the window drew.
     pub drawn: u32,
+    /// What its window tells about, if anything.
+    pub crashes: Option<CrashReports>,
 }
 
 impl Project {
@@ -77,6 +80,7 @@ impl Project {
             commands,
             context,
             drawn: 0,
+            crashes: None,
         };
         project.run(
             "create-project",
@@ -180,6 +184,9 @@ impl Project {
         let project = project.map(String::from);
         let mut editor = Editor::open(&mut registry, commands, project, workspace).unwrap();
         editor.watch_places();
+        if let Some(crashes) = self.crashes.clone() {
+            editor.tell_about_crashes(crashes);
+        }
         let mut watched = Watched {
             editor,
             frame: 0,

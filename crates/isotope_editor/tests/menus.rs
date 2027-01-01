@@ -32,7 +32,7 @@ fn every_menu_opens_with_what_belongs_there() {
         ("View", ["2D views", "Reset layout", "Look at the change"]),
         ("Play", ["Play here", "200 ms", "10%"]),
         ("Agents", ["Let agents connect"; 3]),
-        ("Help", ["Look around", "Fly", "Open a menu"]),
+        ("Help", ["Look around", "Open a menu", "Show crash reports"]),
     ];
     let titles = menus.iter().enumerate();
     let events = titles.flat_map(|(i, (title, _))| {

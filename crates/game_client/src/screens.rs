@@ -10,7 +10,7 @@ use std::time::Duration;
 use assets::{Assets, Error, Material, Texture};
 use content::Found;
 use controls::PlayerControls;
-use menus::{Action, Context, Did, Menus, Picture, Save, Setting, State};
+use menus::{Action, Context, Did, Menus, Picture, Save, Server, Setting, State};
 use platform_api::{Event, Key};
 use project::ShortName;
 use render_api::{Image, RenderError, Renderer, TextureData, TextureId, Wrap};
@@ -34,6 +34,7 @@ pub struct Screens {
     load: LoadMenus,
     menus: Menus,
     saves: Vec<Save>,
+    servers: Vec<Server>,
     /// For the saved games with these names, until there is a renderer.
     new_pictures: Vec<(ShortName, Image)>,
     old_pictures: Vec<TextureId>,
@@ -75,6 +76,7 @@ impl Screens {
             menus: Menus::new(load()),
             load,
             saves: Vec::new(),
+            servers: Vec::new(),
             new_pictures: Vec::new(),
             old_pictures: Vec::new(),
             pictures: BTreeMap::new(),
@@ -170,6 +172,10 @@ impl Screens {
         self.new_pictures.clear();
     }
 
+    pub fn set_servers(&mut self, servers: Vec<Server>) {
+        self.servers = servers;
+    }
+
     pub fn set_save_picture(&mut self, save: ShortName, picture: Image) {
         self.new_pictures.push((save, picture));
     }
@@ -191,6 +197,7 @@ impl Screens {
             known,
             waiting: self.waiting.as_deref(),
             saves: &self.saves,
+            servers: &self.servers,
             pictures: &self.pictures,
         };
         let did = self.menus.draw(ui, screen, &view);
@@ -294,6 +301,7 @@ struct View<'a> {
     known: Known<'a>,
     waiting: Option<&'a str>,
     saves: &'a [Save],
+    servers: &'a [Server],
     pictures: &'a BTreeMap<String, Shown>,
 }
 
@@ -331,6 +339,10 @@ impl Context for View<'_> {
 
     fn saves(&self) -> &[Save] {
         self.saves
+    }
+
+    fn servers(&self) -> &[Server] {
+        self.servers
     }
 
     fn loading(&self) -> f32 {

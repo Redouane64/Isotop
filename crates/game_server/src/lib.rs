@@ -12,6 +12,7 @@ mod downloads;
 mod effects;
 mod flights;
 mod gone;
+mod introduction;
 mod items;
 mod known;
 mod lamps;
@@ -54,6 +55,7 @@ use game_shared::{
 use glam::Vec3;
 use gone::AllGone;
 use hitboxes::{Body as PlayerBody, Hit};
+use introduction::Introduction;
 use item_scripts::{ItemScripts, ItemState};
 use known::{Known, Sent};
 use lamps::{Lamps, ToldLamps};
@@ -323,6 +325,7 @@ pub struct Server {
     greetings: Limit,
     joins: Limit,
     moderation: Moderation,
+    introduction: Introduction,
     allows_cheats: bool,
     /// The shapes of all views that players ask for.
     board: Board,
@@ -402,6 +405,7 @@ impl Server {
             greetings: Limit::new(GREETINGS, ALL_GREETINGS),
             joins: Limit::new(JOINS, ALL_JOINS),
             moderation: Moderation::new(password_key),
+            introduction: Introduction::default(),
             allows_cheats: false,
             board: Board::default(),
             downloads: Downloads::default(),
@@ -574,6 +578,7 @@ impl Server {
             player.connection.meter.update(now);
         }
         self.refresh();
+        self.update_introduction();
         if self.receive() > FLOOD {
             self.flood_until = now + FLOOD_WATCH;
         }

@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Saves the pictures in `docs/screenshots` that `isotope-editor screenshot`
-//! can't take, because they need the real game: `chat.png`, `console.png`, `loading.png`,
-//! `multiplayer.png`, where six players are on one server, `players.png` and
+//! can't take, because they need the real game: `chat.png`, `console.png`,
+//! `crash-question.png`, `loading.png`, `multiplayer.png`, where six players are on one
+//! server, `players.png` and
 //! `performance-view.png`.
 //!
 //!     cargo run -p isotope_game --example screenshots -- \
@@ -16,7 +17,7 @@ use game_client::session::Session;
 use game_client::{Client, Config, Connection, LoadMap};
 use game_shared::TICKS_PER_SECOND;
 use glam::{Vec2, vec2, vec3};
-use isotope_game::{MODULES, Options, Shell, load_map, local_server};
+use isotope_game::{MODULES, Options, Shell, UntoldCrash, load_map, local_server};
 use net_api::OnlineNetwork;
 use net_memory::Network;
 use physics_api::Command;
@@ -81,6 +82,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     chat(&test_level, folder)?;
     network_view(&test_level, folder)?;
     console(&test_level, folder)?;
+    crash_question(&test_level, folder)?;
 
     let project = project::open(showcase.as_ref(), &modules::names(MODULES))?;
 
@@ -453,6 +455,32 @@ fn console(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
         },
     )?;
     save(&folder.join("console.png"), &picture)
+}
+
+fn crash_question(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
+    let project = project::open(project.as_ref(), &modules::names(MODULES))?;
+    let mut registry = modules::assemble(MODULES)?;
+    let options = Options {
+        maps: Maps {
+            project: Some(project),
+        },
+        untold_crash: Some(UntoldCrash {
+            report: "isotope-game-crash-1798780270446-17103.txt".into(),
+            show_folder: Box::new(|| Ok(())),
+        }),
+        ..Default::default()
+    };
+    let mut shell = Shell::new(&mut registry, options, |_| {})?;
+    let mut window = NoWindow {
+        scale: 1.25,
+        ..Default::default()
+    };
+    shell.start(&mut window)?;
+    shell.frame(&mut window, Duration::ZERO)?;
+    save(
+        &folder.join("crash-question.png"),
+        &capture(shell.client_mut())?,
+    )
 }
 
 fn press(key: Key) -> Vec<Event> {

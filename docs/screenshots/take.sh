@@ -212,6 +212,7 @@ shot --folder test-level --output swinging-door.png --position '[28, -11.2, 2.1]
 menu() { "$editor" screenshot-menu --renderer gl "$@" >/dev/null; }
 menu --folder menus --menu main --output menu-main.png
 menu --folder menus --menu controls --output menu-controls.png
+menu --folder menus --menu servers --output menu-servers.png
 menu --folder test-level --menu pause --output menu-pause.png
 
 "$editor" create-project --folder my-game --author "Ada Lovelace" >/dev/null

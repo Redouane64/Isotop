@@ -7,11 +7,12 @@
 //! deals with all of that, so a transport only has to deliver what it can.
 //! Between computers, [`Secure`] adds that nobody else reads or changes them.
 
+pub mod ask;
 pub mod call;
 pub mod limit;
 pub mod slow;
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
 use std::{fmt, io};
 
@@ -34,12 +35,30 @@ pub trait Transport {
     /// Makes room for so many more peers at each address than usual, if this transport
     /// limits them. 0 is as at the start.
     fn make_room(&mut self, _per_address: usize) {}
+    /// From now on, tells this to whoever asks for it with an [`ask::question`], or nothing
+    /// if it is empty. It is at most [`ask::MAX_ABOUT`] bytes, and no secret. Only one that
+    /// [`Secure::host`] made does so.
+    fn tell_about(&mut self, _about: &[u8]) {}
 }
 
 pub trait Network {
     /// Starts to listen. Port 0 picks a free one. A network that does not use IP
     /// addresses ignores this one.
     fn open(&self, address: SocketAddr) -> io::Result<Box<dyn Transport>>;
+    /// Opens what reaches all computers nearby at once. `None` if this network can't.
+    fn open_nearby(&self) -> io::Result<Option<Nearby>> {
+        Ok(None)
+    }
+}
+
+/// From [`Network::open_nearby`].
+pub struct Nearby {
+    pub transport: Box<dyn Transport>,
+    /// What is sent to one of these reaches every computer of a network that this one is
+    /// in, or this one itself.
+    pub everyone: Vec<IpAddr>,
+    /// The addresses that this computer has there.
+    pub own: Vec<IpAddr>,
 }
 
 /// What a module registers to reach other computers. It protects nothing by

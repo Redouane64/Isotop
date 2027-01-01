@@ -293,6 +293,19 @@ fn the_licenses_of_what_the_program_contains_are_shown() {
 }
 
 #[test]
+fn crash_reports_are_listed() {
+    let agent = Agent::new("crash-reports");
+    let folder = agent.log_folder();
+    let shown = |reports: &[&str]| json!({ "folder": folder, "reports": reports });
+    assert_eq!(agent.done(&["show-crash-reports"]), shown(&[]));
+    let (old, new) = ("isotope-editor-crash-1.txt", "isotope-editor-crash-2.txt");
+    for file in [old, new, "isotope-game-crash-3.txt"] {
+        fs::write(folder.join(file), "it crashed").unwrap();
+    }
+    assert_eq!(agent.done(&["show-crash-reports"]), shown(&[new, old]));
+}
+
+#[test]
 fn hidden_rooms_are_not_drawn_and_leaks_are_reported() {
     let agent = Agent::new("hidden");
     agent.create_game();
@@ -2053,6 +2066,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "screenshot",
         "screenshot-menu",
         "screenshot-model",
+        "show-crash-reports",
         "show-guide",
         "show-in-view",
         "show-licenses",
@@ -2063,6 +2077,8 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "write-file",
     ];
     assert_eq!(names, checked);
+    let (_, crashes) = mcp.call("show-crash-reports", json!({}));
+    assert_eq!(crashes["folder"], json!(agent.log_folder()));
 
     let drum = include_bytes!("../../../test-files/models/drum.glb");
     for folder in ["game", "other"] {

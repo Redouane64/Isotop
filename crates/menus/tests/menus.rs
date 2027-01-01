@@ -4,9 +4,12 @@
 //! Menus that a person uses with the mouse, the keyboard or a controller alone.
 
 use std::borrow::Cow;
+use std::time::Duration;
 
 use glam::{Vec2, vec2};
-use menus::{Action, Context, Did, Menu, Menus, Needed, Picture, Save, Setting, State, Value};
+use menus::{
+    Action, Context, Did, Menu, Menus, Needed, Picture, Save, Server, Setting, State, Value,
+};
 use platform_api::{Composing, ControllerButton, Event, Key, MouseButton, Window};
 use project::ShortName;
 use render_api::{Renderer, Target, TextureData, TextureId, Wrap};
@@ -18,6 +21,7 @@ struct Game {
     is_trying_settings: bool,
     saves: Vec<Save>,
     players: Vec<ListedPlayer>,
+    servers: Vec<Server>,
     waiting: Option<String>,
     sound: bool,
     volume: f64,
@@ -75,6 +79,10 @@ impl Context for Game {
 
     fn players(&self) -> &[ListedPlayer] {
         &self.players
+    }
+
+    fn servers(&self) -> &[Server] {
+        &self.servers
     }
 
     fn loading(&self) -> f32 {
@@ -142,6 +150,7 @@ impl Player {
                 is_trying_settings: false,
                 saves: Vec::new(),
                 players: Vec::new(),
+                servers: Vec::new(),
                 waiting: None,
                 sound: false,
                 volume: 0.5,
@@ -742,6 +751,9 @@ fn mistakes_have_a_line_and_say_what_belongs_there() {
     let say = "[[panels]]\n[[panels.parts]]\nkind = 'say'\n";
     let list = "[[panels]]\n[[panels.parts]]\nkind = 'players'\n";
     let named = format!("{list}columns = ['name']\n");
+    let servers = "[[panels]]\n[[panels.parts]]\nkind = 'servers'\n";
+    let joins = format!("{servers}columns = ['name']\ndoes = 'join'\n");
+    let address = "[[panels]]\n[[panels.parts]]\nkind = 'address'\n";
     for (file, line, expected) in [
         ("pause = true".to_string(), Some(1), "pauses"),
         ("pauses = 1".into(), Some(1), "boolean"),
@@ -803,6 +815,31 @@ fn mistakes_have_a_line_and_say_what_belongs_there() {
             Some(4),
             "at most 8",
         ),
+        (format!("{start}does = 'join'"), Some(2), "`join ADDRESS`"),
+        (format!("{start}does = 'favorite'"), Some(2), "a request"),
+        (servers.into(), Some(2), "\"join\" or"),
+        (format!("{servers}does = 'join'"), Some(2), "`favorite`"),
+        (format!("{joins}titles = ['a', 'b']"), Some(2), "as many as"),
+        (format!("{joins}shows = []"), Some(2), "`nearby`"),
+        (
+            format!("{joins}shows = ['recent', 'recent']"),
+            Some(2),
+            "`nearby`",
+        ),
+        (format!("{joins}shows = ['far']"), Some(6), "`nearby`"),
+        (format!("{joins}other_games = 1"), Some(6), "boolean"),
+        (format!("{joins}sort = 'name'"), Some(2), "`shows`"),
+        (
+            format!("{servers}does = 'join'\ncolumns = ['points']"),
+            Some(2),
+            "`players`",
+        ),
+        (
+            format!("{servers}columns = ['name']\ndoes = 'close'"),
+            Some(2),
+            "\"favorite\"",
+        ),
+        (format!("{address}does = 'close'"), Some(2), "`text`"),
         ("[[panels]]\n".repeat(17), None, "at most 16"),
         ("pauses = true".into(), Some(1), "[[panels]]"),
         ("panels = []".into(), None, "[[panels]]"),
@@ -870,7 +907,7 @@ fn the_examples_in_the_documentation_are_valid() {
         }
     }
     examples.retain(|example| !example.is_empty());
-    let [pause, saves, new, chat, list, plain] = &examples[..] else {
+    let [pause, saves, new, chat, list, find, plain] = &examples[..] else {
         panic!("there are other examples: {examples:#?}");
     };
     let mut player = Player::new(&[("a", pause), ("load", "[[panels]]")]);
@@ -892,6 +929,12 @@ fn the_examples_in_the_documentation_are_valid() {
     player.frame();
     player.choose(By::Keyboard);
     assert_eq!(player.did(), [muted(1, true)]);
+    let mut player = Player::new(&[("a", find)]);
+    player.game.servers = vec![server(1, "Ann's")];
+    player.frame();
+    player.find(By::Keyboard, &row(1));
+    player.choose(By::Keyboard);
+    assert_eq!(player.asked(), ["join 192.0.2.1:27500"]);
 }
 
 #[test]
@@ -1169,11 +1212,229 @@ fn what_is_new_in_a_menu_is_checked_and_translated() {
         parts = [
             { kind = 'say', text = 'Hint', does = 'open b' },
             { kind = 'players', columns = ['name'], titles = ['Who'], empty = 'None' },
+            { kind = 'address', text = 'Where' },
+            { kind = 'servers', columns = ['map'], titles = ['Map'], does = 'join', empty = 'No' },
         ]";
     let menu = menu(file);
-    assert_eq!(menu.texts(), [(3, "Hint"), (4, "Who"), (4, "None")]);
+    assert_eq!(
+        menu.texts(),
+        [
+            (3, "Hint"),
+            (4, "Who"),
+            (4, "None"),
+            (5, "Where"),
+            (6, "Map"),
+            (6, "No")
+        ]
+    );
     assert_eq!(menu.needs(), [(Some(3), Needed::Menu("b"))]);
-    let list = "{ kind = 'players', columns = ['name'] },".repeat(5);
-    let error = Menu::read(format!("[[panels]]\nparts = [{list}]").as_bytes()).unwrap_err();
-    assert!(error.to_string().contains("at most 4"), "{error}");
+    for kind in ["kind = 'players'", "kind = 'servers', does = 'join'"] {
+        let list = format!("{{ {kind}, columns = ['name'] }},").repeat(5);
+        let error = Menu::read(format!("[[panels]]\nparts = [{list}]").as_bytes()).unwrap_err();
+        assert!(error.to_string().contains("at most 4"), "{error}");
+    }
+}
+
+const SERVERS: &str = "[[panels]]
+    width = 400
+    [[panels.parts]]
+    kind = 'servers'
+    columns = ['name', 'map', 'players', 'delay', 'state', 'favorite']
+    titles = ['Name', 'Map', 'Players', 'ms', 'State', 'Favorite']
+    does = 'join'
+    empty = 'None'";
+
+/// Found nearby, with the address 192.0.2.`number`:27500.
+fn server(number: u8, name: &str) -> Server {
+    Server {
+        address: format!("192.0.2.{number}:27500"),
+        name: name.into(),
+        game: "Stranger's game".into(),
+        map: "Stranger's map".into(),
+        players: Some([3, 16]),
+        delay: Some(Duration::from_millis(number.into())),
+        state: "Has a password".into(),
+        can_join: true,
+        is_favorite: false,
+        is_recent: false,
+        is_nearby: true,
+        is_same_game: true,
+    }
+}
+
+fn row(number: u8) -> String {
+    format!("menu a 0 0 192.0.2.{number}:27500")
+}
+
+impl Player {
+    fn with_servers(file: &str, servers: Vec<Server>) -> Self {
+        let mut player = Self::new(&[("a", file)]);
+        player.game.servers = servers;
+        // The first one gets the focus in the frame after it is there.
+        player.frame();
+        player.frame();
+        player
+    }
+
+    /// The ids of all that can be chosen.
+    fn choices(&mut self) -> Vec<String> {
+        let mut choices: Vec<String> = Vec::new();
+        while let Some(id) = self.ui.focus().map(String::from)
+            && !choices.contains(&id)
+        {
+            choices.push(id);
+            self.key(Key::Tab);
+        }
+        choices
+    }
+}
+
+#[test]
+fn people_join_a_server_that_they_choose() {
+    let old = Server {
+        can_join: false,
+        ..server(2, "Stranger's old one")
+    };
+    let servers = vec![server(3, "Stranger's"), old, server(1, "")];
+    for by in ALL {
+        let mut player = Player::with_servers(SERVERS, servers.clone());
+        assert!(player.menus.shows_servers());
+        assert_eq!(player.choices(), [row(3), row(1)]);
+        player.find(by, &row(1));
+        player.choose(by);
+        assert_eq!(player.asked(), ["join 192.0.2.1:27500"]);
+        // The focus stays on it when the order changes.
+        player.game.servers.reverse();
+        player.frame();
+        assert_eq!(player.ui.focus(), Some(&*row(1)));
+    }
+    let mut player = Player::new(&[("a", CHAT), ("b", SERVERS)]);
+    assert!(!player.menus.shows_servers());
+    player.menus.handle(&"open b".parse().unwrap());
+    assert!(player.menus.shows_servers());
+}
+
+#[test]
+fn people_choose_their_favorites() {
+    let file = SERVERS.replace("'join'", "'favorite'");
+    // Also one that they can't join now.
+    let old = Server {
+        can_join: false,
+        ..server(1, "Stranger's")
+    };
+    for by in ALL {
+        let mut player = Player::with_servers(&file, vec![server(2, ""), old.clone()]);
+        player.find(by, &row(1));
+        for is_favorite in [true, false] {
+            let before = player.drawn();
+            player.choose(by);
+            let address = old.address.clone();
+            let did = Did::Favored {
+                address,
+                is_favorite,
+            };
+            assert_eq!(player.did(), [did]);
+            player.game.servers[1].is_favorite = is_favorite;
+            assert_ne!(player.drawn(), before, "people see it");
+        }
+    }
+}
+
+#[test]
+fn a_list_shows_only_the_servers_that_it_is_for() {
+    let with = |number, [is_favorite, is_recent, is_nearby, is_same_game]: [bool; 4]| Server {
+        is_favorite,
+        is_recent,
+        is_nearby,
+        is_same_game,
+        ..server(number, "Stranger's")
+    };
+    let servers = vec![
+        with(1, [false, false, true, true]),
+        with(2, [false, true, false, true]),
+        with(3, [true, false, false, true]),
+        with(4, [true, false, true, true]),
+        with(5, [false, false, true, false]),
+        with(6, [false, false, false, true]),
+    ];
+    for (settings, expected) in [
+        ("", &[1, 2, 3, 4][..]),
+        ("other_games = true", &[1, 2, 3, 4, 5]),
+        ("shows = ['nearby']", &[1, 4]),
+        ("shows = ['recent', 'favorites']", &[2, 3, 4]),
+        ("shows = ['nearby']\nother_games = true", &[1, 4, 5]),
+    ] {
+        let file = format!("{SERVERS}\n{settings}");
+        let mut player = Player::with_servers(&file, servers.clone());
+        let expected: Vec<_> = expected.iter().map(|number| row(*number)).collect();
+        assert_eq!(player.choices(), expected, "{settings}");
+    }
+}
+
+#[test]
+fn what_a_server_says_stays_in_its_cell() {
+    let mut player = Player::with_servers(SERVERS, vec![server(1, "x"), server(2, "y")]);
+    let mut drawn = |change: &dyn Fn(&mut Server)| {
+        player.game.servers[0] = server(1, "x");
+        change(&mut player.game.servers[0]);
+        player.drawn()
+    };
+    // The same as without the characters that could disturb others.
+    let plain = drawn(&|server| server.name = "one two".into());
+    let hostile = drawn(&|server| server.name = "\u{202e}one\ntwo\u{2066}\u{7}".into());
+    assert_eq!(plain, hostile);
+    let plain = drawn(&|server| server.map = "one two".into());
+    let hostile = drawn(&|server| server.map = "one\u{2029}two\u{202e}".into());
+    assert_eq!(plain, hostile);
+    // Without a name, people see the address.
+    let nameless = drawn(&|server| server.name = " \n ".into());
+    assert_eq!(
+        nameless,
+        drawn(&|server| server.name = server.address.clone())
+    );
+
+    // Whatever it is called, everything stays where it was, or is cut off.
+    let mut bounds = |name: &str| {
+        player.game.servers[0].name = name.into();
+        let screen = player.ui.begin(SIZE, 1.0);
+        player.menus.draw(&mut player.ui, screen, &player.game);
+        let overlay = player.ui.finish(player.renderer.as_mut()).unwrap();
+        let corners = overlay.vertices.iter().map(|vertex| vertex.position);
+        corners.fold([0.0_f32; 2], |[x, y], [a, b]| [x.max(a), y.max(b)])
+    };
+    let usual = bounds("x");
+    for name in ["W W ".repeat(16), "ال اسم ".repeat(9), "\n".repeat(64)] {
+        assert_eq!(bounds(&name), usual, "{name}");
+    }
+}
+
+#[test]
+fn people_join_an_address() {
+    let file = "[[panels]]
+        parts = [
+            { kind = 'button', text = 'Back', does = 'back' },
+            { kind = 'address', text = 'Address' },
+        ]";
+    let mut player = Player::new(&[("a", file)]);
+    assert_eq!(player.ui.focus(), Some("menu a 0 0"), "not the field");
+    player.find(By::Keyboard, "menu a 0 1");
+    for nothing in ["", "  "] {
+        player.write(nothing);
+        player.key(Key::Enter);
+        assert_eq!(player.did(), []);
+    }
+    player.write("192.0.2.1 :27500");
+    player.key(Key::Enter);
+    assert_eq!(player.did(), [Did::WrongAddress]);
+    // It is still there to be corrected, up to the space.
+    for _ in 0..7 {
+        player.write("\u{8}");
+    }
+    player.write(":27501 ");
+    player.key(Key::Enter);
+    assert_eq!(player.asked(), ["join 192.0.2.1:27501"]);
+    // And now the field is empty.
+    player.write(&"a".repeat(500));
+    player.key(Key::Enter);
+    assert_eq!(player.asked(), [format!("join {}", "a".repeat(400))]);
 }

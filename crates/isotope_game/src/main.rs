@@ -6,7 +6,7 @@
 use assets::Texture;
 use content::Maps;
 use game_client::Client;
-use isotope_game::{MODULES, Options, Shell, Visits};
+use isotope_game::{MODULES, Options, Shell, UntoldCrash, Visits};
 use modules::Registry;
 use packages::{Content, Downloads};
 use platform_api::{Icon, Platform, WindowOptions};
@@ -30,6 +30,7 @@ isotope-game [options]
                          the fingerprint of its key when it starts. With it, you
                          can be sure to reach that server the first time too. If
                          you don't have its game, you can download it
+  --find-servers         list the servers on this network
   --project FOLDER       play the game in this folder instead of the built-in one
   --map NAME             the map to play alone, such as maps/start.map in a project
                          (default: the one that opens first)
@@ -46,6 +47,7 @@ Control+Command+F.";
 /// For an exported game, after its name. Its keys are its own business.
 const EXPORTED_HELP: &str = "  --connect HOST[:PORT][#FINGERPRINT]
                          join a server instead of playing alone
+  --find-servers         list the servers on this network
   --map NAME             the map to play alone (default: the one that opens first)
   --renderer NAME        use only this renderer (default: the first that works)
   --licenses             show the licenses of everything in this program";
@@ -61,6 +63,7 @@ struct Arguments {
 enum Asked {
     /// Only to print this.
     Text(String),
+    FindServers,
     Play(Arguments),
 }
 
@@ -83,6 +86,7 @@ fn arguments(
             "--map" => &mut options.map,
             "--renderer" => &mut options.renderer,
             "--help" => return Ok(Asked::Text(help())),
+            "--find-servers" => return Ok(Asked::FindServers),
             "--licenses" => {
                 let credits = content.map(Content::credits).unwrap_or_default();
                 return Ok(Asked::Text(format!("{LICENSES}{credits}")));
@@ -169,6 +173,13 @@ fn run(
     options.save_report = Some(Box::new(move |text| {
         reports.save_report("performance", "json", text)
     }));
+    options.untold_crash = diagnostics.take_untold_crash().and_then(|report| {
+        let (name, folder) = (report.file_name()?, diagnostics.folder().to_owned());
+        Some(UntoldCrash {
+            report: name.to_string_lossy().into_owned(),
+            show_folder: Box::new(move || diagnostics::open_folder(&folder)),
+        })
+    });
     let facts = diagnostics.clone();
     let project = options.maps.project.as_ref();
     let icon_name = project.and_then(|project| project.settings.icon.clone());
@@ -195,6 +206,10 @@ fn play(is_exported: &mut bool) -> Result<(), Box<dyn Error>> {
     *is_exported = content.is_some();
     let arguments = match arguments(std::env::args().skip(1), content.as_ref())? {
         Asked::Text(text) => return Ok(writeln!(std::io::stdout(), "{text}")?),
+        Asked::FindServers => {
+            let found = game_start::find_servers(&mut registry)?;
+            return Ok(writeln!(std::io::stdout(), "{found}")?);
+        }
         Asked::Play(arguments) => arguments,
     };
     let diagnostics = diagnostics::init(diagnostics::Config {
@@ -239,6 +254,10 @@ fn show(text: &str) {
 }
 
 fn main() -> ExitCode {
+    // This same program, started once more, reports crashes that it can't report itself.
+    if let Some(code) = diagnostics::serve() {
+        return code;
+    }
     // Scripts of servers run in this same program, started once more.
     if let Some(code) = script_process::serve(MODULES) {
         return code;
