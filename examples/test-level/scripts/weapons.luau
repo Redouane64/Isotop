@@ -4,7 +4,8 @@
 --     entity weapons  name weapons
 --
 -- Other scripts hear of it. `struck` tells an entity how much damage it got, and
--- `told(self, "damage", victim, shooter, damage, part)` that a player was hit.
+-- `told(self, "damage", victim, shooter, damage, part)` that a player was hit. After an
+-- explosion, `told(self, "blown", victim, at, share)` says who was near, and how near from 0 to 1.
 entity_type("weapons", "Decides what the weapons of the players do")
 
 local PUSH = 0.05 -- Speed that things get for each point of damage.
@@ -99,6 +100,7 @@ local function explode(at, player)
 		push(victim, way * BLAST * shares[i])
 		flash_screen(vector.create(255, 220, 170), 0.4 * shares[i] + 0.1, victim)
 		tell("damage", victim, player, DAMAGE * shares[i], "body")
+		tell("blown", victim, at, shares[i])
 	end
 	for i, entity in entities do
 		local way = vector.normalize(place(entity) - at)

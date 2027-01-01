@@ -39,7 +39,7 @@ A grenade says `tell("throw")` instead. `weapons.luau` lets it fly with [`launch
 Copy these files from `examples/test-level` into the same folders of your project:
 
 - All of `item-scripts`
-- `scripts/weapons.luau`, `scripts/rack.luau` and, if you like, `scripts/target.luau`
+- `scripts/weapons.luau`, `scripts/rack.luau` and, if you like, `scripts/target.luau`, and `scripts/falling.luau` with `entity falling  name falling` in the map, so that explosions knock players over
 - `view-scripts/ammunition.luau`
 - From `models`: `pistol.glb`, `shotgun.glb`, `crowbar.glb` and `grenade.glb`, and the file `.item.toml` beside each, which [says where it is in first person](models.md#things-to-hold)
 - From `sounds`: `pistol-shot.wav`, `pistol-reload.wav`, `shotgun-shot.wav`, `shotgun-reload.wav`, `swing.wav`, `throw.wav`, `click.wav` and `explosion.wav`
