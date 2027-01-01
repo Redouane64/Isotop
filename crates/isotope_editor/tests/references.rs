@@ -292,6 +292,9 @@ fn a_missing_description_is_found() {
     );
 }
 
+/// Reads a file with an unknown setting, and returns the error.
+type Refusal<'a> = &'a dyn Fn(&[u8]) -> String;
+
 /// The parsers refuse an unknown setting with a list of those that they know.
 #[test]
 fn the_guides_name_every_setting_of_a_file() {
@@ -311,7 +314,7 @@ fn the_guides_name_every_setting_of_a_file() {
     let controls = include_str!("../../../docs/controls.md");
     let settings = include_str!("../../../docs/settings.md");
     let materials = include_str!("../../../docs/materials.md");
-    let all: [(&str, &dyn Fn(&[u8]) -> String, &[&str]); 8] = [
+    let all: [(&str, Refusal, &[&str]); 8] = [
         (
             projects,
             &project,
