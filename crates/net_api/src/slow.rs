@@ -298,14 +298,14 @@ mod tests {
         endpoint.set_time(time(90));
         endpoint.send(ADDRESS, &[3]).unwrap();
         assert_eq!(received(&mut endpoint), []);
-        // The third one is allowed to be faster, but not to overtake.
+        // The second one has waited long enough to leave now, and the others follow it.
         endpoint.faults = Faults::new(20, 0);
         endpoint.send(ADDRESS, &[4]).unwrap();
         assert_eq!(received(&mut endpoint), []);
         endpoint.set_time(time(100));
-        assert_eq!(received(&mut endpoint), []);
+        assert_eq!(received(&mut endpoint), [2]);
         endpoint.set_time(time(110));
-        assert_eq!(received(&mut endpoint), [2, 3, 4]);
+        assert_eq!(received(&mut endpoint), [3, 4]);
 
         endpoint.faults = Faults::new(1000, 0);
         endpoint.send(ADDRESS, &[5]).unwrap();
