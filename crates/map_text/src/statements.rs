@@ -4,11 +4,8 @@
 //! What each statement of a map can say. The parser reads only what is described here,
 //! so nothing can be missing.
 
-use crate::{
-    DEFAULT_CONE, DEFAULT_TILE, MAX_CARRY, MAX_CURRENT, MAX_GRAVITY, MAX_PUSH, MAX_THROW, Mistake,
-    Words, curves, shapes, sweeps,
-};
-use map_api::{Liquid, MAX_COORDINATE, Solid};
+use crate::{DEFAULT_CONE, DEFAULT_TILE, MAX_CURRENT, Mistake, Words, curves, shapes, sweeps};
+use map_api::{Liquid, MAX_CARRY, MAX_COORDINATE, MAX_GRAVITY, MAX_PUSH, MAX_THROW, Solid};
 use std::sync::LazyLock;
 use world::{Allows, Choice, Meaning, Property, Role, Value, Vec3};
 

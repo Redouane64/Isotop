@@ -766,16 +766,14 @@ impl Step<'_> {
         if swims && up > 2.0 * NUDGE {
             return None;
         }
-        if self.force.throw.z > 0.0 || !swims && self.force.lifts(GRAVITY) {
-            return None;
-        }
         let down = Vec3::NEG_Z * GROUND_REACH;
         let mut hit = self.sweep(player, down);
         if hit.stuck {
             self.free(player);
             hit = self.sweep(player, down);
         }
-        if hit.stuck || hit.fraction == 1.0 {
+        let flies = self.force.throw.z > 0.0 || !swims && self.force.lifts(GRAVITY);
+        if flies || hit.stuck || hit.fraction == 1.0 {
             return None;
         }
         if hit.normal.z >= WALKABLE {
@@ -1060,6 +1058,8 @@ impl Physics for Classic {
         let swims = wet.is_some_and(|(wet, ..)| wet.swims);
         let mut ladder = step.ladder(player);
         player.off_ladder &= ladder.is_some() && !player.on_ground;
+        let is_thrown = step.force.throw != Vec3::ZERO;
+        player.off_ladder |= is_thrown && ladder.is_some();
         if player.off_ladder {
             ladder = None;
         }
@@ -1105,6 +1105,7 @@ impl Physics for Classic {
             // climbs. More would throw whoever ducks at the top or leaves sideways.
             player.velocity.z = player.velocity.z.min(NUDGE);
         } else if let Some((wet, ..)) = wet
+            && !is_thrown
             && let Some(inward) = step.way_out(player, command, &wet)
         {
             player.on_ground = false;
@@ -1639,6 +1640,38 @@ mod tests {
             force.thrown(Vec3::new(-5.0, 1.0, 4.0)),
             Vec3::new(3.0, 1.0, -2.0)
         );
+    }
+
+    #[test]
+    fn a_jump_pad_throws_climbers_and_frees_who_is_stuck() {
+        let world = world(
+            "ladder min 2 -1 0 max 2.5 1 5 facing 0
+            force min 1 -2 0 max 3 2 0.3 throw 0 0 9",
+        );
+        let player = walk(&world, Vec3::X * 2.0, Command::default(), 20);
+        assert!(player.position.z > 1.5, "{player:?}");
+        // By as much as rounding can add up to.
+        let player = walk(&world, Vec3::new(1.5, 0.0, -0.0015), RUN, 20);
+        assert!(player.position.z > 1.5, "{player:?}");
+    }
+
+    #[test]
+    fn the_strongest_forces_of_a_map_stay_numbers() {
+        for force in [
+            "gravity 5",
+            "push 0 90 -40",
+            "carry 10 0 0",
+            "throw 30 30 -5",
+        ] {
+            let all = format!("force min -9 -9 0 max 9 9 5 {force}\n").repeat(200);
+            let world = world(&all);
+            let player = walk(&world, Vec3::Z * 2.0, RUN, 100);
+            assert!(
+                player.position.abs().max_element() < 9.0,
+                "{force}: {player:?}"
+            );
+            assert!(player.on_ground, "{force}: {player:?}");
+        }
     }
 
     #[test]

@@ -254,13 +254,13 @@ A `force` is a place that moves whatever is in it. It is no shape and can't be s
 | `push` | How much speed it gives every second, like wind. At most 100. |
 | `gravity` | How strong gravity is, compared to elsewhere, from 0 to 5 |
 
-- **Players, and [things to push](#things-to-push-and-carry)**, move in it, and the pieces of what broke. What [flies as a projectile](weapons.md) doesn't notice it, and neither do doors, lifts and trains. Who climbs a ladder is only thrown.
+- **Players, and [things to push](#things-to-push-and-carry)**, move in it, and the pieces of what broke. What [flies as a projectile](weapons.md) doesn't notice it, and neither do doors, lifts and trains. Who is on a ladder notices only `throw`, which takes them off it.
 - **A conveyor** begins right above its belt and needs only 10 to 50 cm of height. Walking on it is faster one way and slower the other. Let its texture `scroll` to show where it goes.
-- **A jump pad** throws to the same place every time, however players get onto it. To throw them `h` metres high, use the square root of 40.6 x `h` as the third number: 9 for 2 metres, and 12.7 for 4. On an axis with 0, they keep their own speed. So a pad that throws only upwards lets runners fly on, and one without a third number makes them faster.
+- **A jump pad** throws to the same height every time, however fast players fall onto it. To throw them `h` metres high, use the square root of 40.6 x `h` as the third number: 9 for 2 metres, and 12.7 for 4. On an axis with 0, they keep their own speed. So a pad that throws only upwards lets runners fly on, and one without a third number makes them faster.
 - **Wind** of more than 20.3 upwards is stronger than gravity and lifts players, who go up and down at its upper end. On the ground, friction holds against it: a push of 4 moves players there at 1 metre a second.
 - **With half the gravity**, players jump twice as high, and with 0 they fly on until something stops them. So give them a way out.
-- In water, only `throw` counts, because water has a [`current`](#water).
-- Where several overlap, `push` and `carry` add up, `gravity` is multiplied, and the last `throw` in the map counts.
+- Who swims, and a crate in water, notices only `throw`, because water has a [`current`](#water) of its own.
+- Where several overlap, `push` and `carry` add up, `gravity` is multiplied, and the last `throw` in the map counts. Together they are never stronger than one can be.
 - It never moves, can't belong to an entity, and can't be switched off. To push players only at times, call [`push`](script-functions.md#push) in a script.
 
 Each player's computer calculates all this too, so that a slow connection doesn't delay it.
@@ -583,7 +583,7 @@ Whoever enters the area is at the `exit` at once. Others see them disappear and 
 | `exit` | `"0 0 0"` | Where the middle of their feet arrives |
 | `facing` | 0 | Where they look then, in degrees: 0 is +X, and 90 is +Y. They look as far up or down as before. |
 | `turns` | `true` | Whether they look along `facing`. If not, they look where they did before. |
-| `keep_speed` | `false` | Whether they go on as fast as before. Their speed turns with their look. If not, they arrive standing still. |
+| `keep_speed` | `false` | Whether they go on as fast as before, without the speed of a lift under them. Their speed turns with their look. If not, they arrive standing still. |
 | `on` | `true` | Whether it works at first |
 | `target` | none | Names of what it activates whenever it puts someone elsewhere |
 

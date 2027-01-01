@@ -28,13 +28,6 @@ use std::collections::HashMap;
 
 /// The fastest current of a water, in metres a second. Slower than a swimmer.
 pub const MAX_CURRENT: f32 = 5.0;
-/// Of a force: in metres a second, every second. Gravity is a fifth of it.
-pub const MAX_PUSH: f32 = 100.0;
-/// As fast as players can ever be, in metres a second.
-pub const MAX_THROW: f32 = 50.0;
-pub const MAX_CARRY: f32 = 10.0;
-/// How many times as strong as elsewhere.
-pub const MAX_GRAVITY: f32 = 5.0;
 
 pub const FORMAT: Format = Format {
     name: "isotope-map",

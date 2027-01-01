@@ -27,6 +27,13 @@ pub const MAX_ENTITIES: usize = 8192;
 /// Entities with shapes of their own.
 pub const MAX_MOVERS: usize = 1024;
 pub const MAX_VOLUMES: usize = 256;
+/// Of a force: in metres a second, every second. Gravity is a fifth of it.
+pub const MAX_PUSH: f32 = 100.0;
+/// As fast as players can ever be, in metres a second.
+pub const MAX_THROW: f32 = 50.0;
+pub const MAX_CARRY: f32 = 10.0;
+/// How many times as strong as elsewhere.
+pub const MAX_GRAVITY: f32 = 5.0;
 pub const MAX_PATHS: usize = 256;
 /// Of all paths together.
 pub const MAX_PATH_POINTS: usize = 4096;
@@ -293,7 +300,8 @@ impl Force {
 }
 
 /// All that the areas of a map do together in a box. Pushes and conveyors add up,
-/// gravity is multiplied, and the last one that throws decides where.
+/// gravity is multiplied, and the last one that throws decides where. Together they are no
+/// stronger than one may be.
 pub fn force_in(volumes: &[Volume], min: Vec3, max: Vec3) -> Force {
     let mut all = Force::default();
     for volume in volumes {
@@ -307,8 +315,12 @@ pub fn force_in(volumes: &[Volume], min: Vec3, max: Vec3) -> Force {
             if force.throw != Vec3::ZERO {
                 all.throw = force.throw;
             }
+            // Each time, or hundreds of them would leave the numbers that there are.
+            all.gravity = all.gravity.min(MAX_GRAVITY);
         }
     }
+    all.push = all.push.clamp_length_max(MAX_PUSH);
+    all.carry = all.carry.clamp_length_max(MAX_CARRY);
     all
 }
 

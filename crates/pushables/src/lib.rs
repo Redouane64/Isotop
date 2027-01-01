@@ -370,10 +370,17 @@ impl<'a> Step<'a> {
         let force = self
             .physics
             .force(&Pose::from(self.place).bounds(self.body.bounds));
-        velocity = force.thrown(velocity);
+        let mut place = self.place;
+        let mut ground = self.ground(velocity);
         // In water, only a jump pad is strong enough.
         let flies = force.throw.z > 0.0 || water.is_none() && force.lifts(GRAVITY);
-        let ground = self.ground(velocity).filter(|_| !flies);
+        if flies && let Some(ground) = ground.take() {
+            // It keeps the speed of a lift that it leaves.
+            place.z += ground.sunk;
+            velocity += self.ride(&ground, middle) / self.seconds;
+        }
+        velocity = force.thrown(velocity);
+        let is_thrown = force.throw.z > 0.0 || force.throw.with_z(0.0) != Vec3::ZERO;
         let drift = if water.is_none() {
             force.drift()
         } else {
@@ -405,7 +412,7 @@ impl<'a> Step<'a> {
         }
         velocity = velocity.clamp_length_max(FASTEST);
 
-        let (mut place, mut ride, mut stepped) = (self.place, None, false);
+        let (mut ride, mut stepped) = (None, false);
         // Onto the ground, and not only close to it.
         if let Some(ground) = &ground
             && water.is_none()
@@ -414,14 +421,10 @@ impl<'a> Step<'a> {
             place.z -= ground.below;
             stepped = true;
         }
-        if let Some(Ground {
-            mover: Some((mover, motion)),
-            sunk,
-            ..
-        }) = ground
+        if let Some(ground) = &ground
+            && let Some((mover, motion)) = ground.mover
         {
-            let at = |tick| motion.at(tick, self.world.paths());
-            let by = at(self.now).carry_by(at(self.now + 1), middle) + Vec3::Z * sunk;
+            let by = self.ride(ground, middle) + Vec3::Z * ground.sunk;
             let hit = self.carried(place, by, mover);
             place += by * hit.map_or(1.0, |hit| hit.share);
             ride = hit.is_none().then_some((mover, motion));
@@ -446,7 +449,7 @@ impl<'a> Step<'a> {
         };
         let is_at_rest = is_held
             && !drifts
-            && force.throw == Vec3::ZERO
+            && !is_thrown
             && velocity == Vec3::ZERO
             && wanted == Vec3::ZERO
             && !self.body.blocked;
@@ -455,6 +458,14 @@ impl<'a> Step<'a> {
             velocity,
             rests_on: is_at_rest.then(|| ground?.entity),
         }
+    }
+
+    /// How far its ground takes it along in this step.
+    fn ride(&self, ground: &Ground, middle: Vec3) -> Vec3 {
+        ground.mover.map_or(Vec3::ZERO, |(_, motion)| {
+            let at = |tick| motion.at(tick, self.world.paths());
+            at(self.now).carry_by(at(self.now + 1), middle)
+        })
     }
 
     /// The first thing in its way when its ground takes it along. What lies on it is none,

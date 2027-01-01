@@ -721,8 +721,8 @@ impl Session {
     }
 
     /// How far to turn the player to the left, in radians, because what they stand on has
-    /// turned on the screen since the last call, or because the server put them somewhere. The commands that [`update`](Self::update)
-    /// sends already count what is still to come.
+    /// turned on the screen since the last call, or because the server put them somewhere.
+    /// The commands that [`update`](Self::update) sends already count what is still to come.
     pub fn take_turn(&mut self, now: Duration) -> f32 {
         let Some(world) = &mut self.world else {
             return 0.0;

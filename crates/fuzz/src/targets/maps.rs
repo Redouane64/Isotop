@@ -1034,10 +1034,10 @@ fn check_map(map: &Map) {
                 carry,
                 gravity,
             }) => {
-                assert!(push.length() <= map_text::MAX_PUSH);
-                assert!(throw.length() <= map_text::MAX_THROW);
-                assert!(carry.length() <= map_text::MAX_CARRY && carry.z == 0.0);
-                assert!((0.0..=map_text::MAX_GRAVITY).contains(&gravity));
+                assert!(push.length() <= map_api::MAX_PUSH);
+                assert!(throw.length() <= map_api::MAX_THROW);
+                assert!(carry.length() <= map_api::MAX_CARRY && carry.z == 0.0);
+                assert!((0.0..=map_api::MAX_GRAVITY).contains(&gravity));
             }
         }
     }

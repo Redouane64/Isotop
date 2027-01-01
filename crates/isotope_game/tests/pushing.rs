@@ -442,6 +442,28 @@ fn forces_move_crates() {
     assert!(game.moved("heavy").length() < 0.01);
 }
 
+#[test]
+fn a_crate_leaves_a_fast_lift_on_a_jump_pad() {
+    let map = "spawn at -8 0 0
+        entity lift name lift move \"0 0 6\" speed 5
+        entity trigger min \"-9 -1 0\" max \"-7 1 2\" target lift delay 1
+        box min 0 0 0 max 2 2 0.5 texture a entity lift
+        entity pushable name crate
+        box min 0.5 0.5 0.5 max 1.5 1.5 1.5 texture a entity crate
+        force min 0 0 2 max 2 2 9 throw 0 0 2
+        entity pushable name down
+        box min 4 4 0 max 5 5 1 texture a entity down
+        force min 4 4 0 max 5 5 1 throw 0 0 -5";
+    let mut game = Game::new(Network::default(), 1, map);
+    let mut highest = 0.0f32;
+    for _ in 0..240 {
+        game.step(|_, _| STILL);
+        highest = highest.max(game.moved("crate").z);
+    }
+    assert!(highest > 7.0, "{highest}");
+    assert!(game.sleeps("down"));
+}
+
 /// The same numbers every time.
 struct Dice(u32);
 
