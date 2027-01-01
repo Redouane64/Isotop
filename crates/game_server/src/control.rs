@@ -5,7 +5,7 @@
 
 use crate::sightlines::LEAD_TICKS;
 use crate::{Player, Server};
-use game_shared::protocol::Controlling;
+use game_shared::protocol::{Angle, Controlling};
 use glam::Vec3;
 use physics_api::{Bounds, Command};
 use std::f32::consts::TAU;
@@ -23,7 +23,7 @@ impl Player {
 
     pub(crate) fn tilt_to(&mut self, pitch: f32) {
         let number = self.tilt.map_or(0, |(number, _)| number);
-        self.tilt = Some((number.wrapping_add(1), pitch));
+        self.tilt = Some((number.wrapping_add(1), Angle::new(pitch)));
         self.pitch = pitch;
     }
 }

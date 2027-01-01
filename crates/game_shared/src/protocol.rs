@@ -577,9 +577,9 @@ pub struct Snapshot {
     pub item: Option<OwnItem>,
     /// Whether the player controls something, and then stands still.
     pub control: Option<Controlling>,
-    /// How far up this player looks, in radians, when the server chose that last, and a
-    /// number that changes whenever it does.
-    pub tilt: Option<(u8, f32)>,
+    /// How far up this player looks when the server chose that last, and a number that
+    /// changes whenever it does.
+    pub tilt: Option<(u8, Angle)>,
 }
 
 /// How a player sees who controls something other than themselves.
@@ -588,7 +588,7 @@ pub struct Controlling {
     /// Where the view is instead of at their camera: a place that goes along with a mover,
     /// as if that were where the map puts it, or that stays.
     pub camera: Option<(Option<u16>, Vec3)>,
-    /// How far they can turn the look.
+    /// How far they can turn the look. Packets have them as exact as an [`Angle`].
     pub limits: Option<LookLimits>,
 }
 
@@ -804,7 +804,7 @@ impl Writer {
     fn angle(self, v: Angle) -> Self {
         self.u16(v.0 as u16)
     }
-    fn control(self, control: Option<Controlling>, tilt: Option<(u8, f32)>) -> Self {
+    fn control(self, control: Option<Controlling>, tilt: Option<(u8, Angle)>) -> Self {
         let Controlling { camera, limits } = control.unwrap_or_default();
         let mover = camera.and_then(|(mover, _)| mover);
         let w = self.u8(u8::from(control.is_some())
@@ -818,10 +818,16 @@ impl Writer {
             .fold(w, Self::vec3);
         let w = mover.into_iter().fold(w, Self::u16);
         let w = limits.into_iter().fold(w, |w, limits| {
-            let w = w.f32(limits.yaw).f32(limits.pitch);
-            w.f32(limits.aside).f32(limits.upward)
+            let LookLimits {
+                yaw,
+                pitch,
+                aside,
+                upward,
+            } = limits;
+            let angles = [yaw, pitch, aside, upward].map(Angle::new);
+            angles.into_iter().fold(w, Self::angle)
         });
-        let add = |w: Self, (number, pitch)| w.u8(number).f32(pitch);
+        let add = |w: Self, (number, pitch)| w.u8(number).angle(pitch);
         tilt.into_iter().fold(w, add)
     }
     fn vec3(self, v: Vec3) -> Self {
@@ -1034,7 +1040,7 @@ impl<'a> Reader<'a> {
     fn angle(&mut self) -> Result<Angle, Invalid> {
         Ok(Angle(self.u16()? as i16))
     }
-    fn control(&mut self) -> Result<(Option<Controlling>, Option<(u8, f32)>), Invalid> {
+    fn control(&mut self) -> Result<(Option<Controlling>, Option<(u8, Angle)>), Invalid> {
         let flags = self.flags(31)?;
         // Nothing else comes without the first.
         if flags & 1 == 0 && flags & 14 != 0 || flags & 6 == 4 {
@@ -1052,10 +1058,11 @@ impl<'a> Reader<'a> {
         let mut limits = None;
         if flags & 8 != 0 {
             let read = LookLimits {
-                yaw: self.f32()?,
-                pitch: self.f32()?,
-                aside: self.f32()?,
-                upward: self.f32()?,
+                yaw: self.angle()?.radians(),
+                pitch: self.angle()?.radians(),
+                // Half a turn to the right is also one to the left.
+                aside: self.angle()?.radians().abs(),
+                upward: self.angle()?.radians().abs(),
             };
             if !read.is_possible() {
                 return Err(Invalid::Malformed);
@@ -1064,7 +1071,7 @@ impl<'a> Reader<'a> {
         }
         let tilt = match flags & 16 {
             0 => None,
-            _ => Some((self.u8()?, self.pitch()?)),
+            _ => Some((self.u8()?, self.angle()?)),
         };
         let control = Controlling { camera, limits };
         Ok(((flags & 1 != 0).then_some(control), tilt))
@@ -2454,6 +2461,33 @@ mod tests {
         assert_eq!(ToClient::decode(&packet), Err(Invalid::Malformed));
     }
 
+    /// As it arrives.
+    fn rounded(limits: LookLimits) -> LookLimits {
+        let round = |angle| Angle::new(angle).radians();
+        LookLimits {
+            yaw: round(limits.yaw),
+            pitch: round(limits.pitch),
+            aside: round(limits.aside).abs(),
+            upward: round(limits.upward).abs(),
+        }
+    }
+
+    #[test]
+    fn a_look_can_go_straight_up_and_all_around() {
+        for middle in [Vec3::Z, Vec3::NEG_Z, Vec3::NEG_X] {
+            let limits = LookLimits::new(middle, PI, PI).unwrap();
+            let control = Controlling {
+                camera: None,
+                limits: Some(limits),
+            };
+            let bytes = Writer(Vec::new()).control(Some(control), None).0;
+            let (read, tilt) = Reader(&bytes).control().unwrap();
+            let read = read.unwrap().limits.unwrap();
+            assert_eq!((read, tilt), (rounded(limits), None), "{middle}");
+            assert_eq!(read.limit(3.0, 1.0), (3.0, 1.0));
+        }
+    }
+
     fn to_client() -> Vec<ToClient> {
         let other = |id| Other {
             id,
@@ -2530,9 +2564,9 @@ mod tests {
                     item: Some(own_item()),
                     control: Some(Controlling {
                         camera: Some((Some(3), Vec3::X)),
-                        limits: LookLimits::new(Vec3::NEG_X, 1.0, 0.5),
+                        limits: Some(rounded(LookLimits::new(Vec3::X, 1.0, 0.5).unwrap())),
                     }),
-                    tilt: Some((255, -0.5)),
+                    tilt: Some((255, Angle::new(-0.5))),
                 },
             },
             ToClient::Snapshot {

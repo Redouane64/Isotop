@@ -4,7 +4,7 @@
 //! How a player sees and looks who controls something other than themselves.
 
 use crate::session::Session;
-use game_shared::protocol::Controlling;
+use game_shared::protocol::{Angle, Controlling};
 use glam::Vec3;
 use physics_api::{Command, PlayerState, Pose};
 use std::time::Duration;
@@ -21,12 +21,12 @@ pub struct Controls {
 }
 
 impl Controls {
-    pub fn hear(&mut self, control: Option<Controlling>, tilt: Option<(u8, f32)>) {
+    pub fn hear(&mut self, control: Option<Controlling>, tilt: Option<(u8, Angle)>) {
         self.control = control;
         if let Some((number, pitch)) = tilt
             && self.number != Some(number)
         {
-            (self.number, self.tilt) = (Some(number), Some(pitch));
+            (self.number, self.tilt) = (Some(number), Some(pitch.radians()));
         }
     }
 

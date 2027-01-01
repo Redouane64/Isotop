@@ -225,7 +225,7 @@ struct Player {
     /// As in `Snapshot`. It is part of `yaw`, but not of the commands.
     turned: f32,
     /// As in `Snapshot`.
-    tilt: Option<(u8, f32)>,
+    tilt: Option<(u8, Angle)>,
     /// How fast the player wants to go forward and to the right, as in a command.
     walk: [i8; 2],
     /// The game's own actions, with short presses too, and those of the last command.
