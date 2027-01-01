@@ -68,7 +68,7 @@ fn a_box_gets_a_texture_that_is_chosen_by_its_picture() {
     let [x, y] = FIRST;
     events.push((45, Event::PointerMoved { x, y }));
     events.extend(left(60, FIRST));
-    events.extend(drag(80, MIDDLE, [MIDDLE[0] + 150.0, MIDDLE[1] + 100.0]));
+    events.extend(drag(80, above_map([4.0, 3.0]), above_map([6.0, 5.0])));
     let mut pictures = Vec::new();
     project.open(100, events, |project, frame, editor| {
         if [19, 34, 44, 59, 70].contains(&frame) {

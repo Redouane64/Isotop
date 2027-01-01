@@ -134,7 +134,8 @@ fn a_light_chosen_in_the_list_counts_although_a_tool_has_something_else() {
     events.extend(left(40, above_map([1.5, 6.1])));
     let (_, pictures) = see(&mut project, events, &[29, 39, 49], &[]);
     let in_panel = |image: &Image| {
-        let pixels = (PROPERTIES as usize + 30..660).flat_map(|y| (0..200).map(move |x| (x, y)));
+        let [left, top, right, bottom] = PROPERTIES;
+        let pixels = (top..bottom).flat_map(|y| (left..right).map(move |x| (x, y)));
         let is_red = |(x, y): &(usize, usize)| image.rgba[(y * 1280 + x) * 4..][..3] == RED;
         pixels.filter(is_red).count()
     };

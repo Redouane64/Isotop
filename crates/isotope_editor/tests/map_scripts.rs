@@ -80,7 +80,7 @@ fn a_script_names_its_entities_and_a_click_selects_one() {
     events.extend(left(12, on(OPEN)));
     events.extend(left(40, on("Show pillar-2")));
     events.extend(left(60, on(OPEN)));
-    events.extend(left(80, on("+240")));
+    events.extend(left(80, on("+243")));
     events.extend(left(90, on("Show pillar-12")));
     project.open(110, events, |_, frame, editor| match frame {
         39 => {
@@ -90,7 +90,7 @@ fn a_script_names_its_entities_and_a_click_selects_one() {
         // The map is in front again, with this entity selected.
         59 => assert!(!has(editor, USERS) && has(editor, "pillar-2")),
         89 => {
-            assert!(has(editor, "and 40 more, in the panel Entities"));
+            assert!(has(editor, "and 43 more, in the panel Entities"));
             keep_picture(editor, "more");
         }
         109 => assert!(!has(editor, USERS) && has(editor, "pillar-12")),

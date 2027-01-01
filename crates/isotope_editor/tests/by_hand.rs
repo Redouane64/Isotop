@@ -779,7 +779,7 @@ fn look_at(project: &Project, text: &str) {
     person.send([Event::MouseMoved { dx: 40.0, dy: 60.0 }]);
     person.key(Key::Letter('W'), false);
     person.button(MouseButton::Right, false);
-    let places = [[500.0, 250.0], [1000.0, 250.0]];
+    let places = [[500.0, 250.0], [900.0, 250.0]];
     let mut has_selected = false;
     for tool in ["Select", "Box", "Cut", "Corners", "Paint", "Place"] {
         person.take(tool);
@@ -859,7 +859,7 @@ fn models_are_placed_by_clicks() {
     let seen = above([-1.0, 0.0], true);
     place(&mut person, seen, "model drum  at 2.5 4.75 0.89  turn 45");
     let seen = front([-1.0, 0.0]);
-    place(&mut person, seen, "model drum  at 2.75 4.75 1.75  turn 45");
+    place(&mut person, seen, "model drum  at 3 4.75 1.75  turn 45");
 
     let which = serde_json::json!({ "folder": "game", "map": "maps/test.map" });
     (0..5).for_each(|_| drop(project.run("undo-map", which.clone())));

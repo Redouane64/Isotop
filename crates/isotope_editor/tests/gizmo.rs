@@ -258,11 +258,11 @@ fn select_moves_turns_and_scales_a_box_with_keys_and_the_mouse() {
     events.push((29, right(true)));
     events.extend(letter(30, 'E'));
     events.push((31, right(false)));
-    // By one metre on the arrow along X.
+    // Back by one metre on the arrow along X.
     let metre = above([1.0, 0.0], false)[0] - above([0.0, 0.0], false)[0];
-    events.extend(drag(35, [x + 60.0, y], [x + 60.0 + metre, y]));
+    events.extend(drag(35, [x + 60.0, y], [x + 60.0 - metre, y]));
     events.extend(letter(50, 'E'));
-    let [x, y] = above([2.5, 0.5], true);
+    let [x, y] = above([0.5, 0.5], true);
     let ring = |degrees: f32| {
         let (sin, cos) = degrees.to_radians().sin_cos();
         [x + 90.0 * cos, y - 90.0 * sin]
@@ -274,10 +274,10 @@ fn select_moves_turns_and_scales_a_box_with_keys_and_the_mouse() {
     let maps = project.maps_at(&[33, 49, 69, 90], events, "select-box");
     let line = |i: usize| maps[i].lines().last().unwrap().to_owned();
     assert_eq!(line(0), CRATE);
-    assert_eq!(line(1), CRATE.replace("1 0 0  max 2", "2 0 0  max 3"));
+    assert_eq!(line(1), CRATE.replace("1 0 0  max 2", "0 0 0  max 1"));
     let turned = line(1) + "  turn 30";
     assert_eq!(line(2), turned);
-    let large = "box min 1.5 -0.5 -0.5  max 3.5 1.5 1.5  texture crate  turn 30";
+    let large = "box min -0.5 -0.5 -0.5  max 1.5 1.5 1.5  texture crate  turn 30";
     assert_eq!(line(3), large);
 }
 
