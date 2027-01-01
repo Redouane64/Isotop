@@ -11,6 +11,7 @@ mod allowed;
 mod definition;
 mod drawing;
 mod functions;
+mod lights;
 mod paths;
 mod saving;
 mod scripted;

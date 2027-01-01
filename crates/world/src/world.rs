@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use crate::held::Item;
+use crate::light::Lights;
 use crate::messages::{Message, Messages};
 use crate::music::Track;
 use crate::noticing::Noticed;
@@ -152,6 +153,8 @@ pub struct World {
     pub(crate) music: Vec<(EntityId, Track)>,
     /// How the lights of entities shine. All others shine evenly.
     pub(crate) shines: BTreeMap<EntityId, Shine>,
+    /// Those that move.
+    pub(crate) lights: Lights,
     pub(crate) doings: Vec<(PlayerId, Option<String>)>,
     pub(crate) projectiles: Projectiles,
     pub(crate) ended: Vec<Ended>,
@@ -205,6 +208,7 @@ impl World {
             talk: Talk::default(),
             music: Vec::new(),
             shines: BTreeMap::new(),
+            lights: Lights::default(),
             doings: Vec::new(),
             projectiles: Projectiles::default(),
             ended: Vec::new(),
@@ -485,6 +489,7 @@ impl World {
         self.ridden = None;
         self.fly();
         self.steps += 1;
+        self.forget_lights();
         // Ever more rarely, so that failing again and again can't fill the log.
         let left_out = self.failures.saturating_sub(MAX_WARNINGS);
         if left_out > 2 * self.left_out {

@@ -361,6 +361,7 @@ impl Game {
             fog: None,
             draws: &draws,
             overlay: &Overlay::default(),
+            lights: &[],
         };
         renderer.render(&frame).unwrap();
         // The server finds out how everyone stands.

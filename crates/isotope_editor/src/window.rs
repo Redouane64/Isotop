@@ -1483,6 +1483,7 @@ impl App for Editor {
             sky: scene.and_then(|scene| scene.sky),
             draws: &draws,
             overlay,
+            lights: &[],
         };
         if let Some(wanted) = wanted.as_ref().filter(|_| is_hidden) {
             let _ = wanted.answer.send(Err(seen::hidden()));

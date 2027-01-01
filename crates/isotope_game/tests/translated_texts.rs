@@ -29,6 +29,7 @@ fn draw(content: impl FnOnce(&mut Ui, Rect)) -> Vec<u8> {
         fog: None,
         draws: &[],
         overlay: ui.finish(renderer.as_mut()).unwrap(),
+        lights: &[],
     };
     renderer.render(&frame).unwrap();
     renderer.capture().unwrap().rgba

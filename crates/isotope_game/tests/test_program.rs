@@ -476,6 +476,7 @@ fn a_changed_texture_appears_while_the_map_is_open() {
             fog: None,
             draws: &scene.draws(None, &[], &[], Duration::ZERO),
             overlay: &render_api::Overlay::default(),
+            lights: &[],
         };
         renderer.render(&frame).unwrap();
         renderer.capture().unwrap().rgba
@@ -553,6 +554,7 @@ fn a_changed_material_appears_while_the_map_is_open() {
             fog: None,
             draws: &scene.draws(None, &[], &[], Duration::ZERO),
             overlay: &render_api::Overlay::default(),
+            lights: &[],
         };
         renderer.render(&frame).unwrap();
         let color = renderer.capture().unwrap().rgba[..3].try_into().unwrap();

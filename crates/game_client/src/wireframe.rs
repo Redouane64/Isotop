@@ -129,6 +129,7 @@ impl Wireframe {
                 transform: Mat4::IDENTITY,
                 bones: &STILL[..1],
                 vertices,
+                lights: 0,
             }));
         }
         draws

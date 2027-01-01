@@ -54,3 +54,4 @@ net_memory.workspace = true
 physics_classic.workspace = true
 render_soft.workspace = true
 script_luau.workspace = true
+tracing-subscriber.workspace = true

@@ -168,6 +168,7 @@ impl Studio {
             fog: None,
             draws: &scene.draws(Some(&view()), &[], &[], time),
             overlay: &Overlay::default(),
+            lights: &[],
         };
         self.renderer.render(&frame).unwrap();
         Picture(self.renderer.capture().unwrap())
@@ -726,6 +727,7 @@ model player at 4 1 0 turn 200\nmodel drum at 6 -2 0 turn 40\nmodel plant at 8 2
             fog: None,
             draws,
             overlay: &Overlay::default(),
+            lights: &[],
         };
         renderer.render(&frame).unwrap();
         renderer.capture().unwrap().rgba
@@ -788,6 +790,7 @@ fn an_artist_can_make_the_versions_for_far_away() {
             fog: None,
             draws: &scene.draws(Some(&view), &[], &[], Duration::ZERO),
             overlay: &Overlay::default(),
+            lights: &[],
         };
         studio.renderer.render(&frame).unwrap();
         let picture = Picture(studio.renderer.capture().unwrap());

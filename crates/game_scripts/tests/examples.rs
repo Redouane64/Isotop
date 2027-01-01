@@ -16,8 +16,9 @@ use std::fmt::Write;
 use std::rc::Rc;
 use std::time::Duration;
 use world::{
-    Allows, Ask, Burst, Channel, EffectKind, EntityId, Listed, Meaning, Player, PlayerId,
-    PlayerName, Said, ScreenPlace, ScreenText, Sent, Shine, TalkText, Value, World,
+    Allows, Ask, Burst, Carrier, Channel, EffectKind, EntityId, Light, Listed, Meaning, Player,
+    PlayerId, PlayerName, Said, ScreenPlace, ScreenText, Sent, Shine, Shining, TalkText, Value,
+    World,
 };
 
 /// The entity `sample` of the script stands between a player who looks at the
@@ -60,6 +61,8 @@ struct After {
     sent: Vec<Sent>,
     /// How many entities broke into pieces.
     broken: usize,
+    /// The lights that moved after half of the time.
+    lights: Vec<Shining>,
     /// What was drawn for whoever develops the game.
     shapes: Vec<Shape>,
 }
@@ -883,6 +886,57 @@ end"#,
         },
     ),
     example(
+        "set_light",
+        r#"function tick(self)
+	for _, player in players() do
+		if was_pressed(player, "flare") then
+			-- It shines where they look, from beside their head.
+			set_light(player, 20, vector.create(255, 240, 200), 4, 50, nil, vector.create(0, -0.3, 0))
+		end
+	end
+end"#,
+        |after| {
+            let light = Light::new([255, 240, 200], 4.0, 20.0).unwrap();
+            let light = light.spot(50.0, Vec3::X).unwrap();
+            let light = light.at(Vec3::Y * -0.3).unwrap();
+            let [shining] = &after.lights[..] else {
+                return false;
+            };
+            (shining.carrier, shining.light) == (Carrier::Player(PLAYER), light)
+        },
+    ),
+    example(
+        "take_light",
+        r#"function used(self)
+	-- It glows red for a while.
+	set_light(self, 6, vector.create(255, 40, 20), 2)
+	set_timer(self, 0.3)
+end
+
+function timer(self)
+	take_light(self)
+	log("dark again")
+end"#,
+        |after| after.says("dark again") && after.lights.is_empty(),
+    ),
+    example(
+        "flash_light",
+        r#"function used(self)
+	-- As bright sparks would.
+	local above = place(self) + vector.create(0, 0, 2)
+	burst(above, 1)
+	flash_light(above, 0.8, 10, vector.create(255, 220, 150), 5)
+end"#,
+        |after| {
+            let [shining] = &after.lights[..] else {
+                return false;
+            };
+            let above = Carrier::Place(Vec3::new(-2.5, 0.0, 3.0));
+            (shining.carrier, shining.fades) == (above, Some(0.8))
+                && after.world.lights().count() == 0
+        },
+    ),
+    example(
         "debug_line",
         r#"function tick(self)
 	-- Always from here to the gate.
@@ -1106,7 +1160,7 @@ fn run(example: &Example) -> After {
     let mut doings = Vec::new();
     let (mut sounds, mut effects, mut broken) = (Vec::new(), Vec::new(), 0);
     let (mut bursts, mut sent) = (Vec::new(), Vec::new());
-    let mut shapes = Vec::new();
+    let (mut shapes, mut lights) = (Vec::new(), Vec::new());
     let mut board = Board::default();
     board.show([SCRIPTS.into()]);
     let log = logged(|| {
@@ -1129,6 +1183,7 @@ fn run(example: &Example) -> After {
                 effects.push((effect.kind().clone(), is_theirs));
             }
             if step == STEPS / 2 {
+                lights.extend(world.lights().copied());
                 if let Some(user) = world.player(PLAYER).filter(|user| user.push != Vec3::ZERO) {
                     let text = format!("pushed {}", user.push);
                     tracing::info!(text);
@@ -1148,6 +1203,7 @@ fn run(example: &Example) -> After {
         doings,
         sent,
         broken,
+        lights,
         shapes,
     }
 }

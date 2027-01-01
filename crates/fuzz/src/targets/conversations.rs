@@ -163,6 +163,7 @@ impl Client {
                 | ToClient::Items { .. }
                 | ToClient::Music { .. }
                 | ToClient::Lamps { .. }
+                | ToClient::Lights { .. }
                 | ToClient::Flights { .. }
                 | ToClient::Shapes { .. }
                 | ToClient::Bursts { .. }
@@ -272,10 +273,13 @@ pub const CLIENT: Target = Target {
     seeds: || {
         let packets = to_client();
         let play = packets[..6].iter().map(|p| frame(0, &p.encode()));
-        let answers = packets
-            .iter()
-            .filter(|packet| matches!(packet, ToClient::CheatAnswer { .. }));
-        let play = play.chain(answers.map(|p| frame(0, &p.encode())));
+        let others = packets.iter().filter(|packet| {
+            matches!(
+                packet,
+                ToClient::CheatAnswer { .. } | ToClient::Lights { .. }
+            )
+        });
+        let play = play.chain(others.map(|p| frame(0, &p.encode())));
         vec![play.collect::<Vec<_>>().concat()]
     },
     max_len: 16 << 10,
@@ -339,6 +343,10 @@ fn run_client(input: &[u8]) -> bool {
         assert!(session.eye(now).is_none_or(|e| e.is_finite()));
         for figure in session.figures(now) {
             assert!(figure.position.is_finite() && figure.yaw.is_finite());
+        }
+        for light in session.lights(now, [1.0, 0.5]) {
+            let way = light.direction.map_or(glam::Vec3::X, |(way, _)| way);
+            assert!(light.place.is_finite() && light.color.is_finite() && way.is_finite());
         }
     }
     session.player().is_some()

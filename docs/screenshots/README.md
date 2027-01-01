@@ -70,9 +70,13 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 |---|---|
 | ![](carrying.png) | ![](held-item.png) |
 
-**`weapon.png`**: a grenade that the scripts of the test level build bursts in the yard. A view script draws at the lower right how many are left.
+**`weapon.png`**: a grenade that the scripts of the test level build bursts in the yard, and its light falls on everything around. A view script draws at the lower right how many are left.
 
 ![](weapon.png)
+
+**`flashlight.png`**: a light that moves with a player in a dark tunnel. Scripts of the test level switch it with a key and count its battery, at the bottom.
+
+![](flashlight.png)
 
 **`placed-models.png`**: drums in the yard of the test level, which its map places from a file. Players can push the one at the right.
 
