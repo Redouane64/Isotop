@@ -1340,6 +1340,50 @@ function activated(self)
 end
 ```
 
+## turn_to
+
+`turn_to(entity, degrees, speed?, delay?, hinge?, axis?)`
+
+Turns the shapes of an entity around a line. They stop if something is in the way. Without a speed they are there at the end of this step, without a sound and without pushing or carrying anyone. If a player is in that place, they stay hidden until it is free.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | Which one |
+| `degrees` | number | From how the map puts them. Seen against the axis, to the left. Negative to the right. Can be more than a whole turn |
+| `speed` | number, optional | Degrees per second. At once unless given. No part goes faster than 36 metres per second |
+| `delay` | number, optional | Seconds until they start. With 0.25, distant players see even the start smoothly |
+| `hinge` | vector, optional | A place on the line, where the map puts it. The middle of the shapes unless given |
+| `axis` | vector, optional | The direction of the line that they turn around. Upright unless given |
+
+```luau
+function used(self)
+	-- A door that opens around one of its edges in half a second.
+	turn_to(self, 90, 180, 0, vector.create(1, 0, 0))
+end
+```
+
+## turned
+
+`turned(entity, axis?) -> degrees`
+
+Tells how far the shapes of an entity are turned from how the map puts them.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | Which one |
+| `axis` | vector, optional | The direction of the line that they turn around. Upright unless given |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `degrees` | number | Seen against the axis, to the left. Negative to the right |
+
+```luau
+function used(self)
+	-- An eighth of a turn more each time.
+	turn_to(self, turned(self) + 45, 360)
+end
+```
+
 ## unit
 
 `unit(property, unit, step?)`

@@ -447,6 +447,9 @@ fn huge_times_and_distances_do_no_harm() {
         function tick(self)
             move_to(self, vector.create(1e38, -1e38, 0), 1e300, 1e300)
             move_to(self, vector.create(1e38, -1e38, 0), -1)
+            turn_to(self, 1e300, 1e300, 1e300)
+            turn_to(self, -1e300)
+            turn_to(self, turned(self), -1)
             players(vector.create(1e38, -1e38, 0), 1e300)
             set(self, 'count', get(self, 'count') + 1)
         end
@@ -753,6 +756,82 @@ fn a_script_hears_of_its_start_and_of_the_end_of_every_way() {
         (0..30).for_each(|_| world.step());
     }
     assert_eq!(world.get::<&str>(id, "heard").unwrap(), "!1 ");
+}
+
+#[test]
+fn a_script_turns_its_shapes_and_knows_how_far() {
+    let script = "entity_type('block', 'x')
+        state('angles', '', 'x')
+        local function note(self, axis)
+            local angle = math.round(turned(self, axis))
+            set(self, 'angles', `{get(self, 'angles')}{angle} `)
+        end
+        function started(self)
+            turn_to(self, 540, 540, 0.1, vector.one)
+        end
+        function arrived(self)
+            note(self)
+            -- Around another line from there, and at once.
+            turn_to(self, -90, nil, nil, vector.zero, vector.create(5, 0, 0))
+            set_timer(self, 0.1)
+        end
+        function timer(self)
+            note(self, vector.create(1, 0, 0))
+        end";
+    let mut world = world(&[("block.luau", script)]);
+    world.create_from_map(&[MapEntity {
+        type_name: "block",
+        properties: vec![("name", "block")],
+        body: Some(world::Body::new(0, BLOCK)),
+    }]);
+    let id = world.find("block").next().unwrap();
+    (0..90).for_each(|_| world.step());
+    let corner = world.pose(id).unwrap().apply(Vec3::ONE);
+    assert!(corner.distance(Vec3::new(1.0, 1.0, 1.0)) < 1e-4, "{corner}");
+    (0..60).for_each(|_| world.step());
+    assert_eq!(world.get::<&str>(id, "angles").unwrap(), "540 -90 ");
+    // Half a turn from above took the corner at 0 0 0 to 2 2 0, and a quarter more
+    // around +x put y up.
+    let pose = world.pose(id).unwrap();
+    let corner = pose.apply(Vec3::ZERO);
+    assert!(
+        corner.distance(Vec3::new(2.0, 0.0, -2.0)) < 1e-3,
+        "{corner}"
+    );
+}
+
+#[test]
+fn a_turn_needs_an_axis() {
+    for (code, expected) in [
+        (
+            "turn_to(self, 90, 9, 0, nil, vector.zero)",
+            "the axis can't be 0",
+        ),
+        ("turned(self, vector.zero)", "the axis can't be 0"),
+        (
+            "turn_to(self, 90, 9, 0, vector.create(1e9, 0, 0))",
+            "near the map",
+        ),
+        ("turn_to(self, 90, nil, 1)", "`delay` needs a `speed`"),
+    ] {
+        let script = format!(
+            "entity_type('block', 'x') state('why', '', 'x')
+            function started(self)
+                local _, why = pcall(function() {code} end)
+                set(self, 'why', why)
+            end"
+        );
+        let mut world = world(&[("block.luau", &script)]);
+        world.create_from_map(&[MapEntity {
+            type_name: "block",
+            properties: vec![("name", "block")],
+            body: Some(world::Body::new(0, BLOCK)),
+        }]);
+        world.step();
+        let id = world.find("block").next().unwrap();
+        let why: &str = world.get(id, "why").unwrap();
+        assert!(why.contains(expected), "{code}: {why}");
+    }
 }
 
 #[test]

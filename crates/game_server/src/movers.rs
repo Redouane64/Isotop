@@ -334,11 +334,15 @@ impl Movers {
         Some(mover.pose)
     }
 
-    /// The entities that still have shapes, and the box around them now.
-    pub fn places<'a>(&'a self, world: &'a World) -> impl Iterator<Item = (EntityId, Bounds)> + 'a {
+    /// The entities that still have shapes, the box around them where the map puts them,
+    /// and where they are now.
+    pub fn places<'a>(
+        &'a self,
+        world: &'a World,
+    ) -> impl Iterator<Item = (EntityId, Bounds, Pose)> + 'a {
         self.list.iter().filter_map(|mover| {
             let bounds = world.body(mover.entity).ok()?.bounds;
-            Some((mover.entity, mover.pose.bounds(bounds)))
+            Some((mover.entity, bounds, mover.pose))
         })
     }
 

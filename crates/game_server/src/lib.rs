@@ -964,21 +964,26 @@ impl Server {
         if ahead.and_then(says) == Some(true) {
             return ahead;
         }
-        let mut near: Vec<(f32, EntityId, Vec3)> = self
+        let mut near: Vec<(f32, EntityId, [Vec3; 2])> = self
             .movers
             .places(&self.world)
-            .filter(|(id, _)| says(*id) == Some(true))
-            .filter_map(|(id, bounds)| {
-                let way = closest_to_look(&bounds, eye, direction) - eye;
+            .filter(|(id, ..)| says(*id) == Some(true))
+            .filter_map(|(id, bounds, pose)| {
+                // The box fits something turned only where the map puts it.
+                let (from, ahead) = (pose.undo(eye), pose.turn().inverse() * direction);
+                let way = pose.apply(closest_to_look(&bounds, from, ahead)) - eye;
                 let straight = way.normalize_or_zero().dot(direction);
                 let reached = way.length() <= USE_REACH && straight >= USE_AIM;
-                reached.then_some((straight, id, way))
+                // Who looks between the spokes of a wheel means the wheel.
+                let middle = pose.apply((bounds.min + bounds.max) / 2.0) - eye;
+                reached.then_some((straight, id, [way, middle]))
             })
             .collect();
         near.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let sees = |id, way: Vec3| way.length() <= USE_REACH && seen(way) == Some(id);
         near.into_iter()
             .take(USE_CHOICES)
-            .find(|(_, id, way)| seen(*way) == Some(*id))
+            .find(|(_, id, ways)| ways.iter().any(|way| sees(*id, *way)))
             .map(|(_, id, _)| id)
             // Types without the property may react in their own way.
             .or(ahead.filter(|id| says(*id).is_none()))

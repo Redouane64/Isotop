@@ -520,3 +520,230 @@ fn music_goes_on_until_nothing_plays_it_any_more() {
         assert_eq!(playing(&world), left);
     }
 }
+
+/// In degrees, seen from above.
+fn angle(world: &World, name: &str) -> f32 {
+    let pose = world.pose(find(world, name)).unwrap();
+    pose.yaw().to_degrees()
+}
+
+#[track_caller]
+fn assert_angle(world: &World, name: &str, expected: f32) {
+    let angle = angle(world, name);
+    assert!((angle - expected).abs() < 0.1, "{angle} is not {expected}");
+}
+
+/// Uses it with the key for so long.
+fn hold(world: &mut World, name: &str, seconds: f32) {
+    let id = find(world, name);
+    world.press(id, PLAYER).unwrap();
+    run(world, seconds);
+    world.release(id).unwrap();
+}
+
+/// The left end of the door is its hinge.
+const SWINGING: &str = "box min 0 0 0 max 1 0.2 2 texture a entity door
+    entity swinging_door name door speed 90 wait 1";
+
+#[test]
+fn a_swinging_door_opens_away_from_who_uses_it() {
+    for (y, expected) in [(-1.0, 90.0), (1.0, -90.0)] {
+        for more in ["", " angle -90"] {
+            let mut world = world(&format!("{SWINGING}{more}"));
+            stand(&mut world, [0.5, y, 0.0]);
+            hold(&mut world, "door", 1.1);
+            assert_angle(&world, "door", expected);
+            // Its edge stays where it is.
+            let pose = world.pose(find(&world, "door")).unwrap();
+            let hinge = Vec3::new(0.0, 0.1, 1.0);
+            assert!(pose.apply(hinge).distance(hinge) < 1e-5);
+            run(&mut world, 2.0);
+            assert_eq!(angle(&world, "door"), 0.0);
+        }
+        let one_way = format!("{SWINGING} both_ways false angle 60");
+        let mut world = world(&one_way);
+        stand(&mut world, [0.5, y, 0.0]);
+        hold(&mut world, "door", 1.1);
+        assert_angle(&world, "door", 60.0);
+    }
+}
+
+#[test]
+fn two_leaves_open_together_with_or_without_a_player() {
+    let leaves = "box min 0 0 0 max 1 0.2 2 texture a entity left
+        entity swinging_door name left speed 90 angle -90
+        box min 1 0 0 max 2 0.2 2 texture a entity right
+        entity swinging_door name right speed 90 hinge \"2 0.1 0\"
+        entity relay name both target \"left right\"";
+    // Nobody started it, then someone on each side.
+    for (y, left) in [(None, -90.0), (Some(1.0), -90.0), (Some(-1.0), 90.0)] {
+        let mut world = world(leaves);
+        if let Some(y) = y {
+            stand(&mut world, [1.0, y, 0.0]);
+        }
+        let both = find(&world, "both");
+        world.activate_by(both, y.map(|_| PLAYER)).unwrap();
+        run(&mut world, 1.1);
+        assert_angle(&world, "left", left);
+        assert_angle(&world, "right", -left);
+    }
+}
+
+#[test]
+fn a_blocked_swinging_door_turns_back() {
+    let mut world = world(SWINGING);
+    activate(&mut world, "door");
+    run(&mut world, 2.5);
+    let closing = angle(&world, "door");
+    assert!((20.0..70.0).contains(&closing), "{closing}");
+    block(&mut world, "door");
+    assert!(angle(&world, "door") > closing);
+    run(&mut world, 0.9);
+    assert_angle(&world, "door", 90.0);
+    run(&mut world, 2.1);
+    assert_eq!(angle(&world, "door"), 0.0);
+}
+
+/// Whether something that stays away has been activated an odd number of times.
+fn switched(world: &World, name: &str) -> bool {
+    height(world, name) > 0.0
+}
+
+#[test]
+fn a_lever_tells_others_at_its_ends() {
+    let map = |tells: &str| {
+        format!(
+            "box min 0 0 0 max 0.1 0.1 1 texture a entity lever
+            entity lever name lever axis \"0 1 0\" speed 120 target gate {tells}
+            box min 5 0 0 max 6 1 1 texture a entity gate
+            entity door name gate move \"0 0 1\" speed 36 wait -1"
+        )
+    };
+    // Whether the gate is open after each use of the lever.
+    for (tells, expected) in [
+        ("", [true, false, true]),
+        ("tells_at away", [true, true, false]),
+        ("tells_at home", [false, true, true]),
+    ] {
+        let mut world = world(&map(tells));
+        for (i, expected) in expected.into_iter().enumerate() {
+            let before = switched(&world, "gate");
+            hold(&mut world, "lever", 0.3);
+            assert_eq!(switched(&world, "gate"), before, "it is not there yet");
+            run(&mut world, 0.5);
+            assert_eq!(switched(&world, "gate"), expected, "{tells} {i}");
+        }
+        // It lies on its side now, and its foot is where it was.
+        let pose = world.pose(find(&world, "lever")).unwrap();
+        let top = pose.apply(Vec3::new(0.05, 0.05, 1.0));
+        let way = Vec3::new(60f32.to_radians().sin(), 0.0, 0.5);
+        assert!(
+            top.distance(Vec3::new(0.05, 0.05, 0.0) + way) < 1e-3,
+            "{top}"
+        );
+    }
+    // One that is stopped on its way tells nobody.
+    let mut world = world(&map(""));
+    activate(&mut world, "lever");
+    run(&mut world, 0.3);
+    block(&mut world, "lever");
+    run(&mut world, 2.0);
+    assert!(!switched(&world, "gate"));
+}
+
+const WHEEL: &str = "box min 0 0 0 max 2 2 0.1 texture a entity wheel
+    entity wheel name wheel speed 90 angle 450 target gate
+    box min 5 0 0 max 6 1 1 texture a entity gate
+    entity door name gate move \"0 0 1\" speed 36 wait -1";
+
+#[test]
+fn a_wheel_turns_while_someone_holds_it() {
+    let mut world = world(WHEEL);
+    hold(&mut world, "wheel", 1.0);
+    run(&mut world, 1.0);
+    assert!((88.0..93.0).contains(&angle(&world, "wheel")));
+    // Something in its way does not make it forget that it was turned once around.
+    hold(&mut world, "wheel", 3.5);
+    let id = find(&world, "wheel");
+    world.press(id, PLAYER).unwrap();
+    run(&mut world, 0.1);
+    block(&mut world, "wheel");
+    assert!(!switched(&world, "gate"));
+    run(&mut world, 1.0);
+    world.release(id).unwrap();
+    assert_angle(&world, "wheel", 90.0);
+    assert!(switched(&world, "gate"));
+    let middle = Vec3::new(1.0, 1.0, 0.0);
+    assert!(world.pose(id).unwrap().apply(middle).distance(middle) < 1e-5);
+    // Once it is full, the next one who holds it turns it back.
+    hold(&mut world, "wheel", 1.0);
+    run(&mut world, 1.0);
+    assert!(angle(&world, "wheel").abs() < 3.0);
+    hold(&mut world, "wheel", 4.1);
+    assert_eq!(angle(&world, "wheel"), 0.0);
+    assert!(switched(&world, "gate"), "only the far end tells");
+}
+
+#[test]
+fn a_wheel_that_returns_waits_first() {
+    let mut world = world(&WHEEL.replace("angle 450", "wait 1 angle -90"));
+    hold(&mut world, "wheel", 0.5);
+    let left = angle(&world, "wheel");
+    assert!((-50.0..-40.0).contains(&left), "{left}");
+    run(&mut world, 0.9);
+    assert!((angle(&world, "wheel") - left).abs() < 2.0);
+    // Used again in time, it goes on from there.
+    hold(&mut world, "wheel", 0.3);
+    assert!(angle(&world, "wheel") < left - 20.0);
+    run(&mut world, 2.5);
+    assert_eq!(angle(&world, "wheel"), 0.0);
+    assert!(!switched(&world, "gate"));
+}
+
+#[test]
+fn a_rotor_turns_on_and_on_until_it_is_switched_off() {
+    let map = "box min 0 0 0 max 1 1 0.1 texture a entity fan
+        entity rotor name fan speed 90";
+    let mut world = world(map);
+    run(&mut world, 0.2);
+    assert_eq!(angle(&world, "fan"), 0.0);
+    run(&mut world, 9.05);
+    assert_angle(&world, "fan", 90.0);
+    block(&mut world, "fan");
+    run(&mut world, 1.25);
+    let on = angle(&world, "fan");
+    assert!((170.0..180.1).contains(&on), "{on}");
+    activate(&mut world, "fan");
+    run(&mut world, 1.0);
+    assert_angle(&world, "fan", on);
+    activate(&mut world, "fan");
+    run(&mut world, 1.0);
+    assert!(angle(&world, "fan") < -100.0);
+    let off = map.replace("speed 90", "on false");
+    let mut off = self::world(&off);
+    run(&mut off, 1.0);
+    assert_eq!(angle(&off, "fan"), 0.0);
+}
+
+#[test]
+fn nothing_that_turns_is_faster_than_players_can_be_pushed() {
+    for (center, axis) in [("0 0 0", "0 0 1"), ("-40 3 1", "0 0 1"), ("1 2 3", "1 1 0")] {
+        let map = format!(
+            "box min 0 0 0 max 9 1 1 texture a entity fan
+            entity rotor name fan speed 680 center \"{center}\" axis \"{axis}\""
+        );
+        let mut world = world(&map);
+        run(&mut world, 1.0);
+        let id = find(&world, "fan");
+        let mut fastest = 0.0f32;
+        for _ in 0..STEPS {
+            let before = world.pose(id).unwrap();
+            world.step();
+            let after = world.pose(id).unwrap();
+            for corner in [Vec3::ZERO, Vec3::X * 9.0, Vec3::new(9.0, 1.0, 1.0)] {
+                fastest = fastest.max(before.apply(corner).distance(after.apply(corner)));
+            }
+        }
+        assert!((0.4..0.601).contains(&fastest), "{fastest}");
+    }
+}

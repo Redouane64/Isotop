@@ -10,8 +10,8 @@ use std::f32::consts::TAU;
 pub(crate) const MAX_PLACE: f32 = 2.0 * MAX_COORDINATE;
 /// Slower than this would take longer than any game.
 const MIN_PER_TICK: f32 = 1e-4;
-/// Faster ones could jump over a player without touching them.
-const MAX_PER_TICK: f32 = 0.6;
+/// In metres. Faster ones could jump over a player without touching them.
+pub const MAX_PER_TICK: f32 = 0.6;
 /// The same for turning, in radians.
 const MIN_TURN_PER_TICK: f32 = 1e-5;
 const MAX_TURN_PER_TICK: f32 = 0.2;

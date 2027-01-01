@@ -65,7 +65,6 @@ fn slider(entity_type: EntityType, way: Vec3, notice: f64) -> EntityType {
 }
 
 fn run(world: &mut World, id: EntityId, notice: f64) -> Result<(), Error> {
-    let now = world.tick();
     let (mut home, mut other) = (Vec3::ZERO, world.get(id, "move")?);
     if world.get(id, "starts_away")? {
         (home, other) = (other, home);
@@ -74,6 +73,25 @@ fn run(world: &mut World, id: EntityId, notice: f64) -> Result<(), Error> {
             return world.set(id, "begun", true);
         }
     }
+    let Some((goes_away, start)) = next_way(world, id, notice)? else {
+        return Ok(());
+    };
+    let to = if goes_away { other } else { home };
+    let speed: f64 = world.get(id, "speed")?;
+    let per_step = (speed * world.step_length().as_secs_f64()) as f32;
+    world.body_mut(id)?.motion = Motion::line(world.pose(id)?, to, start, per_step);
+    Ok(())
+}
+
+/// Whether something that goes to another place and returns sets off now: whether it goes
+/// away, and at which tick. It needs the properties `wait`, `touch` and `use`, and the
+/// states `away` and `touched`.
+pub fn next_way(
+    world: &mut World,
+    id: EntityId,
+    notice: f64,
+) -> Result<Option<(bool, u32)>, Error> {
+    let now = world.tick();
     let area = reach_of(world, id)?;
     let touched = newly_touched(world, id, area)? && world.get(id, "touch")?;
     let used = world.take_press(id)? && world.get(id, "use")?;
@@ -97,11 +115,8 @@ fn run(world: &mut World, id: EntityId, notice: f64) -> Result<(), Error> {
     } else if activated && still {
         (false, soon)
     } else {
-        return Ok(());
+        return Ok(None);
     };
-    let to = if goes_away { other } else { home };
-    let speed: f64 = world.get(id, "speed")?;
-    let per_step = (speed * world.step_length().as_secs_f64()) as f32;
-    world.body_mut(id)?.motion = Motion::line(world.pose(id)?, to, start, per_step);
-    world.set(id, "away", goes_away)
+    world.set(id, "away", goes_away)?;
+    Ok(Some((goes_away, start)))
 }

@@ -70,6 +70,12 @@ impl After {
         self.world.pose(self.find(name)).unwrap().place()
     }
 
+    /// In whole degrees, seen from above.
+    fn angle(&self, name: &str) -> f32 {
+        let pose = self.world.pose(self.find(name)).unwrap();
+        pose.yaw().to_degrees().round()
+    }
+
     fn allows(&self, property: &str) -> &Allows {
         let sample = self.world.types().get("sample").unwrap();
         let mut properties = sample.properties().iter();
@@ -732,6 +738,22 @@ end"#,
 	end
 end"#,
         |after| after.says("a player is in the way"),
+    ),
+    example(
+        "turn_to",
+        r#"function used(self)
+	-- A door that opens around one of its edges in half a second.
+	turn_to(self, 90, 180, 0, vector.create(1, 0, 0))
+end"#,
+        |after| after.angle("sample") == 90.0,
+    ),
+    example(
+        "turned",
+        r#"function used(self)
+	-- An eighth of a turn more each time.
+	turn_to(self, turned(self) + 45, 360)
+end"#,
+        |after| after.angle("sample") == 45.0,
     ),
     example(
         "user",

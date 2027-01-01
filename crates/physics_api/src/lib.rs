@@ -13,7 +13,7 @@ mod carrying;
 mod motion;
 mod pose;
 pub use carrying::{MAX_CARRIED_SIZE, carried_place, carried_reach};
-pub use motion::{Faces, Follow, Line, Motion, Turn, Way};
+pub use motion::{Faces, Follow, Line, MAX_PER_TICK, Motion, Turn, Way};
 pub use pose::Pose;
 
 /// The space a player takes up, in metres: Half-Life's 32 by 32 by 72 units,
