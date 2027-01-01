@@ -3,7 +3,8 @@
 
 //! Swinging doors and levers: shapes that turn to another angle, wait there and return.
 
-use crate::slide::next_way;
+use crate::NEVER;
+use crate::slide::{HELD, HELD_DOC, next_way};
 use crate::turning::{Around, is_near, line, tell, telling, tour, turn, turned, turning};
 use world::{EntityId, EntityType, Error, World};
 
@@ -62,6 +63,7 @@ fn hinged(
             "It is to leave where it was at first, or to stay away",
         )
         .state("touched", false, "A player touches it")
+        .state(HELD, NEVER, HELD_DOC)
         .state("turns_back", false, "It turns against `angle` this time")
         .activatable()
         .logic(run)

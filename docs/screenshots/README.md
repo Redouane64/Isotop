@@ -333,3 +333,7 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 **`menu.png`**: buttons and a text field. The text field has the focus, and its caret follows the direction of the text.
 
 ![](menu.png)
+
+**`shape-edges.png`**: a corner of the engine's map `room`. Where the walls meet the ceiling, no pixel shows what is behind the map.
+
+![](shape-edges.png)

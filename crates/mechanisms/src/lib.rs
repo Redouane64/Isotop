@@ -71,6 +71,9 @@ const REACH: f32 = 0.05;
 /// distant players know about it, and see them start smoothly.
 const NOTICE: f64 = 0.25;
 
+/// The step of something that never happens.
+const NEVER: f64 = -1.0;
+
 /// The space that an entity's shapes take up now, and a little around it.
 fn reach_of(world: &World, id: EntityId) -> Result<Bounds, Error> {
     let bounds = world.bounds(id)?;
