@@ -39,6 +39,7 @@ mod scripts;
 pub mod serve;
 mod small_pictures;
 mod sound_details;
+mod still_lights;
 pub mod terminal;
 mod texts;
 mod things;

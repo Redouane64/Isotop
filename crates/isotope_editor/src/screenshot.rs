@@ -6,6 +6,7 @@
 use crate::command_line::wrong;
 use crate::maps::{Loaded, Quality, load, rounded};
 use crate::play::{Game, Move, Place, check_moves};
+use crate::still_lights::lights_of;
 use animations::Ground;
 use assets::Assets;
 use camera_api::{Cameras, Placement, Player};
@@ -250,7 +251,11 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
         || shots.iter().any(|s| s.2.camera.is_some());
     let mut game = match has_player {
         true => Some(Game::start(&mut loaded, input.start, &input.show)?),
-        false => None,
+        false => {
+            let lights = lights_of(&loaded.entity_types, &loaded.map);
+            now.lights = lights.iter().filter_map(|light| light.heard(&[])).collect();
+            None
+        }
     };
     let mut lines = match input.show.is_empty() {
         true => None,
@@ -447,7 +452,7 @@ struct Now {
     movers: Vec<Pose>,
     /// The share of its light that each lamp gives.
     lamps: Vec<f32>,
-    /// Those that move.
+    /// Those of entities and players.
     lights: Vec<HeardLight>,
     /// The player, once there is one.
     figure: Option<Figure>,

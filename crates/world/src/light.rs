@@ -194,6 +194,18 @@ impl World {
         self.lights.steady.get(&owner)
     }
 
+    /// What its type says with [`EntityType::gives_light`](crate::EntityType::gives_light).
+    pub fn light_at_rest(&self, id: EntityId) -> Result<Option<(Carrier, Light)>, Error> {
+        let Some(lit) = self.type_of(id)?.lit else {
+            return Ok(None);
+        };
+        let lit = lit(self, id)?;
+        if let Some((carrier, _)) = lit {
+            self.check_carrier(carrier)?;
+        }
+        Ok(lit)
+    }
+
     /// Shows a light that fades away within this many seconds. It takes two steps at least, or
     /// it could be over before anyone is told.
     pub fn flash_light(

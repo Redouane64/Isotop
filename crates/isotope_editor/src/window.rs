@@ -846,6 +846,12 @@ impl Editor {
                     shown.warnings = mistakes.into_iter().map(Warning::from).collect();
                     shown.preparing = Some("Preparing a preview");
                 }
+                News::Lights(lights) => {
+                    shown.known.lights = lights;
+                    if shown.lights.tries_only_entities() {
+                        self.work = None;
+                    }
+                }
                 News::Found(found) => shown.take_found(found),
                 News::Warnings(warnings) => shown.warnings.extend(warnings),
                 News::Contents(contents, quality) => {
@@ -1465,12 +1471,15 @@ impl App for Editor {
         });
         let view = View::new(&camera, width as f32 / height as f32).with_rows(height as f32);
         let view = view.after(&self.versions);
+        let movers = self.shown.poses();
         if let Some(scene) = self.scene.as_mut().filter(|_| !is_hidden) {
             scene.set_time(now);
-            scene.set_light(renderer, &[], &self.shown.poses())?;
+            scene.set_light(renderer, &[], &movers)?;
+            let lights = self.shown.known.lights.iter();
+            let lights: Vec<_> = lights.filter_map(|light| light.heard(&movers)).collect();
+            scene.set_moving_lights(&lights, &view);
         }
         let scene = self.scene.as_ref().filter(|_| !is_hidden);
-        let movers = self.shown.poses();
         self.is_moving = scene.is_some_and(|scene| scene.is_moving(&view, &movers));
         let draws = scene.map_or_else(Vec::new, |scene| {
             scene.draws(Some(&view), &[], &movers, now)
@@ -1483,7 +1492,7 @@ impl App for Editor {
             sky: scene.and_then(|scene| scene.sky),
             draws: &draws,
             overlay,
-            lights: &[],
+            lights: scene.map_or(&[], Scene::moving_lights),
         };
         if let Some(wanted) = wanted.as_ref().filter(|_| is_hidden) {
             let _ = wanted.answer.send(Err(seen::hidden()));

@@ -49,6 +49,7 @@ pub fn carried_light() -> EntityType {
     .property("on", true, "Whether it shines")
     .activatable()
     .also_check(|world, id| light(world, id, world.get(id, "carrier")?).map(|_| ()))
+    .gives_light(shining)
     .logic(run)
 }
 
@@ -59,19 +60,26 @@ fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
         world.set(id, "on", on)?;
     }
     let owner = LightOwner::Entity(id);
-    let carrier: Option<EntityId> = world.get(id, "carrier")?;
-    let is_gone = carrier.is_some_and(|carrier| !world.contains(carrier));
-    let is_dark = world.get::<f64>(id, "brightness")? as f32 == 0.0;
-    if !on || is_gone || is_dark {
+    let Some((carrier, light)) = shining(world, id)? else {
         world.take_light(owner);
         return Ok(());
-    }
-    let (carrier, light) = light(world, id, carrier)?;
+    };
     let old = world.light_of(owner);
     match old.is_some_and(|old| (old.carrier, old.light) == (carrier, light)) {
         true => Ok(()),
         false => world.set_light(owner, carrier, light),
     }
+}
+
+/// The light that it gives now. None if it is off or dark, or if its carrier is gone.
+fn shining(world: &World, id: EntityId) -> Result<Option<(Carrier, Light)>, Error> {
+    let carrier: Option<EntityId> = world.get(id, "carrier")?;
+    let is_gone = carrier.is_some_and(|carrier| !world.contains(carrier));
+    let is_dark = world.get::<f64>(id, "brightness")? as f32 == 0.0;
+    if !world.get::<bool>(id, "on")? || is_gone || is_dark {
+        return Ok(None);
+    }
+    light(world, id, carrier).map(Some)
 }
 
 /// What its properties say. Without any brightness it is as if it had some, so that the rest
