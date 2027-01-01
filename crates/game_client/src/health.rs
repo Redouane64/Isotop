@@ -179,6 +179,7 @@ pub fn session_of(message: &ToClient) -> Option<u64> {
         | ToClient::Talked { session, .. }
         | ToClient::Rows { session, .. }
         | ToClient::Delays { session, .. }
+        | ToClient::Lamps { session, .. }
         | ToClient::Bye { session, .. } => Some(*session),
         ToClient::Welcome { .. }
         | ToClient::Challenge { .. }

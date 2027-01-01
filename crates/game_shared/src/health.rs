@@ -284,6 +284,7 @@ fn name(message: &ToClient) -> &'static str {
         ToClient::Texts { .. } => "texts on the screen",
         ToClient::Items { .. } => "items in hands",
         ToClient::Music { .. } => "music",
+        ToClient::Lamps { .. } => "lamps",
         ToClient::Flights { .. } => "things that fly",
         ToClient::Bursts { .. } => "bursts",
         ToClient::Talked { .. } => "chat",
@@ -362,6 +363,7 @@ mod tests {
             movers: vec![Mover {
                 entity: 1,
                 brushes: Vec::new(),
+                shadows: Vec::new(),
             }],
             ..Map::default()
         }
