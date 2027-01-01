@@ -77,7 +77,9 @@ impl Turning {
         told: impl Fn(u8) -> Option<f32>,
         yaw: impl Fn(u8) -> Option<f32>,
     ) {
-        for (mover, _) in carried {
+        // A server can name movers that the map doesn't have.
+        let known = carried.iter().filter(|(i, _)| *i < map.movers.len());
+        for (mover, _) in known {
             self.0.entry(*mover).or_insert(Turned {
                 carrier: None,
                 angle: 0.0,
