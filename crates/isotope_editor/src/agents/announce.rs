@@ -162,7 +162,6 @@ fn parse(bytes: &[u8]) -> Option<Announcement> {
 /// look into them, also if that was different before.
 pub(super) fn private_folder(folder: &Path, name: &str) -> io::Result<PathBuf> {
     let inner = folder.join(name);
-    #[cfg_attr(not(unix), expect(unused_mut))]
     let mut builder = DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
