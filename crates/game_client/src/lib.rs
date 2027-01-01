@@ -1676,6 +1676,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_a_game_alone_waits_while_the_program_stands_still() {
+        let ms = Duration::from_millis;
+        let times = [0, 20, 60_020, 60_040].map(ms);
+        let after = |pace, is_own| {
+            let mut clock = Clock::default();
+            times.map(|now| clock.follow(now, pace, is_own))
+        };
+        assert_eq!(after(1.0, true), [0, 20, 36, 56].map(ms));
+        assert_eq!(after(2.0, true), [0, 40, 72, 112].map(ms));
+        assert_eq!(after(0.0, true), [Duration::ZERO; 4]);
+        // Others went on meanwhile.
+        assert_eq!(after(1.0, false), times);
+    }
+
+    #[test]
     fn whoever_looks_elsewhere_walks_the_same_way() {
         // As the physics does it.
         let way = |command: &Command| {
