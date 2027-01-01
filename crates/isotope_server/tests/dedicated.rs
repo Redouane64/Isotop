@@ -227,6 +227,7 @@ fn a_flood_over_udp_does_not_interrupt_a_player() {
                     // The commands arrive too, less than half a second late.
                     on_time += u32::from(snapshot.command > 0 && last - snapshot.command < 30);
                 }
+                ToClient::Rows { .. } | ToClient::Delays { .. } => {} // The list of players.
                 other => panic!("{other:?}"),
             }
         }
@@ -253,6 +254,7 @@ fn a_flood_over_udp_does_not_interrupt_a_player() {
                 nonce: 1,
                 token,
                 password: String::new(),
+                name: None,
             },
             (None, None) => ToServer::Hello { nonce: 1 },
         };

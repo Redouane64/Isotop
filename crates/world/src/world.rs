@@ -2,12 +2,13 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use crate::held::Item;
-use crate::messages::Messages;
+use crate::messages::{Message, Messages};
 use crate::music::Track;
 use crate::noticing::Noticed;
 use crate::projectile::{Ended, FlightNews, Projectiles};
 use crate::screen::Screens;
 use crate::strike::Blow;
+use crate::talk::Talk;
 use crate::{
     Ask, Body, Burst, Effect, EntityId, EntityType, EntityTypes, Error, Happened, MAX_WARNINGS,
     Player, PlayerId, SharedPhysics, Sight, Sound, Value,
@@ -62,6 +63,8 @@ pub(crate) struct Entity {
     pub(crate) strikes: Vec<(Option<PlayerId>, f32)>,
     /// How many of the messages it has heard of.
     pub(crate) messages_heard: u64,
+    /// The same for what players wrote.
+    pub(crate) said_heard: u64,
     /// All blows since its logic asked.
     pub(crate) blow: Blow,
     pub(crate) flight_news: FlightNews,
@@ -88,6 +91,7 @@ impl Entity {
             noticed: Noticed::default(),
             strikes: Vec::new(),
             messages_heard: 0,
+            said_heard: 0,
             blow: Blow::default(),
             flight_news: FlightNews::default(),
         }
@@ -141,7 +145,8 @@ pub struct World {
     pub(crate) held: BTreeMap<PlayerId, Item>,
     pub(crate) holdings: BTreeSet<PlayerId>,
     pub(crate) actions: Vec<String>,
-    pub(crate) messages: Messages,
+    pub(crate) messages: Messages<Message>,
+    pub(crate) talk: Talk,
     /// What entities play. Only the last one is heard.
     pub(crate) music: Vec<(EntityId, Track)>,
     pub(crate) doings: Vec<(PlayerId, Option<String>)>,
@@ -194,6 +199,7 @@ impl World {
             holdings: BTreeSet::new(),
             actions: Vec::new(),
             messages: Messages::default(),
+            talk: Talk::default(),
             music: Vec::new(),
             doings: Vec::new(),
             projectiles: Projectiles::default(),
@@ -244,6 +250,7 @@ impl World {
         let entity_type = &self.types.list[type_index];
         slot.entity = Some(Entity {
             messages_heard: self.messages.count,
+            said_heard: self.talk.count(),
             ..Entity::new(type_index, entity_type, self.next_order)
         });
         self.by_order.insert(self.next_order, id);
@@ -493,6 +500,7 @@ impl World {
             .keep(|id| players.iter().any(|player| player.id == id));
         let is_there = |id: &PlayerId| players.iter().any(|player| player.id == *id);
         self.held.retain(|id, _| is_there(id));
+        self.talk.keep(is_there);
     }
 
     /// Gives a player more speed, in metres per second. Returns whether they are

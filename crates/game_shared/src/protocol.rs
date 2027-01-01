@@ -20,6 +20,8 @@
 //!            <------------   CheatAnswer
 //! ```
 //!
+//! What players write and who plays comes in `Talk`, `Talked`, `Rows` and `Delays`.
+//!
 //! Whoever runs the server can send it commands in `Administer`, with a token as in `Join`
 //! but without joining, and gets `Administered` back.
 //!
@@ -32,8 +34,10 @@
 //! every version, so that different versions can tell each other so.
 
 mod change;
+mod talk;
 
 pub use change::{Change, Shared};
+pub use talk::{Author, MAX_TALK_TEXTS, Row, TalkAsk, TalkLine};
 
 use crate::MAX_REWIND;
 use crate::gait::Stride;
@@ -45,12 +49,12 @@ use physics_api::{Behind, Command, Faces, Follow, Line, Motion, PlayerState, Pos
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::fmt;
 use world::{
-    Burst, Effect, EffectKind, Item, MAX_SOUNDS, Path, ProjectileId, ScreenPlace, ScreenText,
-    Sound, Track, is_name,
+    Burst, Effect, EffectKind, Item, MAX_SOUNDS, Path, PlayerName, ProjectileId, ScreenPlace,
+    ScreenText, Sound, Track, is_name,
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 26;
+pub const VERSION: u16 = 27;
 /// In the first byte of a motion.
 const TURNED: u8 = 0x80;
 /// Instead of the first byte of a motion, for something that follows another mover.
@@ -111,6 +115,9 @@ pub enum ToServer {
         token: u64,
         /// Empty if the player knows of none. At most [`MAX_PASSWORD`] bytes.
         password: String,
+        /// What the player wants to be called. The server changes it if someone else is
+        /// called so, and gives a name to those without one.
+        name: Option<PlayerName>,
     },
     /// Asks for [`ToClient::Offer`], instead of joining.
     AskOffer {
@@ -143,6 +150,18 @@ pub enum ToServer {
         /// The first one has the number 1, and each later one a higher number.
         number: u32,
         cheat: Cheat,
+    },
+    /// What the player got of [`ToClient::Talked`] and [`ToClient::Rows`], and what they ask
+    /// for. The client repeats it until [`ToClient::Talked::asked`] says that it arrived, and
+    /// only then asks for the next one.
+    Talk {
+        session: u64,
+        /// The number of the last text that arrived, or 0.
+        heard: u32,
+        /// The last [`ToClient::Rows::upto`] that the client knows, or 0.
+        listed: u32,
+        /// The first one has the number 1, and each later one a higher number.
+        ask: Option<(u32, TalkAsk)>,
     },
     /// A command from whoever runs the server. They repeat it until the whole answer has
     /// arrived. The server runs it once.
@@ -316,6 +335,35 @@ pub enum ToClient {
         session: u64,
         number: u32,
         answer: CheatAnswer,
+    },
+    /// What others or the game say to this player, which comes again until the player has
+    /// heard it.
+    Talked {
+        session: u64,
+        /// The number of the last [`TalkAsk`] that the server took, or 0.
+        asked: u32,
+        /// The number of the first text. Each later one has the next number. Some before it
+        /// may be lost for good, if there were too many.
+        first: u32,
+        /// At most [`MAX_TALK_TEXTS`].
+        lines: Vec<TalkLine>,
+    },
+    /// What changed about those who play, which comes again until the player knows it.
+    Rows {
+        session: u64,
+        /// It only helps a client that knows everything up to this change.
+        after: u32,
+        /// The client then knows everything up to this one.
+        upto: u32,
+        /// By `Other::id`. `None` if nobody has this place any more.
+        rows: Vec<(u8, Option<Row>)>,
+    },
+    /// How long packets take to each player and back, in milliseconds, by `Other::id`. The
+    /// one with the latest tick counts.
+    Delays {
+        session: u64,
+        tick: u32,
+        delays: Vec<(u8, u16)>,
     },
     /// Which game the server offers for download, if any.
     Offer {
@@ -1081,6 +1129,7 @@ const ASK_OFFER: u8 = 4;
 const FETCH: u8 = 5;
 const CHEAT: u8 = 6;
 const ADMINISTER: u8 = 7;
+const TALK: u8 = 8;
 const REFUSED: u8 = 128;
 const CHALLENGE: u8 = 129;
 const WELCOME: u8 = 130;
@@ -1098,6 +1147,9 @@ const OFFER: u8 = 141;
 const PIECE: u8 = 142;
 const CHEAT_ANSWER: u8 = 143;
 const ADMINISTERED: u8 = 144;
+const TALKED: u8 = 145;
+const ROWS: u8 = 146;
+const DELAYS: u8 = 147;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -1120,9 +1172,11 @@ impl ToServer {
                 nonce,
                 token,
                 password,
+                name,
             } => {
                 let w = Writer::new(JOIN).u64(*nonce).u64(*token);
-                w.text(password).0
+                let name = name.as_ref().map_or("", PlayerName::as_str);
+                w.text(password).text(name).0
             }
             Self::AskOffer { nonce, token } => Writer::new(ASK_OFFER).u64(*nonce).u64(*token).0,
             Self::Fetch {
@@ -1184,6 +1238,18 @@ impl ToServer {
                     Cheat::Activate(name) => w.u8(1).text(name).0,
                 }
             }
+            Self::Talk {
+                session,
+                heard,
+                listed,
+                ask,
+            } => {
+                let w = Writer::new(TALK).u64(*session).u32(*heard).u32(*listed);
+                match ask {
+                    None => w.u8(0).0,
+                    Some((number, ask)) => w.ask(ask).u32(*number).0,
+                }
+            }
             Self::Administer {
                 nonce,
                 token,
@@ -1219,6 +1285,10 @@ impl ToServer {
                 nonce: r.u64()?,
                 token: r.u64()?,
                 password: r.text(MAX_PASSWORD)?.into(),
+                name: match r.0.first() {
+                    Some(0) => r.u8().map(|_| None)?,
+                    _ => Some(r.player_name()?),
+                },
             },
             ASK_OFFER => Self::AskOffer {
                 nonce: r.u64()?,
@@ -1286,6 +1356,15 @@ impl ToServer {
                         Cheat::Activate(name.into())
                     }
                     _ => return Err(Invalid::Malformed),
+                },
+            },
+            TALK => Self::Talk {
+                session: r.u64()?,
+                heard: r.u32()?,
+                listed: r.u32()?,
+                ask: match r.ask()? {
+                    None => None,
+                    Some(ask) => Some((r.u32()?, ask)),
                 },
             },
             ADMINISTER => {
@@ -1472,6 +1551,39 @@ impl ToClient {
                 w = w.u16(bytes.len() as u16);
                 w.0.extend(bytes);
                 w.0
+            }
+            Self::Talked {
+                session,
+                asked,
+                first,
+                lines,
+            } => {
+                let w = Writer::new(TALKED).u64(*session).u32(*asked).u32(*first);
+                let w = w.u8(lines.len() as u8);
+                lines.iter().fold(w, Writer::talk_line).0
+            }
+            Self::Rows {
+                session,
+                after,
+                upto,
+                rows,
+            } => {
+                let w = Writer::new(ROWS).u64(*session).u32(*after).u32(*upto);
+                let w = w.u8(rows.len() as u8);
+                let add = |w: Writer, (place, row): &(u8, Option<Row>)| w.row(*place, row.as_ref());
+                rows.iter().fold(w, add).0
+            }
+            Self::Delays {
+                session,
+                tick,
+                delays,
+            } => {
+                let w = Writer::new(DELAYS).u64(*session).u32(*tick);
+                let w = w.u8(delays.len() as u8);
+                delays
+                    .iter()
+                    .fold(w, |w, (id, delay)| w.u8(*id).u16(*delay))
+                    .0
             }
             Self::Administered {
                 nonce,
@@ -1755,6 +1867,38 @@ impl ToClient {
                     bytes,
                 }
             }
+            TALKED => {
+                let (session, asked, first) = (r.u64()?, r.u32()?, r.u32()?);
+                let count = r.count(MAX_TALK_TEXTS)?;
+                let lines = (0..count).map(|_| r.talk_line());
+                Self::Talked {
+                    session,
+                    asked,
+                    first,
+                    lines: lines.collect::<Result<_, _>>()?,
+                }
+            }
+            ROWS => {
+                let (session, after, upto) = (r.u64()?, r.u32()?, r.u32()?);
+                let count = r.count(MAX_PLAYERS)?;
+                let rows = (0..count).map(|_| r.row());
+                Self::Rows {
+                    session,
+                    after,
+                    upto,
+                    rows: rows.collect::<Result<_, _>>()?,
+                }
+            }
+            DELAYS => {
+                let (session, tick) = (r.u64()?, r.u32()?);
+                let count = r.count(MAX_PLAYERS)?;
+                let delays = (0..count).map(|_| Ok((r.u8()?, r.u16()?)));
+                Self::Delays {
+                    session,
+                    tick,
+                    delays: delays.collect::<Result<_, _>>()?,
+                }
+            }
             ADMINISTERED => Self::Administered {
                 nonce: r.u64()?,
                 number: r.u32()?,
@@ -1794,6 +1938,7 @@ impl ToClient {
 mod tests {
     use super::*;
     use glam::EulerRot;
+    use world::{Channel, TalkText};
 
     fn given(command: Command) -> Given {
         let view = Moment::new(3.0 + f64::from(command.side) / 60.0);
@@ -1823,6 +1968,7 @@ mod tests {
                 nonce: 7,
                 token: 9,
                 password: "p".repeat(MAX_PASSWORD),
+                name: PlayerName::new(&"n".repeat(PlayerName::MAX_BYTES)),
             },
             ToServer::Administer {
                 nonce: 7,
@@ -1840,6 +1986,42 @@ mod tests {
             cheat(Cheat::GoTo(Vec3::new(1.0, -2.0, 3.0))),
             cheat(Cheat::Activate("a".repeat(MAX_NAME))),
             cheat(Cheat::Activate("Hall Door é".into())),
+            ToServer::Join {
+                nonce: 7,
+                token: 9,
+                password: String::new(),
+                name: None,
+            },
+            ToServer::Talk {
+                session: 3,
+                heard: 4,
+                listed: 5,
+                ask: None,
+            },
+            ToServer::Talk {
+                session: 3,
+                heard: 4,
+                listed: 5,
+                ask: Some((
+                    6,
+                    TalkAsk::Say {
+                        channel: Channel::default(),
+                        text: TalkText::new(&"x".repeat(TalkText::MAX_BYTES)).unwrap(),
+                    },
+                )),
+            },
+            ToServer::Talk {
+                session: 3,
+                heard: 4,
+                listed: 5,
+                ask: Some((
+                    6,
+                    TalkAsk::Mute {
+                        player: 9,
+                        is_muted: true,
+                    },
+                )),
+            },
             ToServer::Bye { session: 3 },
             ToServer::AskOffer { nonce: 7, token: 9 },
             ToServer::Fetch {
@@ -2037,6 +2219,23 @@ mod tests {
             flights(vec![Flight::End { tick: 7, part: 8 }]),
             bursts(MAX_BURSTS as u8),
             steps(MAX_STEPS as u8),
+            ToClient::Talked {
+                session: 5,
+                asked: 2,
+                first: 9,
+                lines: vec![talk::tests::line("hello"); MAX_TALK_TEXTS],
+            },
+            ToClient::Rows {
+                session: 5,
+                after: 0,
+                upto: 7,
+                rows: vec![(0, Some(talk::tests::row())), (31, None)],
+            },
+            ToClient::Delays {
+                session: 5,
+                tick: 7,
+                delays: (0..MAX_PLAYERS as u8).map(|id| (id, 999)).collect(),
+            },
             cheat_answer(CheatAnswer::Done),
             cheat_answer(CheatAnswer::NotAllowed),
             cheat_answer(CheatAnswer::NoRoom),

@@ -2437,6 +2437,7 @@ dependencies = [
  "texts",
  "tracing",
  "ui",
+ "world",
 ]
 
 [[package]]

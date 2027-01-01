@@ -48,6 +48,12 @@ impl AllGone {
         self.0.retain(|gone| gone.address != address);
     }
 
+    /// Whether someone may still be on the way to this map.
+    pub fn expects(&self, address: SocketAddr, now: Duration) -> bool {
+        let mut all = self.0.iter();
+        all.any(|gone| gone.address == address && now.saturating_sub(gone.since) <= TIMEOUT)
+    }
+
     /// After a packet of a session that no player has: whether to say goodbye again.
     pub fn hear(
         &mut self,

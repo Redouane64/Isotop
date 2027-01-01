@@ -46,6 +46,7 @@ fn endless_pushes_never_make_a_packet_that_cannot_be_read() {
                     nonce,
                     token,
                     password: String::new(),
+                    name: None,
                 },
                 // The last that the server hears of this player.
                 ToClient::Welcome { session, .. } => ToServer::Input {
@@ -59,6 +60,7 @@ fn endless_pushes_never_make_a_packet_that_cannot_be_read() {
                     assert!(snapshot.you.velocity.max_element() <= MAX_PUSH);
                     continue;
                 }
+                ToClient::Rows { .. } | ToClient::Delays { .. } => continue,
                 other => panic!("{other:?}"),
             };
             client.send(address, &answer.encode()).unwrap();

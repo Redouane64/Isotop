@@ -110,6 +110,16 @@ impl Desk {
             ),
             Command::changes_project("ban", "Keeps an address out.", ban),
             Command::changes_project("unban", "Lets a banned address play again.", unban),
+            Command::changes_project(
+                "mute",
+                "Keeps what a player writes from everyone, also after they join again.",
+                |context, Player { player }| mute(context, player, true),
+            ),
+            Command::changes_project(
+                "unmute",
+                "Lets others read again what a muted player writes.",
+                |context, Player { player }| mute(context, player, false),
+            ),
             Command::read_only("bans", "Lists the addresses that are kept out.", bans),
             Command::changes_project("say", "Shows a text to everyone for 10 seconds.", say),
             Command::read_only("maps", "Lists the maps that next-map goes through.", maps),
@@ -239,9 +249,11 @@ fn players(context: &Context, Nothing {}: Nothing) -> Done {
             silent => format!(", silent for {}", time(silent)),
         };
         let playing = time(player.playing);
+        let muted = if player.is_muted { ", muted" } else { "" };
         format!(
-            "{}: {address}, on this map for {playing}{silent}",
-            player.number
+            "{}: {}, {address}, on this map for {playing}{silent}{muted}",
+            player.number,
+            player.name.as_str()
         )
     });
     answer(lines.collect::<Vec<_>>().join("\n"))
@@ -256,6 +268,16 @@ fn kick(context: &mut Context, Player { player }: Player) -> Done {
         true => answer(format!("player {player} had to leave, and can join again")),
         false => Err(no_player(player)),
     }
+}
+
+fn mute(context: &mut Context, player: usize, is_muted: bool) -> Done {
+    if !context.get_mut::<Host>()?.server.mute(player, is_muted) {
+        return Err(no_player(player));
+    }
+    answer(match is_muted {
+        true => format!("nobody can read what player {player} writes"),
+        false => format!("others can read again what player {player} writes"),
+    })
 }
 
 fn read_address(text: &str) -> Result<IpAddr, Error> {

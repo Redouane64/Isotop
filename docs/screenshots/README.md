@@ -30,6 +30,10 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](players.png)
 
+**`chat.png`**: [chat](../view-scripts.md#chat-and-a-list-of-players) and the scores of two teams in the test level, drawn by its own view scripts.
+
+![](chat.png)
+
 **`console.png`**: the [console](../console.md) in the test level, with messages of the log, two commands, and what Tab suggests.
 
 ![](console.png)

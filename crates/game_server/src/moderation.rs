@@ -4,15 +4,16 @@
 //! What whoever runs the server can do about players: see who they are, tell them
 //! something, and keep them out.
 
+use crate::mutes::Mutes;
 use crate::passwords::{Checked, Password};
-use crate::{ALL_JOINS, JOINS, Server};
+use crate::{ALL_JOINS, JOINS, Player, Server};
 use game_shared::protocol::{Farewell, MAX_PASSWORD, MAX_PLAYERS, MAX_SERVER_NAME, Refusal};
 use net_api::limit::{Limit, owner};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
 use std::time::{Duration, SystemTime};
-use world::Effect;
+use world::{Effect, PlayerName};
 
 /// How long a message for everyone can be read.
 const SAID_SECONDS: f32 = 10.0;
@@ -24,6 +25,7 @@ pub(crate) struct Moderation {
     bans: BTreeMap<IpAddr, Option<SystemTime>>,
     /// `None` for the usual number.
     pub places_per_address: Option<usize>,
+    pub mutes: Mutes,
     /// For the next tick.
     said: Vec<Effect>,
 }
@@ -80,12 +82,18 @@ fn check_text(text: &str, max: usize) -> Result<(), TextError> {
     }
 }
 
-/// A player, for whoever runs the server. The address is personal data: never log it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A player, for whoever runs the server. The address and the name are personal data: never
+/// log them.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlayerInfo {
     /// As in the log. Someone else can get it once this player has left.
     pub number: usize,
     pub address: SocketAddr,
+    pub name: PlayerName,
+    /// By [`Server::mute`].
+    pub is_muted: bool,
+    /// How long packets take to them and back. `None` until it is known.
+    pub delay: Option<Duration>,
     /// How long they have been on this map.
     pub playing: Duration,
     /// How long nothing was heard from them.
@@ -99,6 +107,7 @@ impl Moderation {
             password: Password::new("players", key),
             bans: BTreeMap::new(),
             places_per_address: None,
+            mutes: Mutes::default(),
             said: Vec::new(),
         }
     }
@@ -148,6 +157,9 @@ impl Server {
             Some(PlayerInfo {
                 number,
                 address: player.address,
+                name: player.name.clone(),
+                is_muted: self.moderation.mutes.is_muted(player.someone()),
+                delay: player.delay.get(),
                 playing: self.now.saturating_sub(player.joined),
                 silent: self.now.saturating_sub(player.last_heard),
             })
@@ -163,6 +175,20 @@ impl Server {
             self.dismiss(number, Farewell::Kicked);
         }
         is_there
+    }
+
+    /// Lets nobody hear what the player with this number writes, or everyone again. It also
+    /// holds for those who join later from their address, and stays when they come back or the
+    /// map changes, but not when the server stops. Returns whether there was such a player.
+    pub fn mute(&mut self, number: usize, is_muted: bool) -> bool {
+        let player = self.players.get(number).and_then(Option::as_ref);
+        let Some(player) = player.map(Player::someone) else {
+            return false;
+        };
+        let present = self.present();
+        self.moderation.mutes.set(player, is_muted, &present);
+        tracing::info!(player = number, is_muted, "muted a player");
+        true
     }
 
     /// Keeps an address out, until a time if this is not forever. It takes the place of

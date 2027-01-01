@@ -80,8 +80,8 @@ Ask inside a function such as `started`, because there are no rules yet while th
 Type commands into the terminal where the server runs, one in each line. The answer comes below it:
 
     players
-    0: 192.0.2.17, on this map for 12 minutes
-    3: 198.51.100.4, on this map for 2 minutes 30 seconds
+    0: Anna, 192.0.2.17, on this map for 12 minutes
+    3: Player 2, 198.51.100.4, on this map for 2 minutes 30 seconds
     ban 3 60 shouts all the time
     banned 198.51.100.4 for 1 hour; 1 player had to leave
 
@@ -89,9 +89,11 @@ Type commands into the terminal where the server runs, one in each line. The ans
 |---|---|
 | `help [COMMAND]` | Lists all commands, or explains one |
 | `status` | Shows the name, the map, how many play and how long the server runs |
-| `players` | Lists who plays: their number, their address, how long they are on this map, and how long nothing came from them if that is more than 3 seconds |
+| `players` | Lists who plays: their number, their name, their address, how long they are on this map, and how long nothing came from them if that is more than 3 seconds |
 | `kick PLAYER` | Ends the game of the player with this number, who can join again |
 | `ban WHO [MINUTES] [REASON]` | Keeps a player's address out, or the address that you write. Forever without minutes |
+| `mute PLAYER` | Keeps what the player with this number writes from everyone. See [Mutes](#mutes) |
+| `unmute PLAYER` | Lets others read it again |
 | `unban ADDRESS` | Lets an address play again |
 | `bans` | Lists the addresses that are kept out, how much longer, and why |
 | `say TEXT` | Shows a text to everyone for 10 seconds |
@@ -111,6 +113,10 @@ The log says which command ran, whether it worked, and whether it came from else
 A ban keeps out everyone who shares the address, such as a family, and with IPv6 all addresses with the same first half. Whoever gets another address can play again, so a [password](#settings) is better against someone who keeps coming back. The server's own computer can't be banned.
 
 The bans are in `bans.toml`, in the folder of the server's key, and last over a restart. The file has addresses and your reasons in it, which are personal data: on Linux and macOS, only you can read it. Servers with the same folder share it, but one that runs notices the bans of another only when its own change, or when it starts. If the file is damaged, the server doesn't start and names the line.
+
+### Mutes
+
+Nobody gets what a muted player [writes](scripts.md#players-who-write-to-each-other), and nobody tells them so. There are no accounts, so the server goes by the address: a mute stays when the player joins again, and also counts for everyone else who joins from the same address later, such as from the same school. Those who were already playing can still write, and `unmute` helps the others. Mutes last over a change of the map, until the server stops.
 
 ## From elsewhere
 

@@ -7,7 +7,7 @@ use crate::{Config, Server, SetupError};
 use game_shared::protocol::Farewell;
 use net_api::Transport;
 use std::io;
-use std::mem::swap;
+use std::mem::{swap, take};
 use std::net::SocketAddr;
 
 /// What a server has until it gets the transport of the one before.
@@ -31,9 +31,9 @@ impl Server {
     /// Tells everyone that another map comes, and begins with it. They can join again at
     /// once. If this fails, the game goes on as if nothing had happened.
     ///
-    /// Everything that is not about the map stays: who can join, the name, bans, cheats,
-    /// the download, orders, rules, the limits with what is used up of them, and what the game keeps with
-    /// [`World::keep`](world::World::keep). What players held does not.
+    /// Everything that is not about the map stays: who can join, the name, bans, mutes,
+    /// cheats, the download, orders, rules, the limits with what is used up of them, and what
+    /// the game keeps with [`World::keep`](world::World::keep). What players held does not.
     ///
     /// The rest is as in a new server, so call these again if you did at the start:
     /// [`hide_unseen`](Self::hide_unseen), [`follow_player`](Self::follow_player) or
@@ -55,12 +55,17 @@ impl Server {
             // They were all right on this map.
             let _ = next.set_rule(name, Some(value.clone()));
         }
+        let present = self.present();
+        let mut mutes = take(&mut self.moderation.mutes);
+        mutes.map_changes(&present, |address| self.gone.expects(address, self.now));
         for index in 0..self.players.len() {
             if let Some(player) = &self.players[index] {
                 self.gone.add(player.address, player.session, self.now);
             }
             self.dismiss(index, Farewell::NextMap);
         }
+        // Only now, because whoever leaves for good forgets theirs.
+        self.moderation.mutes = mutes;
         swap(&mut next.gone, &mut self.gone);
         swap(&mut next.transport, &mut self.transport);
         swap(&mut next.name, &mut self.name);

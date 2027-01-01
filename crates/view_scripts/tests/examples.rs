@@ -5,14 +5,16 @@
 //! run here, and the list is written from here.
 
 mod common;
+mod people;
 
 use common::{LONG, logged, scripts, with_errors};
 use glam::vec3;
+use people::{heard, player};
 use std::sync::Arc;
 use std::time::Duration;
 use texts::{Translation, TranslationFile};
 use view_scripts::{Action, Form, HeldItem, Known, Pressed, Shape};
-use world::{ScreenPlace, ScreenText};
+use world::{ListedPlayer, ScreenPlace, ScreenText};
 
 struct Example {
     function: &'static str,
@@ -250,6 +252,95 @@ function draw()
 end"#,
         works: |after| after.texts() == ["Look up"],
     },
+    Example {
+        function: "heard_text",
+        code: r#"-- The newest text, for 5 seconds.
+function draw()
+	local text, from, name, channel, seconds = heard_text(1)
+	if text and seconds < 5 then
+		-- At most 150 bytes, and no half letters.
+		if #text > 150 then
+			text = text:sub(1, utf8.offset(text, 0, 151) - 1)
+		end
+		draw_text("bottom left", text, 0, -40, 16)
+		if name then
+			draw_text("bottom left", name, 0, -60, 16, vector.create(255, 220, 0))
+		end
+	end
+end"#,
+        works: |after| {
+            // The cut is before the letter that is half inside.
+            after.texts() == [&format!("a{}", "é".repeat(74)), "Ben"]
+        },
+    },
+    Example {
+        function: "is_muted",
+        code: r#"-- Names everyone whom this player doesn't want to hear.
+function draw()
+	local down = 0
+	for _, number in players() do
+		if is_muted(number) then
+			draw_text("top left", player_name(number), 0, down, 14)
+			down += 18
+		end
+	end
+end"#,
+        works: |after| after.texts() == ["Ben"],
+    },
+    Example {
+        function: "own_number",
+        code: r#"function draw()
+	local own = own_number()
+	if own then
+		draw_text("bottom left", player_name(own))
+	end
+end"#,
+        works: |after| after.texts() == ["Anna"],
+    },
+    Example {
+        function: "player_column",
+        code: r#"-- Who has the most points, if `set_column(player, "points", 3)` was called on the server.
+function draw()
+	local best, most = nil, 0
+	for _, number in players() do
+		local points = player_column(number, "points") or 0
+		if points > most then
+			best, most = number, points
+		end
+	end
+	if best then
+		draw_text("top", player_name(best))
+	end
+end"#,
+        works: |after| after.texts() == ["Ben"],
+    },
+    Example {
+        function: "player_delay",
+        code: r#"function draw()
+	local own = own_number()
+	local delay = own and player_delay(own)
+	if delay and delay > 0.2 then
+		draw_text("top right", `Slow connection: {math.round(delay * 1000)} ms`)
+	end
+end"#,
+        works: |after| after.texts() == ["Slow connection: 250 ms"],
+    },
+    Example {
+        function: "player_name",
+        code: r#"function draw()
+	for i, number in players() do
+		draw_text("top left", player_name(number), 0, 18 * i, 14)
+	end
+end"#,
+        works: |after| after.texts() == ["Anna", "Ben"],
+    },
+    Example {
+        function: "players",
+        code: r#"function draw()
+	draw_text("top right", `{#players()} players`)
+end"#,
+        works: |after| after.texts() == ["2 players"],
+    },
 ];
 
 fn translation() -> Translation {
@@ -279,6 +370,22 @@ fn run(example: &Example) -> After {
         actions: [("flare".into(), flare)].into(),
         settings: [("large-score".into(), settings::Value::Switch(true))].into(),
         translation: translation().into(),
+        players: Arc::new(vec![
+            ListedPlayer {
+                is_you: true,
+                ..player(3, "Anna")
+            },
+            ListedPlayer {
+                is_muted: true,
+                columns: [("points".into(), 3.0.into())].into(),
+                ..player(5, "Ben")
+            },
+        ]),
+        heard: Arc::new(vec![heard(
+            Some((5, "Ben")),
+            &format!("a{}", "é".repeat(99)),
+            1000,
+        )]),
     };
     let (mut shapes, mut sounds, mut requests) = (Vec::new(), Vec::new(), Vec::new());
     let log = logged(|| {

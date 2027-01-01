@@ -6,7 +6,7 @@
 use game_scripts::{File, Scripts, Times};
 use script_luau::LuauModule;
 use std::time::Duration;
-use world::{EntityId, EntityType, EntityTypes, Message, World};
+use world::{Channel, EntityId, EntityType, EntityTypes, Message, PlayerId, Said, TalkText, World};
 
 const LONG: Duration = Duration::from_secs(20);
 
@@ -207,4 +207,20 @@ fn a_new_function_hears_only_of_what_happens_from_now_on() {
     tell(&mut game);
     assert!(game.reload(&[("a.luau", &hears_still)]).is_empty());
     assert_eq!(game.count(id), 1.0);
+
+    let say = |game: &mut Game| {
+        game.world.add_said(Said {
+            player: PlayerId::from_bits(1),
+            channel: Channel::default(),
+            text: TalkText::new("hey").unwrap(),
+        });
+    };
+    say(&mut game);
+    game.world.step();
+    let said = hears.replace("told", "said");
+    assert!(game.reload(&[("a.luau", &said)]).is_empty());
+    assert_eq!(game.count(id), 1.0);
+    say(&mut game);
+    game.world.step();
+    assert_eq!(game.count(id), 2.0);
 }

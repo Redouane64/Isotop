@@ -32,6 +32,7 @@ mod shapes;
 mod sharing;
 mod sky;
 mod sounds;
+mod talk;
 pub mod transfer;
 pub mod view;
 pub mod views;
@@ -65,7 +66,7 @@ use requests::Request;
 use scene::{Figure, Scene};
 use screens::{Known, Screens};
 use session::{Session, SessionError};
-use settings::Settings;
+use settings::{Settings, name};
 use sounds::Sounds;
 use std::collections::{BTreeMap, VecDeque};
 use std::error::Error;
@@ -79,6 +80,7 @@ use ui::{Font, Ui};
 use view::View;
 use view_scripts::ViewScripts;
 use views::{DebugView, Shows};
+use world::PlayerName;
 
 pub use keys::{OwnActions, pressed_key};
 pub use performance::SaveReport;
@@ -217,6 +219,11 @@ pub struct Client {
     keys: Keys,
     screens: Screens,
     notice: Option<Notice>,
+    /// What was typed in the game last.
+    typed: Option<char>,
+    /// The last key that was pressed in the game, with what it types, until it is up. It can
+    /// have opened a menu, and what it types repeats.
+    opener: Option<(Key, char)>,
     /// Whether a menu was open when the window heard of it last.
     has_menu: bool,
     /// What the player saw of the game before a menu or the console covered it, until they see the game
@@ -283,6 +290,8 @@ impl Client {
             start_menu: config.start_menu,
             screens: Screens::new(config.load_menus),
             notice: None,
+            typed: None,
+            opener: None,
             has_menu: false,
             seen_before_menus: None,
             asked: VecDeque::new(),
@@ -332,6 +341,10 @@ impl Client {
         // What the players look like is known once the scene is there.
         session.set_item_scripts(game.item_scripts);
         session.set_password(game.password);
+        // Of an empty one, nothing is left.
+        session.set_name(PlayerName::new(
+            &self.chosen.settings.text(name::PLAYER_NAME),
+        ));
         self.end_game();
         if self.notice.take().is_some() {
             // As after a menu.
@@ -589,6 +602,18 @@ impl Client {
                     }
                 }
                 Did::ChangeKey(action) => self.screens.wait_for_key(&mut self.ui, action),
+                Did::Said { channel, text } => {
+                    let game = self.game.as_mut();
+                    if !game.is_some_and(|game| game.session.say(channel, text)) {
+                        tracing::warn!("a text could not be sent to the other players");
+                    }
+                }
+                Did::Muted { player, is_muted } => {
+                    let game = self.game.as_mut();
+                    if !game.is_some_and(|game| game.session.mute(player, is_muted)) {
+                        tracing::warn!("a player could not be muted or heard again");
+                    }
+                }
                 Did::Heard(sound) => self.sounds.play_menu(&self.assets, &sound)?,
             }
         }
@@ -858,6 +883,7 @@ impl Client {
             settings: &self.chosen.settings,
             controls: &self.keys.controls,
             translation: &self.chosen.translation,
+            players: &[],
         };
         let renderer = renderer.as_mut();
         let ui = &mut self.ui;
@@ -889,6 +915,28 @@ impl Client {
         };
         show(renderer, &frame)?;
         Ok(did)
+    }
+
+    /// Whether this is only the repeated letter of the held key that opened the menu.
+    fn is_repeated(&mut self, event: &Event) -> bool {
+        let has_menu = self.screens.menus().is_open();
+        match *event {
+            // It comes before its key.
+            Event::Typed(c) if !has_menu => self.typed = Some(c),
+            Event::Typed(c) => return self.opener.is_some_and(|(_, typed)| typed == c),
+            Event::Key { key, pressed: true } if !has_menu => {
+                self.opener = self.typed.take().map(|typed| (key, typed));
+            }
+            Event::Key {
+                key,
+                pressed: false,
+            } => {
+                self.opener.take_if(|(opener, _)| *opener == key);
+            }
+            Event::FocusLost => self.opener = None,
+            _ => {}
+        }
+        false
     }
 
     /// Takes an event while a menu is open. Nothing of it reaches the game.
@@ -1065,6 +1113,7 @@ impl Client {
                 (scene::camera(Vec3::ZERO, 0.0, 0.0), Vec::new())
             }
         };
+        let players = game.session.players();
         let known = Known {
             state: State {
                 is_playing: true,
@@ -1077,6 +1126,7 @@ impl Client {
             settings: &self.chosen.settings,
             controls: &self.keys.controls,
             translation: &self.chosen.translation,
+            players: &players,
         };
         // The console has the keyboard and the mouse, so a menu waits below it.
         let did = match console::open(&mut self.console) {
@@ -1199,6 +1249,9 @@ impl App for Client {
         self.is_away |= event == Event::FocusLost;
         if matches!(event, Event::PointerMoved { .. }) {
             self.pointer = Some(event);
+        }
+        if self.is_repeated(&event) {
+            return Ok(Flow::Continue);
         }
         match event {
             Event::Resized { width, height } => {

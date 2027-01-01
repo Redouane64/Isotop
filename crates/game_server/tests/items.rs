@@ -111,6 +111,7 @@ impl Client {
                         nonce,
                         token,
                         password: String::new(),
+                        name: None,
                     };
                     self.endpoint.send(server, &join.encode()).unwrap();
                 }

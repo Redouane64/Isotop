@@ -122,6 +122,11 @@ declare function follow_path(entity: Entity, path: string, speed: number, distan
 --- For: item-scripts
 declare get: ((entity: Entity, property: string) -> any?) & ((name: string) -> number)
 
+--- Reads one of the last texts that a script on the server sent to this player with `send_text`. Strangers can have written the text and the name, so be ready for anything: `draw_text` fails for more than 150 bytes, and `translate` for a text with `{` and `}` in it.
+--- @param place 1 for the newest, 2 for the one before it, and so on
+--- For: view-scripts
+declare function heard_text(place: number): (string?, number?, string?, string?, number?)
+
 --- Tells whether the player holds the key of an action. Never while they carry something else, and then not until they let go of the key.
 --- @param action One of the actions of the project
 --- For: item-scripts
@@ -151,6 +156,11 @@ declare is_held: ((player: Player, action: string) -> boolean) & ((action: strin
 --- @param entity One with shapes
 --- For: scripts
 declare function is_hidden(entity: Entity): boolean
+
+--- Tells whether this player wants no texts from another one. A menu can change that.
+--- @param number As in `players`
+--- For: view-scripts
+declare function is_muted(number: number): boolean
 
 --- Tells whether a player is still there. The other functions fail for one who has left.
 --- @param player Which one
@@ -244,6 +254,10 @@ declare function offset(entity: Entity): vector
 --- For: view-scripts
 declare function own_item(): string?
 
+--- Tells which of the `players` this one is.
+--- For: view-scripts
+declare function own_number(): number?
+
 --- Tells where this player is.
 --- For: view-scripts
 declare function own_place(): vector
@@ -307,6 +321,21 @@ declare play_sound: ((sound: string, at: any, distance: number?) -> ()) & ((soun
 --- For: scripts
 declare function player_animate(player: Player, action: string?): ()
 
+--- Reads what a script on the server puts beside the name of a player with `set_column`, such as points.
+--- @param number As in `players`
+--- @param column As in `set_column`
+--- For: view-scripts
+declare function player_column(number: number, column: string): any?
+
+--- Tells how long the connection of a player takes, there and back.
+--- @param player Which one
+--- For: scripts
+
+--- Tells how long the connection of a player takes, there and back.
+--- @param number As in `players`
+--- For: view-scripts
+declare player_delay: ((player: Player) -> number) & ((number: number) -> number?)
+
 --- Puts something into the hand of a player, where others see it, instead of what was there. If the item has a [script of its own](item-scripts.md), that begins with its first values, also when the player already held the same one.
 --- @param player Which one
 --- @param item `wrench` for the model `models/wrench.glb`: small letters, digits, `-` and `_`, at most 32. Nothing takes it away
@@ -322,6 +351,15 @@ declare function player_holds(player: Player): string?
 --- @param player Which one
 --- For: scripts
 declare function player_look(player: Player): vector
+
+--- Tells what a player is called. Two players never have the same name at a time, but names can look alike, and everyone can choose any. So never decide by a name who may do something.
+--- @param player Which one
+--- For: scripts
+
+--- Tells what a player is called. They chose it, so it can be anything.
+--- @param number As in `players`
+--- For: view-scripts
+declare player_name: ((player: Player) -> string) & ((number: number) -> string?)
 
 --- Tells where a player is.
 --- @param player Which one
@@ -349,7 +387,10 @@ declare function player_water(player: Player): (number, number, string?)
 --- @param near A place in the world. The list then begins with whoever is closest to it
 --- @param distance How close their body has to be to `near`, in metres. Any distance unless given
 --- For: scripts
-declare function players(near: vector?, distance: number?): { Player }
+
+--- Lists everyone in the game, also those whom this player can't see. Each has a number, which nobody else gets later.
+--- For: view-scripts
+declare players: ((near: vector?, distance: number?) -> { Player }) & (() -> { number })
 
 --- Tells whether the player has just begun to hold the key of an action. A key that was held before they took the item doesn't count.
 --- @param action One of the actions of the project
@@ -408,6 +449,14 @@ declare function riders(entity: Entity): { Player }
 --- For: scripts
 declare function save_game(name: string): ()
 
+--- Sends a line to players, such as one that a script heard of with `said`. The view scripts and menus of the game show it, and without them nobody sees it. 256 can be sent in a step, and more are left out.
+--- @param text One line. What comes after 200 bytes is cut off, and nothing is sent if there is nothing to read in it
+--- @param from Who wrote it. Nothing if the game itself says it. From someone who has left, nothing is sent
+--- @param to A player or a list of players. Those who have left are skipped, and an empty list is nobody. Whoever wrote the text only gets it if they are in it. Everyone unless given
+--- @param channel What the game calls this kind of text, such as `team`: up to 32 small letters, digits, `-` and `_`. None unless given
+--- For: scripts
+declare function send_text(text: string, from: Player?, to: any?, channel: string?): ()
+
 --- Tells what the owner of the server chose for a rule of the game, in the settings of the server under `[rules]`. The game gives each rule its name and its meaning. Nothing if the owner didn't set it, and always for someone who plays alone, so add the usual value with `or`. For a rule that can be `false`, compare with `nil` instead.
 --- @param name Up to 32 small letters, digits, `-` and `_`
 --- For: scripts
@@ -424,6 +473,13 @@ declare function server_rule(name: string): any?
 --- @param value About 7 digits are kept
 --- For: item-scripts
 declare set: ((entity: Entity, property: string, value: any?) -> ()) & ((name: string, value: number) -> ())
+
+--- Puts a value beside the name of a player in lists of players, such as points. The game of everyone is told it, also of those who can't see the player. It ends when the player leaves, and a saved game does not keep it.
+--- @param player Which one
+--- @param column What view scripts and menus call it: up to 32 small letters, digits, `-` and `_`. A player can have 8
+--- @param value A number, true or false, or a text of up to 32 bytes. Nothing takes it away
+--- For: scripts
+declare function set_column(player: Player, column: string, value: any?): ()
 
 --- Calls the script's function `timer` once, after some time. Each entity has one timer, so this replaces what was set before.
 --- @param entity One of the script's own type

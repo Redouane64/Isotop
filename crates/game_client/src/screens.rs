@@ -18,6 +18,7 @@ use requests::Request;
 use settings::Settings;
 use texts::{Text, Translation};
 use ui::{Rect, Ui};
+use world::ListedPlayer;
 
 use crate::loading::MAX_TEXTURE_BYTES;
 use crate::{LoadMenus, keys, views};
@@ -64,6 +65,8 @@ pub struct Known<'a> {
     pub settings: &'a Settings,
     pub controls: &'a PlayerControls,
     pub translation: &'a Translation,
+    /// See [`Session::players`](crate::session::Session::players).
+    pub players: &'a [ListedPlayer],
 }
 
 impl Screens {
@@ -316,6 +319,10 @@ impl Context for View<'_> {
             label: action.label.clone(),
             key: keys.join(", "),
         })
+    }
+
+    fn players(&self) -> &[ListedPlayer] {
+        self.known.players
     }
 
     fn waiting_action(&self) -> Option<&str> {

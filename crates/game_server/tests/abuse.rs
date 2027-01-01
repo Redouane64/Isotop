@@ -79,6 +79,7 @@ impl Game {
             nonce: 1,
             token,
             password: String::new(),
+            name: None,
         });
         self.server.update(self.now);
         client.session = client.welcome().unwrap();
@@ -233,6 +234,7 @@ fn forged_greetings_cannot_flood_someone_else() {
             nonce: 5,
             token: 5,
             password: String::new(),
+            name: None,
         }
         .encode(),
         vec![0; MAX_PACKET],
@@ -263,6 +265,7 @@ fn forged_packets_cannot_keep_the_real_owner_of_an_address_out() {
                 nonce: 1,
                 token,
                 password: String::new(),
+                name: None,
             });
             victim.send(&ToServer::Bye { session });
             victim.send(&ToServer::Input {
@@ -278,6 +281,7 @@ fn forged_packets_cannot_keep_the_real_owner_of_an_address_out() {
         nonce: 1,
         token,
         password: String::new(),
+        name: None,
     });
     game.step();
     victim.session = victim.welcome().expect("still let in");
@@ -319,6 +323,7 @@ fn joining_over_and_over_is_limited() {
             nonce: 1,
             token,
             password: String::new(),
+            name: None,
         });
         game.step();
         if let Some(session) = attacker.welcome() {
@@ -340,6 +345,7 @@ fn one_address_cannot_take_every_place() {
         nonce: 1,
         token,
         password: String::new(),
+        name: None,
     });
     game.step();
     let reason = Refusal::Full;
@@ -392,6 +398,7 @@ fn a_repeated_join_neither_ends_a_game_nor_starts_a_stream() {
         nonce: 1,
         token,
         password: String::new(),
+        name: None,
     };
     // Joins again with another nonce, as after a restart.
     player.send(&ToServer::Hello { nonce: 2 });
@@ -403,6 +410,7 @@ fn a_repeated_join_neither_ends_a_game_nor_starts_a_stream() {
         nonce: 2,
         token,
         password: String::new(),
+        name: None,
     };
     player.send(&new);
     game.step();
@@ -417,7 +425,8 @@ fn a_repeated_join_neither_ends_a_game_nor_starts_a_stream() {
     let answers = player.receive();
     assert!(answers.len() >= 14);
     for answer in answers {
-        assert!(matches!(answer, ToClient::Snapshot { .. }), "{answer:?}");
+        let is_usual = matches!(answer, ToClient::Snapshot { .. } | ToClient::Rows { .. });
+        assert!(is_usual, "{answer:?}");
     }
 
     let session = player.session;
@@ -440,7 +449,10 @@ fn a_repeated_join_neither_ends_a_game_nor_starts_a_stream() {
     let (snapshots, byes) = answers[1..].split_at(answers.len() - 4);
     assert_eq!(byes, vec![bye; 3]);
     // Only for the first second, and not until the server gives up.
-    assert!((27..=32).contains(&snapshots.len()), "{}", snapshots.len());
+    let snapshots = snapshots.iter();
+    let snapshots = snapshots.filter(|answer| matches!(answer, ToClient::Snapshot { .. }));
+    let count = snapshots.count();
+    assert!((27..=32).contains(&count), "{count}");
     assert_eq!(game.server.player_count(), 0);
 }
 
@@ -563,6 +575,7 @@ fn a_hundred_thousand_junk_packets_a_second_do_not_disconnect_players() {
             nonce: 3,
             token: 3,
             password: String::new(),
+            name: None,
         }
         .encode(),
         input.encode(),

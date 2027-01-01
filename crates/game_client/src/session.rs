@@ -19,6 +19,7 @@ use crate::movers::{Break, Movers, Neighbor};
 use crate::news::News;
 use crate::scene::Figure;
 use crate::sharing::Sharing;
+use crate::talk::Talk;
 use animations::{Act, Acts, AnimationSet};
 use game_shared::gait::{Animations, Footing, Gait};
 use game_shared::protocol::*;
@@ -36,7 +37,9 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 use view_scripts::SharedValues;
-use world::{Item, ScreenPlace, ScreenText};
+use world::{
+    Channel, HeardText, Item, ListedPlayer, PlayerName, ScreenPlace, ScreenText, TalkText,
+};
 
 pub(crate) const RESEND: Duration = Duration::from_millis(300);
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
@@ -150,6 +153,7 @@ pub struct Session {
     nonce: u64,
     /// For the server. Empty if the player knows of none.
     password: String,
+    name: Option<PlayerName>,
     token: Option<u64>,
     started: Option<Duration>,
     next_send: Duration,
@@ -226,6 +230,7 @@ struct World {
     bursts: Bursts,
     sharing: Sharing,
     cheats: Cheats,
+    talk: Talk,
 }
 
 /// What this player asked the server for, oldest first. The next one is sent once the first
@@ -349,6 +354,7 @@ impl Session {
             load_map,
             nonce: u64::from_le_bytes(nonce),
             password: String::new(),
+            name: None,
             token: None,
             started: None,
             next_send: Duration::ZERO,
@@ -357,6 +363,39 @@ impl Session {
             animations: Arc::default(),
             item_scripts: ItemScripts::default(),
         })
+    }
+
+    /// What others should call this player. Call it before joining. The server may change it.
+    pub fn set_name(&mut self, name: Option<PlayerName>) {
+        self.name = name;
+    }
+
+    /// Everyone in the game, sorted by number.
+    pub fn players(&self) -> Arc<Vec<ListedPlayer>> {
+        let world = self.world.as_ref();
+        world.map_or_else(Arc::default, |w| Arc::clone(w.talk.players()))
+    }
+
+    /// The last texts that arrived, the newest last.
+    pub fn heard(&self) -> Arc<Vec<HeardText>> {
+        let world = self.world.as_ref();
+        world.map_or_else(Arc::default, |w| Arc::clone(w.talk.heard()))
+    }
+
+    /// Writes to others. Returns `false` without a game, or if too many still wait.
+    pub fn say(&mut self, channel: Channel, text: TalkText) -> bool {
+        self.ask(TalkAsk::Say { channel, text })
+    }
+
+    /// Asks the server for no more texts from a player, by their number, or for them again.
+    /// [`players`](Self::players) says so once the server has done it. Returns `false` as
+    /// [`say`](Self::say) does.
+    pub fn mute(&mut self, player: u32, is_muted: bool) -> bool {
+        self.ask(TalkAsk::Mute { player, is_muted })
+    }
+
+    fn ask(&mut self, ask: TalkAsk) -> bool {
+        self.world.as_mut().is_some_and(|w| w.talk.ask(ask))
     }
 
     /// What the server wants to hear before it lets this player in, at most
@@ -477,6 +516,7 @@ impl Session {
                         nonce,
                         token,
                         password: self.password.clone(),
+                        name: self.name.clone(),
                     },
                     None => ToServer::Hello { nonce },
                 });
@@ -488,6 +528,7 @@ impl Session {
         }
         let mut packets = world.run_ticks(now, command);
         packets.extend(world.next_cheat(now));
+        packets.extend(world.talk.update(now, world.session));
         world.shown = world.view_time(now);
         for packet in packets {
             self.send(&packet);
@@ -639,6 +680,7 @@ impl Session {
                         next_send: now,
                         answers: Vec::new(),
                     },
+                    talk: Talk::default(),
                 });
             }
             (ToClient::Snapshot { session, snapshot }, Some(world)) if session == world.session => {
@@ -741,6 +783,32 @@ impl Session {
                     cheats.answers.push(answer);
                 }
             }
+            (
+                ToClient::Talked {
+                    session,
+                    asked,
+                    first,
+                    lines,
+                },
+                Some(world),
+            ) if session == world.session => world.talk.hear(now, asked, first, lines),
+            (
+                ToClient::Rows {
+                    session,
+                    after,
+                    upto,
+                    rows,
+                },
+                Some(world),
+            ) if session == world.session => world.talk.list(after, upto, rows),
+            (
+                ToClient::Delays {
+                    session,
+                    tick,
+                    delays,
+                },
+                Some(world),
+            ) if session == world.session => world.talk.set_delays(tick, delays),
             (ToClient::Bye { session, reason }, Some(world)) if session == world.session => {
                 // The server has forgotten this player.
                 self.left = true;

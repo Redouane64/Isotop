@@ -21,6 +21,7 @@ settings.workspace = true
 texts.workspace = true
 tracing.workspace = true
 ui.workspace = true
+world.workspace = true
 
 [dev-dependencies]
 platform_api.workspace = true

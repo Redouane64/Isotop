@@ -15,7 +15,10 @@ use physics_api::{Behind, Command, Faces, Follow, Motion, PlayerState, Pose};
 use std::cell::RefCell;
 use std::net::Ipv4Addr;
 use std::time::Duration;
-use world::{Burst, Effect, Item, Path, ProjectileId, ScreenPlace, ScreenText, Sound};
+use world::{
+    Burst, Channel, Columns, Effect, Item, Path, PlayerName, ProjectileId, ScreenPlace, ScreenText,
+    Sound, TalkText,
+};
 
 const MAX_LEN: usize = MAX_PACKET + 50;
 const MAX_MEMORY: usize = 64 << 10;
@@ -127,6 +130,7 @@ pub fn to_server() -> Vec<ToServer> {
             nonce: 7,
             token: 9,
             password: String::new(),
+            name: PlayerName::new("Anna"),
         },
         ToServer::Administer {
             nonce: 7,
@@ -156,6 +160,30 @@ pub fn to_server() -> Vec<ToServer> {
             session: 5,
             number: 2,
             cheat: Cheat::Activate("door".into()),
+        },
+        ToServer::Talk {
+            session: 5,
+            heard: 1,
+            listed: 2,
+            ask: Some((
+                1,
+                TalkAsk::Say {
+                    channel: Channel::new("team").unwrap(),
+                    text: TalkText::new("hello").unwrap(),
+                },
+            )),
+        },
+        ToServer::Talk {
+            session: 5,
+            heard: 1,
+            listed: 2,
+            ask: Some((
+                2,
+                TalkAsk::Mute {
+                    player: 1,
+                    is_muted: true,
+                },
+            )),
         },
         ToServer::Bye { session: 5 },
         ToServer::AskOffer { nonce: 7, token: 9 },
@@ -223,6 +251,20 @@ pub fn offer() -> Offer {
         version: "1.0".into(),
         author: "Someone".into(),
         license: "MIT".into(),
+    }
+}
+
+fn row(is_you: bool) -> Row {
+    Row {
+        number: u32::from(is_you) + 1,
+        name: PlayerName::new("Anna").unwrap(),
+        is_you,
+        is_muted: !is_you,
+        columns: Columns::from([
+            ("leads".into(), true.into()),
+            ("points".into(), 3.0.into()),
+            ("team".into(), String::from("red").into()),
+        ]),
     }
 }
 
@@ -316,6 +358,37 @@ pub fn to_client() -> Vec<ToClient> {
         ToClient::Refused {
             nonce: 7,
             reason: Refusal::Full,
+        },
+        ToClient::Rows {
+            session: 5,
+            after: 0,
+            upto: 2,
+            rows: vec![(0, Some(row(true))), (1, Some(row(false))), (2, None)],
+        },
+        ToClient::Talked {
+            session: 5,
+            asked: 1,
+            first: 1,
+            lines: vec![
+                TalkLine {
+                    from: Some(Author {
+                        number: 1,
+                        name: PlayerName::new("Anna").unwrap(),
+                    }),
+                    channel: Channel::new("team").unwrap(),
+                    text: TalkText::new("hello").unwrap(),
+                },
+                TalkLine {
+                    from: None,
+                    channel: Channel::default(),
+                    text: TalkText::new("Red wins").unwrap(),
+                },
+            ],
+        },
+        ToClient::Delays {
+            session: 5,
+            tick: 6,
+            delays: vec![(0, 50), (1, 1000)],
         },
         ToClient::Sounds {
             session: 5,

@@ -110,6 +110,7 @@ impl Client {
             nonce,
             token,
             password,
+            name: None,
         };
         self.send(&join);
         game.step();
@@ -177,6 +178,7 @@ fn a_mistake_over_a_slow_connection_is_one_guess() {
             nonce,
             token,
             password,
+            name: None,
         };
         for _ in 0..4 {
             guest.send(&join);

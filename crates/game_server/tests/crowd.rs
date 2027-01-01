@@ -121,6 +121,7 @@ impl Game {
                             nonce,
                             token,
                             password: String::new(),
+                            name: None,
                         };
                     }
                     ToClient::Welcome { session, .. } => {
@@ -188,6 +189,17 @@ impl Game {
                         }
                     }
                     ToClient::Music { track, .. } => player.track = track,
+                    // Or they would be repeated all the time.
+                    ToClient::Rows { upto, .. } => {
+                        let talk = ToServer::Talk {
+                            session: player.session,
+                            heard: 0,
+                            listed: upto,
+                            ask: None,
+                        };
+                        let packet = talk.encode();
+                        player.endpoint.send(self.address, &packet).unwrap();
+                    }
                     _ => {}
                 }
             }

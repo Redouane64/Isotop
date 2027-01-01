@@ -143,6 +143,7 @@ impl Game {
                         nonce,
                         token,
                         password: String::new(),
+                        name: None,
                     };
                     self.client.send(self.address, &join.encode()).unwrap();
                 }

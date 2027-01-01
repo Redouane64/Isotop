@@ -293,6 +293,8 @@ pub struct PlayerSettings {
     /// The name of a file with translations, or empty for the language of the system. Not
     /// every game has it.
     pub language: ShortText,
+    /// What others should call them. If it is empty, the server chooses.
+    pub player_name: ShortText,
     /// Shows the use key below the crosshair when it reaches something.
     pub use_hint: bool,
     pub volume: Volume,
@@ -336,6 +338,7 @@ impl Default for PlayerSettings {
             text_size: 1.0,
             field_of_view: 69.0,
             language: ShortText::new("").expect("it may be empty"),
+            player_name: ShortText::new("").expect("it may be empty"),
             use_hint: true,
             volume: Volume::default(),
         }

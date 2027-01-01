@@ -166,6 +166,9 @@ impl Client {
                 | ToClient::Bursts { .. }
                 | ToClient::Steps { .. }
                 | ToClient::CheatAnswer { .. }
+                | ToClient::Talked { .. }
+                | ToClient::Rows { .. }
+                | ToClient::Delays { .. }
                 | ToClient::Offer { .. }
                 | ToClient::Piece { .. }
                 | ToClient::Administered { .. }
@@ -179,7 +182,7 @@ impl Client {
         match packet.get(KIND) {
             // Joining, asking for the download, and orders.
             Some(1 | 4 | 5 | 7) => write(&mut packet, SECOND, self.token),
-            Some(2 | 3 | 6) => write(&mut packet, FIRST, self.session),
+            Some(2 | 3 | 6 | 8) => write(&mut packet, FIRST, self.session),
             _ => {}
         }
         self.endpoint.send(to, &packet).unwrap();

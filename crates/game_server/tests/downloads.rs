@@ -153,6 +153,7 @@ impl Client {
                 nonce: 1,
                 token,
                 password: String::new(),
+                name: None,
             },
         );
         answers.remove(0)
