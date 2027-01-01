@@ -21,3 +21,5 @@ libc.workspace = true
 [dev-dependencies]
 glam.workspace = true
 model_gltf.workspace = true
+modules.workspace = true
+texture_png.workspace = true

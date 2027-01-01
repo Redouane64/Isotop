@@ -144,6 +144,7 @@ def rig():
 
     walk = add_action(armature, "walk", "foot_ctrl", "location", [(1, (0, -0.6, 0)), (7, (0, 0.6, 0.3)), (13, (0, -0.6, 0))])
     walk.use_cyclic = True
+    armature.keyframe_insert("location", frame=1)  # It changes nothing.
     crouch = add_action(armature, "crouch", "foot_ctrl", "location", [(5, (0, 0, 0)), (17, (0, 0.2, 0.9))])
     for marker, frame in (("down", 11), ("before", 2)):
         crouch.pose_markers.new(marker).frame = frame
@@ -366,6 +367,72 @@ def clothes():
     look("nod", [body, shirt], 1, 12)
     door = add_box("Door", 0.1, 5)
     add_action(door, "open", None, "location", [(1, (0, 0, 0)), (12, (1, 0, 0))])
+
+
+def fan():
+    """Objects that move without bones, each with an action of its own."""
+    stand = add_box("Stand", 0.5)
+    stand.scale = (0.2, 0.3, 2)
+    rotor = add_box("Rotor", 0.5, 0.5)
+    rotor.location, rotor.scale = (0, -1, 2), (0.2, 0.1, 2)
+    lamp = add_box("Lamp", 0.5)
+    lamp.parent, lamp.location, lamp.scale = rotor, (0, 0, 1), (1, 2, 0.1)
+    # Both are slanted together as soon as the wheel turns.
+    wheel = add_box("Wheel", 0.5)
+    wheel.parent, wheel.location = stand, (0, 0, 0.8)
+    spin = add_action(rotor, "spin", None, "rotation_euler", [(1, (0, 0, 0)), (7, (0, 3, 0)), (13, (0, 6.2831853, 0))])
+    add_action(wheel, "roll", None, "rotation_euler", [(1, (0, 0, 0)), (13, (0, 2, 1))])
+    bubble = add_box("Bubble", 0.5)
+    bubble.location = (4, 0, 0)
+    add_action(bubble, "grow", None, "scale", [(3, (0, 0, 0)), (12, (1, 2, 1))])
+    # An empty that nobody sees moves a rig.
+    cart = bpy.data.objects.new("Cart", None)
+    scene.collection.objects.link(cart)
+    armature, body = add_bent("Rider")
+    armature.parent = cart
+    armature.location.x = -4
+    add_action(cart, "drive", None, "location", [(1, (0, 0, 0)), (12, (0, 3, 0))])
+    cart.hide_set(True)
+
+    movers = [rotor, wheel, bubble, cart]
+    actions = [mover.animation_data.action for mover in movers]
+    for action in actions:
+        scene.frame_set(1)
+        for mover, own in zip(movers, actions):
+            mover.animation_data.action = own if own == action else None
+        look(action.name, [rotor, lamp, stand, wheel, bubble, body], *map(int, action.frame_range))
+        scene.frame_set(1 if action.name != "grow" else 3)
+    for mover, action in zip(movers, actions):
+        mover.animation_data.action = action
+    scene.frame_set(1)
+
+
+def followers():
+    """Both follow an empty, but only the moon has an action."""
+    leader = bpy.data.objects.new("Leader", None)
+    scene.collection.objects.link(leader)
+    add_action(leader, "lead", None, "location", [(1, (0, 0, 0)), (12, (2, 0, 0))])
+    for name, height in (("Moon", 0), ("Shadow", 20)):
+        box = add_box(name, 0.2, height)
+        follow = box.constraints.new("COPY_LOCATION")
+        follow.target, follow.use_offset = leader, True
+    moon = bpy.data.objects["Moon"]
+    add_action(moon, "rise", None, "rotation_euler", [(1, (0, 0, 0)), (12, (0, 0, 1))])
+    look("rise", [moon], 1, 12)
+    scene.frame_set(1)
+    camera = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
+    scene.collection.objects.link(camera)
+    camera.parent = moon.copy()
+    scene.collection.objects.link(camera.parent)
+    camera.parent.animation_data_clear()
+    camera.parent.constraints.clear()
+    camera.parent.location.z = 30
+    add_action(camera, "film", None, "location", [(1, (0, 0, 0)), (12, (0, 0, 1))])
+    hidden = add_box("Lorry")
+    add_action(hidden, "start", None, "location", [(1, (0, 0, 0)), (12, (0, 0, 1))])
+    load = add_box("Load", 0.2, 25)
+    load.parent = hidden
+    hidden.hide_set(True)
 
 
 def long():

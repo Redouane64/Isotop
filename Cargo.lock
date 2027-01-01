@@ -313,8 +313,10 @@ dependencies = [
  "glam",
  "libc",
  "model_gltf",
+ "modules",
  "serde",
  "serde_json",
+ "texture_png",
  "tracing",
 ]
 

@@ -36,6 +36,8 @@ TIMED_NODES = {"GeometryNodeInputSceneTime", "GeometryNodeSimulationInput"}
 # Modifiers that stay the same if only the shape of another object changes.
 PLACE_ONLY = {"ARRAY", "BEVEL", "CAST", "DATA_TRANSFER", "DISPLACE", "MIRROR", "NORMAL_EDIT", "SCREW", "SIMPLE_DEFORM",
               "UV_PROJECT", "UV_WARP", "WARP"}
+# What changes the place of an object.
+PLACE = ("location", "rotation", "scale", "delta_", "constraints")
 # As many as the engine takes: `MAX_SHAPES` in `assets::Skeleton`.
 MAX_KEYS = 512
 MAX_WARNINGS = 100
@@ -157,21 +159,25 @@ def shown_objects():
     return shown
 
 
-def show_armatures(shown):
-    """Artists often hide the armature that moves what they show."""
+def show_movers(shown):
+    """Artists often hide the armature or the empty that moves what they show."""
     layer = bpy.context.view_layer
-    for obj in list(shown):
+    for obj in shown:  # It grows meanwhile.
         needed = [m.object for m in obj.modifiers if m.type == "ARMATURE"]
         needed.append(obj.parent)
-        for armature in needed:
-            if armature is None or armature.type != "ARMATURE" or armature in shown:
+        for mover in needed:
+            if mover is None or mover in shown or not (mover.type == "ARMATURE" or is_moving_empty(mover)):
                 continue
-            armature.hide_viewport = False
-            if armature.name not in bpy.context.scene.collection.objects:
-                bpy.context.scene.collection.objects.link(armature)
+            mover.hide_viewport = False
+            if mover.name not in bpy.context.scene.collection.objects:
+                bpy.context.scene.collection.objects.link(mover)
             layer.update()
-            armature.hide_set(False)
-            shown.append(armature)
+            mover.hide_set(False)
+            shown.append(mover)
+
+
+def is_moving_empty(obj):
+    return obj.type == "EMPTY" and obj.instance_type == "NONE" and place_changes(obj, frozenset())
 
 
 def check_objects(shown):
@@ -210,9 +216,38 @@ def check_drivers(shown):
         for owner in filter(None, (obj, obj.data, keys)):
             data = owner.animation_data
             for curve in data.drivers if data else ():
-                if curve.driver.type == "SCRIPTED" and not curve.driver.is_simple_expression:
+                if needs_python(curve.driver):
                     warn(f"“{obj.name}” has a driver with Python, which is never run, so its value doesn't "
                          "change: use a simple expression, or bake it into an action")
+
+
+def needs_python(driver):
+    return driver.type == "SCRIPTED" and not driver.is_simple_expression
+
+
+def check_followers(shown, actions, recorded):
+    """The exporter writes the motion of an object only for its own actions, but then
+    with everything that moves it."""
+    for obj in shown:
+        if obj in recorded or not any(o in shown and o.type in SHAPES for o in (obj, *obj.children_recursive)):
+            continue
+        if obj not in actions and follows_others(obj):
+            warn(f"“{obj.name}” is moved by a constraint or a driver, but has no action of its own, so it stays where "
+                 "it is: use Object > Animation > Bake Action")
+        parent = obj.parent
+        if parent and parent not in shown and parent.type != "ARMATURE" and place_changes(parent, frozenset()):
+            warn(f"“{obj.name}” doesn't move with “{parent.name}”, because that is hidden: show it, or make an "
+                 "empty the parent of both")
+
+
+def follows_others(obj):
+    """Whether anything but an action changes the place of an object."""
+    drivers = obj.animation_data.drivers if obj.animation_data else ()
+    if any(c.data_path.startswith(PLACE) and not needs_python(c.driver) for c in drivers):
+        return True
+    targets = [other for c in obj.constraints if not c.mute for other in references(c) if other != obj]
+    seen = frozenset([obj])
+    return any(place_changes(other, seen) or shape_changes(other, seen) for other in targets)
 
 
 # ---- Actions ----
@@ -387,8 +422,7 @@ def place_changes(obj, seen):
     if obj in seen:
         return False
     seen = seen | {obj}
-    paths = ("location", "rotation", "scale", "delta_", "constraints")
-    if any(is_animated(obj, path) for path in paths) or len(obj.constraints) or obj.rigid_body:
+    if any(is_animated(obj, path) for path in PLACE) or len(obj.constraints) or obj.rigid_body:
         return True
     parent = obj.parent
     return bool(parent) and (place_changes(parent, seen)
@@ -663,7 +697,11 @@ def as_png(image, name):
 # ---- The glTF file ----
 
 
-def export(path, has_actions):
+def moves_bones(owner, action):
+    return any(c.data_path.startswith("pose.") for c in curves_for(owner, action))
+
+
+def export(path, bones_move):
     bpy.context.scene.render.fps_base = 1  # The exporter calculates with it the wrong way round.
     options = dict(
         filepath=path,
@@ -679,8 +717,8 @@ def export(path, has_actions):
         export_try_sparse_sk=False,
         export_pointclouds=False,
         export_yup=True,
-        # Without actions, the model stays as the artist posed it.
-        export_rest_position_armature=has_actions,
+        # Bones without actions stay as the artist posed them.
+        export_rest_position_armature=bones_move,
     )
     known = bpy.ops.export_scene.gltf.get_rna_type().properties
     bpy.ops.export_scene.gltf(**{name: value for name, value in options.items() if name in known})
@@ -709,7 +747,8 @@ class Glb:
         """A view of numbers with nothing between them, as the exporter writes them."""
         accessor = self.json["accessors"][index]
         start = self.json["bufferViews"][accessor["bufferView"]].get("byteOffset", 0) + accessor.get("byteOffset", 0)
-        return np.frombuffer(self.binary, "<f4", accessor["count"], start)
+        width = {"SCALAR": 1, "VEC3": 3, "VEC4": 4}[accessor["type"]]
+        return np.frombuffer(self.binary, "<f4", accessor["count"] * width, start)
 
     def add_floats(self, values, **facts):
         self.binary += b"\0" * (-len(self.binary) % 4)
@@ -749,20 +788,51 @@ class Glb:
         if merged:
             self.json["animations"] = list(merged.values())
 
-    def remove_other_motion(self):
-        """The engine moves only bones and shapes."""
+    def remove_needless_motion(self):
+        """Every other object that moves becomes a bone of the engine, and a model can have only a few of these."""
+        nodes = self.json["nodes"]
+        parents = {child: index for index, node in enumerate(nodes) for child in node.get("children", [])}
         bones = {bone for skin in self.json.get("skins", []) for bone in skin["joints"]}
-        for animation in self.json.get("animations", []):
-            channels = animation["channels"]
-            other = {c["target"]["node"] for c in channels if c["target"]["path"] != "weights"} - bones
-            for node in sorted(other):
-                warn(f"“{self.json['nodes'][node]['name']}” stays where it is in “{animation['name']}”, because only "
-                     "bones can move parts of a model: use an armature, or let the game move the whole model")
-            animation["channels"] = [c for c in channels if c["target"]["node"] not in other
-                                     or c["target"]["path"] == "weights"]
+        # What points follow, and everything around it.
+        shows = set()
+        for index, node in enumerate(nodes):
+            if index in bones or "mesh" in node and "skin" not in node:
+                while index is not None and index not in shows:
+                    shows.add(index)
+                    index = parents.get(index)
+        animations = self.json.get("animations", [])
+        for animation in animations:
+            animation["channels"] = [c for c in animation["channels"] if c["target"]["path"] == "weights"
+                                     or c["target"]["node"] in bones or self.changes(animation, c)]
+        movers = bones | {c["target"]["node"] for a in animations for c in a["channels"]
+                          if c["target"]["path"] != "weights"} & shows
+
+        def matters(animation, channel):
+            index = channel["target"]["node"]
+            if channel["target"]["path"] == "weights" or index in movers:
+                return True
+            if "skin" in nodes[index]:
+                warn(f"“{nodes[index]['name']}” stays where its bones hold it in “{animation['name']}”: "
+                     "move its armature instead")
+            while index is not None and index not in movers:
+                index = parents.get(index)
+            return index is not None  # It can be an attachment point.
+
+        for animation in animations:
+            animation["channels"] = [c for c in animation["channels"] if matters(animation, c)]
         self.json["animations"] = [a for a in self.json.get("animations", []) if a["channels"]]
         if not self.json["animations"]:
             del self.json["animations"]
+
+    def changes(self, animation, channel):
+        """Whether an object is ever somewhere else than without the animation."""
+        path = channel["target"]["path"]
+        rest = {"translation": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]}[path]
+        rest = np.array(self.json["nodes"][channel["target"]["node"]].get(path, rest))
+        values = self.floats(animation["samplers"][channel["sampler"]]["output"]).reshape(-1, len(rest))
+        if path == "rotation":  # The opposite numbers are the same rotation.
+            values = np.where((values @ rest)[:, None] < 0, -values, values)
+        return np.abs(values - rest).max() > 1e-5 * max(1, np.abs(rest).max())
 
     def add_recorded(self, mesh_name, keys, animations, rate):
         """Each frame is shown alone at its time, and mixed with the next one in between."""
@@ -824,7 +894,7 @@ def convert(file, project, folder):
     if bpy.context.object and bpy.context.object.mode != "OBJECT":
         bpy.ops.object.mode_set(mode="OBJECT")
     shown = shown_objects()
-    show_armatures(shown)
+    show_movers(shown)
     lost = prepare_pictures(shown, project)  # Before a modifier can use them.
     check_objects(shown)
     if not any(obj.type in SHAPES for obj in shown):
@@ -833,6 +903,7 @@ def convert(file, project, folder):
     leave_disk_caches(shown, folder)
     actions = prepare_actions(shown)
     recorded = record(shown, actions)
+    check_followers(shown, actions, {old for _, old, *_ in recorded})
     for new, old, *_ in recorded:
         shown[shown.index(old)] = new
     apply_modifiers(shown)
@@ -842,14 +913,14 @@ def convert(file, project, folder):
 
     rate, factor = frame_rate(), bpy.context.scene.render.fps_base
     path = os.path.join(folder, "model.glb")
-    export(path, bool(actions))
+    export(path, any(moves_bones(owner, action) for owner, own in actions.items() for action in own))
     glb = Glb(path)
     if not glb.json.get("meshes"):  # Modifiers can leave no points.
         raise nothing()
     if factor != 1:
         glb.correct_times(factor)
     glb.merge_animations()
-    glb.remove_other_motion()
+    glb.remove_needless_motion()
     for _, _, mesh, keys, animations in recorded:
         glb.add_recorded(mesh, keys, animations, rate)
     for animation in glb.json.get("animations", []):
