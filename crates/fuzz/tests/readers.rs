@@ -87,6 +87,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "blender::read_report",
         "reads what our own script writes, with serde_json",
     ),
+    (
+        "git::read_list",
+        "copies bytes as they are, and leaves them to git::answers",
+    ),
     ("outside_program::run::collect", "copies bytes as they are"),
     (
         "outside_program::run::end_all",
