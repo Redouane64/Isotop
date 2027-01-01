@@ -286,6 +286,56 @@ fn lights_go_with_the_entity_that_switches_them() {
 }
 
 #[test]
+fn a_shape_becomes_unseen_and_seen_again_and_still_stops_players() {
+    let game = Game::new("unseen");
+    let walk = || {
+        let walk = json!({ "moves": [{ "seconds": 2, "forward": 1 }] });
+        game.done("run-game", walk)["after"].take()
+    };
+    let usual = walk();
+    let steps = |unseen: bool| {
+        let read = game.done("read-map", json!({}));
+        let steps = json!([
+            { "names": ["bell"], "set": { "unseen": unseen } },
+            { "lines": [10], "set": { "unseen": unseen } },
+        ]);
+        json!({ "revision": read["revision"], "steps": steps })
+    };
+    game.done("change-things", steps(true));
+    let made = game.text();
+    let panel = "box min 1.5 -1 0.5  max 1.7 1 1.5  texture metal  entity bell  unseen";
+    let unseen = with(&[
+        (8, panel),
+        (10, "box min -5 -5 0  max -1 -1 3  texture crate  unseen"),
+    ]);
+    assert_eq!(made, unseen);
+    game.done("compile-map", json!({}));
+    let hits = game.done(
+        "find-in-map",
+        json!({ "from": [-8, -3, 1], "direction": [1, 0, 0] }),
+    );
+    let hit = &hits["hits"][0];
+    assert_eq!((&hit["line"], &hit["distance"]), (&json!(10), &json!(3.0)));
+    assert_eq!(
+        (&hit["is_solid"], &hit["is_unseen"]),
+        (&json!(true), &json!(true))
+    );
+    let inside = game.done("find-in-map", json!({ "at": [-3, -3, 0] }));
+    assert_eq!(inside["standing"], "blocked");
+    // The button stops who walks into it, exactly as before.
+    assert_eq!(walk(), usual);
+    assert_eq!(usual[0]["position"][0], 1.093);
+    // And back.
+    game.done("change-things", steps(false));
+    assert_eq!(game.text(), MAP);
+    // A shape that holds light back can't be unseen.
+    let (message, _) = game.refused(json!([
+        { "names": ["hall"], "set": { "shadow": true, "unseen": true } },
+    ]));
+    assert!(message.contains("holds no light back"), "{message}");
+}
+
+#[test]
 fn copies_get_free_names_and_later_steps_can_choose_them() {
     let game = Game::new("copies");
     let steps = json!([

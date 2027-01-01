@@ -1507,6 +1507,33 @@ mod tests {
     }
 
     #[test]
+    fn a_shape_that_nobody_sees_stops_players_like_any_other() {
+        let walls = |rest: &str| {
+            world(&format!(
+                "box min 3 -9 0 max 4 9 5 texture a {rest}
+                entity door name d
+                box min -4 -9 0 max -3 9 5 texture a entity d {rest}"
+            ))
+        };
+        let (seen, unseen) = (walls(""), walls("unseen"));
+        for command in [
+            RUN,
+            Command {
+                forward: -127,
+                ..RUN
+            },
+        ] {
+            let stopped = walk(&unseen, Vec3::ZERO, command, 200);
+            assert!((stopped.position.x.abs() - (3.0 - PLAYER_WIDTH / 2.0)).abs() < 0.01);
+            assert_eq!(stopped, walk(&seen, Vec3::ZERO, command, 200));
+        }
+        let by = Vec3::X * 6.0;
+        assert_eq!(unseen.trace(Vec3::Z, by), seen.trace(Vec3::Z, by));
+        assert!(unseen.trace(Vec3::Z, by).is_some());
+        assert_eq!(unseen.check_start(Vec3::X * 3.5), Err(BadStart::Blocked));
+    }
+
+    #[test]
     fn diagonal_running_is_not_faster() {
         let command = Command { side: 127, ..RUN };
         let player = walk(&world(""), Vec3::new(-8.0, 5.0, 0.0), command, 60);

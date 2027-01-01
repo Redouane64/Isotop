@@ -207,7 +207,7 @@ The editor keeps the arrangement for each project, whether the [2D views](#2d-vi
 
 ## Invisible things
 
-The 3D view shows a mark for everything in the map that players never see, also through walls. Marks that are far away are smaller and fainter, and at last only dots. Point at one to read its name.
+The 3D view shows a mark for everything in the map that players never see, also through walls. Marks that are far away are smaller and fainter, and at last only dots. Point at one to read its name. A shape that the map calls [`unseen`](maps.md#statements) has thin light blue edges instead of a mark; click between them to select it.
 
 | Mark | What it is |
 |---|---|

@@ -106,7 +106,7 @@ pub fn all(
     let all: Vec<(&Brush, Option<usize>)> = still.chain(moving).collect();
     for (i, &(brush, entity)) in all.iter().enumerate() {
         let switched = entity.and_then(switched);
-        if entity.is_some() && switched.is_none() {
+        if brush.unseen || entity.is_some() && switched.is_none() {
             continue;
         }
         for (j, face) in brush.faces().iter().enumerate() {

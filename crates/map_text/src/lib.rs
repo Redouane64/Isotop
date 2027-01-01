@@ -1257,6 +1257,40 @@ mod tests {
     }
 
     #[test]
+    fn a_shape_can_be_unseen_in_the_world_and_of_an_entity() {
+        let map = with(
+            "box min 0 0 0 max 1 1 1 texture a unseen\n\
+             box min 2 0 0 max 3 1 1 texture a\n\
+             entity door name d\n\
+             cylinder min 0 2 0 max 1 3 1 texture a entity d unseen\n\
+             box min 2 2 0 max 3 3 1 texture a entity d shadow\n\
+             hull at 5 5 0 at 6 5 0 at 5 6 0 at 5 5 1 texture a unseen\n\
+             path p at 0 8 0 at 9 8 0\n\
+             repeat p every 2 min -0.1 -0.1 0 max 0.1 0.1 0.1 texture a unseen\n\
+             sweep p min -0.5 0 max -0.4 0.1 texture a unseen",
+        )
+        .unwrap();
+        let unseen: Vec<bool> = map.brushes.iter().map(|brush| brush.unseen).collect();
+        assert_eq!(unseen[..3], [true, false, true]);
+        assert!(unseen.len() > 4 && unseen[3..].iter().all(|unseen| *unseen));
+        let of_door = &map.movers[0];
+        assert!(
+            of_door.brushes[..of_door.brushes.len() - 1]
+                .iter()
+                .all(|b| b.unseen)
+        );
+        assert!(!of_door.brushes.last().unwrap().unseen);
+        assert_eq!(of_door.shadows, [of_door.brushes.len() - 1]);
+        // It still needs a texture, which says what it is made of.
+        let error = with("box min 0 0 0 max 1 1 1 unseen").unwrap_err();
+        assert_eq!(error.message, "texture is missing");
+        let line = "entity door name d\nbox min 0 0 0 max 1 1 1 texture a entity d unseen shadow";
+        let error = with(line).unwrap_err();
+        assert_eq!(error.message, "a shape that is unseen holds no light back");
+        assert_eq!(error.line, Some(4));
+    }
+
+    #[test]
     fn a_ladder_is_no_shape_and_ladders_are_limited() {
         let line = "ladder min 1 2 0 max 2 2.5 3 facing 90\n";
         let map = with(&line.repeat(MAX_VOLUMES)).unwrap();
@@ -1495,6 +1529,7 @@ mod tests {
             "+x",
             "turn",
             "fit",
+            "unseen",
             "tile",
             "radius",
             "0",

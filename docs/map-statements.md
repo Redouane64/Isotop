@@ -76,6 +76,7 @@ A solid block, such as a wall or a floor.
 | `roll` | a number from -360 to 360, in degrees | `0` | Tilts the shape around its middle, so that its +y side goes up. |
 | `entity` | a text | part of the world, and never moves | The name of the entity that this shape belongs to, such as a door. It moves with that entity. |
 | `shadow` | nothing, its name is enough | blocks light only if it belongs to no entity | Only for a shape of an entity, such as a door: it blocks light while it is where the map puts it, so the room behind it can be dark until it opens. |
+| `unseen` | nothing, its name is enough | drawn with its texture | Nobody sees the shape: it is not drawn, gets no light and casts no shadow. Players and everything else still stop at it. For the simple shapes inside a model with `solid none`, which can then be as large as the model. The editor shows its edges. |
 | `on` | 2 words, several times | | The material or texture of a single side: the side, such as `+z`, and a name. |
 | `tile-on` | 2 words, several times | | How many metres one copy of the texture covers on a single side: the side and a number. |
 | `shift-on` | 3 words, several times | | Moves the texture on a single side: the side and two numbers, as for `shift`. |
@@ -102,6 +103,7 @@ A block with a slope, such as a ramp or a sloped ceiling.
 | `roll` | a number from -360 to 360, in degrees | `0` | Tilts the shape around its middle, so that its +y side goes up. |
 | `entity` | a text | part of the world, and never moves | The name of the entity that this shape belongs to, such as a door. It moves with that entity. |
 | `shadow` | nothing, its name is enough | blocks light only if it belongs to no entity | Only for a shape of an entity, such as a door: it blocks light while it is where the map puts it, so the room behind it can be dark until it opens. |
+| `unseen` | nothing, its name is enough | drawn with its texture | Nobody sees the shape: it is not drawn, gets no light and casts no shadow. Players and everything else still stop at it. For the simple shapes inside a model with `solid none`, which can then be as large as the model. The editor shows its edges. |
 | `on` | 2 words, several times | | The material or texture of a single side: the side, such as `+z`, and a name. |
 | `tile-on` | 2 words, several times | | How many metres one copy of the texture covers on a single side: the side and a number. |
 | `shift-on` | 3 words, several times | | Moves the texture on a single side: the side and two numbers, as for `shift`. |
@@ -144,6 +146,7 @@ A pillar, pipe or cone that fills the box between min and max.
 | `roll` | a number from -360 to 360, in degrees | `0` | Tilts the shape around its middle, so that its +y side goes up. |
 | `entity` | a text | part of the world, and never moves | The name of the entity that this shape belongs to, such as a door. It moves with that entity. |
 | `shadow` | nothing, its name is enough | blocks light only if it belongs to no entity | Only for a shape of an entity, such as a door: it blocks light while it is where the map puts it, so the room behind it can be dark until it opens. |
+| `unseen` | nothing, its name is enough | drawn with its texture | Nobody sees the shape: it is not drawn, gets no light and casts no shadow. Players and everything else still stop at it. For the simple shapes inside a model with `solid none`, which can then be as large as the model. The editor shows its edges. |
 
 Choices of `along`:
 
@@ -177,6 +180,7 @@ A bent wall, a vault or a ring. The box between min and max goes around the whol
 | `roll` | a number from -360 to 360, in degrees | `0` | Tilts the shape around its middle, so that its +y side goes up. |
 | `entity` | a text | part of the world, and never moves | The name of the entity that this shape belongs to, such as a door. It moves with that entity. |
 | `shadow` | nothing, its name is enough | blocks light only if it belongs to no entity | Only for a shape of an entity, such as a door: it blocks light while it is where the map puts it, so the room behind it can be dark until it opens. |
+| `unseen` | nothing, its name is enough | drawn with its texture | Nobody sees the shape: it is not drawn, gets no light and casts no shadow. Players and everything else still stop at it. For the simple shapes inside a model with `solid none`, which can then be as large as the model. The editor shows its edges. |
 
 Choices of `along`:
 
@@ -206,6 +210,7 @@ A ball that fills the box between min and max.
 | `roll` | a number from -360 to 360, in degrees | `0` | Tilts the shape around its middle, so that its +y side goes up. |
 | `entity` | a text | part of the world, and never moves | The name of the entity that this shape belongs to, such as a door. It moves with that entity. |
 | `shadow` | nothing, its name is enough | blocks light only if it belongs to no entity | Only for a shape of an entity, such as a door: it blocks light while it is where the map puts it, so the room behind it can be dark until it opens. |
+| `unseen` | nothing, its name is enough | drawn with its texture | Nobody sees the shape: it is not drawn, gets no light and casts no shadow. Players and everything else still stop at it. For the simple shapes inside a model with `solid none`, which can then be as large as the model. The editor shows its edges. |
 
 ## hull
 
@@ -220,6 +225,7 @@ The smallest shape without dents around 4 to 32 points, such as a rock.
 | `shift` | 2 numbers, in copies | `0 0` | Moves the texture along each side: two numbers, to the left and up, where 1 is a whole copy of it. |
 | `entity` | a text | part of the world, and never moves | The name of the entity that this shape belongs to, such as a door. It moves with that entity. |
 | `shadow` | nothing, its name is enough | blocks light only if it belongs to no entity | Only for a shape of an entity, such as a door: it blocks light while it is where the map puts it, so the room behind it can be dark until it opens. |
+| `unseen` | nothing, its name is enough | drawn with its texture | Nobody sees the shape: it is not drawn, gets no light and casts no shadow. Players and everything else still stop at it. For the simple shapes inside a model with `solid none`, which can then be as large as the model. The editor shows its edges. |
 | `at` | 3 words, several times | | A point of the shape. It needs 4 to 32 of them. |
 | `on` | 2 words, several times | | The material or texture of a single side: the side, such as `+z`, and a name. |
 | `tile-on` | 2 words, several times | | How many metres one copy of the texture covers on a single side: the side and a number. |
@@ -325,6 +331,7 @@ A rectangle that is drawn along a path, such as a rail, a road or the wall of a 
 | `shift` | 2 numbers, in copies | `0 0` | Moves the texture along each side: two numbers, to the left and up, where 1 is a whole copy of it. |
 | `entity` | a text | part of the world, and never moves | The name of the entity that this shape belongs to, such as a door. It moves with that entity. |
 | `shadow` | nothing, its name is enough | blocks light only if it belongs to no entity | Only for a shape of an entity, such as a door: it blocks light while it is where the map puts it, so the room behind it can be dark until it opens. |
+| `unseen` | nothing, its name is enough | drawn with its texture | Nobody sees the shape: it is not drawn, gets no light and casts no shadow. Players and everything else still stop at it. For the simple shapes inside a model with `solid none`, which can then be as large as the model. The editor shows its edges. |
 | `on` | 2 words, several times | | The material or texture of a single side: the side, such as `+z`, and a name. |
 | `tile-on` | 2 words, several times | | How many metres one copy of the texture covers on a single side: the side and a number. |
 | `shift-on` | 3 words, several times | | Moves the texture on a single side: the side and two numbers, as for `shift`. |
@@ -348,6 +355,7 @@ A box that is there again and again along a path, such as sleepers. Each is turn
 | `shift` | 2 numbers, in copies | `0 0` | Moves the texture along each side: two numbers, to the left and up, where 1 is a whole copy of it. |
 | `entity` | a text | part of the world, and never moves | The name of the entity that this shape belongs to, such as a door. It moves with that entity. |
 | `shadow` | nothing, its name is enough | blocks light only if it belongs to no entity | Only for a shape of an entity, such as a door: it blocks light while it is where the map puts it, so the room behind it can be dark until it opens. |
+| `unseen` | nothing, its name is enough | drawn with its texture | Nobody sees the shape: it is not drawn, gets no light and casts no shadow. Players and everything else still stop at it. For the simple shapes inside a model with `solid none`, which can then be as large as the model. The editor shows its edges. |
 | `on` | 2 words, several times | | The material or texture of a single side: the side, such as `+z`, and a name. |
 | `tile-on` | 2 words, several times | | How many metres one copy of the texture covers on a single side: the side and a number. |
 | `shift-on` | 3 words, several times | | Moves the texture on a single side: the side and two numbers, as for `shift`. |

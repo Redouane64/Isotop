@@ -410,6 +410,7 @@ impl Pieces {
 /// Everything of a mover that can be seen. A model without its file can not.
 fn wholes(map: &Map, mover: usize) -> Vec<Whole<'_>> {
     let shapes = map.movers.get(mover).into_iter().flat_map(|m| &m.brushes);
+    let shapes = shapes.filter(|brush| !brush.unseen);
     let shapes = shapes.map(|brush| Whole {
         paint: Paint::Texture(brush.main_texture()),
         bounds: brush.bounds(),

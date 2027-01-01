@@ -156,8 +156,10 @@ impl<'a> Scene<'a> {
     pub fn new(map: &'a Map, waters: &'a [Water], surfaces: &'a [Surface]) -> Self {
         let mut brushes: Vec<&Brush> = map.brushes.iter().collect();
         let see_through: Vec<bool> = surfaces.iter().map(Surface::is_see_through).collect();
-        let (solid_brushes, mut panes): (Vec<_>, Vec<_>) = (brushes.iter().copied().enumerate())
-            .partition(|(_, brush)| map_visibility::hides(brush, &see_through));
+        // Light does not notice those that nobody sees.
+        let seen = (brushes.iter().copied().enumerate()).filter(|(_, brush)| !brush.unseen);
+        let (solid_brushes, mut panes): (Vec<_>, Vec<_>) =
+            seen.partition(|(_, brush)| map_visibility::hides(brush, &see_through));
         let movers = map.movers.iter().flat_map(|mover| &mover.brushes);
         brushes.extend(movers);
         let (doors, blocker_brushes) = changing::doors(map, &see_through);
@@ -232,6 +234,7 @@ impl<'a> Scene<'a> {
         let brushes = self.brushes.iter().enumerate();
         let faces = brushes.flat_map(|(i, &b)| b.faces().iter().enumerate().map(move |f| (i, f)));
         let faces = faces.map(|(i, (j, face))| (i, j, face));
+        let faces = faces.filter(|(i, ..)| !self.brushes[*i].unseen);
         faces.filter(|(i, _, face)| self.water(*i).is_none() || face.plane.normal.z > 0.5)
     }
 
@@ -1418,7 +1421,8 @@ fn lit(scene: &Scene, lamps: &[Lamp], visibility: &Visibility) -> Option<Areas> 
         lit = lit.or(&lamp.seen?);
     }
     let waters = scene.waters.iter().map(|water| &water.shape);
-    let faces = map.brushes.iter().chain(waters).flat_map(Brush::faces);
+    let seen = map.brushes.iter().filter(|brush| !brush.unseen);
+    let faces = seen.chain(waters).flat_map(Brush::faces);
     for face in faces.filter(|face| scene.surface(face.paint.texture).shine() != Vec3::ZERO) {
         lit = lit.or(&visibility.areas_of(face.corners()));
     }
