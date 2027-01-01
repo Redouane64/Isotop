@@ -265,7 +265,8 @@ The basic interactions of a Half-Life-style game are part of the engine, so that
 | Getting around | [Ladders](maps.md#ladders), [water and swimming](maps.md#water), [wind, conveyors and jump pads](maps.md#wind-conveyors-jump-pads-and-gravity), [teleporters](maps.md#teleporters) | Built |
 | Turning parts | Swinging doors, levers, wheels, and trains with wagons on curved paths | Built: [things that turn](maps.md#things-that-turn) and [trains on paths](maps.md#trains-on-paths) |
 | Examples of damage, built from scripts | [Health and pickups](https://github.com/Redouane64/Isotop/issues/39), [weapons](https://github.com/Redouane64/Isotop/issues/38), [explosions](https://github.com/Redouane64/Isotop/issues/124) | [Weapons and explosions built](weapons.md); health and pickups planned |
-| Feedback | [Flashlight](https://github.com/Redouane64/Isotop/issues/122), [bullet holes and marks](https://github.com/Redouane64/Isotop/issues/123), [particles](https://github.com/Redouane64/Isotop/issues/21), [surface sounds](https://github.com/Redouane64/Isotop/issues/34) | Planned |
+| Lights that move | On lifts, trains and players, for scripts and maps | [Built](maps.md#lights-that-move) |
+| Feedback | [Bullet holes and marks](https://github.com/Redouane64/Isotop/issues/123), [particles](https://github.com/Redouane64/Isotop/issues/21), [surface sounds](https://github.com/Redouane64/Isotop/issues/34) | Planned |
 | Level building blocks | [Locks and charging stations](https://github.com/Redouane64/Isotop/issues/125), [mounted guns](https://github.com/Redouane64/Isotop/issues/126), [scripted scenes](https://github.com/Redouane64/Isotop/issues/127) | Planned |
 
 The server decides what happens in all of them. What is only for show, such as broken pieces, is calculated on each player's computer and never sent.

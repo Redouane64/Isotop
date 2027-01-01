@@ -250,6 +250,43 @@ View scripts find the entity by its name, so one without a name shares nothing, 
 
 The server does not send where things are, but the path of each from its last bounce on. The game of each player calculates the rest and shows it a tenth of a second late, as other players, so that it knows of most bounces before it shows them. In the engine, this is `World::launch` in the crate `world`, with `World::take_flight_hit` and `World::take_flight_end` for the logic of the owner.
 
+## Lights
+
+[`set_light`](script-functions.md#set_light) gives a light to a player, an entity with shapes or something that flies, and it moves along with them until [`take_light`](script-functions.md#take_light). Here, each player has one that they switch with a key. It needs an [action of the game's own](controls.md#in-scripts) with the name `light`:
+
+```luau
+entity_type("player_lights", "Gives every player a light that they switch with a key")
+
+-- Who has it on.
+local lit = {}
+
+function tick(self)
+	for player in lit do
+		if not is_playing(player) then
+			lit[player] = nil
+		end
+	end
+	for _, player in players() do
+		if was_pressed(player, "light") then
+			lit[player] = not lit[player]
+			if lit[player] then
+				-- 20 metres far and 45 degrees wide, a little to the right of their eyes.
+				set_light(player, 20, vector.create(255, 240, 210), 4, 45, nil, vector.create(0, -0.2, 0))
+			else
+				take_light(player)
+			end
+		end
+	end
+end
+```
+
+Put one into the map, without shapes: `entity player_lights`. Everyone sees the lights of all players.
+
+- **With an `angle`**, it is a spotlight. By itself, that of a player points where they look.
+- **[`flash_light`](script-functions.md#flash_light)** shows a light that fades within seconds, also in a place where nothing is, such as beside a `burst`.
+- **They cast no shadows and cost frame rate**, as [all lights that move](maps.md#lights-that-move). For one on a lift or a train, the map can have a `moving-light`, without any script.
+- **A saved game** doesn't keep those of scripts. Where that matters, remember in a `state` whether the light is on, and call `set_light` in every `tick`. That changes nothing while the light is the same.
+
 ## Game modes
 
 A game mode is a script like any other: its entity sits in a map and keeps the rules. [examples/game-modes](../examples/game-modes) has two, each with a map:
