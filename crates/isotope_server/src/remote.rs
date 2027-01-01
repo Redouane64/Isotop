@@ -84,6 +84,8 @@ fn password(file: Option<&PathBuf>) -> Result<String, Box<dyn Error>> {
             let text = text.map_err(|error| {
                 format!("cannot read the password in {}: {error}", path.display())
             })?;
+            // Some programs on Windows put this mark in front of every text.
+            let text = text.trim_start_matches('\u{feff}');
             Ok(text.lines().next().unwrap_or_default().into())
         }
         None if io::stdin().is_terminal() => {
