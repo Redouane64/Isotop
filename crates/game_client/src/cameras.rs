@@ -65,6 +65,22 @@ impl Chosen {
         placement
     }
 
+    /// The same for a view that the game puts somewhere else. It shows the player too.
+    pub fn stand_at(&mut self, at: Vec3, [yaw, pitch]: [f32; 2], now: Duration) -> Placement {
+        let placement = Placement {
+            position: at,
+            yaw,
+            pitch,
+            shows_player: true,
+        };
+        self.last = Some(Last {
+            at: now,
+            placement,
+            is_at_eyes: false,
+        });
+        placement
+    }
+
     /// Where the camera of the last picture was.
     pub fn last(&self) -> Option<&Placement> {
         self.last.as_ref().map(|last| &last.placement)

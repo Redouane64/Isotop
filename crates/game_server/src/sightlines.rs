@@ -18,6 +18,7 @@ use world::PlayerId;
 /// How far ahead players are shown to each other, in seconds. In this time, a snapshot
 /// reaches the client, which also shows others a moment late.
 const LEAD: f32 = 0.3;
+pub const LEAD_TICKS: u32 = (LEAD * TICKS_PER_SECOND as f32) as u32;
 /// Whoever was seen stays so for this many ticks, or they would flicker at a corner.
 const HOLD: u32 = TICKS_PER_SECOND / 2;
 
@@ -36,6 +37,8 @@ pub struct Someone {
     eye: Vec3,
     /// Around everywhere the eyes can be soon.
     eyes: Bounds,
+    /// The same for a view that is somewhere else.
+    camera: Option<Bounds>,
     /// The same for all that others see of the player.
     body: Bounds,
     /// The lowest that the feet can be soon.
@@ -89,9 +92,16 @@ impl Someone {
             id,
             eye: state.eye(),
             eyes: soon(eyes),
+            camera: None,
             body: soon(carried.into_iter().fold(body, around)),
             feet: soon(state.bounds()).min.z,
         }
+    }
+
+    /// Their view can also be anywhere in this box. They still see from their eyes, as
+    /// for a moment after that ends.
+    pub fn looking_from(self, camera: Option<Bounds>) -> Self {
+        Self { camera, ..self }
     }
 }
 
@@ -118,6 +128,9 @@ impl Sightlines {
             let Bounds { min, max } = viewer.eyes;
             let areas =
                 (self.visibility).seen_around(viewer.eye, min - self.reach, max + self.reach);
+            let from_camera = viewer.camera.map(|Bounds { min, max }| {
+                (self.visibility).seen_around((min + max) / 2.0, min, max)
+            });
             for (place, other) in players.iter().enumerate() {
                 let Some(other) = other.as_ref().filter(|other| other.id != viewer.id) else {
                     continue;
@@ -127,7 +140,8 @@ impl Sightlines {
                 // could be seen past the edge of a floor, so that would hide nobody.
                 min.z = min.z.max(self.visibility.lowest().min(other.feet));
                 let pair = (viewer.id, other.id);
-                if self.visibility.shows_box(&areas, min, max) {
+                let mut areas = from_camera.iter().chain([&areas]);
+                if areas.any(|areas| self.visibility.shows_box(areas, min, max)) {
                     self.seen.insert(pair, tick);
                 }
                 *mask |= u32::from(self.seen.contains_key(&pair)) << place;

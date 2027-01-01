@@ -24,6 +24,7 @@ world.workspace = true
 game_client.workspace = true
 game_server.workspace = true
 map_text.workspace = true
+map_visibility.workspace = true
 mechanisms.workspace = true
 modules.workspace = true
 net_api.workspace = true

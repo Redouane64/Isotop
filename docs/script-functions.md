@@ -96,6 +96,31 @@ property("mode", "once", "How often it works")
 choices("mode", "once always")
 ```
 
+## controller
+
+`controller(entity) -> player?`
+
+Tells who controls an entity.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `player` | player, optional | Nothing if nobody does |
+
+```luau
+function used(self)
+	local player = controller(self)
+	if player then
+		show_message(`{player_name(player)} sits here`, 2, user(self))
+	elseif player_control(assert(user(self)), self) then
+		log("sits down")
+	end
+end
+```
+
 ## create
 
 `create(type, name?) -> entity`
@@ -866,6 +891,69 @@ function used(self)
 end
 ```
 
+## player_control
+
+`player_control(player, entity?, camera?, direction?, aside?, upward?) -> controls`
+
+Lets a player control an entity instead of themselves, such as a camera or a crane, until they leave, the entity is gone or a script ends it. They stand still meanwhile and hold nothing that reacts to keys. What the entity does is up to its script, with `player_look`, `player_wish`, `is_held` and `was_pressed`. The use key reaches the entity as `used`, wherever the player looks. Calling this again for the same entity only changes their view.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+| `entity` | entity, optional | What they control, instead of what they did before. Nothing ends it |
+| `camera` | vector, optional | The place from where they see, which then moves and turns with the entity. The direction stays up to them. At the end, they look where they did before. Unless given, they see as always |
+| `direction` | vector, optional | Where they look at first, and the middle of what the next two allow. As before unless given |
+| `aside` | number, optional | How far they can look to each side of it, in degrees. All around unless given |
+| `upward` | number, optional | The same up and down. As far as always unless given |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `controls` | yes or no | Whether they control it now. False if someone else does, and then nothing changes |
+
+```luau
+-- A camera that a player looks through, until they press the use key again.
+function used(self)
+	local player = user(self)
+	if not player then
+		return
+	elseif player_controls(player) == self then
+		player_control(player)
+	else
+		local facing = vector.create(0, -1, 0)
+		local lens = place(self) + facing
+		if player_control(player, self, lens, facing, 60, 30) then
+			log("looks through the camera")
+		end
+	end
+end
+```
+
+## player_controls
+
+`player_controls(player) -> entity?`
+
+Tells what a player controls.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `entity` | entity, optional | As in `player_control`. Nothing if they control only themselves |
+
+```luau
+function used(self)
+	local player = user(self)
+	if player and not player_controls(player) then
+		player_control(player, self)
+		if player_controls(player) == self then
+			log("has the controls")
+		end
+	end
+end
+```
+
 ## player_delay
 
 `player_delay(player) -> seconds`
@@ -1093,6 +1181,37 @@ function tick(self)
 		if liquid == "slime" and eyes == 0 then
 			log(`{feet} metres deep, and can breathe`)
 		end
+	end
+end
+```
+
+## player_wish
+
+`player_wish(player) -> forward, right`
+
+Tells where a player wants to go with their keys, also while they can't.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `forward` | number | 1 at full speed where they look, seen from above, and -1 back |
+| `right` | number | The same to the right |
+
+```luau
+-- A crane that the keys for walking move.
+function used(self)
+	player_control(assert(user(self)), self)
+end
+
+function tick(self)
+	local player = controller(self)
+	if player then
+		local forward, right = player_wish(player)
+		log(`wants {forward} ahead and {right} aside`)
+		move_to(self, offset(self) + vector.create(right, forward, 0), 2)
 	end
 end
 ```

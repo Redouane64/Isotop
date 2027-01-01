@@ -90,6 +90,8 @@ fn snapshot(tick: u32, command: u32, other: Option<&Other>) -> Snapshot {
         carried: Vec::new(),
         doing: None,
         item: None,
+        control: None,
+        tilt: None,
     }
 }
 

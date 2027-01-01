@@ -59,7 +59,7 @@ end
 
 ### What comes back
 
-The world goes on in the middle of a movement: doors, lifts, thrown things, timers, properties, lights and the music. So does the player: place, speed, view, what they hold, carry and pull, and the texts on their screen. The world waits until their map is loaded.
+The world goes on in the middle of a movement: doors, lifts, thrown things, timers, properties, lights and the music. So does the player: place, speed, view, what they hold, carry, pull and [control](scripts.md#let-players-control-something), and the texts on their screen. The world waits until their map is loaded.
 
 - **Variables of a script are not saved**, only properties and what `keep` keeps. Use `state` for whatever an entity must remember. Its function `started` is not called again.
 - An [item script](item-scripts.md) goes on with its numbers, by their names. One that the script no longer has is left out, and a new one begins with its first value.
