@@ -113,7 +113,7 @@ impl Transfer {
         if self.is_done() {
             return Ok(());
         }
-        for message in messages_from(self.transport.as_mut(), self.server)? {
+        for (message, _) in messages_from(self.transport.as_mut(), self.server)? {
             self.handle(now, message)?;
         }
         if self.is_done() {

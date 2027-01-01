@@ -34,7 +34,8 @@ A command has a name and then its inputs: `set volume 0.5`. Put a text with spac
 | `save`, `load`, `delete` | For saved games |
 | `open`, `back`, `close` | For the menus of the game |
 | `press`, `reset-controls` | For the [actions](controls.md) of the game |
-| `show-performance` | Opens the [performance view](performance-view.md) |
+| `show-performance` | Opens the [performance view](performance-view.md), or closes it |
+| `show-network` | Opens the [network view](network-view.md), or closes it |
 | `go-to`, `activate` | [Cheats](#cheats): put the player somewhere, or start something in the map, such as a door |
 | `log`, `clear`, `help` | For the console itself |
 

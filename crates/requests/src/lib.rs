@@ -43,6 +43,8 @@ pub enum Request {
     KeepSettings,
     /// Shows or hides where the time of the last frames went.
     ShowPerformance,
+    /// Shows or hides how good the connection to the server is.
+    ShowNetwork,
     /// Opens or closes the console, if the game has one.
     ShowConsole,
 }
@@ -51,7 +53,7 @@ impl Request {
     pub const EXPECTED: &str = "`open MENU`, `back`, `close`, `play`, `play maps/NAME.map`, \
         `join ADDRESS`, `leave`, `quit`, `save NAME`, `load`, `load NAME`, `delete NAME`, \
         `press ACTION`, `reset controls`, `reset settings`, `keep settings`, \
-        `show performance` or `show console`";
+        `show performance`, `show network` or `show console`";
 }
 
 /// It is none of the requests.
@@ -100,6 +102,7 @@ impl FromStr for Request {
             ("reset", Some("settings")) => Self::ResetSettings,
             ("keep", Some("settings")) => Self::KeepSettings,
             ("show", Some("performance")) => Self::ShowPerformance,
+            ("show", Some("network")) => Self::ShowNetwork,
             ("show", Some("console")) => Self::ShowConsole,
             _ => return Err(Unknown),
         })
@@ -126,6 +129,7 @@ impl fmt::Display for Request {
             Self::ResetSettings => write!(f, "reset settings"),
             Self::KeepSettings => write!(f, "keep settings"),
             Self::ShowPerformance => write!(f, "show performance"),
+            Self::ShowNetwork => write!(f, "show network"),
             Self::ShowConsole => write!(f, "show console"),
         }
     }
@@ -158,7 +162,7 @@ mod tests {
     fn a_request_reads_as_it_is_written() {
         let texts = "open main,back,close,play,play maps/start.map,join [::1]:27500#ab,leave,quit,\
             save quick,load,load quick,delete quick,press open-map,reset controls,reset settings,\
-            keep settings,show performance,show console";
+            keep settings,show performance,show network,show console";
         for text in texts.split(',') {
             let request: Request = text.parse().unwrap();
             assert_eq!(request.to_string(), text);

@@ -284,6 +284,11 @@ pub fn add(commands: &mut GameCommands) -> Result<(), RegisterError> {
             "Shows or hides where the time of the last frames went.",
             Request::ShowPerformance,
         ),
+        (
+            "show-network",
+            "Shows or hides how good the connection to the server is.",
+            Request::ShowNetwork,
+        ),
     ] {
         let request = move |_: Nothing| Ok(request.clone());
         commands.add(asks(name, description, request))?;
