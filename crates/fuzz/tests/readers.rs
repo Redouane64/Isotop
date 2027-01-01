@@ -640,7 +640,7 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to map_text",
     ),
     (
-        "isotope_editor::play_map::end_with_input",
+        "isotope_editor::command_line::end_with_input",
         "only waits for the end of the input",
     ),
     (
@@ -653,7 +653,11 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     (
         "isotope_editor::trial::Trial::end",
-        "leaves what this same program wrote to commands::parse",
+        "reads what this same program wrote",
+    ),
+    (
+        "isotope_editor::trial::read",
+        "reads what this same program wrote",
     ),
     ("mcp::Timed::read", "copies bytes as they are"),
     ("mcp::Timed::write", "copies bytes as they are"),

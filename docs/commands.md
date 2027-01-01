@@ -229,7 +229,7 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - `--loss` is the percentage of packets that get lost each way, up to 50.
 - In a running game, the command `simulate-network` of the [console](console.md#the-connection) adds more of both for one player.
 - The server listens only on this computer. For players on others, use `isotope-server`.
-- `--until-input-ends` closes the game when its standard input ends. Programs that start it can use that, so that the game never outlives them.
+- `--until-input-ends` closes the game when its standard input ends. Programs that start it can use that, so that the game never outlives them. It works for every command, which then ends with exit code 1.
 - `join-play-map` opens the windows of the other players. `play-map` runs it by itself.
 
 `run-game` has one player so far.

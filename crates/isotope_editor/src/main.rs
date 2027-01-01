@@ -38,6 +38,9 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
         Asked::Help(text) => Ok(Answer::text(text)),
         Asked::Run(request) => {
             let diagnostics = start_log()?;
+            if request.until_input_ends {
+                command_line::end_with_input()?;
+            }
             let mut context = isotope_editor::context(request.workspace.clone());
             context.insert(diagnostics);
             Ok(command_line::run(&commands, &mut context, request))

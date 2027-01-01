@@ -89,6 +89,9 @@ impl Shown {
             if self.is_playing {
                 ui.strong("The game is running");
             }
+            if let Some(running) = self.apart.running() {
+                ui.strong(running);
+            }
             if let Some(importing) = self.models.importing() {
                 ui.strong(importing);
             }

@@ -2453,3 +2453,17 @@ fn logs_do_not_follow_a_link_in_the_current_folder() {
     assert!(homeless().status().unwrap().success());
     assert_eq!(fs::read_dir(agent.0.join("logs")).unwrap().count(), 1);
 }
+
+#[test]
+fn a_command_ends_with_the_program_that_started_it() {
+    let agent = Agent::new("ends");
+    agent.create_game();
+    // Longer than anyone waits.
+    let moves = format!("[{}]", [r#"{ "seconds": 60 }"#; 60].join(","));
+    let args = ["run-game", "--folder", "game", "--moves", &moves];
+    let mut command = agent.command(&[&args[..], &["--until-input-ends", "--json"]].concat());
+    command.stdin(Stdio::null());
+    let output = command.output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty(), "{output:?}");
+}

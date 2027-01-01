@@ -145,7 +145,7 @@ fn a_game_that_crashes_leaves_the_editor_working() {
     let button = left(20, on("Play: 1 player"));
     let said = try_out(&mut project, program.to_str().unwrap(), button);
     assert!(
-        said.starts_with("The game ended with an error: exit"),
+        said.starts_with("The game ended with an error: the program ended without an answer (exit"),
         "{said}"
     );
 }
