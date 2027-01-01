@@ -346,7 +346,6 @@ fn broken_skeletons_are_refused_with_a_reason() {
         ("/skins/0/joints".into(), json!([0, 0]), "different poses"),
         ("/scenes/0/nodes".into(), json!([2]), "not in its scene"),
         ("/nodes/1/name".into(), json!("low"), "two bones"),
-        ("/nodes/0/scale".into(), json!([1, 0, 1]), "not allowed"),
         ("/nodes/0/scale".into(), json!([1e30, 1, 1]), "1000 metres"),
         (format!("{part}/JOINTS_0"), json!(WEIGHTS), "a type"),
         (format!("{part}/WEIGHTS_0"), json!(JOINTS), "a type"),
@@ -570,10 +569,15 @@ fn objects_can_grow_from_nothing() {
     let nodes = json!([{ "name": "bubble", "mesh": 0, "scale": [0, 0, 0] }]);
     let sizes = [[0.0; 4], [2.0; 4]];
     let model = objects(nodes, &[(0, "scale", sizes)]).unwrap();
-    assert_corners(&model, 0.0, [[0.0; 3]; 3]);
-    assert_corners(&model, 1.0, [[0.0; 3], [2.0, 0.0, 0.0], [0.0, 0.0, 2.0]]);
-    let rest = model.at_rest();
-    assert!(rest.meshes[0].points.iter().all(|p| p.position == [0.0; 3]));
+    let mut modules = modules::assemble(&[&texture_png::PngModule]).unwrap();
+    let written = model_gltf::write(&model, None);
+    let again = model_gltf::import(&written, &modules.take().unwrap()).unwrap();
+    for model in [model, again] {
+        assert_corners(&model, 0.0, [[0.0; 3]; 3]);
+        assert_corners(&model, 1.0, [[0.0; 3], [2.0, 0.0, 0.0], [0.0, 0.0, 2.0]]);
+        let rest = model.at_rest();
+        assert!(rest.meshes[0].points.iter().all(|p| p.position == [0.0; 3]));
+    }
 }
 
 /// An armature that is moved as a whole, with an empty on a bone that moves too.

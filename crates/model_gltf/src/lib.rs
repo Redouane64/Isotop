@@ -171,13 +171,16 @@ fn places(file: &File) -> Result<(Vec<Place>, Rig), Mistake> {
     while let Some((index, parent, mut bone, between)) = left.pop() {
         let node = get(&document.nodes, index, "an object")?;
         let is_moved = objects.moved.contains(&index);
-        let own = match is_moved {
-            true => skeleton::visible(node)?,
-            false => skeleton::matrix(node)?,
+        let is_joint = objects.joints.contains(&index);
+        let own = match (is_moved, is_joint) {
+            (true, _) => skeleton::visible(node, 1e-3)?,
+            // A skin can make up for any size but none, which `write` keeps too.
+            (_, true) => skeleton::visible(node, 1e-9)?,
+            _ => skeleton::matrix(node)?,
         };
         let matrix = parent * own;
         let mut within = between * own;
-        if is_moved || objects.joints.contains(&index) {
+        if is_moved || is_joint {
             let name = bone_name(index, node);
             let name = if is_moved { rig.free_name(&name) } else { name };
             bone = Some(rig.add(index, node, name, bone, between, matrix)?);

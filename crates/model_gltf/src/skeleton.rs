@@ -421,11 +421,11 @@ pub fn matrix(node: &Node) -> Result<Mat4, Mistake> {
 }
 
 /// The same for one that may be too small to see while nothing moves it, such as a
-/// bubble that grows. Its points are kept at their full size then.
-pub fn visible(node: &Node) -> Result<Mat4, Mistake> {
-    const SMALL: f32 = 1e-3;
+/// bubble that grows. Its points are kept at their full size then. `small` is the size
+/// that counts as none.
+pub fn visible(node: &Node, small: f32) -> Result<Mat4, Mistake> {
     let mut own = transform(node)?;
-    let is_small = own.scale.abs().cmplt(Vec3::splat(SMALL));
+    let is_small = own.scale.abs().cmplt(Vec3::splat(small));
     own.scale = Vec3::select(is_small, Vec3::ONE, own.scale);
     Ok(own.matrix())
 }
