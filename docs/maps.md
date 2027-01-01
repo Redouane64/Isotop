@@ -57,9 +57,12 @@ To try something out, use the test level in `examples/test-level`. It has an ope
 | `ladder` | A place where players climb, [described below](#ladders). `min X Y Z`, `max X Y Z` and `facing` are required. |
 | `water` | A place full of water, [described below](#water). `min X Y Z`, `max X Y Z` and `texture NAME` are required, and `tile SIZE` is as for a box. |
 | `path NAME` | A smooth way through the map, such as for rails, [described below](#paths). |
+| `sweep PATH` | A rail, a road or a wall [along a path](#rails-roads-and-tunnels). `min LEFT UP`, `max LEFT UP` and `texture NAME` are required. |
+| `repeat PATH` | A box [again and again along a path](#sleepers-and-lamps), such as sleepers. `every`, `min X Y Z`, `max X Y Z` and `texture NAME` are required. |
+| `repeat-model PATH` | A model [again and again along a path](#sleepers-and-lamps), such as lamps. `every` and `model NAME` are required. |
 | `entity TYPE` | Something that a module of the game brings to life. Any number of properties may follow, each a name and a value. |
 
-All these shapes also take:
+These shapes, from `box` to `hull`, also take:
 
 - `turn ANGLE`, `pitch ANGLE`, `roll ANGLE`: turns and tilts the shape around its own middle (around Z, Y and X). A `hull` has none of these.
 - `tile SIZE`: how many metres one copy of the texture covers. It is 2 unless given. `tile-v SIZE` sets a different vertical size.
@@ -239,7 +242,7 @@ A game asks `map_api::under_water` whether a point is under water, and how deep.
     path rails  at 0 0 0  at 20 0 0 radius 8  at 20 16 0 radius 8  at 40 16 2
     path loop   at 0 0 0  at 10 0 0  at 10 10 0  at 0 10 0  closed
 
-A `path` is a way through the map. It goes straight from each `at X Y Z` to the next, and every corner is rounded with a part of a circle. **Paths change nothing by themselves yet**: nobody sees them, and nothing follows one so far.
+A `path` is a way through the map. It goes straight from each `at X Y Z` to the next, and every corner is rounded with a part of a circle. Nobody sees it, but [rails, roads, tunnels](#rails-roads-and-tunnels), [sleepers and lamps](#sleepers-and-lamps) follow it, and change when it does.
 
 - Each path has a name of its own, with up to 64 letters, digits, `-` and `_`. An entity may have the same name.
 - It cuts the corners, so it doesn't touch the points in the middle, only those without a corner. Points can be at any height, and the bends then go up or down too.
@@ -247,6 +250,45 @@ A `path` is a way through the map. It goes straight from each `at X Y Z` to the 
 - A bend with a `radius` can take more than half, as long as the bends beside it leave room. A right angle takes as many metres of the way on both sides as its radius. So the points in the middle of `rails` must be at least 16 metres apart. If a bend doesn't fit, the error says which radius would.
 - `closed` leads from the last point back to the first, which also becomes a bend. Such a path needs at least 3 points, and others 2. Don't repeat the first point.
 - Points next to each other must be at least 1 cm apart. A path can't turn by more than 175 degrees at a point: use two points beside each other to turn around.
+
+### Rails, roads and tunnels
+
+    path rails  at 0 0 0  at 20 0 0 radius 8  at 20 20 3 radius 8  at 45 20 0
+    sweep rails   min -0.8 0  max -0.7 0.15  texture metal
+    sweep rails   min 0.7 0  max 0.8 0.15  texture metal
+    repeat rails  every 0.6  min -0.1 -1.1 -0.1  max 0.1 1.1 0  texture planks
+
+These four lines are a whole track, with two rails and sleepers. `sweep PATH` draws a rectangle along a path. Look along the path to see its corners: the first number is how far to the left of the path, and the second how far above it. Negative ones are to the right and below. So a road is `min -2 -0.2  max 2 0`, and a tunnel is a floor, two walls and a ceiling.
+
+| Value | Unless given | Meaning |
+|---|---|---|
+| `min LEFT UP`, `max LEFT UP` | required | The lower right and the upper left corner |
+| `from METRES`, `to METRES` | the whole path | The part of the path that has it, in metres from its start |
+| `sides N` | as many as stay within 2 cm of the path, and at least 4 | How many flat pieces a quarter of a circle has, from 1 to 128 |
+| `smooth`, `sharp` | round if no piece turns by more than 45 degrees | Whether light shows bends as round, or each piece as flat |
+
+It also takes `texture`, `tile`, `tile-v`, `fit`, `shift` and `entity` as other shapes do, and [single sides](#textures-of-single-sides): `+y` is the left one, `-y` the right one, `+z` is above, `-z` below, `-x` at its start and `+x` at its end.
+
+- **The path can come later in the file**, and several lines can follow the same one.
+- **It is always upright:** it climbs with the path, but never leans to a side.
+- **Pieces:** a straight part is one shape. A bend has as many as `sides` says for its angle, or twice as many if it also climbs. Neighbours meet exactly, without a gap. [Limits](#limits) count them all, and `compile-map` lists under `many` how many a line makes.
+- **Side by side:** what follows the same path is cut at the same places, so a road and its kerb have no gap between them, also where one ends. Give them the same `sides`, or none.
+- **Textures** go on along the path, with their right side where the path leads. Seen from above, the left side of the path is up. On a path that is `closed`, `tile` changes a little so that whole copies fit.
+- **Tight bends:** the radius must be larger than what reaches to the inside of the bend. The error names the point of the path and a radius that is enough.
+- **Steep parts:** nothing can follow where the path is steeper than 80 degrees. Players walk up to about 45.
+
+### Sleepers and lamps
+
+    repeat rails        every 5   min -0.1 2 0  max 0.1 2.2 3  texture concrete  from 10  to 30
+    repeat-model rails  every 12  model lamp  at 0 2 0  turn 90
+
+`repeat PATH` is a box, and `repeat-model PATH` a [model](#models), every so many metres. Each is turned to where the path leads and tilted where it climbs. Places are seen from the path: the first number is ahead, the second to the left and the third above.
+
+- `every` changes a little, so that they are even from the first, at the start of the path, to the last, at its end. Around a path that is `closed`, there is no odd gap. `from` and `to` are as for a `sweep`.
+- A box takes `tile`, `tile-v`, `fit`, `shift`, `entity` and [single sides](#textures-of-single-sides) as others do. Each has the same piece of the texture.
+- A model takes `at`, which is where its origin goes, and `turn`, `pitch`, `roll`, `scale`, `solid` and `entity`, as other models do. Its `turn` is added to that of the path, and 0 lets its +x side look ahead.
+
+In the editor, things along a path have no place of their own. They move and turn together with the path, and can't be cut or scaled. Copies and [groups](#groups) bring their path along.
 
 ## Hidden rooms and leaks
 
@@ -453,7 +495,7 @@ A group is a part of a map that is used more than once. It is a file in the fold
     entity door  name flap  move "0 0 0.3"
     box min 0.5 -0.5 0.8  max 1 0.5 0.85  texture planks  entity flap
 
-After the first line, it has the same lines as a map, but only shapes, models, water, ladders, lights, player starts, paths and entities. A shape or model can only belong to an entity in the same file. A file can have up to 1 MiB, and the limits below apply too.
+After the first line, it has the same lines as a map, but only shapes, models, water, ladders, lights, player starts, paths, what follows them, and entities. A shape or model can only belong to an entity in the same file, and follow a path in it. A file can have up to 1 MiB, and the limits below apply too.
 
 [The editor](editor.md#use-something-again) and [commands](commands.md#use-a-part-of-a-map-again) save groups and place them. They then copy the lines into the map, move them, and give entities and paths names that are still free. A map doesn't mention the groups that it was made with, and the game never reads them.
 

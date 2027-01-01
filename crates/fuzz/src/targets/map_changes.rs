@@ -4,13 +4,14 @@
 //! Everything that tools and commands do with the lines of a map. What comes out must be
 //! a map again.
 
-use super::maps::{SMALL, WORDS, all_brushes, is_extreme};
+use super::maps::{SMALL, WORDS, all_brushes, is_extreme, own_brushes};
 use crate::Target;
 use crate::mutate::Random;
 use glam::Vec3;
 use map_api::{Map, MapError};
 use shape_tools::alter::{self, Keep, Owner};
 use shape_tools::change::{Allowed, Axes, Change, allowed, axes, changed, middle, with_shapes};
+use shape_tools::with_paths;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 use world::{EntityType, EntityTypes, Meaning};
@@ -41,6 +42,7 @@ pub const CHANGES: Target = Target {
         "shape_tools::change::with_shapes",
         "shape_tools::group::Names::new",
         "shape_tools::group::copies_with",
+        "shape_tools::group::with_paths",
         "shape_tools::group::members",
         "shape_tools::owner::moved_to",
     ],
@@ -247,14 +249,18 @@ impl File<'_> {
             Err(error) => {
                 // The wall of a stretched arch can bend too much, which only the parser sees.
                 let line = error.line.and_then(|line| text.lines().nth(line - 1));
-                let is_arch = line.and_then(map_text::kind) == Some("arch")
-                    && matches!(change, Change::Scale { .. });
-                let is_extreme = self.has_extreme(&all) || is_squashed(change) || is_arch;
+                let kind = line.and_then(map_text::kind);
+                let is_arch = kind == Some("arch") && matches!(change, Change::Scale { .. });
+                // The same if a path gets too steep for something, or bends too much.
+                let follows = kind.and_then(map_text::statement);
+                let follows = follows.is_some_and(map_text::Statement::follows_path);
+                let is_extreme =
+                    self.has_extreme(&all) || is_squashed(change) || is_arch || follows;
                 assert!(is_extreme, "{change:?} around {around}: {error}\n{new:#?}");
                 return;
             }
         };
-        assert_eq!(all_brushes(&after).count(), all_brushes(self.map).count());
+        assert_eq!(own_brushes(&after).count(), own_brushes(self.map).count());
         assert_eq!(after.entities.len(), self.map.entities.len());
         // And back, so that turning again and again does no harm.
         let back = match *change {
@@ -277,7 +283,7 @@ impl File<'_> {
         let Ok(before) = file.with(&replaced.collect(), &[]).1 else {
             return;
         };
-        for (old, new) in all_brushes(self.map).zip(all_brushes(&before)) {
+        for (old, new) in own_brushes(self.map).zip(own_brushes(&before)) {
             let ((min, max), (low, high)) = (old.bounds(), new.bounds());
             // Rounding matters most where something turns far away from the middle.
             let far = [min, max, around].map(|p| p.abs().max_element());
@@ -296,7 +302,8 @@ impl File<'_> {
         let Ok(new) = alter::copied(lines, at, by, count, self.types) else {
             return;
         };
-        assert_eq!(new.len(), lines.len() * count);
+        let whole = with_paths(self.map, lines);
+        assert_eq!(new.len(), whole.len() * count);
         let Ok(after) = self.with(&BTreeMap::new(), &new).1 else {
             // Too many of something, or too far away.
             let is_far = by.abs().max_element() > 90.0 || !by.is_finite();

@@ -237,8 +237,11 @@ struct Compiled {
 /// How many shapes and models a line of the map makes.
 #[derive(Serialize, JsonSchema)]
 struct Many {
+    /// The line.
     line: usize,
+    /// How many shapes it makes.
     shapes: usize,
+    /// How many models it places.
     models: usize,
 }
 
