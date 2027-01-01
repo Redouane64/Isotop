@@ -365,9 +365,21 @@ impl<'a> Step<'a> {
         if self.body.blocked {
             velocity = Vec3::ZERO;
         }
-        let ground = self.ground(velocity);
         let middle = middle(self.body) + self.place;
         let water = self.physics.water(middle);
+        let force = self
+            .physics
+            .force(&Pose::from(self.place).bounds(self.body.bounds));
+        velocity = force.thrown(velocity);
+        // In water, only a jump pad is strong enough.
+        let flies = force.throw.z > 0.0 || water.is_none() && force.lifts(GRAVITY);
+        let ground = self.ground(velocity).filter(|_| !flies);
+        let drift = if water.is_none() {
+            force.drift()
+        } else {
+            Vec3::ZERO
+        };
+        let wanted = wanted + drift;
         let drifts = water.is_some_and(|water| water.current != Vec3::ZERO);
         let is_afloat = floats && water.is_some_and(|water| water.depth < CALM_DEPTH);
         if let Some(water) = water {
@@ -389,7 +401,7 @@ impl<'a> Step<'a> {
             velocity = velocity.with_z(0.0) + gain;
         }
         if ground.is_none() && water.is_none() {
-            velocity.z -= GRAVITY * self.seconds;
+            velocity += (force.push - Vec3::Z * GRAVITY * force.gravity) * self.seconds;
         }
         velocity = velocity.clamp_length_max(FASTEST);
 
@@ -434,6 +446,7 @@ impl<'a> Step<'a> {
         };
         let is_at_rest = is_held
             && !drifts
+            && force.throw == Vec3::ZERO
             && velocity == Vec3::ZERO
             && wanted == Vec3::ZERO
             && !self.body.blocked;

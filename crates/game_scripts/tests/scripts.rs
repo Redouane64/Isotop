@@ -1019,6 +1019,10 @@ impl Physics for SlowPhysics {
         unimplemented!()
     }
 
+    fn force(&self, _: &Bounds) -> map_api::Force {
+        map_api::Force::default()
+    }
+
     fn ridden(&self, _: &PlayerState) -> Option<usize> {
         self.asked.set(self.asked.get() + 1);
         std::thread::sleep(self.time);

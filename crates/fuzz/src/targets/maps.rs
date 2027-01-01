@@ -46,6 +46,11 @@ pub(super) const WORDS: Shape = Shape::Text(&[
     "every",
     "model",
     "water",
+    "force",
+    "push",
+    "throw",
+    "carry",
+    "gravity",
     "light",
     "spawn",
     "ambient",
@@ -123,6 +128,7 @@ box min 3 -3 0 max 3.5 -1 2 texture crate entity hall
 wedge min 3 -3 2 max 3.5 -1 3 texture ramp entity here rises -x entity hall
 ladder min -3.5 -1 0 max -3 0 2 facing -30
 ladder min -1 -1 0 max 1 1 3 facing 90
+force min -2 -2 0 max 2 2 1 push 1 0 30 throw 0 3 9 carry -2 0 0 gravity 0.5
 water min -3 -3 0 max 3 3 0.4 texture glass tile 3
 model barrel at 1 2 1 turn 20 scale 0.5
 path rails at 0 0 0 at 5 0 0 radius 1.5 at 5 4 1 at -3 4 1 radius 1
@@ -643,7 +649,7 @@ fn check_turns(map: &Map, text: &str, shapes: &[Option<ShapeLine>]) {
             Err(error) => {
                 let line = error.line.unwrap();
                 let kind = lines[line - 1].split_whitespace().next();
-                let is_box = matches!(kind, Some("box" | "ladder" | "water"));
+                let is_box = matches!(kind, Some("box" | "ladder" | "water" | "force"));
                 assert!(!is_box || is_extreme(before[&line]), "{error}");
                 continue;
             }
@@ -1017,6 +1023,17 @@ fn check_map(map: &Map) {
                 assert!(paint.texture < map.textures.len());
                 assert!(paint.u.is_finite() && paint.v.is_finite());
                 assert!(volume.water().is_some());
+            }
+            VolumeKind::Force(Force {
+                push,
+                throw,
+                carry,
+                gravity,
+            }) => {
+                assert!(push.length() <= map_text::MAX_PUSH);
+                assert!(throw.length() <= map_text::MAX_THROW);
+                assert!(carry.length() <= map_text::MAX_CARRY && carry.z == 0.0);
+                assert!((0.0..=map_text::MAX_GRAVITY).contains(&gravity));
             }
         }
     }

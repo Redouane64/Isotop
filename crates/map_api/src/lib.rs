@@ -238,6 +238,78 @@ pub enum VolumeKind {
         /// How fast it carries along what is in it, in metres a second.
         current: Vec3,
     },
+    /// Wind, conveyors, jump pads and other gravity.
+    Force(Force),
+}
+
+/// What an area does to whatever moves in it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Force {
+    /// Speed that everything gains, in metres a second, every second.
+    pub push: Vec3,
+    /// How fast everything flies off, in metres a second. 0 on an axis changes nothing
+    /// there.
+    pub throw: Vec3,
+    /// How fast it carries what stands on the ground, in metres a second. Level.
+    pub carry: Vec3,
+    /// How strong gravity is, compared to elsewhere. 0 or more.
+    pub gravity: f32,
+}
+
+impl Default for Force {
+    fn default() -> Self {
+        Self {
+            push: Vec3::ZERO,
+            throw: Vec3::ZERO,
+            carry: Vec3::ZERO,
+            gravity: 1.0,
+        }
+    }
+}
+
+impl Force {
+    /// What becomes of a velocity. Nothing gets slower than it was in that direction, and
+    /// whoever jumps onto a jump pad straight up keeps their way.
+    pub fn thrown(&self, mut velocity: Vec3) -> Vec3 {
+        if self.throw.z != 0.0 {
+            let sign = self.throw.z.signum();
+            velocity.z = sign * (velocity.z * sign).max(self.throw.z * sign);
+        }
+        let level = self.throw.with_z(0.0);
+        let way = level.normalize_or_zero();
+        velocity + way * (level.length() - velocity.dot(way)).max(0.0)
+    }
+
+    /// How fast it moves what stands on the ground. Friction there leaves a quarter of
+    /// the speed that wind gives in a second.
+    pub fn drift(&self) -> Vec3 {
+        (self.carry + self.push / 4.0).with_z(0.0)
+    }
+
+    /// Whether it takes off the ground what falls with this acceleration elsewhere.
+    pub fn lifts(&self, gravity: f32) -> bool {
+        self.throw.z > 0.0 || self.push.z > gravity * self.gravity
+    }
+}
+
+/// All that the areas of a map do together in a box. Pushes and conveyors add up,
+/// gravity is multiplied, and the last one that throws decides where.
+pub fn force_in(volumes: &[Volume], min: Vec3, max: Vec3) -> Force {
+    let mut all = Force::default();
+    for volume in volumes {
+        let VolumeKind::Force(force) = volume.kind else {
+            continue;
+        };
+        if min.cmplt(volume.max).all() && volume.min.cmplt(max).all() {
+            all.push += force.push;
+            all.carry += force.carry;
+            all.gravity *= force.gravity;
+            if force.throw != Vec3::ZERO {
+                all.throw = force.throw;
+            }
+        }
+    }
+    all
 }
 
 /// What fills an area of water. Rules decide what it does to a player.
@@ -276,7 +348,7 @@ impl Volume {
     pub fn water(&self) -> Option<Brush> {
         match self.kind {
             VolumeKind::Water { paint, .. } => self.shape(paint),
-            VolumeKind::Ladder { .. } => None,
+            VolumeKind::Ladder { .. } | VolumeKind::Force(_) => None,
         }
     }
 
