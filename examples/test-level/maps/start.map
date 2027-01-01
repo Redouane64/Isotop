@@ -93,7 +93,7 @@ box min -3 0.8 0       max 3 3.2 2.5    texture door tile 2.5 turn 8
 box min 5.6 -3.4 0     max 10.6 -1 2.5  texture plate tile 2.5 turn -14
 entity pushable  name yard-stack-1
 entity pushable  name yard-stack-2
-entity pushable  name yard-stack-3
+entity pushable  name yard-stack-3  turns true
 box min -9.6 -2 0      max -8.6 -1 1        texture crate fit  entity yard-stack-1
 box min -8.4 -2 0      max -7.4 -1 1        texture crate fit  entity yard-stack-2
 box min -9.5 -1.9 1    max -8.6 -1 1.9      texture crate fit  entity yard-stack-3
@@ -109,7 +109,7 @@ model drum at -1.9 0.1 0
 model drum at -1.22 0.16 0  turn 70
 model drum at -1.62 -0.5 0  turn 200
 model drum at -1.55 -0.12 0.88  turn 30
-entity pushable  name yard-drum
+entity pushable  name yard-drum  turns true
 model drum at 0.1 -0.5 0  turn 120  entity yard-drum
 model plant at -13.3 -4.3 0  turn 40  scale 0.9
 # A flag that waves, and a lamp that turns and blinks: models/moving.py makes them.
@@ -121,10 +121,11 @@ model beacon at 0.5 -1.2 0.88  solid none
 model terminal at 2.3 -1.3 0  turn 10  solid box
 
 # Things to push, pull and carry. The tall one also floats in the channel. The small
-# ones are picked up with the use key, and thrown with the left mouse button.
+# ones are picked up with the use key, and thrown with the left mouse button. Those with
+# `turns true` tip over and roll, as do the named drum and the top of the stack above.
 entity pushable  name yard-crate
-entity pushable  name yard-box  carry true  throw_action fire
-entity pushable  name yard-can  carry true  floats false  throw_action fire
+entity pushable  name yard-box  carry true  throw_action fire  turns true
+entity pushable  name yard-can  carry true  floats false  throw_action fire  turns true
 box min -6.6 -1.6 0   max -5.6 -0.6 1      texture crate fit  entity yard-crate
 box min -8 -0.6 0     max -7.4 0 0.6      texture crate fit  entity yard-box
 box min 11.2 2.7 2    max 11.6 3.1 2.5     texture metal tile 1  entity yard-can
