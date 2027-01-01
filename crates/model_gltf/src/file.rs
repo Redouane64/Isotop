@@ -3,8 +3,9 @@
 
 //! The container, and the numbers in it.
 
+use std::cell::RefCell;
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use assets::{Mistake, Model};
 use serde::de::{DeserializeOwned, IgnoredAny};
@@ -15,7 +16,9 @@ use serde_json::Value;
 /// the most detailed model, a few hundred kB are enough.
 const MAX_JSON_BYTES: usize = 1024 * 1024;
 
-pub const EXPORT_AGAIN: &str = "export it from Blender again, as glTF Binary (.glb)";
+const NO_CORNER: &str = "has a triangle with a corner that does not exist";
+
+pub const EXPORT_AGAIN: &str = "export it again, as glTF Binary (.glb)";
 
 /// Only what models use. The rest of the file is ignored.
 #[derive(Deserialize)]
@@ -67,7 +70,7 @@ pub struct Node {
     pub camera: Option<usize>,
     /// Such as a light.
     #[serde(default)]
-    pub extensions: BTreeMap<String, IgnoredAny>,
+    pub extensions: BTreeMap<String, Value>,
     pub matrix: Option<[f32; 16]>,
     pub translation: Option<[f32; 3]>,
     pub rotation: Option<[f32; 4]>,
@@ -157,6 +160,8 @@ pub struct Material {
     pub pbr_metallic_roughness: Colors,
     #[serde(default)]
     pub alpha_mode: AlphaMode,
+    /// Where something that is cut out begins.
+    pub alpha_cutoff: Option<f32>,
     #[serde(default)]
     pub emissive_factor: [f32; 3],
     pub emissive_texture: Option<IgnoredAny>,
@@ -168,6 +173,38 @@ pub struct Material {
 pub struct MaterialExtensions {
     #[serde(rename = "KHR_materials_emissive_strength")]
     pub strength: Option<Strength>,
+    #[serde(rename = "KHR_materials_pbrSpecularGlossiness")]
+    pub older: Option<OlderColors>,
+    #[serde(rename = "KHR_materials_transmission")]
+    pub transmission: Option<Transmission>,
+    #[serde(rename = "KHR_materials_volume")]
+    pub volume: Option<Volume>,
+}
+
+/// How much light goes through, such as through glass.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Transmission {
+    #[serde(default)]
+    pub transmission_factor: f32,
+    /// How much at each place.
+    pub transmission_texture: Option<IgnoredAny>,
+}
+
+/// What is inside of something that light goes through.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Volume {
+    /// Of the light that comes out.
+    pub attenuation_color: Option<[f32; 3]>,
+}
+
+/// What programs wrote before glTF had `Colors`, for the same material.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OlderColors {
+    pub diffuse_factor: Option<[f32; 4]>,
+    pub diffuse_texture: Option<TextureInfo>,
 }
 
 #[derive(Deserialize)]
@@ -195,7 +232,53 @@ pub struct TextureInfo {
     #[serde(default)]
     pub tex_coord: u32,
     #[serde(default)]
-    pub extensions: HashMap<String, IgnoredAny>,
+    pub extensions: TextureExtensions,
+}
+
+#[derive(Default, Deserialize)]
+pub struct TextureExtensions {
+    #[serde(rename = "KHR_texture_transform")]
+    pub place: Option<TexturePlace>,
+}
+
+/// How a material moves, turns and scales a picture.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TexturePlace {
+    #[serde(default)]
+    pub offset: [f32; 2],
+    /// In radians, against the clock.
+    #[serde(default)]
+    pub rotation: f32,
+    #[serde(default = "ones")]
+    pub scale: [f32; 2],
+    /// Instead of the one beside it.
+    pub tex_coord: Option<u32>,
+}
+
+fn ones() -> [f32; 2] {
+    [1.0; 2]
+}
+
+impl TextureInfo {
+    /// Which texture coordinates of a point count.
+    pub fn set(&self) -> u32 {
+        let place = self.extensions.place.as_ref();
+        place
+            .and_then(|place| place.tex_coord)
+            .unwrap_or(self.tex_coord)
+    }
+}
+
+impl TexturePlace {
+    pub fn moved(&self, [u, v]: [f32; 2]) -> [f32; 2] {
+        let (sin, cos) = (libm::sinf(self.rotation), libm::cosf(self.rotation));
+        let (u, v) = (u * self.scale[0], v * self.scale[1]);
+        [
+            cos * u + sin * v + self.offset[0],
+            cos * v - sin * u + self.offset[1],
+        ]
+    }
 }
 
 #[derive(Clone, Copy, Default, Deserialize)]
@@ -274,19 +357,26 @@ pub struct File<'a> {
     pub document: Document,
     /// What accessors and pictures refer to.
     data: &'a [u8],
+    /// The lists whose replaced numbers are in order.
+    in_order: RefCell<HashSet<usize>>,
 }
 
 /// Points of a mesh, or the corners of its triangles.
 pub struct Elements<'a> {
     pub count: usize,
     component: u32,
+    /// Whether whole numbers stand for shares of the largest one.
+    shares: bool,
     /// Starts at the first one.
     bytes: &'a [u8],
     stride: usize,
 }
 
-/// How far a shape moves each point, or its normal.
-pub struct Offsets<'a> {
+/// What each point has, such as its place, or how far a shape moves it. The kinds of
+/// numbers are also those of `KHR_mesh_quantization`.
+pub struct Vectors<'a> {
+    count: usize,
+    /// Without them, all numbers are 0.
     all: Option<Elements<'a>>,
     /// Which points, in order, and what they have instead.
     some: Option<(Elements<'a>, Elements<'a>)>,
@@ -297,7 +387,11 @@ impl<'a> File<'a> {
         let (json, data) = parts(file)?;
         let document = serde_json::from_slice(json)
             .map_err(|error| format!("is damaged: {}", printable(&error.to_string())))?;
-        Ok(Self { document, data })
+        Ok(Self {
+            document,
+            data,
+            in_order: RefCell::default(),
+        })
     }
 
     fn view(&self, index: usize) -> Result<(&'a [u8], &BufferView), Mistake> {
@@ -322,6 +416,13 @@ impl<'a> File<'a> {
         self.numbers(index, shape, components, shape != "SCALAR")
     }
 
+    /// What an animation changes, also as whole numbers that stand for shares of the
+    /// largest one.
+    pub fn values(&self, index: usize, shape: &str) -> Result<Elements<'a>, Mistake> {
+        let accessor = get(&self.document.accessors, index, "an accessor")?;
+        self.numbers(index, shape, &[F32, I8, U8, I16, U16], accessor.normalized)
+    }
+
     /// Which four bones of its skin each point follows.
     pub fn joints(&self, index: usize) -> Result<Elements<'a>, Mistake> {
         self.numbers(index, "VEC4", &[U8, U16], false)
@@ -337,7 +438,7 @@ impl<'a> File<'a> {
     ) -> Result<Elements<'a>, Mistake> {
         let accessor = get(&self.document.accessors, index, "an accessor")?;
         let component = accessor.component_type;
-        let normalized = shares && matches!(component, U8 | U16);
+        let normalized = shares && component != F32 && component != U32;
         if accessor.shape != shape
             || !components.contains(&component)
             || accessor.normalized != normalized
@@ -350,7 +451,8 @@ impl<'a> File<'a> {
                 EXPORT_AGAIN,
             ));
         };
-        self.list(view, accessor.byte_offset, component, shape, accessor.count)
+        let start = accessor.byte_offset;
+        self.list(view, start, (component, normalized), shape, accessor.count)
     }
 
     /// Numbers from a place in a view on.
@@ -358,7 +460,7 @@ impl<'a> File<'a> {
         &self,
         view: usize,
         start: u32,
-        component: u32,
+        (component, shares): (u32, bool),
         shape: &str,
         count: u32,
     ) -> Result<Elements<'a>, Mistake> {
@@ -381,6 +483,7 @@ impl<'a> File<'a> {
                 Ok(Elements {
                     count,
                     component,
+                    shares,
                     bytes,
                     stride,
                 })
@@ -391,30 +494,53 @@ impl<'a> File<'a> {
 
     /// Of a shape, for a part with `count` points. Those that it leaves out don't
     /// move.
-    pub fn offsets(&self, index: Option<usize>, count: usize) -> Result<Offsets<'a>, Mistake> {
+    pub fn offsets(&self, index: Option<usize>, count: usize) -> Result<Vectors<'a>, Mistake> {
         let Some(index) = index else {
-            return Ok(Offsets {
+            return Ok(Vectors {
+                count,
                 all: None,
                 some: None,
             });
         };
+        let found = self.vectors(index, "VEC3")?;
+        match found.count == count {
+            true => Ok(found),
+            false => Err("has a shape key that does not fit its points".into()),
+        }
+    }
+
+    /// What the points of a part have. Many parts can use the same.
+    pub fn vectors(&self, index: usize, shape: &str) -> Result<Vectors<'a>, Mistake> {
         let accessor = get(&self.document.accessors, index, "an accessor")?;
-        if accessor.shape != "VEC3" || accessor.component_type != F32 || accessor.normalized {
+        let component = accessor.component_type;
+        if accessor.shape != shape
+            || ![F32, I8, U8, I16, U16].contains(&component)
+            || accessor.normalized && component == F32
+        {
             return Err("has numbers of a type that is not allowed there".into());
         }
-        if accessor.count as usize != count {
-            return Err("has a shape key that does not fit its points".into());
+        if self.in_order.borrow_mut().insert(index) {
+            self.check_order(accessor)?;
         }
-        let list = |view, start| self.list(view, start, F32, "VEC3", accessor.count);
-        let all = accessor.buffer_view.map(|v| list(v, accessor.byte_offset));
-        let some = accessor.sparse.as_ref().map(|s| self.sparse(s));
-        Ok(Offsets {
+        let kind = (component, accessor.normalized);
+        let all = accessor.buffer_view;
+        let all =
+            all.map(|view| self.list(view, accessor.byte_offset, kind, shape, accessor.count));
+        let some = accessor.sparse.as_ref();
+        let some = some.map(|sparse| self.sparse(sparse, kind, shape));
+        Ok(Vectors {
+            count: accessor.count as usize,
             all: all.transpose()?,
             some: some.transpose()?,
         })
     }
 
-    fn sparse(&self, sparse: &Sparse) -> Result<(Elements<'a>, Elements<'a>), Mistake> {
+    fn sparse(
+        &self,
+        sparse: &Sparse,
+        kind: (u32, bool),
+        shape: &str,
+    ) -> Result<(Elements<'a>, Elements<'a>), Mistake> {
         let Sparse {
             count,
             indices,
@@ -426,29 +552,43 @@ impl<'a> File<'a> {
         }
         let start = indices.byte_offset;
         Ok((
-            self.list(indices.buffer_view, start, component, "SCALAR", *count)?,
-            self.list(values.buffer_view, values.byte_offset, F32, "VEC3", *count)?,
+            self.list(
+                indices.buffer_view,
+                start,
+                (component, false),
+                "SCALAR",
+                *count,
+            )?,
+            self.list(values.buffer_view, values.byte_offset, kind, shape, *count)?,
         ))
     }
 
-    /// How many numbers of a list replace others. `Offsets` finds only those that
-    /// are in order.
+    /// How many numbers of a shape replace others.
     pub fn check_sparse(&self, index: usize) -> Result<usize, Mistake> {
         let accessor = get(&self.document.accessors, index, "an accessor")?;
         let Some(sparse) = &accessor.sparse else {
             return Ok(0);
         };
         Model::check_offsets(sparse.count as usize)?;
-        let (indices, _) = self.sparse(sparse)?;
+        Ok(sparse.count as usize)
+    }
+
+    /// `Vectors` finds only replaced numbers that are in order.
+    fn check_order(&self, accessor: &Accessor) -> Result<(), Mistake> {
+        let Some(sparse) = &accessor.sparse else {
+            return Ok(());
+        };
+        let kind = (accessor.component_type, accessor.normalized);
+        let (indices, _) = self.sparse(sparse, kind, &accessor.shape)?;
         let mut next = 0;
         for at in 0..indices.count {
             let [index] = indices.whole::<1>(at)?;
             if index < next || index >= accessor.count {
-                return Err("has a shape key whose points are out of order".into());
+                return Err("has points that are out of order".into());
             }
             next = index.saturating_add(1);
         }
-        Ok(indices.count)
+        Ok(())
     }
 
     /// The ending that a file with this picture would have, and the picture.
@@ -466,15 +606,17 @@ impl<'a> File<'a> {
     }
 }
 
+pub const I8: u32 = 5120;
 pub const U8: u32 = 5121;
+pub const I16: u32 = 5122;
 pub const U16: u32 = 5123;
 pub const U32: u32 = 5125;
 pub const F32: u32 = 5126;
 
 fn component_bytes(component: u32) -> usize {
     match component {
-        U8 => 1,
-        U16 => 2,
+        I8 | U8 => 1,
+        I16 | U16 => 2,
         _ => 4,
     }
 }
@@ -483,17 +625,31 @@ impl Elements<'_> {
     fn bytes(&self, index: usize) -> Result<&[u8], Mistake> {
         match index < self.count {
             true => Ok(&self.bytes[index * self.stride..]),
-            false => Err("has a triangle with a corner that does not exist".into()),
+            false => Err(NO_CORNER.into()),
         }
     }
 
-    /// Whole numbers become shares of the largest one.
     pub fn floats<const N: usize>(&self, index: usize) -> Result<[f32; N], Mistake> {
         let bytes = self.bytes(index)?;
-        Ok(std::array::from_fn(|i| match self.component {
-            U8 => f32::from(bytes[i]) / 255.0,
-            U16 => f32::from(u16::from_le_bytes(bytes.as_chunks().0[i])) / 65535.0,
-            _ => f32::from_le_bytes(bytes.as_chunks().0[i]),
+        Ok(std::array::from_fn(|i| {
+            let (number, largest) = match self.component {
+                I8 => (f32::from(bytes[i] as i8), 127.0),
+                U8 => (f32::from(bytes[i]), 255.0),
+                I16 => {
+                    let number = i16::from_le_bytes(bytes.as_chunks().0[i]);
+                    (f32::from(number), 32767.0)
+                }
+                U16 => {
+                    let number = u16::from_le_bytes(bytes.as_chunks().0[i]);
+                    (f32::from(number), 65535.0)
+                }
+                _ => return f32::from_le_bytes(bytes.as_chunks().0[i]),
+            };
+            match self.shares {
+                // There is one more negative number than positive ones.
+                true => (number / largest).max(-1.0),
+                false => number,
+            }
         }))
     }
 
@@ -543,8 +699,15 @@ fn parts(file: &[u8]) -> Result<(&[u8], &[u8]), Mistake> {
     Ok((json, data))
 }
 
-impl Offsets<'_> {
-    pub fn at(&self, point: usize) -> Result<[f32; 3], Mistake> {
+impl Vectors<'_> {
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
+    pub fn at<const N: usize>(&self, point: usize) -> Result<[f32; N], Mistake> {
+        if point >= self.count {
+            return Err(NO_CORNER.into());
+        }
         if let Some((indices, values)) = &self.some {
             let (mut low, mut high) = (0, indices.count);
             while low < high {
@@ -557,7 +720,7 @@ impl Offsets<'_> {
             }
         }
         let all = self.all.as_ref().map(|all| all.floats(point));
-        Ok(all.transpose()?.unwrap_or_default())
+        Ok(all.transpose()?.unwrap_or([0.0; N]))
     }
 }
 

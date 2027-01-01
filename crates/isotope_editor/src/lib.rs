@@ -74,6 +74,7 @@ pub const MODULES: &[&dyn Module] = &[
     &physics_classic::ClassicModule,
     &map_text::TextModule,
     &material_toml::MaterialModule,
+    &texture_jpeg::JpegModule,
     &texture_png::PngModule,
     &sound_wav::WavModule,
     &music_ogg::OggModule,

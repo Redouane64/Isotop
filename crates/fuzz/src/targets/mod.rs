@@ -43,6 +43,7 @@ pub static TARGETS: &[Target] = &[
     saves::SERVER,
     saves::FILE,
     assets::PNG,
+    assets::JPEG,
     assets::TEXTURE,
     assets::MATERIAL_FILE,
     assets::MATERIAL,
