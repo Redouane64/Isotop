@@ -279,6 +279,7 @@ pub fn prepare(
         watch,
         map_format,
         physics,
+        rigid: registry.take().ok(),
         entity_types: registry.take().unwrap_or_default(),
         languages,
         local: registry.take(),
@@ -332,6 +333,8 @@ pub struct Games {
     watch: Option<ScriptWatch>,
     map_format: Format,
     physics: physics_api::Backend,
+    /// A program can do without.
+    rigid: Option<rigid_api::Backend>,
     /// Those of the modules.
     entity_types: EntityTypes,
     languages: Languages,
@@ -415,7 +418,8 @@ impl Games {
             place,
             max_players: 1,
         };
-        let loaded = (self.map_format, self.physics, client.assets());
+        let backends = (self.physics, self.rigid);
+        let loaded = (self.map_format, backends, client.assets());
         // The scripts can remember something, so each game gets new ones.
         let own = (self.entity_types.clone(), &self.languages);
         let watch = self.watch.clone();
@@ -531,7 +535,7 @@ pub fn host(
     let watch = maps.project.as_ref().map(ScriptWatch::start).transpose()?;
     let types = registry.take().unwrap_or_default();
     let languages = registry.take().unwrap_or_default();
-    let loaded = (format, physics, &assets);
+    let loaded = (format, (physics, registry.take().ok()), &assets);
     let (server, address, live) = serve((types, &languages), network, maps, watch, loaded, game)?;
     Ok(Hosting {
         server,
@@ -541,23 +545,30 @@ pub fn host(
     })
 }
 
+/// What moves players, and what lets them fall if the program has that.
+type Backends = (physics_api::Backend, Option<rigid_api::Backend>);
+
 /// `own` are the entity types of the modules, and the languages of scripts.
 fn serve(
     own: (EntityTypes, &Languages),
     network: &dyn Network,
     maps: &Maps,
     watch: Option<ScriptWatch>,
-    (format, physics, assets): (Format, physics_api::Backend, &Assets),
+    (format, (physics, rigid), assets): (Format, Backends, &Assets),
     game: Hosted,
 ) -> Result<(Server, SocketAddr, Option<LiveScripts>), Box<dyn Error>> {
     let map = game.map.unwrap_or(maps.start());
     let loaded = maps.load(format, physics, assets, map)?;
-    let loaded = (loaded.map, loaded.checksum);
+    let (ground, checksum) = (loaded.map, loaded.checksum);
     let players = game.max_players;
     let (types, languages) = own;
     let (entity_types, live) = maps.with_live_scripts(types, languages.clone(), watch);
-    let (mut server, address) = local_server(network, physics, entity_types, map, loaded, players)?;
+    let loaded = (&ground, checksum);
+    let (mut server, address) = new_server(network, physics, entity_types, map, loaded, players)?;
     server.follow_player(Player::follow(assets));
+    if let Some(rigid) = rigid {
+        server.let_fall(rigid, &ground);
+    }
     let actions = actions(maps, map);
     server.set_item_scripts(maps.item_scripts(languages, &actions).0);
     server.set_actions(actions);
@@ -616,10 +627,22 @@ pub fn local_server(
     (map, map_checksum): (Map, u64),
     max_players: usize,
 ) -> Result<(Server, SocketAddr), Box<dyn Error>> {
+    let map = (&map, map_checksum);
+    new_server(network, physics, entity_types, map_name, map, max_players)
+}
+
+fn new_server(
+    network: &dyn Network,
+    physics: physics_api::Backend,
+    entity_types: EntityTypes,
+    map_name: &str,
+    (map, map_checksum): (&Map, u64),
+    max_players: usize,
+) -> Result<(Server, SocketAddr), Box<dyn Error>> {
     let transport = network.open(ANY_LOCAL)?;
     let address = transport.address()?;
     let config = Config {
-        map: &map,
+        map,
         map_name: map_name.into(),
         map_checksum,
         max_players,

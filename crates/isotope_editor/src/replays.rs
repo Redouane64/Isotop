@@ -112,6 +112,9 @@ fn replay_game(context: &Context, input: ReplayGame) -> Result<Replayed, Error> 
     let transport = network.open(any).map_err(Error::failed)?;
     let mut server = Server::new(transport, loaded.physics, config).map_err(Error::failed)?;
     server.set_player_body(Body::load(&loaded.assets));
+    if let Ok(rigid) = loaded.registry.take() {
+        server.let_fall(rigid, &loaded.map);
+    }
     let [for_server, _] = std::mem::take(&mut loaded.item_scripts);
     server.set_item_scripts(for_server);
     server.set_actions(loaded.controls.own().map(|name| name.to_string()));

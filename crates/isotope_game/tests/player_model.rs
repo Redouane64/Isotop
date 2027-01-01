@@ -3,7 +3,7 @@
 
 //! What players look like to each other, in every renderer of the game.
 
-use assets::{Assets, Embedded, Playing};
+use assets::{Assets, Embedded, Playing, Source};
 use game_client::scene::{Figure, Scene, camera};
 use game_client::session::Session;
 use game_shared::TICKS_PER_SECOND;
@@ -13,6 +13,7 @@ use net_memory::Network;
 use physics_api::Command;
 use render_api::{Backend, Frame, Image, Overlay, Renderer, Renderers, Target};
 use std::f32::consts::PI;
+use std::sync::Arc;
 use std::time::Duration;
 
 type Files = &'static [(&'static str, &'static [u8])];
@@ -183,6 +184,36 @@ fn a_player_sees_another_one_walk() {
         let boxes = plain.picture(at, std::slice::from_ref(&first));
         assert!(difference(&nobody, &boxes) > 0.02, "{name} shows no boxes");
         assert!(difference(&shown[0], &boxes) > 0.01, "{name} shows boxes");
+    }
+}
+
+#[test]
+fn a_ragdoll_is_drawn_where_its_parts_are() {
+    let walks = Game::new().play(0.5, WALK);
+    let at = walks.position;
+    for files in [PERSON, &[]] {
+        let mut registry = modules::assemble(MODULES).unwrap();
+        let sources: Vec<Box<dyn Source>> = vec![Box::new(Embedded(files))];
+        let assets = Assets::new(sources, registry.take().unwrap(), None);
+        let body = hitboxes::Body::load(&assets);
+        let assembly = body.assembly(&walks, None, Vec3::ZERO).unwrap();
+        let places = assembly.parts.iter().map(|part| part.moving.place);
+        let mut places: Vec<_> = places.collect();
+        let limp = |places: &[_]| Figure {
+            limp: Some(Arc::new(body.limp(places).unwrap())),
+            ..walks.clone()
+        };
+        let still = limp(&places);
+        places.iter_mut().for_each(|place| place.position.z += 0.5);
+        let higher = limp(&places);
+        for backend in backends() {
+            let mut studio = Studio::new(&backend, files);
+            let shown = [&walks, &still, &higher]
+                .map(|figure| studio.picture(at, std::slice::from_ref(figure)));
+            let name = backend.name;
+            assert!(difference(&shown[0], &shown[1]) < 0.002, "{name}");
+            assert!(difference(&shown[0], &shown[2]) > 0.02, "{name}");
+        }
     }
 }
 

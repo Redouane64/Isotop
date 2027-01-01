@@ -227,6 +227,20 @@ shot --folder test-level --output swinging-door.png --position '[28, -11.2, 2.1]
     { "seconds": 0.3 }
 ]'
 
+# Limp bodies that look like the player, who throws them down the stairs with a button.
+shot --folder test-level --output ragdolls.png --position '[-12.7, 3.0, 2.2]' --facing 67 --pitch -13 \
+    --start '{ "position": [-7.5, 6.9, 4.9], "facing": -90, "pitch": -25 }' --moves '[
+    { "seconds": 0.3 },
+    { "seconds": 0.1, "facing": -90, "pitch": -25 }, { "seconds": 0.1, "use": true, "facing": -90, "pitch": -25 }, { "seconds": 0.8, "facing": -90, "pitch": -25 },
+    { "seconds": 0.12, "forward": 0.5, "facing": 180 }, { "seconds": 0.1, "facing": -112, "pitch": -22 }, { "seconds": 0.1, "use": true, "facing": -112, "pitch": -22 }, { "seconds": 0.8, "facing": -112, "pitch": -22 },
+    { "seconds": 0.24, "forward": 0.5, "facing": 0 }, { "seconds": 0.1, "facing": -70, "pitch": -22 }, { "seconds": 0.1, "use": true, "facing": -70, "pitch": -22 }, { "seconds": 0.8, "facing": -70, "pitch": -22 },
+    { "seconds": 0.1, "forward": 0.5, "facing": 90 }, { "seconds": 0.1, "facing": -90, "pitch": -25 }, { "seconds": 0.1, "use": true, "facing": -90, "pitch": -25 }, { "seconds": 0.8, "facing": -90, "pitch": -25 },
+    { "seconds": 0.14, "forward": 0.5, "facing": 180 }, { "seconds": 0.1, "facing": -122, "pitch": -20 }, { "seconds": 0.1, "use": true, "facing": -122, "pitch": -20 }, { "seconds": 0.8, "facing": -122, "pitch": -20 },
+    { "seconds": 0.26, "forward": 0.5, "facing": 0 }, { "seconds": 0.1, "facing": -60, "pitch": -20 }, { "seconds": 0.1, "use": true, "facing": -60, "pitch": -20 }, { "seconds": 0.8, "facing": -60, "pitch": -20 },
+    { "seconds": 0.1, "forward": 0.5, "facing": 180 }, { "seconds": 0.1, "facing": -90, "pitch": -25 }, { "seconds": 0.1, "use": true, "facing": -90, "pitch": -25 }, { "seconds": 0.8, "facing": -90, "pitch": -25 },
+    { "seconds": 5, "facing": -120, "pitch": -10 }
+]'
+
 # The player looks through the camera on the wall, which they control.
 shot --folder test-level --output wall-camera.png \
     --start '{ "position": [19, 1.7, 4.9], "facing": -90, "pitch": -10 }' --moves '[

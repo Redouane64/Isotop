@@ -317,6 +317,25 @@ fn an_agent_sees_what_is_selected_and_no_menus() {
 }
 
 #[test]
+fn an_agent_sees_the_map_although_something_covers_the_window() {
+    let mut project = Project::new("view-covered");
+    project.covered = Some(20..60);
+    let mut calls = Calls::default();
+    let mut answered = None;
+    project.open(65, menu(3, AGENTS.0, AGENTS.1), |project, frame, editor| {
+        calls.follow();
+        answered = answered.or((!calls.answers.is_empty()).then_some(frame));
+        match frame {
+            0 => calls.connect(project, editor),
+            25 => calls.start("show-view", json!({})),
+            _ => {}
+        }
+    });
+    assert!(answered.is_some_and(|frame| frame < 60), "{answered:?}");
+    assert!(seen(&calls.answers[0]).width > 100);
+}
+
+#[test]
 fn without_a_window_the_command_says_why() {
     let mut project = Project::new("view-alone");
     let call = Call {

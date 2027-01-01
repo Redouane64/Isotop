@@ -92,6 +92,7 @@ fn draw_map(renderer: &mut dyn Renderer, map: &[u8], camera: Camera) -> Image {
         animations: vec![IDLE],
         acting: Vec::new(),
         item: None,
+        limp: None,
     };
     let posed = scene.pose(&[figure], None);
     // Drawing at another size first must leave no trace.

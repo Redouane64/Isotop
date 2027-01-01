@@ -304,7 +304,8 @@ fn players(list: &mut List) {
     list.while_running(
         "push",
         "Gives a player more speed at the end of this step, on top of their own. On the ground it \
-         wears off within a second. To lift them off the ground takes more than 4.6 upwards.",
+         wears off within a second. To lift them off the ground takes more than 4.6 upwards. \
+         If they have fallen, all parts of their body get it.",
         vec![
             player(),
             input("speed", Kind::Vector, "In metres per second"),
@@ -323,7 +324,8 @@ fn players(list: &mut List) {
         "teleport",
         "Puts a player somewhere at once, standing still. Use `push` afterwards to give them \
          speed. They need room there: without it, nothing happens, and the script can try again \
-         in a later step. Other functions find them there from now on.",
+         in a later step. Other functions find them there from now on. If they have fallen, they stand up \
+         there.",
         vec![
             player(),
             input("place", Kind::Vector, "Where their feet arrive"),

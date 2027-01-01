@@ -1,0 +1,23 @@
+[package]
+name = "rigid_small"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.isotope]
+layer = "backend"
+
+[dependencies]
+box_tree.workspace = true
+glam.workspace = true
+libm.workspace = true
+map_api.workspace = true
+measurements.workspace = true
+modules.workspace = true
+physics_api.workspace = true
+rigid_api.workspace = true
+
+[dev-dependencies]
+rigid_checks.workspace = true

@@ -6,11 +6,12 @@
 
 use crate::Figure;
 use crate::gait::Animations;
-use crate::protocol::Other;
-use glam::Vec3;
+use crate::protocol::{Other, SeenBody};
+use glam::{Quat, Vec3};
 use physics_api::Pose;
 use std::collections::VecDeque;
 use std::f32::consts::{PI, TAU};
+use std::sync::Arc;
 
 /// A player at a moment that others know about.
 #[derive(Clone)]
@@ -22,6 +23,8 @@ pub struct Seen {
     pub riding: Option<(usize, Pose)>,
     /// How the player got here.
     pub animations: Animations,
+    /// How the player lies while they are a ragdoll.
+    pub limp: Option<Arc<SeenBody>>,
 }
 
 impl Seen {
@@ -37,26 +40,45 @@ impl Seen {
     }
 }
 
+/// The known moments around a time. The second one is `None` if nobody is on the way from
+/// one to the other: after the last one, if the player was put somewhere at once, and when
+/// they fell or got up.
+fn around(track: &VecDeque<Seen>, time: f64) -> Option<(&Seen, Option<&Seen>)> {
+    let after = track.partition_point(|seen| seen.time <= time);
+    let a = track.get(after.saturating_sub(1))?;
+    let fall = |seen: &Seen| seen.limp.as_ref().map(|limp| (limp.number, limp.began));
+    let next = track.get(after);
+    let next = next.filter(|b| b.player.jumps == a.player.jumps && fall(a) == fall(b));
+    Some((a, next))
+}
+
+fn share(a: &Seen, b: &Seen, time: f64) -> f32 {
+    if b.time <= a.time {
+        return 0.0;
+    }
+    ((time - a.time) / (b.time - a.time)).clamp(0.0, 1.0) as f32
+}
+
+/// The place of the first part of a player who was a ragdoll at this time, and how each
+/// part was turned.
+pub fn lying(track: &VecDeque<Seen>, time: f64) -> Option<(Vec3, Vec<Quat>)> {
+    let (a, next) = around(track, time)?;
+    let limp = a.limp.as_ref()?;
+    let b = next.unwrap_or(a);
+    Some(limp.between(b.limp.as_ref()?, share(a, b, time)))
+}
+
 /// A player at a time, between the two known moments around it. `carried` is
 /// [`Seen::carried`] with the movers of that time. What the player does on top of
-/// moving, and holds, is left out.
+/// moving, and holds, is left out, and so is how they [lie](lying).
 pub fn between(
     track: &VecDeque<Seen>,
     time: f64,
     carried: impl Fn(&Seen) -> (Vec3, f32),
 ) -> Option<Figure> {
-    let after = track.partition_point(|seen| seen.time <= time);
-    let a = track.get(after.saturating_sub(1))?;
-    // Nobody is on the way to where they were put at once.
-    let next = track
-        .get(after)
-        .filter(|b| b.player.jumps == a.player.jumps);
+    let (a, next) = around(track, time)?;
     let b = next.unwrap_or(a);
-    let share = if b.time > a.time {
-        ((time - a.time) / (b.time - a.time)).clamp(0.0, 1.0) as f32
-    } else {
-        0.0
-    };
+    let share = share(a, b, time);
     let ((start, from), (end, to)) = (carried(a), carried(b));
     // The short way around.
     let turn = (to - from + PI).rem_euclid(TAU) - PI;
@@ -69,6 +91,7 @@ pub fn between(
         animations: b.animations.playing(time),
         acting: Vec::new(),
         item: None,
+        limp: None,
     })
 }
 
@@ -77,8 +100,6 @@ mod tests {
     use super::*;
     use crate::gait::Stride;
     use crate::protocol::Angle;
-    use glam::Quat;
-    use std::sync::Arc;
 
     #[test]
     fn whoever_stands_on_something_that_turns_goes_and_looks_around_with_it() {
@@ -92,6 +113,7 @@ mod tests {
             },
             riding: Some((0, pose(yaw).unwrap())),
             animations: Animations::new(&Arc::default(), Stride::default(), time),
+            limp: None,
         };
         let track = VecDeque::from([moment(1.0, 0.1), moment(2.0, 0.3)]);
         let seen = |time, yaw| {

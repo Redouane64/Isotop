@@ -1359,10 +1359,13 @@ dependencies = [
  "png",
  "programs",
  "project",
+ "pushables",
  "recordings",
  "render_api",
  "render_soft",
  "requests",
+ "rigid_api",
+ "rigid_small",
  "saves",
  "schemars",
  "script_api",
@@ -1452,7 +1455,9 @@ dependencies = [
  "physics_api",
  "physics_classic",
  "project",
+ "pushables",
  "recordings",
+ "rigid_small",
  "script_api",
  "script_luau",
  "script_toy",
@@ -1478,6 +1483,7 @@ dependencies = [
  "map_visibility",
  "measurements",
  "mechanisms",
+ "model_gltf",
  "modules",
  "net_api",
  "net_memory",
@@ -1487,9 +1493,12 @@ dependencies = [
  "physics_classic",
  "pushables",
  "recordings",
+ "rigid_api",
+ "rigid_small",
  "script_api",
  "script_luau",
  "siphasher",
+ "texture_png",
  "tracing",
  "tracing-subscriber",
  "world",
@@ -1507,6 +1516,7 @@ dependencies = [
  "map_api",
  "net_api",
  "physics_api",
+ "rigid_api",
  "siphasher",
  "world",
 ]
@@ -1538,6 +1548,7 @@ dependencies = [
  "recordings",
  "render_api",
  "requests",
+ "rigid_api",
  "saves",
  "script_api",
  "server_list",
@@ -1818,6 +1829,9 @@ dependencies = [
  "modules",
  "physics_api",
  "project",
+ "rigid_api",
+ "rigid_checks",
+ "rigid_small",
  "serde",
  "texture_png",
  "tracing",
@@ -2009,6 +2023,7 @@ dependencies = [
  "render_gl",
  "render_soft",
  "requests",
+ "rigid_small",
  "saves",
  "schemars",
  "script_api",
@@ -2090,6 +2105,7 @@ dependencies = [
  "render_api",
  "render_gl",
  "render_soft",
+ "rigid_small",
  "saves",
  "script_api",
  "script_luau",
@@ -2151,6 +2167,8 @@ dependencies = [
  "render_api",
  "render_soft",
  "requests",
+ "rigid_api",
+ "rigid_small",
  "rpassword",
  "saves",
  "schemars",
@@ -3706,6 +3724,7 @@ dependencies = [
  "measurements",
  "modules",
  "render_api",
+ "tracing",
 ]
 
 [[package]]
@@ -3724,6 +3743,40 @@ version = "0.1.0"
 dependencies = [
  "project",
  "serde",
+]
+
+[[package]]
+name = "rigid_api"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "map_api",
+ "physics_api",
+]
+
+[[package]]
+name = "rigid_checks"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "map_api",
+ "physics_api",
+ "rigid_api",
+]
+
+[[package]]
+name = "rigid_small"
+version = "0.1.0"
+dependencies = [
+ "box_tree",
+ "glam",
+ "libm",
+ "map_api",
+ "measurements",
+ "modules",
+ "physics_api",
+ "rigid_api",
+ "rigid_checks",
 ]
 
 [[package]]

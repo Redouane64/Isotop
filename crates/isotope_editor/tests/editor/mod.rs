@@ -14,11 +14,12 @@ use modules::{Module, Registry};
 use platform_api::{
     App, AppResult, Event, Flow, Key, MouseButton, Platform, Window, WindowOptions,
 };
-use platform_test::Scripted;
+use platform_test::{Interrupted, Scripted};
 use render_api::Image;
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::fs;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -81,6 +82,8 @@ pub struct Project {
     pub clipboard: Option<String>,
     /// What its window tells about, if anything.
     pub crashes: Option<CrashReports>,
+    /// In these frames, something covers the window.
+    pub covered: Option<Range<u32>>,
 }
 
 impl Project {
@@ -99,6 +102,7 @@ impl Project {
             is_unsaved: false,
             clipboard: None,
             crashes: None,
+            covered: None,
         };
         project.run(
             "create-project",
@@ -222,6 +226,7 @@ impl Project {
         if let Some(crashes) = self.crashes.clone() {
             editor.tell_about_crashes(crashes);
         }
+        let unseen = self.covered.clone().into_iter().collect();
         let mut watched = Watched {
             editor,
             frame: 0,
@@ -234,6 +239,11 @@ impl Project {
             frames,
             events,
             scale: 1.0,
+        };
+        let platform = Interrupted {
+            script: platform,
+            unseen,
+            freezes: Vec::new(),
         };
         let options = WindowOptions {
             title: String::new(),
@@ -283,6 +293,15 @@ impl<F: FnMut(&mut Project, u32, &mut Editor)> App for Watched<'_, F> {
             return self.editor.frame(window, now);
         }
         Ok(Flow::Continue)
+    }
+
+    fn unseen(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow> {
+        (self.at)(self.project, self.frame, &mut self.editor);
+        self.frame += 1;
+        match self.editor.rest(now)?.is_zero() {
+            true => self.editor.unseen(window, now),
+            false => Ok(Flow::Continue),
+        }
     }
 
     fn is_loading(&self) -> bool {

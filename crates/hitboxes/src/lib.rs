@@ -7,15 +7,21 @@
 
 mod file;
 mod fit;
+mod ragdoll;
 
 use std::cell::OnceCell;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use animations::{AnimationSet, Ground, Look, PLAYER_MODEL};
 use assets::{Assets, Error, Live, Model, Pose, Skeleton};
-use game_shared::Figure;
-use glam::{Mat4, Vec3};
+use game_shared::{Figure, Limp};
+use glam::{Mat4, Quat, Vec3};
+use rigid_api::{Assembly, Place};
 use serde::{Deserialize, Serialize};
+
+use file::JointRule;
+use ragdoll::Ragdoll;
 
 pub use file::MAX_POSITION;
 
@@ -50,6 +56,10 @@ pub struct Body {
     skeleton: Option<Skeleton>,
     animations: Arc<AnimationSet>,
     hitboxes: Vec<Hitbox>,
+    /// What the text file says about the joints above bones.
+    joints: BTreeMap<u8, JointRule>,
+    /// From all of the above except the animations. None if its numbers are not possible.
+    ragdoll: Option<Arc<Ragdoll>>,
     /// Someone who ducks is only this high, compared with standing. A skeleton
     /// has animations for that instead.
     ducked_height: f32,
@@ -101,14 +111,18 @@ impl Default for Body {
             min: Vec3::new(-width / 2.0, -depth / 2.0, low),
             max: Vec3::new(width / 2.0, depth / 2.0, high),
         };
+        let hitboxes = vec![
+            hitbox(BodyPart::Legs, 0.0, 0.84, (0.46, 0.3)),
+            hitbox(BodyPart::Chest, 0.84, 1.44, (0.62, 0.36)),
+            hitbox(BodyPart::Head, 1.44, 1.78, (0.28, 0.32)),
+        ];
+        let joints = BTreeMap::new();
         Self {
             skeleton: None,
             animations: Arc::default(),
-            hitboxes: vec![
-                hitbox(BodyPart::Legs, 0.0, 0.84, (0.46, 0.3)),
-                hitbox(BodyPart::Chest, 0.84, 1.44, (0.62, 0.36)),
-                hitbox(BodyPart::Head, 1.44, 1.78, (0.28, 0.32)),
-            ],
+            ragdoll: Ragdoll::new(&hitboxes, &joints, None).map(Arc::new),
+            hitboxes,
+            joints,
             ducked_height: physics_api::DUCKED_HEIGHT / physics_api::STANDING_HEIGHT,
         }
     }
@@ -117,10 +131,14 @@ impl Default for Body {
 impl Body {
     /// Finds the hitboxes of a model by itself.
     pub fn new(model: &Model) -> Self {
+        let (hitboxes, joints) = (fit::hitboxes(model), BTreeMap::new());
+        let skeleton = model.skeleton.clone();
         Self {
-            skeleton: model.skeleton.clone(),
             animations: Arc::default(),
-            hitboxes: fit::hitboxes(model),
+            ragdoll: Ragdoll::new(&hitboxes, &joints, skeleton.as_ref()).map(Arc::new),
+            skeleton,
+            hitboxes,
+            joints,
             ducked_height: 1.0,
         }
     }
@@ -148,7 +166,18 @@ impl Body {
 
     /// Changes what a text file names, or nothing if that has a mistake.
     pub fn change(&mut self, file: &[u8]) -> Result<(), project::Error> {
-        self.hitboxes = file::changed(&self.hitboxes, self.skeleton.as_ref(), file)?;
+        let skeleton = self.skeleton.as_ref();
+        let (hitboxes, joints) = file::changed(&self.hitboxes, &self.joints, skeleton, file)?;
+        let ragdoll = Ragdoll::new(&hitboxes, &joints, skeleton).map(Arc::new);
+        if let Some(top) = ragdoll.as_ref().map(|ragdoll| ragdoll.top)
+            && let Some(skeleton) = skeleton
+            && joints.contains_key(&top)
+        {
+            let name = &skeleton.bones[usize::from(top)].name;
+            return Err(file::no_joint(name));
+        }
+        self.ragdoll = ragdoll;
+        (self.hitboxes, self.joints) = (hitboxes, joints);
         Ok(())
     }
 
@@ -164,7 +193,7 @@ impl Body {
     /// [`Figure::pose`], here and below.
     pub fn places(&self, figure: &Figure, ground: Option<&dyn Ground>) -> Vec<Mat4> {
         let Some(skeleton) = &self.skeleton else {
-            let squash = if figure.ducked {
+            let squash = if figure.ducked && figure.limp.is_none() {
                 self.ducked_height
             } else {
                 1.0
@@ -205,6 +234,44 @@ impl Body {
         hitboxes.collect()
     }
 
+    /// What falls when this figure becomes a ragdoll: one part for each bone with hitboxes,
+    /// exactly where the bone is now, and all with the same velocity. A figure that is one
+    /// already starts from how it lies. `None` if the model has no hitboxes, or so large or
+    /// small ones that nothing can move them.
+    pub fn assembly(
+        &self,
+        figure: &Figure,
+        ground: Option<&dyn Ground>,
+        velocity: Vec3,
+    ) -> Option<Assembly> {
+        let ragdoll = self.ragdoll.as_ref()?;
+        let whole = figure.place();
+        let bones = match &self.skeleton {
+            Some(skeleton) => figure
+                .pose(&self.animations, skeleton, ground)
+                .places(skeleton),
+            None => vec![Mat4::IDENTITY],
+        };
+        ragdoll.assembly(|bone| whole * bones[usize::from(bone)], velocity)
+    }
+
+    /// Of [`Self::assembly`], which is 0 if there is none.
+    pub fn part_count(&self) -> usize {
+        self.ragdoll.as_ref().map_or(0, |ragdoll| ragdoll.len())
+    }
+
+    /// For [`Figure::limp`], from where the parts of [`Self::assembly`] are in the world.
+    /// `None` if there are more or fewer of them, or a number is none.
+    pub fn limp(&self, parts: &[Place]) -> Option<Limp> {
+        self.ragdoll.as_ref()?.limp(parts)
+    }
+
+    /// The same, from where the first part is and how each is turned. Their joints say where
+    /// the others are.
+    pub fn limp_from_turns(&self, first: Vec3, turns: &[Quat]) -> Option<Limp> {
+        self.ragdoll.as_ref()?.limp_from_turns(first, turns)
+    }
+
     /// The first hitbox on the straight way from `from` to `to`.
     pub fn trace(
         &self,
@@ -227,9 +294,8 @@ impl Body {
         to: Vec3,
     ) -> Option<Hit> {
         // Much cheaper than finding out how the bones are.
-        let (min, max) = Figure::REACH;
-        let near = from - figure.position;
-        enters(near, to - from, min, max)?;
+        let (min, max) = figure.around();
+        enters(from, to - from, min, max)?;
         let places = places.get_or_init(|| self.places(figure, ground));
         let hits = self.hitboxes.iter().zip(places);
         let hits = hits.filter_map(|(hitbox, place)| {

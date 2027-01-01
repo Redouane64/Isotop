@@ -6,11 +6,11 @@
 use crate::{PlayerHit, Server};
 use animations::{Acts, Ground};
 use debug_shapes::{Color, Shape};
-use game_shared::seen::{Seen, between};
+use game_shared::seen::{Seen, between, lying};
 use game_shared::{Figure, MAX_REWIND, MapGround, tick_time};
 use glam::{Mat4, Vec3};
 use hitboxes::{Body as PlayerBody, BodyPart};
-use physics_api::{Physics, PlayerState, Pose};
+use physics_api::{Bounds, Physics, PlayerState, Pose};
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
@@ -63,9 +63,15 @@ pub(crate) fn figure(
     time: f64,
     carried: impl Fn(&Seen) -> (Vec3, f32),
 ) -> Option<Figure> {
+    let limp = match lying(track, time) {
+        // Nobody can be hit as they lay with another model.
+        Some((first, turns)) => Some(Arc::new(body.limp_from_turns(first, &turns)?)),
+        None => None,
+    };
     Some(Figure {
         acting: acts.at(body.animations(), time),
         item: item.cloned(),
+        limp,
         ..between(track, time, carried)?
     })
 }
@@ -169,6 +175,10 @@ impl world::Sight for Sight {
             .as_ref()
             .map(|physics| MapGround::new(physics.as_ref()));
         let bounds = |target: &Target| {
+            if target.figure.limp.is_some() {
+                let (min, max) = target.figure.around();
+                return Bounds { min, max };
+            }
             let Figure {
                 position, ducked, ..
             } = target.figure;

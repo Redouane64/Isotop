@@ -85,6 +85,7 @@ pushables.workspace = true
 render_api.workspace = true
 render_gl = { workspace = true, optional = true }
 render_soft = { workspace = true, optional = true }
+rigid_small.workspace = true
 saves.workspace = true
 requests.workspace = true
 schemars.workspace = true

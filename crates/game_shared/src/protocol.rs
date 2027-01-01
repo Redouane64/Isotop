@@ -15,7 +15,8 @@
 //!            <------------   Welcome, or Refused
 //! Input      ------------>
 //!            <------------   Snapshot, and Sounds, Effects, Texts, Items, Music,
-//!                         Lamps, Lights, Flights, Bursts and Steps when there are any
+//!                         Lamps, Lights, Bodies, Flights, Bursts and Steps when there
+//!                         are any
 //! Cheat      ------------>
 //!            <------------   CheatAnswer
 //! ```
@@ -35,9 +36,11 @@
 //! That start, and the whole of `Hello` and `Refused`, must stay the same in
 //! every version, so that different versions can tell each other so.
 
+mod bodies;
 mod change;
 mod talk;
 
+pub use bodies::{MAX_BODIES, SeenBody, SmallTurn, bodies_that_fit};
 pub use change::{Change, Shared};
 pub use talk::{Author, MAX_TALK_TEXTS, Row, TalkAsk, TalkLine};
 
@@ -58,11 +61,13 @@ use world::{
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 36;
+pub const VERSION: u16 = 37;
 /// In the first byte of a motion.
 const TURNED: u8 = 0x80;
 /// Instead of the first byte of a motion, for something that follows another mover.
 const BEHIND: u8 = 5;
+/// The first byte of a motion that tumbles, besides [`TURNED`].
+const TUMBLES: u8 = 6;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -364,6 +369,17 @@ pub enum ToClient {
         tick: u32,
         lights: Vec<SeenLight>,
     },
+    /// The ragdolls that this player should see now. Each packet says for itself which ones
+    /// those are, but they may be spread over several packets, and those that did not change
+    /// may be missing. For each number, the one with the latest tick counts.
+    Bodies {
+        session: u64,
+        tick: u32,
+        /// A bit for each [`SeenBody::number`]. What is not in it is gone.
+        all: u64,
+        /// As many as [`bodies_that_fit`]. Each is in `all`, and here at most once.
+        bodies: Vec<SeenBody>,
+    },
     /// What became of things that fly, each in several packets, because some get lost.
     /// At most [`MAX_FLIGHTS`].
     Flights {
@@ -570,6 +586,8 @@ pub struct Snapshot {
     /// 0 to a whole turn. Commands leave it out of their yaw and the server adds it, so that
     /// those turn too that were given before the player could know.
     pub turned: f32,
+    /// Whether this player is a ragdoll. Their commands then don't move them.
+    pub fallen: bool,
     /// Nobody else is in the game, seen or not.
     pub is_alone: bool,
     /// The players that this one could see, by their ids. Whoever is missing can't be
@@ -796,6 +814,7 @@ fn motion_size(motion: Motion) -> usize {
         Way::Turn(turn) => (43, turn.base),
         Way::Follow(_) => return 50,
         Way::Broken { pose, .. } => (19, pose),
+        Way::Tumble(tumble) => (51, tumble.from),
     };
     size + if is_turned(pose) { 28 } else { 0 }
 }
@@ -995,6 +1014,11 @@ impl Writer {
                 w.f32(follow.axles).u8(follow.faces as u8)
             }
             Way::Broken { pose, tick } => kind(self, 4, pose).u32(tick),
+            Way::Tumble(tumble) => {
+                let w = kind(self, TUMBLES, tumble.from).vec3(tumble.to);
+                let w = tumble.turn.to_array().into_iter().fold(w, Self::f32);
+                w.u32(tumble.start).u32(tumble.ticks)
+            }
         }
     }
     fn flight(self, (id, flight): &(ProjectileId, Flight)) -> Self {
@@ -1310,6 +1334,13 @@ impl<'a> Reader<'a> {
                 pose: self.pose(has_turn)?,
                 tick: self.u32()?,
             },
+            TUMBLES => Way::Tumble(physics_api::Tumble {
+                from: self.pose(has_turn)?,
+                to: self.vec3()?,
+                turn: Quat::from_xyzw(self.f32()?, self.f32()?, self.f32()?, self.f32()?),
+                start: self.u32()?,
+                ticks: self.u32()?,
+            }),
             _ => return Err(Invalid::Malformed),
         };
         Motion::checked(way).ok_or(Invalid::Malformed)
@@ -1533,6 +1564,7 @@ const DELAYS: u8 = 147;
 const LAMPS: u8 = 148;
 const SHAPES: u8 = 149;
 const LIGHTS: u8 = 150;
+const BODIES: u8 = 151;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -1871,9 +1903,12 @@ impl ToClient {
                 let w = w.u8(snapshot.carried.len() as u8);
                 let carried = snapshot.carried.iter();
                 let w = carried.fold(w, |w, (mover, by)| w.u16(*mover).u8(*by));
+                let fallen = u8::from(snapshot.fallen) << 1;
                 let w = match snapshot.doing {
-                    Some((Act { action, number }, ago)) => w.u8(1).u8(action).u8(number).u8(ago),
-                    None => w.u8(0),
+                    Some((Act { action, number }, ago)) => {
+                        w.u8(1 | fallen).u8(action).u8(number).u8(ago)
+                    }
+                    None => w.u8(fallen),
                 };
                 w.item(snapshot.item)
                     .control(snapshot.control, snapshot.tilt)
@@ -1946,6 +1981,15 @@ impl ToClient {
                 let w = Writer::new(LIGHTS).u64(*session).u32(*tick);
                 let w = w.u8(lights.len() as u8);
                 lights.iter().fold(w, Writer::light).0
+            }
+            Self::Bodies {
+                session,
+                tick,
+                all,
+                bodies,
+            } => {
+                let w = Writer::new(BODIES).u64(*session).u32(*tick);
+                w.bodies(*all, bodies).0
             }
             Self::Shapes {
                 session,
@@ -2171,7 +2215,8 @@ impl ToClient {
                 for _ in 0..count {
                     carried.push((r.u16()?, r.u8()?));
                 }
-                let doing = match r.flags(1)? {
+                let more = r.flags(3)?;
+                let doing = match more & 1 {
                     0 => None,
                     _ => {
                         let (action, number) = (r.u8()?, r.u8()?);
@@ -2189,6 +2234,7 @@ impl ToClient {
                         you,
                         jumps: flags >> 5 & 3,
                         turned,
+                        fallen: more & 2 != 0,
                         is_alone: flags & 16 != 0,
                         others,
                         motions,
@@ -2305,6 +2351,16 @@ impl ToClient {
                     session,
                     tick,
                     lights,
+                }
+            }
+            BODIES => {
+                let (session, tick) = (r.u64()?, r.u32()?);
+                let (all, bodies) = r.bodies()?;
+                Self::Bodies {
+                    session,
+                    tick,
+                    all,
+                    bodies,
                 }
             }
             SHAPES => {
@@ -2753,6 +2809,7 @@ mod tests {
                     you,
                     jumps: 3,
                     turned: TAU,
+                    fallen: true,
                     is_alone: true,
                     others: (1..MAX_PLAYERS as u8)
                         .map(|id| Change::new(None, &other(id)))
@@ -2787,6 +2844,7 @@ mod tests {
                     you,
                     jumps: 0,
                     turned: 0.0,
+                    fallen: true,
                     is_alone: false,
                     others: Vec::new(),
                     motions: (0..25)
@@ -2881,6 +2939,9 @@ mod tests {
                 fades: None,
             }]),
             lights(Vec::new()),
+            bodies::tests::full_packet(rigid_api::MAX_PARTS),
+            bodies::tests::full_packet(1),
+            bodies::tests::packet(1 << 47, Vec::new()),
             flights((0..MAX_FLIGHTS as u32).map(|_| flight()).collect()),
             flights(vec![Flight::End { tick: 7, part: 8 }]),
             bursts(MAX_BURSTS as u8),
@@ -3617,6 +3678,8 @@ mod tests {
             motions.push(Motion::still(pose));
             motions.push(Motion::line(pose, Vec3::Z, 5, 0.1));
             motions.push(Motion::broken(pose, 9));
+            let end = turned.moved(Vec3::Y).around(pose.pivot());
+            motions.push(Motion::tumbling(pose, end, 5, 12).unwrap());
             for to in [-2.0, 1e30, f32::NEG_INFINITY] {
                 let turn = physics_api::Turn {
                     base: pose,
@@ -3674,9 +3737,18 @@ mod tests {
         }
         for motion in motions() {
             let good = bytes(motion);
-            for kind in [5, 0x43, 0x83] {
+            for kind in [5, 7, 0x43, 0x83] {
                 let bad = [&[kind], &good[1..]].concat();
                 assert!(Reader(&bad).motion().is_err());
+            }
+            if let Way::Tumble(_) = motion.way() {
+                // Its turn, and no time at all.
+                let (turn, ticks) = (good.len() - 24, good.len() - 4);
+                for (at, number) in [(turn, 9f32.to_le_bytes()), (ticks, [0; 4])] {
+                    let mut bad = good.clone();
+                    bad[at..at + 4].copy_from_slice(&number);
+                    assert!(Reader(&bad).motion().is_err(), "{at}");
+                }
             }
             if let Way::Follow(_) = motion.way() {
                 let faces = good.len() - 1;

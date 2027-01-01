@@ -2,15 +2,21 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Things that players push, pull, carry and throw, such as crates. They fall,
-//! float, stack, ride on lifts and always stay upright.
+//! float, stack and ride on lifts.
+//!
+//! They always stay upright, unless the map wants them to turn freely and the program has a
+//! simulation for that. Then that moves them, and only how players push, carry and throw
+//! them is decided here.
 //!
 //! Only the server calculates them. It tells the clients each movement as a
 //! `Motion` that goes a little further ahead, so that these can show it on time.
 
 use modules::{Info, Module, RegisterError, Registry};
-use physics_api::{Bounds, Contact, MAX_CARRIED_SIZE, Motion, Physics, Pose, carried_place};
+use physics_api::{
+    Bounds, Contact, MAX_CARRIED_SIZE, MAX_PER_TICK, Motion, Physics, Pose, carried_place,
+};
 use std::cell::Ref;
-use world::{Body, EntityId, EntityType, EntityTypes, Error, Player, PlayerId, Vec3, World};
+use world::{Body, EntityId, EntityType, EntityTypes, Error, Free, Player, PlayerId, Vec3, World};
 
 pub struct PushablesModule;
 
@@ -64,6 +70,15 @@ const ASLEEP: f64 = 2.0;
 const AHEAD: u32 = 12;
 /// A way that differs by less after most of these ticks need not be told anew.
 const SAME: f32 = 2e-4;
+/// How fast something that turns freely turns when it is thrown, in radians for each metre
+/// that it flies.
+const THROWN_SPIN: f32 = 0.5;
+/// The same as `GRIP` for something that turns freely: its friction is not part of this, and
+/// others may lie on it.
+const STRENGTH: f32 = 80.0;
+/// What turns freely can be this far in what it lies on or leans against, in metres, and has
+/// to get out of it to stand up.
+const ROOM: f32 = 0.01;
 
 fn pushable() -> EntityType {
     EntityType::new(
@@ -92,6 +107,11 @@ fn pushable() -> EntityType {
     .unit("m/s", 0.5)
     .range(0.0, None)
     .property("floats", true, "It floats in water")
+    .property(
+        "turns",
+        false,
+        "It turns freely: it falls over edges, rolls down stairs and tips over. In a game without such a simulation it stays upright",
+    )
     .property("use", true, "Players see that they can use it")
     .state("velocity", Vec3::ZERO, "In metres a second, relative to what it stands on")
     .state("pulled", false, "A player pulls it")
@@ -111,6 +131,8 @@ fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
     if !body.loose {
         world.body_mut(id)?.loose = true;
     }
+    let turns = follow_choice(world, id)?;
+    let body = *world.body(id)?;
     if let Some(holder) = body.carried_by {
         return carry(world, id, holder, pressed);
     }
@@ -131,7 +153,11 @@ fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
         let pulls = pressed && !released && !world.get::<bool>(id, "carry")?;
         world.set(id, "pulled", pulls)?;
     }
-    let pusher = wanted(world, id)?;
+    let pusher = wanted(world, id, turns)?;
+    if turns {
+        let push = blow.map_or(Vec3::ZERO, |blow| blow.push);
+        return push_freely(world, id, pusher, push);
+    }
     let has_changed = world.take_change(id)? || blow.is_some();
     let rest: f64 = world.get(id, "rest")?;
     let is_as_before =
@@ -167,6 +193,99 @@ fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
     world.set(id, "rest", if is_same { rest + 1.0 } else { 1.0 })?;
     world.set(id, "ground", ground)?;
     world.set(id, "above", above)
+}
+
+/// Whether it turns freely now: if the map or a script wants it, and the program can.
+fn follow_choice(world: &mut World, id: EntityId) -> Result<bool, Error> {
+    let body = *world.body(id)?;
+    let turns = world.get(id, "turns")? && world.has_simulation() && !body.stays_upright;
+    match body.free {
+        None if turns => {
+            let free = Free {
+                velocity: world.get(id, "velocity")?,
+                ..Free::default()
+            };
+            world.body_mut(id)?.free = Some(free);
+        }
+        Some(_) if !turns => {
+            world.body_mut(id)?.free = None;
+            stand_up(world, id)?;
+        }
+        // The program could not let it turn after all, such as one from a saved game.
+        None if body.stays_upright && world.pose(id)?.is_turned() => stand_up(world, id)?,
+        _ => {}
+    }
+    Ok(turns)
+}
+
+/// Puts it upright where its middle is, or beside that if it has no room there: on the same
+/// ground, and away from a wall that it leans against.
+fn stand_up(world: &mut World, id: EntityId) -> Result<(), Error> {
+    let body = *world.body(id)?;
+    let (pose, middle) = (world.pose(id)?, middle(&body));
+    let here = pose.apply(middle) - middle;
+    let half = |bounds: Bounds| (bounds.max - bounds.min) / 2.0;
+    let missing = half(body.bounds) - half(pose.bounds(body.bounds)) + ROOM;
+    let missing = missing.max(Vec3::ZERO);
+    let sides = [0.0, 1.0, -1.0];
+    let ways = sides
+        .iter()
+        .flat_map(|x| sides.map(|y| Vec3::new(*x, y, 1.0)));
+    let free = world.physics().and_then(|physics| {
+        let mut places = ways.map(|way| here + way * missing);
+        places.find(|place| {
+            let inside = physics.sweep_mover(body.mover, (*place).into(), Vec3::ZERO, None);
+            inside.is_none()
+        })
+    });
+    world.body_mut(id)?.jump(free.unwrap_or(here));
+    world.set(id, "rest", 0.0)
+}
+
+/// For one that turns freely: players and blows only change how fast it is, and the program
+/// moves it.
+fn push_freely(world: &mut World, id: EntityId, wanted: Vec3, blow: Vec3) -> Result<(), Error> {
+    let body = *world.body(id)?;
+    let Some(mut free) = body.free else {
+        return Ok(());
+    };
+    free.floats = world.get(id, "floats")?;
+    if blow != Vec3::ZERO {
+        free.velocity = (free.velocity + blow).clamp_length_max(FASTEST);
+    }
+    if wanted != Vec3::ZERO
+        && let Some(drag) = grip(world, id, &body)?
+    {
+        let (way, wanted) = (wanted.normalize(), wanted.length() / drag);
+        // What is faster already rolls on.
+        let missing = (wanted - free.velocity.dot(way)).max(0.0);
+        free.velocity += way * missing.min(STRENGTH * world.step_length().as_secs_f32());
+    }
+    if Some(free) != body.free {
+        world.body_mut(id)?.free = Some(free);
+    }
+    let rest = if free.rests { ASLEEP } else { 0.0 };
+    if world.get::<f64>(id, "rest")? != rest {
+        world.set(id, "rest", rest)?;
+    }
+    if world.get::<Vec3>(id, "velocity")? != free.velocity {
+        world.set(id, "velocity", free.velocity)?;
+    }
+    Ok(())
+}
+
+/// How much what is around it slows down who pushes it: 1 on the ground, and the drag of
+/// water. `None` in the air, where nobody can push it.
+fn grip(world: &World, id: EntityId, body: &Body) -> Result<Option<f32>, Error> {
+    let pose = world.pose(id)?;
+    let Some(physics) = world.physics() else {
+        return Ok(None);
+    };
+    if let Some(water) = physics.water(pose.apply(middle(body))) {
+        return Ok(Some(water.drag.max(1.0)));
+    }
+    let ground = physics.sweep_mover(body.mover, pose, Vec3::NEG_Z * 2.0 * GROUND_REACH, None);
+    Ok(ground.map(|_| 1.0))
 }
 
 /// Whether neither it nor what it lies on has moved since that was written down.
@@ -212,11 +331,13 @@ fn has_something(world: &World, player: PlayerId) -> bool {
 fn carry(world: &mut World, id: EntityId, holder: PlayerId, pressed: bool) -> Result<(), Error> {
     let body = *world.body(id)?;
     let here = body.motion.end(world.paths()).place();
-    let Some(player) = world.player(holder).copied() else {
-        // Left. It appears once nobody else is in the way.
+    let player = world.player(holder).copied();
+    let Some(player) = player.filter(|_| world.fallen(holder).is_none()) else {
+        // Left, or fallen. It appears once nobody else is in the way.
         let body = world.body_mut(id)?;
         body.carried_by = None;
         body.jump(here);
+        set_free(body, Vec3::ZERO, Vec3::ZERO);
         return world.set(id, "velocity", Vec3::ZERO);
     };
     let (min, max) = (body.bounds.min, body.bounds.max);
@@ -228,7 +349,10 @@ fn carry(world: &mut World, id: EntityId, holder: PlayerId, pressed: bool) -> Re
     world.body_mut(id)?.motion = Motion::still(to);
     let is_free = !world.players().iter().any(|player| {
         let body = player.state.bounds();
-        (min + to).cmplt(body.max).all() && (max + to).cmpgt(body.min).all()
+        // Who lies there is in nobody's way.
+        world.fallen(player.id).is_none()
+            && (min + to).cmplt(body.max).all()
+            && (max + to).cmpgt(body.min).all()
     });
     // Not every game has the action.
     let action = world.action(world.get(id, "throw_action")?).ok();
@@ -239,17 +363,28 @@ fn carry(world: &mut World, id: EntityId, holder: PlayerId, pressed: bool) -> Re
             false => 0.0,
         };
         let velocity = player.state.velocity + player.direction * speed;
+        let velocity = velocity.clamp_length_max(FASTEST);
+        // Its upper side goes ahead.
+        let spin = Vec3::Z.cross(player.direction) * speed * THROWN_SPIN;
         let body = world.body_mut(id)?;
         body.carried_by = None;
         body.jump(to);
+        set_free(body, velocity, spin);
         world.set(id, "pulled", false)?;
-        world.set(id, "velocity", velocity.clamp_length_max(FASTEST))?;
+        world.set(id, "velocity", velocity)?;
     }
     Ok(())
 }
 
+/// For one that turns freely. Nothing happens to others.
+fn set_free(body: &mut Body, velocity: Vec3, spin: Vec3) {
+    if let Some(free) = &mut body.free {
+        (free.velocity, free.spin) = (velocity, spin);
+    }
+}
+
 /// How fast the players around it want to move it.
-fn wanted(world: &World, id: EntityId) -> Result<Vec3, Error> {
+fn wanted(world: &World, id: EntityId, turns: bool) -> Result<Vec3, Error> {
     let speed = world.get::<f64>(id, "speed")?.clamp(0.0, 20.0) as f32;
     let puller = match world.get(id, "pulled")? {
         true => world.user(id)?,
@@ -257,12 +392,19 @@ fn wanted(world: &World, id: EntityId) -> Result<Vec3, Error> {
     };
     let Bounds { min, max } = world.bounds(id)?;
     let mut sum = Vec3::ZERO;
-    for player in world.players() {
+    let players = world.players().iter();
+    // Who lies there has no feet on the ground.
+    for player in players.filter(|player| world.fallen(player.id).is_none()) {
         if Some(player.id) == puller {
             sum += pull(player, min, max, speed * PULL);
             continue;
         }
-        let Some(side) = side_of(player, min, max) else {
+        let side = match turns {
+            true if !is_near(player, min, max) => None,
+            true => side_ahead(world, world.body(id)?.mover, player),
+            false => side_of(player, min, max),
+        };
+        let Some(side) = side else {
             continue;
         };
         let push = player.wish.dot(side);
@@ -290,6 +432,24 @@ fn side_of(player: &Player, min: Vec3, max: Vec3) -> Option<Vec3> {
     ];
     let (side, apart) = sides.into_iter().max_by(|a, b| a.1.total_cmp(&b.1))?;
     (-TOUCH..TOUCH).contains(&apart).then_some(side)
+}
+
+fn is_near(player: &Player, min: Vec3, max: Vec3) -> bool {
+    let body = player.state.bounds();
+    (body.min - TOUCH).cmplt(max).all() && (body.max + TOUCH).cmpgt(min).all()
+}
+
+/// The same for something that is turned in any way: the side that the player walks against.
+fn side_ahead(world: &World, mover: usize, player: &Player) -> Option<Vec3> {
+    let way = player.wish.try_normalize()?;
+    let Bounds { min, max } = player.state.bounds();
+    // What only touches the player is not in the way, nor is the ground.
+    let half = (max - min) / 2.0 - Vec3::new(0.01, 0.01, 0.05);
+    let hit = (world.physics()?).sweep((min + max) / 2.0, way * TOUCH, half)?;
+    let side = -hit.normal.with_z(0.0);
+    (hit.mover == Some(mover) && hit.normal.z < LEVEL)
+        .then(|| side.try_normalize())
+        .flatten()
 }
 
 /// It follows whoever pulls it, and also goes back with them.
@@ -510,8 +670,7 @@ impl<'a> Step<'a> {
         }
         let hit = self.sweep(self.place, Vec3::NEG_Z * GROUND_REACH, None)?;
         if hit.normal == Vec3::ZERO
-            && let Some((mover, sunk)) =
-                (self.physics).sunk_into(self.body.mover, self.place.into(), GROUND_REACH)
+            && let Some((mover, sunk)) = self.sunk()
         {
             return Some(self.ground_on(Some(mover), 0.0, sunk, true));
         }
@@ -521,6 +680,17 @@ impl<'a> Step<'a> {
         }
         let below = GROUND_REACH * hit.share;
         Some(self.ground_on(hit.mover, below, 0.0, hit.normal != Vec3::ZERO))
+    }
+
+    /// The mover that it has to go up a little to lie on, and how far.
+    fn sunk(&self) -> Option<(usize, f32)> {
+        let sunk = |most| (self.physics).sunk_into(self.body.mover, self.place.into(), most);
+        sunk(GROUND_REACH).or_else(|| {
+            // What turns freely moves after this one, so it can have come up by a whole step.
+            let (mover, up) = sunk(MAX_PER_TICK / 2.0)?;
+            let body = self.world.body(self.world.entity_of(mover)?).ok()?;
+            body.free.map(|_| (mover, up))
+        })
     }
 
     fn ground_on(&self, mover: Option<usize>, below: f32, sunk: f32, is_known: bool) -> Ground {

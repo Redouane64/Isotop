@@ -40,6 +40,7 @@ pub static TARGETS: &[Target] = &[
     maps::VISIBILITY,
     maps::LEVEL,
     maps::PHYSICS,
+    maps::TUMBLING,
     entities::ENTITIES,
     saves::WORLD,
     saves::SERVER,

@@ -8,9 +8,9 @@ use paths::{Path, Paths, Point};
 use physics_api::{Bounds, Faces, Follow, Motion, PlayerState, Pose, Turn, Way};
 use std::time::Duration;
 use world::{
-    Ask, Body, Carrier, Detail, EntityId, EntityType, EntityTypes, Error, Item, Light, LightOwner,
-    MAX_KEPT, MapEntity, Message, Player, PlayerId, Projectile, ScreenPlace, ScreenText, Shine,
-    Track, Value, Vec3, World,
+    Ask, Body, Carrier, Detail, EntityId, EntityType, EntityTypes, Error, Free, Item, Light,
+    LightOwner, MAX_KEPT, MapEntity, Message, Player, PlayerId, Projectile, ScreenPlace,
+    ScreenText, Shine, Track, Value, Vec3, World,
 };
 
 const PLAYER: PlayerId = PlayerId::from_bits(1);
@@ -104,6 +104,12 @@ fn used_world() -> World {
     body.motion = motion;
     body.hidden = true;
     body.loose = true;
+    body.free = Some(Free {
+        velocity: Vec3::new(3.0, -2.0, 1.0),
+        spin: Vec3::Y * 7.5,
+        floats: true,
+        rests: false,
+    });
     body.is_there = false;
     body.pressed = Some(3);
     for (id, track) in [(c, "wild"), (a, "calm")] {
@@ -748,7 +754,12 @@ fn values_that_no_world_holds_are_refused() {
     let mut world = new_world();
     let a = find(&world, "a");
     world.set(a, "speed", 1234.5).unwrap();
-    world.body_mut(a).unwrap().motion = Motion::still(Vec3::X * 77.25);
+    let body = world.body_mut(a).unwrap();
+    body.motion = Motion::still(Vec3::X * 77.25);
+    body.free = Some(Free {
+        spin: Vec3::Z * 7.125,
+        ..Free::default()
+    });
     let saved = world.save();
     let not_finite = Error::NotFinite {
         property: "speed".into(),
@@ -757,9 +768,11 @@ fn values_that_no_world_holds_are_refused() {
     let bad = replace(&saved, &number, &f64::NAN.to_le_bytes());
     assert_eq!(new_world().restore(&bad), Err(not_finite));
     for far in [f32::NAN, 1e30] {
-        let bad = replace(&saved, &77.25f32.to_le_bytes(), &far.to_le_bytes());
         let too_far = Error::BadSave("a motion leads too far away");
-        assert_eq!(new_world().restore(&bad), Err(too_far));
+        for number in [77.25f32, 7.125] {
+            let bad = replace(&saved, &number.to_le_bytes(), &far.to_le_bytes());
+            assert_eq!(new_world().restore(&bad), Err(too_far.clone()));
+        }
     }
 }
 
@@ -795,6 +808,7 @@ fn motions() -> Vec<Motion> {
     vec![
         Motion::still(pose),
         Motion::line(pose, Vec3::Z, 2, 0.1),
+        Motion::tumbling(Pose::HOME.around(pose.pivot()), pose, 3, 40).unwrap(),
         Motion::turning(turns(-4.0)).unwrap(),
         Motion::turning(turns(f32::INFINITY)).unwrap(),
         follow.into(),

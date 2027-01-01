@@ -208,6 +208,7 @@ impl Server {
         let present: Vec<_> = present.map(|player| (player.id, player.using)).collect();
         let mut hasher = SipHasher13::new();
         hasher.write(&self.world.save_with(&present));
+        self.falling.hash(&mut hasher);
         let players = self.players.iter().enumerate();
         let players =
             players.filter_map(|(place, p)| Some((place as u8, p.as_ref()?.state.position)));

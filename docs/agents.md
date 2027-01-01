@@ -128,7 +128,7 @@ If the project is open in [the window of the editor](editor.md), fly to a place 
 
 The surest way to say what you mean is to [select it](editor.md), or to have it in the middle: the pointer moves away when you go and write to the agent. With `with_2d_views`, the picture also has the 2D views, if they are on.
 
-The picture has what is drawn over the map, such as the selection. It never has panels, menus, questions, other windows or the rest of the screen. An agent sees nothing once **Let agents connect** is off, and nothing where there is no window, as with `--mcp`. If the window is minimised, or too small to show the map, the agent gets an error that says so.
+The picture has what is drawn over the map, such as the selection. It never has panels, menus, questions, other windows or the rest of the screen. An agent sees nothing once **Let agents connect** is off, and nothing where there is no window, as with `--mcp`. The picture also works while another window covers the editor. If the window can't draw, or is too small to show the map, the agent gets an error that says so.
 
 ## Let an agent show you something
 

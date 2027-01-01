@@ -17,7 +17,7 @@
 //! [`World::play_sound`], or show players an [`Effect`] with [`World::show`].
 //! [`World::write`] leaves a text on their screens, such as a score. [`World::hold`]
 //! puts something into their hand, and [`World::put_player`] puts them somewhere else. With
-//! [`World::control`], they control an entity instead of themselves. [`World::launch`] lets something fly, such as a
+//! [`World::control`], they control an entity instead of themselves, and with [`World::fall`], they go limp. [`World::launch`] lets something fly, such as a
 //! ball, and [`World::take_flight_hit`] tells what it hit. [`World::strike`] gives an
 //! entity a blow, and [`World::reach_entities`] finds what is near a place. Entities of
 //! any type can [`World::tell`] each other something. [`World::ask`] is for what goes
@@ -54,6 +54,7 @@ mod burst;
 mod control;
 mod effect;
 mod error;
+mod falling;
 mod following;
 mod happened;
 mod held;
@@ -81,11 +82,12 @@ mod world;
 
 pub use allows::{Allows, Choice, Meaning};
 pub use asks::Ask;
-pub use body::Body;
+pub use body::{Body, Free};
 pub use burst::{Burst, MAX_BURSTS};
 pub use control::{Control, LookLimits, View, standing};
 pub use effect::{Effect, EffectKind};
 pub use error::Error;
+pub use falling::{Fall, MAX_LEFT, MAX_LEFT_SECONDS};
 pub use following::Follows;
 pub use glam::Vec3;
 pub use happened::Happened;
