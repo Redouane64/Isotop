@@ -365,10 +365,6 @@ const NOT_READERS: &[(&str, &str)] = &[
         "adds up bytes, whatever they mean",
     ),
     (
-        "content::materials::Found::new",
-        "only looks whether there is a file",
-    ),
-    (
         "audio_mixer::player::run",
         "receives events from inside the program",
     ),

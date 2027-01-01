@@ -14,15 +14,12 @@ pub struct Found<T> {
 }
 
 impl<T: Asset> Found<T> {
-    /// `own` is the engine's, for a project without such a file.
+    /// `own` is the engine's, for as long as the project has no such file.
     pub fn new(assets: &Assets, name: String, own: Option<T>) -> Self {
-        let is_file = |name| assets.read(name, T::MAX_FILE_BYTES) != Err(Error::Missing);
-        if let Some(own) = own
-            && !is_file(&name)
-        {
-            return Self::without_file(name, own);
-        }
-        let file = assets.load::<T>(&name);
+        let file = match own {
+            Some(own) => assets.load_or(&name, own),
+            None => assets.load(&name),
+        };
         let mut seen = 0;
         Self {
             name,
@@ -31,6 +28,7 @@ impl<T: Asset> Found<T> {
         }
     }
 
+    /// One that no file can replace.
     fn without_file(name: String, own: T) -> Self {
         Self {
             name,
@@ -43,7 +41,8 @@ impl<T: Asset> Found<T> {
         &self.newest
     }
 
-    /// Follows the file. Returns whether it has changed since the last call.
+    /// Follows the file, also when it appears or is deleted. Returns whether that
+    /// changed anything since the last call.
     pub fn refresh(&mut self) -> bool {
         let newer = self
             .file

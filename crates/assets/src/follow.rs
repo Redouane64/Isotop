@@ -6,7 +6,7 @@
 use std::any::{Any, TypeId};
 use std::sync::{Arc, Mutex, Weak};
 
-use crate::live::{Reload, lock};
+use crate::live::{Reload, keep, lock};
 use crate::loader::Loader;
 use crate::source::Stamp;
 use crate::{Assets, Error, Name, Source};
@@ -81,9 +81,8 @@ impl Assets {
             current: Mutex::new((1, Arc::new(first))),
             files: Mutex::new(files),
         });
-        entries.retain(|_, entry| entry.strong_count() > 0);
         let weak = Arc::downgrade(&made);
-        entries.insert(key, weak);
+        keep(&mut entries, key, weak);
         Live(made)
     }
 }
