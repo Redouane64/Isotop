@@ -56,6 +56,7 @@ To try something out, use the test level in `examples/test-level`. It has an ope
 | `model NAME` | A model from a file, such as a barrel, [described below](#models). `at X Y Z` is required. |
 | `ladder` | A place where players climb, [described below](#ladders). `min X Y Z`, `max X Y Z` and `facing` are required. |
 | `water` | A place full of water, [described below](#water). `min X Y Z`, `max X Y Z` and `texture NAME` are required, and `tile SIZE` is as for a box. |
+| `force` | Wind, a conveyor, a jump pad or other gravity, [described below](#wind-conveyors-jump-pads-and-gravity). `min X Y Z` and `max X Y Z` are required. |
 | `path NAME` | A smooth way through the map, such as for rails, [described below](#paths). |
 | `sweep PATH` | A rail, a road or a wall [along a path](#rails-roads-and-tunnels). `min LEFT UP`, `max LEFT UP` and `texture NAME` are required. |
 | `repeat PATH` | A box [again and again along a path](#sleepers-and-lamps), such as sleepers. `every`, `min X Y Z`, `max X Y Z` and `texture NAME` are required. |
