@@ -415,3 +415,24 @@ fn calls_from_before_the_agent_knew_of_another_project_do_not_run_there() {
     }
     assert!(agent.lists("other").0);
 }
+
+#[test]
+fn no_in_one_window_counts_for_all_with_the_project() {
+    let place = Place::new("no", &["game", "other"]);
+    let window = Window::open(&place, "game", None);
+    let (mut agent, _) = Agent::start(&place, &place.project("other"));
+    let game = json!({ "project": place.project("game") });
+    assert!(agent.call("choose-project", game.clone()).0);
+    assert!(agent.lists("game").0);
+    window.wait_for(&["claude-code"]);
+    remember(&place.agents(), &place.project("game"), false).unwrap();
+    let (works, text) = agent.lists("game");
+    assert!(!works && text.contains("does not let agents"), "{text}");
+    window.wait_for(&[]);
+
+    // A choice that is refused changes nothing.
+    let other = json!({ "project": place.project("other") });
+    assert!(agent.call("choose-project", other).0);
+    assert!(!agent.call("choose-project", game).0);
+    assert!(agent.lists("other").0);
+}

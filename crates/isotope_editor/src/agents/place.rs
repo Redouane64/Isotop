@@ -139,10 +139,13 @@ impl Places {
             open: &announce::find(&self.options.folder),
             nearby: &nearby,
         })?;
-        match &target {
-            Target::Alone(project) if recall(&self.options.folder, project) == Some(false) => {
-                Err(Unclear::Closed(project.clone()))
-            }
+        let project = match &target {
+            // The person may have said no in another window with the same project.
+            Target::Window(window) => &window.project,
+            Target::Alone(project) => project,
+        };
+        match recall(&self.options.folder, project) {
+            Some(false) => Err(Unclear::Closed(project.clone())),
             _ => Ok(target),
         }
     }
@@ -217,7 +220,8 @@ impl Places {
         self.alone.take_if(|alone| alone.address == *address);
     }
 
-    /// The one that the agent works on, if that is clear. It knows afterwards.
+    /// The one that the agent works on, if that is clear. It knows afterwards, but only the
+    /// first time: a program that asks again may not pass it on.
     pub fn tell(&mut self) -> Option<Found> {
         let now = found(&self.target().ok()?);
         if self.told.is_none() {
@@ -230,6 +234,7 @@ impl Places {
     /// [`Self::all`].
     pub fn choose(&mut self, project: Option<&str>) -> Result<Found, Error> {
         self.nearby = None;
+        let before = self.chosen.clone();
         if let Some(wanted) = project {
             let all = self.all();
             let path = self.options.started_in.join(wanted).canonicalize().ok();
@@ -248,8 +253,12 @@ impl Places {
             };
             self.chosen = Some(one.project.clone());
         }
-        let now = found(&self.clear_target()?);
-        self.told = Some((now.project.clone(), now.in_window));
+        let target = self.clear_target();
+        if target.is_err() {
+            self.chosen = before;
+        }
+        let now = found(&target?);
+        self.told(&now);
         Ok(now)
     }
 

@@ -46,7 +46,7 @@ Tick **Agents**, **Let agents connect** in the window, once for each project. **
 
 The top right of the window says who is connected, such as "Claude Code is connected." With several agents, point at it to read their names. The window shows every change that an agent makes.
 
-To keep agents out of the project, untick the box. That also counts the next time, and while the window is closed.
+To keep agents out of the project, untick the box. That also counts the next time, and while the window is closed or another one has the same project open.
 
 ## Which project it works on
 
