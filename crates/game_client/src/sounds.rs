@@ -409,6 +409,8 @@ impl Sounds {
         name: &str,
     ) -> Result<Option<PlayingId>, AudioError> {
         let stream = open_music(assets, &self.formats, name);
+        let warn = |problem: &String| tracing::warn!(name, problem, "no music");
+        let stream = stream.inspect_err(warn).ok();
         let play = |stream| self.audio.play_stream(stream, Group::Music, true);
         stream.map(play).transpose()
     }
@@ -476,7 +478,12 @@ fn is_behind_wall(physics: &dyn Physics, ear: Vec3, sound: Vec3, mover: Option<u
 /// Of a file.
 const MAX_MUSIC_BYTES: usize = 64 * 1024 * 1024;
 
-fn open_music(assets: &Assets, formats: &MusicFormats, name: &str) -> Option<Box<dyn Stream>> {
+/// Music by its name, from the first file that can be played. An error says what is wrong.
+pub fn open_music(
+    assets: &Assets,
+    formats: &MusicFormats,
+    name: &str,
+) -> Result<Box<dyn Stream>, String> {
     let mut problem = None;
     for format in &formats.0 {
         let file = format!("music/{name}.{}", format.ending);
@@ -489,13 +496,11 @@ fn open_music(assets: &Assets, formats: &MusicFormats, name: &str) -> Option<Box
             }
         };
         match (format.open)(bytes.into()) {
-            Ok(stream) => return Some(stream),
+            Ok(stream) => return Ok(stream),
             Err(error) => problem = Some(format!("{file} {error}")),
         }
     }
-    let problem = problem.unwrap_or_else(|| "there is no such file in the folder music".into());
-    tracing::warn!(name, problem, "no music");
-    None
+    Err(problem.unwrap_or_else(|| "there is no such file in the folder music".into()))
 }
 
 impl Heard {

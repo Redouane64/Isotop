@@ -93,6 +93,7 @@ view_scripts.workspace = true
 world.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+audio_program.workspace = true
 audio_silent.workspace = true
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]

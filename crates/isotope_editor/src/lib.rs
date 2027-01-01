@@ -60,6 +60,8 @@ pub const MODULES: &[&dyn Module] = &[
     // The commands also work on servers, where Linux has no library for sound.
     #[cfg(target_os = "linux")]
     &audio_silent::SilentModule,
+    #[cfg(target_os = "linux")]
+    &audio_program::ProgramModule,
     #[cfg(not(target_os = "linux"))]
     &audio_mixer::MixerModule,
     &net_memory::MemoryModule,
