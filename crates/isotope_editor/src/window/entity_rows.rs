@@ -160,6 +160,7 @@ impl<'a> Builder<'a> {
             problems,
             rows: Vec::new(),
         };
+        let with_lights: HashSet<usize> = map.lights.iter().filter_map(|l| l.entity).collect();
         let mut same: HashMap<(&str, Option<&str>), usize> = HashMap::new();
         for (i, entity) in map.entities.iter().enumerate() {
             let own_name = name_of(entity);
@@ -170,7 +171,7 @@ impl<'a> Builder<'a> {
                 None => format!("unnamed {count}"),
             };
             let label = format!("{} {name}", entity.type_name);
-            let has_shapes = builder.movers.contains_key(&i);
+            let has_shapes = builder.movers.contains_key(&i) || with_lights.contains(&i);
             let bounds = place(entity).filter(|_| !has_shapes);
             let has_size = bounds.is_some_and(|(min, max)| min != max);
             let known = known.types.get(&entity.type_name);
@@ -266,6 +267,8 @@ impl<'a> Builder<'a> {
                 let models = map.models.iter();
                 let models = models.filter(|model| model.mover.map(owner) == Some(i));
                 shapes.extend(models.filter_map(|model| model.line));
+                let lights = map.lights.iter().filter(|light| light.entity == Some(i));
+                shapes.extend(lights.filter_map(|light| light.line));
                 // One line can make several.
                 shapes.dedup();
                 let is_open = !shapes.is_empty() && (self.wanted.is_open)(key, false);
@@ -399,8 +402,10 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Those of entities are below them.
     fn lights(&mut self) {
         let lights = self.source.map.lights.iter().enumerate();
+        let lights = lights.filter(|(_, light)| light.entity.is_none());
         let lights = lights.map(|(i, light)| {
             let (icon, name) = match light.cone {
                 Some(_) => (Icon::Spotlight, "spotlight"),
@@ -701,6 +706,22 @@ mod tests {
         assert_eq!(all[..8], expected);
         let found = list(&map, ("models lost", false), &at_first);
         assert_eq!(found, ["- Models [1]", "  lost [line 5] !"]);
+    }
+
+    #[test]
+    fn a_switched_light_is_below_its_entity() {
+        let map = known(
+            "entity lamp name hall\nlight at 0 0 2 radius 3 entity hall\nlight at 1 0 2 radius 3",
+        );
+        let all = list(&map, ("", false), &|_, _| true);
+        let expected = [
+            "- lamp [1]",
+            "  - hall",
+            "    light, line 4",
+            "- Lights [1]",
+            "  light 2",
+        ];
+        assert_eq!(all[..5], expected);
     }
 
     #[test]

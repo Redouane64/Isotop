@@ -14,6 +14,7 @@ mod flights;
 mod gone;
 mod items;
 mod known;
+mod lamps;
 mod moderation;
 mod movers;
 mod mutes;
@@ -53,6 +54,7 @@ use gone::AllGone;
 use hitboxes::{Body as PlayerBody, Hit};
 use item_scripts::{ItemScripts, ItemState};
 use known::{Known, Sent};
+use lamps::{Lamps, ToldLamps};
 use map_api::Map;
 use map_visibility::Visibility;
 use moderation::Moderation;
@@ -259,6 +261,7 @@ struct Player {
     texts: Told<Vec<(ScreenPlace, ScreenText)>>,
     items: Told<Held>,
     music: Told<Option<Track>>,
+    lamps: ToldLamps,
     outbox: Outbox,
     /// Of what the player holds, if that has a script.
     item: Option<ItemState>,
@@ -282,6 +285,7 @@ pub struct Server {
     physics: SharedPhysics,
     world: World,
     movers: Movers,
+    lamps: Lamps,
     sounds: Sounds,
     effects: Effects,
     item_scripts: ItemScripts,
@@ -364,6 +368,7 @@ impl Server {
         );
         Ok(Self {
             movers: Movers::new(&world),
+            lamps: Lamps::new(&world, config.map),
             sounds: Sounds::default(),
             effects: Effects::default(),
             item_scripts: ItemScripts::default(),
@@ -920,6 +925,7 @@ impl Server {
             texts: Told::default(),
             items: Told::default(),
             music: Told::default(),
+            lamps: ToldLamps::new(&self.lamps),
             outbox: Outbox::new(self.now),
             item,
             takings: 0,
@@ -1455,6 +1461,7 @@ impl Server {
         let bursts = self.bursts.news();
         self.sharing.look(&self.world);
         let mut packets = Vec::new();
+        let shines = self.lamps.shines(&self.world);
         for (id, player) in self.players.iter_mut().enumerate() {
             let Some(player) = player else { continue };
             let index = id;
@@ -1536,6 +1543,9 @@ impl Server {
                 };
                 outbox.add(message);
             }
+            for message in player.lamps.news(session, self.tick, &shines) {
+                outbox.add(message);
+            }
             let own = |id: u8| if usize::from(id) == index { YOU } else { id };
             let held = held
                 .iter()
@@ -1589,6 +1599,7 @@ impl Server {
                     ToClient::Texts { .. } => player.texts.sent(),
                     ToClient::Items { .. } => player.items.sent(),
                     ToClient::Music { .. } => player.music.sent(),
+                    ToClient::Lamps { first, .. } => player.lamps.sent(*first),
                     _ => {}
                 }
                 packets.push((index, message));

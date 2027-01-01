@@ -162,6 +162,7 @@ impl Client {
                 | ToClient::Texts { .. }
                 | ToClient::Items { .. }
                 | ToClient::Music { .. }
+                | ToClient::Lamps { .. }
                 | ToClient::Flights { .. }
                 | ToClient::Bursts { .. }
                 | ToClient::Steps { .. }

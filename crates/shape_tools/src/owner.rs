@@ -3,7 +3,7 @@
 
 //! Gives shapes to an entity, such as a door, or back to the world.
 
-use crate::group::{self, bounds, moving};
+use crate::group::{self, bounds, parts};
 use crate::line::{ShapeLine, number, quoted};
 use editor_api::new_name;
 use glam::Vec3;
@@ -35,7 +35,7 @@ pub fn owners<'a>(map: &'a Map, shapes: &BTreeMap<usize, &str>) -> Vec<Option<&'
 
 /// The name of the entity on each line of a shape that has one.
 fn by_line(map: &Map) -> HashMap<usize, &str> {
-    let shapes = moving(map).filter_map(|(line, entity)| Some((line?, name_of(entity))));
+    let shapes = parts(map).filter_map(|(line, entity)| Some((line?, name_of(entity))));
     shapes.collect()
 }
 
@@ -48,7 +48,8 @@ pub type NewLines = BTreeMap<usize, Vec<String>>;
 
 /// What the lines of the shapes say afterwards, and what takes the place of each line that
 /// changes. An entity that needs
-/// shapes and loses its last one is removed. A new one can get a `name`.
+/// shapes and loses its last one is removed, unless a light still names it. A new one can get
+/// a `name`.
 pub fn moved_to(
     (map, types): (&Map, &EntityTypes),
     shapes: &BTreeMap<usize, &str>,
@@ -86,6 +87,9 @@ pub fn moved_to(
     for (i, mover) in map.movers.iter().enumerate() {
         let entity = &map.entities[mover.entity];
         let left = mover.brushes.iter().map(|brush| brush.line);
+        let lights = map.lights.iter();
+        let lights = lights.filter(|light| light.entity == Some(mover.entity));
+        let left = left.chain(lights.map(|light| light.line));
         let mut left = left.chain(map.models_of(i).map(|m| m.line)).flatten();
         let is_empty = left.all(|line| shapes.contains_key(&line));
         let entity_type = types.get(&entity.type_name);
@@ -247,6 +251,17 @@ mod tests {
         assert_eq!(give(MAP, &[4, 6], |_| Owner::World), both);
         let zone = MAP.replace(" texture a entity area", " texture a");
         assert_eq!(give(MAP, &[9], |_| Owner::World), zone);
+    }
+
+    #[test]
+    fn an_entity_that_still_switches_a_light_stays() {
+        let light = "light at 0 0 2 radius 3 entity door-1\n";
+        let map = MAP.to_owned() + "box min 7 0 0 max 8 1 2 texture a entity door-1\n" + light;
+        let freed = map.replace("texture a entity door-1", "texture a");
+        assert_eq!(give(&map, &[10], |_| Owner::World), freed);
+        let bare = freed.replace(" entity door-1", "");
+        let bare = bare.replace("entity door name door-1\n", "");
+        assert_eq!(give(&map, &[10, 11], |_| Owner::World), bare);
     }
 
     #[test]

@@ -7,6 +7,7 @@ use crate::music::Track;
 use crate::noticing::Noticed;
 use crate::projectile::{Ended, FlightNews, Projectiles};
 use crate::screen::Screens;
+use crate::shine::Shine;
 use crate::strike::Blow;
 use crate::talk::Talk;
 use crate::{
@@ -149,6 +150,8 @@ pub struct World {
     pub(crate) talk: Talk,
     /// What entities play. Only the last one is heard.
     pub(crate) music: Vec<(EntityId, Track)>,
+    /// How the lights of entities shine. All others shine evenly.
+    pub(crate) shines: BTreeMap<EntityId, Shine>,
     pub(crate) doings: Vec<(PlayerId, Option<String>)>,
     pub(crate) projectiles: Projectiles,
     pub(crate) ended: Vec<Ended>,
@@ -201,6 +204,7 @@ impl World {
             messages: Messages::default(),
             talk: Talk::default(),
             music: Vec::new(),
+            shines: BTreeMap::new(),
             doings: Vec::new(),
             projectiles: Projectiles::default(),
             ended: Vec::new(),
@@ -264,6 +268,7 @@ impl World {
         let order = self.entity(id)?.order;
         self.by_order.remove(&order);
         self.music.retain(|(other, _)| *other != id);
+        self.shines.remove(&id);
         let slot = &mut self.slots[id.index as usize];
         slot.entity = None;
         // A slot that has used every generation is retired, so no id ever repeats.

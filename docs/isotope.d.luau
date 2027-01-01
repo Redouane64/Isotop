@@ -481,6 +481,12 @@ declare set: ((entity: Entity, property: string, value: any?) -> ()) & ((name: s
 --- For: scripts
 declare function set_column(player: Player, column: string, value: any?): ()
 
+--- Changes how the lights that belong to an entity shine, from the end of this step on. A `lamp` decides this itself: set its `on` and `pattern` instead.
+--- @param entity One that lights of the map name
+--- @param pattern 1 to 32 letters, ten for each second, again and again: from `a` for dark to `z` for as bright as the map says. `z` is on, `a` is off, and `zzzazzaz` flickers
+--- For: scripts
+declare function set_shine(entity: Entity, pattern: string): ()
+
 --- Calls the script's function `timer` once, after some time. Each entity has one timer, so this replaces what was set before.
 --- @param entity One of the script's own type
 --- @param seconds How long. Stops the timer unless given
@@ -516,6 +522,11 @@ declare function shared_value(entity: string, property: string): any?
 --- @param comes_back Hides its shapes as `hide` does, and keeps the entity. No unless given
 --- For: scripts
 declare function shatter(entity: Entity, comes_back: boolean?): ()
+
+--- Tells how the lights that belong to an entity shine.
+--- @param entity One that lights of the map name
+--- For: scripts
+declare function shine(entity: Entity): string
 
 --- Shows the shapes of an entity again after `hide`. While a player is in their place they stay away, so that nobody is trapped in them.
 --- @param entity One with shapes

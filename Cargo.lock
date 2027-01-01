@@ -1325,6 +1325,7 @@ dependencies = [
  "console",
  "content",
  "controls",
+ "game_server",
  "game_shared",
  "getrandom 0.3.4",
  "glam",

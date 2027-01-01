@@ -547,8 +547,8 @@ impl SelectTool {
         let owners = open.map.map(owners).unwrap_or_default();
         if things.lines.iter().any(|line| owners.contains_key(line)) {
             let button = ui.button("Whole entity");
-            let hint = "Selects all shapes of the same entity, such as a door, so that they move \
-                        together. Another click on a selected shape does so too.";
+            let hint = "Selects all shapes and lights of the same entity, such as a door, so that \
+                        they move together. Another click on a selected shape does so too.";
             if button.on_hover_text(hint).clicked() {
                 let whole = things.lines.iter();
                 let whole = whole.map(|line| owners.get(line).unwrap_or(line));

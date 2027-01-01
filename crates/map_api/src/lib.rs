@@ -26,6 +26,8 @@ pub const MAX_TEXTURES: usize = 256;
 pub const MAX_ENTITIES: usize = 8192;
 /// Entities with shapes of their own.
 pub const MAX_MOVERS: usize = 1024;
+/// Entities that can change lights.
+pub const MAX_SWITCHED: usize = 64;
 pub const MAX_VOLUMES: usize = 256;
 /// Of a force: in metres a second, every second. Gravity is a fifth of it.
 pub const MAX_PUSH: f32 = 100.0;
@@ -105,6 +107,8 @@ pub struct Light {
     pub size: f32,
     /// `None` shines in all directions.
     pub cone: Option<Cone>,
+    /// The entity that can change it while the game runs, as an index into `Map::entities`.
+    pub entity: Option<usize>,
 }
 
 /// Where a spotlight shines.
@@ -175,6 +179,9 @@ pub struct Mover {
     pub entity: usize,
     /// Empty if only models belong to the entity.
     pub brushes: Vec<Brush>,
+    /// The positions in `brushes` of those that block light while they are where the map
+    /// puts them, in order.
+    pub shadows: Vec<usize>,
 }
 
 impl Map {
@@ -184,6 +191,15 @@ impl Map {
         paths
             .map(|named| (named.name.clone(), named.path.clone()))
             .collect()
+    }
+
+    /// The entities that can change lights, in order, each once. Everywhere else, lights are
+    /// known by their position in this list.
+    pub fn switched(&self) -> Vec<usize> {
+        let mut entities: Vec<usize> = self.lights.iter().filter_map(|l| l.entity).collect();
+        entities.sort_unstable();
+        entities.dedup();
+        entities
     }
 
     /// The models that belong to a mover, a position in `movers`.

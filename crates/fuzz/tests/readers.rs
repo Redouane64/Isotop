@@ -519,6 +519,30 @@ const NOT_READERS: &[(&str, &str)] = &[
         "takes a level that Level::decode checked",
     ),
     (
+        "game_client::air::Lit::relight",
+        "takes a level that Level::decode checked",
+    ),
+    (
+        "render_api::TextureShape::rows",
+        "takes rows of a lightmap that map_build::Mixer made, and only compares sizes",
+    ),
+    (
+        "render_gl::GlRenderer::update_texture_rows",
+        "leaves the sizes to render_api::TextureShape::rows",
+    ),
+    (
+        "render_gl::context::Attached::update_texture_rows",
+        "the same",
+    ),
+    (
+        "render_soft::Soft::update_texture_rows",
+        "leaves the sizes to render_api::TextureShape::rows",
+    ),
+    (
+        "isotope_editor::things::bounds_of_lights",
+        "takes a checked map, and only looks for lights",
+    ),
+    (
         "game_client::loading::Contents::lit",
         "leaves the map to map_build::relight",
     ),
@@ -569,6 +593,10 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "game_server::create_entities",
         "leaves the entities to world::World::create_from_map",
+    ),
+    (
+        "game_server::lamps::Lamps::new",
+        "takes a map that was checked, and only looks for its entities",
     ),
     ("game_shared::checksum", "adds up bytes, whatever they mean"),
     (

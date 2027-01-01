@@ -102,20 +102,21 @@ pub struct Options<'a> {
 }
 
 impl Kind {
-    /// `used` is how many shapes other lines have. Returns the shapes, and the name of the entity they belong to, if any.
+    /// `used` is how many shapes other lines have. Returns the shapes, the name of the entity they belong to, if any,
+    /// and whether they block light there.
     pub(crate) fn make<'a>(
         &self,
         known: &Statement,
         map: &mut Map,
         words: &mut Words<'a>,
         (line, used): (usize, usize),
-    ) -> Result<(Vec<Brush>, Option<String>), Mistake> {
+    ) -> Result<(Vec<Brush>, Option<String>, bool), Mistake> {
         let path = match known.follows_path() {
             true => Some(follow(map, line, words)?),
             false => None,
         };
         let is_sweep = known.name == "sweep";
-        let (mut texture, mut entity) = (None, None);
+        let (mut texture, mut entity, mut shadow) = (None, None, false);
         // The last one of each side counts.
         let mut on: Vec<(&str, &str)> = Vec::new();
         let (mut tile, mut tile_v) = (DEFAULT_TILE, None);
@@ -195,6 +196,7 @@ impl Kind {
                 }
                 "shift" => options.lay.shift = shift(words, "shift")?,
                 "entity" => entity = Some(words.text("the name of the entity")?),
+                "shadow" => shadow = true,
                 "turn" => options.turn = angle(words, "turn")?,
                 "pitch" => options.pitch = angle(words, "pitch")?,
                 "roll" => options.roll = angle(words, "roll")?,
@@ -229,7 +231,7 @@ impl Kind {
         }
         options.lay.tile = Vec2::new(tile, tile_v.unwrap_or(tile));
         options.path = path.map(|path| &map.paths[path]);
-        Ok(((self.0)(&options)?, entity))
+        Ok(((self.0)(&options)?, entity, shadow))
     }
 }
 

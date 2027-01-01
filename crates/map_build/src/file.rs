@@ -13,11 +13,15 @@ use map_visibility::{Areas, Visibility};
 use render_api::Vertex;
 
 use crate::{
-    Air, Level, MAX_PAGES, PAGE_SIZE, Part, Quality, Settings, Surface, calculate, models,
+    Air, Layer, Level, MAX_PAGES, PAGE_SIZE, Part, Patch, Quality, Settings, Surface, calculate,
+    models,
 };
 
 /// Raise the version whenever the same map would give another level.
 const RECIPE: (&str, u32) = ("light", 10);
+use crate::solve::MAX_LAYERS;
+/// In all layers together. Small ones need many times more memory than in the file.
+pub const MAX_PATCHES: usize = 1 << 20;
 const PAGE_BYTES: usize = (PAGE_SIZE * PAGE_SIZE * 4) as usize;
 
 /// Returns what `build` does, from the cache if it holds this map's with the
@@ -32,6 +36,7 @@ pub fn light(
     assets: &Assets,
     on_progress: impl FnMut(f32) -> bool,
 ) -> Result<Level, assets::Error> {
+    let lamps = map.switched().len();
     let usable = |level: &Level| {
         let exists = |mover: usize| mover < map.movers.len();
         let is_water = |index: usize| {
@@ -42,6 +47,8 @@ pub fn light(
             p.texture < map.textures.len()
                 && p.mover.is_none_or(exists)
                 && p.water.is_none_or(is_water)
+        }) && level.layers.iter().all(|layer| {
+            layer.blocker.is_none_or(exists) && layer.lamp.is_none_or(|lamp| lamp < lamps)
         })
     };
     if matches!(settings.quality, Quality::Draft) {
@@ -111,7 +118,8 @@ pub fn describe(map: &Map, surfaces: &[Surface]) -> Vec<u8> {
         numbers(&mut bytes, &color.to_array());
     }
     count(&mut bytes, lights.len());
-    for light in lights {
+    let mut switched = Vec::new();
+    for (i, light) in lights.iter().enumerate() {
         let Light {
             line: _,
             position,
@@ -119,6 +127,7 @@ pub fn describe(map: &Map, surfaces: &[Surface]) -> Vec<u8> {
             radius,
             size,
             cone,
+            entity,
         } = light;
         numbers(&mut bytes, &position.to_array());
         numbers(&mut bytes, &color.to_array());
@@ -133,6 +142,7 @@ pub fn describe(map: &Map, surfaces: &[Surface]) -> Vec<u8> {
             numbers(&mut bytes, &direction.to_array());
             numbers(&mut bytes, &[*edge, *full]);
         }
+        switched.extend(entity.map(|entity| (i, entity)));
     }
     for (index, volume) in volumes.iter().enumerate() {
         let Volume {
@@ -160,7 +170,13 @@ pub fn describe(map: &Map, surfaces: &[Surface]) -> Vec<u8> {
     count(&mut bytes, usize::MAX); // The end of the waters.
     count(&mut bytes, brushes.len());
     let mut all: Vec<&Brush> = brushes.iter().collect();
-    for Mover { entity: _, brushes } in movers {
+    for mover in movers {
+        // What changes the light comes at the end.
+        let Mover {
+            entity: _,
+            brushes,
+            shadows: _,
+        } = mover;
         count(&mut bytes, brushes.len());
         all.extend(brushes);
     }
@@ -184,7 +200,31 @@ pub fn describe(map: &Map, surfaces: &[Surface]) -> Vec<u8> {
         }
     }
     describe_models(map, &mut bytes);
+    describe_changes(map, &switched, &mut bytes);
     bytes
+}
+
+/// Nothing at all without light that can change, for the same reason as below. `switched`
+/// are the lights that an entity can change, with that entity.
+fn describe_changes(map: &Map, switched: &[(usize, usize)], bytes: &mut Vec<u8>) {
+    let is_still = map.movers.iter().all(|mover| mover.shadows.is_empty());
+    if switched.is_empty() && is_still {
+        return;
+    }
+    let mut count = |n: usize| bytes.extend((n as u64).to_le_bytes());
+    let entities = map.switched();
+    let number = |entity: usize| entities.binary_search(&entity).ok();
+    count(switched.len());
+    for &(light, entity) in switched {
+        count(light);
+        count(number(entity).unwrap_or_default());
+    }
+    for mover in &map.movers {
+        // Its shapes can shine, and are switched too.
+        count(number(mover.entity).map_or(0, |number| number + 1));
+        count(mover.shadows.len());
+        mover.shadows.iter().for_each(|&shape| count(shape));
+    }
 }
 
 /// Nothing at all without models that cast shadows, so that other maps keep the light
@@ -229,11 +269,12 @@ fn describe_models(map: &Map, bytes: &mut Vec<u8>) {
 
 /// The number of pages and of parts; the visibility; for each part its mover,
 /// counted from 1 or 0 for none, its water in the same way, its texture, page,
-/// number of vertices and number of indices, then its areas and those; the light in
+/// number of vertices and number of indices, then its areas and those; for each
+/// layer its lamp and blocker, both counted as the mover, and its patches; the light in
 /// the air; and at last the pages.
 impl Asset for Level {
     const KIND: &'static str = "level";
-    const FORMAT: u32 = 5;
+    const FORMAT: u32 = 6;
     /// All pages, and more triangles than the largest map can have.
     const MAX_FILE_BYTES: usize = 2 * MAX_PAGES * PAGE_BYTES;
 
@@ -258,6 +299,25 @@ impl Asset for Level {
             }
             bytes.extend(part.indices.iter().flat_map(|i| i.to_le_bytes()));
         }
+        count(&mut bytes, self.layers.len());
+        for Layer {
+            lamp,
+            blocker,
+            patches,
+        } in &self.layers
+        {
+            count(&mut bytes, lamp.map_or(0, |lamp| lamp + 1));
+            count(&mut bytes, blocker.map_or(0, |mover| mover + 1));
+            count(&mut bytes, patches.len());
+            for patch in patches {
+                count(&mut bytes, patch.page);
+                let height = patch.rgb.len() / (patch.width as usize * 3);
+                for n in [patch.x, patch.y, patch.width, height as u32] {
+                    bytes.extend(n.to_le_bytes());
+                }
+                bytes.extend(&patch.rgb);
+            }
+        }
         self.air.encode(&mut bytes);
         bytes.reserve_exact(self.pages.len() * PAGE_BYTES);
         bytes.extend(self.pages.iter().flatten());
@@ -280,7 +340,20 @@ impl Asset for Level {
             }
             parts.push(part);
         }
-        let air = Air::decode(|count| Ok(rest.take::<1>(count)?.as_flattened()))?;
+        let layer_count = rest.count()?;
+        if layer_count > MAX_LAYERS {
+            return Err("has too many layers".into());
+        }
+        let mut layers = Vec::new();
+        let mut patches_left = MAX_PATCHES;
+        for _ in 0..layer_count {
+            let layer = rest.layer(page_count, patches_left)?;
+            patches_left -= layer.patches.len();
+            layers.push(layer);
+        }
+        let air = Air::decode(layer_count, |count| {
+            Ok(rest.take::<1>(count)?.as_flattened())
+        })?;
         let (pages, wrong) = rest.0.as_chunks::<PAGE_BYTES>();
         if pages.len() != page_count || !wrong.is_empty() {
             return Err("has more or fewer pages than it says".into());
@@ -290,6 +363,7 @@ impl Asset for Level {
             pages: pages.iter().map(|page| page.to_vec()).collect(),
             visibility,
             air,
+            layers,
         })
     }
 
@@ -300,6 +374,7 @@ impl Asset for Level {
             pages: Vec::new(),
             visibility: Visibility::default(),
             air: Air::default(),
+            layers: Vec::new(),
         }
     }
 }
@@ -321,6 +396,41 @@ impl<'a> Rest<'a> {
 
     fn count(&mut self) -> Result<usize, String> {
         Ok(u32::from_le_bytes(self.take(1)?[0]) as usize)
+    }
+
+    /// Of a level with this many pages, with up to so many patches.
+    fn layer(&mut self, pages: usize, max_patches: usize) -> Result<Layer, String> {
+        let lamp = self.count()?.checked_sub(1);
+        let blocker = self.count()?.checked_sub(1);
+        let patch_count = self.count()?;
+        if patch_count > max_patches {
+            return Err("has too many patches".into());
+        }
+        let mut patches = Vec::new();
+        for _ in 0..patch_count {
+            let page = self.count()?;
+            let [x, y, width, height] = [(); 4].map(|()| self.count());
+            let (x, y, width, height) = (x?, y?, width?, height?);
+            let fits = |from: usize, size: usize| {
+                let end = from.checked_add(size);
+                size > 0 && end.is_some_and(|end| end <= PAGE_SIZE as usize)
+            };
+            if page >= pages || !fits(x, width) || !fits(y, height) {
+                return Err("has a patch outside of its pages".into());
+            }
+            patches.push(Patch {
+                page,
+                x: x as u32,
+                y: y as u32,
+                width: width as u32,
+                rgb: self.take::<3>(width * height)?.as_flattened().to_vec(),
+            });
+        }
+        Ok(Layer {
+            lamp,
+            blocker,
+            patches,
+        })
     }
 
     /// Of a map with this many areas.
@@ -639,6 +749,42 @@ mod tests {
         for len in [0, 7, 8, 30] {
             assert!(Level::decode(&level().encode()[..len]).is_err());
         }
+        // Its layers, here without any air.
+        let with_patch = |[page, x, y, width, height]: [u32; 5]| {
+            let mut level = level();
+            level.air = Air::default();
+            level.layers = vec![Layer {
+                lamp: None,
+                blocker: None,
+                patches: vec![Patch {
+                    page: page as usize,
+                    x,
+                    y,
+                    width,
+                    rgb: vec![9; (width * height * 3) as usize],
+                }],
+            }];
+            level
+        };
+        // An empty layer of the air comes before the pages.
+        let decode = |level: Level| {
+            let mut bytes = level.encode();
+            let pages = bytes.len() - level.pages.len() * PAGE_BYTES;
+            bytes.splice(pages..pages, [0; 4]);
+            Level::decode(&bytes)
+        };
+        let good = [0, PAGE_SIZE - 2, PAGE_SIZE - 3, 2, 3];
+        assert!(decode(with_patch(good)).is_ok());
+        for (i, wrong) in [(0, 1), (1, PAGE_SIZE - 1), (2, PAGE_SIZE), (2, u32::MAX)] {
+            let mut place = good;
+            place[i] = wrong;
+            assert!(decode(with_patch(place)).is_err(), "{place:?}");
+        }
+        let mut many = with_patch(good);
+        many.layers = vec![many.layers[0].clone(); MAX_LAYERS + 1];
+        assert_eq!(decode(many).err().unwrap(), "has too many layers");
+        let many = Rest(&[[0; 4], [0; 4], [255; 4]].concat()).layer(1, MAX_PATCHES);
+        assert_eq!(many.err().unwrap(), "has too many patches");
         // A count that would need 100 GB.
         let mut huge = level().encode();
         let vertex_count = 8 + level().visibility.encode().len() + 16;
