@@ -94,7 +94,8 @@ pub fn register(
             }
         };
         let name = entity_type.name().to_string();
-        match (types.register(entity_type), definers.get(&name)) {
+        let registered = measurements::registering("game_scripts", || types.register(entity_type));
+        match (registered, definers.get(&name)) {
             (Ok(()), _) => {
                 definers.insert(name, own);
             }

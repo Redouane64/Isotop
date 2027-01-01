@@ -13,6 +13,7 @@ layer = "view"
 content.workspace = true
 controls.workspace = true
 glam.workspace = true
+measurements.workspace = true
 project.workspace = true
 requests.workspace = true
 script_api.workspace = true

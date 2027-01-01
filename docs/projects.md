@@ -112,6 +112,7 @@ The engine has no menus and no gameplay of its own. The project says which of it
 | `view_scripts` | The only [view scripts](view-scripts.md) to run. Without it, all of them do. |
 | `crosshair` | `false` hides the crosshair of the engine, for a map without anything to aim at, or for a view script that draws another one |
 | `use_hint` | `false` hides the letter that shows what the use key reaches. Players can turn it off too. |
+| `debug_view` | `false` keeps F3 from showing players [how long frames take](performance-view.md). A game can still show that with a key or button of its own. |
 
 The first four are names of files in [`menus`](menus.md), [`controls`](controls.md) and `view-scripts`, without the folder and the ending. What a map doesn't choose comes from `[play]`.
 

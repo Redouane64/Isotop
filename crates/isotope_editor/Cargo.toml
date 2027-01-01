@@ -25,6 +25,7 @@ animations.workspace = true
 asset_browser.workspace = true
 assets.workspace = true
 audio_api.workspace = true
+audio_silent.workspace = true
 blender.workspace = true
 camera_api.workspace = true
 cameras.workspace = true
@@ -51,6 +52,7 @@ map_text.workspace = true
 map_visibility.workspace = true
 material_toml.workspace = true
 mcp.workspace = true
+measurements.workspace = true
 mechanisms.workspace = true
 menus.workspace = true
 model_gltf.workspace = true
@@ -93,15 +95,13 @@ ui_egui.workspace = true
 view_scripts.workspace = true
 world.workspace = true
 
-[target.'cfg(target_os = "linux")'.dependencies]
-audio_silent.workspace = true
-
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 audio_mixer.workspace = true
 
 [dev-dependencies]
 base64.workspace = true
 isotope_game = { path = "../isotope_game", default-features = false }
+measurements.workspace = true
 platform_test.workspace = true
 render_soft.workspace = true
 syn = { version = "2", features = ["full", "visit"] }

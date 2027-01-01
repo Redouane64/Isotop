@@ -437,7 +437,7 @@ Every program has the same logging and diagnostics built in: the Isotope Editor,
 | Log | Messages with a level, a source module and named values, in the console and in a file | First version built |
 | Crash report | What failed and where, the system and graphics card, and the last 200 messages | First version built |
 | In-game console | Live messages and commands while playing | Planned |
-| Performance view | Frame time split by module, memory, and what is being drawn | Planned |
+| [Performance view](performance-view.md) | Frame time split by module, memory, and what is being drawn | First version built |
 | Network view | Delay, lost packets and traffic per player | Planned |
 | Debug drawing | Collision shapes, hitboxes, skeletons and paths shown in the world | [Hitboxes](models.md#hitboxes) built, only in pictures |
 | Session recording | Player input saved so that a bug can be played again | Planned |
