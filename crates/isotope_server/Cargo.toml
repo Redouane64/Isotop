@@ -60,6 +60,7 @@ script_luau = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 serde_spanned.workspace = true
+texture_jpeg.workspace = true
 texture_png.workspace = true
 toml_edit.workspace = true
 tracing.workspace = true

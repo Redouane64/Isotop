@@ -63,7 +63,7 @@ The game reads textures and calculates light in the background, on all processor
 
 ## Textures
 
-`texture_png` reads every kind of PNG up to 32 MiB. Colors are used as they are: color profiles in the file are ignored.
+`texture_png` reads every kind of PNG up to 32 MiB. Colors are used as they are: color profiles in the file are ignored. The files in `textures` have to be PNG. `texture_jpeg` reads the JPEG pictures that [models](models.md#what-is-refused) from other programs often contain, with the same limits. A progressive one of 4096 x 4096 pixels needs up to 260 MiB for a moment.
 
 | Width or height | What happens |
 |---|---|

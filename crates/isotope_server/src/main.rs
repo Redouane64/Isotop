@@ -43,6 +43,7 @@ const MODULES: &[&dyn Module] = &[
     // They say which walls hide players.
     &material_toml::MaterialModule,
     // Lines from scripts hit the model of the players, whose file has pictures in it.
+    &texture_jpeg::JpegModule,
     &texture_png::PngModule,
     &model_gltf::GltfModule,
     &mechanisms::MechanismsModule,

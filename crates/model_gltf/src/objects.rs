@@ -7,6 +7,7 @@ use std::collections::HashSet;
 
 use assets::Mistake;
 
+use crate::VISIBILITY;
 use crate::file::{File, Node, get, name_or};
 
 /// What matters about the objects of the scene before their places are known.
@@ -107,5 +108,6 @@ pub fn bone_name(index: usize, node: &Node) -> String {
 }
 
 fn is_empty(node: &Node) -> bool {
-    node.mesh.is_none() && node.camera.is_none() && node.extensions.is_empty()
+    let mut others = node.extensions.keys().filter(|name| *name != VISIBILITY);
+    node.mesh.is_none() && node.camera.is_none() && others.next().is_none()
 }
