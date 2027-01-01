@@ -5,6 +5,7 @@
 
 use commands::Error;
 use diagnostics::Diagnostics;
+use isotope_editor::agents;
 use isotope_editor::command_line::{self, Answer, Asked};
 use isotope_editor::crashes::CrashReports;
 use isotope_editor::play_map::{join_play_map, play_map};
@@ -78,6 +79,9 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
             let platform: Box<dyn Platform> = registry.take().map_err(Error::failed)?;
             let mut editor = Editor::open(&mut registry, commands, project, workspace)?;
             editor.tell_about_crashes(CrashReports::new(diagnostics));
+            if let Some(folder) = agents::folder() {
+                editor.announce_in(folder);
+            }
             let window = WindowOptions {
                 title: "Isotope Editor".into(),
                 width: 1280,

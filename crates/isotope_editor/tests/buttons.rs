@@ -173,6 +173,14 @@ const ACTS: &[(&str, Does)] = &[
         Look("limits agents, which must never do that itself"),
     ),
     (
+        "Connect Claude Code",
+        Look("runs connect-claude-code, which only people need: an agent is connected already"),
+    ),
+    (
+        "Copy settings for other agents",
+        Look("copies what show-agent-setup says to people, for the same reason"),
+    ),
+    (
         "Show marks",
         Look("shows or hides all marks, which no picture of a command has"),
     ),

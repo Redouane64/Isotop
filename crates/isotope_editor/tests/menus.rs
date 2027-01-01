@@ -7,6 +7,7 @@ mod editor;
 
 use editor::*;
 use isotope_editor::window::Editor;
+use mcp::client::attend;
 use platform_api::{Event, Key};
 use serde_json::json;
 
@@ -31,7 +32,14 @@ fn every_menu_opens_with_what_belongs_there() {
         ("Edit", ["Undo", "Redo", "Undo"]),
         ("View", ["2D views", "Reset layout", "Look at the change"]),
         ("Play", ["Play here", "200 ms", "10%"]),
-        ("Agents", ["Let agents connect"; 3]),
+        (
+            "Agents",
+            [
+                "Let agents connect",
+                "Connect Claude Code",
+                "Copy settings for other agents",
+            ],
+        ),
         ("Help", ["Look around", "Open a menu", "Show crash reports"]),
     ];
     let titles = menus.iter().enumerate();
@@ -174,14 +182,21 @@ fn nothing_covers_the_titles_in_a_narrow_window() {
     let mut events = menu(2, "Agents", "Let agents connect");
     events.extend([resized(10, 640), resized(20, 260)]);
     events.extend(menu(30, "Help", "Fly"));
-    let connected = "Agents can connect. The terminal says how.";
-    project.open(45, events, |_, frame, editor| {
+    let (name, mut agent) = ("An agent whose name is rather long", None);
+    let connected = "An agent whose name is r… is connected.";
+    project.open(45, events, |project, frame, editor| {
         if let Ok(folder) = std::env::var("PICTURES") {
             save(&picture(editor), &format!("{folder}/narrow-{frame}.png"));
         }
         let play = has(editor, "Play: 1 player");
         match frame {
-            9 => wait_for_agents(editor, frame),
+            0 => editor.announce_in(project.agents_folder()),
+            9 => {
+                wait_for_agents(editor, frame);
+                let address = wait_for_address(&project.agents_folder());
+                agent = Some(attend(&address, name).unwrap());
+                wait_for_status(editor, frame, connected);
+            }
             // Text at its full length would begin at the title of the last menu.
             19 => assert!(play && editor.place_of(connected).unwrap()[0] > 250.0 + 100.0),
             29 => assert!(!play),
