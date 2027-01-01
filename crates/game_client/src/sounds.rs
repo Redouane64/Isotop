@@ -6,6 +6,7 @@
 //! The client knows how everything in the map moves, so it finds out by itself
 //! what starts and stops. The server only has to say which buttons were pressed.
 
+use crate::invisible::{show_sound, show_sound_at};
 use crate::movers::Movers;
 use crate::pieces::Kind;
 use assets::{Assets, Error, Sound};
@@ -91,10 +92,18 @@ struct Heard {
     press: Option<u32>,
 }
 
+const START: &str = "move-start";
+const STOP: &str = "move-stop";
+const BUTTON: &str = "button";
+
+fn own_break(kind: Kind) -> String {
+    format!("break-{}", kind.name())
+}
+
 /// The files in the folder `sounds` that every game plays, without their ending.
 pub fn own_sounds() -> [String; 7] {
-    let [wood, glass, metal, stone] = Kind::ALL.map(|kind| format!("break-{}", kind.name()));
-    let [start, stop, button] = ["move-start", "move-stop", "button"].map(String::from);
+    let [wood, glass, metal, stone] = Kind::ALL.map(own_break);
+    let [start, stop, button] = [START, STOP, BUTTON].map(String::from);
     [start, stop, button, wood, glass, metal, stone]
 }
 
@@ -312,6 +321,7 @@ impl Sounds {
         let Some(id) = self.named(assets, sound.name())? else {
             return Ok(());
         };
+        show_sound(sound);
         let place = Place {
             position: sound.place(),
             range: sound.range(),
@@ -326,6 +336,7 @@ impl Sounds {
         kind: Kind,
         at: Vec3,
     ) -> Result<(), AudioError> {
+        show_sound_at(|| own_break(kind), at);
         let place = Place {
             position: at,
             range: BREAK_RANGE,
@@ -436,10 +447,10 @@ impl Sounds {
         for (i, (heard, motion)) in self.heard.iter_mut().zip(movers.motions()).enumerate() {
             let (starts, stops) = heard.follow(motion, tick);
             if starts {
-                news.push((i, self.start.id, MACHINE_RANGE));
+                news.push((i, START, self.start.id, MACHINE_RANGE));
             }
             if stops {
-                news.push((i, self.stop.id, MACHINE_RANGE));
+                news.push((i, STOP, self.stop.id, MACHINE_RANGE));
             }
         }
         for &(i, press) in movers.presses() {
@@ -447,10 +458,10 @@ impl Sounds {
                 && heard.press.is_none_or(|last| press > last)
             {
                 heard.press = Some(press);
-                news.push((i, self.button.id, BUTTON_RANGE));
+                news.push((i, BUTTON, self.button.id, BUTTON_RANGE));
             }
         }
-        for (i, sound, range) in news {
+        for (i, name, sound, range) in news {
             let Some((min, max)) = map.mover_bounds(i) else {
                 continue;
             };
@@ -459,6 +470,7 @@ impl Sounds {
                 position: pose.apply((min + max) / 2.0),
                 range,
             };
+            show_sound_at(|| name.into(), place.position);
             self.play_at(physics, sound, place, Some(i), 100)?;
         }
         Ok(())

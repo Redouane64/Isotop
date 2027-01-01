@@ -21,7 +21,8 @@
 //! ```
 //!
 //! What players write and who plays comes in `Talk`, `Talked`, `Rows` and `Delays`. Once a
-//! second, `Report` and `Delays` say how good the connection is.
+//! second, `Report` and `Delays` say how good the connection is. `Show` asks for `Shapes`,
+//! for whoever develops a game.
 //!
 //! Whoever runs the server can send it commands in `Administer`, with a token as in `Join`
 //! but without joining, and gets `Administered` back.
@@ -43,6 +44,7 @@ pub use talk::{Author, MAX_TALK_TEXTS, Row, TalkAsk, TalkLine};
 use crate::MAX_REWIND;
 use crate::gait::Stride;
 use animations::Act;
+use debug_shapes::{Form, MAX_LABEL, MAX_VIEW_NAME, MAX_VIEWS, Shape, is_view_name};
 use glam::{Quat, Vec3};
 use item_scripts::{ItemState, MAX_VALUES, Turn};
 use map_api::MAX_SWITCHED;
@@ -56,7 +58,7 @@ use world::{
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 31;
+pub const VERSION: u16 = 32;
 /// In the first byte of a motion.
 const TURNED: u8 = 0x80;
 /// Instead of the first byte of a motion, for something that follows another mover.
@@ -93,6 +95,11 @@ pub const MAX_BURSTS: usize = 32;
 pub const MAX_STEPS: usize = 20;
 /// Lamps in one packet. All of a map, each with the longest pattern, would not fit.
 pub const MAX_LAMPS: usize = 32;
+/// How long a server remembers a [`ToServer::Show`].
+pub const SHOW_SECONDS: u64 = 4;
+/// Ticks between two rounds of [`ToClient::Shapes`], and the packets of one.
+pub const TICKS_PER_SHAPES: u32 = 6;
+pub const MAX_SHAPE_PARTS: usize = 6;
 /// In one [`ToClient::Piece`].
 pub const PIECE_BYTES: usize = 1024;
 /// The largest game that a server can offer, as large as a package can be.
@@ -154,6 +161,13 @@ pub enum ToServer {
         /// The first one has the number 1, and each later one a higher number.
         number: u32,
         cheat: Cheat,
+    },
+    /// Asks for [`ToClient::Shapes`] of these views, at most [`MAX_VIEWS`], instead of those
+    /// before. The server forgets them after [`SHOW_SECONDS`], so a client asks again every
+    /// second. Only a server that allows cheats sends any.
+    Show {
+        session: u64,
+        views: Vec<String>,
     },
     /// What the player got of [`ToClient::Talked`] and [`ToClient::Rows`], and what they ask
     /// for. The client repeats it until [`ToClient::Talked::asked`] says that it arrived, and
@@ -413,6 +427,16 @@ pub enum ToClient {
         nonce: u64,
         number: u32,
         answer: Administered,
+    },
+    /// The shapes of the views in [`ToServer::Show`]. Those with the same tick belong
+    /// together, and replace all with an earlier one. See [`shape_parts`].
+    Shapes {
+        session: u64,
+        tick: u32,
+        /// From 0, and how many there are: at most [`MAX_SHAPE_PARTS`].
+        part: u8,
+        parts: u8,
+        shapes: Vec<Shape>,
     },
     /// The game is over for this player.
     Bye {
@@ -779,6 +803,30 @@ impl Writer {
         self.0.extend(text.as_bytes());
         self
     }
+    fn shape(self, shape: &Shape) -> Self {
+        let kind = match &shape.form {
+            Form::Line { .. } => 0,
+            Form::Box { .. } => 1,
+            Form::Sphere { .. } => 2,
+            Form::Label { .. } => 3,
+        };
+        let front = if shape.in_front { SHAPE_IN_FRONT } else { 0 };
+        let [r, g, b] = shape.color;
+        let w = self.u8(kind | front).u8(r).u8(g).u8(b);
+        match &shape.form {
+            Form::Line { from, to } => w.vec3(*from).vec3(*to),
+            Form::Box {
+                center,
+                half,
+                rotation,
+            } => rotation
+                .to_array()
+                .into_iter()
+                .fold(w.vec3(*center).vec3(*half), Self::f32),
+            Form::Sphere { center, radius } => w.vec3(*center).f32(*radius),
+            Form::Label { at, text } => w.vec3(*at).text(text),
+        }
+    }
     fn effect(self, effect: &Effect) -> Self {
         let w = self.f32(effect.seconds());
         match effect.kind() {
@@ -953,6 +1001,28 @@ impl<'a> Reader<'a> {
     }
     fn vec3(&mut self) -> Result<Vec3, Invalid> {
         Ok(Vec3::new(self.f32()?, self.f32()?, self.f32()?))
+    }
+    fn shape(&mut self) -> Result<Shape, Invalid> {
+        let (kind, color) = (self.u8()?, self.array()?);
+        let shape = match kind & !SHAPE_IN_FRONT {
+            0 => Shape::line(self.vec3()?, self.vec3()?),
+            1 => {
+                let (center, half) = (self.vec3()?, self.vec3()?);
+                let rotation = [self.f32()?, self.f32()?, self.f32()?, self.f32()?];
+                let rotation = Quat::from_array(rotation);
+                if !rotation.is_normalized() {
+                    return Err(Invalid::Malformed);
+                }
+                Shape::turned_box(center, half, rotation)
+            }
+            2 => Shape::sphere(self.vec3()?, self.f32()?),
+            3 => Shape::label(self.vec3()?, self.text(MAX_LABEL)?),
+            _ => return Err(Invalid::Malformed),
+        };
+        Ok(Shape {
+            in_front: kind & SHAPE_IN_FRONT != 0,
+            ..shape.color(color)
+        })
     }
     fn effect(&mut self) -> Result<Effect, Invalid> {
         let seconds = self.f32()?;
@@ -1165,6 +1235,9 @@ const ITEM_HELD: u8 = 64;
 const ITEM_BLOCKED: u8 = 128;
 const _: () = assert!(MAX_VALUES <= ITEM_VALUES as usize);
 
+/// In the first byte of a shape.
+const SHAPE_IN_FRONT: u8 = 16;
+
 /// Instead of a percentage.
 const UNKNOWN: u8 = u8::MAX;
 
@@ -1181,6 +1254,7 @@ const CHEAT: u8 = 6;
 const ADMINISTER: u8 = 7;
 const TALK: u8 = 8;
 const REPORT: u8 = 9;
+const SHOW: u8 = 10;
 const REFUSED: u8 = 128;
 const CHALLENGE: u8 = 129;
 const WELCOME: u8 = 130;
@@ -1202,6 +1276,7 @@ const TALKED: u8 = 145;
 const ROWS: u8 = 146;
 const DELAYS: u8 = 147;
 const LAMPS: u8 = 148;
+const SHAPES: u8 = 149;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -1311,6 +1386,10 @@ impl ToServer {
             } => {
                 let w = Writer::new(REPORT).u64(*session).u32(*sent);
                 w.percent(*lost).u16(*corrections).f32(*farthest).0
+            }
+            Self::Show { session, views } => {
+                let w = Writer::new(SHOW).u64(*session).u8(views.len() as u8);
+                views.iter().fold(w, |w, name| w.text(name)).0
             }
             Self::Administer {
                 nonce,
@@ -1439,6 +1518,19 @@ impl ToServer {
                     _ => return Err(Invalid::Malformed),
                 },
             },
+            SHOW => {
+                let session = r.u64()?;
+                let count = r.count(MAX_VIEWS)?;
+                let mut views = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let name = r.text(MAX_VIEW_NAME)?;
+                    if !is_view_name(name) {
+                        return Err(Invalid::Malformed);
+                    }
+                    views.push(name.into());
+                }
+                Self::Show { session, views }
+            }
             ADMINISTER => {
                 let (nonce, token, number) = (r.u64()?, r.u64()?, r.u32()?);
                 let password = r.text(MAX_PASSWORD)?.into();
@@ -1587,6 +1679,17 @@ impl ToClient {
                 let w = Writer::new(LAMPS).u64(*session).u32(*tick);
                 let w = w.u8(*first).u8(shines.len() as u8);
                 shines.iter().fold(w, |w, shine| w.text(shine.letters())).0
+            }
+            Self::Shapes {
+                session,
+                tick,
+                part,
+                parts,
+                shapes,
+            } => {
+                let w = Writer::new(SHAPES).u64(*session).u32(*tick);
+                let w = w.u8(*part).u8(*parts).u8(shapes.len() as u8);
+                shapes.iter().fold(w, Writer::shape).0
             }
             Self::Flights { session, flights } => {
                 let w = Writer::new(FLIGHTS).u64(*session);
@@ -1922,6 +2025,21 @@ impl ToClient {
                     shines,
                 }
             }
+            SHAPES => {
+                let (session, tick, part, parts) = (r.u64()?, r.u32()?, r.u8()?, r.u8()?);
+                if part >= parts || usize::from(parts) > MAX_SHAPE_PARTS {
+                    return Err(Invalid::Malformed);
+                }
+                let count = r.u8()?;
+                let shapes = (0..count).map(|_| r.shape()).collect::<Result<_, _>>()?;
+                Self::Shapes {
+                    session,
+                    tick,
+                    part,
+                    parts,
+                    shapes,
+                }
+            }
             FLIGHTS => {
                 let session = r.u64()?;
                 let count = r.count(MAX_FLIGHTS)?;
@@ -2055,6 +2173,50 @@ impl ToClient {
     }
 }
 
+/// Splits the shapes of one round over its packets, the most important first. There is
+/// always one packet, so that the client knows when there is nothing. What has no room in
+/// [`MAX_SHAPE_PARTS`] is left out, and so is what no packet can hold.
+pub fn shape_parts<'a>(
+    session: u64,
+    tick: u32,
+    shapes: impl IntoIterator<Item = &'a Shape>,
+) -> Vec<ToClient> {
+    // The start of a packet, and what is before the shapes.
+    const START: usize = 5 + 8 + 4 + 3;
+    let mut parts: Vec<Vec<Shape>> = vec![Vec::new()];
+    let mut size = START;
+    for shape in shapes {
+        let bytes = Writer(Vec::new()).shape(shape).0;
+        if Reader(&bytes).shape().as_ref() != Ok(shape) {
+            continue;
+        }
+        let is_full = parts
+            .last()
+            .is_some_and(|part| part.len() == usize::from(u8::MAX));
+        if size + bytes.len() > MAX_PACKET || is_full {
+            if parts.len() == MAX_SHAPE_PARTS {
+                break;
+            }
+            parts.push(Vec::new());
+            size = START;
+        }
+        size += bytes.len();
+        if let Some(part) = parts.last_mut() {
+            part.push(shape.clone());
+        }
+    }
+    let count = parts.len() as u8;
+    let parts = parts.into_iter().zip(0..);
+    let packet = |(shapes, part)| ToClient::Shapes {
+        session,
+        tick,
+        part,
+        parts: count,
+        shapes,
+    };
+    parts.map(packet).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2112,6 +2274,10 @@ mod tests {
                 token: 9,
                 password: String::new(),
                 name: None,
+            },
+            ToServer::Show {
+                session: 7,
+                views: vec!["v".repeat(MAX_VIEW_NAME); MAX_VIEWS],
             },
             ToServer::Report {
                 session: 7,
@@ -2315,6 +2481,13 @@ mod tests {
                 session: 1,
                 sounds: (0..MAX_SOUNDS as u8).map(played).collect(),
             },
+            ToClient::Shapes {
+                session: 1,
+                tick: 7,
+                part: 5,
+                parts: 6,
+                shapes: shapes(),
+            },
             effects(vec![
                 Effect::message(&"é".repeat(Effect::MAX_TEXT / 2), 60.0)
                     .unwrap();
@@ -2406,6 +2579,55 @@ mod tests {
             administered(Administered::Refused(NoAdministration::WrongPassword)),
             administered(Administered::Refused(NoAdministration::Wait)),
         ]
+    }
+
+    fn shapes() -> Vec<Shape> {
+        let turned = Quat::from_rotation_z(1.0);
+        vec![
+            Shape::line(Vec3::ZERO, Vec3::X).in_front(),
+            Shape::cuboid(Vec3::ZERO, Vec3::ONE).color([1, 2, 3]),
+            Shape::turned_box(Vec3::Y, Vec3::ONE, turned),
+            Shape::sphere(Vec3::ONE, 2.0),
+            Shape::label(Vec3::Z, &"é".repeat(MAX_LABEL / 2)),
+        ]
+    }
+
+    #[test]
+    fn shapes_for_debugging_fill_as_many_packets_as_they_need() {
+        let of = |packets: Vec<ToClient>| -> Vec<Shape> {
+            let count = packets.len();
+            let all = packets.into_iter().zip(0..).flat_map(|(packet, number)| {
+                let encoded = packet.encode();
+                assert!(encoded.len() <= MAX_PACKET);
+                assert_eq!(ToClient::decode(&encoded).as_ref(), Ok(&packet));
+                let ToClient::Shapes {
+                    part,
+                    parts,
+                    shapes,
+                    ..
+                } = packet
+                else {
+                    panic!("no shapes");
+                };
+                assert_eq!((part, usize::from(parts)), (number, count));
+                shapes
+            });
+            all.collect()
+        };
+        assert_eq!(shape_parts(1, 2, []).len(), 1);
+        let many: Vec<Shape> = (0..20).flat_map(|_| shapes()).collect();
+        assert_eq!(of(shape_parts(1, 2, &many)), many);
+        // The first ones are the most important.
+        let all: Vec<Shape> = (0..900).flat_map(|_| shapes()).collect();
+        let sent = of(shape_parts(1, 2, &all));
+        assert!(sent.len() > 100 && all.starts_with(&sent));
+        // What a client would refuse does not spoil the others.
+        let wrong = [
+            Shape::sphere(Vec3::ONE, 1e9),
+            Shape::turned_box(Vec3::ZERO, Vec3::ONE, Quat::from_xyzw(2.0, 0.0, 0.0, 0.0)),
+            Shape::line(Vec3::ZERO, Vec3::X),
+        ];
+        assert_eq!(of(shape_parts(1, 2, &wrong)), wrong[2..]);
     }
 
     fn lamps(first: usize, shines: Vec<Shine>) -> ToClient {

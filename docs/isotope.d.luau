@@ -51,6 +51,38 @@ declare function choices(property: string, names: string, descriptions: { string
 --- For: scripts
 declare function create(type: string, name: string?): Entity
 
+--- Draws the edges of an upright box in the world, as `debug_line` does.
+--- @param min Its lowest corner
+--- @param max Its highest corner
+--- @param color Red, green and blue from 0 to 255. White unless given
+--- @param seconds How long it stays, up to 60. Only in this step unless given, which is enough for what `tick` draws each time
+--- For: scripts
+declare function debug_box(min: vector, max: vector, color: vector?, seconds: number?): ()
+
+--- Writes a short text at a place in the world, as `debug_line` draws. Walls don't hide it.
+--- @param place Where its middle is
+--- @param text One line. What comes after 64 bytes is cut off
+--- @param color Red, green and blue from 0 to 255. White unless given
+--- @param seconds How long it stays, up to 60. Only in this step unless given, which is enough for what `tick` draws each time
+--- For: scripts
+declare function debug_label(place: vector, text: string, color: vector?, seconds: number?): ()
+
+--- Draws a line in the world for whoever develops the game. Only players who may cheat and look at the view `scripts` see it. For all others it does nothing, so it can stay in a finished game.
+--- @param from Where it starts
+--- @param to Where it ends
+--- @param color Red, green and blue from 0 to 255. White unless given
+--- @param seconds How long it stays, up to 60. Only in this step unless given, which is enough for what `tick` draws each time
+--- For: scripts
+declare function debug_line(from: vector, to: vector, color: vector?, seconds: number?): ()
+
+--- Draws a sphere in the world, as `debug_line` does.
+--- @param center Its middle
+--- @param radius In metres
+--- @param color Red, green and blue from 0 to 255. White unless given
+--- @param seconds How long it stays, up to 60. Only in this step unless given, which is enough for what `tick` draws each time
+--- For: scripts
+declare function debug_sphere(center: vector, radius: number, color: vector?, seconds: number?): ()
+
 --- Fills a box on the screen, over what was drawn before.
 --- @param place `top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` or `bottom right`
 --- @param width From 0

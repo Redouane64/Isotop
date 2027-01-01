@@ -10,6 +10,7 @@ publish.workspace = true
 layer = "rules"
 
 [dependencies]
+debug_shapes.workspace = true
 glam.workspace = true
 map_api.workspace = true
 paths.workspace = true

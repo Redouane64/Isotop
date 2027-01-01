@@ -12,6 +12,7 @@ layer = "rules"
 [dependencies]
 animations.workspace = true
 assets.workspace = true
+debug_shapes.workspace = true
 glam.workspace = true
 item_scripts.workspace = true
 map_api.workspace = true
