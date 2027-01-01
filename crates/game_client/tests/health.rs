@@ -108,6 +108,7 @@ impl Server {
                 on_ground: true,
                 ..PlayerState::at(place)
             },
+            fallen: false,
             is_alone: true,
             others: Vec::new(),
             motions: Vec::new(),

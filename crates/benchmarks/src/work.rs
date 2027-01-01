@@ -194,6 +194,7 @@ pub fn messages() -> Box<dyn FnMut()> {
             base: None,
             jumps: 0,
             turned: 0.0,
+            fallen: false,
             is_alone: false,
             item: None,
             control: None,

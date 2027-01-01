@@ -1669,6 +1669,7 @@ impl Server {
                 you: player.state,
                 jumps: player.jumps,
                 turned: player.turned,
+                fallen: false,
                 is_alone: everyone.len() == 1 || first > 0,
                 others: changes.collect(),
                 motions: Vec::new(),
