@@ -158,7 +158,7 @@ A script names one of seven places: `top left`, `top`, `top right`, `middle`, `b
 
 ## Mistakes and limits
 
-The log names the file and the line of a mistake. `compile-map` and `screenshot` read the scripts too, and `compile-map` lists those that are left out. The game and the other scripts go on.
+The log names the file and the line of a mistake. `compile-map` and `screenshot` read the scripts too. `compile-map` and `check-project` list those that are left out, and [wrong names](scripts.md#mistakes) in the others, such as a property in `shared_value` that no type shares. `compile-map` also warns if an entity of the map has that name, but its type doesn't share the property. The game and the other scripts go on.
 
 A script that makes a mistake while the game plays, or reaches a limit, rests and then goes on. Each rest is twice as long as the last, from a thirtieth of a second up to about a minute, until the script has worked for a minute. What it drew disappears with the second rest. After a limit the script starts from the beginning, so it forgets its variables. After a mistake it keeps them.
 

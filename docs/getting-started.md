@@ -343,8 +343,8 @@ All players collect relics together then, and all see who has won.
 
 | Ask | It finds |
 |---|---|
-| `check-project` | Mistakes in `isotope.toml`, menus and keys |
-| `compile-map` | Mistakes in the map, and scripts that can't be loaded |
+| `check-project` | Mistakes in `isotope.toml`, menus, keys and scripts |
+| `compile-map` | Mistakes in the map, scripts that can't be loaded, and wrong names in the others |
 | `run-game` | Mistakes that scripts make while they run, what they write with `log`, and what entities do |
 | `screenshot` | What people see, with texts on the screen and view scripts |
 | The [log](commands.md#logs-and-crash-reports) | Everything else, also what view scripts write with `log` |

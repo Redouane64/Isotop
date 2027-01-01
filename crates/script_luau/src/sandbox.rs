@@ -43,6 +43,11 @@ const LIBRARIES: &[(&str, &[&str])] = &[
     ]),
 ];
 
+/// Whether Luau itself brings a global variable with this name.
+pub fn has(name: &str) -> bool {
+    GLOBALS.contains(&name) || LIBRARIES.iter().any(|(library, _)| *library == name)
+}
+
 /// A Luau with only the names above. Nothing can be added or changed for others
 /// once `Lua::sandbox` is on.
 pub fn create() -> Result<Lua> {

@@ -8,6 +8,7 @@ use crate::play::{TICK, run_game};
 use crate::reduce::reduce_model;
 use crate::rides;
 use crate::screenshot::screenshot;
+use crate::script_names;
 use assets::Assets;
 use commands::{Command, Context, Error};
 use content::Maps;
@@ -231,7 +232,7 @@ struct Compiled {
     /// the game only draws those that may be visible.
     areas: usize,
     /// Parts of the map that don't work, though the rest does. At most 20
-    /// about entities, and about shapes that flicker.
+    /// about entities, about shapes that flicker, and about wrong names in scripts.
     warnings: Vec<Warning>,
 }
 
@@ -285,13 +286,22 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
         refused(&error, (error == TOO_MANY_TEXTURES).then_some(fix))
     })?;
     let seconds = (start.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
+    let (maps, mut registry) = load_parts(context, folder.as_deref())?;
+    let wrong_names = script_names::check(
+        &maps,
+        Some((&loaded.name, map)),
+        registry.slot(),
+        &loaded.entity_types,
+        &loaded.mistakes,
+    );
     let mut world = World::new(loaded.entity_types, TICK);
     let skipped = game_server::create_entities(&mut world, map);
     let in_folder = |file: &str| match &folder {
         Some(folder) => format!("{folder}/{file}"),
         None => file.into(),
     };
-    let mistakes = loaded.mistakes.into_iter().map(|error| Warning {
+    let mistakes = loaded.mistakes.into_iter().chain(wrong_names);
+    let mistakes = mistakes.map(|error| Warning {
         file: in_folder(&error.file),
         ..error.into()
     });

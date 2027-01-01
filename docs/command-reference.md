@@ -122,7 +122,7 @@ Changes the project.
 
 ## check-project
 
-Checks a project's settings and folders, and that its start map exists. Warns about files that can't be read, names that differ from the file in upper and lower case, and Blender files whose models are missing or old.
+Checks a project's settings and folders, and that its start map exists. Warns about files that can't be read, scripts with mistakes or wrong names, names that differ from the file in upper and lower case, and Blender files whose models are missing or old.
 
 Read-only.
 
@@ -171,7 +171,7 @@ Read-only.
 | `lightmaps` | a whole number of at least 0 | Pictures that hold the light. |
 | `seconds` | a number | How long it took, mostly for the light. Much less if this computer has kept the light from before. |
 | `areas` | a whole number of at least 0 | Areas that the map was split into, along its walls. From each of them, the game only draws those that may be visible. |
-| `warnings` | a list (each: an object) | Parts of the map that don't work, though the rest does. At most 20 about entities, and about shapes that flicker. |
+| `warnings` | a list (each: an object) | Parts of the map that don't work, though the rest does. At most 20 about entities, about shapes that flicker, and about wrong names in scripts. |
 | `warnings[].file` | text | The map, a script, or another file such as a material. |
 | `warnings[].line` | a whole number of at least 0 or null | Line in the file, if it is known. |
 | `warnings[].message` | text | What is wrong. |

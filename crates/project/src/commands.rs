@@ -27,8 +27,8 @@ pub fn commands() -> [Command; 3] {
         Command::read_only(
             "check-project",
             "Checks a project's settings and folders, and that its start map exists. Warns about \
-             files that can't be read, names that differ from the file in upper and lower case, \
-             and Blender files whose models are missing or old.",
+             files that can't be read, scripts with mistakes or wrong names, names that differ \
+             from the file in upper and lower case, and Blender files whose models are missing or old.",
             check_project,
         ),
     ]

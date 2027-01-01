@@ -33,6 +33,7 @@ mod references;
 mod renames;
 mod rides;
 mod screenshot;
+mod script_names;
 mod scripts;
 pub mod serve;
 mod small_pictures;
@@ -148,7 +149,7 @@ pub fn context(workspace: PathBuf) -> Context {
             .with_find_uses(|project, files| {
                 let outdated = import::outdated(&project.settings, files);
                 let unread = project.unread_folder();
-                let mut broken = names::check_item_scripts(&project)?;
+                let mut broken = names::check_scripts(&project)?;
                 let mut uses = names::find_uses(project.clone())?;
                 // Those that can't be read are in both.
                 broken.retain(|mistake| !uses.mistakes.contains(mistake));
