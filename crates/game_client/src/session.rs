@@ -28,7 +28,7 @@ use game_shared::gait::{Animations, Footing, Gait};
 use game_shared::health::{Health, Types};
 use game_shared::protocol::*;
 use game_shared::seen::{self, Seen};
-use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, tick_time};
+use game_shared::{MapGround, TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, tick_time};
 use glam::{Quat, Vec3};
 use item_scripts::{ItemScripts, Kick, Turn};
 use map_api::{MAX_COORDINATE, Map};
@@ -1105,9 +1105,20 @@ impl Session {
         self.world.as_ref().map(|world| world.physics.as_ref())
     }
 
+    /// What is below the players at this moment, for their poses.
+    pub fn map_ground(&self, now: Duration) -> Option<MapGround<'_>> {
+        let world = self.world.as_ref()?;
+        let shown = world.movers.view(world.left(now));
+        Some(MapGround::shown(
+            world.physics.as_ref(),
+            world.movers.poses(),
+            shown,
+        ))
+    }
+
     /// This player as others would see them, at this moment between two ticks.
-    /// `yaw` is where the player looks.
-    pub fn own_figure(&self, now: Duration, yaw: f32) -> Option<Figure> {
+    /// `yaw` and `pitch` are where the player looks.
+    pub fn own_figure(&self, now: Duration, yaw: f32, pitch: f32) -> Option<Figure> {
         let world = self.world.as_ref()?;
         let player = world.player.as_ref()?;
         let left = world.left(now);
@@ -1116,6 +1127,7 @@ impl Session {
         Some(Figure {
             position: player.feet.at(left),
             yaw,
+            pitch,
             ducked: player.state.ducked,
             animations: player.gait.animations().playing(time),
             acting: player.acts.acts.at(&world.set, time),

@@ -16,7 +16,7 @@ use crate::shapes::Shapes;
 use crate::sky::Backdrop;
 use crate::view::View;
 use crate::water::{self, Waters};
-use animations::{AnimationSet, Look};
+use animations::{AnimationSet, Ground, Look};
 use assets::{Assets, Live, Model, Texture};
 use camera_api::Placement;
 pub use game_shared::Figure;
@@ -543,8 +543,9 @@ impl Scene {
         Ok(())
     }
 
-    /// Moves every figure as its animations say, and finds the light on it.
-    pub fn pose(&self, figures: &[Figure]) -> Vec<Posed> {
+    /// Moves every figure as its animations say, and finds the light on it. `ground` is what
+    /// is below them, as for `Figure::pose`.
+    pub fn pose(&self, figures: &[Figure], ground: Option<&dyn Ground>) -> Vec<Posed> {
         let _time = measurements::time("scene");
         let pose = |figure: &Figure| {
             let (mut grip, mut shapes, mut looks) = (None, Vec::new(), Vec::new());
@@ -555,7 +556,7 @@ impl Scene {
                         return crate::model::still(model);
                     };
                     let animations = &self.look.animations;
-                    let pose = animations.pose(skeleton, &figure.animations, &figure.acting);
+                    let pose = figure.pose(animations, skeleton, ground);
                     if figure.item.is_some() {
                         let place = pose.attachment(skeleton, GRIP);
                         grip = place.map(|place| figure.place() * place);

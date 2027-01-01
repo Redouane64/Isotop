@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use crate::{Asset, Mistake};
+use std::any::{Any, TypeId};
+use std::collections::HashMap;
 
 type Import = dyn Fn(&[u8], &Importers) -> Result<Vec<u8>, Mistake> + Send + Sync;
 
@@ -61,7 +63,10 @@ impl Importer {
 
 /// Every importer of a program. Modules add theirs to the one in the registry.
 #[derive(Default)]
-pub struct Importers(Vec<Importer>);
+pub struct Importers {
+    list: Vec<Importer>,
+    slots: HashMap<TypeId, Box<dyn Any + Send + Sync>>,
+}
 
 impl Importers {
     /// Fails if another importer makes the same kind of asset from the same
@@ -69,7 +74,7 @@ impl Importers {
     /// has the same name, because the cache could not tell them apart.
     pub fn add(&mut self, new: Importer) -> Result<(), String> {
         let same = |old: &Importer| (old.kind, old.name) == (new.kind, new.name);
-        if self.0.iter().any(same) {
+        if self.list.iter().any(same) {
             let Importer { name, kind, .. } = new;
             return Err(format!(
                 "two importers that make a {kind} are named `{name}`"
@@ -83,7 +88,7 @@ impl Importers {
                 ));
             }
         }
-        self.0.push(new);
+        self.list.push(new);
         Ok(())
     }
 
@@ -94,7 +99,19 @@ impl Importers {
         Some(encoded.and_then(|encoded| Ok(T::decode(&encoded)?)))
     }
 
+    /// A value that modules add to, for whoever makes something of the files, who finds it
+    /// with [`Assets::slot`](crate::Assets::slot). The first use creates it.
+    pub fn slot<T: Default + Send + Sync + 'static>(&mut self) -> &mut T {
+        let slot = self.slots.entry(TypeId::of::<T>());
+        let slot = slot.or_insert_with(|| Box::new(T::default()));
+        (slot.downcast_mut()).expect("values are stored under their own type")
+    }
+
+    pub(crate) fn find_slot<T: 'static>(&self) -> Option<&T> {
+        self.slots.get(&TypeId::of::<T>())?.downcast_ref()
+    }
+
     pub(crate) fn find(&self, kind: &str, ending: &str) -> Option<&Importer> {
-        self.0.iter().find(|i| i.takes(kind, ending))
+        self.list.iter().find(|i| i.takes(kind, ending))
     }
 }

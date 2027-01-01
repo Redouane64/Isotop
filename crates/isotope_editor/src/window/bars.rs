@@ -89,6 +89,13 @@ impl Shown {
             if self.is_playing {
                 ui.strong("The game is running");
             }
+            if let Some(running) = self.apart.running() {
+                ui.strong(running);
+                let hint = "Ends this command before it is done. Others that wait go on.";
+                if ui.small_button("Stop").on_hover_text(hint).clicked() {
+                    asks.push(Ask::StopCommand);
+                }
+            }
             if let Some(importing) = self.models.importing() {
                 ui.strong(importing);
             }

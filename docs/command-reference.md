@@ -469,6 +469,20 @@ Read-only.
 | `things[].entity.line` | a whole number of at least 0 or null | Its line in the map. |
 | `left_out` | a whole number of at least 0 or null | How many more things there are, because only 200 are listed. |
 
+## find-package-versions
+
+Asks a Git repository which versions of a package it has.
+
+Read-only.
+
+| Input | Value | Default | Description |
+| --- | --- | --- | --- |
+| `package` | text | required | The address of a Git repository, as install-package takes it. |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `versions` | a list (each: text) | The newest first. |
+
 ## import-models
 
 Makes the models of a project from its Blender files that are new or changed, with the Blender on this computer: models/guard.glb from models/guard.blend. The new file fits the limits of its type. Never changes a .blend file, or a .glb file that was made in another way. Can take minutes.
@@ -546,14 +560,15 @@ Read-only.
 
 ## install-package
 
-Copies a package into a project, which can then use its files as its own. Another version replaces the old one. Refuses packages that would not work there.
+Copies a package into a project, which can then use its files as its own. It comes from a file or from a Git repository. Another version replaces the old one. Refuses packages that would not work there. The user must confirm it if the package needs others that are not there, which are then installed too.
 
 Changes the project.
 
 | Input | Value | Default | Description |
 | --- | --- | --- | --- |
 | `folder` | text | required | Name of the project's folder. |
-| `package` | text | required | The file, such as city-props.package. |
+| `package` | text | required | The file, such as city-props.package, or the address of a Git repository, such as https://github.com/ada/city-props. If the project is not at the top there, add its folder: #examples/props. |
+| `version` | text or null | `null` | The exact version, such as 1.2.0. Only for an address, which needs it. |
 
 | Result | Value | Description |
 | --- | --- | --- |
@@ -562,7 +577,12 @@ Changes the project.
 | `replaced` | text or null | The version that was there before. |
 | `author` | text | Who made it. |
 | `license` | text | What others may do with it. |
+| `from` | text or null | The address that it came from, if it was no file. |
 | `file` | text | Where it is now. |
+| `also_installed` | a list (each: an object) | The packages that it needs and that were not there before, or in another version. |
+| `also_installed[].name` | text | Its name. |
+| `also_installed[].version` | text | Its version. |
+| `also_installed[].replaced` | text or null | The version that was there before. |
 
 ## list-assets
 
@@ -757,6 +777,7 @@ Read-only.
 | `packages[].version` | text | The version that the project needs. |
 | `packages[].author` | text or null | Who made it, if it can be read. |
 | `packages[].license` | text or null | What others may do with it, if it can be read. |
+| `packages[].from` | text or null | The address that it came from, if it was no file. |
 | `packages[].needs` | a list (each: an object) | The packages that it needs. |
 | `packages[].needs[].name` | text | Its name. |
 | `packages[].needs[].version` | text | The exact version. |
@@ -765,6 +786,7 @@ Read-only.
 | `packages[].problem.line` | a whole number of at least 0 or null | Line in the file, if it is known. |
 | `packages[].problem.message` | text | What is wrong. |
 | `packages[].problem.fix` | text or null | What to do about it, if that is known. |
+| `files` | a list (each: text) | Package files beside the projects, which install-package can take. |
 
 ## list-projects
 

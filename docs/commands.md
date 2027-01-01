@@ -54,7 +54,8 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `build-package` | Packs a project into one new [`.package` file](packages.md#build-one), to share it |
 | `inspect-package` | Says what a [package](packages.md#inspect-one) is, what it needs, which files are in it and what is wrong with them, without unpacking it |
 | `export-game` | Makes a [program that people can play](export.md) of a project, for Windows, Linux or macOS, or its server |
-| `install-package`, `remove-package`, `list-packages` | Put a [package](packages.md#use-one) into a project, take it out again, and list those that are there. Removing one that is still used needs `--confirm`. |
+| `install-package`, `remove-package`, `list-packages` | Put a [package](packages.md#use-one) from a file or a Git repository into a project, take it out again, and list those that are there. Installing one that needs others and removing one that is still used need `--confirm`. |
+| `find-package-versions` | Ask [a Git repository](packages.md#from-a-git-repository) which versions of a package it has. |
 | `show-crash-reports` | Says where the [crash reports](#logs-and-crash-reports) of the editor are. `--open` also opens their folder. |
 | `show-licenses` | Shows the [licenses](#licenses) of everything in this program |
 | `list-commands` | Lists every command of this program, with all inputs and results |
@@ -247,7 +248,7 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - `--loss` is the percentage of packets that get lost each way, up to 50.
 - In a running game, the command `simulate-network` of the [console](console.md#the-connection) adds more of both for one player.
 - The server listens only on this computer. For players on others, use `isotope-server`.
-- `--until-input-ends` closes the game when its standard input ends. Programs that start it can use that, so that the game never outlives them.
+- `--until-input-ends` closes the game when its standard input ends. Programs that start it can use that, so that the game never outlives them. It works for every command, which then ends with exit code 1.
 - `join-play-map` opens the windows of the other players. `play-map` runs it by itself.
 
 `run-game` has one player so far.

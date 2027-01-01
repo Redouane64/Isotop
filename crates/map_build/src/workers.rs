@@ -5,10 +5,15 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 
-/// How much work a map may be, counted in shapes and boxes that lines are
-/// compared with. One core of a computer from 2020 does about 100 million in a
-/// second.
-pub const MAX_WORK: u64 = 6_000_000_000;
+/// How much work the light on the surfaces of a map may be, counted in shapes and boxes
+/// that lines are compared with. `Solver::check` refuses a map that needs more. One core of
+/// a server with 2.3 GHz does 30 to 80 million in a second, and the slowest maps that were
+/// tried took less than two minutes. The largest example needs little more than half
+/// of this.
+pub const MAX_SOLVE_WORK: u64 = 7_000_000_000;
+/// How much all light of a map may be: also that in the air, which limits itself, and what
+/// the check can be wrong by. A map only gets here if the check missed something.
+pub const MAX_WORK: u64 = 10_000_000_000;
 pub const TOO_CROWDED: &str = "the map has too many shapes and lights close together to light";
 const STOPPED: &str = "the light is no longer needed";
 

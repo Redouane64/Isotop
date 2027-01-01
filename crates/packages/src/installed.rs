@@ -21,7 +21,9 @@ use rawzip::ReaderAt;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-use crate::{Description, MAX_BYTES, PACKAGE, Package, WithFix, error_in, in_package, too_large};
+use crate::{
+    Address, Description, MAX_BYTES, PACKAGE, Package, WithFix, error_in, in_package, too_large,
+};
 
 /// The lock file, from the project folder.
 pub const LOCK: &str = "packages/lock.toml";
@@ -71,13 +73,16 @@ fn checksum(content: impl Read) -> std::io::Result<Checksum> {
 pub struct Locked {
     pub version: Version,
     pub sha256: Checksum,
+    /// `None` if it was installed from a file.
+    pub from: Option<Address>,
 }
 
 impl Locked {
-    pub fn new(description: &Description, package: &[u8]) -> Self {
+    pub fn new(description: &Description, package: &[u8], from: Option<Address>) -> Self {
         Self {
             version: description.version.clone(),
             sha256: checksum(package).expect("memory can be read"),
+            from,
         }
     }
 }
@@ -117,13 +122,17 @@ impl Lock {
              # everybody has the same packages.\n\
              format = 1\n\n[packages]\n",
         );
-        for (name, Locked { version, sha256 }) in &self.packages {
-            // No name can have quotes or backslashes in it.
-            let (name, version, sha256) = (&**name, &**version, &**sha256);
-            let _ = writeln!(
+        for (name, locked) in &self.packages {
+            // No name and no address can have quotes or backslashes in it.
+            let (name, version, sha256) = (&**name, &*locked.version, &*locked.sha256);
+            let _ = write!(
                 text,
-                "\"{name}\" = {{ version = \"{version}\", sha256 = \"{sha256}\" }}"
+                "\"{name}\" = {{ version = \"{version}\", sha256 = \"{sha256}\""
             );
+            if let Some(from) = &locked.from {
+                let _ = write!(text, ", from = \"{}\"", &**from);
+            }
+            text += " }\n";
         }
         text
     }
@@ -357,6 +366,8 @@ pub fn open(folder: &Path, modules: &[&str], script_endings: &[&str]) -> Result<
 pub struct Installed {
     pub name: FolderName,
     pub version: Version,
+    /// Where it came from. `None` if that was a file, or if the lock file does not have it.
+    pub from: Option<Address>,
     /// Why it stops the project from opening, unless it is as it should be.
     pub found: Result<Description, Error>,
 }
@@ -379,6 +390,10 @@ pub fn installed(project: &Folder, script_endings: &[&str]) -> Result<Vec<Instal
         Installed {
             name: name.clone(),
             version: version.clone(),
+            from: lock
+                .packages
+                .get(name)
+                .and_then(|locked| locked.from.clone()),
             found,
         }
     });

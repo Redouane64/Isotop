@@ -658,7 +658,7 @@ box min -4 -90 0 max 0 90 0.3 texture a";
             ..Default::default()
         };
         session.update(now, command).unwrap();
-        let Some(figure) = session.own_figure(now, command.yaw) else {
+        let Some(figure) = session.own_figure(now, command.yaw, command.pitch) else {
             continue;
         };
         assert_eq!(figure.yaw, command.yaw);

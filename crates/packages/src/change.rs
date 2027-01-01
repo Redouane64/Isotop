@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use assets::Folder;
@@ -12,12 +13,12 @@ use toml_edit::{DocumentMut, Item, Table, value};
 
 use crate::installed::{Found, LOCK, Lock, Locked, open_locked, use_together};
 use crate::names::folded;
-use crate::{MAX_BYTES, Package, WithFix, error_in, too_large};
+use crate::{Address, MAX_BYTES, Package, WithFix, error_in, too_large};
 
 /// Changes the packages of a project, which need not open: this can also repair it.
-/// Nothing is written before [`write`](Self::write), and nobody else can change the
-/// project from [`new`](Self::new) until then. Errors name files from the project
-/// folder.
+/// Nothing is written before [`install`](Self::install) or [`remove`](Self::remove), and
+/// nobody else can change the project from [`new`](Self::new) until then. Errors name files
+/// from the project folder.
 ///
 /// A program that is stopped while it writes leaves a project that does not open and
 /// says why. The same change once more then completes it.
@@ -27,6 +28,8 @@ pub struct Change<'a> {
     lock: Lock,
     /// The text of the project's settings.
     settings: String,
+    /// The packages to add, which are in `lock` already.
+    new: BTreeMap<FolderName, Arc<[u8]>>,
 }
 
 impl<'a> Change<'a> {
@@ -41,21 +44,47 @@ impl<'a> Change<'a> {
             writer,
             lock: Lock::of(project)?,
             settings: String::from_utf8(settings).map_err(|error| fail(error.to_string()))?,
+            new: BTreeMap::new(),
         })
     }
 
-    /// Checks that a package can go into the project, together with those in it.
+    /// Checks that a package can go into the project, together with those in it and those
+    /// that this accepted before. So what a package needs comes first. `bytes` are those of
+    /// the package, and `from` is where they come from, unless that is a file. A package
+    /// that is refused changes nothing.
+    ///
     /// Returns the version that it replaces, and all packages that the project would
     /// then have. Those that are broken are missing there.
     pub fn check<R: rawzip::ReaderAt + Send + Sync + 'static>(
         &mut self,
         new: Package<R>,
-        bytes: &[u8],
+        bytes: &Arc<[u8]>,
+        from: Option<Address>,
+        script_endings: &[&str],
+    ) -> Result<(Option<Version>, Vec<UsedPackage>), Error> {
+        if bytes.len() as u64 > MAX_BYTES {
+            return Err(too_large(MAX_BYTES));
+        }
+        let name = new.description.name.clone();
+        let locked = Locked::new(&new.description, bytes, from);
+        let before = self.lock.clone();
+        let checked = self.check_locked(new, locked, script_endings);
+        match checked {
+            Ok(_) => drop(self.new.insert(name, bytes.clone())),
+            Err(_) => self.lock = before,
+        }
+        checked
+    }
+
+    /// Puts the package into the lock, also if it is refused.
+    fn check_locked<R: rawzip::ReaderAt + Send + Sync + 'static>(
+        &mut self,
+        new: Package<R>,
+        locked: Locked,
         script_endings: &[&str],
     ) -> Result<(Option<Version>, Vec<UsedPackage>), Error> {
         let about = new.description.clone();
         let file = package_file(&about.name);
-        let locked = Locked::new(&about, bytes);
         let mut names = self.lock.packages.keys();
         let same = |name: &&FolderName| **name != about.name && folded(name) == folded(&about.name);
         if let Some(other) = names.find(same) {
@@ -93,15 +122,17 @@ impl<'a> Change<'a> {
         Ok((replaced, use_together(self.project, packages)?))
     }
 
-    /// Those that are not broken, without the one with this name.
+    /// Those that are not broken, and those to add, without the one with this name.
     fn others(&self, name: &FolderName, script_endings: &[&str]) -> Vec<Found> {
         let others = self
             .lock
             .packages
             .iter()
             .filter(|(other, _)| *other != name);
-        let open =
-            |(name, locked): (&_, &_)| open_locked(self.project, name, locked, script_endings);
+        let open = |(name, locked): (&_, &_)| match self.new.get(name) {
+            Some(bytes) => Package::from_bytes(bytes.clone(), script_endings).map(Found::new),
+            None => open_locked(self.project, name, locked, script_endings),
+        };
         others.filter_map(|other| open(other).ok()).collect()
     }
 
@@ -125,21 +156,27 @@ impl<'a> Change<'a> {
         Ok((others.into_iter().map(Found::used).collect(), needing))
     }
 
-    /// Adds the package that [`check`](Self::check) accepted.
-    pub fn install(self, name: &FolderName, bytes: Arc<[u8]>) -> Result<(), Error> {
-        if bytes.len() as u64 > MAX_BYTES {
-            return Err(too_large(MAX_BYTES));
+    /// Adds all packages that [`check`](Self::check) accepted.
+    pub fn install(self) -> Result<(), Error> {
+        if self.new.is_empty() {
+            return Ok(());
         }
-        let version = &self.lock.packages[name].version;
-        let settings = change_settings(&self.settings, name, Some(version))?;
+        let mut settings = self.settings.clone();
+        for name in self.new.keys() {
+            let version = &self.lock.packages[name].version;
+            settings = change_settings(&settings, name, Some(version))?;
+        }
         let make = make_folder(&self.writer.dir, PACKAGES);
         make.map_err(|error| error_in(PACKAGES, error))?;
-        self.write(&package_file(name), &bytes)?;
+        for (name, bytes) in &self.new {
+            self.write(&package_file(name), bytes)?;
+        }
         self.write(LOCK, self.lock.to_text().as_bytes())?;
         self.write_settings(&settings)
     }
 
-    /// Takes a package out, whatever still needs it.
+    /// Takes a package out of the project, whatever still needs it. Not for a change that
+    /// adds some.
     pub fn remove(mut self, name: &FolderName) -> Result<(), Error> {
         self.lock.packages.remove(name);
         self.write_settings(&change_settings(&self.settings, name, None)?)?;

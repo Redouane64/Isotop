@@ -197,6 +197,16 @@ shot --folder test-level --output ladder.png --position '[11.2, 2.6, 2.75]' --fa
     { "seconds": 0.3 }
 ]'
 
+# The player stands across a stair and looks down, and on a ramp and looks up.
+shot --folder test-level --output feet-stairs.png --position '[-10.6, 3.6, 2.2]' --facing 90 --pitch -14 \
+    --start '{ "position": [-10.95, 6.4, 3.3], "facing": -90 }' --moves '[
+    { "seconds": 1, "facing": -75, "pitch": -35 }
+]'
+shot --folder test-level --output feet-ramp.png --position '[6.5, -0.2, 1.6]' --facing 90 --pitch -8 \
+    --start '{ "position": [6.5, 3, 2.5], "facing": -90 }' --moves '[
+    { "seconds": 1, "facing": -60, "pitch": 40 }
+]'
+
 # The player rides over the hill of the train loop, and goes there through its door.
 shot --folder test-level --output curved-path.png --position '[36, -37, 4]' --facing 27 --pitch -8 \
     --start '{ "position": [25.5, -17.4, 2], "facing": -90 }' --moves '[
@@ -243,6 +253,8 @@ for renderer in gl soft; do
     "$editor" screenshot --folder showcase --renderer $renderer --output renderer-$renderer.png \
         --position '[21, -1.4, 2.4]' --facing 158 --pitch -8 --time 1 >/dev/null
 done
+
+shot --output shape-edges.png --position '[1.34, 0.715, 3.976]' --facing 64.34 --pitch -8.19
 
 cd - >/dev/null
 for picture in "$work"/*.png; do

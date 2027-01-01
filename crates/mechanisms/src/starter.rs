@@ -3,12 +3,10 @@
 
 //! Buttons, trigger areas and relays: they activate others.
 
-use crate::{newly_touched, reach_of, steps};
+use crate::slide::hold;
+use crate::{NEVER, newly_touched, reach_of, steps};
 use physics_api::Bounds;
 use world::{EntityId, EntityType, Error, Meaning, Vec3, World};
-
-/// The step of something that never happens.
-const NEVER: f64 = -1.0;
 
 pub fn button() -> EntityType {
     starter(EntityType::new(
@@ -47,12 +45,41 @@ pub fn trigger() -> EntityType {
     .means(Meaning::Place)
     .property("wait", 1.0, WAIT)
     .unit("s", 0.5)
+    .property(
+        "holds",
+        false,
+        "Doors, lifts and levers that it activates stay open as long as somebody is inside",
+    )
+    .links("left", "What it activates when nobody is inside any more")
     .state("touched", false, "A player is in the area")
-    .logic(|world, id| {
-        let (min, max) = (world.get(id, "min")?, world.get(id, "max")?);
-        let touched = newly_touched(world, id, Bounds { min, max })?;
-        run(world, id, touched).map(|_| ())
-    })
+    .state("active", false, "It has reacted to whoever is inside")
+    .logic(watch)
+}
+
+fn watch(world: &mut World, id: EntityId) -> Result<(), Error> {
+    let (min, max) = (world.get(id, "min")?, world.get(id, "max")?);
+    let entered = newly_touched(world, id, Bounds { min, max })?;
+    let inside: bool = world.get(id, "touched")?;
+    let mut active: bool = world.get(id, "active")?;
+    let holds: bool = world.get(id, "holds")?;
+    // Whoever comes back too early for it to work again is noticed a little later.
+    let started = entered || holds && inside && !active;
+    if run(world, id, started)? {
+        active = true;
+        world.set(id, "active", true)?;
+    }
+    if !active || world.get::<f64>(id, "due")? != NEVER {
+        return Ok(());
+    }
+    if !inside {
+        world.set(id, "active", false)?;
+        world.activate_linked(id, "left")?;
+    } else if holds {
+        for target in world.linked(id, "target")? {
+            hold(world, target)?;
+        }
+    }
+    Ok(())
 }
 
 pub fn relay() -> EntityType {

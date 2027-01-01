@@ -10,6 +10,7 @@ use game_client::scene::{Figure, Scene, camera};
 use game_client::wireframe::Wireframe;
 use game_shared::gait::IDLE;
 use glam::{Mat4, Vec3};
+use map_api::Brush;
 use modules::assemble;
 use physics_api::Pose;
 use render_api::*;
@@ -84,12 +85,13 @@ fn draw_map(renderer: &mut dyn Renderer, map: &[u8], camera: Camera) -> Image {
     let figure = Figure {
         position: Vec3::new(-3.0, -3.0, 0.0),
         yaw: 2.5,
+        pitch: 0.0,
         ducked: false,
         animations: vec![IDLE],
         acting: Vec::new(),
         item: None,
     };
-    let posed = scene.pose(&[figure]);
+    let posed = scene.pose(&[figure], None);
     // Drawing at another size first must leave no trace.
     renderer.resize(64, 64).unwrap();
     draw(
@@ -111,16 +113,16 @@ fn draw_map(renderer: &mut dyn Renderer, map: &[u8], camera: Camera) -> Image {
 
 #[test]
 fn a_camera_can_fill_a_part_of_the_picture() {
-    let map = content::map("room").unwrap();
+    let view = camera(Vec3::new(0.0, -5.0, 1.7), PI / 2.0, 0.0);
     for backend in backends() {
         let mut renderer = open(Some(backend.name)).unwrap();
-        let scene = load(renderer.as_mut(), map);
+        let scene = load(renderer.as_mut(), PANELS.as_bytes());
         let sky = sky(renderer.as_mut());
         let draws = scene.draws(None, &[], &[], Duration::ZERO);
         let mut picture = |[width, height]: [u32; 2], area| {
             renderer.resize(width, height).unwrap();
             let frame = Frame {
-                camera: inside(),
+                camera: view,
                 area,
                 clear: [1.0, 0.0, 1.0],
                 sky: Some(sky),
@@ -838,6 +840,56 @@ box min 1 -0.1 0 max 4 0.1 3 texture concrete";
     }
 }
 
+/// Where shapes meet, no pixel shows what is behind the map. So nothing changes in a
+/// closed room when only the background does.
+#[test]
+fn a_closed_room_hides_what_is_behind_it() {
+    let map = content::map("room").unwrap();
+    let shapes = (map_text::FORMAT.parse)(map).unwrap().brushes;
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        let scene = load(renderer.as_mut(), map);
+        renderer.resize(320, 180).unwrap();
+        let draws = scene.draws(None, &[], &[], Duration::ZERO);
+        let mut picture = |camera: Camera, clear: [f32; 3]| {
+            let frame = Frame {
+                camera,
+                area: None,
+                clear,
+                sky: None,
+                fog: None,
+                draws: &draws,
+                overlay: &Overlay::default(),
+            };
+            renderer.render(&frame).unwrap();
+            renderer.capture().unwrap()
+        };
+        // Of 3000 places, `gl` had such pixels at one in 16, and `soft` only at two, which
+        // are among these.
+        for view in 1960..2024 {
+            let share = |step: f32| (view as f32 * step).fract();
+            let (x, y) = (share(0.618_034) * 15.0 - 7.5, share(0.414_214) * 11.0 - 5.5);
+            let place = Vec3::new(x, y, 0.3 + share(0.732_051) * 4.0);
+            let is_near = |brush: &Brush| {
+                let (min, max) = brush.bounds();
+                place.cmpge(min - 0.1).all() && place.cmple(max + 0.1).all()
+            };
+            if shapes.iter().any(is_near) {
+                continue; // It sees the shape from inside.
+            }
+            let view = camera(
+                place,
+                share(0.236_068) * 2.0 * PI,
+                share(0.645_751) * 1.2 - 0.9,
+            );
+            let [dark, bright] = [[0.0; 3], [1.0; 3]].map(|clear| picture(view, clear));
+            let pixels = [&dark, &bright].map(|image| image.rgba.as_chunks::<4>().0);
+            let strays = pixels[0].iter().zip(pixels[1]).filter(|(a, b)| a != b);
+            assert_eq!(strays.count(), 0, "{} from {view:?}", backend.name);
+        }
+    }
+}
+
 /// Far away, a fine pattern becomes its average instead of flickering.
 #[test]
 fn distant_surfaces_do_not_flicker() {
@@ -1317,7 +1369,11 @@ fn backends_draw_the_new_rows_of_a_texture() {
         let new = picture(r.as_mut(), changed);
         assert!(difference(&old, &new) > 1.0, "{}", backend.name);
         let expected = picture(r.as_mut(), expected);
-        assert!(new.rgba == expected.rgba, "{}", backend.name);
+        // Apple's own renderer draws single pixels of even the same picture with a
+        // difference of 1. The new rows are 40 away from the old ones.
+        let mut bytes = new.rgba.iter().zip(&expected.rgba);
+        let is_same = bytes.all(|(a, b)| a.abs_diff(*b) <= 2);
+        assert!(is_same, "{}", backend.name);
 
         let with_smaller = TextureData {
             width: 2,
