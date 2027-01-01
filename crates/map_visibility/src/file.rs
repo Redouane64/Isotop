@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::{Areas, MAX_AREAS, Node, Place, Visibility};
+use crate::{Areas, Eyes, MAX_AREAS, Node, Place, Visibility};
 use glam::Vec3;
 use map_api::{MAX_COORDINATE, Plane};
 
@@ -10,8 +10,13 @@ const HEAD: usize = 7 * 4;
 /// The plane, and the two children: twice their index, plus 1 for areas.
 const NODE: usize = 6 * 4;
 
+/// The box around the places where someone can be in an area.
+const AROUND: usize = 6 * 4;
+
 /// After the head come the nodes, one fewer than areas, and for each area a row
-/// of bits that says which ones it sees.
+/// of bits that says which ones it sees. Then comes for each area the box where
+/// someone can be, or one that is too small for anything, and after all of
+/// these for each a row with what they see from there.
 impl Visibility {
     pub fn encode(&self) -> Vec<u8> {
         let mut bytes = Vec::new();
@@ -32,6 +37,13 @@ impl Visibility {
             }
         }
         let rows = self.visible.iter();
+        bytes.extend(rows.flat_map(|row| row.encode(self.areas())));
+        for Eyes { around, .. } in &self.eyes {
+            let (min, max) = around.unwrap_or((Vec3::MAX, Vec3::MIN));
+            let numbers = min.to_array().into_iter().chain(max.to_array());
+            bytes.extend(numbers.flat_map(|n| n.to_le_bytes()));
+        }
+        let rows = self.eyes.iter().map(|eyes| &eyes.seen);
         bytes.extend(rows.flat_map(|row| row.encode(self.areas())));
         bytes
     }
@@ -86,12 +98,29 @@ impl Visibility {
             }
             visible.push(row);
         }
+        let boxes = rows.1.split_at_checked(areas * AROUND).ok_or(short)?;
+        let rows = boxes.1.split_at_checked(areas * row).ok_or(short)?;
+        let mut eyes = Vec::with_capacity(areas);
+        let boxes = boxes.0.as_chunks::<AROUND>().0;
+        for (area, (around, row)) in boxes.iter().zip(rows.0.chunks_exact(row)).enumerate() {
+            let numbers = around.as_chunks::<4>().0;
+            let number = |i: usize| f32::from_le_bytes(numbers[i]);
+            let min = Vec3::from_array([0, 1, 2].map(number));
+            let max = Vec3::from_array([3, 4, 5].map(number));
+            let around = min.cmple(max).all().then_some((min, max));
+            let seen = Areas::decode(row, areas).ok_or("sees areas that do not exist")?;
+            if around.is_some() && !seen.has(area) {
+                return Err("has an area that does not see itself".into());
+            }
+            eyes.push(Eyes { around, seen });
+        }
         let visibility = Self {
             min,
             max,
             closed: [false; 6],
             nodes,
             visible,
+            eyes,
         };
         Ok((visibility, rows.1))
     }

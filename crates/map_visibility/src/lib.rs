@@ -7,27 +7,33 @@
 //! The map is split into areas by planes that run inside its walls. Whatever
 //! the walls leave open on such a plane connects two areas, and an area is
 //! visible if a straight line can lead there through those openings. Nothing in
-//! a map has to help with that. Mistakes in the choice of planes, unusual shapes
+//! a map has to help with that. An area can hold parts that walls separate, such as
+//! a room and the empty space above its ceiling. Each of them counts for itself,
+//! because views from where nobody is would show far too much. Mistakes in the choice of planes, unusual shapes
 //! and limits on the work only make areas larger or let them see more.
 //!
-//! What holds for all of it: gaps narrower than 0.2 mm count as closed, and the
+//! What holds for all of it: gaps narrower than 2 mm count as closed, and the
 //! eye must not be inside a shape that hides something, because it would look
 //! out through the back of it.
 
 mod areas;
 mod file;
 mod flow;
+mod leaves;
 mod polygon;
 mod space;
 mod split;
 
 pub use areas::Areas;
 
-use glam::Vec3;
+use glam::{DVec3, Vec3};
+use leaves::{Leaves, Zone};
 use map_api::{Brush, Face, Map, Plane};
 use polygon::Polygon;
 use space::Space;
 
+/// Of what `Areas` holds. A map has at most half as many areas, each with room for two
+/// parts that walls separate.
 pub const MAX_AREAS: usize = 1024;
 /// How far something may be past the edge of an area and still not count as in
 /// it, in metres.
@@ -45,6 +51,24 @@ pub struct Visibility {
     nodes: Vec<Node>,
     /// For each area, those that can be seen from it.
     visible: Vec<Areas>,
+    /// The same only for places where someone can be.
+    eyes: Vec<Eyes>,
+}
+
+/// What can be seen from the part of an area where someone can be.
+#[derive(Clone, Copy, Debug, Default)]
+struct Eyes {
+    /// The box around that part. `None` if nobody can be in the area.
+    around: Option<(Vec3, Vec3)>,
+    /// Empty without that part.
+    seen: Areas,
+}
+
+/// Which space of a map nobody ever sees.
+pub struct Unseen {
+    leaves: Option<Leaves>,
+    /// For each zone, whether anyone can see anything of it.
+    is_seen: Vec<bool>,
 }
 
 #[derive(Clone, Debug)]
@@ -88,20 +112,26 @@ impl Default for Visibility {
             closed: [false; 6],
             nodes: Vec::new(),
             visible: vec![Areas::from_iter([0])],
+            eyes: vec![Eyes::default()],
         }
     }
 }
 
-/// Which places players can reach, as something to compare. It is all that
-/// [`Visibility::new`] takes from the spawns of a map.
+/// Which places can be reached, as something to compare. It is all that [`Visibility::new`]
+/// takes from a map besides its shapes that never move.
 pub fn reached(map: &Map) -> Vec<u8> {
-    Space::new(map).map_or(Vec::new(), |space| space.reached_bits())
+    Space::around(map, &places(map)).map_or(Vec::new(), |space| space.reached_bits())
 }
 
 impl Visibility {
     /// Takes some seconds at most, whatever the map is like. `see_through` is as
     /// for [`hides`].
     pub fn new(map: &Map, see_through: &[bool]) -> Self {
+        Self::find(map, see_through).0
+    }
+
+    /// Also finds what nobody ever sees.
+    pub fn find(map: &Map, see_through: &[bool]) -> (Self, Unseen) {
         let bounds = map.brushes.iter().map(Brush::bounds);
         let bounds = bounds.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
         let (min, max) = bounds.unwrap_or_default();
@@ -110,22 +140,63 @@ impl Visibility {
             max,
             ..Self::default()
         };
-        let Some(space) = Space::new(map) else {
-            tracing::warn!("the map is too crowded to find what is hidden, so all of it is drawn");
-            return visibility;
+        let mut unseen = Unseen {
+            leaves: None,
+            is_seen: Vec::new(),
         };
-        let occluders = map.brushes.iter().filter(|b| hides(b, see_through));
-        let occluders: Vec<&Brush> = occluders.collect();
-        let split = split::split((min.as_dvec3(), max.as_dvec3()), &occluders, &space);
-        visibility.visible = flow::visible(&split.openings, &split.areas);
+        let Some(space) = Space::around(map, &places(map)) else {
+            tracing::warn!("the map is too crowded to find what is hidden, so all of it is drawn");
+            return (visibility, unseen);
+        };
+        let (occluders, others): (Vec<&Brush>, Vec<&Brush>) =
+            (map.brushes.iter()).partition(|brush| hides(brush, see_through));
+        let bounds = (min.as_dvec3(), max.as_dvec3());
+        let split = split::split(bounds, &occluders, &others, &space);
+        let mut leaves = Leaves::new(map, see_through, bounds, &split.nodes, split.areas);
+        let Some(openings) = leaves.connect(map, &places(map), &space, MAX_AREAS) else {
+            tracing::warn!("the map is too crowded to find what is hidden, so all of it is drawn");
+            return (visibility, unseen);
+        };
+        let zones = &leaves.kinds;
+        let seen = flow::visible(&openings, zones);
+        let of_zones = |list: &Areas| -> Areas {
+            let zones = zones.iter().enumerate().filter(|(zone, _)| list.has(*zone));
+            zones.map(|(_, zone)| zone.area).collect()
+        };
+        visibility.visible = (0..split.areas)
+            .map(|area| [area].into_iter().collect())
+            .collect();
+        visibility.eyes = vec![Eyes::default(); split.areas];
+        let mut all = Areas::default();
+        for (i, zone) in zones.iter().enumerate() {
+            let visible = &mut visibility.visible[zone.area];
+            *visible = visible.or(&of_zones(&seen.from_all[i]));
+            let Zone {
+                eyes: Some(eyes), ..
+            } = zone
+            else {
+                continue;
+            };
+            all = all.or(&seen.from_eyes[i]);
+            let here = &mut visibility.eyes[zone.area];
+            here.seen = here.seen.or(&of_zones(&seen.from_eyes[i]));
+            let (low, high) = (eyes.0.as_vec3() - NEAR, eyes.1.as_vec3() + NEAR);
+            let around = here.around.get_or_insert((low, high));
+            *around = (around.0.min(low), around.1.max(high));
+        }
         visibility.nodes = split.nodes;
         visibility.closed = split.closed;
         tracing::info!(
-            areas = split.areas.len(),
-            openings = split.openings.len() / 2,
+            areas = split.areas,
+            zones = zones.len(),
+            openings = openings.len() / 2,
             "found what is visible from where"
         );
-        visibility
+        if all != Areas::default() {
+            unseen.is_seen = (0..zones.len()).map(|zone| all.has(zone)).collect();
+            unseen.leaves = Some(leaves);
+        }
+        (visibility, unseen)
     }
 
     /// The height of the lowest point of the map.
@@ -142,6 +213,14 @@ impl Visibility {
     /// that sees another is also seen by it.
     pub fn visible(&self, from: usize) -> &Areas {
         &self.visible[from]
+    }
+
+    /// The areas of which anything may be visible from an eye. `None` for all of them, if it
+    /// is where nobody can be: outside of the map, or above an open yard.
+    pub fn seen(&self, eye: Vec3) -> Option<&Areas> {
+        let Eyes { around, seen } = &self.eyes[self.area(eye)?];
+        let (min, max) = (*around)?;
+        (eye.cmpge(min).all() && eye.cmple(max).all()).then_some(seen)
     }
 
     /// The area that a point is in. `None` outside of the map, from where
@@ -165,27 +244,27 @@ impl Visibility {
 
     /// Whether any part of a box may be visible from a point.
     pub fn sees_box(&self, eye: Vec3, min: Vec3, max: Vec3) -> bool {
-        let Some(from) = self.area(eye) else {
+        let Some(seen) = self.seen(eye) else {
             return true;
         };
         if !(min.cmpge(self.min).all() && max.cmple(self.max).all()) {
             return true;
         }
-        self.touches(min, max, |area| self.visible[from].has(area))
+        self.touches(min, max, |area| seen.has(area))
     }
 
     /// The areas of which anything may be visible from an eye, or from where it can get in
     /// a box around it on a straight line. That is all of them if the eye is or can get
-    /// outside of the map.
+    /// where nobody can be.
     pub fn seen_around(&self, eye: Vec3, min: Vec3, max: Vec3) -> Areas {
-        let from = self.area(eye).filter(|_| self.keeps_in(min, max));
+        let from = self.seen(eye).filter(|_| self.keeps_in(min, max));
         let Some(from) = from else {
             return (0..self.areas()).collect();
         };
-        let mut seen = self.visible[from];
+        let mut seen = *from;
         self.touches(min, max, |area| {
-            if self.visible[from].has(area) {
-                seen = seen.or(&self.visible[area]);
+            if from.has(area) {
+                seen = seen.or(&self.eyes[area].seen);
             }
             false
         });
@@ -245,5 +324,47 @@ impl Visibility {
             true => Place::Area(0),
             false => Place::Node(0),
         }
+    }
+}
+
+/// Places where someone or something is. Whatever is connected to one of them counts as
+/// space where eyes and lights can be.
+fn places(map: &Map) -> Vec<DVec3> {
+    let middle = |(min, max): (Vec3, Vec3)| (min + max) / 2.0;
+    let lights = map.lights.iter().map(|light| light.position);
+    let models = map.models.iter().map(|model| model.position);
+    let volumes = map
+        .volumes
+        .iter()
+        .map(|volume| middle((volume.min, volume.max)));
+    let movers = map.movers.iter().flat_map(|mover| &mover.brushes);
+    let movers = movers.map(|brush| middle(brush.bounds()));
+    let others = lights.chain(models).chain(volumes).chain(movers);
+    let others = others.map(|place| place.as_dvec3());
+    space::starts(map).into_iter().chain(others).collect()
+}
+
+impl Unseen {
+    /// Whether nobody can ever see the front of a flat convex shape, from anywhere that
+    /// players can get to. `visibility` is what `find` returned with this.
+    pub fn hides(&self, visibility: &Visibility, corners: &[Vec3], normal: Vec3) -> bool {
+        let Some(leaves) = &self.leaves else {
+            return false;
+        };
+        let areas = visibility.areas_of(corners);
+        let corners: Vec<DVec3> = corners.iter().map(|corner| corner.as_dvec3()).collect();
+        let normal = normal.as_dvec3();
+        let mut areas = (0..visibility.areas()).filter(|&area| areas.has(area));
+        !areas.any(|area| leaves.borders(area, &corners, normal, |zone| self.is_seen[zone]))
+    }
+
+    /// Whether someone can be at a place, as far as walls decide that.
+    pub fn is_inside(&self, visibility: &Visibility, place: Vec3) -> bool {
+        let Some(leaves) = &self.leaves else {
+            return true;
+        };
+        let area = visibility.area(place);
+        let zone = area.and_then(|area| leaves.zone(area, place.as_dvec3()));
+        zone.is_some_and(|zone| leaves.kinds[zone].eyes.is_some())
     }
 }

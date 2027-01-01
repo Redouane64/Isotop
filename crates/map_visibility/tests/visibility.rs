@@ -9,7 +9,8 @@ use map_visibility::{Visibility, hides};
 use maps::{Chance, KINDS};
 
 fn glass(map: &Map) -> Vec<bool> {
-    map.textures.iter().map(|name| name == "glass").collect()
+    let is_glass = |name: &String| name.contains("glass") || name == "open-sky";
+    map.textures.iter().map(is_glass).collect()
 }
 
 fn direction(chance: &mut Chance) -> Vec3 {
@@ -44,7 +45,7 @@ fn hit(brush: &Brush, from: Vec3, direction: Vec3) -> Option<(f32, &Face)> {
 /// visible. Returns the share of the areas that players see where they start.
 fn look_around(map: &Map, chance: &mut Chance, eyes: usize, lines: usize) -> f64 {
     let see_through = glass(map);
-    let visibility = Visibility::new(map, &see_through);
+    let (visibility, unseen) = Visibility::find(map, &see_through);
     let solid = map.brushes.iter().filter(|b| hides(b, &see_through));
     let solid: Vec<&Brush> = solid.collect();
     let bounds = || map.brushes.iter().map(Brush::bounds);
@@ -72,7 +73,10 @@ fn look_around(map: &Map, chance: &mut Chance, eyes: usize, lines: usize) -> f64
                 continue;
             }
         }
-        let area = visibility.area(eye);
+        if !unseen.is_inside(&visibility, eye) {
+            continue;
+        }
+        let seen = visibility.seen(eye);
         for i in 0..lines {
             // Every second one just past a corner, where mistakes are likely.
             let corner = corners[chance.next() as usize % corners.len()];
@@ -86,14 +90,29 @@ fn look_around(map: &Map, chance: &mut Chance, eyes: usize, lines: usize) -> f64
             };
             let place = eye + direction * distance;
             let areas = visibility.areas_of(face.corners());
-            let sees = |from| visibility.visible(from).overlaps(&areas);
             assert!(
-                area.is_none_or(sees) && visibility.sees_box(eye, place - 0.01, place + 0.01),
+                seen.is_none_or(|seen| seen.overlaps(&areas))
+                    && visibility.sees_box(eye, place - 0.01, place + 0.01),
                 "{place} is not visible from {eye}"
+            );
+            let (right, up) = face.plane.normal.any_orthonormal_pair();
+            let corners = [right + up, up - right, -right - up, right - up];
+            let corners = corners.map(|corner| place + corner * 0.01);
+            let inside = corners.map(|corner| corner - face.plane.normal * 1e-3);
+            // Gaps that are narrower than 2 mm count as closed.
+            let above = corners.map(|corner| corner + face.plane.normal * 3e-3);
+            assert!(
+                inside.into_iter().any(is_free)
+                    || !above.into_iter().all(is_free)
+                    || !unseen.hides(&visibility, &corners, face.plane.normal),
+                "{place} counts as unseen, but not from {eye}"
             );
         }
     }
-    let from = |eye| visibility.visible(visibility.area(eye).unwrap()).count();
+    let from = |eye| {
+        let seen = visibility.seen(eye);
+        seen.map_or(visibility.areas(), |seen| seen.count())
+    };
     let seen = map.spawns.iter().map(|s| from(s.position + Vec3::Z));
     seen.sum::<usize>() as f64 / (map.spawns.len() * visibility.areas()) as f64
 }
@@ -111,4 +130,17 @@ fn nothing_visible_counts_as_hidden() {
         let mean = shares.iter().sum::<f64>() / shares.len() as f64;
         eprintln!("{kind}: players see {:.0}% of the areas", mean * 100.0);
     }
+}
+
+/// `MAP=../../examples/test-level/maps/start.map cargo test --release` looks around in a map
+/// from a file, whose textures with these names can be seen through.
+#[test]
+fn nothing_visible_in_a_file_counts_as_hidden() {
+    let Ok(file) = std::env::var("MAP") else {
+        return;
+    };
+    let more: usize = std::env::var("RAYS").map_or(1, |n| n.parse().unwrap());
+    let map = map_text::parse(&std::fs::read(file).unwrap()).unwrap();
+    let share = look_around(&map, &mut Chance(1), 2000 * more, 60);
+    eprintln!("players see {:.0}% of the areas", share * 100.0);
 }

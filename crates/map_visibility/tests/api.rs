@@ -215,8 +215,9 @@ fn damaged_files_are_refused() {
     assert!(read.encode() == good && rest == b"rest");
     assert!((0..good.len()).all(|len| Visibility::decode(&good[..len]).is_err()));
 
-    // The box, the number of areas, 3 nodes of 24 bytes, and 4 rows of a byte.
-    assert_eq!(good.len(), 28 + 3 * 24 + 4);
+    // The box, the number of areas, 3 nodes of 24 bytes, and 4 rows of a byte. For the
+    // places where someone can be, 4 boxes of 24 bytes and another 4 rows.
+    assert_eq!(good.len(), 28 + 3 * 24 + 4 + 4 * 24 + 4);
     let number = |n: f32| n.to_le_bytes();
     for (at, bytes, why) in [
         (0, number(f32::NAN), "size"),
@@ -234,10 +235,93 @@ fn damaged_files_are_refused() {
         // A fifth area, and one that does not see itself.
         (100, [0b11111, good[101], good[102], good[103]], "exist"),
         (100, [0b1110, good[101], good[102], good[103]], "itself"),
+        (200, [0b11111, good[201], good[202], good[203]], "exist"),
+        (200, [0b1110, good[201], good[202], good[203]], "itself"),
     ] {
         let mut bad = good.clone();
         bad[at..at + 4].copy_from_slice(&bytes);
         let error = Visibility::decode(&bad).unwrap_err();
         assert!(error.contains(why), "at {at}: {error}");
+    }
+}
+
+/// Two yards with walls of different height, each below a lid that nobody gets through, and
+/// a cellar between them.
+const YARDS: &str = "isotope-map 1
+spawn at 5 5 0
+spawn at 25 5 0
+box min -1 -1 -1 max 31 11 0 texture floor
+box min -1 -1 0 max 0 11 8 texture wall
+box min 30 -1 0 max 31 11 8 texture wall
+box min 0 -1 0 max 30 0 8 texture wall
+box min 0 10 0 max 30 11 8 texture wall
+box min 10 0 0 max 11 10 6 texture wall
+box min 19 0 0 max 20 10 6 texture wall
+box min 11 0 2 max 19 10 2.5 texture wall
+box min 0 0 5.5 max 10 10 6 texture lid
+box min 20 0 5.5 max 30 10 6 texture lid";
+
+/// People in an open yard see the sky, but not down into what is beyond its walls.
+#[test]
+fn a_yard_hides_the_rest_of_the_map() {
+    let map = parse(YARDS);
+    let lid: Vec<bool> = map.textures.iter().map(|t| t == "lid").collect();
+    let (visibility, unseen) = Visibility::find(&map, &lid);
+    let (here, there) = (Vec3::new(5.0, 5.0, 1.8), Vec3::new(25.0, 5.0, 1.8));
+    assert!(!visibility.sees_box(here, there - 0.5, there + 0.5));
+    // From above the lids, everything is visible.
+    assert!(visibility.sees_box(here.with_z(7.0), there - 0.5, there + 0.5));
+    assert_eq!(visibility.seen(here.with_z(7.0)), None);
+    assert!(unseen.is_inside(&visibility, here) && !unseen.is_inside(&visibility, here * 9.0));
+
+    let hidden = |corners: [[f32; 3]; 4], normal: Vec3| {
+        unseen.hides(&visibility, &corners.map(Vec3::from), normal)
+    };
+    let side = |x: f32| [[x, 2.0, 3.0], [x, 8.0, 3.0], [x, 8.0, 5.0], [x, 2.0, 5.0]];
+    // The wall of the yard, from inside and from outside.
+    assert!(!hidden(side(10.0), Vec3::NEG_X) && hidden(side(11.0), Vec3::X));
+    // The roof between the yards, and the lower side of the floor.
+    let level = |z: f32| {
+        [
+            [12.0, 2.0, z],
+            [18.0, 2.0, z],
+            [18.0, 8.0, z],
+            [12.0, 8.0, z],
+        ]
+    };
+    assert!(hidden(level(2.5), Vec3::Z) && hidden(level(-1.0), Vec3::NEG_Z));
+    // Something may bring players into the closed room below it.
+    assert!(!hidden(level(2.0), Vec3::NEG_Z) && !hidden(level(0.0), Vec3::Z));
+
+    // Over a low wall, the roof shows.
+    let low = YARDS.replace(
+        "box min 10 0 0 max 11 10 6 texture wall",
+        "box min 10 0 0 max 11 10 1 texture wall",
+    );
+    let low = low.replace(
+        "max 10 10 6 texture lid",
+        "max 10 10 6 texture lid\nbox min 10 0 1 max 11 10 6 texture lid",
+    );
+    let map = parse(&low);
+    let (visibility, unseen) = Visibility::find(&map, &lid);
+    let roof = level(2.5).map(Vec3::from);
+    assert!(!unseen.hides(&visibility, &roof, Vec3::Z));
+}
+
+/// A crack that nobody fits through doesn't make the space around the map a place for eyes.
+#[test]
+fn a_crack_leads_nobody_out() {
+    let cracked = ROOMS.replace(
+        "box min 0 4 0 max 17.5 4.5 3 texture wall",
+        "box min 0 4 0 max 9 4.5 3 texture wall\nbox min 9.05 4 0 max 17.5 4.5 3 texture wall",
+    );
+    let wide = cracked.replace("max 18 4.5 0 texture", "max 18 9 0 texture");
+    for text in [cracked, wide] {
+        let map = parse(&text);
+        let (visibility, unseen) = Visibility::find(&map, &[]);
+        assert_eq!(rooms(&visibility), IN_A_ROW);
+        assert!(MIDDLES.iter().all(|&p| unseen.is_inside(&visibility, p)));
+        let outside = Vec3::new(3.0, 6.0, 1.0);
+        assert!(!unseen.is_inside(&visibility, outside), "{text}");
     }
 }
