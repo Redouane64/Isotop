@@ -13,6 +13,11 @@ layer = "program"
 name = "isotope-server"
 path = "src/main.rs"
 
+# The test starts itself once more as the restricted process for scripts.
+[[test]]
+name = "downloads"
+harness = false
+
 [features]
 default = ["luau"]
 # Needs a C++ compiler.
@@ -61,6 +66,8 @@ render_api.workspace = true
 render_soft.workspace = true
 requests.workspace = true
 saves.workspace = true
+script_luau.workspace = true
+script_process.workspace = true
 settings.workspace = true
 isotope_editor = { path = "../isotope_editor", default-features = false, features = ["luau"] }
 serde_json.workspace = true

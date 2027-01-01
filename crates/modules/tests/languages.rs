@@ -16,6 +16,9 @@ const LANGUAGES: &[(&str, &[&str])] = &[
     ("script_toy", &["toy"]),
 ];
 
+/// Needs the interface without being a language: it runs any of them elsewhere.
+const BARRIER: &str = "script_process";
+
 /// `evaluate` has no language in it, `LuauModule` and `load_lua` have.
 fn words(text: &str) -> impl Iterator<Item = String> {
     let mut words = vec![String::new()];
@@ -106,7 +109,7 @@ fn only_its_own_module_names_a_language() {
 fn every_language_is_known_here() {
     for package in &packages() {
         let backend = package["metadata"]["isotope"]["layer"] == "backend";
-        if backend && dependencies(package).contains(&"script_api") {
+        if backend && package["name"] != BARRIER && dependencies(package).contains(&"script_api") {
             let known = LANGUAGES.iter().any(|(name, _)| package["name"] == *name);
             assert!(known, "add {} to LANGUAGES", package["name"]);
         }

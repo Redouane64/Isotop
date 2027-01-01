@@ -159,11 +159,13 @@ impl std::error::Error for Error {}
 
 impl Error {
     fn new(file: &str, fault: Fault) -> Self {
+        let short = |text: String| {
+            let visible = |c: char| if c.is_control() { ' ' } else { c };
+            text.chars().take(MAX_MESSAGE).map(visible).collect()
+        };
         let problem = match fault.problem {
-            Problem::Failed(message) => {
-                let visible = |c: char| if c.is_control() { ' ' } else { c };
-                Problem::Failed(message.chars().take(MAX_MESSAGE).map(visible).collect())
-            }
+            Problem::Failed(message) => Problem::Failed(short(message)),
+            Problem::UnknownFunction(name) => Problem::UnknownFunction(short(name)),
             other => other,
         };
         Self {
@@ -173,6 +175,11 @@ impl Error {
         }
     }
 }
+
+/// A second barrier around the scripts of strangers, because no sandbox of a language is
+/// proven perfect. It returns the same languages behind it. A program without one runs no
+/// scripts of strangers.
+pub struct Barrier(pub Box<dyn Fn(&Languages) -> Languages>);
 
 /// The languages in a program. Each language's module adds its own. A clone shares them.
 #[derive(Clone, Default)]
@@ -217,6 +224,11 @@ impl Languages {
             file: file.into(),
             program: Some(program),
         })
+    }
+
+    /// Something else for each of them, which has to read files with the same ending.
+    pub fn map(&self, change: impl Fn(&dyn Language) -> Box<dyn Language>) -> Self {
+        Self(self.0.iter().map(|l| change(&**l).into()).collect())
     }
 
     /// What the names of scripts end with, after a dot.
