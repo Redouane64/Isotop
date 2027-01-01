@@ -47,15 +47,20 @@ impl Lit {
             sides: sides.map(|side| if all > 0.0 { side / all } else { 1.0 / 6.0 }),
             home: Vec3::ZERO,
         };
+        lit.relight(part, page, air);
+        lit
+    }
+
+    /// Finds the light where the map puts it again, after the lightmap or the air changed.
+    pub fn relight(&mut self, part: &Part, page: &[u8], air: &Air) {
         let corners = part.vertices.iter();
         let shown: Vec3 = corners.map(|v| lightmap_at(page, v.light_uv.into())).sum();
         let shown = shown / part.vertices.len().max(1) as f32;
         // A door that the map puts inside a wall is much darker than the air there.
-        lit.home = match lit.light(Pose::HOME, air) {
+        self.home = match self.light(Pose::HOME, air) {
             Some(light) if shown.element_sum() > light.element_sum() / 2.0 => light,
             _ => shown,
         };
-        lit
     }
 
     /// The light in the air after it moved, on its sides together.

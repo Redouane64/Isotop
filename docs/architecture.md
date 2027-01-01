@@ -127,7 +127,7 @@ The game describes what to draw, and the renderer decides how. The interface sit
 
 **What crosses the interface**
 
-- Meshes, textures and lightmaps, handed over once and then referred to by id
+- Meshes, textures and lightmaps, handed over once and then referred to by id. Only lightmaps change later, a few rows at a time
 - A short, fixed list of materials, such as lightmapped, unlit, model, sprite and water. A [material file](materials.md) sets their transparency, glow, scale and movement.
 - Smaller versions of each texture for surfaces far away, so that no driver makes its own
 - What lies flat on top, such as [text and menus](interface.md): triangles in pixels, with a texture and a color

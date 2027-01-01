@@ -32,6 +32,8 @@ pub struct Contents {
     pub(crate) sky: Option<Backdrop>,
     /// The shapes that hide what is behind them.
     pub(crate) solid: Vec<Brush>,
+    /// For each of `Map::movers`, its shapes that block light.
+    pub(crate) shadows: Vec<Vec<Brush>>,
     pub(crate) volumes: Vec<Volume>,
     pub(crate) player: Live<Player>,
 }
@@ -125,8 +127,13 @@ impl Contents {
         })?;
         let solid = map.brushes.iter();
         let solid = solid.filter(|brush| map_visibility::hides(brush, &see_through));
+        let shadows = map.movers.iter().map(|mover| {
+            let shapes = mover.shadows.iter();
+            shapes.map(|&shape| mover.brushes[shape].clone()).collect()
+        });
         Ok(Self {
             solid: solid.cloned().collect(),
+            shadows: shadows.collect(),
             volumes: map.volumes.clone(),
             surfaces,
             props,
