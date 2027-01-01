@@ -102,6 +102,9 @@ pub enum SessionError {
     Untrusted(Untrusted),
     Lost,
     Stopped,
+    Kicked,
+    /// Joining again leads to it.
+    NextMap,
     /// During a download. See [`Transfer`](crate::transfer::Transfer).
     OtherOffer,
 }
@@ -114,12 +117,23 @@ impl fmt::Display for SessionError {
             Self::Refused(Refusal::Version) => {
                 write!(f, "the server runs another version of the game")
             }
+            Self::Refused(Refusal::Password) => write!(f, "the server asks for a password"),
+            Self::Refused(Refusal::WrongPassword) => write!(f, "the password is wrong"),
+            Self::Refused(Refusal::Wait) => {
+                write!(
+                    f,
+                    "there were too many wrong passwords; try again in a minute"
+                )
+            }
+            Self::Refused(Refusal::Banned) => write!(f, "you are banned from this server"),
             Self::Map(e) => write!(f, "cannot load the server's map: {e}"),
             Self::OtherMap(name) => write!(f, "the server has another version of the map {name:?}"),
             Self::Loading(problem) => f.write_str(problem),
             Self::Untrusted(e) => write!(f, "{e}"),
             Self::Lost => write!(f, "the connection to the server was lost"),
             Self::Stopped => write!(f, "the server was stopped"),
+            Self::Kicked => write!(f, "you were removed from the server"),
+            Self::NextMap => write!(f, "the server goes on with another map"),
             Self::OtherOffer => write!(f, "the server now offers another game"),
         }
     }
@@ -146,6 +160,8 @@ pub struct Session {
 
 struct World {
     session: u64,
+    /// What the server is called.
+    server: String,
     /// Of the map.
     name: String,
     map: Arc<Map>,
@@ -382,6 +398,12 @@ impl Session {
         self.world.as_ref().map(|w| &*w.name)
     }
 
+    /// What the server is called, for people. `None` until joined, or if it has no name.
+    pub fn server_name(&self) -> Option<&str> {
+        let name = self.world.as_ref().map(|w| &*w.server);
+        name.filter(|name| !name.is_empty())
+    }
+
     /// This player, as predicted. `None` until the server has answered.
     pub fn player(&self) -> Option<&PlayerState> {
         Some(&self.world.as_ref()?.player.as_ref()?.state)
@@ -433,7 +455,11 @@ impl Session {
                 self.next_send = now + RESEND;
                 let nonce = self.nonce;
                 self.send(&match self.token {
-                    Some(token) => ToServer::Join { nonce, token },
+                    Some(token) => ToServer::Join {
+                        nonce,
+                        token,
+                        password: String::new(),
+                    },
                     None => ToServer::Hello { nonce },
                 });
             }
@@ -522,6 +548,7 @@ impl Session {
                 ToClient::Welcome {
                     nonce,
                     session,
+                    server,
                     map: name,
                     checksum,
                     yaw,
@@ -545,6 +572,7 @@ impl Session {
                 own_item.set_scripts(std::mem::take(&mut self.item_scripts));
                 self.world = Some(World {
                     session,
+                    server,
                     name,
                     first_look: [yaw, pitch],
                     actions,
@@ -698,6 +726,9 @@ impl Session {
                 return Err(match reason {
                     Farewell::Stopped => SessionError::Stopped,
                     Farewell::Silent => SessionError::Lost,
+                    Farewell::Kicked => SessionError::Kicked,
+                    Farewell::Banned => SessionError::Refused(Refusal::Banned),
+                    Farewell::NextMap => SessionError::NextMap,
                 });
             }
             _ => {}

@@ -160,6 +160,7 @@ impl Client {
                 | ToClient::CheatAnswer { .. }
                 | ToClient::Offer { .. }
                 | ToClient::Piece { .. }
+                | ToClient::Administered { .. }
                 | ToClient::Bye { .. } => {}
             }
         }

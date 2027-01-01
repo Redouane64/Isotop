@@ -248,7 +248,11 @@ fn a_flood_over_udp_does_not_interrupt_a_player() {
                     commands,
                 }
             }
-            (None, Some(token)) => ToServer::Join { nonce: 1, token },
+            (None, Some(token)) => ToServer::Join {
+                nonce: 1,
+                token,
+                password: String::new(),
+            },
             (None, None) => ToServer::Hello { nonce: 1 },
         };
         player.send(address, &message.encode()).unwrap();

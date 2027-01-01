@@ -13,6 +13,7 @@ mod items;
 mod known;
 mod movers;
 mod outbox;
+mod passwords;
 mod saving;
 mod sharing;
 mod sight;
@@ -266,6 +267,8 @@ pub struct Server {
     next_spawn: usize,
     /// Whoever joins next goes on as this player. The world waits for them.
     expected: Option<Newcomer>,
+    /// For people.
+    name: String,
     map_name: String,
     map_checksum: u64,
     /// Makes tokens that nobody else can.
@@ -336,6 +339,7 @@ impl Server {
             spawns: spawns.collect(),
             next_spawn: 0,
             expected: None,
+            name: String::new(),
             map_name: config.map_name,
             map_checksum: config.map_checksum,
             secret,
@@ -596,9 +600,24 @@ impl Server {
                 let token = self.token(from, nonce, self.token_period());
                 self.greet(from, &ToClient::Challenge { nonce, token })
             }
-            ToServer::Join { nonce, token } => {
+            ToServer::Join { nonce, token, .. } => {
                 self.check_token(from, nonce, token)?;
                 self.join(from, nonce)
+            }
+            ToServer::Administer {
+                nonce,
+                token,
+                number,
+                ..
+            } => {
+                self.check_token(from, nonce, token)?;
+                let answer = Administered::Refused(NoAdministration::Off);
+                let message = ToClient::Administered {
+                    nonce,
+                    number,
+                    answer,
+                };
+                self.greet(from, &message)
             }
             ToServer::AskOffer { nonce, token } => {
                 self.check_token(from, nonce, token)?;
@@ -794,6 +813,7 @@ impl Server {
         let message = ToClient::Welcome {
             nonce,
             session,
+            server: self.name.clone(),
             map: self.map_name.clone(),
             checksum: self.map_checksum,
             yaw,
@@ -835,6 +855,9 @@ impl Server {
         let reason = match reason {
             Farewell::Stopped => "server closed",
             Farewell::Silent => "timed out",
+            Farewell::Kicked => "kicked",
+            Farewell::Banned => "banned",
+            Farewell::NextMap => "next map",
         };
         self.remove(index, reason);
     }

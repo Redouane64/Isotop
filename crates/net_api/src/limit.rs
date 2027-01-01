@@ -82,9 +82,21 @@ impl Limit {
     }
 
     pub fn take(&mut self, address: IpAddr, now: Duration) -> bool {
-        let place = self.hasher.hash_one(owner(address)) as usize % PLACES;
+        let place = self.place(address);
         // In this order, one address cannot use up what all share.
         self.places[place].take(self.each, now) && self.total.take(self.all, now)
+    }
+
+    /// Whether [`take`](Self::take) would be allowed now.
+    pub fn has_room(&mut self, address: IpAddr, now: Duration) -> bool {
+        let place = self.place(address);
+        self.places[place].fill(self.each, now);
+        self.total.fill(self.all, now);
+        self.places[place].left() >= 1.0 && self.total.left() >= 1.0
+    }
+
+    fn place(&self, address: IpAddr) -> usize {
+        self.hasher.hash_one(owner(address)) as usize % PLACES
     }
 }
 
