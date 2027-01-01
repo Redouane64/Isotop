@@ -280,7 +280,7 @@ function tick(self)
 end
 ```
 
-Put one into the map, without shapes: `entity player_lights`. Everyone sees the lights of all players.
+Put one into the map, without shapes: `entity player_lights`. Everyone sees the lights of the other players too, but not of those who are hidden behind walls: servers say nothing about them.
 
 - **With an `angle`**, it is a spotlight. By itself, that of a player points where they look.
 - **[`flash_light`](script-functions.md#flash_light)** shows a light that fades within seconds, also in a place where nothing is, such as beside a `burst`.

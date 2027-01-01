@@ -901,6 +901,20 @@ fn something_that_moves_has_several_lights() {
 }
 
 #[test]
+fn a_light_can_be_dimmed_until_it_is_dark() {
+    let mut world = world("entity moving_light name light");
+    world.step();
+    assert!(light_of(&world, "light").is_some());
+    let id = find(&world, "light");
+    for (brightness, is_lit) in [(0.0, false), (0.5, true)] {
+        world.set(id, "brightness", brightness).unwrap();
+        world.step();
+        assert_eq!(light_of(&world, "light").is_some(), is_lit);
+        assert!(world.happened().failed.is_empty());
+    }
+}
+
+#[test]
 fn a_light_without_a_carrier_stays_where_it_is() {
     let mut world = world("entity moving_light name light origin \"1 2 3\"");
     world.step();
@@ -916,7 +930,8 @@ fn mistakes_in_moving_lights_are_found_in_the_map() {
         ("cone 40 toward \"1 2 3\"", "points nowhere"),
         ("cone 171", "degrees"),
         ("cone -1", "degrees"),
-        ("brightness 0", "brightness"),
+        ("brightness 101", "brightness"),
+        ("brightness 0", ""),
         ("radius 51", "radius"),
         ("color \"0 0 256\"", "from 0 to 255"),
         ("toward \"1 2 3\"", ""),

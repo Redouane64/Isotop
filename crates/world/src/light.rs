@@ -194,7 +194,8 @@ impl World {
         self.lights.steady.get(&owner)
     }
 
-    /// Shows a light that fades away within this many seconds.
+    /// Shows a light that fades away within this many seconds. It takes two steps at least, or
+    /// it could be over before anyone is told.
     pub fn flash_light(
         &mut self,
         carrier: Carrier,
@@ -207,6 +208,7 @@ impl World {
             let why = format!("a flash takes from more than 0 to {max} seconds");
             return Err(Error::Logic(why));
         }
+        let seconds = seconds.max(2.0 * self.step_length().as_secs_f32());
         if self.lights.flashes.len() == MAX_FLASHES {
             self.lights.flashes.pop_front();
         }

@@ -125,7 +125,7 @@ pub fn seen_by(
 mod tests {
     use super::*;
     use std::time::Duration;
-    use world::{EntityTypes, Light};
+    use world::{EntityType, EntityTypes, Light};
 
     fn shown(x: f32, radius: f32, holder: Holder, by: Option<u8>) -> Shown {
         Shown {
@@ -194,5 +194,24 @@ mod tests {
         let told = 2 + AFTERWARDS as usize - 1;
         let expected = [vec![0; 3], vec![2; told], vec![0; 47 - told]].concat();
         assert_eq!(counts, expected);
+    }
+
+    #[test]
+    fn players_are_told_even_of_the_shortest_flash() {
+        let mut types = EntityTypes::default();
+        let flasher = EntityType::new("flasher", "").logic(|world, _| {
+            let light = Light::new([9; 3], 1.0, 1.0).unwrap();
+            match world.tick() {
+                0 => world.flash_light(Carrier::Place(Vec3::ZERO), light, 0.001),
+                _ => Ok(()),
+            }
+        });
+        types.register(flasher).unwrap();
+        let mut world = World::new(types, Duration::from_nanos(16_666_667));
+        world.create("flasher").unwrap();
+        world.step();
+        let mut lights = Lights::default();
+        lights.step(&world);
+        assert_eq!(lights.flashes.len(), 1);
     }
 }

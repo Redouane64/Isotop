@@ -61,7 +61,8 @@ fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
     let owner = LightOwner::Entity(id);
     let carrier: Option<EntityId> = world.get(id, "carrier")?;
     let is_gone = carrier.is_some_and(|carrier| !world.contains(carrier));
-    if !on || is_gone {
+    let is_dark = world.get::<f64>(id, "brightness")? as f32 == 0.0;
+    if !on || is_gone || is_dark {
         world.take_light(owner);
         return Ok(());
     }
@@ -73,7 +74,8 @@ fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
     }
 }
 
-/// What its properties say.
+/// What its properties say. Without any brightness it is as if it had some, so that the rest
+/// can be checked.
 fn light(
     world: &World,
     id: EntityId,
@@ -86,7 +88,11 @@ fn light(
         return Err(wrong("\"color\" has red, green and blue from 0 to 255"));
     }
     let color = color.map(|part| part.round() as u8);
-    let light = Light::new(color, number("brightness")?, number("radius")?);
+    let brightness = match number("brightness")? {
+        0.0 => 1.0,
+        brightness => brightness,
+    };
+    let light = Light::new(color, brightness, number("radius")?);
     let mut light = light.map_err(Error::Logic)?;
     let origin: Vec3 = world.get(id, "origin")?;
     let cone = number("cone")?;
