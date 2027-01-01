@@ -44,13 +44,17 @@ mod map_scripts;
 mod marks;
 mod names;
 
-pub use choose::{choose_material, choose_model, pick_material};
+pub use choose::{
+    PictureGrid, UNUSED, choose_material, choose_model, draw_picture, origin, search_field,
+};
 pub use files::{FilePicture, FileText, Files, PictureOf, TextFile};
 pub use gizmo::{Eye, Form, Gizmo, GizmoKind, Motion, Part, Piece, towards_viewer};
 pub use handle::{Handle, Home};
 pub use icon_of::{icon_of, makes_sound};
 pub use library::{
-    ChosenModel, ChosenTexture, Details, Library, MapMaterial, MapModel, ModelDetails,
+    Asset, AssetKind, ChosenModel, ChosenTexture, Details, Dragged, Library, MapMaterial, MapModel,
+    MissingAsset, ModelDetails, ModelLimits, ModelParts, ModelView, PlayingSound, SoundDetails,
+    Weight,
 };
 pub use map_scripts::{MapScript, map_scripts};
 pub use marks::{Kind, Mark, Thing, VisibleMarks, marks, place};
@@ -170,6 +174,14 @@ pub trait Tool {
     /// high as a button. A longer list goes into a menu. Runs for every frame while the tool is
     /// chosen, also before there is a map. The commands run after the frame, in order.
     fn options(&mut self, _ui: &mut egui::Ui, _open: &Open, _requests: &mut Vec<Request>) {}
+
+    /// Whether it can put this into the map, which people drag from a panel over a view. The
+    /// first tool that can gets the mouse and draws until they let go: `mouse` gets moves,
+    /// and then a press and a release where they let go. Afterwards, the tool that people
+    /// chose goes on.
+    fn takes(&mut self, _dragged: &Dragged, _open: &Open) -> bool {
+        false
+    }
 
     /// Runs when someone presses the Delete key while the tool is chosen, unless they
     /// are writing somewhere.

@@ -559,6 +559,56 @@ fn assets_follow_their_files() {
     wait_for(&extra, gray(b"built in").unwrap());
 }
 
+/// Measures it, so it only makes sense with `--release`.
+#[test]
+#[ignore = "needs a release build"]
+fn thousands_of_files_in_one_folder_load_within_a_second() {
+    let project = folder("many-files");
+    let names: Vec<_> = (0..5000).map(|i| format!("textures/{i}.gray")).collect();
+    for name in &names {
+        fs::write(project.join(name), "abc").unwrap();
+    }
+    // What a folder holds is only kept once it has not changed for some seconds.
+    std::thread::sleep(Duration::from_secs(4));
+    let assets = from_folder(&project);
+    let start = Instant::now();
+    let loaded: Vec<_> = names.iter().map(|n| assets.load::<Texture>(n)).collect();
+    let took = start.elapsed();
+    println!("took {took:?}");
+    assert!(loaded.iter().all(|texture| texture.problem().is_none()));
+    assert!(took < Duration::from_secs(1), "took {took:?}");
+}
+
+#[test]
+fn a_file_replaces_what_the_program_has_for_as_long_as_it_exists() {
+    let project = folder("own");
+    let mut assets = from_folder(&project);
+    assets.watch().unwrap();
+    let own = gray(b"own").unwrap();
+    let shown = assets.load_or(NAME, own.clone());
+    assert_eq!(*shown.get(), own);
+    assert_eq!(shown.problem(), None);
+    // Without a stand-in, the same file is missing.
+    let missing = assets.load::<Texture>(NAME);
+    assert_eq!(missing.problem(), Some(Error::Missing));
+
+    let wait_for = |expected: Texture| {
+        let start = Instant::now();
+        while *shown.get() != expected {
+            assert!(start.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let file = project.join(NAME);
+    fs::write(&file, "file").unwrap();
+    wait_for(gray(b"file").unwrap());
+    fs::write(&file, "broken: x").unwrap();
+    wait_for(Texture::placeholder());
+    fs::remove_file(&file).unwrap();
+    wait_for(own);
+    assert_eq!(shown.problem(), None);
+}
+
 #[test]
 fn what_is_made_of_several_files_follows_all_of_them() {
     let project = folder("follow");

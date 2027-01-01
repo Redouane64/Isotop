@@ -158,6 +158,8 @@ version = "0.1.0"
 dependencies = [
  "editor_api",
  "modules",
+ "serde_json",
+ "world",
 ]
 
 [[package]]
@@ -197,6 +199,14 @@ dependencies = [
  "modules",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "audio_program"
+version = "0.1.0"
+dependencies = [
+ "audio_api",
+ "modules",
 ]
 
 [[package]]
@@ -1793,6 +1803,7 @@ dependencies = [
  "assets",
  "audio_api",
  "audio_mixer",
+ "audio_program",
  "audio_silent",
  "base64",
  "blender",

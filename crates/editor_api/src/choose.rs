@@ -3,7 +3,7 @@
 
 //! Chooses a material or a model by its picture, the same way everywhere in the editor.
 
-use crate::{Library, MapMaterial, MapModel, Open};
+use crate::{AssetKind, Dragged, Library, MapMaterial, MapModel, Open};
 use egui::{
     Align2, Color32, FontId, Label, Popup, PopupCloseBehavior, Rect, Response, RichText, Role,
     ScrollArea, Sense, Stroke, StrokeKind, TextEdit, TextStyle, TextWrapMode, Ui, Vec2, WidgetInfo,
@@ -20,6 +20,10 @@ const PREVIEW: f32 = 256.0;
 const BUTTON_WIDTH: f32 = 200.0;
 /// Of the list that a button opens.
 const LIST: Vec2 = vec2(412.0, 360.0);
+
+/// Of the unused, for whoever wants to delete them.
+pub const UNUSED: &str =
+    "Nothing in the project uses it. Scripts that put its name together are not noticed.";
 
 /// What people choose from.
 #[derive(Clone, Copy, PartialEq)]
@@ -101,12 +105,8 @@ impl What {
             return Some(all.join(", "));
         }
         let details = open.library.model_details(name)?;
-        let size = |i: usize| {
-            let size = f64::from(details.max[i]) - f64::from(details.min[i]);
-            (size * 100.0).round() / 100.0
-        };
-        let (x, y, z, triangles) = (size(0), size(1), size(2), details.triangles);
-        Some(format!("{x} x {y} x {z} m, {triangles} triangles"))
+        let (size, triangles) = (details.size(), details.triangles);
+        Some(format!("{size}, {triangles} triangles"))
     }
 
     /// A word for what is wrong, and an explanation. None until it is known.
@@ -198,20 +198,63 @@ pub(crate) fn chooser(
     (button, is_new)
 }
 
-/// A search with the pictures and names of everything that it finds, which fill `height`.
-/// Only those in view are asked for. `hint` says what a click does. Returns the name of
-/// the one that people click.
-pub fn pick_material(
-    ui: &mut Ui,
-    open: &Open,
-    search: &mut String,
-    chosen: &str,
-    height: f32,
-    hint: &str,
-) -> Option<String> {
-    pick(ui, open, What::Material, search, chosen, (height, hint))
+/// Pictures and names in rows, of which only those in view are drawn and asked for. For the
+/// panel of assets: models can be dragged out of it, and it marks what is unused.
+pub struct PictureGrid<'a> {
+    pub kind: AssetKind,
+    pub names: &'a [&'a str],
+    pub chosen: &'a str,
+    pub height: f32,
+    /// What a click does.
+    pub hint: &'a str,
+    /// Scrolls to the one that is chosen.
+    pub reveals: bool,
 }
 
+impl PictureGrid<'_> {
+    /// Returns the name of the one that people click.
+    pub fn show(&self, ui: &mut Ui, open: &Open) -> Option<String> {
+        let what = match self.kind {
+            AssetKind::Material => What::Material,
+            AssetKind::Model => What::Model,
+            AssetKind::Sound | AssetKind::Music => return None,
+        };
+        let chosen = self.names.iter().position(|name| *name == self.chosen);
+        let start = chosen.filter(|_| self.reveals);
+        let is_unused = |name: &str| open.library.is_unused(self.kind, name);
+        let look = Look {
+            what,
+            chosen: self.chosen,
+            hint: self.hint,
+            is_unused: &is_unused,
+            can_drag: what == What::Model,
+            can_shrink: true,
+        };
+        grid(ui, open, self.names, &look, self.height, start)
+    }
+}
+
+/// What the cells of a grid have in common.
+struct Look<'a> {
+    what: What,
+    chosen: &'a str,
+    hint: &'a str,
+    is_unused: &'a dyn Fn(&str) -> bool,
+    can_drag: bool,
+    /// Leaves room below a few.
+    can_shrink: bool,
+}
+
+/// The field to search with.
+pub fn search_field(ui: &mut Ui, search: &mut String) {
+    let field = TextEdit::singleline(search).hint_text("Search");
+    let field = field.id(search_id(ui)).desired_width(f32::INFINITY);
+    ui.add(field)
+        .on_hover_text("Write a part of the name to find it");
+}
+
+/// A search with the pictures and names of everything that it finds, which fill `height`.
+/// `hint` says what a click does. Returns the name of the one that people click.
 fn pick(
     ui: &mut Ui,
     open: &Open,
@@ -221,10 +264,7 @@ fn pick(
     (height, hint): (f32, &str),
 ) -> Option<String> {
     let bottom = ui.cursor().top() + height;
-    let field = TextEdit::singleline(search).hint_text("Search");
-    let field = field.id(search_id(ui)).desired_width(f32::INFINITY);
-    ui.add(field)
-        .on_hover_text("Write a part of the name to find it");
+    search_field(ui, search);
     if let Some(problem) = what.list_problem(open) {
         ui.colored_label(ui.visuals().error_fg_color, problem);
     }
@@ -239,19 +279,52 @@ fn pick(
     if found.is_empty() {
         ui.weak("Nothing has this name.");
     }
-    let gap = ui.spacing().item_spacing.x;
-    let columns = ((ui.available_width() + gap) / (CELL.x + gap)).max(1.0) as usize;
-    let list = ScrollArea::vertical()
-        .max_height((bottom - ui.cursor().top()).max(CELL.y))
-        .auto_shrink([false; 2]);
+    let look = Look {
+        what,
+        chosen,
+        hint,
+        is_unused: &|_| false,
+        can_drag: false,
+        can_shrink: false,
+    };
+    let height = bottom - ui.cursor().top();
+    grid(ui, open, &found, &look, height, None)
+}
+
+/// `start` is the index of the name that comes into view. Without one, people scroll.
+fn grid(
+    ui: &mut Ui,
+    open: &Open,
+    names: &[&str],
+    look: &Look,
+    height: f32,
+    start: Option<usize>,
+) -> Option<String> {
+    let gap = ui.spacing().item_spacing;
+    let columns = ((ui.available_width() + gap.x) / (CELL.x + gap.x)).max(1.0) as usize;
+    let mut list = ScrollArea::vertical()
+        .max_height(height.max(CELL.y))
+        .auto_shrink([false, look.can_shrink]);
+    if let Some(start) = start {
+        list = list.vertical_scroll_offset((start / columns) as f32 * (CELL.y + gap.y));
+    }
     let mut clicked = None;
-    list.show_rows(ui, CELL.y, found.len().div_ceil(columns), |ui, rows| {
+    list.show_rows(ui, CELL.y, names.len().div_ceil(columns), |ui, rows| {
         for row in rows {
             ui.horizontal(|ui| {
-                for name in found.iter().skip(row * columns).take(columns) {
-                    let cell = cell(ui, open, what, name, chosen);
+                for name in names.iter().skip(row * columns).take(columns) {
+                    let cell = cell(ui, open, name, look);
+                    if look.can_drag {
+                        cell.dnd_set_drag_payload(Dragged::Model(String::from(*name)));
+                    }
+                    let is_unused = (look.is_unused)(name);
                     if cell
-                        .on_hover_ui(|ui| preview(ui, open, what, name, hint))
+                        .on_hover_ui(|ui| {
+                            preview(ui, open, look.what, name, look.hint);
+                            if is_unused {
+                                ui.weak(UNUSED);
+                            }
+                        })
                         .clicked()
                     {
                         clicked = Some(String::from(*name));
@@ -314,10 +387,15 @@ fn button(
     })
 }
 
-fn cell(ui: &mut Ui, open: &Open, what: What, name: &str, chosen: &str) -> Response {
-    let (place, cell) = ui.allocate_exact_size(CELL, Sense::click());
-    let look = ui.style().interact_selectable(&cell, chosen == name);
-    ui.painter().rect_filled(place, 2.0, look.weak_bg_fill);
+fn cell(ui: &mut Ui, open: &Open, name: &str, look: &Look) -> Response {
+    let what = look.what;
+    let sense = match look.can_drag {
+        true => Sense::click_and_drag(),
+        false => Sense::click(),
+    };
+    let (place, cell) = ui.allocate_exact_size(CELL, sense);
+    let colors = ui.style().interact_selectable(&cell, look.chosen == name);
+    ui.painter().rect_filled(place, 2.0, colors.weak_bg_fill);
     let middle = place.center_top() + vec2(0.0, 4.0 + PICTURE / 2.0);
     let square = Rect::from_center_size(middle, Vec2::splat(PICTURE));
     if let Some(picture) = what.picture(open, name) {
@@ -331,7 +409,11 @@ fn cell(ui: &mut Ui, open: &Open, what: What, name: &str, chosen: &str) -> Respo
         mark(ui, square, word, color, font);
     }
     let below = Rect::from_min_max(pos2(place.left(), square.bottom()), place.max);
-    let text = RichText::new(name).small().color(look.text_color());
+    let text = RichText::new(name).small();
+    let text = match (look.is_unused)(name) {
+        true => text.weak().italics(),
+        false => text.color(colors.text_color()),
+    };
     ui.put(
         below.shrink2(vec2(3.0, 0.0)),
         Label::new(text).truncate().selectable(false),
@@ -349,12 +431,21 @@ fn mark(ui: &Ui, square: Rect, word: &str, color: Color32, font: FontId) {
     painter.rect_stroke(square, 0.0, line, StrokeKind::Inside);
 }
 
-/// As large as fits into the square.
-fn draw_picture(ui: &Ui, square: Rect, picture: SizedTexture) {
-    let size = picture.size * (square.width() / picture.size.max_elem().max(1.0));
+/// As large as fits into the place, in its middle.
+pub fn draw_picture(ui: &Ui, place: Rect, picture: SizedTexture) {
+    let scale = place.size() / picture.size.max(Vec2::splat(1.0));
     let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-    let at = Rect::from_center_size(square.center(), size);
+    let at = Rect::from_center_size(place.center(), picture.size * scale.min_elem());
     ui.painter().image(picture.id, at, whole, Color32::WHITE);
+}
+
+/// Where something comes from, from its file and package.
+pub fn origin(file: Option<&str>, package: Option<&str>) -> String {
+    match (file, package) {
+        (None, _) => "Part of the engine".into(),
+        (Some(file), None) => file.into(),
+        (Some(file), Some(package)) => format!("{file} in the package {package}"),
+    }
 }
 
 /// What people see while they point at one.
@@ -377,11 +468,7 @@ fn preview(ui: &mut Ui, open: &Open, what: What, name: &str, hint: &str) {
         (None, None) => {}
     }
     if let Some(listed) = what.find(open, name) {
-        ui.label(match (listed.file, listed.package) {
-            (None, _) => "Part of the engine".into(),
-            (Some(file), None) => file.into(),
-            (Some(file), Some(package)) => format!("{file} in the package {package}"),
-        });
+        ui.label(origin(listed.file, listed.package));
     }
     ui.weak(hint);
 }
