@@ -4,13 +4,16 @@
 //! Everything that tools and commands do with the lines of a map. What comes out must be
 //! a map again.
 
-use super::maps::{SMALL, WORDS, all_brushes, is_extreme};
+use super::maps::{SMALL, WORDS, all_brushes, is_extreme, own_brushes};
 use crate::Target;
 use crate::mutate::Random;
 use glam::Vec3;
 use map_api::{Map, MapError};
 use shape_tools::alter::{self, Keep, Owner};
 use shape_tools::change::{Allowed, Axes, Change, allowed, axes, changed, middle, with_shapes};
+use shape_tools::path::{Bend, bent, new_path_name, renamed_path, with_followers};
+use shape_tools::ride::{made_on_path, put_on_path};
+use shape_tools::with_paths;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 use world::{EntityType, EntityTypes, Meaning};
@@ -25,6 +28,9 @@ arch min -9 2 0 max -5 4 1 texture a from 20 to 200 thickness 0.2 turn 30 pitch 
 entity door name hall origin \"1 2 3\" move \"0 0 2\"
 entity door name \"big hall\" first hall
 entity trigger name bell target \"hall lamp-2\" min \"0 0 0\" max \"1 1.5 2\"
+path way at 0 9 0 at 9 9 0 radius 2 at 9 18 1
+sweep way min -1 0 max -0.9 0.2 texture a
+entity stop path way at \"8 9 1\"
 entity lamp name lamp-2 way 300 origin \"2 2 2\" exit \"5 0 0\"
 light at 0 0 3 radius 4 toward 1 0 0 cone 90";
 
@@ -41,8 +47,14 @@ pub const CHANGES: Target = Target {
         "shape_tools::change::with_shapes",
         "shape_tools::group::Names::new",
         "shape_tools::group::copies_with",
+        "shape_tools::group::with_paths",
+        "shape_tools::path::new_path_name",
+        "shape_tools::path::renamed_path",
+        "shape_tools::path::with_followers",
         "shape_tools::group::members",
         "shape_tools::owner::moved_to",
+        "shape_tools::ride::made_on_path",
+        "shape_tools::ride::put_on_path",
     ],
     shape: WORDS,
     seeds: || vec![SMALL.into(), LINKED.into()],
@@ -72,11 +84,13 @@ pub const CHANGES: Target = Target {
                 .collect();
             file.check_changes(&lines, &mut random);
             file.check_copies(&lines, &mut random);
+            file.check_rides(&lines, &mut random);
         }
         let line = random.below(count + 2);
         file.check_cut(line, &mut random);
         file.check_names(line);
         file.check_owner(line, &mut random);
+        file.check_paths(&mut random);
         true
     },
 };
@@ -94,9 +108,19 @@ fn types() -> EntityTypes {
         .property("exit", Vec3::ZERO, "")
         .means(Meaning::Place)
         .activatable();
+    let train = EntityType::new("train", "")
+        .property("path", "", "")
+        .means(Meaning::Path)
+        .property("axles", 0.5, "")
+        .needs_shapes();
+    let stop = EntityType::new("stop", "")
+        .property("path", "", "")
+        .means(Meaning::Path)
+        .property("at", Vec3::ZERO, "")
+        .means(Meaning::Place);
     let trigger = EntityType::new("trigger", "").links("target", "");
     let mut types = EntityTypes::default();
-    for new in [door, lamp, trigger] {
+    for new in [door, lamp, train, stop, trigger] {
         types.register(new).unwrap();
     }
     types
@@ -247,14 +271,20 @@ impl File<'_> {
             Err(error) => {
                 // The wall of a stretched arch can bend too much, which only the parser sees.
                 let line = error.line.and_then(|line| text.lines().nth(line - 1));
-                let is_arch = line.and_then(map_text::kind) == Some("arch")
-                    && matches!(change, Change::Scale { .. });
-                let is_extreme = self.has_extreme(&all) || is_squashed(change) || is_arch;
+                let kind = line.and_then(map_text::kind);
+                let is_arch = kind == Some("arch") && matches!(change, Change::Scale { .. });
+                // The same if a path gets too steep for something, or bends too much.
+                let follows = kind.and_then(map_text::statement);
+                let follows = follows.is_some_and(map_text::Statement::follows_path);
+                // Around a place far outside of any map, no digits are left for the shape.
+                let is_far = around.abs().max_element() > 1e6;
+                let is_extreme =
+                    self.has_extreme(&all) || is_squashed(change) || is_arch || follows || is_far;
                 assert!(is_extreme, "{change:?} around {around}: {error}\n{new:#?}");
                 return;
             }
         };
-        assert_eq!(all_brushes(&after).count(), all_brushes(self.map).count());
+        assert_eq!(own_brushes(&after).count(), own_brushes(self.map).count());
         assert_eq!(after.entities.len(), self.map.entities.len());
         // And back, so that turning again and again does no harm.
         let back = match *change {
@@ -263,7 +293,7 @@ impl File<'_> {
                 axis,
                 degrees: -degrees,
             },
-            Change::Scale { .. } => return,
+            Change::Scale { .. } | Change::Place { .. } => return,
         };
         let Ok(new) = changed(lines, (&after, &text), self.types, &back, around) else {
             return;
@@ -277,7 +307,7 @@ impl File<'_> {
         let Ok(before) = file.with(&replaced.collect(), &[]).1 else {
             return;
         };
-        for (old, new) in all_brushes(self.map).zip(all_brushes(&before)) {
+        for (old, new) in own_brushes(self.map).zip(own_brushes(&before)) {
             let ((min, max), (low, high)) = (old.bounds(), new.bounds());
             // Rounding matters most where something turns far away from the middle.
             let far = [min, max, around].map(|p| p.abs().max_element());
@@ -296,7 +326,8 @@ impl File<'_> {
         let Ok(new) = alter::copied(lines, at, by, count, self.types) else {
             return;
         };
-        assert_eq!(new.len(), lines.len() * count);
+        let whole = with_paths(self.map, &with_followers(self.map, lines));
+        assert_eq!(new.len(), whole.len() * count);
         let Ok(after) = self.with(&BTreeMap::new(), &new).1 else {
             // Too many of something, or too far away.
             let is_far = by.abs().max_element() > 90.0 || !by.is_finite();
@@ -316,6 +347,82 @@ impl File<'_> {
         };
         let old: BTreeSet<_> = old.iter().filter_map(name).collect();
         assert!(new.iter().filter_map(name).all(|name| !old.contains(&name)));
+    }
+
+    fn check_rides(&self, lines: &BTreeSet<usize>, random: &mut Random) {
+        let Some(named) = self.map.paths.get(random.below(4)) else {
+            return;
+        };
+        let (at, name) = ((self.map, self.text), &*named.name);
+        let height = (random.below(2) > 0).then(|| number(random));
+        let shapes = lines.iter().filter(|line| {
+            let mut still = self.map.brushes.iter();
+            still.any(|brush| brush.line == Some(**line))
+        });
+        let text = |line: usize| self.text.lines().nth(line - 1).unwrap();
+        let shapes: BTreeMap<_, _> = shapes.map(|line| (*line, text(*line))).collect();
+        let put = put_on_path(lines, at, name, height, self.types).map(|new| {
+            let new = new.into_iter().map(|(line, text)| (line, vec![text]));
+            new.collect()
+        });
+        let made = made_on_path(&shapes, at, name, self.types).map(|(_, new)| new);
+        for result in [put, made] {
+            let new = match result {
+                Ok(new) => new,
+                Err(why) => {
+                    assert!(!why.is_empty());
+                    continue;
+                }
+            };
+            let (text, after) = self.with(&new, &[]);
+            let is_known = match &after {
+                Ok(after) => {
+                    assert_eq!(own_brushes(after).count(), own_brushes(self.map).count());
+                    true
+                }
+                Err(error) => {
+                    let why = ["too many", "too long", "1000"];
+                    self.has_extreme(&with_shapes(self.map, lines))
+                        || why.iter().any(|why| error.message.contains(why))
+                }
+            };
+            assert!(is_known, "{:?}\n{text}", after.err());
+        }
+    }
+
+    fn check_paths(&self, random: &mut Random) {
+        let all = self.map.paths.iter().filter_map(|path| path.line);
+        let Some(line) = all.clone().nth(random.below(all.clone().count().max(1))) else {
+            return;
+        };
+        let text = self.text.lines().nth(line - 1).unwrap();
+        let (point, place) = (random.below(6), vector(random).as_dvec3());
+        let radius = (random.below(4) > 0).then(|| number(random).into());
+        for bend in [
+            Bend::Move { point, to: place },
+            Bend::Radius { point, radius },
+            Bend::Add { point, at: place },
+            Bend::Remove { point },
+        ] {
+            let Ok(new) = bent(text, bend) else {
+                continue;
+            };
+            // What follows the path may not fit any more, and numbers have limits.
+            let alone = format!("isotope-map 1\nspawn at 0 0 0\n{new}");
+            if let Err(error) = map_text::parse(alone.as_bytes()) {
+                assert!(error.message.contains("1000"), "{bend:?}: {error}");
+            }
+        }
+
+        let name = new_path_name(self.map);
+        let new = renamed_path((self.map, self.text), line, &name, self.types).unwrap();
+        // And entities that name it.
+        let followers = with_followers(self.map, &[line].into());
+        assert!(followers.iter().all(|line| new.contains_key(line)));
+        let new = new.into_iter().map(|(line, text)| (line, vec![text]));
+        let after = self.with(&new.collect(), &[]).1.unwrap();
+        assert!(after.paths.iter().any(|path| path.name == name));
+        assert_eq!(after.followers.len(), self.map.followers.len());
     }
 
     fn check_cut(&self, line: usize, random: &mut Random) {

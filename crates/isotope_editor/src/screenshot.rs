@@ -23,7 +23,7 @@ use game_client::view::View;
 use game_client::views;
 use glam::Vec3;
 use hitboxes::Body;
-use physics_api::PlayerState;
+use physics_api::{PlayerState, Pose};
 use project::{MachineSettings, NewFile, Workspace};
 use render_api::{Frame, Image, Renderer, Renderers, Target};
 use schemars::JsonSchema;
@@ -358,7 +358,7 @@ struct Now {
     yaw: f32,
     /// How long textures have been scrolling.
     time: Duration,
-    movers: Vec<Vec3>,
+    movers: Vec<Pose>,
     /// The player, once there is one.
     figure: Option<Figure>,
     hands: Hands,

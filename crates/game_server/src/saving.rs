@@ -9,7 +9,7 @@
 use crate::{ItemLuggage, Player, Server, Start};
 use glam::Vec3;
 use item_scripts::{MAX_VALUES, Turn};
-use physics_api::PlayerState;
+use physics_api::{Bounds, PlayerState};
 use std::collections::BTreeMap;
 use std::f32::consts::FRAC_PI_2;
 use std::fmt;
@@ -409,10 +409,8 @@ impl Server {
     fn place_of(&self, name: &str) -> Option<Vec3> {
         let id = self.world.find(name).next()?;
         let position = self.world.get(id, "place").ok().or_else(|| {
-            let body = self.world.body(id).ok()?;
-            let (min, max) = (body.bounds.min, body.bounds.max);
-            let top = ((min + max) / 2.0).with_z(max.z + 0.01);
-            Some(top + body.motion.at(self.world.tick()))
+            let Bounds { min, max } = self.world.bounds(id).ok()?;
+            Some(((min + max) / 2.0).with_z(max.z + 0.01))
         })?;
         let is_in_map = position.abs().max_element() <= map_api::MAX_COORDINATE;
         let physics = self.physics.borrow();

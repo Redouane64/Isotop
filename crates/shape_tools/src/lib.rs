@@ -18,8 +18,10 @@ mod light;
 mod line;
 mod owner;
 mod paint;
+pub mod path;
 mod pull;
 mod reshape;
+pub mod ride;
 mod select;
 mod select_options;
 mod selected;
@@ -28,13 +30,13 @@ mod split;
 mod turn;
 mod volume;
 
-pub use group::{Group, MAX_GROUP_BYTES};
+pub use group::{Group, MAX_GROUP_BYTES, with_paths};
 pub use line::ShapeLine;
 
 use editor_api::egui::{Color32, Ui};
-use editor_api::{ChosenTexture, Open, Request, Ribbon, Tools, choose_material, drop_down};
+use editor_api::{ChosenTexture, Mouse, Open, Request, Ribbon, Tools, choose_material, drop_down};
 use glam::Vec3;
-use map_api::MAX_COORDINATE;
+use map_api::{MAX_COORDINATE, Map};
 use modules::{Info, Module, RegisterError, Registry};
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -125,17 +127,7 @@ impl Shared {
     /// The list of steps to move by. `verb` is what they are for. Returns whether people
     /// chose another one.
     fn choose_grid(&mut self, ui: &mut Ui, verb: &str) -> bool {
-        let old = self.grid;
-        let hint = "How far apart the lines are that sides and corners go to";
-        drop_down(ui, &format!("{verb} {old} m"), hint, |ui| {
-            for grid in GRIDS {
-                let choice = ui.selectable_value(&mut self.grid, grid, format!("{grid} m"));
-                if choice.on_hover_text(hint).clicked() {
-                    ui.close();
-                }
-            }
-        });
-        self.grid != old
+        choose_grid(ui, &mut self.grid, verb)
     }
 
     /// The same as a group of its own.
@@ -151,6 +143,29 @@ impl Shared {
             }
         });
     }
+}
+
+/// The list of steps in metres that the mouse goes to. `verb` is what they are for. Returns
+/// whether people chose another one.
+pub fn choose_grid(ui: &mut Ui, grid_now: &mut f32, verb: &str) -> bool {
+    let old = *grid_now;
+    let hint = "How far apart the lines are that sides and corners go to";
+    drop_down(ui, &format!("{verb} {old} m"), hint, |ui| {
+        for grid in GRIDS {
+            let choice = ui.selectable_value(grid_now, grid, format!("{grid} m"));
+            if choice.on_hover_text(hint).clicked() {
+                ui.close();
+            }
+        }
+    });
+    *grid_now != old
+}
+
+/// Where a ray of the 3D view meets the first shape or model, and the axis that its surface
+/// faces most.
+pub fn surface_under(map: &Map, mouse: &Mouse) -> Option<(Vec3, usize)> {
+    let hit = aim::hits_with_models(map, mouse).into_iter().next()?;
+    Some((hit.point, hit.surface().axis))
 }
 
 /// One change of the open map, which undo takes back at once.

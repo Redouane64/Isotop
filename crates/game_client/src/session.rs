@@ -15,7 +15,7 @@ use crate::burst::{Bursts, SeenBurst};
 use crate::flights::{Flights, Projectile};
 use crate::glide::Glide;
 use crate::items::{Confirmed, Items, SAME};
-use crate::movers::{Break, Movers};
+use crate::movers::{Break, Movers, Neighbor};
 use crate::news::News;
 use crate::scene::Figure;
 use crate::sharing::Sharing;
@@ -24,11 +24,11 @@ use game_shared::gait::{Animations, Footing, Gait};
 use game_shared::protocol::*;
 use game_shared::seen::{self, Seen};
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, tick_time};
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use item_scripts::{ItemScripts, Kick, Turn};
 use map_api::{MAX_COORDINATE, Map};
 use net_api::{MAX_PACKET, Transport, Untrusted};
-use physics_api::{Bounds, Command, Physics, PlayerState, Touched, carried_place};
+use physics_api::{Bounds, Command, Physics, PlayerState, Pose, Touched, carried_place};
 use std::collections::{BTreeMap, VecDeque};
 use std::error::Error;
 use std::fmt;
@@ -199,6 +199,9 @@ struct World {
     shown: f64,
     others: BTreeMap<u8, Track>,
     movers: Movers,
+    /// How far what the player stands on has turned since `take_turn` was called last, and
+    /// how much of that in the last tick. To the left, in radians.
+    turned: (f32, f32),
     /// With the command of this player that caused it, as in `Played`.
     sounds: News<(Option<u32>, world::Sound)>,
     effects: News<world::Effect>,
@@ -582,7 +585,7 @@ impl Session {
                 let map = map.inspect_err(|_| self.say_bye(session))?;
                 tracing::info!(map = name, "joined");
                 self.item_scripts.set_actions(&actions);
-                let movers = Movers::new(map.movers.len());
+                let movers = Movers::new(map.movers.len(), map.numbered_paths());
                 let mut own_item = Items::default();
                 own_item.set_scripts(std::mem::take(&mut self.item_scripts));
                 self.world = Some(World {
@@ -613,6 +616,7 @@ impl Session {
                     shown: 0.0,
                     others: BTreeMap::new(),
                     movers,
+                    turned: (0.0, 0.0),
                     sounds: News::default(),
                     effects: News::default(),
                     usable: None,
@@ -760,32 +764,45 @@ impl Session {
         Some(player.eye.at(world.left(now)))
     }
 
-    /// Where the movers of the map should be drawn now, as distances from where
-    /// the map puts them.
-    pub fn movers(&self, now: Duration) -> Vec<Vec3> {
+    /// How far to turn the player to the left, in radians, because what they stand on has
+    /// turned on the screen since the last call. The commands that [`update`](Self::update)
+    /// sends already count what is still to come.
+    pub fn take_turn(&mut self, now: Duration) -> f32 {
+        let Some(world) = &mut self.world else {
+            return 0.0;
+        };
+        let later = world.turned.1 * world.left(now);
+        let turn = world.turned.0 - later;
+        world.turned.0 = later;
+        world.look = Quat::from_rotation_z(turn) * world.look;
+        turn
+    }
+
+    /// Where the movers of the map should be drawn now.
+    pub fn movers(&self, now: Duration) -> Vec<Pose> {
         let Some(world) = &self.world else {
             return Vec::new();
         };
-        let mut places = world.movers.view(world.left(now));
+        let mut poses = world.movers.view(world.left(now));
         let time = world.view_time(now);
         for &(mover, by) in world.movers.carried() {
             let holder = match by {
                 YOU => world.holder(now),
                 _ => {
                     let track = world.others.get(&by);
-                    track.and_then(|track| holder(track, time, &places))
+                    track.and_then(|track| holder(track, time, &poses))
                 }
             };
             let shapes = world.map.mover_bounds(mover);
             if let (Some((player, look)), Some((min, max))) = (holder, shapes)
-                && let Some(place) = places.get_mut(mover)
+                && let Some(pose) = poses.get_mut(mover)
             {
                 let half = (max - min) / 2.0;
                 let held = carried_place(world.physics.as_ref(), &player, look, half);
-                *place = held - (min + max) / 2.0;
+                *pose = (held - (min + max) / 2.0).into();
             }
         }
-        places
+        poses
     }
 
     /// The map and what moves in it, for sounds.
@@ -974,7 +991,7 @@ impl Session {
 }
 
 /// Another player at a time. `movers` are where the movers are shown.
-fn between(track: &Track, time: f64, movers: &[Vec3]) -> Option<Figure> {
+fn between(track: &Track, time: f64, movers: &[Pose]) -> Option<Figure> {
     let at = |time| seen::between(track, time, |seen| seen.carried(|mover| movers[mover]));
     let mut figure = at(time)?;
     let mut latest = track.iter().rev();
@@ -992,7 +1009,7 @@ fn between(track: &Track, time: f64, movers: &[Vec3]) -> Option<Figure> {
 }
 
 /// Another player who carries something, and where they look.
-fn holder(track: &Track, time: f64, movers: &[Vec3]) -> Option<(PlayerState, Vec3)> {
+fn holder(track: &Track, time: f64, movers: &[Pose]) -> Option<(PlayerState, Vec3)> {
     let figure = between(track, time, movers)?;
     let look = Command {
         yaw: figure.yaw,
@@ -1022,12 +1039,8 @@ fn events(animations: &Animations, player: u8) -> impl Iterator<Item = (f64, Mak
     events.map(move |(time, sound)| (time, Maker::Player(player), sound.into()))
 }
 
-fn bounds(position: Vec3, ducked: bool) -> Bounds {
-    let player = PlayerState {
-        ducked,
-        ..PlayerState::at(position)
-    };
-    player.bounds()
+fn obstacles(others: &[Neighbor]) -> Vec<Bounds> {
+    others.iter().map(|other| other.state.bounds()).collect()
 }
 
 impl World {
@@ -1100,6 +1113,7 @@ impl World {
             self.next_tick += tick;
             if self.is_waiting(now) {
                 self.waited_after = Some(self.last_command);
+                self.turned.1 = 0.0;
                 // The view still catches up with corrections.
                 if let Some(player) = &mut self.player {
                     let state = player.state;
@@ -1113,13 +1127,26 @@ impl World {
                 }
                 continue;
             }
-            let obstacles = self.obstacles();
+            let mut others = self.others_now();
             let Some(player) = &mut self.player else {
                 // Tells the server that the welcome arrived.
                 packets.push(self.input());
                 continue;
             };
             self.last_command += 1;
+            let ridden = self.physics.ridden(&player.state);
+            let before = ridden.and_then(|mover| self.movers.pose(mover));
+            let physics = self.physics.as_mut();
+            self.movers
+                .advance(physics, self.last_command, &mut player.state, &mut others);
+            let after = ridden.and_then(|mover| self.movers.pose(mover));
+            let ways = before.zip(after);
+            let turn = ways.map_or(0.0, |(before, after)| before.yaw_to(after));
+            self.turned = (self.turned.0 + turn, turn);
+            let command = Command {
+                yaw: command.yaw + self.turned.0,
+                ..command
+            };
             // The player aimed at what was on the screen before this command.
             let view = Moment::new(self.shown);
             self.commands.push_back(Sent {
@@ -1131,9 +1158,7 @@ impl World {
                 },
                 at: now,
             });
-            let physics = self.physics.as_mut();
-            self.movers
-                .advance(physics, self.last_command, &mut player.state);
+            let obstacles = obstacles(&others);
             self.movers.advance_view();
             let before = player.state;
             player.touched =
@@ -1194,12 +1219,19 @@ impl World {
     }
 
     /// The other players, as last heard.
-    fn obstacles(&self) -> Vec<Bounds> {
+    fn others_now(&self) -> Vec<Neighbor> {
         let latest = self.others.values().filter_map(|t| t.back());
         latest
             .map(|seen| {
-                let carried = seen.carried(|mover| self.movers.place(mover).unwrap_or_default());
-                bounds(seen.player.position + carried, seen.player.ducked)
+                let pose = |mover| self.movers.pose(mover).unwrap_or_default();
+                let (position, _) = seen.carried(pose);
+                let riding = seen.riding.map(|(mover, _)| mover);
+                let state = PlayerState {
+                    ducked: seen.player.ducked,
+                    on_ground: riding.is_some(),
+                    ..PlayerState::at(position)
+                };
+                Neighbor { state, riding }
             })
             .collect()
     }
@@ -1222,7 +1254,7 @@ impl World {
             self.waited_after = (snapshot.command <= last).then_some(last);
         }
         let physics = self.physics.as_mut();
-        let places = self.movers.places();
+        let poses = self.movers.poses();
         self.movers.apply(physics, &snapshot);
         let carries = self.movers.carried().iter().any(|(_, by)| *by == YOU);
         self.own_item.confirm(Confirmed {
@@ -1248,10 +1280,12 @@ impl World {
             self.trip = now.saturating_sub(sent.at).min(MAX_TRIP);
         }
         let mut state = snapshot.you;
-        let obstacles = self.obstacles();
+        let mut others = self.others_now();
         for sent in &self.commands {
             let physics = self.physics.as_mut();
-            self.movers.advance(physics, sent.number, &mut state);
+            self.movers
+                .advance(physics, sent.number, &mut state, &mut others);
+            let obstacles = obstacles(&others);
             self.physics
                 .move_player(&mut state, &sent.given.command, &obstacles, TICK_SECONDS);
         }
@@ -1259,7 +1293,7 @@ impl World {
         match &mut self.player {
             Some(player) => {
                 player.correct(state);
-                self.movers.correct_view(&places);
+                self.movers.correct_view(&poses);
             }
             None => {
                 let eye = Glide::new(Predicted::eye_of(&state));
@@ -1369,7 +1403,7 @@ impl World {
         }
         for other in others {
             let riding = other.riding.map(usize::from);
-            let riding = riding.and_then(|mover| Some((mover, self.movers.place(mover)?)));
+            let riding = riding.and_then(|mover| Some((mover, self.movers.pose(mover)?)));
             let track = self.others.entry(other.id).or_default();
             if track.len() == 32 {
                 track.pop_front();

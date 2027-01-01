@@ -1,0 +1,23 @@
+[package]
+name = "path_tools"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.isotope]
+layer = "view"
+
+[dependencies]
+editor_api.workspace = true
+glam.workspace = true
+map_api.workspace = true
+modules.workspace = true
+paths.workspace = true
+serde_json.workspace = true
+shape_tools.workspace = true
+
+[dev-dependencies]
+map_text.workspace = true
+world.workspace = true

@@ -30,6 +30,7 @@ mod point;
 mod reduce;
 mod references;
 mod renames;
+mod rides;
 mod screenshot;
 mod scripts;
 pub mod serve;
@@ -83,6 +84,7 @@ pub const MODULES: &[&dyn Module] = &[
     &console::ConsoleModule,
     &mcp::McpModule,
     &shape_tools::ShapeToolsModule,
+    &path_tools::PathToolsModule,
     &entity_tools::EntityToolsModule,
     &asset_browser::AssetBrowserModule,
     &project_texts::ProjectTextsModule,

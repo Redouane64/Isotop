@@ -334,7 +334,7 @@ fn values_and_movers_that_always_change_leave_room_for_each_other() {
         };
         let late = now - text.parse::<f64>().unwrap();
         assert!(late < 500.0, "the text of {name} is {late} ticks late");
-        let late = now - f64::from(mover.z * 100.0);
+        let late = now - f64::from(mover.place().z * 100.0);
         assert!(late < 60.0, "the mover {name} is {late} ticks late");
     }
 }

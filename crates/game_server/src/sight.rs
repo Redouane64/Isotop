@@ -9,6 +9,7 @@ use game_shared::seen::{Seen, between};
 use game_shared::{Figure, MAX_REWIND, tick_time};
 use glam::{Mat4, Vec3};
 use hitboxes::{Body as PlayerBody, BodyPart};
+use physics_api::Pose;
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
@@ -52,7 +53,7 @@ pub(crate) fn figure(
     acts: &Acts,
     item: Option<&Item>,
     time: f64,
-    carried: impl Fn(&Seen) -> Vec3,
+    carried: impl Fn(&Seen) -> (Vec3, f32),
 ) -> Option<Figure> {
     Some(Figure {
         acting: acts.at(body.animations(), time),
@@ -65,8 +66,8 @@ pub(crate) fn figure(
 struct Sight {
     body: Arc<PlayerBody>,
     players: Vec<Known>,
-    /// How far the movers that carried someone have moved.
-    places: BTreeMap<usize, Vec3>,
+    /// Where the movers are that carried someone.
+    poses: BTreeMap<usize, Pose>,
     /// The others for each player who has asked.
     targets: RefCell<BTreeMap<PlayerId, Vec<Target>>>,
 }
@@ -91,17 +92,17 @@ impl Server {
             acts: player.acts.clone(),
         });
         let players: Vec<Known> = players.collect();
-        let mut places = BTreeMap::new();
+        let mut poses = BTreeMap::new();
         for seen in players.iter().flat_map(|player| player.track.iter()) {
             if let Some((mover, _)) = seen.riding {
-                let place = || self.movers.place(mover).unwrap_or_default();
-                places.entry(mover).or_insert_with(place);
+                let pose = || self.movers.pose(mover).unwrap_or_default();
+                poses.entry(mover).or_insert_with(pose);
             }
         }
         Box::new(Sight {
             body: Arc::clone(&self.body),
             players,
-            places,
+            poses,
             targets: RefCell::default(),
         })
     }
@@ -109,13 +110,13 @@ impl Server {
 
 impl Sight {
     fn others(&self, world: &World, player: PlayerId, view: f64) -> Vec<Target> {
-        let place = |mover| self.places.get(&mover).copied().unwrap_or_default();
+        let pose = |mover| self.poses.get(&mover).copied().unwrap_or_default();
         let others = self.players.iter().filter(|other| other.id != player);
         targets(others.filter_map(
             |Known {
                  id, track, acts, ..
              }| {
-                let carried = |seen: &Seen| seen.carried(place);
+                let carried = |seen: &Seen| seen.carried(pose);
                 let held = world.held(*id);
                 Some((*id, figure(&self.body, track, acts, held, view, carried)?))
             },

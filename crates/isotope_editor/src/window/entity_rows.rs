@@ -8,6 +8,7 @@
 use super::light::{WORLD, find_world};
 use super::links::Known;
 use super::marks::{color, color_of_light, missing};
+use super::path_rows::meters;
 use editor_api::{Icon, Kind, icon_of, makes_sound, place};
 use map_api::{Entity, Map, Mover};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -27,6 +28,7 @@ pub enum Item {
     Spawn(usize),
     /// One that belongs to no entity.
     Model(usize),
+    Path(usize),
     /// The statement of the sun, the sky or the ambient light.
     World(&'static str),
 }
@@ -82,6 +84,7 @@ pub fn rows(source: &Source, wanted: &Wanted) -> Vec<Row> {
     } else {
         builder.by_type();
         builder.models();
+        builder.paths();
         builder.lights();
         builder.player_starts();
         builder.light_of_the_world();
@@ -361,6 +364,36 @@ impl<'a> Builder<'a> {
                 label: format!("model {}, {line}", model.name),
                 note: line,
                 problem: model.shape.is_none().then(|| missing(model)),
+                hint: HAS_PLACE,
+            });
+        }
+    }
+
+    fn paths(&mut self) {
+        const TITLE: &str = "Paths";
+        let paths = self.source.map.paths.iter().enumerate();
+        let paths = paths.filter(|(_, path)| self.is_found(&format!("{TITLE} {}", path.name)));
+        let paths: Vec<_> = paths.collect();
+        if paths.is_empty() {
+            return;
+        }
+        let color = color(Kind::Path);
+        let Some(section) = self.section(Icon::Path, color, TITLE, paths.len()) else {
+            return;
+        };
+        for (i, path) in paths {
+            self.rows.push(Row {
+                key: inside(section, &path.name),
+                depth: 1,
+                is_open: None,
+                item: Some(Item::Path(i)),
+                icon: Some(Icon::Path),
+                color,
+                name: path.name.clone(),
+                is_faint: false,
+                label: format!("path {}", path.name),
+                note: meters(path.path.length()),
+                problem: None,
                 hint: HAS_PLACE,
             });
         }

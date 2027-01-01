@@ -58,7 +58,7 @@ pub use library::{
     Weight,
 };
 pub use map_scripts::{MapScript, map_scripts};
-pub use marks::{Kind, Mark, Thing, VisibleMarks, marks, place};
+pub use marks::{Kind, Mark, Thing, VisibleMarks, box_edges, marks, path_lines, place};
 pub use names::new_name;
 pub use ribbon::{Ribbon, RibbonButton, drop_down, rows, title_width};
 
@@ -240,6 +240,12 @@ pub trait Tool {
     /// properties of an entity or a light there. While it does, it also follows if the
     /// shape there gets to another entity.
     fn selected(&self, _open: &Open) -> Option<usize> {
+        None
+    }
+
+    /// The point of the selected path that people chose, from 0. Properties then shows its
+    /// place and radius.
+    fn chosen_point(&self, _open: &Open) -> Option<usize> {
         None
     }
 

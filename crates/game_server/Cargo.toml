@@ -21,6 +21,7 @@ map_api.workspace = true
 map_visibility.workspace = true
 measurements.workspace = true
 net_api.workspace = true
+paths.workspace = true
 physics_api.workspace = true
 script_api.workspace = true
 siphasher.workspace = true

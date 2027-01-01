@@ -8,7 +8,7 @@
 //! `Motion` that goes a little further ahead, so that these can show it on time.
 
 use modules::{Info, Module, RegisterError, Registry};
-use physics_api::{Contact, MAX_CARRIED_SIZE, Motion, Physics, carried_place};
+use physics_api::{Bounds, Contact, MAX_CARRIED_SIZE, Motion, Physics, Pose, carried_place};
 use std::cell::Ref;
 use world::{Body, EntityId, EntityType, EntityTypes, Error, Player, PlayerId, Vec3, World};
 
@@ -37,6 +37,8 @@ const FASTEST: f32 = 30.0;
 const GRIP: f32 = 20.0;
 /// How far below it the ground may be.
 const GROUND_REACH: f32 = 0.02;
+/// How far what lies on it can be in it, until the server separates them.
+const LOAD_SUNK: f32 = 0.003;
 /// Edges up to this high don't stop it, such as that of a lift in the floor.
 const STEP: f32 = 0.05;
 /// Steeper slopes don't hold it: the upward part of their normal.
@@ -95,7 +97,7 @@ fn pushable() -> EntityType {
     .state("pulled", false, "A player pulls it")
     .state("rest", 0.0, "For how many steps it has been lying still, up to 2")
     .state("ground", None, "What it lies on, unless that belongs to the map itself")
-    .state("above", Vec3::ZERO, "How much further than its ground it is from where the map puts it")
+    .state("above", Vec3::ZERO, "Where its middle would be if its ground were where the map puts that")
     .needs_shapes()
     .logic(run)
 }
@@ -129,7 +131,7 @@ fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
         let pulls = pressed && !released && !world.get::<bool>(id, "carry")?;
         world.set(id, "pulled", pulls)?;
     }
-    let pusher = wanted(world, id, &body)?;
+    let pusher = wanted(world, id)?;
     let has_changed = world.take_change(id)? || blow.is_some();
     let rest: f64 = world.get(id, "rest")?;
     let is_as_before =
@@ -138,19 +140,21 @@ fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
         return Ok(());
     }
     let floats = world.get(id, "floats")?;
+    let here = world.pose(id)?.place();
     let velocity: Vec3 = world.get(id, "velocity")?;
     let velocity = match blow {
         Some(blow) => (velocity + blow.push).clamp_length_max(FASTEST),
         None => velocity,
     };
-    let Some(step) = Step::new(world, &body).map(|step| step.run(velocity, pusher, floats)) else {
+    let Some(step) = Step::new(world, &body, here).map(|step| step.run(velocity, pusher, floats))
+    else {
         return Ok(());
     };
     world.body_mut(id)?.motion = step.motion;
     world.set(id, "velocity", step.velocity)?;
     let now = world.tick();
     let above = match step.rests_on {
-        Some(ground) if is_still(step.motion, now) => above(world, step.motion, ground),
+        Some(ground) if is_still(step.motion, now) => above(world, &body, step.motion, ground),
         _ => None,
     };
     let Some((ground, above)) = step.rests_on.zip(above) else {
@@ -170,25 +174,31 @@ fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
 fn lies_as_before(world: &World, id: EntityId, body: &Body) -> Result<bool, Error> {
     let ground = world.get(id, "ground")?;
     Ok(is_still(body.motion, world.tick())
-        && above(world, body.motion, ground) == Some(world.get(id, "above")?))
+        && above(world, body, body.motion, ground) == Some(world.get(id, "above")?))
 }
 
-/// How much further it is from where the map puts it than its ground. `None` if that
-/// moves or is not there.
-fn above(world: &World, motion: Motion, ground: Option<EntityId>) -> Option<Vec3> {
+/// Where its middle would be if its ground were where the map puts that. `None` if the
+/// ground moves or is not there.
+fn above(world: &World, body: &Body, motion: Motion, ground: Option<EntityId>) -> Option<Vec3> {
     let now = world.tick();
     let ground = match ground {
         Some(id) => {
             let body = world.body(id).ok().filter(|body| body.is_there)?;
-            is_still(body.motion, now).then(|| body.motion.at(now))?
+            is_still(body.motion, now).then(|| world.pose(id).ok())??
         }
-        None => Vec3::ZERO,
+        None => Pose::HOME,
     };
-    Some(motion.at(now) - ground)
+    let place = motion.at(now, world.paths()).place();
+    Some(ground.undo(middle(body) + place))
+}
+
+/// The middle of its shapes, where the map puts them.
+fn middle(body: &Body) -> Vec3 {
+    (body.bounds.min + body.bounds.max) / 2.0
 }
 
 fn is_still(motion: Motion, now: u32) -> bool {
-    motion.path().is_none() || motion.has_arrived(now)
+    motion.has_arrived(now)
 }
 
 /// Whether a player already carries another one.
@@ -201,7 +211,7 @@ fn has_something(world: &World, player: PlayerId) -> bool {
 
 fn carry(world: &mut World, id: EntityId, holder: PlayerId, pressed: bool) -> Result<(), Error> {
     let body = *world.body(id)?;
-    let here = body.motion.end();
+    let here = body.motion.end(world.paths()).place();
     let Some(player) = world.player(holder).copied() else {
         // Left. It appears once nobody else is in the way.
         let body = world.body_mut(id)?;
@@ -239,14 +249,13 @@ fn carry(world: &mut World, id: EntityId, holder: PlayerId, pressed: bool) -> Re
 }
 
 /// How fast the players around it want to move it.
-fn wanted(world: &World, id: EntityId, body: &Body) -> Result<Vec3, Error> {
+fn wanted(world: &World, id: EntityId) -> Result<Vec3, Error> {
     let speed = world.get::<f64>(id, "speed")?.clamp(0.0, 20.0) as f32;
     let puller = match world.get(id, "pulled")? {
         true => world.user(id)?,
         false => None,
     };
-    let place = body.motion.at(world.tick());
-    let (min, max) = (body.bounds.min + place, body.bounds.max + place);
+    let Bounds { min, max } = world.bounds(id)?;
     let mut sum = Vec3::ZERO;
     for player in world.players() {
         if Some(player.id) == puller {
@@ -317,6 +326,8 @@ struct Ground {
     mover: Option<(usize, Motion)>,
     /// How far below it that is, in metres.
     below: f32,
+    /// How far it has to go up to be on it.
+    sunk: f32,
     /// The entity of the mover.
     entity: Option<EntityId>,
     /// It is known what holds it, and that this will go on.
@@ -333,7 +344,7 @@ struct Moved {
 }
 
 impl<'a> Step<'a> {
-    fn new(world: &'a World, body: &'a Body) -> Option<Self> {
+    fn new(world: &'a World, body: &'a Body, place: Vec3) -> Option<Self> {
         let now = world.tick();
         Some(Self {
             world,
@@ -341,12 +352,12 @@ impl<'a> Step<'a> {
             body,
             now,
             seconds: world.step_length().as_secs_f32(),
-            place: body.motion.at(now),
+            place,
         })
     }
 
     fn sweep(&self, place: Vec3, by: Vec3, without: Option<usize>) -> Option<Contact> {
-        (self.physics).sweep_mover(self.body.mover, place, by, without)
+        (self.physics).sweep_mover(self.body.mover, place.into(), by, without)
     }
 
     fn run(&self, mut velocity: Vec3, wanted: Vec3, floats: bool) -> Moved {
@@ -355,7 +366,7 @@ impl<'a> Step<'a> {
             velocity = Vec3::ZERO;
         }
         let ground = self.ground(velocity);
-        let middle = (self.body.bounds.min + self.body.bounds.max) / 2.0 + self.place;
+        let middle = middle(self.body) + self.place;
         let water = self.physics.water(middle);
         let drifts = water.is_some_and(|water| water.current != Vec3::ZERO);
         let is_afloat = floats && water.is_some_and(|water| water.depth < CALM_DEPTH);
@@ -393,13 +404,15 @@ impl<'a> Step<'a> {
         }
         if let Some(Ground {
             mover: Some((mover, motion)),
+            sunk,
             ..
         }) = ground
         {
-            let by = motion.at(self.now + 1) - motion.at(self.now);
-            let hit = self.sweep(place, by, Some(mover));
+            let at = |tick| motion.at(tick, self.world.paths());
+            let by = at(self.now).carry_by(at(self.now + 1), middle) + Vec3::Z * sunk;
+            let hit = self.carried(place, by, mover);
             place += by * hit.map_or(1.0, |hit| hit.share);
-            ride = hit.is_none().then_some(motion);
+            ride = hit.is_none().then_some((mover, motion));
         }
         if velocity.length() < 1e-3 && ground.is_some() {
             velocity = Vec3::ZERO;
@@ -431,6 +444,26 @@ impl<'a> Step<'a> {
         }
     }
 
+    /// The first thing in its way when its ground takes it along. What lies on it is none,
+    /// because that goes the same way.
+    fn carried(&self, place: Vec3, by: Vec3, ground: usize) -> Option<Contact> {
+        let hit = self.sweep(place, by, Some(ground))?;
+        let (place, hit) = match hit.normal == Vec3::ZERO {
+            true => {
+                let place = place - Vec3::Z * LOAD_SUNK;
+                (place, self.sweep(place, by, Some(ground))?)
+            }
+            false => (place, hit),
+        };
+        let load = hit.mover.and_then(|mover| self.world.entity_of(mover));
+        let load = load.and_then(|id| self.world.body(id).ok());
+        if hit.normal.z < -LEVEL && load.is_some_and(|body| body.loose) {
+            let below = place - Vec3::Z * (by.z.max(0.0) + LOAD_SUNK);
+            return self.sweep(below, by, Some(ground));
+        }
+        Some(hit)
+    }
+
     /// Where it gets to over a low edge, if one is in its way.
     fn step_up(&self, place: Vec3, velocity: Vec3) -> Option<Vec3> {
         let by = velocity.with_z(0.0) * self.seconds;
@@ -452,18 +485,30 @@ impl<'a> Step<'a> {
             return None;
         }
         let hit = self.sweep(self.place, Vec3::NEG_Z * GROUND_REACH, None)?;
+        if hit.normal == Vec3::ZERO
+            && let Some((mover, sunk)) =
+                (self.physics).sunk_into(self.body.mover, self.place.into(), GROUND_REACH)
+        {
+            return Some(self.ground_on(Some(mover), 0.0, sunk, true));
+        }
         // Inside something it stays where it is, instead of falling through.
         if hit.normal != Vec3::ZERO && hit.normal.z < LEVEL {
             return None;
         }
-        let entity = hit.mover.and_then(|mover| self.world.entity_of(mover));
+        let below = GROUND_REACH * hit.share;
+        Some(self.ground_on(hit.mover, below, 0.0, hit.normal != Vec3::ZERO))
+    }
+
+    fn ground_on(&self, mover: Option<usize>, below: f32, sunk: f32, is_known: bool) -> Ground {
+        let entity = mover.and_then(|mover| self.world.entity_of(mover));
         let body = entity.and_then(|id| self.world.body(id).ok());
-        Some(Ground {
-            below: GROUND_REACH * hit.share,
-            mover: hit.mover.zip(body.map(|body| body.motion)),
+        Ground {
+            below,
+            sunk,
+            mover: mover.zip(body.map(|body| body.motion)),
             entity,
-            is_sure: hit.normal != Vec3::ZERO && hit.mover.is_some() == entity.is_some(),
-        })
+            is_sure: is_known && mover.is_some() == entity.is_some(),
+        }
     }
 
     /// Moves along surfaces, and returns how far.
@@ -491,25 +536,33 @@ impl<'a> Step<'a> {
 
     /// The way to a place at the next tick, and on in the same direction. It stays the
     /// one that the clients already know, if that is as good.
-    fn motion(&self, to: Vec3, ride: Option<Motion>, velocity: Vec3) -> Motion {
+    fn motion(&self, to: Vec3, ride: Option<(usize, Motion)>, velocity: Vec3) -> Motion {
         let now = self.now;
         let old = self.body.motion;
         let by = to - self.place;
         let is_same = |new: Motion| {
-            let near = |tick| old.at(tick).distance(new.at(tick)) < SAME;
+            let place = |motion: Motion, tick| motion.at(tick, self.world.paths()).place();
+            let near = |tick| place(old, tick).distance(place(new, tick)) < SAME;
             near(now + 1) && near(now + AHEAD / 2) && !self.body.jumped
         };
-        let new = if velocity == Vec3::ZERO {
+        let ride = ride.filter(|(_, ride)| velocity == Vec3::ZERO && !ride.has_arrived(now));
+        let beside = ride.and_then(|(_, ride)| {
+            let ground = ride.at(now, self.world.paths());
+            // It stays upright on what is turned.
+            let ride = (!ground.is_turned()).then_some(ride)?;
+            ride.beside(self.place - ground.place())
+        });
+        let new = if let Some(beside) = beside {
             // Goes exactly where its ground goes, also when that arrives.
-            match ride.filter(|ride| ride.path().is_some() && !ride.has_arrived(now)) {
-                Some(ride) => ride.beside(self.place - ride.at(now)),
-                None => Motion::still(to),
-            }
+            beside
+        } else if velocity == Vec3::ZERO && ride.is_none() {
+            Motion::still(to)
         } else if by.length_squared() < 1e-12 {
             Motion::still(self.place)
         } else {
             let ticks = AHEAD as f32;
-            let free = self.sweep(to, by * (ticks - 1.0), None);
+            let ground = ride.map(|(mover, _)| mover);
+            let free = self.sweep(to, by * (ticks - 1.0), ground);
             let free = 1.0 + (free.map_or(1.0, |hit| hit.share) * (ticks - 1.0)).floor();
             let end = self.place + by * free;
             Motion::new(self.place, end, now, free as u32).unwrap_or(Motion::still(to))

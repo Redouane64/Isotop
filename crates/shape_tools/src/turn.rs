@@ -10,8 +10,12 @@ use glam::{DVec2, DVec3};
 
 impl ShapeLine<'_> {
     /// Turns the shape to the left or to the right, seen from above. It stays as far
-    /// off the grid as it was. None if something in the line is no number.
+    /// off the grid as it was. None if something in the line is no number, or it
+    /// follows a path.
     pub fn turned(&self, to_left: bool, grid: f32) -> Option<String> {
+        if self.follows_path() {
+            return None;
+        }
         let has_sides = self.kind != "model";
         let edits = if self.is_turned() || !has_sides || !self.can_swap(to_left)? {
             let turn = within_a_circle([self.number("turn", 0.0)? + quarter(to_left)]);

@@ -8,6 +8,7 @@
 use super::light;
 use super::links::Known;
 use super::marks::{color, color_of_light};
+use super::path_rows::{self, POINTS};
 use super::views::ENTITY;
 use super::{entity_on, title};
 use editor_api::fields::{KEPT, Row};
@@ -19,7 +20,9 @@ use ui_egui::egui::Color32;
 use world::{Allows, EntityType, Error, Meaning, Property, Role, Value};
 
 /// The titles of the groups, in their order. The first one needs none.
-pub const GROUPS: [&str; 7] = ["", "Place", "Shape", "Look", "Links", "Behavior", SIDES];
+pub const GROUPS: [&str; 8] = [
+    "", "Place", POINTS, "Shape", "Look", "Links", "Behavior", SIDES,
+];
 pub const SIDES: &str = "Sides";
 /// What people call a statement, and its icon. Others have the icon with their own name, or
 /// that of a box.
@@ -170,6 +173,8 @@ pub struct Source<'a> {
     /// Its file.
     pub text: &'a str,
     pub known: &'a Known,
+    /// The chosen point of a path, from 0.
+    pub point: Option<usize>,
 }
 
 impl Source<'_> {
@@ -284,6 +289,7 @@ impl Sheet {
             let names = match (&property.default, property.role) {
                 (_, Role::Links) => names.activatable.clone(),
                 (Value::Entity(_), _) => names.all.clone(),
+                _ if names_path(&property) => names.paths.clone(),
                 _ => Rc::new([]),
             };
             Cell {
@@ -338,6 +344,10 @@ impl Sheet {
             // It is no text to copy, so the names in it need no quotes.
             automatic: setting.automatic.map(|what| what.replace('`', "")),
             value: read_value(text, &setting.property.name),
+            names: match names_path(&setting.property) {
+                true => names.paths.clone(),
+                false => Rc::new([]),
+            },
             ..Cell::new(setting.property.clone(), title_of(setting.group))
         });
         let mut cells: Vec<Cell> = light::rows(text, cells.collect());
@@ -347,6 +357,12 @@ impl Sheet {
             cell.names = names.with_shapes.clone();
         }
         cells.extend(cells_of_sides(text, settings));
+        let is_path = kind == "path";
+        if is_path {
+            // Its name and whether it is closed come before its points.
+            cells.iter_mut().for_each(|cell| cell.group = GROUPS[0]);
+            cells.extend(path_rows::rows(text, source.point));
+        }
         let called = CALLED.iter().find(|(name, ..)| *name == kind);
         let own = || (kind, Icon::from_name(kind).unwrap_or(Icon::Box));
         let (mut title, mut icon) = called.map_or_else(own, |(_, title, icon)| (*title, *icon));
@@ -357,6 +373,7 @@ impl Sheet {
             }
             "spawn" => Some(color(Kind::PlayerStart)),
             "ladder" => Some(color(Kind::Ladder)),
+            "path" => Some(color(Kind::Path)),
             _ => None,
         };
         if kind == "light" && read_value(text, "toward").is_some() {
@@ -369,8 +386,14 @@ impl Sheet {
                 icon,
                 color,
                 title: title.into(),
-                name: String::new(),
-                note: format!("line {line}"),
+                name: match is_path {
+                    true => read_value(text, "path").unwrap_or_default(),
+                    false => String::new(),
+                },
+                note: match path_rows::length(source.map, line) {
+                    Some(length) => format!("{length}, line {line}"),
+                    None => format!("line {line}"),
+                },
                 hint: known.map_or("", |known| known.description).into(),
             },
             cells,
@@ -381,12 +404,13 @@ impl Sheet {
     }
 }
 
-/// The names of the entities that a value can mean.
+/// The names of the entities and paths that a value can mean.
 struct Names {
     all: Rc<[String]>,
     /// Those that something can start.
     activatable: Rc<[String]>,
     with_shapes: Rc<[String]>,
+    paths: Rc<[String]>,
 }
 
 impl Names {
@@ -409,6 +433,7 @@ impl Names {
             all: named(&|_| true),
             activatable: named(&EntityType::is_activatable),
             with_shapes: named(&EntityType::does_need_shapes),
+            paths: source.map.paths.iter().map(|p| p.name.clone()).collect(),
         }
     }
 
@@ -417,6 +442,14 @@ impl Names {
         let named: Vec<&str> = match (&property.default, property.role) {
             (_, Role::Links) => text.split_whitespace().collect(),
             (Value::Entity(_), _) if !text.is_empty() => vec![text],
+            _ if names_path(property) => {
+                let is_known = text.is_empty() || self.paths.iter().any(|path| path == text);
+                let error = Error::UnknownPath {
+                    property: property.name.clone(),
+                    path: text.into(),
+                };
+                return (!is_known).then(|| error.to_string());
+            }
             _ => return property.value(text).err().map(|error| error.to_string()),
         };
         let is_missing = |name: &&str| !self.all.iter().any(|other| other == name);
@@ -426,6 +459,10 @@ impl Names {
         };
         Some(error.to_string())
     }
+}
+
+fn names_path(property: &Property) -> bool {
+    property.allows.meaning == Some(Meaning::Path)
 }
 
 fn text_property(name: &str, description: &str) -> Property {
@@ -456,7 +493,7 @@ fn group_of(property: &Property) -> &'static str {
         _ if property.name == "name" => "",
         _ if property.role == Role::Links => "Links",
         (Value::Entity(_), _) => "Links",
-        (_, Some(Meaning::Place | Meaning::Facing)) => "Place",
+        (_, Some(Meaning::Place | Meaning::Facing | Meaning::Path)) => "Place",
         (_, Some(Meaning::Material | Meaning::Color | Meaning::Model)) => "Look",
         _ => "Behavior",
     }
@@ -506,6 +543,9 @@ fn side_of<'a>(line: &str, name: &'a str) -> Option<(&'a str, &'a str)> {
 
 /// What a line says for the row with this name.
 pub fn read(line: &str, name: &str) -> Option<String> {
+    if let Some(value) = path_rows::read(line, name) {
+        return value;
+    }
     if let Some((wanted, what)) = side_of(line, name) {
         let side = sides(line).into_iter().find(|side| side.name == wanted)?;
         return match what {
@@ -531,6 +571,9 @@ pub fn filled(line: &str, name: &str, value: &str, default: &Value) -> String {
 
 /// The line with another value in a row. None takes it out.
 pub fn changed(map: &Map, line: &str, name: &str, value: Option<&str>) -> Result<String, String> {
+    if let Some(new) = path_rows::with(line, name, value) {
+        return new;
+    }
     if let Some((side, what)) = side_of(line, name) {
         return with_side(line, side, what, value);
     }
@@ -551,7 +594,11 @@ entity door  name hall  nonsense 1
 box min 5 0 0  max 6 1 1  texture a  entity hall
 entity button  name bell  target \"hall gone\"
 entity nobody  knows this
-model yard/drum at 1 2 0  scale 2";
+model yard/drum at 1 2 0  scale 2
+path rails at 0 0 0 at 9 0 0
+entity train  path rails
+entity stop  path road
+sweep rails  min 0 0  max 1 1  texture a";
 
     fn sheet(lines: &[usize]) -> Sheet {
         let map = map_text::parse(MAP.as_bytes()).unwrap();
@@ -561,6 +608,7 @@ model yard/drum at 1 2 0  scale 2";
             map: &map,
             text: MAP,
             known: &known,
+            point: None,
         };
         Sheet::new(&source, lines).unwrap()
     }
@@ -619,6 +667,14 @@ model yard/drum at 1 2 0  scale 2";
         assert!(target.problem.as_ref().unwrap().contains("gone"));
         let nobody = sheet(&[10]);
         assert!(nobody.warning.is_some() && nobody.unknown[0].problem.is_none());
+    }
+
+    #[test]
+    fn the_name_of_a_path_is_one_of_those_in_the_map() {
+        let cell = |line: usize, name: &str| sheet(&[line]).cell(name).unwrap().clone();
+        assert!(cell(13, "path").problem.is_none() && *cell(13, "path").names == ["rails"]);
+        assert!(cell(14, "path").problem.unwrap().contains("road"));
+        assert_eq!(*cell(15, "sweep").names, ["rails"]);
     }
 
     #[test]

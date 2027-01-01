@@ -5,8 +5,9 @@
 //! turns and scales.
 
 use crate::change::{Axes, Change, axes, single};
-use crate::group::{Kind, Names, bounds, copies_with, kind, members, moving, name_of};
+use crate::group::{Kind, Names, bounds, copies_with, kind, members, moving, name_of, with_paths};
 use crate::line::{ShapeLine, tidy, without_comment};
+use crate::path::with_followers;
 use crate::solid::{Plane, Solid};
 use crate::split::{self, Cut};
 use glam::Vec3;
@@ -87,6 +88,8 @@ fn turned_box(model: &PlacedModel) -> Option<(Vec3, Vec3)> {
 
 /// The lines of copies, each this much further than the one before. As with those of the
 /// window, their entities get names that are free, and comments stay with the original.
+/// What follows a path brings the path, and a path what follows it. An entity that names
+/// one shares it with its copy, as two trains on the same rails do.
 pub fn copied(
     lines: &BTreeSet<usize>,
     (map, text): (&Map, &str),
@@ -98,7 +101,9 @@ pub fn copied(
     if let Some(line) = lines.iter().find(|line| !members.contains(line)) {
         return Err(format!("Line {line} has nothing that can be copied."));
     }
-    let lines: Vec<usize> = lines.iter().copied().collect();
+    let lines: Vec<usize> = with_paths(map, &with_followers(map, lines))
+        .into_iter()
+        .collect();
     let mut names = Names::new(map);
     let (mut all, mut length) = (Vec::new(), text.len());
     for i in 1..=count {
@@ -140,7 +145,7 @@ pub fn cut(
     let solids = Solid::of(map, line);
     let shape = shape
         .filter(|_| !solids.is_empty())
-        .ok_or("Only solid shapes can be cut.")?;
+        .ok_or("Only solid shapes that follow no path can be cut.")?;
     let normal = axis.as_dvec3().try_normalize();
     let normal = normal.filter(|_| through.is_finite());
     let normal = normal.ok_or("A cut needs an axis that is not 0 0 0, and a finite point.")?;
@@ -200,7 +205,7 @@ pub fn renamed(
                     let new = words.map(|word| if old == Some(word) { new } else { word });
                     is_linked.then(|| new.collect::<Vec<_>>().join(" "))
                 }
-                None => None,
+                Some(Kind::Path) | None => None,
             };
             values.extend(value.map(|value| (i, value)));
         }

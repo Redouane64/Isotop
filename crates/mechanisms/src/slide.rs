@@ -4,7 +4,7 @@
 //! Doors and lifts: shapes that go to another place, wait there and return.
 
 use crate::{NOTICE, newly_touched, reach_of, seconds_to_steps, steps};
-use physics_api::Motion;
+use physics_api::{Motion, Pose};
 use world::{EntityId, EntityType, Error, Meaning, Vec3, World};
 
 pub fn door() -> EntityType {
@@ -62,10 +62,13 @@ fn slider(entity_type: EntityType, way: Vec3, notice: f64) -> EntityType {
         .needs_shapes()
         .activatable()
         .logic(move |world, id| run(world, id, notice))
+        .tours(|world, id| {
+            let (to, speed) = (world.get(id, "move")?, per_step(world, id)?);
+            Ok(vec![(id, Motion::line(Pose::HOME, to, 0, speed))])
+        })
 }
 
 fn run(world: &mut World, id: EntityId, notice: f64) -> Result<(), Error> {
-    let now = world.tick();
     let (mut home, mut other) = (Vec3::ZERO, world.get(id, "move")?);
     if world.get(id, "starts_away")? {
         (home, other) = (other, home);
@@ -74,6 +77,29 @@ fn run(world: &mut World, id: EntityId, notice: f64) -> Result<(), Error> {
             return world.set(id, "begun", true);
         }
     }
+    let Some((goes_away, start)) = next_way(world, id, notice)? else {
+        return Ok(());
+    };
+    let to = if goes_away { other } else { home };
+    let motion = Motion::line(world.pose(id)?, to, start, per_step(world, id)?);
+    world.body_mut(id)?.motion = motion;
+    Ok(())
+}
+
+fn per_step(world: &World, id: EntityId) -> Result<f32, Error> {
+    let speed: f64 = world.get(id, "speed")?;
+    Ok((speed * world.step_length().as_secs_f64()) as f32)
+}
+
+/// Whether something that goes to another place and returns sets off now: whether it goes
+/// away, and at which tick. It needs the properties `wait`, `touch` and `use`, and the
+/// states `away` and `touched`.
+pub fn next_way(
+    world: &mut World,
+    id: EntityId,
+    notice: f64,
+) -> Result<Option<(bool, u32)>, Error> {
+    let now = world.tick();
     let area = reach_of(world, id)?;
     let touched = newly_touched(world, id, area)? && world.get(id, "touch")?;
     let used = world.take_press(id)? && world.get(id, "use")?;
@@ -97,12 +123,8 @@ fn run(world: &mut World, id: EntityId, notice: f64) -> Result<(), Error> {
     } else if activated && still {
         (false, soon)
     } else {
-        return Ok(());
+        return Ok(None);
     };
-    let to = if goes_away { other } else { home };
-    let speed: f64 = world.get(id, "speed")?;
-    let per_step = (speed * world.step_length().as_secs_f64()) as f32;
-    let here = Motion::still(body.motion.at(now));
-    world.body_mut(id)?.motion = here.towards(start, to, per_step);
-    world.set(id, "away", goes_away)
+    world.set(id, "away", goes_away)?;
+    Ok(Some((goes_away, start)))
 }

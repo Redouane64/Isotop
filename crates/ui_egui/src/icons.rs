@@ -92,6 +92,8 @@ icons! {
     Package = "package", '\u{e129}';
     PaintRoller = "paint-roller", '\u{e59e}';
     Palette = "palette", '\u{e1dd}';
+    /// A curve between two points.
+    Path = "path", '\u{e38b}';
     Pencil = "pencil", '\u{e1f9}';
     PinPlus = "pin-plus", '\u{e613}';
     Play = "play", '\u{e13c}';

@@ -144,7 +144,7 @@ fn a_thing_breaks_once_for_everyone_who_was_there() {
         let late = &game.players[2];
         assert!(late.session.player().is_some());
         // The shapes are gone for this player too.
-        assert!(late.session.movers(game.now)[0].length() > 1000.0);
+        assert!(late.session.movers(game.now)[0].is_gone());
         assert!(late.broke.is_empty());
         game.run(20.0);
         assert_eq!(game.players[0].broke.len(), 1);

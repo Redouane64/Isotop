@@ -95,8 +95,12 @@ impl Opened {
             let brushes = mover.brushes.iter();
             brushes.map(|brush| (brush, Some(mover.entity)))
         });
-        let models = map.models.iter().filter_map(|m| Some((m.line?, m)));
-        let models: HashMap<_, _> = models.collect();
+        let mut models: HashMap<usize, Vec<&PlacedModel>> = HashMap::new();
+        for model in &map.models {
+            if let Some(line) = model.line {
+                models.entry(line).or_default().push(model);
+            }
+        }
         // One line can make several.
         let mut shapes: HashMap<usize, (Vec<&Brush>, Option<usize>)> = HashMap::new();
         for (brush, owner) in fixed.chain(moving) {
@@ -122,16 +126,18 @@ impl Opened {
             if let Some(mover) = mover {
                 brushes = map.solids_of(mover).collect();
             }
-            let model = models.get(&line).copied();
-            if let Some(model) = model {
-                brushes = model.brushes.iter().collect();
+            let models = models.remove(&line).unwrap_or_default();
+            if let Some(model) = models.first() {
+                brushes = models.iter().flat_map(|model| &model.brushes).collect();
                 owner = model.mover.map(|mover| map.movers[mover].entity);
             }
             let volume = volumes.get(&line).copied();
+            let around = |a: (Vec3, Vec3), b: (Vec3, Vec3)| (a.0.min(b.0), a.1.max(b.1));
             let bounds = brushes.iter().map(|brush| brush.bounds());
-            let bounds = bounds.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
-            let bounds = model
-                .map(PlacedModel::bounds)
+            let bounds = bounds.reduce(around);
+            let of_models = models.iter().map(|model| model.bounds());
+            let bounds = of_models
+                .reduce(around)
                 .or_else(|| map.mover_bounds(mover?))
                 .or(bounds)
                 .or_else(|| volume.map(|volume| (volume.min, volume.max)))
@@ -148,7 +154,7 @@ impl Opened {
                 owner,
                 brushes,
                 volume,
-                model,
+                models,
                 bounds,
             }
         };
@@ -192,7 +198,8 @@ pub struct Thing<'a> {
     /// what players bump into.
     pub brushes: Vec<&'a Brush>,
     pub volume: Option<&'a Volume>,
-    pub model: Option<&'a PlacedModel>,
+    /// Several if the line repeats one along a path.
+    pub models: Vec<&'a PlacedModel>,
     /// None for what has no place, such as the sky. Both are the same for a point.
     pub bounds: Option<(Vec3, Vec3)>,
 }
@@ -394,7 +401,7 @@ fn list_things(context: &Context, input: ListThings) -> Result<ThingList, Error>
     things.retain(|thing| {
         let entity = thing.entity.map(|i| &opened.map.entities[i]);
         let is_of_kind = |kind: &String| match kind.as_str() {
-            "shape" => entity.is_none() && thing.model.is_none() && !thing.brushes.is_empty(),
+            "shape" => entity.is_none() && thing.models.is_empty() && !thing.brushes.is_empty(),
             kind => thing.kind == kind,
         };
         let has_name = |wanted: &String| {

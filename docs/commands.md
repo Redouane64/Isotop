@@ -35,7 +35,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `list-assets` | Lists the materials, textures, models, sounds and music of a project, [where each comes from and whether anything uses it](#find-unused-and-missing-files). With `--kind model`, it also says how large each model is and how it compares with its limits, and with `--kind sound` or `music` how long each lasts. |
 | `list-texts` | Lists the texts that players read, with their [translations](translations.md#find-what-is-missing), and which are missing |
 | `show-guide` | Shows the guide for `--topic maps`, `materials`, `scripts`, `item-scripts`, `view-scripts`, `menus`, `controls`, `settings`, `translations`, `saves` or `projects`, or all `script-functions`, `item-functions` or `view-functions` |
-| `compile-map` | Builds a map with its light, says what is in it and how long that took, and lists what does not work in it, such as [models](maps.md#models) whose file is missing. `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
+| `compile-map` | Builds a map with its light, says what is in it, which lines make many shapes and how long that took, and lists what does not work in it, such as [models](maps.md#models) whose file is missing. `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
 | `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each and [what happened](#what-happened-in-a-game). `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. `screenshot` has the same input. |
 | `measure-game` | Plays a map with the same input and says [where the time and the memory go](#where-the-time-goes): how long each module needs for a frame, what was drawn, and which frames were the slowest |
 | `play-map` | Opens a window where a person [tries out a map](editor.md#try-out-the-map), also with `--start`. [Several people can play](#several-players), also with a bad connection. It is only on the command line, not for agents that connect, who have `run-game`. |
@@ -105,6 +105,7 @@ Each step chooses things in one way:
 |---|---|
 | `names` | All entities with these names, and their shapes and models |
 | `lines` | What is on these lines of the map. This needs the `revision` from `read-map`. The numbers stay those of that version, whatever earlier steps did. |
+| `paths` | The [paths](maps.md#paths) with these names |
 | `new` | What an earlier step made or changed. The first step is 0. |
 
 `parts` says `entity`, `shapes` or `both` if only a part of the chosen entities is meant. It is seldom needed. Then the step does one thing:
@@ -123,13 +124,44 @@ Each step chooses things in one way:
 | `make_entity` | Makes an entity of the shapes, with a `type`, and a `name` and `values` if you like |
 | `add_to`, `release` | Gives the shapes to the entity with this name, or back to the world. An entity that needs shapes and loses the last one goes. |
 | `link` | Lets the entity activate the one called `to`. `property` is only needed if its type has several for links. |
+| `points` | Changes the points of a path, one after another: see [below](#change-a-path) |
+| `lay` | Lays rails, a road or a tunnel along a path: see [below](#change-a-path) |
+| `put_on` | Puts trains and stops on a path, such as `{ "path": "rails" }`: see [below](#change-a-path) |
 | `add` | Adds things at the end of the map, and chooses nothing: whole lines, or such as `{ "kind": "light", "values": { "at": [0, 0, 2.8], "radius": 8 } }` and `{ "kind": "entity", "type": "relay", "values": { "name": "later" } }` |
 
 - `rotate` and `scale` keep the middle in its place, or the point `around`. A single model turns and grows around its origin instead of its middle. With `"axes": "own"`, x, y and z are those of a single shape or model that is turned.
 - The answer has the `revision`, `warnings` and `solved` of `edit-map`. Also, `steps` has the lines that the things of each step have now, `lines` what the first 100 changed and new lines say, and `gone` the first 100 lines that were deleted.
 - A [model](maps.md#models) can do all that shapes can, except `hollow`, `cut` and `side`. It only grows evenly, so use `scale` with one number. `set` changes its file with `model`, and `add` places one: `{ "kind": "model", "values": { "model": "furniture/chair", "at": [1, 2, 0] } }`.
 - `--only-try` changes nothing and gives the same answer.
+- What [follows a path](maps.md#rails-roads-and-tunnels) moves and turns only together with the path, and can't be cut or scaled. `set` changes its values.
 - Use `edit-map` to write lines yourself, such as many new shapes with comments.
+
+### Change a path
+
+    isotope-editor change-things --folder my-game --map maps/start.map --steps '[
+        { "add": ["path rails  at 0 0 0  at 20 0 0  at 20 20 0"] },
+        { "paths": ["rails"], "points": [
+            { "radius": { "point": 2, "radius": 8 } },
+            { "add": { "at": [40, 20, 2] } }
+        ] },
+        { "paths": ["rails"], "lay": { "set": "rails", "width": 3, "materials": { "metal": "concrete" } } }
+    ]'
+
+`points` has any number of these. The first point is 1, and each change counts the points as the one before left them.
+
+| Change | What it does |
+|---|---|
+| `{ "move": { "point": 2, "to": [20, 5, 0] } }` | Puts a point elsewhere |
+| `{ "radius": { "point": 2, "radius": 8 } }` | Gives the bend there this radius. `null` makes it as large as fits. |
+| `{ "add": { "at": [10, 0, 0], "after": 1 } }` | Adds a point after this one. 0 is before the first, and without `after` it goes to the end. |
+| `{ "remove": { "point": 3 } }` | Takes a point out |
+
+- If a bend doesn't fit, nothing changes, and the error says which radius would.
+- `set` with `"closed": true` closes a path, and `null` opens it. `"path": "metro"` renames it, also in everything that follows it, and in trains and stops.
+- `copy` and `delete` take what follows the path along.
+- `lay` adds the lines of a `set` after the path: `rails`, `road`, `tunnel`, or a [group of the project](maps.md#your-own-sets-for-paths) such as `groups/fence.group`. `width` is from the left to the right side of all of it. `materials` replaces materials of the set by others.
+- `put_on` moves and turns the shapes of an entity to the nearest place on a `path`, and gives the entity that `path`. They stand on what lies there, such as rails, or `height` metres above the path. A `stop` gets its place on the path. [An example](maps.md#trains-on-paths) goes from the path to a train that rides.
+- `compile-map` says where a train would go through a wall.
 
 ## Change menus, settings and scripts
 
@@ -206,7 +238,7 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
     isotope-editor save-group --folder my-game --map maps/start.map --revision 5f0c21d3a9b4e876 --lines '[5, 9, 10]' --group groups/table.group
     isotope-editor place-group --folder my-game --map maps/cellar.map --revision 0b94e1c27fd35a68 --group groups/table.group --at '[4, 2, 0]'
 
-- The numbers of `lines` are those from `read-map`. They can be shapes, models, water, ladders, lights, player starts and entities. A shape or model brings the entity that it belongs to, but not the other shapes of that entity.
+- The numbers of `lines` are those from `read-map`. They can be shapes, models, water, ladders, lights, player starts, paths and entities. What [follows a path](maps.md#rails-roads-and-tunnels) brings the path. A shape or model brings the entity that it belongs to, but not the other shapes of that entity.
 - `at` is where the middle of the lower side of the group goes. The new lines come at the end of the map.
 - An entity whose name is taken gets the next free one, such as `hall-2`. The shapes, models and links inside of the group follow. A link to something outside of it stays, and `compile-map` warns if it leads nowhere.
 - `save-group` never replaces a file. `undo-map` takes back what `place-group` did.

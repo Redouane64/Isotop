@@ -5,9 +5,10 @@
 
 use crate::aim::brushes;
 use crate::change::with_shapes;
-use crate::group::{bounds, copies};
+use crate::group::{bounds, copies, with_paths};
 use crate::line::{ShapeLine, without_comment};
-use crate::owner::{Owner, given};
+use crate::owner::{NewLines, Owner, moved_to};
+use crate::path::with_followers;
 use crate::{Shared, edit, edits};
 use editor_api::{Open, Request, marks};
 use glam::Vec3;
@@ -198,21 +199,35 @@ impl Shared {
         shapes: &BTreeMap<usize, &str>,
         to: &Owner,
     ) -> Option<Request> {
-        let (new, changes) = given(open, shapes, to)?;
+        let new = moved_to((open.map?, open.entity_types), shapes, to, None)?;
+        Some(self.write_made(open, shapes, new))
+    }
+
+    /// Selects shapes that got another owner, with what they say then, and writes the lines
+    /// in their place.
+    pub fn write_made(
+        &mut self,
+        open: &Open,
+        shapes: &BTreeMap<usize, &str>,
+        (texts, new): (Vec<String>, NewLines),
+    ) -> Request {
         self.select(shapes.keys().copied(), open);
-        for (selected, text) in self.selected.iter_mut().zip(new) {
+        for (selected, text) in self.selected.iter_mut().zip(texts) {
             selected.text = text;
         }
-        Some(edits(open, changes))
+        let changes = new.into_iter();
+        let changes =
+            changes.map(|(line, new)| json!({ "line": line, "remove": 1, "insert": new }));
+        edits(open, changes.collect())
     }
 
     /// Puts a copy beside everything that is selected, and selects that instead.
     pub fn copy(&mut self, open: &Open) -> Option<Request> {
         let map = open.map?;
         let chosen: BTreeSet<usize> = self.all_found(open).into_keys().collect();
-        let all = with_shapes(map, &chosen);
+        let all = with_followers(map, &with_shapes(map, &chosen));
         let (min, max) = bounds(map, &all)?;
-        let lines: Vec<usize> = all.into_iter().collect();
+        let lines: Vec<usize> = with_paths(map, &all).into_iter().collect();
         // Without what the computer can't write exactly, such as 0.1.
         let steps = ((max.x - min.x) / self.grid - 0.001).ceil().max(1.0);
         let by = Vec3::X * steps * self.grid;

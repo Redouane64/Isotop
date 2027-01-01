@@ -113,7 +113,7 @@ fn every_tool_can_be_reached_in_a_narrow_window() {
             };
             let end = width as f32;
             let is_missing = missing(&TOOLS, 0.0, end).is_some();
-            assert_eq!(is_missing, width < 420, "{width}");
+            assert_eq!(is_missing, width < 470, "{width}");
             let more = editor.place_of("More").ok();
             assert_eq!(more.is_some(), is_missing, "{width}");
             assert!(more.is_none_or(|[x, _]| x + 16.0 <= end));

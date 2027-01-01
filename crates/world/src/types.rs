@@ -2,10 +2,14 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use crate::{Allows, Choice, EntityId, Error, Meaning, Value, World, parse_vector};
+use physics_api::Motion;
 use serde::Serialize;
 use std::sync::Arc;
 
 type Logic = Arc<dyn Fn(&mut World, EntityId) -> Result<(), Error> + Send + Sync>;
+type Check = fn(&World, EntityId) -> Result<(), Error>;
+/// What moves together, and how.
+pub type Tour = fn(&World, EntityId) -> Result<Vec<(EntityId, Motion)>, Error>;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Property {
@@ -102,6 +106,10 @@ pub struct EntityType {
     pub(crate) hears_more: bool,
     #[serde(skip)]
     pub(crate) logic: Option<Logic>,
+    #[serde(skip)]
+    pub(crate) checks: Vec<Check>,
+    #[serde(skip)]
+    pub(crate) tour: Option<Tour>,
     /// The module that registered it, which gets the time of the logic.
     #[serde(skip)]
     pub(crate) module: &'static str,
@@ -120,6 +128,8 @@ impl EntityType {
             script: None,
             hears_more: false,
             logic: None,
+            checks: Vec::new(),
+            tour: None,
             module: "world",
         }
     }
@@ -211,6 +221,11 @@ impl EntityType {
         self.allow(|allows| allows.meaning = Some(meaning))
     }
 
+    /// The type of the entities that the last property can refer to.
+    pub fn refers_to(self, type_name: &str) -> Self {
+        self.allow(|allows| allows.type_name = Some(type_name.into()))
+    }
+
     /// Changes what the property with this name allows, unless its default would not fit
     /// or a map can't set it. The error says why.
     pub fn allow_for(
@@ -282,6 +297,22 @@ impl EntityType {
         logic: impl Fn(&mut World, EntityId) -> Result<(), Error> + Send + Sync + 'static,
     ) -> Self {
         self.logic = Some(Arc::new(logic));
+        self
+    }
+
+    /// Finds out what is wrong with an entity that a map has just made, among all the
+    /// others. Loading the map reports it. Each check finds one mistake.
+    pub fn also_check(mut self, check: fn(&World, EntityId) -> Result<(), Error>) -> Self {
+        self.checks.push(check);
+        self
+    }
+
+    /// Says where its shapes can go, from one end to the other, for an editor that shows it
+    /// without running the game. All motions in the list belong together, such as those of a
+    /// train and its wagons, and are always at the same share of their ways. The logic has to
+    /// use the same numbers. The list is empty for one that goes nowhere.
+    pub fn tours(mut self, tour: Tour) -> Self {
+        self.tour = Some(tour);
         self
     }
 

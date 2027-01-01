@@ -23,6 +23,7 @@ const PLAYER_START: Color32 = Color32::from_rgb(95, 215, 120);
 const SUN: Color32 = Color32::from_rgb(255, 210, 90);
 const SOUND: Color32 = Color32::from_rgb(200, 140, 255);
 const LADDER: Color32 = Color32::from_rgb(70, 205, 195);
+const PATH: Color32 = Color32::from_rgb(255, 120, 205);
 /// Of a model that can't be shown.
 const BROKEN: Color32 = Color32::from_rgb(255, 100, 90);
 const SHADOW: Color32 = Color32::from_black_alpha(130);
@@ -46,6 +47,7 @@ pub fn color(kind: Kind) -> Color32 {
         Kind::PlayerStart => PLAYER_START,
         Kind::Sound => SOUND,
         Kind::Ladder => LADDER,
+        Kind::Path => PATH,
         Kind::Model => BROKEN,
         Kind::Area | Kind::Entity => ENTITY,
     }
@@ -80,6 +82,8 @@ struct Shown {
     /// Where it shines or looks.
     toward: Option<Vec3>,
     name: String,
+    /// The outline of an area, or a whole path.
+    edges: Vec<[Vec3; 2]>,
 }
 
 /// A mark on the screen.
@@ -90,7 +94,6 @@ struct Seen<'a> {
     at: Option<Pos2>,
     distance: f32,
     size: f32,
-    /// The outline of an area.
     edges: Vec<[Pos2; 2]>,
 }
 
@@ -178,6 +181,7 @@ impl Marks {
                     }
                     "ladder".into()
                 }
+                Thing::Path(i) => format!("path {}", map.paths[i].name),
                 Thing::Model(i) => missing(&map.models[i]),
                 Thing::Entity(i) => title(&map.entities[i]),
             };
@@ -187,6 +191,7 @@ impl Marks {
                 color,
                 toward,
                 name,
+                edges: mark.edges(map),
             }
         };
         self.all = editor_api::marks(map).into_iter().map(shown).collect();
@@ -200,13 +205,11 @@ impl Marks {
             let middle = shown.mark.middle();
             let distance = sight.distance(middle);
             let share = (NEAR / distance).min(1.0);
-            let mut edges = Vec::new();
-            if shown.mark.has_size() {
-                let color = shown.color;
-                let cut = |ends| sight.cut(&Line { ends, color });
-                edges.extend(box_edges(shown.mark.bounds).filter_map(cut));
-            }
-            let at = sight.point(middle);
+            let color = shown.color;
+            let cut = |ends: &[Vec3; 2]| sight.cut(&Line { ends: *ends, color });
+            let edges: Vec<_> = shown.edges.iter().filter_map(cut).collect();
+            // Nothing of a path is in its middle.
+            let at = sight.point(middle).filter(|_| shown.kind != Kind::Path);
             (at.is_some() || !edges.is_empty()).then(|| Seen {
                 shown,
                 color: shown.color.gamma_multiply(share.max(FAINT)),
@@ -219,6 +222,10 @@ impl Marks {
         let mut seen: Vec<_> = seen.collect();
         seen.sort_by(|a, b| b.distance.total_cmp(&a.distance));
         seen
+    }
+
+    pub fn shows_paths(&self) -> bool {
+        !self.are_hidden && !self.hidden.contains(&Kind::Path)
     }
 
     /// `pointer` is where the mouse points at things, if it does.
@@ -307,7 +314,8 @@ pub fn follow_line(line: usize, old: &str, new: &str) -> Option<usize> {
     same.min_by_key(|other| other.abs_diff(line)).or(in_place)
 }
 
-/// The marks under the pointer from the closest one, and then areas by their outlines.
+/// The marks under the pointer from the closest one, and then areas by their outlines, and
+/// paths.
 fn under<'a>(seen: &[Seen<'a>], pointer: Pos2) -> Vec<&'a Shown> {
     let near = seen.iter().filter_map(|seen| {
         let off = seen.at?.distance(pointer);
@@ -427,6 +435,8 @@ impl Seen<'_> {
                 painter.line_segment([frame.left_top(), frame.right_bottom()], stroke);
                 painter.line_segment([frame.left_bottom(), frame.right_top()], stroke);
             }
+            // Only its lines show it.
+            Kind::Path => {}
             Kind::Entity => {
                 let square = Rect::from_center_size(at, Vec2::splat(size));
                 painter.rect_filled(square, 1.0, color);
@@ -452,17 +462,6 @@ fn label(painter: &Painter, pointer: Pos2, text: &str) {
     let place = Rect::from_min_size(pos2(left, pointer.y + 12.0), text.size());
     painter.rect_filled(place.expand(4.0), 3.0, Color32::from_black_alpha(200));
     painter.galley(place.min, text, Color32::WHITE);
-}
-
-pub fn box_edges((min, max): (Vec3, Vec3)) -> impl Iterator<Item = [Vec3; 2]> {
-    let corner = move |i: usize| {
-        let is_high = |axis: usize| i >> axis & 1 == 1;
-        Vec3::from_array([0, 1, 2].map(|axis| if is_high(axis) { max[axis] } else { min[axis] }))
-    };
-    let edges = (0..8).flat_map(|i| [1, 2, 4].map(|axis| (i, i | axis)));
-    edges
-        .filter(|(a, b)| a != b)
-        .map(move |(a, b)| [corner(a), corner(b)])
 }
 
 /// The sides of a box that the camera sees from outside. So nothing covers the view

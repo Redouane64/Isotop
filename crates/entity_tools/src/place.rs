@@ -108,7 +108,7 @@ impl Tool for Place {
         if let What::Entity(name) = &self.chosen
             && let Some(known) = open.entity_types.get(name)
             && !has_area(known)
-            && !has_origin(known)
+            && origin(known).is_none()
         {
             return format!("Click anywhere to add this: {name}. It has no place in the map.");
         }
@@ -238,7 +238,7 @@ fn choices(open: &Open, search: &str) -> Vec<(What, String)> {
     let types = open.entity_types.iter();
     let types = types.filter(|t| !t.does_need_shapes()).map(|t| {
         let mut text = t.description().to_owned();
-        if !has_area(t) && !has_origin(t) {
+        if !has_area(t) && origin(t).is_none() {
             text += ". It has no place, so it does not matter where you click";
         }
         (What::Entity(t.name().into()), text)
@@ -257,12 +257,16 @@ fn has_vector(entity_type: &EntityType, name: &str) -> bool {
     properties.any(|p| p.name == name && matches!(p.default, Value::Vector(_)))
 }
 
-fn has_origin(entity_type: &EntityType) -> bool {
-    has_vector(entity_type, "origin")
+/// The property that says where such an entity is, as `editor_api::place` reads it.
+fn origin(entity_type: &EntityType) -> Option<&'static str> {
+    let mut names = ["origin", "at"].into_iter();
+    names.find(|name| has_vector(entity_type, name))
 }
 
 fn has_area(entity_type: &EntityType) -> bool {
-    !has_origin(entity_type) && has_vector(entity_type, "min") && has_vector(entity_type, "max")
+    origin(entity_type).is_none()
+        && has_vector(entity_type, "min")
+        && has_vector(entity_type, "max")
 }
 
 /// `last` has the coordinate that a 2D view does not show.
@@ -376,7 +380,9 @@ fn light_line(spot: &Spot) -> String {
 fn entity_line(type_name: &str, spot: &Spot, open: &Open, map: &Map) -> String {
     let start = format!("entity {type_name}  name {}", new_name(type_name, map));
     match open.entity_types.get(type_name) {
-        Some(t) if has_origin(t) => format!("{start}  origin \"{}\"", numbers(spot.at)),
+        Some(t) if let Some(origin) = origin(t) => {
+            format!("{start}  {origin} \"{}\"", numbers(spot.at))
+        }
         Some(t) if has_area(t) => {
             let (min, max) = area(spot);
             format!(

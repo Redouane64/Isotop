@@ -223,6 +223,30 @@ function used(self)
 end
 ```
 
+## follow_path
+
+`follow_path(entity, path, speed, distance?, gain?, delay?, faces?, axles?)`
+
+Moves the shapes of an entity along a path, as a `train` goes. They speed up, and slow down in time. From anywhere else they get to the nearest place on the path at once, so the map should put them on it, looking where it leads. The middle of their lowest side follows the path. Call it again for another distance or speed on the way: nothing jerks, unless they have to turn back. They stop if something is in the way.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | One with shapes |
+| `path` | text | The name of a path of the map |
+| `speed` | number | The fastest they get, in metres per second |
+| `distance` | number, optional | Where they stop, in metres from the start of the path, as `path_distance` tells it. Unless given, the end of the path, or never on a closed one |
+| `gain` | number, optional | How much faster or slower they get, in metres per second each second. 1 unless given |
+| `delay` | number, optional | Seconds until they start, if they stand still. With 0.25, distant players see even the start smoothly |
+| `faces` | text, optional | How they turn with the path: `nowhere`, `sides`, or `everywhere`, which is also uphill and downhill and what they do unless given |
+| `axles` | number, optional | How far apart the two places are that stay on the path, in metres. Only the middle unless given |
+
+```luau
+function used(self)
+	-- To the middle of the path and not further, without a jerk.
+	follow_path(self, "rails", 2, path_length("rails") / 2, 4)
+end
+```
+
 ## get
 
 `get(entity, property) -> value?`
@@ -504,7 +528,7 @@ Says what a property stands for, so that people can choose it in a better way th
 | Input | Value | Description |
 | --- | --- | --- |
 | `property` | text | The name of one that `property` has added |
-| `meaning` | text | For a text: `material`, `sound`, `music` or `model`. For a vector: `color` with red, green and blue from 0 to 255, `place` for one in the map, or `way` for one from the entity to somewhere else. For a number: `facing`, a direction in degrees |
+| `meaning` | text | For a text: `material`, `sound`, `music`, `model`, or `path` for a path of the map. For a vector: `color` with red, green and blue from 0 to 255, `place` for one in the map, or `way` for one from the entity to somewhere else. For a number: `facing`, a direction in degrees |
 
 ```luau
 property("way", vector.create(0, 0, 2), "Where it goes")
@@ -586,6 +610,94 @@ Tells how far the shapes of an entity are from where the map puts them.
 function used(self)
 	-- Half a metre higher each time.
 	move_to(self, offset(self) + vector.create(0, 0, 0.5), 2)
+end
+```
+
+## path_distance
+
+`path_distance(entity, path) -> distance`
+
+Tells how far along a path the shapes of an entity are. Each round counts while they follow a closed one. If they don't follow it, this is the nearest distance to them.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | One with shapes |
+| `path` | text | The name of a path of the map |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `distance` | number | In metres |
+
+```luau
+function used(self)
+	-- Two metres further, wherever it is.
+	follow_path(self, "rails", 9, path_distance(self, "rails") + 2, 20)
+end
+```
+
+## path_length
+
+`path_length(path) -> length`
+
+Tells how long a path of the map is.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `path` | text | The name of a path of the map |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `length` | number | In metres |
+
+```luau
+function activated(self)
+	log(`the rails are {path_length("rails") // 1} metres long`)
+end
+```
+
+## path_nearest
+
+`path_nearest(path, place) -> distance`
+
+Tells how far from its start a path is nearest to a place.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `path` | text | The name of a path of the map |
+| `place` | vector | In the map |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `distance` | number | In metres |
+
+```luau
+function activated(self)
+	local distance = path_nearest("rails", place(self))
+	log(`it is {distance // 1} metres from the start of the rails`)
+end
+```
+
+## path_place
+
+`path_place(path, distance) -> place, direction`
+
+Tells which place on a path is this far from its start, and where the path leads there. An open path stops at its ends, and a closed one goes on and on.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `path` | text | The name of a path of the map |
+| `distance` | number | In metres |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `place` | vector | In the map |
+| `direction` | vector | With a length of 1 |
+
+```luau
+function activated(self)
+	-- Something without shapes can follow a path too, step by step.
+	local place, direction = path_place("rails", 1)
+	log(`one metre along the rails is {place}, and they lead to {direction}`)
 end
 ```
 
@@ -1363,6 +1475,50 @@ function activated(self)
 	elseif hit then
 		log("the map is in the way")
 	end
+end
+```
+
+## turn_to
+
+`turn_to(entity, degrees, speed?, delay?, hinge?, axis?)`
+
+Turns the shapes of an entity around a line. They stop if something is in the way. Without a speed they are there at the end of this step, without a sound and without pushing or carrying anyone. If a player is in that place, they stay hidden until it is free.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | Which one |
+| `degrees` | number | From how the map puts them. Seen against the axis, to the left. Negative to the right. Can be more than a whole turn |
+| `speed` | number, optional | Degrees per second. At once unless given. No part goes faster than 36 metres per second |
+| `delay` | number, optional | Seconds until they start. With 0.25, distant players see even the start smoothly |
+| `hinge` | vector, optional | A place on the line, where the map puts it. The middle of the shapes unless given |
+| `axis` | vector, optional | The direction of the line that they turn around. Upright unless given |
+
+```luau
+function used(self)
+	-- A door that opens around one of its edges in half a second.
+	turn_to(self, 90, 180, 0, vector.create(1, 0, 0))
+end
+```
+
+## turned
+
+`turned(entity, axis?) -> degrees`
+
+Tells how far the shapes of an entity are turned from how the map puts them.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | Which one |
+| `axis` | vector, optional | The direction of the line that they turn around. Upright unless given |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `degrees` | number | Seen against the axis, to the left. Negative to the right |
+
+```luau
+function used(self)
+	-- An eighth of a turn more each time.
+	turn_to(self, turned(self) + 45, 360)
 end
 ```
 

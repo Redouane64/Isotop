@@ -7,9 +7,8 @@
 //! comes again with every snapshot that has room for it.
 
 use crate::sharing::KnownShared;
-use game_shared::protocol::Other;
+use game_shared::protocol::{Course, Other};
 use game_shared::{TICKS_PER_SECOND, TICKS_PER_SNAPSHOT};
-use physics_api::Motion;
 use std::collections::{BTreeMap, VecDeque};
 
 /// Snapshots to remember until the client says that they arrived. A client remembers at
@@ -23,7 +22,7 @@ pub struct Known {
     /// The last one that arrived.
     base: Option<Sent>,
     /// How the movers move, by their positions in `Map::movers`.
-    pub motions: Told<u16, Motion>,
+    pub motions: Told<u16, Course>,
     /// The properties of entities.
     pub shared: KnownShared,
 }
@@ -133,14 +132,15 @@ mod tests {
     #[test]
     fn a_value_is_repeated_until_a_snapshot_with_it_arrived() {
         let mut known = Known::default();
-        let [one, two] = [1.0, 2.0].map(|x| Motion::still(glam::Vec3::X * x));
-        let send = |known: &mut Known, tick, motion: Option<Motion>| {
-            if let Some(motion) = motion {
-                known.motions.tell(7, motion, tick);
+        let still = |x| physics_api::Motion::still(glam::Vec3::X * x);
+        let [one, two] = [1.0, 2.0].map(|x| Course::Own(still(x)));
+        let send = |known: &mut Known, tick, course: Option<Course>| {
+            if let Some(course) = course {
+                known.motions.tell(7, course, tick);
             }
             known.send(Sent {
                 tick,
-                motions: motion.map(|_| 7).into_iter().collect(),
+                motions: course.map(|_| 7).into_iter().collect(),
                 ..Sent::default()
             });
         };

@@ -139,6 +139,11 @@ const BUTTONS: &[(&str, &str, Does)] = &[
     ),
     ("slim", "Button", Look("the same, without its text")),
     (
+        "ride_slider",
+        "Slider",
+        Look("shows where something can go, and `compile-map` says what is in its way"),
+    ),
+    (
         "views",
         "interact",
         Look("passes the mouse on to a tool, which can only ask for commands"),
