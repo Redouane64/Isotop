@@ -318,5 +318,37 @@ pub fn to_client() -> Vec<ToClient> {
             session: 5,
             reason: Farewell::Silent,
         },
+        ToClient::Offer {
+            nonce: 7,
+            offer: None,
+        },
+        ToClient::Offer {
+            nonce: 7,
+            offer: Some(offer()),
+        },
+        piece(1),
+        piece(2),
     ]
+}
+
+/// A game of three pieces.
+pub fn offer() -> Offer {
+    Offer {
+        sha256: [9; 32],
+        size: 2500,
+        name: "Race".into(),
+        version: "1.0".into(),
+        author: "Ada".into(),
+        license: "MIT".into(),
+    }
+}
+
+pub fn piece(index: u32) -> ToClient {
+    let left = offer().size as usize - index as usize * PIECE_BYTES;
+    ToClient::Piece {
+        nonce: 7,
+        id: offer().id(),
+        index,
+        bytes: vec![7; left.min(PIECE_BYTES)],
+    }
 }

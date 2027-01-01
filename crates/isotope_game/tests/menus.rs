@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use audio_api::*;
-use game_client::Client;
+use game_client::{Client, Notice};
 use game_start::{Games, Options, prepare};
 use glam::Vec3;
 use modules::{Info, Module, RegisterError, Registry};
@@ -963,4 +963,54 @@ fn a_game_can_go_without_the_crosshair_of_the_engine() {
         let (x, y) = (i % width, i / width);
         assert!(x.abs_diff(width / 2) < 40 && y.abs_diff(height / 2) < 40);
     }
+}
+
+#[test]
+fn a_notice_lies_above_the_menu_until_a_game_begins() {
+    let temp = Temp::with_menus("notice");
+    let mut person = Person::new(&temp);
+    person.client.open_start_menu();
+    person.frames(2);
+    let menu = person.picture().rgba;
+    let notice = |lines: &[&'static str], progress| {
+        let lines = lines.iter().map(|line| texts::Text::new(*line)).collect();
+        Some(Notice { lines, progress })
+    };
+    let mut pictures = vec![menu.clone()];
+    let long = "Do you want to download this game, which has a very long name? ";
+    for notice in [
+        notice(&["Download?"], None),
+        // Nobody can write below a line of their own.
+        notice(&["Download?\nIt is safe."], None),
+        notice(&["Download?", "It is safe."], None),
+        notice(&[long.repeat(3).leak()], None),
+        notice(&["Download?"], Some(0.2)),
+        notice(&["Download?"], Some(0.8)),
+    ] {
+        person.client.show_notice(notice);
+        person.frame();
+        let picture = person.picture().rgba;
+        assert!(!pictures.contains(&picture), "{}", pictures.len());
+        // The corners stay free.
+        assert_eq!(person.color(), RED);
+        pictures.push(picture);
+    }
+
+    person.key(Key::Enter);
+    person.click(30.0, 30.0);
+    assert!(person.requests().is_empty(), "the menu hears nothing");
+    person.client.show_notice(None);
+    person.frame();
+    assert!(person.picture().rgba == menu);
+    person.key(Key::Enter);
+    assert_eq!(person.requests(), ["play"]);
+
+    person.client.show_notice(notice(&["Download?"], None));
+    person.games.play(&mut person.client, None, None).unwrap();
+    person.wait_for_the_map();
+    person.client.leave();
+    person.client.open_start_menu();
+    person.frames(2);
+    assert_eq!(person.color(), RED);
+    assert!(person.picture().rgba == menu, "it is gone");
 }

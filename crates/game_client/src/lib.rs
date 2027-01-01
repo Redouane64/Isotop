@@ -30,6 +30,7 @@ mod shapes;
 mod sharing;
 mod sky;
 mod sounds;
+pub mod transfer;
 pub mod view;
 pub mod views;
 mod water;
@@ -77,7 +78,7 @@ use views::DebugView;
 
 pub use keys::{OwnActions, pressed_key};
 pub use sounds::own_sounds;
-pub use views::crosshair;
+pub use views::{Notice, crosshair};
 
 /// Straight up would leave "forward" undefined.
 const MAX_PITCH: f32 = 89.0 * PI / 180.0;
@@ -184,6 +185,7 @@ pub struct Client {
     camera: Chosen,
     keys: Keys,
     screens: Screens,
+    notice: Option<Notice>,
     /// Whether a menu was open when the window heard of it last.
     has_menu: bool,
     /// What the player saw of the game before a menu covered it, until they see the game
@@ -241,6 +243,7 @@ impl Client {
             load_play: config.load_play,
             start_menu: config.start_menu,
             screens: Screens::new(config.load_menus),
+            notice: None,
             has_menu: false,
             seen_before_menus: None,
             asked: VecDeque::new(),
@@ -278,6 +281,7 @@ impl Client {
         // What the players look like is known once the scene is there.
         session.set_item_scripts(game.item_scripts);
         self.end_game();
+        self.notice = None;
         self.game = Some(Present {
             session,
             companion: game.companion,
@@ -325,6 +329,17 @@ impl Client {
     /// something. The player reads the translation that the game has, if any.
     pub fn tell(&mut self, text: impl Into<Text>) {
         self.screens.tell(text.into());
+    }
+
+    /// Shows this in the middle of the window, above any menu, until it changes or a game
+    /// begins. It only shows while no game runs, and menus then get no events. The caller
+    /// decides what keys do.
+    pub fn show_notice(&mut self, notice: Option<Notice>) {
+        if self.notice.is_none() && notice.is_some() {
+            // Menus would not notice when something held is let go.
+            self.screens.start_anew(&mut self.ui);
+        }
+        self.notice = notice;
     }
 
     /// Whether the game stands still, because an open menu wants it to and the player is
@@ -733,6 +748,9 @@ impl Client {
         let did = self
             .screens
             .draw(ui, screen, renderer, &self.assets, known, now)?;
+        if let Some(notice) = &self.notice {
+            views::notice(ui, screen, notice, &self.chosen.translation);
+        }
         let overlay = self.ui.finish(renderer)?;
         renderer.render(&Frame {
             camera: scene::camera(Vec3::ZERO, 0.0, 0.0),
@@ -1040,6 +1058,7 @@ impl App for Client {
                 self.say_goodbye();
                 return Ok(Flow::Exit);
             }
+            _ if self.notice.is_some() && self.game.is_none() => {}
             _ if self.screens.menus().is_open() => self.in_menu(&event),
             // So that a menu knows where it is as soon as it opens.
             Event::PointerMoved { .. } => self.ui.event(&event),
