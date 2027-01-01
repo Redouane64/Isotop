@@ -1947,6 +1947,7 @@ dependencies = [
  "mechanisms",
  "menus",
  "model_gltf",
+ "model_reduce",
  "modules",
  "music_ogg",
  "net_api",

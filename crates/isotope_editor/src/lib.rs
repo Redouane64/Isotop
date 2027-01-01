@@ -77,6 +77,7 @@ pub const MODULES: &[&dyn Module] = &[
     &sound_wav::WavModule,
     &music_ogg::OggModule,
     &model_gltf::GltfModule,
+    &model_reduce::LighterModule,
     &ui::FontModule,
     &mechanisms::MechanismsModule,
     &pushables::PushablesModule,
