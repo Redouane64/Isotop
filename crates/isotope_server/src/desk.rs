@@ -314,7 +314,7 @@ impl Host {
     fn keep_ban(&mut self, address: IpAddr, entry: Option<Entry>) -> Result<(), Error> {
         self.bans.change(address, entry).map_err(|error| {
             Error::failed(format!(
-                "this is only until the server stops, because {error}"
+                "this may be over when the server stops, because {error}"
             ))
         })?;
         // Another server can have added some.
