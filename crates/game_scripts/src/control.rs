@@ -18,8 +18,8 @@ pub(crate) fn define(list: &mut List) {
          until they leave, the entity is gone or a script ends it. They stand still meanwhile \
          and hold nothing that reacts to keys. What the entity does is up to its script, with \
          `player_look`, `player_wish`, `is_held` and `was_pressed`. The use key reaches the \
-         entity as `used`, wherever the player looks. Calling this again for the same entity \
-         only changes their view.",
+         entity as `used`, wherever the player looks, even if the map says `use false`. \
+         Calling this again for the same entity only changes their view.",
         vec![
             player(),
             input(

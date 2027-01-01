@@ -240,6 +240,28 @@ fn whoever_controls_a_camera_stands_still_and_sees_from_it() {
     assert!(walked > 1.0, "{walked}");
 }
 
+/// Maps say `use false` for a camera that only a button or a script gives to players.
+#[test]
+fn whoever_controls_it_can_leave_where_nobody_can_use_it() {
+    let using = Command {
+        use_key: true,
+        ..Command::default()
+    };
+    for (can_use, uses) in [(true, 1.0), (false, 0.0)] {
+        // In front of the eyes of the first player.
+        let shape = "box min 5 4.8 1.4 max 5.4 5.2 1.9 texture a entity camera";
+        let mut game = Game::on(&format!("{MAP}true use {can_use}\n{shape}"), 1);
+        game.play(0.2, &[], using);
+        game.play(0.5, &[], Command::default());
+        assert_eq!(game.uses(), uses, "use {can_use}");
+        game.take();
+        game.play(0.2, &[], using);
+        game.play(0.5, &[], Command::default());
+        assert_eq!((game.uses(), game.controller()), (uses + 1.0, None));
+        assert!(!game.players[0].is_controlling());
+    }
+}
+
 #[test]
 fn the_look_begins_in_the_middle_and_stays_within_its_limits() {
     let mut game = Game::new(true, 1);

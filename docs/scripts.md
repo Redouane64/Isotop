@@ -40,7 +40,7 @@ A script defines one type. The part outside its functions describes the type, an
 |---|---|
 | `started(self)` | The entity is new: this is its first step |
 | `activated(self)` | Something activated it, such as a button. Others can only link to types with this function. |
-| `used(self)` | A player pressed the use key in front of it. It gets the property `use`, with which a map can turn that off. |
+| `used(self)` | A player pressed the use key in front of it. It gets the property `use`, with which a map can turn that off, except for a player who [controls it](#let-players-control-something). |
 | `released(self)` | The last player who held the use key let go, turned away or left. It also gets `use`. |
 | `blocked(self)` | Something was in the way of its shapes, so they stopped. Call `move_to`, `turn_to` or `follow_path` again to go on. |
 | `arrived(self)` | Its shapes came to the end of a `move_to` or `turn_to` with a speed, or of a `follow_path` with a distance. It gets no call for one that was blocked or replaced on the way. |
@@ -192,7 +192,7 @@ end
 ```
 
 - **The player stands still** and doesn't use what they hold. Lifts and trains still carry them, and others can push and hit them.
-- **The script gets what they do:** [`player_wish`](script-functions.md#player_wish) tells where they want to go, `player_look` where they look, and `is_held` and `was_pressed` what they do with the keys of the game. The use key calls `used` of the entity, wherever they look, so that a script can let them go.
+- **The script gets what they do:** [`player_wish`](script-functions.md#player_wish) tells where they want to go, `player_look` where they look, and `is_held` and `was_pressed` what they do with the keys of the game. The use key calls `used` of the entity, wherever they look and even if the map says `use false`, so that a script can let them go.
 - **The view** comes from the place that you give as `camera`, and moves with the entity. Without one, they see with their own eyes, which suits a gun on a stand. They look around at once, also with a slow connection, but never further than the limits `aside` and `upward`. These limits stay fixed to the world: if what the player controls turns, such as a gun on a vehicle, call `player_control` again with the new direction whenever it has turned.
 - **One player** controls an entity at a time, and one entity. `player_control` returns false if someone else does already.
 - **It ends** when a script calls `player_control(player)`, when the player leaves or when the entity is gone. [Saved games](saves.md) go on with it.
