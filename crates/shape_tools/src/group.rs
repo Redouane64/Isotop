@@ -506,6 +506,30 @@ mod tests {
     }
 
     #[test]
+    fn what_moves_and_switches_a_force_goes_with_it() {
+        let text = "isotope-map 1\nspawn at 9 9 0\n\
+            entity door name fan\nentity flow name tap\nbox min 0 0 0 max 2 2 1 texture a entity fan\n\
+            force min 0 0 1 max 2 2 3 push 0 0 5 entity fan switch tap\n\
+            water min 0 0 -2 max 2 2 0 texture a switch tap # wet\n";
+        let save =
+            |lines: &[usize]| Group::save(lines, &map(text), text, map_text::FORMAT, &types());
+        // Water brings what switches it. A force has to come with a shape that takes it along.
+        assert_eq!(save(&[7]).unwrap().lines().count(), 3);
+        assert!(save(&[6]).unwrap_err().message.contains("no shapes"));
+        let placed = read(&save(&[5, 6, 7]).unwrap()).unwrap();
+        let placed = placed.placed(Vec3::X, &map(text), &types()).join("\n");
+        for expected in [
+            "entity door name fan-2",
+            "entity flow name tap-2",
+            "push 0 0 5 entity fan-2 switch tap-2",
+            "texture a switch tap-2 # wet",
+        ] {
+            assert!(placed.contains(expected), "{placed}");
+        }
+        map(&format!("{text}{placed}"));
+    }
+
+    #[test]
     fn paths_can_be_in_a_group() {
         let text = "isotope-map 1\nspawn at 9 9 0\n\
             path at at 0 0 1 at 8 0 1 radius 2 at 8 4 1 # rails\n\

@@ -242,6 +242,7 @@ A `ladder` is the space in front of the rungs, where a player holds on. It is no
 - **Light** that goes through gets the color of the texture, as with glass. Each `water` counts once, however deep it is.
 - **Other shapes** may stand in the water and reach through its surface, also glass. A door or another moving shape of glass should stay on one side of it, or parts of it are drawn in the wrong order. The same goes for what is left after surfaces have cut the glass of a map 20,000 times.
 - Several can touch, for a pool that is no rectangle. Where one ends inside or right below another, the water goes on without a surface. Better don't let them overlap, because light that goes through two gets their color twice.
+- `switch NAME` lets an entity [stop, slow down or turn around the current](#switch-wind-conveyors-and-currents).
 - It must be at least 1 cm in each direction, never moves and can't belong to an entity.
 
 A game asks `map_api::under_water` whether a point is under water, and how deep. The server and the clients get the same answer.
@@ -269,9 +270,39 @@ A `force` is a place that moves whatever is in it. It is no shape and can't be s
 - **With half the gravity**, players jump twice as high, and with 0 they fly on until something stops them. So give them a way out.
 - Who swims, and a crate in water, notices only `throw`, because water has a [`current`](#water) of its own.
 - Where several overlap, `push` and `carry` add up, `gravity` is multiplied, and the last `throw` in the map counts. Together they are never stronger than one can be.
-- It never moves, can't belong to an entity, and can't be switched off. To push players only at times, call [`push`](script-functions.md#push) in a script.
 
 Each player's computer calculates all this too, so that a slow connection doesn't delay it.
+
+### Switch wind, conveyors and currents
+
+    entity rotor   name fan    settle 2
+    entity flow    name belt   on false  settle 1
+    entity flow    name river  strength 0.5
+    entity button  name stop   target "fan belt"
+    box min 0 0 0      max 2 2 0.1      texture metal   entity fan
+    box min 4 1 1      max 4.1 1.2 1.2  texture metal   entity stop
+    force min 0 0 0.1  max 2 2 5        push 0 0 28     switch fan
+    force min 5 0 0    max 7 8 0.3      carry 0 1.5 0   switch belt
+    water min 9 0 -2   max 12 8 -0.3    texture water   current 0 2 0  switch river
+
+With `switch`, an entity decides how strong a `force` or the `current` of a `water` is while the game runs. One entity can switch several. Buttons, levers, triggers and scripts activate it as they do a door.
+
+- **`flow`** is made for this and needs no shapes. Activating it turns what it switches on or off. `strength` is how strong that is when it is on, compared with the map: 0.5 is half, and -1 goes the other way.
+- **A [`rotor`](#things-that-turn)** blows only while it turns, so a fan needs nothing else. It stands still for a moment when someone is in its way, and its wind goes on.
+- `settle` is how many seconds the change takes, such as for a fan that slowly speeds up: 0 for a flow and 1 for a rotor unless given.
+- **Any other entity**, also of a type from a script, leaves it as strong as the map says until a script calls [`set_strength`](script-functions.md#set_strength). Once the entity is removed, it stops.
+- With half the strength, `push`, `throw`, `carry` and `current` are half as fast, and `gravity` is halfway between its value and 1. The strength is never more than 1, so write the strongest wind into the map.
+- A change begins a quarter of a second after its cause, so that all players know of it in time.
+- Water stays where it is, and as thick. What `scroll`s, such as the texture of a belt, goes on scrolling.
+
+### Forces that move
+
+    path rail  at 0 0 1  at 20 0 1
+    entity train  name cart  path rail
+    box min -2 -1 0      max 2 1 0.2    texture planks  entity cart
+    force min -2 -1 0.2  max 2 1 0.6    carry 1 0 0     entity cart
+
+With `entity`, a `force` belongs to a door, lift, train or anything else that has shapes, and moves and turns with it: a conveyor on a wagon, or wind in front of a fan on a crane. Its directions turn too, and `carry` comes on top of the speed of the train. Once the entity is removed, its forces are gone as well. It can have a `switch` too.
 
 ## Paths
 
@@ -591,6 +622,7 @@ All of them need shapes. Angles are in degrees, and go to the left when you look
 | `use` | `true` | Whether players start it with [the use key](#the-use-key). A rotor has no such property. |
 | `touch` | `false` | Whether players also start a door or lever by touching it |
 | `on` of a rotor | `true` | Whether it turns at first |
+| `settle` of a rotor | 1 | Seconds until the [wind that it switches](#switch-wind-conveyors-and-currents) is as strong as it should be |
 
 - For a line through the place 0 0 0 itself, write another place on it, such as `hinge "0 0 1"` for an upright one.
 - A door with two leaves is two entities, each with its `hinge` at its own side. Give one of them a negative `angle`, and let a trigger, or a button, activate both. They open away from whoever did that.
@@ -779,6 +811,6 @@ After the first line, it has the same lines as a map, but only shapes, models, w
 
 ## Limits
 
-4 MB a file, 8,192 shapes, 2,048 models from 256 files, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together with those of models (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 256 ladders, waters and forces together, 256 paths with 4,096 points together, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take more than about three minutes of one processor core to calculate. That is known within two seconds. The server logs the first 20 warnings about entities, and how many there were.
+4 MB a file, 8,192 shapes, 2,048 models from 256 files, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together with those of models (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 256 ladders, waters and forces together, 64 entities that switch them, 256 paths with 4,096 points together, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take more than about three minutes of one processor core to calculate. That is known within two seconds. The server logs the first 20 warnings about entities, and how many there were.
 
 Materials with the same texture share it, so it counts once. The limit for textures also holds when files change while someone plays: a picture or a model that would pass it is not shown. The old one stays, and the log names the file once for each change. The new one shows as soon as there is room.

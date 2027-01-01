@@ -493,7 +493,7 @@ In the 3D view, a click selects them in this order, and another click at the sam
 
 In a 2D view, you can click them anywhere, and the smallest comes first, as with shapes. Use one to change how high or deep they are.
 
-Turning also turns the `facing` of a ladder, the `current` of water, and the `push`, `throw` and `carry` of a force. Doors and lifts never take them along, so they can't belong to an entity, and only boxes can become hollow or be cut. The buttons for that are gray and say why.
+Turning also turns the `facing` of a ladder, the `current` of water, and the `push`, `throw` and `carry` of a force. Write the name of a door, lift or train at `entity` of a force in the panel **Properties**, and it [moves along](maps.md#forces-that-move); water and ladders never do. At `switch` of a force or water, choose [what turns it on and off](maps.md#switch-wind-conveyors-and-currents). Only boxes can become hollow or be cut. The buttons for that are gray and say why.
 
 **Paint** gives water another texture when you click its surface, and **Size** changes its `tile`. To paint the bottom, fly below the surface.
 

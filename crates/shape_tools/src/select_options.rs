@@ -61,7 +61,8 @@ pub fn choose_owner(
             ui.add_enabled(false, RibbonButton::new(Icon::Puzzle, "Make entity"))
                 .on_hover_text(MAKE_ENTITY)
                 .on_disabled_hover_text(
-                    "Water, ladders and forces can't belong to an entity, because they never move",
+                    "Water and ladders can't belong to an entity, because they never move. For a \
+                     force, write the name of one at entity in the panel Properties",
                 );
         }
         return;
