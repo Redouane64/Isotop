@@ -46,6 +46,7 @@ view_scripts.workspace = true
 world.workspace = true
 
 [dev-dependencies]
+game_server.workspace = true
 map_text.workspace = true
 modules.workspace = true
 net_memory.workspace = true

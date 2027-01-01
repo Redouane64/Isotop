@@ -5,7 +5,7 @@
 //! both give the same map.
 
 use crate::aim::brushes;
-use crate::group::{bounds, moving};
+use crate::group::{bounds, parts};
 use crate::line::{Edit, Name, ShapeLine, number};
 use crate::solid::{self, Solid, few_digits, tidy_near};
 use crate::turn::within_a_circle;
@@ -204,10 +204,10 @@ fn only<'a, 'b>(things: &'b BTreeMap<usize, Thing<'a>>) -> Option<(&'b usize, &'
     things.first_key_value().filter(|_| things.len() == 1)
 }
 
-/// These lines and those of the shapes and models of their entities.
+/// These lines and those of the shapes, models and lights of their entities.
 pub fn with_shapes(map: &Map, lines: &BTreeSet<usize>) -> BTreeSet<usize> {
     let mut all = lines.clone();
-    for (line, entity) in moving(map) {
+    for (line, entity) in parts(map) {
         if entity.line.is_some_and(|line| lines.contains(&line)) {
             all.extend(line);
         }

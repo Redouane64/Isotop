@@ -90,6 +90,7 @@ Type commands into the terminal where the server runs, one in each line. The ans
 | `help [COMMAND]` | Lists all commands, or explains one |
 | `status` | Shows the name, the map, how many play and how long the server runs |
 | `players` | Lists who plays: their number, their name, their address, how long they are on this map, and how long nothing came from them if that is more than 3 seconds |
+| `network [PLAYER]` | Shows how good each [connection](#connections) is, or all about the one of the player with this number |
 | `kick PLAYER` | Ends the game of the player with this number, who can join again |
 | `ban WHO [MINUTES] [REASON]` | Keeps a player's address out, or the address that you write. Forever without minutes |
 | `mute PLAYER` | Keeps what the player with this number writes from everyone. See [Mutes](#mutes) |
@@ -107,6 +108,41 @@ Type commands into the terminal where the server runs, one in each line. The ans
 The last text of a command needs no quotation marks, so `say see you tomorrow` works. The server runs on without a terminal, as a service does. In the background of one, with `&`, it takes no commands from it, also not after `fg`. With `nohup` in front it goes on when the terminal is closed.
 
 The log says which command ran, whether it worked, and whether it came from elsewhere. It never says with which inputs, because they can be addresses or names.
+
+### Connections
+
+When someone complains that the game stutters, `network` tells whether their connection is the reason. It has one line for each player, and with a number it says more about one:
+
+    network
+    0: Anna, delay 48 ms, lost to them 0 %, lost from them 0 %, to them 9.8 kB/s, from them 7.4 kB/s, corrections none
+    3: Player 2, delay 210 ms, lost to them 12 %, lost from them 9 %, to them 9.1 kB/s, from them 6.9 kB/s, corrections 1.4 in a second, up to 0.35 m
+    network 3
+    Delay there and back: 210 ms
+    Lost on the way to the player: 12 %
+    Lost on the way to the server: 9 %
+    Traffic to the player: 9.1 kB/s
+    Traffic to the server: 6.9 kB/s
+    Corrections by the server: 1.4 in a second, up to 0.35 m
+    Traffic to the player is for:
+      this player: 5.0 kB/s
+      train: 2.9 kB/s
+      other players: 1.2 kB/s
+
+- **Delay** is how long packets take to the player and back, with the time that both programs need for them.
+- **Lost** packets are counted over the last 10 seconds or so. The traffic and the corrections are the average of the last 5 seconds. If nothing comes from a player any more, the loss stays as it was, and `players` shows how long they have been silent.
+- **Traffic** contains everything that the network carries for the game. The list at the end shows which types of entities need the most of it.
+- **Corrections** say how often the server put the player somewhere else than their own game did, and how far. Lost packets cause them, and so do others who get in the way.
+
+What gets lost on the way to the player and the corrections are what the player's program says, so a changed program can show anything there.
+
+| What you see | What it means |
+|---|---|
+| One player has a long delay or loses packets, and the others don't | Their connection is bad, or their computer is too slow |
+| All players have a long delay or lose packets | The connection of the server is bad or full, or the server is too slow. The log tells which |
+| The log has the warning `the server cannot keep up` | The server is too slow: it was more than 10 steps of the game behind, which is a sixth of a second, and skipped them. `late` says how far behind it was. One warning after the computer slept or was very busy means nothing |
+| All numbers are good, but a player's game stutters | Their computer is too slow for the pictures |
+
+Shorter delays of the server don't show up in the log. They only make the delay of all players a little longer.
 
 ### Bans
 

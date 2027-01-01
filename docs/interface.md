@@ -100,7 +100,7 @@ Scripts can [flash and shake the view and write messages](scripts.md#players). `
 
 ## Debug view
 
-F3 shows the average and the slowest time of the last frames, and the player's position in metres. Pressed again, it also opens the [performance view](performance-view.md), which shows where the time goes, and the third time it hides both. They are off when the game starts, and a game can [keep players from opening them](projects.md#choices-for-all-maps-or-one).
+F3 shows the average and the slowest time of the last frames, and the player's position in metres. Pressed again, it also opens the [performance view](performance-view.md), which shows where the time goes. The third time, the [network view](network-view.md) takes its place, which shows how good the connection is, and the fourth time hides everything. They are off when the game starts, and a game can [keep players from opening them](projects.md#choices-for-all-maps-or-one).
 
 ## How renderers draw it
 

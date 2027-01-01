@@ -6,6 +6,7 @@
 mod abuse;
 mod bursts;
 mod cheats;
+mod connection;
 mod delay;
 mod downloads;
 mod effects;
@@ -13,6 +14,7 @@ mod flights;
 mod gone;
 mod items;
 mod known;
+mod lamps;
 mod moderation;
 mod movers;
 mod mutes;
@@ -35,11 +37,13 @@ use animations::{Act, Acts, AnimationSet};
 use assets::Live;
 use bursts::Bursts;
 use cheats::Cheats;
+use connection::{Connection, Report};
 use delay::Delay;
 use downloads::Downloads;
 use effects::Effects;
 use flights::Flights;
 use game_shared::gait::{Footing, Gait};
+use game_shared::health::Types;
 use game_shared::protocol::*;
 use game_shared::seen::Seen;
 use game_shared::{
@@ -50,6 +54,7 @@ use gone::AllGone;
 use hitboxes::{Body as PlayerBody, Hit};
 use item_scripts::{ItemScripts, ItemState};
 use known::{Known, Sent};
+use lamps::{Lamps, ToldLamps};
 use map_api::Map;
 use map_visibility::Visibility;
 use moderation::Moderation;
@@ -239,6 +244,7 @@ struct Player {
     talk: Talk,
     rows: Rows,
     delay: Delay,
+    connection: Connection,
     /// The tick at which they were told the delays of all players.
     delays_told: u32,
     /// How others saw this player in the last snapshots, oldest first.
@@ -255,6 +261,7 @@ struct Player {
     texts: Told<Vec<(ScreenPlace, ScreenText)>>,
     items: Told<Held>,
     music: Told<Option<Track>>,
+    lamps: ToldLamps,
     outbox: Outbox,
     /// Of what the player holds, if that has a script.
     item: Option<ItemState>,
@@ -278,6 +285,7 @@ pub struct Server {
     physics: SharedPhysics,
     world: World,
     movers: Movers,
+    lamps: Lamps,
     sounds: Sounds,
     effects: Effects,
     item_scripts: ItemScripts,
@@ -298,6 +306,8 @@ pub struct Server {
     name: String,
     map_name: String,
     map_checksum: u64,
+    /// Of the entities of the map.
+    types: Arc<Types>,
     /// Makes tokens that nobody else can.
     secret: [u8; 16],
     players: Vec<Option<Player>>,
@@ -358,6 +368,7 @@ impl Server {
         );
         Ok(Self {
             movers: Movers::new(&world),
+            lamps: Lamps::new(&world, config.map),
             sounds: Sounds::default(),
             effects: Effects::default(),
             item_scripts: ItemScripts::default(),
@@ -376,6 +387,7 @@ impl Server {
             name: String::new(),
             map_name: config.map_name,
             map_checksum: config.map_checksum,
+            types: Arc::new(Types::of(config.map)),
             secret,
             players: (0..config.max_players).map(|_| None).collect(),
             gone: AllGone::default(),
@@ -551,6 +563,9 @@ impl Server {
         let _time = measurements::time("game_server");
         self.now = now;
         self.downloads.start_update();
+        for player in self.players.iter_mut().flatten() {
+            player.connection.meter.update(now);
+        }
         self.refresh();
         if self.receive() > FLOOD {
             self.flood_until = now + FLOOD_WATCH;
@@ -607,7 +622,11 @@ impl Server {
     }
 
     fn send(&mut self, to: SocketAddr, message: &ToClient) {
-        if self.transport.send(to, &message.encode()).is_err() {
+        self.send_packet(to, &message.encode());
+    }
+
+    fn send_packet(&mut self, to: SocketAddr, packet: &[u8]) {
+        if self.transport.send(to, packet).is_err() {
             self.wave.count(Dropped::Unsent, self.now);
         }
     }
@@ -626,7 +645,10 @@ impl Server {
                 }
             };
             let result = match ToServer::decode(&buffer[..size]) {
-                Ok(message) => self.handle(from, message),
+                Ok(message) => {
+                    self.count_arrived(from, &message, size);
+                    self.handle(from, message)
+                }
                 Err(Invalid::OtherVersion { nonce }) => {
                     let reason = Refusal::Version;
                     self.greet(from, &ToClient::Refused { nonce, reason })
@@ -665,6 +687,28 @@ impl Server {
                 listed,
                 ask,
             } => self.talk(from, session, [heard, listed], ask),
+            // It is no input, so whoever only sends these is silent.
+            ToServer::Report {
+                session,
+                sent,
+                lost,
+                corrections,
+                farthest,
+            } => {
+                let Ok(index) = self.find(from, session) else {
+                    return self.say_goodbye_again(from, session);
+                };
+                let Some(player) = &mut self.players[index] else {
+                    return Err(Dropped::Unknown);
+                };
+                let report = Report {
+                    sent,
+                    lost,
+                    corrections,
+                    farthest,
+                };
+                player.connection.take_report(report, self.now)
+            }
             ToServer::Administer {
                 nonce,
                 token,
@@ -870,6 +914,7 @@ impl Server {
             talk: Talk::new(self.now),
             rows: Rows::default(),
             delay: Delay::default(),
+            connection: Connection::new(self.types.clone(), self.now),
             delays_told: self.tick,
             track: Rc::default(),
             gait: None,
@@ -880,6 +925,7 @@ impl Server {
             texts: Told::default(),
             items: Told::default(),
             music: Told::default(),
+            lamps: ToldLamps::new(&self.lamps),
             outbox: Outbox::new(self.now),
             item,
             takings: 0,
@@ -1415,6 +1461,7 @@ impl Server {
         let bursts = self.bursts.news();
         self.sharing.look(&self.world);
         let mut packets = Vec::new();
+        let shines = self.lamps.shines(&self.world);
         for (id, player) in self.players.iter_mut().enumerate() {
             let Some(player) = player else { continue };
             let index = id;
@@ -1472,7 +1519,7 @@ impl Server {
             let outbox = &mut player.outbox;
             outbox.count(&message, self.now);
             player.delay.sent(self.tick, self.now);
-            packets.push((player.address, message));
+            packets.push((index, message));
             outbox.add_effects(session, &self.effects.shown_to(player.id));
             outbox.add_sounds(session, self.sounds.heard_by(player.id, eye));
             let by_others = steps.iter().filter(|(by, _)| usize::from(*by) != index);
@@ -1494,6 +1541,9 @@ impl Server {
                     tick: self.tick,
                     track,
                 };
+                outbox.add(message);
+            }
+            for message in player.lamps.news(session, self.tick, &shines) {
                 outbox.add(message);
             }
             let own = |id: u8| if usize::from(id) == index { YOU } else { id };
@@ -1529,11 +1579,14 @@ impl Server {
                 });
             }
             let waited = self.tick.wrapping_sub(player.delays_told);
-            if waited >= TICKS_PER_SECOND && !delays.is_empty() {
+            if waited >= TICKS_PER_SECOND {
                 outbox.add(ToClient::Delays {
                     session,
                     tick: self.tick,
                     delays: delays.clone(),
+                    // `Player::pack` fills these in.
+                    sent: 0,
+                    lost: None,
                 });
             }
             for message in outbox.take(self.tick) {
@@ -1546,13 +1599,17 @@ impl Server {
                     ToClient::Texts { .. } => player.texts.sent(),
                     ToClient::Items { .. } => player.items.sent(),
                     ToClient::Music { .. } => player.music.sent(),
+                    ToClient::Lamps { first, .. } => player.lamps.sent(*first),
                     _ => {}
                 }
-                packets.push((player.address, message));
+                packets.push((index, message));
             }
         }
-        for (address, message) in packets {
-            self.send(address, &message);
+        for (index, message) in packets {
+            if let Some(player) = &mut self.players[index] {
+                let (address, packet) = player.pack(message);
+                self.send_packet(address, &packet);
+            }
         }
     }
 }

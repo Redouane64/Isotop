@@ -40,6 +40,7 @@ const MAX_TEXTURE: u32 = 8192;
 struct Texture {
     /// The largest first, and at least one.
     versions: Vec<Picture>,
+    shape: TextureShape,
     wrap: Wrap,
 }
 
@@ -439,11 +440,27 @@ impl Renderer for Soft {
         });
         let texture = Texture {
             versions: versions.collect(),
+            shape: data.shape(),
             wrap: data.wrap,
         };
         self.texture_bytes += texture.bytes();
         self.textures.insert(id, texture);
         Ok(id)
+    }
+
+    fn update_texture_rows(
+        &mut self,
+        id: TextureId,
+        first_row: u32,
+        rgba: &[u8],
+    ) -> Result<(), RenderError> {
+        let texture = self.textures.get_mut(&id);
+        let texture = texture.ok_or(RenderError::UnknownTexture(id))?;
+        texture.shape.rows(first_row, rgba)?;
+        let first = first_row as usize * texture.shape.width as usize;
+        let pixels = rgba.as_chunks().0;
+        texture.versions[0].pixels[first..first + pixels.len()].copy_from_slice(pixels);
+        Ok(())
     }
 
     fn destroy_mesh(&mut self, id: MeshId) {
@@ -636,6 +653,11 @@ mod tests {
             };
             let texture = Texture {
                 versions: vec![picture(3, 2), picture(1, 1)],
+                shape: TextureShape {
+                    width: 3,
+                    height: 2,
+                    has_smaller: true,
+                },
                 wrap,
             };
             for far in [1e30, -1e30, f32::MAX, f32::INFINITY, f32::NAN] {

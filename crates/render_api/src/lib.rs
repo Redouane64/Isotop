@@ -134,7 +134,45 @@ pub struct TextureData<'a> {
     pub has_smaller: bool,
 }
 
+/// What a backend keeps of a `TextureData` to check `Renderer::update_texture_rows`.
+#[derive(Clone, Copy)]
+pub struct TextureShape {
+    pub width: u32,
+    pub height: u32,
+    pub has_smaller: bool,
+}
+
+impl TextureShape {
+    /// How many rows these pixels are, if they fit from `first_row` on.
+    pub fn rows(self, first_row: u32, rgba: &[u8]) -> Result<u32, RenderError> {
+        if self.has_smaller {
+            return Err(RenderError::InvalidData(
+                "a texture with smaller versions can't change",
+            ));
+        }
+        let row = self.width as usize * 4;
+        if rgba.is_empty() || !rgba.len().is_multiple_of(row) {
+            return Err(RenderError::InvalidData(
+                "texture byte count does not match whole rows",
+            ));
+        }
+        let rows = rgba.len() / row;
+        if rows > self.height.saturating_sub(first_row) as usize {
+            return Err(RenderError::InvalidData("texture rows out of range"));
+        }
+        Ok(rows as u32)
+    }
+}
+
 impl TextureData<'_> {
+    pub fn shape(&self) -> TextureShape {
+        TextureShape {
+            width: self.width,
+            height: self.height,
+            has_smaller: self.has_smaller,
+        }
+    }
+
     pub fn validate(&self, max_size: u32) -> Result<(), RenderError> {
         if self.width == 0 || self.height == 0 || self.width > max_size || self.height > max_size {
             return Err(RenderError::InvalidData("texture size out of range"));
@@ -582,6 +620,14 @@ pub trait Renderer {
     /// A mesh that bends with its bones.
     fn create_model_mesh(&mut self, data: &ModelMeshData) -> Result<MeshId, RenderError>;
     fn create_texture(&mut self, data: &TextureData) -> Result<TextureId, RenderError>;
+    /// Replaces whole rows of a texture without smaller versions, as many as `rgba` has.
+    /// The first row of a texture is 0. Later frames show the new ones.
+    fn update_texture_rows(
+        &mut self,
+        id: TextureId,
+        first_row: u32,
+        rgba: &[u8],
+    ) -> Result<(), RenderError>;
     fn destroy_mesh(&mut self, id: MeshId);
     fn destroy_texture(&mut self, id: TextureId);
     fn render(&mut self, frame: &Frame) -> Result<(), RenderError>;

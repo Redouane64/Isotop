@@ -117,6 +117,9 @@ impl Opened {
         let movers = map.movers.iter().enumerate();
         let movers: HashMap<_, _> = movers.map(|(i, mover)| (mover.entity, i)).collect();
 
+        let lights = map.lights.iter();
+        let lights: HashMap<_, _> = lights.filter_map(|l| Some((l.line?, l.entity?))).collect();
+
         let lines = self.text.lines().enumerate();
         let lines = lines.filter_map(|(i, text)| Some((i + 1, text, kind(text)?)));
         let thing = |(line, text, kind)| {
@@ -131,6 +134,7 @@ impl Opened {
                 brushes = models.iter().flat_map(|model| &model.brushes).collect();
                 owner = model.mover.map(|mover| map.movers[mover].entity);
             }
+            owner = owner.or_else(|| lights.get(&line).copied());
             let volume = volumes.get(&line).copied();
             let around = |a: (Vec3, Vec3), b: (Vec3, Vec3)| (a.0.min(b.0), a.1.max(b.1));
             let bounds = brushes.iter().map(|brush| brush.bounds());
@@ -141,6 +145,7 @@ impl Opened {
                 .or_else(|| map.mover_bounds(mover?))
                 .or(bounds)
                 .or_else(|| volume.map(|volume| (volume.min, volume.max)))
+                .or_else(|| bounds_of_lights(map, entity?))
                 .or_else(|| place(&map.entities[entity?]))
                 .or_else(|| {
                     let at = parse_vector(&read_value(text, "at").filter(|_| entity.is_none())?)?;
@@ -184,6 +189,14 @@ impl Opened {
     }
 }
 
+/// Of the places of the lights that an entity switches.
+pub fn bounds_of_lights(map: &Map, entity: usize) -> Option<(Vec3, Vec3)> {
+    let lights = map.lights.iter();
+    let places = lights.filter(|light| light.entity == Some(entity));
+    let places = places.map(|light| (light.position, light.position));
+    places.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+}
+
 /// What a line of a map makes.
 pub struct Thing<'a> {
     pub line: usize,
@@ -192,7 +205,7 @@ pub struct Thing<'a> {
     pub kind: &'a str,
     /// The entity that it is, as an index into `Map::entities`.
     pub entity: Option<usize>,
-    /// The entity that the shape or model belongs to.
+    /// The entity that the shape, model or light belongs to.
     pub owner: Option<usize>,
     /// One line can make several. For an entity, those of all its shapes. For a model,
     /// what players bump into.
@@ -239,7 +252,7 @@ struct ListThings {
     /// only touches it doesn't count.
     #[serde(default)]
     inside: Option<Space>,
-    /// Only the shapes and models of the entity with this name.
+    /// Only the shapes, models and lights of the entity with this name.
     #[serde(default)]
     belongs_to: Option<String>,
     /// Also says what counts for all that the lines don't say.
@@ -294,8 +307,8 @@ pub struct Brief {
     /// The name of an entity.
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
-    /// The entity that the shape or model belongs to. It moves with that, and is here
-    /// where the map puts it.
+    /// The entity that the shape, model or light belongs to. A shape or model moves with
+    /// that, and is here where the map puts it. A light is only switched by it.
     #[serde(skip_serializing_if = "Option::is_none")]
     entity: Option<Owner>,
 }
@@ -340,7 +353,7 @@ struct Listed {
     /// How large bounds is along x, y and z.
     #[serde(skip_serializing_if = "Option::is_none")]
     size: Option<[f64; 3]>,
-    /// The lines of the shapes and models of an entity.
+    /// The lines of the shapes, models and lights of an entity.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     shapes: Vec<usize>,
     /// The entities that this one refers to, such as those it starts.
@@ -483,11 +496,20 @@ struct Lister<'a> {
 impl<'a> Lister<'a> {
     fn new(opened: &'a Opened, details: bool) -> Self {
         let map = &opened.map;
-        let shapes = map.movers.iter().enumerate().map(|(i, mover)| {
-            let shapes = mover.brushes.iter().map(|brush| brush.line);
-            let lines = shapes.chain(map.models_of(i).map(|model| model.line));
-            (mover.entity, lines.flatten().collect())
-        });
+        let mut shapes: HashMap<usize, BTreeSet<usize>> = HashMap::new();
+        for (i, mover) in map.movers.iter().enumerate() {
+            let lines = mover.brushes.iter().map(|brush| brush.line);
+            let lines = lines.chain(map.models_of(i).map(|model| model.line));
+            shapes
+                .entry(mover.entity)
+                .or_default()
+                .extend(lines.flatten());
+        }
+        for light in &map.lights {
+            if let Some(entity) = light.entity {
+                shapes.entry(entity).or_default().extend(light.line);
+            }
+        }
         let (mut to, mut from) = (BTreeMap::new(), BTreeMap::new());
         for (a, b, property) in links(&opened.types, &map.entities, MAX_ALL_LINKS) {
             to.entry(a).or_insert_with(Vec::new).push((b, property));
@@ -504,7 +526,7 @@ impl<'a> Lister<'a> {
         Self {
             opened,
             details,
-            shapes: shapes.collect(),
+            shapes,
             to,
             from,
             problems,

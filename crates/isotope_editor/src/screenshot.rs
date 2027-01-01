@@ -258,6 +258,9 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
         }
         scene.set_time(now.time);
         while let Some(i) = order.next_if(|&i| shots[i].1 == done) {
+            scene
+                .set_light(renderer.as_mut(), &now.lamps, &now.movers)
+                .map_err(Error::failed)?;
             let shot = &shots[i].2;
             let camera = shot.camera.as_ref().and_then(|name| cameras.get(name));
             let physics = game.as_ref().and_then(|game| game.session.physics());
@@ -360,6 +363,8 @@ struct Now {
     /// How long textures have been scrolling.
     time: Duration,
     movers: Vec<Pose>,
+    /// The share of its light that each lamp gives.
+    lamps: Vec<f32>,
     /// The player, once there is one.
     figure: Option<Figure>,
     hands: Hands,
@@ -388,6 +393,7 @@ impl Now {
             yaw: spawn.yaw,
             time,
             movers: Vec::new(),
+            lamps: Vec::new(),
             figure: None,
             hands: Hands::default(),
             pieces: Pieces::default(),
@@ -417,6 +423,7 @@ impl Now {
         self.eye = game.session.eye(now).unwrap_or(self.eye);
         self.yaw = game.command.yaw;
         self.movers = game.session.movers(now);
+        self.lamps = game.session.lamps();
         self.usable = game.session.usable().map(|_| game.command.use_key);
         self.texts = game.session.texts().to_vec();
         self.figure = game.session.own_figure(now, self.yaw);

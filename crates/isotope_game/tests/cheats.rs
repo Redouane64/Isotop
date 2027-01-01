@@ -11,7 +11,9 @@ use game_shared::TICKS_PER_SECOND;
 use game_shared::protocol::{Cheat, CheatAnswer};
 use glam::Vec3;
 use map_api::Map;
-use net_memory::Network;
+use net_api::Transport;
+use net_api::slow::Faults;
+use net_memory::{Endpoint, Network};
 use physics_api::Command;
 use std::time::Duration;
 use unreliable::Unreliable;
@@ -36,6 +38,15 @@ impl Game {
     /// Packets arrive twice, out of order or not at all, in both directions.
     fn new(delay: u64, loss_percent: u64, allows_cheats: bool) -> Self {
         let network = Network::with_faults(Duration::from_millis(delay), loss_percent);
+        let unreliable = |endpoint| Box::new(Unreliable::new(endpoint)) as Box<dyn Transport>;
+        Self::start(network, allows_cheats, unreliable)
+    }
+
+    fn start(
+        network: Network,
+        allows_cheats: bool,
+        transport: fn(Endpoint) -> Box<dyn Transport>,
+    ) -> Self {
         let mut entity_types = EntityTypes::default();
         let counter = EntityType::new("counter", "")
             .state("count", 0.0, "")
@@ -57,11 +68,10 @@ impl Game {
         };
         let endpoint = network.endpoint();
         let address = endpoint.address();
-        let transport = Box::new(Unreliable::new(endpoint));
         let physics = physics_classic::BACKEND;
-        let mut server = Server::new(transport, physics, config).unwrap();
+        let mut server = Server::new(transport(endpoint), physics, config).unwrap();
         server.allow_cheats(allows_cheats);
-        let transport = Box::new(Unreliable::new(network.endpoint()));
+        let transport = transport(network.endpoint());
         let load_map = Box::new(|_: &str| Ok((map(), 1)));
         let player = Session::new(transport, address, physics, load_map).unwrap();
         let mut game = Self {
@@ -175,4 +185,32 @@ fn the_view_goes_along_without_sliding() {
         assert!(eye.with_z(0.0).distance(place) < 0.05, "{eye}");
         assert!(game.player.player().unwrap().position.distance(place) < 0.01);
     }
+}
+
+#[test]
+fn simulated_faults_delay_answers_but_not_the_goodbye() {
+    let mut game = Game::start(Network::default(), true, |endpoint| Box::new(endpoint));
+    let mut ticks = |faults| {
+        game.player.set_faults(faults);
+        game.player.cheat(ring()).unwrap();
+        let before = game.now;
+        game.answers(1);
+        ((game.now - before).as_secs_f32() * TICKS_PER_SECOND as f32).round() as u32
+    };
+    assert!(ticks(Faults::default()) < 6);
+    // 30 ticks there and back.
+    let late = ticks(Faults::new(500, 0));
+    assert!((30..36).contains(&late), "{late}");
+    ticks(Faults::new(100, 30));
+    assert!(ticks(Faults::default()) < 6);
+
+    game.player.set_faults(Faults::new(1000, 50));
+    (0..60).for_each(|_| game.step());
+    game.player.leave();
+    (0..5).for_each(|_| {
+        game.now += Duration::from_millis(20);
+        game.network.advance(Duration::from_millis(20));
+        game.server.update(game.now);
+    });
+    assert_eq!(game.server.player_count(), 0);
 }

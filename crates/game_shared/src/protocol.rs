@@ -15,12 +15,13 @@
 //!            <------------   Welcome, or Refused
 //! Input      ------------>
 //!            <------------   Snapshot, and Sounds, Effects, Texts, Items, Music,
-//!                         Flights, Bursts and Steps when there are any
+//!                         Lamps, Flights, Bursts and Steps when there are any
 //! Cheat      ------------>
 //!            <------------   CheatAnswer
 //! ```
 //!
-//! What players write and who plays comes in `Talk`, `Talked`, `Rows` and `Delays`.
+//! What players write and who plays comes in `Talk`, `Talked`, `Rows` and `Delays`. Once a
+//! second, `Report` and `Delays` say how good the connection is.
 //!
 //! Whoever runs the server can send it commands in `Administer`, with a token as in `Join`
 //! but without joining, and gets `Administered` back.
@@ -44,17 +45,18 @@ use crate::gait::Stride;
 use animations::Act;
 use glam::{Quat, Vec3};
 use item_scripts::{ItemState, MAX_VALUES, Turn};
+use map_api::MAX_SWITCHED;
 use net_api::MAX_PACKET;
 use physics_api::{Behind, Command, Faces, Follow, Line, Motion, PlayerState, Pose, Way};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::fmt;
 use world::{
     Burst, Effect, EffectKind, Item, MAX_SOUNDS, Path, PlayerName, ProjectileId, ScreenPlace,
-    ScreenText, Sound, Track, is_name,
+    ScreenText, Shine, Sound, Track, is_name,
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 28;
+pub const VERSION: u16 = 30;
 /// In the first byte of a motion.
 const TURNED: u8 = 0x80;
 /// Instead of the first byte of a motion, for something that follows another mover.
@@ -89,6 +91,8 @@ pub const MAX_FLIGHTS: usize = 16;
 pub const MAX_BURSTS: usize = 32;
 /// Steps in one packet. A server sends several packets if there are more.
 pub const MAX_STEPS: usize = 20;
+/// Lamps in one packet. All of a map, each with the longest pattern, would not fit.
+pub const MAX_LAMPS: usize = 32;
 /// In one [`ToClient::Piece`].
 pub const PIECE_BYTES: usize = 1024;
 /// The largest game that a server can offer, as large as a package can be.
@@ -162,6 +166,18 @@ pub enum ToServer {
         listed: u32,
         /// The first one has the number 1, and each later one a higher number.
         ask: Option<(u32, TalkAsk)>,
+    },
+    /// How good the connection is, as only the player's end can know. It comes once a second.
+    Report {
+        session: u64,
+        /// The packets with this session so far, this one included.
+        sent: u32,
+        /// Of those from the server, in percent. `None` if the player doesn't know yet.
+        lost: Option<u8>,
+        /// How often the player was corrected in the last `health::SECONDS`.
+        corrections: u16,
+        /// The farthest of these, in metres, from 0.
+        farthest: f32,
     },
     /// A command from whoever runs the server. They repeat it until the whole answer has
     /// arrived. The server runs it once.
@@ -313,6 +329,16 @@ pub enum ToClient {
         tick: u32,
         track: Option<Track>,
     },
+    /// How some of the lamps shine now, at most [`MAX_LAMPS`]. Lamps are known by their
+    /// positions in `Map::switched`. For each, the one with the latest tick counts. Those
+    /// that nobody was told about shine as the map says.
+    Lamps {
+        session: u64,
+        tick: u32,
+        /// The number of the first one. The others follow it.
+        first: u8,
+        shines: Vec<Shine>,
+    },
     /// What became of things that fly, each in several packets, because some get lost.
     /// At most [`MAX_FLIGHTS`].
     Flights {
@@ -359,11 +385,16 @@ pub enum ToClient {
         rows: Vec<(u8, Option<Row>)>,
     },
     /// How long packets take to each player and back, in milliseconds, by `Other::id`. The
-    /// one with the latest tick counts.
+    /// one with the latest tick counts. It comes once a second, and also says how good the
+    /// connection is.
     Delays {
         session: u64,
         tick: u32,
         delays: Vec<(u8, u16)>,
+        /// The packets with this session so far, this one included.
+        sent: u32,
+        /// Of those from this player, in percent. `None` if the server doesn't know yet.
+        lost: Option<u8>,
     },
     /// Which game the server offers for download, if any.
     Offer {
@@ -728,6 +759,9 @@ impl Writer {
         self.0.extend(v.to_le_bytes());
         self
     }
+    fn percent(self, v: Option<u8>) -> Self {
+        self.u8(v.unwrap_or(UNKNOWN))
+    }
     fn angle(self, v: Angle) -> Self {
         self.u16(v.0 as u16)
     }
@@ -875,6 +909,13 @@ impl<'a> Reader<'a> {
             Ok(v)
         } else {
             Err(Invalid::Malformed)
+        }
+    }
+    fn percent(&mut self) -> Result<Option<u8>, Invalid> {
+        match self.u8()? {
+            UNKNOWN => Ok(None),
+            percent @ 0..=100 => Ok(Some(percent)),
+            _ => Err(Invalid::Malformed),
         }
     }
     /// Only for what is checked later. It can be infinite, or no number.
@@ -1124,6 +1165,9 @@ const ITEM_HELD: u8 = 64;
 const ITEM_BLOCKED: u8 = 128;
 const _: () = assert!(MAX_VALUES <= ITEM_VALUES as usize);
 
+/// Instead of a percentage.
+const UNKNOWN: u8 = u8::MAX;
+
 /// No map has as many.
 const NO_MOVER: u16 = u16::MAX;
 
@@ -1136,6 +1180,7 @@ const FETCH: u8 = 5;
 const CHEAT: u8 = 6;
 const ADMINISTER: u8 = 7;
 const TALK: u8 = 8;
+const REPORT: u8 = 9;
 const REFUSED: u8 = 128;
 const CHALLENGE: u8 = 129;
 const WELCOME: u8 = 130;
@@ -1156,6 +1201,7 @@ const ADMINISTERED: u8 = 144;
 const TALKED: u8 = 145;
 const ROWS: u8 = 146;
 const DELAYS: u8 = 147;
+const LAMPS: u8 = 148;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -1255,6 +1301,16 @@ impl ToServer {
                     None => w.u8(0).0,
                     Some((number, ask)) => w.ask(ask).u32(*number).0,
                 }
+            }
+            Self::Report {
+                session,
+                sent,
+                lost,
+                corrections,
+                farthest,
+            } => {
+                let w = Writer::new(REPORT).u64(*session).u32(*sent);
+                w.percent(*lost).u16(*corrections).f32(*farthest).0
             }
             Self::Administer {
                 nonce,
@@ -1371,6 +1427,16 @@ impl ToServer {
                 ask: match r.ask()? {
                     None => None,
                     Some(ask) => Some((r.u32()?, ask)),
+                },
+            },
+            REPORT => Self::Report {
+                session: r.u64()?,
+                sent: r.u32()?,
+                lost: r.percent()?,
+                corrections: r.u16()?,
+                farthest: match r.f32()? {
+                    farthest if farthest >= 0.0 => farthest,
+                    _ => return Err(Invalid::Malformed),
                 },
             },
             ADMINISTER => {
@@ -1512,6 +1578,16 @@ impl ToClient {
                 let name = track.as_ref().map_or("", Track::name);
                 Writer::new(MUSIC).u64(*session).u32(*tick).text(name).0
             }
+            Self::Lamps {
+                session,
+                tick,
+                first,
+                shines,
+            } => {
+                let w = Writer::new(LAMPS).u64(*session).u32(*tick);
+                let w = w.u8(*first).u8(shines.len() as u8);
+                shines.iter().fold(w, |w, shine| w.text(shine.letters())).0
+            }
             Self::Flights { session, flights } => {
                 let w = Writer::new(FLIGHTS).u64(*session);
                 let w = w.u8(flights.len() as u8);
@@ -1589,8 +1665,11 @@ impl ToClient {
                 session,
                 tick,
                 delays,
+                sent,
+                lost,
             } => {
                 let w = Writer::new(DELAYS).u64(*session).u32(*tick);
+                let w = w.u32(*sent).percent(*lost);
                 let w = w.u8(delays.len() as u8);
                 delays
                     .iter()
@@ -1825,6 +1904,24 @@ impl ToClient {
                     name => Some(Track::new(name).map_err(|_| Invalid::Malformed)?),
                 },
             },
+            LAMPS => {
+                let (session, tick, first) = (r.u64()?, r.u32()?, r.u8()?);
+                let count = r.count(MAX_LAMPS)?;
+                if usize::from(first) + count > MAX_SWITCHED {
+                    return Err(Invalid::Malformed);
+                }
+                let mut shines = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let shine = Shine::new(r.text(Shine::MAX_LENGTH)?);
+                    shines.push(shine.map_err(|_| Invalid::Malformed)?);
+                }
+                Self::Lamps {
+                    session,
+                    tick,
+                    first,
+                    shines,
+                }
+            }
             FLIGHTS => {
                 let session = r.u64()?;
                 let count = r.count(MAX_FLIGHTS)?;
@@ -1912,12 +2009,15 @@ impl ToClient {
             }
             DELAYS => {
                 let (session, tick) = (r.u64()?, r.u32()?);
+                let (sent, lost) = (r.u32()?, r.percent()?);
                 let count = r.count(MAX_PLAYERS)?;
                 let delays = (0..count).map(|_| Ok((r.u8()?, r.u16()?)));
                 Self::Delays {
                     session,
                     tick,
                     delays: delays.collect::<Result<_, _>>()?,
+                    sent,
+                    lost,
                 }
             }
             ADMINISTERED => Self::Administered {
@@ -2012,6 +2112,20 @@ mod tests {
                 token: 9,
                 password: String::new(),
                 name: None,
+            },
+            ToServer::Report {
+                session: 7,
+                sent: 99,
+                lost: None,
+                corrections: 3,
+                farthest: 0.5,
+            },
+            ToServer::Report {
+                session: 7,
+                sent: 99,
+                lost: Some(100),
+                corrections: 0,
+                farthest: 0.0,
             },
             ToServer::Talk {
                 session: 3,
@@ -2240,6 +2354,11 @@ mod tests {
                 tick: 8,
                 track: None,
             },
+            lamps(
+                MAX_SWITCHED - MAX_LAMPS,
+                vec![Shine::new(&"k".repeat(Shine::MAX_LENGTH)).unwrap(); MAX_LAMPS],
+            ),
+            lamps(0, vec![Shine::dark()]),
             flights((0..MAX_FLIGHTS as u32).map(|_| flight()).collect()),
             flights(vec![Flight::End { tick: 7, part: 8 }]),
             bursts(MAX_BURSTS as u8),
@@ -2260,6 +2379,8 @@ mod tests {
                 session: 5,
                 tick: 7,
                 delays: (0..MAX_PLAYERS as u8).map(|id| (id, 999)).collect(),
+                sent: 99,
+                lost: Some(100),
             },
             cheat_answer(CheatAnswer::Done),
             cheat_answer(CheatAnswer::NotAllowed),
@@ -2287,6 +2408,15 @@ mod tests {
         ]
     }
 
+    fn lamps(first: usize, shines: Vec<Shine>) -> ToClient {
+        ToClient::Lamps {
+            session: 1,
+            tick: 7,
+            first: first as u8,
+            shines,
+        }
+    }
+
     fn administered(answer: Administered) -> ToClient {
         ToClient::Administered {
             nonce: 7,
@@ -2301,6 +2431,18 @@ mod tests {
             parts: MAX_ANSWER_PARTS as u8,
             text: "a".repeat(length),
         }
+    }
+
+    #[test]
+    fn lamps_that_no_map_has_and_wrong_patterns_are_refused() {
+        let decode = |packet: &[u8]| ToClient::decode(packet);
+        let beyond = lamps(MAX_SWITCHED - 1, vec![Shine::dark(); 2]);
+        assert_eq!(decode(&beyond.encode()), Err(Invalid::Malformed));
+        let many = lamps(0, vec![Shine::dark(); MAX_LAMPS + 1]);
+        assert_eq!(decode(&many.encode()), Err(Invalid::Malformed));
+        let mut packet = lamps(0, vec![Shine::dark()]).encode();
+        *packet.last_mut().unwrap() = b'A';
+        assert_eq!(decode(&packet), Err(Invalid::Malformed));
     }
 
     #[test]

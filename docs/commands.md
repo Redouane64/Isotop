@@ -37,7 +37,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `show-guide` | Shows the guide for `--topic maps`, `materials`, `scripts`, `item-scripts`, `view-scripts`, `menus`, `controls`, `settings`, `translations`, `saves` or `projects`, or all `script-functions`, `item-functions` or `view-functions` |
 | `compile-map` | Builds a map with its light, says what is in it, which lines make many shapes and how long that took, and lists what does not work in it, such as [models](maps.md#models) whose file is missing. `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
 | `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each and [what happened](#what-happened-in-a-game). `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. `screenshot` has the same input. |
-| `measure-game` | Plays a map with the same input and says [where the time and the memory go](#where-the-time-goes): how long each module needs for a frame, what was drawn, and which frames were the slowest |
+| `measure-game` | Plays a map with the same input and says [where the time and the memory go](#where-the-time-goes): how long each module needs for a frame, what was drawn, which frames were the slowest, and how good the [connection](#a-bad-connection) was |
 | `play-map` | Opens a window where a person [tries out a map](editor.md#try-out-the-map), also with `--start`. [Several people can play](#several-players), also with a bad connection. It is only on the command line, not for agents that connect, who have `run-game`. |
 | `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch`, or with a `--camera` of the game. It can [play the map first](#pictures-of-a-game-that-plays) and take several pictures. [Scrolling materials](materials.md) and [models that play an animation](maps.md#models) move with `--time`. `--language` shows texts in a [language](translations.md) of the project. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
 | `screenshot-menu` | Saves a [picture of a menu](#pictures-of-a-menu) as a new PNG file |
@@ -227,6 +227,7 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - `--players` opens a window for each of up to 4 players. Closing the first one closes all.
 - `--delay` is how many milliseconds packets take to the server and back, up to 1000. The game handles them in steps, so it can be up to a sixtieth of a second more each way.
 - `--loss` is the percentage of packets that get lost each way, up to 50.
+- In a running game, the command `simulate-network` of the [console](console.md#the-connection) adds more of both for one player.
 - The server listens only on this computer. For players on others, use `isotope-server`.
 - `--until-input-ends` closes the game when its standard input ends. Programs that start it can use that, so that the game never outlives them.
 - `join-play-map` opens the windows of the other players. `play-map` runs it by itself.
@@ -298,6 +299,36 @@ The result, shortened and with line breaks:
 - With `gl`, the times are what the processor does. How long the graphics card draws isn't in them.
 - The controls of the game decide what a move can do: jumping, ducking, using and the game's own actions need a key that can be held down. The turn of the wheel can't.
 - The settings of the player don't count, only those that the project chose. Nothing is saved. `Memory` is all that this program uses, which is more than the game alone if an agent runs the command in the window of the editor.
+
+### A bad connection
+
+`measure-game` also says how good the connection between the player and the server was. With `--delay` and `--loss`, it makes that connection bad, as in [`play-map`](#several-players):
+
+    isotope-editor measure-game --folder test-level --renderer soft --size '[320, 180]' --delay 100 --loss 5 --moves '[{ "seconds": 12, "forward": 1 }]' --json
+
+The result then has this too, shortened:
+
+```json
+"network": {
+  "delay_ms": 150.0,
+  "lost_to_player_percent": 5.16,
+  "lost_from_player_percent": 5.0,
+  "to_player_bytes_per_second": 3613.0,
+  "from_player_bytes_per_second": 11601.8,
+  "corrections_per_second": 0.0,
+  "farthest_correction": 0.0,
+  "to_player_by_kind": [
+    { "name": "this player", "bytes_per_second": 3232.4 },
+    { "name": "signal_bulb", "bytes_per_second": 272.0 }
+  ]
+}
+```
+
+- The values are those at the end of the moves: of the last 5 seconds of the game, and of the last 10 for lost packets. So play for more than 10 seconds to measure a loss.
+- What isn't known yet is missing, such as the delay in a very short game. `network` is missing if the game was shorter than a second or ended early.
+- `--delay` counts in the time of the game, so it doesn't matter how long the frames take to draw. `delay_ms` is a few frames more, because the game handles packets once in each frame. Without `--delay`, it is about 16.
+- `corrections_per_second` is how often the server put the player somewhere else than their own game did, and `farthest_correction` how far, in metres.
+- `to_player_by_kind` says what the traffic to the player is for: the types of entities, the player, and other packets.
 
 ## Pictures of a game that plays
 

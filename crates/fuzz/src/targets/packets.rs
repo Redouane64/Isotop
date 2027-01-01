@@ -17,7 +17,7 @@ use std::net::Ipv4Addr;
 use std::time::Duration;
 use world::{
     Burst, Channel, Columns, Effect, Item, Path, PlayerName, ProjectileId, ScreenPlace, ScreenText,
-    Sound, TalkText,
+    Shine, Sound, TalkText,
 };
 
 const MAX_LEN: usize = MAX_PACKET + 50;
@@ -160,6 +160,13 @@ pub fn to_server() -> Vec<ToServer> {
             session: 5,
             number: 2,
             cheat: Cheat::Activate("door".into()),
+        },
+        ToServer::Report {
+            session: 3,
+            sent: 100,
+            lost: Some(2),
+            corrections: 3,
+            farthest: 0.5,
         },
         ToServer::Talk {
             session: 5,
@@ -391,6 +398,8 @@ pub fn to_client() -> Vec<ToClient> {
             session: 5,
             tick: 6,
             delays: vec![(0, 50), (1, 1000)],
+            sent: 100,
+            lost: Some(2),
         },
         ToClient::Sounds {
             session: 5,
@@ -428,6 +437,14 @@ pub fn to_client() -> Vec<ToClient> {
             ]
             .map(|(place, text)| (place, ScreenText::new(text).unwrap()))
             .to_vec(),
+        },
+        ToClient::Lamps {
+            session: 5,
+            tick: 6,
+            first: 2,
+            shines: ["a", "mmnmmommommnonmmonqnmmo"]
+                .map(|letters| Shine::new(letters).unwrap())
+                .to_vec(),
         },
         ToClient::Flights {
             session: 5,

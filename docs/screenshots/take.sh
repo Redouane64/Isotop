@@ -113,6 +113,19 @@ shot --folder test-level --output test-level-bunker.png --position '[-19.4, -3.9
     { "seconds": 0.1, "use": true, "facing": 0, "pitch": -36 },
     { "seconds": 1 }
 ]'
+# The player turns the lamp off, and then opens the door.
+lamp='"position": [1.9, -9.1, 2.5], "facing": 218, "pitch": -12'
+shot --folder test-level --output door-light.png --position '[1.9, -9.1, 2.5]' --facing 218 --pitch -12 \
+    --start '{ "position": [-2.6, -12.8, 1.63], "facing": 180, "pitch": -8 }' --moves '[
+    { "seconds": 0.3 },
+    { "seconds": 0.1, "use": true },
+    { "seconds": 0.5, "facing": 148, "pitch": 0 },
+    { "seconds": 0.1, "use": true },
+    { "seconds": 1.5 }
+]' --also "[
+    { \"after\": 1, \"output\": \"lamp-on.png\", $lamp },
+    { \"after\": 3, \"output\": \"lamp-off.png\", $lamp }
+]"
 # From the bunker into the yard.
 yard='[
     { "seconds": 0.45, "forward": 1, "facing": 90 },

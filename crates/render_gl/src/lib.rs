@@ -224,6 +224,12 @@ impl Shader {
     }
 }
 
+struct Uploaded {
+    texture: glow::Texture,
+    shape: TextureShape,
+    bytes: u64,
+}
+
 pub struct GlRenderer {
     gl: glow::Context,
     width: i32,
@@ -245,8 +251,7 @@ pub struct GlRenderer {
     /// Bound as the lightmap of unlit materials, so one shader serves both.
     white: glow::Texture,
     meshes: HashMap<MeshId, Mesh>,
-    /// Each with its bytes.
-    textures: HashMap<TextureId, (glow::Texture, u64)>,
+    textures: HashMap<TextureId, Uploaded>,
     mesh_bytes: u64,
     texture_bytes: u64,
     next_id: u32,
@@ -554,8 +559,41 @@ impl Renderer for GlRenderer {
         let id = TextureId(self.id());
         let bytes = data.rgba.len() as u64;
         self.texture_bytes += bytes;
-        self.textures.insert(id, (texture, bytes));
+        let uploaded = Uploaded {
+            texture,
+            shape: data.shape(),
+            bytes,
+        };
+        self.textures.insert(id, uploaded);
         Ok(id)
+    }
+
+    fn update_texture_rows(
+        &mut self,
+        id: TextureId,
+        first_row: u32,
+        rgba: &[u8],
+    ) -> Result<(), RenderError> {
+        let uploaded = self.textures.get(&id);
+        let Uploaded { texture, shape, .. } = uploaded.ok_or(RenderError::UnknownTexture(id))?;
+        let rows = shape.rows(first_row, rgba)?;
+        // SAFETY: the texture belongs to this context, and `rgba` has all bytes of these rows,
+        // which the texture has too.
+        unsafe {
+            self.gl.bind_texture(glow::TEXTURE_2D, Some(*texture));
+            self.gl.tex_sub_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                0,
+                first_row as i32,
+                shape.width as i32,
+                rows as i32,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(rgba)),
+            );
+        }
+        self.check()
     }
 
     fn destroy_mesh(&mut self, id: MeshId) {
@@ -566,10 +604,10 @@ impl Renderer for GlRenderer {
     }
 
     fn destroy_texture(&mut self, id: TextureId) {
-        if let Some((texture, bytes)) = self.textures.remove(&id) {
-            self.texture_bytes -= bytes;
+        if let Some(uploaded) = self.textures.remove(&id) {
+            self.texture_bytes -= uploaded.bytes;
             // SAFETY: the texture belongs to this context.
-            unsafe { self.gl.delete_texture(texture) };
+            unsafe { self.gl.delete_texture(uploaded.texture) };
         }
     }
 
@@ -585,7 +623,7 @@ impl Renderer for GlRenderer {
         let texture = |id| {
             self.textures
                 .get(&id)
-                .map(|(texture, _)| *texture)
+                .map(|uploaded| uploaded.texture)
                 .ok_or(RenderError::UnknownTexture(id))
         };
         // The sky is one triangle that fills the picture.
@@ -846,7 +884,7 @@ impl Drop for GlRenderer {
         unsafe {
             self.textures
                 .values()
-                .for_each(|(t, _)| self.gl.delete_texture(*t));
+                .for_each(|t| self.gl.delete_texture(t.texture));
             self.gl.delete_texture(self.white);
             self.overlay.delete(&self.gl);
             self.sky.delete(&self.gl);

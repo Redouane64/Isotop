@@ -1214,6 +1214,87 @@ fn time_of_water() {
 }
 
 #[test]
+fn backends_draw_the_new_rows_of_a_texture() {
+    let rows = |rows: std::ops::Range<u32>, seed: u32| -> Vec<u8> {
+        let pixels = rows.flat_map(|y| (0..8).map(move |x| (x, y)));
+        pixels
+            .flat_map(|(x, y)| [x * 30 + seed, y * 50, 255 - seed, 255].map(|c| c as u8))
+            .collect()
+    };
+    for backend in backends() {
+        let mut r = open(Some(backend.name)).unwrap();
+        let corner = |y: f32, z: f32| Vertex {
+            position: [1.0, y, z],
+            uv: [0.5 - y / 2.0, 0.5 - z / 2.0],
+            light_uv: [0.0; 2],
+        };
+        let mesh = MeshData {
+            vertices: &[
+                corner(1.0, -1.0),
+                corner(-1.0, -1.0),
+                corner(-1.0, 1.0),
+                corner(1.0, 1.0),
+            ],
+            indices: &[0, 1, 2, 0, 2, 3],
+        };
+        let mesh = r.create_mesh(&mesh).unwrap();
+        let mut create = |rgba: &[u8]| {
+            r.create_texture(&TextureData {
+                width: 8,
+                height: 4,
+                rgba,
+                wrap: Wrap::Clamp,
+                has_smaller: false,
+            })
+            .unwrap()
+        };
+        let before = rows(0..4, 0);
+        let after = [rows(0..1, 0), rows(1..3, 40), rows(3..4, 0)].concat();
+        let (changed, expected) = (create(&before), create(&after));
+        let picture = |r: &mut dyn Renderer, albedo| {
+            let wall = Draw {
+                mesh,
+                material: Material::Unlit { albedo },
+                transform: Mat4::IDENTITY,
+                bones: &[],
+                vertices: &[],
+            };
+            draw(r, camera(Vec3::ZERO, 0.0, 0.0), &[wall]).unwrap();
+            r.capture().unwrap()
+        };
+        let old = picture(r.as_mut(), changed);
+        r.update_texture_rows(changed, 1, &rows(1..3, 40)).unwrap();
+        let new = picture(r.as_mut(), changed);
+        assert!(difference(&old, &new) > 1.0, "{}", backend.name);
+        let expected = picture(r.as_mut(), expected);
+        assert!(new.rgba == expected.rgba, "{}", backend.name);
+
+        let with_smaller = TextureData {
+            width: 2,
+            height: 1,
+            rgba: &[255; 12],
+            wrap: Wrap::Clamp,
+            has_smaller: true,
+        };
+        let with_smaller = r.create_texture(&with_smaller).unwrap();
+        for (id, first, rgba) in [
+            (changed, 0, &[0; 31][..]),
+            (changed, 0, &[]),
+            (changed, 3, &[0; 64]),
+            (changed, 4, &[0; 32]),
+            (changed, u32::MAX, &[0; 32]),
+            (with_smaller, 0, &[0; 8]),
+        ] {
+            let result = r.update_texture_rows(id, first, rgba);
+            assert!(matches!(result, Err(RenderError::InvalidData(_))));
+        }
+        r.destroy_texture(changed);
+        let result = r.update_texture_rows(changed, 0, &[0; 32]);
+        assert!(matches!(result, Err(RenderError::UnknownTexture(id)) if id == changed));
+    }
+}
+
+#[test]
 fn backends_reject_bad_data_and_stale_ids() {
     for backend in backends() {
         let mut r = open(Some(backend.name)).unwrap();

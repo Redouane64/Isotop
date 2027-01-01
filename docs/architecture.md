@@ -127,7 +127,7 @@ The game describes what to draw, and the renderer decides how. The interface sit
 
 **What crosses the interface**
 
-- Meshes, textures and lightmaps, handed over once and then referred to by id
+- Meshes, textures and lightmaps, handed over once and then referred to by id. Only lightmaps change later, a few rows at a time
 - A short, fixed list of materials, such as lightmapped, unlit, model, sprite and water. A [material file](materials.md) sets their transparency, glow, scale and movement.
 - Smaller versions of each texture for surfaces far away, so that no driver makes its own
 - What lies flat on top, such as [text and menus](interface.md): triangles in pixels, with a texture and a color
@@ -177,12 +177,15 @@ The crate `map_build` calculates the light of a map once and keeps it in lightma
 4. **Seams:** where pieces look like one surface, in one plane or around a curve, their light is changed as little as possible until both sides of the edge agree. On a curve, light arrives as if the surface faced where its smooth normals point, but rays start above the flat face, so nothing leaks.
 5. **Light in the air:** probes 1 metre apart, or further in large maps, keep the light that arrives from six sides near everything solid. Players, broken pieces and moving parts take theirs from the probes around them that no wall separates from the nearest one. A moving part multiplies its lightmap by how much brighter or darker the air is than where the map puts it.
 
+**Light that changes** is calculated in the same way, but kept apart. Light adds up, so each lamp that an entity switches gets a layer of its own, with its direct and its bounced light. So does the light that passes the place of a shape with the word `shadow`. A layer holds only the patches of the lightmaps that it reaches, and the same for the air. When a lamp or a door changes, the client adds the layers again, each times how much of it there is, and sends the changed rows to the renderer. So renderers know nothing of it, and a map without such lamps and doors costs nothing. The server sends how each lamp shines as a short pattern, and all programs read it at the tick that they show, so a flickering lamp needs no more packets.
+
 | Choice | Reason |
 | --- | --- |
 | The same rays from every point, not random ones | No noise, and light changes smoothly from point to point |
 | Only basic arithmetic | The same map has the same light on every computer, with any number of threads. A test compares a checksum on all systems. |
 | Lightmaps hold the square root of light, up to 2 | Multiplying it with a picture is then close to what real light does, for free. The room above 1 lets the middle of a spotlight shine. |
 | Points further apart in large maps | The first start of an exported game must not take minutes. 96 places show in advance how much work a map is, and one that is far too much is refused. |
+| A door lets through a share of its light, everywhere at once | A shadow whose edge moves along needs rays in every frame, or maps of shadows, which old graphics cards draw slowly |
 | Glass colors light, and a fence weakens it evenly | Its wires are finer than the points of a lightmap |
 
 Rejected: tracing whole paths of light at random, which needs far more rays until the noise is gone, and calculating how much every pair of surfaces sees of each other, which takes too much memory in large maps.
@@ -443,7 +446,7 @@ Every program has the same logging and diagnostics built in: the Isotope Editor,
 | Crash report | What failed and where, the system and graphics card, and the last 200 messages | First version built |
 | [In-game console](console.md) | Live messages and commands while playing | First version built |
 | [Performance view](performance-view.md) | Frame time split by module, memory, and what is being drawn | First version built |
-| Network view | Delay, lost packets and traffic per player | Planned |
+| [Network view](network-view.md) | Delay, lost packets, corrections and traffic per player | First version built |
 | Debug drawing | Collision shapes, hitboxes, skeletons and paths shown in the world | [Hitboxes](models.md#hitboxes) built, only in pictures |
 | Session recording | Player input saved so that a bug can be played again | Planned |
 

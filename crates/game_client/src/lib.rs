@@ -8,20 +8,24 @@
 mod air;
 pub mod burst;
 mod cameras;
+mod changing_light;
 mod choices;
 mod console;
 pub mod effects;
 pub mod flights;
 mod glide;
 pub mod hands;
+mod health;
 pub mod item_file;
 pub mod items;
 mod keys;
 pub mod loading;
 pub mod model;
 pub mod movers;
+mod network;
 mod news;
 pub mod outlines;
+mod panel;
 mod performance;
 pub mod pieces;
 mod props;
@@ -58,6 +62,7 @@ use map_api::Map;
 use measurements::Recorder;
 use menus::{Did, Menu, Save, State};
 use net_api::Transport;
+use net_api::slow::Faults;
 use physics_api::Command;
 use pieces::Pieces;
 use platform_api::*;
@@ -205,6 +210,8 @@ pub struct Client {
     console: Option<console::Shown>,
     start_menu: Option<ShortName>,
     game: Option<Present>,
+    /// See [`Client::set_faults`].
+    faults: Faults,
     clock: Clock,
     /// The window has not been told yet that a game began or ended.
     is_new: bool,
@@ -300,6 +307,7 @@ impl Client {
             seen_before_menus: None,
             asked: VecDeque::new(),
             game: None,
+            faults: Faults::default(),
             clock: Clock::default(),
             is_new: true,
             sounds,
@@ -327,6 +335,7 @@ impl Client {
     pub fn follow(&mut self, before: &Self) {
         self.is_away = before.is_away;
         self.pointer = before.pointer;
+        self.set_faults(before.faults);
         if let Some(pointer) = &self.pointer {
             self.ui.event(pointer);
         }
@@ -345,6 +354,7 @@ impl Client {
         // What the players look like is known once the scene is there.
         session.set_item_scripts(game.item_scripts);
         session.set_password(game.password);
+        session.set_faults(self.faults);
         // Of an empty one, nothing is left.
         session.set_name(PlayerName::new(
             &self.chosen.settings.text(name::PLAYER_NAME),
@@ -370,6 +380,15 @@ impl Client {
         let menu = (self.load_play)(None).loading_menu;
         self.screens.show_only(menu.as_ref(), true);
         Ok(())
+    }
+
+    /// Makes the connection of this player worse, to test with: in the present game and all
+    /// later ones, until this is called again. Downloads stay as fast as they are.
+    pub fn set_faults(&mut self, faults: Faults) {
+        self.faults = faults;
+        if let Some(game) = &mut self.game {
+            game.session.set_faults(faults);
+        }
     }
 
     /// Ends the present game, if there is one, but not its connection, to join again
@@ -586,6 +605,7 @@ impl Client {
                 }
                 Request::KeepSettings => self.chosen.settings.keep(),
                 Request::ShowPerformance => self.toggle_performance(),
+                Request::ShowNetwork => self.toggle_network(),
                 Request::ShowConsole => self.ask_for_console(),
                 _ => {
                     self.screens.handle(&request);
@@ -1101,6 +1121,7 @@ impl Client {
                 let held = scene.held_draws(&game.hands, &own_figure, eye, &placement, &camera);
                 figures.extend(placement.shows_player.then_some(own_figure));
                 scene.set_time(now);
+                scene.set_light(renderer.as_mut(), &game.session.lamps(), &movers)?;
                 let scene = &*scene;
                 posed = scene.pose(&figures);
                 let mut draws = scene.draws(Some(&view), &posed, &movers, now);
@@ -1152,10 +1173,14 @@ impl Client {
             )?,
         };
         self.debug_view.count_frame(real_time);
-        let position = game.session.player().map(|player| player.position);
-        let recorder = &self.recorder;
-        self.debug_view
-            .draw(&mut self.ui, screen, position, real_time, recorder);
+        self.debug_view.draw(
+            &mut self.ui,
+            screen,
+            real_time,
+            &self.recorder,
+            &game.session,
+            game.companion.is_some(),
+        );
         if let Some(console) = console::open(&mut self.console) {
             console.draw(&mut self.ui, screen);
         }
@@ -1206,6 +1231,7 @@ fn is_own(request: &Request) -> bool {
         | Request::ResetSettings
         | Request::KeepSettings
         | Request::ShowPerformance
+        | Request::ShowNetwork
         | Request::ShowConsole => true,
         Request::Play(_)
         | Request::Join(_)

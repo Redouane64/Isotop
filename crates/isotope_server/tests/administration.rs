@@ -267,6 +267,28 @@ fn whoever_starts_the_server_types_commands() {
 }
 
 #[test]
+fn the_server_shows_how_good_connections_are() {
+    let folder = Folder::new("network", "");
+    let mut server = folder.start();
+    server.tell("network", "nobody plays");
+    server.tell("network 0", "there is no player 0");
+    let mut player = join(&folder, server.address, "").unwrap();
+    let start = CLOCK.elapsed();
+    // Until there is a whole second to show.
+    play(&mut player, |_| {
+        CLOCK.elapsed() > start + Duration::from_millis(2500)
+    })
+    .unwrap();
+    let line = server.tell("network", "0: Player 1, delay ");
+    for part in [" ms, lost to them ", ", to them ", ", corrections "] {
+        assert!(line.contains(part), "{line}");
+    }
+    let traffic = server.tell("network 0", "Traffic to the player: ");
+    assert!(traffic.ends_with(" kB/s") && !traffic.contains(" 0.0 "));
+    server.answers.wait_for("  this player: ");
+}
+
+#[test]
 fn a_server_can_be_run_from_elsewhere() {
     let folder = Folder::new("elsewhere", &format!("{MAPS}{ADMINISTRATION}"));
     let mut server = folder.start();

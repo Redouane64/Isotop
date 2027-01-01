@@ -108,6 +108,8 @@ impl<'a> Edges<'a> {
                     if is_on_line(c)
                         && is_on_line(d)
                         && other_sheet.piece.mover == sheet.piece.mover
+                        // Light ends there while the door is closed.
+                        && other_sheet.piece.under == sheet.piece.under
                         && is_one_surface(from)
                         && is_one_surface(to)
                     {

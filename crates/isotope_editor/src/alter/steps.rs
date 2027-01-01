@@ -58,7 +58,15 @@ pub fn make(
         true => Parts::Shapes,
         false => Parts::Both,
     });
-    let lines = in_parts(draft, &base, parts)?;
+    let mut lines = in_parts(draft, &base, parts)?;
+    if step.hollow.is_some() || step.cut.is_some() || step.side.is_some() {
+        // Only the shapes of an entity can do this, not its lights.
+        let is_light = |line: &usize| draft.line(*line).and_then(map_text::kind) == Some("light");
+        lines.retain(|line| base.contains(line) || !is_light(line));
+        if lines.is_empty() {
+            return Err("these entities have no shapes".into());
+        }
+    }
     let mut changes = Changes::default();
     // Of what a step makes, only the new things count.
     let mut is_only_new = false;
@@ -679,7 +687,11 @@ fn owned(
         let text = draft.line(*line).unwrap_or_default();
         let known = map_text::kind(text).and_then(map_text::statement);
         if known.is_none_or(|known| known.value("entity").is_none()) {
-            return Err(about(draft, *line, "only shapes can belong to an entity"));
+            return Err(about(
+                draft,
+                *line,
+                "only shapes, models and lights can belong to an entity",
+            ));
         }
         shapes.insert(*line, text);
     }
