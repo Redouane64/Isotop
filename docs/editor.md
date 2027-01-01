@@ -90,7 +90,7 @@ Press F5, or click the button at the top right, which starts with **Play**. The 
 - Escape frees the mouse, and pressing it again closes the game. You can also close its window. Playing never changes the file of the map.
 - The editor stays open meanwhile, and you or an agent can go on working there. A game that runs keeps the map it started with. Only one test runs at a time, and it closes with the editor, even if the editor crashes.
 - If the game ends with an error, the bottom of the editor says why. A crash of the game can't take the editor with it, because the game is a program of its own.
-- It has the same parts and settings as the finished game. On Linux, it has no sound: the commands of the editor must also work on servers, which have no library for that. To hear the map, use `isotope-game --project my-game`. Single sounds and music that you choose in the panel **Assets** can be [heard](#hear-sounds-on-linux).
+- It has the same parts and settings as the finished game. On Linux, you may have to [install a program](#hear-sounds-on-linux) to hear it.
 - It starts in about a second if this computer has kept the light of the map. The editor calculates that whenever the map changes, so wait until the bottom of the window says "Ready".
 
 Coding agents use [`run-game`](commands.md), which starts anywhere with `--start`.
@@ -591,7 +591,7 @@ The row `model` of a model in **Properties** has the same kind of button and lis
 
 ### Hear sounds on Linux
 
-On Linux, the editor plays a sound or music with another program: `pacat`, `pw-cat` from PipeWire 1.4 or later, or `aplay`. Most desktops have one of them. If the editor finds none, it says so. Then install one:
+On Linux, the editor plays sounds and music with another program: `pacat`, `pw-cat` from PipeWire 1.4 or later, or `aplay`. That is so for a map that you play from the editor, and for what you choose in the panel **Assets**. The library that the finished game uses is missing on servers, where the commands of the editor must work too. Most desktops have one of the programs. If the editor finds none, the panel says so, and a map goes on silently with a warning in the [log](commands.md#logs-and-crash-reports). Then install one:
 
     sudo apt-get install pulseaudio-utils          # Debian and Ubuntu, also with PipeWire
 

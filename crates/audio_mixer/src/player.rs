@@ -14,7 +14,6 @@ use crate::source::Source;
 use crate::{Mixer, Sound, source};
 use audio_api::*;
 use glam::Vec3;
-use std::any::Any;
 use std::error::Error;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -30,49 +29,44 @@ const CLOSING: Duration = Duration::from_secs(2);
 /// How often a stream is read. A second of it waits to be heard.
 const READING: Duration = Duration::from_millis(100);
 
-/// Opens the device that the player of the game wants to hear, and starts it. It
-/// plays until the value that comes back is dropped.
-pub type Open = Box<dyn FnMut(Feed) -> Result<Box<dyn Any>, Box<dyn Error>> + Send>;
-
 enum Event {
     Failed(String),
     Closed,
 }
 
-/// Where a device gets its samples.
+/// The mixer, for the game, the threads that read streams and the device.
 #[derive(Clone)]
-pub struct Feed {
+struct Shared {
     mixer: Arc<Mutex<Mixer>>,
     events: Sender<Event>,
 }
 
-impl Feed {
-    /// How many samples the device plays in a second.
-    pub fn set_rate(&self, rate: u32) -> Result<(), AudioError> {
-        self.mixer().set_rate(rate)
-    }
-
-    /// Fills `out` with the next samples, left and right, from -1 to 1.
-    pub fn fill(&self, out: &mut [[f32; 2]]) {
-        self.mixer().mix(out);
-    }
-
-    /// The device has stopped, for example because it was unplugged.
-    pub fn fail(&self, why: impl ToString) {
-        // Nobody listens once the player is gone.
-        let _ = self.events.send(Event::Failed(why.to_string()));
-    }
-
+impl Shared {
     fn mixer(&self) -> MutexGuard<'_, Mixer> {
         // A panic elsewhere must not reach the thread of a device.
         self.mixer.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
+impl Feed for Shared {
+    fn set_rate(&self, rate: u32) -> Result<(), AudioError> {
+        self.mixer().set_rate(rate)
+    }
+
+    fn fill(&self, out: &mut [[f32; 2]]) {
+        self.mixer().mix(out);
+    }
+
+    fn fail(&self, why: &str) {
+        // Nobody listens once the player is gone.
+        let _ = self.events.send(Event::Failed(why.into()));
+    }
+}
+
 /// The mixer together with a device. The device may be missing, refuse or
 /// disappear; the game notices nothing of that.
 pub struct Player {
-    feed: Feed,
+    feed: Shared,
     /// Until the first use.
     unused: Option<Sender<()>>,
     thread: JoinHandle<()>,
@@ -81,9 +75,12 @@ pub struct Player {
 impl Player {
     /// Opens the device when the game first sets a volume or has a sound, because many
     /// commands never do. After a failure, waits for `retry` before the next attempt.
-    pub fn start(open: Open, retry: Duration) -> Result<Self, Box<dyn Error + Send + Sync>> {
+    pub fn start(
+        speakers: Speakers,
+        retry: Duration,
+    ) -> Result<Self, Box<dyn Error + Send + Sync>> {
         let (sender, events) = mpsc::channel();
-        let feed = Feed {
+        let feed = Shared {
             mixer: Arc::new(Mutex::new(Mixer::new(FIRST_RATE)?)),
             events: sender,
         };
@@ -93,7 +90,7 @@ impl Player {
             .name("audio".into())
             .spawn(move || {
                 if used.recv().is_ok() {
-                    run(open, &theirs, &events, retry);
+                    run(speakers, &theirs, &events, retry);
                 }
             })?;
         Ok(Self {
@@ -103,7 +100,7 @@ impl Player {
         })
     }
 
-    fn in_use(&mut self) -> &Feed {
+    fn in_use(&mut self) -> &Shared {
         if let Some(unused) = self.unused.take() {
             // The thread waits until it is told, or until the player is closed.
             let _ = unused.send(());
@@ -131,7 +128,7 @@ impl Drop for Player {
 }
 
 /// Returns when the stream has ended or was stopped.
-fn read(feed: &Feed, mut source: Source) {
+fn read(feed: &Shared, mut source: Source) {
     loop {
         // In statements of their own, so that the device never waits for a file.
         let wanted = feed.mixer().wanted(source.id);
@@ -150,12 +147,12 @@ fn read(feed: &Feed, mut source: Source) {
 }
 
 /// Returns when the player is closed.
-fn run(mut open: Open, feed: &Feed, events: &Receiver<Event>, retry: Duration) {
+fn run(mut speakers: Speakers, feed: &Shared, events: &Receiver<Event>, retry: Duration) {
     // A device that fails again and again is reported once.
     let mut reported = false;
     loop {
         let mut worked = false;
-        let problem = match open(feed.clone()) {
+        let problem = match (speakers.0)(Arc::new(feed.clone())) {
             Ok(device) => {
                 let mut event = events.recv_timeout(retry);
                 if event.is_err() {
@@ -185,7 +182,7 @@ fn run(mut open: Open, feed: &Feed, events: &Receiver<Event>, retry: Duration) {
 }
 
 /// Lets sounds pass in their usual time. Returns false if the player is closed.
-fn go_on_silently(feed: &Feed, events: &Receiver<Event>, duration: Duration) -> bool {
+fn go_on_silently(feed: &Shared, events: &Receiver<Event>, duration: Duration) -> bool {
     const PAUSE: Duration = Duration::from_millis(20);
     let start = Instant::now();
     let mut mixed = 0;

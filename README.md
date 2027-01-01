@@ -65,7 +65,7 @@ Click to look around and press Esc to free the mouse. W A S D move, Space jumps,
 | `editor_api` | Interface for [panels, menu entries and tools](docs/editor.md#panels-menu-entries-and-tools-of-modules) that modules add to the window of the editor. `entity_tools` places entities, lights and player starts, `asset_browser` shows materials and textures, `package_panel` adds and removes packages, and `project_texts` changes menus, settings and other texts. |
 | `highlight_api` | Interface for the [colors of texts](docs/editor.md#change-menus-controls-and-other-files) in the editor. `highlight_toml` has those of TOML, and each scripting language brings its own. |
 | `render_api` | Interface for drawing: `render_gl` uses OpenGL, `render_soft` the CPU |
-| `audio_api` | Interface for sound: `audio_mixer` calculates what is heard and plays it on the sound device, `audio_silent` is for tests, and for the editor on Linux, where `audio_program` lets people hear single sounds |
+| `audio_api` | Interface for sound: `audio_mixer` calculates what is heard, and `audio_device` plays it on the sound device. In the editor on Linux, `audio_program` has a program of the system play it. `audio_silent` is for tests and measurements |
 | `platform_api` | Interface for window and input: `platform_winit` is real, `platform_test` plays a script. `controllers` reads [game controllers](docs/controls.md#controllers). |
 | `physics_api` | Interface for movement: `physics_classic` feels like Half-Life |
 | `net_api` | Interface for packets: `net_udp` is real, `net_memory` stays inside one program, `net_noise` encrypts what another one carries |

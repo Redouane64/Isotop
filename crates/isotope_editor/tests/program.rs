@@ -119,7 +119,7 @@ fn the_editor_plays_with_the_modules_of_the_game() {
     let missing = modules::names(isotope_game::MODULES);
     let mut missing: Vec<_> = missing.iter().filter(|n| !editor.contains(n)).collect();
     if cfg!(target_os = "linux") {
-        missing.retain(|name| **name != "audio_mixer");
+        missing.retain(|name| **name != "audio_device");
     }
     assert_eq!(missing, [&"net_noise", &"script_process"]);
 }

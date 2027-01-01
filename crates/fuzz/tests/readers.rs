@@ -122,6 +122,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the file to music_ogg::Music::open",
     ),
     (
+        "audio_program::Errors::wait",
+        "copies what a program writes, up to a limit",
+    ),
+    (
         "audio_program::Playing::play_with",
         "gives a program what a Stream has read",
     ),

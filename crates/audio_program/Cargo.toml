@@ -13,3 +13,7 @@ layer = "backend"
 [target.'cfg(target_os = "linux")'.dependencies]
 audio_api.workspace = true
 modules.workspace = true
+rustix.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+audio_mixer.workspace = true

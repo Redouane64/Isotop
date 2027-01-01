@@ -1,40 +1,37 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The default sound device, through ALSA on Linux, WASAPI on Windows and Core
-//! Audio on macOS.
+//! Plays what a mixer calculates on the default sound device, through ALSA on Linux,
+//! WASAPI on Windows and Core Audio on macOS.
+//!
+//! On Linux, a program with this does not start without libasound, which servers lack.
 
-use crate::{Feed, Player};
-use audio_api::Audio;
+use audio_api::{Feed, Speakers};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, I24, SampleFormat, SizedSample, StreamConfig};
 use modules::{Module, Provides, RegisterError, Registry};
 use std::any::Any;
 use std::error::Error;
-use std::time::Duration;
+use std::sync::Arc;
 
-/// How long to wait before looking for a device again.
-const RETRY: Duration = Duration::from_secs(2);
+pub struct DeviceModule;
 
-pub struct MixerModule;
-
-impl Module for MixerModule {
+impl Module for DeviceModule {
     fn info(&self) -> modules::Info {
         modules::Info {
-            name: "audio_mixer",
+            name: "audio_device",
             version: env!("CARGO_PKG_VERSION"),
-            provides: &[Provides::Only("audio")],
+            provides: &[Provides::Only("speakers")],
             needs: &[],
         }
     }
 
     fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
-        let player = Player::start(Box::new(open), RETRY)?;
-        registry.provide::<Box<dyn Audio>>(Box::new(player))
+        registry.provide(Speakers(Box::new(open)))
     }
 }
 
-fn open(feed: Feed) -> Result<Box<dyn Any>, Box<dyn Error>> {
+fn open(feed: Arc<dyn Feed>) -> Result<Box<dyn Any>, Box<dyn Error>> {
     // ALSA would write to the console at every attempt.
     #[cfg(target_os = "linux")]
     let _kept_quiet = alsa::Output::local_error_handler()?;
@@ -60,7 +57,7 @@ fn open(feed: Feed) -> Result<Box<dyn Any>, Box<dyn Error>> {
 fn start<T: SizedSample + FromSample<f32>>(
     device: &cpal::Device,
     config: StreamConfig,
-    feed: Feed,
+    feed: Arc<dyn Feed>,
 ) -> Result<cpal::Stream, cpal::Error> {
     let channels = usize::from(config.channels);
     let errors = feed.clone();
@@ -82,7 +79,7 @@ fn start<T: SizedSample + FromSample<f32>>(
             ErrorKind::Xrun | ErrorKind::DeviceChanged | ErrorKind::RealtimeDenied => {
                 tracing::trace!(%error, "sound device");
             }
-            _ => errors.fail(error),
+            _ => errors.fail(&error.to_string()),
         },
         None,
     )

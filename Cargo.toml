@@ -14,6 +14,7 @@ animations = { path = "crates/animations" }
 asset_browser = { path = "crates/asset_browser" }
 assets = { path = "crates/assets" }
 audio_api = { path = "crates/audio_api" }
+audio_device = { path = "crates/audio_device" }
 audio_mixer = { path = "crates/audio_mixer" }
 audio_program = { path = "crates/audio_program" }
 audio_silent = { path = "crates/audio_silent" }
@@ -125,6 +126,8 @@ png = "0.18"
 raw-window-handle = "0.6"
 rawzip = "0.5"
 rpassword = "8"
+# The version that the libraries for windows use.
+rustix = { version = "1", features = ["event", "pipe"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }

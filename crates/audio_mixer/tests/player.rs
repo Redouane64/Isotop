@@ -4,7 +4,7 @@
 //! The mixer on a device that exists only here, and comes and goes.
 
 use audio_api::*;
-use audio_mixer::{Feed, Open, Player};
+use audio_mixer::Player;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, channel};
@@ -14,7 +14,7 @@ const RETRY: Duration = Duration::from_millis(30);
 
 /// What the player opened. It plays only when the test asks it to.
 struct Device {
-    feed: Feed,
+    feed: Arc<dyn Feed>,
     /// Whether the player still holds it.
     is_open: Arc<AtomicBool>,
 }
@@ -40,10 +40,10 @@ impl Drop for Close {
 
 /// Opens one device for each rate, in this order. Then, and where there is no
 /// rate, it refuses.
-fn devices(rates: Vec<Option<u32>>) -> (Open, Receiver<Device>) {
+fn devices(rates: Vec<Option<u32>>) -> (Speakers, Receiver<Device>) {
     let mut rates = rates.into_iter();
     let (sender, opened) = channel();
-    let open = move |feed: Feed| {
+    let open = move |feed: Arc<dyn Feed>| {
         let rate = rates.next().flatten().ok_or("nothing is plugged in")?;
         feed.set_rate(rate)?;
         let is_open = Arc::new(AtomicBool::new(true));
@@ -51,11 +51,11 @@ fn devices(rates: Vec<Option<u32>>) -> (Open, Receiver<Device>) {
         sender.send(Device { feed, is_open })?;
         Ok(Box::new(close) as _)
     };
-    (Box::new(open), opened)
+    (Speakers(Box::new(open)), opened)
 }
 
 /// As at the start of a game, which sets the volumes.
-fn started(open: Open) -> Player {
+fn started(open: Speakers) -> Player {
     let mut player = Player::start(open, RETRY).unwrap();
     player.set_volume(Group::Effects, 1.0);
     player
@@ -180,7 +180,7 @@ fn a_device_that_is_stuck_does_not_keep_the_game_open() {
         let _ = freed.recv();
         Err("too late".into())
     };
-    let player = started(Box::new(open));
+    let player = started(Speakers(Box::new(open)));
     is_stuck.recv_timeout(Duration::from_secs(20)).unwrap();
     let (closed, is_closed) = channel();
     std::thread::spawn(move || {
