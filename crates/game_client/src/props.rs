@@ -7,7 +7,12 @@
 use crate::air;
 use crate::model;
 use crate::scene::{STILL, destroy_draws, moved_bounds};
-use assets::{Assets, Error, Live, Look, Model, Motion};
+use crate::versions::{Limit, SHARES};
+use crate::view::View;
+use assets::{
+    Assets, Error, Lighter, LighterVersion, Live, Look, Mesh, Model, Motion, Skeleton,
+    lighter_files,
+};
 use glam::{Mat4, Vec3};
 use map_api::{MAX_MODEL_FILES, Map, Plays};
 use map_build::Air;
@@ -20,15 +25,33 @@ use std::time::Duration;
 
 /// What a file looks like.
 struct PropLook {
-    /// `None` if it is missing or broken. Without its skeleton if nothing plays.
-    model: Option<Arc<Model>>,
-    /// For each of `PropFile::plays`. `None` where it stands still.
-    acts: Vec<Option<Act>>,
-    /// The bones of `model` at rest, for places that stand still beside some that move.
-    still: Vec<Mat4>,
+    /// The model of the file, and then those that an artist made for places far away.
+    /// Empty if the first is missing or broken.
+    bodies: Vec<Body>,
+    /// What can be drawn: all of the first body, and then lighter versions.
+    versions: Vec<Version>,
+    /// Of `versions` after the first.
+    limits: Vec<Limit>,
     /// The corners of the box around it at rest.
     rest: [Vec3; 2],
     problem: Option<Error>,
+}
+
+/// A model with textures, and with a skeleton if something plays.
+struct Body {
+    model: Arc<Model>,
+    /// For each of `PropFile::plays`. `None` where it stands still.
+    acts: Vec<Option<Act>>,
+    /// The bones at rest, for places that stand still beside some that move.
+    still: Vec<Mat4>,
+}
+
+struct Version {
+    /// Index into `PropLook::bodies`.
+    body: usize,
+    /// Drawn instead of those of the body, with its textures and its skeleton.
+    meshes: Option<Vec<Mesh>>,
+    triangles: usize,
 }
 
 /// An animation of a model, or several at once.
@@ -51,30 +74,127 @@ impl Act {
     }
 }
 
+impl Body {
+    fn new(model: &Arc<Model>, acts: Vec<Option<Act>>) -> Self {
+        let model = match acts.iter().all(Option::is_none) {
+            true => at_rest(model),
+            false => model.clone(),
+        };
+        let skeleton = model.skeleton.as_ref();
+        Self {
+            still: skeleton.map_or_else(|| model::still(&model), |s| s.matrices(None, 0.0)),
+            model,
+            acts,
+        }
+    }
+
+    /// One that an artist made for places far away. Its animations move its own skeleton.
+    /// Places stand still where those of the whole model do.
+    fn far(model: &Arc<Model>, plays: &[Plays], whole: &Body) -> Self {
+        let acts = plays.iter().zip(&whole.acts);
+        let acts = acts.map(|(plays, act)| act.as_ref().and_then(|_| Act::new(model, plays)));
+        Self::new(model, acts.collect())
+    }
+
+    fn texture_bytes(&self) -> usize {
+        let textures = self.model.textures.iter();
+        textures.map(|texture| texture.rgba.len()).sum()
+    }
+}
+
+/// Nothing of it can move any more.
+fn at_rest(model: &Arc<Model>) -> Arc<Model> {
+    match &model.skeleton {
+        Some(_) => Arc::new(model.at_rest()),
+        None => model.clone(),
+    }
+}
+
+/// Where it stands still like `body`, which shows `model`.
+fn lighter_meshes(version: &LighterVersion, model: &Model, body: &Body) -> Vec<Mesh> {
+    let meshes = version.meshes.clone();
+    if model.skeleton.is_none() || body.model.skeleton.is_some() {
+        return meshes;
+    }
+    let posed = Model {
+        meshes,
+        textures: Vec::new(),
+        skeleton: model.skeleton.clone(),
+    };
+    posed.at_rest().meshes
+}
+
 impl PropLook {
     fn load(name: &str, plays: &[Plays], assets: &Assets) -> Self {
         // Kept until the end, or `usable` would load it again.
         let file = assets.load::<Model>(name);
-        let model = animations::usable(name, assets);
-        let act = |plays| model.as_ref().and_then(|model| Act::new(model, plays));
-        let acts: Vec<_> = plays.iter().map(act).collect();
-        let stands = acts.iter().all(Option::is_none);
-        let rest = model.as_ref().map(|model| match &model.skeleton {
-            Some(_) => Arc::new(model.at_rest()),
-            None => model.clone(),
-        });
-        let corners = rest.as_ref().map(|rest| rest.bounds().map(Vec3::from));
-        let shown = if stands { rest } else { model };
-        Self {
-            still: shown.as_ref().map_or_else(Vec::new, |model| {
-                let skeleton = model.skeleton.as_ref();
-                skeleton.map_or_else(|| model::still(model), |s| s.matrices(None, 0.0))
-            }),
-            rest: corners.unwrap_or_default(),
-            model: shown,
-            acts,
+        let mut look = Self {
+            bodies: Vec::new(),
+            versions: Vec::new(),
+            limits: Vec::new(),
+            rest: [Vec3::ZERO; 2],
             problem: file.problem(),
+        };
+        if let Some(model) = animations::usable(name, assets) {
+            look.rest = at_rest(&model).bounds().map(Vec3::from);
+            let acts = plays.iter().map(|plays| Act::new(&model, plays));
+            look.add(Body::new(&model, acts.collect()));
+            look.add_lighter(name, &model, plays, assets);
         }
+        look
+    }
+
+    fn add(&mut self, body: Body) {
+        self.versions.push(Version {
+            body: self.bodies.len(),
+            meshes: None,
+            triangles: body.model.triangles(),
+        });
+        self.bodies.push(body);
+    }
+
+    /// Adds the lighter versions of `model`. One that an artist made replaces the one that
+    /// was made from the model.
+    fn add_lighter(&mut self, name: &str, model: &Arc<Model>, plays: &[Plays], assets: &Assets) {
+        let Some(files) = lighter_files(name) else {
+            return;
+        };
+        let own = files.map(|file| animations::usable(&file, assets));
+        // A program can do without what makes them.
+        let needs_more = own.iter().any(Option::is_none) && assets.can_make::<Lighter>(name);
+        let made = needs_more.then(|| assets.load::<Lighter>(name).get());
+        let made = made.as_ref().map_or([None; 2], |made| made.of(model));
+        for ((own, made), share) in own.into_iter().zip(made).zip(SHARES) {
+            let mut change = 0.0;
+            if let Some(own) = own {
+                self.add(Body::far(&own, plays, &self.bodies[0]));
+            } else if let Some(version) = made
+                && self
+                    .versions
+                    .last()
+                    .is_some_and(|v| version.triangles() < v.triangles)
+            {
+                change = version.change;
+                self.versions.push(Version {
+                    body: 0,
+                    meshes: Some(lighter_meshes(version, model, &self.bodies[0])),
+                    triangles: version.triangles(),
+                });
+            } else {
+                continue;
+            }
+            self.limits.push(Limit { share, change });
+        }
+    }
+
+    fn meshes<'a>(&'a self, version: &'a Version) -> &'a [Mesh] {
+        let meshes = version.meshes.as_ref();
+        meshes.unwrap_or_else(|| &self.bodies[version.body].model.meshes)
+    }
+
+    /// What one of its places plays. `None` if that stands still.
+    fn act(&self, place: &Place) -> Option<&Act> {
+        self.bodies.first()?.acts.get(place.act)?.as_ref()
     }
 }
 
@@ -161,16 +281,16 @@ impl Props {
         // Another map can show the same file while it plays something else.
         let key = format!("{name}, playing {plays:?}");
         let look = assets.follow(&key, move |assets| PropLook::load(&name, &plays, assets));
-        let model = look.get().model.clone();
+        let bytes = look.get().bodies.iter().map(Body::texture_bytes).sum();
         self.looks.push(look);
-        let textures = model.iter().flat_map(|model| &model.textures);
-        Some(textures.map(|texture| texture.rgba.len()).sum())
+        Some(bytes)
     }
 
-    /// How many triangles each place draws, in the order of `Map::models`.
+    /// How many triangles each place draws in full detail, in the order of `Map::models`.
     pub fn triangles(&self) -> impl Iterator<Item = usize> {
         let looks = self.looks.iter().map(|look| look.get());
-        let triangles = looks.map(|look| look.model.as_ref().map_or(0, |model| model.triangles()));
+        let triangles =
+            looks.map(|look| look.versions.first().map_or(0, |version| version.triangles));
         let triangles: Vec<usize> = triangles.collect();
         let places = self.places.iter();
         places.map(move |place| triangles.get(place.file).copied().unwrap_or(0))
@@ -187,48 +307,53 @@ struct ShownFile {
     /// Which version of it is shown.
     look: (Live<PropLook>, u64),
     shown: Arc<PropLook>,
-    /// At the origin. Nothing without a model.
-    draws: Vec<Draw<'static>>,
-    triangles: usize,
-    /// For each of `PropLook::acts`, where it is at `ShownProps::time`, once someone has
-    /// seen that.
-    posed: Vec<OnceCell<Option<Posed>>>,
+    /// For each of `PropLook::versions`, at the origin. Nothing without a model.
+    draws: Vec<Vec<Draw<'static>>>,
+    /// For each of `PropLook::bodies` and of its `acts`, where it is at
+    /// `ShownProps::time`, once someone has seen that.
+    posed: Vec<Vec<OnceCell<Posed>>>,
+    /// The same for each of `PropLook::versions`, from `model::shaped`: bones are the same
+    /// for all versions of a body, but points are not.
+    vertices: Vec<Vec<OnceCell<Vec<Vec<ModelVertex>>>>>,
 }
 
 /// A model at one moment of its animations.
 struct Posed {
     bones: Vec<Mat4>,
-    /// From `model::shaped`.
-    vertices: Vec<Vec<ModelVertex>>,
+    /// How much of each shape shows.
+    shapes: Vec<f32>,
     looks: Vec<Look>,
 }
 
 impl Posed {
-    fn new(model: &Model, motion: &Motion, time: Duration) -> Option<Self> {
-        let skeleton = model.skeleton.as_ref()?;
+    fn new(skeleton: &Skeleton, motion: &Motion, time: Duration) -> Self {
         let pose = motion.pose(skeleton, time.as_secs_f64());
-        Some(Self {
+        Self {
             bones: pose.matrices(skeleton),
-            vertices: model::shaped(model, pose.shapes()),
+            shapes: pose.shapes().to_vec(),
             looks: pose.looks().to_vec(),
-        })
+        }
     }
 }
 
 impl ShownFile {
-    /// What one of its places plays. `None` if that stands still.
-    fn act(&self, place: &Place) -> Option<&Act> {
-        self.shown.acts.get(place.act)?.as_ref()
-    }
-
-    /// Where it is at this time. `None` if it stands still.
-    fn posed(&self, place: &Place, time: Duration) -> Option<&Posed> {
-        let model = self.shown.model.as_ref()?;
-        let act = self.act(place)?;
-        let posed = self.posed.get(place.act)?;
-        posed
-            .get_or_init(|| Posed::new(model, &act.motion, time))
-            .as_ref()
+    /// Where a version is at this time, and its moved points. `None` if it stands still.
+    fn posed(
+        &self,
+        version: usize,
+        place: &Place,
+        time: Duration,
+    ) -> Option<(&Posed, &[Vec<ModelVertex>])> {
+        let shown = &self.shown.versions[version];
+        let body = &self.shown.bodies[shown.body];
+        let skeleton = body.model.skeleton.as_ref()?;
+        let act = body.acts[place.act].as_ref()?;
+        let posed = &self.posed[shown.body][place.act];
+        let posed = posed.get_or_init(|| Posed::new(skeleton, &act.motion, time));
+        let vertices = self.vertices[version][place.act].get_or_init(|| {
+            model::shaped_meshes(self.shown.meshes(shown), Some(skeleton), &posed.shapes)
+        });
+        Some((posed, vertices))
     }
 }
 
@@ -236,6 +361,8 @@ struct ShownPlace {
     place: Place,
     /// An upright box that it stays in, where the map puts it.
     bounds: (Vec3, Vec3),
+    /// The longest side of what it stays in, before it is turned.
+    length: f32,
     /// The smallest one around it at rest. Its light is looked up there, so that it
     /// doesn't change with every move.
     rest: (Vec3, Vec3),
@@ -278,12 +405,13 @@ impl ShownProps {
             shown: look.get(),
             look: (look, 0),
             draws: Vec::new(),
-            triangles: 0,
             posed: Vec::new(),
+            vertices: Vec::new(),
         });
         let places = props.places.into_iter().map(|place| ShownPlace {
             place,
             bounds: (Vec3::ZERO, Vec3::ZERO),
+            length: 0.0,
             rest: (Vec3::ZERO, Vec3::ZERO),
             light: air::model_light(None),
         });
@@ -303,24 +431,24 @@ impl ShownProps {
             let Some(new) = look.changed(seen) else {
                 continue;
             };
-            let (mut draws, mut triangles) = (Vec::new(), 0);
-            if let Some(model) = &new.model {
-                let bones = model.skeleton.as_ref().map_or(1, |s| s.bones.len());
-                draws = model::draws(renderer, model, &STILL[..bones.min(STILL.len())])?;
-                triangles = model.triangles();
+            let draws = version_draws(renderer, &new)?;
+            if !draws.is_empty() {
                 let around = new.rest;
                 let places = self.places.iter_mut();
                 for shown in places.filter(|shown| shown.place.file == index) {
-                    let act = new.acts.get(shown.place.act).and_then(Option::as_ref);
-                    let reach = act.map_or(around, |act| act.bounds);
+                    let reach = new.act(&shown.place).map_or(around, |act| act.bounds);
+                    shown.length = length(shown.place.transform, reach);
                     shown.bounds = bounds(shown.place.transform, reach);
                     shown.rest = bounds(shown.place.transform, around);
                     shown.light = air::model_light(air::light_around(shown.rest, air));
                 }
             }
-            destroy_draws(renderer, &std::mem::replace(&mut file.draws, draws));
-            file.triangles = triangles;
-            file.posed = new.acts.iter().map(|_| OnceCell::new()).collect();
+            // Together, because versions share textures.
+            destroy_draws(renderer, &file.draws.concat());
+            file.draws = draws;
+            let acts = new.bodies.first().map_or(0, |body| body.acts.len());
+            file.posed = new.bodies.iter().map(|_| unknown(acts)).collect();
+            file.vertices = new.versions.iter().map(|_| unknown(acts)).collect();
             file.shown = new;
         }
         Ok(())
@@ -329,24 +457,30 @@ impl ShownProps {
     /// Frees everything that the renderer keeps for them.
     pub fn destroy(&self, renderer: &mut dyn Renderer) {
         for file in &self.files {
-            destroy_draws(renderer, &file.draws);
+            destroy_draws(renderer, &file.draws.concat());
         }
     }
 
-    /// Those that have to be drawn, and where their movers are. `may_show` gets the box
-    /// around each. What is gone or broken is so far away that no view shows it.
+    /// Those that have to be drawn, where their movers are, and in which version a view
+    /// shows them. Without a view, that is the whole model. `may_show` gets the box around
+    /// each. What is gone or broken is so far away that no view shows it.
     fn visible(
         &self,
+        view: Option<&View>,
         movers: &[Pose],
         may_show: impl Fn((Vec3, Vec3)) -> bool,
-    ) -> impl Iterator<Item = (&ShownFile, &ShownPlace, Pose)> {
-        let places = self.places.iter();
-        let places = places.map(|shown| {
+    ) -> impl Iterator<Item = (&ShownFile, &ShownPlace, Pose, usize)> {
+        let places = self.places.iter().enumerate();
+        places.filter_map(move |(index, shown)| {
             let file = &self.files[shown.place.file];
-            (file, shown, shown.moved(movers))
-        });
-        places.filter(move |(file, shown, moved)| {
-            !file.draws.is_empty() && may_show(shown.bounds(*moved))
+            let moved = shown.moved(movers);
+            let bounds = shown.bounds(moved);
+            if file.draws.is_empty() || !may_show(bounds) {
+                return None;
+            }
+            let limits = &file.shown.limits;
+            let version = view.map(|view| view.version(index, limits, shown.length, bounds));
+            Some((file, shown, moved, version.unwrap_or(0)))
         })
     }
 
@@ -354,56 +488,69 @@ impl ShownProps {
     pub fn set_time(&mut self, time: Duration) {
         if self.time != time {
             self.time = time;
-            let posed = self.files.iter_mut().flat_map(|file| &mut file.posed);
-            posed.for_each(|posed| drop(posed.take()));
+            for file in &mut self.files {
+                for posed in file.posed.iter_mut().flatten() {
+                    posed.take();
+                }
+                for vertices in file.vertices.iter_mut().flatten() {
+                    vertices.take();
+                }
+            }
         }
     }
 
     /// How many poses `draws` has calculated for this time.
     pub fn poses(&self) -> usize {
-        let posed = self.files.iter().flat_map(|file| &file.posed);
+        let posed = self
+            .files
+            .iter()
+            .flat_map(|file| file.posed.iter().flatten());
         posed.filter(|posed| posed.get().is_some()).count()
     }
 
     /// Whether the picture changes with time. The same as for `draws`.
     pub fn is_moving(&self, movers: &[Pose], may_show: impl Fn((Vec3, Vec3)) -> bool) -> bool {
-        self.visible(movers, may_show).any(|(file, shown, _)| {
-            let model = file.shown.model.as_ref();
-            let skeleton = model.and_then(|model| model.skeleton.as_ref());
-            let act = file.act(&shown.place).zip(skeleton);
-            act.is_some_and(|(act, skeleton)| act.motion.is_moving(skeleton))
-        })
+        self.visible(None, movers, may_show)
+            .any(|(file, shown, ..)| {
+                let whole = file.shown.bodies.first();
+                let skeleton = whole.and_then(|body| body.model.skeleton.as_ref());
+                let act = file.shown.act(&shown.place).zip(skeleton);
+                act.is_some_and(|(act, skeleton)| act.motion.is_moving(skeleton))
+            })
     }
 
     /// `time` must be the last one that `set_time` got.
     pub fn draws<'a>(
         &'a self,
+        view: Option<&View>,
         movers: &[Pose],
         air: &Air,
         time: Duration,
         may_show: impl Fn((Vec3, Vec3)) -> bool,
     ) -> impl Iterator<Item = Draw<'a>> {
-        let visible = self.visible(movers, may_show);
-        visible.flat_map(move |(file, shown, moved)| {
+        let visible = self.visible(view, movers, may_show);
+        visible.flat_map(move |(file, shown, moved, version)| {
             let transform = moved.matrix() * shown.place.transform;
-            let posed = file.posed(&shown.place, self.time);
+            let posed = file.posed(version, &shown.place, self.time);
             debug_assert!(posed.is_none() || time == self.time, "call set_time first");
-            let draws = model::placed(&file.draws, transform, shown.light(moved, air));
-            let meshes = file.shown.model.iter().flat_map(|model| &model.meshes);
+            let draws = model::placed(&file.draws[version], transform, shown.light(moved, air));
+            let version = &file.shown.versions[version];
+            let meshes = file.shown.meshes(version);
+            let still = &file.shown.bodies[version.body].still;
             draws
                 .zip(meshes)
                 .enumerate()
                 .map(move |(index, (mut draw, mesh))| {
-                    let Some(posed) = posed else {
+                    let Some((posed, vertices)) = posed else {
                         return Draw {
-                            bones: &file.shown.still,
+                            bones: still,
                             ..draw
                         };
                     };
                     model::show_look(&mut draw.material, mesh, &posed.looks);
                     Draw {
                         bones: &posed.bones,
-                        vertices: posed.vertices.get(index).map_or(&[], Vec::as_slice),
+                        vertices: vertices.get(index).map_or(&[], Vec::as_slice),
                         ..draw
                     }
                 })
@@ -411,17 +558,56 @@ impl ShownProps {
     }
 
     /// How many triangles `draws` returns.
-    pub fn triangles(&self, movers: &[Pose], may_show: impl Fn((Vec3, Vec3)) -> bool) -> usize {
-        let visible = self.visible(movers, may_show);
-        visible.map(|(file, ..)| file.triangles).sum()
+    pub fn triangles(
+        &self,
+        view: Option<&View>,
+        movers: &[Pose],
+        may_show: impl Fn((Vec3, Vec3)) -> bool,
+    ) -> usize {
+        let visible = self.visible(view, movers, may_show);
+        let triangles = visible.map(|(file, .., version)| file.shown.versions[version].triangles);
+        triangles.sum()
     }
 
     /// What the first mesh of a model shows, a position in `Map::models`. `None` if it
     /// does not show.
     pub fn paint(&self, model: usize) -> Option<Material> {
         let shown = self.places.get(model)?;
-        Some(self.files[shown.place.file].draws.first()?.material)
+        Some(
+            self.files[shown.place.file]
+                .draws
+                .first()?
+                .first()?
+                .material,
+        )
     }
+}
+
+fn unknown<T>(count: usize) -> Vec<OnceCell<T>> {
+    (0..count).map(|_| OnceCell::new()).collect()
+}
+
+/// Hands every version to the renderer, and the textures of each body once.
+fn version_draws(
+    renderer: &mut dyn Renderer,
+    look: &PropLook,
+) -> Result<Vec<Vec<Draw<'static>>>, RenderError> {
+    let bodies = look.bodies.iter();
+    let textures = bodies.map(|body| model::textures(renderer, &body.model));
+    let textures = textures.collect::<Result<Vec<_>, _>>()?;
+    let versions = look.versions.iter().map(|version| {
+        let skeleton = look.bodies[version.body].model.skeleton.as_ref();
+        let bones = skeleton.map_or(1, |s| s.bones.len()).min(STILL.len());
+        let (meshes, textures) = (look.meshes(version), &textures[version.body]);
+        model::mesh_draws(renderer, meshes, textures, skeleton, &STILL[..bones])
+    });
+    versions.collect()
+}
+
+/// The longest side of a box that is moved, turned and scaled.
+fn length(place: Mat4, [min, max]: [Vec3; 2]) -> f32 {
+    let sides = [place.x_axis, place.y_axis, place.z_axis].map(|side| side.truncate().length());
+    (Vec3::from(sides) * (max - min)).max_element()
 }
 
 /// The smallest upright box around a box that is moved, turned and scaled.

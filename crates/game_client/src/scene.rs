@@ -159,9 +159,10 @@ pub struct Statistics {
     /// Those that may be visible from where the camera is, in any direction.
     pub visible_areas: usize,
     /// Triangles of the map and of the models that it places, each as often as it is
-    /// placed. Without other players.
+    /// placed and in full detail. Without other players.
     pub triangles: usize,
-    /// Those that are drawn, because they may be visible and in the picture.
+    /// Those that are drawn, because they may be visible and in the picture. Models far
+    /// away have fewer.
     pub drawn_triangles: usize,
 }
 
@@ -442,8 +443,8 @@ impl Scene {
         Statistics {
             areas,
             visible_areas: visible.map_or(areas, Areas::count),
-            triangles: parts + self.props.triangles(movers, |_| true),
-            drawn_triangles: drawn + self.props.triangles(movers, may_show),
+            triangles: parts + self.props.triangles(None, movers, |_| true),
+            drawn_triangles: drawn + self.props.triangles(Some(view), movers, may_show),
         }
     }
 
@@ -597,7 +598,7 @@ impl Scene {
         }
         let visible = view.and_then(|view| self.visible(view.eye));
         let may_show = |bounds| view.is_none_or(|view| self.may_show(view, visible, bounds));
-        draws.extend(self.props.draws(movers, &self.air, time, may_show));
+        draws.extend(self.props.draws(view, movers, &self.air, time, may_show));
         for posed in figures {
             let f = &posed.figure;
             // What someone holds can reach further than they do.

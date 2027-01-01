@@ -4,7 +4,7 @@
 //! Shows a single model, to look at it from all sides.
 
 use crate::scene::{create_texture, transparency};
-use assets::{Look, Mesh, Model, Point, Skin};
+use assets::{Look, Mesh, Model, Point, Skeleton, Skin};
 use glam::{Mat4, Vec3};
 use render_api::*;
 
@@ -40,9 +40,18 @@ fn vertices(mesh: &Mesh, points: &[Point]) -> Vec<ModelVertex> {
 /// For each mesh, what `Draw::vertices` needs while its shapes show this much, from
 /// `Pose::shapes`. Those that look as at rest have none.
 pub fn shaped(model: &Model, shapes: &[f32]) -> Vec<Vec<ModelVertex>> {
-    let rest = model.skeleton.iter().flat_map(|skeleton| &skeleton.shapes);
+    shaped_meshes(&model.meshes, model.skeleton.as_ref(), shapes)
+}
+
+/// The same for other meshes with the skeleton of a model, such as a lighter version.
+pub(crate) fn shaped_meshes(
+    meshes: &[Mesh],
+    skeleton: Option<&Skeleton>,
+    shapes: &[f32],
+) -> Vec<Vec<ModelVertex>> {
+    let rest = skeleton.iter().flat_map(|skeleton| &skeleton.shapes);
     let differs: Vec<_> = rest.zip(shapes).map(|(s, now)| s.rest != *now).collect();
-    let meshes = model.meshes.iter().map(|mesh| {
+    let meshes = meshes.iter().map(|mesh| {
         let mut offsets = mesh.shapes.iter().zip(&differs);
         match offsets.any(|(offsets, differs)| *differs && !offsets.is_empty()) {
             true => vertices(mesh, &mesh.shaped(shapes)),
@@ -82,19 +91,39 @@ pub fn draws<'a>(
     model: &Model,
     bones: &'a [Mat4],
 ) -> Result<Vec<Draw<'a>>, RenderError> {
+    let textures = textures(renderer, model)?;
+    let skeleton = model.skeleton.as_ref();
+    mesh_draws(renderer, &model.meshes, &textures, skeleton, bones)
+}
+
+/// Hands only the textures of a model to the renderer.
+pub(crate) fn textures(
+    renderer: &mut dyn Renderer,
+    model: &Model,
+) -> Result<Vec<TextureId>, RenderError> {
+    let textures = model.textures.iter();
+    let textures = textures.map(|texture| create_texture(renderer, texture));
+    textures.collect()
+}
+
+/// The same as `draws`, for meshes with the skeleton and the textures of a model that the
+/// renderer has already.
+pub(crate) fn mesh_draws<'a>(
+    renderer: &mut dyn Renderer,
+    meshes: &[Mesh],
+    textures: &[TextureId],
+    skeleton: Option<&Skeleton>,
+    bones: &'a [Mat4],
+) -> Result<Vec<Draw<'a>>, RenderError> {
     let light = ModelLight {
         towards: LIGHT.normalize(),
         // Not black at the back, so that every side can be seen.
         shadow: Vec3::splat(0.3),
         direct: Vec3::splat(0.8),
     };
-    let textures = model.textures.iter();
-    let textures = textures.map(|texture| create_texture(renderer, texture));
-    let textures = textures.collect::<Result<Vec<_>, _>>()?;
-    let skeleton = model.skeleton.as_ref();
     let shapes = skeleton.map_or_else(Vec::new, |skeleton| skeleton.resting_shapes());
     let looks = skeleton.map_or_else(Vec::new, |skeleton| skeleton.resting_looks());
-    let meshes = model.meshes.iter().map(|mesh| {
+    let meshes = meshes.iter().map(|mesh| {
         let vertices = vertices(mesh, &mesh.shaped(&shapes));
         let mesh_id = renderer.create_model_mesh(&ModelMeshData {
             vertices: &vertices,

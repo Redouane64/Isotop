@@ -9,6 +9,7 @@ use assets::{
 };
 use game_client::loading::Contents;
 use game_client::scene::{Scene, Statistics, camera};
+use game_client::versions::LastVersions;
 use game_client::view::View;
 use glam::{Mat4, Quat, Vec3, vec3};
 use isotope_game::MODULES;
@@ -134,13 +135,21 @@ impl Studio {
     }
 
     fn contents(&self, models: &str) -> Contents {
-        let map = map_text::parse(format!("{ROOMS}{models}").as_bytes()).unwrap();
+        self.contents_of(ROOMS, models)
+    }
+
+    fn contents_of(&self, place: &str, models: &str) -> Contents {
+        let map = map_text::parse(format!("{place}{models}").as_bytes()).unwrap();
         let settings = Settings::new(Quality::Preview);
         Contents::load(&map, &self.assets, settings, |_| true).unwrap()
     }
 
     fn scene(&mut self, models: &str) -> Scene {
-        let contents = self.contents(models);
+        self.scene_of(ROOMS, models)
+    }
+
+    fn scene_of(&mut self, place: &str, models: &str) -> Scene {
+        let contents = self.contents_of(place, models);
         Scene::new(&mut self.renderer, contents).unwrap()
     }
 
@@ -175,7 +184,7 @@ fn eyes() -> Camera {
     camera(vec3(-3.0, 0.0, 1.0), 0.0, 0.0)
 }
 
-fn view() -> View {
+fn view() -> View<'static> {
     View::new(&eyes(), 1.0)
 }
 
@@ -601,6 +610,251 @@ fn a_changed_file_shows_and_nothing_is_left_at_the_end() {
 
     scene.destroy(&mut studio.renderer);
     assert_eq!(studio.renderer.kept(), (0, 0));
+}
+
+/// A floor to look over, all in one light.
+const FIELD: &str = "isotope-map 1
+ambient 200 200 200
+spawn at 0 0 0
+box min -50 -50 -1 max 50 50 0 texture bricks
+";
+
+/// The eyes of someone this far from the middle of the field, who looks there.
+fn from_afar(away: f32) -> Camera {
+    camera(vec3(-away, 0.0, 1.6), 0.0, 0.0)
+}
+
+/// How many triangles of models are drawn, and how many they have in full detail. `empty`
+/// is the field without them.
+fn model_triangles(scene: &Scene, empty: &Scene, view: &View) -> [usize; 2] {
+    let count = |scene: &Scene| {
+        let statistics = scene.statistics(view, &[]);
+        [statistics.drawn_triangles, statistics.triangles]
+    };
+    let (all, floor) = (count(scene), count(empty));
+    [all[0] - floor[0], all[1] - floor[1]]
+}
+
+#[test]
+fn models_far_away_need_half_of_their_triangles() {
+    let mut studio = Studio::new("far");
+    let empty = studio.scene_of(FIELD, "");
+    for name in ["player", "drum"] {
+        studio.copy(&format!("{name}.glb"));
+        let places = (0..100).map(|i| {
+            let (x, y) = (i / 10, i % 10 * 2 - 9);
+            format!("model {name} at {x} {y} 0\n")
+        });
+        let scene = studio.scene_of(FIELD, &places.collect::<String>());
+        let camera = from_afar(25.0);
+        let view = View::new(&camera, 1.6);
+        let [drawn, all] = model_triangles(&scene, &empty, &view);
+        assert!(drawn > 0 && drawn <= all / 2, "{name}: {drawn} of {all}");
+        // What is drawn is what is counted.
+        let whole = scene.draws(None, &[], &[], Duration::ZERO);
+        let draws = scene.draws(Some(&view), &[], &[], Duration::ZERO);
+        let meshes = |draws: &[Draw]| {
+            let meshes = draws.iter().filter(|draw| !draw.bones.is_empty());
+            meshes.map(|draw| draw.mesh).collect::<HashSet<_>>()
+        };
+        assert!(meshes(&whole).is_disjoint(&meshes(&draws)));
+        let near = scene.statistics(&View::new(&camera, 1.6).with_rows(1e6), &[]);
+        assert_eq!(near.drawn_triangles, near.triangles, "{name}");
+    }
+}
+
+#[test]
+fn a_model_changes_once_on_the_way_and_not_back_and_forth() {
+    let mut studio = Studio::new("steps");
+    studio.copy("player.glb");
+    let scene = studio.scene_of(FIELD, "model player at 0 0 0");
+    let empty = studio.scene_of(FIELD, "");
+    let drawn = |away: f32, last: Option<&LastVersions>| {
+        let camera = from_afar(away);
+        let view = View::new(&camera, 1.6);
+        model_triangles(&scene, &empty, &last.into_iter().fold(view, View::after))[0]
+    };
+    let last = LastVersions::default();
+    let mut changes = Vec::new();
+    let mut before = drawn(40.0, Some(&last));
+    for step in 0..780 {
+        let away = 40.0 - step as f32 * 0.05;
+        let now = drawn(away, Some(&last));
+        assert!(now >= before, "never less detail on the way there");
+        if now != before {
+            changes.push(away);
+        }
+        before = now;
+    }
+    assert_eq!(changes.len(), 2, "{changes:?}");
+    assert!(changes[1] > 4.0, "{changes:?}");
+    // Someone who shakes around any place, also one where it changed.
+    for away in changes.into_iter().chain([6.0, 9.0, 17.0]) {
+        let last = LastVersions::default();
+        drawn(away + 0.2, Some(&last));
+        let first = drawn(away - 0.2, Some(&last));
+        for shake in 0..20 {
+            let now = drawn(away + [0.2, -0.2][shake % 2], Some(&last));
+            assert_eq!(now, first, "{away}");
+        }
+    }
+    // A picture of its own doesn't depend on others.
+    assert!(drawn(10.0, None) == drawn(10.0, Some(&LastVersions::default())));
+}
+
+#[test]
+fn nobody_notices_that_a_model_changes_during_a_walk() {
+    const SIZE: [u32; 2] = [640, 360];
+    const FRAMES: usize = 60;
+    let mut studio = Studio::new("walk");
+    for name in ["player.glb", "drum.glb", "plant.glb"] {
+        studio.copy(name);
+    }
+    let models = "model player at 0 -1 0 turn 90\nmodel drum at 1 0 0\nmodel plant at 0 1 0
+model player at 4 1 0 turn 200\nmodel drum at 6 -2 0 turn 40\nmodel plant at 8 2 0";
+    let mut scene = studio.scene_of(FIELD, models);
+    let empty = studio.scene_of(FIELD, "");
+    let [width, height] = SIZE;
+    studio.renderer.resize(width, height).unwrap();
+    let renderer = &mut studio.renderer;
+    let mut picture = |draws: &[Draw], camera| {
+        let frame = Frame {
+            camera,
+            area: None,
+            clear: [0.0; 3],
+            sky: None,
+            fog: None,
+            draws,
+            overlay: &Overlay::default(),
+        };
+        renderer.render(&frame).unwrap();
+        renderer.capture().unwrap().rgba
+    };
+    // How many pixels have a color that the other picture doesn't have there, nor in the
+    // pixels around it: an edge that moves by one pixel doesn't count.
+    let differ = |a: &[u8], b: &[u8]| {
+        let (a, b) = (a.as_chunks::<4>().0, b.as_chunks::<4>().0);
+        let is_like = |a: &[u8; 4], b: &[u8; 4]| (0..3).all(|i| a[i].abs_diff(b[i]) <= 32);
+        let inside = |i: &usize| {
+            let (x, y) = (*i as u32 % width, *i as u32 / width);
+            (1..width - 1).contains(&x) && (1..height - 1).contains(&y)
+        };
+        let is_lost = |i: &usize| {
+            let rows = [i - width as usize, *i, i + width as usize];
+            let mut around = rows.into_iter().flat_map(|i| &b[i - 1..=i + 1]);
+            !around.any(|b| is_like(&a[*i], b))
+        };
+        (0..a.len()).filter(inside).filter(is_lost).count()
+    };
+    let (last, mut worst, mut seen) = (LastVersions::default(), 0.0f32, HashSet::new());
+    for step in 0..FRAMES {
+        let camera = from_afar(30.0 - step as f32 * 0.45);
+        let aspect = width as f32 / height as f32;
+        let view = View::new(&camera, aspect).with_rows(height as f32);
+        let view = view.after(&last);
+        let time = SECOND * step as u32 / 20;
+        scene.set_time(time);
+        let whole = picture(&scene.draws(None, &[], &[], time), camera);
+        let without = picture(&empty.draws(None, &[], &[], time), camera);
+        let lighter = picture(&scene.draws(Some(&view), &[], &[], time), camera);
+        seen.insert(model_triangles(&scene, &empty, &view)[0]);
+        let lost = differ(&whole, &lighter) + differ(&lighter, &whole);
+        let share = lost as f32 / differ(&whole, &without).max(1) as f32;
+        worst = worst.max(share);
+        println!(
+            "{step}: {share} {:?}",
+            model_triangles(&scene, &empty, &view)
+        );
+    }
+    assert!(seen.len() > 4, "models change on the way: {seen:?}");
+    assert!(worst < 0.05, "{worst}");
+}
+
+#[test]
+fn an_artist_can_make_the_versions_for_far_away() {
+    let mut studio = Studio::new("own");
+    studio.assets.watch().unwrap();
+    let paint = |color| {
+        let model = block_model(Vec3::ONE, color);
+        model_gltf::write(&model, None)
+    };
+    studio.write("block.glb", paint(RED));
+    let mut scene = studio.scene_of(FIELD, "model block at 0 -0.5 1");
+    let one = studio.renderer.kept();
+    let shown = |studio: &mut Studio, scene: &Scene, away: f32| {
+        let camera = from_afar(away);
+        let view = View::new(&camera, 1.0);
+        let frame = Frame {
+            camera,
+            area: None,
+            clear: [0.0; 3],
+            sky: None,
+            fog: None,
+            draws: &scene.draws(Some(&view), &[], &[], Duration::ZERO),
+            overlay: &Overlay::default(),
+        };
+        studio.renderer.render(&frame).unwrap();
+        let picture = Picture(studio.renderer.capture().unwrap());
+        [0, 1]
+            .into_iter()
+            .find(|c| picture.colored(*c, away).is_some())
+    };
+    assert_eq!(
+        [2.0, 5.0, 12.0].map(|away| shown(&mut studio, &scene, away)),
+        [Some(0); 3]
+    );
+    let wait_for = |studio: &mut Studio, scene: &mut Scene, expected: [Option<usize>; 3]| {
+        let start = Instant::now();
+        loop {
+            scene.refresh(&mut studio.renderer, &studio.assets).unwrap();
+            let seen = [2.0, 5.0, 12.0].map(|away| shown(studio, scene, away));
+            if seen == expected {
+                return;
+            }
+            assert!(start.elapsed() < LATE, "{seen:?} instead of {expected:?}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    // Each is enough alone.
+    studio.write("block.farthest.glb", paint(GREEN));
+    wait_for(&mut studio, &mut scene, [Some(0), Some(0), Some(1)]);
+    assert_eq!(studio.renderer.kept(), (one.0 + 1, one.1 + 1));
+    studio.write("block.far.glb", paint(GREEN));
+    wait_for(&mut studio, &mut scene, [Some(0), Some(1), Some(1)]);
+    studio.write("block.farthest.glb", "not a model");
+    studio.write("block.far.glb", paint(RED));
+    wait_for(&mut studio, &mut scene, [Some(0); 3]);
+    for name in ["block.far.glb", "block.farthest.glb"] {
+        std::fs::remove_file(studio.folder.join("models").join(name)).unwrap();
+    }
+    let start = Instant::now();
+    while studio.renderer.kept() != one {
+        assert!(start.elapsed() < LATE, "{:?}", studio.renderer.kept());
+        scene.refresh(&mut studio.renderer, &studio.assets).unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    scene.destroy(&mut studio.renderer);
+    assert_eq!(studio.renderer.kept(), (0, 0));
+}
+
+#[test]
+fn a_version_of_an_artist_plays_the_animation_with_the_same_name() {
+    let mut studio = Studio::new("own-plays");
+    studio.write("one.glb", swinging(&[SLIDE]));
+    let camera = from_afar(12.0);
+    let view = View::new(&camera, 1.6);
+    for (animations, expected) in [(&[TURN, SLIDE][..], 1.0), (&[TURN], 0.0)] {
+        studio.write("one.far.glb", swinging(animations));
+        let model = format!("model one at 0 0 0 animation \"{SLIDE}\"");
+        let mut scene = studio.scene_of(FIELD, &model);
+        scene.set_time(SECOND);
+        let [whole, far] = [None, Some(&view)].map(|view| {
+            let draws = scene.draws(view, &[], &[], SECOND);
+            bones(&draws)[0]
+        });
+        assert_eq!([whole.0, far.0], [Vec3::Y, Vec3::Y * expected]);
+        assert!(whole.1 != far.1);
+    }
 }
 
 /// Knows what is not freed yet.

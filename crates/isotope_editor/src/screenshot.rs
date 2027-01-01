@@ -503,7 +503,7 @@ fn take(
             now.effects.camera(now.eye, &placement, now.clock)
         }
     };
-    let view = View::new(&camera, WIDTH as f32 / HEIGHT as f32);
+    let view = View::new(&camera, WIDTH as f32 / HEIGHT as f32).with_rows(HEIGHT as f32);
     let mut figure = now.figure.clone().filter(|_| placement.shows_player);
     if let Some(figure) = figure.as_mut().filter(|_| shot.camera.is_some()) {
         figure.yaw = yaw;
