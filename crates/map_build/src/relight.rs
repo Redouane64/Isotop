@@ -79,7 +79,8 @@ impl Lit {
         };
         let gone = solver.lights_alone(&missing(&self.map.lights, &map.lights), &mut workers)?;
         let new = solver.lights_alone(&missing(&map.lights, &self.map.lights), &mut workers)?;
-        let mut lights = read(&self.level, &solver);
+        let (mut lights, is_unseen): (Vec<_>, Vec<_>) =
+            read(&self.level, &solver).into_iter().unzip();
         for ((lights, gone), new) in lights.iter_mut().zip(gone).zip(new) {
             if let (Some(lights), Some(gone), Some(new)) = (lights, gone, new) {
                 for ((light, gone), new) in lights.iter_mut().zip(gone).zip(new) {
@@ -87,7 +88,7 @@ impl Lit {
                 }
             }
         }
-        let mut level = assemble(map, &solver, lights, Vec::new(), visibility)?;
+        let mut level = assemble(map, &solver, lights, Vec::new(), visibility, &is_unseen)?;
         level.air = self.level.air.clone();
         tracing::info!(
             work = workers.work,
@@ -126,8 +127,8 @@ fn missing(lights: &[Light], other: &[Light]) -> Vec<Light> {
 }
 
 /// The light on each sheet of the solver that made the level, from its lightmaps.
-/// `None` where nobody can see it.
-fn read(level: &Level, solver: &Solver) -> Vec<Option<Lights>> {
+/// `None` where another shape covers it. Also whether nobody can ever see it.
+fn read(level: &Level, solver: &Solver) -> Vec<(Option<Lights>, bool)> {
     let key = |corners: [Vec3; 3]| corners.map(|corner| corner.to_array().map(f32::to_bits));
     let mut places: HashMap<_, Vec<(usize, usize)>> = HashMap::new();
     for (i, part) in level.parts.iter().enumerate() {
@@ -161,13 +162,19 @@ fn read(level: &Level, solver: &Solver) -> Vec<Option<Lights>> {
         let (width, height) = (sheet.grid.width, sheet.grid.height);
         if vertices.iter().all(|v| v.light_uv == vertices[0].light_uv) {
             let light = light(start.x as usize, start.y as usize)?;
-            return Some(vec![light; width * height]);
+            return Some((vec![light; width * height], part.is_unseen()));
         }
         let last = Vec2::new(width as f32, height as f32) - 1.0;
         let corner = start - sheet.locate(corners[0]).clamp(Vec2::ZERO, last);
         let [left, top] = corner.round().to_array().map(|n| n as usize);
         let points = (0..height).flat_map(|y| (0..width).map(move |x| (left + x, top + y)));
-        points.map(|(x, y)| light(x, y)).collect()
+        let lights = points.map(|(x, y)| light(x, y)).collect::<Option<_>>()?;
+        Some((lights, part.is_unseen()))
+    });
+    let sheets = sheets.map(|sheet| {
+        sheet.map_or((None, false), |(lights, is_unseen)| {
+            (Some(lights), is_unseen)
+        })
     });
     sheets.collect()
 }
@@ -206,7 +213,8 @@ mod tests {
         let waters = Water::all(map);
         let solver = Solver::new(map, &waters, &[], SETTINGS.quality, &a.visibility).unwrap();
         let [a, b] = [a, b].map(|level| read(level, &solver));
-        let points = |lights: Vec<Option<Lights>>| lights.into_iter().flatten().flatten();
+        let points =
+            |lights: Vec<(Option<Lights>, bool)>| lights.into_iter().filter_map(|l| l.0).flatten();
         let pairs = points(a).zip(points(b));
         let apart = pairs.map(|(a, b)| (crate::solve::root(a) - crate::solve::root(b)).abs());
         let apart: Vec<f32> = apart.map(|difference| difference.max_element()).collect();

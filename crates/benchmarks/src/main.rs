@@ -83,7 +83,8 @@ mod tests {
             let statistics = scene.statistics(&view, &[]);
             assert_eq!(statistics.areas, 50);
             assert!((2..=25).contains(&statistics.visible_areas));
-            assert!(statistics.drawn_triangles < statistics.triangles / 3);
+            // Joined parts bring some hidden triangles along, for fewer commands.
+            assert!(statistics.drawn_triangles < statistics.triangles * 2 / 3);
 
             let mut picture = |view| {
                 let draws = &scene.draws(view, &[], &[], Duration::ZERO);

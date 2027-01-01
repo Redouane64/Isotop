@@ -37,8 +37,13 @@ pub struct Space {
 }
 
 impl Space {
-    /// `None` if that would take too long.
+    /// Where players can get to from the spawns. `None` if that would take too long.
     pub fn new(map: &Map) -> Option<Self> {
+        Self::around(map, &starts(map))
+    }
+
+    /// What can be reached from other places.
+    pub fn around(map: &Map, starts: &[DVec3]) -> Option<Self> {
         let bounds = map.brushes.iter().map(Brush::bounds);
         let (min, max) = bounds.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))?;
         let (min, extent) = (min.as_dvec3(), (max - min).as_dvec3());
@@ -65,7 +70,7 @@ impl Space {
                 }
             }
         }
-        space.fill(map);
+        space.fill(map, starts);
         Some(space)
     }
 
@@ -140,20 +145,36 @@ impl Space {
         (self.points[way] & 1 << axis == 0).then_some(next)
     }
 
-    /// Goes everywhere that a point can get from the spawns.
-    fn fill(&mut self, map: &Map) {
+    /// The eight points around a place. `None` if it is outside of the grid.
+    fn around_place(&self, place: DVec3) -> Option<[usize; 8]> {
+        let low = ((place - self.origin) / self.spacing).floor();
+        let is_near = |axis: usize| (0.0..self.size[axis] as f64 - 1.0).contains(&low[axis]);
+        if !(0..3).all(is_near) {
+            return None;
+        }
+        let low = low.to_array().map(|n| n as usize);
+        let corner = |i: usize| [0, 1, 2].map(|axis| low[axis] + (i >> axis & 1));
+        Some(std::array::from_fn(|i| self.index(corner(i))))
+    }
+
+    pub fn is_in_grid(&self, place: DVec3) -> bool {
+        self.around_place(place).is_some()
+    }
+
+    /// Whether all points around a place were reached.
+    pub fn surrounds(&self, place: DVec3) -> bool {
+        let around = self.around_place(place);
+        around.is_some_and(|around| around.iter().all(|&i| self.points[i] >= FROM))
+    }
+
+    /// Goes everywhere that a point can get from the starts.
+    fn fill(&mut self, map: &Map, starts: &[DVec3]) {
         let mut waiting = VecDeque::new();
-        for spawn in &map.spawns {
-            let start = spawn.position.as_dvec3() + DVec3::Z * MIDDLE;
-            let low = ((start - self.origin) / self.spacing).floor();
-            let is_near = |axis: usize| (0.0..self.size[axis] as f64 - 1.0).contains(&low[axis]);
-            if !(0..3).all(is_near) {
+        for &start in starts {
+            let Some(around) = self.around_place(start) else {
                 continue;
-            }
-            let low = low.to_array().map(|n| n as usize);
-            for corner in 0..8 {
-                let at = [0, 1, 2].map(|axis| low[axis] + (corner >> axis & 1));
-                let index = self.index(at);
+            };
+            for index in around {
                 let to = self.position(index);
                 let mut brushes = map.brushes.iter();
                 if self.points[index] < FROM && !brushes.any(|b| is_between(b, start, to)) {
@@ -194,6 +215,30 @@ impl Space {
         let at = ((p - self.origin) / self.spacing).round().to_array();
         let inside = |axis: usize| (0.0..self.size[axis] as f64).contains(&at[axis]);
         (0..3).all(inside) && self.points[self.index(at.map(|n| n as usize))] >= FROM
+    }
+
+    /// Whether any point in a box that `is_in` holds for was reached. `None` if there are no
+    /// such points.
+    pub fn has_reached(
+        &self,
+        min: DVec3,
+        max: DVec3,
+        is_in: impl Fn(DVec3) -> bool,
+    ) -> Option<bool> {
+        let [across, along, up] = [0, 1, 2].map(|axis| self.range(axis, min[axis], max[axis]));
+        let mut found = None;
+        for (z, y) in up.flat_map(|z| along.clone().map(move |y| (z, y))) {
+            for x in across.clone() {
+                let index = self.index([x, y, z]);
+                if is_in(self.position(index)) {
+                    if self.points[index] >= FROM {
+                        return Some(true);
+                    }
+                    found = Some(false);
+                }
+            }
+        }
+        found
     }
 
     /// One bit for each point.
@@ -252,6 +297,14 @@ impl Space {
         }
         !self.is_edge(index, axis, forward)
     }
+}
+
+/// The middle of a player at each spawn.
+pub fn starts(map: &Map) -> Vec<DVec3> {
+    let spawns = map.spawns.iter();
+    spawns
+        .map(|spawn| spawn.position.as_dvec3() + DVec3::Z * MIDDLE)
+        .collect()
 }
 
 /// Whether a brush is on the straight way between two points.

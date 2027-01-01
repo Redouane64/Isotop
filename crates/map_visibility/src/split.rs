@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 /// Two shapes count as touching up to twice this distance. It is the tolerance
 /// for corners in `map_api`, and larger than what rounding does to 1,000 metres.
-const TOUCHING: f64 = 1e-4;
+pub const TOUCHING: f64 = 1e-4;
 /// The least share of a plane that walls have to take, compared with what is open
 /// for players.
 const MIN_COVERED: f64 = 0.5;
@@ -40,6 +40,9 @@ const MAX_PIECES: usize = 16;
 /// How often a sample may be compared with a shape, for the whole map. That is
 /// about three seconds.
 const MAX_WORK: usize = 400_000_000;
+/// How many lids cut a map, and the smallest, in square metres.
+const MAX_LIDS: usize = 6;
+const MIN_LID: f64 = 9.0;
 
 struct Solid {
     planes: Vec<Plane>,
@@ -70,29 +73,26 @@ struct Cell {
     reached: Vec<DVec3>,
     /// Places in it that are neither that nor in a shape.
     unused: Vec<DVec3>,
-}
-
-/// What lies open between two areas, for each direction once.
-pub struct Opening {
-    pub from: usize,
-    pub to: usize,
-    pub polygon: Polygon,
-    /// Its front is on the side of `to`.
-    pub plane: Plane,
+    /// How many of the lids have been tried.
+    lids: usize,
 }
 
 /// The nodes come before their children.
 pub struct Split {
     pub nodes: Vec<Node>,
-    /// For each area, whether players can be there.
-    pub areas: Vec<bool>,
-    pub openings: Vec<Opening>,
+    /// How many areas there are.
+    pub areas: usize,
     /// Whether walls cover all of each outer side of the map: the lowest x, y and z, and
     /// then the highest.
     pub closed: [bool; 6],
 }
 
-pub fn split(bounds: (DVec3, DVec3), occluders: &[&Brush], space: &Space) -> Split {
+pub fn split(
+    bounds: (DVec3, DVec3),
+    occluders: &[&Brush],
+    see_through: &[&Brush],
+    space: &Space,
+) -> Split {
     let solids: Vec<Solid> = occluders.iter().map(|b| Solid::new(b)).collect();
     let middles = (occluders.iter().zip(&solids).enumerate())
         .flat_map(|(i, (brush, solid))| middles(i, brush, solid))
@@ -102,6 +102,7 @@ pub fn split(bounds: (DVec3, DVec3), occluders: &[&Brush], space: &Space) -> Spl
         half: (bounds.1 - bounds.0).length(),
         solids,
         middles,
+        lids: lids(see_through, space),
         space,
         work: 0,
     };
@@ -184,12 +185,63 @@ fn middles(solid: usize, brush: &Brush, shape: &Solid) -> Vec<Middle> {
     middles
 }
 
+/// Sides of see-through shapes that close off where players can be, such as the lid over an
+/// open yard. Whoever looks out through one only sees what is beyond its plane. So areas
+/// that end there spare everything before it, such as the outer walls of all rooms.
+fn lids(see_through: &[&Brush], space: &Space) -> Vec<Middle> {
+    let mut lids: Vec<Middle> = Vec::new();
+    let out = MIN_DEPTH + space.spacing();
+    for (solid, brush) in see_through.iter().enumerate() {
+        let shape = Solid::new(brush);
+        for face in brush.faces() {
+            let corners = face.corners().iter().map(|corner| corner.as_dvec3());
+            let Some(polygon) = Polygon::new(corners) else {
+                continue;
+            };
+            let plane = space::plane(&face.plane);
+            let middle = polygon.corners().iter().sum::<DVec3>() / polygon.corners().len() as f64;
+            let beyond = shape
+                .corners
+                .iter()
+                .map(|&c| plane.height(c))
+                .fold(0.0, f64::min);
+            let places = polygon
+                .corners()
+                .iter()
+                .map(|&corner| corner.lerp(middle, 0.5));
+            let is_lid = places.chain([middle]).any(|place| {
+                space.is_reached(place + plane.normal * out)
+                    && !space.is_reached(place + plane.normal * (beyond - out))
+            });
+            let lid = Middle {
+                plane,
+                exact: face.plane,
+                area: polygon.area(),
+                half: 0.0,
+                solid,
+            };
+            let same = |other: &Middle| {
+                let turn = other.plane.normal.dot(plane.normal);
+                turn.abs() > 0.9999
+                    && (other.plane.distance - plane.distance * turn).abs() < MIN_DEPTH / 2.0
+            };
+            if is_lid && lid.area >= MIN_LID && !lids.iter().any(same) {
+                lids.push(lid);
+            }
+        }
+    }
+    lids.sort_by(|a, b| b.area.total_cmp(&a.area));
+    lids.truncate(MAX_LIDS);
+    lids
+}
+
 struct Splitter<'a> {
     middle: DVec3,
     /// Half as wide as a square that reaches past the map from anywhere in it.
     half: f64,
     solids: Vec<Solid>,
     middles: Vec<Middle>,
+    lids: Vec<Middle>,
     space: &'a Space,
     work: usize,
 }
@@ -217,23 +269,24 @@ impl Splitter<'_> {
             solids: (0..self.solids.len()).collect(),
             reached,
             unused,
+            lids: 0,
         }]);
         let mut nodes: Vec<Node> = Vec::new();
-        let mut holes: Vec<Vec<Polygon>> = Vec::new();
-        let mut areas = Vec::new();
+        let mut areas = 0;
         // The oldest first, so that all parts of a large map get their share.
-        while let Some(cell) = waiting.pop_front() {
+        while let Some(mut cell) = waiting.pop_front() {
             let parent = cell.parent;
-            let is_reached = !cell.reached.is_empty();
-            let room = nodes.len() + 1 < MAX_AREAS;
-            let place = match room.then(|| self.choose(&cell)).flatten() {
+            let room = nodes.len() + 1 < MAX_AREAS / 2;
+            let place = match room
+                .then(|| self.lid(&mut cell).or_else(|| self.choose(&cell)))
+                .flatten()
+            {
                 None => {
-                    areas.push(is_reached);
-                    Place::Area(areas.len() - 1)
+                    areas += 1;
+                    Place::Area(areas - 1)
                 }
                 Some(Middle { plane, exact, .. }) => {
                     let index = nodes.len();
-                    holes.push(self.holes(&cell, &plane));
                     nodes.push(Node {
                         plane: exact,
                         children: [Place::Area(0); 2],
@@ -246,13 +299,13 @@ impl Splitter<'_> {
                 nodes[node].children[child] = place;
             }
         }
-        let openings = openings(&nodes, &holes);
         let whole = Cell {
             parent: None,
             solids: (0..self.solids.len()).collect(),
             planes: walls.clone(),
             reached: Vec::new(),
             unused: Vec::new(),
+            lids: 0,
         };
         let closed = std::array::from_fn(|side| {
             let inside = walls[side].back_by(-INSIDE);
@@ -266,9 +319,22 @@ impl Splitter<'_> {
         Split {
             nodes,
             areas,
-            openings,
             closed,
         }
+    }
+
+    /// The next lid whose plane leads through a cell.
+    fn lid(&self, cell: &mut Cell) -> Option<Middle> {
+        while let Some(lid) = self.lids.get(cell.lids) {
+            cell.lids += 1;
+            if self
+                .slice(cell, &lid.plane)
+                .is_some_and(|slice| slice.area() > MIN_COVERED)
+            {
+                return Some(lid.clone());
+            }
+        }
+        None
     }
 
     /// The plane that leaves the least open between places that players can reach.
@@ -441,6 +507,7 @@ impl Splitter<'_> {
                     .collect(),
                 reached: part(&cell.reached),
                 unused: part(&cell.unused),
+                lids: cell.lids,
             }
         })
     }
@@ -482,28 +549,71 @@ fn join(pieces: &mut Vec<Polygon>, plane: &Plane) -> usize {
     }
 }
 
-/// Which areas each hole connects.
-fn openings(nodes: &[Node], holes: &[Vec<Polygon>]) -> Vec<Opening> {
-    let mut openings = Vec::new();
-    for (node, holes) in nodes.iter().zip(holes) {
-        let plane = space::plane(&node.plane);
-        for hole in holes {
-            for (front, hole) in spread(nodes, node.children[0], hole, -TOUCHING) {
-                for (back, polygon) in spread(nodes, node.children[1], &hole, -TOUCHING) {
-                    for (from, to, plane) in [(back, front, plane), (front, back, plane.flipped())]
-                    {
-                        openings.push(Opening {
-                            from,
-                            to,
-                            polygon,
-                            plane,
-                        });
-                    }
+/// Parts are joined if less than this share of the result is not open. A view goes through
+/// fewer openings then, which saves far more work than it loses.
+const WASTE: f64 = 0.2;
+/// With more parts on one plane, or more pieces of them, all are joined.
+const MAX_PARTS: usize = 1000;
+const MAX_JOINED: usize = 64;
+
+/// Few convex shapes that hold all parts of a plane that are open.
+pub fn joined(parts: Vec<Polygon>, plane: &Plane) -> Vec<Polygon> {
+    let bounds = |p: &Polygon| {
+        let corners = p.corners().iter().copied();
+        corners.fold((DVec3::MAX, DVec3::MIN), |(min, max), c| {
+            (min.min(c), max.max(c))
+        })
+    };
+    let mut pieces: Vec<Polygon> = Vec::new();
+    let all = |parts: Vec<Polygon>| {
+        let all = parts.into_iter().reduce(|a, b| a.around(&b, plane.normal));
+        all.into_iter().collect()
+    };
+    if parts.len() > MAX_PARTS {
+        return all(parts);
+    }
+    // The next one is often beside the last.
+    let waste = |a: &Polygon, b: &Polygon| {
+        let both = a.around(b, plane.normal);
+        (
+            (both.area() - a.area() - b.area()) / both.area().max(1e-12),
+            both,
+        )
+    };
+    for part in parts {
+        let (min, max) = bounds(&part);
+        let near = pieces.iter().enumerate().filter(|(_, piece)| {
+            let (low, high) = bounds(piece);
+            (low - TOUCHING).cmple(max).all() && (high + TOUCHING).cmpge(min).all()
+        });
+        let found = near.map(|(i, piece)| (i, waste(piece, &part)));
+        match found.min_by(|a, b| a.1.0.total_cmp(&b.1.0)) {
+            Some((i, (share, both))) if share < WASTE => pieces[i] = both,
+            _ => pieces.push(part),
+        }
+    }
+    if pieces.len() > MAX_JOINED {
+        return all(pieces);
+    }
+    while pieces.len() > 1 {
+        let mut best: Option<(f64, usize, usize, Polygon)> = None;
+        for (i, a) in pieces.iter().enumerate() {
+            for (j, b) in pieces.iter().enumerate().skip(i + 1) {
+                let (share, both) = waste(a, b);
+                if best.as_ref().is_none_or(|(least, ..)| share < *least) {
+                    best = Some((share, i, j, both));
                 }
             }
         }
+        match best {
+            Some((share, i, j, both)) if share < WASTE || pieces.len() > MAX_PIECES => {
+                pieces.swap_remove(j);
+                pieces[i] = both;
+            }
+            _ => break,
+        }
     }
-    openings
+    pieces
 }
 
 /// The areas below a node that a polygon is in, each with its part. The parts

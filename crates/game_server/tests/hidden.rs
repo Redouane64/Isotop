@@ -280,28 +280,26 @@ fn a_player_behind_walls_is_in_no_packet_until_a_moment_before_they_can_be_seen(
     }
     let (appeared, from) = appeared.expect("they never met");
     let in_sight = in_sight.expect("the walk has to end in sight");
-    // As far ahead as a snapshot takes, from the first room, whose walls end at 4.
+    // As far ahead as a snapshot takes, from the doorway of the first room. From within that
+    // room, no straight line leads to the other one.
     assert!(appeared + 18 <= in_sight, "{appeared} and {in_sight}");
-    assert!((1.5..3.5).contains(&from.x), "{from}");
+    assert!((3.0..4.5).contains(&from.x), "{from}");
     let snapshot = game.clients[0].snapshot.as_ref().unwrap();
     assert_eq!(snapshot.carried, [(0, 1)]);
 }
 
 #[test]
 fn whoever_was_seen_stays_so_for_half_a_second() {
-    let map = map(&[
-        "spawn at 6.5 2 0\n",
-        LAST_ROOM,
-        "spawn at 6.5 1 0\n",
-        LAST_ROOM,
-    ]);
+    // Lines lead to the last room from the east of the second one, but not from its west.
+    let map = map(&["spawn at 7.5 1 0\n", LAST_ROOM]);
     let mut game = Game::new(&map, 2);
     game.server.hide_unseen(visibility(&map, ""), 0.0);
     game.step(60);
     assert!(game.clients[0].knows(1) && game.clients[1].knows(0));
     // Back to where they can't be seen from.
-    let mut hidden_from = None;
-    for goal in [(6.5, 3.5), (1.0, 3.5)] {
+    let (mut left, mut hidden) = (None, None);
+    let mut tick = 0;
+    for goal in [(7.5, 3.5), (1.0, 3.5)] {
         let goal = Vec3::new(goal.0, goal.1, 0.0);
         for _ in 0..200 {
             let way = (goal - game.clients[0].position()).with_z(0.0);
@@ -311,14 +309,21 @@ fn whoever_was_seen_stays_so_for_half_a_second() {
                 ..STAND
             };
             game.step(2);
+            tick += 2;
+            if game.clients[0].position().x < 6.5 {
+                left.get_or_insert(tick);
+            }
             if !game.clients[0].knows(1) {
-                hidden_from.get_or_insert(game.clients[0].position().x);
+                hidden.get_or_insert(tick);
             }
         }
     }
-    let x = hidden_from.expect("they are still seen");
-    // Half a second of running from the doorway leads almost to the end of the room.
-    assert!(x < 2.5, "{x}");
+    let left = left.expect("they never got to the west");
+    let hidden = hidden.expect("they are still seen");
+    assert!(
+        (left + 28..left + 60).contains(&hidden),
+        "{left} and {hidden}"
+    );
     assert!(!game.clients[0].knows(1) && !game.clients[1].knows(0));
 }
 
@@ -347,7 +352,7 @@ fn whoever_may_see_the_other_does() {
         (false, "", 0.0),
         (true, "window", 0.0),
         // A camera that gets into the second room, and one that gets anywhere.
-        (true, "", 3.5),
+        (true, "", 6.5),
         (true, "", f32::INFINITY),
     ] {
         let mut game = Game::new(&map, 2);

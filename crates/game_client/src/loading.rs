@@ -200,7 +200,11 @@ impl Loading {
             shown.map(|p| p.store(share.to_bits(), Relaxed)).is_some()
         };
         let settings = Settings::in_background(Quality::Full);
-        let work = move || Contents::load(&map, &assets, settings, on_progress);
+        let work = move || {
+            let mut contents = Contents::load(&map, &assets, settings, on_progress)?;
+            contents.level = contents.level.without_unseen();
+            Ok(contents)
+        };
         let thread = std::thread::Builder::new().name("loading".into());
         Ok(Self {
             thread: thread.spawn(work)?,
