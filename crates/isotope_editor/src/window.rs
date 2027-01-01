@@ -5,6 +5,7 @@
 //! it. `docs/editor.md` explains it to people.
 
 mod acts;
+mod agents;
 mod apart;
 mod bars;
 mod dialog;
@@ -41,6 +42,7 @@ mod tabs;
 mod tool;
 mod views;
 
+use crate::agents::announce::Announced;
 use crate::crashes::CrashReports;
 use crate::import::{Convert, convert};
 use crate::maps::{Quality, maps_of, other_problems};
@@ -49,6 +51,7 @@ use crate::screenshot::open;
 use crate::serve::{Assemble, Session, serve};
 use crate::trial::{Trial, in_words};
 use crate::view::{self, Eyes, Wanted};
+use agents::{Agents, Status};
 use apart::Apart;
 use assets::{Name, Source};
 use commands::{Call, Commands, Context, Error};
@@ -87,7 +90,7 @@ use script_api::{Languages, MAX_SOURCE_BYTES};
 use seen::Sees;
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashSet};
-use std::io::{self, Write};
+use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -160,9 +163,11 @@ pub struct Editor {
     work: Option<Work>,
     last_light: LastLight,
     agents: Option<Agents>,
-    /// What agents can use, and where the secret is shown.
+    /// What agents can use.
     assemble: Assemble,
-    terminal: fn() -> Box<dyn Write>,
+    /// Where agents find this window. `None` if they can't.
+    agents_folder: Option<PathBuf>,
+    announced: Option<Announced>,
     /// Alt is held, and nothing else happened since.
     is_alt_alone: bool,
     /// Another window was in front, and no click has brought this one back yet.
@@ -246,11 +251,13 @@ struct Shown {
     refused: Option<String>,
     /// The last command, and what it answered.
     result: Option<(String, String)>,
+    /// That a click worked, if nothing else shows it.
+    done: Option<&'static str>,
     warnings: Vec<Warning>,
     preparing: Option<&'static str>,
     /// How much of the final light is calculated, meanwhile.
     percent: Option<u32>,
-    agents: &'static str,
+    agents: Status,
     /// Whether someone tries out a map.
     is_playing: bool,
     /// The commands that don't keep the window waiting.
@@ -277,25 +284,6 @@ struct Added {
     /// The tool that is chosen, by its number.
     chosen: Option<usize>,
     hand: Hand,
-}
-
-/// Lets agents connect, until it is dropped.
-struct Agents {
-    goes_on: Arc<AtomicBool>,
-    news: Receiver<Result<(), Error>>,
-    questions: Receiver<Question>,
-    asked: Option<Asked>,
-    requests: Receiver<view::Request>,
-    /// An agent waits to see the next frame, or to show something there.
-    wanted: Option<view::Request>,
-    /// When one showed something last.
-    pointed_at: Option<Duration>,
-}
-
-impl Drop for Agents {
-    fn drop(&mut self) {
-        self.goes_on.store(false, Relaxed);
-    }
 }
 
 /// What someone asked for with a button.
@@ -332,6 +320,8 @@ enum Ask {
     ImportModels,
     LetAgentsConnect(bool),
     LetAgentsPoint(bool),
+    ConnectClaudeCode,
+    CopyAgentSetup,
 }
 
 /// Which part of a module asked for a command, by its number.
@@ -405,8 +395,6 @@ const FINAL_LIGHT: &str = "Preparing the final light";
 /// While someone still changes a light.
 const DRAFT: &str = "Showing what you change";
 const STOPPED: &str = "Stopped before the final light";
-const NO_AGENTS: &str = "Agents can't connect.";
-const STARTING_AGENTS: &str = "Starting";
 
 impl Editor {
     /// Without a project, people first open or make one.
@@ -501,10 +489,11 @@ impl Editor {
                 broken: None,
                 refused: None,
                 result: None,
+                done: None,
                 warnings: Vec::new(),
                 preparing: None,
                 percent: None,
-                agents: NO_AGENTS,
+                agents: Status::default(),
                 is_playing: false,
                 apart: Apart::default(),
                 play_menu: PlayMenu::default(),
@@ -523,7 +512,8 @@ impl Editor {
             last_light: LastLight::default(),
             agents: None,
             assemble: || modules::assemble(crate::MODULES),
-            terminal: || Box::new(io::stdout()),
+            agents_folder: None,
+            announced: None,
             is_alt_alone: false,
             is_away: false,
             pressed: Vec::new(),
@@ -559,10 +549,9 @@ impl Editor {
         self.program = program;
     }
 
-    /// Gives agents the commands of other modules, and shows the secret elsewhere, for
-    /// tests.
-    pub fn connect_with(&mut self, assemble: Assemble, terminal: fn() -> Box<dyn Write>) {
-        (self.assemble, self.terminal) = (assemble, terminal);
+    /// Gives agents the commands of other modules, for tests.
+    pub fn connect_with(&mut self, assemble: Assemble) {
+        self.assemble = assemble;
     }
 
     pub fn is_playing(&self) -> bool {
@@ -582,7 +571,7 @@ impl Editor {
 
     /// Whether it was told to let agents connect, and they can't yet.
     pub fn is_starting_agents(&self) -> bool {
-        self.agents.is_some() && self.shown.agents == STARTING_AGENTS
+        self.shown.agents == Status::Starting
     }
 
     /// Remembers where everything is on the screen from now on, for tests.
@@ -609,6 +598,11 @@ impl Editor {
     /// Where the camera is, for tests.
     pub fn eye(&self) -> [f32; 3] {
         self.look.eye.to_array()
+    }
+
+    /// Whether agents can connect and which did, as the top right of the window says it.
+    pub fn agents(&self) -> String {
+        self.shown.agents.to_string()
     }
 
     /// What it is doing, as the bottom of the window says it.
@@ -894,77 +888,8 @@ impl Editor {
         let is_final = self.shown.preparing == Some(FINAL_LIGHT);
         let percent = self.work.as_ref().filter(|_| is_final).map(Work::percent);
         is_new |= replace(&mut self.shown.percent, percent);
-        let Some(agents) = &mut self.agents else {
-            return Ok(is_new);
-        };
-        // The server withdraws a question when its agent goes or the time is up.
-        is_new |= agents.asked.take_if(|asked| !asked.is_open()).is_some();
-        if agents.asked.is_none()
-            && let Ok(question) = agents.questions.try_recv()
-        {
-            agents.asked = Some(Asked::new(question));
-            is_new = true;
-        }
-        if agents.wanted.is_none()
-            && let Ok(wanted) = agents.requests.try_recv()
-        {
-            agents.wanted = Some(wanted);
-            // The agent may just have changed the map.
-            self.checked_at = None;
-            is_new = true;
-        }
-        match agents.news.try_recv() {
-            Ok(Ok(())) => self.shown.agents = "Agents can connect. The terminal says how.",
-            Ok(Err(error)) => {
-                self.shown.refused = Some(error.to_string());
-                self.let_agents_connect(false)?;
-            }
-            Err(_) => return Ok(is_new),
-        }
-        Ok(true)
-    }
-
-    fn let_agents_connect(&mut self, wanted: bool) -> AppResult<()> {
-        self.agents = None;
-        self.shown.agents = NO_AGENTS;
-        let Some(project) = self.shown.project.clone().filter(|_| wanted) else {
-            return Ok(());
-        };
-        let goes_on = Arc::new(AtomicBool::new(true));
-        let (sender, news) = channel();
-        let (asker, questions) = channel();
-        let (eyes, requests) = channel();
-        let going_on = goes_on.clone();
-        let session = Session {
-            project,
-            workspace: self.shown.workspace.clone(),
-            json: false,
-            assemble: self.assemble,
-            window: Some(Eyes(eyes)),
-            crashes: self.crashes(),
-        };
-        let terminal = self.terminal;
-        let work = move || {
-            let on_start = || drop(sender.send(Ok(())));
-            let ask = |question| drop(asker.send(question));
-            let goes_on = || going_on.load(Relaxed);
-            if let Err(error) = serve(session, &mut terminal(), on_start, ask, goes_on) {
-                let _ = sender.send(Err(error));
-            }
-        };
-        let thread = std::thread::Builder::new().name("agents".into());
-        thread.spawn(work)?;
-        self.shown.agents = STARTING_AGENTS;
-        self.agents = Some(Agents {
-            goes_on,
-            news,
-            questions,
-            asked: None,
-            requests,
-            wanted: None,
-            pointed_at: None,
-        });
-        Ok(())
+        is_new |= self.follow_agents();
+        Ok(is_new)
     }
 
     fn show_result(&mut self, command: &str, result: Result<Value, Error>) {
@@ -988,7 +913,7 @@ impl Editor {
         };
         self.keep_now();
         // They may work only in the project that they were let into.
-        self.let_agents_connect(false)?;
+        self.send_agents_away();
         self.answer(window, Ask::Open(opened.map))?;
         let crashes = self.crashes();
         self.context = opened.context;
@@ -1016,6 +941,7 @@ impl Editor {
         self.shown.tabs = opened.tabs;
         (self.rested_layout, self.kept_layout) = (None, self.layout());
         self.set_title(window);
+        self.welcome_agents();
         Ok(())
     }
 
@@ -1070,6 +996,7 @@ impl Editor {
         if !matches!(ask, Ask::ChooseTool(_) | Ask::ShowMarks(_)) {
             self.shown.refused = None;
             self.shown.result = None;
+            self.shown.done = None;
         }
         match ask {
             Ask::Play => self.play(),
@@ -1154,8 +1081,10 @@ impl Editor {
             }
             Ask::ResetLayout => self.docking.reset(),
             Ask::ImportModels => self.shown.models.import_waiting(),
-            Ask::LetAgentsConnect(wanted) => self.let_agents_connect(wanted)?,
+            Ask::LetAgentsConnect(wanted) => self.choose_agents(wanted),
             Ask::LetAgentsPoint(wanted) => self.shown.may_point = wanted,
+            Ask::ConnectClaudeCode => self.connect_claude_code(),
+            Ask::CopyAgentSetup => self.copy_agent_setup(window),
         }
         Ok(())
     }

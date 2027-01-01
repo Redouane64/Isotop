@@ -9,6 +9,7 @@
 
 use commands::{Commands, Error};
 use game_scripts::File;
+use isotope_editor::agents::setup;
 use isotope_editor::command_line::{self, Asked};
 use item_scripts::ItemScripts;
 use map_api::{Map, MapError};
@@ -247,6 +248,8 @@ fn editor_commands() -> Commands {
     for command in [
         isotope_editor::play_map::play_map(),
         isotope_editor::play_map::join_play_map(),
+        setup::show_agent_setup(),
+        setup::connect_claude_code(setup::Programs::installed),
     ] {
         commands.register(command).unwrap();
     }

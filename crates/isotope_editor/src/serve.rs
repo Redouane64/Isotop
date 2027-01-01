@@ -3,14 +3,13 @@
 
 //! Lets coding agents work in a project.
 
-use crate::command_line::{instructions, invitation};
+use crate::command_line::instructions;
 use crate::crashes::CrashReports;
 use crate::view::Eyes;
 use commands::{Commands, Context, Error};
-use mcp::{Crashed, Mcp, Question};
+use mcp::{Crashed, Mcp, Question, Server};
 use modules::{AssembleError, Registry};
 use project::Workspace;
-use std::io::Write;
 use std::path::PathBuf;
 
 pub type Assemble = fn() -> Result<Registry, AssembleError>;
@@ -18,8 +17,6 @@ pub type Assemble = fn() -> Result<Registry, AssembleError>;
 pub struct Session {
     pub project: String,
     pub workspace: PathBuf,
-    /// Shows how to connect as JSON.
-    pub json: bool,
     /// Makes a registry with the commands for agents.
     pub assemble: Assemble,
     /// The window that agents may look at, if there is one.
@@ -28,20 +25,18 @@ pub struct Session {
     pub crashes: Option<CrashReports>,
 }
 
-/// Shows in the `terminal` how to connect, calls `on_start`, and then answers
-/// agents for as long as `goes_on` returns true. `ask` shows a question to the
-/// person without waiting, or drops it if there is nobody.
+/// Calls `on_start` once agents can connect, and then answers them for as long as
+/// `goes_on` returns true. The secret goes to `on_start` and nowhere else. `ask`
+/// shows a question to the person without waiting, or drops it if there is nobody.
 pub fn serve(
     session: Session,
-    terminal: &mut dyn Write,
-    on_start: impl FnOnce(),
+    on_start: impl FnOnce(&Server) -> Result<(), Error>,
     mut ask: impl FnMut(Question),
     goes_on: impl Fn() -> bool,
 ) -> Result<(), Error> {
     let Session {
         project,
         workspace,
-        json,
         assemble,
         window,
         crashes,
@@ -64,13 +59,7 @@ pub fn serve(
     let server = mcp.start(instructions(&project));
     let mut server =
         server.map_err(|error| Error::failed(format!("cannot let agents connect: {error}")))?;
-    // The secret goes to whoever started the program, and nowhere else.
-    let text = invitation(&project, &server.url(), server.secret(), json);
-    let written = terminal
-        .write_all(text.as_bytes())
-        .and_then(|()| terminal.flush());
-    written.map_err(|error| Error::failed(format!("cannot show the secret: {error}")))?;
-    on_start();
+    on_start(&server)?;
     while goes_on() {
         if let Err(Crashed) = server.answer_next(&commands, &mut context, &mut ask) {
             // Nothing that the crash left half done is used afterwards.

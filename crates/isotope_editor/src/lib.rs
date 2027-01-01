@@ -3,6 +3,7 @@
 
 //! The Isotope Editor: commands, and a window that shows maps while they change.
 
+pub mod agents;
 mod alter;
 mod blocks;
 pub mod command_line;

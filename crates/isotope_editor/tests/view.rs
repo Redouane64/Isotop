@@ -12,59 +12,48 @@ use commands::Call;
 use connection::Connection;
 use editor::*;
 use isotope_editor::window::Editor;
+use mcp::client::Address;
 use platform_api::{Event, Key, MouseButton};
 use render_api::Image;
 use serde_json::{Value, json};
 use std::fs;
-use std::io::{self, Write};
-use std::sync::Mutex;
+use std::io;
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 const AGENTS: (&str, &str) = ("Agents", "Let agents connect");
-
-/// What the terminal shows in each test.
-static TERMINALS: [Mutex<Vec<u8>>; 9] = [const { Mutex::new(Vec::new()) }; 9];
-
-struct Terminal<const TEST: usize>;
-
-impl<const TEST: usize> Write for Terminal<TEST> {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        TERMINALS[TEST].lock().unwrap().write(bytes)
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-fn invited(test: usize) -> Connection {
-    loop {
-        let text = String::from_utf8(TERMINALS[test].lock().unwrap().clone()).unwrap();
-        let after = |mark: &str| Some(text.split_once(mark)?.1.split_once('\n')?.0.to_string());
-        // The text ends with this.
-        if text.ends_with("Ctrl+C.\n") {
-            return Connection {
-                url: after("  address  ").unwrap(),
-                secret: after("  header   Authorization: Bearer ").unwrap(),
-            };
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
 
 type Answer = Option<(Value, Value)>;
 
 /// Calls one command after another, while the window goes on.
 #[derive(Default)]
 struct Calls {
+    /// Where the window announces itself.
+    folder: PathBuf,
+    /// From the first call on, also once the window takes its announcement back.
+    connection: Arc<OnceLock<Connection>>,
     going: Option<JoinHandle<Answer>>,
     answers: Vec<Answer>,
 }
 
 impl Calls {
-    fn start(&mut self, test: usize, command: &'static str, input: Value) {
+    fn connect(&mut self, project: &Project, editor: &mut Editor) {
+        self.folder = project.agents_folder();
+        editor.announce_in(self.folder.clone());
+    }
+
+    fn start(&mut self, command: &'static str, input: Value) {
         assert!(self.going.is_none(), "{command} came too early");
-        let call = move || invited(test).call(command, input);
+        let (folder, connection) = (self.folder.clone(), self.connection.clone());
+        let call = move || {
+            let connection = connection.get_or_init(|| {
+                let Address { url, secret } = wait_for_address(&folder);
+                Connection { url, secret }
+            });
+            connection.call(command, input)
+        };
         self.going = Some(std::thread::spawn(call));
     }
 
@@ -138,11 +127,6 @@ fn keep(image: &Image, name: &str) {
     }
 }
 
-fn connect<const TEST: usize>(editor: &mut Editor) {
-    let assemble = || modules::assemble(isotope_editor::MODULES);
-    editor.connect_with(assemble, || Box::new(Terminal::<TEST>));
-}
-
 #[test]
 fn an_agent_sees_where_the_person_flew_and_changes_what_is_there() {
     let mut events = menu(3, AGENTS.0, AGENTS.1);
@@ -176,10 +160,10 @@ fn an_agent_sees_where_the_person_flew_and_changes_what_is_there() {
     project.open(170, events, |project, frame, editor| {
         calls.follow();
         match frame {
-            0 => connect::<0>(editor),
+            0 => calls.connect(project, editor),
             25 => {
                 window = Some(picture(editor));
-                calls.start(0, "show-view", json!({}));
+                calls.start("show-view", json!({}));
             }
             55 => {
                 let (_, view) = calls.answers[0].as_ref().unwrap();
@@ -190,22 +174,22 @@ fn an_agent_sees_where_the_person_flew_and_changes_what_is_there() {
                     "folder": view["folder"], "map": view["map"],
                     "revision": view["revision"], "edits": edits,
                 });
-                calls.start(0, "edit-map", input);
+                calls.start("edit-map", input);
             }
             80 => {
                 // The agent gets this, or hears that it is not there yet.
                 project.add("light at 1 1 1  color 9 9 9  brightness 1  radius 2");
                 let map = json!({ "folder": "game", "map": "maps/test.map" });
                 revision = project.run("read-map", map)["revision"].clone();
-                calls.start(0, "show-view", json!({}));
+                calls.start("show-view", json!({}));
             }
             110 => project.write_map("isotope-map 1\nbox min 0 0\n"),
             // By now, the window has tried to read it.
-            118 => calls.start(0, "show-view", json!({})),
+            118 => calls.start("show-view", json!({})),
             165 => {
                 // By the clock of the wall, until the thread of the agents ends.
                 std::thread::sleep(Duration::from_millis(1500));
-                calls.start(0, "show-view", json!({}));
+                calls.start("show-view", json!({}));
                 calls.wait();
             }
             _ => {}
@@ -284,20 +268,20 @@ fn an_agent_sees_what_is_selected_and_no_menus() {
     let mut project = Project::new("view-selected");
     let mut calls = Calls::default();
     let mut windows = Vec::new();
-    project.open(190, events, |_, frame, editor| {
+    project.open(190, events, |project, frame, editor| {
         calls.follow();
         match frame {
-            0 => connect::<1>(editor),
+            0 => calls.connect(project, editor),
             20 | 60 => {
                 windows.push(picture(editor));
-                calls.start(1, "show-view", json!({}));
+                calls.start("show-view", json!({}));
             }
             100 => {
                 windows.push(picture(editor));
-                calls.start(1, "show-view", json!({}));
+                calls.start("show-view", json!({}));
             }
-            130 => calls.start(1, "show-view", json!({ "with_2d_views": true })),
-            165 => calls.start(1, "show-view", json!({})),
+            130 => calls.start("show-view", json!({ "with_2d_views": true })),
+            165 => calls.start("show-view", json!({})),
             _ => {}
         }
     });
@@ -338,12 +322,12 @@ fn an_agent_sees_the_map_although_something_covers_the_window() {
     project.covered = Some(20..60);
     let mut calls = Calls::default();
     let mut answered = None;
-    project.open(65, menu(3, AGENTS.0, AGENTS.1), |_, frame, editor| {
+    project.open(65, menu(3, AGENTS.0, AGENTS.1), |project, frame, editor| {
         calls.follow();
         answered = answered.or((!calls.answers.is_empty()).then_some(frame));
         match frame {
-            0 => connect::<8>(editor),
-            25 => calls.start(8, "show-view", json!({})),
+            0 => calls.connect(project, editor),
+            25 => calls.start("show-view", json!({})),
             _ => {}
         }
     });
@@ -374,11 +358,11 @@ fn an_agent_hears_of_the_ambient_light_although_a_tool_still_has_a_lamp() {
     events.extend(left(60, on("Ambient light")));
     let mut project = Project::new("view-ambient");
     let mut calls = Calls::default();
-    project.open(95, events, |_, frame, editor| {
+    project.open(95, events, |project, frame, editor| {
         calls.follow();
         match frame {
-            0 => connect::<2>(editor),
-            35 | 70 => calls.start(2, "show-view", json!({})),
+            0 => calls.connect(project, editor),
+            35 | 70 => calls.start("show-view", json!({})),
             _ => {}
         }
     });
@@ -399,12 +383,12 @@ fn an_agent_hears_that_a_file_is_in_front_of_the_map() {
     events.extend(left(75, on("3D view")));
     let mut project = Project::new("view-file");
     let mut calls = Calls::default();
-    project.open(105, events, |_, frame, editor| {
+    project.open(105, events, |project, frame, editor| {
         calls.follow();
         match frame {
-            0 => connect::<7>(editor),
-            40 | 85 => calls.start(7, "show-view", json!({})),
-            55 => calls.start(7, "show-in-view", show(json!({ "names": ["hall"] }))),
+            0 => calls.connect(project, editor),
+            40 | 85 => calls.start("show-view", json!({})),
+            55 => calls.start("show-in-view", show(json!({ "names": ["hall"] }))),
             _ => {}
         }
     });
@@ -462,24 +446,24 @@ fn an_agent_selects_several_things_and_moves_the_view_there() {
     project.open(125, events, |project, frame, editor| {
         calls.follow();
         match frame {
-            0 => connect::<3>(editor),
+            0 => calls.connect(project, editor),
             20 => {
                 let revision = revision(project);
                 let input = json!({
                     "lines": [5, 6, 5], "names": ["hall"], "revision": revision, "say": hostile,
                 });
-                calls.start(3, "show-in-view", show(input));
+                calls.start("show-in-view", show(input));
             }
             // Less than a second later.
-            26 => calls.start(3, "show-in-view", show(json!({ "names": ["hall"] }))),
-            35 | 65 | 85 => calls.start(3, "show-view", json!({})),
+            26 => calls.start("show-in-view", show(json!({ "names": ["hall"] }))),
+            35 | 65 | 85 => calls.start("show-view", json!({})),
             95 => {
                 let input = json!({ "position": [4, 1, 2.5], "facing": 90, "pitch": -10 });
-                calls.start(3, "show-in-view", show(input));
+                calls.start("show-in-view", show(input));
             }
             110 => {
                 let input = json!({ "names": ["hall"], "look": false });
-                calls.start(3, "show-in-view", show(input));
+                calls.start("show-in-view", show(input));
             }
             _ => {}
         }
@@ -568,24 +552,24 @@ fn an_agent_never_takes_the_window_from_the_person() {
     project.open(150, events, |project, frame, editor| {
         calls.follow();
         match frame {
-            0 => connect::<4>(editor),
+            0 => calls.connect(project, editor),
             20 | 35 | 55 | 72 | 95 => {
                 eyes.push(editor.eye());
-                calls.start(4, "show-in-view", show(json!({ "names": ["hall"] })));
+                calls.start("show-in-view", show(json!({ "names": ["hall"] })));
             }
             115 => {
                 let input = json!({ "folder": "game", "map": "maps/start.map", "say": "here" });
-                calls.start(4, "show-in-view", input);
+                calls.start("show-in-view", input);
             }
             122 => {
                 let input = json!({ "lines": [5], "revision": "old" });
-                calls.start(4, "show-in-view", show(input));
+                calls.start("show-in-view", show(input));
             }
             129 => {
                 let input = json!({ "lines": [5, 2], "revision": revision(project) });
-                calls.start(4, "show-in-view", show(input));
+                calls.start("show-in-view", show(input));
             }
-            136 => calls.start(4, "show-in-view", show(json!({ "names": ["gate"] }))),
+            136 => calls.start("show-in-view", show(json!({ "names": ["gate"] }))),
             _ => {}
         }
         if frame > 10 {
@@ -625,12 +609,12 @@ fn an_agent_shows_a_model_and_sees_it() {
     project.open(45, events, |project, frame, editor| {
         calls.follow();
         match frame {
-            0 => connect::<6>(editor),
+            0 => calls.connect(project, editor),
             15 => {
                 let input = json!({ "lines": [9], "revision": revision(project) });
-                calls.start(6, "show-in-view", show(input));
+                calls.start("show-in-view", show(input));
             }
-            30 => calls.start(6, "show-view", json!({})),
+            30 => calls.start("show-view", json!({})),
             _ => {}
         }
     });
@@ -660,20 +644,20 @@ fn without_a_tool_an_agent_shows_what_it_just_added() {
     project.open(75, events, |project, frame, editor| {
         calls.follow();
         match frame {
-            0 => connect::<5>(editor),
+            0 => calls.connect(project, editor),
             15 => {
                 project.add("box min 5 5 0  max 6 6 1  texture metal");
                 let input = json!({ "lines": [5, 9], "revision": revision(project) });
-                calls.start(5, "show-in-view", show(input));
+                calls.start("show-in-view", show(input));
             }
             // Every line moves down.
             35 => project.write_map(&project.map().replacen('\n', "\n# new\n", 1)),
-            45 => calls.start(5, "show-view", json!({})),
+            45 => calls.start("show-view", json!({})),
             55 => {
                 let input = json!({ "lines": [3], "revision": revision(project) });
-                calls.start(5, "show-in-view", show(input));
+                calls.start("show-in-view", show(input));
             }
-            65 => calls.start(5, "show-view", json!({})),
+            65 => calls.start("show-view", json!({})),
             _ => {}
         }
         if [34, 64].contains(&frame) {
