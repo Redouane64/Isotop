@@ -3,6 +3,9 @@
 
 //! A player joins the real server program without having its game, downloads it, plays and
 //! goes back to their own.
+//!
+//! Cargo does not run these functions itself, because this program is also the restricted
+//! process for the scripts of the server, which has to begin in `main`.
 
 #[allow(dead_code)]
 mod running;
@@ -23,6 +26,7 @@ use std::error::Error;
 use std::fs;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 const SERVER: &str = env!("CARGO_BIN_EXE_isotope-server");
@@ -43,8 +47,31 @@ const MODULES: &[&dyn Module] = &[
     &model_gltf::GltfModule,
     &mechanisms::MechanismsModule,
     &cameras::CamerasModule,
+    &script_process::ProcessModule,
     &script_luau::LuauModule,
 ];
+
+const TESTS: &[(&str, fn())] = &[
+    (
+        "a_player_downloads_an_unknown_map_plays_it_and_goes_home",
+        a_player_downloads_an_unknown_map_plays_it_and_goes_home,
+    ),
+    ("a_server_can_keep_its_game", a_server_can_keep_its_game),
+];
+
+fn main() -> ExitCode {
+    if let Some(code) = script_process::serve(MODULES) {
+        return code;
+    }
+    let wanted = std::env::args().skip(1).find(|word| !word.starts_with('-'));
+    for (name, test) in TESTS {
+        if wanted.as_ref().is_none_or(|wanted| name.contains(wanted)) {
+            println!("{name}");
+            test();
+        }
+    }
+    ExitCode::SUCCESS
+}
 
 fn assemble() -> Result<Registry, Box<dyn Error>> {
     Ok(modules::assemble(MODULES)?)
@@ -98,8 +125,15 @@ impl Temp {
         let map = "isotope-map 1\nspawn at 1 2 0\nbox min -9 -9 -1 max 9 9 0 texture tiles";
         temp.write("server/game/maps/start.map", map.as_bytes());
         temp.write("server/game/scripts/a.luau", SECRET.as_bytes());
-        let quits = "function draw()\n\trequest('quit')\nend";
+        let quits = "function draw()\n\tif was_pressed('wave') then request('quit') end\nend";
         temp.write("server/game/view-scripts/a.luau", quits.as_bytes());
+        let wave = "\n[wave]\nlabel = 'Wave'\nkeys = ['G']\n";
+        let controls = include_str!("../../controls/src/default.toml").to_string() + wave;
+        temp.write("server/game/controls/play.toml", controls.as_bytes());
+        let settings = temp.0.join("server/game/isotope.toml");
+        let text = fs::read_to_string(&settings).unwrap();
+        assert!(!text.contains("[play]"), "{text}");
+        fs::write(settings, format!("{text}\n[play]\ncontrols = 'play'\n")).unwrap();
         // Nothing in the map uses it.
         let noise: Vec<u8> = (0..1_500_000_u32)
             .map(|i| (i.wrapping_mul(i) >> 7) as u8)
@@ -171,7 +205,8 @@ impl Temp {
         let files = fs::read_dir(self.0.join("downloads")).ok()?;
         let mut files = files.map(|file| file.unwrap());
         let part = files.find(|file| file.path().extension().is_some_and(|e| e == "part"))?;
-        Some(part.metadata().ok()?.len())
+        // Windows keeps an old size in the list of files while somebody writes to one.
+        Some(fs::metadata(part.path()).ok()?.len())
     }
 
     /// The only file that was downloaded.
@@ -207,13 +242,14 @@ fn press(shell: &mut Shell, key: Key) -> Flow {
     shell.event(&mut Small, event).unwrap()
 }
 
-/// Goes on until this is so. Times count from `start`, for all of one shell.
+/// Goes on until this is so, and says where if it never is. Times count from `start`, for all of one shell.
+#[track_caller]
 fn play(shell: &mut Shell, start: Instant, is_so: impl Fn(&mut Shell) -> bool) {
     let deadline = Instant::now() + DEADLINE;
     while !is_so(shell) {
         assert!(Instant::now() < deadline, "{:?}", shell.take_told());
         let flow = shell.frame(&mut Small, start.elapsed()).unwrap();
-        assert_eq!(flow, Flow::Continue, "no script of the server may run");
+        assert_eq!(flow, Flow::Continue, "nobody asked for the end");
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -235,7 +271,6 @@ fn is_there(client: &Client) -> bool {
         && client.placement().is_some()
 }
 
-#[test]
 fn a_player_downloads_an_unknown_map_plays_it_and_goes_home() {
     let temp = Temp::new("whole");
     let (server, address) = temp.serve(&[]);
@@ -284,7 +319,7 @@ fn a_player_downloads_an_unknown_map_plays_it_and_goes_home() {
     IS_FULL_SCREEN.set(true);
     for _ in 0..30 {
         let flow = shell.frame(&mut Small, start.elapsed()).unwrap();
-        assert_eq!(flow, Flow::Continue, "no script of the server may run");
+        assert_eq!(flow, Flow::Continue, "nobody asked for the end");
         std::thread::sleep(Duration::from_millis(5));
     }
     let key = pressed_key(&key).unwrap();
@@ -313,6 +348,22 @@ fn a_player_downloads_an_unknown_map_plays_it_and_goes_home() {
         is_there(shell.client())
     });
 
+    // Its view script runs here, in the other process. When it ends the program, the player
+    // only leaves the game of the server.
+    assert!(!shell.client().has_menu());
+    let wave = ShortName::new("wave").unwrap();
+    // Again and again, because a script may rest for a moment on a busy computer.
+    play(&mut shell, start, |shell| {
+        shell.client_mut().press(&wave).unwrap();
+        shell.client().has_menu()
+    });
+    assert!(shell.client().session().is_none());
+    drop(shell);
+
+    let start = Instant::now();
+    let mut shell = temp.join(address);
+    play(&mut shell, start, |shell| is_there(shell.client()));
+
     // What its menus and scripts ask for after leaving does not reach the own game.
     for request in ["leave", "delete quick", "join 127.0.0.1:9"] {
         let request = request.parse().unwrap();
@@ -326,7 +377,6 @@ fn a_player_downloads_an_unknown_map_plays_it_and_goes_home() {
     assert!(shell.client().has_menu() && shell.client().session().is_none());
 }
 
-#[test]
 fn a_server_can_keep_its_game() {
     let temp = Temp::new("kept");
     let (_server, address) = temp.serve(&["--downloads", "0"]);

@@ -239,6 +239,10 @@ fn show(text: &str) {
 }
 
 fn main() -> ExitCode {
+    // Scripts of servers run in this same program, started once more.
+    if let Some(code) = script_process::serve(MODULES) {
+        return code;
+    }
     let mut is_exported = false;
     match play(&mut is_exported) {
         Ok(()) => ExitCode::SUCCESS,
