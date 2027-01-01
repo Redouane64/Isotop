@@ -827,6 +827,8 @@ impl Scene {
                     albedo: *albedo,
                     color: [1.0; 4],
                     glow: Vec3::ZERO,
+                    glow_map: None,
+                    both_sides: false,
                     transparency: transparency(surface.material.get().transparency),
                     light: lit,
                 };
@@ -1002,11 +1004,14 @@ fn figure_of(renderer: &mut dyn Renderer, look: &Look) -> Result<Vec<Draw<'stati
 /// Frees the meshes of a model or a figure, and their textures.
 pub(crate) fn destroy_draws(renderer: &mut dyn Renderer, draws: &[Draw]) {
     let meshes: HashSet<_> = draws.iter().map(|draw| draw.mesh).collect();
-    let textures = draws.iter().filter_map(|draw| match draw.material {
-        Material::Unlit { albedo } | Material::Model { albedo, .. } => Some(albedo),
-        _ => None,
+    let textures = draws.iter().flat_map(|draw| match draw.material {
+        Material::Unlit { albedo } => [Some(albedo), None],
+        Material::Model {
+            albedo, glow_map, ..
+        } => [Some(albedo), glow_map],
+        _ => [None; 2],
     });
-    let textures: HashSet<_> = textures.collect();
+    let textures: HashSet<_> = textures.flatten().collect();
     meshes
         .into_iter()
         .for_each(|mesh| renderer.destroy_mesh(mesh));

@@ -263,6 +263,7 @@ impl<'a> Whole<'a> {
             material: mesh.material.clone(),
             points: Vec::new(),
             skins: Vec::new(),
+            colors: Vec::new(),
             shapes: vec![Vec::new(); mesh.shapes.len()],
             triangles: Vec::new(),
             ..*mesh

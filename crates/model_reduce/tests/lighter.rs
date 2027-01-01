@@ -79,6 +79,9 @@ fn cloth(side: u32, shapes: u32) -> Model {
     }];
     let mesh = Mesh {
         skins: vec![Skin::one(0); points.len()],
+        glow_texture: None,
+        both_sides: false,
+        colors: Vec::new(),
         shapes: (0..shapes).map(offsets).collect(),
         points,
         triangles,
@@ -90,6 +93,9 @@ fn cloth(side: u32, shapes: u32) -> Model {
 fn plain() -> Mesh {
     Mesh {
         look: assets::Look::PLAIN,
+        glow_texture: None,
+        both_sides: false,
+        colors: Vec::new(),
         moving_look: None,
         material: "plain".into(),
         texture: 0,

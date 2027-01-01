@@ -586,6 +586,7 @@ impl Renderer for Soft {
                     glow,
                     transparency,
                     light,
+                    ..
                 } => {
                     let light = Light::Model(light, color.into(), glow);
                     let paint = paint(albedo, light, transparency, None)?;

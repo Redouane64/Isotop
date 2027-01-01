@@ -375,6 +375,8 @@ fn backends_add_colors_and_glow_the_same() {
                 albedo,
                 color,
                 glow,
+                glow_map: None,
+                both_sides: false,
                 transparency,
                 light,
             };
@@ -442,6 +444,9 @@ fn column(bones: u8) -> (Model, Vec<Mat4>) {
         texture: 0,
         transparency: assets::Transparency::None,
         look: assets::Look::PLAIN,
+        glow_texture: None,
+        both_sides: false,
+        colors: Vec::new(),
         moving_look: None,
         points,
         skins,
@@ -1860,6 +1865,7 @@ fn backends_reject_bad_data_and_stale_ids() {
                     v,
                 ],
                 indices: &[0, 1, index],
+                colors: &[],
             })
         };
         let last = MAX_BONES as u8 - 1;
@@ -1886,6 +1892,8 @@ fn backends_reject_bad_data_and_stale_ids() {
         let material = Material::Model {
             color: [1.0; 4],
             glow: Vec3::ZERO,
+            glow_map: None,
+            both_sides: false,
             albedo,
             transparency: Transparency::None,
             light,

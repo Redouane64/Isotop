@@ -107,6 +107,10 @@ pub struct ModelVertex {
 
 pub struct ModelMeshData<'a> {
     pub vertices: &'a [ModelVertex],
+    /// What the albedo is multiplied with at each vertex: red, green, blue and alpha, as
+    /// textures have them. In between, it changes evenly. Empty if all are white. Draws with
+    /// `vertices` of their own keep these.
+    pub colors: &'a [[u8; 4]],
     pub indices: &'a [u32],
 }
 
@@ -115,6 +119,11 @@ impl ModelMeshData<'_> {
     /// which is at least one.
     pub fn validate(&self) -> Result<usize, RenderError> {
         check_indices(self.indices, self.vertices.len())?;
+        if !self.colors.is_empty() && self.colors.len() != self.vertices.len() {
+            return Err(RenderError::InvalidData(
+                "another color count than vertices",
+            ));
+        }
         match bones_of(self.vertices) {
             bones if bones > MAX_BONES => Err(RenderError::InvalidData("bone past the last one")),
             bones => Ok(bones),
@@ -291,15 +300,20 @@ pub enum Material {
         /// From 0 to 1, where the waves are on their way to the next ones.
         wave: f32,
     },
-    /// The albedo times `color` and `light`, plus `glow`, and at most white, before
-    /// fog. For meshes from `create_model_mesh`, which take no other material.
+    /// The albedo times `color`, the color of the mesh there and `light`, plus `glow` times
+    /// `glow_map`, and at most white, before fog. For meshes from `create_model_mesh`, which take no other material.
     Model {
         albedo: TextureId,
         /// Red, green, blue and alpha from 0 to 1, as textures have them. `transparency`
-        /// means the alpha of the albedo times this one.
+        /// means the alpha of the albedo times this one and that of the mesh.
         color: [f32; 4],
         /// Red, green and blue, which neither the albedo nor the light changes.
         glow: Vec3,
+        /// Read where the albedo is. Its alpha means nothing. `None` is white.
+        glow_map: Option<TextureId>,
+        /// Whether the backs of triangles are drawn too. Their normals, turned around, face
+        /// whoever sees them, and all light falls on them accordingly.
+        both_sides: bool,
         transparency: Transparency,
         light: ModelLight,
     },
@@ -1091,6 +1105,8 @@ mod tests {
                     albedo: TextureId(1),
                     color: [1.0; 4],
                     glow: Vec3::ZERO,
+                    glow_map: None,
+                    both_sides: false,
                     transparency: Transparency::Blended,
                     light: ModelLight {
                         towards: Vec3::Z,
