@@ -27,6 +27,8 @@ pub enum Thing {
     Entity(usize),
     /// An index into `Map::volumes`.
     Ladder(usize),
+    /// An index into `Map::volumes`.
+    Force(usize),
     /// An index into `Map::models`. Its file is missing or broken, so nothing else shows it.
     Model(usize),
     Sun,
@@ -45,6 +47,8 @@ pub enum Kind {
     /// An entity with a size, such as a trigger.
     Area,
     Ladder,
+    /// Wind, a conveyor, a jump pad or other gravity.
+    Force,
     Path,
     /// A model that can't be shown.
     Model,
@@ -53,7 +57,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Light,
         Self::Spotlight,
         Self::Sun,
@@ -61,6 +65,7 @@ impl Kind {
         Self::Sound,
         Self::Area,
         Self::Ladder,
+        Self::Force,
         Self::Path,
         Self::Model,
         Self::Entity,
@@ -76,6 +81,7 @@ impl Kind {
             Self::Sound => "Sounds",
             Self::Area => "Areas",
             Self::Ladder => "Ladders",
+            Self::Force => "Forces",
             Self::Path => "Paths",
             Self::Model => "Broken models",
             Self::Entity => "Other entities",
@@ -128,6 +134,7 @@ impl Mark {
             Thing::Light(_) => Kind::Light,
             Thing::Spawn(_) => Kind::PlayerStart,
             Thing::Ladder(_) => Kind::Ladder,
+            Thing::Force(_) => Kind::Force,
             Thing::Model(_) => Kind::Model,
             Thing::Sun => Kind::Sun,
             Thing::Path(_) => Kind::Path,
@@ -143,9 +150,9 @@ impl Mark {
     }
 }
 
-/// All lights, player starts, ladders, paths, the sun, models without a file that works, and
-/// entities that have a place but no shapes. The sun has no place, so it hangs where someone at the first player start
-/// sees it in the sky.
+/// All lights, player starts, ladders, forces, paths, the sun, models without a file that
+/// works, and entities that have a place but no shapes. The sun has no place, so it hangs
+/// where someone at the first player start sees it in the sky.
 pub fn marks(map: &Map) -> Vec<Mark> {
     let mut has_shapes = vec![false; map.entities.len()];
     for mover in &map.movers {
@@ -170,12 +177,18 @@ pub fn marks(map: &Map) -> Vec<Mark> {
             bounds: place(entity)?,
         })
     });
-    let ladders = map.volumes.iter().enumerate();
-    let ladders = ladders.filter(|(_, volume)| matches!(volume.kind, VolumeKind::Ladder { .. }));
-    let ladders = ladders.map(|(i, volume)| Mark {
-        thing: Thing::Ladder(i),
-        line: volume.line,
-        bounds: (volume.min, volume.max),
+    let volumes = map.volumes.iter().enumerate();
+    let volumes = volumes.filter_map(|(i, volume)| {
+        let thing = match volume.kind {
+            VolumeKind::Ladder { .. } => Thing::Ladder(i),
+            VolumeKind::Force(_) => Thing::Force(i),
+            VolumeKind::Water { .. } => return None,
+        };
+        Some(Mark {
+            thing,
+            line: volume.line,
+            bounds: (volume.min, volume.max),
+        })
     });
     let sun = map.sun.zip(map.spawns.first()).map(|(sun, spawn)| {
         let at = spawn.position + Vec3::Z * EYES - sun.direction * TO_SUN;
@@ -203,7 +216,7 @@ pub fn marks(map: &Map) -> Vec<Mark> {
             bounds: (low, high),
         }
     });
-    let own = lights.chain(spawns).chain(ladders).chain(models).chain(sun);
+    let own = lights.chain(spawns).chain(volumes).chain(models).chain(sun);
     own.chain(paths).chain(entities).collect()
 }
 

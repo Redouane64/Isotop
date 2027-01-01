@@ -9,6 +9,7 @@ use crate::group::{bounds, moving};
 use crate::line::{Edit, Name, ShapeLine, number};
 use crate::solid::{self, Solid, few_digits, tidy_near};
 use crate::turn::within_a_circle;
+use crate::volume::is_volume;
 use glam::{BVec3, DMat3, DVec3, Vec3};
 use map_api::{Entity, MAX_COORDINATE, MAX_SCALE, MIN_SCALE, MIN_WATER, Map, PlacedModel};
 use std::collections::{BTreeMap, BTreeSet};
@@ -361,7 +362,7 @@ pub fn things<'a>(
         let text = line.checked_sub(1).and_then(|i| texts.get(i));
         let shape = text.and_then(|text| ShapeLine::new(text));
         let is_known = |shape: &ShapeLine| match shape.kind {
-            "box" | "wedge" | "cylinder" | "arch" | "sphere" | "water" | "ladder" => {
+            "box" | "wedge" | "cylinder" | "arch" | "sphere" | "water" | "ladder" | "force" => {
                 shape.corners().is_some()
             }
             "model" => shape.at().is_some(),
@@ -415,7 +416,7 @@ impl Thing<'_> {
     /// Why nothing like it can be changed so, whatever its numbers are.
     fn refusal(&self, step: &Step) -> Option<&'static str> {
         let is_box = match self.shape.kind {
-            "water" | "ladder" => true,
+            "water" | "ladder" | "force" => true,
             "spawn" => return matches!(step.how, How::Tilt).then_some(UPRIGHT),
             "entity" => {
                 let has = |says| self.values().iter().any(|(_, other)| *other == says);
@@ -717,7 +718,7 @@ fn changed_hull(
     checked(shape.replaced(edits))
 }
 
-/// Shapes with `min` and `max`, and also water and ladders.
+/// Shapes with `min` and `max`, and also water, ladders and forces.
 fn changed_box(shape: &ShapeLine, step: &Step) -> Result<String, &'static str> {
     let (min, max) = shape.corners().ok_or(NO_NUMBERS)?;
     let angles = angles(shape).ok_or(NO_NUMBERS)?;
@@ -728,7 +729,7 @@ fn changed_box(shape: &ShapeLine, step: &Step) -> Result<String, &'static str> {
             let (a, b) = (step.written(min), step.written(max));
             return checked(turned.replaced(turned.with_corners(a.min(b), a.max(b))));
         }
-        if ["water", "ladder"].contains(&shape.kind) {
+        if is_volume(shape) {
             return Err(NO_NUMBERS);
         }
     }
@@ -1251,6 +1252,11 @@ mod tests {
                 "water min 0.5 -0.5 0 max 1.5 1.5 1 current 0 1 0 texture a",
             ),
             (
+                "force min 0 0 0 max 2 1 1 throw 0 3 9 carry 1 0 0 gravity 0.5 # pad",
+                turn(Vec3::Z, 90.0),
+                "force min 0.5 -0.5 0 max 1.5 1.5 1 throw -3 0 9 carry 0 1 0 gravity 0.5 # pad",
+            ),
+            (
                 "water min 0 0 0 max 2 1 1 texture a",
                 scale([1.5, 1.0, 1.0], Axes::Own),
                 "water min -0.5 0 0 max 2.5 1 1 texture a",
@@ -1529,6 +1535,11 @@ mod tests {
             (
                 "ladder min 0 0 0 max 1 1 1 facing 0",
                 tilt,
+                "90, 180 or 270",
+            ),
+            (
+                "force min 0 0 0 max 1 1 1 push 1 0 0",
+                turn(Vec3::Z, 45.0),
                 "90, 180 or 270",
             ),
             (
