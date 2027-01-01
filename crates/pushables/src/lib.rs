@@ -229,7 +229,10 @@ fn carry(world: &mut World, id: EntityId, holder: PlayerId, pressed: bool) -> Re
     world.body_mut(id)?.motion = Motion::still(to);
     let is_free = !world.players().iter().any(|player| {
         let body = player.state.bounds();
-        (min + to).cmplt(body.max).all() && (max + to).cmpgt(body.min).all()
+        // Who lies there is in nobody's way.
+        world.fallen(player.id).is_none()
+            && (min + to).cmplt(body.max).all()
+            && (max + to).cmpgt(body.min).all()
     });
     // Not every game has the action.
     let action = world.action(world.get(id, "throw_action")?).ok();
