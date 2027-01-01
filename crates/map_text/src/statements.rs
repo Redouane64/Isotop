@@ -334,6 +334,15 @@ fn entity(what: &str) -> [Setting; 1] {
     .automatic("part of the world, and never moves")]
 }
 
+fn shadow() -> Setting {
+    flag(
+        "shadow",
+        Group::Behavior,
+        "Only for a shape of an entity, such as a door: it blocks light while it is where the map puts it, so the room behind it can be dark until it opens.",
+    )
+    .automatic("blocks light only if it belongs to no entity")
+}
+
 fn sides(description: &str) -> Setting {
     let default = curves::DEFAULT_SIDES as f64;
     number("sides", default, Group::Shape, description)
@@ -403,6 +412,7 @@ fn all() -> Vec<Statement> {
             lay().to_vec(),
             turns("shape", "middle").to_vec(),
             entity("shape").to_vec(),
+            vec![shadow()],
         ]
         .concat(),
         repeats: &[],
@@ -531,7 +541,7 @@ fn all() -> Vec<Statement> {
         Statement {
             name: "hull",
             description: "The smallest shape without dents around 4 to 32 points, such as a rock.",
-            values: [vec![material()], lay().to_vec(), entity("shape").to_vec()].concat(),
+            values: [vec![material()], lay().to_vec(), entity("shape").to_vec(), vec![shadow()]].concat(),
             repeats: HULL,
             called: "a hull",
         },
@@ -686,6 +696,7 @@ fn sweep() -> Vec<Setting> {
         round.collect(),
         lay().to_vec(),
         entity("shape").to_vec(),
+        vec![shadow()],
     ]
     .concat()
 }
@@ -717,6 +728,7 @@ fn repeat() -> Vec<Setting> {
         own,
         lay().to_vec(),
         entity("shape").to_vec(),
+        vec![shadow()],
     ]
     .concat()
 }
@@ -779,6 +791,13 @@ fn light() -> Vec<Setting> {
         .range(1.0, 180.0)
         .unit("degrees")
         .step(5.0),
+        text(
+            "entity",
+            "",
+            Group::Behavior,
+            "The name of the entity that can change this light while the game runs, such as a lamp.",
+        )
+        .automatic("always shines the same"),
     ]
 }
 

@@ -648,3 +648,33 @@ fn a_quote_inside_of_a_word_breaks_no_line() {
     let is_whole = |new: &String| read_value(new, "entity").as_deref() == Some("a#b");
     assert!(new.as_ref().map_or(true, is_whole), "{new:?}");
 }
+
+#[test]
+fn lights_and_shadows_can_belong_to_an_entity() {
+    let map = |rest: &str| {
+        let text = format!(
+            "isotope-map 1\nspawn at 0 0 0\nentity door name gate\nentity lamp name lamps\n{rest}"
+        );
+        map_text::parse(text.as_bytes())
+    };
+    let found = map(
+        "light at 0 0 2 radius 5 entity lamps\nlight at 0 1 2 radius 5\n\
+         box min 0 0 0 max 1 1 1 texture a entity gate\n\
+         box min 0 0 1 max 1 1 2 texture a entity gate shadow\n\
+         box min 0 0 2 max 1 1 3 texture a shadow",
+    )
+    .unwrap();
+    let entities: Vec<_> = found.lights.iter().map(|light| light.entity).collect();
+    assert_eq!(entities, [Some(1), None]);
+    assert_eq!(found.switched(), [1]);
+    // A light alone needs no shapes.
+    assert_eq!(found.movers.len(), 1);
+    assert_eq!(found.movers[0].shadows, [1]);
+    assert_eq!(found.brushes.len(), 1);
+    let error = map("light at 0 0 2 radius 5 entity lamp").unwrap_err();
+    assert_eq!(error.line, Some(5));
+    let many: String = (0..=map_api::MAX_SWITCHED)
+        .map(|i| format!("entity lamp name l{i}\nlight at 0 0 2 radius 5 entity l{i}\n"))
+        .collect();
+    assert!(map(&many).unwrap_err().message.contains("too many"));
+}

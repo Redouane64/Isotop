@@ -20,6 +20,7 @@ mod air;
 mod file;
 mod flicker;
 mod lamps;
+mod layers;
 mod models;
 mod pieces;
 mod rays;
@@ -35,6 +36,7 @@ mod workers;
 pub use air::{Air, Cube, SIDES};
 pub use file::{light, light_file};
 pub use flicker::{Flicker, flickers};
+pub use layers::{Layer, Patch};
 pub use relight::Lit;
 pub use surface::Surface;
 
@@ -63,6 +65,9 @@ pub struct Level {
     pub pages: Vec<Vec<u8>>,
     pub visibility: Visibility,
     pub air: Air,
+    /// Light that is not always there. What `pages` and `air` hold is there without it: the
+    /// switched lights are dark, and what blocks light is where the map puts it.
+    pub layers: Vec<Layer>,
 }
 
 /// Triangles that share a texture, a lightmap, and all areas that they are in, and
@@ -208,6 +213,7 @@ fn assemble(
         pages: Vec::new(),
         visibility: visibility.clone(),
         air: Air::default(),
+        layers: Vec::new(),
     };
     let mut parts = HashMap::new();
     let mut shelf = Shelf::default();

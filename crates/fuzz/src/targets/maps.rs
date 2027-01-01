@@ -864,6 +864,7 @@ pub const LEVEL: Target = Target {
             parts,
             pages: vec![vec![0; PAGE_BYTES]],
             visibility: visibility.clone(),
+            layers: Vec::new(),
             air: air.clone(),
         };
         [level(vec![part(0), part(9)]), level(vec![])]

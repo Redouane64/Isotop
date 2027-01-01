@@ -111,7 +111,8 @@ pub fn describe(map: &Map, surfaces: &[Surface]) -> Vec<u8> {
         numbers(&mut bytes, &color.to_array());
     }
     count(&mut bytes, lights.len());
-    for light in lights {
+    let mut switched = Vec::new();
+    for (i, light) in lights.iter().enumerate() {
         let Light {
             line: _,
             position,
@@ -119,6 +120,7 @@ pub fn describe(map: &Map, surfaces: &[Surface]) -> Vec<u8> {
             radius,
             size,
             cone,
+            entity,
         } = light;
         numbers(&mut bytes, &position.to_array());
         numbers(&mut bytes, &color.to_array());
@@ -133,6 +135,7 @@ pub fn describe(map: &Map, surfaces: &[Surface]) -> Vec<u8> {
             numbers(&mut bytes, &direction.to_array());
             numbers(&mut bytes, &[*edge, *full]);
         }
+        switched.extend(entity.map(|entity| (i, entity)));
     }
     for (index, volume) in volumes.iter().enumerate() {
         let Volume {
@@ -160,7 +163,13 @@ pub fn describe(map: &Map, surfaces: &[Surface]) -> Vec<u8> {
     count(&mut bytes, usize::MAX); // The end of the waters.
     count(&mut bytes, brushes.len());
     let mut all: Vec<&Brush> = brushes.iter().collect();
-    for Mover { entity: _, brushes } in movers {
+    for mover in movers {
+        // What changes the light comes at the end.
+        let Mover {
+            entity: _,
+            brushes,
+            shadows: _,
+        } = mover;
         count(&mut bytes, brushes.len());
         all.extend(brushes);
     }
@@ -184,7 +193,31 @@ pub fn describe(map: &Map, surfaces: &[Surface]) -> Vec<u8> {
         }
     }
     describe_models(map, &mut bytes);
+    describe_changes(map, &switched, &mut bytes);
     bytes
+}
+
+/// Nothing at all without light that can change, for the same reason as below. `switched`
+/// are the lights that an entity can change, with that entity.
+fn describe_changes(map: &Map, switched: &[(usize, usize)], bytes: &mut Vec<u8>) {
+    let is_still = map.movers.iter().all(|mover| mover.shadows.is_empty());
+    if switched.is_empty() && is_still {
+        return;
+    }
+    let mut count = |n: usize| bytes.extend((n as u64).to_le_bytes());
+    let entities = map.switched();
+    let number = |entity: usize| entities.binary_search(&entity).ok();
+    count(switched.len());
+    for &(light, entity) in switched {
+        count(light);
+        count(number(entity).unwrap_or_default());
+    }
+    for mover in &map.movers {
+        // Its shapes can shine, and are switched too.
+        count(number(mover.entity).map_or(0, |number| number + 1));
+        count(mover.shadows.len());
+        mover.shadows.iter().for_each(|&shape| count(shape));
+    }
 }
 
 /// Nothing at all without models that cast shadows, so that other maps keep the light
@@ -290,6 +323,7 @@ impl Asset for Level {
             pages: pages.iter().map(|page| page.to_vec()).collect(),
             visibility,
             air,
+            layers: Vec::new(),
         })
     }
 
@@ -300,6 +334,7 @@ impl Asset for Level {
             pages: Vec::new(),
             visibility: Visibility::default(),
             air: Air::default(),
+            layers: Vec::new(),
         }
     }
 }
