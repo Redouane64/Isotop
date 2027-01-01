@@ -119,11 +119,11 @@ function activated(self)
 end
 ```
 
-## draw_box
+## debug_box
 
-`draw_box(min, max, color?, seconds?)`
+`debug_box(min, max, color?, seconds?)`
 
-Draws the edges of an upright box in the world, as `draw_line` does.
+Draws the edges of an upright box in the world, as `debug_line` does.
 
 | Input | Value | Description |
 | --- | --- | --- |
@@ -135,15 +135,15 @@ Draws the edges of an upright box in the world, as `draw_line` does.
 ```luau
 function tick(self)
 	-- Where this script looks for players.
-	draw_box(place(self) - vector.one, place(self) + vector.one)
+	debug_box(place(self) - vector.one, place(self) + vector.one)
 end
 ```
 
-## draw_label
+## debug_label
 
-`draw_label(place, text, color?, seconds?)`
+`debug_label(place, text, color?, seconds?)`
 
-Writes a short text at a place in the world, as `draw_line` draws. Walls don't hide it.
+Writes a short text at a place in the world, as `debug_line` draws. Walls don't hide it.
 
 | Input | Value | Description |
 | --- | --- | --- |
@@ -155,13 +155,13 @@ Writes a short text at a place in the world, as `draw_line` draws. Walls don't h
 ```luau
 function used(self)
 	-- Readable for two seconds, in green.
-	draw_label(place(self), "used", vector.create(0, 255, 0), 2)
+	debug_label(place(self), "used", vector.create(0, 255, 0), 2)
 end
 ```
 
-## draw_line
+## debug_line
 
-`draw_line(from, to, color?, seconds?)`
+`debug_line(from, to, color?, seconds?)`
 
 Draws a line in the world for whoever develops the game. Only players who may cheat and look at the view `scripts` see it. For all others it does nothing, so it can stay in a finished game.
 
@@ -175,15 +175,15 @@ Draws a line in the world for whoever develops the game. Only players who may ch
 ```luau
 function tick(self)
 	-- Always from here to the gate.
-	draw_line(place(self), place(find("gate")), vector.create(255, 200, 0))
+	debug_line(place(self), place(find("gate")), vector.create(255, 200, 0))
 end
 ```
 
-## draw_sphere
+## debug_sphere
 
-`draw_sphere(center, radius, color?, seconds?)`
+`debug_sphere(center, radius, color?, seconds?)`
 
-Draws a sphere in the world, as `draw_line` does.
+Draws a sphere in the world, as `debug_line` does.
 
 | Input | Value | Description |
 | --- | --- | --- |
@@ -195,7 +195,7 @@ Draws a sphere in the world, as `draw_line` does.
 ```luau
 function tick(self)
 	-- How far `reach` gets from here.
-	draw_sphere(place(self), 5)
+	debug_sphere(place(self), 5)
 end
 ```
 

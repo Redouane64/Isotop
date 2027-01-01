@@ -51,19 +51,19 @@ This is not a protection: a changed client can always draw what it knows. A serv
 
 ## Draw from a script
 
-[Scripts of the server](scripts.md) have `draw_line`, `draw_box`, `draw_sphere` and `draw_label`. What they draw is in the view `scripts`:
+[Scripts of the server](scripts.md) have `debug_line`, `debug_box`, `debug_sphere` and `debug_label`. What they draw is in the view `scripts`:
 
     function tick(self)
         local here = place(self)
-        draw_sphere(here, 5)                                        -- white, in this step only
-        draw_label(here, "waits", vector.create(255, 200, 0))       -- orange
+        debug_sphere(here, 5)                                        -- white, in this step only
+        debug_label(here, "waits", vector.create(255, 200, 0))       -- orange
     end
 
     function used(self)
-        draw_line(place(self), place(find("gate")), vector.create(0, 255, 0), 2)    -- for 2 seconds
+        debug_line(place(self), place(find("gate")), vector.create(0, 255, 0), 2)    -- for 2 seconds
     end
 
-They do nothing while nobody looks, so they can stay in a finished game. [Functions for scripts](script-functions.md#draw_line) describes them.
+They do nothing while nobody looks, so they can stay in a finished game. [Functions for scripts](script-functions.md#debug_line) describes them.
 
 ## Draw from a module
 

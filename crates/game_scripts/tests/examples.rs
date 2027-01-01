@@ -883,10 +883,10 @@ end"#,
         },
     ),
     example(
-        "draw_line",
+        "debug_line",
         r#"function tick(self)
 	-- Always from here to the gate.
-	draw_line(place(self), place(find("gate")), vector.create(255, 200, 0))
+	debug_line(place(self), place(find("gate")), vector.create(255, 200, 0))
 end"#,
         |after| {
             let line = Shape::line(Vec3::new(-2.5, 0.0, 1.0), Vec3::new(3.1, 0.0, 1.0));
@@ -894,10 +894,10 @@ end"#,
         },
     ),
     example(
-        "draw_box",
+        "debug_box",
         r#"function tick(self)
 	-- Where this script looks for players.
-	draw_box(place(self) - vector.one, place(self) + vector.one)
+	debug_box(place(self) - vector.one, place(self) + vector.one)
 end"#,
         |after| {
             let middle = Vec3::new(-2.5, 0.0, 1.0);
@@ -906,18 +906,18 @@ end"#,
         },
     ),
     example(
-        "draw_sphere",
+        "debug_sphere",
         r#"function tick(self)
 	-- How far `reach` gets from here.
-	draw_sphere(place(self), 5)
+	debug_sphere(place(self), 5)
 end"#,
         |after| after.shapes.first() == Some(&Shape::sphere(Vec3::new(-2.5, 0.0, 1.0), 5.0)),
     ),
     example(
-        "draw_label",
+        "debug_label",
         r#"function used(self)
 	-- Readable for two seconds, in green.
-	draw_label(place(self), "used", vector.create(0, 255, 0), 2)
+	debug_label(place(self), "used", vector.create(0, 255, 0), 2)
 end"#,
         |after| {
             let label = Shape::label(Vec3::new(-2.5, 0.0, 1.0), "used");

@@ -24,7 +24,7 @@ pub(crate) fn define(list: &mut List) {
         inputs
     };
     list.while_running(
-        "draw_line",
+        "debug_line",
         "Draws a line in the world for whoever develops the game. Only players who may cheat and \
          look at the view `scripts` see it. For all others it does nothing, so it can stay in a \
          finished game.",
@@ -41,8 +41,8 @@ pub(crate) fn define(list: &mut List) {
         },
     );
     list.while_running(
-        "draw_box",
-        "Draws the edges of an upright box in the world, as `draw_line` does.",
+        "debug_box",
+        "Draws the edges of an upright box in the world, as `debug_line` does.",
         with_rest(vec![
             place("min", "Its lowest corner"),
             place("max", "Its highest corner"),
@@ -56,8 +56,8 @@ pub(crate) fn define(list: &mut List) {
         },
     );
     list.while_running(
-        "draw_sphere",
-        "Draws a sphere in the world, as `draw_line` does.",
+        "debug_sphere",
+        "Draws a sphere in the world, as `debug_line` does.",
         with_rest(vec![
             place("center", "Its middle"),
             input("radius", Kind::Number, "In metres"),
@@ -71,8 +71,8 @@ pub(crate) fn define(list: &mut List) {
         },
     );
     list.while_running(
-        "draw_label",
-        "Writes a short text at a place in the world, as `draw_line` draws. Walls don't hide it.",
+        "debug_label",
+        "Writes a short text at a place in the world, as `debug_line` draws. Walls don't hide it.",
         with_rest(vec![
             place("place", "Where its middle is"),
             input(

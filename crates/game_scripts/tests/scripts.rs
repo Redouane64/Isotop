@@ -1605,10 +1605,10 @@ fn a_path_refuses_what_makes_no_sense() {
 #[test]
 fn a_script_draws_for_whoever_develops_the_game() {
     let code = "local a, b = vector.zero, vector.one
-        draw_line(a, b)
-        draw_box(a, b, vector.create(1, 2, 3))
-        draw_sphere(a, 2, nil, 0.5)
-        draw_label(b, 'here', vector.create(0, 255, 0), 60)
+        debug_line(a, b)
+        debug_box(a, b, vector.create(1, 2, 3))
+        debug_sphere(a, 2, nil, 0.5)
+        debug_label(b, 'here', vector.create(0, 255, 0), 60)
         set(self, 'number', get(self, 'number') + 1)";
     let mut world = world(&[("test.luau", &at_every_tick(code))]);
     let id = world.create("test").unwrap();
@@ -1646,8 +1646,8 @@ fn a_script_draws_for_whoever_develops_the_game() {
 
 #[test]
 fn a_script_that_draws_too_much_or_wrong_does_no_harm() {
-    let code = "for i = 1, 10000 do draw_line(vector.zero, vector.one, nil, 60) end
-        draw_sphere(vector.zero, 1e300) draw_label(vector.zero, string.rep('\\n', 100000))";
+    let code = "for i = 1, 10000 do debug_line(vector.zero, vector.one, nil, 60) end
+        debug_sphere(vector.zero, 1e300) debug_label(vector.zero, string.rep('\\n', 100000))";
     let mut world = world(&[("test.luau", &at_every_tick(code))]);
     world.create("test").unwrap();
     let mut board = Board::default();
@@ -1656,12 +1656,12 @@ fn a_script_that_draws_too_much_or_wrong_does_no_harm() {
     assert_eq!(board.shapes().count(), MAX_SHAPES);
     // Mistakes are found also while nobody looks.
     for (code, why) in [
-        ("draw_line(vector.zero)", "`to`"),
-        ("draw_sphere(vector.zero, 1, nil, 61)", "from 0 to 60"),
-        ("draw_sphere(vector.zero, 1, nil, -1)", "from 0 to 60"),
-        ("draw_sphere(vector.zero, 1, nil, 0/0)", "`seconds`"),
+        ("debug_line(vector.zero)", "`to`"),
+        ("debug_sphere(vector.zero, 1, nil, 61)", "from 0 to 60"),
+        ("debug_sphere(vector.zero, 1, nil, -1)", "from 0 to 60"),
+        ("debug_sphere(vector.zero, 1, nil, 0/0)", "`seconds`"),
         (
-            "draw_box(vector.zero, vector.one, vector.create(0, 0, 256))",
+            "debug_box(vector.zero, vector.one, vector.create(0, 0, 256))",
             "from 0 to 255",
         ),
     ] {
