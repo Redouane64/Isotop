@@ -33,6 +33,7 @@ mod sharing;
 mod sky;
 mod sounds;
 pub mod transfer;
+pub mod versions;
 pub mod view;
 pub mod views;
 mod water;
@@ -76,6 +77,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use texts::{Text, Texts};
 use ui::{Font, Ui};
+use versions::LastVersions;
 use view::View;
 use view_scripts::ViewScripts;
 use views::{DebugView, Shows};
@@ -178,6 +180,8 @@ struct Present {
     play: Play,
     loading: Option<Loading>,
     scene: Option<Scene>,
+    /// What the last frame showed of its models.
+    versions: LastVersions,
     pieces: Pieces,
     flights: Shown,
     effects: Effects,
@@ -338,6 +342,7 @@ impl Client {
             play: (self.load_play)(None),
             loading: None,
             scene: None,
+            versions: LastVersions::default(),
             pieces: Pieces::default(),
             flights: Shown::default(),
             effects: Effects::default(),
@@ -1022,7 +1027,8 @@ impl Client {
                 let mut camera = game.effects.camera(eye, &placement, now);
                 camera.fov_y = self.chosen.field_of_view;
                 let [width, height] = self.size.map(|n| n as f32);
-                let view = View::new(&camera, width / height);
+                let view = View::new(&camera, width / height).with_rows(height);
+                let view = view.after(&game.versions);
                 let (mut figures, movers) = (game.session.figures(now), game.session.movers(now));
                 let own = std::slice::from_ref(&own_figure);
                 scene.load_items(renderer.as_mut(), &self.assets, own)?;

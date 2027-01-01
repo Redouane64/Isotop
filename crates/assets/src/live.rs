@@ -106,7 +106,13 @@ impl Assets {
         self.load_with(TypeId::of::<T>(), name, None)
     }
 
-    /// The same, but while no source has the file, this is `own`, which is no problem
+    /// Whether an importer of the program makes such an asset from a file with this name.
+    pub fn can_make<T: Asset>(&self, name: &str) -> bool {
+        let importers = &self.loader.importers;
+        Name::new(name).is_ok_and(|name| importers.find(T::KIND, name.ending()).is_some())
+    }
+
+    /// The same as [`Self::load`], but while no source has the file, this is `own`, which is no problem
     /// and not in the log. After [`Assets::watch`], a file that appears takes its place,
     /// and `own` returns when the file is deleted.
     ///
