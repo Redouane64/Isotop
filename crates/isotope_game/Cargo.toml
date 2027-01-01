@@ -59,6 +59,7 @@ tracing.workspace = true
 ui.workspace = true
 
 [dev-dependencies]
+debug_shapes.workspace = true
 server_list.workspace = true
 animations.workspace = true
 audio_api.workspace = true

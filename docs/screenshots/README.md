@@ -216,6 +216,10 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 |---|---|
 | ![](hitboxes.png) | ![](hitboxes-run.png) |
 
+**`debug-shapes.png`**: [debugging shapes](../debug-shapes.md) in a hall of the test level: what players bump into, hitboxes, bones, a teleporter and wind that lifts.
+
+![](debug-shapes.png)
+
 **`reduce-before.png`, `reduce-after.png`**: a model with 42,240 triangles, and what `reduce-model` made of it with the limits of a character, here 5,000 triangles. The model is a textured test character with small waves on its surface. A model with more than 50,000 triangles can be reduced but not shown.
 
 | | |

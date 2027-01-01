@@ -5,16 +5,21 @@
 
 use crate::{PlayerHit, Server};
 use animations::Acts;
+use debug_shapes::{Color, Shape};
 use game_shared::seen::{Seen, between};
 use game_shared::{Figure, MAX_REWIND, tick_time};
 use glam::{Mat4, Vec3};
 use hitboxes::{Body as PlayerBody, BodyPart};
-use physics_api::Pose;
+use physics_api::{PlayerState, Pose};
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
-use world::{Item, PlayerId, Sighted, World};
+use world::{Item, PlayerId, Sighted, Trace, World};
+
+/// Of what a line hit, and of the rest.
+const HIT: Color = [255, 60, 60];
+const MISSED: Color = [120, 200, 255];
 
 /// Someone whom several lines can hit. Their pose is only calculated once.
 pub(crate) struct Target {
@@ -136,6 +141,65 @@ impl world::Sight for Sight {
             part: part_name(hit.part),
             share: hit.share,
         })
+    }
+
+    /// A box around each of the others, and the hitboxes of whom the line hit or else came
+    /// closest to.
+    fn shapes(
+        &self,
+        _: &World,
+        player: PlayerId,
+        from: Vec3,
+        by: Vec3,
+        hit: Option<&Trace>,
+    ) -> Vec<Shape> {
+        let targets = self.targets.borrow();
+        let Some(targets) = targets.get(&player) else {
+            return Vec::new();
+        };
+        let bounds = |target: &Target| {
+            let Figure {
+                position, ducked, ..
+            } = target.figure;
+            let state = PlayerState {
+                ducked,
+                ..PlayerState::at(position)
+            };
+            state.bounds()
+        };
+        let hit_player = hit.and_then(|hit| hit.player);
+        let color = |is_hit| if is_hit { HIT } else { MISSED };
+        let away = |target: &Target| {
+            if hit_player == Some(target.player) {
+                return -1.0;
+            }
+            let bounds = bounds(target);
+            let way = (bounds.min + bounds.max) / 2.0 - from;
+            let along = way.dot(by) / by.length_squared().max(f32::MIN_POSITIVE);
+            way.distance(by * along.clamp(0.0, 1.0))
+        };
+        let boxes = targets.iter().map(|target| {
+            let bounds = bounds(target);
+            let shape = Shape::cuboid(bounds.min, bounds.max);
+            shape.color(color(hit_player == Some(target.player)))
+        });
+        let closest = targets.iter();
+        let closest = closest.min_by(|a, b| away(a).total_cmp(&away(b)));
+        let hitboxes = closest.into_iter().flat_map(|target| {
+            let places = target
+                .places
+                .get_or_init(|| self.body.places(&target.figure));
+            let part = hit.and_then(|hit| hit.part);
+            let hitboxes = self.body.hitboxes().iter().zip(places);
+            hitboxes.map(move |(hitbox, place)| {
+                let (scale, rotation, _) = place.to_scale_rotation_translation();
+                let center = place.transform_point3((hitbox.min + hitbox.max) / 2.0);
+                let half = (hitbox.max - hitbox.min) / 2.0 * scale;
+                let shape = Shape::turned_box(center, half, rotation.normalize());
+                shape.color(color(part == Some(part_name(hitbox.part))))
+            })
+        });
+        boxes.chain(hitboxes).map(Shape::in_front).collect()
     }
 }
 

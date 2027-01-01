@@ -249,7 +249,7 @@ This shows them, and lists their bones and corners:
 
     isotope-editor screenshot-model --folder my-game --model models/player.glb --hitboxes --output my-game/hitboxes.png
 
-`screenshot --hitboxes` shows them on the player in a map. To change some, write a file with the name of the model beside it, such as `models/player.hitboxes.toml`:
+`screenshot --show '["hitboxes"]'` shows them on the player in a map, and a [debugging view](debug-shapes.md) in the running game. To change some, write a file with the name of the model beside it, such as `models/player.hitboxes.toml`:
 
     [head]
     part = "head"

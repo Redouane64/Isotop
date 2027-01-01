@@ -36,6 +36,8 @@ pub struct Game {
     /// The names of the actions, and of the maps.
     pub actions: Vec<String>,
     pub maps: Vec<String>,
+    /// The debugging views of the program, and whether each is on.
+    pub views: Vec<(debug_shapes::View, bool)>,
     /// See [`Game::ask`].
     pub asks: Vec<Ask>,
 }
@@ -81,13 +83,19 @@ impl Game {
 
     /// Sends it to the server, which decides. Fails if it is known to refuse.
     pub fn cheat(&mut self, cheat: Cheat) -> Result<(), Error> {
+        self.need_cheats()?;
+        self.asks.push(Ask::Cheat(cheat));
+        Ok(())
+    }
+
+    /// Fails if the server doesn't allow cheats, or there is none.
+    pub fn need_cheats(&self) -> Result<(), Error> {
         if self.place.is_none() {
             return Err(Error::failed("no map is open"));
         }
         if !self.allows_cheats {
             return Err(Error::failed(CheatAnswer::NotAllowed));
         }
-        self.asks.push(Ask::Cheat(cheat));
         Ok(())
     }
 

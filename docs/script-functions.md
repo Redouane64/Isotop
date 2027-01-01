@@ -119,6 +119,86 @@ function activated(self)
 end
 ```
 
+## debug_box
+
+`debug_box(min, max, color?, seconds?)`
+
+Draws the edges of an upright box in the world, as `debug_line` does.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `min` | vector | Its lowest corner |
+| `max` | vector | Its highest corner |
+| `color` | vector, optional | Red, green and blue from 0 to 255. White unless given |
+| `seconds` | number, optional | How long it stays, up to 60. Only in this step unless given, which is enough for what `tick` draws each time |
+
+```luau
+function tick(self)
+	-- Where this script looks for players.
+	debug_box(place(self) - vector.one, place(self) + vector.one)
+end
+```
+
+## debug_label
+
+`debug_label(place, text, color?, seconds?)`
+
+Writes a short text at a place in the world, as `debug_line` draws. Walls don't hide it.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `place` | vector | Where its middle is |
+| `text` | text | One line. What comes after 64 bytes is cut off |
+| `color` | vector, optional | Red, green and blue from 0 to 255. White unless given |
+| `seconds` | number, optional | How long it stays, up to 60. Only in this step unless given, which is enough for what `tick` draws each time |
+
+```luau
+function used(self)
+	-- Readable for two seconds, in green.
+	debug_label(place(self), "used", vector.create(0, 255, 0), 2)
+end
+```
+
+## debug_line
+
+`debug_line(from, to, color?, seconds?)`
+
+Draws a line in the world for whoever develops the game. Only players who may cheat and look at the view `scripts` see it. For all others it does nothing, so it can stay in a finished game.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `from` | vector | Where it starts |
+| `to` | vector | Where it ends |
+| `color` | vector, optional | Red, green and blue from 0 to 255. White unless given |
+| `seconds` | number, optional | How long it stays, up to 60. Only in this step unless given, which is enough for what `tick` draws each time |
+
+```luau
+function tick(self)
+	-- Always from here to the gate.
+	debug_line(place(self), place(find("gate")), vector.create(255, 200, 0))
+end
+```
+
+## debug_sphere
+
+`debug_sphere(center, radius, color?, seconds?)`
+
+Draws a sphere in the world, as `debug_line` does.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `center` | vector | Its middle |
+| `radius` | number | In metres |
+| `color` | vector, optional | Red, green and blue from 0 to 255. White unless given |
+| `seconds` | number, optional | How long it stays, up to 60. Only in this step unless given, which is enough for what `tick` draws each time |
+
+```luau
+function tick(self)
+	-- How far `reach` gets from here.
+	debug_sphere(place(self), 5)
+end
+```
+
 ## entity_type
 
 `entity_type(name, description)`
