@@ -77,7 +77,8 @@ pub enum Written {
     Text(String),
     /// Only the name of a variable, such as `self`.
     Variable(String),
-    /// Anything else.
+    /// Anything else. At the end, it can also stand for several inputs or none, such as
+    /// `...` or another call.
     Other,
 }
 
