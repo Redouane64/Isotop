@@ -6,6 +6,9 @@
 --     entity platform_edge  name edge  train shunter  from 20  to 36  riders true
 --
 -- Activate it a few seconds before the train leaves.
+--
+-- The owner of the project asked to remove this from maps/start.map, so that players can
+-- move freely onto the rails. No map uses it now.
 entity_type("platform_edge", "Nudges players back from the edge of a platform when the train goes")
 links("train", "The train")
 property("from", 0, "Where the platform begins, along x")
