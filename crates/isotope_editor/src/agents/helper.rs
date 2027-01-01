@@ -222,8 +222,10 @@ impl Shared {
             match self.call(id, request, &place.address) {
                 Ok(mut answer) => {
                     answer["id"] = id.clone();
+                    // Errors of the protocol have no result, and must not get one.
+                    let content = answer.pointer_mut("/result/content");
                     if let (Some(note), Some(content)) =
-                        (note, answer["result"]["content"].as_array_mut())
+                        (note, content.and_then(Value::as_array_mut))
                     {
                         content.push(json!({ "type": "text", "text": note }));
                     }

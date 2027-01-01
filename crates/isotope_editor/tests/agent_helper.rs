@@ -259,7 +259,9 @@ fn an_agent_elsewhere_follows_the_window_and_never_changes_a_project_unasked() {
 
     // The same input would be right for both.
     let window = Window::open(&place, "other", None);
-    let new = json!({ "folder": "other", "file": "scripts/a.luau", "lines": [] });
+    let new = json!({ "folder": "other", "file": "scripts/a.luau",
+        "lines": ["entity_type(\"lantern\", \"Shines\")"],
+    });
     let (works, text) = agent.call("write-file", new.clone());
     assert!(!works && text.contains("This call did nothing"), "{text}");
     assert!(text.contains("with other as folder"), "{text}");
@@ -379,4 +381,13 @@ fn every_message_gets_an_answer_that_names_it() {
     let listed = agent.ask("tools/call", input);
     assert_eq!(listed["result"]["isError"], false, "{listed}");
     assert_eq!(listed["result"]["resultType"], "complete");
+}
+
+#[test]
+fn an_error_of_the_protocol_stays_as_it_is() {
+    let place = Place::new("errors", &["game"]);
+    let (mut agent, _) = Agent::start(&place, &place.project("game"));
+    let unknown = agent.ask("tools/call", json!({ "name": "nonsense" }));
+    assert_eq!(unknown["error"]["code"], -32602);
+    assert!(unknown.get("result").is_none(), "{unknown}");
 }
