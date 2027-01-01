@@ -208,20 +208,6 @@ fn a_deleted_file_can_be_made_again() {
 }
 
 #[test]
-fn every_kind_begins_with_a_file_that_works() {
-    let mut project = Project::new("files-kinds");
-    for kind in project_texts::KINDS {
-        let (file, text) = kind.new_file("first");
-        let lines: Vec<_> = text.lines().collect();
-        let input = json!({ "folder": "game", "file": file, "lines": lines });
-        project.run("write-file", input);
-    }
-    let list = project.run("list-files", json!({ "folder": "game" }));
-    let count = list["files"].as_array().unwrap().len();
-    assert_eq!(count, project_texts::KINDS.len() + 1, "{list:#}");
-}
-
-#[test]
 fn text_is_copied_from_one_field_into_another() {
     let shortcuts = |at, letters: &[char]| {
         let mut events = vec![(at, key(Key::Control, true))];

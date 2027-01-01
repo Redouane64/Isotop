@@ -25,6 +25,12 @@ pub enum Done {
     Cancel,
 }
 
+/// Whether the project has this file. One of a package can be replaced.
+fn is_there(file: &str, open: &Open) -> bool {
+    let mut files = open.files.list().into_iter().flatten();
+    files.any(|other| other.name == file && other.package.is_none())
+}
+
 impl NewFile {
     pub fn new(kind: usize) -> Self {
         Self {
@@ -53,14 +59,9 @@ impl NewFile {
     pub fn draw(&mut self, ui: &mut Ui, open: &Open) -> Option<Done> {
         ui.strong("New file");
         let kind = &KINDS[self.kind];
-        // The button around its text needs the rest.
-        let width = ui.available_width() - 2.0 * ui.spacing().button_padding.x;
         let kinds = ComboBox::from_id_salt("kind").selected_text(kind.name);
-        let kinds = kinds.width(width).show_ui(ui, |ui| {
-            let list = open.files.list().unwrap_or_default();
-            let has_settings = list
-                .iter()
-                .any(|file| file.name == SETTINGS && file.package.is_none());
+        let kinds = kinds.width(ui.available_width()).show_ui(ui, |ui| {
+            let has_settings = is_there(SETTINGS, open);
             for (i, kind) in KINDS.iter().enumerate() {
                 if self.files(i, open).is_empty() {
                     continue;
@@ -103,18 +104,26 @@ impl NewFile {
             }
             has_entered = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
         }
-        let is_ready = !kind.needs_name() || !self.name.trim().is_empty();
-        let chosen = files.into_iter().nth(self.language);
-        let chosen = chosen.filter(|_| is_ready);
+        let has_name = !kind.needs_name() || !self.name.trim().is_empty();
+        let mut chosen = files.into_iter().nth(self.language).filter(|_| has_name);
+        let mut why = "Write its name first".into();
         if let Some((file, _)) = &chosen {
-            ui.weak(file);
+            if is_there(file, open) {
+                why = format!("There is already a file {file}");
+                ui.colored_label(ui.visuals().warn_fg_color, &why);
+                chosen = None;
+            } else {
+                ui.weak(file);
+            }
         }
+        // Whoever presses Enter too early goes on writing.
+        self.wants_cursor |= has_entered && chosen.is_none();
         let mut done = None;
         ui.horizontal(|ui| {
             let create = ui.add_enabled(chosen.is_some(), Button::new("Create"));
             let create = create
                 .on_hover_text("Makes the file, with a short text to begin with, and opens it")
-                .on_disabled_hover_text("Write its name first");
+                .on_disabled_hover_text(why);
             if let Some((file, text)) = chosen.filter(|_| create.clicked() || has_entered) {
                 done = Some(Done::Create(write(open.folder, &file, &text, None)));
             }

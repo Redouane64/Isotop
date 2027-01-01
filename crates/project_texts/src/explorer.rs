@@ -11,8 +11,8 @@ use crate::row::{Edit, HEIGHT, Written, row};
 use crate::tree::{PROJECT, Row, Scripts, Wanted, What, file_name, folders_of, rows};
 use commands::Error;
 use editor_api::egui::{
-    self, Button, Panel as Side, Rect, Response, RichText, ScrollArea, TextEdit, Ui, UiBuilder,
-    Vec2, pos2, vec2,
+    self, Button, Panel as Side, Rect, Response, RichText, Role, ScrollArea, TextEdit, Ui,
+    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use editor_api::{Icon, Open, Panel, Request, TextFile, map_scripts};
 use serde_json::{Value, json};
@@ -146,9 +146,7 @@ impl Explorer {
                 let clear = RichText::new(Icon::Close.letter()).font(Icon::font(ICON));
                 let clear = Button::new(clear).frame(false);
                 let clear = ui.add_sized(Vec2::splat(HEIGHT), clear);
-                clear.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::Role::Button, true, "Clear the search")
-                });
+                clear.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Clear the search"));
                 is_over |= clear.on_hover_text("Shows all files again").clicked();
             }
             if is_over {
@@ -477,6 +475,8 @@ fn file_menu(ui: &mut Ui, file: &TextFile, open: &Open) -> Option<Act> {
 fn entry(ui: &mut Ui, icon: Icon, name: &str, hint: &str, why_not: Option<&str>) -> bool {
     let icon = RichText::new(icon.letter()).font(Icon::font(ICON));
     let button = ui.add_enabled(why_not.is_none(), Button::new((icon, name)));
+    // Without the letter of the icon.
+    button.widget_info(|| WidgetInfo::labeled(Role::Button, why_not.is_none(), name));
     let button = button
         .on_hover_text(hint)
         .on_disabled_hover_text(why_not.unwrap_or_default());
