@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! The parts of a map that move and react: doors, lifts, trains, levers, wheels,
-//! buttons, trigger areas, relays and things that break. `docs/maps.md` describes them.
+//! buttons, trigger areas, relays, lamps and things that break. `docs/maps.md` describes them.
 //!
 //! They start each other with [`World::activate_linked`]. Whatever is activated
 //! reacts when its own logic runs, once a step, so that things that start each
@@ -11,6 +11,7 @@
 mod breakable;
 mod follower;
 mod hinge;
+mod lamp;
 mod music;
 mod rotor;
 mod slide;
@@ -52,6 +53,7 @@ impl Module for MechanismsModule {
             follower::follower(),
             breakable::breakable(),
             music::music(),
+            lamp::lamp(),
         ] {
             types.register(entity_type)?;
         }

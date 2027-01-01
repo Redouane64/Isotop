@@ -16,7 +16,7 @@ use std::rc::Rc;
 use std::time::Duration;
 use world::{
     Allows, Ask, Burst, EffectKind, EntityId, Meaning, Player, PlayerId, ScreenPlace, ScreenText,
-    World,
+    Shine, World,
 };
 
 /// The entity `sample` of the script stands between a player who looks at the
@@ -274,8 +274,8 @@ end"#,
     ),
     example(
         "entity_type",
-        r#"entity_type("lamp", "Shines until someone uses it")"#,
-        |after| after.world.types().get("lamp").is_some(),
+        r#"entity_type("torch", "Burns until someone uses it")"#,
+        |after| after.world.types().get("torch").is_some(),
     ),
     example(
         "exists",
@@ -706,6 +706,27 @@ end"#,
             let [shared] = shared[..] else { return false };
             (shared.entity, shared.property) == ("sample", "charge") && shared.value == &90.0.into()
         },
+    ),
+    example(
+        "set_shine",
+        r#"-- Its lights flicker for two seconds, and then go out.
+function used(self)
+	set_shine(self, "zzzazzaz")
+	set_timer(self, 2)
+end
+
+function timer(self)
+	set_shine(self, "a")
+end"#,
+        |after| after.world.shine(after.find("sample")).letters() == "zzzazzaz",
+    ),
+    example(
+        "shine",
+        r#"-- A switch for its own lights.
+function activated(self)
+	set_shine(self, if shine(self) == "a" then "z" else "a")
+end"#,
+        |after| after.world.shine(after.find("sample")) == Shine::dark(),
     ),
     example(
         "show",

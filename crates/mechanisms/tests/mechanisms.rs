@@ -6,7 +6,7 @@
 use mechanisms::MechanismsModule;
 use physics_api::{Motion, PlayerState};
 use std::time::Duration;
-use world::{EntityId, Player, PlayerId, Vec3, World};
+use world::{EntityId, Player, PlayerId, Shine, Vec3, World};
 
 const STEPS: u32 = 60;
 
@@ -519,6 +519,54 @@ fn music_goes_on_until_nothing_plays_it_any_more() {
         world.remove(find(&world, name)).unwrap();
         assert_eq!(playing(&world), left);
     }
+}
+
+#[test]
+fn a_button_switches_a_lamp_off_and_on() {
+    let mut world = world(
+        "box min 0 0 0 max 1 1 1 texture a entity switch
+        entity button name switch target lamp wait 0
+        entity lamp name lamp
+        light at 0 0 3 radius 5 entity lamp",
+    );
+    let (switch, lamp) = (find(&world, "switch"), find(&world, "lamp"));
+    world.step();
+    assert_eq!(world.shine(lamp), Shine::default());
+    for letters in ["a", "z", "a"] {
+        stand(&mut world, [0.5, 0.5, 1.0]);
+        run(&mut world, 0.5);
+        assert_eq!(world.shine(lamp).letters(), letters);
+        stand(&mut world, [5.0, 5.0, 0.0]);
+        run(&mut world, 0.5);
+    }
+    // The lights of anything else stay on.
+    assert_eq!(world.shine(switch), Shine::default());
+}
+
+#[test]
+fn a_lamp_follows_its_properties() {
+    let mut world = world("entity lamp name lamp on false pattern zza");
+    let lamp = find(&world, "lamp");
+    let letters = |world: &mut World| {
+        world.step();
+        world.shine(lamp).letters().to_owned()
+    };
+    assert_eq!(letters(&mut world), "a");
+    activate(&mut world, "lamp");
+    assert_eq!(letters(&mut world), "zza");
+    world.set(lamp, "on", false).unwrap();
+    assert_eq!(letters(&mut world), "a");
+    world.set(lamp, "on", true).unwrap();
+    world.set(lamp, "pattern", "mz").unwrap();
+    assert_eq!(letters(&mut world), "mz");
+    // It stays as it is until the pattern is right again.
+    world.set(lamp, "pattern", "Flicker!").unwrap();
+    assert_eq!(letters(&mut world), "mz");
+    assert_eq!(world.happened().failed.len(), 1);
+    world.set(lamp, "pattern", "az").unwrap();
+    assert_eq!(letters(&mut world), "az");
+    world.remove(lamp).unwrap();
+    assert_eq!(letters(&mut world), "a");
 }
 
 /// In degrees, seen from above.

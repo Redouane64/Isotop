@@ -375,6 +375,7 @@ A player who walks into this button, or [looks at it and presses the use key](#t
 | `button` | Activates its targets when a player touches it or [uses it](#the-use-key) | yes | no |
 | `trigger` | Activates its targets when a player enters an area that nobody is in | no | no |
 | `relay` | Activates its targets when it is activated, for a chain of things with different delays | no | yes |
+| `lamp` | [Turns lights on and off](#lamps) | no | yes |
 
 Properties of `door` and `lift`:
 
@@ -606,6 +607,24 @@ Everyone hears `music/theme.ogg`, a [file of the project](assets.md#music), agai
 | `on` | `true` | Whether it plays |
 
 A player who joins hears it from the beginning, so not everyone is at the same place in it.
+
+### Lamps
+
+    light at 0 0 2.8  radius 8  entity hall
+    light at 4 0 2.8  radius 8  entity hall
+    entity lamp    name hall   pattern zzzazzaz
+    entity button  name start  target hall  use true
+    box min 2 -0.1 1  max 2.3 0 1.3  texture crate  entity start
+
+A `lamp` switches every [light](#light) that names it, here two at once. Activating it, for example with a button, turns them on or off. A script can change `on` and `pattern` with `set`.
+
+| Property | Default | Meaning |
+|---|---|---|
+| `on` | `true` | Whether it shines |
+| `pattern` | `z` | How bright it is while it is on: 1 to 32 letters, from `a` for dark to `z` for as bright as the map says. Each lasts a tenth of a second, and after the last one it begins again. So `zzzazzaz` flickers, and `aaaaazzzzz` blinks once a second. |
+
+- It needs no shapes. If it has some, such as the lamp that people see, they stay as they are.
+- A light can also name an entity of another type, such as a door. It then stays on until a script calls [`set_shine`](script-functions.md#set_shine), and goes out when the entity is removed, for example because it breaks.
 
 ## Sizes that matter to players
 

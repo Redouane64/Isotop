@@ -11,7 +11,8 @@ use crate::projectile::{FlightNews, MAX_WAITING, is_in_map};
 use crate::strike::MAX_STRIKERS;
 use crate::{
     Blow, Body, Detail, EntityId, Error, FlightHit, Flying, Follows, Item, MAX_PROJECTILES,
-    Message, Path, PlayerId, Projectile, ProjectileId, ScreenPlace, ScreenText, Track, Value,
+    Message, Path, PlayerId, Projectile, ProjectileId, ScreenPlace, ScreenText, Shine, Track,
+    Value,
 };
 use glam::{Quat, Vec3};
 use paths::Paths;
@@ -19,7 +20,7 @@ use physics_api::{Behind, Faces, Follow, Line, Motion, Pose, Turn, Way};
 use std::collections::{BTreeMap, HashSet};
 use std::mem;
 
-const VERSION: u32 = 6;
+const VERSION: u32 = 7;
 
 /// More than a year. Ticks have 32 bits, and calculations go beyond the present one.
 const MAX_STEPS: u64 = 1 << 31;
@@ -66,6 +67,11 @@ impl World {
         for (id, track) in &self.music {
             w.u64(id.to_bits());
             w.text(track.name());
+        }
+        w.count(self.shines.len());
+        for (id, shine) in &self.shines {
+            w.u64(id.to_bits());
+            w.text(shine.letters());
         }
         w.screen(self, None);
         let entities = || {
@@ -213,6 +219,12 @@ impl World {
             let wrong = |_| Error::BadSave("the name of its music is wrong");
             Ok((id, track.map_err(wrong)?))
         })?;
+        let shines = r.list(|r| {
+            let id = EntityId::from_bits(r.u64()?);
+            let shine = Shine::new(r.text()?);
+            let wrong = |_| Error::BadSave("how its lights shine is wrong");
+            Ok((id, shine.map_err(wrong)?))
+        })?;
         let texts = r.screen()?;
         let too_many = Error::BadSave("it has too many messages");
         let messages = r.short_list(MAX_MESSAGES, too_many, Reader::message)?;
@@ -318,10 +330,15 @@ impl World {
         if !(music.iter()).all(|(id, _)| is_there(*id) && playing.insert(*id)) {
             return Err(Error::BadSave("the entity that plays its music is wrong"));
         }
+        let mut shining = HashSet::new();
+        if !(shines.iter()).all(|(id, _)| is_there(*id) && shining.insert(*id)) {
+            return Err(Error::BadSave("the entity of its lights is wrong"));
+        }
 
         self.steps = steps;
         self.random = random;
         self.music = music;
+        self.shines = shines.into_iter().collect();
         self.screens.0 = screen_of(None, texts);
         self.messages = Messages {
             count: messages.len() as u64,

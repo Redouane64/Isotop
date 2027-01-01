@@ -59,7 +59,7 @@ fn mistake(code: &str) -> String {
 
 #[test]
 fn a_type_looks_like_one_of_the_engine() {
-    let script = "entity_type('lamp', 'Shines')
+    let script = "entity_type('lantern', 'Shines')
         needs_shapes()
         property('power', 60, 'In watts')
         property('at', vector.create(1, 2, 3), 'Where')
@@ -71,7 +71,7 @@ fn a_type_looks_like_one_of_the_engine() {
         function used(self) end
         function timer(self) end";
     let world = world(&[("lamp.luau", script)]);
-    let lamp = world.types().get("lamp").unwrap();
+    let lamp = world.types().get("lantern").unwrap();
     assert!(lamp.is_activatable() && lamp.does_need_shapes());
     let properties: Vec<_> = lamp.properties().iter().map(|p| p.name.as_str()).collect();
     let expected = [
@@ -180,12 +180,15 @@ fn a_type_knows_the_file_of_its_script() {
         ("scripts/own.luau", "entity_type('own', 'x')"),
         (
             "packages/a.package/scripts/lamp.luau",
-            "entity_type('lamp', 'x')",
+            "entity_type('lantern', 'x')",
         ),
     ];
     let (types, _) = common::types(&files, NO_HURRY);
     let script = |name| types.get(name).unwrap().script();
-    assert_eq!([script("own"), script("lamp")], files.map(|(f, _)| Some(f)));
+    assert_eq!(
+        [script("own"), script("lantern")],
+        files.map(|(f, _)| Some(f))
+    );
     assert_eq!(script("door"), None);
 }
 
@@ -283,17 +286,20 @@ fn the_types_of_a_project_win_over_those_of_packages() {
         ("packages/a.package/scripts/a.luau", good),
         (
             "packages/a.package/scripts/b.luau",
-            "entity_type('lamp', 'First')",
+            "entity_type('lantern', 'First')",
         ),
         (
             "packages/b.package/scripts/c.luau",
-            "entity_type('lamp', 'Second')",
+            "entity_type('lantern', 'Second')",
         ),
     ];
     let (types, errors) = common::types(&files, NO_HURRY);
     let description = |name| types.get(name).unwrap().description();
-    assert_eq!([description("good"), description("lamp")], ["Own", "First"]);
-    let expected = "packages/b.package/scripts/c.luau: can't register entity type \"lamp\": \
+    assert_eq!(
+        [description("good"), description("lantern")],
+        ["Own", "First"]
+    );
+    let expected = "packages/b.package/scripts/c.luau: can't register entity type \"lantern\": \
         the name is already taken by packages/a.package/scripts/b.luau";
     assert_eq!(errors, [expected]);
 }
@@ -310,6 +316,7 @@ fn the_functions_of_the_engine_do_what_they_say() {
         ("tostring(get(find('gate'), 'speed'))", "2"),
         ("tostring(exists(self))", "true"),
         ("tostring(time())", "0"),
+        ("shine(find('gate'))", "z"),
     ];
     for (code, expected) in checks {
         let found = result(&format!("set(self, 'result', {code})"));
@@ -349,6 +356,17 @@ fn hostile_calls_are_refused() {
             "only the script of `door`",
         ),
         ("set_timer(find('gate'), 1)", "only the script of `door`"),
+        ("set_shine(self, 'On')", "1 to 32 letters"),
+        ("set_shine(self, '')", "1 to 32 letters"),
+        ("set_shine(self, string.rep('a', 33))", "1 to 32 letters"),
+        (
+            "local a = create('test') remove(a) shine(a)",
+            "no longer exists",
+        ),
+        (
+            "local a = create('test') remove(a) set_shine(a, 'z')",
+            "no longer exists",
+        ),
         ("set_timer(self, 1)", "no function `timer`"),
         ("activate(self)", "a `test` can't be activated"),
         ("activate_links(self, 'number')", "holds a number"),
@@ -884,13 +902,13 @@ fn a_script_hears_who_touches_it_or_steps_on() {
 
 #[test]
 fn a_script_hears_when_another_changes_its_properties() {
-    let script = "entity_type('lamp', 'x')
+    let script = "entity_type('lantern', 'x')
         property('on', false, 'x')
         state('count', 0, 'x')
         function changed(self) set(self, 'count', get(self, 'count') + 1) set(self, 'on', true) end";
     let other = at_every_tick("set(find('lamp'), 'on', false)");
     let mut world = world(&[("lamp.luau", script), ("test.luau", &other)]);
-    let lamp = world.create("lamp").unwrap();
+    let lamp = world.create("lantern").unwrap();
     world.set_name(lamp, "lamp").unwrap();
     (0..5).for_each(|_| world.step());
     assert_eq!(world.get::<f64>(lamp, "count").unwrap(), 0.0);

@@ -9,7 +9,7 @@ use physics_api::{Motion, Turn};
 use script_api::{Function, Functions, Kind, MAX_LIST, Parameter, Value};
 use std::mem;
 use std::time::Duration;
-use world::{EntityId, EntityTypes, Role, Vec3, World};
+use world::{EntityId, EntityTypes, Role, Shine, Vec3, World};
 
 /// Bytes of a text that an entity keeps or the log gets. Together with the
 /// limits for properties and entities, it bounds what scripts can store.
@@ -159,6 +159,7 @@ pub fn functions() -> Functions<Host> {
     allowed::define(&mut list);
     entities(&mut list);
     hiding(&mut list);
+    shining(&mut list);
     engine(&mut list);
     paths::define(&mut list);
     surroundings::define(&mut list);
@@ -721,6 +722,52 @@ fn set_hidden(host: &mut Host, inputs: &[Value], hidden: bool) -> Results {
     };
     host.world.body_mut(*id).map_err(text)?.hidden = hidden;
     Ok(vec![])
+}
+
+fn shining(list: &mut List) {
+    let input = Parameter::new;
+    let entity = || input("entity", Kind::Entity, "One that lights of the map name");
+    list.while_running(
+        "set_shine",
+        "Changes how the lights that belong to an entity shine, from the end of this step on. A \
+         `lamp` decides this itself: set its `on` and `pattern` instead.",
+        vec![
+            entity(),
+            input(
+                "pattern",
+                Kind::Text,
+                "1 to 32 letters, ten for each second, again and again: from `a` for dark to `z` \
+                 for as bright as the map says. `z` is on, `a` is off, and `zzzazzaz` flickers",
+            ),
+        ],
+        vec![],
+        |host, inputs| match inputs {
+            [Value::Entity(id), Value::Text(pattern)] => {
+                let shine = Shine::new(pattern)?;
+                host.world.set_shine(*id, shine).map_err(text)?;
+                Ok(vec![])
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
+        "shine",
+        "Tells how the lights that belong to an entity shine.",
+        vec![entity()],
+        vec![input(
+            "pattern",
+            Kind::Text,
+            "As for `set_shine`. `z` if nothing has changed it, also without any lights",
+        )],
+        |host, inputs| match inputs {
+            [Value::Entity(id)] => {
+                // Fails for one that is gone, as all functions do.
+                host.world.type_of(*id).map_err(text)?;
+                Ok(vec![Value::Text(host.world.shine(*id).letters().into())])
+            }
+            _ => unexpected(),
+        },
+    );
 }
 
 fn engine(list: &mut List) {
