@@ -5,6 +5,7 @@
 
 use crate::air::{self, Lit};
 use crate::burst::Sparks;
+use crate::changing_light::ChangingLight;
 use crate::flights::Shown;
 use crate::hands::Hands;
 use crate::item_file::ItemPlace;
@@ -22,7 +23,7 @@ pub use game_shared::Figure;
 use glam::{Mat4, Vec2, Vec3};
 use hitboxes::Player;
 use map_api::{Brush, Map};
-use map_build::{Air, PAGE_SIZE, Part, Quality, Settings};
+use map_build::{Air, PAGE_SIZE, Part, Quality, Rows, Settings};
 use map_visibility::{Areas, Visibility};
 use physics_api::{Bounds, DUCKED_HEIGHT, Pose, STANDING_HEIGHT};
 use render_api::*;
@@ -38,6 +39,8 @@ pub struct Scene {
     parts: Vec<ShownPart>,
     /// The lightmaps.
     pages: Vec<TextureId>,
+    /// What changes them. `None` if all light of the map is always there.
+    changing: Option<ChangingLight>,
     /// The light on all that moves.
     air: Air,
     /// What broken pieces look like.
@@ -216,6 +219,7 @@ impl Scene {
             props,
             sky,
             solid,
+            shadows,
             volumes,
             player,
         } = contents;
@@ -224,8 +228,17 @@ impl Scene {
             let id = create_texture(renderer, surface.texture.get())?;
             shown.push((surface, id));
         }
+        let mut air = level.air;
+        let mut changing = ChangingLight::new(&level.pages, &level.layers, shadows);
+        if let Some(changing) = &mut changing {
+            changing.set(&mut air, &[], &[]);
+        }
+        let lightmaps = match &changing {
+            Some(changing) => changing.lightmaps(),
+            None => &level.pages,
+        };
         let mut pages = Vec::new();
-        for rgba in &level.pages {
+        for rgba in lightmaps {
             pages.push(renderer.create_texture(&TextureData {
                 width: PAGE_SIZE,
                 height: PAGE_SIZE,
@@ -238,13 +251,13 @@ impl Scene {
         let newest = player.changed(&mut seen).unwrap_or_else(|| player.get());
         let look = newest.look.clone();
         let figure = figure_of(renderer, &look)?;
-        let waters = Waters::new(volumes, &level);
+        let waters = Waters::new(volumes, &level.parts.iter().collect::<Vec<_>>(), lightmaps);
         let mut cuts = water::MAX_CUTS;
         let mut parts = Vec::new();
         for part in level.parts {
             let lit = part
                 .mover
-                .map(|_| Lit::new(&part, &level.pages[part.page], &level.air));
+                .map(|_| Lit::new(&part, &lightmaps[part.page], &air));
             let (surface, _) = &shown[part.texture];
             parts.push(ShownPart {
                 meshes: create_meshes(
@@ -270,8 +283,9 @@ impl Scene {
             surfaces: shown,
             parts,
             pages,
-            props: ShownProps::new(renderer, props, &level.air)?,
-            air: level.air,
+            changing,
+            props: ShownProps::new(renderer, props)?,
+            air,
             shapes: Shapes::new(renderer)?,
             sparks: Sparks::new(renderer)?,
             figure,
@@ -371,7 +385,41 @@ impl Scene {
         for item in self.items.values_mut() {
             item.refresh(renderer)?;
         }
-        self.props.refresh(renderer, &self.air)
+        self.props.refresh(renderer)
+    }
+
+    /// Mixes the light as it is now, once for each frame, before `draws`. `lamps` is the share
+    /// of the light that each of `Map::switched` gives, from 0 to 1, and `movers` as for
+    /// `draws`. Lamps are fully on if the list ends early.
+    pub fn set_light(
+        &mut self,
+        renderer: &mut dyn Renderer,
+        lamps: &[f32],
+        movers: &[Pose],
+    ) -> Result<(), RenderError> {
+        let Some(changing) = &mut self.changing else {
+            return Ok(());
+        };
+        let _time = measurements::time("scene");
+        let Some(changed) = changing.set(&mut self.air, lamps, movers) else {
+            return Ok(());
+        };
+        let lightmaps = changing.lightmaps();
+        for Rows { page, rows } in changed {
+            let row = PAGE_SIZE as usize * 4;
+            let rgba = &lightmaps[page][rows.start as usize * row..rows.end as usize * row];
+            renderer.update_texture_rows(self.pages[page], rows.start, rgba)?;
+        }
+        // What was found out from the light before.
+        for ShownPart { part, lit, .. } in &mut self.parts {
+            if let Some(lit) = lit {
+                lit.relight(part, &lightmaps[part.page], &self.air);
+            }
+        }
+        self.props.relight();
+        let parts: Vec<&Part> = self.parts.iter().map(|shown| &shown.part).collect();
+        self.waters.relight(&parts, lightmaps);
+        Ok(())
     }
 
     /// Those of the players. Figures have to use the same, or the numbers of their

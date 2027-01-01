@@ -233,6 +233,14 @@ impl Renderer for Counted {
         self.count(1, 1);
         self.renderer.create_texture(data)
     }
+    fn update_texture_rows(
+        &mut self,
+        id: TextureId,
+        first_row: u32,
+        rgba: &[u8],
+    ) -> Result<(), RenderError> {
+        self.renderer.update_texture_rows(id, first_row, rgba)
+    }
     fn destroy_mesh(&mut self, id: MeshId) {
         self.count(0, -1);
         self.renderer.destroy_mesh(id);

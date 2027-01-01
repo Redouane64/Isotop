@@ -13,6 +13,7 @@ use map_api::{MAX_MODEL_FILES, Map};
 use map_build::Air;
 use physics_api::Pose;
 use render_api::{Draw, Material, ModelLight, RenderError, Renderer, TextureId, Transparency};
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -134,8 +135,8 @@ struct ShownPlace {
     place: Place,
     /// The smallest upright box around it, where the map puts it.
     bounds: (Vec3, Vec3),
-    /// There. Looked up only once, because the light doesn't move.
-    light: ModelLight,
+    /// There. Looked up when it is first drawn, and again after the light changed.
+    light: OnceCell<ModelLight>,
 }
 
 impl ShownPlace {
@@ -152,9 +153,10 @@ impl ShownPlace {
 
     /// The light where it is after it moved.
     fn light(&self, moved: Pose, air: &Air) -> ModelLight {
+        let look_up = || air::model_light(air::light_around(self.bounds(moved), air));
         match moved == Pose::HOME {
-            true => self.light,
-            false => air::model_light(air::light_around(self.bounds(moved), air)),
+            true => *self.light.get_or_init(look_up),
+            false => look_up(),
         }
     }
 }
@@ -166,7 +168,7 @@ pub(crate) struct ShownProps {
 }
 
 impl ShownProps {
-    pub fn new(renderer: &mut dyn Renderer, props: Props, air: &Air) -> Result<Self, RenderError> {
+    pub fn new(renderer: &mut dyn Renderer, props: Props) -> Result<Self, RenderError> {
         let files = props.looks.into_iter().map(|look| ShownFile {
             look: (look, 0),
             draws: Vec::new(),
@@ -175,18 +177,18 @@ impl ShownProps {
         let places = props.places.into_iter().map(|place| ShownPlace {
             place,
             bounds: (Vec3::ZERO, Vec3::ZERO),
-            light: air::model_light(None),
+            light: OnceCell::new(),
         });
         let mut shown = Self {
             files: files.collect(),
             places: places.collect(),
         };
-        shown.refresh(renderer, air)?;
+        shown.refresh(renderer)?;
         Ok(shown)
     }
 
     /// Shows the newest version of every file.
-    pub fn refresh(&mut self, renderer: &mut dyn Renderer, air: &Air) -> Result<(), RenderError> {
+    pub fn refresh(&mut self, renderer: &mut dyn Renderer) -> Result<(), RenderError> {
         for (index, file) in self.files.iter_mut().enumerate() {
             let (look, seen) = &mut file.look;
             let Some(new) = look.changed(seen) else {
@@ -200,13 +202,20 @@ impl ShownProps {
                 let places = self.places.iter_mut();
                 for shown in places.filter(|shown| shown.place.file == index) {
                     shown.bounds = bounds(shown.place.transform, around);
-                    shown.light = air::model_light(air::light_around(shown.bounds, air));
+                    shown.light = OnceCell::new();
                 }
             }
             destroy_draws(renderer, &std::mem::replace(&mut file.draws, draws));
             file.triangles = triangles;
         }
         Ok(())
+    }
+
+    /// After the light in the air changed.
+    pub fn relight(&mut self) {
+        for shown in &mut self.places {
+            shown.light = OnceCell::new();
+        }
     }
 
     /// Frees everything that the renderer keeps for them.
