@@ -472,6 +472,60 @@ fn bodies_left_behind_go_after_their_time_and_the_oldest_makes_room() {
 }
 
 #[test]
+fn a_body_stays_where_its_player_was_who_is_somewhere_else_from_now_on() {
+    let mut game = Game::new(&format!("{FIELD}{TWO}"), 2, true);
+    game.step(30);
+    let to = |x| Arrival {
+        feet: Vec3::new(x, 8.0, 0.0),
+        yaw: Some(2.0),
+        keeps_speed: false,
+    };
+    game.act(move |world| {
+        assert!(world.leave_body(A, 60.0, Vec3::ZERO, None));
+        assert!(world.put_player(A, to(-8.0)));
+    });
+    game.act(move |world| {
+        assert!(world.put_player(A, to(8.0)));
+        assert!(world.leave_body(A, 60.0, Vec3::ZERO, None));
+    });
+    game.step(2);
+    let seen = game.clients[1].seen();
+    let mut places: Vec<_> = seen.iter().map(|b| b.position.truncate()).collect();
+    places.sort_by(|a, b| a.x.total_cmp(&b.x));
+    assert!(places[0].length() < 1.0, "{places:?}");
+    assert!(
+        (places[1] - to(8.0).feet.truncate()).length() < 1.0,
+        "{places:?}"
+    );
+}
+
+#[test]
+fn a_body_can_be_left_behind_while_everyone_lies_and_all_bodies_are_there() {
+    let spawns: String = (0..MAX_PLAYERS as i32)
+        .map(|i| format!("spawn at {} {} 0\n", (i % 8) * 4 - 14, (i / 8) * 4 - 6))
+        .collect();
+    let mut game = Game::new(&format!("{FIELD}{spawns}"), MAX_PLAYERS, true);
+    for _ in 0..16 {
+        game.act(|world| assert!(world.leave_body(A, 60.0, Vec3::ZERO, None)));
+    }
+    for i in 0..MAX_PLAYERS as u64 {
+        game.fall(PlayerId::from_bits(i + 1), Vec3::ZERO);
+    }
+    let newest = |game: &Game| {
+        let seen = game.clients[0].seen();
+        let left = seen.iter().filter(|body| body.of.is_none());
+        left.map(|body| body.began).max()
+    };
+    game.step(20);
+    assert_eq!(game.clients[0].seen().len(), MAX_BODIES);
+    let before = newest(&game);
+    game.act(|world| assert!(world.leave_body(A, 60.0, Vec3::ZERO, None)));
+    game.step(20);
+    assert_eq!(game.clients[0].seen().len(), MAX_BODIES);
+    assert!(newest(&game) > before);
+}
+
+#[test]
 fn a_line_finds_who_lies_where_they_lie_and_not_where_they_stood() {
     let mut game = Game::new(&format!("{FIELD}{TWO}"), 2, true);
     game.step(30);
@@ -576,6 +630,23 @@ fn a_saved_game_goes_on_with_all_bodies() {
     for length in 0..saved.len() {
         let mut new = Game::new(&map, 0, true);
         assert!(new.server.restore(&saved[..length]).is_err());
+    }
+    // Nobody can pull a body apart in a save.
+    game.step(2);
+    let saved = game.server.save().unwrap();
+    let first = game.clients[0].seen()[0].position;
+    let first = first.to_array().map(f32::to_le_bytes).concat();
+    let first = saved.windows(12).position(|bytes| *bytes == first).unwrap();
+    let mut apart = saved.clone();
+    // Of the second part, after the 13 numbers of the first.
+    let number = first + 13 * 4;
+    apart[number..number + 4].copy_from_slice(&500f32.to_le_bytes());
+    for (saved, falls) in [(saved, true), (apart, false)] {
+        let mut new = Game::new(&map, 0, true);
+        new.server.restore(&saved).unwrap();
+        new.join();
+        new.step(2);
+        assert_eq!(new.clients[0].has_fallen(), falls);
     }
     // A program that lacks the simulation lets the player stand.
     let mut without = restored(false);

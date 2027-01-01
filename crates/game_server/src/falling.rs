@@ -36,6 +36,8 @@ const NEAR: f32 = 0.1;
 /// From the middle of a body down to the feet of its player, for everything that asks where
 /// they are.
 const MIDDLE: f32 = 0.15;
+/// How far parts of a saved body can be from where its joints hold them, in metres.
+const MOST_APART: f32 = 1.0;
 /// Who gets here has fallen out of the map. The simulation lets nothing fall farther.
 const BOTTOM: f32 = -2.0 * MAX_COORDINATE + 2.0;
 
@@ -80,6 +82,9 @@ pub(crate) struct SavedRagdoll {
 /// What someone wants it to start with.
 struct Start {
     of: Option<PlayerId>,
+    /// Where they are, and their yaw and pitch.
+    state: PlayerState,
+    look: [f32; 2],
     left: u32,
     push: Vec3,
     at: Option<Vec3>,
@@ -140,6 +145,15 @@ impl Falling {
             }
             stays
         });
+    }
+
+    /// For one more that is left behind, the oldest of them goes.
+    fn make_room(&mut self) {
+        let mut left = self.ragdolls.iter().filter(|one| one.of.is_none());
+        let oldest = left.next().map(|one| one.id);
+        if left.count() + 1 >= MAX_LEFT {
+            self.retain(|one| Some(one.id) != oldest);
+        }
     }
 
     /// `began` is this tick. `None` if the simulation has no room.
@@ -358,6 +372,18 @@ fn limp(body: &Body, parts: &[Moving]) -> Option<Limp> {
     body.limp(&places)
 }
 
+/// Whether these are the parts of this body, and all about where its joints hold them. Those
+/// of a save from a stranger could be anywhere, and looking for walls between them takes long.
+fn hangs_together(body: &Body, parts: &[Moving]) -> bool {
+    let turns: Vec<Quat> = parts.iter().map(|part| part.place.turn).collect();
+    let first = parts.first().map(|part| part.place.position);
+    let held = first.and_then(|first| body.limp_from_turns(first, &turns));
+    held.is_some_and(|held| {
+        let mut pairs = held.bones.iter().zip(parts);
+        pairs.all(|((_, held), part)| held.position.distance(part.place.position) < MOST_APART)
+    })
+}
+
 fn around_all(solids: &[Solid]) -> Bounds {
     let corners = solids.iter().flat_map(|solid| match solid {
         Solid::Box { half, place } => {
@@ -446,23 +472,21 @@ impl Server {
                 Fall::Up { player } => self.falling.forget(player),
                 Fall::Left {
                     player,
+                    state,
+                    look,
                     seconds,
                     push,
                     at,
                 } => {
                     let start = Start {
                         of: None,
+                        state,
+                        look,
                         left: (seconds * TICKS_PER_SECOND as f32).ceil() as u32,
                         push,
                         at,
                     };
                     self.start(player, start);
-                    let ragdolls = self.falling.ragdolls.iter();
-                    let mut left = ragdolls.filter(|one| one.of.is_none());
-                    let oldest = left.next().map(|one| one.id);
-                    if left.count() >= MAX_LEFT {
-                        self.falling.retain(|one| Some(one.id) != oldest);
-                    }
                 }
             }
         }
@@ -486,8 +510,12 @@ impl Server {
             }
             return;
         }
+        let known = self.players.iter().flatten().find(|one| one.id == player);
+        let Some(known) = known else { return };
         let start = Start {
             of: Some(player),
+            state: known.state,
+            look: [known.yaw, known.pitch],
             left: 0,
             push,
             at,
@@ -513,8 +541,9 @@ impl Server {
         let id = player.id;
         let physics = self.physics.borrow();
         let ground = MapGround::new(physics.as_ref());
-        let velocity = player.state.velocity + self.speed_below(player, physics.as_ref());
-        let figure = self.figure_now(player);
+        let state = &start.state;
+        let velocity = state.velocity + self.speed_below(state, physics.as_ref());
+        let figure = self.figure_now(player, state, start.look);
         let ground = Some(&ground as &dyn Ground);
         let Some(mut assembly) = self.body.assembly(&figure, ground, velocity) else {
             return false;
@@ -523,6 +552,9 @@ impl Server {
             for (part, now) in assembly.parts.iter_mut().zip(&lying.parts) {
                 part.moving = *now;
             }
+        }
+        if start.of.is_none() {
+            self.falling.make_room();
         }
         let whose = (start.of, start.left);
         let Some(ragdoll) = self.falling.add(&assembly, whose, self.tick) else {
@@ -537,17 +569,18 @@ impl Server {
         true
     }
 
-    /// How a player looks at this tick, which others may never see exactly so.
-    fn figure_now(&self, player: &Player) -> Figure {
+    /// How a player looks at this tick who is there and looks there, which others may never
+    /// see exactly so.
+    fn figure_now(&self, player: &Player, state: &PlayerState, [yaw, pitch]: [f32; 2]) -> Figure {
         let time = tick_time(self.tick);
         let set = self.body.animations();
         let mut ragdolls = self.falling.ragdolls.iter();
         let lying = ragdolls.find(|one| one.of == Some(player.id));
         Figure {
-            position: player.state.position,
-            yaw: player.yaw,
-            pitch: player.pitch,
-            ducked: player.state.ducked,
+            position: state.position,
+            yaw,
+            pitch,
+            ducked: state.ducked,
             animations: match &player.gait {
                 Some(gait) => gait.animations().playing(time),
                 None => Animations::new(set, Stride::default(), time).playing(time),
@@ -560,10 +593,10 @@ impl Server {
         }
     }
 
-    /// How fast what a player stands on takes them along, in metres a second.
-    fn speed_below(&self, player: &Player, physics: &dyn Physics) -> Vec3 {
+    /// How fast what a player here stands on takes them along, in metres a second.
+    fn speed_below(&self, state: &PlayerState, physics: &dyn Physics) -> Vec3 {
         let all = self.standing().map(|player| Some(player.state));
-        let ridden = find_ridden(physics, &player.state, &all.collect::<Vec<_>>());
+        let ridden = find_ridden(physics, state, &all.collect::<Vec<_>>());
         let body = ridden
             .and_then(|mover| self.movers.entity(mover))
             .and_then(|entity| self.world.body(entity).ok());
@@ -575,7 +608,7 @@ impl Server {
         if from.is_gone() || to.is_gone() {
             return Vec3::ZERO;
         }
-        from.carry_by(to, player.state.position) / TICK_SECONDS
+        from.carry_by(to, state.position) / TICK_SECONDS
     }
 
     /// Everyone who is in the way of others.
@@ -679,7 +712,7 @@ impl Server {
         for saved in saved {
             // Which parts touch each other at rest does not depend on how they lie now.
             let assembly = self.body.assembly(&lying(None), None, Vec3::ZERO);
-            let fits = assembly.filter(|new| new.parts.len() == saved.parts.len());
+            let fits = assembly.filter(|_| hangs_together(&self.body, &saved.parts));
             let of = player.filter(|_| saved.is_player);
             let whose = (of, saved.left);
             let new = fits.and_then(|new| self.falling.add(&new, whose, self.tick));

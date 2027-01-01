@@ -8,7 +8,7 @@
 use crate::control::is_near;
 use crate::{Arrival, MAX_PUSH, PlayerId, World};
 use glam::{Vec2, Vec3};
-use physics_api::STANDING_HEIGHT;
+use physics_api::{PlayerState, STANDING_HEIGHT};
 use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 
@@ -42,6 +42,10 @@ pub enum Fall {
     /// Leaves a body behind that looks as the player does now, and belongs to nobody.
     Left {
         player: PlayerId,
+        /// Where they were then, and their yaw and pitch. Logic may put them somewhere else
+        /// in the same step.
+        state: PlayerState,
+        look: [f32; 2],
         seconds: f32,
         push: Vec3,
         at: Option<Vec3>,
@@ -139,9 +143,10 @@ impl World {
             return false;
         };
         let is_possible = (0.0..=MAX_LEFT_SECONDS).contains(&seconds);
-        if !is_possible || self.player(player).is_none() {
+        let known = self.player(player).filter(|_| is_possible);
+        let Some((state, look)) = known.map(|p| (p.state, [p.yaw, p.pitch()])) else {
             return false;
-        }
+        };
         let falls = &mut self.falling.falls;
         let is_left = |fall: &Fall| matches!(fall, Fall::Left { .. });
         if falls.iter().filter(|fall| is_left(fall)).count() >= MAX_LEFT
@@ -151,6 +156,8 @@ impl World {
         }
         falls.push(Fall::Left {
             player,
+            state,
+            look,
             seconds,
             push,
             at,
@@ -265,7 +272,9 @@ mod tests {
         let middle = Vec3::Z * STANDING_HEIGHT / 2.0;
         assert_eq!(world.fallen(A), Some(middle));
         assert!(world.fall(A, Vec3::Y, Some(Vec3::Z)));
+        let b = *world.player(B).unwrap();
         assert!(world.leave_body(B, 5.0, Vec3::ZERO, None));
+        assert!(world.put_player(B, to(Vec3::X * 9.0)));
         assert!(world.rise(A));
         assert_eq!(world.fallen(A), None);
         assert!(!world.rise(A));
@@ -276,6 +285,8 @@ mod tests {
         };
         let left = Fall::Left {
             player: B,
+            state: b.state,
+            look: [b.yaw, b.pitch()],
             seconds: 5.0,
             push: Vec3::ZERO,
             at: None,
