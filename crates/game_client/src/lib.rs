@@ -32,6 +32,7 @@ mod shapes;
 mod sharing;
 mod sky;
 mod sounds;
+mod talk;
 pub mod transfer;
 pub mod view;
 pub mod views;
@@ -65,7 +66,7 @@ use requests::Request;
 use scene::{Figure, Scene};
 use screens::{Known, Screens};
 use session::{Session, SessionError};
-use settings::Settings;
+use settings::{Settings, name};
 use sounds::Sounds;
 use std::collections::{BTreeMap, VecDeque};
 use std::error::Error;
@@ -79,6 +80,7 @@ use ui::{Font, Ui};
 use view::View;
 use view_scripts::ViewScripts;
 use views::{DebugView, Shows};
+use world::PlayerName;
 
 pub use keys::{OwnActions, pressed_key};
 pub use performance::SaveReport;
@@ -332,6 +334,10 @@ impl Client {
         // What the players look like is known once the scene is there.
         session.set_item_scripts(game.item_scripts);
         session.set_password(game.password);
+        // Of an empty one, nothing is left.
+        session.set_name(PlayerName::new(
+            &self.chosen.settings.text(name::PLAYER_NAME),
+        ));
         self.end_game();
         if self.notice.take().is_some() {
             // As after a menu.
@@ -589,8 +595,18 @@ impl Client {
                     }
                 }
                 Did::ChangeKey(action) => self.screens.wait_for_key(&mut self.ui, action),
-                // Sent by the session.
-                Did::Said { .. } | Did::Muted { .. } => {}
+                Did::Said { channel, text } => {
+                    let game = self.game.as_mut();
+                    if !game.is_some_and(|game| game.session.say(channel, text)) {
+                        tracing::warn!("a text could not be sent to the other players");
+                    }
+                }
+                Did::Muted { player, is_muted } => {
+                    let game = self.game.as_mut();
+                    if !game.is_some_and(|game| game.session.mute(player, is_muted)) {
+                        tracing::warn!("a player could not be muted or heard again");
+                    }
+                }
                 Did::Heard(sound) => self.sounds.play_menu(&self.assets, &sound)?,
             }
         }
@@ -860,6 +876,7 @@ impl Client {
             settings: &self.chosen.settings,
             controls: &self.keys.controls,
             translation: &self.chosen.translation,
+            players: &[],
         };
         let renderer = renderer.as_mut();
         let ui = &mut self.ui;
@@ -1067,6 +1084,7 @@ impl Client {
                 (scene::camera(Vec3::ZERO, 0.0, 0.0), Vec::new())
             }
         };
+        let players = game.session.players();
         let known = Known {
             state: State {
                 is_playing: true,
@@ -1079,6 +1097,7 @@ impl Client {
             settings: &self.chosen.settings,
             controls: &self.keys.controls,
             translation: &self.chosen.translation,
+            players: &players,
         };
         // The console has the keyboard and the mouse, so a menu waits below it.
         let did = match console::open(&mut self.console) {
