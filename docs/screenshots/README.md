@@ -304,6 +304,10 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 |---|---|
 | ![](menu-main.png) | ![](menu-controls.png) |
 
+**`menu-servers.png`**: servers to join in the same menus, with invented examples: a favorite, one that doesn't answer and one nearby.
+
+![](menu-servers.png)
+
 **`menu-pause.png`**: the pause menu that `examples/test-level` has instead.
 
 ![](menu-pause.png)
