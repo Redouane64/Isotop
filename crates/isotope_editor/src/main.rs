@@ -11,6 +11,7 @@ use isotope_editor::play_map::{join_play_map, play_map};
 use isotope_editor::serve::{Session, serve};
 use isotope_editor::terminal;
 use isotope_editor::window::Editor;
+use mcp::Server;
 use platform_api::{Platform, WindowOptions};
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -54,20 +55,22 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
         } => {
             let diagnostics = start_log()?;
             let session = Session {
-                project,
+                project: project.clone(),
                 workspace,
-                json,
                 assemble: || modules::assemble(isotope_editor::MODULES),
                 window: None,
                 crashes: Some(CrashReports::new(diagnostics)),
             };
-            serve(
-                session,
-                &mut io::stdout(),
-                || {},
-                terminal::person(),
-                || true,
-            )?;
+            let invite = |server: &Server| {
+                let invitation =
+                    command_line::invitation(&project, &server.url(), server.secret(), json);
+                let mut terminal = io::stdout();
+                let written = terminal
+                    .write_all(invitation.as_bytes())
+                    .and_then(|()| terminal.flush());
+                written.map_err(|error| Error::failed(format!("cannot show the secret: {error}")))
+            };
+            serve(session, invite, terminal::person(), || true)?;
             Ok(Answer::text(String::new()))
         }
         Asked::Edit { project, workspace } => {

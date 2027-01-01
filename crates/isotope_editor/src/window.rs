@@ -41,6 +41,7 @@ mod tabs;
 mod tool;
 mod views;
 
+use crate::command_line::invitation;
 use crate::crashes::CrashReports;
 use crate::import::{Convert, convert};
 use crate::maps::{Quality, maps_of, other_problems};
@@ -936,19 +937,24 @@ impl Editor {
         let (eyes, requests) = channel();
         let going_on = goes_on.clone();
         let session = Session {
-            project,
+            project: project.clone(),
             workspace: self.shown.workspace.clone(),
-            json: false,
             assemble: self.assemble,
             window: Some(Eyes(eyes)),
             crashes: self.crashes(),
         };
         let terminal = self.terminal;
         let work = move || {
-            let on_start = || drop(sender.send(Ok(())));
+            let on_start = |server: &mcp::Server| {
+                let text = invitation(&project, &server.url(), server.secret(), false);
+                let written = terminal().write_all(text.as_bytes());
+                written.map_err(Error::failed)?;
+                drop(sender.send(Ok(())));
+                Ok(())
+            };
             let ask = |question| drop(asker.send(question));
             let goes_on = || going_on.load(Relaxed);
-            if let Err(error) = serve(session, &mut terminal(), on_start, ask, goes_on) {
+            if let Err(error) = serve(session, on_start, ask, goes_on) {
                 let _ = sender.send(Err(error));
             }
         };

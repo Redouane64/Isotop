@@ -11,10 +11,13 @@
 //! Before a command that needs a confirmation, the person gets a [`Question`].
 //! Other commands go on meanwhile.
 
+pub mod client;
 pub mod http;
+pub mod presence;
 pub mod protocol;
 pub mod question;
 mod refusals;
+pub mod stdio;
 
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
@@ -151,6 +154,11 @@ impl Server {
     /// For the person to give to the agent. It must not get into a log.
     pub fn secret(&self) -> &str {
         &self.secret
+    }
+
+    /// The agents that are there. It can be read from any thread.
+    pub fn present(&self) -> presence::Present {
+        todo!("#288")
     }
 
     /// Waits up to a second for a request, and answers it unless its agent has
