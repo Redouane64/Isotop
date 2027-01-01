@@ -5,8 +5,9 @@
 
 use crate::maps::load_parts;
 use commands::{Command, Context, Error};
+use content::Maps;
 use editor_api::{MapScript, map_scripts};
-use map_api::Format;
+use map_api::{Format, Map};
 use project::split_package;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -106,18 +107,22 @@ impl ScriptFile {
     }
 }
 
+pub fn read_map(maps: &Maps, format: Format, folder: &str, name: &str) -> Result<Map, Error> {
+    let bytes = maps.read(name).map_err(|error| error.inside(folder))?;
+    (format.parse)(&bytes).map_err(|error| Error::Failed {
+        message: error.message,
+        file: Some(format!("{folder}/{name}")),
+        line: error.line,
+        fix: error.fix,
+    })
+}
+
 fn list_scripts(context: &Context, input: WhichMap) -> Result<ScriptList, Error> {
     let WhichMap { folder, map } = input;
     let (maps, mut registry) = load_parts(context, Some(&folder))?;
     let name = map.unwrap_or_else(|| maps.start().into());
     let format: Format = registry.take().map_err(Error::failed)?;
-    let bytes = maps.read(&name).map_err(|error| error.inside(&folder))?;
-    let map = (format.parse)(&bytes).map_err(|error| Error::Failed {
-        message: error.message,
-        file: Some(format!("{folder}/{name}")),
-        line: error.line,
-        fix: error.fix,
-    })?;
+    let map = read_map(&maps, format, &folder, &name)?;
     let (view_scripts, view_mistakes) = view_scripts::load(&maps, Some(&name), registry.slot());
     let (types, mut mistakes) = maps.entity_types(&mut registry);
     mistakes.extend(view_mistakes);

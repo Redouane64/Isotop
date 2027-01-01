@@ -183,8 +183,10 @@ impl Editor {
             "the person is writing in a field of the window"
         } else if self.egui.has_menu() {
             "the person has a menu open"
-        } else if self.agents.as_ref().is_some_and(is_asked) {
+        } else if self.shown.dialog.is_some() || self.agents.as_ref().is_some_and(is_asked) {
             "the window asks the person a question"
+        } else if self.shown.tabs.shown().is_some() {
+            "the person has a file open in front of the map"
         } else {
             return None;
         })

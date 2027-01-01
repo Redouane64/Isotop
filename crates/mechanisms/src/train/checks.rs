@@ -5,6 +5,7 @@
 //! makes the map.
 
 use paths::Path;
+use physics_api::{Behind, Faces};
 use world::{EntityId, Error, Vec3, World};
 
 /// What is further from its path than this, in metres, is hardly meant to be there.
@@ -67,6 +68,48 @@ fn spot(world: &World, id: EntityId, path: &Path) -> Result<f64, Error> {
         id = leader;
     }
     Ok(world.home_on(id, path, axles(world, id))? - ahead)
+}
+
+/// All that follow a train from the start, and where they are behind it. `home` is that of
+/// the train.
+pub(super) fn behind(
+    world: &World,
+    train: EntityId,
+    path: &Path,
+    home: f64,
+) -> Result<Vec<(EntityId, Behind)>, Error> {
+    let mut all = Vec::new();
+    for id in world.ids() {
+        if id == train || front(world, id) != Some(train) || world.body(id).is_err() {
+            continue;
+        }
+        let axles = axles(world, id);
+        let distance = home - spot(world, id, path)?;
+        let behind = Behind {
+            distance: if path.is_closed() {
+                distance.rem_euclid(path.length())
+            } else {
+                distance
+            },
+            home: world.home_on(id, path, axles)?,
+            axles: axles as f32,
+            faces: faces(world, id),
+        };
+        all.push((id, behind));
+    }
+    Ok(all)
+}
+
+/// Its own, or else that of its leader.
+fn faces(world: &World, mut id: EntityId) -> Faces {
+    loop {
+        let own = world.get(id, "faces").ok().and_then(Faces::named);
+        match (own, leader(world, id)) {
+            (Some(faces), _) => return faces,
+            (None, Some(leader)) => id = leader,
+            (None, None) => return Faces::default(),
+        }
+    }
 }
 
 fn check_near(what: &str, place: Vec3, (name, path): (&str, &Path)) -> Result<(), Error> {

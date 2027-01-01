@@ -41,6 +41,7 @@ mod texts;
 mod things;
 mod together;
 mod trial;
+mod used_files;
 pub mod view;
 pub mod window;
 
@@ -80,6 +81,7 @@ pub const MODULES: &[&dyn Module] = &[
     &mechanisms::MechanismsModule,
     &pushables::PushablesModule,
     &cameras::CamerasModule,
+    &console::ConsoleModule,
     &mcp::McpModule,
     &shape_tools::ShapeToolsModule,
     &path_tools::PathToolsModule,

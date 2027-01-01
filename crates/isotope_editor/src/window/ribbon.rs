@@ -16,6 +16,7 @@ const OPTIONS: [f32; 2] = [560.0, 130.0];
 /// What a tool offers has room for this much, and scrolls if the window hasn't.
 const OPTIONS_WIDTH: f32 = 1264.0;
 
+const BEHIND_FILE: &str = "Choose the tab 3D view to use the tool.";
 const NO_TOOL: &str = "Choose a tool to see here what it offers.";
 const MORE: &str = "More: The tools that don't fit into this window";
 
@@ -193,6 +194,11 @@ impl Shown {
             ui.weak(NO_TOOL);
             return;
         };
+        // It would change what was selected before the file came to the front.
+        if self.tabs.shown().is_some() {
+            ui.weak(BEHIND_FILE);
+            return;
+        }
         // With a mouse wheel that only goes up and down.
         ui.style_mut().always_scroll_the_only_direction = true;
         let row = ScrollArea::horizontal().id_salt(i).auto_shrink(false);

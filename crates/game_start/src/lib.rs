@@ -12,8 +12,10 @@ mod visits;
 use assets::Assets;
 use audio_api::Audio;
 use camera_api::Cameras;
+use console::{Console, GameCommands};
 use content::{LiveScripts, Maps, ScriptWatch};
 use controls::PlayerControls;
+use diagnostics::Messages;
 use game_client::{Client, Companion, LoadMap, SaveReport, ScriptFiles};
 use game_server::{Config, Server};
 use glam::Vec3;
@@ -21,6 +23,7 @@ use hitboxes::Player;
 use map_api::{Format, Map};
 use modules::{NotRegistered, Registry};
 use net_api::{LocalNetwork, Network, OnlineNetwork, SecureConnections, Transport};
+use project::ConsoleSettings;
 use render_api::{Info, RenderError, Renderer, Renderers, Target};
 use saves::Folder;
 use script_api::Languages;
@@ -73,6 +76,8 @@ pub struct Options {
     pub place: Option<Place>,
     /// Stores what the performance view measured. Without it, nothing does.
     pub save_report: Option<SaveReport>,
+    /// The log of this program, for the console.
+    pub messages: Option<Messages>,
 }
 
 /// Where someone looks from, and in which direction.
@@ -154,6 +159,21 @@ pub fn prepare(
         assets.watch()?;
     }
     let cameras = cameras(registry, &options.maps)?;
+    let console_settings = match &options.maps.project {
+        Some(project) if options.is_exported => project.settings.console.clone(),
+        // Whoever makes a game needs all of it.
+        _ => Some(ConsoleSettings {
+            cheats: true,
+            ..Default::default()
+        }),
+    };
+    let allows_cheats = console_settings
+        .as_ref()
+        .is_some_and(|chosen| chosen.cheats);
+    let console = match console_settings {
+        Some(chosen) => console(registry, &chosen, options.messages)?,
+        None => None,
+    };
     let maps = Rc::new(options.maps);
     let languages: Languages = registry.take().unwrap_or_default();
     let (scripted, view_languages) = (maps.clone(), languages.clone());
@@ -162,6 +182,7 @@ pub fn prepare(
         Some(project::game_folder(folder, &project.settings.name))
     });
     let (controlled, listed, chosen_for) = (maps.clone(), maps.clone(), maps.clone());
+    let listed_maps = maps.clone();
     let (translated, language) = (maps.clone(), options.language);
     let start_menu = maps.project.as_ref();
     let start_menu = start_menu.and_then(|project| project.settings.start_menu.clone());
@@ -187,6 +208,11 @@ pub fn prepare(
             None => project::Play::default(),
         }),
         save_report: options.save_report,
+        console,
+        list_maps: Box::new(move || match &listed_maps.project {
+            Some(project) => project.map_names().unwrap_or_default(),
+            None => content::map_names().map(String::from).collect(),
+        }),
         assets,
         open_renderer: Box::new(move |target| {
             let named = options.renderer.as_deref();
@@ -230,6 +256,7 @@ pub fn prepare(
         online: registry.take(),
         secure: registry.take(),
         user_folder: options.user_folder,
+        allows_cheats,
         first: First {
             connect: options.connect,
             local_server: options.local_server,
@@ -238,6 +265,27 @@ pub fn prepare(
         },
     };
     Ok((client, games))
+}
+
+/// The console of the program, as the game chose it. `None` if the program has none.
+fn console(
+    registry: &mut Registry,
+    chosen: &ConsoleSettings,
+    messages: Option<Messages>,
+) -> Result<Option<Console>, Box<dyn Error>> {
+    let Ok(mut console) = registry.take::<Console>() else {
+        return Ok(None);
+    };
+    console.add(registry.take::<GameCommands>().unwrap_or_default())?;
+    if let Some(commands) = &chosen.commands {
+        for command in console.limit(commands.iter().map(|name| &**name)) {
+            tracing::warn!(command, "the console has no such command");
+        }
+    }
+    if let Some(messages) = messages.filter(|_| chosen.messages) {
+        console.show_messages(messages);
+    }
+    Ok(Some(console))
 }
 
 /// The server of someone who plays alone. It runs in the frames of the client.
@@ -259,6 +307,8 @@ pub struct Games {
     online: Result<OnlineNetwork, NotRegistered>,
     secure: Result<SecureConnections, NotRegistered>,
     user_folder: Option<PathBuf>,
+    /// Of someone who plays alone.
+    allows_cheats: bool,
     first: First,
 }
 
@@ -331,6 +381,7 @@ impl Games {
         let watch = self.watch.clone();
         let (mut server, address, mut live) =
             serve(own, network.as_ref(), &self.maps, watch, loaded, game)?;
+        server.allow_cheats(self.allows_cheats);
         prepare(&mut server)?;
         let server = Rc::new(RefCell::new(server));
         let running = Rc::clone(&server);

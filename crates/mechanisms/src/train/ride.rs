@@ -4,9 +4,11 @@
 //! Trains on a path. All distances are along it. On a closed path they go on and on,
 //! also below 0.
 
+use super::checks;
 use crate::{NOTICE, seconds_to_steps, steps};
 use paths::Path;
-use physics_api::{Faces, Follow, Way};
+use physics_api::{Faces, Follow, Motion, Way};
+use std::iter;
 use world::{EntityId, Error, World};
 
 /// Places on a path that are closer are the same, in metres.
@@ -96,7 +98,7 @@ pub fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
         world.set(id, "home", home)?;
         world.set(id, "place", home)?;
         // Those that follow it see from this where it is.
-        let rest = settings(world, id, number, axles)?;
+        let rest = settings(world, id, number, axles, home)?;
         world.body_mut(id)?.motion = rest.into();
         // By the next step, all stops know where they are.
         return match world.get(id, "runs")? {
@@ -179,8 +181,7 @@ pub fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
         let shortest = follow.map_or(0.0, |follow| {
             let soon = passed(&follow).saturating_add(notice);
             let speed = f64::from(follow.speed_at(soon));
-            (follow.distance(soon) - place.at).abs()
-                + speed * speed / 2.0 / f64::from(fresh.gain).max(1e-9)
+            (follow.distance(soon) - place.at).abs() + speed * speed / 2.0 / gain.max(1e-9)
         });
         let way = way_to_stop(world, &place, &stops, going, shortest)?;
         let fresh = Follow {
@@ -236,9 +237,23 @@ pub fn tour(world: &World, id: EntityId) -> Result<Vec<(EntityId, Motion)>, Erro
     };
     let axles = world.get(id, "axles")?;
     let home = world.home_on(id, path, axles)?;
-    let (from, to) = path.room(axles).unwrap_or((home, home + path.length()));
-    let follow = settings(world, id, number, axles, home)?;
-    Ok(vec![(id, Follow { from, to, ..follow }.into())])
+    let (mut first, mut last) = path.room(axles).unwrap_or((home, home + path.length()));
+    let behind = checks::behind(world, id, path, home)?;
+    for (_, behind) in &behind {
+        if let Some((from, to)) = path.room(behind.axles.into()) {
+            first = first.max(from + behind.distance);
+            last = last.min(to + behind.distance);
+        }
+    }
+    let follow = Follow {
+        from: first,
+        to: last.max(first),
+        ..settings(world, id, number, axles, home)?
+    };
+    let others = behind
+        .into_iter()
+        .map(|(other, behind)| (other, follow.followed(behind).into()));
+    Ok(iter::once((id, follow.into())).chain(others).collect())
 }
 
 /// Where the next stop is, or where no train ever gets.

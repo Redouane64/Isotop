@@ -9,7 +9,7 @@ use crate::together::{Plan, Together};
 use crate::trial::Trial;
 use commands::{Command, Context, Error};
 use content::Maps;
-use diagnostics::Diagnostics;
+use diagnostics::{Diagnostics, Messages};
 use game_client::SaveReport;
 use game_start::{Options, Shell};
 use modules::Registry;
@@ -112,6 +112,7 @@ pub fn play_map() -> Command {
                 place,
                 saves,
                 save_report: save_report(context),
+                messages: messages(context),
                 ..Options::with_settings(maps)?
             };
             let shell = Shell::new(&mut registry, options, |_| {});
@@ -144,6 +145,11 @@ fn save_report(context: &Context) -> Option<SaveReport> {
     }))
 }
 
+/// The log of this program, if it has one.
+fn messages(context: &Context) -> Option<Messages> {
+    Some(context.get::<Diagnostics>().ok()?.messages())
+}
+
 const JOIN: &str = "join-play-map";
 
 #[derive(Deserialize, JsonSchema)]
@@ -166,6 +172,7 @@ pub fn join_play_map() -> Command {
             let options = Options {
                 local_server: Some((Ipv4Addr::LOCALHOST, input.port).into()),
                 save_report: save_report(context),
+                messages: messages(context),
                 ..Options::with_settings(maps)?
             };
             let shell = Shell::new(&mut registry, options, |_| {});

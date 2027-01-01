@@ -50,6 +50,8 @@ Windows and macOS also find `Brick.png` by the name `brick.png`, and Linux does 
 
 To give it to others, [export it](export.md). Without `--project`, both play the map that is built into them. Whoever joins a server without having its map can [download the project from it](multiplayer-security.md#downloads). Start the server with `--downloads 0` if you don't want to give it away.
 
+With `--cheats`, the server lets every player [cheat](multiplayer-security.md#cheats), such as to try out a map. `isotope-server --help` lists its other options.
+
 To stop the server, press Ctrl+C, or send it `SIGTERM` on Linux and macOS. It then tells its players, whose games end at once with that reason. Don't just close its window on Windows, because that can end it before it tells them.
 
 ## Project settings
@@ -115,6 +117,10 @@ The engine has no menus and no gameplay of its own. The project says which of it
 | `debug_view` | `false` keeps F3 from showing players [how long frames take](performance-view.md). A game can still show that with a key or button of its own. |
 
 The first four are names of files in [`menus`](menus.md), [`controls`](controls.md) and `view-scripts`, without the folder and the ending. What a map doesn't choose comes from `[play]`.
+
+### The console
+
+An exported game has a [console](console.md) only if `isotope.toml` has the table `[console]`. [Its settings](console.md#in-an-exported-game) say what people can do there.
 
 ### Model budgets
 

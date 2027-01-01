@@ -1098,6 +1098,8 @@ mod tests {
             groups: &[],
             library: &(),
             files: &(),
+            shown_file: None,
+            unsaved: &[],
             visible_marks: &(),
         })
     }

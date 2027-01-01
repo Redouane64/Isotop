@@ -374,3 +374,40 @@ fn whatever_numbers_a_wagon_has_it_stays_finite() {
         }
     }
 }
+
+#[test]
+fn a_preview_shows_all_wagons_where_the_game_moves_them() {
+    for path in [ROUND, LINE] {
+        let (at, wagons) = if path == ROUND { (0.0, 10) } else { (-55.0, 3) };
+        let map = format!("{path}\n{}", train(wagons, "speed 6 runs true"));
+        let map = map.replace("min 87.5", &format!("min {}", 87.5 + at));
+        let map = map.replace("max 92.5", &format!("max {}", 92.5 + at));
+        let map = (1..=wagons).fold(map, |map, i| {
+            let x = 90.0 - 5.5 * i as f32;
+            map.replace(
+                &format!("box min {} -1", x - 2.5),
+                &format!("box min {} -1", x - 2.5 + at as f32),
+            )
+            .replace(
+                &format!("max {} 1 0.5", x + 2.5),
+                &format!("max {} 1 0.5", x + 2.5 + at as f32),
+            )
+        });
+        let mut world = world(&map);
+        let paths = world.paths().clone();
+        let tour = world.tour(wagon(&world, 0)).unwrap();
+        assert_eq!(tour.len(), wagons + 1);
+        let Way::Follow(preview) = tour[0].1.way() else {
+            panic!("{tour:?}");
+        };
+        for _ in 0..20 * STEPS {
+            world.step();
+            let share = (distance(&world, 0) - preview.from) / (preview.to - preview.from);
+            for (id, motion) in &tour {
+                let (shown, real) = (motion.at_share(share, &paths), world.pose(*id).unwrap());
+                let away = shown.apply(Vec3::ONE).distance(real.apply(Vec3::ONE));
+                assert!(away < 1e-3, "{away} at {share}");
+            }
+        }
+    }
+}

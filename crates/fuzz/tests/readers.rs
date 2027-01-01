@@ -354,7 +354,7 @@ const NOT_READERS: &[(&str, &str)] = &[
         "copies files as they are",
     ),
     (
-        "project_texts::Texts::file",
+        "project_texts::editor::TextEditor::file",
         "shows lines as they are, which the window has read",
     ),
     ("isotope_editor::edit::lines", "copies lines as they are"),
@@ -583,8 +583,16 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to map_text::parse, and its changes to shape_tools::change, shape_tools::alter and map_text::with_value",
     ),
     (
-        "isotope_editor::scripts::list_scripts",
-        "leaves the map to content::parse, and the scripts to game_scripts::register",
+        "project_texts::explorer::file_menu",
+        "only takes the version of a file that the window has read",
+    ),
+    (
+        "isotope_editor::used_files::used_files",
+        "compares the names in a map that content::parse accepted with words of scripts",
+    ),
+    (
+        "isotope_editor::scripts::read_map",
+        "leaves the map to content::parse",
     ),
     (
         "isotope_editor::things::Opened::new",
@@ -623,7 +631,7 @@ const NOT_READERS: &[(&str, &str)] = &[
         "copies files as they are",
     ),
     (
-        "project_texts::of_package",
+        "project_texts::editor::TextEditor::of_package",
         "shows a text that the project has read",
     ),
     (

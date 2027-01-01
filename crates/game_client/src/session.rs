@@ -26,7 +26,7 @@ use game_shared::seen::{self, Seen};
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, tick_time};
 use glam::{Quat, Vec3};
 use item_scripts::{ItemScripts, Kick, Turn};
-use map_api::Map;
+use map_api::{MAX_COORDINATE, Map};
 use net_api::{MAX_PACKET, Transport, Untrusted};
 use physics_api::{Bounds, Command, Physics, PlayerState, Pose, Touched, carried_place};
 use std::collections::{BTreeMap, VecDeque};
@@ -40,6 +40,33 @@ use world::{Item, ScreenPlace, ScreenText};
 
 pub(crate) const RESEND: Duration = Duration::from_millis(300);
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
+/// How long to wait for the answer to a cheat before asking again.
+const REPEAT_CHEAT: Duration = Duration::from_millis(200);
+/// Why a cheat was not sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheatError {
+    /// What the server would answer.
+    Refused(CheatAnswer),
+    TooMany,
+}
+
+impl From<CheatAnswer> for CheatError {
+    fn from(answer: CheatAnswer) -> Self {
+        Self::Refused(answer)
+    }
+}
+
+impl std::fmt::Display for CheatError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused(answer) => answer.fmt(f),
+            Self::TooMany => f.write_str("too many others wait for the answer of the server"),
+        }
+    }
+}
+
+/// Cheats that wait for their turn.
+const MAX_CHEATS: usize = 16;
 /// When a confirmation is overdue by this long, the player stops moving until it
 /// arrives. A packet only repeats commands for about as long, so the server would
 /// never hear of most that came later, and the player would jump back.
@@ -180,6 +207,18 @@ struct World {
     flights: Flights,
     bursts: Bursts,
     sharing: Sharing,
+    cheats: Cheats,
+}
+
+/// What this player asked the server for, oldest first. The next one is sent once the first
+/// one has its answer.
+struct Cheats {
+    are_allowed: bool,
+    waiting: VecDeque<Cheat>,
+    /// Of the first one that waits.
+    number: u32,
+    next_send: Duration,
+    answers: Vec<CheatAnswer>,
 }
 
 struct Sent {
@@ -406,12 +445,49 @@ impl Session {
         if now.saturating_sub(world.confirmed) > TIMEOUT {
             return Err(SessionError::Lost);
         }
-        let packets = world.run_ticks(now, command);
+        let mut packets = world.run_ticks(now, command);
+        packets.extend(world.next_cheat(now));
         world.shown = world.view_time(now);
         for packet in packets {
             self.send(&packet);
         }
         Ok(())
+    }
+
+    /// Whether the server does what [`cheat`](Self::cheat) asks for. Also `false` until this
+    /// player has joined.
+    pub fn allows_cheats(&self) -> bool {
+        self.world.as_ref().is_some_and(|w| w.cheats.are_allowed)
+    }
+
+    /// Asks the server for something that the rules don't allow. Its answer comes with
+    /// [`take_cheat_answers`](Self::take_cheat_answers), unless it is clear at once that
+    /// it will refuse.
+    pub fn cheat(&mut self, cheat: Cheat) -> Result<(), CheatError> {
+        let world = self.world.as_mut().filter(|w| w.cheats.are_allowed);
+        let cheats = &mut world.ok_or(CheatAnswer::NotAllowed)?.cheats;
+        // The server drops packets with what is impossible, and would never answer.
+        let (is_possible, otherwise) = match &cheat {
+            Cheat::GoTo(place) => {
+                let most = Vec3::splat(MAX_COORDINATE);
+                (place.abs().cmple(most).all(), CheatAnswer::NoRoom)
+            }
+            Cheat::Activate(name) => (is_cheat_name(name), CheatAnswer::NoEntity),
+        };
+        if !is_possible {
+            return Err(otherwise.into());
+        }
+        if cheats.waiting.len() >= MAX_CHEATS {
+            return Err(CheatError::TooMany);
+        }
+        cheats.waiting.push_back(cheat);
+        Ok(())
+    }
+
+    /// The answers of the server since the last call, in the order of the cheats.
+    pub fn take_cheat_answers(&mut self) -> Vec<CheatAnswer> {
+        let world = self.world.as_mut();
+        world.map_or_else(Vec::new, |w| std::mem::take(&mut w.cheats.answers))
     }
 
     /// Tells the server, a few times because packets get lost.
@@ -453,6 +529,7 @@ impl Session {
                     checksum,
                     yaw,
                     pitch,
+                    allows_cheats,
                     actions,
                 },
                 None,
@@ -512,6 +589,13 @@ impl Session {
                     flights: Flights::default(),
                     bursts: Bursts::default(),
                     sharing: Sharing::default(),
+                    cheats: Cheats {
+                        are_allowed: allows_cheats,
+                        waiting: VecDeque::new(),
+                        number: 1,
+                        next_send: now,
+                        answers: Vec::new(),
+                    },
                 });
             }
             (ToClient::Snapshot { session, snapshot }, Some(world)) if session == world.session => {
@@ -598,6 +682,21 @@ impl Session {
                      }| { (tick_time(tick), Maker::Unseen(place), name) },
                 );
                 remember(&mut world.steps, news);
+            }
+            (
+                ToClient::CheatAnswer {
+                    session,
+                    number,
+                    answer,
+                },
+                Some(world),
+            ) if session == world.session && number == world.cheats.number => {
+                let cheats = &mut world.cheats;
+                if cheats.waiting.pop_front().is_some() {
+                    cheats.number += 1;
+                    cheats.next_send = now;
+                    cheats.answers.push(answer);
+                }
             }
             (ToClient::Bye { session, reason }, Some(world)) if session == world.session => {
                 return Err(match reason {
@@ -1042,6 +1141,18 @@ impl World {
             packets.push(self.input());
         }
         packets
+    }
+
+    /// The cheat to send now, if it is time for the first or another attempt.
+    fn next_cheat(&mut self, now: Duration) -> Option<ToServer> {
+        let cheats = &mut self.cheats;
+        let cheat = cheats.waiting.front().filter(|_| now >= cheats.next_send)?;
+        cheats.next_send = now + REPEAT_CHEAT;
+        Some(ToServer::Cheat {
+            session: self.session,
+            number: cheats.number,
+            cheat: cheat.clone(),
+        })
     }
 
     fn input(&self) -> ToServer {

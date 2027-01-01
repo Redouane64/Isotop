@@ -401,6 +401,7 @@ fn whoever_does_not_have_the_map_gives_the_place_back() {
                         session: 5,
                         map: "room".into(),
                         checksum: 2,
+                        allows_cheats: false,
                         yaw: 0.0,
                         pitch: 0.0,
                         actions: Vec::new(),

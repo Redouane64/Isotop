@@ -7,8 +7,9 @@
 
 use super::links::Known;
 use super::look::Bounds;
-use crate::maps::{Loaded, Quality, flickers, load};
+use crate::maps::{Loaded, Quality, flickers, load, maps_of};
 use crate::rides::{Found, hits};
+use crate::used_files::used_files;
 use assets::Assets;
 use commands::Error;
 use editor_api::TextFile;
@@ -34,6 +35,8 @@ pub enum News {
         known: Box<Known>,
         /// Those that run on this map.
         view_scripts: Vec<TextFile>,
+        /// For `Files::used_by_map`.
+        used_files: Option<Vec<String>>,
     },
     /// Where trains go through shapes.
     Found(Found),
@@ -187,6 +190,7 @@ fn prepare(
     let loaded = loaded.map_err(|error| error.to_string())?;
     let Loaded {
         file,
+        name,
         map,
         assets,
         entity_types,
@@ -195,6 +199,10 @@ fn prepare(
         ..
     } = loaded;
     let map = Arc::new(map);
+    let used_files = maps_of(&context, Some(&project)).ok().and_then(|maps| {
+        let project = maps.project.as_ref()?;
+        used_files(project, &name, &map, &entity_types, &view_scripts).ok()
+    });
     let view_scripts = view_scripts.files().map(|file| {
         let (package, name) = split_package(file);
         TextFile {
@@ -209,6 +217,7 @@ fn prepare(
         mistakes: mistakes.iter().map(ToString::to_string).collect(),
         known: Box::new(known),
         view_scripts: view_scripts.collect(),
+        used_files,
         map: map.clone(),
     });
     if !rides.is_empty() {

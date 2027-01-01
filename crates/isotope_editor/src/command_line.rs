@@ -112,7 +112,7 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
         }
         let field = name.replace('-', "_");
         let schema = command.map(|info| &info.input_schema["properties"][&field]);
-        if value.is_none() && schema.is_some_and(|schema| takes(schema, "boolean")) {
+        if value.is_none() && schema.is_some_and(|schema| commands::takes(schema, "boolean")) {
             value = Some("true".into());
         }
         let is_last = args.peek().is_none_or(|next| next.starts_with("--"));
@@ -130,7 +130,9 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
             ("mcp", None) => project.replace(value).is_some(),
             ("edit", None) => edited.replace(Some(value)).is_some(),
             ("input", _) => whole_input.replace(value).is_some(),
-            (_, Some(schema)) => fields.insert(field, read_value(schema, value)).is_some(),
+            (_, Some(schema)) => fields
+                .insert(field, commands::read_value(schema, value))
+                .is_some(),
             (_, None) => {
                 let expected = "--workspace, --input, --edit, --mcp, --json, --confirm or --help before the \
                     name of the command, and its input after that";
@@ -205,26 +207,6 @@ fn overview(commands: &Commands) -> String {
     text
 }
 
-fn takes(schema: &Value, kind: &str) -> bool {
-    let is_kind = |own: &Value| own == kind;
-    let options = ["anyOf", "oneOf"]
-        .iter()
-        .filter_map(|k| schema[k].as_array());
-    match &schema["type"] {
-        Value::Array(kinds) => kinds.iter().any(is_kind),
-        own => is_kind(own) || options.flatten().any(|option| takes(option, kind)),
-    }
-}
-
-/// Text stays as it is where the command takes text. Anything else is JSON; if
-/// it isn't, the command says what it expected.
-fn read_value(schema: &Value, text: String) -> Value {
-    if takes(schema, "string") {
-        return text.into();
-    }
-    commands::parse(text.as_bytes()).unwrap_or_else(|_| text.into())
-}
-
 pub fn wrong(field: &str, expected: &str, found: &str) -> Error {
     Error::InvalidInput {
         problems: vec![Problem {
@@ -276,11 +258,7 @@ pub fn run(commands: &Commands, context: &mut Context, request: Request) -> Answ
         Ok(result) if request.command == "show-licenses" => {
             Answer::text(result["text"].as_str().unwrap_or_default().into())
         }
-        Ok(result) => {
-            let mut text = String::new();
-            write_value(&result, 0, &mut text);
-            Answer::text(for_terminal(&text))
-        }
+        Ok(result) => Answer::text(for_terminal(&commands::to_text(&result))),
     }
 }
 
@@ -376,40 +354,4 @@ pub fn for_terminal(text: &str) -> String {
         false => c,
     };
     text.chars().map(shown).collect()
-}
-
-/// One line for each value, and deeper values further to the right.
-fn write_value(value: &Value, depth: usize, out: &mut String) {
-    let indent = "  ".repeat(depth);
-    let mut write = |name: &str, value: &Value| {
-        let _ = match one_line(value) {
-            Some(text) => writeln!(out, "{indent}{name} {text}"),
-            None => writeln!(out, "{indent}{name}").map(|()| write_value(value, depth + 1, out)),
-        };
-    };
-    match value {
-        Value::Object(fields) => {
-            for (name, value) in fields {
-                write(&format!("{name}:"), value);
-            }
-        }
-        Value::Array(items) => items.iter().for_each(|item| write("-", item)),
-        _ => {}
-    }
-}
-
-fn one_line(value: &Value) -> Option<String> {
-    let numbers = |items: &Vec<Value>| items.iter().all(Value::is_number);
-    Some(match value {
-        Value::Null => "none".into(),
-        Value::Bool(yes) => if *yes { "yes" } else { "no" }.into(),
-        Value::Number(number) => number.to_string(),
-        Value::String(text) => text.replace('\n', " "),
-        Value::Array(items) if items.is_empty() => "none".into(),
-        Value::Array(items) if numbers(items) => {
-            let items: Vec<_> = items.iter().map(Value::to_string).collect();
-            items.join(" ")
-        }
-        Value::Array(_) | Value::Object(_) => return None,
-    })
 }

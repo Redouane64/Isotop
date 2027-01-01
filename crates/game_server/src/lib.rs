@@ -5,6 +5,7 @@
 
 mod abuse;
 mod bursts;
+mod cheats;
 mod downloads;
 mod effects;
 mod flights;
@@ -24,6 +25,7 @@ use abuse::{Dropped, Wave};
 use animations::{Act, Acts, AnimationSet};
 use assets::Live;
 use bursts::Bursts;
+use cheats::Cheats;
 use downloads::Downloads;
 use effects::Effects;
 use flights::Flights;
@@ -211,6 +213,7 @@ struct Player {
     /// Input has arrived.
     playing: bool,
     inputs: Allowance,
+    cheats: Cheats,
     /// How others saw this player in the last snapshots, oldest first.
     track: Rc<VecDeque<Seen>>,
     /// `None` until the first snapshot.
@@ -273,6 +276,7 @@ pub struct Server {
     joined: u64,
     greetings: Limit,
     joins: Limit,
+    allows_cheats: bool,
     downloads: Downloads,
     malformed: u64,
     wave: Wave,
@@ -340,6 +344,7 @@ impl Server {
             joined: 0,
             greetings: Limit::new(GREETINGS, ALL_GREETINGS),
             joins: Limit::new(JOINS, ALL_JOINS),
+            allows_cheats: false,
             downloads: Downloads::default(),
             malformed: 0,
             wave: Wave::default(),
@@ -631,6 +636,22 @@ impl Server {
                 player.playing = true;
                 Ok(())
             }
+            ToServer::Cheat {
+                session,
+                number,
+                cheat,
+            } => {
+                let index = self.find(from, session)?;
+                let Some(mut player) = self.players[index].take() else {
+                    return Err(Dropped::Unknown);
+                };
+                let result = player.cheats.accept(number, cheat, self.now);
+                if let Ok(Some(answer)) = result {
+                    self.answer_cheat(&mut player, answer);
+                }
+                self.players[index] = Some(player);
+                result.map(|_| ())
+            }
             ToServer::Bye { session } => {
                 let index = self.find(from, session)?;
                 self.remove(index, "left");
@@ -743,6 +764,7 @@ impl Server {
             last_heard: self.now,
             playing: false,
             inputs: Allowance::new(INPUTS, self.now),
+            cheats: Cheats::new(self.now),
             track: Rc::default(),
             gait: None,
             // Others may still remember who had this place before.
@@ -779,6 +801,7 @@ impl Server {
             checksum: self.map_checksum,
             yaw,
             pitch,
+            allows_cheats: self.allows_cheats,
             actions: self.world.actions().to_vec(),
         };
         self.send(to, &message);
@@ -889,6 +912,13 @@ impl Server {
             let Some(mut player) = self.players[index].take() else {
                 continue;
             };
+            let others: Vec<Bounds> = self
+                .players
+                .iter()
+                .flatten()
+                .map(|p| p.state.bounds())
+                .collect();
+            self.cheat(index, &mut player, &others);
             player.credit = (player.credit + CREDIT_PER_TICK).min(MAX_CREDIT);
             // Any that wait run now.
             player.actions = Actions {
@@ -937,8 +967,7 @@ impl Server {
             }
             if player.state.position.z < -2.0 * map_api::MAX_COORDINATE {
                 // Fell out of a map that has a hole.
-                player.state = PlayerState::at(self.choose_spawn().position);
-                player.jumps = (player.jumps + 1) % 4;
+                player.appear(PlayerState::at(self.choose_spawn().position));
             }
             self.players[index] = Some(player);
         }
@@ -1112,7 +1141,11 @@ impl Server {
                         (Some((a, from)), Some((b, to))) if a == b => from.carry_by(to, before),
                         _ => Vec3::ZERO,
                     };
-                    let by = state.position - before - carried;
+                    let by = match last.player.jumps == player.jumps {
+                        true => state.position - before - carried,
+                        // Nobody hears steps on the way.
+                        false => Vec3::ZERO,
+                    };
                     gait.next(footing, state.ducked, by, player.yaw, time)
                 }
                 _ => Gait::new(self.body.animations(), footing, state.ducked, time),
@@ -1167,6 +1200,7 @@ impl Server {
                 sightlines::velocity(player.track.iter()),
                 self.world.held(player.id).is_some(),
                 carried.map(|(_, bounds)| *bounds),
+                sightlines::has_appeared(player.track.iter()),
             )
         };
         let players = self.players.iter();
@@ -1443,6 +1477,12 @@ pub fn create_entities(world: &mut World, map: &Map) -> MapWarnings {
 }
 
 impl Player {
+    /// Is somewhere else at once, and nobody sees a way to there.
+    fn appear(&mut self, state: PlayerState) {
+        self.state = state;
+        self.jumps = (self.jumps + 1) % 4;
+    }
+
     /// Does something from a time on, or nothing more if this is 0.
     fn begin(&mut self, action: u8, time: f64) {
         let last = self.acts.last().map(|(act, _)| act).unwrap_or_default();

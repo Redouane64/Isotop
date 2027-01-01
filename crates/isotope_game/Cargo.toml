@@ -24,6 +24,7 @@ luau = ["dep:script_luau"]
 assets.workspace = true
 audio_mixer.workspace = true
 cameras.workspace = true
+console.workspace = true
 content.workspace = true
 controllers.workspace = true
 diagnostics.workspace = true

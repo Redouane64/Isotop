@@ -50,6 +50,7 @@ mod context;
 mod error;
 mod markdown;
 mod schema;
+mod text;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -61,6 +62,7 @@ use serde_json::Value;
 pub use context::Context;
 pub use error::{Error, Problem, RegisterError};
 pub use schema::{MAX_BYTES, parse};
+pub use text::{read_value, takes, to_text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -244,8 +246,8 @@ struct CommandList {
     commands: Vec<CommandInfo>,
 }
 
-/// All commands of a program. The default holds only `list-commands`; modules
-/// add the rest.
+/// All commands of a program. The default holds only `list-commands`, and
+/// [`empty`](Self::empty) none; modules add the rest.
 pub struct Commands(BTreeMap<String, Command>);
 
 impl Default for Commands {
@@ -267,6 +269,28 @@ impl Default for Commands {
 }
 
 impl Commands {
+    /// For callers that show what there is in their own way.
+    pub fn empty() -> Self {
+        Self(BTreeMap::new())
+    }
+
+    /// Adds all of the others.
+    pub fn append(&mut self, others: Self) -> Result<(), RegisterError> {
+        for command in others.0.into_values() {
+            self.register(command)?;
+        }
+        Ok(())
+    }
+
+    pub fn get(&self, name: &str) -> Option<&CommandInfo> {
+        self.0.get(name).map(|command| &command.info)
+    }
+
+    /// Keeps only those for which this is true.
+    pub fn retain(&mut self, mut keeps: impl FnMut(&str) -> bool) {
+        self.0.retain(|name, _| keeps(name));
+    }
+
     /// Refuses commands that callers could not discover or call reliably.
     pub fn register(&mut self, mut command: Command) -> Result<(), RegisterError> {
         let info = &mut command.info;

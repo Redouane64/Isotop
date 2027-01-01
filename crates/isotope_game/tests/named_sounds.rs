@@ -185,6 +185,8 @@ fn play_with(
         start_menu: None,
         load_play: Box::new(|_| Default::default()),
         save_report: None,
+        console: None,
+        list_maps: Box::new(Vec::new),
         cameras: Default::default(),
     })
     .unwrap();

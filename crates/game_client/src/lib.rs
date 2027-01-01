@@ -9,6 +9,7 @@ mod air;
 pub mod burst;
 mod cameras;
 mod choices;
+mod console;
 pub mod effects;
 pub mod flights;
 mod glide;
@@ -36,6 +37,7 @@ pub mod view;
 pub mod views;
 mod water;
 
+use ::console::Console;
 use assets::Assets;
 use audio_api::{Audio, MusicFormats};
 use camera_api::{Aim, Cameras, Placement, Player};
@@ -124,6 +126,8 @@ pub type LoadControls = Box<dyn Fn(Option<&str>) -> PlayerControls>;
 pub type LoadMenus = Box<dyn Fn() -> BTreeMap<String, Menu>>;
 /// Loads the translations of the game, as often as the menus.
 pub type LoadTexts = Box<dyn Fn() -> Texts>;
+/// The names of the maps of the game.
+pub type ListMaps = Box<dyn Fn() -> Vec<String>>;
 /// Says what the game chose for a map, by the name a server gives, or for all maps.
 pub type LoadPlay = Box<dyn Fn(Option<&str>) -> Play>;
 
@@ -149,6 +153,9 @@ pub struct Config {
     pub load_play: LoadPlay,
     /// Without it, nothing stores what the performance view measured.
     pub save_report: Option<SaveReport>,
+    /// Without it, the player can't open one.
+    pub console: Option<Console>,
+    pub list_maps: ListMaps,
     /// Those that the player can choose from. The first game starts with the first.
     pub cameras: Cameras,
 }
@@ -187,6 +194,7 @@ pub struct Client {
     load_controls: LoadControls,
     load_play: LoadPlay,
     save_report: Option<SaveReport>,
+    console: Option<console::Shown>,
     start_menu: Option<ShortName>,
     game: Option<Present>,
     clock: Clock,
@@ -209,7 +217,7 @@ pub struct Client {
     notice: Option<Notice>,
     /// Whether a menu was open when the window heard of it last.
     has_menu: bool,
-    /// What the player saw of the game before a menu covered it, until they see the game
+    /// What the player saw of the game before a menu or the console covered it, until they see the game
     /// again.
     seen_before_menus: Option<Image>,
     /// What the game asked for, in this order.
@@ -267,6 +275,9 @@ impl Client {
             load_controls: config.load_controls,
             load_play: config.load_play,
             save_report: config.save_report,
+            console: config
+                .console
+                .map(|c| console::Shown::new(c, config.list_maps)),
             start_menu: config.start_menu,
             screens: Screens::new(config.load_menus),
             notice: None,
@@ -344,6 +355,9 @@ impl Client {
         self.keys.release_all();
         self.keys.controls = (self.load_controls)(None);
         self.looking = false;
+        if let Some(console) = &mut self.console {
+            console.looked = false;
+        }
     }
 
     /// Shows only the menu that the project chose for the time without a game. Returns
@@ -366,7 +380,9 @@ impl Client {
     /// Shows a text above everything else, for some seconds or until the person presses
     /// something. The player reads the translation that the game has, if any.
     pub fn tell(&mut self, text: impl Into<Text>) {
-        self.screens.tell(text.into());
+        let text = text.into();
+        self.tell_in_console(&text);
+        self.screens.tell(text);
     }
 
     /// Shows this in the middle of the window, above any menu, until it changes or a game
@@ -376,6 +392,8 @@ impl Client {
         if self.notice.is_none() && notice.is_some() {
             // Menus would not notice when something held is let go.
             self.screens.start_anew(&mut self.ui);
+            // What someone types into the console must not answer a question.
+            self.close_console();
         }
         self.notice = notice;
     }
@@ -539,6 +557,7 @@ impl Client {
                 }
                 Request::KeepSettings => self.chosen.settings.keep(),
                 Request::ShowPerformance => self.toggle_performance(),
+                Request::ShowConsole => self.ask_for_console(),
                 _ => {
                     self.screens.handle(&request);
                 }
@@ -567,6 +586,7 @@ impl Client {
 
     /// Frees the mouse for the first menu, and takes it again after the last one.
     fn follow_menus(&mut self, window: &mut dyn Window) {
+        self.follow_console(window);
         let is_open = self.screens.menus().is_open();
         if std::mem::replace(&mut self.has_menu, is_open) == is_open {
             return;
@@ -580,7 +600,10 @@ impl Client {
             self.keys.release_all();
             self.chosen.read_texts();
         }
-        let looking = !is_open && !self.is_away;
+        let mut looking = !is_open && !self.is_away;
+        if let Some(console) = console::open(&mut self.console) {
+            console.looked = std::mem::take(&mut looking);
+        }
         match self.scene() {
             Some(_) => self.look(window, looking),
             // It counts as soon as there is something to see.
@@ -645,6 +668,7 @@ impl Client {
         match self.seen_before_menus.clone() {
             Some(seen) => Some(Ok(seen)),
             None if self.has_menu => None,
+            None if self.console().is_some_and(|c| c.is_open()) => None,
             None => self.capture(),
         }
     }
@@ -826,15 +850,21 @@ impl Client {
         };
         let renderer = renderer.as_mut();
         let ui = &mut self.ui;
-        let did = self
-            .screens
-            .draw(ui, screen, renderer, &self.assets, known, now)?;
+        let did = match console::open(&mut self.console) {
+            Some(_) => Vec::new(),
+            None => self
+                .screens
+                .draw(ui, screen, renderer, &self.assets, known, now)?,
+        };
         if let Some(notice) = &self.notice {
             views::notice(ui, screen, notice, &self.chosen.translation);
         }
         if self.debug_view.shows == Shows::Performance {
             let view = &mut self.debug_view.performance;
             view.draw(ui, screen, 8.0, now, &self.recorder);
+        }
+        if let Some(console) = console::open(&mut self.console) {
+            console.draw(ui, screen);
         }
         let overlay = self.ui.finish(renderer)?;
         let frame = Frame {
@@ -1037,19 +1067,26 @@ impl Client {
             controls: &self.keys.controls,
             translation: &self.chosen.translation,
         };
-        let did = self.screens.draw(
-            &mut self.ui,
-            screen,
-            renderer.as_mut(),
-            &self.assets,
-            known,
-            real_time,
-        )?;
+        // The console has the keyboard and the mouse, so a menu waits below it.
+        let did = match console::open(&mut self.console) {
+            Some(_) => Vec::new(),
+            None => self.screens.draw(
+                &mut self.ui,
+                screen,
+                renderer.as_mut(),
+                &self.assets,
+                known,
+                real_time,
+            )?,
+        };
         self.debug_view.count_frame(real_time);
         let position = game.session.player().map(|player| player.position);
         let recorder = &self.recorder;
         self.debug_view
             .draw(&mut self.ui, screen, position, real_time, recorder);
+        if let Some(console) = console::open(&mut self.console) {
+            console.draw(&mut self.ui, screen);
+        }
         let overlay = self.ui.finish(renderer.as_mut())?;
         let frame = Frame {
             camera,
@@ -1061,7 +1098,7 @@ impl Client {
             overlay,
         };
         show(renderer.as_mut(), &frame)?;
-        if !self.has_menu {
+        if !self.has_menu && console::open(&mut self.console).is_none() {
             self.seen_before_menus = None;
         }
         Ok(did)
@@ -1096,7 +1133,8 @@ fn is_own(request: &Request) -> bool {
         | Request::ResetControls
         | Request::ResetSettings
         | Request::KeepSettings
-        | Request::ShowPerformance => true,
+        | Request::ShowPerformance
+        | Request::ShowConsole => true,
         Request::Play(_)
         | Request::Join(_)
         | Request::Leave
@@ -1165,6 +1203,7 @@ impl App for Client {
             _ if self.notice.is_some()
                 && self.game.is_none()
                 && !matches!(event, Event::PointerMoved { .. }) => {}
+            _ if self.in_console(&event) => {}
             _ if self.screens.menus().is_open() => self.in_menu(&event),
             // So that a menu knows where it is as soon as it opens.
             Event::PointerMoved { .. } => self.ui.event(&event),
@@ -1242,12 +1281,14 @@ impl App for Client {
         }
         let music = self.screens.menus().music();
         self.sounds.play_menu_music(&self.assets, music)?;
+        self.describe_game();
         let did = match self.game {
             Some(_) => self.game_frame(window, now)?,
             None => self.show_nothing(window, now)?,
         };
         self.screens.end_frame(&mut self.ui);
         self.act(did, now)?;
+        self.run_console(now);
         self.carry_out()?;
         self.follow_menus(window);
         self.recorder.end();
