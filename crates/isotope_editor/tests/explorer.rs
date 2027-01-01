@@ -179,3 +179,56 @@ fn files_get_other_names_and_copies() {
         },
     );
 }
+
+#[test]
+fn a_deleted_file_can_be_brought_back() {
+    let mut project = Project::new("explorer-delete");
+    make_all(&mut project);
+    let mut events = choose(20, "scripts/first.luau", "Delete");
+    events.extend(left(40, on("Cancel")));
+    events.extend(choose(50, "scripts/first.luau", "Delete"));
+    events.extend(left(70, on("Delete")));
+    events.extend(left(90, on("Bring back")));
+    run(
+        &mut project,
+        "explorer-delete",
+        events,
+        &[38, 48, 88, 110],
+        |project, frame, editor| {
+            let is_there = project.workspace.join("game/scripts/first.luau").exists();
+            match frame {
+                38 => assert!(is_there && has(editor, "Delete scripts/first.luau?")),
+                48 => assert!(is_there && !has(editor, "Delete scripts/first.luau?")),
+                88 => assert!(!is_there && !has(editor, "scripts/first.luau")),
+                110 => assert!(is_there && has(editor, "scripts/first.luau")),
+                _ => {}
+            }
+        },
+    );
+}
+
+#[test]
+fn only_what_the_map_uses_is_shown() {
+    let mut project = Project::new("explorer-used");
+    make_all(&mut project);
+    let mut events = left(20, on("Used by this map"));
+    events.extend(left(70, on("All files")));
+    run(
+        &mut project,
+        "explorer-used",
+        events,
+        &[38, 60, 78],
+        |project, frame, editor| {
+            let is_shown = has(editor, "scripts/first.luau");
+            match frame {
+                38 => {
+                    assert!(!is_shown && !has(editor, "materials") && has(editor, "texts"));
+                    project.add("entity first");
+                }
+                60 => assert!(is_shown && !has(editor, "materials")),
+                78 => assert!(is_shown && has(editor, "materials")),
+                _ => {}
+            }
+        },
+    );
+}

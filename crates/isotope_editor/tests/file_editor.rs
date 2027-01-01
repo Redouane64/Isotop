@@ -213,6 +213,19 @@ fn a_deleted_file_can_be_made_again() {
 }
 
 #[test]
+fn a_deleted_file_with_new_text_is_saved_with_the_keys() {
+    let mut events = open_menu();
+    events.extend(write(40, on(FIRST), "panels = [{}]"));
+    events.extend(save_key(70));
+    let gone = |project: &mut Project, frame: u32, _: &mut Editor| match frame {
+        50 => fs::remove_file(project.workspace.join("game").join(MENU)).unwrap(),
+        90 => assert_eq!(read(project), "panels = [{}]\n"),
+        _ => {}
+    };
+    run("files-deleted-keys", events, &[90], gone);
+}
+
+#[test]
 fn text_is_copied_from_one_file_into_another() {
     const OTHER: &str = "scripts/other.luau";
     let shortcuts = |at, letters: &[char]| {

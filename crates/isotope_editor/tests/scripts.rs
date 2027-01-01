@@ -6,7 +6,7 @@
 mod editor;
 
 use commands::{Call, Error};
-use editor::{Project, left, menu, open_file, picture, press, save, show_files};
+use editor::{Project, left, menu, on, open_file, picture, press, save, show_files};
 use editor_api::{Open, Panel, Panels, Request, egui};
 use platform_api::{Event, Key};
 use serde_json::{Value, json};
@@ -273,6 +273,8 @@ fn the_window_shows_a_script_of_a_package_for_reading() {
     install(&mut project, &[("scripts/light.luau", &script)]);
     let shown: &str = (script + "\n").leak();
     let mut events = show_files(5);
+    events.extend(left(20, on("packages")));
+    events.extend(left(30, on("packages/props")));
     events.extend(open_file(40, "scripts/light.luau"));
     events.extend(left(55, [600.0, 400.0]));
     events.push((
