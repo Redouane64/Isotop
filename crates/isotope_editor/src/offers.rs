@@ -16,9 +16,14 @@ use packages::{Address, Description, MAX_BYTES, MAX_FILE_BYTES, Package, in_pack
 use project::{FOLDERS, FolderName, Version, Workspace, package_file};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// As many as a project can have.
 const MAX_NEEDED: usize = 64;
+/// Of a package with all that it needs, because they are in memory together.
+const MAX_TOTAL_BYTES: u64 = 1 << 30;
+/// For everything that git does, because an agent waits up to 5 minutes for the command.
+const TIME: Duration = Duration::from_secs(200);
 /// Files beside a package that are looked at.
 const MAX_BESIDE: usize = 1000;
 /// How a file starts that Git LFS keeps elsewhere.
@@ -83,6 +88,7 @@ pub fn find(
         shelf,
         endings,
         has,
+        left: MAX_TOTAL_BYTES.saturating_sub(offer.bytes.len() as u64),
         seen: BTreeSet::from([offer.about.name.clone()]),
         found: Vec::new(),
     };
@@ -95,6 +101,8 @@ struct Search<'a> {
     shelf: Shelf<'a>,
     endings: &'a [&'a str],
     has: &'a dyn Fn(&FolderName, &Version) -> bool,
+    /// How many more bytes may be read.
+    left: u64,
     seen: BTreeSet<FolderName>,
     found: Vec<Offer>,
 }
@@ -109,7 +117,8 @@ impl Search<'_> {
                 continue;
             }
             // Without it, the check before the installation says what is missing.
-            if let Some(offer) = self.shelf.find(name, version, self.endings)? {
+            if let Some(offer) = self.shelf.find(name, version, self.endings, self.left)? {
+                self.left = self.left.saturating_sub(offer.bytes.len() as u64);
                 self.needs_of(&offer.about)?;
                 self.found.push(offer);
             }
@@ -150,6 +159,7 @@ impl<'a> Shelf<'a> {
         name: &FolderName,
         version: &Version,
         endings: &[&str],
+        max: u64,
     ) -> Result<Option<Offer>, Error> {
         match self {
             Self::Files { workspace, names } => {
@@ -165,7 +175,11 @@ impl<'a> Shelf<'a> {
                     if about.name != *name || about.version != *version {
                         continue;
                     }
-                    let bytes = packages::read(workspace.open_file("package", place)?);
+                    let file = workspace.open_file("package", place)?;
+                    if file.metadata().map_err(Error::failed)?.len() > max {
+                        return Err(too_much(place));
+                    }
+                    let bytes = packages::read(file);
                     let bytes = bytes.map_err(|error| in_package(error, place))?;
                     let offer = Offer::new(bytes, None, place.clone(), endings)?;
                     return Ok(Some(offer).filter(|offer| offer.is(name, version)));
@@ -177,12 +191,27 @@ impl<'a> Shelf<'a> {
                 let Some(entry) = source.entry(&file) else {
                     return Ok(None);
                 };
+                if matches!(entry.kind, Kind::File { bytes, .. } if bytes > max) {
+                    return Err(too_much(&source.address));
+                }
                 let bytes = source.read(&[entry], MAX_BYTES)?.pop().unwrap_or_default();
                 let place = format!("{}/{file}", &*source.address);
                 let offer = Offer::new(bytes, Some(&source.address), place, endings)?;
                 Ok(Some(offer).filter(|offer| offer.is(name, version)))
             }
         }
+    }
+}
+
+fn too_much(place: &str) -> Error {
+    Error::Failed {
+        message: format!(
+            "the package and those that it needs have more than {} MiB together",
+            MAX_TOTAL_BYTES >> 20
+        ),
+        file: Some(place.into()),
+        line: None,
+        fix: Some("install those that it needs first, one at a time".into()),
     }
 }
 
@@ -313,8 +342,13 @@ fn from_repository(
         }
         None => None,
     };
-    let git = Git::default();
+    let start = Instant::now();
+    let mut git = Git {
+        time_limit: TIME,
+        ..Git::default()
+    };
     let tags = tags(&git, &address)?;
+    git.time_limit = TIME.saturating_sub(start.elapsed());
     let Some((tag, version)) =
         wanted.and_then(|version| Some((find_tag(&tags, &address, &version)?, version)))
     else {

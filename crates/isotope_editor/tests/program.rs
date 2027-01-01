@@ -1973,6 +1973,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "edit-map",
         "export-game",
         "find-in-map",
+        "find-package-versions",
         "import-models",
         "inspect-package",
         "install-package",

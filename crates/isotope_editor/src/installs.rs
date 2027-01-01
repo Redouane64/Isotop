@@ -83,8 +83,18 @@ struct Installed {
     from: Option<String>,
     /// Where it is now.
     file: String,
-    /// The packages that it needs and that were not there before.
-    also_installed: Vec<Needed>,
+    /// The packages that it needs and that were not there before, or in another version.
+    also_installed: Vec<AlsoInstalled>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct AlsoInstalled {
+    /// Its name.
+    name: String,
+    /// Its version.
+    version: String,
+    /// The version that was there before.
+    replaced: Option<String>,
 }
 
 fn install_package(
@@ -106,7 +116,8 @@ fn install_package(
     let present = packages::installed(&files, &endings).map_err(in_folder)?;
     let has = |name: &FolderName, version: &Version| {
         let mut present = present.iter();
-        present.any(|there| there.name == *name && there.version == *version)
+        // One that is broken or only half installed comes again.
+        present.any(|there| there.name == *name && there.version == *version && there.found.is_ok())
     };
     // Before the project is locked, because it can take minutes.
     let offers = offers::find(workspace, &package, version.as_deref(), &endings, &has)?;
@@ -115,9 +126,11 @@ fn install_package(
     };
 
     let mut change = Change::new(&files).map_err(in_folder)?;
-    let (mut replaced, mut all) = (None, Vec::new());
+    let (mut replaced, mut all) = (Vec::new(), Vec::new());
     for offer in &offers {
-        (replaced, all) = check(&mut change, &files, &folder, offer, &endings)?;
+        let (old, now) = check(&mut change, &files, &folder, offer, &endings)?;
+        replaced.push(old.filter(|old| *old != offer.about.version));
+        all = now;
     }
     let project = project::open_from(
         Box::new(files.clone()),
@@ -128,11 +141,15 @@ fn install_package(
         return Err(in_folder(problem).into());
     }
     if !needed.is_empty() && !confirmed {
-        let needed = needed.iter().map(|offer| {
+        let needed = needed.iter().zip(&replaced).map(|(offer, replaced)| {
             let about = &offer.about;
             let (name, version) = (&*about.name, &*about.version);
             let (author, license) = (&*about.author, &*about.license);
-            format!("{name} {version} by {author}, license {license}")
+            let instead = replaced
+                .as_ref()
+                .map(|old| format!(" in place of {}", &**old));
+            let instead = instead.unwrap_or_default();
+            format!("{name} {version}{instead} by {author}, license {license}")
         });
         return Err(Error::NeedsConfirmation {
             command: "install-package".into(),
@@ -145,6 +162,16 @@ fn install_package(
         });
     }
     change.install().map_err(in_folder)?;
+    let mut replaced = replaced
+        .into_iter()
+        .map(|old| old.map(|old| old.to_string()));
+    let also_installed = needed.iter().zip(&mut replaced);
+    let also_installed = also_installed.map(|(offer, replaced)| AlsoInstalled {
+        name: offer.about.name.to_string(),
+        version: offer.about.version.to_string(),
+        replaced,
+    });
+    let also_installed = also_installed.collect();
     let about = &wanted.about;
     tracing::info!(
         name = &*about.name,
@@ -154,15 +181,12 @@ fn install_package(
     Ok(Installed {
         name: about.name.to_string(),
         version: about.version.to_string(),
-        replaced: replaced.map(|version| version.to_string()),
+        replaced: replaced.next().flatten(),
         author: about.author.to_string(),
         license: about.license.to_string(),
         from: wanted.from.as_ref().map(|from| from.to_string()),
         file: format!("{folder}/{}", package_file(&about.name)),
-        also_installed: needed
-            .iter()
-            .map(|offer| Needed::new(&offer.about.name, &offer.about.version))
-            .collect(),
+        also_installed,
     })
 }
 

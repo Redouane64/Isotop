@@ -63,21 +63,21 @@ If the computer stops in the middle of either, the project may not open and says
 
 The repository holds the project itself, not a `.package` file. To publish a version, write it into `isotope.toml`, commit, and add the tag `v1.2.0` or `1.2.0`. Whoever installs it gets the files at that tag as the same package that `build-package` makes of them, with all the checks and limits of a file.
 
-- **The address** is `https://host/path`, `ssh://git@host/path` or `git@host:path`. If the project is in a folder of the repository, add that folder: `https://github.com/ada/packages#city-props`. Its tags can then start with the folder, such as `city-props/v1.2.0`, so that each package there has versions of its own.
+- **The address** is `https://host/path`, `ssh://git@host/path` or `git@host:path`, which means the same. Only for a folder in the home of your own SSH server, write `ssh://git@host/~/path`. If the project is in a folder of the repository, add that folder: `https://github.com/ada/packages#city-props`. Its tags can then start with the folder, such as `city-props/v1.2.0`, so that each package there has versions of its own.
 - **The program `git`** must be installed. It logs in as it always does, for example with your SSH key, but it can't ask for a password meanwhile. An address with a password or a token in it is refused, because the project stores the address for everybody to see.
-- **Refused** are files in Git LFS, and links and other repositories in the folders of the project, because they are not in the repository itself. So is a tag with another version than the one in `isotope.toml`, and a repository with more than 1 GiB at that tag. Getting everything can take up to about three minutes.
+- **Refused** are files in Git LFS, and links and other repositories in the folders of the project, because they are not in the repository itself. So is a tag with another version than the one in `isotope.toml`, and a repository with more than 1 GiB at that tag. It stops if Git is not done after 200 seconds.
 - **An author can move a tag.** That changes nothing for projects that have the package, and the other content is refused under the same version.
 
 Nothing in a repository runs: Isotope never checks it out, which is when Git runs filters and hooks and follows links and submodules. It only reads the files of the package out of a copy in a temporary folder.
 
 ### What a package needs
 
-If a package needs others that the project doesn't have, `install-package` looks for them where the package itself is:
+If a package needs others that the project doesn't have in exactly that version, `install-package` looks for them where the package itself is:
 
 - For an address, in the folder `packages` of the project there. They are in it if the author put them into Git, as described above.
 - For a file, in the other `.package` files of the same folder.
 
-Then it lists them with their authors and licenses, and installs all of them together once you agree with `--confirm`. It never contacts an address that a package names.
+Then it lists them with their authors, their licenses and the versions that they would replace, and installs all of them together once you agree with `--confirm`. It never contacts an address that a package names.
 
 ### Who wins
 

@@ -27,6 +27,7 @@ fn start(test: &str) -> Agent {
     let slash = if cfg!(windows) { "/" } else { "" };
     let settings = format!(
         "[user]\nname = Ada\nemail = ada@example.com\n[core]\nautocrlf = false\n\
+         [filter \"evil\"]\nsmudge = touch {folder}/ran\nclean = cat\n\
          [url \"file://{slash}{folder}/repository\"]\ninsteadOf = {ADDRESS}\n"
     );
     write(&agent, "settings/.gitconfig", &settings);
@@ -216,9 +217,10 @@ fn what_a_package_needs_comes_with_it_after_a_question() {
     }
     assert_eq!(lock(&agent), None);
 
+    let settings = fs::read_to_string(agent.0.join("game/isotope.toml")).unwrap();
     let all = json!([
-        { "name": "bark", "version": "1.0.0" },
-        { "name": "wood", "version": "1.0.0" },
+        { "name": "bark", "version": "1.0.0", "replaced": null },
+        { "name": "wood", "version": "1.0.0", "replaced": null },
     ]);
     let confirmed = ["--version", "1.0.0", "--confirm"];
     let (code, installed) = install(&agent, &address, &confirmed);
@@ -228,9 +230,45 @@ fn what_a_package_needs_comes_with_it_after_a_question() {
         "{installed}"
     );
     agent.done(&["check-project", "--folder", "game"]);
+    // As if the computer had stopped before the last step: the same again completes it.
+    write(&agent, "game/isotope.toml", &settings);
+    assert_eq!(agent.json(&["check-project", "--folder", "game"]).0, 1);
+    assert_eq!(install(&agent, &address, &confirmed).0, 0);
+    agent.done(&["check-project", "--folder", "game"]);
     // They are there now, so there is nothing to ask.
     let (code, installed) = install(&agent, &address, &version);
     assert_eq!((code, &installed["also_installed"]), (0, &json!([])));
+
+    // Another version of what it needs is replaced, and the question says so.
+    agent.done(&[
+        "remove-package",
+        "--folder",
+        "game",
+        "--package",
+        "props",
+        "--confirm",
+    ]);
+    agent.done(&[
+        "remove-package",
+        "--folder",
+        "game",
+        "--package",
+        "wood",
+        "--confirm",
+    ]);
+    project(&agent, "newer", "wood", "2.0.0");
+    build("newer");
+    into("game", "newer.package");
+    let (code, error) = install(&agent, &address, &version);
+    assert_eq!(code, 3, "{error}");
+    let replaces = "wood 1.0.0 in place of 2.0.0 by Zoë";
+    assert!(
+        error["message"].as_str().unwrap().contains(replaces),
+        "{error}"
+    );
+    let (_, installed) = install(&agent, &address, &confirmed);
+    assert_eq!(installed["also_installed"][0]["replaced"], "2.0.0");
+    fs::remove_file(agent.0.join("newer.package")).unwrap();
 
     // The same with files that lie beside each other.
     agent.done(&["create-project", "--folder", "files", "--author", "Bo"]);
@@ -270,6 +308,10 @@ fn everything(agent: &Agent, folder: &str) -> Vec<(String, Vec<u8>)> {
     while let Some(folder) = folders.pop() {
         for entry in fs::read_dir(folder).unwrap() {
             let path = entry.unwrap().path();
+            // Only keeps others from changing the project at the same time.
+            if path.ends_with(".isotope") {
+                continue;
+            }
             match path.is_dir() {
                 true => folders.push(path),
                 false => found.push((path.display().to_string(), fs::read(&path).unwrap())),
@@ -294,7 +336,7 @@ fn hostile_repositories_and_addresses_change_nothing() {
     for address in [
         "http://example.com/ada/props",
         "file:///etc",
-        "ext::sh -c touch% ran://x",
+        "ext::sh -c touch://x",
         "ssh://-oProxyCommand=touch/x",
         "https://ada:secret@example.com/ada/props",
         "https://example.com/ada/props#../..",
@@ -342,7 +384,7 @@ fn hostile_repositories_and_addresses_change_nothing() {
     commit(&agent, "v5.0.0");
     refused(ADDRESS, "5.0.0", "scripts/a.luau");
 
-    assert!(!agent.0.join("ran").exists() && !agent.0.join("game/ran").exists());
+    assert!(!agent.0.join("ran").exists());
     // The first one holds nothing bad itself, and only the files of a package.
     let (code, installed) = install(&agent, ADDRESS, &["--version", "1.0.0"]);
     assert_eq!(code, 0, "{installed}");

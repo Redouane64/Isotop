@@ -242,7 +242,10 @@ impl Copy {
             // Nobody is there to answer, so nothing may ask.
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_ASKPASS", "")
-            .env("GCM_INTERACTIVE", "never");
+            .env("GCM_INTERACTIVE", "never")
+            // Git Credential Manager would otherwise reserve more addresses than the limit
+            // of the memory allows.
+            .env("DOTNET_GCHeapHardLimit", "0x10000000");
         if !self.has_ssh {
             command.env("GIT_SSH_COMMAND", "ssh -oBatchMode=yes");
         }

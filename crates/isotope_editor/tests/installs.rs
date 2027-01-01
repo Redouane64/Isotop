@@ -368,9 +368,17 @@ fn a_package_names_the_packages_of_its_project_and_does_not_contain_them() {
     agent.done(&["create-project", "--folder", "new", "--author", "Bob"]);
     let install = |file| agent.json(&["install-package", "--folder", "new", "--package", file]);
     let (code, error) = install("game.package");
+    // The other one is there too, so it can be installed with it.
+    assert_eq!(code, 3, "{error}");
+    fs::rename(
+        agent.0.join("props.package"),
+        agent.0.join("game/props.package"),
+    )
+    .unwrap();
+    let (code, error) = install("game.package");
     assert_eq!(code, 1);
     assert_eq!(error["fix"], "install \"props\" 1.0.0 first");
-    assert_eq!(install("props.package").0, 0);
+    assert_eq!(install("game/props.package").0, 0);
     let (code, installed) = install("game.package");
     assert_eq!(code, 0, "{installed}");
 }

@@ -690,6 +690,14 @@ const NOT_READERS: &[(&str, &str)] = &[
         "only takes the version of a file that the window has read",
     ),
     (
+        "isotope_editor::offers::Repository::read",
+        "passes on what `git::answers` and `packages` read, which have targets",
+    ),
+    (
+        "isotope_editor::offers::Shelf::find",
+        "passes files on to `packages::Package`, which has a target",
+    ),
+    (
         "isotope_editor::used_files::used_files",
         "compares the names in a map that content::parse accepted with words of scripts",
     ),
