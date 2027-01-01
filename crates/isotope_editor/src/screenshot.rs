@@ -5,7 +5,8 @@
 
 use crate::command_line::wrong;
 use crate::maps::{Loaded, Quality, load, rounded};
-use crate::play::{Game, Move, Place, check_moves};
+use crate::plans::{MAX_PLAYERS, Plan};
+use crate::play::{Game, Move, Place, Seat, Watch, check_moves, check_together};
 use crate::still_lights::lights_of;
 use animations::Ground;
 use assets::Assets;
@@ -29,13 +30,13 @@ use game_client::wireframe::{self, Wireframe};
 use glam::Vec3;
 use hitboxes::Body;
 use map_api::Map;
-use physics_api::{PlayerState, Pose};
+use physics_api::{Command, PlayerState, Pose};
 use project::{MachineSettings, NewFile, Workspace};
 use render_api::{Frame, Image, Renderer, Renderers, Target};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use settings::{Value, name};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::mem;
 use std::sync::Arc;
@@ -75,6 +76,10 @@ pub struct Screenshot {
     #[serde(default)]
     #[schemars(length(max = 100))]
     moves: Vec<Move>,
+    /// Several players in the same game, as in run-game, instead of `start` and `moves`.
+    #[serde(default)]
+    #[schemars(length(max = MAX_PLAYERS))]
+    players: Vec<Plan>,
     /// More pictures from the same game.
     #[serde(default)]
     #[schemars(length(max = 8))]
@@ -113,6 +118,10 @@ struct EarlierShot {
     /// How many of the moves come before the picture.
     #[schemars(range(min = 0, max = 100))]
     after: usize,
+    /// With several players, whose moves those are. The player whose eyes the picture is
+    /// from, unless given. Two pictures after the same move are of the same moment.
+    #[serde(default)]
+    moves_of: Option<String>,
     #[serde(flatten)]
     shot: Shot,
 }
@@ -140,6 +149,10 @@ struct Shot {
     /// and the picture has a crosshair.
     #[serde(default)]
     camera: Option<String>,
+    /// With several players, whose eyes the picture is from, or whom the camera of the game
+    /// follows. The first one unless given.
+    #[serde(default)]
+    player: Option<String>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -179,20 +192,52 @@ struct Taken {
 
 pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Error> {
     // The last picture comes last.
-    let mut shots: Vec<(String, usize, Shot)> = Vec::new();
-    for (i, EarlierShot { after, shot }) in input.also.into_iter().enumerate() {
-        if after > input.moves.len() {
+    let mut shots: Vec<Wanted> = Vec::new();
+    let plans = &input.players;
+    for (i, earlier) in input.also.into_iter().enumerate() {
+        let EarlierShot {
+            after,
+            moves_of,
+            shot,
+        } = earlier;
+        let field = format!("also[{i}]");
+        let eyes = number_of(plans, &format!("{field}.player"), shot.player.as_deref())?;
+        let whose = match &moves_of {
+            Some(name) => number_of(plans, &format!("{field}.moves_of"), Some(name))?,
+            None => eyes,
+        };
+        let count = plans
+            .get(whose)
+            .map_or(input.moves.len(), |p| p.moves.len());
+        if after > count {
+            let expected = format!("at most the number of moves, {count}");
             return Err(wrong(
-                &format!("also[{i}].after"),
-                &format!("at most the number of moves, {}", input.moves.len()),
+                &format!("{field}.after"),
+                &expected,
                 &after.to_string(),
             ));
         }
-        shots.push((format!("also[{i}].output"), after, shot));
+        shots.push(Wanted {
+            field: format!("{field}."),
+            at: At::Moves(whose, after),
+            eyes,
+            shot,
+        });
     }
-    shots.push(("output".into(), input.moves.len(), input.last));
+    let eyes = number_of(plans, "player", input.last.player.as_deref())?;
+    if plans.get(eyes).is_some_and(|plan| plan.leaves) {
+        let expected = "a player who is still there at the end";
+        return Err(wrong("player", expected, &plans[eyes].name));
+    }
+    shots.push(Wanted {
+        field: String::new(),
+        at: At::End,
+        eyes,
+        shot: input.last,
+    });
     let mut names = HashSet::new();
-    for (field, _, shot) in &shots {
+    for Wanted { field, shot, .. } in &shots {
+        let field = &format!("{field}output");
         if !shot.output.ends_with(".png") {
             let expected = "a file name that ends in .png";
             return Err(wrong(field, expected, "another name"));
@@ -204,7 +249,12 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
     }
 
     let mut loaded = load(context, input.folder, input.map)?;
-    check_moves(&input.moves, &loaded.controls)?;
+    if input.players.is_empty() {
+        check_moves(&input.moves, &loaded.controls)?;
+    } else {
+        let has_moves = !input.moves.is_empty();
+        check_together(input.start.is_some(), has_moves, &input.players, &loaded)?;
+    }
     if let Some(language) = input.language {
         let set = loaded
             .settings
@@ -215,8 +265,8 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
         }
     }
     let cameras: Cameras = loaded.registry.take().unwrap_or_default();
-    for (field, _, shot) in &shots {
-        let field = field.replace("output", "camera");
+    for Wanted { field, shot, .. } in &shots {
+        let field = format!("{field}camera");
         let Some(name) = &shot.camera else { continue };
         if cameras.get(name).is_none() {
             let expected = cameras.names().join(" or ");
@@ -238,26 +288,46 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
     let settings = input.quality.into();
     let contents = Contents::load(&loaded.map, &loaded.assets, settings, |_| true);
     let contents = contents.map_err(Error::failed)?;
-    let mut scene = Scene::new(renderer.as_mut(), contents).map_err(Error::failed)?;
+    let scene = Scene::new(renderer.as_mut(), contents).map_err(Error::failed)?;
 
-    let mut ui = ui_of(&loaded.assets);
-
-    let mut now = Now::at_rest(&loaded, Duration::from_secs_f32(input.time))?;
-    now.view_scripts = mem::take(&mut loaded.view_scripts);
     // A camera of the game needs a player to look at, and shapes need the server.
-    let has_player = !input.moves.is_empty()
+    let has_player = !input.players.is_empty()
+        || !input.moves.is_empty()
         || input.start.is_some()
         || !input.show.is_empty()
-        || shots.iter().any(|s| s.2.camera.is_some());
+        || shots.iter().any(|wanted| wanted.shot.camera.is_some());
+    let time = Duration::from_secs_f32(input.time);
+    let mut viewers = BTreeMap::new();
+    for wanted in &shots {
+        if !viewers.contains_key(&wanted.eyes) {
+            let scripts = match viewers.is_empty() {
+                true => mem::take(&mut loaded.view_scripts),
+                false => loaded.more_view_scripts(),
+            };
+            viewers.insert(
+                wanted.eyes,
+                Viewer::new(&loaded, scripts, time, &input.show)?,
+            );
+        }
+    }
     let mut game = match has_player {
-        true => Some(Game::start(&mut loaded, input.start, &input.show)?),
+        true => {
+            let plans = match input.players.is_empty() {
+                true => vec![Plan::alone(input.start, input.moves)],
+                false => input.players,
+            };
+            Some(Game::start(&mut loaded, plans, &input.show)?)
+        }
         false => {
             let lights = lights_of(&loaded.entity_types, &loaded.map);
-            now.lights = lights.iter().filter_map(|light| light.heard(&[])).collect();
+            for viewer in viewers.values_mut() {
+                let heard = lights.iter().filter_map(|light| light.heard(&[]));
+                viewer.now.lights = heard.collect();
+            }
             None
         }
     };
-    let mut lines = match input.show.is_empty() {
+    let lines = match input.show.is_empty() {
         true => None,
         false => Some(Lines {
             wireframe: Wireframe::new(renderer.as_mut()).map_err(Error::failed)?,
@@ -268,111 +338,39 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
             shapes: Vec::new(),
         }),
     };
-    // Gets what modules draw while the game plays.
-    let mut board = Board::default();
-    board.show(input.show.iter().cloned());
-    let mut order: Vec<usize> = (0..shots.len()).collect();
-    order.sort_by_key(|&i| shots[i].1);
-    let mut order = order.into_iter().peekable();
-    let mut pictures: Vec<_> = shots.iter().map(|_| None).collect();
-    for done in 0..=input.moves.len() {
-        if let Some(game) = &game {
-            now.follow(game);
-            scene
-                .load_items(renderer.as_mut(), &loaded.assets, now.figure.as_slice())
-                .map_err(Error::failed)?;
-            scene
-                .load_flights(renderer.as_mut(), &loaded.assets, &now.flights)
-                .map_err(Error::failed)?;
-        }
-        if let (Some(lines), Some(game)) = (&mut lines, &game) {
-            let all = board.shapes().map(|(_, shape)| shape);
-            lines.shapes = all.chain(game.session.shapes()).cloned().collect();
-        }
-        scene.set_time(now.time);
-        while let Some(i) = order.next_if(|&i| shots[i].1 == done) {
-            scene
-                .set_light(renderer.as_mut(), &now.lamps, &now.movers)
-                .map_err(Error::failed)?;
-            let shot = &shots[i].2;
-            let camera = shot.camera.as_ref().and_then(|name| cameras.get(name));
-            let physics = game.as_ref().and_then(|game| game.session.physics());
-            let placement = match (camera, physics) {
-                (Some(camera), Some(physics)) => {
-                    let player = now.player(shot);
-                    Some((camera.create)().place(&player, physics, 0.0))
-                }
-                _ => None,
-            };
-            let ground = game
-                .as_ref()
-                .and_then(|game| game.session.map_ground(now.clock));
-            pictures[i] = Some(take(
-                renderer.as_mut(),
-                &mut ui,
-                (
-                    &mut scene,
-                    ground.as_ref().map(|ground| ground as &dyn Ground),
-                ),
-                lines.as_mut(),
-                &now,
-                shot,
-                placement,
-            )?);
-        }
-        if let (Some(game), Some(held)) = (&mut game, input.moves.get(done)) {
-            let is_held = |held: &Move, name: &str| held.actions.iter().any(|held| held == name);
-            let before = done.checked_sub(1).and_then(|last| input.moves.get(last));
-            // Until the view scripts have heard of it.
-            let mut is_new = true;
-            let began = game.now;
-            game.play(held, |session, command, time| {
-                board.begin(time);
-                board.collect(|| {
-                    let figure = session.own_figure(time, command.yaw, command.pitch);
-                    let item = figure.as_ref().and_then(|figure| figure.item.as_ref());
-                    let (kick, tilt) = session.take_item_turns();
-                    now.hands.use_item(kick, tilt);
-                    now.hands.follow(item, command.yaw, command.pitch, time);
-                    now.effects.follow(session, time);
-                    if now.view_scripts.is_due(time) {
-                        let actions = views::actions(&loaded.controls, |name, _| {
-                            let was_held = before.is_some_and(|before| is_held(before, name));
-                            let is_held = is_held(held, name);
-                            let was_pressed = is_new && is_held && !was_held;
-                            Pressed {
-                                is_held,
-                                was_pressed,
-                            }
-                        });
-                        let settings = &loaded.settings;
-                        if let Some(known) =
-                            views::known(session, actions, settings, &now.translation)
-                        {
-                            now.view_scripts.run(known, time);
-                            is_new = false;
-                        }
-                    }
-                    if debug_shapes::is_on(debug_shapes::SOUNDS) {
-                        for sound in session.take_sounds() {
-                            game_client::invisible::show_sound(&sound);
-                        }
-                    }
-                    now.flights.follow(session, time);
-                    now.pieces
-                        .follow(session, time, |texture| scene.made_of(texture));
-                })
-            })?;
-            now.time += game.now - began;
+    let mut photographer = Photographer {
+        loaded: &loaded,
+        ui: ui_of(&loaded.assets),
+        pictures: shots.iter().map(|_| None).collect(),
+        renderer,
+        scene,
+        lines,
+        cameras,
+        shots: &shots,
+        viewers,
+        time,
+    };
+    if let Some(game) = &mut game {
+        game.run(&mut photographer)?;
+    }
+    let last = shots.len() - 1;
+    for i in 0..shots.len() {
+        // Without a game, nothing was taken on the way.
+        if i == last || game.is_none() {
+            photographer.take(i, game.as_ref())?;
         }
     }
+    let Photographer {
+        pictures, renderer, ..
+    } = photographer;
 
     let (mut files, mut also) = (Vec::new(), Vec::new());
-    for ((field, _, shot), picture) in shots.into_iter().zip(pictures.into_iter().flatten()) {
-        let (bytes, taken) = picture;
+    for (wanted, picture) in shots.into_iter().zip(pictures) {
+        let missing = || Error::failed(format!("{} was not drawn", wanted.shot.output));
+        let (bytes, taken) = picture.ok_or_else(missing)?;
         files.push(NewFile {
-            input: field,
-            path: shot.output,
+            input: format!("{}output", wanted.field),
+            path: wanted.shot.output,
             bytes,
         });
         also.push(taken);
@@ -394,6 +392,204 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
         last: last.ok_or_else(|| Error::failed("nothing was drawn"))?,
         also,
     })
+}
+
+/// A picture to take.
+struct Wanted {
+    /// Its place in the input, as the beginning of the names of its fields.
+    field: String,
+    at: At,
+    /// The number of the player whose eyes it is from.
+    eyes: usize,
+    shot: Shot,
+}
+
+/// The moment of a picture.
+#[derive(PartialEq)]
+enum At {
+    /// After so many moves of the player with this number.
+    Moves(usize, usize),
+    End,
+}
+
+/// Which of the players has this name. The first one without a name, also for the only
+/// player of a game.
+fn number_of(plans: &[Plan], field: &str, name: Option<&str>) -> Result<usize, Error> {
+    let Some(name) = name else {
+        return Ok(0);
+    };
+    let found = plans.iter().position(|plan| plan.name == name);
+    found.ok_or_else(|| {
+        let names: Vec<_> = plans.iter().map(|plan| &*plan.name).collect();
+        let expected = match names.is_empty() {
+            true => "nothing, unless there are players".into(),
+            false => names.join(" or "),
+        };
+        wrong(field, &expected, name)
+    })
+}
+
+/// What the game of one player shows, like the client of a real game.
+struct Viewer {
+    now: Now,
+    /// Gets what modules draw while the game plays.
+    board: Board,
+    /// The move that the view scripts have heard of last.
+    heard: Option<usize>,
+}
+
+impl Viewer {
+    fn new(
+        loaded: &Loaded,
+        view_scripts: ViewScripts,
+        time: Duration,
+        views: &[String],
+    ) -> Result<Self, Error> {
+        let mut now = Now::at_rest(loaded, time)?;
+        now.view_scripts = view_scripts;
+        let mut board = Board::default();
+        board.show(views.iter().cloned());
+        Ok(Self {
+            now,
+            board,
+            heard: None,
+        })
+    }
+
+    fn follow(&mut self, seat: &mut Seat, time: Duration, loaded: &Loaded, scene: &Scene) {
+        let Self { now, board, heard } = self;
+        board.begin(time);
+        board.collect(|| {
+            let Command { yaw, pitch, .. } = seat.command;
+            let figure = seat.session.own_figure(time, yaw, pitch);
+            let item = figure.as_ref().and_then(|figure| figure.item.as_ref());
+            let (kick, tilt) = seat.session.take_item_turns();
+            now.hands.use_item(kick, tilt);
+            now.hands.follow(item, yaw, pitch, time);
+            now.effects.follow(&mut seat.session, time);
+            if now.view_scripts.is_due(time) {
+                let [held, before] = seat.held();
+                let is_in = |held: Option<&Move>, name: &str| {
+                    held.is_some_and(|held| held.actions.iter().any(|held| held == name))
+                };
+                // Until the scripts have heard of it.
+                let is_new = *heard != Some(seat.done);
+                let actions = views::actions(&loaded.controls, |name, _| {
+                    let is_held = is_in(held, name);
+                    Pressed {
+                        is_held,
+                        was_pressed: is_new && is_held && !is_in(before, name),
+                    }
+                });
+                let known =
+                    views::known(&seat.session, actions, &loaded.settings, &now.translation);
+                if let Some(known) = known {
+                    now.view_scripts.run(known, time);
+                    *heard = Some(seat.done);
+                }
+            }
+            if debug_shapes::is_on(debug_shapes::SOUNDS) {
+                for sound in seat.session.take_sounds() {
+                    game_client::invisible::show_sound(&sound);
+                }
+            }
+            now.flights.follow(&seat.session, time);
+            now.pieces
+                .follow(&mut seat.session, time, |texture| scene.made_of(texture));
+        })
+    }
+}
+
+/// Takes the pictures while the game runs.
+struct Photographer<'a> {
+    loaded: &'a Loaded,
+    renderer: Box<dyn Renderer>,
+    ui: Ui,
+    scene: Scene,
+    lines: Option<Lines<'a>>,
+    cameras: Cameras,
+    shots: &'a [Wanted],
+    /// By the number of the player.
+    viewers: BTreeMap<usize, Viewer>,
+    pictures: Vec<Option<(Vec<u8>, Taken)>>,
+    /// How long textures have been scrolling when the game begins.
+    time: Duration,
+}
+
+impl Watch for Photographer<'_> {
+    fn ticked(&mut self, player: usize, seat: &mut Seat, now: Duration) {
+        if let Some(viewer) = self.viewers.get_mut(&player) {
+            viewer.follow(seat, now, self.loaded, &self.scene);
+        }
+    }
+
+    fn between(&mut self, game: &Game, player: usize) -> Result<(), Error> {
+        let at = At::Moves(player, game.seats[player].done);
+        for i in 0..self.shots.len() {
+            if self.shots[i].at == at {
+                self.take(i, Some(game))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Photographer<'_> {
+    fn take(&mut self, i: usize, game: Option<&Game>) -> Result<(), Error> {
+        let Wanted { eyes, shot, .. } = &self.shots[i];
+        let Some(Viewer { now, board, .. }) = self.viewers.get_mut(eyes) else {
+            return Ok(());
+        };
+        let renderer = self.renderer.as_mut();
+        let seat = game.map(|game| &game.seats[*eyes]);
+        if let (Some(game), Some(seat)) = (game, seat) {
+            if !seat.is_playing() {
+                let (name, output) = (seat.name(), &shot.output);
+                return Err(Error::failed(format!(
+                    "{name} is not in the game at the moment of {output}"
+                )));
+            }
+            now.follow(seat, game.end_of_tick());
+            now.time = self.time + game.time();
+            let assets = &self.loaded.assets;
+            for figures in [now.figure.as_slice(), &now.others] {
+                let loaded = self.scene.load_items(renderer, assets, figures);
+                loaded.map_err(Error::failed)?;
+            }
+            self.scene
+                .load_flights(renderer, assets, &now.flights)
+                .map_err(Error::failed)?;
+            if let Some(lines) = &mut self.lines {
+                let all = board.shapes().map(|(_, shape)| shape);
+                lines.shapes = all.chain(seat.session.shapes()).cloned().collect();
+            }
+        }
+        self.scene.set_time(now.time);
+        self.scene
+            .set_light(renderer, &now.lamps, &now.movers)
+            .map_err(Error::failed)?;
+        let camera = shot.camera.as_ref();
+        let camera = camera.and_then(|name| self.cameras.get(name));
+        let physics = seat.and_then(|seat| seat.session.physics());
+        let placement = camera.zip(physics).map(|(camera, physics)| {
+            let player = now.player(shot);
+            (camera.create)().place(&player, physics, 0.0)
+        });
+        let ground = seat.and_then(|seat| seat.session.map_ground(now.clock));
+        self.pictures[i] = Some(take(
+            renderer,
+            &mut self.ui,
+            (
+                &mut self.scene,
+                ground.as_ref().map(|ground| ground as &dyn Ground),
+            ),
+            self.lines.as_mut(),
+            now,
+            shot,
+            placement,
+        )?);
+        Ok(())
+    }
 }
 
 /// With the font of the project.
@@ -460,7 +656,7 @@ struct Now {
     lights: Vec<HeardLight>,
     /// The player, once there is one.
     figure: Option<Figure>,
-    /// Bodies that were left behind, because nobody else plays.
+    /// Other players, and bodies that were left behind.
     others: Vec<Figure>,
     hands: Hands,
     /// Of what broke.
@@ -516,26 +712,25 @@ impl Now {
         }
     }
 
-    fn follow(&mut self, game: &Game) {
-        let now = game.end_of_tick();
+    fn follow(&mut self, seat: &Seat, now: Duration) {
         self.clock = now;
-        self.eye = game.session.eye(now).unwrap_or(self.eye);
-        self.yaw = game.command.yaw;
-        let camera = game.session.controlled_camera(now);
+        self.eye = seat.session.eye(now).unwrap_or(self.eye);
+        self.yaw = seat.command.yaw;
+        let camera = seat.session.controlled_camera(now);
         self.elsewhere = camera.map(|position| Placement {
             position,
-            yaw: game.command.yaw,
-            pitch: game.command.pitch,
+            yaw: seat.command.yaw,
+            pitch: seat.command.pitch,
             shows_player: true,
         });
-        self.movers = game.session.shown_movers(now);
-        self.lamps = game.session.lamps();
-        self.strengths = game.session.strengths();
-        self.lights = (game.session).lights(now, [game.command.yaw, game.command.pitch]);
-        self.usable = game.session.usable().map(|_| game.command.use_key);
-        self.texts = game.session.texts().to_vec();
-        self.figure = game.session.own_figure(now, self.yaw, game.command.pitch);
-        self.others = game.session.figures(now);
+        self.movers = seat.session.shown_movers(now);
+        self.lamps = seat.session.lamps();
+        self.strengths = seat.session.strengths();
+        self.lights = (seat.session).lights(now, [seat.command.yaw, seat.command.pitch]);
+        self.usable = seat.session.usable().map(|_| seat.command.use_key);
+        self.texts = seat.session.texts().to_vec();
+        self.figure = seat.session.own_figure(now, self.yaw, seat.command.pitch);
+        self.others = seat.session.figures(now);
     }
 }
 
