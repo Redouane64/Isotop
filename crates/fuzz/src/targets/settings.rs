@@ -185,6 +185,7 @@ fn run(input: &[u8]) -> bool {
         has_2d_views: _,
         hides_marks: _,
         hidden_marks: _,
+        open_files: _,
         window,
     }) = &layout
     {

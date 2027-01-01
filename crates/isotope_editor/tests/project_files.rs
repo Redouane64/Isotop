@@ -405,3 +405,76 @@ fn links_get_no_new_name() {
     }
     game.refused("copy-file", from_to("maps/link.map", "maps/new.map"));
 }
+
+#[test]
+fn a_map_lists_only_the_files_that_it_uses() {
+    let game = Game::new("used-files");
+    let menus = "start_menu = \"main\"\n";
+    let tables = "[maps.\"maps/cellar.map\"]\npause_menu = \"pause\"\ncontrols = \"swim\"\n\
+                  view_scripts = [\"depth\"]\n";
+    game.choose(menus, tables);
+    let opens = |menu: &str| {
+        format!("[[panels]]\nparts = [{{ kind = 'button', text = 'Go', does = 'open {menu}' }}]")
+    };
+    let add = |file: &str, text: &str| {
+        fs::create_dir_all(game.path(file).parent().unwrap()).unwrap();
+        fs::write(game.path(file), text).unwrap();
+    };
+    add("menus/main.toml", &opens("options"));
+    // Two that open each other.
+    add("menus/pause.toml", &opens("options"));
+    add("menus/options.toml", &opens("pause"));
+    add("menus/other.toml", "panels = [{}]");
+    // One with a mistake is still used.
+    add("controls/swim.toml", "nonsense");
+    add("controls/drive.toml", "");
+    add("texts/german.toml", "");
+    add("materials/wet.toml", "texture = \"tiles\"");
+    add("materials/dry.toml", "texture = \"tiles\"");
+    add("view-scripts/depth.luau", "function draw() end");
+    add("view-scripts/speed.luau", "function draw() end");
+    // Its scripts create bubbles, and these leave a lamp.
+    add(
+        "scripts/pump.luau",
+        "entity_type('pump', '')\nlocal made = 'bubble'",
+    );
+    add(
+        "scripts/round.luau",
+        "entity_type('bubble', '')\nlocal left = \"lamp\"",
+    );
+    add("scripts/car.luau", "entity_type('car', '')");
+    add("item-scripts/lamp.luau", "");
+    add("item-scripts/wheel.luau", "");
+    let map = "maps/cellar.map";
+    game.create_map(
+        map,
+        &[
+            "isotope-map 1",
+            "spawn at 0 0 0",
+            "box min -4 -4 -1  max 4 4 0  texture wet",
+            "entity pump  name car",
+        ],
+    );
+    let files = |input: Value| -> Vec<String> {
+        let list = game.done("list-files", input);
+        let list = list["files"].as_array().unwrap().iter();
+        list.map(|file| file["file"].as_str().unwrap().into())
+            .collect()
+    };
+    let used = [
+        "controls/swim.toml",
+        "isotope.toml",
+        "item-scripts/lamp.luau",
+        "materials/wet.toml",
+        "menus/main.toml",
+        "menus/options.toml",
+        "menus/pause.toml",
+        "scripts/pump.luau",
+        "scripts/round.luau",
+        "texts/german.toml",
+        "view-scripts/depth.luau",
+    ];
+    assert_eq!(files(json!({ "map": map })), used);
+    assert_eq!(files(json!({})).len(), used.len() + 6);
+    game.refused("list-files", json!({ "map": "maps/gone.map" }));
+}

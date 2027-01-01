@@ -371,13 +371,17 @@ pub fn find_words(
     let scripts = scripts.iter().chain(&item_scripts).chain(&view_scripts);
     for (file, source) in scripts {
         for (i, line) in source.lines().enumerate() {
-            let parts: Vec<_> = line.split(['"', '\'', '`']).collect();
-            // Between two quotes.
-            let quoted = parts.iter().skip(1).take(parts.len().saturating_sub(2));
-            for word in quoted {
+            for word in quoted(line) {
                 found(file, Some(i + 1), Word::Any(word));
             }
         }
     }
     Ok(unknown)
+}
+
+/// What is between two quotes in a line of a script, in any language.
+pub fn quoted(line: &str) -> impl Iterator<Item = &str> {
+    let parts: Vec<_> = line.split(['"', '\'', '`']).collect();
+    let inside = parts.len().saturating_sub(2);
+    parts.into_iter().skip(1).take(inside)
 }

@@ -152,7 +152,7 @@ What you wrote without pressing Enter counts too, when you select or drag someth
 
 Coding agents can change the map meanwhile. Your change is then made on top of theirs. If they changed the same value, or the line is gone, the window tells you instead of writing anything.
 
-**Open script** shows the [script](scripts.md) that defines the type, in the panel [**Files**](#change-menus-controls-and-other-files). It is gray for a type such as a door, which is built into the program and has no script.
+The row **Script** has a button with the name of the [script](scripts.md) that defines the type. Click it to open the script in a [tab](#change-menus-controls-and-other-files) beside the 3D view. A type such as a door is built into the program and has no script.
 
 A script that you save or add counts at once. You don't have to open the project again to use its types.
 
@@ -553,25 +553,35 @@ Its package is called `pulseaudio-utils` on Fedora, and `libpulse` on Arch Linux
 
 ## Change menus, controls and other files
 
-**View**, **Files** opens a panel with the texts of the project besides its maps: [menus](menus.md), [controls](controls.md), [settings](settings.md), [translations](translations.md), scripts, materials and `isotope.toml`. Files of [packages](packages.md) are at the end of the list, below the name of each package. You can read and copy them, but not change them. To replace a script of a package, make one that defines the same type. For other files, make one with the same name.
-
-At the top, **Scripts of this map** lists the scripts that the open map uses. Below each script are the entities whose type it defines, at most 50. Click one to select it. **View scripts on this map** are those that run there in the game of each player. The list follows every change of the map, the scripts and `isotope.toml`. [`list-scripts`](commands.md) tells agents the same.
+**View**, **Files** opens a panel with the texts of the project besides its maps, in folders: scripts, [item scripts and view scripts](scripts.md), [menus](menus.md), [controls](controls.md), materials and [translations](translations.md). Below them are **Project settings**, which is `isotope.toml`, and the [settings](settings.md) of the game. A click opens a file in a tab beside **3D view**. Beside each script stands how many entities of the open map use it.
 
 | To | Do this |
 |---|---|
-| Make a file | Choose what it is for, write its name and click **Create**. It gets a short text that works, such as a menu with one button. |
-| Change one | Click it in the list and write |
-| Save | Click **Save**, or press Ctrl+S in the text |
+| Find a file | Write a part of its name into the field at the top. It also finds files in closed folders. |
+| See only what the open map needs | Click **Used by this map**. Those are the scripts of its entities and what these scripts name, and its menus, controls and materials. Names that a script puts together can't be found. [`list-files`](commands.md) with `--map` tells agents the same. |
+| Make a file | Click **+ New file**, or click a folder with the right mouse button. Choose what it is for and write its name. It gets a short text that works, such as a script with one type of entity. |
+| Rename, copy or delete one | Click it with the right mouse button. The editor asks before it deletes a file, and **Bring back** in the panel undoes that. |
+| Change one | Click it and write |
+| Save | Click **Save**, or press Ctrl+S |
+| Indent a line | Press Tab in front of it, or Shift and Tab to go back. Enter keeps the indent of the line before. |
 | Take back what you are writing | Press Ctrl+Z in the text |
 | Take back what was saved | Click **Undo save**, also after a change of an agent. **Redo save** makes it again. |
-| See a menu | Look below its text. The picture shows it as it was saved last. Choose another size of the screen there, or a language if the project has translations. |
+| See a menu | Look beside its text, or below it in a narrow window. Drag the line between them to make one larger. The picture shows it as it was saved last. Choose another size of the screen there, or a language if the project has translations. |
+
+![The panel Files at the right, and a script in a tab beside the 3D view](screenshots/editor-script.png)
+
+Scripts and entities lead to each other. Above the text of a script, **Used by** has a button for each entity of the open map whose type it defines. Click one to select the entity and see it in the map. If the row is too short, a button such as **+3** lists the others. For a view script, the row says whether it runs on this map in the game of each player. From an entity, the button beside **Script** in [**Properties**](#change-an-entity) opens its script. [`list-scripts`](commands.md) tells agents the same.
+
+Files of [packages](packages.md) are in the folder **Packages**. You can read and copy them, but not change them. To replace a script of a package, make one that defines the same type. For other files, make one with the same name.
 
 - Comments, texts, numbers, words of the language and names have different colors, in TOML files and scripts. Other files have one color.
-- A file with a mistake is not saved. The panel says below the text what is wrong, in which line and what to write instead. What you wrote stays.
-- Other files can be opened meanwhile, even another project. The list says "not saved" beside each file with something unsaved. Closing the editor loses that.
+- A file with a mistake is not saved. Below the text is what is wrong, in which line and what to write instead. Click it to go to that line. What you wrote stays.
+- Each file has a tab beside **3D view**. A dot there means that something is not saved. Ctrl+S saves the file in front, and Ctrl+W or the middle mouse button closes it. While a file is in front, no key and no tool changes the map behind it.
+- Before a tab or the window closes, or another project opens, the editor asks whether to save. Only Command+Q, the Dock and logging out on macOS end it without waiting for your answer, and what is not saved is lost then.
+- The files that are open come back with the project, but not what you did not save.
 - If an agent or a text editor changes the open file, the new text appears by itself. If you have written something too, choose **Keep mine** or **Take theirs**.
 - A yellow text below names what doesn't work yet, such as a file that is still missing.
-- The panel can't make scripts yet, only change them. To delete a file, use [`delete-file`](commands.md) or remove it from the folder.
+- A file that names others, such as a menu or `isotope.toml`, has to be saved before a file gets another name, because that can change there too.
 - The picture follows changes of these files, but not those of a texture. Choose another size to see them.
 
 ## Models from Blender

@@ -24,7 +24,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `create-map`, `edit-map` | Add a map, and [change the lines of one](#change-a-map) |
 | `change-things` | [Changes things of a map by name](#change-things-by-name): their values, place and size, and makes, links, copies and deletes them |
 | `undo-map`, `redo-map` | Take back what `edit-map`, `change-things` and `place-group` did, and make it again |
-| `list-files`, `read-file` | List the other texts of a project, such as menus, settings and scripts, and show the numbered lines of one |
+| `list-files`, `read-file` | List the other texts of a project, such as menus, settings and scripts, and show the numbered lines of one. `list-files --map maps/start.map` lists only those that this map uses. |
 | `write-file`, `edit-file`, `delete-file` | Add or replace one of them, [change its lines](#change-menus-settings-and-scripts), or delete it, which needs `--confirm`. `delete-file` also deletes maps and groups. |
 | `rename-file`, `copy-file` | [Give a map, a group or one of these texts another name](#rename-copy-and-delete), or copy it |
 | `undo-file`, `redo-file` | Take back what the first three did, and make it again |
