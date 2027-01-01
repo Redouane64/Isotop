@@ -61,6 +61,11 @@ does = "next-camera"
 label = "Put away what you hold"
 keys = ["Q", "controller right shoulder"]
 
+# scripts/flashlights.luau gives everyone one.
+[flashlight]
+label = "Flashlight"
+keys = ["F", "controller left trigger"]
+
 # These open menus with a field to write in. scripts/teams.luau passes the texts on.
 [say]
 label = "Write to everyone"
