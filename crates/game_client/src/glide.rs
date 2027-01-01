@@ -39,12 +39,14 @@ impl Glide {
     }
 
     /// It turned out to be at `to` instead of `from`, or jumped there: only let
-    /// the view follow.
-    pub fn correct(&mut self, from: Vec3, to: Vec3) {
+    /// the view follow. Returns whether that was too far, so that it is there at once.
+    pub fn correct(&mut self, from: Vec3, to: Vec3) -> bool {
         self.behind += from - to;
-        if self.behind.length() > MAX_SMOOTHED {
+        let is_far = self.behind.length() > MAX_SMOOTHED;
+        if is_far {
             *self = Self::new(to);
         }
+        is_far
     }
 
     /// Between two ticks, with this share of the way left.
@@ -84,7 +86,8 @@ impl GlidingPose {
         }
     }
 
-    pub fn correct(&mut self, from: Pose, to: Pose) {
+    /// Like [`Glide::correct`].
+    pub fn correct(&mut self, from: Pose, to: Pose) -> bool {
         let from = match from.pivot() == to.pivot() {
             true => from,
             false => from.around(to.pivot()),
@@ -95,9 +98,11 @@ impl GlidingPose {
             self.turned_behind = turned.normalize();
         }
         let turned = self.turned_behind.angle_between(Quat::IDENTITY);
-        if self.behind.length() > MAX_SMOOTHED || turned > MAX_TURNED {
+        let is_far = self.behind.length() > MAX_SMOOTHED || turned > MAX_TURNED;
+        if is_far {
             *self = Self::new(to);
         }
+        is_far
     }
 
     pub fn at(&self, left: f32) -> Pose {

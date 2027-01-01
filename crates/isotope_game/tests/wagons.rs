@@ -11,6 +11,7 @@ use isotope_game::{MODULES, local_server};
 use net_memory::Network;
 use paths::Paths;
 use physics_api::{BadStart, Command, Faces, Follow, Physics, Pose, Way};
+use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -42,7 +43,7 @@ fn train(wagons: usize, rest: &str) -> String {
             0 => format!("entity train name w0 path rails axles 3 {rest}\n"),
             _ => format!("entity follower name w{i} leader w{}\n", i - 1),
         };
-        for shape in ["-1.5 0.3 1.5 0.5", "-1.5 0.5 -1.4 1.5", "1.4 0.5 1.5 1.5"] {
+        for shape in ["-1.5 0.3 1.5 0.5", "-1.5 0.5 -1.4 2.7", "1.4 0.5 1.5 2.7"] {
             let [y, z, to_y, to_z] = shape.split(' ').collect::<Vec<_>>()[..] else {
                 panic!("four numbers")
             };
@@ -445,6 +446,74 @@ fn whoever_falls_between_wagons_is_pushed_along_or_stops_the_train() {
 }
 
 #[test]
+fn whoever_jumps_against_a_beam_stays_in_their_wagon() {
+    for speed in [7.0, 8.1, 8.6, 9.5] {
+        jump_against_beams(speed);
+    }
+}
+
+/// Around two bends with a radius of 20 m, and two straight parts.
+fn jump_against_beams(speed: f32) {
+    // The wall behind the first player pushes them on, until their head hits a beam.
+    let Vec3 { x, .. } = middle(0);
+    let mut map = format!(
+        "spawn at {} 0 0.5\nspawn at {} 0.7 0.5
+        path rails at 50 0 0 radius 20 at 120 0 0 radius 20 at 120 40 0 radius 20 \
+        at 50 40 0 radius 20 closed\n{}
+        box min {} -1.4 0.5 max {} 1.4 2.7 texture a entity w0\n",
+        x - 1.9,
+        x + 1.5,
+        train(1, &format!("speed {speed} gain 8 runs true")),
+        x - 2.5,
+        x - 2.4,
+    );
+    let beams = [
+        (85, 0),
+        (97, 0),
+        (114, 6),
+        (120, 20),
+        (114, 34),
+        (97, 40),
+        (85, 40),
+        (73, 40),
+        (56, 34),
+        (50, 20),
+        (56, 6),
+    ];
+    for (x, y) in beams {
+        let (to_x, to_y) = (x + 1, y + 1);
+        map += &format!("box min {x} {y} 3 max {to_x} {to_y} 4 texture a\n");
+    }
+    let mut game = Game::new(far_away(), &map);
+    let mut riders = [game.session(), game.session()];
+    let (mut last, mut stops) = (0.0, 0);
+    for tick in 0..30 * TICKS_PER_SECOND {
+        let jump = Command {
+            jump: tick % 50 > 25,
+            ..STILL
+        };
+        let [first, second] = &mut riders;
+        game.step(&mut [(first, jump), (second, STILL)]);
+        if tick < 60 {
+            continue;
+        }
+        let here = game.distance(0);
+        stops += u32::from(here == last);
+        last = here;
+        game.check_players(1);
+        for (i, rider) in riders.iter().enumerate() {
+            let seen = rider.movers(game.now)[0].undo(rider.eye(game.now).unwrap() - EYES);
+            for place in [seen, game.pose(0).undo(game.player(i))] {
+                let near = place - middle(0);
+                let is_in_it = near.x.abs() < 2.4 && near.y.abs() < 1.1;
+                assert!(is_in_it, "{i} is {near} at {speed} m/s in tick {tick}");
+            }
+        }
+    }
+    assert!(stops > 30, "{stops}");
+}
+
+#[test]
 fn a_saved_train_and_one_seen_late_are_in_the_same_places() {
     let map = format!(
         "spawn at 70 -9 0\nbox min -20 -20 -1 max 99 -5 0 texture a\n{ROUND}\n{}",
@@ -472,4 +541,287 @@ fn a_saved_train_and_one_seen_late_are_in_the_same_places() {
         let there = second.movers(loaded.now)[i].place();
         assert!(there.distance(game.pose(i).place()) < 0.3);
     }
+}
+
+#[test]
+fn a_ride_that_is_saved_in_a_bend_goes_on_there() {
+    let on = middle(2) + Vec3::new(1.0, 0.7, 0.0);
+    let map = format!(
+        "spawn at {} {} {}\n{ROUND}\n{}",
+        on.x,
+        on.y,
+        on.z,
+        train(4, "speed 8 runs true")
+    );
+    let place = |game: &Game| game.pose(2).undo(game.player(0)) - middle(2);
+    let mut game = Game::new(far_away(), &map);
+    let mut rider = game.session();
+    game.step(&mut [(&mut rider, STILL)]);
+    // Each wagon is turned by another angle then.
+    while game.pose(2).yaw() < 0.8 {
+        assert!(game.now < Duration::from_secs(20), "no bend");
+        game.step(&mut [(&mut rider, STILL)]);
+    }
+    let saved = game.server.save().unwrap();
+    let mut loaded = Game::new(far_away(), &map);
+    loaded.server.restore(&saved).unwrap();
+    for i in 0..4 {
+        assert_eq!(game.pose(i), loaded.pose(i));
+    }
+    let mut again = loaded.session();
+    while again.player().is_none() {
+        assert!(loaded.now < Duration::from_secs(9), "nobody can join");
+        loaded.step(&mut [(&mut again, STILL)]);
+    }
+    while game.server.world().tick() < loaded.server.world().tick() {
+        game.step(&mut [(&mut rider, STILL)]);
+    }
+    for _ in 0..40 * TICKS_PER_SECOND {
+        game.step(&mut [(&mut rider, STILL)]);
+        loaded.step(&mut [(&mut again, STILL)]);
+        loaded.check_players(4);
+        for i in 0..4 {
+            assert_eq!(game.pose(i), loaded.pose(i));
+        }
+        let (was, is) = (place(&game), place(&loaded));
+        assert!(was.distance(is) < 0.02, "{is} instead of {was}");
+        let seen = again.movers(loaded.now)[2].undo(again.eye(loaded.now).unwrap() - EYES);
+        assert!(seen.distance(is + middle(2)) < 0.1, "{seen}");
+    }
+    assert!(game.distance(0) > 300.0, "{}", game.distance(0));
+}
+
+/// A closed track on the ground with an S bend, a hill, a station and a tunnel, which also
+/// bends and is so low that those who jump hit its ceiling or its entrance. Of the four
+/// wagons, the last one is closed, so that who jumps in it can't land between two. The
+/// train starts when someone gets to its front.
+fn railway() -> String {
+    let Vec3 { x: front, .. } = middle(0);
+    let Vec3 { x: back, .. } = middle(3);
+    let mut map = format!(
+        "box min -20 -20 -1 max 100 68 -0.01 texture a
+        path rails at 0 0 0 radius 10 at 80 0 0 radius 10 at 80 24 2 radius 10 \
+        at 40 24 2 radius 10 at 40 48 0 radius 10 at 0 48 0 radius 10 closed
+        sweep rails min -0.8 0 max -0.7 0.15 texture a
+        sweep rails min 0.7 0 max 0.8 0.15 texture a
+        sweep rails min -2.3 0 max -2 3.2 texture a from 165 to 205
+        sweep rails min 2 0 max 2.3 3.2 texture a from 165 to 205
+        sweep rails min -2.3 3 max 2.3 3.2 texture a from 165 to 205
+        entity stop path rails at \"40 0 0\" wait 3
+        entity trigger min \"{front} -1 0.5\" max \"{} 1 2\" target w0 wait -1\n{}
+        box min {} -1.4 0.5 max {} 1.4 2.7 texture a entity w0
+        box min {} -1.4 0.5 max {} 1.4 2.7 texture a entity w3
+        box min {} -1.4 0.5 max {} 1.4 2.7 texture a entity w3\n",
+        front + 2.0,
+        train(4, "speed 8 gain 2"),
+        front + 2.4,
+        front + 2.5,
+        back - 2.5,
+        back - 2.4,
+        back + 2.4,
+        back + 2.5,
+    );
+    for Lane { wagon, places, .. } in LANES {
+        let Vec3 { x, y, z } = middle(wagon) + places[0];
+        map += &format!("spawn at {x} {y} {z}\n");
+    }
+    map
+}
+
+/// Where a player walks to and fro. Only the first one goes to other wagons.
+struct Lane {
+    wagon: usize,
+    /// From the middle of the floor.
+    places: [Vec3; 2],
+    forward: i8,
+    jumps: bool,
+}
+
+const LANES: [Lane; 4] = [
+    // Walks through the first three wagons.
+    Lane {
+        wagon: 2,
+        places: [Vec3::new(0.0, 0.5, 0.0); 2],
+        forward: 90,
+        jumps: false,
+    },
+    // Stands.
+    Lane {
+        wagon: 1,
+        places: [Vec3::new(1.5, -0.75, 0.0); 2],
+        forward: 0,
+        jumps: false,
+    },
+    Lane {
+        wagon: 2,
+        places: [Vec3::new(-1.2, -0.75, 0.0), Vec3::new(1.2, -0.75, 0.0)],
+        forward: 70,
+        jumps: false,
+    },
+    Lane {
+        wagon: 3,
+        places: [Vec3::new(-1.6, 0.75, 0.0), Vec3::new(1.6, 0.75, 0.0)],
+        forward: 45,
+        jumps: true,
+    },
+];
+
+/// The same numbers every time.
+struct Dice(u32);
+
+impl Dice {
+    fn roll(&mut self, sides: u32) -> u32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        self.0 % sides
+    }
+}
+
+/// `MINUTES=30 cargo test --release -p isotope_game --test wagons` plays so long with each
+/// seed.
+#[test]
+fn players_live_on_a_train_that_goes_round_and_round() {
+    let minutes: u32 = std::env::var("MINUTES").map_or(2, |n| n.parse().unwrap());
+    for seed in 1..=3 {
+        live_on_the_train(seed, minutes);
+    }
+}
+
+fn live_on_the_train(seed: u32, minutes: u32) {
+    const WAGONS: usize = 4;
+    let network = far_away();
+    let nowhere = ([127, 0, 0, 1], 0).into();
+    for _ in 0..seed * 1000 {
+        // Others get lost than with another seed.
+        network.send_from(nowhere, nowhere, &[]);
+    }
+    let mut game = Game::new(network, &railway());
+    let mut dice = Dice(seed);
+    let mut players: Vec<Session> = Vec::new();
+    for i in 0..LANES.len() {
+        // One after the other, so that the server has them in the same order.
+        players.push(game.session());
+        while players[i].player().is_none() {
+            assert!(game.now < Duration::from_secs(20), "{i} can't join");
+            let clients = players.iter_mut().map(|player| (player, STILL));
+            game.step(&mut clients.collect::<Vec<_>>());
+        }
+    }
+    let round = game.server.world().paths().get(0).unwrap().length();
+    let mut commands = [STILL; LANES.len()];
+    // Of the walker, the next wagon and the way.
+    let (mut target, mut way) = (WAGONS - 2, 1);
+    let mut side = [0; LANES.len()];
+    let mut arrived = [0; LANES.len()];
+    let mut since = [0; LANES.len()];
+    let mut foretold = vec![VecDeque::new(); LANES.len()];
+    let mut wrong = vec![Vec::new(); LANES.len()];
+    let mut highest = [0.0f32; LANES.len()];
+    let (mut went, mut stood, mut longest) = (0.0, 0, 0);
+    let mut last = game.distance(0);
+    for tick in 0..minutes * 60 * TICKS_PER_SECOND {
+        let clients = players.iter_mut().zip(commands);
+        game.step(&mut clients.collect::<Vec<_>>());
+        game.check_players(WAGONS);
+
+        let here = game.distance(0);
+        let by = (here - last).rem_euclid(round);
+        (went, last) = (went + by, here);
+        stood = if by == 0.0 && went > 0.0 {
+            stood + 1
+        } else {
+            0
+        };
+        longest = longest.max(stood);
+
+        for (i, player) in players.iter().enumerate() {
+            let lane = &LANES[i];
+            let physics = player.physics().unwrap();
+            let own = player.player().unwrap().position;
+            let inside = physics.check_start(own) == Err(BadStart::Blocked);
+            assert!(
+                !inside,
+                "player {i} sees themselves inside at {own} in {tick}"
+            );
+
+            let poses = player.movers(game.now);
+            let feet = player.eye(game.now).unwrap() - EYES;
+            let on_server = game.player(i);
+            // The walker is also between wagons, which are far apart in bends.
+            let (wagons, length) = match i {
+                0 => (0..WAGONS - 1, 4.0),
+                _ => (lane.wagon..lane.wagon + 1, 2.5),
+            };
+            let poses_there: Vec<Pose> = (0..WAGONS).map(|i| game.pose(i)).collect();
+            for (place, poses) in [(feet, &poses), (on_server, &poses_there)] {
+                let near = wagons.clone().map(|i| poses[i].undo(place) - middle(i));
+                let near = near.min_by(|a, b| a.length().total_cmp(&b.length()));
+                let near = near.unwrap();
+                let is_on_it = near.x.abs() < length && near.y.abs() < 1.1;
+                assert!(
+                    is_on_it && (-0.15..2.2).contains(&near.z),
+                    "player {i} is {near} from the middle of the wagon in {tick}"
+                );
+                highest[i] = near.z.max(highest[i]);
+            }
+
+            // What they saw of themselves and the train when they were as far.
+            let front = |poses: &[Pose]| poses[0].apply(middle(0));
+            let history: &mut VecDeque<(Vec3, Vec3)> = &mut foretold[i];
+            history.push_back((feet, front(&poses)));
+            if history.len() > 30 {
+                history.pop_front();
+            }
+            let now = (on_server, front(&poses_there));
+            let apart = history
+                .iter()
+                .map(|then| then.0.distance(now.0).max(then.1.distance(now.1)));
+            wrong[i].push(apart.min_by(f32::total_cmp).unwrap());
+
+            let goal = match i {
+                0 => target,
+                _ => lane.wagon,
+            };
+            let goal = poses[goal].apply(middle(goal) + lane.places[side[i]]);
+            commands[i] = Command {
+                forward: lane.forward,
+                ..walk(feet, goal)
+            };
+            if feet.truncate().distance(goal.truncate()) < 0.4 {
+                (arrived[i], since[i]) = (arrived[i] + 1, tick);
+                side[i] = 1 - side[i];
+                if i == 0 {
+                    if target == 0 || target == WAGONS - 2 {
+                        way = -way;
+                    }
+                    target = target.saturating_add_signed(way);
+                }
+                commands[i].jump = lane.jumps && dice.roll(3) > 0;
+            }
+            assert!(
+                tick - since[i] < 300,
+                "player {i} is stuck at {feet} in {tick}"
+            );
+        }
+    }
+    for (i, wrong) in wrong.iter_mut().enumerate() {
+        wrong.sort_by(f32::total_cmp);
+        let at = |share: f64| wrong[((wrong.len() - 1) as f64 * share) as usize];
+        let [usual, most, worst] = [0.5, 0.99, 1.0].map(at);
+        println!(
+            "seed {seed}, player {i}: {} times there, wrong by {usual}, {most}, {worst} m",
+            arrived[i]
+        );
+        // A command that got lost runs a little later, and a step of someone who runs is
+        // 0.135 m long.
+        assert!(most < 0.2, "{most}");
+        // So far goes the train until they hear that someone stopped it.
+        assert!(worst < 8.0 * 0.2, "{worst}");
+    }
+    assert!(highest[3] > 1.0, "{highest:?}");
+    println!("{went} m, and stood for {longest} ticks at most");
+    assert!(went > f64::from(minutes) * 60.0 * 5.0, "{went} m");
+    // The station takes three seconds.
+    assert!(longest <= 4 * TICKS_PER_SECOND, "{longest}");
 }
