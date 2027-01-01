@@ -17,8 +17,8 @@ mod turns;
 
 pub use functions::{Host, functions};
 
-use script_api::{Error, Languages};
-use scripted::{Scripted, Shared};
+use script_api::{Error, Languages, Problem};
+use scripted::{Hears, Scripted, Shared};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -56,6 +56,7 @@ impl Default for Times {
 
 /// A script and its name, which is the path from the project folder. The ending
 /// of the name says which language it is in.
+#[derive(Clone)]
 pub struct File {
     pub name: String,
     pub source: String,
@@ -82,13 +83,21 @@ pub struct Scripts {
     own: BTreeSet<String>,
     /// The script behind each other type.
     definers: BTreeMap<String, Definer>,
-    /// The text of each file as it was tried last, also if that failed.
-    tried: BTreeMap<String, String>,
+    /// How each file was tried last, also if that failed.
+    tried: BTreeMap<String, Tried>,
+}
+
+struct Tried {
+    source: String,
+    /// Otherwise it is tried again with the next change, because of what other files do.
+    is_settled: bool,
+    error: Option<Error>,
 }
 
 struct Definer {
     file: String,
     is_replaceable: bool,
+    hears: Hears,
 }
 
 impl Scripts {
@@ -127,66 +136,122 @@ impl Scripts {
     }
 
     /// `time` is for all of them together.
-    fn load_changed(&mut self, files: Vec<File>, time: Duration) -> (Vec<EntityType>, Vec<Error>) {
+    fn load_changed(
+        &mut self,
+        mut files: Vec<File>,
+        time: Duration,
+    ) -> (Vec<EntityType>, Vec<Error>) {
         let start = Instant::now();
         let listed: BTreeSet<String> = files.iter().map(|file| file.name.clone()).collect();
-        let (mut types, mut errors) = (Vec::new(), Vec::new());
-        for file in files {
-            if self.tried.get(&file.name) == Some(&file.source) {
-                continue;
-            }
-            self.tried.insert(file.name.clone(), file.source.clone());
-            let left = time.saturating_sub(start.elapsed());
-            let own = Definer {
-                file: file.name.clone(),
-                is_replaceable: file.is_replaceable,
-            };
-            let loaded = Scripted::load(self.shared.clone(), file, left);
-            match loaded.and_then(|new| self.take(new, own, &listed)) {
-                Ok(entity_type) => types.extend(entity_type),
-                Err(error) => errors.push(error),
+        let order: Vec<String> = files.iter().map(|file| file.name.clone()).collect();
+        files.retain(|file| {
+            let tried = self.tried.get(&file.name);
+            tried.is_none_or(|tried| !tried.is_settled || tried.source != file.source)
+        });
+        let count = files.len();
+        let mut errors = Vec::new();
+        let mut loaded = Vec::new();
+        for (place, file) in files.into_iter().enumerate() {
+            // What a fast one leaves is for the others.
+            let left = time.saturating_sub(start.elapsed()) / (count - place) as u32;
+            match Scripted::load(self.shared.clone(), &file, left) {
+                Ok((entity_type, hears)) => loaded.push((file, entity_type, hears)),
+                Err(error) => {
+                    // The computer may just have been busy.
+                    let is_settled = error.problem != Problem::TimeLimit;
+                    self.settle(file, is_settled, Some(error), &mut errors);
+                }
             }
         }
+        // A type that a file no longer defines stays, but another file can have it now.
+        for (file, entity_type, _) in &loaded {
+            self.definers.retain(|name, definer| {
+                definer.file != file.name || name.as_str() == entity_type.name()
+            });
+        }
+        let mut types = Vec::new();
+        for (file, entity_type, hears) in loaded {
+            match self.take(&file, entity_type, hears, &listed) {
+                Ok(entity_type) => {
+                    self.settle(file, entity_type.is_some(), None, &mut errors);
+                    types.extend(entity_type);
+                }
+                // The name can become free.
+                Err(error) => self.settle(file, false, Some(error), &mut errors),
+            }
+        }
+        errors.sort_by_key(|error| order.iter().position(|name| *name == error.file));
         (types, errors)
+    }
+
+    /// Remembers how a file was tried, and what is wrong unless that was said before.
+    fn settle(
+        &mut self,
+        file: File,
+        is_settled: bool,
+        error: Option<Error>,
+        errors: &mut Vec<Error>,
+    ) {
+        let tried = Tried {
+            source: file.source,
+            is_settled,
+            error,
+        };
+        let before = self.tried.get(&file.name);
+        if before.is_none_or(|old| old.source != tried.source || old.error != tried.error) {
+            errors.extend(tried.error.clone());
+        }
+        self.tried.insert(file.name, tried);
     }
 
     /// `None` if a script of the project has the type and this one is from a package.
     fn take(
         &mut self,
+        file: &File,
         entity_type: EntityType,
-        own: Definer,
+        hears: Hears,
         listed: &BTreeSet<String>,
     ) -> Result<Option<EntityType>, Error> {
-        let name = entity_type.name();
+        let name = entity_type.name().to_string();
         let taken = |by: String| {
             let why = format!("can't register entity type {name:?}: the name is already taken{by}");
-            failed(&own.file, why)
+            Err(failed(&file.name, why))
         };
-        if self.own.contains(name) {
-            return Err(taken(String::new()));
+        if self.own.contains(&name) {
+            return taken(String::new());
         }
-        let other = self.definers.get(name);
-        let other = other.filter(|other| other.file != own.file && listed.contains(&other.file));
-        match other {
-            Some(other) if own.is_replaceable && !other.is_replaceable => {
-                let (script, by) = (own.file, &other.file);
-                tracing::info!(
-                    entity_type = name,
-                    script,
-                    by,
-                    "the project replaces a type"
-                );
-                return Ok(None);
+        let mut entity_type = entity_type.with_script(&file.name);
+        if let Some(other) = self.definers.get(&name) {
+            if other.file != file.name && listed.contains(&other.file) {
+                if file.is_replaceable == other.is_replaceable {
+                    return taken(format!(" by {}", other.file));
+                }
+                if file.is_replaceable {
+                    let (script, by) = (&file.name, &other.file);
+                    tracing::info!(
+                        entity_type = name,
+                        script,
+                        by,
+                        "the project replaces a type"
+                    );
+                    return Ok(None);
+                }
             }
-            Some(other) if own.is_replaceable == other.is_replaceable => {
-                return Err(taken(format!(" by {}", other.file)));
+            if !hears.is_subset(&other.hears) {
+                entity_type = entity_type.hears_more();
             }
-            _ => {}
         }
-        // A type that this file defined before stays, but another file can have it now.
-        self.definers.retain(|_, definer| definer.file != own.file);
-        let entity_type = entity_type.with_script(&own.file);
-        self.definers.insert(entity_type.name().into(), own);
+        let own = Definer {
+            file: file.name.clone(),
+            is_replaceable: file.is_replaceable,
+            hears,
+        };
+        if let Some(other) = self.definers.insert(name, own)
+            && other.file != file.name
+        {
+            // If that file comes back, it has to be tried again.
+            self.tried.remove(&other.file);
+        }
         Ok(Some(entity_type))
     }
 }
@@ -196,6 +261,6 @@ fn failed(file: &str, message: String) -> Error {
     Error {
         file: file.into(),
         line: None,
-        problem: script_api::Problem::Failed(message),
+        problem: Problem::Failed(message),
     }
 }

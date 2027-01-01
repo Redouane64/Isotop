@@ -217,7 +217,7 @@ A script that can't be loaded is left out, so the map has no entities of its typ
 Save a script, and the running game takes it over within about a second, also on a server that runs from a project folder. An exported game does not.
 
 - **Entities stay**, with their properties, by name. A property that is new gets its default. One that a map can choose and that still has its old default gets the new one. So does one that now holds another kind of value.
-- **Variables of the script start afresh**, and `started` is not called again.
+- **Variables of the script start afresh**, and `started` is only called again if the old script had no such function.
 - **A mistake changes nothing:** the old script goes on, and the log says why. Save the file again once it is right.
 - **New scripts count too**, for entities that other scripts create. A deleted script goes on until the game starts again.
 - [Item scripts](item-scripts.md) and [view scripts](view-scripts.md) work the same way. Players keep their items, with the states whose names are still there. When you play on a server elsewhere, its own files decide what happens there.

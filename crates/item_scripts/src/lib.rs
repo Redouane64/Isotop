@@ -225,7 +225,15 @@ impl ItemScripts {
                         self.tried.remove(&old.file);
                     }
                 }
-                Err(error) => errors.push(error),
+                Err(error) => {
+                    // The computer may just have been busy, so the next change tries it again.
+                    let is_late = error.problem == Problem::TimeLimit;
+                    errors.push(error);
+                    if is_late {
+                        self.tried.remove(&file);
+                        continue;
+                    }
+                }
             }
             self.tried.insert(file, tried);
         }

@@ -97,6 +97,9 @@ pub struct EntityType {
     icon: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     script: Option<String>,
+    /// See [`EntityType::hears_more`].
+    #[serde(skip)]
+    pub(crate) hears_more: bool,
     #[serde(skip)]
     pub(crate) logic: Option<Logic>,
 }
@@ -112,6 +115,7 @@ impl EntityType {
             missing: None,
             icon: None,
             script: None,
+            hears_more: false,
             logic: None,
         }
     }
@@ -250,6 +254,13 @@ impl EntityType {
     /// Others can link to it. Its logic asks [`World::take_activation`].
     pub fn activatable(mut self) -> Self {
         self.activatable = true;
+        self
+    }
+
+    /// Its logic asks for something that the logic before never took, so
+    /// [`World::change_type`] drops what has piled up for its entities, such as blows.
+    pub fn hears_more(mut self) -> Self {
+        self.hears_more = true;
         self
     }
 

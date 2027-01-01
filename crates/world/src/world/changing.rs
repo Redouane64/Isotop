@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use super::{Entity, World};
+use crate::projectile::FlightNews;
+use crate::strike::Blow;
 use crate::{EntityType, Error, Role, Value};
 use std::sync::Arc;
 
@@ -13,6 +15,7 @@ impl World {
     /// Not for logic: call it between two steps.
     pub fn change_type(&mut self, entity_type: EntityType) -> Result<(), Error> {
         entity_type.check()?;
+        let messages = self.messages.count;
         let types = Arc::make_mut(&mut self.types);
         let entities = self
             .slots
@@ -24,6 +27,9 @@ impl World {
                 let new = &types.list[place];
                 for entity in entities.filter(|entity| entity.type_index == place) {
                     entity.change_type(&old, new);
+                    if new.hears_more {
+                        entity.forget_events(messages);
+                    }
                 }
             }
             Err(place) => {
@@ -55,6 +61,18 @@ impl Entity {
         });
         self.values = values.collect();
         self.failing = false;
+    }
+
+    fn forget_events(&mut self, messages: u64) {
+        self.messages_heard = messages;
+        self.strikes.clear();
+        self.blow = Blow::default();
+        self.flight_news = FlightNews::default();
+        self.activated = false;
+        self.pressed = false;
+        self.released = false;
+        self.blocked = false;
+        self.changed = false;
     }
 }
 

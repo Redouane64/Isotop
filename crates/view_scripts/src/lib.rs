@@ -252,7 +252,13 @@ impl ViewScripts {
             self.tried.insert(file.clone(), source.clone());
             match self.shared.load(&file, &source, time, &mut self.host) {
                 Ok(script) => self.replace(file, source, script, &order),
-                Err(error) => errors.push(error),
+                Err(error) => {
+                    // The computer may just have been busy, so the next change tries it again.
+                    if error.problem == Problem::TimeLimit {
+                        self.tried.remove(&file);
+                    }
+                    errors.push(error);
+                }
             }
         }
         // Those whose files are missing stay behind the one that they were behind.

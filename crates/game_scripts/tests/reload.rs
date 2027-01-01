@@ -6,7 +6,7 @@
 use game_scripts::{File, Scripts, Times};
 use script_luau::LuauModule;
 use std::time::Duration;
-use world::{EntityId, EntityType, EntityTypes, World};
+use world::{EntityId, EntityType, EntityTypes, Message, World};
 
 const LONG: Duration = Duration::from_secs(20);
 
@@ -148,4 +148,63 @@ fn files_can_be_added_and_renamed_but_not_take_a_type_from_another() {
     let before = game.count(id);
     assert!(game.reload(&[("renamed.luau", &one)]).is_empty());
     assert!(is_about(game.count(id), before + 1.1));
+}
+
+#[test]
+fn a_type_passes_to_another_file_once_its_own_gives_it_up() {
+    let [a, b, x] = ["a", "b", "x"].map(|name| counter(name, 1));
+    let a10 = counter("a", 10);
+    let mut game = Game::new(&[("a.luau", &a), ("b.luau", &b)]);
+    let id = game.world.create("a").unwrap();
+    // The first call of a new script adds its number and 0.1.
+    let added = |game: &mut Game, files: &[(&str, &str)], errors: usize| {
+        let before = game.count(id);
+        assert_eq!(game.reload(files).len(), errors);
+        game.count(id) - before
+    };
+    // Both change their types in one go.
+    let swapped = [("a.luau", &*b), ("b.luau", &*a10)];
+    assert!(is_about(added(&mut game, &swapped, 0), 10.1));
+
+    // One is refused, until the other file defines something else.
+    let both = [("a.luau", &*a), ("b.luau", &*a10)];
+    assert!(is_about(added(&mut game, &both, 1), 10.2));
+    assert!(is_about(added(&mut game, &both, 0), 10.3));
+    let free = [("a.luau", &*a), ("b.luau", &*x)];
+    assert!(is_about(added(&mut game, &free, 0), 1.1));
+
+    // A file comes back as it was.
+    assert!(is_about(added(&mut game, &[("c.luau", &a10)], 0), 10.1));
+    assert!(is_about(added(&mut game, &[("a.luau", &a)], 0), 1.1));
+}
+
+#[test]
+fn a_slow_script_takes_no_time_from_others_and_can_come_again() {
+    let mut game = Game::new(&[("b.luau", &counter("b", 1))]);
+    let id = game.world.create("b").unwrap();
+    let ten = counter("b", 10);
+    let endless = ("a.luau", "while true do end");
+    assert_eq!(game.reload(&[endless, ("b.luau", &ten)]).len(), 1);
+    assert!(is_about(game.count(id), 10.1));
+    // It is tried again, but that is no news.
+    assert!(game.reload(&[endless, ("b.luau", &ten)]).is_empty());
+}
+
+#[test]
+fn a_new_function_hears_only_of_what_happens_from_now_on() {
+    let plain = "entity_type('a', '') state('count', 0, '')";
+    let told = "function told(self) set(self, 'count', get(self, 'count') + 1) end";
+    let hears = format!("{plain} {told}");
+    let hears_still = format!("{hears} local changed = true");
+    let mut game = Game::new(&[("a.luau", plain)]);
+    let id = game.world.create("a").unwrap();
+    let tell = |game: &mut Game| game.world.tell(Message::new("hey", vec![]).unwrap());
+    tell(&mut game);
+    game.world.step();
+    assert!(game.reload(&[("a.luau", &hears)]).is_empty());
+    assert_eq!(game.count(id), 0.0);
+    // What waits for a function that was there before is not lost.
+    tell(&mut game);
+    assert!(game.reload(&[("a.luau", &hears_still)]).is_empty());
+    assert_eq!(game.count(id), 1.0);
 }

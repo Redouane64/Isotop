@@ -224,6 +224,7 @@ fn run(
         None => default_key_folder(content.as_ref())?,
     };
     let names = modules::names(MODULES);
+    let is_exported = content.is_some();
     let project = match (content, options.project) {
         (Some(content), _) => Some(content.project(&names)?),
         (None, Some(folder)) => Some(packages::open(&folder, &names, script_endings)?),
@@ -239,7 +240,8 @@ fn run(
     let (_, controls, _) = controls::load(maps.project.as_ref(), Some(&map_name));
     let actions: Vec<_> = controls.own().map(|name| name.to_string()).collect();
     let reach = camera_reach(&registry.take().unwrap_or_default(), &maps);
-    let watch = maps.project.as_ref().map(ScriptWatch::start).transpose()?;
+    let watch = maps.project.as_ref().filter(|_| !is_exported);
+    let watch = watch.map(ScriptWatch::start).transpose()?;
     let (item_scripts, _) = maps.item_scripts(registry.slot(), &actions);
     let mut assets = maps.assets(registry.take()?);
     let loaded = maps.load(map_format, physics, &assets, &map_name)?;
