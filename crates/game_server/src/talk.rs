@@ -29,7 +29,8 @@ const PACKETS: Rate = Rate {
     burst: 60.0,
     per_second: 40.0,
 };
-/// Texts of one player. Those above it are not lost: the client repeats them.
+/// Texts of one player. Those above it are not lost: the client repeats them. Whoever joins
+/// can only write one at first, or joining again and again would allow more.
 const TEXTS: Rate = Rate {
     burst: 5.0,
     per_second: 1.0,
@@ -51,10 +52,12 @@ pub struct Talk {
 
 impl Talk {
     pub fn new(now: Duration) -> Self {
+        let mut texts = Allowance::new(TEXTS, now);
+        texts.spend(TEXTS.burst - 1.0);
         Self {
             asked: 0,
             packets: Allowance::new(PACKETS, now),
-            texts: Allowance::new(TEXTS, now),
+            texts,
             waiting: VecDeque::new(),
             last: 0,
             sent: (0, 0),

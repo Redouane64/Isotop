@@ -437,6 +437,8 @@ fn texts_come_once_and_in_order_although_packets_get_lost() {
 fn too_many_texts_come_later() {
     let mut game = Game::new(Network::default());
     let [a, b] = [1, 2].map(|host| game.join(host, "A"));
+    // Whoever has just joined can't write as much yet.
+    game.step(4 * TICKS_PER_SECOND);
     for i in 0..12 {
         game.say(a, "2", &format!("text {i}"));
     }
@@ -595,4 +597,22 @@ fn mutes_hold_when_the_map_changes_twice_at_once() {
     let all = [bad, housemate, annoying, me];
     assert_eq!(game.heard_by(housemate), all);
     assert_eq!(game.heard_by(annoying), all[..3]);
+}
+
+#[test]
+fn joining_again_does_not_let_anyone_write_more() {
+    let mut game = Game::new(Network::default());
+    let [a, b] = [1, 2].map(|host| game.join(host, "A"));
+    for _ in 0..8 {
+        for i in 0..5 {
+            game.say(a, "", &format!("text {i}"));
+        }
+        game.step(20);
+        game.clients[a].asks.clear();
+        game.leave(a);
+        game.join_again(a, "A");
+    }
+    let most = 8 + (game.ticks / TICKS_PER_SECOND) as usize;
+    let count = game.texts(b).len();
+    assert!(count <= most, "{count} of {most}");
 }
