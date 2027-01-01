@@ -20,7 +20,6 @@ use saves::Folder;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 
 /// As many as one address may take of the places on a server.
@@ -49,10 +48,6 @@ struct PlayMap {
     #[serde(default)]
     #[schemars(range(min = 0, max = Faults::MAX_LOSS))]
     loss: u32,
-    /// Closes the game as soon as standard input ends, so that it ends with the program
-    /// that started it.
-    #[serde(default)]
-    until_input_ends: bool,
 }
 
 fn one() -> u8 {
@@ -77,9 +72,6 @@ pub fn play_map() -> Command {
         "Opens a window where a person tries out a map, or one for each of several players. \
          Pressing Escape twice closes it.",
         |context, input: PlayMap| {
-            if input.until_input_ends {
-                end_with_input()?;
-            }
             let (maps, mut registry) = load_parts(context, input.folder.as_deref())?;
             let saves = saves(context, input.folder.as_deref(), &maps);
             let place = input.start.map(game_start::Place::from);
@@ -99,7 +91,7 @@ pub fn play_map() -> Command {
                 let (folder, players) = (input.folder.clone(), input.players);
                 let start_others = move |server: SocketAddr| {
                     let input = json!({ "folder": folder, "port": server.port() });
-                    let start = |_| Trial::start(&program, &workspace, JOIN, &input);
+                    let start = |_| Trial::start(&program, &workspace, JOIN, &input, false);
                     (1..players).map(start).collect()
                 };
                 Some(Together::start(plan, start_others).map_err(Error::failed)?)
@@ -163,10 +155,8 @@ struct JoinPlayMap {
 pub fn join_play_map() -> Command {
     Command::read_only(
         JOIN,
-        "Opens the window of another player in a game of play-map, until standard input ends. \
-         play-map runs this by itself.",
+        "Opens the window of another player in a game of play-map, which runs this by itself.",
         |context, input: JoinPlayMap| {
-            end_with_input()?;
             let (maps, mut registry) = load_parts(context, input.folder.as_deref())?;
             let options = Options {
                 local_server: Some((Ipv4Addr::LOCALHOST, input.port).into()),
@@ -202,18 +192,6 @@ fn play(
     Ok(Tried {
         position: player.map(|player| rounded(player.position)),
     })
-}
-
-/// The game can end at any moment: at worst, what this person saved last is missing. Its
-/// standard input ends when the program that started it does, even in a crash.
-fn end_with_input() -> Result<(), Error> {
-    let wait = || {
-        let _ = io::copy(&mut io::stdin(), &mut io::sink());
-        std::process::exit(0);
-    };
-    let thread = std::thread::Builder::new().name("input".into());
-    thread.spawn(wait).map_err(Error::failed)?;
-    Ok(())
 }
 
 #[cfg(test)]

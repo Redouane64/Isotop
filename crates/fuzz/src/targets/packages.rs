@@ -166,10 +166,8 @@ fn with_project(name: &str, make: impl Fn(&Path) -> Vec<Vec<u8>>) -> Vec<Vec<u8>
     let package: Arc<[u8]> = build(&folder.join("b"), SCRIPTS).unwrap().bytes.into();
     let open = || Package::from_bytes(package.clone(), SCRIPTS).unwrap();
     let mut change = Change::new(&project).unwrap();
-    change.check(open(), &package, SCRIPTS).unwrap();
-    change
-        .install(&open().description.name, package.clone())
-        .unwrap();
+    change.check(open(), &package, None, SCRIPTS).unwrap();
+    change.install().unwrap();
     let made = make(&folder.join("a"));
     fs::remove_dir_all(folder).unwrap();
     made

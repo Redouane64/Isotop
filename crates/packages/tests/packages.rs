@@ -7,7 +7,8 @@ use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
 use assets::{Name, Source};
-use packages::{MAX_FILE_BYTES, MAX_FILES, Package, build};
+use packages::{Address, MAX_FILE_BYTES, MAX_FILES, Package};
+use packages::{build, build_from, choose, looks_like_one};
 use project::{Error, FOLDERS};
 use rawzip::{CompressionMethod, ZipArchiveWriter, path::EntryPath};
 
@@ -213,6 +214,195 @@ fn the_same_content_gives_the_same_bytes() {
     assert_eq!(first[..start.len()], *start);
     let end = &first[first.len() - 22..];
     assert_eq!(end[..12], *b"PK\x05\x06\0\0\0\0\x06\0\x06\0");
+}
+
+#[test]
+fn files_that_are_not_in_a_folder_give_the_same_package() {
+    let folder = project("not-in-folder");
+    let more = [
+        "models/car.blend",
+        "maps/.hidden.map",
+        "maps/.git/a.map",
+        ".git/config",
+        "README.md",
+        "other/a.map",
+        "maps.map",
+    ];
+    for name in more {
+        folder.write(name, b"more");
+    }
+    let built = build(&folder, SCRIPTS).unwrap();
+
+    let paths = more.into_iter().chain(FILES.iter().map(|(name, _)| *name));
+    let (names, left_out) = choose(paths, SCRIPTS).unwrap();
+    assert_eq!(left_out, built.left_out);
+    let chosen: Vec<_> = names.iter().map(|name| name.as_str()).collect();
+    assert_eq!(
+        chosen,
+        FILES.iter().map(|(name, _)| *name).collect::<Vec<_>>()
+    );
+    // In any order.
+    let files = names.into_iter().rev().map(|name| {
+        let bytes = fs::read(folder.join(name.as_str())).unwrap();
+        (name, bytes)
+    });
+    let files: Vec<_> = files.collect();
+    assert!(build_from(files.clone(), SCRIPTS).unwrap() == built.bytes);
+
+    // What a stranger's repository can have.
+    for path in [
+        "maps/../a.map",
+        "maps//a.map",
+        "maps/a\\b.map",
+        "maps/a\n.map",
+    ] {
+        let chosen = choose([path], SCRIPTS);
+        assert!(chosen.is_err() || chosen.unwrap().0.is_empty(), "{path:?}");
+    }
+    let many: Vec<_> = (0..=MAX_FILES).map(|n| format!("maps/{n}.map")).collect();
+    let error = choose(many.iter().map(|name| &**name), SCRIPTS).unwrap_err();
+    assert_eq!(error.to_string(), "package: has more than 10000 files");
+
+    let refuses = |more: Vec<(&str, Vec<u8>)>, message: &str| {
+        let more = more.into_iter();
+        let more = more.map(|(name, bytes)| (Name::new(name).unwrap(), bytes));
+        let error = build_from(files.iter().cloned().chain(more).collect(), SCRIPTS).unwrap_err();
+        assert!(error.to_string().contains(message), "{error}");
+    };
+    let large = vec![0; MAX_FILE_BYTES + 1];
+    refuses(
+        vec![("maps/big.map", large)],
+        "maps/big.map: is larger than 67108864 bytes",
+    );
+    refuses(vec![("maps/start.map", Vec::new())], "is there twice");
+    refuses(vec![("models/a.exe", Vec::new())], "is not a kind of file");
+    refuses(vec![("maps/Start.map", Vec::new())], "upper and lower case");
+    let many = many.iter().map(|name| (&**name, Vec::new())).collect();
+    refuses(many, "has more than 10000 files");
+    let error = build_from(Vec::new(), SCRIPTS).unwrap_err();
+    assert_eq!(error.to_string(), "isotope.toml: does not exist");
+}
+
+#[test]
+fn addresses_are_those_of_repositories_without_passwords() {
+    for (typed, repository, folder) in [
+        (
+            "https://example.com/ada/props",
+            "https://example.com/ada/props",
+            None,
+        ),
+        (
+            " https://example.com:8443/a.git/\n",
+            "https://example.com:8443/a.git",
+            None,
+        ),
+        (
+            "https://example.com/a%20b/@c",
+            "https://example.com/a%20b/@c",
+            None,
+        ),
+        ("ssh://example.com/~ada/a", "ssh://example.com/~ada/a", None),
+        (
+            "ssh://git@example.com:22/a",
+            "ssh://git@example.com:22/a",
+            None,
+        ),
+        (
+            "git@example.com:ada/a.git",
+            "ssh://git@example.com/ada/a.git",
+            None,
+        ),
+        (
+            "git@example.com:/ada/a/",
+            "ssh://git@example.com/ada/a",
+            None,
+        ),
+        (
+            "git@example.com:a#b/c/",
+            "ssh://git@example.com/a",
+            Some("b/c"),
+        ),
+        (
+            "https://example.com/a/#b",
+            "https://example.com/a",
+            Some("b"),
+        ),
+    ] {
+        let address = Address::typed(typed).unwrap_or_else(|| panic!("{typed}"));
+        assert_eq!(
+            (address.repository(), address.folder()),
+            (repository, folder)
+        );
+        assert_eq!(Address::new(&address), Some(address));
+        assert!(looks_like_one(typed), "{typed}");
+    }
+    let long = format!("https://example.com/{}", "a".repeat(280));
+    assert!(Address::typed(&long).is_some());
+    assert!(Address::typed(&(long + "a")).is_none());
+
+    for wrong in [
+        "http://example.com/a",
+        "git://example.com/a",
+        "file:///home/a",
+        "HTTPS://example.com/a",
+        "ext::https://example.com/a",
+        "https://ada@example.com/a",
+        "https://ada:secret@example.com/a",
+        "ssh://ada:secret@example.com/a",
+        "ada:secret@example.com:a",
+        "https://example.com/a?token=secret",
+        "https://example.com",
+        "https:///a",
+        "https://-example.com/a",
+        "ssh://-oProxyCommand=a/b",
+        "ssh://-a@example.com/b",
+        "ssh://@example.com/b",
+        "ssh://a@b@example.com/b",
+        "-a@example.com:b",
+        "git@-oProxyCommand:b",
+        "git@example.com:",
+        "https://%2da/b",
+        "https://example.com:/a",
+        "https://example.com:0/a",
+        "https://example.com:65536/a",
+        "https://example.com:+1/a",
+        "https://example.com//a",
+        "https://example.com/../a",
+        "https://example.com/a%0ab",
+        "https://example.com/a%7f",
+        "https://example.com/a%+1",
+        "https://example.com/a%\u{e9}",
+        "https://example.com/a%2",
+        "https://example.com/a b",
+        "https://example.com/a\nb",
+        "https://example.com/a\"b",
+        "https://example.com/a'b",
+        "https://example.com/a\\b",
+        "https://ex\u{e4}mple.com/a",
+        "https://example.com/a#",
+        "https://example.com/a#/b",
+        "https://example.com/a#b//c",
+        "https://example.com/a#b/./c",
+        "https://example.com/a#../b",
+        "https://example.com/a#b/-c",
+        "https://example.com/a#b#c",
+        "https://example.com/a#b:c",
+        "https://example.com/a#b*",
+    ] {
+        assert!(Address::typed(wrong).is_none(), "{wrong}");
+        assert!(Address::new(wrong).is_none(), "{wrong}");
+        assert!(looks_like_one(wrong), "{wrong}");
+    }
+    for file in [
+        "",
+        "city-props.package",
+        "my game/a@b.package",
+        "C:\\a@b.package",
+        "packages/a@b:c.package",
+    ] {
+        assert!(!looks_like_one(file), "{file}");
+        assert!(Address::typed(file).is_none(), "{file}");
+    }
 }
 
 #[test]

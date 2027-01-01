@@ -633,11 +633,10 @@ mod tests {
             fs::write(folder.join("materials/bark.toml"), material).unwrap();
             let bytes: Arc<[u8]> = packages::build(&folder, &[]).unwrap().bytes.into();
             let package = Package::from_bytes(bytes.clone(), &[]).unwrap();
-            let name = package.description.name.clone();
             let game = assets::Folder::open(&workspace.join("game")).unwrap();
             let mut change = Change::new(&game).unwrap();
-            change.check(package, &bytes, &[]).unwrap();
-            change.install(&name, bytes).unwrap();
+            change.check(package, &bytes, None, &[]).unwrap();
+            change.install().unwrap();
         };
         let (mut reader, news) = reader(&workspace);
         let mut show = || {
@@ -762,11 +761,10 @@ mod tests {
         write_model(&package, "crates/metal", DRUM);
         let bytes: Arc<[u8]> = packages::build(&package, &[]).unwrap().bytes.into();
         let package = Package::from_bytes(bytes.clone(), &[]).unwrap();
-        let name = package.description.name.clone();
         let game = assets::Folder::open(&game).unwrap();
         let mut change = Change::new(&game).unwrap();
-        change.check(package, &bytes, &[]).unwrap();
-        change.install(&name, bytes).unwrap();
+        change.check(package, &bytes, None, &[]).unwrap();
+        change.install().unwrap();
 
         let (mut reader, news) = reader(&workspace);
         assert!(seen(&mut reader, &news, "crates/metal").is_some());

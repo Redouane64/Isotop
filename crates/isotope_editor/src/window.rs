@@ -5,6 +5,7 @@
 //! it. `docs/editor.md` explains it to people.
 
 mod acts;
+mod apart;
 mod bars;
 mod dialog;
 mod docking;
@@ -46,8 +47,9 @@ use crate::maps::{Quality, maps_of, other_problems};
 use crate::point::Point;
 use crate::screenshot::open;
 use crate::serve::{Assemble, Session, serve};
-use crate::trial::Trial;
+use crate::trial::{Trial, in_words};
 use crate::view::{self, Eyes, Wanted};
+use apart::Apart;
 use assets::{Name, Source};
 use commands::{Call, Commands, Context, Error};
 use dialog::{Answer, Dialog, Then};
@@ -172,7 +174,7 @@ pub struct Editor {
     has_typed: bool,
     /// The window closes after this frame.
     is_over: bool,
-    /// This program, which can also play.
+    /// This program, which can also play and run commands.
     program: PathBuf,
     trial: Option<Trial>,
     /// What Blender does.
@@ -251,6 +253,8 @@ struct Shown {
     agents: &'static str,
     /// Whether someone tries out a map.
     is_playing: bool,
+    /// The commands that don't keep the window waiting.
+    apart: Apart,
     play_menu: PlayMenu,
     menus: Menus,
     pictures: Pictures,
@@ -317,6 +321,8 @@ enum Ask {
     CreateProject,
     LookAt(Bounds),
     StopLight,
+    /// The one that runs beside the window.
+    StopCommand,
     /// The tool that gets the mouse, by its number.
     ChooseTool(Option<usize>),
     Show2dViews(bool),
@@ -499,6 +505,7 @@ impl Editor {
                 percent: None,
                 agents: NO_AGENTS,
                 is_playing: false,
+                apart: Apart::default(),
                 play_menu: PlayMenu::default(),
                 menus: Menus::default(),
                 pictures: Pictures::default(),
@@ -546,7 +553,7 @@ impl Editor {
         Ok(())
     }
 
-    /// Plays with another program than this one, for tests.
+    /// Plays, and runs slow commands, with another program than this one, for tests.
     pub fn play_with(&mut self, program: PathBuf) {
         self.program = program;
     }
@@ -643,6 +650,7 @@ impl Editor {
             self.keep();
         }
         is_new |= self.follow_trial();
+        is_new |= self.follow_apart();
         is_new |= self.shown.pictures.follow();
         is_new |= self.shown.files.follow();
         is_new |= self.shown.models.follow();
@@ -656,7 +664,7 @@ impl Editor {
             return;
         };
         let input = shown.play_menu.input(project, &shown.name, &self.look);
-        let started = Trial::start(&self.program, &shown.workspace, "play-map", &input);
+        let started = Trial::start(&self.program, &shown.workspace, "play-map", &input, false);
         match started {
             Ok(trial) => self.trial = Some(trial),
             Err(error) => shown.refused = Some(format!("the game can't start: {error}")),
@@ -672,6 +680,7 @@ impl Editor {
         self.trial = None;
         self.shown.is_playing = false;
         if let Err(error) = end {
+            let error = in_words(&error);
             self.shown.refused = Some(format!("The game ended with an error: {error}"));
         }
         true
@@ -1110,6 +1119,7 @@ impl Editor {
                     self.views.look_at(bounds);
                 }
             }
+            Ask::StopCommand => self.stop_apart(),
             Ask::StopLight => {
                 self.work = None;
                 self.shown.percent = None;

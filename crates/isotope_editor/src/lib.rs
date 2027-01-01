@@ -24,6 +24,7 @@ mod measure;
 mod menu_picture;
 mod models;
 mod names;
+mod offers;
 mod packs;
 pub mod play;
 pub mod play_map;
@@ -91,6 +92,7 @@ pub const MODULES: &[&dyn Module] = &[
     &entity_tools::EntityToolsModule,
     &asset_browser::AssetBrowserModule,
     &project_texts::ProjectTextsModule,
+    &package_panel::PackagePanelModule,
     &highlight_toml::HighlightTomlModule,
     #[cfg(feature = "luau")]
     &script_luau::LuauModule,

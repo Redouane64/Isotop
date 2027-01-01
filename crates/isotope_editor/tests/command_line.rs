@@ -161,6 +161,7 @@ fn a_crash_is_still_an_answer() {
             workspace: ".".into(),
             json,
             confirmed: false,
+            until_input_ends: false,
         };
         or_crashed(json, || run(&commands, &mut Context::default(), request))
     };
@@ -206,7 +207,15 @@ fn no_command_has_an_input_with_the_name_of_an_option() {
     let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
     let commands = isotope_editor::commands(&mut registry).unwrap();
     for info in commands.list() {
-        for option in ["workspace", "input", "json", "confirm", "help", "edit"] {
+        for option in [
+            "workspace",
+            "input",
+            "json",
+            "confirm",
+            "until_input_ends",
+            "help",
+            "edit",
+        ] {
             let taken = &info.input_schema["properties"][option];
             assert!(taken.is_null(), "{} has an input {option}", info.name);
         }
@@ -259,4 +268,29 @@ fn the_window_opens_with_a_project_or_without() {
     assert_eq!(ask(&["--edit"]), (None, ".".into()));
     let elsewhere = ["--edit", "--workspace", "projects"];
     assert_eq!(ask(&elsewhere), (None, "projects".into()));
+}
+
+#[test]
+fn a_command_ends_with_its_input_only_if_it_does_not_read_it() {
+    let ask = |args: &[&str]| {
+        let args = args.iter().map(|arg| arg.to_string()).collect();
+        parse(args, &commands(), std::io::empty())
+    };
+    for args in [
+        ["--until-input-ends", "echo"],
+        ["echo", "--until-input-ends"],
+    ] {
+        let Ok(Asked::Run(request)) = ask(&args) else {
+            panic!("{args:?}");
+        };
+        assert!(request.until_input_ends);
+    }
+    for args in [
+        &["--until-input-ends", "echo", "--input", "-"][..],
+        &["--until-input-ends", "--mcp", "game"],
+        &["--until-input-ends", "--edit"],
+    ] {
+        let asked = ask(args);
+        assert!(matches!(asked, Err(Error::InvalidInput { .. })), "{args:?}");
+    }
 }
