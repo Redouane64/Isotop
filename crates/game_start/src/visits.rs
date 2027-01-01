@@ -97,8 +97,8 @@ pub(crate) struct Visited {
     name: String,
 }
 
-/// How long an offer shows before someone can accept it.
-const READ_FIRST: Duration = Duration::from_millis(500);
+/// How long a question shows before someone can answer it.
+pub(crate) const READ_FIRST: Duration = Duration::from_millis(500);
 
 /// On the way to the game of a server.
 pub(crate) struct Visit {

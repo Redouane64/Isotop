@@ -46,6 +46,8 @@ The game has no [console](console.md#in-an-exported-game), unless the project as
 
 What belongs to one player, such as the [log](commands.md#logs-and-crash-reports), is in the [folder of the player](projects.md#player-and-machine-settings), under `games`. A server keeps its log and [its key](multiplayer-security.md#how-players-know-the-server), `server.key`, there too, and the addresses that it [bans](servers.md#bans).
 
+After a crash, the next start tells the player once that there is a report and that nobody got it, and offers to show its folder. What the game begins with waits until they have answered. Translate [its texts](translations.md), or turn it off with [`crash_question`](projects.md) and tell players in your own way.
+
 `LICENSES.txt` and `--licenses` show the licenses of Isotope and of everything in the program, then the name, author and license of your game with your `LICENSE.txt`, and those of every package. The license of Isotope asks you to pass its notice on, so don't remove the file.
 
 ## What you get

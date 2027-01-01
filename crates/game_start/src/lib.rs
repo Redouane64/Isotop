@@ -4,6 +4,7 @@
 //! Starts the game in any program that has its modules: the game itself, and the
 //! editor to try out a map.
 
+mod crash;
 mod password;
 mod saver;
 mod says;
@@ -37,6 +38,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use world::EntityTypes;
 
+pub use crash::UntoldCrash;
 pub use says::own_texts;
 pub use shell::Shell;
 pub use visits::Visits;
@@ -82,6 +84,9 @@ pub struct Options {
     pub save_report: Option<SaveReport>,
     /// The log of this program, for the console.
     pub messages: Option<Messages>,
+    /// A [`Shell`] tells the player about it before anything else, unless the project
+    /// doesn't want that or someone tries out a map.
+    pub untold_crash: Option<UntoldCrash>,
 }
 
 /// Where someone looks from, and in which direction.
