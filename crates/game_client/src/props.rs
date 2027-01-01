@@ -32,8 +32,6 @@ struct PropLook {
     versions: Vec<Version>,
     /// Of `versions` after the first.
     limits: Vec<Limit>,
-    /// The corners of the box around it at rest.
-    rest: [Vec3; 2],
     problem: Option<Error>,
 }
 
@@ -42,6 +40,8 @@ struct Body {
     model: Arc<Model>,
     /// For each of `PropFile::plays`. `None` where it stands still.
     acts: Vec<Option<Act>>,
+    /// The corners of the box around it at rest.
+    rest: [Vec3; 2],
     /// The bones at rest, for places that stand still beside some that move.
     still: Vec<Mat4>,
 }
@@ -76,6 +76,7 @@ impl Act {
 
 impl Body {
     fn new(model: &Arc<Model>, acts: Vec<Option<Act>>) -> Self {
+        let rest = at_rest(model).bounds().map(Vec3::from);
         let model = match acts.iter().all(Option::is_none) {
             true => at_rest(model),
             false => model.clone(),
@@ -85,7 +86,14 @@ impl Body {
             still: skeleton.map_or_else(|| model::still(&model), |s| s.matrices(None, 0.0)),
             model,
             acts,
+            rest,
         }
+    }
+
+    /// The corners of a box that it stays in at this place.
+    fn bounds(&self, place: &Place) -> [Vec3; 2] {
+        let act = self.acts.get(place.act).and_then(Option::as_ref);
+        act.map_or(self.rest, |act| act.bounds)
     }
 
     /// One that an artist made for places far away. Its animations move its own skeleton.
@@ -132,11 +140,9 @@ impl PropLook {
             bodies: Vec::new(),
             versions: Vec::new(),
             limits: Vec::new(),
-            rest: [Vec3::ZERO; 2],
             problem: file.problem(),
         };
         if let Some(model) = animations::usable(name, assets) {
-            look.rest = at_rest(&model).bounds().map(Vec3::from);
             let acts = plays.iter().map(|plays| Act::new(&model, plays));
             look.add(Body::new(&model, acts.collect()));
             look.add_lighter(name, &model, plays, assets);
@@ -432,14 +438,16 @@ impl ShownProps {
                 continue;
             };
             let draws = version_draws(renderer, &new)?;
-            if !draws.is_empty() {
-                let around = new.rest;
+            if let Some(whole) = new.bodies.first() {
                 let places = self.places.iter_mut();
                 for shown in places.filter(|shown| shown.place.file == index) {
-                    let reach = new.act(&shown.place).map_or(around, |act| act.bounds);
-                    shown.length = length(shown.place.transform, reach);
-                    shown.bounds = bounds(shown.place.transform, reach);
-                    shown.rest = bounds(shown.place.transform, around);
+                    let transform = shown.place.transform;
+                    shown.length = length(transform, whole.bounds(&shown.place));
+                    // An artist can make the others larger than the model.
+                    let all = new.bodies.iter().map(|body| body.bounds(&shown.place));
+                    let all = all.reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])]);
+                    shown.bounds = bounds(transform, all.unwrap_or_default());
+                    shown.rest = bounds(transform, whole.rest);
                     shown.light = air::model_light(air::light_around(shown.rest, air));
                 }
             }
