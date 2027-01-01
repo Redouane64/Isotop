@@ -47,6 +47,9 @@ impl Shown {
         if let Some(note) = &self.note {
             ui.colored_label(pointing::COLOR, &note.text);
         }
+        if let Some(done) = self.done {
+            ui.label(done);
+        }
         self.models.show(ui, asks);
         if let Some((command, result)) = &self.result {
             let part = ui.collapsing(format!("Result of {command}"), |ui| {

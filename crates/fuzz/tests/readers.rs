@@ -16,6 +16,14 @@ use syn::visit::{self, Visit};
 /// Functions that look like readers, and why nothing has to fuzz them.
 const NOT_READERS: &[(&str, &str)] = &[
     (
+        "isotope_editor::agents::place::Alone::start",
+        "waits for the address that another thread of this program made",
+    ),
+    (
+        "isotope_editor::agents::helper::run",
+        "leaves the lines to mcp::stdio::read, and the messages to mcp::protocol::read",
+    ),
+    (
         "server_list::search::Search::receive",
         "leaves the packets to ask::read_answer and About::decode",
     ),
@@ -136,6 +144,18 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "audio_program::feed",
         "writes what a Stream has read, whatever it is",
+    ),
+    (
+        "isotope_editor::agents::announce::parse",
+        "reads with serde_json what our own program wrote, in a folder that only its owner can change",
+    ),
+    (
+        "isotope_editor::agents::announce::read_small",
+        "copies bytes as they are, up to a limit",
+    ),
+    (
+        "isotope_editor::agents::remembered::recall",
+        "reads with serde_json what our own program wrote, in a folder that only its owner can change",
     ),
     (
         "isotope_editor::window::hearing::Measured::read",

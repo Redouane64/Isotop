@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Runs the commands that can take minutes, such as those that wait for the network, in a
-//! process of their own. The window goes on meanwhile.
+//! Runs the commands that can take minutes, such as those that wait for the network or
+//! another program, in a process of their own. The window goes on meanwhile.
 
 use super::*;
 use std::collections::VecDeque;
 
 /// `remove-package` is quick, but must not change the packages during `install-package`.
-const SLOW: [&str; 3] = ["find-package-versions", "install-package", "remove-package"];
+const SLOW: [&str; 4] = [
+    "connect-claude-code",
+    "find-package-versions",
+    "install-package",
+    "remove-package",
+];
 
 pub(super) fn is_slow(command: &str) -> bool {
     SLOW.contains(&command)

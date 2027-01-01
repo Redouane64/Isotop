@@ -149,16 +149,20 @@ pub fn harmless(text: &str, max: usize) -> String {
     let mut chars = text.chars();
     let mut out = String::new();
     for c in chars.by_ref().take(max) {
-        match c {
-            '"' | '\'' | '\\' => out.push(c),
-            // Such as control characters, and those that reverse the text after them.
-            _ => out.extend(c.escape_debug()),
+        match is_harmless(c) {
+            true => out.push(c),
+            false => out.extend(c.escape_debug()),
         }
     }
     match chars.count() {
         0 => out,
         more => format!("{out}… and {more} more characters that are not shown"),
     }
+}
+
+/// Not for control characters, and those that reverse the text after them.
+pub(crate) fn is_harmless(c: char) -> bool {
+    matches!(c, '"' | '\'' | '\\') || c.escape_debug().eq([c])
 }
 
 #[cfg(test)]
