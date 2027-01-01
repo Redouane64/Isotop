@@ -374,6 +374,7 @@ fn a_server_that_does_not_answer_ends_only_its_game() {
         0 => {
             let nowhere = network.endpoint().address();
             let connection = Connection {
+                password: String::new(),
                 transport: Box::new(network.endpoint()),
                 server: nowhere,
                 companion: None,

@@ -60,6 +60,7 @@ impl Pupil {
             endpoint: network.endpoint(),
         });
         let known = net_api::Server {
+            must_be_known: false,
             address: server,
             name: "school",
             fingerprint: None,

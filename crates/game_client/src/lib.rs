@@ -164,6 +164,8 @@ pub struct Config {
 pub struct Connection {
     pub transport: Box<dyn Transport>,
     pub server: SocketAddr,
+    /// See [`Session::set_password`].
+    pub password: String,
     pub companion: Option<Companion>,
     /// The scripts of the project's items, for this game only. See [`Session::set_item_scripts`].
     pub item_scripts: ItemScripts,
@@ -329,8 +331,12 @@ impl Client {
         let mut session = Session::new(game.transport, game.server, self.physics, load_map)?;
         // What the players look like is known once the scene is there.
         session.set_item_scripts(game.item_scripts);
+        session.set_password(game.password);
         self.end_game();
-        self.notice = None;
+        if self.notice.take().is_some() {
+            // As after a menu.
+            self.looking = !self.is_away;
+        }
         self.game = Some(Present {
             session,
             companion: game.companion,
@@ -346,6 +352,12 @@ impl Client {
         let menu = (self.load_play)(None).loading_menu;
         self.screens.show_only(menu.as_ref(), true);
         Ok(())
+    }
+
+    /// Ends the present game, if there is one, but not its connection, to join again
+    /// through it.
+    pub fn take_connection(&mut self) -> Option<(Box<dyn Transport>, SocketAddr)> {
+        self.end_game().map(Session::into_connection)
     }
 
     /// Ends the present game, if there is one, and closes all menus. The window stays.
@@ -420,10 +432,8 @@ impl Client {
         }
     }
 
-    fn end_game(&mut self) {
-        let Some(mut game) = self.game.take() else {
-            return;
-        };
+    fn end_game(&mut self) -> Option<Session> {
+        let mut game = self.game.take()?;
         self.save_measurements();
         game.session.leave();
         if let (Some(scene), Some(renderer)) = (game.scene, &mut self.renderer) {
@@ -435,6 +445,7 @@ impl Client {
         self.keys.end_game();
         (self.yaw, self.pitch) = (0.0, 0.0);
         self.is_new = true;
+        Some(game.session)
     }
 
     /// For someone who tries out a map: they look around as soon as they see it, and
