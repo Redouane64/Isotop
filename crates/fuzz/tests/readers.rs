@@ -16,6 +16,10 @@ use syn::visit::{self, Visit};
 /// Functions that look like readers, and why nothing has to fuzz them.
 const NOT_READERS: &[(&str, &str)] = &[
     (
+        "isotope_editor::agents::place::Alone::start",
+        "waits for the address that another thread of this program made",
+    ),
+    (
         "isotope_editor::agents::helper::run",
         "leaves the lines to mcp::stdio::read, and the messages to mcp::protocol::read",
     ),
