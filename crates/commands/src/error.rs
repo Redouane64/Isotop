@@ -3,11 +3,11 @@
 
 use std::fmt;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Why a command did not succeed. As JSON, `error` tells the cases apart.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "error", rename_all = "snake_case")]
 pub enum Error {
     UnknownCommand {
@@ -37,7 +37,7 @@ pub enum Error {
 }
 
 /// One thing wrong with an input.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Problem {
     /// Where, such as `size.width` or `points[2]`. `input` is the whole input.
     pub field: String,
@@ -64,6 +64,19 @@ impl Error {
         }
         .into();
         value
+    }
+
+    /// What `to_json` made in another program. Of an error that is none of these, it keeps
+    /// the `message` and the `fix`. `None` without a message.
+    pub fn from_json(value: &Value) -> Option<Self> {
+        let text = |name: &str| value[name].as_str().map(String::from);
+        let message = text("message")?;
+        Some(Self::deserialize(value).unwrap_or_else(|_| Self::Failed {
+            message,
+            file: None,
+            line: None,
+            fix: text("fix"),
+        }))
     }
 }
 

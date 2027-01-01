@@ -11,7 +11,9 @@ use content::Maps;
 use map_api::Format;
 use modules::Registry;
 use packages::{Description, MAX_FILE_BYTES, Package, ReaderAt, in_package};
-use project::{GroupPath, NewFile, UsedPackage, Warning, Workspace, is_from_package};
+use project::{
+    FolderName, GroupPath, NewFile, UsedPackage, Version, Warning, Workspace, is_from_package,
+};
 use schemars::JsonSchema;
 use script_api::Languages;
 use serde::{Deserialize, Serialize};
@@ -97,12 +99,20 @@ pub struct Needed {
     version: String,
 }
 
+impl Needed {
+    pub fn new(name: &FolderName, version: &Version) -> Self {
+        Self {
+            name: name.to_string(),
+            version: version.to_string(),
+        }
+    }
+}
+
 pub fn needs(package: &Description) -> Vec<Needed> {
-    let needs = package.packages.iter().map(|(name, version)| Needed {
-        name: name.to_string(),
-        version: version.to_string(),
-    });
-    needs.collect()
+    let needs = package.packages.iter();
+    needs
+        .map(|(name, version)| Needed::new(name, version))
+        .collect()
 }
 
 fn build_package(context: &mut Context, input: BuildPackage) -> Result<Built, Error> {

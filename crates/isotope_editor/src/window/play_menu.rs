@@ -44,7 +44,6 @@ impl PlayMenu {
             "players": self.players,
             "delay": self.delay,
             "loss": self.loss,
-            "until_input_ends": true,
         })
     }
 

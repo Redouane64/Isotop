@@ -91,9 +91,16 @@ const NOT_READERS: &[(&str, &str)] = &[
         "blender::read_report",
         "reads what our own script writes, with serde_json",
     ),
-    ("blender::run::collect", "copies bytes as they are"),
-    ("blender::run::end_all", "only starts and ends programs"),
-    ("blender::run::run", "copies what a program writes"),
+    (
+        "git::read_list",
+        "copies bytes as they are, and leaves them to git::answers",
+    ),
+    ("outside_program::run::collect", "copies bytes as they are"),
+    (
+        "outside_program::run::end_all",
+        "only starts and ends programs",
+    ),
+    ("outside_program::run::run", "copies what a program writes"),
     (
         "audio_mixer::Mixer::read_streams",
         "leaves the file to music_ogg::Music",
@@ -666,7 +673,7 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to map_text",
     ),
     (
-        "isotope_editor::play_map::end_with_input",
+        "isotope_editor::command_line::end_with_input",
         "only waits for the end of the input",
     ),
     (
@@ -679,7 +686,11 @@ const NOT_READERS: &[(&str, &str)] = &[
     ),
     (
         "isotope_editor::trial::Trial::end",
-        "leaves what this same program wrote to commands::parse",
+        "reads what this same program wrote",
+    ),
+    (
+        "isotope_editor::trial::read",
+        "reads what this same program wrote",
     ),
     ("mcp::Timed::read", "copies bytes as they are"),
     ("mcp::Timed::write", "copies bytes as they are"),
@@ -703,6 +714,14 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "project_texts::explorer::file_menu",
         "only takes the version of a file that the window has read",
+    ),
+    (
+        "isotope_editor::offers::Repository::read",
+        "passes on what `git::answers` and `packages` read, which have targets",
+    ),
+    (
+        "isotope_editor::offers::Shelf::find",
+        "passes files on to `packages::Package`, which has a target",
     ),
     (
         "isotope_editor::used_files::used_files",
@@ -802,10 +821,6 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "packages::change::Change::check",
         "takes a package that was checked, and adds up its bytes",
-    ),
-    (
-        "packages::change::Change::install",
-        "copies files as they are",
     ),
     (
         "packages::installed::Locked::new",
