@@ -185,7 +185,7 @@ impl Client {
         let Some(game) = &mut self.game else {
             return Board::default();
         };
-        let on = Some(&self.showing.on).filter(|_| game.session.allows_cheats());
+        let on = (game.session.allows_cheats()).then_some(&self.showing.on);
         let on = || on.into_iter().flatten().copied();
         let board = &mut game.showing.board;
         if !board.views().eq(on()) {
