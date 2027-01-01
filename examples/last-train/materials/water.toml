@@ -1,0 +1,6 @@
+# Water of the channel, the pool and the flooded tunnel. A placeholder of the grey map:
+# it has no picture of its own yet, so it is not see-through.
+texture = "metal"
+scale = 4
+glow = 0.2
+surface = "water"

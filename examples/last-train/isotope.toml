@@ -1,0 +1,25 @@
+# The settings of this project.
+# https://github.com/Redouane64/Isotop/blob/main/docs/projects.md explains them.
+
+format = 1
+name = "Last Train"
+version = "0.1.0"
+author = "The Isotope project"
+license = "MIT"
+
+# The oldest version of Isotope that can use it.
+engine = "0.1.0"
+
+# The map that opens first.
+start_map = "maps/start.map"
+
+# Engine modules that the game can't run without, by name.
+modules = []
+
+# The keys and the game's own actions: controls/usual.toml.
+[play]
+controls = "usual"
+
+# Detail budgets of this project's models. Without them the engine's own apply.
+# [models.character]
+# triangles = 8000
