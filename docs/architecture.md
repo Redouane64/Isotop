@@ -430,7 +430,7 @@ The connection through MCP is off until the user turns it on, accepts connection
 
 The server decides everything, as in Half-Life. Clients send only their inputs, and the server sends back the state of the world. Single-player runs the same server code inside the game, so there is one set of game rules.
 
-- **Movement:** the client predicts its own movement with the shared game rules, then corrects itself when the server disagrees.
+- **Movement:** the client predicts its own movement with the shared game rules, then corrects itself when the server disagrees. Others can be in the way, and what it heard of them is old by a whole way to the server and back. So it lets them go on as they last did for that long. When someone turns at that moment, the view glides to the right place.
 - **Outages:** when an answer of the server is 0.3 seconds later than the last ones, the player stands still, and the client repeats its last commands about 3 times per second. The game goes on by itself when packets arrive again. After 10 seconds, the connection is lost. A server that is stopped tells its players, so they need not wait.
 - **Everything that moves:** the server sends each movement once, as a straight line, a turn around an axis or a ride along a path of the map, with a start and an end. Wagons only need the train that they follow and their distance to it. So the client calculates the same place for every tick and can carry its own player along. It repeats them in turn, because packets get lost. An entity that says a moment ahead when it starts moves smoothly even for distant players.
 - **Incoming data:** every packet, map, model and script is treated as hostile and checked against size limits before use.

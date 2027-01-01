@@ -516,6 +516,7 @@ pub fn to_client() -> Vec<ToClient> {
                 .map(|number| Step {
                     tick: 6,
                     number,
+                    by: number.checked_sub(1),
                     place: Vec3::X,
                     name: "footstep".into(),
                 })

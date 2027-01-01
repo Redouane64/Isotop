@@ -6,9 +6,11 @@
 use crate::{Config, Server, SetupError};
 use game_shared::protocol::Farewell;
 use net_api::Transport;
+use std::collections::BTreeMap;
 use std::io;
 use std::mem::{swap, take};
 use std::net::SocketAddr;
+use world::Value;
 
 /// What a server has until it gets the transport of the one before.
 struct Nowhere;
@@ -46,8 +48,19 @@ impl Server {
         physics: physics_api::Backend,
         config: Config,
     ) -> Result<(), SetupError> {
+        self.change_map_keeping(physics, config, None)
+    }
+
+    /// The same, but these values go along instead of what the game keeps now, if there are
+    /// any. They can be from when a script asked for the map.
+    pub fn change_map_keeping(
+        &mut self,
+        physics: physics_api::Backend,
+        config: Config,
+        kept: Option<BTreeMap<String, Value>>,
+    ) -> Result<(), SetupError> {
         let mut next = Self::new(Box::new(Nowhere), physics, config)?;
-        for (name, value) in self.world.kept() {
+        for (name, value) in kept.as_ref().unwrap_or(self.world.kept()) {
             if let Err(error) = next.keep(name, value.clone()) {
                 tracing::warn!(name, %error, "a value is not kept on the next map");
             }

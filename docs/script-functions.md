@@ -64,7 +64,7 @@ end
 
 `change_map(map, place?)`
 
-Ends this map after this step and starts another. What `keep` keeps goes along, and so does what the player holds if they play alone. Everything else on the new map is new. On a server it changes the map for everyone, and if that fails, the game goes on and the server doesn't try this map again.
+Ends this map after this step and starts another. What `keep` keeps goes along, and so does what the player holds if they play alone. Everything else on the new map is new. On a server it changes the map for everyone once it is loaded, which can take seconds. Until then this map goes on, but what `keep` keeps later is lost. If it fails, the game goes on and the server doesn't try this map again.
 
 | Input | Value | Description |
 | --- | --- | --- |
