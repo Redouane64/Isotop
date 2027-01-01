@@ -9,6 +9,16 @@ use std::path::PathBuf;
 use std::process::{Command, ExitCode, Output};
 use std::{env, fs};
 
+/// What called all of them.
+const MAIN: &str = " native::main";
+/// The one that [`library`] crashes in.
+const LIBRARY: &str = if cfg!(windows) {
+    "ntdll.dll + 0x"
+} else if cfg!(target_os = "macos") {
+    "libsystem_platform.dylib + 0x"
+} else {
+    "libc.so.6 + 0x"
+};
 const CRASH: &str = "crash-like-this";
 
 fn main() -> ExitCode {
@@ -100,13 +110,25 @@ fn library() {
     black_box(unsafe { libc::strlen(black_box(8 as *const _)) });
 }
 
-/// Windows ends the program at once, without telling it.
 #[cfg(windows)]
 #[inline(never)]
 fn library() {
-    use windows_sys::Win32::System::Diagnostics::Debug::RtlRaiseException;
-    let _ = RtlRaiseException as *const ();
-    std::process::abort();
+    use windows_sys::Win32::System::Diagnostics::Debug::RtlVirtualUnwind;
+    let nothing = || black_box(8 as *mut std::ffi::c_void);
+    // SAFETY: none. It has to crash.
+    unsafe {
+        RtlVirtualUnwind(
+            0,
+            8,
+            8,
+            nothing().cast(),
+            nothing().cast(),
+            nothing().cast(),
+            nothing().cast(),
+            nothing().cast(),
+        );
+    }
+    black_box(nothing());
 }
 
 fn run(how: &str) -> (Output, Vec<String>, String) {
@@ -135,7 +157,7 @@ fn a_crash_leaves_a_report() {
     let kinds: &[(&str, &[&str])] = &[
         (
             "access",
-            &["invalid memory access at 0x10", "native::access"],
+            &["invalid memory access at 0x10", "native::access", MAIN],
         ),
         (
             "thread",
@@ -147,7 +169,7 @@ fn a_crash_leaves_a_report() {
         ),
         (
             "nowhere",
-            &["invalid memory access at 0x8", "native::nowhere"],
+            &["invalid memory access at 0x8", "native::nowhere", MAIN],
         ),
         (
             "stack",
@@ -156,11 +178,7 @@ fn a_crash_leaves_a_report() {
         ("abort", &["the code stopped itself"]),
         (
             "library",
-            if cfg!(unix) {
-                &["at 0x8", "native::library"]
-            } else {
-                &[]
-            },
+            &["invalid memory access", LIBRARY, "native::library", MAIN],
         ),
     ];
     for (how, expected) in kinds {

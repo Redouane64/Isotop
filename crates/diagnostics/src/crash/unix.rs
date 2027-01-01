@@ -122,6 +122,10 @@ struct Registers {
     stack: *mut usize,
     /// Holds where the last call returns to. Without it, that is on the stack.
     link: Option<*mut usize>,
+    /// Points to where the last function has stored the same of its caller, and where it
+    /// returns to. Only macOS makes all code keep it.
+    #[cfg(target_os = "macos")]
+    frame: usize,
 }
 
 impl Registers {
@@ -148,12 +152,14 @@ impl Registers {
                 program: (&raw mut (*(*context).uc_mcontext).__ss.__rip).cast(),
                 stack: (&raw mut (*(*context).uc_mcontext).__ss.__rsp).cast(),
                 link: None,
+                frame: (*(*context).uc_mcontext).__ss.__rbp as usize,
             });
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
             return Some(Self {
                 program: (&raw mut (*(*context).uc_mcontext).__ss.__pc).cast(),
                 stack: (&raw mut (*(*context).uc_mcontext).__ss.__sp).cast(),
                 link: Some((&raw mut (*(*context).uc_mcontext).__ss.__lr).cast()),
+                frame: (*(*context).uc_mcontext).__ss.__fp as usize,
             });
             #[allow(unreachable_code)]
             None
@@ -183,27 +189,33 @@ unsafe fn add_calls(
     address: Option<usize>,
     registers: Option<Registers>,
 ) {
-    let mut start = program;
-    if program != 0 || address == Some(0) {
-        calls.add(program);
-    }
-    // Code called something that is no code, such as a function that a driver doesn't have.
-    // Nothing says who the caller is, unless the unwinder starts there.
-    let led_nowhere = registers.filter(|_| address == Some(program));
-    let mut stack = 0;
-    if let Some(registers) = &led_nowhere {
-        // SAFETY: as for the caller.
-        unsafe {
-            stack = *registers.stack;
+    let Some(registers) = registers else {
+        return;
+    };
+    calls.add(program);
+    // SAFETY: as for the caller.
+    unsafe {
+        // Code called something that is no code, such as a function that a driver doesn't
+        // have. Nothing says who the caller is, unless the search starts there.
+        let stack = *registers.stack;
+        if address == Some(program) {
             registers.go_back();
-            start = *registers.program;
+            calls.add(*registers.program);
         }
-        calls.add(start);
+        add_callers(calls, &registers);
+        // What looks at the program next has to find the crash.
+        *registers.program = program;
+        *registers.stack = stack;
     }
+}
+
+#[cfg(not(target_os = "macos"))]
+unsafe fn add_callers(calls: &mut Calls, registers: &Registers) {
     // First come the calls of this handler.
     let mut is_past = false;
     // SAFETY: nothing else in this program uses this crate, and a hang is noticed.
     unsafe {
+        let start = *registers.program;
         backtrace::trace_unsynchronized(|frame| {
             let here = frame.ip() as usize;
             if is_past {
@@ -213,11 +225,36 @@ unsafe fn add_calls(
             true
         });
     }
-    if let Some(registers) = led_nowhere {
-        // SAFETY: as for the caller. What looks at the program next has to find the crash.
-        unsafe {
-            *registers.program = program;
-            *registers.stack = stack;
+}
+
+/// The unwinder of macOS does not get from the stack of the handler to the one before.
+#[cfg(target_os = "macos")]
+unsafe fn add_callers(calls: &mut Calls, registers: &Registers) {
+    /// The rest can be a signature, in libraries of the system.
+    const ADDRESS: usize = (1 << 47) - 1;
+    let mut frame = registers.frame;
+    // SAFETY: if the stack is broken, the report ends here.
+    unsafe {
+        let is_frame = |frame: usize| frame != 0 && frame.is_multiple_of(size_of::<usize>());
+        let returns = |frame: usize| *((frame + size_of::<usize>()) as *const usize) & ADDRESS;
+        // A function that calls no others keeps no frame, so its caller is only here. In
+        // others, this can be a place in the function itself.
+        if let Some(link) = registers.link {
+            let caller = *link & ADDRESS;
+            let is_known = caller == *registers.program
+                || is_frame(frame) && returns(frame) == caller
+                || find(caller).is_none();
+            if !is_known {
+                calls.add(caller);
+            }
+        }
+        while is_frame(frame) && returns(frame) != 0 && calls.add(returns(frame)) {
+            let next = *(frame as *const usize);
+            // The stack grows down, so callers are always further up.
+            if next <= frame {
+                break;
+            }
+            frame = next;
         }
     }
 }
