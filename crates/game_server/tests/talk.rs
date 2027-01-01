@@ -760,12 +760,16 @@ fn a_text_for_everyone_waits_for_those_who_are_still_on_the_way() {
         .for_each(|client| game.clients[*client].session = 0);
     assert!(game.go_on(a, "A", Some(old[a])));
     game.say(a, "", "hello");
+    // Only for themselves, which the others must not get.
+    game.say(a, "1", "private");
     game.step(40);
     for client in [b, c] {
         assert!(game.go_on(client, "A", Some(old[client])));
     }
     game.step(40);
-    assert_eq!([a, b, c].map(|client| game.texts(client).len()), [1, 1, 0]);
+    assert_eq!(game.texts(a), ["hello", "private"]);
+    assert_eq!(game.texts(b), ["hello"]);
+    assert!(game.texts(c).is_empty());
 }
 
 #[test]
