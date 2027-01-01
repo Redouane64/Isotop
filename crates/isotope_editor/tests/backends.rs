@@ -3,7 +3,7 @@
 
 //! Every backend must pass these. A new renderer is done when it does.
 
-use assets::{Assets, Model, Name, Point, Skin, Source, Stamp};
+use assets::{Asset, Assets, Model, Name, Point, Skin, Source, Stamp};
 use game_client::model;
 use game_client::scene::{Figure, Scene, camera};
 use game_shared::gait::IDLE;
@@ -333,6 +333,73 @@ fn backends_draw_models_the_same() {
     }
 }
 
+#[test]
+fn backends_add_colors_and_glow_the_same() {
+    let mut white = Model::placeholder();
+    white.textures = vec![assets::Texture::new(1, 1, vec![255; 4]).unwrap()];
+    let light = ModelLight {
+        towards: Vec3::Z,
+        shadow: Vec3::splat(0.5),
+        direct: Vec3::ZERO,
+    };
+    let (half, clear) = ([1.0, 0.5, 0.0, 1.0], [1.0, 1.0, 1.0, 0.4]);
+    let glow = Vec3::new(0.25, 0.25, 9.0);
+    // In front of blue, and with half of it as fog in the last one.
+    let (blended, cut_out) = (Transparency::Blended, Transparency::CutOut);
+    let cases = [
+        (half, Vec3::ZERO, Transparency::None, [128, 64, 0]),
+        (half, glow, Transparency::None, [191, 128, 255]),
+        (clear, glow, Transparency::None, [191, 191, 255]),
+        (clear, Vec3::ZERO, blended, [51, 51, 204]),
+        (clear, glow, cut_out, [0, 0, 255]),
+        ([1.0; 4], Vec3::ZERO, cut_out, [128; 3]),
+        (half, glow, Transparency::None, [96, 64, 255]),
+    ];
+    for backend in backends() {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        let bones = model::still(&white);
+        let mut one = model::draws(renderer.as_mut(), &white, &bones).unwrap()[0];
+        let albedo = match one.material {
+            Material::Model { albedo, .. } => albedo,
+            _ => unreachable!(),
+        };
+        for (i, (color, glow, transparency, expected)) in cases.into_iter().enumerate() {
+            one.material = Material::Model {
+                albedo,
+                color,
+                glow,
+                transparency,
+                light,
+            };
+            let fog = Fog {
+                color: [0.0, 0.0, 1.0],
+                near: 0.5,
+                end: 1e6,
+            };
+            renderer
+                .render(&Frame {
+                    camera: model::camera(&white, 0.0, 0.0),
+                    area: None,
+                    clear: [0.0, 0.0, 1.0],
+                    sky: None,
+                    fog: (i == cases.len() - 1).then_some(fog),
+                    draws: &[one],
+                    overlay: &Overlay::default(),
+                })
+                .unwrap();
+            let image = renderer.capture().unwrap();
+            let [r, g, b, _] = image.rgba.as_chunks::<4>().0[180 * 640 + 320];
+            let near = [r, g, b].into_iter().zip(expected);
+            assert!(
+                near.into_iter().all(|(a, b)| a.abs_diff(b) <= 2),
+                "{}: {:?} instead of {expected:?} in {i}",
+                backend.name,
+                [r, g, b]
+            );
+        }
+    }
+}
+
 /// A round column of 5,000 triangles that stands on the origin, 2 m high, and
 /// bends all the way up.
 fn column(bones: u8) -> (Model, Vec<Mat4>) {
@@ -366,6 +433,8 @@ fn column(bones: u8) -> (Model, Vec<Mat4>) {
         material: "column".into(),
         texture: 0,
         transparency: assets::Transparency::None,
+        look: assets::Look::PLAIN,
+        moving_look: None,
         points,
         skins,
         shapes: Vec::new(),
@@ -579,6 +648,7 @@ fn models_water_and_sky_work_with_opengl_3_1() {
     let status = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
+            "backends_add_colors_and_glow_the_same",
             "backends_bend_models_the_same",
             "backends_draw_models_between_maps_the_same",
             "backends_draw_the_sky_the_same_behind_everything",
@@ -1283,6 +1353,8 @@ fn backends_reject_bad_data_and_stale_ids() {
             direct: Vec3::ONE,
         };
         let material = Material::Model {
+            color: [1.0; 4],
+            glow: Vec3::ZERO,
             albedo,
             transparency: Transparency::None,
             light,
@@ -1345,7 +1417,8 @@ fn backends_reject_bad_data_and_stale_ids() {
 
         assert!(matches!(r.resize(0, 10), Err(RenderError::InvalidData(_))));
 
-        let draws = load(r.as_mut(), YARD).draws(None, &[], &[], Duration::ZERO);
+        let yard = load(r.as_mut(), YARD);
+        let draws = yard.draws(None, &[], &[], Duration::ZERO);
         let mesh = draws[0].mesh;
         r.destroy_mesh(mesh);
         let result = draw(r.as_mut(), inside(), &draws);

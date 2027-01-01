@@ -256,6 +256,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
                 .load_flights(renderer.as_mut(), &loaded.assets, &now.flights)
                 .map_err(Error::failed)?;
         }
+        scene.set_time(now.time);
         while let Some(i) = order.next_if(|&i| shots[i].1 == done) {
             scene
                 .set_light(renderer.as_mut(), &now.lamps, &now.movers)
@@ -509,7 +510,7 @@ fn take(
             now.effects.camera(now.eye, &placement, now.clock)
         }
     };
-    let view = View::new(&camera, WIDTH as f32 / HEIGHT as f32);
+    let view = View::new(&camera, WIDTH as f32 / HEIGHT as f32).with_rows(HEIGHT as f32);
     let mut figure = now.figure.clone().filter(|_| placement.shows_player);
     if let Some(figure) = figure.as_mut().filter(|_| shot.camera.is_some()) {
         figure.yaw = yaw;

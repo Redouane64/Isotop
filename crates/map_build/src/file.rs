@@ -247,8 +247,10 @@ fn describe_models(map: &Map, bytes: &mut Vec<u8>) {
             rotation,
             scale,
             solid: _, // Only for players.
+            plays: _, // The shadow is that at rest.
             mover: _, // None of these has one.
             shape: _, // Below, once for all models that share it.
+            animations: _,
             brushes: _,
         } = model;
         count(bytes, shape);
@@ -678,6 +680,7 @@ mod tests {
             map.models[0].name = "b".into();
             map.models[0].solid = map_api::Solid::None;
             map.models[0].line = None;
+            map.models[0].plays = map_api::Plays::Nothing;
         };
         assert!(describe(&same) == usual);
 

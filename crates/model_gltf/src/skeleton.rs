@@ -12,6 +12,7 @@ use glam::{Mat4, Quat, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 
 use crate::file::{self, EXPORT_AGAIN, Elements, F32, File, Node, Primitive, U8, U16, get};
+use crate::looks::Looks;
 use crate::shapes::Shapes;
 
 /// How far numbers may be off that should be the same, compared with their size.
@@ -24,6 +25,8 @@ const MAX_SETS: usize = 4;
 pub struct Rig {
     pub bones: Vec<Bone>,
     pub attachments: Vec<Attachment>,
+    /// The names that no further bone may get.
+    taken: HashSet<String>,
     /// Which bone an object in the file is.
     nodes: HashMap<usize, u8>,
     /// Between each bone and its parent, or the world. The file keeps bones where
@@ -47,41 +50,79 @@ pub enum Follow<'a> {
 }
 
 impl Rig {
+    /// Without bones. Other bones than those of armatures never get `names`.
+    pub fn new(names: HashSet<String>) -> Self {
+        let mut rig = Self {
+            taken: names,
+            ..Self::default()
+        };
+        let still = Skeleton::still().bones;
+        rig.taken.extend(still.into_iter().map(|bone| bone.name));
+        rig
+    }
+
+    /// For an object, because Blender allows one with the name of a bone: `lid`
+    /// becomes `lid_2` then.
+    pub fn free_name(&mut self, name: &str) -> String {
+        let names = (2..).map(|number| format!("{name}_{number}"));
+        let mut names = std::iter::once(name.to_owned()).chain(names);
+        let free = names.find(|name| !self.taken.contains(name));
+        let free = free.expect("there are more numbers than bones");
+        self.taken.insert(free.clone());
+        free
+    }
+
     /// `between` and `place` are from its parent bone and from the world.
     pub fn add(
         &mut self,
         index: usize,
         node: &Node,
-        parent: Option<u8>,
+        name: String,
+        mut parent: Option<u8>,
         between: Mat4,
         place: Mat4,
     ) -> Result<u8, Mistake> {
-        Skeleton::check_bones(self.bones.len() + 1)?;
-        let bone = self.bones.len() as u8;
-        let between = split(between)?;
-        // Otherwise, bones would become slanted when they turn.
-        let even = (between.scale - between.scale.x).abs().max_element();
-        if even > between.scale.x * ROUNDING {
-            return Err(Mistake::with_fix(
-                "has a skeleton that is stretched or mirrored",
-                "apply its scale in Blender (Object > Apply > Scale), and export the model again",
-            ));
+        let mut between = split(between)?;
+        // What turns inside something stretched becomes slanted, which only two
+        // bones together can do.
+        let uneven = (between.scale - between.scale.x).abs().max_element();
+        if uneven > between.scale.x * ROUNDING {
+            let short: String = name.chars().take(50).collect();
+            let name = self.free_name(&format!("(around {short})"));
+            let from = parent.map_or(Mat4::IDENTITY, |parent| self.places[usize::from(parent)]);
+            let place = from * between.matrix();
+            parent = Some(self.push(name, parent, between, Transform::NONE, place)?);
+            between = Transform::NONE;
         }
         let own = transform(node)?;
+        let rest = Transform {
+            position: moved(&between, own.position),
+            rotation: between.rotation * own.rotation,
+            scale: between.scale * own.scale,
+        };
+        let bone = self.push(name, parent, rest, between, place)?;
+        self.nodes.insert(index, bone);
+        Ok(bone)
+    }
+
+    fn push(
+        &mut self,
+        name: String,
+        parent: Option<u8>,
+        rest: Transform,
+        between: Transform,
+        place: Mat4,
+    ) -> Result<u8, Mistake> {
+        Skeleton::check_bones(self.bones.len() + 1)?;
         self.bones.push(Bone {
-            name: file::name_or(node.name.as_deref(), "bone", index),
+            name,
             parent,
-            rest: Transform {
-                position: moved(&between, own.position),
-                rotation: between.rotation * own.rotation,
-                scale: between.scale * own.scale,
-            },
+            rest,
             to_bone: place.inverse(),
         });
-        self.nodes.insert(index, bone);
         self.between.push(between);
         self.places.push(place);
-        Ok(bone)
+        Ok(self.bones.len() as u8 - 1)
     }
 
     /// `within` is from the bone that the empty hangs on.
@@ -163,22 +204,34 @@ impl Rig {
         Ok(self.bones.len() as u8 - 1)
     }
 
-    /// `shapes` keeps none of its tracks.
-    pub fn animations(&self, file: &File, shapes: Shapes) -> Result<Vec<Animation>, Mistake> {
-        let Shapes {
-            mut keys, tracks, ..
-        } = shapes;
+    /// `looks` were read after `shapes`. Both keep none of their tracks.
+    pub fn animations(
+        &self,
+        file: &File,
+        shapes: Shapes,
+        looks: Looks,
+    ) -> Result<Vec<Animation>, Mistake> {
+        let mut keys = looks.keys;
+        let tracks = shapes.tracks.into_iter().zip(looks.tracks);
         let animations = file.document.animations.iter().zip(tracks).enumerate();
-        let animations = animations.map(|(index, (animation, mut shapes))| {
-            let channels = animation.channels.iter();
-            // `Shapes` has read the others.
+        let animations = animations.map(|(index, (animation, (mut shapes, mut looks)))| {
+            let channels = animation.channels.iter().filter(|c| !c.is_pointer());
+            // `Shapes` and `Looks` have read the others.
             let channels =
                 channels.filter(|c| c.target.path != "weights" || c.target.node.is_none());
-            let tracks = channels.map(|channel| self.track(file, animation, channel, &mut keys));
+            let tracks = channels.filter_map(|channel| {
+                let track = self.track(file, animation, channel, &mut keys);
+                track.transpose()
+            });
             let mut tracks = tracks.collect::<Result<Vec<_>, _>>()?;
+            let is_empty = tracks.is_empty() && shapes.is_empty() && looks.is_empty();
+            if is_empty && !animation.channels.is_empty() {
+                return Ok(None); // It only moves what nobody sees, such as a camera.
+            }
             // Blender starts at the time of the first frame, which is not 0.
             let bones = tracks.iter_mut().map(|track| &mut track.times);
             let all = bones.chain(shapes.iter_mut().map(|track| &mut track.times));
+            let all = all.chain(looks.iter_mut().map(|track| &mut track.times));
             let mut times: Vec<_> = all.collect();
             let start = times.iter().map(|times| times[0]);
             let start = start.fold(f32::INFINITY, f32::min);
@@ -188,7 +241,7 @@ impl Rig {
             let facts = file::own_extras::<Facts>(animation.extras.as_ref())?;
             let Facts { repeats, events } = facts.unwrap_or_default();
             let events = events.into_iter();
-            Ok(Animation {
+            Ok(Some(Animation {
                 name: file::name_or(animation.name.as_deref(), "animation", index),
                 repeats,
                 events: events
@@ -196,27 +249,31 @@ impl Rig {
                     .collect(),
                 tracks,
                 shapes,
-            })
+                looks,
+            }))
         });
-        animations.collect()
+        animations.filter_map(Result::transpose).collect()
     }
 
-    /// Always with at least one value.
+    /// Always with at least one value. `None` if it moves something that is no bone,
+    /// because nobody would see that.
     fn track(
         &self,
         file: &File,
         animation: &file::Animation,
         channel: &file::Channel,
         keys: &mut usize,
-    ) -> Result<Track, Mistake> {
+    ) -> Result<Option<Track>, Mistake> {
         let path = channel.target.path.as_str();
-        let bone = channel.target.node.and_then(|node| self.nodes.get(&node));
-        let bone = *bone.ok_or_else(|| {
+        let node = channel.target.node.ok_or_else(|| {
             Mistake::with_fix(
-                "has an animation of something that is not a bone",
-                "let a bone move it, or export the model again without that animation",
+                "has an animation of something that is not an object",
+                "export the model again without that animation",
             )
         })?;
+        let Some(&bone) = self.nodes.get(&node) else {
+            return Ok(None);
+        };
         let (step, sampler) = sampler(animation, channel)?;
         let times = file.elements(sampler.input, "SCALAR", &[F32])?;
         let shape = if path == "rotation" { "VEC4" } else { "VEC3" };
@@ -247,12 +304,12 @@ impl Rig {
             _ => return Err("has an animation of an unknown kind".into()),
         };
         let times = (0..count).map(|at| Ok(times.floats::<1>(at)?[0]));
-        Ok(Track {
+        Ok(Some(Track {
             bone,
             step,
             times: times.collect::<Result<_, Mistake>>()?,
             values,
-        })
+        }))
     }
 }
 
@@ -361,6 +418,21 @@ pub fn matrix(node: &Node) -> Result<Mat4, Mistake> {
         Some(matrix) => Ok(Mat4::from_cols_array(matrix)),
         None => Ok(transform(node)?.matrix()),
     }
+}
+
+/// The same for one that may be too small to see while nothing moves it, such as a
+/// bubble that grows. Its points are kept at their full size then. `small` is the size
+/// that counts as none.
+pub fn visible(node: &Node, small: f32) -> Result<Mat4, Mistake> {
+    let mut own = transform(node)?;
+    let is_small = own.scale.abs().cmplt(Vec3::splat(small));
+    own.scale = Vec3::select(is_small, Vec3::ONE, own.scale);
+    Ok(own.matrix())
+}
+
+/// Whether a `Transform` can say the same.
+pub fn is_straight(matrix: Mat4) -> bool {
+    split(matrix).is_ok()
 }
 
 fn transform(node: &Node) -> Result<Transform, Mistake> {

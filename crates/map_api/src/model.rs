@@ -16,6 +16,8 @@ pub const MAX_MODELS: usize = 2048;
 pub const MAX_MODEL_FILES: usize = 256;
 /// Bytes in the name of one.
 pub const MAX_MODEL_NAME: usize = 128;
+/// Bytes in the name of an animation. No model can have one with a longer name.
+pub const MAX_ANIMATION_NAME: usize = 255;
 /// How much smaller or larger a map can make one.
 pub const MIN_SCALE: f32 = 0.01;
 pub const MAX_SCALE: f32 = 100.0;
@@ -44,14 +46,36 @@ pub struct PlacedModel {
     pub rotation: Mat3,
     pub scale: f32,
     pub solid: Solid,
+    /// How it moves by itself.
+    pub plays: Plays,
     /// Index into `Map::movers` if it belongs to an entity.
     pub mover: Option<usize>,
     /// What it looks like. `None` until someone has loaded it, and if its file is
     /// missing or broken.
     pub shape: Option<Arc<ModelShape>>,
+    /// The names of the animations that it has. Empty without `shape`.
+    pub animations: Arc<[String]>,
     /// What players bump into, where the map puts it. Empty without `shape`, and if
     /// `solid` is `None`. Nothing draws it, and the textures of its faces mean nothing.
     pub brushes: Vec<Brush>,
+}
+
+/// The animations that a placed model plays, again and again. Only players see them: what
+/// they bump into and the shadow stay as at rest.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Plays {
+    /// All of its file, unless two of them change the same thing. Then it stands still.
+    #[default]
+    All,
+    /// It stands still.
+    Nothing,
+    /// The one with this name.
+    Named(String),
+}
+
+impl Plays {
+    /// What maps call `Nothing`.
+    pub const NOTHING: &str = "none";
 }
 
 /// What players bump into at a model.
@@ -505,8 +529,10 @@ mod tests {
             rotation: Mat3::IDENTITY,
             scale,
             solid,
+            plays: Plays::All,
             mover: None,
             shape: None,
+            animations: Default::default(),
             brushes: Vec::new(),
         }
     }

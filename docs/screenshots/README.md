@@ -72,6 +72,10 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](placed-models.png)
 
+**`moving-models.png`**: a flag that waves, and a lamp that turns and blinks. Blender made their animations, and the map only places them.
+
+![](moving-models.png)
+
 **`view-script.png`**: a view script of the test level shows the speed of the player at the lower left.
 
 ![](view-script.png)

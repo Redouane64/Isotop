@@ -6,8 +6,9 @@
 use crate::{Shape, Target};
 use animations::{Act, Acts, AnimationSet};
 use assets::{
-    Animation, Asset, Attachment, Bone, Event, Importers, Model, Offset, ShapeTrack, Skeleton,
-    Skin, Texture, Track, Transform, Values,
+    Animation, Asset, Attachment, Bone, Event, Importers, Lighter, LighterVersion, Look, LookTrack,
+    LookValues, Model, Motion, MovingLook, Offset, ShapeTrack, Skeleton, Skin, Texture, Track,
+    Transform, Values,
 };
 use content::ModelOutline;
 use game_client::item_file::ItemPlace;
@@ -15,7 +16,7 @@ use game_shared::Figure;
 use game_shared::gait::IDLE;
 use glam::{Mat3, Mat4, Quat, Vec3};
 use hitboxes::{Body, MAX_POSITION};
-use map_api::{Brush, ModelShape, PlacedModel, Solid};
+use map_api::{Brush, ModelShape, PlacedModel, Plays, Solid};
 use modules::Registry;
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,7 +29,8 @@ const MAX_MEMORY: usize = 2 * 64 * MIB + Texture::MAX_FILE_BYTES + 3 * Model::MA
 
 /// Two triangles with every attribute, in a stretched, mirrored and turned object
 /// inside another, and one without indices, normals or a material. Then a rig: a
-/// triangle that follows two bones in a turned object, with an animation of both.
+/// triangle that follows two bones in a turned object, with an animation of both, and
+/// of the first object, which has no bones, and of the color and glow of materials.
 /// The triangles without normals and those of the rig also have shape keys.
 const DESCRIPTION: &str = r#"{ "asset" : { "version" : "2.0" , "extras" : { "isotope" : { "source" : "ab" , "importer" : 1 , "before" : { "triangles" : 9 , "texture_size" : 8 , "bones" : 1 } } } } , "scene" : 0 ,
 "scenes" : [ { "nodes" : [ 0 , 2 , 3 , 6 ] } ] ,
@@ -46,10 +48,15 @@ const DESCRIPTION: &str = r#"{ "asset" : { "version" : "2.0" , "extras" : { "iso
 { "sampler" : 0 , "target" : { "node" : 5 , "path" : "rotation" } } ,
 { "sampler" : 1 , "target" : { "node" : 4 , "path" : "translation" } } ,
 { "sampler" : 1 , "target" : { "node" : 4 , "path" : "scale" } } ,
-{ "sampler" : 2 , "target" : { "node" : 6 , "path" : "weights" } } ] , "samplers" : [
+{ "sampler" : 0 , "target" : { "node" : 1 , "path" : "rotation" } } ,
+{ "sampler" : 2 , "target" : { "node" : 6 , "path" : "weights" } } ,
+{ "sampler" : 0 , "target" : { "path" : "pointer" , "extensions" : { "KHR_animation_pointer" : { "pointer" : "/materials/0/pbrMetallicRoughness/baseColorFactor" } } } } ,
+{ "sampler" : 1 , "target" : { "path" : "pointer" , "extensions" : { "KHR_animation_pointer" : { "pointer" : "/materials/1/emissiveFactor" } } } } ,
+{ "sampler" : 3 , "target" : { "path" : "pointer" , "extensions" : { "KHR_animation_pointer" : { "pointer" : "/materials/1/extensions/KHR_materials_emissive_strength/emissiveStrength" } } } } ] , "samplers" : [
 { "input" : 7 , "output" : 8 , "interpolation" : "LINEAR" } ,
 { "input" : 7 , "output" : 9 , "interpolation" : "STEP" } ,
-{ "input" : 7 , "output" : 12 } ] ,
+{ "input" : 7 , "output" : 12 } ,
+{ "input" : 7 , "output" : 7 } ] ,
 "extras" : { "isotope" : { "repeats" : true , "events" : [ { "at" : 0.5 , "name" : "step" } ] } } } ] ,
 "meshes" : [
 { "primitives" : [ { "attributes" : { "POSITION" : 0 , "NORMAL" : 1 , "TEXCOORD_0" : 2 } , "indices" : 3 , "material" : 0 , "mode" : 4 } ,
@@ -59,7 +66,7 @@ const DESCRIPTION: &str = r#"{ "asset" : { "version" : "2.0" , "extras" : { "iso
 "weights" : [ 0 , 1 ] , "extras" : { "targetNames" : [ "smile" , "frown" ] } } ] ,
 "materials" : [
 { "name" : "Paint.001" , "alphaMode" : "BLEND" , "pbrMetallicRoughness" : { "baseColorFactor" : [ 1 , 0.5 , 0 , 0.5 ] , "baseColorTexture" : { "index" : 0 } } } ,
-{ "alphaMode" : "MASK" , "pbrMetallicRoughness" : { "baseColorTexture" : { "index" : 0 , "texCoord" : 1 } } } ] ,
+{ "alphaMode" : "MASK" , "emissiveFactor" : [ 1 , 0.5 , 0 ] , "extensions" : { "KHR_materials_emissive_strength" : { "emissiveStrength" : 2 } } , "pbrMetallicRoughness" : { "baseColorTexture" : { "index" : 0 , "texCoord" : 1 } } } ] ,
 "textures" : [ { "source" : 0 } ] ,
 "images" : [ { "bufferView" : 2 , "mimeType" : "image/png" } ] ,
 "accessors" : [
@@ -154,6 +161,7 @@ fn import(file: &[u8]) -> bool {
     match IMPORTERS.with(|importers| model_gltf::import(file, importers)) {
         Ok(model) => {
             check(&model);
+            check_lighter(&model);
             assert_eq!(Model::decode(&model.encode()), Ok(model));
             true
         }
@@ -184,6 +192,20 @@ fn reduce(file: &[u8], importers: &Importers) {
     }
 }
 
+/// Each version is lighter than the one before, and belongs to the model.
+fn check_lighter(model: &Model) {
+    let lighter = model_reduce::lighter(model);
+    assert_eq!(Lighter::decode(&lighter.encode()).as_ref(), Ok(&lighter));
+    let mut before = model.triangles();
+    for version in lighter.of(model).into_iter().flatten() {
+        assert!((1..before).contains(&version.triangles()));
+        before = version.triangles();
+        let mut meshes = model.clone();
+        meshes.meshes.clone_from(&version.meshes);
+        check(&meshes);
+    }
+}
+
 /// What renderers and everything else rely on.
 fn check(model: &Model) {
     let triangles: usize = model.meshes.iter().map(|m| m.triangles.len()).sum();
@@ -193,6 +215,7 @@ fn check(model: &Model) {
     }
     for mesh in &model.meshes {
         assert!((mesh.texture as usize) < model.textures.len());
+        check_look(mesh.look);
         for &corner in mesh.triangles.as_flattened() {
             assert!((corner as usize) < mesh.points.len());
         }
@@ -208,6 +231,7 @@ fn check(model: &Model) {
         return;
     };
     assert!((1..=128).contains(&skeleton.bones.len()));
+    check_motion(model, skeleton);
     let end = |animation: &Animation| (Some(animation.clone()), animation.seconds());
     let mut poses = vec![(None, 0.0)];
     poses.extend(skeleton.animations.iter().take(4).map(end));
@@ -220,6 +244,7 @@ fn check(model: &Model) {
             let (bones, shapes) = (pose.matrices(skeleton), pose.shapes());
             assert!(shapes.iter().all(|weight| weight.abs() <= 10.0));
             for mesh in &model.meshes {
+                check_look(mesh.shown_look(pose.looks()));
                 assert_eq!(mesh.bent(&bones, shapes).len(), mesh.points.len());
                 for point in mesh.shaped(shapes) {
                     let normal = Vec3::from(point.normal).length();
@@ -230,7 +255,13 @@ fn check(model: &Model) {
     }
 }
 
-/// The placeholder on two bones and with a shape key, with an animation.
+fn check_look(look: Look) {
+    assert!(look.color.iter().all(|n| (0.0..=1.0).contains(n)));
+    assert!(look.glow.iter().all(|n| (0.0..=100.0).contains(n)));
+}
+
+/// The placeholder on two bones, with a shape key and a look that changes, with an
+/// animation.
 fn moving() -> Model {
     let mut model = Model::placeholder();
     model.limit(4);
@@ -251,6 +282,12 @@ fn moving() -> Model {
         track(false, Values::Rotation(vec![Quat::IDENTITY; 2])),
         track(false, Values::Scale(vec![Vec3::ONE; 2])),
     ];
+    let look = |step, values| LookTrack {
+        look: 0,
+        step,
+        times: vec![0.0, 1.0],
+        values,
+    };
     model.skeleton = Some(Skeleton {
         bones: vec![bone("low", None), bone("high", Some(0))],
         animations: vec![Animation {
@@ -267,10 +304,18 @@ fn moving() -> Model {
                 times: vec![0.0, 1.0],
                 weights: vec![0.0, 1.0],
             }],
+            looks: vec![
+                look(false, LookValues::Color(vec![[1.0; 4], [0.5; 4]])),
+                look(true, LookValues::Glow(vec![[0.0; 3], [2.0; 3]])),
+            ],
         }],
         shapes: vec![assets::Shape {
             name: "smile".into(),
             rest: 0.5,
+        }],
+        looks: vec![MovingLook {
+            material: "lamp".into(),
+            rest: Look::PLAIN,
         }],
         attachments: vec![Attachment {
             name: "hand".into(),
@@ -279,6 +324,7 @@ fn moving() -> Model {
         }],
     });
     for mesh in &mut model.meshes {
+        mesh.moving_look = Some(0);
         mesh.skins = vec![Skin::one(1); mesh.points.len()];
         mesh.shapes = vec![vec![Offset {
             point: 3,
@@ -402,6 +448,44 @@ pub const MODEL: Target = Target {
     },
 };
 
+/// What the cache keeps of the lighter versions of a model, without the header.
+pub const LIGHTER: Target = Target {
+    name: "lighter_model",
+    readers: &["assets::lighter::Lighter::decode"],
+    shape: Shape::Packet,
+    seeds: || {
+        let version = |model: &Model, triangles, change| {
+            let mut meshes = model.meshes.clone();
+            meshes[0].triangles.truncate(triangles);
+            meshes[0].points.truncate(triangles * 2);
+            meshes[0].skins.truncate(triangles * 2);
+            LighterVersion { meshes, change }
+        };
+        let of = |model: &Model| {
+            let versions = [version(model, 6, 0.01), version(model, 4, 0.02)];
+            Lighter::new(versions).encode()
+        };
+        let moving = of(&moving());
+        vec![moving, of(&Model::placeholder()), Lighter::none().encode()]
+    },
+    max_len: 4096,
+    max_memory: MIB,
+    max_time: Duration::from_secs(3),
+    run: |input| {
+        let Ok(lighter) = Lighter::decode(input) else {
+            return false;
+        };
+        for model in [moving(), Model::placeholder()] {
+            for version in lighter.of(&model).into_iter().flatten() {
+                let mut model = model.clone();
+                model.meshes.clone_from(&version.meshes);
+                check(&model);
+            }
+        }
+        true
+    },
+};
+
 /// What the cache keeps of a model for the maps that place it, without the header.
 pub const OUTLINE: Target = Target {
     name: "model_outline",
@@ -434,8 +518,10 @@ pub const OUTLINE: Target = Target {
                 rotation: Mat3::from_rotation_z(1.0),
                 scale,
                 solid,
+                plays: Plays::All,
                 mover: None,
                 shape: Some(Arc::new(outline.shape.clone())),
+                animations: outline.animations.clone(),
                 brushes: Vec::new(),
             };
             let (low, high) = model.bounds();
@@ -447,6 +533,30 @@ pub const OUTLINE: Target = Target {
         true
     },
 };
+
+/// Nothing of a model that plays may leave its box, or it would disappear from the picture.
+fn check_motion(model: &Model, skeleton: &Skeleton) {
+    let named = skeleton.animations.iter().take(4);
+    let named = named.filter_map(|animation| Motion::named(skeleton, &animation.name));
+    for motion in named.chain(Motion::all(skeleton)) {
+        let Some([min, max]) = motion.bounds(model) else {
+            continue;
+        };
+        let length = skeleton.animations.iter().map(Animation::seconds);
+        let length = f64::from(length.fold(0.0, f32::max));
+        for share in [0.0, 0.1, 0.37, 0.5, 0.93, 2.6] {
+            let pose = motion.pose(skeleton, share * length);
+            let bones = pose.matrices(skeleton);
+            assert!(bones.iter().all(|bone| bone.is_finite()));
+            for mesh in &model.meshes {
+                for point in mesh.bent(&bones, pose.shapes()) {
+                    let is_in = |i: usize| (min[i]..=max[i]).contains(&point.position[i]);
+                    assert!((0..3).all(is_in), "{point:?} {min:?} {max:?}");
+                }
+            }
+        }
+    }
+}
 
 /// Servers find the hitboxes of any model that they can read.
 fn check_hitboxes(model: &Model) {

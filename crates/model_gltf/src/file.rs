@@ -101,6 +101,20 @@ pub struct Channel {
 pub struct AnimationTarget {
     pub node: Option<usize>,
     pub path: String,
+    #[serde(default)]
+    pub extensions: TargetExtensions,
+}
+
+#[derive(Default, Deserialize)]
+pub struct TargetExtensions {
+    #[serde(rename = "KHR_animation_pointer")]
+    pub pointer: Option<Pointer>,
+}
+
+/// Where in the description the values are that an animation changes.
+#[derive(Deserialize)]
+pub struct Pointer {
+    pub pointer: String,
 }
 
 #[derive(Deserialize)]
@@ -143,6 +157,28 @@ pub struct Material {
     pub pbr_metallic_roughness: Colors,
     #[serde(default)]
     pub alpha_mode: AlphaMode,
+    #[serde(default)]
+    pub emissive_factor: [f32; 3],
+    pub emissive_texture: Option<IgnoredAny>,
+    #[serde(default)]
+    pub extensions: MaterialExtensions,
+}
+
+#[derive(Default, Deserialize)]
+pub struct MaterialExtensions {
+    #[serde(rename = "KHR_materials_emissive_strength")]
+    pub strength: Option<Strength>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Strength {
+    #[serde(default = "one")]
+    pub emissive_strength: f32,
+}
+
+fn one() -> f32 {
+    1.0
 }
 
 #[derive(Default, Deserialize)]

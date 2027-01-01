@@ -58,6 +58,7 @@ use entities::EntityList;
 use files::ProjectFiles;
 use follow::{LastLight, News, Warning, Work};
 use game_client::scene::{Scene, camera};
+use game_client::versions::LastVersions;
 use game_client::view::View;
 use gizmo::InFront;
 use glam::Vec3;
@@ -151,6 +152,8 @@ pub struct Editor {
     is_moving: bool,
     shown: Shown,
     scene: Option<Scene>,
+    /// What the last frame showed of its models.
+    versions: LastVersions,
     work: Option<Work>,
     last_light: LastLight,
     agents: Option<Agents>,
@@ -506,6 +509,7 @@ impl Editor {
                 models,
             },
             scene: None,
+            versions: LastVersions::default(),
             work: None,
             last_light: LastLight::default(),
             agents: None,
@@ -1423,14 +1427,17 @@ impl App for Editor {
             // Panels can cover everything in a tiny window.
             [(left, right), (top, bottom)].map(|(from, to)| to.saturating_sub(from).max(1))
         });
-        let view = View::new(&camera, width as f32 / height as f32);
+        let view = View::new(&camera, width as f32 / height as f32).with_rows(height as f32);
+        let view = view.after(&self.versions);
         if let Some(scene) = self.scene.as_mut().filter(|_| !is_hidden) {
+            scene.set_time(now);
             scene.set_light(renderer, &[], &self.shown.poses())?;
         }
         let scene = self.scene.as_ref().filter(|_| !is_hidden);
-        self.is_moving = scene.is_some_and(|scene| scene.is_moving(&view));
+        let movers = self.shown.poses();
+        self.is_moving = scene.is_some_and(|scene| scene.is_moving(&view, &movers));
         let draws = scene.map_or_else(Vec::new, |scene| {
-            scene.draws(Some(&view), &[], &self.shown.poses(), now)
+            scene.draws(Some(&view), &[], &movers, now)
         });
         let frame = Frame {
             camera,

@@ -4,20 +4,24 @@
 //! Makes models from glTF Binary files. `docs/models.md` describes them.
 
 mod file;
+mod looks;
+mod objects;
 mod shapes;
 mod skeleton;
 mod write;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 use assets::{
-    Asset, Importer, Importers, Material, Mesh, Mistake, Model, Offset, Point, Skeleton, Skin,
-    Texture, Transparency,
+    Asset, Importer, Importers, Look, Material, Mesh, Mistake, Model, Offset, Point, Skeleton,
+    Skin, Texture, Transparency,
 };
 use file::{AlphaMode, EXPORT_AGAIN, F32, File, Primitive, U8, U16, U32, get, printable};
 pub use file::{Mark, Weight, mark};
 use glam::{Mat3, Mat4, Vec3, Vec4};
+use looks::Looks;
 use modules::{Module, Provides, RegisterError, Registry};
+use objects::{Objects, bone_name};
 use shapes::Shapes;
 use skeleton::{Follow, Rig, Weights};
 pub use write::write;
@@ -35,7 +39,8 @@ impl Module for GltfModule {
     }
 
     fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
-        let importer = Importer::with_others("gltf", 4, &["glb"], import);
+        // After raising it, also raise that of the importer in `model_reduce`.
+        let importer = Importer::with_others("gltf", 6, &["glb"], import);
         Ok(registry.slot::<Importers>().add(importer)?)
     }
 }
@@ -47,6 +52,9 @@ const FROM_GLTF: Mat4 = Mat4::from_cols(Vec4::X, Vec4::Z, Vec4::NEG_Y, Vec4::W);
 /// Blender writes this for a Mapping node. Only refused where it changes a
 /// picture that is read.
 const MOVED_TEXTURE: &str = "KHR_texture_transform";
+
+/// A file with any other that it needs is refused.
+const EXTENSIONS: [&str; 3] = [MOVED_TEXTURE, looks::POINTER, looks::STRENGTH];
 
 /// Reads a model with its skeleton and animations. `importers` read the pictures in it.
 pub fn import(file: &[u8], importers: &Importers) -> Result<Model, Mistake> {
@@ -71,7 +79,7 @@ type Parts = (Vec<Mesh>, Vec<Texture>, Option<Skeleton>);
 fn read(file: &[u8], importers: &Importers, texture_size: Option<u32>) -> Result<Parts, Mistake> {
     let file = File::read(file)?;
     let mut required = file.document.extensions_required.iter();
-    if let Some(extension) = required.find(|name| *name != MOVED_TEXTURE) {
+    if let Some(extension) = required.find(|name| !EXTENSIONS.contains(&name.as_str())) {
         return Err(Mistake::with_fix(
             format!("needs the glTF extension {}", printable(extension)),
             format!("{EXPORT_AGAIN}, without compression"),
@@ -88,7 +96,8 @@ fn read(file: &[u8], importers: &Importers, texture_size: Option<u32>) -> Result
     }
     let loose = |place: &Place| place.skin.is_none() && place.bone.is_none();
     let shapes = Shapes::read(&file, &places)?;
-    let moves = !rig.bones.is_empty() || !shapes.all.is_empty();
+    let looks = Looks::read(&file, &places, shapes.keys)?;
+    let moves = !rig.bones.is_empty() || !shapes.all.is_empty() || !looks.all.is_empty();
     let still = match moves && places.iter().any(loose) {
         true => Some(rig.add_still()?),
         false => None,
@@ -99,7 +108,8 @@ fn read(file: &[u8], importers: &Importers, texture_size: Option<u32>) -> Result
         texture_size,
         meshes: BTreeMap::new(),
         textures: Vec::new(),
-        looks: HashMap::new(),
+        colored: HashMap::new(),
+        looks: &looks,
         shapes: shapes.all.len(),
         offsets: 0,
         looked: 0,
@@ -114,23 +124,27 @@ fn read(file: &[u8], importers: &Importers, texture_size: Option<u32>) -> Result
             builder.add(primitive, matrix, &follow, keys)?;
         }
     }
+    let meshes = builder.meshes.into_values().collect();
+    let textures = builder.textures;
+    let mut animations = file.document.animations.iter();
     let skeleton = match rig.bones.is_empty() {
-        true if file.document.animations.is_empty() => None,
+        // Without any, or with some that only change what the engine doesn't show.
+        true if animations.all(|animation| animation.is_only_pointers()) => None,
         true => {
             return Err(Mistake::with_fix(
-                "has animations, but no bones that they could move",
-                "let bones move it, or export the model again without animations",
+                "has animations, but nothing that they could move",
+                "export the model again without animations",
             ));
         }
         false => Some(Skeleton {
             shapes: shapes.all.clone(),
-            animations: rig.animations(&file, shapes)?,
+            looks: looks.all.clone(),
+            animations: rig.animations(&file, shapes, looks)?,
             bones: rig.bones,
             attachments: rig.attachments,
         }),
     };
-    let meshes = builder.meshes.into_values().collect();
-    Ok((meshes, builder.textures, skeleton))
+    Ok((meshes, textures, skeleton))
 }
 
 /// A mesh of the scene.
@@ -148,24 +162,28 @@ struct Place {
 fn places(file: &File) -> Result<(Vec<Place>, Rig), Mistake> {
     let document = &file.document;
     let scene = get(&document.scenes, document.scene, "a scene")?;
-    let joints = document.skins.iter().flat_map(|skin| &skin.joints);
-    let joints: HashSet<usize> = joints.copied().collect();
-    let mut seen = vec![false; document.nodes.len()];
-    let (mut places, mut rig) = (Vec::new(), Rig::default());
+    let objects = Objects::read(file)?;
+    let (mut places, mut rig) = (Vec::new(), Rig::new(objects.joint_names(file)));
     // With the place of the parent in the world, its nearest bone, and its place
     // seen from there.
     let start = |&node| (node, FROM_GLTF, None, FROM_GLTF);
     let mut left: Vec<_> = scene.nodes.iter().map(start).collect();
     while let Some((index, parent, mut bone, between)) = left.pop() {
         let node = get(&document.nodes, index, "an object")?;
-        if std::mem::replace(&mut seen[index], true) {
-            return Err("has an object that is in two places".into());
-        }
-        let own = skeleton::matrix(node)?;
+        let is_moved = objects.moved.contains(&index);
+        let is_joint = objects.joints.contains(&index);
+        let own = match (is_moved, is_joint) {
+            (true, _) => skeleton::visible(node, 1e-3)?,
+            // A skin can make up for any size but none, which `write` keeps too.
+            (_, true) => skeleton::visible(node, 1e-9)?,
+            _ => skeleton::matrix(node)?,
+        };
         let matrix = parent * own;
         let mut within = between * own;
-        if joints.contains(&index) {
-            bone = Some(rig.add(index, node, bone, between, matrix)?);
+        if is_moved || is_joint {
+            let name = bone_name(index, node);
+            let name = if is_moved { rig.free_name(&name) } else { name };
+            bone = Some(rig.add(index, node, name, bone, between, matrix)?);
             within = Mat4::IDENTITY;
         }
         if let Some(mesh) = node.mesh {
@@ -177,12 +195,14 @@ fn places(file: &File) -> Result<(Vec<Place>, Rig), Mistake> {
                 bone,
                 matrix,
             });
-        } else if !joints.contains(&index)
-            && node.camera.is_none()
-            && node.extensions.is_empty()
+        } else if objects.is_point(index, node)
             && let Some(bone) = bone
         {
-            rig.attach(index, node, bone, within)?;
+            match rig.attach(index, node, bone, within) {
+                // It may be slanted if it only keeps others together.
+                Err(_) if objects.shows[index] && !skeleton::is_straight(within) => {}
+                attached => attached?,
+            }
         }
         let children = node.children.iter();
         left.extend(children.map(|&child| (child, matrix, bone, within)));
@@ -258,7 +278,9 @@ struct Builder<'a> {
     textures: Vec<Texture>,
     /// The texture for each picture in the file and the color that it is
     /// multiplied with.
-    looks: HashMap<(Option<usize>, [u8; 4]), u32>,
+    colored: HashMap<(Option<usize>, [u8; 4]), u32>,
+    /// Those that animations change.
+    looks: &'a Looks,
     /// How many the model has.
     shapes: usize,
     /// How many points they move so far, together.
@@ -287,7 +309,7 @@ impl Builder<'_> {
                     "use the same material for more of its parts",
                 ));
             }
-            let mesh = self.empty_mesh(material)?;
+            let mesh = self.empty_mesh(primitive.material, material)?;
             self.meshes.insert(primitive.material, mesh);
         }
         let mesh = self.meshes.get_mut(&primitive.material);
@@ -385,11 +407,27 @@ impl Builder<'_> {
         Ok(())
     }
 
-    fn empty_mesh(&mut self, material: Option<&file::Material>) -> Result<Mesh, Mistake> {
+    /// `index` is the number of the material.
+    fn empty_mesh(
+        &mut self,
+        index: Option<usize>,
+        material: Option<&file::Material>,
+    ) -> Result<Mesh, Mistake> {
         let plain = file::Material::default();
         let material = material.unwrap_or(&plain);
         let colors = &material.pbr_metallic_roughness;
-        let [r, g, b, a] = colors.base_color_factor.unwrap_or([1.0; 4]);
+        let moving = index.and_then(|index| self.looks.materials.get(&index));
+        let look = match moving {
+            Some(moving) => self.looks.all[usize::from(moving.look)].rest,
+            None => Look {
+                color: [1.0; 4],
+                glow: looks::glow(material),
+            },
+        };
+        let [r, g, b, a] = match moving {
+            Some(moving) if moving.has_color => [1.0; 4],
+            _ => looks::color(material),
+        };
         // As pictures have them, and not in proportion to light.
         let byte = |n: f32| (n.clamp(0.0, 1.0) * 255.0).round() as u8;
         let curve = |n: f32| byte(libm::powf(n.clamp(0.0, 1.0), 1.0 / 2.2));
@@ -415,6 +453,8 @@ impl Builder<'_> {
                 AlphaMode::Mask => Transparency::CutOut,
                 AlphaMode::Blend => Transparency::Blended,
             },
+            look,
+            moving_look: moving.map(|moving| moving.look),
             points: Vec::new(),
             skins: Vec::new(),
             shapes: vec![Vec::new(); self.shapes],
@@ -423,7 +463,7 @@ impl Builder<'_> {
     }
 
     fn texture(&mut self, picture: Option<usize>, color: [u8; 4]) -> Result<u32, Mistake> {
-        if let Some(&texture) = self.looks.get(&(picture, color)) {
+        if let Some(&texture) = self.colored.get(&(picture, color)) {
             return Ok(texture);
         }
         let mut texture = match picture {
@@ -436,7 +476,7 @@ impl Builder<'_> {
         let index = self.textures.len() as u32;
         self.textures.push(texture);
         Model::check_textures(&self.textures)?;
-        self.looks.insert((picture, color), index);
+        self.colored.insert((picture, color), index);
         Ok(index)
     }
 

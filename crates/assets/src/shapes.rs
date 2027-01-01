@@ -165,6 +165,7 @@ mod tests {
             }],
             tracks: Vec::new(),
             shapes: vec![track(0, false, [0.0, 1.0])],
+            looks: Vec::new(),
         }];
         model.skeleton = Some(skeleton);
         let offset = |point, position| Offset {

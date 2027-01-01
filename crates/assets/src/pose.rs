@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Where the bones of a model are at one moment, and which shapes show.
+//! Where the bones of a model are at one moment, and which shapes and
+//! looks show.
 
 use glam::Mat4;
 
 use crate::skeleton::turn;
-use crate::{Animation, Skeleton, Transform};
+use crate::{Animation, Look, LookValues, Skeleton, Transform};
 
 /// The place of each bone of a skeleton, seen from its parent, and how much of each
-/// shape shows. Poses of the same skeleton can be mixed.
+/// shape shows, and the looks. Poses of the same skeleton can be mixed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pose {
     pub(crate) bones: Vec<Transform>,
     pub(crate) shapes: Vec<f32>,
+    pub(crate) looks: Vec<Look>,
 }
 
 impl Pose {
@@ -30,10 +32,13 @@ impl Pose {
         for (weight, other) in self.shapes.iter_mut().zip(&other.shapes) {
             *weight += (other - *weight) * share;
         }
+        for (look, other) in self.looks.iter_mut().zip(&other.looks) {
+            look.mix(other, share);
+        }
     }
 
     /// For what `animation` lays over `other`: takes from that pose these bones, by
-    /// position, and every shape that the animation doesn't move. So a smile stays
+    /// position, and every shape and part of a look that the animation doesn't change. So a smile stays
     /// while someone waves, whichever bones wave.
     pub fn keep(&mut self, other: &Self, animation: &Animation, takes: impl Fn(usize) -> bool) {
         let bones = self.bones.iter_mut().zip(&other.bones);
@@ -47,11 +52,24 @@ impl Pose {
             let shape = track.shape as usize;
             self.shapes[shape] = own[shape];
         }
+        let own = std::mem::replace(&mut self.looks, other.looks.clone());
+        for track in &animation.looks {
+            let (look, own) = (usize::from(track.look), &own[usize::from(track.look)]);
+            match track.values {
+                LookValues::Color(_) => self.looks[look].color = own.color,
+                LookValues::Glow(_) => self.looks[look].glow = own.glow,
+            }
+        }
     }
 
     /// How much of each of `Skeleton::shapes` shows, for `Mesh::shaped`.
     pub fn shapes(&self) -> &[f32] {
         &self.shapes
+    }
+
+    /// Each of `Skeleton::looks`, for `Mesh::shown_look`.
+    pub fn looks(&self) -> &[Look] {
+        &self.looks
     }
 
     /// For each bone, where it is in the model.
@@ -117,6 +135,7 @@ mod tests {
             Pose {
                 bones: vec![bone],
                 shapes: Vec::new(),
+                looks: Vec::new(),
             }
         };
         // From 170 to 190 degrees, which is also -170.

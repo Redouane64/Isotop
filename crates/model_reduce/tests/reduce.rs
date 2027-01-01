@@ -4,8 +4,8 @@
 mod heavier;
 
 use assets::{
-    Asset, Bone, Importers, Mesh, Model, Offset, Point, Shape, Skeleton, Skin, Texture, Transform,
-    Transparency,
+    Asset, Bone, Importers, Look, Mesh, Model, Offset, Point, Shape, Skeleton, Skin, Texture,
+    Transform, Transparency,
 };
 use glam::{Mat4, Vec2, Vec3};
 use heavier::heavier;
@@ -171,6 +171,8 @@ fn ball(rows: u32, flat: bool) -> Model {
             material: material.into(),
             texture: 0,
             transparency: Transparency::None,
+            look: Look::PLAIN,
+            moving_look: None,
             points,
             skins: Vec::new(),
             shapes: Vec::new(),
@@ -200,12 +202,15 @@ fn open_edges(model: &Model) -> usize {
 
 #[test]
 fn materials_stay_together_without_gaps() {
-    let ball = ball(100, false);
+    let mut ball = ball(100, false);
+    ball.meshes[1].look.glow = [3.0; 3];
     assert_eq!(open_edges(&ball), 0);
     let light = reduce(&ball, 1000).unwrap();
     assert!((900..=1000).contains(&light.triangles()));
     let names: Vec<_> = light.meshes.iter().map(|m| m.material.as_str()).collect();
     assert_eq!(names, ["top", "bottom"]);
+    let looks: Vec<_> = light.meshes.iter().map(|m| m.look.glow).collect();
+    assert_eq!(looks, [[0.0; 3], [3.0; 3]]);
     assert_eq!(open_edges(&light), 0);
 }
 
@@ -256,6 +261,7 @@ fn a_straight_limb_can_still_bend() {
     limb.skeleton = Some(Skeleton {
         bones: vec![bone("upper"), bone("lower")],
         shapes: Vec::new(),
+        looks: Vec::new(),
         animations: Vec::new(),
         attachments: Vec::new(),
     });
