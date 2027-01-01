@@ -4,7 +4,9 @@ A modular game engine, and a first-person game built with it, inspired by Half-L
 
 ![Six players in a pump station, with a train above the water and an open door to a reactor](docs/screenshots/multiplayer.png)
 
-This is an early start: players on a dedicated server see each other walk around, open doors and ride lifts and trains. Doors, lifts and buttons can be heard where they are. The engine has no weapons of its own, but [a game can build them from scripts](docs/weapons.md), as `examples/test-level` does. [The editor](docs/editor.md) shows maps but can't build them with the mouse.
+This is an early start: players on a dedicated server see each other walk around, open doors and ride lifts and trains. Doors, lifts and buttons can be heard where they are. The engine has no weapons of its own, but [a game can build them from scripts](docs/weapons.md), as `examples/test-level` does. [The editor](docs/editor.md) builds maps with the mouse and shows them as players see them.
+
+**New here?** [Make your first game](docs/getting-started.md) leads from nothing to a small game that you can give to others.
 
 | | |
 |---|---|
@@ -17,7 +19,7 @@ This is an early start: players on a dedicated server see each other walk around
 
 `examples/test-level` is a small level with one of everything that works, to try new features in. `examples/game-modes` has two [game modes](docs/scripts.md#game-modes) made of scripts, and `examples/menus` has [menus](docs/menus.md#start-from-the-example) for your own game.
 
-On Linux, building it needs a C and a C++ compiler, `pkg-config` and the headers of ALSA:
+<a id="build-it"></a>Building it needs [Rust](https://rustup.rs). On Linux, it also needs a C and a C++ compiler, `pkg-config` and the headers of ALSA:
 
     sudo dnf install gcc gcc-c++ pkgconf-pkg-config alsa-lib-devel   # Fedora
     sudo apt-get install gcc g++ pkg-config libasound2-dev           # Debian and Ubuntu
@@ -39,14 +41,14 @@ The game itself starts in the first room:
     cargo run --release -p isotope_server                        # start a server
     cargo run --release -p isotope_game -- --connect 127.0.0.1   # join it, once for each player
 
-Click to look around and press Esc to free the mouse. W A S D move, Space jumps, Control ducks, Shift walks, E uses, pulls or picks up what you look at, the left mouse button throws it, and V changes the camera. F3 shows frame times and your position, then [where the time goes](docs/performance-view.md), and then [how good the connection is](docs/network-view.md). The key left of 1 opens the [console](docs/console.md). F11 or Alt+Enter switches full screen; on macOS, it is Control+Command+F. To make a game of your own, create a project and play it:
+Click to look around and press Esc to free the mouse. W A S D move, Space jumps, Control ducks, Shift walks, E uses, pulls or picks up what you look at, the left mouse button throws it, and V changes the camera. F3 shows frame times and your position, then [where the time goes](docs/performance-view.md), and then [how good the connection is](docs/network-view.md). The key left of 1 opens the [console](docs/console.md). F11 or Alt+Enter switches full screen; on macOS, it is Control+Command+F. To make a game of your own, follow [the guide](docs/getting-started.md), or create a project and play it:
 
     cargo run --release -p isotope_editor -- create-project --folder my-game --author "Your name"
     cargo run --release -p isotope_game -- --project my-game
 
 [docs/projects.md](docs/projects.md) explains what is in it, and [docs/commands.md](docs/commands.md) what else `isotope_editor` can do. [docs/agents.md](docs/agents.md) says how to connect a coding agent to it. All programs explain their options with `--help`.
 
-Every change to the code on `main` also leaves ready-made programs for Windows, Linux and macOS (Apple silicon) for 7 days: open its run under [Actions](https://github.com/Redouane64/Isotop/actions/workflows/ci.yml?query=branch%3Amain) and scroll to Artifacts. They need nothing installed (on Linux, nothing beyond [some libraries](#libraries) that most desktops from 2022 or later have), but Windows and macOS warn about them because they are not signed yet.
+<a id="ready-made-programs"></a>Every change to the code on `main` also leaves ready-made programs for Windows, Linux and macOS (Apple silicon) for 7 days: open its run under [Actions](https://github.com/Redouane64/Isotop/actions/workflows/ci.yml?query=branch%3Amain) and scroll to Artifacts. You have to be signed in to GitHub. They need nothing installed (on Linux, nothing beyond [some libraries](#libraries) that most desktops from 2022 or later have), but Windows and macOS warn about them because they are not signed yet.
 
     cargo run -p isotope_editor -- screenshot --output room.png   # draw a map without a window
     cargo test --workspace
