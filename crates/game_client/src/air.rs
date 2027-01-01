@@ -29,6 +29,8 @@ pub(crate) struct Lit {
     sides: [f32; 6],
     /// The light there, which the lightmap already has.
     home: Vec3,
+    /// How much more that is than the lightmap shows.
+    more: Vec3,
 }
 
 impl Lit {
@@ -46,21 +48,30 @@ impl Lit {
             bounds: bounds(part),
             sides: sides.map(|side| if all > 0.0 { side / all } else { 1.0 / 6.0 }),
             home: Vec3::ZERO,
+            more: Vec3::ONE,
         };
-        lit.relight(part, page, air);
+        lit.relight(part, page, air, true);
         lit
     }
 
     /// Finds the light where the map puts it again, after the lightmap or the air changed.
-    pub fn relight(&mut self, part: &Part, page: &[u8], air: &Air) {
+    /// While a door lets light through, the air where it was has light that its lightmap never
+    /// gets, so `is_closed` is false.
+    pub fn relight(&mut self, part: &Part, page: &[u8], air: &Air, is_closed: bool) {
         let corners = part.vertices.iter();
         let shown: Vec3 = corners.map(|v| lightmap_at(page, v.light_uv.into())).sum();
         let shown = shown / part.vertices.len().max(1) as f32;
+        if !is_closed {
+            self.home = shown * self.more;
+            return;
+        }
         // A door that the map puts inside a wall is much darker than the air there.
         self.home = match self.light(Pose::HOME, air) {
             Some(light) if shown.element_sum() > light.element_sum() / 2.0 => light,
             _ => shown,
         };
+        let more = self.home / shown.max(Vec3::splat(1e-3));
+        self.more = more.clamp(Vec3::ZERO, Vec3::splat(MAX_TINT));
     }
 
     /// The light in the air after it moved, on its sides together.

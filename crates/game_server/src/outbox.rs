@@ -27,7 +27,7 @@ const MAX_PACKETS: usize = 4;
 /// Ticks after which something counts as never told. Clients forget what flies when they
 /// hear nothing of it for twice as long.
 const FORGOTTEN: u32 = 2 * TICKS_PER_SECOND;
-const KINDS: usize = 9;
+const KINDS: usize = 12;
 
 /// Something that is told several times, by what no other one has.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -231,11 +231,14 @@ fn kind(message: &ToClient) -> usize {
         ToClient::Items { .. } => 1,
         ToClient::Music { .. } => 2,
         ToClient::Lamps { .. } => 3,
-        ToClient::Effects { .. } => 4,
-        ToClient::Sounds { .. } => 5,
-        ToClient::Steps { .. } => 6,
-        ToClient::Flights { .. } => 7,
-        _ => 8,
+        ToClient::Talked { .. } => 4,
+        ToClient::Rows { .. } => 5,
+        ToClient::Delays { .. } => 6,
+        ToClient::Effects { .. } => 7,
+        ToClient::Sounds { .. } => 8,
+        ToClient::Steps { .. } => 9,
+        ToClient::Flights { .. } => 10,
+        _ => 11,
     }
 }
 

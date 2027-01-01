@@ -24,6 +24,20 @@ type PointsOf = fn(&Sheet) -> Coarse;
 
 /// Each of them is calculated by itself.
 pub const MAX_LAYERS: usize = 256;
+/// Points of lightmaps in all layers together. They take three bytes each in a file, and
+/// four times as much while the light is calculated.
+const MAX_ADDED: usize = 24 << 20;
+const TOO_MUCH: &str = "lamps and doors change the light of too much surface. Let fewer of them \
+                        reach the same places";
+
+/// Fails if there are more points than that.
+fn check(added: &Added) -> Result<(), &'static str> {
+    let points = added.iter().flatten().map(|(_, lights)| lights.len());
+    match points.sum::<usize>() > MAX_ADDED {
+        true => Err(TOO_MUCH),
+        false => Ok(()),
+    }
+}
 
 /// The shapes of a mover that block light.
 pub struct Door {
@@ -195,6 +209,7 @@ impl Channels {
             door: None,
         });
         let mut list: Vec<Channel> = of_lamps.collect();
+        // What only bounces to a door from a lamp that is too far away is left out.
         for (door, Door { bounds, .. }) in doors.iter().enumerate() {
             let near = lamps.iter().filter(|(_, lamps)| {
                 lamps
@@ -293,6 +308,7 @@ impl Solver<'_> {
                 let is_shown = direct[i].is_some() && self.shows(&self.sheets[i], number);
                 added[i].extend(found.filter(|_| is_shown).map(|lights| (number, lights)));
             }
+            check(&added)?;
         }
         Ok(added)
     }
@@ -380,6 +396,15 @@ impl Solver<'_> {
         };
         let number = |lamp, door| self.channels.numbers.get(&Channel { lamp, door }).copied();
         let always = through.and_then(|door| number(None, Some(door)));
+        if let Some(channel) = always {
+            let (_, shine) = scene.through(spot, place, work);
+            if shine != Vec3::ZERO {
+                // What shines in front of the door is seen while it is closed too.
+                let door = scene.first(spot, along, work);
+                let door = spot + along * door.map_or(0.0, |(distance, _)| distance);
+                add(channel, shine - scene.through(spot, door, work).1);
+            }
+        }
         let Some(hit) = hit else {
             let sky = scene.map.sky;
             if let Some(channel) = always
@@ -455,7 +480,7 @@ impl Solver<'_> {
         direct: Added,
         bounced: &Added,
         seams: &[Seam],
-    ) -> Added {
+    ) -> Result<Added, &'static str> {
         let mut all = vec![Vec::new(); self.sheets.len()];
         for number in 0..self.channels.list.len() {
             let sheets = self
@@ -482,8 +507,9 @@ impl Solver<'_> {
                 let lights = lights.map(|l| l.into_iter().map(|light| light * light));
                 all.extend(lights.map(|lights| (number, lights.collect())));
             }
+            check(&all)?;
         }
-        all
+        Ok(all)
     }
 
     /// As `around`, for the light that can change.

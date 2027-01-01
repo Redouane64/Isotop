@@ -68,6 +68,7 @@ mod screen;
 mod shine;
 mod sound;
 mod strike;
+mod talk;
 mod trace;
 mod turning;
 mod types;
@@ -85,7 +86,7 @@ pub use following::Follows;
 pub use glam::Vec3;
 pub use happened::Happened;
 pub use held::Item;
-pub use keeping::MAX_KEPT;
+pub use keeping::{MAX_KEPT, MAX_KEPT_TEXT};
 pub use links::MAX_LINKED;
 pub use map::{MAX_WARNINGS, MapEntity, MapWarning, MapWarnings, parse_vector};
 pub use messages::{Detail, Message};
@@ -97,6 +98,10 @@ pub use screen::{ScreenPlace, ScreenText};
 pub use shine::Shine;
 pub use sound::{MAX_SOUNDS, Sound, is_name};
 pub use strike::Blow;
+pub use talk::{
+    Channel, Columns, HeardText, Listed, ListedPlayer, PlayerName, Said, Sent, TalkText,
+    is_column_value,
+};
 pub use trace::{SharedPhysics, Sight, Sighted, Trace};
 pub use types::{EntityType, EntityTypes, Property, Role, Tour};
 pub use value::{EntityId, Value};

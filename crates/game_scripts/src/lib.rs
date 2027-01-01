@@ -14,6 +14,7 @@ mod paths;
 mod saving;
 mod scripted;
 mod surroundings;
+mod talk;
 mod turns;
 
 pub use functions::{Host, functions};

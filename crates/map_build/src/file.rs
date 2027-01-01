@@ -21,7 +21,7 @@ use crate::{
 const RECIPE: (&str, u32) = ("light", 10);
 use crate::solve::MAX_LAYERS;
 /// In all layers together. Small ones need many times more memory than in the file.
-const MAX_PATCHES: usize = 1 << 20;
+pub const MAX_PATCHES: usize = 1 << 20;
 const PAGE_BYTES: usize = (PAGE_SIZE * PAGE_SIZE * 4) as usize;
 
 /// Returns what `build` does, from the cache if it holds this map's with the

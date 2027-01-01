@@ -71,6 +71,85 @@ end
 
 `shared_value` returns nothing until the server has told the value, soon after the game begins. A change arrives a moment after it happened, and quick ones in between can be left out. When no entity has that name any more, it returns nothing again.
 
+## Chat and a list of players
+
+A view script can read [what a script on the server sent](scripts.md#players-who-write-to-each-other) to this player, and who plays. The engine shows neither by itself, and without a script on the server that passes texts on, nobody gets any. Players write their texts in a [menu](menus.md) with a part of the kind `say`.
+
+This shows each of the last 5 texts for 10 seconds, the newest at the bottom:
+
+```luau
+-- Bytes in a row. A text can have 200, but `draw_text` takes at most 150.
+local ROW = 60
+
+-- Never cuts a letter in two, which can have up to 4 bytes.
+local function rows(text)
+	local all = {}
+	while #text > ROW do
+		local next_row = utf8.offset(text, 0, ROW + 1)
+		table.insert(all, text:sub(1, next_row - 1))
+		text = text:sub(next_row)
+	end
+	table.insert(all, text)
+	return all
+end
+
+function draw()
+	local up = -20
+	for place = 1, 5 do
+		local text, from, name, channel, seconds = heard_text(place)
+		if not text or seconds > 10 then
+			break
+		end
+		local all = rows(text)
+		for i = #all, 1, -1 do
+			draw_text("bottom left", all[i], if from then 12 else 0, up, 14)
+			up -= 18
+		end
+		if from then
+			-- Anyone can have a name that ends with "(team)", but not its color.
+			local is_team = channel == "team"
+			local who = if is_team then `{name} (team)` else name
+			local color = if is_team then vector.create(120, 255, 120) else vector.create(255, 220, 0)
+			draw_text("bottom left", who, 0, up, 14, color)
+			up -= 18
+		end
+	end
+end
+```
+
+![](screenshots/chat.png)
+
+Strangers write the texts and choose their names, so a script has to be ready for anything:
+
+- **Long texts:** `draw_text` fails for more than 150 bytes, and then the script rests. So anyone could stop a script that draws whole texts.
+- **False names:** draw the name on its own, in a place or a color that no text can have. In one line with the text, `Anna: I give up` could come from anyone. What the game itself says has no name.
+- **Braces:** give a text or a name to [`translate`](view-functions.md#translate) only in its list of values, never as the text. `{` and `}` in it would be a mistake. `draw_text` takes them as they are, but shows the translation of a text that is the same as one of the game.
+
+This one lists everyone with their points and the delay of their connection, as long as the player holds the key of [an own action](controls.md) called `players`:
+
+```luau
+function draw()
+	if not is_held("players") then
+		return
+	end
+	local all = players()
+	draw_box("top", 440, 20 * #all + 20, 0, 30, vector.zero, 0.6)
+	for i, number in all do
+		local down = 20 + 20 * i
+		local is_own = number == own_number()
+		local color = if is_own then vector.create(255, 220, 0) else vector.create(255, 255, 255)
+		draw_text("top", player_name(number), -90, down, 14, color)
+		draw_text("top", tostring(player_column(number, "points") or 0), 90, down, 14)
+		local delay = player_delay(number)
+		if delay then
+			draw_text("top", `{math.round(delay * 1000)} ms`, 170, down, 14)
+		end
+	end
+end
+```
+
+The points come from a script on the server: `set_column(player, "points", 3)`. `is_muted` tells whom this player doesn't want to hear.
+
 ## Places on the screen
 
 A script names one of seven places: `top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` and `bottom right`. Texts and boxes lie at that edge or corner in a window of any size. `right` and `down` move them from there, so -30 for `down` is higher up. Lengths are in [units](interface.md) that are the same on every screen. At least 480 x 270 fit.

@@ -432,6 +432,7 @@ fn hostile_calls_are_refused() {
         ("change_map('/etc/passwd')", "`map` needs"),
         (&format!("change_map('maps/a.map', {long})"), "1024 bytes"),
         ("keep('', 1)", "`name` needs"),
+        ("server_rule('Round')", "`name` needs"),
         ("keep('a', self)", "can't be kept"),
         ("keep('a', {1})", "can't be kept"),
         ("keep('a', 0/0)", "finite"),
@@ -440,6 +441,23 @@ fn hostile_calls_are_refused() {
         let found = mistake(code);
         assert!(found.contains(expected), "{code}: {found}");
     }
+}
+
+#[test]
+fn a_script_gets_the_rules_of_the_server() {
+    let code = "set(self, 'result', `{server_rule('minutes') or 10} {server_rule('fire')} \
+        {server_rule('greeting')} {server_rule('other')}`)";
+    let mut world = world(&[("test.luau", &at_every_tick(code))]);
+    let id = world.create("test").unwrap();
+    let told = |world: &mut World| {
+        world.step();
+        world.get::<String>(id, "result").unwrap()
+    };
+    assert_eq!(told(&mut world), "10 nil nil nil");
+    world.set_rule("minutes", Some(2.5.into())).unwrap();
+    world.set_rule("fire", Some(false.into())).unwrap();
+    world.set_rule("greeting", Some("hello".into())).unwrap();
+    assert_eq!(told(&mut world), "2.5 false hello nil");
 }
 
 #[test]

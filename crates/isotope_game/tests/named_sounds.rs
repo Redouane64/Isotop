@@ -192,6 +192,7 @@ fn play_with(
     .unwrap();
     client
         .join(Connection {
+            password: String::new(),
             transport,
             server: address,
             companion: Some(Box::new(move |now| {

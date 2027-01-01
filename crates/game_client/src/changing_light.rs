@@ -27,6 +27,8 @@ pub(crate) struct ChangingLight {
     lamps: Vec<Option<usize>>,
     /// How much light each lamp gives now.
     shines: Vec<f32>,
+    /// How far each of `Map::movers` is out of the way of light.
+    open: Vec<f32>,
 }
 
 impl ChangingLight {
@@ -44,13 +46,15 @@ impl ChangingLight {
             blockers: shadows.into_iter().map(Blocker::new).collect(),
             lamps,
             shines: Vec::new(),
+            open: Vec::new(),
         })
     }
 
     /// The light for these lamps and movers, as for `Scene::set_light`. Returns which parts of
     /// the lightmaps changed, or `None` if nothing at all did.
     pub fn set(&mut self, air: &mut Air, lamps: &[f32], movers: &[Pose]) -> Option<Vec<Rows>> {
-        let shares = self.shares(lamps, movers);
+        self.open = self.open(movers);
+        let shares = self.shares(lamps);
         self.shines = lamps.to_vec();
         let changed = self.mixer.set(&shares);
         // It can change without any lightmap.
@@ -65,24 +69,33 @@ impl ChangingLight {
         shine.copied().unwrap_or(1.0)
     }
 
+    /// Whether a mover lets no light through that could change, or never holds any back.
+    pub fn is_closed(&self, mover: usize) -> bool {
+        let holds_back = self.layers.iter().any(|(_, by)| *by == Some(mover));
+        !holds_back || self.open.get(mover).is_none_or(|open| *open == 0.0)
+    }
+
     pub fn lightmaps(&self) -> &[Vec<u8>] {
         self.mixer.pages()
     }
 
-    /// How much of each layer there is.
-    fn shares(&self, lamps: &[f32], movers: &[Pose]) -> Vec<f32> {
+    fn open(&self, movers: &[Pose]) -> Vec<f32> {
         let blockers = self.blockers.iter().enumerate().map(|(mover, blocker)| {
             let pose = movers.get(mover).copied().unwrap_or_default();
             blocker.out_of_the_way(pose)
         });
-        let blockers: Vec<f32> = blockers.collect();
+        blockers.collect()
+    }
+
+    /// How much of each layer there is.
+    fn shares(&self, lamps: &[f32]) -> Vec<f32> {
         let share = |list: &[f32], index: Option<usize>| {
             let share = index.and_then(|index| list.get(index));
             share.copied().unwrap_or(1.0)
         };
         let layers = self.layers.iter();
         layers
-            .map(|&(lamp, blocker)| share(lamps, lamp) * share(&blockers, blocker))
+            .map(|&(lamp, blocker)| share(lamps, lamp) * share(&self.open, blocker))
             .collect()
     }
 }
@@ -213,9 +226,14 @@ mod tests {
             layer(Some(1), Some(0)),
         ];
         let shapes = blocker(DOOR).shapes;
-        let light = ChangingLight::new(&[], &layers, vec![shapes.clone()], vec![Some(1)]).unwrap();
-        assert_eq!(light.shares(&[], &[]), [1.0, 0.0, 0.0]);
-        assert_eq!(light.shares(&[1.0, 0.5], &[Pose::GONE]), [0.5, 1.0, 0.5]);
+        let mut light =
+            ChangingLight::new(&[], &layers, vec![shapes.clone()], vec![Some(1)]).unwrap();
+        light.open = light.open(&[]);
+        assert_eq!(light.shares(&[]), [1.0, 0.0, 0.0]);
+        assert!(light.is_closed(0));
+        light.open = light.open(&[Pose::GONE]);
+        assert_eq!(light.shares(&[1.0, 0.5]), [0.5, 1.0, 0.5]);
+        assert!(!light.is_closed(0));
         assert!(ChangingLight::new(&[], &[], vec![shapes], vec![None]).is_none());
     }
 }

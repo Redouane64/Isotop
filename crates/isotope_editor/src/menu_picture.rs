@@ -290,6 +290,7 @@ impl Picture<'_> {
             settings: &self.settings,
             controls: &self.controls,
             translation: &self.translation,
+            players: &[],
         };
         let (ui, assets) = (&mut self.ui, &self.assets);
         let drawn = (self.screens).draw(ui, screen, self.renderer, assets, known, Duration::ZERO);

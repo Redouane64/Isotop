@@ -67,14 +67,40 @@ impl Message {
 }
 
 /// The last messages. Each has a number, so that every entity can hear each once.
-#[derive(Default)]
-pub(crate) struct Messages {
-    pub last: VecDeque<Message>,
+pub(crate) struct Messages<T> {
+    pub last: VecDeque<T>,
     /// How many there have ever been.
     pub count: u64,
 }
 
-impl Messages {
+impl<T> Default for Messages<T> {
+    fn default() -> Self {
+        Self {
+            last: VecDeque::new(),
+            count: 0,
+        }
+    }
+}
+
+impl<T: Clone> Messages<T> {
+    /// If more than `max` wait, the oldest is lost.
+    pub fn push(&mut self, message: T, max: usize) {
+        if self.last.len() == max {
+            self.last.pop_front();
+        }
+        self.last.push_back(message);
+        self.count += 1;
+    }
+
+    /// The next one for whoever has heard this many, and how many they have heard then.
+    pub fn after(&self, heard: u64) -> (Option<T>, u64) {
+        let next = self.next(heard);
+        let place = self.last.len() - (self.count - next) as usize;
+        let message = self.last.get(place).cloned();
+        let heard = next + u64::from(message.is_some());
+        (message, heard)
+    }
+
     /// The number of the next one for whoever has heard this many.
     fn next(&self, heard: u64) -> u64 {
         heard.max(self.count - self.last.len() as u64)
@@ -91,21 +117,14 @@ impl World {
     /// also the one that tells it. If more than 1024 wait, the oldest is lost. What
     /// is not logic can call it between steps.
     pub fn tell(&mut self, message: Message) {
-        if self.messages.last.len() == MAX_MESSAGES {
-            self.messages.last.pop_front();
-        }
-        self.messages.last.push_back(message);
-        self.messages.count += 1;
+        self.messages.push(message, MAX_MESSAGES);
     }
 
     /// The next message that this entity has not heard, among those since it was
     /// created.
     pub fn take_message(&mut self, id: EntityId) -> Result<Option<Message>, Error> {
-        let next = self.messages.next(self.entity(id)?.messages_heard);
-        let last = &self.messages.last;
-        let place = last.len() - (self.messages.count - next) as usize;
-        let message = last.get(place).cloned();
-        self.entity_mut(id)?.messages_heard = next + u64::from(message.is_some());
+        let (message, heard) = self.messages.after(self.entity(id)?.messages_heard);
+        self.entity_mut(id)?.messages_heard = heard;
         Ok(message)
     }
 

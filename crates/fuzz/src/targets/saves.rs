@@ -141,7 +141,12 @@ fn play(server: &mut Server, client: &mut Connected) {
         while let Some((size, _)) = client.receive(&mut buffer).unwrap() {
             // Nobody has to be able to read the snapshots of a world of nonsense.
             if let Ok(ToClient::Challenge { nonce, token }) = ToClient::decode(&buffer[..size]) {
-                let join = ToServer::Join { nonce, token };
+                let join = ToServer::Join {
+                    nonce,
+                    token,
+                    password: String::new(),
+                    name: None,
+                };
                 client.send(*address, &join.encode()).unwrap();
             }
         }

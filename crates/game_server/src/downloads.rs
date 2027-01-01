@@ -167,6 +167,9 @@ impl Server {
     }
 
     fn take_request(&mut self, from: SocketAddr) -> Result<(), Dropped> {
+        if self.is_banned(from.ip()) {
+            return Err(Dropped::Excessive);
+        }
         match self.downloads.requests.take(from.ip(), self.now) {
             true => Ok(()),
             false => Err(Dropped::Excessive),

@@ -16,6 +16,38 @@ use syn::visit::{self, Visit};
 /// Functions that look like readers, and why nothing has to fuzz them.
 const NOT_READERS: &[(&str, &str)] = &[
     (
+        "isotope_server::remote::conversation::Conversation::receive",
+        "leaves the packets to ToClient::decode",
+    ),
+    (
+        "isotope_server::terminal::listen",
+        "only takes lines apart, and leaves them to commands::line",
+    ),
+    (
+        "game_server::next_map::Nowhere::receive",
+        "never receives anything",
+    ),
+    (
+        "game_server::next_map::Nowhere::send",
+        "never sends anything",
+    ),
+    (
+        "project::own_files::replace_private_file",
+        "writes our own files",
+    ),
+    (
+        "isotope_server::remote::password",
+        "takes the first line of the person's own file",
+    ),
+    (
+        "isotope_server::remote::run",
+        "sends what the person types as it is",
+    ),
+    (
+        "net_api::call::call",
+        "only takes apart the address that the person writes",
+    ),
+    (
         "controllers::linux::Device::read",
         "reads numbers that the kernel wrote, and only compares them",
     ),
@@ -141,6 +173,10 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "packages::installed::add_up",
         "adds up bytes, whatever they mean",
+    ),
+    (
+        "isotope_server::find_all",
+        "only looks whether the maps are there",
     ),
     (
         "isotope_editor::exports::read_program",

@@ -19,6 +19,7 @@ use crate::movers::{Break, Movers, Neighbor};
 use crate::news::News;
 use crate::scene::Figure;
 use crate::sharing::Sharing;
+use crate::talk::Talk;
 use animations::{Act, Acts, AnimationSet};
 use game_shared::gait::{Animations, Footing, Gait};
 use game_shared::protocol::*;
@@ -36,7 +37,9 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 use view_scripts::SharedValues;
-use world::{Item, ScreenPlace, ScreenText};
+use world::{
+    Channel, HeardText, Item, ListedPlayer, PlayerName, ScreenPlace, ScreenText, TalkText,
+};
 
 pub(crate) const RESEND: Duration = Duration::from_millis(300);
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
@@ -102,6 +105,9 @@ pub enum SessionError {
     Untrusted(Untrusted),
     Lost,
     Stopped,
+    Kicked,
+    /// Joining again leads to it.
+    NextMap,
     /// During a download. See [`Transfer`](crate::transfer::Transfer).
     OtherOffer,
 }
@@ -114,12 +120,23 @@ impl fmt::Display for SessionError {
             Self::Refused(Refusal::Version) => {
                 write!(f, "the server runs another version of the game")
             }
+            Self::Refused(Refusal::Password) => write!(f, "the server asks for a password"),
+            Self::Refused(Refusal::WrongPassword) => write!(f, "the password is wrong"),
+            Self::Refused(Refusal::Wait) => {
+                write!(
+                    f,
+                    "there were too many wrong passwords; try again in a minute"
+                )
+            }
+            Self::Refused(Refusal::Banned) => write!(f, "you are banned from this server"),
             Self::Map(e) => write!(f, "cannot load the server's map: {e}"),
             Self::OtherMap(name) => write!(f, "the server has another version of the map {name:?}"),
             Self::Loading(problem) => f.write_str(problem),
             Self::Untrusted(e) => write!(f, "{e}"),
             Self::Lost => write!(f, "the connection to the server was lost"),
             Self::Stopped => write!(f, "the server was stopped"),
+            Self::Kicked => write!(f, "you were removed from the server"),
+            Self::NextMap => write!(f, "the server goes on with another map"),
             Self::OtherOffer => write!(f, "the server now offers another game"),
         }
     }
@@ -134,6 +151,9 @@ pub struct Session {
     load_map: LoadMap,
     /// Marks the answers to this session's own request.
     nonce: u64,
+    /// For the server. Empty if the player knows of none.
+    password: String,
+    name: Option<PlayerName>,
     token: Option<u64>,
     started: Option<Duration>,
     next_send: Duration,
@@ -146,6 +166,8 @@ pub struct Session {
 
 struct World {
     session: u64,
+    /// What the server is called.
+    server: String,
     /// Of the map.
     name: String,
     map: Arc<Map>,
@@ -210,6 +232,7 @@ struct World {
     bursts: Bursts,
     sharing: Sharing,
     cheats: Cheats,
+    talk: Talk,
 }
 
 /// What this player asked the server for, oldest first. The next one is sent once the first
@@ -332,6 +355,8 @@ impl Session {
             physics,
             load_map,
             nonce: u64::from_le_bytes(nonce),
+            password: String::new(),
+            name: None,
             token: None,
             started: None,
             next_send: Duration::ZERO,
@@ -340,6 +365,51 @@ impl Session {
             animations: Arc::default(),
             item_scripts: ItemScripts::default(),
         })
+    }
+
+    /// What others should call this player. Call it before joining. The server may change it.
+    pub fn set_name(&mut self, name: Option<PlayerName>) {
+        self.name = name;
+    }
+
+    /// Everyone in the game, sorted by number.
+    pub fn players(&self) -> Arc<Vec<ListedPlayer>> {
+        let world = self.world.as_ref();
+        world.map_or_else(Arc::default, |w| Arc::clone(w.talk.players()))
+    }
+
+    /// The last texts that arrived, the newest last.
+    pub fn heard(&self) -> Arc<Vec<HeardText>> {
+        let world = self.world.as_ref();
+        world.map_or_else(Arc::default, |w| Arc::clone(w.talk.heard()))
+    }
+
+    /// Writes to others. Returns `false` without a game, or if too many still wait.
+    pub fn say(&mut self, channel: Channel, text: TalkText) -> bool {
+        self.ask(TalkAsk::Say { channel, text })
+    }
+
+    /// Asks the server for no more texts from a player, by their number, or for them again.
+    /// [`players`](Self::players) says so once the server has done it. Returns `false` as
+    /// [`say`](Self::say) does.
+    pub fn mute(&mut self, player: u32, is_muted: bool) -> bool {
+        self.ask(TalkAsk::Mute { player, is_muted })
+    }
+
+    fn ask(&mut self, ask: TalkAsk) -> bool {
+        self.world.as_mut().is_some_and(|w| w.talk.ask(ask))
+    }
+
+    /// What the server wants to hear before it lets this player in, at most
+    /// [`MAX_PASSWORD`] bytes.
+    pub fn set_password(&mut self, password: String) {
+        self.password = password;
+    }
+
+    /// What it talks through, and to whom. A new session can go on with both, which costs
+    /// the server less than another connection.
+    pub fn into_connection(self) -> (Box<dyn Transport>, SocketAddr) {
+        (self.transport, self.server)
     }
 
     /// The scripts of the project's items, to know at once what the player's own does. They
@@ -385,6 +455,12 @@ impl Session {
     /// What the server calls the map, once joined.
     pub fn map_name(&self) -> Option<&str> {
         self.world.as_ref().map(|w| &*w.name)
+    }
+
+    /// What the server is called, for people. `None` until joined, or if it has no name.
+    pub fn server_name(&self) -> Option<&str> {
+        let name = self.world.as_ref().map(|w| &*w.server);
+        name.filter(|name| !name.is_empty())
     }
 
     /// This player, as predicted. `None` until the server has answered.
@@ -438,7 +514,12 @@ impl Session {
                 self.next_send = now + RESEND;
                 let nonce = self.nonce;
                 self.send(&match self.token {
-                    Some(token) => ToServer::Join { nonce, token },
+                    Some(token) => ToServer::Join {
+                        nonce,
+                        token,
+                        password: self.password.clone(),
+                        name: self.name.clone(),
+                    },
                     None => ToServer::Hello { nonce },
                 });
             }
@@ -449,6 +530,7 @@ impl Session {
         }
         let mut packets = world.run_ticks(now, command);
         packets.extend(world.next_cheat(now));
+        packets.extend(world.talk.update(now, world.session));
         world.shown = world.view_time(now);
         for packet in packets {
             self.send(&packet);
@@ -527,6 +609,7 @@ impl Session {
                 ToClient::Welcome {
                     nonce,
                     session,
+                    server,
                     map: name,
                     checksum,
                     yaw,
@@ -550,6 +633,7 @@ impl Session {
                 own_item.set_scripts(std::mem::take(&mut self.item_scripts));
                 self.world = Some(World {
                     session,
+                    server,
                     name,
                     first_look: [yaw, pitch],
                     actions,
@@ -599,6 +683,7 @@ impl Session {
                         next_send: now,
                         answers: Vec::new(),
                     },
+                    talk: Talk::default(),
                 });
             }
             (ToClient::Snapshot { session, snapshot }, Some(world)) if session == world.session => {
@@ -715,10 +800,41 @@ impl Session {
                     cheats.answers.push(answer);
                 }
             }
+            (
+                ToClient::Talked {
+                    session,
+                    asked,
+                    first,
+                    lines,
+                },
+                Some(world),
+            ) if session == world.session => world.talk.hear(now, asked, first, lines),
+            (
+                ToClient::Rows {
+                    session,
+                    after,
+                    upto,
+                    rows,
+                },
+                Some(world),
+            ) if session == world.session => world.talk.list(after, upto, rows),
+            (
+                ToClient::Delays {
+                    session,
+                    tick,
+                    delays,
+                },
+                Some(world),
+            ) if session == world.session => world.talk.set_delays(tick, delays),
             (ToClient::Bye { session, reason }, Some(world)) if session == world.session => {
+                // The server has forgotten this player.
+                self.left = true;
                 return Err(match reason {
                     Farewell::Stopped => SessionError::Stopped,
                     Farewell::Silent => SessionError::Lost,
+                    Farewell::Kicked => SessionError::Kicked,
+                    Farewell::Banned => SessionError::Refused(Refusal::Banned),
+                    Farewell::NextMap => SessionError::NextMap,
                 });
             }
             _ => {}

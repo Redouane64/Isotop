@@ -639,6 +639,7 @@ With the word `shadow`, a room behind this door is dark while it is closed, and 
 
 - Only the place where the map puts the shape counts. There it holds light back, and the further it is out of the way, the more light comes through, everywhere at once. It casts no shadow in other places, so the edge of a shadow doesn't move along with a door.
 - Light that would have to pass two such entities stays away, even when both are open. So use the word for doors between rooms, and not for two in a row.
+- A lamp that switches must itself reach the door with its `radius` to shine through it.
 - Shapes of one entity work together, such as both halves of a door that belong to it.
 - Lamps that switch and doors that hold their light back can make up to 256 combinations in a map.
 

@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+mod players;
+
+use std::collections::BTreeMap;
+
 use glam::{Vec2, vec2};
 use requests::Request;
 use ui::{Align, Color, Rect, Response, TextStyle, Ui, untrusted};
+use world::TalkText;
 
 use crate::file::{Background, Kind, Menu, Panel, Part, Question, Step};
 use crate::style::{Look, State, StyleFile};
@@ -30,6 +35,8 @@ pub struct Painter<'a> {
     /// Of the whole menu.
     style: StyleFile,
     screen: Rect,
+    /// What is in the fields to write to others, by their ids.
+    typed: &'a mut BTreeMap<String, String>,
     /// People can use what is drawn. It is not while a question lies above.
     pub is_live: bool,
     pub did: Vec<Did>,
@@ -39,13 +46,20 @@ pub struct Painter<'a> {
 }
 
 impl<'a> Painter<'a> {
-    pub fn new(ui: &'a mut Ui, context: &'a dyn Context, menu: &'a Menu, screen: Rect) -> Self {
+    pub fn new(
+        ui: &'a mut Ui,
+        context: &'a dyn Context,
+        menu: &'a Menu,
+        screen: Rect,
+        typed: &'a mut BTreeMap<String, String>,
+    ) -> Self {
         Self {
             ui,
             context,
             background: menu.background.as_ref(),
             style: menu.style.unwrap_or_default(),
             screen,
+            typed,
             is_live: true,
             did: Vec::new(),
             run: None,
@@ -135,6 +149,7 @@ impl<'a> Painter<'a> {
             ..
         } = *self;
         let (did, run, chose) = (&mut self.did, &mut self.run, &mut self.chose);
+        let typed = &mut *self.typed;
         let draw = |ui: &mut Ui, whole: Rect| {
             let mut painter = Painter {
                 ui,
@@ -142,6 +157,7 @@ impl<'a> Painter<'a> {
                 background,
                 style,
                 screen,
+                typed,
                 is_live,
                 did: Vec::new(),
                 run: None,
@@ -232,6 +248,9 @@ impl<'a> Painter<'a> {
                     count as f32 * row + (count - 1) as f32
                 }
             },
+            // One line, however long the hint is.
+            Kind::Say { .. } => self.line_height("", &look.text, 1.0) + padding,
+            Kind::Players(players) => self.players_height(players, &look, inner),
         }
     }
 
@@ -319,6 +338,51 @@ impl<'a> Painter<'a> {
                 question,
                 empty,
             } => self.saves(part, rect, id, (does, question), empty.as_deref()),
+            Kind::Say {
+                channel,
+                text,
+                does,
+            } => {
+                let is_enabled = is_enabled(part, context);
+                let is_live = is_enabled && self.is_live;
+                let mut typed = self.typed.remove(id).unwrap_or_default();
+                let response = match is_live {
+                    true => {
+                        let most = TalkText::MAX_BYTES;
+                        self.ui.interact_short_text(id, rect, &mut typed, most)
+                    }
+                    false => Response::default(),
+                };
+                if response.is_chosen {
+                    let text = TalkText::new(&std::mem::take(&mut typed));
+                    self.did.extend(text.map(|text| Did::Said {
+                        channel: channel.clone(),
+                        text,
+                    }));
+                    self.run(does.clone(), &None);
+                }
+                let look = self.choosable_box(part, rect, response, is_enabled);
+                let area = rect.shrink(look.padding);
+                let style = at_start(&look.text);
+                let is_empty = typed.is_empty() && !(response.is_focused && self.ui.is_composing());
+                if let Some(hint) = text.as_ref().filter(|_| is_empty) {
+                    let [r, g, b, a] = style.color;
+                    let color = [r, g, b, a / 2];
+                    self.middle_text(
+                        area,
+                        &context.translate(hint),
+                        &TextStyle { color, ..style },
+                    );
+                }
+                match is_live {
+                    true => self.ui.edited_text(id, area, &typed, &style),
+                    false => self.middle_text(area, &typed, &style),
+                }
+                if !typed.is_empty() {
+                    self.typed.insert(id.into(), typed);
+                }
+            }
+            Kind::Players(players) => self.players(part, players, rect, id),
         }
     }
 

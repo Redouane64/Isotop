@@ -414,7 +414,8 @@ impl Scene {
         // What was found out from the light before.
         for ShownPart { part, lit, .. } in &mut self.parts {
             if let Some(lit) = lit {
-                lit.relight(part, &lightmaps[part.page], &self.air);
+                let is_closed = part.mover.is_none_or(|mover| changing.is_closed(mover));
+                lit.relight(part, &lightmaps[part.page], &self.air, is_closed);
             }
         }
         self.props.relight();

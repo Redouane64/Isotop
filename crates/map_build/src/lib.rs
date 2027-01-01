@@ -49,7 +49,7 @@ use map_visibility::{Areas, Visibility};
 use render_api::{MAX_LIGHT, Vertex};
 use sheets::Sheet;
 use solve::{Added, Lights, Solver, Water};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::Instant;
 use workers::Workers;
 
@@ -193,11 +193,16 @@ fn assemble(
     // What a wall covers of a door can appear when the door moves. It gets the
     // average light of the rest.
     let mut of_movers = vec![(Vec3::ZERO, 0); map.movers.len()];
-    for (sheet, lights) in solver.sheets.iter().zip(&lights) {
+    let mut added_to: HashMap<usize, BTreeMap<usize, Vec3>> = HashMap::new();
+    for (i, (sheet, lights)) in solver.sheets.iter().zip(&lights).enumerate() {
         if let (Some(mover), Some(lights)) = (sheet.piece.mover, lights) {
             let (sum, count) = &mut of_movers[mover];
             *sum += lights.iter().sum::<Vec3>();
             *count += lights.len();
+            for (channel, lights) in added.get(i).into_iter().flatten() {
+                let sums = added_to.entry(mover).or_default();
+                *sums.entry(*channel).or_default() += lights.iter().sum::<Vec3>();
+            }
         }
     }
     let covered = |mover: usize| match of_movers[mover] {
@@ -210,9 +215,15 @@ fn assemble(
         .zip(lights)
         .zip(added.into_iter().chain(std::iter::repeat_with(Vec::new)))
         .filter_map(|((sheet, lights), added)| {
-            let lights = match (lights, sheet.piece.mover) {
-                (Some(lights), _) => lights,
-                (None, Some(mover)) => vec![covered(mover); sheet.grid.width * sheet.grid.height],
+            let even = |light| vec![light; sheet.grid.width * sheet.grid.height];
+            let (lights, added) = match (lights, sheet.piece.mover) {
+                (Some(lights), _) => (lights, added),
+                (None, Some(mover)) => {
+                    let count = of_movers[mover].1 as f32;
+                    let added = added_to.get(&mover).into_iter().flatten();
+                    let added = added.map(|(&channel, &sum)| (channel, even(sum / count)));
+                    (even(covered(mover)), added.collect())
+                }
                 (None, None) => return None, // Nobody can see it.
             };
             Some((sheet, Picture::new(&lights, &added, sheet.grid.width)))
@@ -231,6 +242,7 @@ fn assemble(
     };
     let mut parts = HashMap::new();
     let mut shelf = Shelf::default();
+    let mut patches = 0;
     for (sheet, picture) in pictures {
         let (page, x, y) = shelf.place(picture.width, picture.height());
         if page == level.pages.len() {
@@ -245,6 +257,10 @@ fn assemble(
         for (i, pixels) in picture.rgba.chunks_exact(row).enumerate() {
             let start = ((y + i as u32) * PAGE_SIZE + x) as usize * 4;
             level.pages[page][start..start + row].copy_from_slice(pixels);
+        }
+        patches += picture.added.len();
+        if patches > file::MAX_PATCHES {
+            return Err("the map has too much surface whose light can change");
         }
         for (channel, rgb) in picture.added {
             let width = picture.width;

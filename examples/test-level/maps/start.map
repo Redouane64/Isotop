@@ -280,6 +280,10 @@ entity hands  name hands
 # Decides what the weapons do, everywhere on the map.
 entity weapons  name weapons
 
+# Two teams for the scores, and what players write to each other. T writes to everyone, Y
+# to the team, Tab shows the scores.
+entity teams  name teams
+
 # Turns the music on, which is off at first, and off again.
 entity music  name theme  track theme  on false
 entity button  name music-switch  target theme  touch false  use true

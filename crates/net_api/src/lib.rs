@@ -7,6 +7,7 @@
 //! deals with all of that, so a transport only has to deliver what it can.
 //! Between computers, [`Secure`] adds that nobody else reads or changes them.
 
+pub mod call;
 pub mod limit;
 pub mod slow;
 
@@ -30,6 +31,9 @@ pub trait Transport {
     fn receive(&mut self, buffer: &mut [u8]) -> io::Result<Option<(usize, SocketAddr)>>;
     /// Where it listens.
     fn address(&self) -> io::Result<SocketAddr>;
+    /// Makes room for so many more peers at each address than usual, if this transport
+    /// limits them. 0 is as at the start.
+    fn make_room(&mut self, _per_address: usize) {}
 }
 
 pub trait Network {
@@ -65,6 +69,9 @@ pub struct Server<'a> {
     pub fingerprint: Option<&'a str>,
     /// Where to remember keys. Without one, every server is new.
     pub folder: Option<&'a Path>,
+    /// Refuses a server that is new, unless it comes with a fingerprint. For secrets
+    /// that a false server must not get.
+    pub must_be_known: bool,
 }
 
 /// What a module registers to protect packets between computers.

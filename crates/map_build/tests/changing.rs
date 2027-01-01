@@ -223,3 +223,58 @@ fn light_that_changes_can_be_kept() {
         assert!(Level::decode(&wrong_level.encode()).is_err(), "{i}");
     }
 }
+
+#[test]
+fn a_part_of_a_door_inside_a_wall_gets_the_light_of_switched_lamps_too() {
+    // Its left side stands inside the wall, until it slides out.
+    let door = "entity door name gate\n\
+        box min -0.05 0.2 0 max 0.05 1.4 2.4 texture door entity gate\n";
+    let lamp = "entity lamp name hall\nlight at -2 -1 2.5 radius 9 brightness 3 entity hall";
+    let level = lit(&format!("{ROOMS}{door}{lamp}"));
+    let layer = &level.layers[0];
+    for part in level.parts.iter().filter(|part| part.mover.is_some()) {
+        for vertex in &part.vertices {
+            let [u, v] = vertex.light_uv.map(|c| c * PAGE_SIZE as f32);
+            let is_lit = layer.patches.iter().any(|patch| {
+                let (x, y) = (u - patch.x as f32, v - patch.y as f32);
+                let height = patch.rgb.len() as f32 / 3.0 / patch.width as f32;
+                let is_in = (0.0..patch.width as f32).contains(&x) && (0.0..height).contains(&y);
+                patch.page == part.page && is_in
+            });
+            // What faces away from the lamp gets light from the walls.
+            assert!(is_lit, "{:?}", vertex.position);
+        }
+    }
+}
+
+#[test]
+fn what_shines_behind_a_door_comes_through() {
+    // Too large to be a lamp, and light goes through it.
+    let glow = "box min 2 -2.9 0.1 max 2.1 2.9 2.9 texture glow\n";
+    let glowing = Surface {
+        light: 40.0,
+        alpha: 0.5,
+        transparency: assets::Transparency::Blended,
+        ..Surface::default()
+    };
+    let surfaces = [Surface::default(), glowing];
+    let level = lit_with(&format!("{ROOMS}{glow}{DOOR}"), &surfaces);
+    let place = Vec3::new(-1.0, 0.0, 0.0);
+    assert_eq!(light_at(&level, place), 0.0);
+    let open = mix(&level, &[1.0]);
+    let (most, average) = apart(&open, &lit_with(&format!("{ROOMS}{glow}"), &surfaces));
+    assert!(most < 0.08 && average < 0.02, "{most} {average}");
+    assert!(light_at(&open, place) > 0.05, "{}", light_at(&open, place));
+}
+
+#[test]
+fn a_huge_lamp_that_switches_takes_little_memory() {
+    let huge = "box min -1000 -1000 10 max 1000 1000 11 texture lamp entity hall
+        entity lamp name hall
+        light at 0 0 5 radius 4 entity hall";
+    let map =
+        format!("isotope-map 1\nspawn at 0 0 0\nbox min -3 -3 -1 max 3 3 0 texture a\n{huge}");
+    let map = map_text::parse(map.as_bytes()).unwrap();
+    // It may refuse the map.
+    let _ = build(&map, &[], Settings::new(Quality::Preview));
+}

@@ -33,7 +33,7 @@ A [script](scripts.md) can decide when to save and what that means.
 | [`change_map("maps/cellar.map", "stairs")`](script-functions.md#change_map) | Ends this map and starts another |
 | [`keep("coins", 3)`](script-functions.md#keep), [`kept("coins")`](script-functions.md#kept) | Remembers a value for the whole game |
 
-All but the last two are for someone who plays alone. If one step asks for several, it saves first. On a server for several players they do nothing, and the log says so once. `keep` works there too, until the server ends.
+Saved games are for someone who plays alone. If one step asks for several of these, it saves first. On a server for several players, `save_game` and `load_game` do nothing, and the log says so once. `change_map` changes the map [for everyone there](servers.md#several-maps), and `keep` works until the server ends.
 
 This saves when the player gets somewhere, and goes back to it when they fall into a pit:
 

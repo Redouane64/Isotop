@@ -125,6 +125,18 @@ pub fn all(
         }
     }
     let mut size = PANEL;
+    // Faces are never joined, so there are at least as many as these.
+    let is_large = faces.iter().any(|(.., switched)| switched.is_some());
+    let is_enough = |size: f32| size > 2.0 * LARGE && !is_large;
+    // At least as many as the area needs, which can be far too many to try.
+    let areas = faces.iter().map(|&(i, j, ..)| {
+        let face = &all[i].0.faces()[j];
+        pieces::area(face.corners(), face.plane.normal)
+    });
+    let area: f32 = areas.sum();
+    while area / (size * size) > MAX_PANELS as f32 && !is_enough(size) {
+        size *= 1.5;
+    }
     let panels = loop {
         let panels: Vec<Lamp> = faces
             .iter()
@@ -133,9 +145,7 @@ pub fn all(
                 panels.map(move |panel| Lamp { switched, ..panel })
             })
             .collect();
-        // Faces are never joined, so there are at least as many as these.
-        let is_large = faces.iter().any(|(.., switched)| switched.is_some());
-        if panels.len() <= MAX_PANELS || size > 2.0 * LARGE && !is_large {
+        if panels.len() <= MAX_PANELS || is_enough(size) {
             break panels;
         }
         size *= 1.5;

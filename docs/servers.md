@@ -1,0 +1,249 @@
+# Servers
+
+`isotope-server` lets others play a [project](projects.md) together over a network. An [exported server](export.md) does the same for one game. [Security of multiplayer games](multiplayer-security.md) explains what protects the server and its players.
+
+## Settings
+
+Options on the command line are enough for a quick game, and `isotope-server --help` lists them. For a server that runs for longer, write a file and name it:
+
+    isotope-server --settings server.toml
+
+It is [TOML](https://toml.io), and everything in it is optional:
+
+```toml
+name = "Friday night"
+password = "open sesame"
+players = 12
+players-per-address = 3
+listen = "0.0.0.0:27501"
+project = "my-game"
+maps = ["maps/hill.map", "maps/race.map"]
+downloads = 500
+cheats = true
+key-folder = "keys"
+
+[administration]
+password = "a much longer secret"
+
+[rules]
+round-minutes = 15
+friendly-fire = false
+greeting = "Welcome!"
+```
+
+| Key | What it does | Without it | Option |
+|---|---|---|---|
+| `name` | What people call the server: one line of up to 64 bytes | no name | |
+| `password` | Only who knows it can join. 1 to 64 bytes | everyone can join | |
+| `players` | How many can play at the same time, 1 to 32 | 16 | `--players` |
+| `players-per-address` | How many of them can come from one address. People in one house often share theirs. | half of `players`, and at least 4 | `--players-per-address` |
+| `listen` | The address and the port where the server waits for players. `0.0.0.0` stands for all addresses of the computer. | `0.0.0.0:27500` | `--listen` |
+| `project` | The folder of the game. Not for an exported server, which has its game in it. | the map that is built in | `--project` |
+| `maps` | The [maps to play](#several-maps). The first one starts, or the one that `--map` names. All must exist. | the one that the game opens first | |
+| `downloads` | How many kB per second the server sends at most to players who [download the project](multiplayer-security.md#downloads). 0 offers nothing. Not for an exported server. | 1000 | `--downloads` |
+| `cheats` | `true` lets every player [cheat](multiplayer-security.md#cheats) | `false` | `--cheats` |
+| `key-folder` | Where the server's key is, in `server.key`, and its [bans](#bans), in `bans.toml` | your own folder for Isotope, or for the exported game | `--key-folder` |
+| `password` under `[administration]` | Whoever knows it can run the server [from elsewhere](#from-elsewhere). 8 to 64 bytes | nobody can | |
+| `[rules]` | [Rules](#rules) of the game | the game decides | |
+
+An option on the command line wins over the file. `project` and `key-folder` start at the folder of the file, so the server finds them wherever you start it from.
+
+The server doesn't start with a mistake in the file. It names the line and says what belongs there. It reads the file only once, so restart it after a change.
+
+Passwords have no option, because other users of the computer can see the command line of every program. Keep the file to yourself too. On Linux and macOS, the server warns if others can read the passwords in it:
+
+    chmod 600 server.toml
+
+## Rules
+
+`[rules]` is for what you may choose about the game, such as how long a round takes. The engine knows none of these rules: each game has its own, and its author says which. A name has up to 32 small letters, digits, `-` and `_`. A value is a number, `true`, `false` or a text of up to 256 bytes, and there can be 256 rules.
+
+If you make a game, ask for a rule in a [script](scripts.md) with [`server_rule`](script-functions.md#server_rule), and say what happens without it:
+
+```luau
+local minutes = server_rule("round-minutes") or 10
+```
+
+It gives nothing if the owner of the server didn't set the rule, and always when someone plays alone. With `or`, `false` would count as nothing too, so compare a rule that can be `false` with `nil`:
+
+```luau
+local friendly_fire = server_rule("friendly-fire")
+if friendly_fire == nil then
+	friendly_fire = true
+end
+```
+
+Ask inside a function such as `started`, because there are no rules yet while the script loads. A script that gets something it didn't expect, such as a text instead of a number, should use its own value. Rules belong to the server, so they are not in [saved games](saves.md).
+
+## Commands
+
+Type commands into the terminal where the server runs, one in each line. The answer comes below it:
+
+    players
+    0: Anna, 192.0.2.17, on this map for 12 minutes
+    3: Player 2, 198.51.100.4, on this map for 2 minutes 30 seconds
+    ban 3 60 shouts all the time
+    banned 198.51.100.4 for 1 hour; 1 player had to leave
+
+| Command | What it does |
+|---|---|
+| `help [COMMAND]` | Lists all commands, or explains one |
+| `status` | Shows the name, the map, how many play and how long the server runs |
+| `players` | Lists who plays: their number, their name, their address, how long they are on this map, and how long nothing came from them if that is more than 3 seconds |
+| `kick PLAYER` | Ends the game of the player with this number, who can join again |
+| `ban WHO [MINUTES] [REASON]` | Keeps a player's address out, or the address that you write. Forever without minutes |
+| `mute PLAYER` | Keeps what the player with this number writes from everyone. See [Mutes](#mutes) |
+| `unmute PLAYER` | Lets others read it again |
+| `unban ADDRESS` | Lets an address play again |
+| `bans` | Lists the addresses that are kept out, how much longer, and why |
+| `say TEXT` | Shows a text to everyone for 10 seconds |
+| `maps` | Lists the [maps of the server](#several-maps) and marks the present one |
+| `change-map MAP` | Goes on with this map, such as `maps/race.map`. With the present one, it starts again |
+| `next-map` | Goes on with the next map of the list, and with the first one after the last |
+| `rules` | Lists the [rules](#rules) that are set |
+| `set-rule NAME VALUE` | Changes a rule until the server stops. The game may look at it only when a map starts |
+| `stop` | Tells the players and stops the server, as Ctrl+C does |
+
+The last text of a command needs no quotation marks, so `say see you tomorrow` works. The server runs on without a terminal, as a service does. In the background of one, with `&`, it takes no commands from it, also not after `fg`. With `nohup` in front it goes on when the terminal is closed.
+
+The log says which command ran, whether it worked, and whether it came from elsewhere. It never says with which inputs, because they can be addresses or names.
+
+### Bans
+
+A ban keeps out everyone who shares the address, such as a family, and with IPv6 all addresses with the same first half. Whoever gets another address can play again, so a [password](#settings) is better against someone who keeps coming back. The server's own computer can't be banned.
+
+The bans are in `bans.toml`, in the folder of the server's key, and last over a restart. The file has addresses and your reasons in it, which are personal data: on Linux and macOS, only you can read it. Servers with the same folder share it, but one that runs notices the bans of another only when its own change, or when it starts. If the file is damaged, the server doesn't start and names the line.
+
+### Mutes
+
+Nobody gets what a muted player [writes](scripts.md#players-who-write-to-each-other), and nobody tells them so. There are no accounts, so the server goes by the address: a mute stays when the player joins again, and also counts for everyone else who joins from the same address later, such as from the same school. Those who were already playing can still write, and `unmute` helps the others. Mutes last over a change of the map, until the server stops.
+
+## From elsewhere
+
+To run the server without being at its computer, give it a second password, of 8 bytes at least:
+
+```toml
+[administration]
+password = "a much longer secret"
+```
+
+Then the same program sends commands from another computer, over the port of the game:
+
+    isotope-server --administer example.org#FINGERPRINT status
+    isotope-server --administer example.org ban 3 60 shouts all the time
+    isotope-server --administer example.org
+
+The server logs the fingerprint of its key when it starts. You need it only the first time. After that, the program knows the server, and it never sends the password to one that it doesn't know. Without a command, it asks for one after another. If the server doesn't listen on port 27500, add its port, as in `example.org:27501#FINGERPRINT`.
+
+The program asks for the password. For a script, put it into the first line of a file that only you can read:
+
+    isotope-server --administer example.org --password-file secret.txt say we stop in 5 minutes
+
+It can't be written on the command line, because other users of the computer could see it there.
+
+The exit code only says whether the server answered. It is 0 also if the command had a mistake or did not work, so a script has to read the answer.
+
+- **Wrong passwords are slowed down:** each address has 5 tries at once, and then one in 10 seconds. Until then, even the right one has to wait. The log has a warning for each wrong one, but doesn't say from whom.
+- **Whoever knows this password** can do all that is in the table above. They also see the addresses of the players, which are personal data. Give it only to people who may see them.
+- **Everything is encrypted,** and no place in the game is needed, so this also works when the server is full.
+
+## Several maps
+
+List the maps in the settings. The server starts with the first, and `next-map` goes to the next:
+
+```toml
+maps = ["maps/hill.map", "maps/race.map"]
+```
+
+A map can be in the list more than once. The server doesn't change maps by itself, because only the game knows when a round is over. A script can do it with [`change_map`](script-functions.md#change_map), to any map of the project:
+
+```luau
+function activated(self)
+	change_map("maps/race.map")
+end
+```
+
+- **Players follow by themselves.** They join again at once, without typing the password a second time.
+- **What stays:** the rules, the bans, and what scripts [keep](script-functions.md#keep). Everything else on the new map is new, and what players held is gone.
+- **The game stands still** for all while the map loads. Our test map takes 2.3 seconds, almost all of it to find out [which walls hide players](multiplayer-security.md#who-is-told-where-others-are).
+- **A map with a mistake** changes nothing: the game goes on, and the answer or the log says what is wrong. If a script wanted it, the server doesn't try that map again until another one has started.
+- **Changes to a map,** its scripts and materials count when it starts again, so `change-map` can show them without a restart. But whoever has to [download the project](multiplayer-security.md#downloads) gets the files from when the server started, so restart it after changing them.
+
+## Run it as a service
+
+A service starts with the computer, needs nobody at the screen, and starts again after a crash. The server works as one without changes: a service has no terminal for commands, so send them [from elsewhere](#from-elsewhere) or from the same computer with `127.0.0.1`.
+
+It ends cleanly when the system asks it to: it tells the players, and keeps nothing open. Bans are on the disk at every change.
+
+### Linux
+
+With systemd, as on most distributions. Give the server a user of its own, so that it can't touch anything else. The program belongs in `/usr/local/bin`, because distributions with SELinux, such as Fedora, may not let services run one from `/srv`:
+
+    sudo useradd --system --create-home --home-dir /srv/isotope --shell /usr/sbin/nologin isotope
+    sudo cp isotope-server /usr/local/bin/
+    sudo cp -r server.toml my-game /srv/isotope/
+    sudo chown -R isotope: /srv/isotope
+    sudo chmod 600 /srv/isotope/server.toml
+
+Write this to `/etc/systemd/system/isotope-server.service`:
+
+```ini
+[Unit]
+Description=Isotope game server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=isotope
+ExecStart=/usr/local/bin/isotope-server --settings /srv/isotope/server.toml
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/isotope
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Then start it, now and with the computer:
+
+    sudo systemctl daemon-reload
+    sudo systemctl enable --now isotope-server
+
+If the computer has a firewall, open the port for UDP: 27500, or the one in `listen`.
+
+| To | Command |
+|---|---|
+| See what it does | `systemctl status isotope-server` |
+| Read the log, with the fingerprint of the key | `journalctl -u isotope-server` |
+| Restart it, such as after a change of the settings | `sudo systemctl restart isotope-server` |
+| Stop it | `sudo systemctl stop isotope-server` |
+
+The key, the bans and the [log files](commands.md#logs-and-crash-reports) are in `/srv/isotope/.config/isotope`, for an exported server in its folder under `games` there. Only the key and the bans move if `key-folder` names another one. After the command `stop`, it stays off until someone starts it again, because that is no failure.
+
+### Windows
+
+The Task Scheduler, which every Windows has, can run the server without anybody signed in. Put `isotope-server.exe`, `server.toml` and the project in a folder such as `C:\isotope`. Set `key-folder = "keys"` in the settings, so that the key and the bans are there too. Then run this in PowerShell as an administrator:
+
+```powershell
+$run = 'do { .\isotope-server.exe --settings server.toml; if ($LASTEXITCODE) { Start-Sleep 5 } } while ($LASTEXITCODE)'
+$action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -Command $run" -WorkingDirectory "C:\isotope"
+$trigger = New-ScheduledTaskTrigger -AtStartup
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Register-ScheduledTask -TaskName "Isotope server" -Action $action -Trigger $trigger -Settings $settings -User "NT AUTHORITY\LOCAL SERVICE"
+icacls C:\isotope /inheritance:r /grant "*S-1-5-19:(OI)(CI)M" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F"
+netsh advfirewall firewall add rule name="Isotope server" dir=in action=allow protocol=UDP localport=27500
+Start-ScheduledTask -TaskName "Isotope server"
+```
+
+- **`$run`** starts the server again 5 seconds after a crash. The Task Scheduler's own setting for that doesn't help, because it counts a program that has started as a success, however it ends.
+- **`LOCAL SERVICE`** is an account of Windows with few rights. It can write only to folders that you let it.
+- **`icacls`** lets this account (`S-1-5-19`) change the folder, and otherwise only administrators and Windows itself. Without it, everyone with an account on the computer could read the passwords.
+- **`localport`** has to be the port in `listen`, if you chose another one.
+
+Stop the server with the command `stop`, in the folder `C:\isotope` and as an administrator. Then the players are told, and it stays off until `Start-ScheduledTask` or the next start of the computer. Don't use `Stop-ScheduledTask`, which can end PowerShell and leave the server running:
+
+    .\isotope-server.exe --administer 127.0.0.1#FINGERPRINT --password-file password.txt stop
+
+The [log files](commands.md#logs-and-crash-reports) of this account are in `C:\Windows\ServiceProfiles\LocalService\AppData\Roaming\Isotope\logs`. To have them elsewhere, set the variable `ISOTOPE_LOG_FOLDER` for the whole computer.

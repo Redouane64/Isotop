@@ -729,7 +729,7 @@ impl<'a> Solver<'a> {
         for light in lights.iter_mut().flatten().flatten() {
             *light *= *light;
         }
-        let added = self.changing_light(&lights, changing, &changing_bounced, &seams);
+        let added = self.changing_light(&lights, changing, &changing_bounced, &seams)?;
         Ok((lights, added))
     }
 
@@ -1186,6 +1186,8 @@ impl<'a> Solver<'a> {
         let face = (sheet.piece.brush, sheet.piece.face);
         let shine = match self.shining.binary_search(&face) {
             Ok(_) => Vec3::ZERO, // A lamp already.
+            // Its light would stay where it is now.
+            Err(_) if sheet.piece.mover.is_some() => Vec3::ZERO,
             Err(_) => surface.shine(),
         };
         let light = self.reflected(sheet, direct, bounced.as_ref());
