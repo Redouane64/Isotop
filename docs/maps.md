@@ -710,6 +710,8 @@ With the word `shadow`, a room behind this door is dark while it is closed, and 
 | Highest step that can be walked up | 0.45 |
 | Highest ledge that can be jumped onto | 1.1, or 1.5 by ducking in the air |
 | Steepest slope that can be walked up | 45 degrees |
+| Running speed | 8.1 in a second, and 2.7 when ducking |
+| Way to slide after running, until the player stands still | about 1.6 |
 
 Players slide down steeper slopes. Where such slopes meet and hold a player from several sides, the player can walk and jump as on a floor. A pit deeper than a jump still needs stairs or a ramp.
 
