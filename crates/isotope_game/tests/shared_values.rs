@@ -359,6 +359,7 @@ fn a_view_script_shows_a_shared_value() {
     let settings = Settings::new(Default::default());
     let known = views::known(
         &game.players[0],
+        None,
         BTreeMap::new(),
         &settings,
         &Arc::default(),
