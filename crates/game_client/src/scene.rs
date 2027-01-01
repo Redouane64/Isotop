@@ -33,6 +33,7 @@ use render_api::*;
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::error::Error;
+use std::f32::consts::FRAC_PI_2;
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
@@ -709,8 +710,8 @@ impl Scene {
             } else {
                 0.0
             });
-            let (min, max) = (Figure::REACH.0 - more, Figure::REACH.1 + more);
-            let box_around = (f.position + min, f.position + max);
+            let (min, max) = f.around();
+            let box_around = (min - more, max + more);
             if !may_show(box_around) {
                 continue;
             }
@@ -741,13 +742,14 @@ impl Scene {
                 }
                 continue;
             }
-            let squash = if f.ducked {
+            let squash = if f.ducked && f.limp.is_none() {
                 DUCKED_HEIGHT / STANDING_HEIGHT
             } else {
                 1.0
             };
-            let place = Mat4::from_translation(f.position)
-                * Mat4::from_rotation_z(f.yaw)
+            // The front of these boxes is +X, and that of models -Y.
+            let place = f.place()
+                * Mat4::from_rotation_z(-FRAC_PI_2)
                 * Mat4::from_scale(Vec3::new(1.0, 1.0, squash));
             draws.extend(self.figure.iter().map(|part| Draw {
                 transform: place * part.transform,
@@ -779,6 +781,9 @@ impl Scene {
     }
 
     fn light_on(&self, figure: &Figure) -> ModelLight {
+        if let Some(limp) = &figure.limp {
+            return self.light(limp.position);
+        }
         let height = if figure.ducked {
             DUCKED_HEIGHT
         } else {

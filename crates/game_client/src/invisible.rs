@@ -384,6 +384,7 @@ mod tests {
             animations: Vec::new(),
             acting: Vec::new(),
             item: None,
+            limp: None,
         }
     }
 

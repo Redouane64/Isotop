@@ -7,16 +7,19 @@ pub mod about;
 pub mod gait;
 mod ground;
 pub mod health;
+mod limp;
 pub mod protocol;
 pub mod seen;
 
 pub use ground::MapGround;
+pub use limp::{Limp, split};
 
 use animations::{Acting, AnimationSet, Ground, Situation};
 use assets::{Playing, Skeleton};
 use glam::{Mat4, Vec3};
 use std::f32::consts::FRAC_PI_2;
 use std::hash::Hasher;
+use std::sync::Arc;
 use world::Item;
 
 /// The server moves the world this many times a second, and a client sends one
@@ -53,6 +56,8 @@ pub struct Figure {
     pub acting: Vec<Acting>,
     /// What the player holds.
     pub item: Option<Item>,
+    /// How the body lies while it is a ragdoll. Nothing else then moves it.
+    pub limp: Option<Arc<Limp>>,
 }
 
 impl Figure {
@@ -63,8 +68,20 @@ impl Figure {
     /// metres.
     pub const ITEM_REACH: f32 = 1.0;
 
-    /// Where the model of the player is.
+    /// Two corners of a box in the world that everything of it is in, except for what it
+    /// holds.
+    pub fn around(&self) -> (Vec3, Vec3) {
+        match &self.limp {
+            Some(limp) => (limp.position - Limp::REACH, limp.position + Limp::REACH),
+            None => (self.position + Self::REACH.0, self.position + Self::REACH.1),
+        }
+    }
+
+    /// Where the model of the player is. The bones in [`Self::pose`] are seen from there.
     pub fn place(&self) -> Mat4 {
+        if let Some(limp) = &self.limp {
+            return limp.place().matrix();
+        }
         // The front of a model is -Y, and yaw 0 looks along +X.
         Mat4::from_translation(self.position) * Mat4::from_rotation_z(self.yaw + FRAC_PI_2)
     }
@@ -77,6 +94,9 @@ impl Figure {
         skeleton: &Skeleton,
         ground: Option<&dyn Ground>,
     ) -> assets::Pose {
+        if let Some(limp) = &self.limp {
+            return limp.pose(skeleton);
+        }
         let place = self.place();
         let ground = ground.map(|ground| ground::Within { ground, place });
         let situation = Situation {

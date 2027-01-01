@@ -294,6 +294,16 @@ This shows them, and lists their bones and corners:
 
 All bones that the file doesn't name stay as they were found. If the file has a mistake, the log says so and nothing in it counts. The server needs the same files as the players, because it decides what was hit.
 
+The boxes are also the parts of a ragdoll: a body that falls by itself, without an animation. Each bone with a box becomes a stiff part, a little slimmer than its box, and hangs on the nearest bone above it that has one. By default, it can lean by 40° to all sides and twist by 20°, counted from the pose at rest. `joint` changes that:
+
+    ["upper_arm.L"]
+    joint = { swing = 80, twist = 45 }          # How far it leans and twists, in degrees.
+
+    ["shin.L"]
+    joint = { bend = [0, 150], around = "x" }   # A hinge: from and to, in degrees.
+
+`around` is the axis of a hinge, as a direction in the model at rest: `"x"` is to its left, `"y"` to its back and `"z"` up. `"-x"` and the like are the opposite, and three numbers such as `[-1, 0, -1]` are any other. Seen with the axis pointing at you, the part bends to the left. Around `"x"`, a leg that hangs down bends backward, as a knee does. The bone that all others hang on, such as the pelvis, has no joint. The weight comes from the size of the boxes: the default player weighs 75 kg. A ragdoll has at most 32 parts, and the smallest boxes beyond that don't count.
+
 The 19 boxes of the default player cover its body in every animation, within 1 cm. A corner can be 15 cm away from the body. Players without a model have three boxes, for the figure that stands for them.
 
 The server and the players agree within 0.1 mm where another player's boxes are at the same time. If packets get lost, players see others move in a straight line between the snapshots that arrived. With a delay of 100 ms and 5% loss, that was more than 2 mm away from what the server knew at 1 of 18 snapshots, mostly by 1 to 5 cm. The worst was 45 cm at a foot, after two snapshots in a row were lost while someone changed from walking back to running. A turn of the mouse in a lost snapshot adds to that.

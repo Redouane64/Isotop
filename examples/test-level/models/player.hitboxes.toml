@@ -1,4 +1,5 @@
 # Bounds in metres, relative to each bone. The foot box covers the whole boot.
+# Joints in degrees from the pose at rest, in which the arms point down and outwards.
 
 ["pelvis"]
 min = [-0.209, -0.207, -0.133]
@@ -7,58 +8,84 @@ max = [0.209, 0.08, 0.14]
 ["spine"]
 min = [-0.2, -0.09, -0.15]
 max = [0.2, 0.205, 0.15]
+joint = { swing = 20, twist = 15 }
 
 ["chest"]
 min = [-0.249, -0.04, -0.15]
 max = [0.249, 0.265, 0.15]
+joint = { swing = 20, twist = 15 }
 
 ["neck"]
 min = [-0.145, -0.055, -0.144]
 max = [0.145, 0.106, 0.144]
+joint = { swing = 20, twist = 20 }
 
 ["head"]
 min = [-0.14, -0.07, -0.145]
 max = [0.14, 0.244, 0.145]
+joint = { swing = 30, twist = 30 }
 
 ["shoulder.L"]
 min = [-0.07, 0.075, -0.102]
 max = [0.07, 0.2, 0.102]
+joint = { swing = 10, twist = 10 }
 
 ["shoulder.R"]
 min = [-0.07, 0.075, -0.102]
 max = [0.07, 0.2, 0.102]
+joint = { swing = 10, twist = 10 }
 
 ["upper_arm.L"]
 min = [-0.163, -0.01, -0.1]
 max = [0.106, 0.25, 0.1]
+joint = { swing = 80, twist = 45 }
 
 ["upper_arm.R"]
 min = [-0.106, -0.01, -0.1]
 max = [0.163, 0.25, 0.1]
+joint = { swing = 80, twist = 45 }
 
 ["forearm.L"]
 min = [-0.09, -0.087, -0.093]
 max = [0.09, 0.297, 0.093]
+joint = { bend = [0, 130], around = [-1, 0, -1] }
 
 ["forearm.R"]
 min = [-0.09, -0.087, -0.093]
 max = [0.09, 0.297, 0.093]
+joint = { bend = [0, 130], around = [-1, 0, 1] }
 
 ["thigh.L"]
 min = [-0.142, 0.033, -0.153]
 max = [0.13, 0.43, 0.168]
+joint = { swing = 60, twist = 20 }
 
 ["thigh.R"]
 min = [-0.13, 0.033, -0.153]
 max = [0.142, 0.43, 0.168]
+joint = { swing = 60, twist = 20 }
 
 ["shin.L"]
 min = [-0.112, -0.055, -0.116]
 max = [0.112, 0.38, 0.116]
+joint = { bend = [0, 150], around = "x" }
 
 ["shin.R"]
 min = [-0.112, -0.055, -0.116]
 max = [0.112, 0.38, 0.116]
+joint = { bend = [0, 150], around = "x" }
+
+["hand.L"]
+joint = { swing = 45, twist = 20 }
+
+["hand.R"]
+joint = { swing = 45, twist = 20 }
+
+["foot.L"]
+joint = { swing = 30, twist = 15 }
+
+["foot.R"]
+joint = { swing = 30, twist = 15 }
 
 ["toe.L"]
 skip = true

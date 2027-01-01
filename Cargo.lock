@@ -1507,6 +1507,7 @@ dependencies = [
  "map_api",
  "net_api",
  "physics_api",
+ "rigid_api",
  "siphasher",
  "world",
 ]
@@ -1818,6 +1819,7 @@ dependencies = [
  "modules",
  "physics_api",
  "project",
+ "rigid_api",
  "serde",
  "texture_png",
  "tracing",

@@ -69,6 +69,7 @@ pub fn between(
         animations: b.animations.playing(time),
         acting: Vec::new(),
         item: None,
+        limp: None,
     })
 }
 

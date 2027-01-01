@@ -1253,6 +1253,7 @@ impl Session {
             animations: player.gait.animations().playing(time),
             acting: player.acts.acts.at(&world.set, time),
             item: world.item(YOU),
+            limp: None,
         })
     }
 

@@ -245,6 +245,7 @@ impl Skeleton {
             bones: self.bones.iter().map(|bone| bone.rest).collect(),
             shapes: self.resting_shapes(),
             looks: self.resting_looks(),
+            placed: None,
         };
         if let Some(animation) = animation {
             animation.apply(seconds, &mut pose);

@@ -177,6 +177,7 @@ fn standing() -> Figure {
         animations: vec![IDLE],
         acting: Vec::new(),
         item: None,
+        limp: None,
     }
 }
 
