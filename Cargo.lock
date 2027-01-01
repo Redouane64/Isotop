@@ -3746,6 +3746,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "rigid_small"
+version = "0.1.0"
+dependencies = [
+ "box_tree",
+ "glam",
+ "libm",
+ "map_api",
+ "measurements",
+ "modules",
+ "physics_api",
+ "rigid_api",
+ "rigid_checks",
+]
+
+[[package]]
 name = "ring"
 version = "0.17.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
