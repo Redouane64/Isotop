@@ -97,6 +97,9 @@ impl World {
 
     /// The same, but it takes so many seconds, after [`Strength::NOTICE`]. Asking again for
     /// what it already does changes nothing.
+    ///
+    /// A new goal before the last change has begun doesn't put that off, and one during a slow
+    /// change turns it around at once. So it gets somewhere even if the goal is always another.
     pub fn change_strength(&mut self, id: EntityId, to: f32, seconds: f64) -> Result<(), Error> {
         let old = self.strength(id);
         if !(0.0..=Strength::MAX_TIME).contains(&seconds) {
@@ -110,8 +113,18 @@ impl World {
         }
         let tick = self.tick();
         let steps = |seconds: f64| (seconds / self.step_length().as_secs_f64()).round() as u32;
-        let start = tick.saturating_add(steps(Strength::NOTICE));
         let ticks = steps(seconds).min(u16::MAX.into()) as u16;
+        let is_changing = tick
+            .checked_sub(old.start)
+            .is_some_and(|t| t < old.ticks.into());
+        let start = match is_changing && ticks > 0 {
+            true => tick,
+            false => tick.saturating_add(steps(Strength::NOTICE)),
+        };
+        let start = match old.start > tick {
+            true => start.min(old.start),
+            false => start,
+        };
         let new = Strength::new(old.at(tick), to, start, ticks).map_err(Error::Logic)?;
         self.set_strength(id, new)
     }
@@ -170,6 +183,22 @@ mod tests {
         world.change_strength(fan, 1.0, 0.0).unwrap();
         let back = world.strength(fan);
         assert_eq!([10, 14, 15].map(|tick| back.at(tick)), [0.5, 0.5, 1.0]);
+        world.set_strength(fan, first).unwrap();
+        world.change_strength(fan, 1.0, 0.5).unwrap();
+        let turned = world.strength(fan);
+        assert_eq!([10, 15, 20].map(|tick| turned.at(tick)), [0.5, 0.75, 1.0]);
+        // Who asks for something else at every step gets there too.
+        for seconds in [0.0, 0.5] {
+            world
+                .set_strength(fan, Strength::steady(1.0).unwrap())
+                .unwrap();
+            for i in 0..40 {
+                world.step();
+                let to = -0.5 - 0.01 * i as f32;
+                world.change_strength(fan, to, seconds).unwrap();
+            }
+            assert!(world.strength(fan).at(world.tick()) < 0.0, "{seconds}");
+        }
         for (to, seconds) in [(2.0, 0.0), (f32::NAN, 0.0), (0.0, -1.0), (0.0, 601.0)] {
             assert!(world.change_strength(fan, to, seconds).is_err());
         }

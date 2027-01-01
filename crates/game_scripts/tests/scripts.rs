@@ -372,9 +372,12 @@ fn hostile_calls_are_refused() {
         ),
         (
             "local a = create('test') remove(a) set_strength(a, 0)",
-            "removed",
+            "no longer exists",
         ),
-        ("local a = create('test') remove(a) strength(a)", "removed"),
+        (
+            "local a = create('test') remove(a) strength(a)",
+            "no longer exists",
+        ),
         (
             "local a = create('test') remove(a) set_shine(a, 'z')",
             "no longer exists",

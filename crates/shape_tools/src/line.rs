@@ -383,6 +383,13 @@ impl<'a> ShapeLine<'a> {
         self.replaced(edit.into_iter().collect())
     }
 
+    /// Lets a force or water always be as strong as it says.
+    pub fn without_switch(&self) -> String {
+        let all = self.switches.iter();
+        let edits = all.map(|switch| (switch.whole.clone(), String::new()));
+        self.replaced(edits.collect())
+    }
+
     /// Whether it follows a path, and so has no place of its own.
     pub fn follows_path(&self) -> bool {
         FOLLOWERS.contains(&self.kind)

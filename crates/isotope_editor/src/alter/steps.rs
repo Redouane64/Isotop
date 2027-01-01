@@ -13,7 +13,8 @@ use glam::Vec3;
 use map_api::{Entity, NamedPath};
 use path_tools::sets::{Options, Set};
 use shape_tools::alter::{
-    Keep, Owner, copied, cut, hollowed, linked, moved_to, renamed, resizing, with_shapes,
+    Keep, Owner, copied, cut, hollowed, linked, moved_to, renamed, resizing, unswitched,
+    with_shapes,
 };
 use shape_tools::change::{Axes, Change, axes, changed, middle};
 use shape_tools::path::{Bend, bent, path_line, renamed_path, tidy, with_followers};
@@ -60,9 +61,12 @@ pub fn make(
     });
     let mut lines = in_parts(draft, &base, parts)?;
     if step.hollow.is_some() || step.cut.is_some() || step.side.is_some() {
-        // Only the shapes of an entity can do this, not its lights.
-        let is_light = |line: &usize| draft.line(*line).and_then(map_text::kind) == Some("light");
-        lines.retain(|line| base.contains(line) || !is_light(line));
+        // Only the shapes of an entity can do this, not its lights and forces.
+        let is_other = |line: &usize| {
+            let kind = draft.line(*line).and_then(map_text::kind);
+            matches!(kind, Some("light" | "force"))
+        };
+        lines.retain(|line| base.contains(line) || !is_other(line));
         if lines.is_empty() {
             return Err("these entities have no shapes".into());
         }
@@ -101,6 +105,7 @@ pub fn make(
         is_only_new = true;
     } else if step.delete {
         changes.gone = with_followers(&draft.map, &lines);
+        changes.texts = unswitched((&draft.map, &draft.text), &changes.gone);
     } else if let Some(points) = &step.points {
         changes.texts = bends(draft, &lines, points)?;
     } else if let Some(lay) = &step.lay {

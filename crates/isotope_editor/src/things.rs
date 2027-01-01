@@ -312,9 +312,9 @@ pub struct Brief {
     /// The name of an entity.
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
-    /// The entity that the shape, model, light or force belongs to. All but a light move with
-    /// that, and is here where the map puts it. A light is only switched by it, and so are water and a force with
-    /// `switch` alone.
+    /// The entity that the shape, model, light or force belongs to. All but lights
+    /// move with it, and are here where the map puts them. Lights are only switched by it, and
+    /// so are water and forces with `switch` alone.
     #[serde(skip_serializing_if = "Option::is_none")]
     entity: Option<Owner>,
 }

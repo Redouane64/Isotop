@@ -5,6 +5,7 @@
 //! deletes it, with the gizmo or by dragging the thing itself.
 
 use crate::aim::{Surface, Target, aimed_at, box_edges, brushes, closest, edges, targets};
+use crate::alter::unswitched;
 use crate::change::{Axes, Change, changed};
 use crate::hold::{ANGLES, Held, Settings, Things, amount, owners, place};
 use crate::light::Turning;
@@ -1026,12 +1027,20 @@ impl Tool for SelectTool {
             return;
         }
         let things = self.things(open);
-        let lines = things.iter().zip(open.map);
+        let (Some(things), Some(map)) = (things, open.map) else {
+            self.shared.borrow_mut().selected.clear();
+            self.let_go();
+            return;
+        };
         // Nothing can follow a path that is gone.
-        let lines = lines.flat_map(|(things, map)| with_followers(map, &things.all));
-        let changes: Vec<_> = lines
-            .map(|line| json!({ "line": line, "remove": 1 }))
-            .collect();
+        let lines = with_followers(map, &things.all);
+        // What it switched stays on.
+        let free = unswitched((map, open.text), &lines).into_iter();
+        let free = free.map(|(line, text)| json!({ "line": line, "remove": 1, "insert": [text] }));
+        let gone = lines
+            .iter()
+            .map(|line| json!({ "line": line, "remove": 1 }));
+        let changes: Vec<_> = gone.chain(free).collect();
         if !changes.is_empty() {
             requests.push(edits(open, changes));
         }
@@ -1451,6 +1460,25 @@ mod tests {
         assert_eq!(copied, POOL.to_owned() + copy);
         with(&copied, |open| {
             assert_eq!(select(&mut tool, open, &[]), [7, 8, 9]);
+            let mut requests = Vec::new();
+            tool.delete(open, &mut requests);
+            assert_eq!(apply(open, &requests[0]), POOL);
+        });
+        // The water stays without what switched it.
+        let tap = POOL.replace(" # deep", " switch tap # deep") + "entity flow name tap\n";
+        with(&tap, |open| {
+            tool.shared.borrow_mut().selected.clear();
+            let line = tap.lines().count();
+            assert_eq!(
+                open.map
+                    .unwrap()
+                    .volumes
+                    .iter()
+                    .filter(|v| v.switch.is_some())
+                    .count(),
+                1
+            );
+            tool.shared.borrow_mut().select([line], open);
             let mut requests = Vec::new();
             tool.delete(open, &mut requests);
             assert_eq!(apply(open, &requests[0]), POOL);

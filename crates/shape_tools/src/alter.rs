@@ -238,6 +238,19 @@ pub fn renamed(
     Ok(changed)
 }
 
+/// The forces and waters that only what is on these lines switches, as they are without it: always
+/// as strong as they say. Those that are gone too are left out.
+pub fn unswitched((map, text): (&Map, &str), gone: &BTreeSet<usize>) -> BTreeMap<usize, String> {
+    let is_gone = |line: Option<usize>| line.is_some_and(|line| gone.contains(&line));
+    let left = switched(map).filter(|(line, switch)| is_gone(switch.line) && !is_gone(*line));
+    let texts: Vec<&str> = text.lines().collect();
+    let free = left.filter_map(|(line, _)| {
+        let text = texts.get(line?.checked_sub(1)?)?;
+        Some((line?, ShapeLine::new(text)?.without_switch()))
+    });
+    free.collect()
+}
+
 /// The line of an entity after it got a link to the one called `to`, or why it can't.
 /// Without `property`, its type must have only one for links.
 pub fn linked(

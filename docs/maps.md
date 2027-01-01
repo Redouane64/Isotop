@@ -292,7 +292,7 @@ With `switch`, an entity decides how strong a `force` or the `current` of a `wat
 - `settle` is how many seconds the change takes, such as for a fan that slowly speeds up: 0 for a flow and 1 for a rotor unless given.
 - **Any other entity**, also of a type from a script, leaves it as strong as the map says until a script calls [`set_strength`](script-functions.md#set_strength). Once the entity is removed, it stops.
 - With half the strength, `push`, `throw`, `carry` and `current` are half as fast, and `gravity` is halfway between its value and 1. The strength is never more than 1, so write the strongest wind into the map.
-- A change begins a quarter of a second after its cause, so that all players know of it in time.
+- A change begins a quarter of a second after its cause, so that all players know of it in time. Only one that turns a slow change around, such as a fan that is switched on again while it slows down, begins at once.
 - Water stays where it is, and as thick. What `scroll`s, such as the texture of a belt, goes on scrolling.
 
 ### Forces that move
