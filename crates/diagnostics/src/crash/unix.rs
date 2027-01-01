@@ -22,7 +22,8 @@ const SIGNALS: [(c_int, &str, &str); 7] = [
     (libc::SIGSYS, "SIGSYS", "forbidden call of the system"),
 ];
 /// Bytes for the handler in the main thread, whose own stack may be full. Other threads of
-/// Rust have less, which is enough for what this does.
+/// Rust can have only 8 KiB. The system needs up to half of that for the registers, and
+/// the handler about 3 KiB if [`find_functions`] ran before.
 const STACK: usize = 128 << 10;
 /// So close to the end of the stack, it was most likely full.
 const NEAR: usize = 64 << 10;
@@ -37,6 +38,7 @@ pub fn into_file(to: ChildStdin) -> File {
 }
 
 pub fn install() {
+    find_functions();
     // It stays for as long as the program runs.
     let stack = Box::leak(vec![0u8; STACK].into_boxed_slice());
     // SAFETY: the stack and the handler live for ever, and the handler does only what is
@@ -56,6 +58,21 @@ pub fn install() {
             libc::sigaction(signal, &action, null_mut());
         }
     }
+}
+
+/// Linux looks up what libraries call of each other at the first call, which takes 3 KiB of
+/// the stack on processors with large registers. So that has to happen before a crash.
+fn find_functions() {
+    let mut calls = 0;
+    // SAFETY: nothing else in this program uses this crate.
+    unsafe {
+        backtrace::trace_unsynchronized(|_| {
+            calls += 1;
+            calls < 3
+        });
+    }
+    thread_name(&mut Text::default());
+    own_start();
 }
 
 unsafe extern "C" fn handle(signal: c_int, info: *mut libc::siginfo_t, context: *mut c_void) {

@@ -171,7 +171,7 @@ The cost of this design is that a new visual effect must be written once for eac
 
 The crate `map_build` calculates the light of a map once and keeps it in lightmaps, so it costs nearly nothing while playing. Lightmaps go through the renderer interface as plain pictures.
 
-1. **Cut:** a face is cut along every shape that stands on it. Renderers blend neighboring points of a lightmap, and would otherwise blend light from one side of the wall into the other. What the shape covers is left out. Pieces of one shape share their corners, so no gaps open between them. Those of two shapes don't yet: along the foot of a wall, a single pixel can show what is behind.
+1. **Cut:** a face is cut along every shape that stands on it. Renderers blend neighboring points of a lightmap, and would otherwise blend light from one side of the wall into the other. What the shape covers is left out. Pieces that meet share their corners, also those of two shapes, such as a wall and the floor below. Otherwise a single pixel between them could show what is behind. What moves shares corners only with what moves along, and water only with water. In an extremely crowded map, some edges stay without the corners of others.
 2. **Direct light:** from every point, up to 48 rays go to each lamp that `map_visibility` can't rule out. If the first 8 agree, the others are not needed. The rays end at different places of the lamp, which makes shadows soft. Points for the sun, for other lamps and for bounced light have their own distances, because sunlight costs little and has the sharpest shadows. For other lamps, 16 rays from a block of 4 by 4 points come first: a lamp that is hidden from all of them, or in view of all, needs no rays from each point.
 3. **Bounced light:** 256 rays in all directions find what other surfaces send out, on points at least half a metre apart, which neighbouring pieces share. Two rounds with fewer rays come before, so light bounces three times. Light from the sky and from large shining surfaces arrives the same way.
 4. **Seams:** where pieces look like one surface, in one plane or around a curve, their light is changed as little as possible until both sides of the edge agree. On a curve, light arrives as if the surface faced where its smooth normals point, but rays start above the flat face, so nothing leaks.
@@ -184,7 +184,7 @@ The crate `map_build` calculates the light of a map once and keeps it in lightma
 | The same rays from every point, not random ones | No noise, and light changes smoothly from point to point |
 | Only basic arithmetic | The same map has the same light on every computer, with any number of threads. A test compares a checksum on all systems. |
 | Lightmaps hold the square root of light, up to 2 | Multiplying it with a picture is then close to what real light does, for free. The room above 1 lets the middle of a spotlight shine. |
-| Points further apart in large maps | The first start of an exported game must not take minutes. 96 places show in advance how much work a map is, and one that is far too much is refused. |
+| Points further apart in large maps | The first start of an exported game must not take minutes. 96 places show in advance how much work a map is, which decides how far apart they are. When its surfaces are cut, up to 1,000 points for each kind of light show it more exactly, and a map that is too much is refused. |
 | A door lets through a share of its light, everywhere at once | A shadow whose edge moves along needs rays in every frame, or maps of shadows, which old graphics cards draw slowly |
 | Glass colors light, and a fence weakens it evenly | Its wires are finer than the points of a lightmap |
 
@@ -325,7 +325,8 @@ Recorded shapes use far more memory than skeletons, so they count against the li
 
 - **Play and blend:** move smoothly from walking to running.
 - **Layers:** reload with the upper body while the legs keep running.
-- **Aiming:** bend the spine towards the target.
+- **Aiming:** bend the spine and the head [towards the target](models.md#look-where-they-aim-and-stand-on-uneven-ground), within limits.
+- **Feet:** put them on steps and slopes.
 - **Sharing:** characters with the same skeleton share animations.
 - **Hitboxes:** [follow the bones](models.md#hitboxes), and the server uses the same poses to judge hits. The server chooses the animation of every player and sends four bytes about it with each position: which one it is, since when, and how far the steps are. A player who lost packets, or joined later, therefore agrees again with the next snapshot. `crates/isotope_game/tests/hitboxes.rs` measures the difference. Scripts can also ask [what a player aimed at, as they saw it](multiplayer-security.md#where-a-player-saw-the-others), with [`player_trace`](script-functions.md#player_trace).
 
@@ -334,6 +335,8 @@ Recorded shapes use far more memory than skeletons, so they count against the li
 Such models play their animations again and again, by the clock that also moves water and scrolling textures. Only players calculate them: physics and the shadow in the light of the map use the model at rest. `assets::Motion` decides what plays at once, and finds a box that the model never leaves. It goes from each bone to its parent and allows every mix of moments, so the box can be too large, but never too small, and nothing disappears that someone could see. Renderers get a pose only for a model whose box may be in the picture, and one pose serves all models with the same file and animation.
 
 The crate `animations` holds what servers and clients agree on: [the text file](models.md#a-file-about-the-animations) with fades, layers and events. It calculates the pose, and the renderer moves the points of a model with up to 128 bones and lights it as a whole. Shape keys and recorded frames move them before the bones do.
+
+What is calculated in the game comes after the animations, in steps of its own. Each is an `animations::Adjust`, and modules add kinds of them: `body_poses` has `aim` and `feet`. The text file about the animations says which ones a model has, in which order and with which bones, so a game can leave them out, and a model with six legs needs no change of the engine. A step gets the pose, where the player looks and what is below them, and remembers nothing. Therefore the server finds the same pose for any moment in the past, from what the packets said anyway, and hitboxes stay where others see them.
 
 Each material of a model has a look: a color that its texture is multiplied with, and a glow that shows even in the dark. Animations can change both, such as for a lamp that blinks. They mix, lie over each other and are shared as shape keys are, and a look is found by the name of its material. The values are in proportion to light, as in glTF files, and only become those of the screen after they were mixed. Not every exporter of Blender can write such animations, so our import step asks Blender for the values in every frame, and writes them with the standard extension `KHR_animation_pointer`. A color that changes is kept apart from the texture, and one that stays is multiplied into it.
 

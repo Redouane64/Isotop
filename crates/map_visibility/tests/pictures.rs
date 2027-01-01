@@ -47,6 +47,7 @@ fn leaving_out_what_is_hidden_changes_no_picture() {
                 .map(|spawn| Figure {
                     position: spawn.position,
                     yaw: chance.between(0.0, 6.0),
+                    pitch: 0.0,
                     ducked: chance.one_in(2),
                     animations: vec![IDLE],
                     acting: Vec::new(),
@@ -70,7 +71,7 @@ fn leaving_out_what_is_hidden_changes_no_picture() {
                 let reach = Vec3::new(12.0, 12.0, 4.0);
                 let movers = map.movers.iter();
                 let movers: Vec<_> = movers.map(|_| chance.point(-reach, reach).into()).collect();
-                let figures = scene.pose(&figures);
+                let figures = scene.pose(&figures, None);
                 let mut picture = |view| {
                     let draws = &scene.draws(view, &figures, &movers, Duration::ZERO);
                     let clear = [0.0; 3];

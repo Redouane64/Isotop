@@ -145,7 +145,7 @@ fn a_game_that_crashes_leaves_the_editor_working() {
     let button = left(20, on("Play: 1 player"));
     let said = try_out(&mut project, program.to_str().unwrap(), button);
     assert!(
-        said.starts_with("The game ended with an error: exit"),
+        said.starts_with("The game ended with an error: the program ended without an answer (exit"),
         "{said}"
     );
 }
@@ -915,13 +915,10 @@ fn agents_can_only_connect_while_the_box_is_ticked() {
     events.push((5, Event::PointerMoved { x: 700.0, y: 300.0 }));
     events.push((20, Event::PointerMoved { x: 700.0, y: 300.0 }));
     let mut pictures = Vec::new();
-    project.open(60, events, |_, frame, editor| {
-        match frame {
-            // It starts in a thread of its own, by the clock of the wall.
-            22 => std::thread::sleep(Duration::from_secs(1)),
-            9 | 29 | 59 => pictures.push(picture(editor)),
-            _ => {}
-        }
+    project.open(60, events, |_, frame, editor| match frame {
+        22 => wait_for_agents(editor, frame),
+        9 | 29 | 59 => pictures.push(picture(editor)),
+        _ => {}
     });
     if let Ok(folder) = std::env::var("PICTURES") {
         save(&pictures[1], &format!("{folder}/window-agents.png"));

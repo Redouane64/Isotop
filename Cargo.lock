@@ -129,6 +129,7 @@ dependencies = [
  "glam",
  "project",
  "serde",
+ "serde_json",
  "tracing",
 ]
 
@@ -274,6 +275,7 @@ dependencies = [
  "assets",
  "audio_api",
  "audio_mixer",
+ "body_poses",
  "game_client",
  "game_server",
  "game_shared",
@@ -335,9 +337,9 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "glam",
- "libc",
  "model_gltf",
  "modules",
+ "outside_program",
  "serde",
  "serde_json",
  "texture_png",
@@ -369,6 +371,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5"
 dependencies = [
  "objc2 0.6.5",
+]
+
+[[package]]
+name = "body_poses"
+version = "0.1.0"
+dependencies = [
+ "animations",
+ "assets",
+ "glam",
+ "model_gltf",
+ "modules",
+ "serde",
+ "serde_json",
+ "texture_png",
 ]
 
 [[package]]
@@ -1291,6 +1307,7 @@ dependencies = [
  "animations",
  "assets",
  "audio_api",
+ "body_poses",
  "commands",
  "content",
  "controls",
@@ -1300,6 +1317,7 @@ dependencies = [
  "game_scripts",
  "game_server",
  "game_shared",
+ "git",
  "glam",
  "highlight_api",
  "highlight_toml",
@@ -1600,6 +1618,13 @@ name = "gimli"
 version = "0.34.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2b83c778dfa203a4d6e56e6669997027f9ff599f84068cb77b1384f4f2a6628b"
+
+[[package]]
+name = "git"
+version = "0.1.0"
+dependencies = [
+ "outside_program",
+]
 
 [[package]]
 name = "gl_generator"
@@ -1907,6 +1932,7 @@ dependencies = [
  "audio_silent",
  "base64",
  "blender",
+ "body_poses",
  "camera_api",
  "cameras",
  "commands",
@@ -1924,6 +1950,7 @@ dependencies = [
  "game_server",
  "game_shared",
  "game_start",
+ "git",
  "glam",
  "highlight_toml",
  "hitboxes",
@@ -1945,6 +1972,8 @@ dependencies = [
  "net_api",
  "net_memory",
  "net_udp",
+ "outside_program",
+ "package_panel",
  "packages",
  "path_tools",
  "paths",
@@ -1993,6 +2022,7 @@ dependencies = [
  "audio_api",
  "audio_mixer",
  "audio_silent",
+ "body_poses",
  "camera_api",
  "cameras",
  "commands",
@@ -2063,6 +2093,7 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "audio_silent",
+ "body_poses",
  "camera_api",
  "cameras",
  "commands",
@@ -3119,6 +3150,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "outside_program"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "tracing",
+]
+
+[[package]]
 name = "p256"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3128,6 +3167,19 @@ dependencies = [
  "elliptic-curve",
  "primefield",
  "primeorder",
+]
+
+[[package]]
+name = "package_panel"
+version = "0.1.0"
+dependencies = [
+ "commands",
+ "editor_api",
+ "modules",
+ "packages",
+ "serde",
+ "serde_json",
+ "world",
 ]
 
 [[package]]

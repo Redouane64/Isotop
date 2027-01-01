@@ -223,6 +223,21 @@ impl Workspace {
         Ok(names)
     }
 
+    /// The files with this ending beside the projects, sorted by name. None if commands
+    /// may reach only one project.
+    pub fn files_beside_projects(&self, ending: &str) -> Vec<String> {
+        let entries = match self.project {
+            None => fs::read_dir(&self.folder).ok(),
+            Some(_) => None,
+        };
+        let entries = entries.into_iter().flatten().flatten();
+        let files = entries.filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()));
+        let names = files.filter_map(|file| file.file_name().into_string().ok());
+        let mut names: Vec<_> = names.filter(|name| name.ends_with(ending)).collect();
+        names.sort();
+        names
+    }
+
     /// Opens a file that a command reads and that need not belong to a project.
     /// `input` is the name of the command's input that holds `path`.
     pub fn open_file(&self, input: &str, path: &str) -> Result<File, commands::Error> {

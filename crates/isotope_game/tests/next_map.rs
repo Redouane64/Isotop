@@ -807,7 +807,7 @@ fn nothing_of_the_last_map_follows_the_player() {
     game.until_in(START, 1.0);
     let own = |shell: &Shell, now| {
         let session = shell.client().session().unwrap();
-        let item = session.own_figure(now, 0.0).unwrap().item;
+        let item = session.own_figure(now, 0.0, 0.0).unwrap().item;
         (item, session.texts().len())
     };
     let now = game.now;

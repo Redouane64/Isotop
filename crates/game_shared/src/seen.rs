@@ -45,29 +45,6 @@ pub fn between(
     time: f64,
     carried: impl Fn(&Seen) -> (Vec3, f32),
 ) -> Option<Figure> {
-    let (a, b, share) = around(track, time)?;
-    let ((start, from), (end, to)) = (carried(a), carried(b));
-    // The short way around.
-    let turn = (to - from + PI).rem_euclid(TAU) - PI;
-    Some(Figure {
-        position: start.lerp(end, share),
-        yaw: from + turn * share,
-        ducked: a.player.ducked,
-        animations: b.animations.playing(time),
-        acting: Vec::new(),
-        item: None,
-    })
-}
-
-/// How far up the player looks at a time, in radians.
-pub fn pitch(track: &VecDeque<Seen>, time: f64) -> Option<f32> {
-    let (a, b, share) = around(track, time)?;
-    let [from, to] = [a, b].map(|seen| seen.player.pitch.radians());
-    Some(from + (to - from) * share)
-}
-
-/// The two known moments around a time, and how far it is from the first to the second.
-fn around(track: &VecDeque<Seen>, time: f64) -> Option<(&Seen, &Seen, f32)> {
     let after = track.partition_point(|seen| seen.time <= time);
     let a = track.get(after.saturating_sub(1))?;
     // Nobody is on the way to where they were put at once.
@@ -80,7 +57,19 @@ fn around(track: &VecDeque<Seen>, time: f64) -> Option<(&Seen, &Seen, f32)> {
     } else {
         0.0
     };
-    Some((a, b, share))
+    let ((start, from), (end, to)) = (carried(a), carried(b));
+    // The short way around.
+    let turn = (to - from + PI).rem_euclid(TAU) - PI;
+    let up = a.player.pitch.radians();
+    Some(Figure {
+        position: start.lerp(end, share),
+        yaw: from + turn * share,
+        pitch: up + (b.player.pitch.radians() - up) * share,
+        ducked: a.player.ducked,
+        animations: b.animations.playing(time),
+        acting: Vec::new(),
+        item: None,
+    })
 }
 
 #[cfg(test)]

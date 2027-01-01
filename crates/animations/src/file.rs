@@ -4,8 +4,8 @@
 //! The text file about the animations of a model.
 
 use crate::{
-    Action, AnimationSet, Event, FADE, MAX_ACTIONS, MAX_EVENTS, MAX_FADE, MAX_SHARED, MAX_SPEED,
-    MOVES,
+    Action, AnimationSet, Entry, Event, FADE, MAX_ACTIONS, MAX_ADJUSTMENTS, MAX_EVENTS, MAX_FADE,
+    MAX_SHARED, MAX_SPEED, MOVES,
 };
 use assets::{Animation, Skeleton};
 use project::{Error, ModelPath, SettingsFile, number_within};
@@ -23,6 +23,8 @@ struct AnimationFile {
     moves: BTreeMap<MoveName, MoveEntry>,
     #[serde(default)]
     actions: BTreeMap<Name, ActionEntry>,
+    #[serde(default)]
+    adjust: Vec<Entry>,
 }
 
 impl SettingsFile for AnimationFile {
@@ -80,9 +82,9 @@ pub fn events(animation: &Animation) -> Vec<Event> {
 }
 
 /// The position in [`MOVES`].
-#[derive(Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(try_from = "String")]
-struct MoveName(usize);
+pub struct MoveName(pub usize);
 
 impl TryFrom<String> for MoveName {
     type Error = String;
@@ -137,6 +139,7 @@ pub fn changed(set: &AnimationSet, file: &[u8]) -> Result<AnimationSet, Error> {
         share,
         moves,
         actions,
+        adjust,
     } = project::parse(file)?;
     let fail = |message: String, fix: &str| Error {
         file: AnimationFile::FILE.into(),
@@ -165,7 +168,13 @@ pub fn changed(set: &AnimationSet, file: &[u8]) -> Result<AnimationSet, Error> {
         let message = format!("there are more than {MAX_ACTIONS} actions");
         return Err(fail(message, "leave some out"));
     }
+    if adjust.len() > MAX_ADJUSTMENTS {
+        let message = format!("there are more than {MAX_ADJUSTMENTS} entries of `adjust`");
+        return Err(fail(message, "leave some out"));
+    }
     let mut new = set.clone();
+    new.adjust = adjust;
+    new.adjustments.clear();
     new.shared = share.iter().map(|name| name.to_string()).collect();
     for (MoveName(index), entry) in moves {
         let shown = &mut new.moves[index];

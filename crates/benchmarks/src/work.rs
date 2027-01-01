@@ -2,7 +2,11 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use crate::map;
-use assets::{Assets, Embedded, Importer, Importers, Mesh, Mistake, Model, Point, Texture};
+use animations::{Adjustments, Ground};
+use assets::{
+    Assets, Bone, Embedded, Importer, Importers, Mesh, Mistake, Model, Point, Skeleton, Skin,
+    Texture, Transform,
+};
 use audio_api::{Audio, Group, Listener, Place, Play, SoundData};
 use audio_mixer::{MAX_VOICES, Mixer};
 use game_client::loading::Contents;
@@ -15,8 +19,8 @@ use game_shared::gait::{IDLE, Stride};
 use game_shared::protocol::{
     Angle, Change, Doing, Given, MAX_PLAYERS, Moment, Other, Snapshot, ToClient, ToServer,
 };
-use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, tick_time};
-use glam::Vec3;
+use game_shared::{MapGround, TICK_SECONDS, TICKS_PER_SECOND, tick_time};
+use glam::{Mat4, Vec3};
 use map_api::{Map, Spawn};
 use map_build::{Quality, Settings};
 use net_api::{MAX_PACKET, Transport};
@@ -474,6 +478,7 @@ fn standing(spawn: &Spawn) -> Figure {
     Figure {
         position: spawn.position,
         yaw: spawn.yaw,
+        pitch: 0.0,
         ducked: false,
         animations: vec![IDLE],
         acting: Vec::new(),
@@ -491,7 +496,7 @@ pub fn drawing() -> Box<dyn FnMut()> {
     .unwrap();
     let scene = load_scene(renderer.as_mut(), &map);
     let figures: Vec<Figure> = map.spawns.iter().take(16).map(standing).collect();
-    let figures = scene.pose(&figures);
+    let figures = scene.pose(&figures, None);
     Box::new(move || {
         for turn in 0..4 {
             let yaw = turn as f32 * std::f32::consts::FRAC_PI_2;
@@ -551,6 +556,34 @@ pub fn drawing_rooms() -> Box<dyn FnMut()> {
     })
 }
 
+/// Everyone in [`poses_field`] aims and stands on the ground.
+const POSED: &[u8] = b"[[adjust]]
+kind = \"aim\"
+front = \"shin\"
+bones = { thigh = 0.1 }
+[[adjust]]
+kind = \"feet\"
+legs = [[\"thigh\", \"shin\", \"foot\"], [\"thigh\", \"shin\", \"foot\"]]";
+
+/// A body with a leg.
+fn simple_skeleton() -> Skeleton {
+    let mut skeleton = Skeleton::still();
+    for (i, name) in ["thigh", "shin", "foot"].into_iter().enumerate() {
+        let place = Vec3::Z * if i == 0 { 0.9 } else { -0.4 };
+        let height = 0.9 - 0.4 * i as f32;
+        skeleton.bones.push(Bone {
+            name: name.into(),
+            parent: Some(i as u8),
+            rest: Transform {
+                position: place,
+                ..Transform::NONE
+            },
+            to_bone: Mat4::from_translation(Vec3::NEG_Z * height),
+        });
+    }
+    skeleton
+}
+
 /// A single triangle. How long real models take is not measured here.
 fn simple_model(_: &[u8]) -> Result<Model, Mistake> {
     let point = |position: Vec3| Point {
@@ -566,7 +599,7 @@ fn simple_model(_: &[u8]) -> Result<Model, Mistake> {
             look: assets::Look::PLAIN,
             moving_look: None,
             points: [Vec3::ZERO, Vec3::X, Vec3::Z].map(point).to_vec(),
-            skins: Vec::new(),
+            skins: vec![Skin::one(0); 3],
             shapes: Vec::new(),
             triangles: vec![[0, 1, 2]],
         }],
@@ -576,18 +609,25 @@ fn simple_model(_: &[u8]) -> Result<Model, Mistake> {
             rgba: vec![255; 4],
             reduced_from: None,
         }],
-        skeleton: None,
+        skeleton: Some(simple_skeleton()),
     })
 }
 
-/// Finds the light on a full server's players for 200 frames, in an open field.
+/// Finds the poses of a full server's players and the light on them for 200 frames, in an open field.
 /// It is smaller, because its light has to be calculated first.
 pub fn poses_field() -> Box<dyn FnMut()> {
     let map = map_text::parse(map::field(16).as_bytes()).unwrap();
     let mut importers = Importers::default();
     let importer = Importer::new("simple", 1, &["glb"], simple_model);
     importers.add(importer).unwrap();
-    let files = Embedded(&[("models/player.glb", b"")]);
+    let known = importers.slot::<Adjustments>();
+    for adjustment in body_poses::ADJUSTMENTS {
+        known.add(adjustment).unwrap();
+    }
+    let files = Embedded(&[
+        ("models/player.glb", b""),
+        ("models/player.animations.toml", POSED),
+    ]);
     let assets = Assets::new(vec![Box::new(files)], importers, None);
     let target = Target::Offscreen {
         width: 1,
@@ -602,15 +642,18 @@ pub fn poses_field() -> Box<dyn FnMut()> {
     let scene = Scene::new(renderer.as_mut(), contents).unwrap();
     let mut figures: Vec<Figure> = map.spawns.iter().take(MAX_PLAYERS).map(standing).collect();
     assert_eq!(figures.len(), MAX_PLAYERS);
+    let physics = (physics_classic::BACKEND.create)(&map);
     Box::new(move || {
+        let ground = MapGround::new(physics.as_ref());
+        let ground: Option<&dyn Ground> = Some(&ground);
         for frame in 0..200 {
             for figure in &mut figures {
                 figure.position.y += if frame < 100 { -0.1 } else { 0.1 };
             }
-            black_box(scene.pose(&figures));
+            black_box(scene.pose(&figures, ground));
         }
         // The light of the map is even, but not the one of players without a floor.
-        let posed = scene.pose(&figures);
+        let posed = scene.pose(&figures, ground);
         let draws = scene.draws(None, &posed, &[], Duration::ZERO);
         let lights = draws.iter().filter_map(|draw| match draw.material {
             Material::Model { light, .. } => Some(light.direct),

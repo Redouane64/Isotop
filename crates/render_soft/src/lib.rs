@@ -211,6 +211,8 @@ fn clip_near(tri: [Corner; 3]) -> Vec<Corner> {
             out.push(a);
         }
         if (a.clip.z >= 0.0) != (b.clip.z >= 0.0) {
+            // Both triangles of an edge cut it at the same place, or a gap would open.
+            let (a, b) = if a.clip.z < b.clip.z { (a, b) } else { (b, a) };
             let t = a.clip.z / (a.clip.z - b.clip.z);
             out.push(Corner {
                 clip: a.clip.lerp(b.clip, t),

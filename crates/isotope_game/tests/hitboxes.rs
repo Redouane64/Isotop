@@ -3,10 +3,11 @@
 
 //! Whether the server judges shots by what the players see.
 
+use animations::Ground;
 use assets::{Assets, Embedded};
 use game_client::session::Session;
 use game_server::Server;
-use game_shared::{Figure, TICKS_PER_SECOND, tick_time};
+use game_shared::{Figure, MapGround, TICKS_PER_SECOND, tick_time};
 use glam::{Mat4, Vec3, vec3};
 use hitboxes::{Body, BodyPart};
 use isotope_game::{MODULES, local_server};
@@ -48,7 +49,16 @@ bones = [\"upper_arm.L\", \"upper_arm.R\"]
 repeats = true
 [actions.hold]
 bones = [\"upper_arm.R\"]
-repeats = true";
+repeats = true
+[[adjust]]
+kind = \"aim\"
+front = \"head\"
+bones = { spine = 0.2, chest = 0.2, neck = 0.2, head = 0.4 }
+acting = { \"upper_arm.R\" = 0.6 }
+[[adjust]]
+kind = \"feet\"
+legs = [[\"thigh.L\", \"shin.L\", \"foot.L\", \"toe.L\"],
+    [\"thigh.R\", \"shin.R\", \"foot.R\", \"toe.R\"]]";
 
 /// Gives everyone a wrench after two seconds, and takes it away after six.
 fn giver() -> EntityType {
@@ -169,6 +179,7 @@ impl Game {
 fn command(second: f32) -> Command {
     let still = Command {
         yaw: second * 2.0,
+        pitch: (second * 1.7).sin(),
         ..Command::default()
     };
     let run = Command {
@@ -223,10 +234,19 @@ fn furthest(body: &Body, a: &[Mat4], b: &[Mat4]) -> f32 {
 /// at the same time, in metres: at every snapshot for half a minute, sorted.
 fn differences(network: Network) -> Vec<f32> {
     let body = body();
-    let mut game = Game::new(network, body.clone());
+    let strips = (-40..40).map(|i| {
+        let x = i as f32 * 1.1;
+        let height = 0.1 + 0.05 * (i & 3) as f32;
+        format!("\nbox min {x} -90 0 max {} 90 {height} texture a", x + 0.5)
+    });
+    let yard = str::from_utf8(YARD)
+        .unwrap()
+        .replace("at 1 0 0", "at 1 0 1");
+    let yard = yard.replace("at 6 0 0", "at 6 0 1") + &strips.collect::<String>();
+    let mut game = Game::on(yard.leak().as_bytes(), network, body.clone());
     // What the server decided, by the tick.
     let mut decided: BTreeMap<u32, Figure> = BTreeMap::new();
-    let mut found = Vec::new();
+    let (mut found, mut uneven) = (Vec::new(), 0);
     for tick in 1..=33 * TICKS_PER_SECOND {
         let seconds = tick as f32 / TICKS_PER_SECOND as f32;
         game.tick(command(seconds));
@@ -244,10 +264,18 @@ fn differences(network: Network) -> Vec<f32> {
         };
         let wait = Duration::from_secs_f64(tick_time(shown) - time);
         let client = viewer.figures(game.now + wait).remove(0);
-        let places = [&server, &client].map(|figure| body.places(figure));
+        let physics = game.server.world().physics().unwrap();
+        let known = MapGround::new(physics.as_ref());
+        let shown = viewer.map_ground(game.now + wait).unwrap();
+        let places = [
+            body.places(&server, Some(&known)),
+            body.places(&client, Some(&shown)),
+        ];
+        uneven += u32::from(furthest(&body, &places[0], &body.places(&server, None)) > 0.05);
         found.push(furthest(&body, &places[0], &places[1]));
     }
     assert!(found.len() > 800, "{}", found.len());
+    assert!(uneven > 200, "{uneven}");
     found.sort_by(f32::total_cmp);
     found
 }
@@ -424,11 +452,13 @@ fn heads(map: &'static [u8], network: Network, every: u32, run: fn(f32) -> Comma
             if let Some((eye, figure)) = seen {
                 let hitbox = &body.hitboxes()[head];
                 let middle = (hitbox.min + hitbox.max) / 2.0;
-                let way = body.places(&figure)[head].transform_point3(middle) - eye;
+                let ground = viewer.map_ground(game.now).unwrap();
+                let ground: Option<&dyn Ground> = Some(&ground);
+                let way = body.places(&figure, ground)[head].transform_point3(middle) - eye;
                 aim.yaw = way.y.atan2(way.x);
                 aim.pitch = way.z.atan2(way.truncate().length());
                 let look = aim.direction();
-                let hit = body.trace(&figure, eye, eye + look * 100.0);
+                let hit = body.trace(&figure, ground, eye, eye + look * 100.0);
                 // Not if an arm is in the way.
                 if hit.is_some_and(|hit| hit.part == BodyPart::Head) {
                     looks.push((eye, look));

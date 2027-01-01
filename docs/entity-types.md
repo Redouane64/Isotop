@@ -69,6 +69,7 @@ It remembers:
 | `begun` | `true` or `false` | `false` | It has been put at the other place |
 | `away` | `true` or `false` | `false` | It is to leave where it was at first, or to stay away |
 | `touched` | `true` or `false` | `false` | A player touches it |
+| `held_until` | a number | `-1` | The last step for which something holds it at the other place |
 
 ## follower
 
@@ -128,6 +129,7 @@ It remembers:
 | `told` | `true` or `false` | `false` | The end where it was last is the other one |
 | `away` | `true` or `false` | `false` | It is to leave where it was at first, or to stay away |
 | `touched` | `true` or `false` | `false` | A player touches it |
+| `held_until` | a number | `-1` | The last step for which something holds it at the other place |
 | `turns_back` | `true` or `false` | `false` | It turns against `angle` this time |
 
 ## lift
@@ -150,6 +152,7 @@ It remembers:
 | `begun` | `true` or `false` | `false` | It has been put at the other place |
 | `away` | `true` or `false` | `false` | It is to leave where it was at first, or to stay away |
 | `touched` | `true` or `false` | `false` | A player touches it |
+| `held_until` | a number | `-1` | The last step for which something holds it at the other place |
 
 ## moving_light
 
@@ -290,6 +293,7 @@ It remembers:
 | `told` | `true` or `false` | `false` | The end where it was last is the other one |
 | `away` | `true` or `false` | `false` | It is to leave where it was at first, or to stay away |
 | `touched` | `true` or `false` | `false` | A player touches it |
+| `held_until` | a number | `-1` | The last step for which something holds it at the other place |
 | `turns_back` | `true` or `false` | `false` | It turns against `angle` this time |
 
 ## teleporter
@@ -357,6 +361,8 @@ Activates others when a player enters an area that nobody is in. It needs no sha
 | `min` | a place: 3 numbers, in metres | `0 0 0` | The lowest corner of the area |
 | `max` | a place: 3 numbers, in metres | `0 0 0` | The highest corner of the area |
 | `wait` | a number, in seconds | `1` | Seconds until it works again. If negative, it works only once |
+| `holds` | `true` or `false` | `false` | Doors, lifts and levers that it activates stay open as long as somebody is inside |
+| `left` | names of entities | none | What it activates when nobody is inside any more |
 
 It remembers:
 
@@ -365,6 +371,7 @@ It remembers:
 | `ready` | a number | `0` | The step from which it works again |
 | `due` | a number | `-1` | The step at which it activates others |
 | `touched` | `true` or `false` | `false` | A player is in the area |
+| `active` | `true` or `false` | `false` | It has reacted to whoever is inside |
 
 ## wheel
 

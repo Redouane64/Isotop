@@ -438,6 +438,8 @@ Properties of `button`, `trigger` and `relay`:
 | `touch` | `true` | Whether players start it by touching it, only for a `button` |
 | `use` | `false` | Whether players start it with [the use key](#the-use-key), only for a `button` |
 | `min`, `max` | none | Two corners of the area, only for a `trigger` |
+| `holds` | `false` | Whether doors, lifts and levers among its targets [stay open](#doors-that-stay-open) as long as somebody is in the area, only for a `trigger` |
+| `left` | none | Names of what it activates when nobody is in the area any more, only for a `trigger` |
 
 Properties of `train`, `stop` and `breakable`:
 
@@ -461,6 +463,20 @@ Properties of `train`, `stop` and `breakable`:
 - A train turns only [on a path](#trains-on-paths). All of these pass through walls and through each other, so a door can disappear into the wall.
 - `compile-map` lists targets that don't exist or can't be activated, and entities that need shapes and have none.
 - Things may activate each other in a circle. Each reacts once a tick at most.
+
+### Doors that stay open
+
+    entity door     name hall  move "0 0 2.3"  wait 0.5
+    entity trigger  min "-1 -2 0"  max "3 2 2.4"  target hall  holds true  left bell
+    box min 0 0 0  max 1.6 0.2 2.4  texture metal  entity hall
+
+This door opens when the first player enters the area, and its `wait` begins when the last one has left it, or has left the game. Use it for a door with people in its way, or for a plate on the floor.
+
+- With `holds`, a trigger keeps any `door`, `lift`, `swinging_door` and `lever` among its `target` at the other place. One that closes meanwhile comes back. Everything else is activated once, when the first player enters.
+- One whose own `wait` is negative stays open afterwards.
+- Several triggers can hold the same door. It closes when nobody is in any of them.
+- The `delay` of the trigger also counts before it holds something, and after its `wait` it holds again for whoever is still there. If its `wait` is negative, it holds only until the area is empty for the first time.
+- `left` works with and without `holds`. It starts once for each time that the trigger has worked.
 
 ### Trains on paths
 
@@ -761,6 +777,6 @@ After the first line, it has the same lines as a map, but only shapes, models, w
 
 ## Limits
 
-4 MB a file, 8,192 shapes, 2,048 models from 256 files, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together with those of models (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 256 ladders, waters and forces together, 256 paths with 4,096 points together, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take more than about a minute of one processor core to calculate. That is known after a few seconds. The server logs the first 20 warnings about entities, and how many there were.
+4 MB a file, 8,192 shapes, 2,048 models from 256 files, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together with those of models (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 256 ladders, waters and forces together, 256 paths with 4,096 points together, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take more than about three minutes of one processor core to calculate. That is known within two seconds. The server logs the first 20 warnings about entities, and how many there were.
 
 Materials with the same texture share it, so it counts once. The limit for textures also holds when files change while someone plays: a picture or a model that would pass it is not shown. The old one stays, and the log names the file once for each change. The new one shows as soon as there is room.

@@ -47,6 +47,7 @@ const MODULES: &[&dyn Module] = &[
     &texture_png::PngModule,
     &model_gltf::GltfModule,
     &mechanisms::MechanismsModule,
+    &body_poses::BodyPosesModule,
     &pushables::PushablesModule,
     // Only to know how far they are from the players.
     &cameras::CamerasModule,

@@ -49,6 +49,7 @@ fn figure(name: &'static str, seconds: f32) -> Figure {
     Figure {
         position: vec3(5.0, -3.0, 2.0),
         yaw: 0.7,
+        pitch: 0.0,
         ducked: name.starts_with("crouch"),
         animations: vec![Playing {
             clip: Clip {
@@ -107,7 +108,7 @@ fn hitboxes_cover_the_visible_body_in_every_animation() {
         let mut loose = 0.0f32;
         for seconds in times(&model, name) {
             let figure = figure(name, seconds);
-            let places = body.places(&figure);
+            let places = body.places(&figure, None);
             let places: Vec<_> = places.iter().map(|p| (*p, p.inverse())).collect();
             let surface = surface(&model, &figure);
             for at in &surface {
@@ -143,7 +144,7 @@ fn an_item_stays_in_the_hand_in_every_animation() {
             let figure = figure(name, seconds);
             let pose = skeleton.mixed_pose(&figure.animations);
             let grip = figure.place() * pose.attachment(skeleton, "grip.R").unwrap();
-            let places = body.places(&figure);
+            let places = body.places(&figure, None);
             let seen = places[hand].inverse() * grip;
             let hitbox = &body.hitboxes()[hand];
             let at = seen.w_axis.truncate();
@@ -161,7 +162,7 @@ fn an_item_stays_in_the_hand_in_every_animation() {
 fn shoot(body: &Body, figure: &Figure, aside: f32, height: f32) -> Option<Hit> {
     let ahead = Vec2::from_angle(figure.yaw).extend(0.0);
     let at = figure.position + ahead.cross(Vec3::NEG_Z) * aside + Vec3::Z * height;
-    let hit = body.trace(figure, at + ahead * 20.0, at - ahead * 20.0)?;
+    let hit = body.trace(figure, None, at + ahead * 20.0, at - ahead * 20.0)?;
     // On the way, and in front of the middle.
     let (middle, front) = (
         (hit.place - at).reject_from(ahead),
@@ -194,15 +195,15 @@ fn shots_hit_the_part_that_they_seem_to_hit() {
     assert_eq!(shoot(&body, &ducks, 0.0, 1.7), None);
 
     let head = stands.position + Vec3::Z * 1.7;
-    let inside = body.trace(&stands, head, head + Vec3::X).unwrap();
+    let inside = body.trace(&stands, None, head, head + Vec3::X).unwrap();
     assert_eq!((inside.part, inside.share), (BodyPart::Head, 0.0));
     // It ends before it gets there, or goes the other way.
     let far = head + Vec3::X * 5.0;
-    assert_eq!(body.trace(&stands, far, far - Vec3::X * 4.0), None);
-    assert_eq!(body.trace(&stands, far, far + Vec3::X * 9.0), None);
+    assert_eq!(body.trace(&stands, None, far, far - Vec3::X * 4.0), None);
+    assert_eq!(body.trace(&stands, None, far, far + Vec3::X * 9.0), None);
     for bad in [f32::NAN, f32::INFINITY] {
-        assert_eq!(body.trace(&stands, Vec3::splat(bad), head), None);
-        assert_eq!(body.trace(&stands, head, Vec3::splat(bad)), None);
+        assert_eq!(body.trace(&stands, None, Vec3::splat(bad), head), None);
+        assert_eq!(body.trace(&stands, None, head, Vec3::splat(bad)), None);
     }
 }
 
