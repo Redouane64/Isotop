@@ -142,6 +142,9 @@ shot --folder test-level --output players-crouch.png --position '[-20.9, -2.2, 1
     --moves '[{ "seconds": 1.04, "forward": 1, "duck": true }]'
 shot --folder test-level --output hitboxes.png --show '["hitboxes"]' --position '[-20.9, -2.2, 1.4]' --facing 140 --pitch -7 \
     --moves '[{ "seconds": 0.95, "forward": 0.4 }]'
+shot --folder test-level --output debug-shapes.png --show '["collision", "hitboxes", "skeletons", "triggers"]' \
+    --position '[30, -14, 3.3]' --facing 42 --pitch -20 --start '{ "position": [31.5, -13, 2.1], "facing": 0 }' \
+    --moves '[{ "seconds": 0.3, "forward": 1 }]'
 # Takes the smaller box of the yard, and turns around with it.
 shot --folder test-level --output carrying.png --position '[-7.3, 1.6, 1.6]' --facing 215 --pitch -8 --moves '[
     { "seconds": 0.45, "forward": 1, "facing": 90 },

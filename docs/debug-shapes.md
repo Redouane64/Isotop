@@ -2,6 +2,8 @@
 
 They show in the world what is otherwise invisible: lines, boxes, spheres and labels for walls that players bump into, hitboxes, areas of triggers and more. They are for whoever develops a game. While all views are off, they cost next to nothing.
 
+![](screenshots/debug-shapes.png)
+
 ## The views
 
 Each view is switched on by its name:
