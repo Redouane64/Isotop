@@ -348,6 +348,10 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](menu.png)
 
+**`wall-camera.png`**: what a player sees who controls the camera on the wall of `test-level`, a script of that project.
+
+![](wall-camera.png)
+
 **`shape-edges.png`**: a corner of the engine's map `room`. Where the walls meet the ceiling, no pixel shows what is behind the map.
 
 ![](shape-edges.png)

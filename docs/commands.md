@@ -387,6 +387,7 @@ The result then has this too, shortened:
 - A move with `"actions": ["throw"]` throws what the player carries, if the game has that action.
 - A move with `"actions": ["flare"]` holds the keys of [actions that the game named itself](controls.md#in-scripts). A move without them releases the keys, so two moves in a row with the same one are one press. This also works for items with [scripts of their own](item-scripts.md), once the player holds one.
 - Without a `position`, a picture shows what the player sees, also the flashes, shaking and messages of scripts, and what view scripts draw, but not the crosshair and the debug view. From a chosen place, the player is in it too.
+- While a script lets the player [see from elsewhere](scripts.md#let-players-control-something), such as through a camera on a wall, a picture without a `position` is from there. It looks where the moves do, whatever `--facing` and `--pitch` say.
 - `--camera follow` shows the player with one of the [cameras](projects.md#project-settings) of the game, whichever the project allows, and with the crosshair. Then `facing` and `pitch` are where the player looks.
 - The same command gives the same picture each time.
 - If one picture can't be saved, none is.

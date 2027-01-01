@@ -417,14 +417,25 @@ impl Game {
         for ask in self.server.take_asks() {
             tracing::info!(?ask, "not done, because this game only runs for a moment");
         }
+        self.limit_look();
         let updated = self.session.update(self.now, self.command);
         updated.map_err(Error::failed)?;
         self.command.yaw += self.session.take_turn(self.end_of_tick());
+        self.command.pitch = self.session.take_pitch(self.command.pitch);
+        self.limit_look();
         after_tick(&mut self.session, &self.command, self.now);
         if let Some(player) = self.session.player() {
             self.player = *player;
         }
         Ok(())
+    }
+
+    /// As the client of a game does for players who control something.
+    fn limit_look(&mut self) {
+        if self.session.is_controlling() {
+            let Command { yaw, pitch, .. } = &mut self.command;
+            (*yaw, *pitch) = self.session.limit_look(*yaw, *pitch);
+        }
     }
 
     /// The moment to ask the session about, so that everything is where the last

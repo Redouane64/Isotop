@@ -226,6 +226,12 @@ shot --folder test-level --output swinging-door.png --position '[28, -11.2, 2.1]
     { "seconds": 0.3 }
 ]'
 
+# The player looks through the camera on the wall, which they control.
+shot --folder test-level --output wall-camera.png \
+    --start '{ "position": [19, 1.7, 4.9], "facing": -90, "pitch": -10 }' --moves '[
+    { "seconds": 0.3 }, { "seconds": 0.1, "use": true }, { "seconds": 0.6 }
+]'
+
 menu() { "$editor" screenshot-menu --renderer gl "$@" >/dev/null; }
 menu --folder menus --menu main --output menu-main.png
 menu --folder menus --menu controls --output menu-controls.png
