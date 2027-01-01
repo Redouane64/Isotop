@@ -1298,6 +1298,7 @@ dependencies = [
  "schemars",
  "script_api",
  "script_luau",
+ "script_process",
  "serde",
  "serde_json",
  "settings",
@@ -1971,6 +1972,7 @@ dependencies = [
  "saves",
  "script_api",
  "script_luau",
+ "script_process",
  "serde_json",
  "settings",
  "sound_wav",
@@ -2030,6 +2032,7 @@ dependencies = [
  "schemars",
  "script_api",
  "script_luau",
+ "script_process",
  "serde",
  "serde_json",
  "serde_spanned",
@@ -3720,6 +3723,22 @@ dependencies = [
  "modules",
  "script_api",
  "script_checks",
+ "world",
+]
+
+[[package]]
+name = "script_process"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "libc",
+ "modules",
+ "script_api",
+ "script_checks",
+ "script_luau",
+ "script_toy",
+ "tracing",
+ "windows-sys 0.61.2",
  "world",
 ]
 

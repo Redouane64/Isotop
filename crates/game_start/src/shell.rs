@@ -252,7 +252,8 @@ impl Shell {
             // The menus are those of a stranger.
             Request::Play(_) if self.is_visiting => self.tell(failed(CANT_START, NOT_VISITING)),
             Request::Join(_) if self.is_visiting => self.tell(failed(CANT_JOIN, NOT_VISITING)),
-            Request::Leave if self.goes_home() => self.go_home(window)?,
+            // A script of a stranger may have asked, and must not end the player's program.
+            Request::Leave | Request::Quit if self.goes_home() => self.go_home(window)?,
             Request::Play(map) => {
                 if let Err(why) = self.play(map.as_ref()) {
                     self.tell(failed(CANT_START, why));

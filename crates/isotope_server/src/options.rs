@@ -74,6 +74,7 @@ players are warned.";
 /// It has passwords, so it has no `Debug`.
 pub struct Options {
     /// Where the file was.
+    #[cfg(unix)]
     settings: Option<PathBuf>,
     /// For people. Empty if the server has none.
     pub name: String,
@@ -234,6 +235,7 @@ fn combine(given: Arguments, file: File) -> Options {
         rules: rules
             .map(|(name, value)| (name.to_string(), value.0))
             .collect(),
+        #[cfg(unix)]
         settings: given.settings,
     }
 }
