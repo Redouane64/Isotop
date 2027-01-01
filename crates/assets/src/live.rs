@@ -3,6 +3,7 @@
 
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
+use std::marker::PhantomData;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
@@ -45,7 +46,21 @@ pub struct Assets {
     pub(crate) asked: Option<Mutex<Asked>>,
 }
 
-pub(crate) type Entries = Mutex<HashMap<(TypeId, String), Weak<dyn Reload>>>;
+pub(crate) type Entries = Mutex<Loaded>;
+type Loaded = HashMap<(TypeId, String), Weak<dyn Reload>>;
+
+/// Drops those that nobody holds any more. Only when the list is full and then has much
+/// room again, because looking at all of them for each new one takes long.
+pub(crate) fn keep(entries: &mut Loaded, key: (TypeId, String), entry: Weak<dyn Reload>) {
+    if entries.len() == entries.capacity() {
+        entries.retain(|_, entry| entry.strong_count() > 0);
+        entries.reserve(entries.len() + 1);
+    }
+    entries.insert(key, entry);
+}
+
+/// The kind of an asset with a stand-in, which is another one for [`Entries`].
+struct WithOwn<T>(PhantomData<T>);
 
 impl Assets {
     /// Without a cache, source files are converted again in every run.
@@ -88,8 +103,21 @@ impl Assets {
     /// The asset stays loaded while something holds a handle to it. Loading it
     /// again meanwhile costs nothing and logs nothing.
     pub fn load<T: Asset>(&self, name: &str) -> Handle<T> {
+        self.load_with(TypeId::of::<T>(), name, None)
+    }
+
+    /// The same, but while no source has the file, this is `own`, which is no problem
+    /// and not in the log. After [`Assets::watch`], a file that appears takes its place,
+    /// and `own` returns when the file is deleted.
+    ///
+    /// Everyone has to give the same one for a name: while it is loaded, the first counts.
+    pub fn load_or<T: Asset>(&self, name: &str, own: T) -> Handle<T> {
+        self.load_with(TypeId::of::<WithOwn<T>>(), name, Some(Arc::new(own)))
+    }
+
+    fn load_with<T: Asset>(&self, kind: TypeId, name: &str, own: Option<Arc<T>>) -> Handle<T> {
         let mut entries = lock(&self.entries);
-        let key = (TypeId::of::<T>(), name.to_string());
+        let key = (kind, name.to_string());
         if let Some(loaded) = entries.get(&key).and_then(Weak::upgrade) {
             let loaded: Arc<dyn Any + Send + Sync> = loaded;
             let entry = loaded.downcast().expect("the key holds the type");
@@ -98,13 +126,12 @@ impl Assets {
         if let Ok(name) = Name::new(name) {
             self.ask(&name);
         }
-        let entry = Arc::new(Entry::<T>::load(&self.loader, name));
+        let entry = Arc::new(Entry::<T>::load(&self.loader, name, own));
         if let (Some(name), true) = (&entry.name, lock(&entry.file).unreadable) {
             self.refuse(name);
         }
-        entries.retain(|_, entry| entry.strong_count() > 0);
         let weak = Arc::downgrade(&entry);
-        entries.insert(key, weak);
+        keep(&mut entries, key, weak);
         Handle(entry)
     }
 
@@ -244,6 +271,8 @@ impl<T> Handle<T> {
 struct Entry<T> {
     /// `None` if the name is not allowed, so no file can have it.
     name: Option<Name>,
+    /// Used while there is no such file.
+    own: Option<Arc<T>>,
     current: Mutex<Current<T>>,
     file: Mutex<Seen>,
 }
@@ -264,7 +293,7 @@ struct Seen {
 }
 
 impl<T: Asset> Entry<T> {
-    fn load(loader: &Loader, text: &str) -> Self {
+    fn load(loader: &Loader, text: &str, own: Option<Arc<T>>) -> Self {
         let (name, stamp, loaded) = match Name::new(text) {
             Ok(name) => {
                 // Before reading, so that a change in between is noticed.
@@ -281,7 +310,8 @@ impl<T: Asset> Entry<T> {
         };
         Self {
             name,
-            current: Mutex::new(Current::new(1, text, loaded)),
+            current: Mutex::new(Current::new(1, text, loaded, own.as_ref())),
+            own,
             file: Mutex::new(file),
         }
     }
@@ -315,13 +345,30 @@ impl<T: Asset> Reload for Entry<T> {
         seen.loaded = now;
         seen.unreadable = matches!(loaded, Err(Error::Unreadable(_)));
         let mut current = lock(&self.current);
-        *current = Current::new(current.version + 1, name.as_str(), loaded);
+        *current = Current::new(
+            current.version + 1,
+            name.as_str(),
+            loaded,
+            self.own.as_ref(),
+        );
     }
 }
 
 impl<T: Asset> Current<T> {
     /// Writes to the log if there is a problem.
-    fn new(version: u64, name: &str, loaded: Result<(T, Vec<u8>), Error>) -> Self {
+    fn new(
+        version: u64,
+        name: &str,
+        loaded: Result<(T, Vec<u8>), Error>,
+        own: Option<&Arc<T>>,
+    ) -> Self {
+        if let (Err(Error::Missing), Some(own)) = (&loaded, own) {
+            return Self {
+                version,
+                asset: own.clone(),
+                problem: None,
+            };
+        }
         // A map can hold any name, of any length.
         let name: String = name.chars().take(200).collect();
         let (asset, problem) = match loaded {
@@ -404,7 +451,7 @@ mod tests {
         let write = |bytes: &[u8], time| *lock(&file.0) = (Some(bytes.into()), time);
         write(&[1; 4], 1);
         let loader = loader(Box::new(file.clone()));
-        let entry = Arc::new(Entry::<Texture>::load(&loader, "a.raw"));
+        let entry = Arc::new(Entry::<Texture>::load(&loader, "a.raw", None));
         let handle = Handle(entry.clone());
         let mut seen = 0;
         assert_eq!(handle.changed(&mut seen).unwrap().rgba, [1; 4]);
@@ -428,7 +475,7 @@ mod tests {
     fn a_file_that_was_in_use_is_read_as_soon_as_it_can_be() {
         let file = Fake::default();
         let loader = loader(Box::new(file.clone()));
-        let entry = Arc::new(Entry::<Texture>::load(&loader, "a.raw"));
+        let entry = Arc::new(Entry::<Texture>::load(&loader, "a.raw", None));
         let handle = Handle(entry.clone());
         let mut seen = 0;
         assert_eq!(*handle.changed(&mut seen).unwrap(), Texture::placeholder());

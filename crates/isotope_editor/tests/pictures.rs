@@ -6,7 +6,9 @@
 mod editor;
 
 use editor::*;
-use platform_api::{Event, MouseButton};
+use editor_api::{ModelView, Open, Panel, Panels, Request, egui};
+use modules::{Info, Module, RegisterError, Registry};
+use platform_api::{App, Event, MouseButton};
 use render_api::Image;
 use std::fs;
 use std::time::Duration;
@@ -217,4 +219,69 @@ fn click_there(at: u32) -> Vec<(u32, Event)> {
     let button = MouseButton::Left;
     let press = |pressed| Event::MouseButton { button, pressed };
     vec![(at, press(true)), (at + 1, press(false))]
+}
+
+/// Shows a model that walks.
+struct Walker;
+
+impl Module for Walker {
+    fn info(&self) -> Info {
+        Info {
+            name: "walker",
+            version: env!("CARGO_PKG_VERSION"),
+            provides: &[],
+            needs: &[],
+        }
+    }
+
+    fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        registry.slot::<Panels>().0.push(Box::new(Self));
+        Ok(())
+    }
+}
+
+impl Panel for Walker {
+    fn name(&self) -> &str {
+        "Walker"
+    }
+
+    fn draw(&mut self, ui: &mut egui::Ui, open: &Open, _: &mut Vec<Request>) {
+        let view = ModelView {
+            model: "player".into(),
+            facing: 0.0,
+            pitch: 0.0,
+            zoom: 1.0,
+            animation: Some("walk".into()),
+            has_hitboxes: false,
+            is_lighter: false,
+            size: [150, 150],
+        };
+        if let Some(picture) = open.library.model_view(&view) {
+            ui.image(picture);
+        }
+    }
+}
+
+#[test]
+fn a_model_moves_in_a_panel() {
+    let mut project = Project::new("walker");
+    let models = project.workspace.join("game/models");
+    fs::create_dir_all(&models).unwrap();
+    let player = include_bytes!("../../../test-files/models/player.glb");
+    fs::write(models.join("player.glb"), player).unwrap();
+    let events = menu(2, "View", "Walker");
+    let (mut pictures, mut rests) = (Vec::new(), Vec::new());
+    project.open_adding(&[&Walker], Some("game"), 30, events, |_, frame, editor| {
+        if frame >= 20 {
+            std::thread::sleep(Duration::from_millis(100));
+            pictures.push(picture(editor));
+            let rest = editor.rest(Duration::from_millis(100) * frame).unwrap();
+            rests.push(rest);
+        }
+    });
+    keep(&pictures, "walker");
+    let changes = pictures.windows(2).filter(|two| two[0].rgba != two[1].rgba);
+    assert!(changes.count() >= 5);
+    let soon = Duration::from_millis(20);
+    assert!(rests.iter().all(|rest| *rest <= soon), "{rests:?}");
 }

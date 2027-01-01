@@ -92,7 +92,7 @@ impl Shown {
             if let Some(importing) = self.models.importing() {
                 ui.strong(importing);
             }
-            let text = match added.chosen {
+            let text = match added.hand.taker.or(added.chosen) {
                 Some(i) => RichText::new(added.tools.0[i].next_step(&self.open())).strong(),
                 None => RichText::new(FLY).weak(),
             };

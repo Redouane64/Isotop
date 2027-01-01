@@ -3,16 +3,25 @@
 
 //! How the tools of modules use the mouse in the views, and draw over the 3D one.
 
-use editor_api::{Action, At, Line, Mouse};
+use super::{Added, Ask, Shown};
+use editor_api::{Action, At, Dragged, Line, Mouse, Tools};
 use glam::{Vec2, Vec3};
 use render_api::Camera;
-use ui_egui::egui::{Id, Popup, Pos2, Rect, Response, Ui, vec2};
+use ui_egui::egui::{DragAndDrop, Id, Popup, Pos2, Rect, Response, Ui, vec2};
 
 /// What the mouse does with the tool that is chosen.
 #[derive(Default)]
 pub struct Hand {
     /// The view where the button was pressed.
     held: Option<Id>,
+    /// The tool that can place what people drag from a panel, by its number, while that is
+    /// over a view.
+    pub taker: Option<usize>,
+}
+
+/// Whether people drag something from a panel that a tool may take.
+pub fn is_carrying(ui: &Ui) -> bool {
+    DragAndDrop::has_payload_of_type::<Dragged>(ui.ctx())
 }
 
 impl Hand {
@@ -37,6 +46,17 @@ impl Hand {
             });
         };
         let latest = pointer.latest_pos();
+        if is_carrying(ui) {
+            self.held = None;
+            if let Some(latest) = latest.filter(|_| view.contains_pointer()) {
+                add(Action::Move, latest);
+                if pointer.primary_released() {
+                    add(Action::Press, latest);
+                    add(Action::Release, latest);
+                }
+            }
+            return;
+        }
         if view.contains_pointer()
             && pointer.primary_pressed()
             // Such a click only closes the menu.
@@ -61,6 +81,56 @@ impl Hand {
             self.held = None;
             add(Action::Release, latest);
         }
+    }
+}
+
+impl Shown {
+    /// Lets a tool place what people drag from a panel over a view. Returns false if there
+    /// is nothing like that, so that the chosen tool goes on.
+    pub(super) fn carry(
+        &mut self,
+        ui: &Ui,
+        mouse: &mut Vec<Mouse>,
+        added: &mut Added,
+        lines: &mut Vec<Line>,
+        asks: &mut Vec<Ask>,
+    ) -> bool {
+        let taker = self.taker(ui, mouse, &mut added.tools);
+        if std::mem::replace(&mut added.hand.taker, taker) != taker {
+            // The bottom of the window, which says what to do, was drawn before.
+            ui.ctx().request_repaint();
+        }
+        let Some(i) = taker else {
+            return false;
+        };
+        let (tool, open) = (&mut added.tools.0[i], self.open());
+        let mut requests = Vec::new();
+        for mouse in &*mouse {
+            tool.mouse(mouse, &open, &mut requests);
+        }
+        if !mouse.iter().any(|mouse| mouse.action == Action::Release) {
+            tool.draw(&open, lines);
+        } else if requests.is_empty() {
+            let why = tool.next_step(&open);
+            self.refused = Some(format!("Nothing was placed. {why}"));
+        }
+        asks.extend(requests.into_iter().map(Ask::RunWith));
+        true
+    }
+
+    /// The first tool that takes what people drag. If there is none, `mouse` is empty
+    /// afterwards, because the chosen tool must not get that.
+    fn taker(&self, ui: &Ui, mouse: &mut Vec<Mouse>, tools: &mut Tools) -> Option<usize> {
+        let dragged = DragAndDrop::payload::<Dragged>(ui.ctx())?;
+        if mouse.is_empty() {
+            return None;
+        }
+        let open = self.open();
+        let taker = (tools.0.iter_mut()).position(|tool| tool.takes(&dragged, &open));
+        if taker.is_none() {
+            mouse.clear();
+        }
+        taker
     }
 }
 

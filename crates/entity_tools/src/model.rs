@@ -4,7 +4,7 @@
 use crate::place::{COLOR, CROSS, Here, Spot, end, find, numbers};
 use editor_api::egui::{DragValue, Ui};
 use editor_api::{
-    Action, ChosenModel, Icon, Line, Mouse, Open, Request, Ribbon, RibbonButton, Tool,
+    Action, ChosenModel, Dragged, Icon, Line, Mouse, Open, Request, Ribbon, RibbonButton, Tool,
     choose_model, drop_down, rows,
 };
 use glam::{Mat3, Vec3};
@@ -153,10 +153,10 @@ impl Tool for ModelTool {
         let name = self.chosen.get();
         let here = self.here.as_ref().filter(|here| here.is_in(open));
         match here.is_some_and(|here| here.pointer.is_none()) {
-            true => format!("No surface is under the pointer. Click on one to place {name}."),
+            true => format!("No surface is under the pointer. Point at one to place {name}."),
             false => format!(
-                "Click on a floor, a wall or a model to place {name}. In a 2D view, click \
-                 anywhere."
+                "Click on a floor, a wall or a model to place {name}, or let go of it there. \
+                 In a 2D view, anywhere will do."
             ),
         }
     }
@@ -213,6 +213,14 @@ impl Tool for ModelTool {
         // it is turned.
         let front = (corners[0] + corners[1]) / 2.0;
         add((corners[0] + corners[3]) / 2.0, front);
+    }
+
+    fn takes(&mut self, dragged: &Dragged, open: &Open) -> bool {
+        let Dragged::Model(name) = dragged;
+        // Its size comes with that, and the ribbon with the choice is not there to ask for it.
+        open.library.model_picture(name);
+        self.chosen.set(name);
+        true
     }
 
     fn options(&mut self, ribbon: &mut Ribbon, open: &Open, _: &mut Vec<Request>) {

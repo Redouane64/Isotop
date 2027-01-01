@@ -258,7 +258,17 @@ fn every_button_has_a_command_or_needs_none() {
     let table = Path::new(env!("CARGO_MANIFEST_DIR")).join(table);
     let mut files = vec![source.join("window.rs"), table];
     let folder = fs::read_dir(source.join("window")).unwrap();
-    files.extend(folder.map(|entry| entry.unwrap().path()));
+    let parts = folder.map(|entry| entry.unwrap().path());
+    for part in parts {
+        match part.is_dir() {
+            true => files.extend(
+                fs::read_dir(part)
+                    .unwrap()
+                    .map(|entry| entry.unwrap().path()),
+            ),
+            false => files.push(part),
+        }
+    }
     let read = |file| find(&fs::read_to_string(file).unwrap(), WAYS);
     let mut found: Vec<_> = files.into_iter().flat_map(read).collect();
     found.sort();

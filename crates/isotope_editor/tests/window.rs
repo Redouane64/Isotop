@@ -2474,10 +2474,10 @@ fn a_texture_is_chosen_by_its_picture() {
 
     let mut events = menu(5, "View", "Assets");
     events.extend(click(15, 700.0, TOP + 46.0, MouseButton::Left));
-    events.extend(click(25, 1150.0, TOP + 46.0, MouseButton::Left));
+    events.extend(left(25, on("Search")));
     events.extend("ZEB".chars().map(|c| (30, Event::Typed(c))));
     events.extend(left(35, on("Paint")));
-    events.extend(left(45, [1100.0, TOP + 96.0]));
+    events.extend(left(45, on("zebra")));
     events.extend(left(50, on("Whole shape")));
     events.extend(left(55, [640.0, 360.0]));
     let mut pictures = Vec::new();

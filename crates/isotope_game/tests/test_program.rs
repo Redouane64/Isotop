@@ -451,12 +451,14 @@ fn a_changed_texture_appears_while_the_map_is_open() {
         .unwrap();
     let file = folder.join("textures/wall.png");
     std::fs::write(&file, [100]).unwrap();
+    let own = folder.join("textures/bricks.png");
     let source = Folder::open(&folder).unwrap();
     let mut assets = Assets::new(vec![Box::new(source)], importers, None);
     assets.watch().unwrap();
 
     let map = "isotope-map 1\nambient 255 255 255\nspawn at 0 0 0\n\
-        box min 2 -50 -50 max 3 50 50 texture wall";
+        box min 2 -50 -50 max 3 50 50 texture wall
+        box min -3 -50 -50 max -2 50 50 texture bricks";
     let map = map_text::parse(map.as_bytes()).unwrap();
     let target = render_api::Target::Offscreen {
         width: 8,
@@ -464,10 +466,10 @@ fn a_changed_texture_appears_while_the_map_is_open() {
     };
     let mut renderer = (render_soft::BACKEND.create)(target).unwrap();
     let mut scene = Scene::load(renderer.as_mut(), &map, &assets).unwrap();
-    let mut frame = || {
+    let mut look = |yaw: f32| {
         scene.refresh(renderer.as_mut(), &assets).unwrap();
         let frame = render_api::Frame {
-            camera: camera(glam::Vec3::ZERO, 0.0, 0.0),
+            camera: camera(glam::Vec3::ZERO, yaw, 0.0),
             area: None,
             clear: [0.0; 3],
             sky: None,
@@ -476,8 +478,25 @@ fn a_changed_texture_appears_while_the_map_is_open() {
             overlay: &render_api::Overlay::default(),
         };
         renderer.render(&frame).unwrap();
-        renderer.capture().unwrap().rgba[0]
+        renderer.capture().unwrap().rgba
     };
+
+    // A new file takes the place of the engine's own texture until it is deleted.
+    let mut wait_for = |is_expected: &dyn Fn(&[u8]) -> bool| {
+        let start = Instant::now();
+        while !is_expected(&look(std::f32::consts::PI)) {
+            assert!(start.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let is_new = |picture: &[u8]| picture[..3] == [50; 3];
+    wait_for(&|picture| !is_new(picture));
+    std::fs::write(&own, [50]).unwrap();
+    wait_for(&is_new);
+    std::fs::remove_file(&own).unwrap();
+    wait_for(&|picture| !is_new(picture));
+
+    let mut frame = || look(0.0)[0];
     assert_eq!(frame(), 100);
     // It should take less than a second. A busy computer can be late, but not each time.
     let mut change = |gray: u8, size: usize| {

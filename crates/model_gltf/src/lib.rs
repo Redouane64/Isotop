@@ -15,7 +15,7 @@ use assets::{
     Texture, Transparency,
 };
 use file::{AlphaMode, EXPORT_AGAIN, F32, File, Primitive, U8, U16, U32, get, printable};
-pub use file::{Mark, mark};
+pub use file::{Mark, Weight, mark};
 use glam::{Mat3, Mat4, Vec3, Vec4};
 use modules::{Module, Provides, RegisterError, Registry};
 use shapes::Shapes;
