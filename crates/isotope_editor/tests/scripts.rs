@@ -357,3 +357,17 @@ fn an_open_window_follows_the_scripts() {
         },
     );
 }
+
+#[test]
+fn definitions_for_code_editors_replace_older_ones() {
+    let mut project = Project::new("definitions");
+    let input = json!({ "folder": "game" });
+    let written = project.run("write-definitions", input.clone());
+    let file = written["files"][0].as_str().unwrap().to_string();
+    let path = project.workspace.join(&file);
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains("entity_type"), "{text}");
+    fs::write(&path, "old").unwrap();
+    project.run("write-definitions", input);
+    assert_eq!(fs::read_to_string(&path).unwrap(), text);
+}

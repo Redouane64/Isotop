@@ -135,6 +135,7 @@ impl Sounds {
 
     /// Uses the newest version of every file.
     pub fn refresh(&mut self) -> Result<(), AudioError> {
+        let _time = measurements::time("audio");
         let machines = [&mut self.start, &mut self.stop, &mut self.button];
         let own = machines.into_iter().chain(&mut self.breaks);
         let named = self.named.values_mut().chain(self.of_menus.values_mut());
@@ -210,6 +211,7 @@ impl Sounds {
 
     /// Plays a sound of a view script, which is nowhere in the world.
     pub fn play_alone(&mut self, assets: &Assets, name: &str) -> Result<(), AudioError> {
+        let _time = measurements::time("audio");
         if let Some(sound) = self.named(assets, name)? {
             let id = self.audio.play(&Play {
                 sound,
@@ -229,6 +231,7 @@ impl Sounds {
 
     /// Plays a sound of a menu.
     pub fn play_menu(&mut self, assets: &Assets, name: &str) -> Result<(), AudioError> {
+        let _time = measurements::time("audio");
         if !self.of_menus.contains_key(name) {
             let file = FromFile::load(self.audio.as_mut(), assets, name)?;
             self.of_menus.insert(name.into(), file);
@@ -333,6 +336,7 @@ impl Sounds {
     /// Hears with the player's ears. Call it before the others, once for each picture.
     /// `physics` knows what is in the way of the sounds.
     pub fn listen(&mut self, position: Vec3, yaw: f32, physics: &dyn Physics, now: Duration) {
+        let _time = measurements::time("audio");
         self.ear = position;
         self.audio.set_listener(Listener { position, yaw });
         let passed = now.saturating_sub(self.listened).as_secs_f32();
@@ -363,6 +367,7 @@ impl Sounds {
         mover: Option<usize>,
         priority: u8,
     ) -> Result<(), AudioError> {
+        let _time = measurements::time("audio");
         let Place { position, .. } = place;
         let wall = physics.is_some_and(|p| is_behind_wall(p, self.ear, position, mover));
         let muffled = f32::from(u8::from(wall));
@@ -408,6 +413,7 @@ impl Sounds {
         assets: &Assets,
         name: &str,
     ) -> Result<Option<PlayingId>, AudioError> {
+        let _time = measurements::time("audio");
         let stream = open_music(assets, &self.formats, name);
         let play = |stream| self.audio.play_stream(stream, Group::Music, true);
         stream.map(play).transpose()
@@ -421,6 +427,7 @@ impl Sounds {
         map: &Map,
         movers: &Movers,
     ) -> Result<(), AudioError> {
+        let _time = measurements::time("audio");
         self.heard.resize(map.movers.len(), Heard::default());
         let tick = movers.tick();
         let mut news = Vec::new();

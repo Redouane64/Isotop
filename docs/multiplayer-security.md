@@ -47,16 +47,44 @@ The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the add
 | Commands that run | 8 saved up, then 61 per second, for each player | |
 | Commands that wait | 16 for each player | |
 | Data that the server sends | 64 kB in any second, for each player | |
+| Requests for the [download](#downloads), with a valid token | 64 at once, then 200 per second | 512 at once, then 4000 per second |
+| Answers that say what can be downloaded | 8 at once, then 2 per second | 64 at once, then 32 per second |
+| Pieces of the download, of 1024 bytes | 128 at once, then 1000 per second or half of the total | What the program chose, and 64 in one update |
 | Packets handled in one update | | 2048 |
 
 - **Address** means one IPv4 address, or all IPv6 addresses with the same first 64 bits. Programs on the server's own computer may take every place. Computers at one home usually share an address when they play on a server elsewhere, and with IPv6 also on a server at that home. Whoever comes after the limit is told that the server is full. A player whose game crashed keeps their place for 10 seconds.
-- **Memory is fixed.** The limits on cookies, handshakes, greetings and joins use 4096 places each, chosen by a random hash of the address. Two addresses can share a place, and then share its limit.
+- **Memory is fixed.** The limits on cookies, handshakes, greetings, joins and downloads use 4096 places each, chosen by a random hash of the address. Two addresses can share a place, and then share its limit.
 - **Impossible inputs are refused:** numbers that are not finite, a look beyond straight up or down, a speed out of range, and commands more than 10 seconds ahead.
 - **Repeated and reordered packets** have no effect. Commands are numbered and run once, and an old join cannot replace someone who is playing.
 - **Data for each player** includes what encryption, UDP and IPv4 add to each packet. Snapshots always go. What seldom changes comes next, such as texts, and then effects, sounds, things that fly and bursts: first those that the player was told least often, and among them the nearest. The rest gets another chance with the next snapshot.
 - **[Item scripts](item-scripts.md)** follow the clock of the server. Each command takes a tick, but never one that the server has not reached, so more commands don't make an item work faster. After a gap, it can catch up on 7 ticks, for packets that come in bunches. Only what the server counts is true: the numbers of a player's own computer are a guess, which each snapshot corrects.
 - **Going back in time** to what a player saw is limited to half a second, and never goes forward: see [Where a player saw the others](#where-a-player-saw-the-others).
 - **During a flood** the server looks for packets every millisecond instead of every tick, because the system keeps only a few hundred of them, or a handful of large ones. It does so until a second after the last burst of dropped packets.
+
+## Downloads
+
+Whoever joins `isotope-server --project` without having its map can download its game, as one file. This is on by default. `--downloads 0` turns it off, and another number is the most kB per second for all downloads together, usually 1000. An exported server offers nothing, because its players have the exported game.
+
+**What you give away:** anyone who can reach the server can have all maps of the project, also those that you don't play, with every property of their entities, and everything else that a [package](packages.md#which-files-go-in) of it would have, `item-scripts` and `view-scripts` too. Only the folders `scripts` and `groups` stay on the server, also those of its packages. Don't offer a project that you may not pass on.
+
+### For the player
+
+- **Nothing comes unasked.** The game shows who offers what: the server, the name, version, author and license, and the size. The download starts when the player agrees. Once they have the file, the same one never needs an answer again.
+- **Only what was offered:** the whole file must have the SHA-256 checksum from the offer. Then it goes through the checks of a [package](packages.md#safety), with the same limits for all of it together: 512 MiB. Anything else than files that the engine reads is refused, above all native code.
+- **Interrupted downloads go on,** also after the program was closed, and from another server with the same file.
+- **Away from the player's own files:** downloads are in the folder `downloads` of this person's cache, named by checksum and never by the server. At most 4 GiB stay, and the ones that were not used for longest go first. You can delete the folder at any time.
+- **A game from a server can't touch the player's own.** The keys and settings that someone chooses in it are in the folder `servers` beside `games`, apart for each server, even if it has the name of a game that they own. The settings for all games apply, but changes to them end with the visit. It can't save, load or delete games, start another game or join another server. Leaving leads back to the player's own start menu, if there is one.
+- **Its scripts don't run on the player's computer yet,** neither view scripts nor item scripts, because no sandbox is perfect and there is no second barrier around it so far ([issue 58](https://github.com/Redouane64/Isotop/issues/58)). So such a player doesn't see what view scripts draw, and items answer a little later, when the server does. Scripts on the server run as always, and whoever has the project themselves gets everything.
+
+### On the server
+
+The program offers a file with `Server::offer`. The code is in `crates/game_server/src/downloads.rs`.
+
+- **No place in the game is needed,** so a full server still lets others download. But every request needs a valid token, as joining does, so nobody can have the file sent to someone else's address. After at most 20 seconds, a client has to greet the server again for a new token.
+- **The server remembers nothing** about whoever downloads, apart from the limits. Each request names up to 64 pieces, and the client asks again for those that got lost.
+- **One address** gets at most half of what all may have together.
+- **Whoever asks for too much** gets fewer pieces, which is normal for a client that finds out how fast it can go. Only too many requests count as dropped packets.
+- **Players come first.** One update sends at most 64 pieces, because a tick waits for them, and because the system's queue for sending holds only about 90 before it loses packets. While it sends pieces, the server looks for requests every 4 milliseconds. Pieces don't count as data for a player. The total has to be less than the server's connection can carry, or players lose packets.
 
 ## Where a player saw the others
 

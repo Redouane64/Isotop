@@ -9,6 +9,8 @@ use crate::together::{Plan, Together};
 use crate::trial::Trial;
 use commands::{Command, Context, Error};
 use content::Maps;
+use diagnostics::Diagnostics;
+use game_client::SaveReport;
 use game_start::{Options, Shell};
 use modules::Registry;
 use platform_api::{Platform, WindowOptions};
@@ -109,6 +111,7 @@ pub fn play_map() -> Command {
                 is_trial: true,
                 place,
                 saves,
+                save_report: save_report(context),
                 ..Options::with_settings(maps)?
             };
             let shell = Shell::new(&mut registry, options, |_| {});
@@ -133,6 +136,14 @@ fn saves(context: &Context, folder: Option<&str>, maps: &Maps) -> Option<Folder>
     Some(Folder::new(path, &project.settings.name))
 }
 
+/// Puts what the performance view measured beside the logs, if this program has any.
+fn save_report(context: &Context) -> Option<SaveReport> {
+    let diagnostics = context.get::<Diagnostics>().ok()?.clone();
+    Some(Box::new(move |text| {
+        diagnostics.save_report("performance", "json", text)
+    }))
+}
+
 const JOIN: &str = "join-play-map";
 
 #[derive(Deserialize, JsonSchema)]
@@ -154,6 +165,7 @@ pub fn join_play_map() -> Command {
             let (maps, mut registry) = load_parts(context, input.folder.as_deref())?;
             let options = Options {
                 local_server: Some((Ipv4Addr::LOCALHOST, input.port).into()),
+                save_report: save_report(context),
                 ..Options::with_settings(maps)?
             };
             let shell = Shell::new(&mut registry, options, |_| {});

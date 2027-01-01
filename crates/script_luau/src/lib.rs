@@ -21,6 +21,7 @@
 mod beginning;
 mod checks;
 mod colors;
+mod definitions;
 mod reading;
 mod running;
 mod sandbox;
@@ -28,7 +29,7 @@ mod values;
 
 use highlight_api::Highlighters;
 use modules::{Module, Provides, RegisterError, Registry};
-use script_api::{Engine, Fault, Language, Languages, Limits, Program};
+use script_api::{Callable, Definitions, Engine, Fault, Language, Languages, Limits, Program};
 
 pub struct LuauModule;
 
@@ -70,5 +71,9 @@ impl Language for Luau {
         engine: &mut dyn Engine,
     ) -> Result<Box<dyn Program>, Fault> {
         Ok(Box::new(running::Running::load(source, limits, engine)?))
+    }
+
+    fn definitions(&self, folders: &[Callable]) -> Option<Definitions> {
+        Some(definitions::write(folders))
     }
 }

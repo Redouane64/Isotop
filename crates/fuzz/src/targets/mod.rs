@@ -70,6 +70,7 @@ pub static TARGETS: &[Target] = &[
     colors::COLORS,
     packages::PACKAGE,
     packages::CONTENT,
+    packages::DOWNLOAD,
     programs::PROGRAM,
     scripts::VIEW,
     scripts::ITEM,
@@ -79,4 +80,5 @@ pub static TARGETS: &[Target] = &[
     encryption::NOISE,
     conversations::SERVER,
     conversations::CLIENT,
+    conversations::DOWNLOAD,
 ];

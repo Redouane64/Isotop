@@ -53,6 +53,7 @@ fn save_key(at: u32) -> Vec<(u32, Event)> {
 /// Opens the panel and the menu, until frame 40.
 fn open_menu() -> Vec<(u32, Event)> {
     let mut events = show_files(5);
+    events.extend(left(20, on("menus")));
     events.extend(open_file(30, MENU));
     events
 }
@@ -110,7 +111,7 @@ fn a_mistake_says_where_it_is_and_loses_nothing() {
     events.extend(save_key(60));
     // Another file and back.
     events.extend(open_file(80, "isotope.toml"));
-    events.extend(open_file(100, MENU));
+    events.extend(open_file(100, "menus/main.toml (not saved)"));
     let mut why = None;
     run("files-mistake", events, &[70, 119], |_, frame, editor| {
         match frame {
@@ -250,6 +251,7 @@ fn texts_and_scripts_get_colors() {
         pixels.filter(is_near).count()
     };
     let mut events = open_menu();
+    events.extend(left(70, on("view-scripts")));
     events.extend(open_file(80, "view-scripts/a.luau"));
     let pictures = run("files-colors", events, &[4, 49, 99], |project, frame, _| {
         if frame == 50 {
@@ -271,6 +273,7 @@ fn a_click_on_a_mistake_goes_to_its_line() {
     let wide = format!("# {}", "wide ".repeat(60));
     let text = |line| format!("panels = [{{}}]\n{lines}{line}\n{wide}\n{lines}");
     let mut events = show_files(5);
+    events.extend(left(20, on("menus")));
     events.extend(open_file(30, MENU));
     // Any change, so that it can be saved.
     events.extend(left(42, [400.0, 300.0]));

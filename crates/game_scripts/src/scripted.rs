@@ -6,6 +6,7 @@ use crate::functions::{Host, Log, functions, to_script};
 use crate::turns::Turns;
 use crate::{File, Times, failed};
 use script_api::{Error, Functions, Languages, Limits, Problem, Script, Value};
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use world::{Detail, EntityId, EntityType, PlayerId, World};
@@ -65,6 +66,9 @@ impl Shared {
     }
 }
 
+/// Names of functions that a script defines.
+pub type Hears = BTreeSet<&'static str>;
+
 /// The script behind an entity type.
 pub struct Scripted {
     shared: Arc<Shared>,
@@ -94,13 +98,20 @@ struct Call {
 }
 
 impl Scripted {
-    pub fn load(shared: Arc<Shared>, file: File, time: Duration) -> Result<EntityType, Error> {
-        let (script, definition) = shared.load(&file, time)?;
+    /// Also returns which of [`EVENTS`] the script hears of.
+    pub fn load(
+        shared: Arc<Shared>,
+        file: &File,
+        time: Duration,
+    ) -> Result<(EntityType, Hears), Error> {
+        let (script, definition) = shared.load(file, time)?;
         let entity_type = definition.finish(|function| script.defines(function));
         let entity_type = entity_type.map_err(|why| failed(&file.name, why))?;
+        let hears = EVENTS.iter().map(|(function, _)| *function);
+        let hears = hears.filter(|function| script.defines(function)).collect();
         let scripted = Self {
             shared,
-            file,
+            file: file.clone(),
             type_name: entity_type.name().into(),
             running: Mutex::new(Running {
                 script: Some(script),
@@ -109,7 +120,8 @@ impl Scripted {
                 unfinished: Vec::new(),
             }),
         };
-        Ok(entity_type.logic(move |world, id| scripted.run(world, id)))
+        let entity_type = entity_type.logic(move |world, id| scripted.run(world, id));
+        Ok((entity_type, hears))
     }
 
     /// One step of one entity. What happened to it is only taken from the world

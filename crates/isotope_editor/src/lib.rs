@@ -6,6 +6,7 @@
 mod alter;
 mod blocks;
 pub mod command_line;
+mod definitions;
 mod edit;
 mod edited;
 mod events;
@@ -18,6 +19,7 @@ mod installs;
 mod library;
 mod links;
 mod maps;
+mod measure;
 mod menu_picture;
 mod models;
 mod names;
@@ -111,10 +113,12 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
     let own = own.chain(texts::commands()).chain(renames::commands());
     let own = own.chain(import::commands()).chain(scripts::commands());
     let own = own.chain(things::commands()).chain(find::commands());
+    let own = own.chain(definitions::commands());
     let own = own.chain(view::commands()).chain(point::commands());
     for command in own {
         commands.register(command)?;
     }
+    commands.register(measure::measure_game())?;
     commands.register(Command::read_only(
         "show-licenses",
         "Shows the licenses of this program and of everything it contains. The text is long.",

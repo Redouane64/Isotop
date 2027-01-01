@@ -3,9 +3,12 @@
 
 //! What is written on top of the 3D view.
 
+use crate::performance::PerformanceView;
+use crate::screens::MAX_MESSAGE;
 use crate::session::Session;
 use controls::{Controls, Effect};
 use glam::{Vec2, Vec3, vec2};
+use measurements::Recorder;
 use project::ShortName;
 use settings::Settings;
 use std::collections::BTreeMap;
@@ -17,7 +20,7 @@ use view_scripts::{Action, Form, HeldItem, Known, Pressed, Shape};
 use world::{ScreenPlace, ScreenText};
 
 /// How often the numbers change. Faster, nobody could read them.
-const REFRESH: Duration = Duration::from_millis(250);
+pub(crate) const REFRESH: Duration = Duration::from_millis(250);
 /// From texts to the edges of the screen, in units.
 const MARGIN: f32 = 20.0;
 /// From texts to the edges of the box behind them.
@@ -39,9 +42,53 @@ pub fn loading(ui: &mut Ui, screen: Rect, share: f32, translation: &Translation)
     let text = Text::new(LOADING).with("percent", (share * 100.0) as u32);
     let text = text.translated(&|text| translation.translate(text).into());
     ui.text(area.cut_top(28.0), &text, &style);
+    bar(ui, area, share);
+}
+
+fn bar(ui: &mut Ui, mut area: Rect, share: f32) {
     ui.fill(area, [48, 48, 48, 255]);
-    area.max.x = area.min.x + area.size().x * share;
+    area.max.x = area.min.x + area.size().x * share.clamp(0.0, 1.0);
     ui.fill(area, [217, 153, 51, 255]);
+}
+
+/// What the window shows while no game runs, such as a question or how far a download is.
+pub struct Notice {
+    /// They can name something that a stranger wrote.
+    pub lines: Vec<Text>,
+    /// From 0 to 1, for a bar below them.
+    pub progress: Option<f32>,
+}
+
+/// Shows it in the middle of the screen, above everything else.
+pub fn notice(ui: &mut Ui, screen: Rect, notice: &Notice, translation: &Translation) {
+    const BAR: f32 = 12.0;
+    let style = TextStyle {
+        align: Align::Center,
+        ..Default::default()
+    };
+    let lines = notice.lines.iter().map(|line| {
+        let line = line.translated(&|text| translation.translate(text).into());
+        ui::untrusted(&line, MAX_MESSAGE)
+    });
+    let text = lines.collect::<Vec<_>>().join("\n");
+    let width = (screen.size().x - 2.0 * MARGIN).clamp(1.0, 360.0);
+    let mut size = ui.measure(&text, &style, width).with_x(width);
+    if notice.progress.is_some() {
+        size.y += PADDING + BAR;
+    }
+    let area = screen.place(vec2(0.5, 0.5), size);
+    panel(ui, area);
+    ui.text(area, &text, &style);
+    if let Some(share) = notice.progress {
+        bar(ui, area.place(vec2(0.0, 1.0), vec2(width, BAR)), share);
+    }
+}
+
+/// What is behind a message.
+fn panel(ui: &mut Ui, area: Rect) {
+    let back = area.shrink(-12.0);
+    ui.fill(back, [16, 18, 22, 255]);
+    ui.frame(back, 1.0, [217, 153, 51, 255]);
 }
 
 /// Tells the person something, above everything else.
@@ -52,9 +99,7 @@ pub fn message(ui: &mut Ui, screen: Rect, text: &str) {
     };
     let size = ui.measure(text, &style, 360.0);
     let area = screen.shrink(MARGIN + 8.0).place(vec2(0.5, 0.0), size);
-    let back = area.shrink(-12.0);
-    ui.fill(back, [16, 18, 22, 255]);
-    ui.frame(back, 1.0, [217, 153, 51, 255]);
+    panel(ui, area);
     ui.text(area, text, &style);
 }
 
@@ -222,10 +267,21 @@ fn plain(text: &ScreenText, translation: &Translation) -> String {
     lines.join("\n")
 }
 
-/// Frame times and the player's position. Off until someone asks for it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Shows {
+    #[default]
+    Nothing,
+    /// Frame times and the player's position.
+    Numbers,
+    /// Those, and the [`PerformanceView`].
+    Performance,
+}
+
+/// Shows nothing until someone asks for it.
 #[derive(Default)]
 pub struct DebugView {
-    pub is_on: bool,
+    pub shows: Shows,
+    pub performance: PerformanceView,
     last_frame: Option<Duration>,
     /// Since the numbers changed last.
     frames: u32,
@@ -256,8 +312,15 @@ impl DebugView {
         }
     }
 
-    pub fn draw(&self, ui: &mut Ui, screen: Rect, position: Option<Vec3>) {
-        if !self.is_on {
+    pub fn draw(
+        &mut self,
+        ui: &mut Ui,
+        screen: Rect,
+        position: Option<Vec3>,
+        now: Duration,
+        recorder: &Recorder,
+    ) {
+        if self.shows == Shows::Nothing {
             return;
         }
         let mut text = self.text.clone();
@@ -273,5 +336,9 @@ impl DebugView {
         let area = Rect::new(area.min, size);
         ui.fill(area.shrink(-4.0), [0, 0, 0, 160]);
         ui.text(area, &text, &style);
+        if self.shows == Shows::Performance {
+            let top = area.max.y + 10.0;
+            self.performance.draw(ui, screen, top, now, recorder);
+        }
     }
 }

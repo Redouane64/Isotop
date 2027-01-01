@@ -109,6 +109,7 @@ fn a_script_says_where_it_runs_and_follows_changes() {
     project.write_file("view-scripts/other.luau", "function draw() end\n");
     let mut events = show_files(5);
     events.extend(open_file(30, BELL_FILE));
+    events.extend(left(60, on("view-scripts")));
     events.extend(open_file(70, VIEW_FILE));
     project.open(130, events, |project, frame, editor| match frame {
         45 => {

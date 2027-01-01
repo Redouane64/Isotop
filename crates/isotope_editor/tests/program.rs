@@ -366,7 +366,7 @@ fn errors_name_the_file_the_line_and_a_fix() {
     let map = agent.0.join("game/maps/bad.map");
     fs::write(&map, "isotope-map 1\nspawn at 0 0 0\n\nbax min 0 0 0\n").unwrap();
     let in_map = ["--folder", "game", "--map", "maps/bad.map"];
-    for command in ["compile-map", "run-game"] {
+    for command in ["compile-map", "run-game", "measure-game"] {
         let error = agent.json(&[&[command], &in_map[..]].concat());
         let expected = json!({
             "error": "failed",
@@ -390,7 +390,7 @@ fn errors_name_the_file_the_line_and_a_fix() {
     let wall = "isotope-map 1\nspawn at 0 0 0\nbox min -9 -9 -1 max 9 9 0 texture tiles\n\n\
         spawn at 2 0 0 # by the wall\nbox min 2.4 -9 0 max 3 9 3 texture bricks";
     fs::write(&map, wall).unwrap();
-    for command in ["compile-map", "run-game"] {
+    for command in ["compile-map", "run-game", "measure-game"] {
         let error = agent.json(&[&[command], &in_map[..]].concat());
         let expected = json!({
             "error": "failed",
@@ -1936,6 +1936,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "list-scripts",
         "list-texts",
         "list-things",
+        "measure-game",
         "place-group",
         "read-file",
         "read-map",
@@ -1955,6 +1956,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "show-view",
         "undo-file",
         "undo-map",
+        "write-definitions",
         "write-file",
     ];
     assert_eq!(names, checked);
@@ -2109,8 +2111,10 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
             "list-scripts",
             "list-texts",
             "list-things",
+            "measure-game",
             "read-map",
             "run-game",
+            "write-definitions",
         ] {
             mcp.refused(command, json!({ "folder": folder }));
         }

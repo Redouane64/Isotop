@@ -13,7 +13,7 @@ use commands::Error;
 use editor_api::egui::{
     Color32, CursorIcon, Frame, Label, Margin, Panel, RichText, ScrollArea, Sense, Ui,
 };
-use editor_api::{FileEditor, FileText, Icon, Open, Request};
+use editor_api::{FileEditor, FileText, Icon, Open, Request, TextFile};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
@@ -94,7 +94,11 @@ impl FileEditor for TextEditor {
 
     fn save(&mut self, file: &str, open: &Open) -> Option<Request> {
         let draft = self.drafts.get(file).filter(|draft| draft.is_changed())?;
-        let revision = Some(draft.revision()).filter(|revision| !revision.is_empty());
+        // Somebody can have deleted it meanwhile. Saving then makes it again.
+        let mut files = open.files.list().into_iter().flatten();
+        let is_own = |other: &TextFile| other.name == file && other.package.is_none();
+        let is_there = open.files.list().is_none() || files.any(is_own);
+        let revision = Some(draft.revision()).filter(|old| is_there && !old.is_empty());
         Some(write(open.folder, file, &draft.text, revision))
     }
 
