@@ -280,7 +280,8 @@ pub fn instructions(project: &str) -> String {
          materials and isotope.toml are texts too: use list-files, read-file, then write-file or \
          edit-file with the revision, and undo-file. rename-file and copy-file take these, maps \
          and groups, and never replace a file. delete-file needs the user's permission. \
-         list-scripts says which scripts a map uses. screenshot-menu shows a menu. When the \
+         list-scripts says which scripts a map uses. screenshot-menu shows a menu, and \
+         try-menu presses its buttons. When the \
          person says here, this, that wall or what I'm looking at, call show-view first: it \
          shows what they see in the window of the editor, with the lines of the map there. To \
          show the person a place, use show-in-view: it selects things there and moves the view \

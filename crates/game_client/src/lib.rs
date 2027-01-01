@@ -655,6 +655,7 @@ impl Client {
         for did in did {
             match did {
                 Did::Asked(request) => self.ask(request),
+                Did::Went(_) => {}
                 Did::Changed { setting, value } => {
                     let changed = self.chosen.settings.change(&setting, value, now);
                     if let Err(error) = changed {

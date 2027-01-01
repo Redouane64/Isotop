@@ -42,6 +42,7 @@ mod texts;
 mod things;
 mod together;
 mod trial;
+mod try_menu;
 mod used_files;
 pub mod view;
 pub mod window;
@@ -118,7 +119,10 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
     let own = own.chain(blocks::commands()).chain(packs::commands());
     let own = own.chain(installs::commands()).chain(groups::commands());
     let own = own.chain(library::commands()).chain(exports::commands());
-    let own = own.chain(files::commands()).chain(menu_picture::commands());
+    let own = own
+        .chain(files::commands())
+        .chain(menu_picture::commands())
+        .chain(try_menu::commands());
     let own = own.chain(texts::commands()).chain(renames::commands());
     let own = own.chain(import::commands()).chain(scripts::commands());
     let own = own.chain(things::commands()).chain(find::commands());

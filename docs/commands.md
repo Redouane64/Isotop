@@ -45,6 +45,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `play-map` | Opens a window where a person [tries out a map](editor.md#try-out-the-map), also with `--start`. [Several people can play](#several-players), also with a bad connection. It is only on the command line, not for agents that connect, who have `run-game`. |
 | `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch`, or with a `--camera` of the game. It can [play the map first](#pictures-of-a-game-that-plays) and take several pictures. [Scrolling materials](materials.md) and [models that play an animation](maps.md#models) move with `--time`. `--language` shows texts in a [language](translations.md) of the project. `--show` draws [what is invisible](#pictures-with-debugging-shapes), such as collision. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
 | `screenshot-menu` | Saves a [picture of a menu](#pictures-of-a-menu) as a new PNG file |
+| `try-menu` | [Presses buttons in menus](#press-buttons-in-menus) without a window, and says what each does and which map it starts |
 | `show-view` | Shows an agent [what the person sees](agents.md#show-an-agent-what-you-mean) in the window of the editor, and the lines of the map there. It works only for agents that connected in the window, not on the command line. |
 | `show-in-view` | Lets an agent [show the person something](agents.md#let-an-agent-show-you-something) in the window of the editor: it selects things, moves the camera to them and says a few words. It changes no file, and works only for agents that connected in the window. |
 | `screenshot-model` | Checks a [model](models.md) of a project and saves a picture of it as a new PNG file, from any side with `--facing` and `--pitch`, and in the middle of an animation with `--animation` and `--at`. `--hitboxes` shows and lists its [hitboxes](models.md#hitboxes) |
@@ -209,7 +210,19 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - Behind the menu is a plain color. It has three example saved games and a few example servers, and settings and keys have the values that the game chose, whatever you changed for yourself.
 - [Parts that are only there while playing](menus.md#only-sometimes) are shown with `--playing`. A `pause_menu` has them by itself, unless `--playing false` hides them.
 
-`run-game` and `screenshot` can't use menus. To try whether a button does what it should, play the game.
+## Press buttons in menus
+
+`run-game` and `screenshot` can't use menus. `try-menu` can, without a window, to see whether each button does what it should:
+
+    isotope-editor try-menu --folder my-game --press '["Play", "Escape", "Go on"]'
+
+- It begins with the `start_menu` of `isotope.toml`, or with another one: `--menu pause`. As in pictures, a `pause_menu` is open while a game runs, and `--playing` says so for others.
+- `--press` has the texts of up to 100 buttons as the player reads them, each pressed in its turn as with Enter. Example saved games have names such as `"Example 1"`. If a button asks a question first, press its answer next. Of two buttons with the same text, the first is pressed.
+- `"Escape"` presses that key. It goes back, or opens the `pause_menu` while a game runs.
+- `first` says what is on the screen at the beginning, and `then` the same after each press: whether a game is `playing`, the open `menus` with the one on the screen last, and the `buttons` that can be pressed there.
+- `requests` has [what the button asked for](menus.md#what-buttons-do), such as `open options`. Menus open and close as in the game. Everything else, such as saving, joining a server or changing settings, is only listed, and not done.
+- After `play`, `starts` has the map. If that is missing or has a mistake, the command fails and says why. Otherwise it goes on as if the game ran, and after `load` too. `run-game` shows what happens in the map.
+- A text that is on no button is an error, which lists those that are. Settings, keys, text fields and lists of players or servers can't be used.
 
 ## Find unused and missing files
 
