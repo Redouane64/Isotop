@@ -113,7 +113,7 @@ impl World {
 
     /// Puts a player somewhere at once, standing. Returns whether there was room: no shape
     /// and no other player. Without room, nothing happens. Whatever runs later in this step
-    /// already finds them there.
+    /// already finds them there. Whoever has [fallen](Self::fall) stands up.
     pub fn put_player(&mut self, id: PlayerId, arrival: Arrival) -> bool {
         let Arrival {
             feet,
@@ -148,6 +148,7 @@ impl World {
             player.wish = turned * player.wish;
         }
         player.was_put = true;
+        self.falling.stand(id);
         if let Some(ridden) = &self.ridden {
             ridden.borrow_mut().remove(&id);
         }
@@ -156,12 +157,26 @@ impl World {
 
     /// Whether a player can stand there without being in anyone or anything else.
     fn has_room(&self, id: PlayerId, feet: Vec3) -> bool {
-        let body = PlayerState::at(feet).bounds();
-        let mut others = self.players.iter().filter(|player| player.id != id);
-        !others.any(|other| other.state.bounds().overlaps(&body))
+        self.is_free_of_others(id, feet)
             && self
                 .physics()
                 .is_none_or(|physics| physics.check_start(feet) != Err(BadStart::Blocked))
+    }
+
+    /// The same, and there is a floor somewhere below.
+    pub(crate) fn can_stand(&self, id: PlayerId, feet: Vec3) -> bool {
+        self.is_free_of_others(id, feet)
+            && self
+                .physics()
+                .is_none_or(|physics| physics.check_start(feet).is_ok())
+    }
+
+    /// Whoever has fallen is in nobody's way.
+    fn is_free_of_others(&self, id: PlayerId, feet: Vec3) -> bool {
+        let body = PlayerState::at(feet).bounds();
+        let others = self.players.iter().filter(|player| player.id != id);
+        let mut others = others.filter(|player| !self.falling.is_fallen(player.id));
+        !others.any(|other| other.state.bounds().overlaps(&body))
     }
 
     /// Whoever used, touched or activated an entity last, if it was a player who

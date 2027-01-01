@@ -22,6 +22,8 @@ use world::{EntityTypes, Value};
 pub struct Stage {
     pub maps: Maps,
     pub physics: physics_api::Backend,
+    /// Lets players fall, if the program has that.
+    pub rigid: Option<rigid_api::Backend>,
     pub format: map_api::Format,
     pub assets: Assets,
     /// How far the camera of a player can be from their eyes, in metres. Infinite if
@@ -126,7 +128,7 @@ impl Stage {
         let config = self.config(scene.name, &scene.loaded, scene.entity_types);
         let mut server = Server::new(transport, self.physics, config)?;
         let rules = scene.look.rules;
-        self.dress(&mut server, scene.look);
+        self.dress(&mut server, &scene.loaded.map, scene.look);
         self.record(&mut server, rules)?;
         Ok((server, scene.scripts))
     }
@@ -142,7 +144,7 @@ impl Stage {
         let config = self.config(scene.name, &scene.loaded, scene.entity_types);
         server.change_map_keeping(self.physics, config, kept)?;
         let rules = scene.look.rules;
-        self.dress(server, scene.look);
+        self.dress(server, &scene.loaded.map, scene.look);
         if let Err(error) = self.record(server, rules) {
             tracing::warn!(%error, "this map goes on without a recording");
         }
@@ -173,7 +175,10 @@ impl Stage {
         }
     }
 
-    fn dress(&self, server: &mut Server, look: Look) {
+    fn dress(&self, server: &mut Server, map: &Map, look: Look) {
+        if let Some(rigid) = self.rigid {
+            server.let_fall(rigid, map);
+        }
         if let Some(visibility) = look.visibility {
             server.hide_unseen(visibility, self.reach);
         }

@@ -55,7 +55,7 @@ After a repair, the game goes another way on purpose. Then look at `farthest` or
 - **Names and texts.** Without `--record-texts`, players have other names when the game runs again, such as `Player 1`, and scripts can't [read what they wrote](scripts.md#players-who-write-to-each-other). A script that keeps or shows either makes a difference. `names_left_out` and `texts_left_out` say how many there were. Record with texts if you want to compare such a game exactly.
 - **The model of the players.** It decides what shots hit. Nothing warns about another one.
 
-Scripts go the same way again, also with `random` and `math.random`. This is what can differ:
+Scripts go the same way again, also with `random` and `math.random`, and so do players who fall. This is what can differ:
 
 - `math.random` outside of functions, while a script is loaded, unless the script calls `math.randomseed` before
 - what `tostring` makes of a table or a function

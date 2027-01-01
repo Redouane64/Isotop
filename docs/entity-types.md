@@ -195,6 +195,7 @@ A thing that players push by walking against it, and pull with the use key. It n
 | `throw_action` | a text | `throw` | The action of the game that throws it, by its name in the controls. Without that action, players can only set it down |
 | `throw` | a number of at least 0, in m/s | `8` | How fast it flies when thrown |
 | `floats` | `true` or `false` | `true` | It floats in water |
+| `turns` | `true` or `false` | `false` | It turns freely: it falls over edges, rolls down stairs and tips over. In a game without such a simulation it stays upright |
 | `use` | `true` or `false` | `true` | Players see that they can use it |
 
 It remembers:

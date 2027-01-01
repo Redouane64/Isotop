@@ -41,7 +41,7 @@ impl Server {
     /// The rest is as in a new server, so call these again if you did at the start:
     /// [`hide_unseen`](Self::hide_unseen), [`follow_player`](Self::follow_player) or
     /// [`set_player_body`](Self::set_player_body),
-    /// [`set_item_scripts`](Self::set_item_scripts) and
+    /// [`set_item_scripts`](Self::set_item_scripts), [`let_fall`](Self::let_fall) and
     /// [`set_actions`](Self::set_actions).
     pub fn change_map(
         &mut self,

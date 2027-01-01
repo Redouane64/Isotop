@@ -53,6 +53,7 @@ fn leaving_out_what_is_hidden_changes_no_picture() {
                     animations: vec![IDLE],
                     acting: Vec::new(),
                     item: None,
+                    limp: None,
                 })
                 .collect();
             let bounds = || map.brushes.iter().map(|b| b.bounds());

@@ -162,6 +162,12 @@ impl World {
         debug_shapes::renew(AIM, player.to_bits(), shapes, AIM_TIME);
     }
 
+    /// Where a line first meets a shape. Players are not in the way.
+    pub(crate) fn first_shape(&self, from: Vec3, to: Vec3) -> Option<Vec3> {
+        self.trace_shapes(from, to - from)
+            .map(|(_, trace)| trace.place)
+    }
+
     /// How much of the line is before the first shape, and what is there.
     fn trace_shapes(&self, from: Vec3, by: Vec3) -> Option<(f32, Trace)> {
         let contact = self.physics()?.trace(from, by)?;

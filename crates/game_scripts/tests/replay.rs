@@ -24,11 +24,12 @@ use world::{Channel, PlayerName, TalkText, Value};
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / 60);
 
 /// Moves by chance, both that of the engine and that of Luau, pushes whoever comes near and
-/// does what players write.
+/// does what players write. Players fall by chance too, get up again and leave bodies behind.
 const IMP: &str = r#"
 entity_type("imp", "For tests")
 needs_shapes()
 state("seen", "", "What it read last")
+state("falls", 0, "How often someone has fallen")
 
 function tick(self)
 	local at = vector.create(random(-3, 3), math.random() * 3, 0)
@@ -38,6 +39,15 @@ function tick(self)
 	for _, player in players() do
 		if player_delay(player) > 0.02 and random(0, 1) < 0.02 then
 			push(player, vector.create(random(-3, 3), 0, 3))
+		end
+		if player_fallen(player) then
+			if random(0, 1) < 0.02 then
+				player_rise(player)
+			end
+		elseif random(0, 1) < 0.01 then
+			player_leave_body(player, 2, vector.create(0, random(-3, 3), 2))
+			player_fall(player, vector.create(random(-5, 5), 0, 3))
+			set(self, "falls", get(self, "falls") + 1)
 		end
 	end
 end
@@ -56,6 +66,8 @@ box min -10 -11 0 max 10 -10 4 texture a
 box min -10 10 0 max 10 11 4 texture a
 box min 3 3 0 max 4 4 1 texture a entity imp
 entity imp name imp
+entity pushable name crate turns true
+box min -0.5 1 1 max 0.3 1.8 1.8 texture a entity crate
 spawn at 0 0 0 facing 90
 spawn at 4 0 0 facing 180
 spawn at -4 0 0";
@@ -89,16 +101,19 @@ fn game(script: &str) -> Game {
     assert!(errors.is_empty(), "{errors:?}");
     let network = net_memory::Network::default();
     let any = "127.0.0.1:0".parse().unwrap();
+    let map = map_text::parse(MAP.as_bytes()).unwrap();
     let config = Config {
-        map: &map_text::parse(MAP.as_bytes()).unwrap(),
+        map: &map,
         map_name: "room".into(),
         map_checksum: 1,
         max_players: 3,
         entity_types: types,
     };
     let server = Server::new(network.open(any).unwrap(), physics_classic::BACKEND, config);
+    let mut server = server.unwrap();
+    server.let_fall(rigid_small::BACKEND, &map);
     Game {
-        server: server.unwrap(),
+        server,
         network,
         now: Duration::ZERO,
     }
@@ -195,6 +210,13 @@ fn a_recorded_game_ends_as_it_did() {
     assert_eq!((progress.farthest, progress.left_out), (0.0, 0));
     assert_eq!(progress.tick, seconds * 60);
     assert!(game.server.world().save() == world);
+    let world = game.server.world();
+    let crate_id = world.find("crate").next().unwrap();
+    let pose = world.pose(crate_id).unwrap();
+    assert!(pose.is_turned() && pose.place().length() > 1.0, "{pose:?}");
+    let imp = game.server.world().find("imp").next().unwrap();
+    let falls: f64 = game.server.world().get(imp, "falls").unwrap();
+    assert!(falls >= 3.0, "{falls}");
     let places = |game: &Game| -> Vec<Vec3> {
         let figures = game.server.figures();
         figures.map(|(_, figure)| figure.position).collect()
@@ -219,14 +241,16 @@ fn someone_else_can_watch() {
         game.server.watch_from(Vec3::new(0.0, 0.0, 2.0));
         watcher.update(game.now, Command::default()).unwrap();
         let shown = watcher.figures(game.now);
+        // After both players come the bodies that were left behind.
         most = most.max(shown.len());
-        if let [first, _] = &shown[..] {
+        if let [first, _, ..] = &shown[..] {
             // They are shown a moment late, and nobody is as fast as this.
             let mut places = game.server.figures().map(|(_, figure)| figure.position);
             assert!(places.any(|place| place.distance(first.position) < 3.0));
         }
     }
-    assert_eq!((most, watcher.players().len()), (2, 2));
+    assert!(most >= 2, "{most}");
+    assert_eq!(watcher.players().len(), 2);
     assert_eq!(game.server.progress().unwrap().difference, None);
 }
 

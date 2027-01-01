@@ -63,6 +63,7 @@ The world goes on in the middle of a movement: doors, lifts, thrown things, time
 
 - **Variables of a script are not saved**, only properties and what `keep` keeps. Use `state` for whatever an entity must remember. Its function `started` is not called again.
 - An [item script](item-scripts.md) goes on with its numbers, by their names. One that the script no longer has is left out, and a new one begins with its first value.
+- Who has fallen lies there and goes on falling, and so do bodies that were left behind, each for the rest of its time.
 - What scripts [tell each other](scripts.md#messages) is not lost: whoever had not heard a message yet hears it after loading.
 - Short flashes, and lights on what flies, are gone.
 - Sounds, flashes and lines of `show_message` that have begun are not repeated.

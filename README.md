@@ -68,6 +68,7 @@ Click to look around and press Esc to free the mouse. W A S D move, Space jumps,
 | `audio_api` | Interface for sound: `audio_mixer` calculates what is heard, and `audio_device` plays it on the sound device. In the editor on Linux, `audio_program` has a program of the system play it. `audio_silent` is for tests and measurements |
 | `platform_api` | Interface for window and input: `platform_winit` is real, `platform_test` plays a script. `controllers` reads [game controllers](docs/controls.md#controllers). |
 | `physics_api` | Interface for movement: `physics_classic` feels like Half-Life |
+| `rigid_api` | Interface for what falls and turns freely, such as players who go limp: `rigid_small` calculates it. Only the server does, and a program can leave it out. |
 | `net_api` | Interface for packets: `net_udp` is real, `net_memory` stays inside one program, `net_noise` encrypts what another one carries |
 | `map_api` | What a map is: `map_text` reads [our text format](docs/maps.md), `map_build` calculates its triangles and light, `map_visibility` what can be seen from where |
 | `paths` | Calculates the [paths of a map](docs/maps.md#paths): how long one is, and where it leads at any distance |

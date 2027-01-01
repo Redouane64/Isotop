@@ -11,6 +11,7 @@
 //! Those on a lift are the exception: they are shown where the lift is.
 
 use crate::LoadMap;
+use crate::bodies::Bodies;
 use crate::burst::{Bursts, SeenBurst};
 use crate::carried_lights::{CarriedLights, HeardLight};
 use crate::control::Controls;
@@ -26,7 +27,7 @@ use crate::sharing::Sharing;
 use crate::showing::Asked;
 use crate::talk::Talk;
 use crate::turning::Turning;
-use animations::{Act, Acts, AnimationSet};
+use animations::{Act, Acts, AnimationSet, Ground};
 use debug_shapes::Shape;
 use game_shared::gait::{Animations, Footing, Gait};
 use game_shared::health::{Health, Types};
@@ -102,6 +103,8 @@ const MAX_GUESS: f64 = 0.07;
 /// A change in height within one tick that must be a step and not a ramp.
 const STEP: f32 = 0.14;
 const MAX_PACKETS: usize = 256;
+/// Stands for a player who has fallen where nothing should reach them: outside of every map.
+const AWAY: Vec3 = Vec3::splat(-4.0 * MAX_COORDINATE);
 
 /// Ends one game, but not the program that plays it.
 #[derive(Debug)]
@@ -170,6 +173,8 @@ pub struct Session {
     world: Option<World>,
     left: bool,
     animations: Arc<AnimationSet>,
+    /// The body of the player model.
+    body: Arc<hitboxes::Body>,
     /// Until `world` has them.
     item_scripts: ItemScripts,
     /// Of a server that allows cheats.
@@ -260,6 +265,7 @@ struct World {
     lights: CarriedLights,
     flights: Flights,
     bursts: Bursts,
+    bodies: Bodies,
     sharing: Sharing,
     cheats: Cheats,
     talk: Talk,
@@ -398,6 +404,7 @@ impl Session {
             world: None,
             left: false,
             animations: Arc::default(),
+            body: Arc::default(),
             item_scripts: ItemScripts::default(),
             shapes: Asked::default(),
         })
@@ -496,6 +503,15 @@ impl Session {
             world.use_set(&animations);
         }
         self.animations = animations;
+    }
+
+    /// Says where the parts of the player model are, for those who have fallen. The server has
+    /// to use the same.
+    pub fn set_body(&mut self, body: &Arc<hitboxes::Body>) {
+        if let Some(world) = &mut self.world {
+            world.bodies.set_model(body);
+        }
+        self.body = Arc::clone(body);
     }
 
     /// The map to show, and the yaw and pitch to look at first, once joined.
@@ -785,6 +801,7 @@ impl Session {
                     look: Vec3::X,
                     yaw,
                     told_yaw: yaw,
+                    bodies: Bodies::of(&self.body),
                     set: Arc::clone(&self.animations),
                     acts: BTreeMap::new(),
                     steps: VecDeque::new(),
@@ -913,6 +930,15 @@ impl Session {
                     .into_iter()
                     .for_each(|shown| world.bursts.hear(shown));
             }
+            (
+                ToClient::Bodies {
+                    session,
+                    tick,
+                    all,
+                    bodies,
+                },
+                Some(world),
+            ) if session == world.session => world.bodies.hear(tick, all, bodies),
             (ToClient::Steps { session, steps }, Some(world)) if session == world.session => {
                 for step in steps {
                     let (tick, number) = (step.tick, step.number);
@@ -1004,9 +1030,12 @@ impl Session {
 
     /// Where this player's eyes are at this moment, between two ticks.
     pub fn eye(&self, now: Duration) -> Option<Vec3> {
-        let world = self.world.as_ref()?;
-        let player = world.player.as_ref()?;
-        Some(player.eye.at(world.left(now)))
+        self.world.as_ref()?.eye(now)
+    }
+
+    /// Where a player who is shown like this sees from.
+    pub(crate) fn eye_of(&self, figure: &Figure) -> Option<Vec3> {
+        self.world.as_ref().map(|world| world.eye_of(figure))
     }
 
     /// Tells what the look of the camera has beside the one of the next command, to the left
@@ -1073,7 +1102,9 @@ impl Session {
                 && let Some((min, max)) = world.map.mover_bounds(mover)
             {
                 let pose = shown.around((min + max) / 2.0);
-                let turn = Quat::from_rotation_z(angle) * pose.turn();
+                // Around its own axis, along which its shape is the same after such a turn,
+                // also once it has tipped over.
+                let turn = pose.turn() * Quat::from_rotation_z(angle);
                 *shown = Pose::new(pose.place(), turn, pose.pivot()).unwrap_or(*shown);
             }
         }
@@ -1107,7 +1138,8 @@ impl Session {
     /// The mover that the use key would reach, by its position in `Map::movers`, as
     /// the server said last.
     pub fn usable(&self) -> Option<usize> {
-        self.world.as_ref()?.usable
+        let world = self.world.as_ref()?;
+        world.usable.filter(|_| !world.bodies.has_fallen())
     }
 
     /// What logic on the server keeps on the screen of this player.
@@ -1198,11 +1230,8 @@ impl Session {
             Holder::Player(id) => {
                 let track = world.others.get(&id)?;
                 let figure = between(track, time, &ridden)?;
-                let player = PlayerState {
-                    ducked: figure.ducked,
-                    ..PlayerState::at(figure.position)
-                };
-                Some((player.eye(), turned_as([figure.yaw, figure.pitch])))
+                let figure = world.bodies.show(id, figure, time, None);
+                Some((world.eye_of(&figure), turned_as([figure.yaw, figure.pitch])))
             }
             Holder::Mover(mover, point) => {
                 let pose = movers.get(usize::from(mover))?;
@@ -1236,32 +1265,13 @@ impl Session {
 
     /// What is below the players at this moment, for their poses.
     pub fn map_ground(&self, now: Duration) -> Option<MapGround<'_>> {
-        let world = self.world.as_ref()?;
-        let shown = world.movers.view(world.left(now));
-        Some(MapGround::shown(
-            world.physics.as_ref(),
-            world.movers.poses(),
-            shown,
-        ))
+        self.world.as_ref().map(|world| world.ground(now))
     }
 
     /// This player as others would see them, at this moment between two ticks.
     /// `yaw` and `pitch` are where the player looks.
     pub fn own_figure(&self, now: Duration, yaw: f32, pitch: f32) -> Option<Figure> {
-        let world = self.world.as_ref()?;
-        let player = world.player.as_ref()?;
-        let left = world.left(now);
-        let (before, after) = player.times;
-        let time = after + (before - after) * f64::from(left);
-        Some(Figure {
-            position: player.feet.at(left),
-            yaw,
-            pitch,
-            ducked: player.state.ducked,
-            animations: player.gait.animations().playing(time),
-            acting: player.acts.acts.at(&world.set, time),
-            item: world.item(YOU),
-        })
+        self.world.as_ref()?.own_figure(now, yaw, pitch)
     }
 
     /// The moment at which the other players are shown, in seconds by the
@@ -1270,12 +1280,15 @@ impl Session {
         self.world.as_ref().map(|world| world.view_time(now))
     }
 
-    /// The other players as they should be drawn now.
+    /// The other players as they should be drawn now, and then the bodies that were left
+    /// behind.
     pub fn figures(&self, now: Duration) -> Vec<Figure> {
         let Some(world) = &self.world else {
             return Vec::new();
         };
-        world.figures(now, world.others.iter()).collect()
+        let mut figures = world.figures(now, world.others.iter());
+        figures.extend(world.bodies.left(world.view_time(now)));
+        figures
     }
 
     /// The numbers of the other players, the lowest first.
@@ -1284,11 +1297,11 @@ impl Session {
         worlds.flat_map(|world| world.others.keys().copied())
     }
 
-    /// One of [`figures`](Self::figures).
+    /// One of these in [`figures`](Self::figures).
     pub(crate) fn figure(&self, other: u8, now: Duration) -> Option<Figure> {
         let world = self.world.as_ref()?;
         let track = world.others.get_key_value(&other);
-        world.figures(now, track.into_iter()).next()
+        world.figures(now, track.into_iter()).pop()
     }
 
     /// The sounds of what happened in the animations of players since the last call,
@@ -1492,12 +1505,18 @@ impl World {
                 continue;
             };
             self.last_command += 1;
-            let ridden = self.physics.ridden(&player.state);
+            let has_fallen = self.bodies.has_fallen();
+            let mut away = PlayerState::at(AWAY);
+            let moved = match has_fallen {
+                true => &mut away,
+                false => &mut player.state,
+            };
+            let ridden = self.physics.ridden(moved);
             let before = ridden.and_then(|mover| self.movers.pose(mover));
             let others = &mut self.neighbors;
             let physics = self.physics.as_mut();
             self.movers
-                .advance(physics, self.last_command, &mut player.state, others);
+                .advance(physics, self.last_command, moved, others);
             let after = ridden.and_then(|mover| self.movers.pose(mover));
             let ways = before.zip(after);
             let turn = ways.map_or(0.0, |(before, after)| before.yaw_to(after));
@@ -1525,20 +1544,27 @@ impl World {
             self.movers.advance_view();
             let before = player.state;
             for other in others.iter_mut() {
-                other.walk(self.physics.as_ref(), &player.state);
+                let player = if has_fallen { &away } else { &player.state };
+                other.walk(self.physics.as_ref(), player);
             }
             let obstacles = obstacles(others);
-            player.touched =
-                self.physics
-                    .move_player(&mut player.state, &moves, &obstacles, TICK_SECONDS);
+            player.touched = match has_fallen {
+                true => Touched::default(),
+                false => {
+                    let state = &mut player.state;
+                    (self.physics).move_player(state, &moves, &obstacles, TICK_SECONDS)
+                }
+            };
             player.advance_view(&before);
             let state = &player.state;
-            let footing = Footing::find(self.physics.as_ref(), state, &obstacles);
-            let by = state.position - before.position;
             let time = tick_time(self.last_command);
             player.times = (player.times.1, time);
-            player.gait = (player.gait).next(footing, state.ducked, by, command.yaw, time);
-            remember(&mut self.steps, events(player.gait.animations(), YOU));
+            if !has_fallen {
+                let footing = Footing::find(self.physics.as_ref(), state, &obstacles);
+                let by = state.position - before.position;
+                player.gait = (player.gait).next(footing, state.ducked, by, command.yaw, time);
+                remember(&mut self.steps, events(player.gait.animations(), YOU));
+            }
             let outcome = self.own_item.foretell(self.last_command, self.held);
             for sound in outcome.sounds {
                 let eye = player.state.eye();
@@ -1595,26 +1621,67 @@ impl World {
         &self,
         now: Duration,
         tracks: impl Iterator<Item = (&'a u8, &'a Track)>,
-    ) -> impl Iterator<Item = Figure> {
+    ) -> Vec<Figure> {
         let time = self.view_time(now);
         let movers = self.movers.view(self.left(now));
-        tracks.filter_map(move |(id, track)| {
+        let ground = self.ground(now);
+        let figures = tracks.filter_map(|(id, track)| {
             let acts = self.acts.get(id);
             let acting = acts.map_or_else(Vec::new, |acts| acts.acts.at(&self.set, time));
-            Some(Figure {
+            let figure = Figure {
                 acting,
                 item: self.item(*id),
                 ..between(track, time, &movers)?
-            })
-        })
+            };
+            Some(self.bodies.show(*id, figure, time, Some(&ground)))
+        });
+        figures.collect()
+    }
+
+    fn ground(&self, now: Duration) -> MapGround<'_> {
+        let shown = self.movers.view(self.left(now));
+        MapGround::shown(self.physics.as_ref(), self.movers.poses(), shown)
+    }
+
+    fn eye(&self, now: Duration) -> Option<Vec3> {
+        let eye = self.player.as_ref()?.eye.at(self.left(now));
+        let (time, physics) = (self.view_time(now), self.physics.as_ref());
+        Some(self.bodies.eye(eye, now, time, physics))
+    }
+
+    fn eye_of(&self, figure: &Figure) -> Vec3 {
+        self.bodies.eye_of(figure, self.physics.as_ref())
+    }
+
+    fn own_figure(&self, now: Duration, yaw: f32, pitch: f32) -> Option<Figure> {
+        let player = self.player.as_ref()?;
+        let left = self.left(now);
+        let (before, after) = player.times;
+        let time = after + (before - after) * f64::from(left);
+        let figure = Figure {
+            position: player.feet.at(left),
+            yaw,
+            pitch,
+            ducked: player.state.ducked,
+            animations: player.gait.animations().playing(time),
+            acting: player.acts.acts.at(&self.set, time),
+            item: self.item(YOU),
+            limp: None,
+        };
+        let (shown, ground) = (self.view_time(now), self.ground(now));
+        let ground: &dyn Ground = &ground;
+        Some(self.bodies.show_own(figure, now, shown, Some(ground)))
     }
 
     /// The other players, as last heard.
     fn others_now(&self) -> Vec<Neighbor> {
         let pose = |mover| self.movers.pose(mover).unwrap_or_default();
-        let tracks = self.others.values();
-        tracks
-            .filter_map(|track| Neighbor::new(track, pose))
+        let in_the_way = self
+            .others
+            .iter()
+            .filter(|(id, _)| !self.bodies.is_down(**id));
+        in_the_way
+            .filter_map(|(_, track)| Neighbor::new(track, pose))
             .collect()
     }
 
@@ -1625,6 +1692,13 @@ impl World {
         let Some(others) = self.others_in(&snapshot) else {
             return;
         };
+        let has_fallen = snapshot.fallen;
+        let fell_or_rose = has_fallen != self.bodies.has_fallen();
+        if fell_or_rose {
+            let pitch = self.look.z.clamp(-1.0, 1.0).asin();
+            let seen = self.eye(now).zip(self.own_figure(now, self.yaw, pitch));
+            self.bodies.change(now, self.view_time(now), seen);
+        }
         self.snapshot_tick = snapshot.tick;
         self.is_alone = snapshot.is_alone;
         self.flights.forget(snapshot.tick);
@@ -1645,7 +1719,7 @@ impl World {
             tick: snapshot.tick,
             command: snapshot.command,
             item: snapshot.item,
-            hands_free: !carries && snapshot.control.is_none(),
+            hands_free: !carries && snapshot.control.is_none() && !has_fallen,
         });
         self.lose_sight(now, &others);
         self.track(now, snapshot.tick, &others);
@@ -1675,26 +1749,33 @@ impl World {
             let pitch = &mut sent.given.command.pitch;
             *pitch = self.controls.tilt().unwrap_or(*pitch);
         }
-        let was_put = snapshot.jumps != self.put.0;
+        // Nothing that fell was foretold.
+        let was_put = snapshot.jumps != self.put.0 || has_fallen || fell_or_rose;
         // The shorter way around.
         let turn = (snapshot.turned - self.put.1 + PI).rem_euclid(TAU) - PI;
         self.turned.0 += turn + aside.x;
         self.put = (snapshot.jumps, snapshot.turned);
         self.turn(now, angles);
         let mut state = snapshot.you;
+        // Who has fallen is in nobody's way, and only the server moves them.
+        let mut away = PlayerState::at(AWAY);
         let mut others = self.others_now();
         for sent in &self.commands {
             let physics = self.physics.as_mut();
+            let state = if has_fallen { &mut away } else { &mut state };
             self.movers
-                .advance(physics, sent.number, &mut state, &mut others);
+                .advance(physics, sent.number, state, &mut others);
             for other in &mut others {
-                other.walk(self.physics.as_ref(), &state);
+                other.walk(self.physics.as_ref(), state);
+            }
+            if has_fallen {
+                continue;
             }
             let obstacles = obstacles(&others);
             let command = turned(sent.given.command, self.put.1);
-            let command = self.controls.allow(command, &state);
+            let command = self.controls.allow(command, state);
             self.physics
-                .move_player(&mut state, &command, &obstacles, TICK_SECONDS);
+                .move_player(state, &command, &obstacles, TICK_SECONDS);
         }
         self.neighbors = others;
         self.run_item_again(now);
@@ -1706,6 +1787,10 @@ impl World {
                 let is_floor_there = self.movers.correct_view(&poses, floor);
                 let is_there = match was_put {
                     true => {
+                        if fell_or_rose {
+                            let (footing, time) = (Footing::Ground, player.times.1);
+                            player.gait = Gait::new(&self.set, footing, state.ducked, time);
+                        }
                         player.appear(state);
                         true
                     }
@@ -1881,6 +1966,7 @@ impl World {
                 player: *other,
                 riding,
                 animations,
+                limp: None,
             });
         }
     }

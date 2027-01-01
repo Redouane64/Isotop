@@ -164,6 +164,7 @@ impl Client {
                 | ToClient::Music { .. }
                 | ToClient::Lamps { .. }
                 | ToClient::Lights { .. }
+                | ToClient::Bodies { .. }
                 | ToClient::Flights { .. }
                 | ToClient::Shapes { .. }
                 | ToClient::Bursts { .. }
@@ -276,7 +277,7 @@ pub const CLIENT: Target = Target {
         let others = packets.iter().filter(|packet| {
             matches!(
                 packet,
-                ToClient::CheatAnswer { .. } | ToClient::Lights { .. }
+                ToClient::CheatAnswer { .. } | ToClient::Lights { .. } | ToClient::Bodies { .. }
             )
         });
         let play = play.chain(others.map(|p| frame(0, &p.encode())));

@@ -51,6 +51,9 @@ mechanisms = { path = "crates/mechanisms" }
 measurements = { path = "crates/measurements" }
 menus = { path = "crates/menus" }
 pushables = { path = "crates/pushables" }
+rigid_api = { path = "crates/rigid_api" }
+rigid_checks = { path = "crates/rigid_checks" }
+rigid_small = { path = "crates/rigid_small" }
 mcp = { path = "crates/mcp" }
 model_gltf = { path = "crates/model_gltf" }
 model_reduce = { path = "crates/model_reduce" }
