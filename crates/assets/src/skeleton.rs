@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! The bones of a model, how they move, and how its shapes change.
+//! The bones of a model, how they move, and how its shapes and looks change.
 
 use std::collections::HashSet;
 
@@ -9,7 +9,7 @@ use glam::{Mat4, Quat, Vec3, Vec4};
 
 use crate::rest::Rest;
 use crate::shapes::check_weights;
-use crate::{Mistake, Pose, Shape, ShapeTrack};
+use crate::{Look, LookTrack, LookValues, Mistake, MovingLook, Pose, Shape, ShapeTrack};
 
 /// What moves the points of a model.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,6 +18,8 @@ pub struct Skeleton {
     pub bones: Vec<Bone>,
     /// Other shapes that the points can take, which no bone needs to move.
     pub shapes: Vec<Shape>,
+    /// Those that animations change. Other materials only have `Mesh::look`.
+    pub looks: Vec<MovingLook>,
     pub animations: Vec<Animation>,
     pub attachments: Vec<Attachment>,
 }
@@ -71,6 +73,9 @@ pub struct Animation {
     pub tracks: Vec<Track>,
     /// At most one for each shape. The others stay as in `Shape::rest`.
     pub shapes: Vec<ShapeTrack>,
+    /// At most one for each part of each look. The rest stays as in
+    /// `MovingLook::rest`.
+    pub looks: Vec<LookTrack>,
 }
 
 /// A moment of an animation.
@@ -133,6 +138,7 @@ impl Animation {
     pub fn seconds(&self) -> f32 {
         let bones = self.tracks.iter().map(|track| &track.times);
         let all = bones.chain(self.shapes.iter().map(|track| &track.times));
+        let all = all.chain(self.looks.iter().map(|track| &track.times));
         all.filter_map(|times| times.last())
             .copied()
             .fold(0.0, f32::max)
@@ -176,6 +182,7 @@ impl Skeleton {
                 to_bone: Mat4::IDENTITY,
             }],
             shapes: Vec::new(),
+            looks: Vec::new(),
             animations: Vec::new(),
             attachments: Vec::new(),
         }
@@ -185,7 +192,7 @@ impl Skeleton {
     /// before its start and after its end, it stands still.
     pub fn pose(&self, animation: Option<&Animation>, seconds: f32) -> Pose {
         let mut bones: Vec<_> = self.bones.iter().map(|bone| bone.rest).collect();
-        let mut shapes = self.resting_shapes();
+        let (mut shapes, mut looks) = (self.resting_shapes(), self.resting_looks());
         for track in animation.iter().flat_map(|animation| &animation.tracks) {
             if let Some(bone) = bones.get_mut(usize::from(track.bone)) {
                 track.apply(seconds, bone);
@@ -196,7 +203,16 @@ impl Skeleton {
                 *weight = track.at(seconds);
             }
         }
-        Pose { bones, shapes }
+        for track in animation.iter().flat_map(|animation| &animation.looks) {
+            if let Some(look) = looks.get_mut(usize::from(track.look)) {
+                track.apply(seconds, look);
+            }
+        }
+        Pose {
+            bones,
+            shapes,
+            looks,
+        }
     }
 
     /// How much of each shape shows while no animation moves it, for `Mesh::shaped`.
@@ -206,7 +222,8 @@ impl Skeleton {
 
     /// Adds the animations of another skeleton, except those that this one has
     /// itself. Its bones must hang together in the same way, but can have other
-    /// lengths, and it may lack some. It may also lack shapes.
+    /// lengths, and it may lack some. It may also lack shapes and
+    /// looks.
     pub fn share(&mut self, from: &Self) -> Result<(), Mistake> {
         let mut own: Vec<Option<u8>> = Vec::with_capacity(from.bones.len());
         for bone in &from.bones {
@@ -257,12 +274,21 @@ impl Skeleton {
                     ..track.clone()
                 })
             });
+            let looks = animation.looks.iter().filter_map(|track| {
+                let name = &from.looks[usize::from(track.look)].material;
+                let look = self.looks.iter().position(|look| look.material == *name)?;
+                Some(LookTrack {
+                    look: look as u8,
+                    ..track.clone()
+                })
+            });
             added.push(Animation {
                 name: animation.name.clone(),
                 repeats: animation.repeats,
                 events: animation.events.clone(),
                 tracks: tracks.collect(),
                 shapes: shapes.collect(),
+                looks: looks.collect(),
             });
         }
         let mut new = self.clone();
@@ -358,10 +384,15 @@ impl Skeleton {
         check_names("shape keys", self.shapes.iter().map(|shape| &shape.name))?;
         let rest: Vec<f32> = self.shapes.iter().map(|shape| shape.rest).collect();
         check_weights(&rest)?;
+        Self::check_looks(self.looks.len())?;
+        check_names("materials", self.looks.iter().map(|look| &look.material))?;
+        self.looks.iter().try_for_each(|look| look.rest.check())?;
         let tracks = self.animations.iter().flat_map(|a| &a.tracks);
         let bones: usize = tracks.map(|track| track.times.len()).sum();
         let times = self.animations.iter().map(|a| a.shape_times().len());
-        Self::check_keys(bones + times.sum::<usize>() * self.shapes.len())?;
+        let tracks = self.animations.iter().flat_map(|a| &a.looks);
+        let looks: usize = tracks.map(|track| track.times.len()).sum();
+        Self::check_keys(bones + times.sum::<usize>() * self.shapes.len() + looks)?;
         for animation in &self.animations {
             let mut seen = HashSet::new();
             for track in &animation.tracks {
@@ -375,6 +406,14 @@ impl Skeleton {
                 track.check(self.shapes.len())?;
                 if !seen.insert(track.shape) {
                     let message = "has an animation that moves a shape key in two ways at once";
+                    return Err(message.into());
+                }
+            }
+            let mut seen = HashSet::new();
+            for track in &animation.looks {
+                track.check(self.looks.len())?;
+                if !seen.insert((track.look, track.values.kind())) {
+                    let message = "has an animation that changes a material in two ways at once";
                     return Err(message.into());
                 }
             }
@@ -403,8 +442,8 @@ impl Skeleton {
     }
 
     /// The bones, each with its name, parent, place and matrix, the shapes, the
-    /// animations, each with its name, whether it repeats, the tracks of bones and
-    /// of shapes, and the events, and the attachment points, each with its name,
+    /// looks, the animations, each with its name, whether it repeats, the tracks of
+    /// bones, of shapes and of looks, and the events, and the attachment points, each with its name,
     /// bone and place.
     pub(crate) fn encode(&self, bytes: &mut Vec<u8>) {
         let name = |bytes: &mut Vec<u8>, name: &str| {
@@ -429,6 +468,11 @@ impl Skeleton {
         for shape in &self.shapes {
             name(bytes, &shape.name);
             floats(bytes, &[shape.rest]);
+        }
+        bytes.extend((self.looks.len() as u32).to_le_bytes());
+        for look in &self.looks {
+            name(bytes, &look.material);
+            look.rest.encode(bytes);
         }
         bytes.extend((self.animations.len() as u32).to_le_bytes());
         for animation in &self.animations {
@@ -456,6 +500,8 @@ impl Skeleton {
                 floats(bytes, &track.times);
                 floats(bytes, &track.weights);
             }
+            bytes.extend((animation.looks.len() as u32).to_le_bytes());
+            animation.looks.iter().for_each(|track| track.encode(bytes));
             bytes.extend((animation.events.len() as u32).to_le_bytes());
             for event in &animation.events {
                 floats(bytes, &[event.at]);
@@ -490,6 +536,15 @@ impl Skeleton {
             })
         });
         let shapes = shapes.collect::<Result<_, String>>()?;
+        let count = rest.number()?;
+        Self::check_looks(count).map_err(|mistake| mistake.message)?;
+        let looks = (0..count).map(|_| {
+            Ok(MovingLook {
+                material: rest.name()?,
+                rest: Look::decode(rest)?,
+            })
+        });
+        let looks = looks.collect::<Result<_, String>>()?;
         let count = rest.number()?;
         if count > Self::MAX_ANIMATIONS {
             return Err("has too many animations".into());
@@ -544,6 +599,12 @@ impl Skeleton {
                 });
             }
             let count = rest.number()?;
+            if count > Self::MAX_LOOKS * LookValues::KINDS {
+                return Err("has an animation with too many parts".into());
+            }
+            let looks = (0..count).map(|_| LookTrack::decode(rest));
+            let looks = looks.collect::<Result<_, String>>()?;
+            let count = rest.number()?;
             Self::check_events(count).map_err(|mistake| mistake.message)?;
             let events = (0..count).map(|_| {
                 Ok(Event {
@@ -558,6 +619,7 @@ impl Skeleton {
                 events,
                 tracks,
                 shapes,
+                looks,
             });
         }
         let count = rest.number()?;
@@ -572,6 +634,7 @@ impl Skeleton {
         Ok(Self {
             bones,
             shapes,
+            looks,
             animations,
             attachments: attachments.collect::<Result<_, String>>()?,
         })
@@ -593,11 +656,11 @@ fn number(rest: &mut Rest) -> Result<f32, String> {
     Ok(rest.floats::<1>(1)?[0][0])
 }
 
-fn numbers(rest: &mut Rest, count: usize) -> Result<Vec<f32>, String> {
+pub(crate) fn numbers(rest: &mut Rest, count: usize) -> Result<Vec<f32>, String> {
     Ok(rest.floats(count)?.into_iter().map(|[n]| n).collect())
 }
 
-fn flag(rest: &mut Rest) -> Result<bool, String> {
+pub(crate) fn flag(rest: &mut Rest) -> Result<bool, String> {
     match rest.take(1, 1)?[0] {
         0 => Ok(false),
         1 => Ok(true),
@@ -765,8 +828,10 @@ mod tests {
                 events: Vec::new(),
                 tracks,
                 shapes: Vec::new(),
+                looks: Vec::new(),
             }],
             shapes: Vec::new(),
+            looks: Vec::new(),
             attachments: vec![Attachment {
                 name: "hand".into(),
                 bone: 1,
