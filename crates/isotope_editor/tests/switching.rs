@@ -18,6 +18,9 @@ use world::EntityTypes;
 
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICKS_PER_SECOND as u64);
 const SIZE: u32 = 64;
+/// As much as three white pixels make. Apple's software renderer draws one or two wrong
+/// now and then, in the dark and in the light.
+const NOTHING: f32 = 3.0 * 255.0 / (SIZE * SIZE) as f32;
 
 /// Two closed rooms with a doorway between them. Players start in the first, and touch the
 /// button if they walk ahead.
@@ -148,9 +151,11 @@ fn a_button_switches_a_lamp_off_and_on() {
     let on = game.brightness();
     assert!(on > 20.0, "{on}");
     game.press();
-    assert_eq!(game.brightness(), 0.0);
+    let dark = game.brightness();
+    assert!(dark < NOTHING, "{dark}");
     game.press();
-    assert_eq!(game.brightness(), on);
+    let again = game.brightness();
+    assert!((again - on).abs() < NOTHING, "{again} {on}");
 }
 
 #[test]
@@ -160,7 +165,8 @@ fn a_room_is_dark_until_its_door_opens() {
         box min -0.05 -0.6 0 max 0.05 0.6 2.4 texture wall entity goal shadow\n";
     let mut game = Game::new(door);
     game.run(0.5, 0);
-    assert_eq!(game.brightness(), 0.0);
+    let dark = game.brightness();
+    assert!(dark < NOTHING, "{dark}");
     game.press();
     let open = game.brightness();
     assert!(open > 8.0, "{open}");

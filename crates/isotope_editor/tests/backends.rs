@@ -109,16 +109,16 @@ fn draw_map(renderer: &mut dyn Renderer, map: &[u8], camera: Camera) -> Image {
 
 #[test]
 fn a_camera_can_fill_a_part_of_the_picture() {
-    let map = content::map("room").unwrap();
+    let view = camera(Vec3::new(0.0, -5.0, 1.7), PI / 2.0, 0.0);
     for backend in backends() {
         let mut renderer = open(Some(backend.name)).unwrap();
-        let scene = load(renderer.as_mut(), map);
+        let scene = load(renderer.as_mut(), PANELS.as_bytes());
         let sky = sky(renderer.as_mut());
         let draws = scene.draws(None, &[], &[], Duration::ZERO);
         let mut picture = |[width, height]: [u32; 2], area| {
             renderer.resize(width, height).unwrap();
             let frame = Frame {
-                camera: inside(),
+                camera: view,
                 area,
                 clear: [1.0, 0.0, 1.0],
                 sky: Some(sky),
