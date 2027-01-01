@@ -80,6 +80,7 @@ impl Game {
             token,
             password: String::new(),
             name: None,
+            previous: None,
         });
         self.server.update(self.now);
         client.session = client.welcome().unwrap();
@@ -235,6 +236,7 @@ fn forged_greetings_cannot_flood_someone_else() {
             token: 5,
             password: String::new(),
             name: None,
+            previous: None,
         }
         .encode(),
         vec![0; MAX_PACKET],
@@ -266,6 +268,7 @@ fn forged_packets_cannot_keep_the_real_owner_of_an_address_out() {
                 token,
                 password: String::new(),
                 name: None,
+                previous: None,
             });
             victim.send(&ToServer::Bye { session });
             victim.send(&ToServer::Input {
@@ -282,6 +285,7 @@ fn forged_packets_cannot_keep_the_real_owner_of_an_address_out() {
         token,
         password: String::new(),
         name: None,
+        previous: None,
     });
     game.step();
     victim.session = victim.welcome().expect("still let in");
@@ -324,6 +328,7 @@ fn joining_over_and_over_is_limited() {
             token,
             password: String::new(),
             name: None,
+            previous: None,
         });
         game.step();
         if let Some(session) = attacker.welcome() {
@@ -346,6 +351,7 @@ fn one_address_cannot_take_every_place() {
         token,
         password: String::new(),
         name: None,
+        previous: None,
     });
     game.step();
     let reason = Refusal::Full;
@@ -399,6 +405,7 @@ fn a_repeated_join_neither_ends_a_game_nor_starts_a_stream() {
         token,
         password: String::new(),
         name: None,
+        previous: None,
     };
     // Joins again with another nonce, as after a restart.
     player.send(&ToServer::Hello { nonce: 2 });
@@ -411,6 +418,7 @@ fn a_repeated_join_neither_ends_a_game_nor_starts_a_stream() {
         token,
         password: String::new(),
         name: None,
+        previous: None,
     };
     player.send(&new);
     game.step();
@@ -576,6 +584,7 @@ fn a_hundred_thousand_junk_packets_a_second_do_not_disconnect_players() {
             token: 3,
             password: String::new(),
             name: None,
+            previous: None,
         }
         .encode(),
         input.encode(),

@@ -12,7 +12,7 @@ use std::time::Duration;
 use world::{HeardText, ListedPlayer};
 
 /// How many texts to keep for the scripts and menus of the game.
-const KEPT: usize = 32;
+const KEPT: usize = 200;
 /// What the player asked for and the server has not taken yet.
 const MAX_ASKS: usize = 8;
 /// How long to wait for the server to take it before asking again.
@@ -44,7 +44,26 @@ pub struct Talk {
     next_send: Duration,
 }
 
+/// What a player takes along when they join the same server again for its next map.
+pub(crate) struct Past {
+    /// By this, the server knows them again.
+    pub session: u64,
+    pub talk: Talk,
+}
+
 impl Talk {
+    /// On the next map, if the server still knows what this player heard and asked for. Who
+    /// plays there comes anew.
+    pub fn go_on(self) -> Self {
+        Self {
+            heard: self.heard,
+            last_text: self.last_text,
+            asks: self.asks,
+            taken: self.taken,
+            ..Self::default()
+        }
+    }
+
     /// Each text has the next number after the one before. The server drops the oldest if
     /// there are too many, so some numbers may never come.
     pub fn hear(&mut self, now: Duration, asked: u32, first: u32, lines: Vec<TalkLine>) {

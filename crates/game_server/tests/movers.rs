@@ -81,6 +81,7 @@ fn told_after(answer: Option<usize>) -> Option<u32> {
                         token,
                         password: String::new(),
                         name: None,
+                        previous: None,
                     }
                 }
                 ToClient::Welcome { session, .. } => {

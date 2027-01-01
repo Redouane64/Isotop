@@ -35,7 +35,7 @@ impl Server {
     ///
     /// Everything that is not about the map stays: who can join, the name, what
     /// [`introduce`](Self::introduce) says, bans, mutes,
-    /// cheats, the download, orders, rules, the limits with what is used up of them, and what
+    /// numbers and names of players with the texts that wait for them, cheats, the download, orders, rules, the limits with what is used up of them, and what
     /// the game keeps with [`World::keep`](world::World::keep). What players held does not.
     ///
     /// The rest is as in a new server, so call these again if you did at the start:
@@ -60,6 +60,11 @@ impl Server {
         kept: Option<BTreeMap<String, Value>>,
     ) -> Result<(), SetupError> {
         let mut next = Self::new(Box::new(Nowhere), physics, config)?;
+        if self.has_said {
+            // The logic of this map still passes it on, to those for whom it was written.
+            self.run_tick();
+            self.finish_tick();
+        }
         for (name, value) in kept.as_ref().unwrap_or(self.world.kept()) {
             if let Err(error) = next.keep(name, value.clone()) {
                 tracing::warn!(name, %error, "a value is not kept on the next map");
@@ -72,15 +77,21 @@ impl Server {
         let present = self.present();
         let mut mutes = take(&mut self.moderation.mutes);
         mutes.map_changes(&present, |address| self.gone.expects(address, self.now));
+        let mut left = take(&mut self.left);
         for index in 0..self.players.len() {
-            if let Some(player) = &self.players[index] {
+            if let Some(player) = self.dismiss(index, Farewell::NextMap) {
                 self.gone.add(player.address, player.session, self.now);
+                self.keep_luggage(player);
             }
-            self.dismiss(index, Farewell::NextMap);
         }
+        // Their ids mean others there.
+        left.iter_mut().for_each(|gone| gone.id = None);
+        next.left = left;
+        next.numbered = self.numbered;
         // Only now, because whoever leaves for good forgets theirs.
         self.moderation.mutes = mutes;
         swap(&mut next.gone, &mut self.gone);
+        swap(&mut next.luggage, &mut self.luggage);
         swap(&mut next.transport, &mut self.transport);
         swap(&mut next.name, &mut self.name);
         swap(&mut next.secret, &mut self.secret);

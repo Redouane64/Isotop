@@ -74,7 +74,6 @@ use loading::Loading;
 use map_api::Map;
 use measurements::Recorder;
 use menus::{Did, Menu, Save, State};
-use net_api::Transport;
 use net_api::slow::Faults;
 use physics_api::Command;
 use pieces::Pieces;
@@ -84,14 +83,13 @@ use render_api::{Frame, Image, RenderError, Renderer, Target};
 use requests::Request;
 use scene::{Figure, Scene};
 use screens::{Known, Screens};
-use session::{Session, SessionError};
+use session::{Contact, Session, SessionError};
 use settings::{Settings, name};
 use showing::{InGame, Showing};
 use sounds::Sounds;
 use std::collections::{BTreeMap, VecDeque};
 use std::error::Error;
 use std::f32::consts::{PI, TAU};
-use std::net::SocketAddr;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -192,8 +190,7 @@ pub struct Config {
 
 /// To the server of a game to join.
 pub struct Connection {
-    pub transport: Box<dyn Transport>,
-    pub server: SocketAddr,
+    pub contact: Contact,
     /// See [`Session::set_password`].
     pub password: String,
     pub companion: Option<Companion>,
@@ -392,7 +389,7 @@ impl Client {
     pub fn join(&mut self, game: Connection) -> Result<(), Box<dyn Error>> {
         let load_map = self.load_map.clone();
         let load_map: LoadMap = Box::new(move |name| load_map(name));
-        let mut session = Session::new(game.transport, game.server, self.physics, load_map)?;
+        let mut session = Session::with(game.contact, self.physics, load_map)?;
         // What the players look like is known once the scene is there.
         session.set_item_scripts(game.item_scripts);
         session.set_password(game.password);
@@ -436,9 +433,9 @@ impl Client {
     }
 
     /// Ends the present game, if there is one, but not its connection, to join again
-    /// through it.
-    pub fn take_connection(&mut self) -> Option<(Box<dyn Transport>, SocketAddr)> {
-        self.end_game().map(Session::into_connection)
+    /// through it. What the player wrote and read goes along.
+    pub fn take_contact(&mut self) -> Option<Contact> {
+        self.end_game().map(Session::into_contact)
     }
 
     /// Ends the present game, if there is one, and closes all menus. The window stays.

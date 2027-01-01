@@ -75,6 +75,8 @@ end
 
 A view script can read [what a script on the server sent](scripts.md#players-who-write-to-each-other) to this player, and who plays. The engine shows neither by itself, and without a script on the server that passes texts on, nobody gets any. Players write their texts in a [menu](menus.md) with a part of the kind `say`.
 
+The last 200 texts stay, also when the server goes on with another map. Who wrote an old one keeps their number there.
+
 This shows each of the last 5 texts for 10 seconds, the newest at the bottom:
 
 ```luau

@@ -177,6 +177,7 @@ pub(super) fn join(server: &mut Server, client: &mut Connected, start: u32) {
                     token,
                     password: String::new(),
                     name: None,
+                    previous: None,
                 };
                 client.send(*address, &join.encode()).unwrap();
             }

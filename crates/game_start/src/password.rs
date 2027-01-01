@@ -4,10 +4,9 @@
 //! Asks the player for the password of a server.
 
 use game_client::Notice;
+use game_client::session::Contact;
 use game_shared::protocol::MAX_PASSWORD;
-use net_api::Transport;
 use platform_api::{Event, Window};
-use std::net::SocketAddr;
 use std::time::Duration;
 use texts::Text;
 
@@ -25,7 +24,7 @@ pub(crate) struct Prompt {
     typed: String,
     is_entered: bool,
     /// Through which the server asked, and when that showed first.
-    connection: (Box<dyn Transport>, SocketAddr),
+    contact: Contact,
     since: Option<Duration>,
 }
 
@@ -33,23 +32,19 @@ pub(crate) struct Prompt {
 pub(crate) struct Entered {
     pub password: String,
     /// `None` if the server may have forgotten it.
-    pub connection: Option<(Box<dyn Transport>, SocketAddr)>,
+    pub contact: Option<Contact>,
 }
 
 impl Prompt {
     /// `server` can have a fingerprint. Without one, it is on this computer.
-    pub fn new(
-        server: Option<&str>,
-        was_wrong: bool,
-        connection: (Box<dyn Transport>, SocketAddr),
-    ) -> Self {
+    pub fn new(server: Option<&str>, was_wrong: bool, contact: Contact) -> Self {
         let server = server.map(|server| server.split('#').next().unwrap_or_default());
         Self {
-            server: server.map_or_else(|| connection.1.to_string(), String::from),
+            server: server.map_or_else(|| contact.server.to_string(), String::from),
             was_wrong,
             typed: String::new(),
             is_entered: false,
-            connection,
+            contact,
             since: None,
         }
     }
@@ -89,7 +84,7 @@ impl Prompt {
         let is_known = self.since.is_none_or(|since| now < since + STAYS);
         Entered {
             password: self.typed,
-            connection: is_known.then_some(self.connection),
+            contact: is_known.then_some(self.contact),
         }
     }
 

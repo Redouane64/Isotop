@@ -406,6 +406,7 @@ fn whoever_does_not_have_the_map_gives_the_place_back() {
                         yaw: 0.0,
                         pitch: 0.0,
                         actions: Vec::new(),
+                        goes_on: false,
                     },
                     ToServer::Bye { session: 5 } => {
                         byes += 1;

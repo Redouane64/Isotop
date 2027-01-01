@@ -7,6 +7,7 @@
 use assets::{Assets, Folder};
 use audio_api::*;
 use controls::{Controls, PlayerControls};
+use game_client::session::Contact;
 use game_client::{Client, Config, Connection};
 use glam::Vec3;
 use isotope_game::local_server;
@@ -194,8 +195,7 @@ fn play_with(
     client
         .join(Connection {
             password: String::new(),
-            transport,
-            server: address,
+            contact: Contact::new(transport, address),
             companion: Some(Box::new(move |now| {
                 // Time stands still while the map loads.
                 network.advance(now.saturating_sub(last));

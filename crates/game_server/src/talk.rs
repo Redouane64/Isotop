@@ -70,6 +70,14 @@ impl Talk {
         self.asked
     }
 
+    /// Goes on with the same texts on another map, where ticks start anew.
+    pub fn unpack(self) -> Self {
+        Self {
+            sent: (0, 0),
+            ..self
+        }
+    }
+
     fn add(&mut self, line: TalkLine) {
         if self.waiting.len() == MAX_WAITING {
             self.waiting.pop_front();
@@ -117,10 +125,12 @@ impl Talk {
 
 /// Someone who has left, but whose texts may still arrive.
 pub struct Gone {
-    who: Someone,
-    name: PlayerName,
-    /// How many had ever joined then. Whoever came after them can be the same person.
-    joined: u64,
+    pub who: Someone,
+    /// As logic knew them, if that was on this map.
+    pub id: Option<PlayerId>,
+    pub name: PlayerName,
+    /// The last number that anyone had then. Whoever came after them can be the same person.
+    pub numbered: u32,
 }
 
 /// The wanted name, or almost if it is taken. Small and capital letters don't make a
@@ -147,16 +157,26 @@ pub fn free_name(wanted: Option<PlayerName>, taken: &[&PlayerName]) -> PlayerNam
 impl Player {
     pub(crate) fn someone(&self) -> Someone {
         Someone {
-            id: self.id,
+            number: self.number,
             address: self.address,
         }
     }
 }
 
 impl Server {
-    /// Everyone who plays.
+    /// Everyone who plays, or is on the way to this map.
     pub(crate) fn present(&self) -> Vec<Someone> {
-        self.players.iter().flatten().map(Player::someone).collect()
+        let players = self.players.iter().flatten().map(Player::someone);
+        let coming = self.luggage.iter().map(|luggage| luggage.owner.who);
+        players.chain(coming).collect()
+    }
+
+    /// As [`free_name`], among those who play or are on the way to this map.
+    pub(crate) fn free_name(&self, wanted: Option<PlayerName>) -> PlayerName {
+        let players = self.players.iter().flatten().map(|player| &player.name);
+        let coming = self.luggage.iter().map(|luggage| &luggage.owner.name);
+        let taken: Vec<&PlayerName> = players.chain(coming).collect();
+        free_name(wanted, &taken)
     }
 
     /// What a player writes, and what they say that they got.
@@ -199,27 +219,32 @@ impl Server {
             TalkAsk::Say { channel, text } => {
                 // Whoever is muted isn't told, or they would only try something else.
                 if !self.moderation.mutes.is_muted(by) {
-                    let players = self.players.iter();
-                    let mut players = players.map(|p| p.as_ref().is_some_and(|p| p.id == by.id));
-                    let place = players.position(|is_author| is_author);
-                    self.recorder.say(place, &channel, &text);
+                    let players = self.players.iter().enumerate();
+                    let mut players = players.filter_map(|(place, p)| Some((place, p.as_ref()?)));
+                    let author = players.find(|(_, p)| p.number == by.number);
+                    let Some((place, player)) = author.map(|(place, p)| (place, p.id)) else {
+                        return;
+                    };
+                    self.recorder.say(Some(place), &channel, &text);
+                    self.has_said = true;
                     self.world.add_said(Said {
-                        player: by.id,
+                        player,
                         channel,
                         text,
                     });
                 }
             }
             TalkAsk::Mute { player, is_muted } => {
-                let id = PlayerId::from_bits(player.into());
-                let known = self.author(id).filter(|_| id != by.id);
-                let Some((someone, _)) = known else {
+                let mut players = self.players.iter().flatten().map(Player::someone);
+                let here = players.find(|who| who.number == player);
+                let gone = self.gone_ones().find(|gone| gone.who.number == player);
+                let known = here.or(gone.map(|gone| gone.who));
+                let Some(someone) = known.filter(|_| player != by.number) else {
                     return;
                 };
                 let mut present = self.present();
-                let gone = self.left.iter().find(|gone| gone.who.id == id);
-                if let Some(joined) = gone.map(|gone| gone.joined) {
-                    present.retain(|other| other.id.to_bits() <= joined || other.id == by.id);
+                if let Some(gone) = gone.filter(|_| here.is_none()) {
+                    present.retain(|p| p.number <= gone.numbered || p.number == by.number);
                 }
                 let mutes = &mut self.moderation.mutes;
                 mutes.set_by(by.address, someone, is_muted, &present);
@@ -245,22 +270,25 @@ impl Server {
 
     /// Someone who plays, or has left lately.
     fn author(&self, id: PlayerId) -> Option<(Someone, &PlayerName)> {
-        let present = self.players.iter().flatten();
+        let mut present = self.players.iter().flatten();
+        let mut gone = self.left.iter().filter(|gone| gone.id == Some(id));
+        let present = present.find(|player| player.id == id);
         let present = present.map(|player| (player.someone(), &player.name));
-        let gone = self.left.iter().map(|gone| (gone.who, &gone.name));
-        present.chain(gone).find(|(who, _)| who.id == id)
+        present.or_else(|| gone.next().map(|gone| (gone.who, &gone.name)))
+    }
+
+    /// Those who have left lately, or are on the way to this map.
+    fn gone_ones(&self) -> impl Iterator<Item = &Gone> {
+        let coming = self.luggage.iter().map(|luggage| &luggage.owner);
+        self.left.iter().chain(coming)
     }
 
     /// Remembers who wrote what may still be on its way.
-    pub(crate) fn remember_name(&mut self, player: &Player) {
+    pub(crate) fn remember(&mut self, gone: Gone) {
         if self.left.len() == MAX_PLAYERS {
             self.left.pop_front();
         }
-        self.left.push_back(Gone {
-            who: player.someone(),
-            name: player.name.clone(),
-            joined: self.joined,
-        });
+        self.left.push_back(gone);
     }
 
     /// Tells logic what players are called, before it sees someone new.
@@ -303,20 +331,27 @@ impl Server {
             }
             let line = TalkLine {
                 from: author.as_ref().map(|(who, name)| Author {
-                    number: who.id.to_bits() as u32,
+                    number: who.number,
                     name: name.clone(),
                 }),
                 channel: sent.channel,
                 text: sent.text,
             };
-            for player in self.players.iter_mut().flatten() {
-                let is_meant = sent.to.as_ref().is_none_or(|to| to.contains(&player.id));
-                let by = player.address;
+            let players = self.players.iter_mut().flatten();
+            let players = players.map(|p| (Some(p.id), p.address, &mut p.talk));
+            // Logic can't know of those who are still on the way to this map.
+            let coming = self.luggage.iter_mut();
+            let coming = coming.map(|l| (None, l.owner.who.address, &mut l.talk));
+            for (id, by, talk) in players.chain(coming) {
+                let is_meant = match &sent.to {
+                    Some(to) => id.is_some_and(|id| to.contains(&id)),
+                    None => true,
+                };
                 let is_muted = author
                     .as_ref()
                     .is_some_and(|(who, _)| mutes.is_muted_by(by, *who));
                 if is_meant && !is_muted {
-                    player.talk.add(line.clone());
+                    talk.add(line.clone());
                 }
             }
         }
@@ -328,7 +363,7 @@ impl Server {
         let rows = self.players.iter().map(|player| {
             let player = player.as_ref().filter(|player| player.id != WATCHER)?;
             let row = Row {
-                number: player.id.to_bits() as u32,
+                number: player.number,
                 name: player.name.clone(),
                 is_you: false,
                 is_muted: false,
@@ -341,7 +376,7 @@ impl Server {
         for player in self.players.iter_mut().flatten() {
             for (place, row) in rows.iter().enumerate() {
                 let who = row.as_ref().map(|(who, _)| *who);
-                let is_you = who.is_some_and(|who| who.id == player.id);
+                let is_you = who.is_some_and(|who| who.number == player.number);
                 let is_muted = who.is_some_and(|who| mutes.is_muted_by(player.address, who));
                 let row = row.as_ref().map(|(_, row)| row);
                 player.rows.set(place, row, is_you, is_muted);

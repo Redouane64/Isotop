@@ -185,6 +185,16 @@ A server inside the game, for a game that someone plays alone or that the editor
 - **Muting** works in two ways. Each player can choose whom they don't want to read, and whoever runs the server can [mute someone for everyone](servers.md#mutes). Both hold when the muted player joins again.
 - **The log** has neither names nor texts.
 
+### When the map changes
+
+When a server goes on with another map, the texts that are still on their way arrive there:
+
+- **The server keeps** for each player the last 64 texts that their game has not confirmed yet, with their number and their name. It also remembers which of the player's own texts it has already taken, so the player's game sends only the others again. Each text arrives once, and in order.
+- **For 30 seconds,** and only in memory. After that, the texts are gone. The server still remembers the numbers, names and addresses of the last 32 who have left, so that others can mute them by an old text.
+- **Only the same player gets it,** and only once. Their game has to name the session number that it had before the change, from the same address. No one else knows that number, because all packets are encrypted. Whoever joins from the same address without it is someone new: they get a new number, no texts, and for these 30 seconds not the name either.
+- **Mutes stay,** and old texts still lead to who wrote them: a player keeps their number on all maps, and nobody else gets it until the server stops.
+- **The game of each player** keeps the last 200 texts that it got while they play on the same server. It forgets them when the player leaves, when they stay away too long, when they have to [download](#downloads) the next map, and when the server was started anew. They are never written to a file.
+
 ## Cheats
 
 People ask for them in the [console](console.md#cheats).

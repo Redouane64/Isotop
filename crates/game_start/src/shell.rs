@@ -433,18 +433,17 @@ impl Shell {
             SessionError::Refused(Refusal::WrongPassword) => Some(true),
             _ => return self.start_visit(why),
         };
-        let Some(connection) = self.client.take_connection() else {
+        let Some(contact) = self.client.take_contact() else {
             return Err(why.into());
         };
         match was_wrong {
             None => {
                 let password = remote.password.clone();
-                self.games
-                    .enter(&mut self.client, connection, password, None)
+                self.games.enter(&mut self.client, contact, password, None)
             }
             Some(was_wrong) => {
                 let server = remote.server.as_deref();
-                self.prompt = Some(Prompt::new(server, was_wrong, connection));
+                self.prompt = Some(Prompt::new(server, was_wrong, contact));
                 self.client.leave();
                 Ok(())
             }
@@ -463,14 +462,11 @@ impl Shell {
         let (Some(prompt), Playing::Joined(remote)) = (entered, &mut self.playing) else {
             return Ok(());
         };
-        let Entered {
-            password,
-            connection,
-        } = prompt.finish(now);
+        let Entered { password, contact } = prompt.finish(now);
         remote.password.clone_from(&password);
         let client = &mut self.client;
-        let joined = match (connection, &remote.server) {
-            (Some(connection), _) => self.games.enter(client, connection, password, None),
+        let joined = match (contact, &remote.server) {
+            (Some(contact), _) => self.games.enter(client, contact, password, None),
             (None, Some(server)) => self.games.join_with(client, server, password),
             (None, None) => Err(SessionError::Lost.into()),
         };

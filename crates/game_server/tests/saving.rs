@@ -144,6 +144,7 @@ impl Game {
                         token,
                         password: String::new(),
                         name: None,
+                        previous: None,
                     };
                     self.client.send(self.address, &join.encode()).unwrap();
                 }

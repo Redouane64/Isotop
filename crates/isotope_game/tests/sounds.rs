@@ -8,7 +8,7 @@ mod unreliable;
 use assets::{Assets, Folder};
 use audio_api::*;
 use audio_mixer::Mixer;
-use game_client::session::Session;
+use game_client::session::{Contact, Session};
 use game_client::{Client, Config, Connection};
 use game_server::Server;
 use game_shared::TICKS_PER_SECOND;
@@ -221,8 +221,7 @@ fn listen_through(
     client
         .join(Connection {
             password: String::new(),
-            transport: connect(others.network.endpoint()),
-            server: address,
+            contact: Contact::new(connect(others.network.endpoint()), address),
             companion: Some(Box::new(move |now| {
                 // Time stands still while the map loads.
                 while now >= TICK * frame {

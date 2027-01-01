@@ -20,6 +20,7 @@ use console::{Console, GameCommands};
 use content::{LiveScripts, Maps, ScriptWatch};
 use controls::PlayerControls;
 use diagnostics::Messages;
+use game_client::session::Contact;
 use game_client::{Client, Companion, LoadMap, SaveReport, ScriptFiles};
 use game_server::{About, Config, Server};
 use glam::Vec3;
@@ -27,7 +28,7 @@ use hitboxes::Player;
 use map_api::{Format, Map};
 use modules::{NotRegistered, Registry};
 use net_api::call::{Call, Line};
-use net_api::{LocalNetwork, Network, OnlineNetwork, SecureConnections, Transport};
+use net_api::{LocalNetwork, Network, OnlineNetwork, SecureConnections};
 use project::ConsoleSettings;
 use recordings::Recording;
 use render_api::{Info, RenderError, Renderer, Renderers, Target};
@@ -382,7 +383,12 @@ impl Games {
         } else if let Some(server) = local_server {
             let OnlineNetwork(network) = found(&self.online)?;
             let transport = network.open(ANY_LOCAL)?;
-            self.enter(client, (transport, *server), password.clone(), None)?;
+            self.enter(
+                client,
+                Contact::new(transport, *server),
+                password.clone(),
+                None,
+            )?;
             Ok(None)
         } else if let Some(server) = connect {
             self.join_with(client, server, password.clone())?;
@@ -445,7 +451,12 @@ impl Games {
             server.next_tick()
         });
         let transport = network.open(ANY_LOCAL)?;
-        self.enter(client, (transport, address), String::new(), Some(companion))?;
+        self.enter(
+            client,
+            Contact::new(transport, address),
+            String::new(),
+            Some(companion),
+        )?;
         Ok(server)
     }
 
@@ -464,7 +475,7 @@ impl Games {
         let Line {
             transport, address, ..
         } = self.call(server)?;
-        self.enter(client, (transport, address), password, None)
+        self.enter(client, Contact::new(transport, address), password, None)
     }
 
     /// Prepares to talk to a server, perhaps with `#` and the fingerprint of its key.
@@ -483,13 +494,12 @@ impl Games {
     fn enter(
         &self,
         client: &mut Client,
-        (transport, server): (Box<dyn Transport>, SocketAddr),
+        contact: Contact,
         password: String,
         companion: Option<Companion>,
     ) -> Result<(), Box<dyn Error>> {
         client.join(game_client::Connection {
-            transport,
-            server,
+            contact,
             password,
             companion,
             // The server says which actions there are.

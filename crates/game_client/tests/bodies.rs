@@ -105,6 +105,7 @@ impl Game {
                     pitch: 0.0,
                     allows_cheats: false,
                     actions: Vec::new(),
+                    goes_on: false,
                 },
                 ToServer::Input { last, .. } => {
                     self.client = Some((from, last));

@@ -61,7 +61,7 @@ use world::{
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 38;
+pub const VERSION: u16 = 39;
 /// In the first byte of a motion.
 const TURNED: u8 = 0x80;
 /// Instead of the first byte of a motion, for something that follows another mover.
@@ -138,6 +138,9 @@ pub enum ToServer {
         /// What the player wants to be called. The server changes it if someone else is
         /// called so, and gives a name to those without one.
         name: Option<PlayerName>,
+        /// The session that this player had on the map before, if the server told them to go
+        /// on with this one. Nobody else knows it.
+        previous: Option<u64>,
     },
     /// Asks for [`ToClient::Offer`], instead of joining.
     AskOffer {
@@ -309,6 +312,9 @@ pub enum ToClient {
         pitch: f32,
         /// Whether the server does what a [`Cheat`] asks for.
         allows_cheats: bool,
+        /// The server knows [`ToServer::Join::previous`], so the numbers of [`Self::Talked`] and
+        /// [`ToServer::Talk::ask`] go on from there. Otherwise, they start anew.
+        goes_on: bool,
         /// The names of the game's own actions, at most [`MAX_ACTIONS`]. Their order says
         /// which bits they have, so that a client with other files can't mix them up.
         actions: Vec<String>,
@@ -1597,10 +1603,15 @@ impl ToServer {
                 token,
                 password,
                 name,
+                previous,
             } => {
                 let w = Writer::new(JOIN).u64(*nonce).u64(*token);
                 let name = name.as_ref().map_or("", PlayerName::as_str);
-                w.text(password).text(name).0
+                let w = w.text(password).text(name);
+                match previous {
+                    None => w.u8(0).0,
+                    Some(session) => w.u8(1).u64(*session).0,
+                }
             }
             Self::AskOffer { nonce, token } => Writer::new(ASK_OFFER).u64(*nonce).u64(*token).0,
             Self::Fetch {
@@ -1726,6 +1737,10 @@ impl ToServer {
                 name: match r.0.first() {
                     Some(0) => r.u8().map(|_| None)?,
                     _ => Some(r.player_name()?),
+                },
+                previous: match r.flags(1)? {
+                    0 => None,
+                    _ => Some(r.u64()?),
                 },
             },
             ASK_OFFER => Self::AskOffer {
@@ -1874,12 +1889,14 @@ impl ToClient {
                 yaw,
                 pitch,
                 allows_cheats,
+                goes_on,
                 actions,
             } => {
                 let w = Writer::new(WELCOME).u64(*nonce).u64(*session);
                 let w = w.u64(*checksum).f32(*yaw).f32(*pitch);
                 let w = w.text(server).text(map);
-                let w = w.u8(u8::from(*allows_cheats)).u8(actions.len() as u8);
+                let flags = u8::from(*allows_cheats) | u8::from(*goes_on) << 1;
+                let w = w.u8(flags).u8(actions.len() as u8);
                 actions.iter().fold(w, |w, name| w.text(name)).0
             }
             Self::Snapshot { session, snapshot } => {
@@ -2175,7 +2192,7 @@ impl ToClient {
                 if server.contains(char::is_control) {
                     return Err(Invalid::Malformed);
                 }
-                let allows_cheats = r.flags(1)? != 0;
+                let flags = r.flags(3)?;
                 let count = r.count(MAX_ACTIONS)?;
                 let mut actions = Vec::with_capacity(count);
                 for _ in 0..count {
@@ -2193,7 +2210,8 @@ impl ToClient {
                     checksum,
                     yaw,
                     pitch,
-                    allows_cheats,
+                    allows_cheats: flags & 1 != 0,
+                    goes_on: flags & 2 != 0,
                     actions,
                 }
             }
@@ -2630,6 +2648,7 @@ mod tests {
                 token: 9,
                 password: "p".repeat(MAX_PASSWORD),
                 name: PlayerName::new(&"n".repeat(PlayerName::MAX_BYTES)),
+                previous: Some(u64::MAX),
             },
             ToServer::Administer {
                 nonce: 7,
@@ -2652,6 +2671,7 @@ mod tests {
                 token: 9,
                 password: String::new(),
                 name: None,
+                previous: None,
             },
             ToServer::Show {
                 session: 7,
@@ -2834,6 +2854,7 @@ mod tests {
                 pitch: -0.25,
                 allows_cheats: true,
                 actions: vec!["a".repeat(MAX_ACTION_NAME); MAX_ACTIONS],
+                goes_on: true,
             },
             ToClient::Snapshot {
                 session: 1,
@@ -3278,6 +3299,7 @@ mod tests {
             pitch: 0.0,
             allows_cheats: false,
             actions: Vec::new(),
+            goes_on: false,
         };
         assert!(ToClient::decode(&welcome("Friday night").encode()).is_ok());
         for name in ["a\nb", "\u{1b}[2J"] {

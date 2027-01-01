@@ -290,6 +290,7 @@ fn a_flood_over_udp_does_not_interrupt_a_player() {
                 token,
                 password: String::new(),
                 name: None,
+                previous: None,
             },
             (None, None) => ToServer::Hello { nonce: 1 },
         };

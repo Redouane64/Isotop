@@ -43,6 +43,7 @@ fn welcome(server: &mut Endpoint) -> Option<(SocketAddr, u32)> {
                 pitch: 0.0,
                 allows_cheats: false,
                 actions: Vec::new(),
+                goes_on: false,
             },
             ToServer::Input { last, .. } => {
                 client = Some((from, last));

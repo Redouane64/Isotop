@@ -13,7 +13,7 @@
 use assets::Assets;
 use content::Maps;
 use game_client::scene::{Scene, camera};
-use game_client::session::Session;
+use game_client::session::{Contact, Session};
 use game_client::{Client, Config, Connection, LoadMap};
 use game_shared::TICKS_PER_SECOND;
 use glam::{Vec2, vec2, vec3};
@@ -128,8 +128,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     })?;
     client.join(Connection {
         password: String::new(),
-        transport: Box::new(network.endpoint()),
-        server: address,
+        contact: Contact::new(Box::new(network.endpoint()), address),
         companion: None,
         item_scripts: Default::default(),
     })?;

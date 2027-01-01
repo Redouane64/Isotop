@@ -7,7 +7,7 @@
 use assets::Embedded;
 use audio_api::*;
 use content::Maps;
-use game_client::session::SessionError;
+use game_client::session::{Contact, SessionError};
 use game_client::{Client, Connection};
 use glam::Vec3;
 use isotope_game::{Games, Options, prepare};
@@ -383,8 +383,7 @@ fn a_server_that_does_not_answer_ends_only_its_game() {
             let nowhere = network.endpoint().address();
             let connection = Connection {
                 password: String::new(),
-                transport: Box::new(network.endpoint()),
-                server: nowhere,
+                contact: Contact::new(Box::new(network.endpoint()), nowhere),
                 companion: None,
                 item_scripts: Default::default(),
             };

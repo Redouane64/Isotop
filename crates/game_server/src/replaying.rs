@@ -223,9 +223,11 @@ impl Server {
             Event::Joined { place, name } => {
                 let place = usize::from(place);
                 self.remove(place, "joined again");
-                self.seat(place, (NOBODY, 0, 0), name);
+                self.seat(place, (NOBODY, 0, 0), name, None);
             }
-            Event::Left(place) => self.remove(place.into(), "left"),
+            Event::Left(place) => {
+                self.remove(place.into(), "left");
+            }
             Event::Command {
                 place,
                 number,
@@ -409,7 +411,8 @@ impl Server {
         };
         let start = self.spawns[0];
         let newcomer = Newcomer::new(WATCHER, start);
-        let watcher = self.new_player(&newcomer, (from, nonce, session), None);
+        let name = self.free_name(None);
+        let watcher = self.new_player(&newcomer, (from, nonce, session), name);
         self.watch(watcher);
         let Start { yaw, pitch, .. } = start;
         self.welcome(from, nonce, session, [yaw, pitch]);

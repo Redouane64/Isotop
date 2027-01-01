@@ -101,6 +101,7 @@ impl Game {
                             token,
                             password: String::new(),
                             name: None,
+                            previous: None,
                         };
                     }
                     Ok(ToClient::Welcome { .. }) => return guest,
