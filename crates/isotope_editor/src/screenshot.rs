@@ -460,6 +460,8 @@ struct Now {
     lights: Vec<HeardLight>,
     /// The player, once there is one.
     figure: Option<Figure>,
+    /// Bodies that were left behind, because nobody else plays.
+    others: Vec<Figure>,
     hands: Hands,
     /// Of what broke.
     pieces: Pieces,
@@ -491,6 +493,7 @@ impl Now {
             strengths: Vec::new(),
             lights: Vec::new(),
             figure: None,
+            others: Vec::new(),
             hands: Hands::default(),
             pieces: Pieces::default(),
             flights: Shown::default(),
@@ -532,6 +535,7 @@ impl Now {
         self.usable = game.session.usable().map(|_| game.command.use_key);
         self.texts = game.session.texts().to_vec();
         self.figure = game.session.own_figure(now, self.yaw, game.command.pitch);
+        self.others = game.session.figures(now);
     }
 }
 
@@ -621,9 +625,10 @@ fn take(
     if let Some(figure) = figure.as_mut().filter(|_| shot.camera.is_some()) {
         (figure.yaw, figure.pitch) = (yaw, pitch);
     }
+    let figures: Vec<_> = now.others.iter().cloned().chain(figure).collect();
     scene.set_moving_lights(&now.lights, &view);
     let scene = &*scene;
-    let posed = scene.pose(figure.as_slice(), ground);
+    let posed = scene.pose(&figures, ground);
     let mut draws = scene.draws(Some(&view), &posed, &now.movers, now.time);
     draws.extend(scene.piece_draws(Some(&view), &now.pieces));
     draws.extend(scene.flight_draws(Some(&view), &now.flights));
@@ -631,7 +636,7 @@ fn take(
         draws.extend(scene.held_draws(&now.hands, figure, now.eye, &placement, &camera));
     }
     let shapes = match &mut lines {
-        Some(lines) => lines.all(now, figure.as_slice(), ground, position),
+        Some(lines) => lines.all(now, &figures, ground, position),
         None => Vec::new(),
     };
     if let Some(Lines { wireframe, .. }) = lines {

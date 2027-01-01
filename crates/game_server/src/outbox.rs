@@ -27,7 +27,7 @@ const MAX_PACKETS: usize = 4;
 /// Ticks after which something counts as never told. Clients forget what flies when they
 /// hear nothing of it for twice as long.
 const FORGOTTEN: u32 = 2 * TICKS_PER_SECOND;
-const KINDS: usize = 14;
+const KINDS: usize = 15;
 
 /// Something that is told several times, by what no other one has.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -80,6 +80,17 @@ impl Outbox {
             told: None,
             things: Vec::new(),
         });
+    }
+
+    /// Bodies, which may all move at once. So they take turns with what happens, like
+    /// something that the player was never told.
+    pub fn add_bodies(&mut self, packets: Vec<ToClient>) {
+        self.waiting
+            .extend(packets.into_iter().map(|message| Packet {
+                message,
+                told: Some(0),
+                things: Vec::new(),
+            }));
     }
 
     pub fn add_effects(&mut self, session: u64, effects: &[Shown]) {
@@ -239,7 +250,8 @@ fn kind(message: &ToClient) -> usize {
         ToClient::Effects { .. } => 9,
         ToClient::Sounds { .. } => 10,
         ToClient::Steps { .. } => 11,
-        ToClient::Flights { .. } => 12,
+        ToClient::Bodies { .. } => 12,
+        ToClient::Flights { .. } => 13,
         _ => KINDS - 1,
     }
 }

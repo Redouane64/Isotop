@@ -978,6 +978,70 @@ function activated(self)
 end
 ```
 
+## player_fall
+
+`player_fall(player, push?, at?) -> fell`
+
+Lets a player go limp, so that their body falls and rolls like a thing, or pushes one who has fallen already. Their keys don't move them then, and they are in nobody's way, until `player_rise` or `teleport` lets them stand again. When that happens, and what it means, is up to the game. 1024 pushes count in a step.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+| `push` | vector, optional | Speed on top of their own, in metres per second, at most 1000 in all. None unless given. No part gets faster than 40 |
+| `at` | vector, optional | Only the part of the body nearest to this place gets the push, like a blow. All parts unless given |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `fell` | yes or no | False if the game has no module that lets bodies fall. If their model has no parts that could fall, they stand again in the next step |
+
+```luau
+-- Whoever uses this gets a blow to the legs.
+function used(self)
+	local player = user(self)
+	if player then
+		local feet = player_place(player)
+		if player_fall(player, player_look(player) * -6, feet) then
+			set_timer(self, 0.2)
+		end
+	end
+end
+
+function timer(self)
+	-- They stand up as soon as there is room.
+	local player = user(self)
+	if player and player_fallen(player) and not player_rise(player) then
+		set_timer(self, 0.2)
+	end
+end
+```
+
+## player_fallen
+
+`player_fallen(player) -> place?`
+
+Tells whether a player has fallen, and where they lie.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `place` | vector, optional | The middle of their body. Nothing while they stand |
+
+```luau
+function used(self)
+	local player = user(self)
+	if player and not player_fallen(player) then
+		player_fall(player)
+		local middle = player_fallen(player)
+		if middle then
+			log(`falls from {middle.z // 0.01} centimetres`)
+		end
+	end
+end
+```
+
 ## player_hold
 
 `player_hold(player, item?)`
@@ -1021,6 +1085,34 @@ function used(self)
 		if player_holds(player) == "key" then
 			log("the door opens")
 		end
+	end
+end
+```
+
+## player_leave_body
+
+`player_leave_body(player, seconds, push?, at?) -> left`
+
+Leaves a limp body behind that looks as the player does now. It belongs to nobody, and nothing happens to the player. When to do that, and what the body means, is up to the game. 16 can lie around at once, and then the oldest goes.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+| `seconds` | number | When it goes, from 0 to 600 |
+| `push` | vector, optional | As in `player_fall` |
+| `at` | vector, optional | Only the part of the body nearest to this place gets the push, like a blow. All parts unless given |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `left` | yes or no | False if the game has no module that lets bodies fall. If the model of the player has no parts that could fall, no body appears |
+
+```luau
+-- They start again somewhere else, and their body stays here for a while.
+function used(self)
+	local player = user(self)
+	if player then
+		player_leave_body(player, 20)
+		teleport(player, vector.create(0, -6, 0))
 	end
 end
 ```
@@ -1096,6 +1188,32 @@ function used(self)
 	if player then
 		local feet, eyes = player_place(player)
 		log(`feet at {feet.z // 1}, eyes at {eyes.z // 1}`)
+	end
+end
+```
+
+## player_rise
+
+`player_rise(player) -> stands`
+
+Lets a player who has fallen stand up at once, at the nearest place with room, at most a metre from the middle of their body. Without room, nothing happens, and the script can try again in a later step. Nobody stands up by themselves: when they do is up to the game.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `stands` | yes or no | False if there is no room, or if they have not fallen |
+
+```luau
+-- Helps everyone near it back to their feet.
+function used(self)
+	for _, player in players() do
+		local spot = player_fallen(player)
+		if spot and vector.magnitude(spot - place(self)) < 3 and not player_rise(player) then
+			show_message("There is no room to stand up", 2, player)
+		end
 	end
 end
 ```
@@ -1262,7 +1380,7 @@ end
 
 `push(player, speed)`
 
-Gives a player more speed at the end of this step, on top of their own. On the ground it wears off within a second. To lift them off the ground takes more than 4.6 upwards.
+Gives a player more speed at the end of this step, on top of their own. On the ground it wears off within a second. To lift them off the ground takes more than 4.6 upwards. If they have fallen, all parts of their body get it.
 
 | Input | Value | Description |
 | --- | --- | --- |
@@ -1853,7 +1971,7 @@ end
 
 `teleport(player, place, direction?) -> had_room`
 
-Puts a player somewhere at once, standing still. Use `push` afterwards to give them speed. They need room there: without it, nothing happens, and the script can try again in a later step. Other functions find them there from now on.
+Puts a player somewhere at once, standing still. Use `push` afterwards to give them speed. They need room there: without it, nothing happens, and the script can try again in a later step. Other functions find them there from now on. If they have fallen, they stand up there.
 
 | Input | Value | Description |
 | --- | --- | --- |

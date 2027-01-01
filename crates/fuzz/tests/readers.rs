@@ -28,6 +28,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "only takes lines apart, and leaves them to commands::line",
     ),
     (
+        "game_server::falling::Server::let_fall",
+        "leaves the map to rigid_small::Small::new",
+    ),
+    (
         "game_server::next_map::Nowhere::receive",
         "never receives anything",
     ),

@@ -155,6 +155,8 @@ A player can leave at any time. Then `is_playing` returns false, and never true 
 
 `show_message` writes a line on the screen of one player or of everyone, `flash_screen` fills the view with a color for a moment, and `shake_screen` shakes the view of whoever is near a place. `burst` shows glowing pieces that fly apart. They change neither the aim nor the way anyone walks.
 
+[`player_fall`](script-functions.md#player_fall) lets a player go limp and [`player_rise`](script-functions.md#player_rise) lets them stand again. [Ragdolls](models.md#ragdolls) has an example.
+
 [`reach`](script-functions.md#reach) finds who and what is near a place and not behind a wall, for example to push everyone around it.
 
 `show_text` keeps a text on the screen until it is replaced, such as a score or the time that is left. There are six places for it, along the top and the bottom. What one player gets covers the text for everyone in the same place, and whoever joins later sees it too.

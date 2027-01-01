@@ -4,6 +4,7 @@
 //! The server decides everything. Clients only say which keys they press.
 
 mod abuse;
+mod bodies;
 mod bursts;
 mod cheats;
 mod connection;
@@ -11,6 +12,7 @@ mod control;
 mod delay;
 mod downloads;
 mod effects;
+mod falling;
 mod flights;
 mod gone;
 mod introduction;
@@ -37,10 +39,12 @@ mod sounds;
 mod steps;
 mod talk;
 mod told;
+mod tumbling;
 
 use abuse::{Dropped, Wave};
 use animations::{Act, Acts, AnimationSet};
 use assets::Live;
+use bodies::ToldBodies;
 use bursts::Bursts;
 use cheats::Cheats;
 use connection::{Connection, Report};
@@ -48,6 +52,7 @@ use debug_shapes::Board;
 use delay::Delay;
 use downloads::Downloads;
 use effects::Effects;
+use falling::Falling;
 use flights::Flights;
 use game_shared::gait::{Footing, Gait};
 use game_shared::health::Types;
@@ -291,6 +296,7 @@ struct Player {
     lamps: ToldLamps,
     strengths: Told<Vec<Strength>>,
     lights: Told<Vec<SeenLight>>,
+    bodies: ToldBodies,
     outbox: Outbox,
     /// Of what the player holds, if that has a script.
     item: Option<ItemState>,
@@ -314,6 +320,7 @@ pub struct Server {
     physics: SharedPhysics,
     world: World,
     movers: Movers,
+    falling: Falling,
     lamps: Switches,
     /// Those of forces and currents.
     flows: Switches,
@@ -414,6 +421,7 @@ impl Server {
         );
         Ok(Self {
             movers: Movers::new(&world),
+            falling: Falling::default(),
             lamps: Switches::new(&world, config.map, config.map.switched()),
             flows,
             lights: Lights::default(),
@@ -471,7 +479,8 @@ impl Server {
     /// Says what the players look like. Until then, they are simple figures.
     pub fn set_player_body(&mut self, body: impl Into<Arc<PlayerBody>>) {
         self.stop_recording_changed();
-        self.body = body.into();
+        let old = std::mem::replace(&mut self.body, body.into());
+        self.refit_ragdolls(&old);
         for player in self.players.iter_mut().flatten() {
             player.acts.forget();
             if let Some(gait) = &mut player.gait {
@@ -1074,6 +1083,7 @@ impl Server {
             lamps: ToldLamps::new(&self.lamps),
             strengths: Told::knowing(vec![Strength::default(); self.flows.0.len()]),
             lights: Told::default(),
+            bodies: ToldBodies::default(),
             outbox: Outbox::new(self.now),
             item,
             takings: 0,
@@ -1111,7 +1121,7 @@ impl Server {
         let count = self.spawns.len();
         let is_free = |spawn: &Start| {
             let bounds = PlayerState::at(spawn.position).bounds();
-            let mut players = self.players.iter().flatten();
+            let mut players = self.standing();
             // A door or lift may have moved there.
             !players.any(|p| p.state.bounds().overlaps(&bounds))
                 && self.physics.borrow().check_start(spawn.position).is_ok()
@@ -1148,6 +1158,7 @@ impl Server {
         if let Some(player) = self.players[index].take() {
             self.recorder.add(|| Event::Left(index as u8));
             self.release(player.using);
+            self.falling.forget(player.id);
             self.moderation.mutes.left(player.address);
             self.remember_name(&player);
             tracing::info!(
@@ -1207,8 +1218,11 @@ impl Server {
         self.hand_out_items();
         self.item_scripts.begin(self.now);
         self.put_players();
+        self.let_players_fall();
         for player in self.players.iter_mut().flatten() {
-            if let Some(known) = self.world.player(player.id) {
+            if let Some(known) = self.world.player(player.id)
+                && !self.falling.is_fallen(player.id)
+            {
                 // The physics limits it too, but only when the player's commands
                 // arrive, and a client refuses numbers that are far too high.
                 let most = Vec3::splat(MAX_PUSH);
@@ -1217,6 +1231,7 @@ impl Server {
             }
         }
         let players = self.players.iter_mut().flatten();
+        let players = players.filter(|player| !self.falling.is_fallen(player.id));
         let mut players: Vec<_> = players.map(|p| &mut p.state).collect();
         self.movers.step(
             self.tick,
@@ -1224,6 +1239,7 @@ impl Server {
             self.physics.borrow_mut().as_mut(),
             &mut players,
         );
+        self.move_ragdolls();
         let players = self.players.iter().enumerate();
         let present = players.filter_map(|(index, player)| player.as_ref().map(|_| index));
         let mut order: Vec<usize> = present.collect();
@@ -1234,12 +1250,7 @@ impl Server {
             let Some(mut player) = self.players[index].take() else {
                 continue;
             };
-            let others: Vec<Bounds> = self
-                .players
-                .iter()
-                .flatten()
-                .map(|p| p.state.bounds())
-                .collect();
+            let others: Vec<Bounds> = self.standing().map(|p| p.state.bounds()).collect();
             self.cheat(index, &mut player, &others);
             player.credit = (player.credit + CREDIT_PER_TICK).min(MAX_CREDIT);
             // Any that wait run now.
@@ -1266,19 +1277,7 @@ impl Server {
                 };
                 let (command, moves) = self.allowed(&player, command);
                 player.credit -= COMMAND_COST;
-                let others = self.players.iter().flatten();
-                let others: Vec<Bounds> = others.map(|p| p.state.bounds()).collect();
-                let before = player.state;
-                self.physics
-                    .borrow()
-                    .move_player(&mut player.state, &moves, &others, TICK_SECONDS);
-                let by = player.state.position - before.position;
-                if player.state.on_ground && by != Vec3::ZERO {
-                    let others = self.players.iter_mut().flatten();
-                    let mut others: Vec<_> = others.map(|p| &mut p.state).collect();
-                    let physics = self.physics.borrow();
-                    physics.carry(&before.bounds(), by, &mut others);
-                }
+                self.move_player(&mut player, &moves);
                 player.last_run = number;
                 player.view = view.seconds(tick_time(self.tick));
                 (player.yaw, player.pitch) = (command.yaw, command.pitch);
@@ -1299,6 +1298,26 @@ impl Server {
         self.hand_out_texts();
         if self.tick.is_multiple_of(TICKS_PER_SNAPSHOT) {
             self.send_snapshots();
+        }
+    }
+
+    /// Moves a player by one command, and who stands on them too.
+    fn move_player(&mut self, player: &mut Player, moves: &Command) {
+        if self.falling.is_fallen(player.id) {
+            // A held key is no new press when they stand again.
+            player.state.jump_held = moves.jump;
+            return;
+        }
+        let others: Vec<Bounds> = self.standing().map(|p| p.state.bounds()).collect();
+        let before = player.state;
+        let physics = self.physics.borrow();
+        physics.move_player(&mut player.state, moves, &others, TICK_SECONDS);
+        let by = player.state.position - before.position;
+        if player.state.on_ground && by != Vec3::ZERO {
+            let others = self.players.iter_mut().flatten();
+            let others = others.filter(|other| !self.falling.is_fallen(other.id));
+            let mut others: Vec<_> = others.map(|p| &mut p.state).collect();
+            physics.carry(&before.bounds(), by, &mut others);
         }
     }
 
@@ -1336,6 +1355,9 @@ impl Server {
     fn use_things(&mut self, player: &mut Player, command: &Command) {
         let pressed = command.use_key && !player.use_held;
         player.use_held = command.use_key;
+        if self.falling.is_fallen(player.id) {
+            return;
+        }
         if self.use_controlled(player, pressed) {
             // What they pressed before stays so until they let go of the key.
             if !command.use_key {
@@ -1371,7 +1393,7 @@ impl Server {
 
     /// The mover to tell a player about, because it can be used from here.
     fn usable(&self, player: &Player) -> Option<u16> {
-        if self.world.controlled(player.id).is_some() {
+        if self.world.controlled(player.id).is_some() || self.falling.is_fallen(player.id) {
             return None;
         }
         let command = Command {
@@ -1482,22 +1504,27 @@ impl Server {
 
     /// Chooses the animation of every player.
     fn look_at_players(&mut self) {
+        let ids: Vec<_> = self.players.iter().map(|p| Some(p.as_ref()?.id)).collect();
+        let slot = |id| ids.iter().position(|other| *other == Some(id));
+        self.falling.look(|id| Some(slot(id)? as u8));
         let physics = self.physics.borrow();
         let time = tick_time(self.tick);
         let all: Vec<Option<PlayerState>> = self
             .players
             .iter()
-            .map(|p| p.as_ref().map(|p| p.state))
+            .map(|p| Some(p.as_ref().filter(|p| !self.falling.is_fallen(p.id))?.state))
             .collect();
         for (index, player) in self.players.iter_mut().enumerate() {
             let Some(player) = player else { continue };
             let state = &player.state;
+            let limp = self.falling.seen(player.id).cloned();
             let others = all.iter().enumerate().filter(|(other, _)| *other != index);
             let others: Vec<Bounds> = others
                 .filter_map(|(_, p)| Some(p.as_ref()?.bounds()))
                 .collect();
             let footing = Footing::find(physics.as_ref(), state, &others);
             let riding = find_ridden(physics.as_ref(), state, &all);
+            let riding = riding.filter(|_| limp.is_none());
             let riding = riding.and_then(|mover| Some((mover, self.movers.pose(mover)?)));
             let gait = match (&player.gait, player.track.back()) {
                 (Some(gait), Some(last)) => {
@@ -1506,7 +1533,8 @@ impl Server {
                         (Some((a, from)), Some((b, to))) if a == b => from.carry_by(to, before),
                         _ => Vec3::ZERO,
                     };
-                    let by = match last.player.jumps == player.jumps {
+                    let stays = last.player.jumps == player.jumps && limp.is_none();
+                    let by = match stays {
                         true => state.position - before - carried,
                         // Nobody hears steps on the way.
                         false => Vec3::ZERO,
@@ -1538,6 +1566,7 @@ impl Server {
                 },
                 riding,
                 animations: gait.animations().clone(),
+                limp,
             });
             player.gait = Some(gait);
         }
@@ -1571,6 +1600,7 @@ impl Server {
                 carried.map(|(_, bounds)| *bounds),
                 sightlines::has_appeared(player.track.iter()),
             )
+            .lying(self.world.fallen(player.id), player.state.velocity)
             .looking_from(cameras.get(&player.id).copied())
         };
         let players = self.players.iter();
@@ -1690,6 +1720,7 @@ impl Server {
                 you: player.state,
                 jumps: player.jumps,
                 turned: player.turned,
+                fallen: self.falling.is_fallen(player.id),
                 is_alone: everyone.len() == 1 || first > 0,
                 others: changes.collect(),
                 motions: Vec::new(),
@@ -1734,6 +1765,20 @@ impl Server {
                 .unseen
                 .hear(self.tick, eye, known, arrived, by_others);
             outbox.add_steps(session, &steps, eye);
+            let bodies = self.falling.all_seen().filter_map(|body| {
+                let is_own = body.of == Some(id as u8);
+                let of = if is_own { Some(YOU) } else { body.of };
+                let is_seen = is_own || body.of.is_none_or(sees);
+                is_seen.then(|| SeenBody {
+                    of,
+                    ..SeenBody::clone(body)
+                })
+            });
+            outbox.add_bodies(
+                player
+                    .bodies
+                    .news((session, self.tick), bodies.collect(), eye),
+            );
             outbox.add_flights(session, &flights, self.tick, eye);
             outbox.add_bursts(session, bursts, eye);
             if let Some(texts) = player.texts.news(self.tick, self.world.written(player.id)) {
@@ -1826,6 +1871,7 @@ impl Server {
                     ToClient::Lamps { first, .. } => player.lamps.sent(*first),
                     ToClient::Strengths { .. } => player.strengths.sent(),
                     ToClient::Lights { .. } => player.lights.sent(),
+                    ToClient::Bodies { bodies, .. } => player.bodies.sent(self.tick, bodies),
                     _ => {}
                 }
                 packets.push((index, message));

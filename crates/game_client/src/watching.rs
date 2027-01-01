@@ -10,7 +10,6 @@ use camera_api::{Axes, Placement};
 use controls::Does;
 use game_shared::Figure;
 use glam::{Vec2, Vec3};
-use physics_api::PlayerState;
 use platform_api::{Event, Key};
 use std::time::Duration;
 use ui::{Align, Rect, TextStyle, Ui};
@@ -228,7 +227,7 @@ impl Client {
         let place = match (&seen, watching.place) {
             (Some(figure), _) => {
                 (self.yaw, self.pitch) = (figure.yaw, figure.pitch);
-                eye_of(figure)
+                game.session.eye_of(figure)?
             }
             (None, Some(place)) => place,
             (None, None) => game.session.eye(now)?,
@@ -244,16 +243,8 @@ impl Client {
 }
 
 /// Leaves out whoever the camera is in.
-pub(crate) fn hide_watched(figures: &mut Vec<Figure>, camera: Vec3) {
-    figures.retain(|figure| eye_of(figure) != camera);
-}
-
-fn eye_of(figure: &Figure) -> Vec3 {
-    let player = PlayerState {
-        ducked: figure.ducked,
-        ..PlayerState::at(figure.position)
-    };
-    player.eye()
+pub(crate) fn hide_watched(figures: &mut Vec<Figure>, session: &Session, camera: Vec3) {
+    figures.retain(|figure| session.eye_of(figure) != Some(camera));
 }
 
 fn clock(time: Duration) -> String {

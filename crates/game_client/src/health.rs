@@ -182,6 +182,7 @@ pub fn session_of(message: &ToClient) -> Option<u64> {
         | ToClient::Lamps { session, .. }
         | ToClient::Strengths { session, .. }
         | ToClient::Lights { session, .. }
+        | ToClient::Bodies { session, .. }
         | ToClient::Shapes { session, .. }
         | ToClient::Bye { session, .. } => Some(*session),
         ToClient::Welcome { .. }

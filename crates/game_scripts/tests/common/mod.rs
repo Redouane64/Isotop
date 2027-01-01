@@ -17,8 +17,12 @@ pub const LONG: Duration = Duration::from_secs(20);
 
 /// The types of the engine and of these scripts, and what is wrong with them.
 pub fn types(scripts: &[(&str, &str)], times: Times) -> (EntityTypes, Vec<String>) {
-    let modules: [&dyn modules::Module; 3] =
-        [&mechanisms::MechanismsModule, &LuauModule, &ToyModule];
+    let modules: [&dyn modules::Module; 4] = [
+        &mechanisms::MechanismsModule,
+        &pushables::PushablesModule,
+        &LuauModule,
+        &ToyModule,
+    ];
     let mut registry = assemble(&modules).unwrap();
     let mut types = registry.take().unwrap();
     let files = scripts.iter().map(|(name, source)| File {

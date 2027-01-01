@@ -104,6 +104,7 @@ model lamp at 3 0 0";
         animations: vec![IDLE],
         acting: Vec::new(),
         item: Some(Item::new("lamp").unwrap()),
+        limp: None,
     };
     let action = scene.animations().action_number("light").unwrap();
     let lit = Figure {

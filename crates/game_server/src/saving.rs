@@ -3,9 +3,11 @@
 
 //! Players who go on where they were: in a saved game, or on another map.
 //!
-//! A saved server is a version, a list of players, the entities that can change lights and
-//! the world. Every number is little-endian. The present game has one player at most in it.
+//! A saved server is a version, a list of players, the entities that can change lights
+//! and forces, the bodies that fall or lie, and the world. Every number is little-endian.
+//! The present game has one player at most in it.
 
+use crate::falling::Falling;
 use crate::lamps::Switches;
 use crate::{ItemLuggage, Player, Server, Start};
 use glam::Vec3;
@@ -18,7 +20,7 @@ use std::f32::consts::FRAC_PI_2;
 use std::fmt;
 use world::{EntityId, Item, MAX_PUSH, PlayerId, Value};
 
-const VERSION: u32 = 5;
+const VERSION: u32 = 6;
 /// How far a player can be from the middle of the map, also while they fall out of it.
 const FURTHEST: f32 = 3.0 * map_api::MAX_COORDINATE;
 /// A player this far inside a shape, in metres, is not stuck, only badly rounded.
@@ -274,7 +276,7 @@ fn take_name(r: &mut &[u8], max: usize) -> Result<String, SaveError> {
         .into())
 }
 
-fn take_bool(bytes: &mut &[u8]) -> Result<bool, SaveError> {
+pub(crate) fn take_bool(bytes: &mut &[u8]) -> Result<bool, SaveError> {
     match take(bytes)? {
         [0] => Ok(false),
         [1] => Ok(true),
@@ -282,7 +284,7 @@ fn take_bool(bytes: &mut &[u8]) -> Result<bool, SaveError> {
     }
 }
 
-fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N], SaveError> {
+pub(crate) fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N], SaveError> {
     let split = bytes.split_first_chunk();
     let (first, rest) = split.ok_or(SaveError::Damaged("it is cut off"))?;
     *bytes = rest;
@@ -303,6 +305,7 @@ impl Server {
         }
         self.lamps.write(&mut bytes);
         self.flows.write(&mut bytes);
+        self.falling.write(&mut bytes);
         let players: Vec<_> = player.iter().map(|p| (p.id, p.using)).collect();
         bytes.extend(self.world.save_with(&players));
         Ok(bytes)
@@ -329,6 +332,7 @@ impl Server {
         };
         let lamps = Switches::read(&mut r, MAX_SWITCHED)?;
         let flows = Switches::read(&mut r, MAX_FLOWS)?;
+        let ragdolls = Falling::read(&mut r, player.is_some())?;
         let ids: Vec<PlayerId> = player.iter().map(|player| player.id).collect();
         let using = self.world.restore_with(r, &ids).map_err(SaveError::World)?;
         self.tick = self.world.tick();
@@ -343,11 +347,12 @@ impl Server {
         self.flows
             .apply(&self.world, self.physics.borrow_mut().as_mut());
         self.recorder.add(|| Event::Restored(saved.into()));
+        let has_fallen = self.restore_ragdolls(ragdolls, ids.first().copied());
         let Some(mut player) = player else {
             return Ok(());
         };
         player.using = using.into_iter().flatten().next();
-        if self.is_stuck(&player.state) {
+        if !has_fallen && self.is_stuck(&player.state) {
             tracing::warn!("the saved player would be inside a shape, so they start anew");
             let start = self.choose_spawn();
             player.state = PlayerState::at(start.position);

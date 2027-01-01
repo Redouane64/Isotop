@@ -39,6 +39,7 @@ const MODULES: &[&dyn Module] = &[
     &net_udp::UdpModule,
     &net_noise::NoiseModule,
     &physics_classic::ClassicModule,
+    &rigid_small::SmallModule,
     &map_text::TextModule,
     // They say which walls hide players.
     &material_toml::MaterialModule,
@@ -200,6 +201,7 @@ fn run(
     let stage = Stage {
         reach: camera_reach(&registry.take().unwrap_or_default(), &maps),
         physics: registry.take()?,
+        rigid: registry.take().ok(),
         format: registry.take()?,
         players: options.players,
         recording: options.recording,

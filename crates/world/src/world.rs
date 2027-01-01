@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 use crate::control::Control;
+use crate::falling::Falling;
 use crate::held::Item;
 use crate::light::Lights;
 use crate::messages::{Message, Messages};
@@ -161,6 +162,7 @@ pub struct World {
     /// Those that move.
     pub(crate) lights: Lights,
     pub(crate) doings: Vec<(PlayerId, Option<String>)>,
+    pub(crate) falling: Falling,
     pub(crate) projectiles: Projectiles,
     pub(crate) ended: Vec<Ended>,
     /// How many counted during this step.
@@ -217,6 +219,7 @@ impl World {
             strengths: BTreeMap::new(),
             lights: Lights::default(),
             doings: Vec::new(),
+            falling: Falling::default(),
             projectiles: Projectiles::default(),
             ended: Vec::new(),
             blows: 0,
@@ -451,6 +454,7 @@ impl World {
         self.effects.clear();
         self.bursts.clear();
         self.doings.clear();
+        self.falling.begin_step();
         self.holdings.clear();
         self.broken.clear();
         self.happened.activated.clear();
@@ -523,6 +527,7 @@ impl World {
         let is_there = |id: &PlayerId| players.iter().any(|player| player.id == *id);
         self.held.retain(|id, _| is_there(id));
         self.controls.retain(|id, _| is_there(id));
+        self.falling.keep(is_there);
         self.talk.keep(is_there);
     }
 

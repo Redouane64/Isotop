@@ -136,9 +136,10 @@ impl Server {
         if player.item.is_none() {
             return;
         }
-        // They are busy too with what the player controls.
-        let hands_free =
-            self.carried(player.id).is_none() && self.world.controlled(player.id).is_none();
+        // They are busy too with what the player controls, and limp after a fall.
+        let hands_free = self.carried(player.id).is_none()
+            && self.world.controlled(player.id).is_none()
+            && !self.falling.is_fallen(player.id);
         let (Some(state), Some(item)) = (&mut player.item, self.world.held(player.id)) else {
             return;
         };

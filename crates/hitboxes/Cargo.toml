@@ -16,10 +16,13 @@ game_shared.workspace = true
 glam.workspace = true
 physics_api.workspace = true
 project.workspace = true
+rigid_api.workspace = true
 serde.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rigid_checks.workspace = true
+rigid_small.workspace = true
 model_gltf.workspace = true
 modules.workspace = true
 texture_png.workspace = true

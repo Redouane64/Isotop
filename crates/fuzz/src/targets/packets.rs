@@ -7,7 +7,7 @@ use crate::{Shape, Target};
 use debug_shapes::Shape as Drawn;
 use game_shared::gait::Stride;
 use game_shared::protocol::*;
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use item_scripts::{ItemState, Turn};
 use net_api::{MAX_PACKET, Transport};
 use net_udp::Udp;
@@ -289,6 +289,7 @@ pub fn to_client() -> Vec<ToClient> {
             command: 0,
             jumps: (tick % 4) as u8,
             turned: f32::from(others % 7),
+            fallen: others == 2,
             is_alone: others == 0,
             you: PlayerState::at(Vec3::new(1.0, 2.0, 0.5)),
             others: (0..others)
@@ -482,6 +483,22 @@ pub fn to_client() -> Vec<ToClient> {
                 fades,
             })
             .to_vec(),
+        },
+        ToClient::Bodies {
+            session: 5,
+            tick: 6,
+            all: 0b1011,
+            bodies: [(0, Some(YOU)), (1, Some(1)), (3, None)]
+                .map(|(number, of)| SeenBody {
+                    number,
+                    began: 5,
+                    of,
+                    position: Vec3::new(1.0, 2.0, 0.5),
+                    turns: [Quat::IDENTITY, Quat::from_rotation_x(1.5)]
+                        .map(SmallTurn::new)
+                        .to_vec(),
+                })
+                .to_vec(),
         },
         ToClient::Flights {
             session: 5,

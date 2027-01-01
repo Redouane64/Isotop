@@ -13,6 +13,7 @@ use map_visibility::{Visibility, hides};
 use path_tools::sets::{Options, Set};
 use physics_api::{Command, PlayerState};
 use render_api::Vertex;
+use rigid_api::{Around, Assembly, Moving, Place, Solid};
 use shape_tools::{Group, MAX_GROUP_BYTES, ShapeLine};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -1012,6 +1013,45 @@ fn check_level(level: &Level) {
     }
 }
 
+/// Lets something fall at the first spawns.
+fn fall(map: &Map) {
+    let mut rigid = (rigid_small::BACKEND.create)(map);
+    let part = |spawn: &Spawn| rigid_api::Part {
+        solids: vec![Solid::Box {
+            half: Vec3::new(0.2, 0.3, 0.5),
+            place: Place::HOME,
+        }],
+        mass: 50.0,
+        moving: Moving {
+            place: Place::at(spawn.position + Vec3::Z),
+            velocity: Vec3::X,
+            spin: Vec3::Y,
+        },
+    };
+    let spawns = map.spawns.iter().take(4);
+    let bodies = spawns.filter_map(|spawn| {
+        rigid.add(&Assembly {
+            parts: vec![part(spawn)],
+            ..Assembly::default()
+        })
+    });
+    let bodies: Vec<_> = bodies.collect();
+    for i in 0..60 {
+        for mover in 0..map.movers.len().min(4) {
+            let to = Vec3::new(0.02, 0.01, 0.03) * (mover as f32 - 1.5) * i as f32;
+            rigid.move_mover(mover, to.into());
+        }
+        rigid.step(1.0 / 60.0, &|_, _| Around {
+            gain: Vec3::NEG_Z * 20.0,
+            ..Around::default()
+        });
+    }
+    for body in bodies {
+        let parts = rigid.parts(body);
+        assert!(parts.iter().all(|part| part.place.is_finite()));
+    }
+}
+
 pub const PHYSICS: Target = Target {
     name: "map_physics",
     readers: &["physics_classic::Classic::new", "physics_api::check_spawns"],
@@ -1050,9 +1090,73 @@ pub const PHYSICS: Target = Target {
                 assert!(player.position.is_finite() && player.velocity.is_finite());
             }
         }
+        fall(&map);
         true
     },
 };
+
+pub const TUMBLING: Target = Target {
+    name: "tumbling",
+    readers: &["game_server::tumbling::Tumbling::new"],
+    shape: WORDS,
+    seeds: || vec![TURNING.to_vec()],
+    max_len: 64 << 10,
+    max_memory: 64 << 20,
+    max_time: Duration::from_secs(10),
+    run: |input| map_text::parse(input).is_ok_and(|map| tumble(&map)),
+};
+
+const TURNING: &[u8] = b"isotope-map 1
+box min -9 -9 -1 max 9 9 0 texture a
+wedge min 2 -2 0 max 4 2 1 texture a rises +x
+water min -9 4 0 max 9 9 2 texture a
+force min -4 -9 0 max -2 -5 1 carry 1 0 0
+spawn at 0 0 0
+entity door name door move \"0 0 3\" touch true
+box min -1 -1 1.9 max 1 1 2.2 texture a entity door
+entity pushable name a turns true speed 2
+box min 3 -0.5 2 max 4 0.5 3 texture a entity a
+cylinder min 3.2 -0.3 3 max 3.8 0.3 4 sides 6 texture a entity a
+entity pushable name b turns true floats false
+box min 0 5 3 max 0.4 5.4 3.5 texture a entity b
+entity pushable name c
+box min 3 -0.5 4.5 max 4 0.5 5 texture a entity c
+entity pushable name d turns true carry true
+box min -3 -7 1 max -2.5 -6.5 1.3 texture a entity d
+";
+
+/// Lets a server move what the map wants to turn freely, for a second.
+fn tumble(map: &Map) -> bool {
+    let modules: [&dyn modules::Module; 2] =
+        [&mechanisms::MechanismsModule, &pushables::PushablesModule];
+    let types = modules::assemble(&modules).unwrap().take().unwrap();
+    let config = game_server::Config {
+        map,
+        map_name: "fuzz".into(),
+        map_checksum: 0,
+        max_players: 1,
+        entity_types: types,
+    };
+    let endpoint = Box::new(net_memory::Network::default().endpoint());
+    let server = game_server::Server::new(endpoint, physics_classic::BACKEND, config);
+    let Ok(mut server) = server else {
+        return false;
+    };
+    server.let_fall(rigid_small::BACKEND, map);
+    for tick in 1..=60 {
+        server.update(Duration::from_secs(tick) / 60);
+    }
+    let world = server.world();
+    for id in world.ids() {
+        if let Ok(body) = world.body(id) {
+            let bounds = world.bounds(id).unwrap();
+            assert!(bounds.min.is_finite() && bounds.max.is_finite());
+            let free = body.free.unwrap_or_default();
+            assert!(free.velocity.is_finite() && free.spin.is_finite());
+        }
+    }
+    true
+}
 
 fn seeds() -> Vec<Vec<u8>> {
     let own = content::map_names().filter_map(content::map);

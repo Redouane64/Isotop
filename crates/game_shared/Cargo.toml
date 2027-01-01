@@ -18,5 +18,6 @@ item_scripts.workspace = true
 map_api.workspace = true
 net_api.workspace = true
 physics_api.workspace = true
+rigid_api.workspace = true
 siphasher.workspace = true
 world.workspace = true

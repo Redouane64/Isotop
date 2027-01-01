@@ -675,7 +675,7 @@ Whoever enters the area is at the `exit` at once. Others see them disappear and 
 - Players **push** it by walking against it, and **pull** it by holding E while they walk back. Several players push together, up to twice as fast.
 - With `carry true`, E **picks it up** instead. E sets it down again, and the action `throw` of [the controls](controls.md) **throws** it. Without a file of controls, that is the left mouse button. Each side must be at most 0.8 metres long, or players can only push it. It can't be let go inside a wall or a player.
 - It falls, floats, can be stacked, and rides on lifts and trains, which push it out of their way. A door or lift that can't turns around, as with a player.
-- It gets over edges of up to 5 cm and up slopes of less than 45 degrees, but not up steps. It never turns by itself.
+- It gets over edges of up to 5 cm and up slopes of less than 45 degrees, but not up steps. It never turns by itself, unless it [says `turns true`](#things-that-tip-over-and-roll).
 - What a player carries turns with them, so that they always see the same side of it. This is only for show: for the server it stays as the map puts it. When it is let go, it turns on to the nearest quarter turn at which its solid shapes are in the same place as before. For a cube that is any quarter turn, for a plank half a turn, and for something with a different shape on each side only the way the map puts it.
 - For walls and other things it is a box, the smallest around all its shapes. So avoid `turn`.
 
@@ -686,9 +686,30 @@ Whoever enters the area is at the `exit` at once. Others see them disappear and 
 | `throw_action` | `throw` | The [action of the game's own](controls.md) that throws it. In a game without this action, players can only set it down |
 | `throw` | 8 | How fast it flies when thrown, in metres per second, up to 30 |
 | `floats` | `true` | Whether it floats in [water](#water) or sinks |
+| `turns` | `false` | Whether it turns freely, [as below](#things-that-tip-over-and-roll) |
 | `use` | `true` | Whether players see that E does something with it |
 
 The server alone calculates where it goes. Players with a slow connection see it start a moment later.
+
+#### Things that tip over and roll
+
+    entity pushable  name barrel  turns true
+    box min 2 0 0  max 2.5 0.5 1.2  texture metal  entity barrel
+
+With `turns true`, something to push turns freely: it tips over when its middle is beyond a ledge, rolls down stairs, leans against walls and falls off a stack. What is pushed, carried and thrown works as above, and [players who have fallen](script-functions.md#player_fall) lie on it and are pushed by it. Otherwise:
+
+- Its real shapes count, not the box around them. Everything of it that is solid belongs to it, also [solid models](models.md), up to 32 shapes.
+- Players push it at the height of its middle. So a tall thing tips over, and a low one slides.
+- Who stands on it comes along, but weighs nothing. Nothing tips over because of a player on its edge.
+- It never goes into a player. If one is in its way who has no room, it stops and waits until they leave.
+- When someone picks it up, it is upright in front of them. Thrown things spin, and what is set down stands.
+- In water, it floats with its middle at the surface, or sinks. It doesn't roll over there to float on its broad side.
+- A door or lift without room for it turns around, but squeezes it by a few centimeters first.
+- What stays upright can stand on it. Then it weighs nothing, and has no hold where that tips over.
+- At most 208 of them turn at the same time. More stay upright.
+- At rest, they cost nearly nothing. While they move, a heap of many costs the server much more than things that stay upright.
+
+This needs the module `rigid_small`, which the programs of the engine have. In a game without it, they stay upright.
 
 ### The use key
 

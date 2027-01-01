@@ -50,7 +50,8 @@ impl Games {
             place: None,
             max_players: header.max_players.into(),
         };
-        let loaded = (self.map_format, self.physics, client.assets());
+        let backends = (self.physics, self.rigid);
+        let loaded = (self.map_format, backends, client.assets());
         let own = (self.entity_types.clone(), &self.languages);
         // Changes of the scripts would change the game.
         let (mut server, address, _) =
