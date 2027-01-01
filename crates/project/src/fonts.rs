@@ -8,6 +8,9 @@ use assets::{Entry, EntryKind, Name, Source};
 
 /// Fonts in a game, with the two that replace the engine's own. Each can take megabytes.
 pub const MAX_FONTS: usize = 16;
+/// Endings of files that people could take for fonts of the game. Others, such as the license
+/// of a font, can lie beside them.
+const LIKE_FONTS: [&str; 5] = [".ttf", ".otf", ".ttc", ".woff", ".woff2"];
 /// Entries in the folder that are looked at.
 const MAX_FILES: usize = 1000;
 const FOLDER: &str = "fonts";
@@ -63,7 +66,12 @@ fn sort(
                 others += usize::from(is_extra);
                 fonts.push(font);
             }
-            _ => left_out.push(path),
+            _ => {
+                let small = path.to_lowercase();
+                if LIKE_FONTS.iter().any(|ending| small.ends_with(ending)) {
+                    left_out.push(path);
+                }
+            }
         }
     }
     Ok((fonts, left_out))
@@ -101,7 +109,15 @@ mod tests {
     #[test]
     fn the_first_fonts_count_and_the_two_of_the_engine_always() {
         let names = (0..20).rev().map(|i| format!("f{i:02}.ttf"));
-        let more = ["zero", "interface.ttf", "bold.ttf", "A.ttf", "a.otf"].map(String::from);
+        let more = [
+            "OFL.txt",
+            "interface.ttf",
+            "bold.ttf",
+            "A.ttf",
+            "a.otf",
+            "b.TTF",
+        ]
+        .map(String::from);
         let entry = |name| Entry {
             name,
             kind: EntryKind::File,
