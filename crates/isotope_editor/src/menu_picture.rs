@@ -12,7 +12,7 @@ use controls::PlayerControls;
 use game_client::scene::camera;
 use game_client::screens::{Known, Screens};
 use glam::Vec3;
-use menus::{Save, State};
+use menus::{Save, Server, State};
 use platform_api::{Event, Key};
 use project::{NewFile, ShortName, Workspace};
 use render_api::{Frame, Image, Renderer, Renderers, Target};
@@ -36,7 +36,7 @@ pub fn commands() -> [Command; 1] {
     [Command::changes_project(
         "screenshot-menu",
         "Saves a picture of a menu as a new PNG file, as the game shows it, with example saved \
-         games and the settings and keys that the game chose. Needs no graphics card.",
+         games and servers, and the settings and keys that the game chose. Needs no graphics card.",
         screenshot_menu,
     )]
 }
@@ -190,6 +190,7 @@ pub fn draw(context: &Context, input: Wanted) -> Result<Drawn, Error> {
     });
     let assets = maps.assets(registry.take().unwrap_or_default());
     let mut screens = Screens::new(Box::new(move || menus.clone()));
+    screens.set_servers(example_servers(&project.settings.name, maps.start()));
     let saves = examples(maps.start());
     let names: Vec<_> = saves.iter().map(|save| save.name.clone()).collect();
     screens.set_saves(saves);
@@ -227,6 +228,48 @@ fn examples(map: &str) -> Vec<Save> {
         })
     };
     (1..=3).filter_map(save).collect()
+}
+
+/// One of each sort. Nobody has these addresses, which are for documentation.
+fn example_servers(game: &str, map: &str) -> Vec<Server> {
+    let server = |number: u8, name: &str, players: u8| Server {
+        address: format!("192.0.2.{number}:27500"),
+        name: name.into(),
+        game: game.into(),
+        map: map.into(),
+        players: Some([players, 16]),
+        delay: Some(Duration::from_millis(u64::from(number) * 3)),
+        state: "".into(),
+        can_join: true,
+        is_favorite: false,
+        is_recent: false,
+        is_nearby: false,
+        is_same_game: true,
+    };
+    vec![
+        Server {
+            is_favorite: true,
+            ..server(17, "Friday evening", 3)
+        },
+        Server {
+            is_recent: true,
+            players: None,
+            delay: None,
+            state: "No answer".into(),
+            can_join: false,
+            ..server(23, "", 0)
+        },
+        Server {
+            is_nearby: true,
+            ..server(4, "Example server", 12)
+        },
+        Server {
+            is_nearby: true,
+            is_same_game: false,
+            game: "Another game".into(),
+            ..server(5, "Another game", 1)
+        },
+    ]
 }
 
 /// From dark to light, so that people see its edges.

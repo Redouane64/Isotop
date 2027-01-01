@@ -1,0 +1,26 @@
+# Choosing a server here makes it a favorite, or ends that. Favorites stay in the list
+# of servers, also when they are on another network.
+
+like = "main"
+
+[[panels]]
+width = 520
+gap = 3
+fill = "#0f151eee"
+
+[[panels.parts]]
+kind = "text"
+text = "Choose favorites"
+style = { size = 20, color = "#e6b873" }
+
+[[panels.parts]]
+kind = "servers"
+columns = ["name", "address", "favorite"]
+titles = ["Server", "Address", "Favorite"]
+does = "favorite"
+empty = "There are no servers to choose."
+
+[[panels.parts]]
+kind = "button"
+text = "Back"
+does = "back"
