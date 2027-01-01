@@ -222,7 +222,7 @@ struct Drawer {
     project: String,
     /// The newest one that was asked for.
     view: ModelView,
-    /// When its animation did.
+    /// Since when its animation plays.
     started: Instant,
     asked: Receiver<ModelView>,
     news: SyncSender<News>,
@@ -751,47 +751,5 @@ mod tests {
             news: sender,
         };
         let Closed = drawer.run();
-    }
-
-    /// `cargo test --release -p isotope_editor --lib one_picture -- --ignored --nocapture`
-    #[test]
-    #[ignore = "only prints how long it takes"]
-    fn one_picture_takes_so_long() {
-        let window = Window::new("speed", PLAYER);
-        let (_asks, asked) = channel::<ModelView>();
-        let (sender, _news) = sync_channel(1);
-        for animation in [None, Some("walk".into())] {
-            for side in [512, 1024] {
-                let view = ModelView {
-                    size: [side; 2],
-                    animation: animation.clone(),
-                    ..view()
-                };
-                let drawer = Drawer {
-                    context: crate::context(window.workspace.clone()),
-                    project: "game".into(),
-                    view: view.clone(),
-                    started: Instant::now(),
-                    asked: channel().1,
-                    news: sender.clone(),
-                };
-                let Ok((project, assets, renderers)) = drawer.open() else {
-                    panic!()
-                };
-                let start = Instant::now();
-                let looks = drawer.follow(project, &assets).get();
-                let read = start.elapsed();
-                let mut stage = Stage::new(&renderers, looks);
-                stage.picture(&view, Duration::ZERO);
-                let first = start.elapsed();
-                let start = Instant::now();
-                for i in 0..50 {
-                    stage.picture(&view, PAUSE * i);
-                }
-                let each = start.elapsed() / 50;
-                println!("{side} {animation:?}: read {read:?}, first {first:?}, each {each:?}");
-            }
-        }
-        drop(asked);
     }
 }
