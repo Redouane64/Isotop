@@ -514,6 +514,25 @@ function draw()
 end
 ```
 
+## screen_size
+
+`screen_size() -> width, height`
+
+Tells how large the window of this player is now, in the units of everything that scripts draw. Texts, boxes and blocks keep 20 from its edges, so a box at `top left` begins at 20 and 20, and the middle of the screen is at half of both. Ask each time, because players change their windows.
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `width` | number | At least 480 |
+| `height` | number | At least 270 |
+
+```luau
+-- A bar below the crosshair, which lies lower in a high window.
+function draw()
+	local width, height = screen_size()
+	draw_box("middle", width / 4, 4, 0, height / 8)
+end
+```
+
 ## setting
 
 `setting(name) -> value`
@@ -606,6 +625,34 @@ function draw()
 	start_block("top left", 260, 0, 40, 6, 120)
 	add_text("The bridge is out. Find another way over the river before it gets dark.", 16)
 	add_text("The ranger has a boat.", 16)
+end
+```
+
+## text_width
+
+`text_width(text, size?, font?) -> width`
+
+Tells how wide a text is in one line, as `draw_text`, `add_text` and `add_part` write it: in the language of this player if the game has a translation of the whole text, and with the same font. It depends on the fonts, the language and the window, so ask each time. Strangers can have written the text, so any text works.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `text` | text | One line. Of a longer one, only the first 1024 bytes count |
+| `size` | number, optional | Height of the letters, from 8 to 64. 20 unless given |
+| `font` | text, optional | `bold`, or the name of a file in the folder `fonts`, without its ending. The normal one unless given, or if the game has no such file |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `width` | number | In units, as the widths of boxes and blocks. 0 for a text without letters |
+
+```luau
+-- The name of what the player holds, in a box that is just as wide.
+function draw()
+	local item = own_item()
+	if item then
+		local width = text_width(item, 16, "bold")
+		draw_box("bottom right", width + 20, 28, 0, 0, vector.zero, 0.6, 6)
+		draw_text("bottom right", item, -10, -4, 16, nil, "bold")
+	end
 end
 ```
 

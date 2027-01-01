@@ -7,7 +7,7 @@ use assets::{Asset, Assets, Embedded};
 use glam::Vec2;
 use modules::assemble;
 use std::sync::Arc;
-use ui::{Face, Font, FontModule, TextStyle, Ui, import};
+use ui::{Face, Font, FontModule, Measurer, TextStyle, Ui, import};
 
 const SANS: &[u8] = include_bytes!("../fonts/NotoSans.ttf");
 const ARABIC: &[u8] = include_bytes!("../fonts/NotoSansArabic.ttf");
@@ -94,6 +94,48 @@ fn a_project_can_bring_several_fonts() {
         ..Default::default()
     };
     assert_eq!(ui.measure("Hello", &style, 1000.0).x, normal);
+}
+
+#[test]
+fn a_measurer_tells_the_widths_that_an_interface_draws() {
+    let mut ui = Ui::new();
+    let mut measurer = Measurer::new();
+    let bold_file = include_bytes!("../fonts/NotoSansBold.ttf");
+    for with_fonts in [false, true] {
+        if with_fonts {
+            let fonts = || [("title".to_string(), load(bold_file).0)];
+            ui.set_fonts(fonts());
+            measurer.set_fonts(fonts());
+        }
+        assert_eq!(measurer.face("title").is_some(), with_fonts);
+        for scale in [1.0, 1.25, 2.0] {
+            ui.begin([1920, 1080], scale);
+            measurer.next_frame();
+            for name in [Face::NORMAL_NAME, Face::BOLD_NAME, "title"] {
+                for (text, size) in [("Hello, world", 14.0), ("سلام Anna ●", 31.0), ("", 20.0)]
+                {
+                    let face = ui.face(name).unwrap_or_default();
+                    let style = TextStyle {
+                        size,
+                        face,
+                        ..Default::default()
+                    };
+                    let drawn = ui.measure(text, &style, f32::INFINITY).x;
+                    let face = measurer.face(name).unwrap_or_default();
+                    assert_eq!(measurer.width(text, size, face, ui.scale()), drawn);
+                    assert_eq!(drawn > 0.0, !text.is_empty());
+                }
+            }
+        }
+    }
+    // Nonsense is no reason to fail.
+    for scale in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+        assert!(
+            measurer
+                .width("Hello", 20.0, Face::NORMAL, scale)
+                .is_finite()
+        );
+    }
 }
 
 #[test]

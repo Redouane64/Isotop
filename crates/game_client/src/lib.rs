@@ -1263,9 +1263,14 @@ impl Client {
                 if game.watching.is_none() && game.view_scripts.is_due(now) {
                     let (actions, settings) = (self.keys.take_known(), &self.chosen.settings);
                     let menu = self.screens.menus().open_names().last();
-                    if let Some(known) =
-                        views::known(&game.session, menu, actions, settings, translation)
-                    {
+                    let window = view_scripts::Screen {
+                        size: screen.size(),
+                        scale: self.ui.scale(),
+                        fonts: self.fonts.now(),
+                    };
+                    let known =
+                        views::known(&game.session, menu, actions, settings, translation, window);
+                    if let Some(known) = known {
                         game.view_scripts.run(known, now);
                     }
                     let room = MAX_REQUESTS.saturating_sub(self.asked.len());

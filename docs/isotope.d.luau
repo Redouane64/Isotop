@@ -578,6 +578,10 @@ declare function riders(entity: Entity): { Player }
 --- For: scripts
 declare function save_game(name: string): ()
 
+--- Tells how large the window of this player is now, in the units of everything that scripts draw. Texts, boxes and blocks keep 20 from its edges, so a box at `top left` begins at 20 and 20, and the middle of the screen is at half of both. Ask each time, because players change their windows.
+--- For: view-scripts
+declare function screen_size(): (number, number)
+
 --- Sends a line to players, such as one that a script heard of with `said`. The view scripts and menus of the game show it, and without them nobody sees it. 256 can be sent in a step, and more are left out.
 --- @param text One line. What comes after 200 bytes is cut off, and nothing is sent if there is nothing to read in it
 --- @param from Who wrote it. Nothing if the game itself says it. From someone who has left, nothing is sent
@@ -770,6 +774,13 @@ declare function teleport(player: Player, place: vector, direction: vector?): bo
 --- @param h Left out, or a number, a vector, yes or no, or a text of at most 64 bytes
 --- For: item-scripts
 declare function tell(message: string, a: any?, b: any?, c: any?, d: any?, e: any?, f: any?, g: any?, h: any?): ()
+
+--- Tells how wide a text is in one line, as `draw_text`, `add_text` and `add_part` write it: in the language of this player if the game has a translation of the whole text, and with the same font. It depends on the fonts, the language and the window, so ask each time. Strangers can have written the text, so any text works.
+--- @param text One line. Of a longer one, only the first 1024 bytes count
+--- @param size Height of the letters, from 8 to 64. 20 unless given
+--- @param font `bold`, or the name of a file in the folder `fonts`, without its ending. The normal one unless given, or if the game has no such file
+--- For: view-scripts
+declare function text_width(text: string, size: number?, font: string?): number
 
 --- Turns the item in the player's own view, until the script turns it again. `tilt(0, 0)` holds it as usual.
 --- @param up Degrees, from -90 to 90

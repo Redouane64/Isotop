@@ -4,13 +4,14 @@
 //! What view scripts can call.
 
 use crate::blocks::{self, Open};
-use crate::{Form, Known, Pressed, Shape, talk};
+use crate::{Fonts, Form, Known, Pressed, Shape, talk};
 use glam::{Vec2, Vec3, vec2};
 use project::ShortName;
 use requests::Request;
 use script_api::{Function, Functions, Kind, Line, Parameter, Value};
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
+use std::sync::Arc;
 use std::time::Duration;
 use texts::{fill, placeholders};
 use world::{ScreenPlace, ScreenText, Sound, is_name};
@@ -33,6 +34,9 @@ const MIDDLE: &str = "middle";
 /// Far more than any screen has.
 pub(crate) const MAX_LENGTH: f32 = 10_000.0;
 const TEXT_SIZES: RangeInclusive<f32> = 8.0..=64.0;
+/// Bytes of a text that `text_width` measures. What a player wrote, with their name, is
+/// far shorter.
+const MAX_MEASURED: usize = 1024;
 pub(crate) const USUAL_SIZE: f32 = 20.0;
 pub(crate) const PLACES: &str =
     "`top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` or `bottom right`";
@@ -61,10 +65,18 @@ pub struct Host {
     /// Lines in the log, in this minute.
     lines: usize,
     minute: u64,
+    /// Tells how wide texts are, with the fonts in `measured`.
+    measurer: ui::Measurer,
+    measured: Fonts,
 }
 
 impl Host {
     pub(crate) fn begin(&mut self, known: Known, now: Duration) {
+        if !Arc::ptr_eq(&self.measured, &known.screen.fonts) {
+            self.measured = known.screen.fonts.clone();
+            self.measurer.set_fonts(self.measured.iter().cloned());
+        }
+        self.measurer.next_frame();
         self.known = Some(known);
         self.now = now;
         // Nobody may have asked for the last ones.
@@ -81,8 +93,7 @@ impl Host {
     }
 
     pub(crate) fn known(&self) -> Result<&Known, String> {
-        let known = self.known.as_ref();
-        known.ok_or_else(|| "this only works in a function that the engine calls".into())
+        self.known.as_ref().ok_or_else(outside_a_call)
     }
 
     /// Whether there was room, or else it is left out.
@@ -163,6 +174,10 @@ impl Host {
     }
 }
 
+fn outside_a_call() -> String {
+    "this only works in a function that the engine calls".into()
+}
+
 pub(crate) type Results = Result<Vec<Value>, String>;
 
 /// Everything that a view script can call.
@@ -171,6 +186,7 @@ pub fn functions() -> Functions<Host> {
     draw(&mut list);
     blocks::define(&mut list);
     know(&mut list);
+    screen(&mut list);
     talk::define(&mut list);
     choices(&mut list);
     engine(&mut list);
@@ -423,6 +439,81 @@ fn know(list: &mut List) {
             let entity = host.known()?.shared.get(entity);
             let value = entity.and_then(|properties| properties.get(property));
             Ok(vec![value.map_or(Value::Nothing, to_script)])
+        },
+    );
+}
+
+/// How large the window and its texts are.
+fn screen(list: &mut List) {
+    let input = Parameter::new;
+    list.add(
+        "screen_size",
+        "Tells how large the window of this player is now, in the units of everything that \
+         scripts draw. Texts, boxes and blocks keep 20 from its edges, so a box at `top left` \
+         begins at 20 and 20, and the middle of the screen is at half of both. Ask each time, \
+         because players change their windows.",
+        vec![],
+        vec![
+            input("width", Kind::Number, "At least 480"),
+            input("height", Kind::Number, "At least 270"),
+        ],
+        |host, _, _| {
+            let size = host.known()?.screen.size;
+            let part = |length: f32| match length.is_finite() {
+                true => Value::Number(length.clamp(0.0, MAX_LENGTH).into()),
+                false => Value::Number(0.0),
+            };
+            Ok(vec![part(size.x), part(size.y)])
+        },
+    );
+    list.add(
+        "text_width",
+        "Tells how wide a text is in one line, as `draw_text`, `add_text` and `add_part` \
+         write it: in the language of this player if the game has a translation of the whole \
+         text, and with the same font. It depends on the fonts, the language and the window, \
+         so ask each time. Strangers can have written the text, so any text works.",
+        vec![
+            input(
+                "text",
+                Kind::Text,
+                "One line. Of a longer one, only the first 1024 bytes count",
+            ),
+            input(
+                "size",
+                Kind::Number,
+                "Height of the letters, from 8 to 64. 20 unless given",
+            )
+            .optional(),
+            font_input(),
+        ],
+        vec![input(
+            "width",
+            Kind::Number,
+            "In units, as the widths of boxes and blocks. 0 for a text without letters",
+        )],
+        |host, inputs, _| {
+            let [Value::Text(text), size, font] = inputs else {
+                return unexpected();
+            };
+            let size = text_size(size, USUAL_SIZE)?;
+            let font = to_font(font)?;
+            if text.trim().is_empty() {
+                return Ok(vec![Value::Number(0.0)]);
+            }
+            let mut end = text.len().min(MAX_MEASURED);
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            let known = host.known.as_ref().ok_or_else(outside_a_call)?;
+            // As the client shows it.
+            let shown = known.translation.translate(&text[..end]);
+            let shown = ui::untrusted(&shown, texts::Translation::MAX_CHARS);
+            let measurer = &mut host.measurer;
+            let face = font
+                .and_then(|font| measurer.face(&font))
+                .unwrap_or_default();
+            let width = measurer.width(&shown, size, face, known.screen.scale);
+            Ok(vec![Value::Number(width.into())])
         },
     );
 }

@@ -27,6 +27,11 @@ impl Fonts {
         }
     }
 
+    /// As they are now, with their names.
+    pub fn now(&self) -> Arc<Loaded> {
+        self.loaded.get()
+    }
+
     /// Hands them over if they have changed since the last call, or if this is the first.
     /// Always give it the same one, between two frames.
     pub fn refresh(&mut self, ui: &mut Ui) {

@@ -140,7 +140,7 @@ The points come from a script on the server: `set_column(player, "points", 3)`. 
 
 ## Blocks of texts
 
-A script can't know how wide a text becomes, because that depends on the font and the language. So it hands its texts to a block, and the engine breaks the lines between words and stacks them:
+How wide a text becomes depends on the font and the language. So a script hands its texts to a block, and the engine breaks the lines between words and stacks them:
 
 | Function | Does |
 |---|---|
@@ -158,9 +158,36 @@ A script can't know how wide a text becomes, because that depends on the font an
 
 `draw_text`, `add_text` and `add_part` can name a [font](interface.md#fonts): `bold`, or a file of the project such as `fonts/title.ttf` as `title`.
 
+## Sizes of texts and of the window
+
+A block has the width that the script gives it. [`text_width`](view-functions.md#text_width) tells how wide a text is in one line, so that a block can be as wide as its longest text, and [`screen_size`](view-functions.md#screen_size) how large the window is, so that it keeps clear of the crosshair in a small one:
+
+```luau
+local LINES = { "Find the three fuses", "Bring them to the train" }
+
+function draw()
+	local widest = 0
+	for _, line in LINES do
+		widest = math.max(widest, text_width(line, 14))
+	end
+	-- 10 around the texts, and never into the middle of the window.
+	local width = screen_size()
+	start_block("bottom left", math.min(widest + 20, width / 2 - 40))
+	add_box(vector.zero, 0.6, 8, 10)
+	for _, line in LINES do
+		add_text(line, 14)
+	end
+end
+```
+
+- **The same units:** both tell [units](interface.md), as the widths of boxes and blocks. A text with another size or font has another width, so give `text_width` what the text is drawn with.
+- **They change:** with the language, the fonts of the game and the window, which a player can resize at any time. So ask each time in `draw`, and keep nothing.
+- **One line:** `text_width` tells what the text takes if no line is broken. A block that is narrower breaks it.
+- **Strangers:** `text_width` takes any text, as `add_text` does. Of a very long one, only the first 1024 bytes count.
+
 ## Places on the screen
 
-A script names one of seven places: `top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` and `bottom right`. Texts and boxes lie at that edge or corner in a window of any size. `right` and `down` move them from there, so -30 for `down` is higher up. Lengths are in [units](interface.md) that are the same on every screen. At least 480 x 270 fit.
+A script names one of seven places: `top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` and `bottom right`. Texts and boxes lie at that edge or corner in a window of any size. `right` and `down` move them from there, so -30 for `down` is higher up. Lengths are in [units](interface.md) that are the same on every screen. At least 480 x 270 fit, and [`screen_size`](view-functions.md#screen_size) tells how many there are now. Everything keeps 20 from the edges of the window.
 
 `show_text` on the server uses the same places. Later things cover earlier ones, and files draw in the order of their names.
 
