@@ -512,7 +512,7 @@ impl<'a> Step<'a> {
         let beside = ride.and_then(|(_, ride)| {
             let ground = ride.at(now, self.world.paths());
             // It stays upright on what is turned.
-            let ride = Some(ride).filter(|_| !ground.is_turned())?;
+            let ride = (!ground.is_turned()).then_some(ride)?;
             ride.beside(self.place - ground.place())
         });
         let new = if let Some(beside) = beside {
