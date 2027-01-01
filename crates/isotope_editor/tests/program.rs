@@ -1224,6 +1224,7 @@ fn a_model_can_be_looked_at() {
             times: vec![0.0, 1.0],
             weights: vec![1.0, 0.0],
         }],
+        looks: Vec::new(),
     }];
     for mesh in &mut high.meshes {
         let points = mesh.points.iter().zip(0..);

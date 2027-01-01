@@ -12,7 +12,7 @@ use glam::{Mat4, Vec3};
 use map_api::{MAX_MODEL_FILES, Map};
 use map_build::Air;
 use physics_api::Pose;
-use render_api::{Draw, Material, ModelLight, RenderError, Renderer, TextureId, Transparency};
+use render_api::{Draw, Material, ModelLight, RenderError, Renderer};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -252,18 +252,11 @@ impl ShownProps {
         visible.map(|(file, ..)| file.triangles).sum()
     }
 
-    /// The first texture of a model, a position in `Map::models`. `None` if it does not
-    /// show.
-    pub fn paint(&self, model: usize) -> Option<(TextureId, Transparency)> {
+    /// What the first mesh of a model shows, a position in `Map::models`. `None` if it
+    /// does not show.
+    pub fn paint(&self, model: usize) -> Option<Material> {
         let shown = self.places.get(model)?;
-        match self.files[shown.place.file].draws.first()?.material {
-            Material::Model {
-                albedo,
-                transparency,
-                ..
-            } => Some((albedo, transparency)),
-            _ => None,
-        }
+        Some(self.files[shown.place.file].draws.first()?.material)
     }
 }
 

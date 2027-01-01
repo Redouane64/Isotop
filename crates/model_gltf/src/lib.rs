@@ -12,8 +12,8 @@ mod write;
 use std::collections::{BTreeMap, HashMap};
 
 use assets::{
-    Asset, Importer, Importers, Material, Mesh, Mistake, Model, Offset, Point, Skeleton, Skin,
-    Texture, Transparency,
+    Asset, Importer, Importers, Look, Material, Mesh, Mistake, Model, Offset, Point, Skeleton,
+    Skin, Texture, Transparency,
 };
 use file::{AlphaMode, EXPORT_AGAIN, F32, File, Primitive, U8, U16, U32, get, printable};
 pub use file::{Mark, Weight, mark};
@@ -126,6 +126,7 @@ fn read(file: &[u8], importers: &Importers, texture_size: Option<u32>) -> Result
         }
         false => Some(Skeleton {
             shapes: shapes.all.clone(),
+            looks: Vec::new(),
             animations: rig.animations(&file, shapes)?,
             bones: rig.bones,
             attachments: rig.attachments,
@@ -420,6 +421,8 @@ impl Builder<'_> {
                 AlphaMode::Mask => Transparency::CutOut,
                 AlphaMode::Blend => Transparency::Blended,
             },
+            look: Look::PLAIN,
+            moving_look: None,
             points: Vec::new(),
             skins: Vec::new(),
             shapes: vec![Vec::new(); self.shapes],

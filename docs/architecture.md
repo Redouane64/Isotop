@@ -329,6 +329,8 @@ The recorded kinds use far more memory than skeletons, so they count against the
 
 The crate `animations` holds what servers and clients agree on: [the text file](models.md#a-file-about-the-animations) with fades, layers and events. It calculates the pose, and the renderer moves the points of a model with up to 128 bones and lights it as a whole. Shape keys and recorded frames will follow.
 
+Each material of a model has a look: a color that its texture is multiplied with, and a glow that shows even in the dark. Animations can change both, such as for a lamp that blinks. They mix, lie over each other and are shared as shape keys are, and a look is found by the name of its material. The values are in proportion to light, as in glTF files, and only become those of the screen after they were mixed. Nothing reads looks from Blender or glTF files yet.
+
 ### Keeping models light
 
 Each model has a type, and each type has a detail budget. A model over budget is reduced automatically during import, so nobody has to understand polygon counts to get a working model.

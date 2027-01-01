@@ -4,7 +4,7 @@
 use glam::{Mat3, Mat4, Vec3};
 
 use crate::rest::Rest;
-use crate::{Asset, Material, Mistake, Offset, Skeleton, Skin, Texture, Transparency};
+use crate::{Asset, Look, Material, Mistake, Offset, Skeleton, Skin, Texture, Transparency};
 
 /// Something with a shape, such as a chair. In metres, with +Z up.
 #[derive(Clone, Debug, PartialEq)]
@@ -24,6 +24,10 @@ pub struct Mesh {
     /// Which of `Model::textures` it shows.
     pub texture: u32,
     pub transparency: Transparency,
+    /// What its material does to the texture.
+    pub look: Look,
+    /// Which of `Skeleton::looks` it shows instead of `look`.
+    pub moving_look: Option<u8>,
     /// Where they are while no bone or shape moves them.
     pub points: Vec<Point>,
     /// One for each of `points` if the model has a skeleton, or else empty.
@@ -46,6 +50,8 @@ pub struct Point {
 
 const POINT_BYTES: usize = 32;
 const SKIN_BYTES: usize = 12;
+/// In an engine file. There are never so many looks.
+const NO_LOOK: u8 = u8::MAX;
 
 impl Model {
     /// Hard limits, which no setting can raise.
@@ -156,6 +162,8 @@ impl Model {
             let pose = skeleton.pose(None, 0.0);
             let bones = pose.matrices(&skeleton);
             for mesh in &mut model.meshes {
+                mesh.look = mesh.shown_look(pose.looks());
+                mesh.moving_look = None;
                 mesh.points = mesh.bent(&bones, pose.shapes());
                 mesh.shapes.clear();
                 mesh.skins.clear();
@@ -190,6 +198,14 @@ fn few_triangles(count: usize, max: usize, fix: &str) -> Result<(), Mistake> {
 }
 
 impl Mesh {
+    /// What its material does to the texture. `looks` are from `Pose::looks`.
+    pub fn shown_look(&self, looks: &[Look]) -> Look {
+        let moving = self
+            .moving_look
+            .and_then(|look| looks.get(usize::from(look)));
+        *moving.unwrap_or(&self.look)
+    }
+
     /// Its points where shapes move them, before any bone does. `shapes` are from
     /// `Pose::shapes`.
     pub fn shaped(&self, shapes: &[f32]) -> Vec<Point> {
@@ -273,6 +289,14 @@ impl Mesh {
         }
         if self.texture as usize >= textures {
             return Err("has a material without its texture".into());
+        }
+        self.look.check()?;
+        let looks = skeleton.map_or(0, |skeleton| skeleton.looks.len());
+        if self
+            .moving_look
+            .is_some_and(|look| usize::from(look) >= looks)
+        {
+            return Err("has a material with a color that does not exist".into());
         }
         let corners = self.triangles.as_flattened();
         if corners.iter().any(|&i| i as usize >= self.points.len()) {
@@ -361,13 +385,14 @@ pub(crate) fn within(numbers: &[f32], max: f32) -> bool {
 
 impl Asset for Model {
     const KIND: &'static str = "model";
-    const FORMAT: u32 = 4;
+    const FORMAT: u32 = 5;
     /// Enough for the largest one with its textures and animations.
     const MAX_FILE_BYTES: usize = 96 * 1024 * 1024;
 
     /// The textures, each after its length, the number of bones, with the skeleton
     /// if there are any, and the meshes, each after its name, its transparency,
-    /// its texture and how much of it there is, and with what each shape moves.
+    /// its look, its texture and how much of it there is, and with what each shape
+    /// moves.
     fn encode(&self) -> Vec<u8> {
         let mut bytes = Vec::new();
         let number = |bytes: &mut Vec<u8>, n: usize| bytes.extend((n as u32).to_le_bytes());
@@ -387,6 +412,8 @@ impl Asset for Model {
             bytes.push(mesh.material.len() as u8);
             bytes.extend(mesh.material.bytes());
             bytes.push(mesh.transparency as u8);
+            mesh.look.encode(&mut bytes);
+            bytes.push(mesh.moving_look.unwrap_or(NO_LOOK));
             number(&mut bytes, mesh.texture as usize);
             number(&mut bytes, mesh.points.len());
             number(&mut bytes, mesh.triangles.len());
@@ -422,6 +449,8 @@ impl Asset for Model {
         for _ in 0..few(&mut rest)? {
             let material = rest.name()?;
             let transparency = rest.take(1, 1)?[0];
+            let look = Look::decode(&mut rest)?;
+            let moving_look = Some(rest.take(1, 1)?[0]).filter(|&look| look != NO_LOOK);
             let texture = rest.number()? as u32;
             let (points, triangles) = (rest.number()?, rest.number()?);
             let skins = skeleton.as_ref().map_or(0, |_| points);
@@ -448,6 +477,8 @@ impl Asset for Model {
                     2 => Transparency::Blended,
                     _ => return Err("has an unknown transparency".into()),
                 },
+                look,
+                moving_look,
                 texture,
                 points: points.collect(),
                 skins: skins.collect(),
@@ -491,6 +522,8 @@ impl Asset for Model {
             material: "missing".into(),
             texture: 0,
             transparency: Transparency::None,
+            look: Look::PLAIN,
+            moving_look: None,
             points,
             skins: Vec::new(),
             shapes: Vec::new(),
@@ -555,6 +588,7 @@ mod tests {
                 repeats: false,
                 events: Vec::new(),
                 shapes: Vec::new(),
+                looks: Vec::new(),
                 tracks: vec![
                     track(
                         Values::Rotation(vec![Quat::IDENTITY, quarter]),
@@ -566,6 +600,7 @@ mod tests {
                 ],
             }],
             shapes: Vec::new(),
+            looks: Vec::new(),
             attachments: vec![Attachment {
                 name: "hat".into(),
                 bone: 1,

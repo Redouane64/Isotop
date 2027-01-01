@@ -242,6 +242,7 @@ impl Rig {
                     .collect(),
                 tracks,
                 shapes,
+                looks: Vec::new(),
             }))
         });
         animations.filter_map(Result::transpose).collect()

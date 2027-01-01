@@ -1330,6 +1330,7 @@ dependencies = [
  "glam",
  "hitboxes",
  "item_scripts",
+ "libm",
  "map_api",
  "map_build",
  "map_text",
