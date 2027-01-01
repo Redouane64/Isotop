@@ -125,6 +125,16 @@ declare function find(name: string): Entity?
 --- For: scripts
 declare function find_all(name: string): { Entity }
 
+--- Shows a light for a moment, which fades evenly and casts no shadows. 32 can be seen at once, and then the oldest ends.
+--- @param carrier A place in the world where it stays, or what it moves along with, as for `set_light`
+--- @param seconds Until it is dark again, up to 10
+--- @param radius Where its light ends, in metres, from 0.1 to 50
+--- @param color Red, green and blue from 0 to 255. White unless given
+--- @param brightness As for a [`light` of a map](maps.md#light), up to 100. 1 unless given
+--- @param offset How far it is from the eyes of a player, in metres: forward, to the left and up, as they look. For an entity, from the middle of its shapes: along the axes of the map, and turning with them. For anything else, along these axes
+--- For: scripts
+declare function flash_light(carrier: any, seconds: number, radius: number, color: vector?, brightness: number?, offset: vector?): ()
+
 --- Fills the view with a color, which then fades out. No player sees more than 3 flashes in a second, because that is dangerous for some.
 --- @param color Red, green and blue from 0 to 255, as in maps
 --- @param seconds How long it takes to fade out, up to 60
@@ -513,6 +523,17 @@ declare set: ((entity: Entity, property: string, value: any?) -> ()) & ((name: s
 --- For: scripts
 declare function set_column(player: Player, column: string, value: any?): ()
 
+--- Gives something a light that moves along with it, until `take_light` or until it is gone. Each has one at most, so this replaces the last one. It casts no shadows. 64 can shine at once, counting each `moving-light` of the map, and one more is a mistake. Saved games don't keep it, but `tick` can set it again and again: the same light goes on as it is.
+--- @param carrier A player, an entity with shapes, or the number of a flight from `launch`
+--- @param radius Where its light ends, in metres, from 0.1 to 50
+--- @param color Red, green and blue from 0 to 255. White unless given
+--- @param brightness As for a [`light` of a map](maps.md#light), up to 100. 1 unless given
+--- @param angle Makes it a spotlight, this wide from edge to edge: 1 to 170 degrees. It shines all around unless given
+--- @param direction Where a spotlight points, with the axes of `offset`. Along the first one unless given, which for a player is where they look
+--- @param offset How far it is from the eyes of a player, in metres: forward, to the left and up, as they look. For an entity, from the middle of its shapes: along the axes of the map, and turning with them. For anything else, along these axes
+--- For: scripts
+declare function set_light(carrier: any, radius: number, color: vector?, brightness: number?, angle: number?, direction: vector?, offset: vector?): ()
+
 --- Changes how the lights that belong to an entity shine, from the end of this step on. A `lamp` decides this itself: set its `on` and `pattern` instead.
 --- @param entity One that lights of the map name
 --- @param pattern 1 to 32 letters, ten for each second, again and again: from `a` for dark to `z` for as bright as the map says. `z` is on, `a` is off, and `zzzazzaz` flickers
@@ -603,6 +624,11 @@ declare state: ((property: string, default: any?, description: string) -> ()) & 
 --- @param player Who is behind it, if anyone
 --- For: scripts
 declare function strike(entity: Entity, strength: number, push: vector?, player: Player?): ()
+
+--- Takes away the light that `set_light` gave. Without one, nothing happens.
+--- @param carrier As for `set_light`
+--- For: scripts
+declare function take_light(carrier: any): ()
 
 --- Puts a player somewhere at once, standing still. Use `push` afterwards to give them speed. They need room there: without it, nothing happens, and the script can try again in a later step. Other functions find them there from now on.
 --- @param player Which one

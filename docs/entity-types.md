@@ -151,6 +151,21 @@ It remembers:
 | `away` | `true` or `false` | `false` | It is to leave where it was at first, or to stay away |
 | `touched` | `true` or `false` | `false` | A player touches it |
 
+## moving-light
+
+A light that moves along with something, and casts no shadows. Activating it turns it on or off. It needs no shapes. Others can activate it.
+
+| Setting | Value | Default | Description |
+| --- | --- | --- | --- |
+| `origin` | a place: 3 numbers, in metres | `0 0 0` | Where the map puts it |
+| `carrier` | the name of an entity | none | What takes it along, such as a door or a wagon. It needs shapes. Without one, the light stays where it is |
+| `color` | a color: 3 numbers | `255 255 255` | Red, green and blue |
+| `brightness` | a number from 0 to 100 | `1` | 1 shows a texture as it is, right next to the light |
+| `radius` | a number from 0.1 to 50, in metres | `8` | Where its light ends |
+| `cone` | a number from 0 to 170, in degrees | `0` | Angle of a spotlight, from edge to edge. 0 to shine all around |
+| `toward` | a place: 3 numbers, in metres | `0 0 0` | The place that a spotlight points to, where the map puts both. It turns with the carrier |
+| `on` | `true` or `false` | `true` | Whether it shines |
+
 ## music
 
 Plays a file again and again for everyone. Activating it turns it on or off. It needs no shapes. Others can activate it.
