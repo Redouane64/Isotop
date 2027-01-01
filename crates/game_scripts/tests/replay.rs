@@ -66,6 +66,8 @@ box min -10 -11 0 max 10 -10 4 texture a
 box min -10 10 0 max 10 11 4 texture a
 box min 3 3 0 max 4 4 1 texture a entity imp
 entity imp name imp
+entity pushable name crate turns true
+box min -0.5 1 1 max 0.3 1.8 1.8 texture a entity crate
 spawn at 0 0 0 facing 90
 spawn at 4 0 0 facing 180
 spawn at -4 0 0";
@@ -208,6 +210,10 @@ fn a_recorded_game_ends_as_it_did() {
     assert_eq!((progress.farthest, progress.left_out), (0.0, 0));
     assert_eq!(progress.tick, seconds * 60);
     assert!(game.server.world().save() == world);
+    let world = game.server.world();
+    let crate_id = world.find("crate").next().unwrap();
+    let pose = world.pose(crate_id).unwrap();
+    assert!(pose.is_turned() && pose.place().length() > 1.0, "{pose:?}");
     let imp = game.server.world().find("imp").next().unwrap();
     let falls: f64 = game.server.world().get(imp, "falls").unwrap();
     assert!(falls >= 3.0, "{falls}");

@@ -5,6 +5,7 @@
 //! are, and how they go on in a saved game.
 
 use crate::saving::{take, take_bool};
+use crate::tumbling::{self, Tumbling};
 use crate::{Player, SaveError, Server, find_ridden};
 use animations::Ground;
 use game_shared::gait::{Animations, Stride};
@@ -21,7 +22,7 @@ use std::sync::Arc;
 use world::{Fall, MAX_LEFT, MAX_LEFT_SECONDS, PlayerId};
 
 /// In metres a second, every second: as for players.
-const GRAVITY: f32 = 20.32;
+pub(crate) const GRAVITY: f32 = 20.32;
 /// The share of their weight that water takes off bodies. They sink slowly.
 const LIFT: f32 = 0.95;
 /// How deep a part has to be for all of that, in metres.
@@ -29,8 +30,8 @@ const COVERED: f32 = 0.2;
 /// The share of their speed that they lose every second in water, and on a conveyor and in
 /// something that throws, which they follow instead.
 const WATER_DRAG: f32 = 3.0;
-const CARRY_DRAG: f32 = 8.0;
-const THROW_DRAG: f32 = 30.0;
+pub(crate) const CARRY_DRAG: f32 = 8.0;
+pub(crate) const THROW_DRAG: f32 = 30.0;
 /// Around the middle of a part, for the areas that it is in, in metres.
 const NEAR: f32 = 0.1;
 /// From the middle of a body down to the feet of its player, for everything that asks where
@@ -41,15 +42,16 @@ const MOST_APART: f32 = 1.0;
 /// Who gets here has fallen out of the map. The simulation lets nothing fall farther.
 const BOTTOM: f32 = -2.0 * MAX_COORDINATE + 2.0;
 
-/// All ragdolls, if the program can calculate them.
+/// All ragdolls and things that turn freely, if the program can calculate them.
 pub(crate) struct Falling {
-    rigid: Option<Box<dyn Rigid>>,
+    pub(crate) rigid: Option<Box<dyn Rigid>>,
     /// Oldest first.
     ragdolls: Vec<Ragdoll>,
     /// The tick at which each number was given away last. It starts at 0, before the first.
     given: [u32; MAX_BODIES],
     /// Where the simulation has the movers, by their position in `Map::movers`.
     poses: Vec<Pose>,
+    pub(crate) tumbling: Tumbling,
 }
 
 struct Ragdoll {
@@ -97,6 +99,7 @@ impl Default for Falling {
             ragdolls: Vec::new(),
             given: [0; MAX_BODIES],
             poses: Vec::new(),
+            tumbling: Tumbling::default(),
         }
     }
 }
@@ -203,6 +206,10 @@ impl Falling {
     fn follow_movers(&mut self, movers: impl Iterator<Item = (usize, Pose)>) {
         let Some(rigid) = &mut self.rigid else { return };
         for (mover, pose) in movers {
+            let pose = match self.tumbling.has(mover) {
+                true => Pose::GONE,
+                false => pose,
+            };
             if let Some(last) = self.poses.get_mut(mover)
                 && *last != pose
             {
@@ -441,14 +448,15 @@ fn around(physics: &dyn Physics, at: Vec3) -> Around {
 }
 
 impl Server {
-    /// Lets players go limp and leave bodies behind when logic says so, with this
-    /// simulation. Without it, they never do. `map` is the one of this server. Call this
+    /// Lets players go limp and leave bodies behind when logic says so, and things turn
+    /// freely, with this simulation. Without it, they never do. `map` is the one of this server. Call this
     /// before anyone joins and before [`restore`](Self::restore), and again after
     /// [`change_map`](Self::change_map).
     pub fn let_fall(&mut self, backend: Backend, map: &Map) {
         self.falling = Falling {
             rigid: Some((backend.create)(map)),
             poses: vec![Pose::HOME; map.movers.len()],
+            tumbling: Tumbling::new(map),
             ..Falling::default()
         };
         self.world.set_falling(true);
@@ -620,12 +628,17 @@ impl Server {
     /// Lets everything fall for one tick, and tells the world and the players where they
     /// are. The movers are where they get to.
     pub(crate) fn move_ragdolls(&mut self) {
+        self.follow_things();
         self.falling.follow_movers(self.movers.poses());
         let Some(rigid) = &mut self.falling.rigid else {
             return;
         };
         let physics = self.physics.borrow();
-        rigid.step(TICK_SECONDS, &|at| around(physics.as_ref(), at));
+        let things = &self.falling.tumbling;
+        rigid.step(TICK_SECONDS, &|id, at| match things.space(id) {
+            Some(space) => tumbling::around(physics.as_ref(), at, space),
+            None => around(physics.as_ref(), at),
+        });
         drop(physics);
         for ragdoll in &mut self.falling.ragdolls {
             ragdoll.follow(rigid.as_ref(), &self.body);
@@ -649,6 +662,7 @@ impl Server {
         for index in lost {
             self.start_again(index);
         }
+        self.put_things();
         self.world.set_fallen(self.falling.fallen());
     }
 
@@ -704,10 +718,11 @@ impl Server {
         player: Option<PlayerId>,
     ) -> bool {
         self.falling.retain(|_| false);
+        self.restore_things();
         self.falling.follow_movers(self.movers.poses());
         if let Some(rigid) = &mut self.falling.rigid {
             // Nothing is there yet that the movers could push on their way.
-            rigid.step(TICK_SECONDS, &|_| Around::default());
+            rigid.step(TICK_SECONDS, &|_, _| Around::default());
         }
         for saved in saved {
             // Which parts touch each other at rest does not depend on how they lie now.

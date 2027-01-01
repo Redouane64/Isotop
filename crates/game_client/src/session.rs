@@ -1094,7 +1094,9 @@ impl Session {
                 && let Some((min, max)) = world.map.mover_bounds(mover)
             {
                 let pose = shown.around((min + max) / 2.0);
-                let turn = Quat::from_rotation_z(angle) * pose.turn();
+                // Around its own axis, along which its shape is the same after such a turn,
+                // also once it has tipped over.
+                let turn = pose.turn() * Quat::from_rotation_z(angle);
                 *shown = Pose::new(pose.place(), turn, pose.pivot()).unwrap_or(*shown);
             }
         }

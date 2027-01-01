@@ -111,6 +111,8 @@ struct Item {
     shapes: Vec<Shape>,
     joints: Vec<([usize; 2], Hinge)>,
     mover: Option<usize>,
+    /// More movers that it passes through.
+    passed: Vec<usize>,
     /// From part to part along joints, from the heaviest: the joint, and the
     /// two parts in this order. Empty without joints.
     chain: Vec<(usize, [usize; 2])>,
@@ -290,7 +292,12 @@ impl Small {
     }
 
     /// Looks for contacts once, and goes on by some short steps.
-    fn go_on(&mut self, seconds: f32, short_steps: usize, around: &dyn Fn(Vec3) -> Around) {
+    fn go_on(
+        &mut self,
+        seconds: f32,
+        short_steps: usize,
+        around: &dyn Fn(AssemblyId, Vec3) -> Around,
+    ) {
         let mut bodies = vec![Body::FIXED];
         let mut around_bodies = vec![Around::default()];
         let mut mover_bodies = Vec::with_capacity(self.movers.len());
@@ -570,7 +577,8 @@ impl Small {
             let speed = mover.velocity.length() + mover.spin.length() * radius + GAIN;
             let least = MARGIN + (item.speed + speed) * seconds;
             let space = (mover.min - least, mover.max + least);
-            if item.mover == Some(m) || !are_near(space, (item.min, item.max)) {
+            let passes = item.mover == Some(m) || item.passed.contains(&m);
+            if passes || !are_near(space, (item.min, item.max)) {
                 continue;
             }
             for (number, shape) in item.shapes.iter().enumerate() {
@@ -690,7 +698,7 @@ struct Awake {
 }
 
 impl Awake {
-    fn add(&mut self, i: usize, item: &Item, around: &dyn Fn(Vec3) -> Around) {
+    fn add(&mut self, i: usize, item: &Item, around: &dyn Fn(AssemblyId, Vec3) -> Around) {
         self.starts[i] = Some(self.bodies.len());
         self.order.push(i);
         for piece in &item.pieces {
@@ -700,7 +708,7 @@ impl Awake {
                 turned: Vec3::ZERO,
                 ..piece.body
             });
-            self.around.push(around(piece.body.position));
+            self.around.push(around(item.id, piece.body.position));
         }
     }
 
@@ -804,6 +812,7 @@ impl Item {
             pieces,
             shapes,
             mover: assembly.mover,
+            passed: Vec::new(),
             chain: Vec::new(),
             behind: Vec::new(),
             is_lost: false,
@@ -1020,13 +1029,39 @@ impl Rigid for Small {
             .is_some_and(|i| self.items[i].resting.is_some())
     }
 
+    fn squeezed_by(&self, id: AssemblyId) -> Option<usize> {
+        let deep = self.contacts.iter().filter_map(|contact| {
+            let (Whose::Mover(mover, _), Whose::Free(other, _)) = contact.key else {
+                return None;
+            };
+            let Mover {
+                velocity,
+                spin,
+                pose,
+                middle,
+                ..
+            } = self.movers.get(mover as usize).filter(|_| other == id.0)?;
+            let center = pose.apply(*middle);
+            let depth = contact.depth(|point| *velocity + spin.cross(point - center));
+            Some((mover as usize, depth))
+        });
+        let (mover, depth) = deep.max_by(|a, b| a.1.total_cmp(&b.1))?;
+        (depth > SQUEEZED).then_some(mover)
+    }
+
     fn move_mover(&mut self, mover: usize, to: Pose) {
         if let Some(mover) = self.movers.get_mut(mover) {
             mover.target = Some(to);
         }
     }
 
-    fn step(&mut self, seconds: f32, around: &dyn Fn(Vec3) -> Around) {
+    fn pass(&mut self, id: AssemblyId, movers: &[usize]) {
+        if let Some(i) = self.find(id) {
+            self.items[i].passed = movers.to_vec();
+        }
+    }
+
+    fn step(&mut self, seconds: f32, around: &dyn Fn(AssemblyId, Vec3) -> Around) {
         let _time = measurements::time("rigid_small");
         if !seconds.is_finite() || seconds <= 0.0 {
             return;

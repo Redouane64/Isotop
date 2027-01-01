@@ -14,7 +14,7 @@ fn it_does_what_every_implementation_has_to_do() {
 }
 
 fn run(rigid: &mut dyn Rigid, steps: usize) {
-    let air = |_: Vec3| Around {
+    let air = |_, _: Vec3| Around {
         gain: Vec3::NEG_Z * 20.32,
         ..Around::default()
     };

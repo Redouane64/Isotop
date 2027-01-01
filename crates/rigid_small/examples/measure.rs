@@ -13,7 +13,7 @@ const SECONDS: f32 = 1.0 / 60.0;
 const ROUNDS: usize = 20;
 
 fn main() {
-    let air = |_: Vec3| Around {
+    let air = |_, _: Vec3| Around {
         gain: Vec3::NEG_Z * 20.32,
         ..Around::default()
     };

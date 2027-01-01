@@ -52,6 +52,7 @@ png.workspace = true
 platform_api.workspace = true
 programs.workspace = true
 project.workspace = true
+pushables.workspace = true
 render_api.workspace = true
 render_soft.workspace = true
 requests.workspace = true

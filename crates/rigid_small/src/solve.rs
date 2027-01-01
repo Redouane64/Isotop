@@ -205,6 +205,14 @@ impl Contact {
         }
     }
 
+    /// The depth of the deepest point at which the first one goes into the second, if `way`
+    /// is how fast the first one is at a point.
+    pub fn depth(&self, way: impl Fn(Vec3) -> Vec3) -> f32 {
+        let points = self.points[..self.count].iter();
+        let closer = points.filter(|held| way(held.at).dot(self.normal) > 1e-3);
+        closer.map(|held| -held.apart).fold(0.0, f32::max)
+    }
+
     pub fn start(&self, bodies: &mut [Body]) {
         let Some((a, b)) = two(bodies, self.bodies[0], self.bodies[1]) else {
             return;

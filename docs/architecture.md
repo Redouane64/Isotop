@@ -275,7 +275,7 @@ The basic interactions of a Half-Life-style game are part of the engine, so that
 
 The server decides what happens in all of them. What is only for show, such as broken pieces, is calculated on each player's computer and never sent.
 
-Objects break into ready-made pieces instead of cracking where they are hit. That looks right for this style, costs little and works well in multiplayer. The server only sends when and where something broke, as the last motion of its shapes. It repeats that like every motion, so a lost packet does no harm, and the time tells who joined later that it is old news. Pushed boxes stay upright. [Limp bodies](models.md#ragdolls) turn freely, and a [module of its own](#ragdolls) calculates them.
+Objects break into ready-made pieces instead of cracking where they are hit. That looks right for this style, costs little and works well in multiplayer. The server only sends when and where something broke, as the last motion of its shapes. It repeats that like every motion, so a lost packet does no harm, and the time tells who joined later that it is old news. Pushed boxes stay upright, unless the map lets them [turn](maps.md#things-that-tip-over-and-roll). These and [limp bodies](models.md#ragdolls) are calculated by a [module of its own](#ragdolls).
 
 ## Ragdolls
 

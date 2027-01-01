@@ -66,6 +66,8 @@ pub const VERSION: u16 = 37;
 const TURNED: u8 = 0x80;
 /// Instead of the first byte of a motion, for something that follows another mover.
 const BEHIND: u8 = 5;
+/// The first byte of a motion that tumbles, besides [`TURNED`].
+const TUMBLES: u8 = 6;
 const MARK: [u8; 2] = *b"IS";
 /// `Hello` is padded to this, so that no answer to it is larger than itself.
 pub const HELLO_SIZE: usize = 64;
@@ -812,6 +814,7 @@ fn motion_size(motion: Motion) -> usize {
         Way::Turn(turn) => (43, turn.base),
         Way::Follow(_) => return 50,
         Way::Broken { pose, .. } => (19, pose),
+        Way::Tumble(tumble) => (51, tumble.from),
     };
     size + if is_turned(pose) { 28 } else { 0 }
 }
@@ -1011,6 +1014,11 @@ impl Writer {
                 w.f32(follow.axles).u8(follow.faces as u8)
             }
             Way::Broken { pose, tick } => kind(self, 4, pose).u32(tick),
+            Way::Tumble(tumble) => {
+                let w = kind(self, TUMBLES, tumble.from).vec3(tumble.to);
+                let w = tumble.turn.to_array().into_iter().fold(w, Self::f32);
+                w.u32(tumble.start).u32(tumble.ticks)
+            }
         }
     }
     fn flight(self, (id, flight): &(ProjectileId, Flight)) -> Self {
@@ -1326,6 +1334,13 @@ impl<'a> Reader<'a> {
                 pose: self.pose(has_turn)?,
                 tick: self.u32()?,
             },
+            TUMBLES => Way::Tumble(physics_api::Tumble {
+                from: self.pose(has_turn)?,
+                to: self.vec3()?,
+                turn: Quat::from_xyzw(self.f32()?, self.f32()?, self.f32()?, self.f32()?),
+                start: self.u32()?,
+                ticks: self.u32()?,
+            }),
             _ => return Err(Invalid::Malformed),
         };
         Motion::checked(way).ok_or(Invalid::Malformed)
@@ -3663,6 +3678,8 @@ mod tests {
             motions.push(Motion::still(pose));
             motions.push(Motion::line(pose, Vec3::Z, 5, 0.1));
             motions.push(Motion::broken(pose, 9));
+            let end = turned.moved(Vec3::Y).around(pose.pivot());
+            motions.push(Motion::tumbling(pose, end, 5, 12).unwrap());
             for to in [-2.0, 1e30, f32::NEG_INFINITY] {
                 let turn = physics_api::Turn {
                     base: pose,
@@ -3720,9 +3737,18 @@ mod tests {
         }
         for motion in motions() {
             let good = bytes(motion);
-            for kind in [5, 0x43, 0x83] {
+            for kind in [5, 7, 0x43, 0x83] {
                 let bad = [&[kind], &good[1..]].concat();
                 assert!(Reader(&bad).motion().is_err());
+            }
+            if let Way::Tumble(_) = motion.way() {
+                // Its turn, and no time at all.
+                let (turn, ticks) = (good.len() - 24, good.len() - 4);
+                for (at, number) in [(turn, 9f32.to_le_bytes()), (ticks, [0; 4])] {
+                    let mut bad = good.clone();
+                    bad[at..at + 4].copy_from_slice(&number);
+                    assert!(Reader(&bad).motion().is_err(), "{at}");
+                }
             }
             if let Way::Follow(_) = motion.way() {
                 let faces = good.len() - 1;

@@ -90,6 +90,11 @@ impl World {
         self.falling.is_possible = is_possible;
     }
 
+    /// Whether the program can also let things [fall and turn freely](crate::Free).
+    pub fn has_simulation(&self) -> bool {
+        self.falling.is_possible
+    }
+
     /// Lets a player go limp, or pushes one who has fallen already. `push` is in metres a
     /// second, on top of their own speed. With `at`, it is a blow to the part nearest to
     /// that place, and otherwise all parts get it. Returns whether they have fallen now.

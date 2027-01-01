@@ -123,9 +123,13 @@ impl Movers {
     ) {
         // Loose things know already where their ground goes. Whatever else is then
         // still inside them pushes them.
-        let is_loose = |mover: &Mover| world.body(mover.entity).is_ok_and(|body| body.loose);
+        let is = |i: &usize, what: fn(&world::Body) -> bool| {
+            world.body(self.list[*i].entity).is_ok_and(what)
+        };
+        let (free, others): (Vec<usize>, Vec<usize>) =
+            (0..self.list.len()).partition(|i| is(i, |body| body.free.is_some()));
         let (loose, fixed): (Vec<usize>, Vec<usize>) =
-            (0..self.list.len()).partition(|i| is_loose(&self.list[*i]));
+            others.into_iter().partition(|i| is(i, |body| body.loose));
         let paths = world.paths().clone();
         let before: Vec<Pose> = loose.iter().map(|i| self.list[*i].pose).collect();
         let mut around = Around {
@@ -135,6 +139,10 @@ impl Movers {
             players,
             shifts: Vec::new(),
         };
+        for i in free {
+            // Something else moves them later. Here they only appear and go away.
+            self.settle(i, tick, &mut around);
+        }
         for i in &loose {
             self.advance(&[*i], tick, &mut around);
         }
@@ -226,7 +234,8 @@ impl Movers {
             return None;
         };
         let to = body.motion.at(tick, &paths);
-        let jumped = std::mem::take(&mut body.jumped) || body.motion.is_still();
+        let has_jumped = std::mem::take(&mut body.jumped);
+        let jumped = has_jumped || body.motion.is_still();
         let appears = mover.pose.is_gone() || jumped;
         body.blocked = false;
         if body.carried_by.is_some() {
@@ -238,7 +247,11 @@ impl Movers {
             mover.has_moved = true;
             return None;
         }
-        if !body.hidden && (to == mover.pose || !appears) {
+        if body.free.is_some() && !body.hidden && !mover.pose.is_gone() {
+            if !has_jumped && body.motion == mover.motion {
+                return None;
+            }
+        } else if !body.hidden && (to == mover.pose || !appears) {
             return Some(to);
         }
         let is_free = !body.hidden && {
@@ -297,6 +310,14 @@ impl Movers {
             }
         }
         has_room
+    }
+
+    /// For something that moves freely and is here now.
+    pub fn put_free(&mut self, index: usize, pose: Pose, motion: Motion) {
+        if let Some(i) = self.place(index) {
+            self.list[i].pose = pose;
+            self.tell(i, motion);
+        }
     }
 
     fn tell(&mut self, i: usize, motion: Motion) {
@@ -452,6 +473,12 @@ impl Movers {
     /// Where something with this position in `Map::movers` is.
     pub fn pose(&self, index: usize) -> Option<Pose> {
         Some(self.list[self.place(index)?].pose)
+    }
+
+    /// All of them with their positions in `Map::movers`, and where they are.
+    pub fn each(&self) -> impl Iterator<Item = (usize, EntityId, Pose)> {
+        let movers = self.list.iter();
+        movers.map(|mover| (mover.index, mover.entity, mover.pose))
     }
 
     /// Where all of them are, by their positions in `Map::movers`.
