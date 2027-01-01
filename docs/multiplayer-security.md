@@ -49,7 +49,7 @@ The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the add
 | Data that the server sends | 64 kB in any second, for each player | |
 | Requests for the [download](#downloads), with a valid token | 64 at once, then 200 per second | 512 at once, then 4000 per second |
 | Answers that say what can be downloaded | 8 at once, then 2 per second | 64 at once, then 32 per second |
-| Pieces of the download, of 1024 bytes | 128 at once, then 1000 per second | What the program chose, and 64 in one update |
+| Pieces of the download, of 1024 bytes | 128 at once, then 1000 per second or half of the total | What the program chose, and 64 in one update |
 | Packets handled in one update | | 2048 |
 
 - **Address** means one IPv4 address, or all IPv6 addresses with the same first 64 bits. Programs on the server's own computer may take every place. Computers at one home usually share an address when they play on a server elsewhere, and with IPv6 also on a server at that home. Whoever comes after the limit is told that the server is full. A player whose game crashed keeps their place for 10 seconds.
@@ -63,13 +63,28 @@ The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the add
 
 ## Downloads
 
-A server can offer its game as one file, for players who don't have it. A program does so with `Server::offer`; without that, the server answers that it offers nothing. The code is in `crates/game_server/src/downloads.rs`.
+Whoever joins `isotope-server --project` without having its map can download its game, as one file. This is on by default. `--downloads 0` turns it off, and another number is the most kB per second for all downloads together, usually 1000. An exported server offers nothing, because its players have the exported game.
+
+**What you give away:** anyone who can reach the server can have all maps of the project, also those that you don't play, with every property of their entities, and everything else that a [package](packages.md#which-files-go-in) of it would have, `item-scripts` and `view-scripts` too. Only the folders `scripts` and `groups` stay on the server, also those of its packages. Don't offer a project that you may not pass on.
+
+### For the player
+
+- **Nothing comes unasked.** The game shows who offers what: the server, the name, version, author and license, and the size. The download starts when the player agrees. Once they have the file, the same one never needs an answer again.
+- **Only what was offered:** the whole file must have the SHA-256 checksum from the offer. Then it goes through the checks of a [package](packages.md#safety), with the same limits for all of it together: 512 MiB. Anything else than files that the engine reads is refused, above all native code.
+- **Interrupted downloads go on,** also after the program was closed, and from another server with the same file.
+- **Away from the player's own files:** downloads are in the folder `downloads` of this person's cache, named by checksum and never by the server. At most 4 GiB stay, and the ones that were not used for longest go first. You can delete the folder at any time.
+- **A game from a server can't touch the player's own.** The keys and settings that someone chooses in it are in the folder `servers` beside `games`, apart for each server, even if it has the name of a game that they own. The settings for all games apply, but changes to them end with the visit. It can't save, load or delete games, start another game or join another server. Leaving leads back to the player's own start menu, if there is one.
+- **Its scripts don't run on the player's computer yet,** neither view scripts nor item scripts, because no sandbox is perfect and there is no second barrier around it so far ([issue 58](https://github.com/Redouane64/Isotop/issues/58)). So such a player doesn't see what view scripts draw, and items answer a little later, when the server does. Scripts on the server run as always, and whoever has the project themselves gets everything.
+
+### On the server
+
+The program offers a file with `Server::offer`. The code is in `crates/game_server/src/downloads.rs`.
 
 - **No place in the game is needed,** so a full server still lets others download. But every request needs a valid token, as joining does, so nobody can have the file sent to someone else's address. After at most 20 seconds, a client has to greet the server again for a new token.
 - **The server remembers nothing** about whoever downloads, apart from the limits. Each request names up to 64 pieces, and the client asks again for those that got lost.
+- **One address** gets at most half of what all may have together.
 - **Whoever asks for too much** gets fewer pieces, which is normal for a client that finds out how fast it can go. Only too many requests count as dropped packets.
 - **Players come first.** One update sends at most 64 pieces, because a tick waits for them, and because the system's queue for sending holds only about 90 before it loses packets. While it sends pieces, the server looks for requests every 4 milliseconds. Pieces don't count as data for a player. The total has to be less than the server's connection can carry, or players lose packets.
-- **The file is public:** anyone who can reach the server can download it. SHA-256 tells the client whether the file is the one that was offered.
 
 ## Where a player saw the others
 

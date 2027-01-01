@@ -201,6 +201,8 @@ pub struct Client {
     chosen: Choices,
     yaw: f32,
     pitch: f32,
+    /// Where it was last in the window.
+    pointer: Option<Event>,
 }
 
 /// The time of the games, which stands still during a pause. So nothing in them notices
@@ -265,7 +267,17 @@ impl Client {
             chosen,
             yaw: 0.0,
             pitch: 0.0,
+            pointer: None,
         })
+    }
+
+    /// Takes the window over from another client, which knows what the person did in it.
+    pub fn follow(&mut self, before: &Self) {
+        self.is_away = before.is_away;
+        self.pointer = before.pointer;
+        if let Some(pointer) = &self.pointer {
+            self.ui.event(pointer);
+        }
     }
 
     /// Starts to join a game, instead of the present one, and closes all menus. What the
@@ -706,7 +718,7 @@ impl Client {
         let hint = match (looking, self.is_trial) {
             (true, _) => "Esc frees the mouse",
             (false, false) => "click to look around",
-            (false, true) => "click to look around, Esc returns to the editor",
+            (false, true) => "click to look around, Esc goes back",
         };
         window.set_title(&format!("{} - {hint}", self.title));
     }
@@ -1034,6 +1046,7 @@ impl App for Client {
             "renderer ready"
         );
         self.renderer = Some(renderer);
+        self.chosen.start(window);
         self.announce(window);
         Ok(())
     }
@@ -1047,6 +1060,9 @@ impl App for Client {
             self.screens.hide_message();
         }
         self.is_away |= event == Event::FocusLost;
+        if matches!(event, Event::PointerMoved { .. }) {
+            self.pointer = Some(event);
+        }
         match event {
             Event::Resized { width, height } => {
                 self.size = [width, height];
@@ -1058,7 +1074,9 @@ impl App for Client {
                 self.say_goodbye();
                 return Ok(Flow::Exit);
             }
-            _ if self.notice.is_some() && self.game.is_none() => {}
+            _ if self.notice.is_some()
+                && self.game.is_none()
+                && !matches!(event, Event::PointerMoved { .. }) => {}
             _ if self.screens.menus().is_open() => self.in_menu(&event),
             // So that a menu knows where it is as soon as it opens.
             Event::PointerMoved { .. } => self.ui.event(&event),

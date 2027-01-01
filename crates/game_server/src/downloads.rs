@@ -33,6 +33,8 @@ const ALL_OFFERS: Rate = Rate {
     burst: 64.0,
     per_second: 32.0,
 };
+/// At most, and never more than half of what all may have together, so that one download
+/// leaves room for others.
 const PIECES: Rate = Rate {
     burst: 128.0,
     per_second: 1000.0,
@@ -108,9 +110,13 @@ impl Server {
             burst: (pieces_per_second / 8.0).max(64.0),
             per_second: pieces_per_second,
         };
+        let pieces = Rate {
+            per_second: PIECES.per_second.min(pieces_per_second / 2.0),
+            ..PIECES
+        };
         self.downloads.offered = Some(Offered {
             download,
-            pieces: Limit::new(PIECES, all_pieces),
+            pieces: Limit::new(pieces, all_pieces),
         });
     }
 

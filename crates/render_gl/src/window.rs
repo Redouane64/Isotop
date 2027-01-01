@@ -24,6 +24,13 @@ pub struct Windowed {
     _window: Arc<dyn NativeWindow>,
 }
 
+impl Drop for Windowed {
+    /// Otherwise some drivers keep the surface for now, and the window can't get another.
+    fn drop(&mut self) {
+        let _ = self.context.make_not_current_in_place();
+    }
+}
+
 impl Windowed {
     pub fn swap(&self) -> Result<(), RenderError> {
         self.surface

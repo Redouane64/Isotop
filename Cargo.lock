@@ -1936,6 +1936,8 @@ dependencies = [
  "pushables",
  "render_api",
  "render_soft",
+ "requests",
+ "saves",
  "script_api",
  "script_luau",
  "serde_json",

@@ -51,6 +51,9 @@ impl Visits {
         user_folder: Option<&Path>,
     ) -> Result<Options, Box<dyn Error>> {
         let endings: Vec<_> = registry.slot::<Languages>().file_endings().collect();
+        // No scripts of strangers run here until they have a process of their own, because
+        // no sandbox is perfect (issue 58).
+        let _ = registry.take::<Languages>();
         let content = Content::open_download(content, &endings)?;
         let project = content.project(&self.modules)?;
         let game_folder = user_folder.map(|folder| {
@@ -110,6 +113,8 @@ struct Download {
     transfer: Transfer,
     /// `None` only while it is being finished.
     file: Option<Partial>,
+    /// How much of it was there when this connection began.
+    before: u64,
     /// It was wrong once, so all of it is fetched again.
     is_second: bool,
 }
@@ -176,7 +181,7 @@ impl Visit {
                 let is_second = download.is_second;
                 match updated {
                     // Something had arrived on this connection, so it is worth to try again.
-                    Err(SessionError::Lost) => {
+                    Err(SessionError::Lost) if file.len() > download.before => {
                         let offer = download.offer.clone();
                         // Nobody else can go on with the file before this lets it go.
                         download.file = None;
@@ -226,6 +231,7 @@ impl Visit {
         self.step = Step::Downloading(Download {
             transfer: Transfer::fetch(transport, address, offer.clone(), file.len())?,
             offer,
+            before: file.len(),
             file: Some(file),
             is_second,
         });

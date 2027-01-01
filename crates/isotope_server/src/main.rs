@@ -60,8 +60,9 @@ isotope-server [options]
   --key-folder FOLDER    where the server's key is, in server.key (default: your own
                          folder for Isotope)
   --downloads NUMBER     how many kB per second the server sends at most to players who
-                         don't have the project and download it (default 2000). They
-                         get all of it but its scripts for the server. 0 offers nothing
+                         don't have the project and download it (default 1000). They
+                         get all maps and everything else in it but the folders scripts
+                         and groups. 0 offers nothing
   --licenses             show the licenses of everything in this program
 
 Keep the server's key secret, and take it along when you move the server, or
@@ -112,7 +113,7 @@ fn options(
         map: None,
         players: 16,
         key_folder: None,
-        downloads: 2000,
+        downloads: 1000,
     };
     while let Some(name) = args.next() {
         match name.as_str() {
@@ -234,7 +235,7 @@ fn download(folder: &Path, script_endings: &[&str]) -> Option<Download> {
     tracing::info!(
         bytes = offer.size,
         took = ?start.elapsed(),
-        "players who don't have the project can download it"
+        "anyone can download the project, without its scripts; --downloads 0 stops that"
     );
     let bytes = built.bytes.into();
     Some(Download { offer, bytes })

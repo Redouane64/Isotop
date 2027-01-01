@@ -18,6 +18,7 @@ use project::{FolderName, Line, NewProject, ShortName};
 use render_api::Target;
 use running::{Running, start};
 use settings::Settings;
+use std::cell::Cell;
 use std::error::Error;
 use std::fs;
 use std::net::SocketAddr;
@@ -49,6 +50,10 @@ fn assemble() -> Result<Registry, Box<dyn Error>> {
     Ok(modules::assemble(MODULES)?)
 }
 
+thread_local! {
+    static IS_FULL_SCREEN: Cell<bool> = const { Cell::new(false) };
+}
+
 struct Small;
 
 impl Window for Small {
@@ -63,6 +68,12 @@ impl Window for Small {
     }
     fn set_title(&mut self, _: &str) {}
     fn capture_mouse(&mut self, _: bool) {}
+    fn is_full_screen(&self) -> bool {
+        IS_FULL_SCREEN.get()
+    }
+    fn set_full_screen(&mut self, is_full: bool) {
+        IS_FULL_SCREEN.set(is_full);
+    }
 }
 
 /// Two projects with the same name, and what the player has. Gone after the test.
@@ -87,8 +98,12 @@ impl Temp {
         let map = "isotope-map 1\nspawn at 1 2 0\nbox min -9 -9 -1 max 9 9 0 texture tiles";
         temp.write("server/game/maps/start.map", map.as_bytes());
         temp.write("server/game/scripts/a.luau", SECRET.as_bytes());
+        let quits = "function draw()\n\trequest('quit')\nend";
+        temp.write("server/game/view-scripts/a.luau", quits.as_bytes());
         // Nothing in the map uses it.
-        let noise: Vec<u8> = (0..1_500_000_u32).map(|i| (i.wrapping_mul(i) >> 7) as u8).collect();
+        let noise: Vec<u8> = (0..1_500_000_u32)
+            .map(|i| (i.wrapping_mul(i) >> 7) as u8)
+            .collect();
         temp.write("server/game/textures/noise.png", &noise);
 
         let menu = "[[panels]]\nparts = [{ kind = 'button', text = 'Quit', does = 'quit' }]";
@@ -99,6 +114,8 @@ impl Temp {
         // The game of the server could overwrite this one.
         fs::create_dir_all(temp.own_folder()).unwrap();
         fs::write(temp.own_folder().join("settings.toml"), KEPT).unwrap();
+        fs::create_dir_all(temp.save().parent().unwrap()).unwrap();
+        fs::write(temp.save(), "a saved game").unwrap();
         temp
     }
 
@@ -115,6 +132,11 @@ impl Temp {
     /// Of the player's own game.
     fn own_folder(&self) -> PathBuf {
         project::game_folder(&self.user(), &Line::new("Game").unwrap())
+    }
+
+    /// Of the player's own game.
+    fn save(&self) -> PathBuf {
+        self.own_folder().join("saves/quick.save")
     }
 
     fn serve(&self, more: &[&str]) -> (Running, SocketAddr) {
@@ -172,6 +194,7 @@ fn options(user: &Path, game: &Path) -> Result<Options, Box<dyn Error>> {
     Ok(Options {
         settings: Settings::open(Some(user), Some(&project))?,
         user_folder: Some(user.into()),
+        saves: Some(saves::Folder::for_project(user, &project.settings.name)),
         maps: Maps {
             project: Some(project),
         },
@@ -189,7 +212,8 @@ fn play(shell: &mut Shell, start: Instant, is_so: impl Fn(&mut Shell) -> bool) {
     let deadline = Instant::now() + DEADLINE;
     while !is_so(shell) {
         assert!(Instant::now() < deadline, "{:?}", shell.take_told());
-        shell.frame(&mut Small, start.elapsed()).unwrap();
+        let flow = shell.frame(&mut Small, start.elapsed()).unwrap();
+        assert_eq!(flow, Flow::Continue, "no script of the server may run");
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -239,7 +263,7 @@ fn a_player_downloads_an_unknown_map_plays_it_and_goes_home() {
     });
     let file = temp.downloaded();
     let has = |text: &str| file.windows(text.len()).any(|part| part == text.as_bytes());
-    assert!(has("maps/start.map") && !has(SECRET) && !has("a.luau"));
+    assert!(has("maps/start.map") && !has(SECRET) && has("view-scripts/a.luau"));
 
     // What they choose here stays apart from their own game of the same name.
     let jump = ShortName::new("jump").unwrap();
@@ -247,16 +271,26 @@ fn a_player_downloads_an_unknown_map_plays_it_and_goes_home() {
         key: Key::Letter('P'),
         pressed: true,
     };
+    IS_FULL_SCREEN.set(true);
+    for _ in 0..30 {
+        let flow = shell.frame(&mut Small, start.elapsed()).unwrap();
+        assert_eq!(flow, Flow::Continue, "no script of the server may run");
+        std::thread::sleep(Duration::from_millis(5));
+    }
     let key = pressed_key(&key).unwrap();
     shell.client_mut().change_key(&jump, key).unwrap();
     assert!(temp.user().join("servers").exists());
     let own: Vec<_> = fs::read_dir(temp.own_folder()).unwrap().collect();
-    assert_eq!(own.len(), 1, "{own:?}");
+    assert_eq!(own.len(), 2, "{own:?}");
 
     // The end of the server leads to their own menu.
     drop(server);
     play(&mut shell, start, |shell| shell.client().has_menu());
     assert!(shell.take_told().unwrap().contains("lost"));
+    shell.frame(&mut Small, start.elapsed()).unwrap();
+    assert!(!IS_FULL_SCREEN.get(), "as the player had it at home");
+    assert!(!temp.user().join("machine.toml").exists());
+    assert!(temp.save().exists());
     let kept = fs::read_to_string(temp.own_folder().join("settings.toml")).unwrap();
     assert_eq!(kept, KEPT);
 
@@ -268,6 +302,18 @@ fn a_player_downloads_an_unknown_map_plays_it_and_goes_home() {
         assert_eq!(shell.question(), None);
         is_there(shell.client())
     });
+
+    // What its menus and scripts ask for after leaving does not reach the own game.
+    for request in ["leave", "delete quick", "join 127.0.0.1:9"] {
+        let request = request.parse().unwrap();
+        shell.client_mut().ask(request);
+    }
+    play(&mut shell, start, |shell| shell.client().has_menu());
+    for _ in 0..5 {
+        shell.frame(&mut Small, start.elapsed()).unwrap();
+    }
+    assert!(temp.save().exists());
+    assert!(shell.client().has_menu() && shell.client().session().is_none());
 }
 
 #[test]

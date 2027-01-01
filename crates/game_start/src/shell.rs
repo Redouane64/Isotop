@@ -300,11 +300,16 @@ impl Shell {
         // Leaving leads home, and not to a menu of this game.
         shell.start_menu = None;
         shell.is_visiting = true;
+        if self.visits.as_ref().is_some_and(|visits| visits.has_menu) {
+            // This works also if the game has no menu for it.
+            shell.client.end_on_escape();
+        }
         self.turn_into(shell, window)
     }
 
     fn turn_into(&mut self, mut other: Self, window: &mut dyn Window) -> AppResult<()> {
         other.visits = self.visits.take();
+        other.client.follow(&self.client);
         // This drops the old one first, so the window is free for another renderer.
         *self = other;
         self.client.start(window)
@@ -313,6 +318,7 @@ impl Shell {
     /// The game has ended, because of this. The player gets back to a menu if there is
     /// one.
     fn end(&mut self, window: &mut dyn Window, why: Box<dyn Error>) -> AppResult<Flow> {
+        tracing::info!(%why, "the game has ended");
         self.visit = None;
         self.client.show_notice(None);
         if self.goes_home() {
@@ -622,6 +628,10 @@ impl App for Shell {
             _ => event,
         };
         let flow = self.client.event(window, event)?;
+        if flow == Flow::Exit && event != Event::CloseRequested && self.goes_home() {
+            self.go_home(window)?;
+            return Ok(Flow::Continue);
+        }
         if flow == Flow::Exit {
             // Not every system lets a program end by itself after this.
             self.finish_saving();
@@ -658,8 +668,16 @@ impl App for Shell {
                     self.client.forget_requests();
                     break;
                 }
-            } else if self.carry_out(window, request)? == Flow::Exit {
-                return Ok(Flow::Exit);
+            } else {
+                let was_visiting = self.is_visiting;
+                if self.carry_out(window, request)? == Flow::Exit {
+                    return Ok(Flow::Exit);
+                }
+                if self.is_visiting != was_visiting {
+                    // The rest is from the game of a server, and must not reach the
+                    // player's own.
+                    break;
+                }
             }
         }
         Ok(Flow::Continue)
