@@ -81,6 +81,7 @@ settings = { path = "crates/settings" }
 shape_tools = { path = "crates/shape_tools" }
 sound_wav = { path = "crates/sound_wav" }
 texts = { path = "crates/texts" }
+texture_jpeg = { path = "crates/texture_jpeg" }
 texture_png = { path = "crates/texture_png" }
 ui = { path = "crates/ui" }
 ui_egui = { path = "crates/ui_egui" }
@@ -133,6 +134,8 @@ wayland-client = { version = "0.31", features = ["dlopen", "system"] }
 windows-sys = { version = "0.61", features = ["Wdk_System_Threading", "Win32_Graphics_Gdi", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_System_Console", "Win32_System_Diagnostics_Debug", "Win32_System_JobObjects", "Win32_System_Kernel", "Win32_System_Pipes", "Win32_System_StationsAndDesktops", "Win32_System_SystemServices", "Win32_System_Threading"] }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 zeno = "0.3"
+# Without the parts for single processors, it contains no unsafe code.
+zune-jpeg = { version = "0.5.19", default-features = false, features = ["std"] }
 
 # Unoptimised, the CPU renderer and the lighting are too slow to test with.
 [profile.dev]

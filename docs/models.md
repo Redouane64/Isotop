@@ -344,7 +344,7 @@ The command says why, and what to do about it.
 
 - More than 50,000 triangles or 64 materials. `reduce-model` makes [heavy models](#heavy-models) lighter.
 - Pictures larger than 2048 x 2048, which `reduce-model` also makes smaller, or with more pixels together than two of those. The project's [`texture_size`](projects.md#project-settings) then makes them smaller, as for textures.
-- Pictures that are not PNG. JPEG is not supported yet.
+- Pictures that are neither PNG nor JPEG, such as WebP, and JPEG files that are damaged or of a rare kind, such as with arithmetic coding or 12 bits. Color profiles and the notes of cameras in a JPEG file are ignored. JPEG works only inside models: the pictures in [`textures`](assets.md#textures) are PNG.
 - Pictures that the material moves, turns or scales, with a Mapping node in Blender. Change the UV map instead.
 - More than 128 bones, counting [objects that move](#objects-that-move), or 256 animations, more than 500,000 values in all animations together, and animations longer than an hour. Every key of a mesh with shape keys has a value for each of them.
 - More than 512 shape keys, or shape keys that move more than 1,000,000 points together. Record a cloth for a shorter time, with fewer pictures a second or with fewer points.

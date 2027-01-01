@@ -53,6 +53,7 @@ render_soft = { workspace = true, optional = true }
 script_luau = { workspace = true, optional = true }
 music_ogg.workspace = true
 sound_wav.workspace = true
+texture_jpeg.workspace = true
 texture_png.workspace = true
 tracing.workspace = true
 ui.workspace = true

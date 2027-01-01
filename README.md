@@ -70,7 +70,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 | `map_api` | What a map is: `map_text` reads [our text format](docs/maps.md), `map_build` calculates its triangles and light, `map_visibility` what can be seen from where |
 | `paths` | Calculates the [paths of a map](docs/maps.md#paths): how long one is, and where it leads at any distance |
 | `box_tree` | Finds the shapes near a place quickly, for physics and the light on players |
-| `assets` | Finds, converts and reloads [content by name](docs/assets.md): `texture_png` reads PNG pictures, `material_toml` reads [materials](docs/materials.md), `model_gltf` reads [models](docs/models.md), `sound_wav` reads [sounds](docs/assets.md#sounds), `music_ogg` reads [music](docs/assets.md#music) |
+| `assets` | Finds, converts and reloads [content by name](docs/assets.md): `texture_png` reads PNG pictures, `texture_jpeg` reads the JPEG pictures in models, `material_toml` reads [materials](docs/materials.md), `model_gltf` reads [models](docs/models.md), `sound_wav` reads [sounds](docs/assets.md#sounds), `music_ogg` reads [music](docs/assets.md#music) |
 | `model_reduce` | Makes [heavy models](docs/models.md#heavy-models) lighter, only in the editor |
 | `world` | Every door, enemy, item and player, and the rules for running them |
 | `mechanisms` | [Doors, lifts, trains, buttons and triggers](docs/maps.md#doors-lifts-trains-buttons-and-triggers) |

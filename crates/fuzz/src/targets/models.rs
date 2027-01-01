@@ -148,8 +148,11 @@ fn glb(description: &[u8], data: &[u8]) -> Vec<u8> {
 fn import(file: &[u8]) -> bool {
     thread_local! {
         static IMPORTERS: Importers = {
-            let modules: [&dyn modules::Module; 2] =
-                [&texture_png::PngModule, &model_gltf::GltfModule];
+            let modules: [&dyn modules::Module; 3] = [
+                &texture_jpeg::JpegModule,
+                &texture_png::PngModule,
+                &model_gltf::GltfModule,
+            ];
             let mut registry: Registry = modules::assemble(&modules).unwrap();
             registry.take().unwrap()
         };
