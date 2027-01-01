@@ -216,33 +216,49 @@ pub fn has_room_on_its_path(world: &World, id: EntityId) -> Result<(), Error> {
     }
 }
 
-/// Where the ends of something on its path are. `None` if it does not stand along it.
-fn ends(world: &World, id: EntityId, path: &Path) -> Result<Option<[f64; 2]>, Error> {
+/// The room that something takes on its path: from where to where along it, then to its
+/// left, and then above it. `None` if it does not stand along it.
+fn room(world: &World, id: EntityId, path: &Path) -> Result<Option<[[f64; 2]; 3]>, Error> {
     let bounds = world.body(id)?.bounds;
     let size = bounds.max - bounds.min;
-    let home = world.home_on(id, path, axles(world, id))?;
-    let along = path.at(home).direction.abs();
+    let home = path.at(world.home_on(id, path, axles(world, id))?);
+    let along = home.direction.abs();
     let flat = along.truncate().normalize_or_zero();
-    let length = if flat.x > STRAIGHT {
-        size.x / along.x
+    // The other one of the two leads to the left of the path, or to its right.
+    let (length, across) = if flat.x > STRAIGHT {
+        (size.x / along.x, (1, home.direction.x))
     } else if flat.y > STRAIGHT {
-        size.y / along.y
+        (size.y / along.y, (0, -home.direction.y))
     } else {
         return Ok(None);
     };
     let (middle, half) = (spot(world, id, path)?, f64::from(length) / 2.0);
-    Ok(Some([middle - half, middle + half]))
+    let from_path = |axis: usize, sign: f32| {
+        let ends = [bounds.min, bounds.max].map(|end| (end[axis] - home.place[axis]) * sign);
+        [
+            f64::from(ends[0].min(ends[1])),
+            f64::from(ends[0].max(ends[1])),
+        ]
+    };
+    let left = from_path(across.0, across.1.signum());
+    Ok(Some([
+        [middle - half, middle + half],
+        left,
+        from_path(2, 1.0),
+    ]))
 }
 
-/// Looks only at those before it, so that two are reported once.
+/// Looks only at those before it, so that two are reported once. One that stands on
+/// another, such as a load on a wagon, or beside it, is not in it.
 pub fn overlaps_no_other(world: &World, id: EntityId) -> Result<(), Error> {
     let (Some((name, path)), Ok(_)) = (path(world, id), world.body(id)) else {
         return Ok(());
     };
     let front_of_it = front(world, id);
-    let Some([from, to]) = ends(world, id, path)? else {
+    let Some([[from, to], left, up]) = room(world, id, path)? else {
         return Ok(());
     };
+    let shared = |a: [f64; 2], b: [f64; 2]| a[1].min(b[1]) - a[0].max(b[0]);
     let is_with_it = |other: &EntityId| {
         let is_follower = leader(world, *other).is_some();
         (is_follower || Some(*other) == front_of_it)
@@ -253,15 +269,18 @@ pub fn overlaps_no_other(world: &World, id: EntityId) -> Result<(), Error> {
     let after =
         front_of_it.filter(|front| world.ids().skip_while(|i| *i != id).any(|i| i == *front));
     for other in before.filter(is_with_it).chain(after) {
-        let Some([start, end]) = ends(world, other, path)? else {
+        let Some([[start, end], other_left, other_up]) = room(world, other, path)? else {
             continue;
         };
+        if shared(left, other_left) <= TOUCH || shared(up, other_up) <= TOUCH {
+            continue;
+        }
         // The same place after each round.
         let round = match path.is_closed() {
             true => path.length() * ((start + end - from - to) / 2.0 / path.length()).round(),
             false => 0.0,
         };
-        let shared = (to + round).min(end) - (from + round).max(start);
+        let shared = shared([from + round, to + round], [start, end]);
         if shared > TOUCH {
             return Err(Error::Logic(format!(
                 "this follower and {:?} are in each other by {shared:.1} m along the path {name:?}",

@@ -73,6 +73,7 @@ These shapes, from `box` to `hull`, also take:
 - `shift U V`: moves the texture by `U` and `V` copies along each side, for lining up ladders, stripes and panels. The tool **Paint** of the editor [changes these with the mouse](editor.md#build-with-the-mouse).
 - `entity NAME`: makes the shape part of the [entity](#shapes-of-entities) with that name.
 - `shadow`: lets a shape of an entity [hold light back](#doors-that-hold-light-back), such as a door.
+- `unseen`: nobody sees the shape, but players and everything else stop at it as at any other. It is not drawn, gets no light and casts no shadow, and what is behind it is never hidden. It is for the simple shapes inside a [model](#models) with `solid none`, and for a wall that only keeps players in. Its `texture` still says what it is made of, such as for the sound of steps. The editor shows its edges, and so does a `screenshot` with `--show '["collision"]'`. It can't have `shadow`.
 
 Shapes are solid, so a room is made of a floor, a ceiling and four walls. Players walk through nothing that you can see, except [water](#water).
 
@@ -147,7 +148,13 @@ The tool **Paint** of the editor [writes them](editor.md#line-up-a-texture). All
 
 - **Size:** `isotope-editor list-assets --folder my-game --kind model` lists all models with their size. `min` and `max` are the corners of the box around each, seen from its origin. If `min` has 0 as its last number, the model stands on the floor with `at X Y 0`.
 - **What players bump into:** `solid hull` is a close convex shape around the whole model, and `solid box` is the box around it, which turns with it. Both fill what is hollow, such as the space below a table or inside of an arch. With `solid none`, players and shots go through it.
-- **Something hollow**, such as a shelf or a gate: write `solid none`, and put a few simple shapes inside of what players see. They have to be a little smaller than the model, or they show.
+- **Something hollow**, such as a shelf or a gate: write `solid none`, and put a few simple shapes where players should bump into it. Add `unseen` to each of them, so that only the model is drawn, and they can be as large as the model or larger:
+
+      model gate at 6 0 0  solid none
+      box min 5.9 -1.5 0  max 6.1 -1.2 2.5  texture metal  unseen
+      box min 5.9 1.2 0   max 6.1 1.5 2.5   texture metal  unseen
+
+  The same works for a model of an [entity](#shapes-of-entities), such as a wagon: give the boxes `entity NAME` too, and they move with it.
 - **Light:** the whole model gets the light of the place where it is, as players do. So no shadow ends in the middle of it, and a very large model looks flat. Build walls and floors from shapes.
 - **Shadow:** it casts one. The parts that are see-through don't, and a model of an entity doesn't either. All different models of a map may have 1,000,000 triangles together. Those that are too many cast no shadow.
 - **Lamps:** a `light` inside of a closed model, such as a lantern, stays in there. Put it just outside, or make the glass of the lantern see-through.
@@ -567,7 +574,7 @@ Each `follower` goes where its `leader` goes, but further behind on the same pat
 - **In the game**, a script takes a wagon off with `set(wagon, "leader", nil)`. It rolls on and brakes as gently as its train does, and those that follow it do the same. `set(wagon, "leader", train)` puts it on again, at the distance they have then. If the leader is removed, its followers brake too.
 - **Between two wagons**, players can step from one to the next if the gap is less than about 0.8 metres. In a bend, it gets wider at the outer side and narrower at the inner side. Whoever falls into it is pushed along or stops the train.
 
-`compile-map` lists wagons that are in each other, if the path leads along the X or Y axis there, a path that is too short for its train, wagons that follow each other in a circle, and a leader without a path.
+`compile-map` lists wagons that are in each other, if the path leads along the X or Y axis there (a load that stands on its wagon, or something beside it, is not in it), a path that is too short for its train, wagons that follow each other in a circle, and a leader without a path.
 
 #### Switch tracks
 

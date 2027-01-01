@@ -103,7 +103,7 @@ pub struct Options<'a> {
 
 impl Kind {
     /// `used` is how many shapes other lines have. Returns the shapes, the name of the entity they belong to, if any,
-    /// and whether they block light there.
+    /// and whether they block light there. The shapes know themselves whether they are `unseen`.
     pub(crate) fn make<'a>(
         &self,
         known: &Statement,
@@ -116,7 +116,7 @@ impl Kind {
             false => None,
         };
         let is_sweep = known.name == "sweep";
-        let (mut texture, mut entity, mut shadow) = (None, None, false);
+        let (mut texture, mut entity, mut shadow, mut unseen) = (None, None, false, false);
         // The last one of each side counts.
         let mut on: Vec<(&str, &str)> = Vec::new();
         let (mut tile, mut tile_v) = (DEFAULT_TILE, None);
@@ -197,6 +197,7 @@ impl Kind {
                 "shift" => options.lay.shift = shift(words, "shift")?,
                 "entity" => entity = Some(words.text("the name of the entity")?),
                 "shadow" => shadow = true,
+                "unseen" => unseen = true,
                 "turn" => options.turn = angle(words, "turn")?,
                 "pitch" => options.pitch = angle(words, "pitch")?,
                 "roll" => options.roll = angle(words, "roll")?,
@@ -231,7 +232,17 @@ impl Kind {
         }
         options.lay.tile = Vec2::new(tile, tile_v.unwrap_or(tile));
         options.path = path.map(|path| &map.paths[path]);
-        Ok(((self.0)(&options)?, entity, shadow))
+        if shadow && unseen {
+            return Err(Mistake::new(
+                "a shape that is unseen holds no light back".into(),
+                "leave out shadow or unseen",
+            ));
+        }
+        let mut shapes = (self.0)(&options)?;
+        for shape in &mut shapes {
+            shape.unseen = unseen;
+        }
+        Ok((shapes, entity, shadow))
     }
 }
 

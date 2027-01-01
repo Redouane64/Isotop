@@ -361,3 +361,29 @@ fn a_crack_leads_nobody_out() {
         assert!(!unseen.is_inside(&visibility, outside), "{text}");
     }
 }
+
+#[test]
+fn a_shape_that_nobody_sees_hides_nothing_and_closes_nothing() {
+    // They fill the doorways, and one cuts the first room in two.
+    let blocked = format!(
+        "{ROOMS}
+box min 4 3 0 max 4.5 4 2 texture wall unseen
+box min 8.5 0 0 max 9 1 2 texture wall unseen
+box min 13 3 0 max 13.5 4 2 texture wall unseen
+box min 3 0 0 max 3.5 4 3 texture wall unseen"
+    );
+    let (open, blocked) = (parse(ROOMS), parse(&blocked));
+    assert_eq!(reached(&open), reached(&blocked));
+    let (usual, same) = (Visibility::new(&open, &[]), Visibility::new(&blocked, &[]));
+    assert_eq!(same.areas(), usual.areas());
+    assert!(is_in_a_row(&same, |p| p));
+    assert_eq!(rooms(&same), rooms(&usual));
+    // Nor does one close a map that is open.
+    let hole = "box min 4 3 0 max 4.5 4 2 texture wall unseen";
+    let mut lines: Vec<&str> = ROOMS.lines().collect();
+    lines[4] = "box min -0.5 -0.5 0 max 0 4.5 1 texture wall";
+    let leaking = lines.join("\n");
+    assert!(find_leak(&parse(&leaking)).is_some());
+    let patched = format!("{leaking}\nbox min -0.5 -0.5 1 max 0 4.5 3 texture wall unseen\n{hole}");
+    assert!(find_leak(&parse(&patched)).is_some());
+}

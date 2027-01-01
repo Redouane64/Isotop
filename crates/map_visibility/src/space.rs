@@ -5,6 +5,7 @@
 //! and tells rooms from the unused space between them. That only guides the
 //! choice of areas: nothing depends on it being exact.
 
+use crate::drawn;
 use crate::polygon::Plane;
 use glam::DVec3;
 use map_api::{Brush, Map};
@@ -44,7 +45,7 @@ impl Space {
 
     /// What can be reached from other places.
     pub fn around(map: &Map, starts: &[DVec3]) -> Option<Self> {
-        let bounds = map.brushes.iter().map(Brush::bounds);
+        let bounds = drawn(map).map(Brush::bounds);
         let (min, max) = bounds.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))?;
         let (min, extent) = (min.as_dvec3(), (max - min).as_dvec3());
         // The first and the last points on each axis lie outside of the map.
@@ -62,7 +63,7 @@ impl Space {
             outside: None,
         };
         let mut lines = 0;
-        for brush in &map.brushes {
+        for brush in drawn(map) {
             for axis in 0..3 {
                 lines += space.block(brush, axis);
                 if lines > MAX_LINES {
@@ -176,7 +177,7 @@ impl Space {
             };
             for index in around {
                 let to = self.position(index);
-                let mut brushes = map.brushes.iter();
+                let mut brushes = drawn(map);
                 if self.points[index] < FROM && !brushes.any(|b| is_between(b, start, to)) {
                     self.points[index] |= START * FROM;
                     waiting.push_back(index as u32);

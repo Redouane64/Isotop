@@ -8,6 +8,7 @@
 //! It is exact, up to gaps that are too narrow to count. A shape that it leaves
 //! out because there are too many only joins what it would separate.
 
+use crate::drawn;
 use crate::flow::Opening;
 use crate::polygon::{Plane, Polygon};
 use crate::space::{self, Space};
@@ -286,7 +287,7 @@ impl Leaves {
         }
 
         // The largest first, because they separate the most.
-        let mut brushes: Vec<&Brush> = map.brushes.iter().collect();
+        let mut brushes: Vec<&Brush> = drawn(map).collect();
         let size = |brush: &&Brush| {
             let (min, max) = brush.bounds();
             (max - min).to_array().into_iter().product::<f32>()
@@ -567,7 +568,7 @@ impl Leaves {
         let places = corners.iter().map(|&corner| middle.lerp(corner, 0.7));
         places.chain([middle]).any(|place| {
             let (min, max) = (place - CLEARANCE, place + CLEARANCE);
-            !map.brushes.iter().any(|brush| {
+            !drawn(map).any(|brush| {
                 let (low, high) = brush.bounds();
                 low.as_dvec3().cmplt(max).all()
                     && high.as_dvec3().cmpgt(min).all()

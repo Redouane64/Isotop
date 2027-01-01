@@ -206,7 +206,25 @@ pub fn describe(map: &Map, surfaces: &[Surface]) -> Vec<u8> {
     }
     describe_models(map, &mut bytes);
     describe_changes(map, &switched, &mut bytes);
+    describe_unseen(map, &mut bytes);
     bytes
+}
+
+/// Nothing at all without shapes that nobody sees, so that other maps keep the light that
+/// they have in the cache. Those shapes get no light and hold none back.
+fn describe_unseen(map: &Map, bytes: &mut Vec<u8>) {
+    let moving = map.movers.iter().flat_map(|mover| &mover.brushes);
+    let all = map.brushes.iter().chain(moving).enumerate();
+    let unseen: Vec<usize> = (all.filter(|(_, brush)| brush.unseen))
+        .map(|(i, _)| i)
+        .collect();
+    if unseen.is_empty() {
+        return;
+    }
+    let mut count = |n: usize| bytes.extend((n as u64).to_le_bytes());
+    count(usize::MAX - 1); // No other list starts like this.
+    count(unseen.len());
+    unseen.into_iter().for_each(count);
 }
 
 /// Nothing at all without light that can change, for the same reason as below. `switched`
