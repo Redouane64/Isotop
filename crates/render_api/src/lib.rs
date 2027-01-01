@@ -37,18 +37,55 @@ pub struct Vertex {
 pub struct MeshData<'a> {
     pub vertices: &'a [Vertex],
     pub indices: &'a [u32],
+    /// Parts of `indices` that `Frame::in_order` sorts on their own where the mesh is blended,
+    /// such as its faces. Each starts where the one before ends, and together they are all
+    /// indices. Empty for a mesh that is one piece.
+    pub pieces: &'a [Range<u32>],
+}
+
+/// What `Frame::in_order` needs to know of a piece of a mesh.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Piece {
+    /// Of the box around it.
+    pub middle: Vec3,
+    /// Where it is in the indices of the mesh.
+    pub indices: Range<u32>,
 }
 
 impl MeshData<'_> {
     /// Backends call this before touching the GPU, so bad map data is an error
     /// rather than an out-of-bounds read in a driver.
     pub fn validate(&self) -> Result<(), RenderError> {
-        check_indices(self.indices, self.vertices.len())
+        check_indices(self.indices, self.vertices.len())?;
+        let mut end = 0;
+        for piece in self.pieces {
+            let is_next = piece.start == end && piece.end > end;
+            if !is_next || !piece.end.is_multiple_of(3) {
+                return Err(RenderError::InvalidData("piece is not the next triangles"));
+            }
+            end = piece.end;
+        }
+        if !self.pieces.is_empty() && end as usize != self.indices.len() {
+            return Err(RenderError::InvalidData("pieces are not the whole mesh"));
+        }
+        Ok(())
     }
 
-    /// The middle of the box around it, which `Frame::in_order` needs.
-    pub fn middle(&self) -> Vec3 {
-        middle(self.vertices.iter().map(|v| v.position))
+    /// At least one piece, which backends keep for `Frame::in_order`. Only for data that is
+    /// valid.
+    pub fn measured(&self) -> Vec<Piece> {
+        if self.pieces.is_empty() {
+            let positions = self.vertices.iter().map(|v| v.position);
+            return whole(positions, self.indices);
+        }
+        let measured = |piece: &Range<u32>| {
+            let corners = &self.indices[piece.start as usize..piece.end as usize];
+            Piece {
+                middle: middle(corners.iter().map(|&i| self.vertices[i as usize].position)),
+                indices: piece.clone(),
+            }
+        };
+        self.pieces.iter().map(measured).collect()
     }
 }
 
@@ -84,9 +121,9 @@ impl ModelMeshData<'_> {
         }
     }
 
-    /// The middle of the box around it while no bone moves it.
-    pub fn middle(&self) -> Vec3 {
-        middle(self.vertices.iter().map(|v| v.position))
+    /// As `MeshData::measured`, while no bone moves it. It is always one piece.
+    pub fn measured(&self) -> Vec<Piece> {
+        whole(self.vertices.iter().map(|v| v.position), self.indices)
     }
 }
 
@@ -106,6 +143,13 @@ fn check_indices(indices: &[u32], vertices: usize) -> Result<(), RenderError> {
         return Err(RenderError::InvalidData("index past the last vertex"));
     }
     Ok(())
+}
+
+fn whole(positions: impl Iterator<Item = [f32; 3]> + Clone, indices: &[u32]) -> Vec<Piece> {
+    vec![Piece {
+        middle: middle(positions),
+        indices: 0..indices.len() as u32,
+    }]
 }
 
 fn middle(positions: impl Iterator<Item = [f32; 3]> + Clone) -> Vec3 {
@@ -610,6 +654,19 @@ impl Overlay {
     }
 }
 
+/// Something to draw after what comes before it in the order.
+#[derive(Clone, Debug)]
+pub struct Step<'a> {
+    pub draw: &'a Draw<'a>,
+    /// Which indices of its mesh: one piece, several that follow each other, or all.
+    pub indices: Range<u32>,
+}
+
+/// Neighbours of the same draw, which a backend can draw with a single call.
+pub fn runs<'s, 'a>(order: &'s [Step<'a>]) -> impl Iterator<Item = &'s [Step<'a>]> {
+    order.chunk_by(|a, b| std::ptr::eq(a.draw, b.draw))
+}
+
 impl<'a> Frame<'a> {
     /// Backends call this before they draw anything.
     pub fn validate(&self) -> Result<(), RenderError> {
@@ -641,25 +698,41 @@ impl<'a> Frame<'a> {
     }
 
     /// The order in which every backend draws, after the sky: first what is not blended, as
-    /// listed. Then what is, from the furthest to the nearest. What counts is
-    /// the distance from the camera to the `middle` of the mesh, wherever its
-    /// bones or the vertices of the draw move it, and equally far ones stay as listed. So a blended mesh
-    /// should be one flat piece, and not reach through another.
+    /// listed. Then the pieces of what is, from the furthest to the nearest. What counts is
+    /// the distance from the camera to the middle of the piece, wherever its
+    /// bones or the vertices of the draw move it, and equally far ones stay as listed. So a
+    /// piece of a blended mesh should be flat, and not reach through another.
     ///
     /// Water is level, so whatever is on its other side is behind it, however
     /// large it is. Only what reaches through it can be wrong.
-    pub fn in_order(&self, middle: impl Fn(MeshId) -> Option<Vec3>) -> Vec<&'a Draw<'a>> {
+    ///
+    /// `pieces` returns what `measured` did for a mesh. `runs` joins the steps.
+    pub fn in_order<'m>(&self, pieces: impl Fn(MeshId) -> Option<&'m [Piece]>) -> Vec<Step<'a>> {
+        // Backends report a mesh that does not exist.
+        const MISSING: &[Piece] = &[Piece {
+            middle: Vec3::ZERO,
+            indices: 0..0,
+        }];
+        let pieces = |draw: &Draw| pieces(draw.mesh).unwrap_or(MISSING);
         let is_blended = |d: &&Draw| d.material.transparency() == Transparency::Blended;
-        let (blended, mut order): (Vec<_>, Vec<_>) = self.draws.iter().partition(is_blended);
-        let eye = self.camera.position;
-        let place = |draw: &'a Draw<'a>| {
-            // Backends report a mesh that does not exist.
-            let middle = middle(draw.mesh).unwrap_or_default();
-            (draw.transform.transform_point3(middle), draw)
+        let (blended, others): (Vec<_>, Vec<_>) = self.draws.iter().partition(is_blended);
+        let all = |draw| Step {
+            draw,
+            indices: 0..pieces(draw).last().map_or(0, |piece| piece.indices.end),
         };
-        let blended: Vec<_> = blended.into_iter().map(place).collect();
+        let mut order: Vec<_> = others.into_iter().map(all).collect();
+        let eye = self.camera.position;
+        let places = |draw: &'a Draw<'a>| {
+            let place = move |piece: &'m Piece| {
+                let place = draw.transform.transform_point3(piece.middle);
+                let indices = piece.indices.clone();
+                (place, Step { draw, indices })
+            };
+            pieces(draw).iter().map(place)
+        };
+        let blended: Vec<_> = blended.into_iter().flat_map(places).collect();
         let is_water = |draw: &Draw| matches!(draw.material, Material::Water { .. });
-        let waters = blended.iter().filter(|(_, draw)| is_water(draw));
+        let waters = blended.iter().filter(|(_, step)| is_water(step.draw));
         let mut levels: Vec<f32> = waters.map(|(place, _)| place.z).collect();
         levels.sort_by(f32::total_cmp);
         levels.dedup();
@@ -672,10 +745,20 @@ impl<'a> Frame<'a> {
         };
         let mut blended: Vec<_> = blended
             .into_iter()
-            .map(|(place, draw)| (layer(place, draw), place.distance_squared(eye), draw))
+            .map(|(place, step)| (layer(place, step.draw), place.distance_squared(eye), step))
             .collect();
         blended.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)));
-        order.extend(blended.into_iter().map(|(.., draw)| draw));
+        for (.., step) in blended {
+            match order.last_mut() {
+                Some(last)
+                    if std::ptr::eq(last.draw, step.draw)
+                        && last.indices.end == step.indices.start =>
+                {
+                    last.indices.end = step.indices.end;
+                }
+                _ => order.push(step),
+            }
+        }
         order
     }
 }
@@ -852,6 +935,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::single_range_in_vec_init)]
     fn blended_draws_come_last_and_from_far_to_near() {
         let draw = |mesh, transparency, x: f32| Draw {
             mesh: MeshId(mesh),
@@ -895,9 +979,99 @@ mod tests {
             lights: &[],
         };
         // The last one is the nearest, but its middle is the furthest away.
-        let middle = |mesh| Some(Vec3::Y * if mesh == MeshId(6) { 20.0 } else { 0.0 });
-        let order: Vec<_> = frame.in_order(middle).iter().map(|d| d.mesh.0).collect();
-        assert_eq!(order, [2, 5, 6, 3, 1, 4]);
+        let piece = |middle, indices| Piece { middle, indices };
+        let middle = piece(Vec3::ZERO, 0..3);
+        let far = piece(Vec3::Y * 20.0, 0..3);
+        let pieces = |mesh| match mesh {
+            MeshId(6) => Some(std::slice::from_ref(&far)),
+            _ => Some(std::slice::from_ref(&middle)),
+        };
+        let order = frame.in_order(pieces);
+        let meshes: Vec<_> = order.iter().map(|step| step.draw.mesh.0).collect();
+        assert_eq!(meshes, [2, 5, 6, 3, 1, 4]);
+
+        // Around the one at 2: behind it two that follow each other and one that doesn't, and
+        // in front of it the last one.
+        let many = [
+            piece(Vec3::X * 2.0, 0..3),
+            piece(Vec3::X * 7.0, 3..6),
+            piece(Vec3::X * 6.0, 6..12),
+            piece(Vec3::ZERO, 12..15),
+        ];
+        let pieces = |mesh| match mesh {
+            MeshId(1) => Some(std::slice::from_ref(&middle)),
+            _ => Some(&many[..]),
+        };
+        let draws = [
+            draw(1, Transparency::Blended, 2.0),
+            draw(2, Transparency::Blended, 1.0),
+            draw(3, Transparency::None, 1.0),
+        ];
+        let frame = Frame {
+            draws: &draws,
+            ..frame
+        };
+        let order = frame.in_order(pieces);
+        let runs = runs(&order).map(|run| {
+            let indices = run.iter().map(|step| step.indices.clone());
+            (run[0].draw.mesh.0, indices.collect::<Vec<_>>())
+        });
+        assert_eq!(
+            runs.collect::<Vec<_>>(),
+            [
+                (3, vec![0..15]),
+                (2, vec![3..12, 0..3]),
+                (1, vec![0..3]),
+                (2, vec![12..15]),
+            ]
+        );
+    }
+
+    #[test]
+    #[expect(clippy::single_range_in_vec_init)]
+    fn pieces_are_all_triangles_of_a_mesh_in_order() {
+        let corner = |x: f32| Vertex {
+            position: [x, 0.0, 0.0],
+            normal: [0.0, 0.0, 1.0],
+            uv: [0.0; 2],
+            light_uv: [0.0; 2],
+        };
+        let vertices = [0.0, 1.0, 2.0, 9.0].map(corner);
+        let mesh = |pieces| MeshData {
+            vertices: &vertices,
+            indices: &[0, 1, 2, 1, 2, 3, 2, 2, 2],
+            pieces,
+        };
+        let middles = |pieces| {
+            let mesh = mesh(pieces);
+            mesh.validate().unwrap();
+            let measured = mesh.measured().into_iter();
+            measured
+                .map(|p| (p.middle.x, p.indices))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(middles(&[]), [(4.5, 0..9)]);
+        assert_eq!(middles(&[0..3, 3..9]), [(1.0, 0..3), (5.0, 3..9)]);
+        #[expect(clippy::reversed_empty_ranges)]
+        let all_wrong: [&[Range<u32>]; 10] = [
+            &[0..3],
+            &[3..9],
+            &[0..4, 4..9],
+            &[0..3, 6..9],
+            &[0..6, 3..9],
+            &[3..9, 0..3],
+            &[0..3, 3..3, 3..9],
+            &[0..6, 6..3, 3..9],
+            &[0..12],
+            &[0..3, 3..u32::MAX],
+        ];
+        for wrong in all_wrong {
+            let result = mesh(wrong).validate();
+            assert!(
+                matches!(result, Err(RenderError::InvalidData(_))),
+                "{wrong:?}"
+            );
+        }
     }
 
     #[test]
@@ -957,8 +1131,13 @@ mod tests {
                 overlay: &Overlay::default(),
                 lights: &[],
             };
-            let order = frame.in_order(|_| Some(Vec3::ZERO));
-            order.iter().map(|draw| draw.mesh.0).collect::<Vec<_>>()
+            let middle = [Piece {
+                middle: Vec3::ZERO,
+                indices: 0..3,
+            }];
+            let order = frame.in_order(|_| Some(&middle));
+            let meshes = order.iter().map(|step| step.draw.mesh.0);
+            meshes.collect::<Vec<_>>()
         };
         assert_eq!(order(3.0), [6, 5, 4, 1, 3, 2]);
         assert_eq!(order(-4.0), [3, 2, 1, 4, 5, 6]);

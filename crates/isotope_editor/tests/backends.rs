@@ -1309,7 +1309,11 @@ fn backends_count_what_they_draw() {
         let mut mesh = |indices: &[u32]| {
             let vertices = &quad;
             renderer
-                .create_mesh(&MeshData { vertices, indices })
+                .create_mesh(&MeshData {
+                    vertices,
+                    indices,
+                    pieces: &[],
+                })
                 .unwrap()
         };
         let (square, triangle) = (mesh(&[0, 1, 2, 0, 2, 3]), mesh(&[0, 1, 2]));
@@ -1362,6 +1366,139 @@ fn backends_count_what_they_draw() {
         assert_eq!(count(measurements::TEXTURE_MEMORY), pixels * 4, "{name}");
         // Four vertices of 10 numbers and 6 indices.
         assert_eq!(count(measurements::MESH_MEMORY), (4 * 10 + 6) * 4, "{name}");
+    }
+}
+
+/// Rows of panes in two colors, which are two meshes, and water through them. A mesh with a
+/// piece for each pane must look like a mesh for each, with fewer draw calls.
+#[test]
+fn pieces_of_a_mesh_look_like_separate_meshes() {
+    // Across x at different places, and seen from both sides.
+    let pane = |x: f32, y: f32| {
+        let corner = |y: f32, z: f32| Vertex {
+            position: [x, y, z],
+            uv: [y, z],
+            light_uv: [0.5; 2],
+            normal: [-1.0, 0.0, 0.0],
+        };
+        let [a, b, c, d] = [
+            corner(y + 0.9, -1.0),
+            corner(y, -1.0),
+            corner(y, 1.0),
+            corner(y + 0.9, 1.0),
+        ];
+        ([a, b, c, d], [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2])
+    };
+    let places = |first: i32| {
+        let rows = (0..3).map(move |row| (row * 2 + first) as f32 * 0.5);
+        rows.flat_map(|x| (0..4).map(move |y| (x, y as f32 - 2.0)))
+    };
+    for backend in backends() {
+        let mut r = (backend.create)(TARGET).unwrap();
+        let mut texture = |rgba: [u8; 4]| {
+            let data = TextureData {
+                width: 1,
+                height: 1,
+                rgba: &rgba,
+                wrap: Wrap::Repeat,
+                has_smaller: false,
+            };
+            r.create_texture(&data).unwrap()
+        };
+        let lightmap = texture([128; 4]);
+        let colors = [[255, 40, 0, 100], [0, 60, 255, 140]].map(&mut texture);
+        let water = texture([0, 255, 0, 90]);
+        let (mut apart, mut together) = (Vec::new(), Vec::new());
+        let show = |mesh, material| Draw {
+            mesh,
+            material,
+            transform: Mat4::from_rotation_z(0.1),
+            bones: &[],
+            vertices: &[],
+            lights: 0,
+        };
+        for (first, albedo) in (0..).zip(colors) {
+            let glass = Material::Lightmapped {
+                albedo,
+                lightmap,
+                transparency: Transparency::Blended,
+                tint: Vec3::ONE,
+                glow: Vec3::ZERO,
+                uv_scale: 1.0,
+                uv_offset: [0.0; 2],
+            };
+            let (mut vertices, mut indices, mut pieces) = (Vec::new(), Vec::new(), Vec::new());
+            for (x, y) in places(first) {
+                let (corners, triangles) = pane(x, y);
+                let alone = MeshData {
+                    vertices: &corners,
+                    indices: &triangles,
+                    pieces: &[],
+                };
+                apart.push(show(r.create_mesh(&alone).unwrap(), glass));
+                let (start, before) = (indices.len() as u32, vertices.len() as u32);
+                vertices.extend(corners);
+                indices.extend(triangles.map(|i| i + before));
+                pieces.push(start..indices.len() as u32);
+            }
+            let all = MeshData {
+                vertices: &vertices,
+                indices: &indices,
+                pieces: &pieces,
+            };
+            together.push(show(r.create_mesh(&all).unwrap(), glass));
+        }
+        let corner = |x: f32, y: f32| Vertex {
+            position: [x, y, 0.0],
+            uv: [x, y],
+            light_uv: [0.5; 2],
+            normal: [0.0, 0.0, 1.0],
+        };
+        let surface = MeshData {
+            vertices: &[
+                corner(-3.0, -3.0),
+                corner(5.0, -3.0),
+                corner(5.0, 3.0),
+                corner(-3.0, 3.0),
+            ],
+            indices: &[0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2],
+            pieces: &[],
+        };
+        let water = Material::Water {
+            albedo: water,
+            lightmap,
+            glow: 0.0,
+            uv_scale: 1.0,
+            uv_offset: [0.0; 2],
+            wave: 0.2,
+        };
+        let water = show(r.create_mesh(&surface).unwrap(), water);
+        apart.push(water);
+        together.push(water);
+        for (eye, yaw, pitch) in [
+            (Vec3::new(-3.0, 0.0, 0.5), 0.0, 0.0),
+            (Vec3::new(5.5, 0.3, -0.5), PI, 0.1),
+            (Vec3::new(1.2, -4.5, 1.5), PI / 2.0, -0.3),
+            (Vec3::new(-2.0, 3.5, 2.5), -0.8, -0.5),
+            (Vec3::new(0.7, 0.1, 0.4), 0.3, 0.0),
+        ] {
+            let mut picture = |draws: &[Draw]| {
+                let mut recorder = measurements::Recorder::default();
+                recorder.begin("test");
+                draw(r.as_mut(), camera(eye, yaw, pitch), draws).unwrap();
+                recorder.pause();
+                let counts = &recorder.frames()[0].counts;
+                let calls = counts.iter().find(|c| c.name == measurements::DRAW_CALLS);
+                (r.capture().unwrap().rgba, calls.unwrap().value)
+            };
+            let (expected, many) = picture(&apart);
+            let (found, few) = picture(&together);
+            let name = backend.name;
+            assert!(expected == found, "{name} from {eye}");
+            assert!(expected.chunks(4).any(|p| p != [0, 0, 0, 255]), "{name}");
+            assert_eq!(many, 3 * 4 * 2 + 1, "{name}");
+            assert!(few < many, "{name} from {eye}: {few}");
+        }
     }
 }
 
@@ -1461,6 +1598,78 @@ fn time_of_water() {
     }
 }
 
+/// Not a check, but a measurement: `docs/performance.md` shows how to run it.
+#[test]
+#[ignore = "only measures time"]
+fn time_of_8000_panes() {
+    let look = |name| format!("texture = \"{name}\"\ntransparency = \"blended\"").into_bytes();
+    let files = [
+        ("materials/clear.toml", look("clear")),
+        ("materials/green.toml", look("green")),
+        ("textures/clear.png", png(1, 1, &[60, 90, 90, 90])),
+        ("textures/green.png", png(1, 1, &[60, 120, 90, 120])),
+    ];
+    // 80 rows of 100, where the color changes with each row or only in the middle.
+    let map = |rows: usize| {
+        let mut map = String::from(
+            "isotope-map 1\nambient 90 90 90\nspawn at -4 50 1\n\
+        box min -5 -1 -0.2 max 85 101 0 texture floor\n",
+        );
+        for i in 0..8000 {
+            let (x, y) = (i / 100, i % 100);
+            let name = ["clear", "green"][x / rows % 2];
+            map += &format!("box min {x} {y} 0 max {x}.1 {y}.9 2 texture {name}\n");
+        }
+        map
+    };
+    let maps = [("mixed", map(1)), ("apart", map(40))];
+    for (backend, (colors, map)) in backends().flat_map(|b| maps.iter().map(move |map| (b, map))) {
+        let mut renderer = open(Some(backend.name)).unwrap();
+        renderer.resize(1280, 720).unwrap();
+        let mut registry = assemble(isotope_editor::MODULES).unwrap();
+        let files = Files(files.iter().cloned().collect());
+        let assets = Assets::new(vec![Box::new(files)], registry.take().unwrap(), None);
+        let map = map_text::parse(map.as_bytes()).unwrap();
+        let scene = Scene::load(renderer.as_mut(), &map, &assets).unwrap();
+        let draws = scene.draws(None, &[], &[], Duration::ZERO);
+        for (view, eye, yaw) in [
+            ("across the rows", Vec3::new(-4.0, 50.0, 6.0), 0.0),
+            ("from a corner", Vec3::new(-4.0, 0.0, 6.0), 0.7),
+        ] {
+            let frame = Frame {
+                camera: camera(eye, yaw, -0.2),
+                area: None,
+                clear: [0.0; 3],
+                sky: None,
+                fog: None,
+                draws: &draws,
+                overlay: &Overlay::default(),
+                lights: &[],
+            };
+            let mut recorder = measurements::Recorder::default();
+            recorder.begin("test");
+            renderer.render(&frame).unwrap();
+            recorder.pause();
+            let counts = &recorder.frames()[0].counts;
+            let calls = counts.iter().find(|c| c.name == measurements::DRAW_CALLS);
+            let times = (0..if backend.name == "soft" { 3 } else { 15 }).map(|_| {
+                let start = Instant::now();
+                renderer.render(&frame).unwrap();
+                // Waits until the picture is there.
+                renderer.capture().unwrap();
+                start.elapsed().as_secs_f64() * 1000.0
+            });
+            let mut times: Vec<_> = times.collect();
+            times.sort_by(f64::total_cmp);
+            let (calls, time) = (calls.unwrap().value, times[times.len() / 2]);
+            println!(
+                "{}: colors {colors}, {view}: {calls} draw calls, {time:.1} ms",
+                backend.name
+            );
+        }
+    }
+}
+
 #[test]
 fn backends_draw_the_new_rows_of_a_texture() {
     let rows = |rows: std::ops::Range<u32>, seed: u32| -> Vec<u8> {
@@ -1485,6 +1694,7 @@ fn backends_draw_the_new_rows_of_a_texture() {
                 corner(1.0, 1.0),
             ],
             indices: &[0, 1, 2, 0, 2, 3],
+            pieces: &[],
         };
         let mesh = r.create_mesh(&mesh).unwrap();
         let mut create = |rgba: &[u8]| {
@@ -1554,14 +1764,23 @@ fn backends_reject_bad_data_and_stale_ids() {
             light_uv: [0.0; 2],
             normal: [-1.0, 0.0, 0.0],
         };
-        let bad = MeshData {
-            vertices: &[v; 3],
-            indices: &[0, 1, 3],
+        let mut mesh = |index, pieces| {
+            r.create_mesh(&MeshData {
+                vertices: &[v; 3],
+                indices: &[0, 1, index, 0, 1, 2],
+                pieces,
+            })
         };
-        assert!(matches!(
-            r.create_mesh(&bad),
-            Err(RenderError::InvalidData(_))
-        ));
+        mesh(2, &[0..3, 3..6]).unwrap();
+        for (index, pieces) in [
+            (3, &[][..]),
+            (2, &[0..3, 3..9]),
+            (2, &[0..4, 4..6]),
+            (2, &[3..6, 0..3]),
+        ] {
+            let result = mesh(index, pieces);
+            assert!(matches!(result, Err(RenderError::InvalidData(_))));
+        }
         let v = ModelVertex {
             position: [0.0; 3],
             normal: [0.0, 0.0, 1.0],

@@ -35,6 +35,7 @@ impl Outlines {
             let mesh = renderer.create_mesh(&MeshData {
                 vertices: &vertices,
                 indices: &indices,
+                pieces: &[],
             })?;
             Ok((mesh, single_color(renderer, color(hitbox.part))?))
         };
