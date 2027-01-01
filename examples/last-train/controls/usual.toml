@@ -1,0 +1,54 @@
+# The keys of Last Train: those of the engine with buttons of a controller, and two
+# actions of the game's own, which scripts ask for with `is_held` and `was_pressed`.
+# https://github.com/Redouane64/Isotop/blob/main/docs/controls.md explains them.
+
+[forward]
+label = "Forward"
+keys = ["W", "controller up"]
+does = "forward"
+
+[back]
+label = "Back"
+keys = ["S", "controller down"]
+does = "back"
+
+[left]
+label = "Left"
+keys = ["A", "controller left"]
+does = "left"
+
+[right]
+label = "Right"
+keys = ["D", "controller right"]
+does = "right"
+
+[walk]
+label = "Walk slowly"
+keys = ["Shift", "controller left shoulder"]
+does = "walk"
+
+[jump]
+label = "Jump"
+keys = ["Space", "controller south"]
+does = "jump"
+
+[duck]
+label = "Duck"
+keys = ["Control", "controller east"]
+does = "duck"
+
+[use]
+label = "Use"
+keys = ["E", "controller west"]
+does = "use"
+
+# While driving the train, scripts/train.luau sounds the horn with this one.
+# The crane lowers its load with it.
+[primary]
+label = "Horn, lower the crane"
+keys = ["mouse left", "controller right trigger"]
+
+# The crane lifts its load with this one.
+[secondary]
+label = "Lift the crane"
+keys = ["mouse right", "controller left trigger"]

@@ -1,0 +1,6 @@
+# Written by Isotope while it runs.
+/logs/
+# The secret key of a server that was started here.
+server.key
+# Blender's backups.
+*.blend1
