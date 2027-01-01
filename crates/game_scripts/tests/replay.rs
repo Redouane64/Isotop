@@ -235,14 +235,16 @@ fn someone_else_can_watch() {
         game.server.watch_from(Vec3::new(0.0, 0.0, 2.0));
         watcher.update(game.now, Command::default()).unwrap();
         let shown = watcher.figures(game.now);
+        // After both players come the bodies that were left behind.
         most = most.max(shown.len());
-        if let [first, _] = &shown[..] {
+        if let [first, _, ..] = &shown[..] {
             // They are shown a moment late, and nobody is as fast as this.
             let mut places = game.server.figures().map(|(_, figure)| figure.position);
             assert!(places.any(|place| place.distance(first.position) < 3.0));
         }
     }
-    assert_eq!((most, watcher.players().len()), (2, 2));
+    assert!(most >= 2, "{most}");
+    assert_eq!(watcher.players().len(), 2);
     assert_eq!(game.server.progress().unwrap().difference, None);
 }
 
