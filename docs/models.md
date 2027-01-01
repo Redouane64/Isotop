@@ -23,6 +23,7 @@ Both write `models/chair.glb` beside the Blender file. Commit both to Git: games
 - **Which files:** the command takes each `.blend` in `models` and the folders in it that is new or changed. `--model models/chair.blend` imports only that one. Blender's backups, such as `chair.blend1`, don't count.
 - **Limits:** a model with more triangles or larger textures than its type may have [becomes lighter](#heavy-models), and one with too many bones is refused. Name its type in `isotope.toml` as `"models/chair.glb"`.
 - **The result** of the command says for each file whether it was imported, was up to date or failed, and why. It has the warnings, the numbers before and after, the animations and the attachment points. A file that fails doesn't stop the others, and its old model stays. The command itself then still succeeds, so look at each `state`.
+- **How heavy it was:** a model that became lighter keeps the triangles, the largest texture and the bones that Blender gave. [`list-assets`](commands.md#find-unused-and-missing-files) shows them as `before`. Models made by an older version of Isotope don't have these numbers until they are made again.
 - **Exported by hand:** a .glb that Isotope didn't make is never replaced. Remove or rename it if you want Isotope to make it.
 - **Up to date:** the .glb contains the SHA-256 hash of the .blend together with the limits of its type. So a model is made again after its file, its type or its limits have changed, or with a version of Isotope that makes models in another way. A picture that the Blender file uses, but does not contain, is not noticed: delete the .glb after changing one.
 - **Reminder:** `check-project` warns about each Blender file whose model is missing or not up to date. It needs no Blender for that.
@@ -36,7 +37,7 @@ You can also export a model yourself, from Blender or another program, as glTF B
 
 This line of a [map](maps.md#models) shows `models/chair.glb` with its origin at `2 1 0`. In Blender, put the origin where the model touches the floor or the wall, because that makes it easy to place.
 
-1. `isotope-editor list-assets --folder my-game --kind model` says how large each model is, in metres.
+1. `isotope-editor list-assets --folder my-game --kind model` says how large each model is, in metres, and whether it is over its limits.
 2. Write the line into the map, or add it with [`edit-map`](commands.md#change-a-map).
 3. `isotope-editor compile-map --folder my-game` says how many models the map has, and lists those whose file is missing or broken, with their lines.
 4. `isotope-editor screenshot --folder my-game --output my-game/room.png` shows them.
@@ -80,7 +81,7 @@ How light depends on what the model is for. Name its type in the project's `isot
     [model_types]
     "models/guard.glb" = "character"
 
-The settings also describe the [types](projects.md#model-types) and the [limits of each](projects.md#model-budgets). The result has the numbers before and after:
+`list-assets` with `--kind model` says [which models are over their limits](commands.md#find-unused-and-missing-files). The settings also describe the [types](projects.md#model-types) and the [limits of each](projects.md#model-budgets). The result has the numbers before and after:
 
     model: my-game/models/guard-full.glb
     output: my-game/models/guard.glb

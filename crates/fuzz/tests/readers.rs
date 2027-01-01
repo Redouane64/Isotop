@@ -223,6 +223,22 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the file to model_gltf::import_source",
     ),
     (
+        "isotope_editor::reduce::Heavy::read",
+        "leaves the file to model_gltf::import_source",
+    ),
+    (
+        "isotope_editor::reduce::Limits::new",
+        "leaves the file to model_gltf::mark",
+    ),
+    (
+        "isotope_editor::library::size",
+        "leaves the file to model_gltf::import and model_gltf::mark",
+    ),
+    (
+        "isotope_editor::window::limits::Reader::run",
+        "leaves the file to model_gltf::import_source",
+    ),
+    (
         "isotope_editor::packs::problems",
         "leaves the files to their formats, importers and languages",
     ),
