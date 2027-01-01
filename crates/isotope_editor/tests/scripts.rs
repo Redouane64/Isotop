@@ -373,3 +373,96 @@ fn definitions_for_code_editors_replace_older_ones() {
     project.run("write-definitions", input);
     assert_eq!(fs::read_to_string(&path).unwrap(), text);
 }
+
+/// What a command warns about in scripts: files, lines, messages and fixes.
+fn about_scripts(project: &mut Project, command: &str) -> Vec<Value> {
+    let result = project.run(command, json!({ "folder": "game" }));
+    let warnings = result["warnings"].as_array().unwrap().clone();
+    let is_script = |warning: &Value| warning["file"].as_str().unwrap().contains("scripts/");
+    warnings.into_iter().filter(is_script).collect()
+}
+
+#[test]
+fn wrong_names_in_scripts_are_found_without_running_them() {
+    let mut project = Project::new("script-names");
+    let chest = "entity_type('chest', 'Opens')
+property('found', 0, 'How many')
+share('found')
+local function helper() return get end
+function used(self)
+	set(self, 'found', get(self, 'found') + 1)
+	if get(self, 'use') and get(self, 'timer') then helper() end
+	assert(math.floor(1))
+end
+function timer(self) end
+";
+    let hud = "function draw() local n = shared_value('vault', 'found') end\n";
+    write(&project, "scripts/chest.luau", chest);
+    write(&project, "view-scripts/hud.luau", hud);
+    project.add("entity chest  name vault");
+    for command in ["compile-map", "check-project"] {
+        assert_eq!(about_scripts(&mut project, command), [] as [Value; 0]);
+    }
+
+    let wrong = format!(
+        "{chest}function activated(self)
+	show_mesage(get(self, 'fuond'))
+	draw_text('top', 'Open')
+end
+"
+    );
+    write(&project, "scripts/chest.luau", &wrong);
+    write(
+        &project,
+        "view-scripts/hud.luau",
+        &hud.replace("found", "fuond"),
+    );
+    // One that can't be loaded has only that mistake.
+    write(
+        &project,
+        "item-scripts/torch.luau",
+        "function step() sparkle() end\nerror('no')\n",
+    );
+    install(
+        &mut project,
+        &[("view-scripts/theirs.luau", "function draw() sparkle() end")],
+    );
+    for command in ["compile-map", "check-project"] {
+        let found = about_scripts(&mut project, command);
+        let about = |file: &str| {
+            let file = format!("game/{file}");
+            let found = found.iter().filter(|warning| warning["file"] == file);
+            let found =
+                found.map(|w| (w["line"].as_u64(), w["message"].as_str(), w["fix"].as_str()));
+            found.collect::<Vec<_>>()
+        };
+        let elsewhere = "only scripts in view-scripts have a function \"draw_text\", and not \
+                         those in scripts";
+        assert_eq!(
+            about("scripts/chest.luau"),
+            [
+                (
+                    Some(12),
+                    Some("there is no function \"show_mesage\""),
+                    Some("write show_message")
+                ),
+                (
+                    Some(12),
+                    Some("\"chest\" has no property \"fuond\""),
+                    Some("write \"found\"")
+                ),
+                (Some(13), Some(elsewhere), None),
+            ]
+        );
+        assert_eq!(
+            about("view-scripts/hud.luau"),
+            [(
+                Some(1),
+                Some("no type of entity shares \"fuond\""),
+                Some("write \"found\"")
+            )]
+        );
+        assert_eq!(about("item-scripts/torch.luau").len(), 1);
+        assert_eq!(found.len(), 5, "{found:?}");
+    }
+}

@@ -13,7 +13,7 @@ The [command reference](command-reference.md) lists all commands with their inpu
     isotope-editor create-project --folder my-game --author "Ada Lovelace"
     isotope-editor check-project --folder my-game
     isotope-editor compile-map --folder my-game
-    isotope-editor run-game --folder my-game --moves '[{ "seconds": 2, "forward": 1 }]'
+    isotope-editor run-game --folder my-game --moves '[{ "to": [4, 2] }]'
     isotope-editor screenshot --folder my-game --output my-game/start.png
 
 Then play it with `isotope-game --project my-game`, or `isotope-editor play-map --folder my-game`.
@@ -22,7 +22,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 |---|---|
 | `create-project` | Creates a project with a map to walk around in |
 | `list-projects` | Lists the folders of your projects |
-| `check-project` | Checks its settings, its folders and that the start map exists, and warns about wrong upper and lower case in names, and about [Blender files](models.md#from-blender) that need to be imported |
+| `check-project` | Checks its settings, its folders and that the start map exists, and warns about wrong upper and lower case in names, [mistakes in scripts](scripts.md#mistakes), [Blender files](models.md#from-blender) that need to be imported, and settings without `engine`, which an export needs |
 | `list-maps`, `read-map` | List the maps of a project, and show the numbered lines of one. Those of [packages](packages.md) can only be read. |
 | `list-things`, `find-in-map` | Say [what is in a map and what is where](#ask-what-is-in-a-map), as data |
 | `create-map`, `edit-map` | Add a map, and [change the lines of one](#change-a-map) |
@@ -39,12 +39,13 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `list-assets` | Lists the materials, textures, models, sounds and music of a project, [where each comes from and whether anything uses it](#find-unused-and-missing-files). With `--kind model`, it also says how large each model is and how it compares with its limits, and with `--kind sound` or `music` how long each lasts. |
 | `list-texts` | Lists the texts that players read, with their [translations](translations.md#find-what-is-missing), and which are missing |
 | `show-guide` | Shows the guide for `--topic getting-started`, `commands`, `maps`, `materials`, `scripts`, `item-scripts`, `view-scripts`, `menus`, `controls`, `settings`, `translations`, `saves`, `projects` or `export`, or all `script-functions`, `item-functions`, `view-functions`, `entity-types` or `map-statements` |
-| `compile-map` | Builds a map with its light, says what is in it, which lines make many shapes and how long that took, and lists what does not work in it, such as [models](maps.md#models) whose file is missing. `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
-| `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each and [what happened](#what-happened-in-a-game). `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. `screenshot` has the same input. |
+| `compile-map` | Builds a map with its light, says what is in it, which lines make many shapes and how long that took, and lists what does not work in it, such as [models](maps.md#models) whose file is missing, or [wrong names in scripts](scripts.md#mistakes). `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
+| `run-game` | Plays a map with the [moves](#moves) you give, faster than real time, and says where the player was after each and [what happened](#what-happened-in-a-game). `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. `screenshot` has the same input. |
 | `measure-game` | Plays a map with the same input and says [where the time and the memory go](#where-the-time-goes): how long each module needs for a frame, what was drawn, which frames were the slowest, and how good the [connection](#a-bad-connection) was |
 | `play-map` | Opens a window where a person [tries out a map](editor.md#try-out-the-map), also with `--start`. [Several people can play](#several-players), also with a bad connection. It is only on the command line, not for agents that connect, who have `run-game`. |
 | `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch`, or with a `--camera` of the game. It can [play the map first](#pictures-of-a-game-that-plays) and take several pictures. [Scrolling materials](materials.md) and [models that play an animation](maps.md#models) move with `--time`. `--language` shows texts in a [language](translations.md) of the project. `--show` draws [what is invisible](#pictures-with-debugging-shapes), such as collision. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
 | `screenshot-menu` | Saves a [picture of a menu](#pictures-of-a-menu) as a new PNG file |
+| `try-menu` | [Presses buttons in menus](#press-buttons-in-menus) without a window, and says what each does and which map it starts |
 | `show-view` | Shows an agent [what the person sees](agents.md#show-an-agent-what-you-mean) in the window of the editor, and the lines of the map there. It works only for agents that connected in the window, not on the command line. |
 | `show-in-view` | Lets an agent [show the person something](agents.md#let-an-agent-show-you-something) in the window of the editor: it selects things, moves the camera to them and says a few words. It changes no file, and works only for agents that connected in the window. |
 | `screenshot-model` | Checks a [model](models.md) of a project and saves a picture of it as a new PNG file, from any side with `--facing` and `--pitch`, and in the middle of an animation with `--animation` and `--at`. `--hitboxes` shows and lists its [hitboxes](models.md#hitboxes) |
@@ -210,7 +211,19 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - Behind the menu is a plain color. It has three example saved games and a few example servers, and settings and keys have the values that the game chose, whatever you changed for yourself.
 - [Parts that are only there while playing](menus.md#only-sometimes) are shown with `--playing`. A `pause_menu` has them by itself, unless `--playing false` hides them.
 
-`run-game` and `screenshot` can't use menus. To try whether a button does what it should, play the game.
+## Press buttons in menus
+
+`run-game` and `screenshot` can't use menus. `try-menu` can, without a window, to see whether each button does what it should:
+
+    isotope-editor try-menu --folder my-game --press '["Play", "Escape", "Go on"]'
+
+- It begins with the `start_menu` of `isotope.toml`, or with another one: `--menu pause`. As in pictures, a `pause_menu` is open while a game runs, and `--playing` says so for others.
+- `--press` has the texts of up to 100 buttons as the player reads them, each pressed in its turn as with Enter. Example saved games have names such as `"Example 1"`. If a button asks a question first, press its answer next. Of two buttons with the same text, the first is pressed.
+- `"Escape"` presses that key. It goes back, or opens the `pause_menu` while a game runs.
+- `first` says what is on the screen at the beginning, and `then` the same after each press: whether a game is `playing`, the open `menus` with the one on the screen last, and the `buttons` that can be pressed there.
+- `requests` has [what the button asked for](menus.md#what-buttons-do), such as `open options`. Menus open and close as in the game. Everything else, such as saving, joining a server or changing settings, is only listed, and not done.
+- After `play`, `starts` has the map. If that is missing or has a mistake, the command fails and says why. Otherwise it goes on as if the game ran, and after `load` too. `run-game` shows what happens in the map.
+- A text that is on no button is an error, which lists those that are. Settings, keys, text fields and lists of players or servers can't be used.
 
 ## Find unused and missing files
 
@@ -250,6 +263,21 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - An entity whose name is taken gets the next free one, such as `hall-2`. The shapes, models and links inside of the group follow. A link to something outside of it stays, and `compile-map` warns if it leads nowhere.
 - `save-group` never replaces a file. `undo-map` takes back what `place-group` did.
 
+## Moves
+
+`run-game`, `screenshot` and `measure-game` take the same `--moves`, which the player does one after the other. A move either goes to a place or runs for some time:
+
+    isotope-editor run-game --folder my-game --moves '[
+        { "to": [4, 2] },
+        { "to": [4, 6], "facing": 90, "jump": true },
+        { "seconds": 0.5, "forward": 1 }
+    ]'
+
+- `to` is x and y in metres, as in maps. The player walks straight there, brakes, and stands at most 10 cm beside it. Then the next move begins. Where they look stays as it is, or as `facing` says.
+- It finds no way around walls, and doesn't know heights. If something is in the way, the move ends after its `seconds`, which are 10 unless given. In the result of `run-game`, each place in `after` has `reached`, which is `false` then, and `position` says how far the player got.
+- Without `to`, a move needs `seconds`. `forward` and `side` say how fast to run, from -1 to 1. [Players run 8 metres in a second](maps.md#sizes-that-matter-to-players), and slide about 1.6 metres when they stop.
+- `jump`, `duck`, `use` and `actions` hold keys during any move.
+
 ## What happened in a game
 
 `run-game` lists what entities did in `events`, each with its `seconds` since the player appeared, and the `name`, `type` and `line` of the entity:
@@ -260,12 +288,15 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 | `pressed` | It worked as a button |
 | `moved`, `rested` | It began to move by more than 1 cm, or came to rest. `offset` is how far it is then from where the map puts it, in metres. |
 | `broke` | It broke |
+| `removed` | Something took it out of the game, such as a script with `remove` |
 | `failed` | A script failed, or took too long. `message` has the reason with the file and the line. |
+| `logged` | Its script wrote the text in `message` with [`log`](script-functions.md) |
 
 - These are the first 100 events, and `event_count` says how many there were. An entity that is started again and again counts once until that stops for a quarter of a second.
+- Of what scripts write with `log`, the first 10 lines of each entity are listed, and at most 50 of all together, so that a script that writes at every tick doesn't push out the rest. `event_count` counts all of them.
+- What is created and removed in the same tick is not listed.
 - `warnings` lists scripts and other files that the game left out because of a mistake.
-- View scripts don't run, and texts on the screen are not listed. [`screenshot` with the same moves](#pictures-of-a-game-that-plays) shows both.
-- What scripts write with `log` is in the [log](#logs-and-crash-reports).
+- View scripts don't run, what [item scripts](item-scripts.md) write with `log` is only in the [log](#logs-and-crash-reports), and texts on the screen are not listed. [`screenshot` with the same moves](#pictures-of-a-game-that-plays) shows both.
 
 ## Where the time goes
 
@@ -339,7 +370,7 @@ The result then has this too, shortened:
 
 ## Pictures of a game that plays
 
-`screenshot` takes the same `--moves` as `run-game`. This walks into the button of the map `machines`, and saves the opened door and then the raised lift:
+`screenshot` takes the same [`--moves`](#moves) as `run-game`. This walks into the button of the map `machines`, and saves the opened door and then the raised lift:
 
     isotope-editor screenshot --map machines --output lift.png --position '[1.2, -3.8, 2.2]' --facing 40 --moves '[
         { "seconds": 1, "forward": 1, "facing": 14 },

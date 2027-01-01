@@ -5,7 +5,7 @@
 
 use crate::command_line::wrong;
 use crate::maps::{Loaded, Quality, load, rounded};
-use crate::play::{Game, Move, Place, check_actions};
+use crate::play::{Game, Move, Place, check_moves};
 use animations::Ground;
 use assets::Assets;
 use camera_api::{Cameras, Placement, Player};
@@ -202,7 +202,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
     }
 
     let mut loaded = load(context, input.folder, input.map)?;
-    check_actions(&input.moves, &loaded.controls)?;
+    check_moves(&input.moves, &loaded.controls)?;
     if let Some(language) = input.language {
         let set = loaded
             .settings
@@ -316,6 +316,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
             let before = done.checked_sub(1).and_then(|last| input.moves.get(last));
             // Until the view scripts have heard of it.
             let mut is_new = true;
+            let began = game.now;
             game.play(held, |session, command, time| {
                 board.begin(time);
                 board.collect(|| {
@@ -353,7 +354,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
                         .follow(session, time, |texture| scene.made_of(texture));
                 })
             })?;
-            now.time += Duration::from_secs_f32(held.seconds);
+            now.time += game.now - began;
         }
     }
 

@@ -49,6 +49,37 @@ pub trait Language: Send + Sync {
     fn definitions(&self, _folders: &[Callable]) -> Option<Definitions> {
         None
     }
+
+    /// The calls of global functions in a script, in the order of the text, to warn about
+    /// mistakes that otherwise show only once a line runs. Runs nothing.
+    ///
+    /// Leaves out what may be right: functions that the script defines itself, whatever it
+    /// has as a variable, and those that the language brings. Empty if the language can't
+    /// tell.
+    fn calls(&self, _source: &str) -> Vec<Call> {
+        Vec::new()
+    }
+}
+
+/// See [`Language::calls`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Call {
+    pub function: String,
+    /// In the script, from 1.
+    pub line: usize,
+    pub inputs: Vec<Written>,
+}
+
+/// An input of a [`Call`], as the script says it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Written {
+    /// A text without anything to work out, such as `"speed"`.
+    Text(String),
+    /// Only the name of a variable, such as `self`.
+    Variable(String),
+    /// Anything else. At the end, it can also stand for several inputs or none, such as
+    /// `...` or another call.
+    Other,
 }
 
 /// What the scripts in one folder of a project can call.
@@ -252,6 +283,15 @@ impl Languages {
         let languages = self.0.iter();
         let definitions = languages.filter_map(|language| language.definitions(folders));
         definitions.collect()
+    }
+
+    /// See [`Language::calls`]. Empty for a script that [`Self::load`] would refuse unseen.
+    pub fn calls(&self, file: &str, source: &str) -> Vec<Call> {
+        let ending = file.rsplit_once('.').map_or("", |(_, ending)| ending);
+        match self.get(ending) {
+            Some(language) if source.len() <= MAX_SOURCE_BYTES => language.calls(source),
+            _ => Vec::new(),
+        }
     }
 
     fn get(&self, ending: &str) -> Option<&dyn Language> {
