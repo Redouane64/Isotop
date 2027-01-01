@@ -4,7 +4,7 @@
 //! Breaks the lines of the texts in a block of a view script, and stacks them.
 
 use crate::views::{Filler, face};
-use glam::vec2;
+use glam::{Vec2, vec2};
 use texts::Translation;
 use ui::{Align, Part, Rect, TextStyle, Ui};
 use unicode_bidi::{BidiClass, bidi_class};
@@ -13,12 +13,14 @@ use view_scripts::{BlockPart, BlockText, TextBlock};
 /// Invisible, and makes its line run from right to left.
 const FROM_THE_RIGHT: char = '\u{200f}';
 
+type Styled = (String, TextStyle);
+
 /// `free` has room for it, and `place` returns where something of a size goes. It is never
 /// wider or higher than `free`.
 pub fn draw(
     ui: &mut Ui,
     free: Rect,
-    place: impl Fn(glam::Vec2) -> Rect,
+    place: impl Fn(Vec2) -> Rect,
     block: &TextBlock,
     translation: &Translation,
     filler: &mut Filler,
@@ -29,7 +31,7 @@ pub fn draw(
     let most = (most.min(free.size().y) - 2.0 * around).max(0.0);
 
     // From the newest, which is always there, to the oldest that fits.
-    let mut shown: Vec<(&BlockText, Vec<(String, TextStyle)>, f32)> = Vec::new();
+    let mut shown: Vec<(&BlockText, Vec<Styled>, f32)> = Vec::new();
     let mut height = 0.0;
     for text in block.texts.iter().rev() {
         if text.parts.iter().all(|part| part.text.trim().is_empty()) {
@@ -80,7 +82,7 @@ fn padding(text: &BlockText) -> f32 {
 }
 
 /// What the player reads, safe to stand in one line.
-fn prepare(ui: &Ui, parts: &[BlockPart], translation: &Translation) -> Vec<(String, TextStyle)> {
+fn prepare(ui: &Ui, parts: &[BlockPart], translation: &Translation) -> Vec<Styled> {
     let parts = parts.iter().map(|part| {
         let text = translation.translate(&part.text);
         let style = TextStyle {
@@ -106,7 +108,7 @@ fn prepare(ui: &Ui, parts: &[BlockPart], translation: &Translation) -> Vec<(Stri
     parts
 }
 
-fn as_parts(parts: &[(String, TextStyle)]) -> Vec<Part<'_>> {
+fn as_parts(parts: &[Styled]) -> Vec<Part<'_>> {
     let parts = parts.iter();
     let parts = parts.map(|(text, style)| Part {
         text,

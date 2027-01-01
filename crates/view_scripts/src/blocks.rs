@@ -79,7 +79,7 @@ pub(crate) fn define(list: &mut List) {
          later.",
         vec![
             input("place", Kind::Text, PLACES),
-            input("width", Kind::Number, "Of its lines, from 1"),
+            input("width", Kind::Number, "Of the block with its boxes, from 1"),
             input(
                 "right",
                 Kind::Number,

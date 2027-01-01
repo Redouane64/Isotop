@@ -12,7 +12,6 @@ use animations::Ground;
 use assets::Assets;
 use camera_api::{Cameras, Placement, Player};
 use commands::{Context, Error, Pictures};
-use content::Found;
 use controls::Does;
 use debug_shapes::{Board, MAX_VIEWS, Shape, Views};
 use game_client::carried_lights::HeardLight;

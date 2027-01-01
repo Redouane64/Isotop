@@ -573,7 +573,7 @@ Starts a block of texts below each other, which `add_text` adds. The engine brea
 | Input | Value | Description |
 | --- | --- | --- |
 | `place` | text | `top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` or `bottom right` |
-| `width` | number | Of its lines, from 1 |
+| `width` | number | Of the block with its boxes, from 1 |
 | `right` | number, optional | How far to move it to the right from there. 0 unless given |
 | `down` | number, optional | How far to move it down. 0 unless given |
 | `gap` | number, optional | Between two texts. 4 unless given |
