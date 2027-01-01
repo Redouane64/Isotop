@@ -55,6 +55,8 @@ pub const MAX_LINE: usize = 400;
 const MAX_ENTRIES: usize = 2000;
 /// Characters of each.
 const MAX_SHOWN: usize = 600;
+/// Of the person, in one frame.
+const MAX_EVENTS: usize = 10_000;
 const MAX_HISTORY: usize = 100;
 /// Lines of one answer.
 const MAX_ANSWER: usize = 200;
@@ -126,8 +128,12 @@ pub struct Console {
     at: usize,
     /// The new line, while an older one shows.
     draft: String,
-    /// Keys for the line since the last frame.
-    keys: Vec<Key>,
+    /// A key that does something with the whole line in this frame.
+    special: Option<Key>,
+    /// What came after it. It waits for the next frame, so that all happens in its order.
+    events: VecDeque<Event>,
+    /// Something was typed that isn't in the line yet.
+    is_behind: bool,
     entries: VecDeque<Entry>,
     /// The least important messages to show. `None` shows none.
     level: Option<Level>,
@@ -150,7 +156,9 @@ impl Console {
             history: Vec::new(),
             at: 0,
             draft: String::new(),
-            keys: Vec::new(),
+            special: None,
+            events: VecDeque::new(),
+            is_behind: false,
             entries: VecDeque::new(),
             level: Some(Level::INFO),
             search: String::new(),
@@ -200,6 +208,11 @@ impl Console {
         &self.line
     }
 
+    /// Whether anything is typed, also since the last frame.
+    pub fn has_line(&self) -> bool {
+        self.is_behind || !self.line.is_empty()
+    }
+
     pub fn is_open(&self) -> bool {
         self.is_open
     }
@@ -207,33 +220,63 @@ impl Console {
     /// Takes the keyboard and the mouse wheel from now on.
     pub fn open(&mut self, ui: &mut Ui) {
         self.is_open = true;
-        self.keys.clear();
+        self.forget_events();
         // What is held now belongs to the game.
         ui.event(&Event::FocusLost);
     }
 
     pub fn close(&mut self, ui: &mut Ui) {
         self.is_open = false;
+        self.forget_events();
         ui.event(&Event::FocusLost);
     }
 
     /// Takes an event while it is open.
     pub fn event(&mut self, ui: &mut Ui, event: &Event) {
+        self.is_behind |= matches!(event, Event::Typed(_));
         match *event {
-            Event::Key { key, pressed: true }
-                if [Key::Up, Key::Down, Key::Tab, Key::PageUp, Key::PageDown].contains(&key) =>
-            {
-                if self.keys.len() < MAX_LINE {
-                    self.keys.push(key);
-                }
-            }
             Event::Scrolled { dy, .. } if dy > 0.0 => self.below += STEP,
             Event::Scrolled { dy, .. } if dy < 0.0 => {
                 self.below = self.below.saturating_sub(STEP);
             }
-            // There is nothing else that could have the focus.
-            _ => ui.event(event),
+            _ if self.events.len() >= MAX_EVENTS => {}
+            _ => {
+                self.events.push_back(*event);
+                self.pass_events(ui);
+            }
         }
+    }
+
+    /// Gives the text field what was typed, up to a key for the whole line.
+    fn pass_events(&mut self, ui: &mut Ui) {
+        const SPECIAL: [Key; 6] = [
+            Key::Up,
+            Key::Down,
+            Key::Tab,
+            Key::PageUp,
+            Key::PageDown,
+            Key::Enter,
+        ];
+        // In the first frame, the field isn't there yet.
+        while self.special.is_none()
+            && ui.is_typing()
+            && let Some(event) = self.events.pop_front()
+        {
+            if let Event::Key { key, pressed: true } = event
+                && SPECIAL.contains(&key)
+            {
+                self.special = Some(key);
+                if key != Key::Enter {
+                    continue;
+                }
+            }
+            ui.event(&event);
+        }
+    }
+
+    fn forget_events(&mut self) {
+        (self.special, self.is_behind) = (None, false);
+        self.events.clear();
     }
 
     /// Draws it, and returns the line that the person wants to run, for [`run`](Self::run).
@@ -313,6 +356,11 @@ impl Console {
         self.push(Kind::Answer, text);
     }
 
+    /// Shows a text that may have parts from a stranger, so it stays one entry.
+    pub fn tell(&mut self, text: &str) {
+        self.add_entry(Kind::Problem, text);
+    }
+
     /// Shows what went wrong.
     pub fn fail(&mut self, text: &str) {
         self.push(Kind::Problem, text);
@@ -338,7 +386,11 @@ impl Console {
 
     fn add_entry(&mut self, kind: Kind, text: &str) {
         if self.entries.len() == MAX_ENTRIES {
-            self.entries.pop_front();
+            // Details can come many times a second.
+            let is_detail =
+                |entry: &Entry| matches!(entry.kind, Kind::Message(level) if level > Level::INFO);
+            let detail = self.entries.iter().position(is_detail);
+            self.entries.remove(detail.unwrap_or(0));
         }
         let text = untrusted(text, MAX_SHOWN);
         let entry = Entry { kind, text };

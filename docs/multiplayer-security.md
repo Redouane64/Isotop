@@ -113,6 +113,8 @@ A server inside the game, for a game that someone plays alone or that the editor
 
 ## Cheats
 
+People ask for them in the [console](console.md#cheats).
+
 A player can ask the server for two things that the rules of a game don't allow: to be at another place at once, and to activate every entity with a name, as a script does. This helps to try out a map.
 
 - **The server decides.** It refuses everything unless whoever runs it allowed cheats, with `isotope-server --cheats` or `Server::allow_cheats` in a program of your own. Then every player can cheat. The log warns about that at the start, and says what each player did, by their number.

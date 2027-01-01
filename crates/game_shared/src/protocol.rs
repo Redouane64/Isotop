@@ -137,8 +137,13 @@ pub enum Cheat {
     /// To be here at once, with the feet at this place.
     GoTo(Vec3),
     /// To start every entity with this name, as a script does. It follows
-    /// [`is_name`], with at most [`MAX_NAME`] bytes.
+    /// With [`is_cheat_name`]. Entities can have other names than those of files.
     Activate(String),
+}
+
+/// Whether an entity with this name can be activated with a [`Cheat`].
+pub fn is_cheat_name(name: &str) -> bool {
+    (1..=MAX_NAME).contains(&name.len()) && !name.contains(char::is_control)
 }
 
 /// What became of a [`Cheat`].
@@ -1023,7 +1028,7 @@ impl ToServer {
                     0 => Cheat::GoTo(r.vec3()?),
                     1 => {
                         let name = r.text(MAX_NAME)?;
-                        if !is_name(name, MAX_NAME) {
+                        if !is_cheat_name(name) {
                             return Err(Invalid::Malformed);
                         }
                         Cheat::Activate(name.into())
@@ -1497,6 +1502,7 @@ mod tests {
             },
             cheat(Cheat::GoTo(Vec3::new(1.0, -2.0, 3.0))),
             cheat(Cheat::Activate("a".repeat(MAX_NAME))),
+            cheat(Cheat::Activate("Hall Door é".into())),
             ToServer::Bye { session: 3 },
             ToServer::AskOffer { nonce: 7, token: 9 },
             ToServer::Fetch {
@@ -1523,7 +1529,7 @@ mod tests {
         for place in [f32::NAN, f32::INFINITY, 1e9].map(|bad| Vec3::new(0.0, bad, 0.0)) {
             assert_eq!(decode(Cheat::GoTo(place)), Err(Invalid::Malformed));
         }
-        for name in ["", "../a", "a b", "é", &"a".repeat(MAX_NAME + 1)] {
+        for name in ["", "a\nb", &"a".repeat(MAX_NAME + 1)] {
             let result = decode(Cheat::Activate(name.into()));
             assert_eq!(result, Err(Invalid::Malformed), "{name}");
         }

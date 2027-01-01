@@ -118,6 +118,10 @@ The engine has no menus and no gameplay of its own. The project says which of it
 
 The first four are names of files in [`menus`](menus.md), [`controls`](controls.md) and `view-scripts`, without the folder and the ending. What a map doesn't choose comes from `[play]`.
 
+### The console
+
+An exported game has a [console](console.md) only if `isotope.toml` has the table `[console]`. [Its settings](console.md#in-an-exported-game) say what people can do there.
+
 ### Model budgets
 
 Each kind of model has a budget. A project can change any of these numbers, up to the hard limit:

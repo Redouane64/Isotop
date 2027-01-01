@@ -185,6 +185,11 @@ impl Ui {
         });
     }
 
+    /// Whether a text field had the focus in the last frame, and so gets what people type.
+    pub fn is_typing(&self) -> bool {
+        self.input.is_typing()
+    }
+
     /// Puts the caret at the end of the text field with the focus, such as after the game
     /// has changed its text.
     pub fn move_caret_to_end(&mut self) {

@@ -92,18 +92,22 @@ pub(crate) struct Visited {
     name: String,
 }
 
+/// How long an offer shows before someone can accept it.
+const READ_FIRST: Duration = Duration::from_millis(500);
+
 /// On the way to the game of a server.
 pub(crate) struct Visit {
     server: Visited,
     step: Step,
+    now: Duration,
     /// Why the player can't play there without it.
     why: Option<SessionError>,
 }
 
 enum Step {
     Asking(Box<Transfer>),
-    /// The player has to decide.
-    Offered(Offer),
+    /// The player has to decide. They see it since then.
+    Offered(Offer, Duration),
     Accepted(Offer),
     Downloading(Box<Download>),
 }
@@ -127,6 +131,7 @@ impl Visit {
                 written: server,
                 name: line.name,
             },
+            now: Duration::ZERO,
             step: Step::Asking(Box::new(Transfer::ask(line.transport, line.address)?)),
             why: Some(why),
         })
@@ -136,9 +141,12 @@ impl Visit {
         &self.server
     }
 
-    /// The player wants the game.
+    /// The player wants the game. Just after it shows, a key can still be meant for what was
+    /// there before.
     pub fn accept(&mut self) {
-        if let Step::Offered(offer) = &self.step {
+        if let Step::Offered(offer, since) = &self.step
+            && self.now >= *since + READ_FIRST
+        {
             self.step = Step::Accepted(offer.clone());
         }
     }
@@ -150,6 +158,7 @@ impl Visit {
         downloads: &Downloads,
         now: Duration,
     ) -> Result<Option<File>, Box<dyn Error>> {
+        self.now = now;
         match &mut self.step {
             Step::Asking(transfer) => {
                 transfer.update(now)?;
@@ -163,11 +172,11 @@ impl Visit {
                         if let Some(file) = downloads.find(&offer.sha256) {
                             return Ok(Some(file));
                         }
-                        self.step = Step::Offered(offer.clone());
+                        self.step = Step::Offered(offer.clone(), now);
                     }
                 }
             }
-            Step::Offered(_) => {}
+            Step::Offered(..) => {}
             Step::Accepted(offer) => {
                 let offer = offer.clone();
                 return self.download(games, downloads, offer, false);
@@ -239,7 +248,7 @@ impl Visit {
     }
 
     pub fn question(&self) -> Option<String> {
-        let is_open = matches!(self.step, Step::Offered(_));
+        let is_open = matches!(self.step, Step::Offered(..));
         let lines = is_open.then(|| self.notice().lines)?;
         let lines: Vec<_> = lines.iter().map(Text::to_string).collect();
         Some(lines.join("\n"))
@@ -250,7 +259,7 @@ impl Visit {
         let text = |text: &'static str| Text::new(text).with("server", &self.server.name);
         let (lines, progress) = match &self.step {
             Step::Asking(_) => (vec![text(ASKING)], None),
-            Step::Offered(offer) | Step::Accepted(offer) => {
+            Step::Offered(offer, _) | Step::Accepted(offer) => {
                 let game = text(OFFERED).with("name", &offer.name);
                 let made = Text::new(MADE_BY).with("author", &offer.author);
                 let lines = vec![

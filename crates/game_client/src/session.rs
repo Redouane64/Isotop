@@ -36,12 +36,35 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 use view_scripts::SharedValues;
-use world::{Item, ScreenPlace, ScreenText, is_name};
+use world::{Item, ScreenPlace, ScreenText};
 
 pub(crate) const RESEND: Duration = Duration::from_millis(300);
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
 /// How long to wait for the answer to a cheat before asking again.
 const REPEAT_CHEAT: Duration = Duration::from_millis(200);
+/// Why a cheat was not sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheatError {
+    /// What the server would answer.
+    Refused(CheatAnswer),
+    TooMany,
+}
+
+impl From<CheatAnswer> for CheatError {
+    fn from(answer: CheatAnswer) -> Self {
+        Self::Refused(answer)
+    }
+}
+
+impl std::fmt::Display for CheatError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused(answer) => answer.fmt(f),
+            Self::TooMany => f.write_str("too many others wait for the answer of the server"),
+        }
+    }
+}
+
 /// Cheats that wait for their turn.
 const MAX_CHEATS: usize = 16;
 /// When a confirmation is overdue by this long, the player stops moving until it
@@ -436,8 +459,8 @@ impl Session {
 
     /// Asks the server for something that the rules don't allow. Its answer comes with
     /// [`take_cheat_answers`](Self::take_cheat_answers), unless it is clear at once that
-    /// it will refuse. While many others wait for their answers, this does nothing.
-    pub fn cheat(&mut self, cheat: Cheat) -> Result<(), CheatAnswer> {
+    /// it will refuse.
+    pub fn cheat(&mut self, cheat: Cheat) -> Result<(), CheatError> {
         let world = self.world.as_mut().filter(|w| w.cheats.are_allowed);
         let cheats = &mut world.ok_or(CheatAnswer::NotAllowed)?.cheats;
         // The server drops packets with what is impossible, and would never answer.
@@ -446,15 +469,15 @@ impl Session {
                 let most = Vec3::splat(MAX_COORDINATE);
                 (place.abs().cmple(most).all(), CheatAnswer::NoRoom)
             }
-            Cheat::Activate(name) => (is_name(name, MAX_NAME), CheatAnswer::NoEntity),
+            Cheat::Activate(name) => (is_cheat_name(name), CheatAnswer::NoEntity),
         };
         if !is_possible {
-            return Err(otherwise);
+            return Err(otherwise.into());
         }
-        match cheats.waiting.len() < MAX_CHEATS {
-            true => cheats.waiting.push_back(cheat),
-            false => tracing::debug!("too many cheats wait for their answers"),
+        if cheats.waiting.len() >= MAX_CHEATS {
+            return Err(CheatError::TooMany);
         }
+        cheats.waiting.push_back(cheat);
         Ok(())
     }
 

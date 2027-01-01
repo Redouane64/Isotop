@@ -1184,6 +1184,7 @@ impl Server {
                 sightlines::velocity(player.track.iter()),
                 self.world.held(player.id).is_some(),
                 carried.map(|(_, bounds)| *bounds),
+                sightlines::has_appeared(player.track.iter()),
             )
         };
         let players = self.players.iter();

@@ -55,25 +55,26 @@ pub fn draw(console: &mut Console, ui: &mut Ui, screen: Rect, game: &Game) -> Op
     free.max.y = hints.min.y - GAP;
 
     ui.set_focus(FIELD);
+    console.pass_events(ui);
     let line = &mut console.line;
     let is_entered = ui.interact_text(FIELD, field, line, MAX_LINE).is_chosen;
-    for key in std::mem::take(&mut console.keys) {
-        match key {
-            Key::Up => console.step_back(-1),
-            Key::Down => console.step_back(1),
-            Key::PageUp => console.below += PAGE,
-            Key::PageDown => console.below = console.below.saturating_sub(PAGE),
-            _ => {
-                let completion = line::complete(&console.commands, game, &console.line);
-                if !completion.apply(&mut console.line) {
-                    continue;
-                }
-            }
+    let special = console.special.take();
+    match special {
+        Some(Key::Up) => console.step_back(-1),
+        Some(Key::Down) => console.step_back(1),
+        Some(Key::PageUp) => console.below += PAGE,
+        Some(Key::PageDown) => console.below = console.below.saturating_sub(PAGE),
+        Some(Key::Tab) => {
+            let completion = line::complete(&console.commands, game, &console.line);
+            completion.apply(&mut console.line);
         }
-        if ![Key::PageUp, Key::PageDown].contains(&key) {
-            ui.move_caret_to_end();
-        }
+        _ => {}
     }
+    if matches!(special, Some(Key::Up | Key::Down | Key::Tab)) {
+        ui.move_caret_to_end();
+    }
+    console.pass_events(ui);
+    console.is_behind = !console.events.is_empty();
     ui.fill(field, [34, 37, 44, 255]);
     let typed = style([255; 4]);
     let inside = field.shrink(2.0);

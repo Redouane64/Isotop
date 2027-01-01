@@ -363,3 +363,20 @@ fn many_messages_do_no_harm() {
     }
     assert_eq!(person.enter("quit"), [Ask::Request(Request::Quit)]);
 }
+
+#[test]
+fn what_comes_after_enter_in_the_same_frame_waits() {
+    let mut person = Person::new();
+    person.enter("quit");
+    for c in "help".chars() {
+        person.console.event(&mut person.ui, &Event::Typed(c));
+    }
+    for key in [Key::Enter, Key::Up] {
+        person
+            .console
+            .event(&mut person.ui, &Event::Key { key, pressed: true });
+    }
+    assert_eq!(person.frame(), [], "it runs help, not quit");
+    person.frame();
+    assert_eq!(person.console.line(), "help");
+}

@@ -102,9 +102,9 @@ pub const SERVER: Target = Target {
             frames.collect::<Vec<_>>().concat()
         };
         vec![
-            from(0, 0..8),
+            from(0, 0..7),
             // Asks for the download, before and after it joins.
-            [from(0, 0..1), from(0, 5..7), from(0, 1..3), from(0, 5..7)].concat(),
+            [from(0, 0..1), from(0, 7..9), from(0, 1..3), from(0, 7..9)].concat(),
             // All at once, and one that is dropped for its silence.
             [
                 from(0, 0..2),
@@ -253,6 +253,10 @@ pub const CLIENT: Target = Target {
     seeds: || {
         let packets = to_client();
         let play = packets[..6].iter().map(|p| frame(0, &p.encode()));
+        let answers = packets
+            .iter()
+            .filter(|packet| matches!(packet, ToClient::CheatAnswer { .. }));
+        let play = play.chain(answers.map(|p| frame(0, &p.encode())));
         vec![play.collect::<Vec<_>>().concat()]
     },
     max_len: 16 << 10,
@@ -280,6 +284,7 @@ fn run_client(input: &[u8]) -> bool {
     session.set_item_scripts(item_scripts(&["torch"], ITEM_SCRIPT, &actions));
     let mut now = Duration::ZERO;
     let mut nonce = [0; 8];
+    let mut has_cheated = false;
     if session.update(now, command()).is_err() {
         return false;
     }
@@ -304,6 +309,11 @@ fn run_client(input: &[u8]) -> bool {
         if session.update(now, command()).is_err() {
             return false;
         }
+        if session.allows_cheats() && !has_cheated {
+            session.cheat(Cheat::GoTo(glam::Vec3::ZERO)).unwrap();
+            has_cheated = true;
+        }
+        assert!(session.take_cheat_answers().len() <= 1);
         if let Some(player) = session.player() {
             assert!(player.position.is_finite() && player.velocity.is_finite());
         }

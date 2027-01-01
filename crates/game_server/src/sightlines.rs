@@ -44,13 +44,15 @@ pub struct Someone {
 
 impl Someone {
     /// `velocity` is how fast the player really moved, also with a lift. `carried` is the
-    /// place of a thing that the player carries.
+    /// place of a thing that the player carries. `has_appeared` is for someone who was
+    /// somewhere else a moment ago, and what they carry may still be there.
     pub fn new(
         id: PlayerId,
         state: &PlayerState,
         velocity: Vec3,
         has_item: bool,
         carried: Option<Bounds>,
+        has_appeared: bool,
     ) -> Self {
         let soon = |bounds: Bounds| {
             let ways = [state.velocity, velocity].map(|velocity| velocity * LEAD);
@@ -73,7 +75,10 @@ impl Someone {
                 min: eyes.min - reach,
                 max: eyes.max + reach,
             };
-            around(now, anywhere)
+            match has_appeared {
+                true => anywhere,
+                false => around(now, anywhere),
+            }
         });
         let more = if has_item { Figure::ITEM_REACH } else { 0.0 };
         let body = Bounds {
@@ -97,6 +102,11 @@ impl Sightlines {
             reach,
             seen: BTreeMap::new(),
         }
+    }
+
+    /// Nobody sees this player any more, nor the other way, until they do again.
+    pub fn forget(&mut self, id: PlayerId) {
+        self.seen.retain(|(a, b), _| ![*a, *b].contains(&id));
     }
 
     /// Whom each of these sees at this tick, with a bit for each place in the list.
@@ -125,6 +135,13 @@ impl Sightlines {
         }
         masks
     }
+}
+
+/// Whether the game put the player somewhere else between the last two snapshots.
+pub fn has_appeared<'a>(mut track: impl DoubleEndedIterator<Item = &'a Seen>) -> bool {
+    let (last, before) = (track.next_back(), track.next_back());
+    let jumps = |seen: Option<&Seen>| seen.map(|seen| seen.player.jumps);
+    before.is_some() && jumps(last) != jumps(before)
 }
 
 /// How fast a player moved between the last two snapshots, unless the game put them
@@ -171,7 +188,7 @@ box min 14 5 -0.25 max 15 9 5 texture a
         let someone = |id, place, velocity, carried| {
             let state = PlayerState::at(place);
             let id = PlayerId::from_bits(id);
-            Some(Someone::new(id, &state, velocity, false, carried))
+            Some(Someone::new(id, &state, velocity, false, carried, false))
         };
         let viewer = someone(1, Vec3::new(2.0, 2.0, 0.0), Vec3::ZERO, None);
         let other = someone(2, place, velocity, carried);
@@ -185,6 +202,38 @@ box min 14 5 -0.25 max 15 9 5 texture a
         // Whoever is or soon gets below the floor could be seen past its edge.
         assert!(sees(ROOMS, place - Vec3::Z * 0.3, Vec3::ZERO, None));
         assert!(sees(ROOMS, place, Vec3::NEG_Z * 2.0, None));
+    }
+
+    #[test]
+    fn nobody_sees_where_a_player_went_at_once() {
+        let spawns = "spawn at 2 2 0\nspawn at 12 2 0\n";
+        let map = map_text::parse(format!("{ROOMS}{spawns}").as_bytes()).unwrap();
+        let mut sightlines = Sightlines::new(Visibility::new(&map, &[]), 0.0);
+        let someone = |id, x, carried, has_appeared| {
+            let state = PlayerState::at(Vec3::new(x, 2.0, 0.0));
+            let id = PlayerId::from_bits(id);
+            Some(Someone::new(
+                id,
+                &state,
+                Vec3::ZERO,
+                false,
+                carried,
+                has_appeared,
+            ))
+        };
+        let near = [someone(1, 2.0, None, false), someone(2, 4.0, None, false)];
+        assert_eq!(sightlines.find(2, &near), [2, 1]);
+        // What the second one carries is still in the first room.
+        let left = Bounds {
+            min: Vec3::new(4.5, 1.5, 0.5),
+            max: Vec3::new(5.5, 2.5, 1.5),
+        };
+        let far = [
+            someone(1, 2.0, None, false),
+            someone(2, 12.0, Some(left), true),
+        ];
+        sightlines.forget(PlayerId::from_bits(2));
+        assert_eq!(sightlines.find(4, &far), [0, 0]);
     }
 
     #[test]

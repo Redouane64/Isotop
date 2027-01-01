@@ -21,7 +21,7 @@ const MODULES: &[&dyn Module] = &[
     &console::ConsoleModule,
 ];
 const MAP: &str = "isotope-map 1\nspawn at 0 0 0\nbox min -9 -9 -1 max 9 9 0 texture tiles";
-const MENU: &str = "[[panels]]\n[[panels.parts]]\nkind = 'button'\ntext = 'On'\ndoes = 'close'\n";
+const MENU: &str = "[[panels]]\n[[panels.parts]]\nkind = 'button'\ntext = 'On'\ndoes = 'close'\n[[panels.parts]]\nkind = 'setting'\ntext = 'Name'\nsetting = 'nickname'\n";
 
 struct Temp(PathBuf);
 
@@ -86,8 +86,10 @@ impl Person {
         let file = folder.join("isotope.toml");
         let text = fs::read_to_string(&file).unwrap();
         fs::write(file, format!("{text}\n{settings}\n")).unwrap();
+        fs::write(folder.join("settings.toml"), "[nickname]\nusual = ''\n").unwrap();
         let project = project::open(&folder, &["net_memory"]).unwrap();
         let options = Options {
+            settings: settings::Settings::open(None, Some(&project)).unwrap(),
             maps: content::Maps {
                 project: Some(project),
             },
@@ -130,11 +132,16 @@ impl Person {
 
     fn press(&mut self, key: Key) {
         for pressed in [true, false] {
+            // The key left of 1 types something too, and does so again while it is held.
+            let typed = Event::Typed('`');
+            let is_typing = (key, pressed) == (Key::Backquote, true);
+            if is_typing {
+                self.shell.event(&mut self.window, typed).unwrap();
+            }
             let event = Event::Key { key, pressed };
             self.shell.event(&mut self.window, event).unwrap();
-            // The key left of 1 types something too.
-            if let (Key::Backquote, true) = (key, pressed) {
-                let typed = Event::Typed('`');
+            if is_typing {
+                self.frames(2);
                 self.shell.event(&mut self.window, typed).unwrap();
             }
         }
@@ -205,6 +212,41 @@ fn the_console_takes_the_keys_and_gives_them_back() {
     assert!(!person.shell.client().has_menu() && !person.window.is_captured);
     person.press(Key::Backquote);
     assert!(!person.is_open() && person.window.is_captured);
+}
+
+#[test]
+fn a_keyboard_can_have_a_letter_on_the_key_of_the_console() {
+    let mut person = Person::new("letter", "[play]\npause_menu = 'pause'", false, MODULES);
+    let key = |pressed| Event::Key {
+        key: Key::Backquote,
+        pressed,
+    };
+    let press = |person: &mut Person, c| {
+        for event in [Event::Typed(c), key(true), key(false)] {
+            person.shell.event(&mut person.window, event).unwrap();
+        }
+        person.frames(2);
+    };
+    press(&mut person, 'ё');
+    assert!(person.is_open());
+    for c in "go-to 1".chars() {
+        let typed = Event::Typed(c);
+        person.shell.event(&mut person.window, typed).unwrap();
+    }
+    press(&mut person, '0');
+    let line = |person: &Person| person.shell.client().console().unwrap().line().to_string();
+    assert_eq!(line(&person), "go-to 10");
+    press(&mut person, '`');
+    assert!(!person.is_open());
+
+    // A menu with a text field needs that letter, too.
+    person.press(Key::Escape);
+    person.press(Key::Down);
+    press(&mut person, 'ё');
+    assert!(!person.is_open());
+    let settings = person.shell.client().settings();
+    let nickname = settings::Value::Text("ё".into());
+    assert_eq!(settings.value("nickname"), Some(nickname));
 }
 
 #[test]

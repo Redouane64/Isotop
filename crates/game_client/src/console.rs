@@ -20,8 +20,11 @@ pub struct Shown {
     pub looked: bool,
     /// Someone asked to open or close it.
     is_asked_for: bool,
-    /// The key that opened or closed it also types a character.
-    is_new: bool,
+    /// The key that opened or closed it is still down, and types its character again and
+    /// again.
+    is_held: bool,
+    /// The last character, until it is clear that it didn't come from that key.
+    typed: Option<char>,
     /// What the console knows of the present frame.
     game: Game,
     maps: Vec<String>,
@@ -36,18 +39,34 @@ impl Shown {
             list_maps,
             looked: false,
             is_asked_for: false,
-            is_new: false,
+            is_held: false,
+            typed: None,
             game: Game::default(),
             maps: Vec::new(),
             entered: None,
         }
     }
 
+    fn type_last(&mut self, ui: &mut Ui) {
+        if let Some(c) = self.typed.take() {
+            self.console.event(ui, &Event::Typed(c));
+        }
+    }
+
+    /// On some keyboards, the key left of 1 has a letter, a digit or a quote, which then
+    /// belongs to the line.
+    fn is_closed_by_key(&self) -> bool {
+        !self.console.has_line() || self.typed.is_none_or(|c| MARKS.contains(&c))
+    }
+
     pub fn draw(&mut self, ui: &mut Ui, screen: Rect) {
-        self.is_new = false;
+        self.type_last(ui);
         self.entered = self.console.draw(ui, screen, &self.game);
     }
 }
+
+/// What the key left of 1 types where no command needs it.
+const MARKS: [char; 7] = ['`', '~', '^', '°', '§', '²', '±'];
 
 /// The console, if it is open.
 pub fn open(console: &mut Option<Shown>) -> Option<&mut Shown> {
@@ -74,22 +93,55 @@ impl Client {
             return false;
         };
         let is_open = shown.console.is_open();
-        let is_key = |key| *event == Event::Key { key, pressed: true };
-        if is_open && (is_key(Key::Backquote) || is_key(Key::Escape))
-            || !is_open && is_key(Key::Backquote) && self.screens.waiting().is_none() && {
-                // A game can have another use for it.
-                let key = keys::pressed_key(event);
-                key.is_none_or(|key| self.keys.controls.now().with_key(key).is_none())
+        match *event {
+            Event::FocusLost
+            | Event::Key {
+                key: Key::Backquote,
+                pressed: false,
+            } => shown.is_held = false,
+            // It repeats.
+            Event::Typed(_) if shown.is_held => return true,
+            // Its key comes next, and may close the console instead.
+            Event::Typed(c) if is_open => {
+                shown.type_last(&mut self.ui);
+                shown.typed = Some(c);
+                return true;
             }
-        {
-            shown.is_new = true;
-            shown.is_asked_for = true;
-            return true;
-        }
-        if matches!(event, Event::Typed(_)) && shown.is_new {
-            return true;
+            Event::Key {
+                key: Key::Escape,
+                pressed: true,
+            } if is_open => {
+                shown.is_asked_for = true;
+                return true;
+            }
+            Event::Key {
+                key: Key::Backquote,
+                pressed: true,
+            } => {
+                let is_wanted = match is_open {
+                    true => shown.is_closed_by_key(),
+                    false => {
+                        let key = keys::pressed_key(event);
+                        let menus = self.screens.menus();
+                        self.screens.waiting().is_none()
+                            && !(menus.is_open() && self.ui.is_typing())
+                            // A game can have another use for it.
+                            && key.is_none_or(|key| {
+                                self.keys.controls.now().with_key(key).is_none()
+                            })
+                    }
+                };
+                if is_wanted {
+                    shown.typed = None;
+                    shown.is_held = true;
+                    shown.is_asked_for = true;
+                    return true;
+                }
+            }
+            _ => {}
         }
         if is_open {
+            shown.type_last(&mut self.ui);
             shown.console.event(&mut self.ui, event);
         }
         is_open
@@ -129,7 +181,7 @@ impl Client {
         if let Some(shown) = open(&mut self.console) {
             shown.console.close(&mut self.ui);
             shown.looked = false;
-            shown.is_asked_for = false;
+            (shown.is_asked_for, shown.is_held, shown.typed) = (false, false, None);
         }
     }
 
@@ -237,7 +289,7 @@ impl Client {
         if let Some(shown) = open(&mut self.console)
             && !shown.console.has_messages()
         {
-            shown.console.fail(&text.to_string());
+            shown.console.tell(&text.to_string());
         }
     }
 }

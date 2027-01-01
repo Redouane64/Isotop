@@ -668,6 +668,7 @@ impl Client {
         match self.seen_before_menus.clone() {
             Some(seen) => Some(Ok(seen)),
             None if self.has_menu => None,
+            None if self.console().is_some_and(|c| c.is_open()) => None,
             None => self.capture(),
         }
     }

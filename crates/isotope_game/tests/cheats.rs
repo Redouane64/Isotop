@@ -5,7 +5,7 @@
 
 mod unreliable;
 
-use game_client::session::Session;
+use game_client::session::{CheatError, Session};
 use game_server::{Config, Server};
 use game_shared::TICKS_PER_SECOND;
 use game_shared::protocol::{Cheat, CheatAnswer};
@@ -110,7 +110,10 @@ fn ring() -> Cheat {
 fn a_client_knows_at_once_that_cheats_are_not_allowed() {
     let mut game = Game::new(0, 0, false);
     assert!(!game.player.allows_cheats());
-    assert_eq!(game.player.cheat(ring()), Err(CheatAnswer::NotAllowed));
+    assert_eq!(
+        game.player.cheat(ring()),
+        Err(CheatAnswer::NotAllowed.into())
+    );
     (0..60).for_each(|_| game.step());
     assert_eq!(
         (game.count(), game.player.take_cheat_answers()),
@@ -139,19 +142,20 @@ fn each_cheat_happens_once_and_in_order_over_a_bad_connection() {
 }
 
 #[test]
-fn what_no_packet_can_say_is_refused_at_once_and_too_many_are_left_out() {
+fn what_no_packet_can_say_is_refused_at_once_and_so_are_too_many() {
     let mut game = Game::new(0, 0, true);
     for bad in [f32::NAN, f32::INFINITY, 1001.0] {
         let answer = game.player.cheat(Cheat::GoTo(Vec3::X * bad));
-        assert_eq!(answer, Err(CheatAnswer::NoRoom));
+        assert_eq!(answer, Err(CheatAnswer::NoRoom.into()));
     }
-    for name in ["", "two words", &"a".repeat(65)] {
+    for name in ["", "two\nlines", &"a".repeat(65)] {
         let answer = game.player.cheat(Cheat::Activate(name.into()));
-        assert_eq!(answer, Err(CheatAnswer::NoEntity));
+        assert_eq!(answer, Err(CheatAnswer::NoEntity.into()));
     }
-    for _ in 0..20 {
+    for _ in 0..16 {
         game.player.cheat(ring()).unwrap();
     }
+    assert_eq!(game.player.cheat(ring()), Err(CheatError::TooMany));
     game.answers(16);
     (0..120).for_each(|_| game.step());
     assert_eq!(game.count(), 16.0);

@@ -35,7 +35,9 @@ impl Messages {
     pub fn add(&self, message: Message) {
         let mut waiting = lock(&self.0);
         if waiting.len() == MAX_WAITING {
-            waiting.pop_front();
+            // Details can come many times a second, and must not push out what matters.
+            let detail = waiting.iter().position(|old| old.level > Level::INFO);
+            waiting.remove(detail.unwrap_or(0));
         }
         waiting.push_back(message);
     }
@@ -113,5 +115,26 @@ mod tests {
         let waiting = messages.take();
         assert_eq!(waiting.len(), MAX_WAITING);
         assert_eq!(waiting[0].text, "5");
+    }
+
+    #[test]
+    fn details_push_out_only_details() {
+        let messages = Messages::default();
+        let add = |level, text: &str| {
+            messages.add(Message {
+                level,
+                source: String::new(),
+                text: text.into(),
+            });
+        };
+        add(Level::WARN, "a");
+        for number in 0..MAX_WAITING + 5 {
+            add(Level::DEBUG, &number.to_string());
+        }
+        let waiting = messages.take();
+        let [first, second, ..] = &waiting[..] else {
+            panic!("there are many");
+        };
+        assert_eq!([&*first.text, &*second.text], ["a", "6"]);
     }
 }

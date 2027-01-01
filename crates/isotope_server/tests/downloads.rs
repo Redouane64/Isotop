@@ -218,6 +218,16 @@ fn play(shell: &mut Shell, start: Instant, is_so: impl Fn(&mut Shell) -> bool) {
     }
 }
 
+/// Once the question has shown long enough to be read.
+fn agree(shell: &mut Shell, start: Instant) {
+    let question = shell.question();
+    press(shell, Key::Enter);
+    assert!(question == shell.question(), "a key for something else");
+    let ready = Instant::now() + Duration::from_millis(600);
+    play(shell, start, |_| Instant::now() > ready);
+    press(shell, Key::Enter);
+}
+
 fn is_there(client: &Client) -> bool {
     let player = client.session().and_then(|session| session.player());
     // The player's own map has its spawn elsewhere.
@@ -245,7 +255,7 @@ fn a_player_downloads_an_unknown_map_plays_it_and_goes_home() {
         assert!(question.contains(part), "{part}: {question}");
     }
     assert_eq!(temp.part(), None);
-    press(&mut shell, Key::Enter);
+    agree(&mut shell, start);
     play(&mut shell, start, |_| temp.part() > Some(200_000));
     assert_eq!(press(&mut shell, Key::Escape), Flow::Continue);
     assert!(shell.client().has_menu(), "back in the own menu");
@@ -256,7 +266,7 @@ fn a_player_downloads_an_unknown_map_plays_it_and_goes_home() {
     let start = Instant::now();
     let mut shell = temp.join(address);
     play(&mut shell, start, |shell| shell.question().is_some());
-    press(&mut shell, Key::Enter);
+    agree(&mut shell, start);
     play(&mut shell, start, |shell| {
         assert!(temp.part().is_none_or(|part| part >= before));
         is_there(shell.client())
