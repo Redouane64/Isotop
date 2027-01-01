@@ -16,6 +16,7 @@ pub mod flights;
 mod glide;
 pub mod hands;
 mod health;
+pub mod invisible;
 pub mod item_file;
 pub mod items;
 mod keys;
@@ -42,6 +43,7 @@ pub mod versions;
 pub mod view;
 pub mod views;
 mod water;
+pub mod wireframe;
 
 use ::console::Console;
 use assets::Assets;

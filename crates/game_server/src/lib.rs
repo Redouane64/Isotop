@@ -687,6 +687,7 @@ impl Server {
                 listed,
                 ask,
             } => self.talk(from, session, [heard, listed], ask),
+            ToServer::Show { .. } => Ok(()),
             // It is no input, so whoever only sends these is silent.
             ToServer::Report {
                 session,

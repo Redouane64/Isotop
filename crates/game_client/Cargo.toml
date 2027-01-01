@@ -17,6 +17,7 @@ camera_api.workspace = true
 console.workspace = true
 content.workspace = true
 controls.workspace = true
+debug_shapes.workspace = true
 game_shared.workspace = true
 getrandom.workspace = true
 glam.workspace = true
