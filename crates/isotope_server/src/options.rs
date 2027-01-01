@@ -20,6 +20,10 @@ const LICENSES: &str = include_str!("../licenses.txt");
 
 const HELP: &str = "\
 isotope-server [options]
+isotope-server --administer HOST[:PORT][#FINGERPRINT] [--password-file FILE] [COMMAND...]
+                         send this command to a server that runs elsewhere, or all lines of
+                         the standard input. The password is the first line of the file. The
+                         server logs the fingerprint of its key when it starts
 
   --settings FILE        read everything here, passwords, the order of maps and the rules
                          of the game from a file, as docs/servers.md explains. What the
@@ -46,7 +50,11 @@ players are warned.";
 
 /// For an exported server, after its name.
 const EXPORTED_HELP: &str =
-    "  --settings FILE        read everything here, passwords, the order of maps and the rules
+    "  --administer HOST[:PORT][#FINGERPRINT] [--password-file FILE] [COMMAND...]
+                         send this command to a server that runs elsewhere, or all lines of
+                         the standard input. The password is the first line of the file. The
+                         server logs the fingerprint of its key when it starts
+  --settings FILE        read everything here, passwords, the order of maps and the rules
                          of the game from a file, as docs/servers.md explains. What the
                          command line says wins
   --listen ADDRESS:PORT  where to wait for players (default 0.0.0.0:27500)

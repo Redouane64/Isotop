@@ -22,6 +22,7 @@ use glam::Vec3;
 use hitboxes::Player;
 use map_api::{Format, Map};
 use modules::{NotRegistered, Registry};
+use net_api::call::{Call, Line};
 use net_api::{LocalNetwork, Network, OnlineNetwork, SecureConnections, Transport};
 use project::ConsoleSettings;
 use render_api::{Info, RenderError, Renderer, Renderers, Target};
@@ -30,7 +31,7 @@ use script_api::Languages;
 use settings::Settings;
 use std::cell::RefCell;
 use std::error::Error;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::rc::Rc;
 use world::EntityTypes;
@@ -312,14 +313,6 @@ pub struct Games {
     first: First,
 }
 
-/// A connection to a server that nobody has used yet.
-struct Line {
-    transport: Box<dyn Transport>,
-    address: SocketAddr,
-    /// The same however the player wrote it.
-    name: String,
-}
-
 /// What the options ask for.
 struct First {
     connect: Option<String>,
@@ -407,30 +400,13 @@ impl Games {
     fn call(&self, server: &str) -> Result<Line, Box<dyn Error>> {
         let OnlineNetwork(network) = found(&self.online)?;
         let SecureConnections(secure) = found(&self.secure)?;
-        let (host, fingerprint) = match server.split_once('#') {
-            Some((host, fingerprint)) => (host, Some(fingerprint)),
-            None => (server, None),
-        };
-        let (address, name) = resolve(host)?;
-        let any = match address {
-            SocketAddr::V4(_) => Ipv4Addr::UNSPECIFIED.into(),
-            SocketAddr::V6(_) => Ipv6Addr::UNSPECIFIED.into(),
-        };
-        let transport = network.open(SocketAddr::new(any, 0));
-        let transport = transport.map_err(|error| {
-            format!("this computer can't connect to the server {host:?}: {error}")
-        })?;
-        let wanted = net_api::Server {
-            address,
-            name: &name,
-            fingerprint,
+        let call = Call {
+            server,
+            port: game_shared::DEFAULT_PORT,
             folder: self.user_folder.as_deref(),
+            must_be_known: false,
         };
-        Ok(Line {
-            transport: secure.join(transport, wanted)?,
-            address,
-            name,
-        })
+        net_api::call::call(&**network, &**secure, call)
     }
 
     fn enter(
@@ -545,30 +521,6 @@ fn cameras(registry: &mut Registry, maps: &Maps) -> Result<Cameras, Box<dyn Erro
     Ok(cameras.allowed(allowed)?)
 }
 
-/// Accepts `name`, `name:port`, `1.2.3.4:port`, `::1` and `[::1]:port`. Also
-/// returns the name with its port, which is the same however it was written.
-fn resolve(host: &str) -> Result<(SocketAddr, String), Box<dyn Error>> {
-    let port = game_shared::DEFAULT_PORT;
-    let (found, name) = match host.to_socket_addrs() {
-        Ok(found) => (Ok(found), host.to_lowercase()),
-        Err(_) => {
-            let name = match host.contains(':') {
-                true => format!("[{host}]:{port}"),
-                false => format!("{host}:{port}"),
-            };
-            ((host, port).to_socket_addrs(), name.to_lowercase())
-        }
-    };
-    let first = found.ok().and_then(|mut addresses| addresses.next());
-    let first = first.ok_or_else(|| {
-        format!(
-            "cannot find the server {host:?}. Check its address, and whether this computer is \
-             online"
-        )
-    })?;
-    Ok((first, name))
-}
-
 /// `assets` are for the models of the maps.
 pub fn load_map(
     format: Format,
@@ -602,34 +554,4 @@ pub fn local_server(
         entity_types,
     };
     Ok((Server::new(transport, physics, config)?, address))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::resolve;
-
-    /// Otherwise the key would be new again.
-    #[test]
-    fn a_server_has_one_name_however_it_was_written() {
-        for (written, name) in [
-            ("127.0.0.1", "127.0.0.1:27500"),
-            ("127.0.0.1:27500", "127.0.0.1:27500"),
-            ("127.0.0.1:5", "127.0.0.1:5"),
-            ("::1", "[::1]:27500"),
-            ("[::1]:27500", "[::1]:27500"),
-            ("LocalHost", "localhost:27500"),
-        ] {
-            assert_eq!(resolve(written).unwrap().1, name);
-        }
-    }
-
-    #[test]
-    fn a_wrong_address_is_explained() {
-        let error = resolve("127.0.0.1:99999").unwrap_err();
-        assert_eq!(
-            error.to_string(),
-            "cannot find the server \"127.0.0.1:99999\". Check its address, and whether this \
-             computer is online"
-        );
-    }
 }

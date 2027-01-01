@@ -32,7 +32,7 @@ impl Server {
     /// once. If this fails, the game goes on as if nothing had happened.
     ///
     /// Everything that is not about the map stays: who can join, the name, bans, cheats,
-    /// the download, the limits with what is used up of them, and what the game keeps with
+    /// the download, orders, rules, the limits with what is used up of them, and what the game keeps with
     /// [`World::keep`](world::World::keep). What players held does not.
     ///
     /// The rest is as in a new server, so call these again if you did at the start:
@@ -51,6 +51,10 @@ impl Server {
                 tracing::warn!(name, %error, "a value is not kept on the next map");
             }
         }
+        for (name, value) in self.world.rules() {
+            // They were all right on this map.
+            let _ = next.set_rule(name, Some(value.clone()));
+        }
         for index in 0..self.players.len() {
             self.dismiss(index, Farewell::NextMap);
         }
@@ -60,6 +64,7 @@ impl Server {
         swap(&mut next.greetings, &mut self.greetings);
         swap(&mut next.joins, &mut self.joins);
         swap(&mut next.moderation, &mut self.moderation);
+        swap(&mut next.orders, &mut self.orders);
         swap(&mut next.downloads, &mut self.downloads);
         swap(&mut next.wave, &mut self.wave);
         next.allows_cheats = self.allows_cheats;

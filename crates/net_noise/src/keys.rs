@@ -141,6 +141,14 @@ impl Trust {
         let remembered = known
             .lines()
             .find_map(|line| fingerprint_of(line, server.name));
+        if server.must_be_known && expected.is_none() && remembered.is_none() {
+            return Err(io::Error::other(Untrusted(format!(
+                "{} is not a known server, so it may be a false one. Add # and the \
+                 fingerprint of its key to the address. The server logs the fingerprint \
+                 when it starts",
+                server.name
+            ))));
+        }
         Ok(Self {
             name: server.name.into(),
             expected,

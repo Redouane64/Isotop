@@ -4,6 +4,7 @@
 //! The dedicated server. It has no graphics, no sound and no window.
 
 mod options;
+mod remote;
 
 use assets::Assets;
 use camera_api::Cameras;
@@ -267,6 +268,10 @@ fn start() -> Result<(), Box<dyn Error>> {
     let mut registry = modules::assemble(MODULES)?;
     let endings: Vec<_> = registry.slot::<Languages>().file_endings().collect();
     let content = content(&endings)?;
+    let mut args = std::env::args().skip(1).peekable();
+    if args.next_if_eq("--administer").is_some() {
+        return remote::run(args, registry, user_folder(content.as_ref()));
+    }
     let options = match options(std::env::args().skip(1), content.as_ref())? {
         Asked::Text(text) => return Ok(writeln!(std::io::stdout(), "{text}")?),
         Asked::Serve(options) => options,
