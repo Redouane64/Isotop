@@ -187,7 +187,7 @@ impl Leaf {
         [(true, *plane), (false, plane.flipped())].map(|(in_front, plane)| {
             let sides = self.sides.iter().filter_map(|side| {
                 let corners = part(&side.corners, &plane);
-                (corners.len() >= 3).then(|| Side { corners, ..*side })
+                (corners.len() >= 3).then_some(Side { corners, ..*side })
             });
             let mut sides: Vec<Side> = sides.collect();
             if between.len() >= 3 {

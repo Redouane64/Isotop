@@ -189,7 +189,8 @@ fn calculate(
         &mut workers,
     )?;
 
-    let mut level = assemble(map, &solver, lights, added, &visibility, Some(&unseen))?;
+    let is_unseen = find_unseen(&solver, &visibility, &unseen);
+    let mut level = assemble(map, &solver, lights, added, &visibility, &is_unseen)?;
     level.air = air;
     tracing::info!(
         shapes = map.brushes.len(),
@@ -207,14 +208,26 @@ fn calculate(
     Ok(level)
 }
 
-/// Puts the triangles into parts, and their light into lightmaps.
+/// Which sheets nobody can ever see. What moves and water are never among them.
+fn find_unseen(solver: &Solver, visibility: &Visibility, unseen: &Unseen) -> Vec<bool> {
+    let is_unseen = |sheet: &Sheet| {
+        let normal = solver.face(sheet).plane.normal;
+        sheet.piece.mover.is_none()
+            && solver.water(sheet).is_none()
+            && unseen.hides(visibility, &sheet.piece.corners, normal)
+    };
+    solver.sheets.iter().map(is_unseen).collect()
+}
+
+/// Puts the triangles into parts, and their light into lightmaps. `is_unseen` has an entry
+/// for each sheet.
 fn assemble(
     map: &Map,
     solver: &Solver,
     lights: Vec<Option<Lights>>,
     added: Added,
     visibility: &Visibility,
-    unseen: Option<&Unseen>,
+    is_unseen: &[bool],
 ) -> Result<Level, &'static str> {
     // What a wall covers of a door can appear when the door moves. It gets the
     // average light of the rest.
@@ -241,7 +254,8 @@ fn assemble(
         .zip(&solver.outlines)
         .zip(lights)
         .zip(added.into_iter().chain(std::iter::repeat_with(Vec::new)))
-        .filter_map(|(((sheet, outline), lights), added)| {
+        .zip(is_unseen)
+        .filter_map(|((((sheet, outline), lights), added), &is_unseen)| {
             let even = |light| vec![light; sheet.grid.width * sheet.grid.height];
             let (lights, added) = match (lights, sheet.piece.mover) {
                 (Some(lights), _) => (lights, added),
@@ -254,11 +268,6 @@ fn assemble(
                 (None, None) => return None, // Nobody can see it.
             };
             let picture = Picture::new(&lights, &added, sheet.grid.width);
-            let is_still = sheet.piece.mover.is_none() && solver.water(sheet).is_none();
-            let normal = solver.face(sheet).plane.normal;
-            let is_unseen = is_still
-                && unseen
-                    .is_some_and(|unseen| unseen.hides(visibility, &sheet.piece.corners, normal));
             Some((sheet, outline, picture, is_unseen))
         });
     let mut pictures: Vec<(&Sheet, &Vec<Vec3>, Picture, bool)> = pictures.collect();

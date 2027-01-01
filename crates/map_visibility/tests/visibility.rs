@@ -132,7 +132,7 @@ fn nothing_visible_counts_as_hidden() {
     }
 }
 
-/// `MAP=../../examples/test-level/maps/start.map cargo test --release` looks around in a map
+/// `MAP=/home/me/my-game/maps/start.map cargo test --release` looks around in a map
 /// from a file, whose textures with these names can be seen through.
 #[test]
 fn nothing_visible_in_a_file_counts_as_hidden() {

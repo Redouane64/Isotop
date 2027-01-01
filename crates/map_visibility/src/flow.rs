@@ -120,11 +120,11 @@ pub fn visible(openings: &[Opening], zones: &[Zone], boxes: &[(usize, Box)]) -> 
     let whole = zones.iter().enumerate();
     let whole = whole.filter_map(|(zone, kind)| Some((zone, kind.eyes?)));
     let whole: Vec<(usize, Box)> = whole.collect();
-    let seen = flow.from_boxes(&whole, &from_all, MAX_EYE_STEPS);
+    let seen = flow.look_from(&whole, &from_all, MAX_EYE_STEPS);
     for ((zone, _), seen) in whole.iter().zip(seen) {
         from_eyes[*zone] = seen;
     }
-    let from_boxes = flow.from_boxes(boxes, &from_eyes, MAX_BOX_STEPS);
+    let from_boxes = flow.look_from(boxes, &from_eyes, MAX_BOX_STEPS);
     Seen {
         from_all,
         from_boxes,
@@ -221,7 +221,7 @@ impl Flow<'_> {
     }
 
     /// What can be seen from boxes in zones, of what `might` says for each zone.
-    fn from_boxes(&mut self, boxes: &[(usize, Box)], might: &[Areas], steps: usize) -> Vec<Areas> {
+    fn look_from(&mut self, boxes: &[(usize, Box)], might: &[Areas], steps: usize) -> Vec<Areas> {
         let mut left = steps;
         let see = |(done, (zone, eyes)): (usize, &(usize, Box))| {
             let mut seen = Areas::from_iter([*zone]);
