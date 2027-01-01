@@ -270,7 +270,7 @@ These are the columns:
 | Column | Shows |
 |---|---|
 | `name` | The name. It is cut off with `…` if it is too long. |
-| `delay` | How long it takes until the server hears of what the player does, in milliseconds. Empty while it isn't known. |
+| `delay` | How long the connection of the player takes, there and back, in milliseconds. Empty while it isn't known. |
 | Any other name | What [the scripts of the game](scripts.md#players-who-write-to-each-other) set for the player: a number, a text, or `×` for `true`. Nothing for `false`, or if they set nothing. |
 
 `name` and `delay` always mean these two, also if a script sets a column with such a name.

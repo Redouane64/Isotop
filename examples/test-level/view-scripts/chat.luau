@@ -28,8 +28,11 @@ function draw()
 			up -= 18
 		end
 		if from then
-			local who = if channel == "team" then `{name} (team)` else name
-			draw_text("bottom left", who, 0, up, 14, vector.create(255, 220, 0))
+			-- Anyone can have a name that ends with "(team)", but not its color.
+			local is_team = channel == "team"
+			local who = if is_team then `{name} (team)` else name
+			local color = if is_team then vector.create(120, 255, 120) else vector.create(255, 220, 0)
+			draw_text("bottom left", who, 0, up, 14, color)
 			up -= 18
 		end
 	end
