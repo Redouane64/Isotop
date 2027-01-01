@@ -184,6 +184,11 @@ pub trait Physics {
         without: Option<usize>,
     ) -> Option<Contact>;
 
+    /// The mover that something lies a little too low in, by up to `most`, and how far up
+    /// it has to go to lie on it. A floor that turns comes up below one edge of what stays
+    /// upright on it. `None` if there is none, or only walls and steep slopes.
+    fn sunk_into(&self, mover: usize, pose: Pose, most: f32) -> Option<(usize, f32)>;
+
     /// Whether a mover is inside the box around another one, by more than rounding.
     fn is_in_mover(&self, mover: usize, other: usize) -> bool;
 

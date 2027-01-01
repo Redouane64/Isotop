@@ -1155,6 +1155,21 @@ impl Physics for Classic {
         self.first_or_stuck(from, by, half, wanted)
     }
 
+    fn sunk_into(&self, mover: usize, pose: Pose, most: f32) -> Option<(usize, f32)> {
+        let list = &self.movers.list;
+        let Bounds { min, max } = list.get(mover)?.around(pose);
+        let (to, half) = ((min + max) / 2.0 + pose.place(), (max - min) / 2.0);
+        let from = to + Vec3::Z * most;
+        let near = self.movers.near(&reach(from, to, half)).into_iter();
+        let sunk = near.filter(|other| *other != mover).filter_map(|other| {
+            let mut hit = Hit::nothing();
+            list[other].sweep(from, to, half, &mut hit);
+            let lies = !hit.stuck && hit.fraction < 1.0 && hit.normal.z >= WALKABLE;
+            lies.then_some((other, most * (1.0 - hit.fraction)))
+        });
+        sunk.max_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
     fn is_in_mover(&self, mover: usize, other: usize) -> bool {
         let list = &self.movers.list;
         let (Some(mover), Some(other)) = (list.get(mover), list.get(other)) else {

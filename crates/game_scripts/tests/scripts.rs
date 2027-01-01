@@ -915,6 +915,10 @@ impl Physics for SlowPhysics {
         unimplemented!()
     }
 
+    fn sunk_into(&self, _: usize, _: Pose, _: f32) -> Option<(usize, f32)> {
+        unimplemented!()
+    }
+
     fn is_in_mover(&self, _: usize, _: usize) -> bool {
         unimplemented!()
     }

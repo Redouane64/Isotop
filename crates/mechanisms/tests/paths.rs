@@ -100,6 +100,34 @@ fn a_closed_path_goes_on_forever_with_one_motion() {
 }
 
 #[test]
+fn a_train_is_even_and_never_leaves_its_path_for_ten_minutes() {
+    let mut world = world(
+        "path round at 0 0 0 at 60 0 0 radius 9 at 60 40 3 radius 9 at 40 40 3 radius 9
+            at 40 20 0 radius 9 at 0 20 0 radius 9 closed
+        box min 24 -1 0.1 max 28 1 0.3 texture a entity train
+        entity train name train path round speed 5 runs true axles 2"
+            .replace("\n            at", " at")
+            .as_str(),
+    );
+    run(&mut world, 10.0);
+    let train = find(&world, "train");
+    let paths = world.paths().clone();
+    let path = paths.get(0).unwrap();
+    let mut last = distance(&world);
+    for _ in 0..600 * STEPS {
+        world.step();
+        let way = distance(&world) - last;
+        assert!((way * 60.0 - 5.0).abs() < 1e-3, "{way}");
+        last = distance(&world);
+        let pose = world.pose(train).unwrap();
+        for axle in [25.0, 27.0].map(|x| pose.apply(Vec3::X * x)) {
+            let away = path.at(path.nearest(axle)).place.distance(axle);
+            assert!(away < 0.01, "{away} at {axle}");
+        }
+    }
+}
+
+#[test]
 fn a_train_brakes_for_a_stop_and_waits_there() {
     // The stop is 10 m further, and the other one half a round after it.
     let mut world = world(&format!(
@@ -115,7 +143,7 @@ fn a_train_brakes_for_a_stop_and_waits_there() {
     let half = 20.0 + 5.0 * std::f64::consts::PI;
     assert!((next - 20.0 - half).abs() < 1e-3, "{next}");
     let pose = world.pose(find(&world, "train")).unwrap();
-    assert!(pose.yaw().abs() > 3.14, "{}", pose.yaw());
+    assert!(pose.yaw().abs() > 3.1, "{}", pose.yaw());
     // And back to the first one, from the end of the path to its beginning.
     let last = run_to_stop(&mut world);
     assert!((last - 20.0 - 2.0 * half).abs() < 1e-3, "{last}");

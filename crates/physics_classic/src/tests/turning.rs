@@ -485,3 +485,30 @@ fn random_turns_never_leave_anyone_in_a_shape_or_outside() {
         "{moved} {blocked} {ridden}"
     );
 }
+
+#[test]
+fn a_floor_that_tilts_says_how_far_a_box_is_sunk_into_it() {
+    let mut world = world(
+        "entity floor name floor
+        box min -2 -1 -0.2 max 2 1 0 texture a entity floor
+        entity crate name crate
+        box min 1 -0.5 0.001 max 2 0.5 1 texture a entity crate
+        entity load name load
+        box min 1 -0.5 1.001 max 2 0.5 1.5 texture a entity load",
+    );
+    let sunk = |world: &Classic| world.sunk_into(1, Pose::HOME, 0.02);
+    assert!(sunk(&world).is_none_or(|(_, up)| up < 1e-4));
+    // At 2 m from the middle, it comes up by 1 cm.
+    world.place_mover(
+        0,
+        pose(Vec3::ZERO, Quat::from_rotation_y(-0.005), Vec3::ZERO),
+    );
+    let (floor, up) = sunk(&world).unwrap();
+    assert!(floor == 0 && (up - 0.01).abs() < 5e-4, "{floor} {up}");
+    // And by 4 cm, which is too much.
+    world.place_mover(
+        0,
+        pose(Vec3::ZERO, Quat::from_rotation_y(-0.02), Vec3::ZERO),
+    );
+    assert_eq!(sunk(&world), None);
+}

@@ -16,6 +16,9 @@ const APART: f32 = 0.001;
 /// How far one of them goes up at once.
 const MOST_UP: f32 = 0.2;
 
+/// What is further in something than this does not lie on it, in metres.
+const MOST_SUNK: f32 = 0.02;
+
 /// Ticks for which snapshots repeat that a button was pressed.
 const PRESS_REPEATED: u32 = 20;
 
@@ -273,8 +276,14 @@ impl Movers {
                 if mover.pose.is_gone() || !around.physics.is_in_mover(index, mover.index) {
                     break;
                 }
-                let Bounds { min, max } = mover.pose.bounds(mover.bounds);
-                let by = from.carry_by(to, (min + max) / 2.0);
+                let sunk = around.physics.sunk_into(mover.index, mover.pose, MOST_SUNK);
+                let by = match sunk {
+                    Some((ground, up)) if n == 0 && ground == index => Vec3::Z * up,
+                    _ => {
+                        let Bounds { min, max } = mover.pose.bounds(mover.bounds);
+                        from.carry_by(to, (min + max) / 2.0)
+                    }
+                };
                 // More than once if it was going the other way itself.
                 if n == PUSHES || !self.shift(i, by, index, around, MAX_PUSHED) {
                     return false;
