@@ -15,8 +15,8 @@ use std::fmt::Write;
 use std::rc::Rc;
 use std::time::Duration;
 use world::{
-    Allows, Ask, Burst, EffectKind, EntityId, Meaning, Player, PlayerId, ScreenPlace, ScreenText,
-    World,
+    Allows, Ask, Burst, Channel, EffectKind, EntityId, Listed, Meaning, Player, PlayerId,
+    PlayerName, Said, ScreenPlace, ScreenText, Sent, TalkText, Value, World,
 };
 
 /// The entity `sample` of the script stands between a player who looks at the
@@ -31,6 +31,7 @@ box min 3 -1 0 max 3.2 1 2 texture a entity gate
 path rails at -2.5 0 0 at 2 0 0 radius 2 at 2 6 0";
 const SAMPLE: &str = "box min -3 -0.5 0 max -2 0.5 2 texture a entity sample";
 const PLAYER: PlayerId = PlayerId::from_bits(7);
+const OTHER: PlayerId = PlayerId::from_bits(8);
 
 /// The first line of every example but one.
 const FIRST: &str = "entity_type(\"sample\", \"For an example\")\n";
@@ -54,6 +55,8 @@ struct After {
     bursts: Vec<Burst>,
     /// What players were made to do.
     doings: Vec<Option<String>>,
+    /// What players were sent.
+    sent: Vec<Sent>,
     /// How many entities broke into pieces.
     broken: usize,
 }
@@ -905,7 +908,68 @@ end"#,
             after.world.written(PLAYER) == [(ScreenPlace::Top, text)]
         },
     ),
+    example(
+        "player_name",
+        r#"function used(self)
+	local player = user(self)
+	if player then
+		-- Nobody reads it without a view script or a menu that shows it.
+		send_text(`{player_name(player)} has found the way out`)
+	end
+end"#,
+        |after| after.sent == [sent(None, "Anna has found the way out", None)],
+    ),
+    example(
+        "player_delay",
+        r#"function activated(self)
+	for _, player in players() do
+		if player_delay(player) > 0.2 then
+			log("someone has a slow connection")
+		end
+	end
+end"#,
+        |after| after.says("someone has a slow connection"),
+    ),
+    example(
+        "send_text",
+        r#"-- Players only hear those who are at most 20 metres away.
+function said(self, player, channel, text)
+	if is_playing(player) then
+		local near = players((player_place(player)), 20)
+		send_text(text, player, near)
+	end
+end"#,
+        |after| after.sent == [sent(Some(PLAYER), "hello", Some(&[PLAYER, OTHER]))],
+    ),
+    example(
+        "set_column",
+        r#"-- Goals of each player.
+local goals = {}
+
+function touched(self, player)
+	goals[player] = (goals[player] or 0) + 1
+end
+
+function tick(self)
+	for _, player in players() do
+		set_column(player, "goals", goals[player] or 0)
+	end
+end"#,
+        |after| {
+            let columns = after.world.columns(OTHER);
+            columns.and_then(|columns| columns.get("goals")) == Some(&Value::Number(0.0))
+        },
+    ),
 ];
+
+fn sent(from: Option<PlayerId>, text: &str, to: Option<&[PlayerId]>) -> Sent {
+    Sent {
+        from,
+        channel: Channel::default(),
+        text: TalkText::new(text).unwrap(),
+        to: to.map(<[_]>::to_vec),
+    }
+}
 
 /// Runs an example for a second. The player who uses it leaves after half of it.
 fn run(example: &Example) -> After {
@@ -940,7 +1004,7 @@ fn run(example: &Example) -> After {
         Player::new(id, state, look)
     };
     let mut user = player(PLAYER, 0.0, 0.0, Vec3::NEG_X);
-    let mut other = player(PlayerId::from_bits(8), 0.0, 5.0, Vec3::X);
+    let mut other = player(OTHER, 0.0, 5.0, Vec3::X);
     if example.function == "riders" {
         other.state = PlayerState::at(Vec3::new(-2.5, 0.0, 2.0));
         other.state.on_ground = true;
@@ -949,6 +1013,15 @@ fn run(example: &Example) -> After {
     (user.actions.held, user.actions.pressed) = (1, 1);
     world.set_players(vec![user, other]);
     world.set_actions(vec!["flare".into()]);
+    for (id, name, delay) in [(PLAYER, "Anna", 0.05), (OTHER, "Ben", 0.25)] {
+        let name = PlayerName::new(name).unwrap();
+        world.set_listed(id, Listed { name, delay });
+    }
+    world.add_said(Said {
+        player: PLAYER,
+        channel: Channel::default(),
+        text: TalkText::new("hello").unwrap(),
+    });
     let sample = world.find("sample").next();
     if let Some(sample) = sample {
         world.activate(sample).unwrap();
@@ -956,7 +1029,7 @@ fn run(example: &Example) -> After {
     }
     let mut doings = Vec::new();
     let (mut sounds, mut effects, mut broken) = (Vec::new(), Vec::new(), 0);
-    let mut bursts = Vec::new();
+    let (mut bursts, mut sent) = (Vec::new(), Vec::new());
     let log = logged(|| {
         for step in 0..STEPS {
             world.step();
@@ -969,6 +1042,7 @@ fn run(example: &Example) -> After {
             sounds.extend(world.sounds().iter().map(|sound| sound.name().to_string()));
             doings.extend(world.doings().iter().map(|(_, action)| action.clone()));
             bursts.extend(world.bursts());
+            sent.extend(world.take_sent());
             for (effect, player) in world.effects() {
                 let is_theirs = *player == Some(PLAYER);
                 effects.push((effect.kind().clone(), is_theirs));
@@ -991,6 +1065,7 @@ fn run(example: &Example) -> After {
         effects,
         bursts,
         doings,
+        sent,
         broken,
     }
 }
