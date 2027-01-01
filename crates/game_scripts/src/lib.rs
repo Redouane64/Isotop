@@ -11,6 +11,7 @@ mod allowed;
 mod control;
 mod definition;
 mod drawing;
+mod falling;
 mod functions;
 mod lights;
 mod paths;

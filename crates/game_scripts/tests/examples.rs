@@ -16,9 +16,9 @@ use std::fmt::Write;
 use std::rc::Rc;
 use std::time::Duration;
 use world::{
-    Allows, Ask, Burst, Carrier, Channel, EffectKind, EntityId, Light, Listed, Meaning, Player,
-    PlayerId, PlayerName, Said, ScreenPlace, ScreenText, Sent, Shine, Shining, TalkText, Value,
-    World,
+    Allows, Ask, Burst, Carrier, Channel, EffectKind, EntityId, Fall, Light, Listed, Meaning,
+    Player, PlayerId, PlayerName, Said, ScreenPlace, ScreenText, Sent, Shine, Shining, TalkText,
+    Value, World,
 };
 
 /// The entity `sample` of the script stands between a player who looks at the
@@ -57,6 +57,7 @@ struct After {
     bursts: Vec<Burst>,
     /// What players were made to do.
     doings: Vec<Option<String>>,
+    falls: Vec<Fall>,
     /// What players were sent.
     sent: Vec<Sent>,
     /// How many entities broke into pieces.
@@ -595,6 +596,81 @@ end"#,
 	end
 end"#,
         |after| after.says("sits down"),
+    ),
+    example(
+        "player_fall",
+        r#"-- Whoever uses this gets a blow to the legs.
+function used(self)
+	local player = user(self)
+	if player then
+		local feet = player_place(player)
+		if player_fall(player, player_look(player) * -6, feet) then
+			set_timer(self, 0.2)
+		end
+	end
+end
+
+function timer(self)
+	-- They stand up as soon as there is room.
+	local player = user(self)
+	if player and player_fallen(player) and not player_rise(player) then
+		set_timer(self, 0.2)
+	end
+end"#,
+        |after| {
+            let (push, at) = (Vec3::X * 6.0, Some(Vec3::ZERO));
+            let player = PLAYER;
+            let down = Fall::Down { player, push, at };
+            after.falls == [down, Fall::Up { player }]
+        },
+    ),
+    example(
+        "player_rise",
+        r#"-- Helps everyone near it back to their feet.
+function used(self)
+	for _, player in players() do
+		local spot = player_fallen(player)
+		if spot and vector.magnitude(spot - place(self)) < 3 and not player_rise(player) then
+			show_message("There is no room to stand up", 2, player)
+		end
+	end
+end"#,
+        |after| after.falls == [Fall::Up { player: OTHER }],
+    ),
+    example(
+        "player_fallen",
+        r#"function used(self)
+	local player = user(self)
+	if player and not player_fallen(player) then
+		player_fall(player)
+		local middle = player_fallen(player)
+		if middle then
+			log(`falls from {middle.z // 0.01} centimetres`)
+		end
+	end
+end"#,
+        |after| after.says("falls from 91 centimetres"),
+    ),
+    example(
+        "player_leave_body",
+        r#"-- They start again somewhere else, and their body stays here for a while.
+function used(self)
+	local player = user(self)
+	if player then
+		player_leave_body(player, 20)
+		teleport(player, vector.create(0, -6, 0))
+	end
+end"#,
+        |after| {
+            matches!(
+                after.falls[..],
+                [Fall::Left {
+                    player: PLAYER,
+                    seconds: 20.0,
+                    ..
+                }]
+            )
+        },
     ),
     example(
         "player_wish",
@@ -1200,10 +1276,14 @@ fn run(example: &Example) -> After {
         other.state = PlayerState::at(Vec3::new(-2.5, 0.0, 2.0));
         other.state.on_ground = true;
     }
+    if example.function == "player_rise" {
+        world.set_fallen([(OTHER, Vec3::new(-1.0, 1.0, 0.2))].into());
+    }
     // Holds the key for half a second.
     (user.actions.held, user.actions.pressed) = (1, 1);
     world.set_players(vec![user, other]);
     world.set_actions(vec!["flare".into()]);
+    world.set_falling(true);
     for (id, name, delay) in [(PLAYER, "Anna", 0.05), (OTHER, "Ben", 0.25)] {
         let name = PlayerName::new(name).unwrap();
         world.set_listed(id, Listed { name, delay });
@@ -1218,7 +1298,7 @@ fn run(example: &Example) -> After {
         world.activate(sample).unwrap();
         world.press(sample, PLAYER).unwrap();
     }
-    let mut doings = Vec::new();
+    let (mut doings, mut falls) = (Vec::new(), Vec::new());
     let (mut sounds, mut effects, mut broken) = (Vec::new(), Vec::new(), 0);
     let (mut bursts, mut sent) = (Vec::new(), Vec::new());
     let (mut shapes, mut lights) = (Vec::new(), Vec::new());
@@ -1237,6 +1317,7 @@ fn run(example: &Example) -> After {
             broken += world.broken().len();
             sounds.extend(world.sounds().iter().map(|sound| sound.name().to_string()));
             doings.extend(world.doings().iter().map(|(_, action)| action.clone()));
+            falls.extend(world.falls());
             bursts.extend(world.bursts());
             sent.extend(world.take_sent());
             for (effect, player) in world.effects() {
@@ -1262,6 +1343,7 @@ fn run(example: &Example) -> After {
         effects,
         bursts,
         doings,
+        falls,
         sent,
         broken,
         lights,

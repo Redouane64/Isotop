@@ -398,6 +398,18 @@ declare function player_controls(player: Player): Entity?
 --- For: view-scripts
 declare player_delay: ((player: Player) -> number) & ((number: number) -> number?)
 
+--- Lets a player go limp, so that their body falls and rolls like a thing, or pushes one who has fallen already. Their keys don't move them then, and they are in nobody's way, until `player_rise` or `teleport` lets them stand again. When that happens, and what it means, is up to the game. 1024 pushes count in a step.
+--- @param player Which one
+--- @param push Speed on top of their own, in metres per second, at most 1000 in all. None unless given. No part gets faster than 40
+--- @param at Only the part of the body nearest to this place gets the push, like a blow. All parts unless given
+--- For: scripts
+declare function player_fall(player: Player, push: vector?, at: vector?): boolean
+
+--- Tells whether a player has fallen, and where they lie.
+--- @param player Which one
+--- For: scripts
+declare function player_fallen(player: Player): vector?
+
 --- Puts something into the hand of a player, where others see it, instead of what was there. If the item has a [script of its own](item-scripts.md), that begins with its first values, also when the player already held the same one.
 --- @param player Which one
 --- @param item `wrench` for the model `models/wrench.glb`: small letters, digits, `-` and `_`, at most 32. Nothing takes it away
@@ -408,6 +420,14 @@ declare function player_hold(player: Player, item: string?): ()
 --- @param player Which one
 --- For: scripts
 declare function player_holds(player: Player): string?
+
+--- Leaves a limp body behind that looks as the player does now. It belongs to nobody, and nothing happens to the player. When to do that, and what the body means, is up to the game. 16 can lie around at once, and then the oldest goes.
+--- @param player Which one
+--- @param seconds When it goes, from 0 to 600
+--- @param push As in `player_fall`
+--- @param at Only the part of the body nearest to this place gets the push, like a blow. All parts unless given
+--- For: scripts
+declare function player_leave_body(player: Player, seconds: number, push: vector?, at: vector?): boolean
 
 --- Tells where a player looks.
 --- @param player Which one
@@ -427,6 +447,11 @@ declare player_name: ((player: Player) -> string) & ((number: number) -> string?
 --- @param player Which one
 --- For: scripts
 declare function player_place(player: Player): (vector, vector)
+
+--- Lets a player who has fallen stand up at once, at the nearest place with room, at most a metre from the middle of their body. Without room, nothing happens, and the script can try again in a later step. Nobody stands up by themselves: when they do is up to the game.
+--- @param player Which one
+--- For: scripts
+declare function player_rise(player: Player): boolean
 
 --- Tells how fast a player moves, and where to.
 --- @param player Which one
@@ -471,7 +496,7 @@ declare function pressed(action: string): boolean
 --- For: scripts
 declare function property(property: string, default: any?, description: string): ()
 
---- Gives a player more speed at the end of this step, on top of their own. On the ground it wears off within a second. To lift them off the ground takes more than 4.6 upwards.
+--- Gives a player more speed at the end of this step, on top of their own. On the ground it wears off within a second. To lift them off the ground takes more than 4.6 upwards. If they have fallen, all parts of their body get it.
 --- @param player Which one
 --- @param speed In metres per second
 --- For: scripts
@@ -655,7 +680,7 @@ declare function strike(entity: Entity, strength: number, push: vector?, player:
 --- For: scripts
 declare function take_light(carrier: any): ()
 
---- Puts a player somewhere at once, standing still. Use `push` afterwards to give them speed. They need room there: without it, nothing happens, and the script can try again in a later step. Other functions find them there from now on.
+--- Puts a player somewhere at once, standing still. Use `push` afterwards to give them speed. They need room there: without it, nothing happens, and the script can try again in a later step. Other functions find them there from now on. If they have fallen, they stand up there.
 --- @param player Which one
 --- @param place Where their feet arrive
 --- @param direction Where they look then, seen from above. As before unless given
