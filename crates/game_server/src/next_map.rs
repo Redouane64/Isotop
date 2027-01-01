@@ -57,7 +57,7 @@ impl Server {
         }
         let present = self.present();
         let mut mutes = take(&mut self.moderation.mutes);
-        mutes.map_changes(&present);
+        mutes.map_changes(&present, |address| self.gone.expects(address, self.now));
         for index in 0..self.players.len() {
             if let Some(player) = &self.players[index] {
                 self.gone.add(player.address, player.session, self.now);

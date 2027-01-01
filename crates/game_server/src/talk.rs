@@ -114,6 +114,8 @@ impl Talk {
 pub struct Gone {
     who: Someone,
     name: PlayerName,
+    /// How many had ever joined then. Whoever came after them can be the same person.
+    joined: u64,
 }
 
 /// The wanted name, or almost if it is taken. Small and capital letters don't make a
@@ -205,7 +207,11 @@ impl Server {
                 let Some((someone, _)) = known else {
                     return;
                 };
-                let present = self.present();
+                let mut present = self.present();
+                let gone = self.left.iter().find(|gone| gone.who.id == id);
+                if let Some(joined) = gone.map(|gone| gone.joined) {
+                    present.retain(|other| other.id.to_bits() <= joined || other.id == by.id);
+                }
                 let mutes = &mut self.moderation.mutes;
                 mutes.set_by(by.address, someone, is_muted, &present);
             }
@@ -244,6 +250,7 @@ impl Server {
         self.left.push_back(Gone {
             who: player.someone(),
             name: player.name.clone(),
+            joined: self.joined,
         });
     }
 

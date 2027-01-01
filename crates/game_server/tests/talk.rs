@@ -560,3 +560,39 @@ fn whoever_never_confirms_loses_the_oldest() {
     assert_eq!(game.texts(b), last);
     assert_eq!(game.clients[b].lost, 80 - 64);
 }
+
+#[test]
+fn a_mute_also_holds_for_whoever_came_back_before_it() {
+    let mut game = Game::new(Network::default());
+    let [bad, housemate, me] = [1, 1, 1].map(|host| game.join(host, "A"));
+    let number = game.number(bad);
+    game.leave(bad);
+    game.join_again(bad, "New");
+    // With the number in an old text.
+    game.mute(me, number, true);
+    assert_eq!(game.heard_by(bad), [bad, housemate]);
+    assert_eq!(game.heard_by(housemate), [bad, housemate, me]);
+    assert_eq!(game.heard_by(me), [bad, housemate, me]);
+}
+
+#[test]
+fn mutes_hold_when_the_map_changes_twice_at_once() {
+    let mut game = Game::new(Network::default());
+    let [bad, housemate, annoying, me] = [1, 1, 2, 3].map(|host| game.join(host, "A"));
+    assert!(game.server.mute(0, true));
+    let number = game.number(annoying);
+    game.mute(me, number, true);
+    for _ in 0..2 {
+        let next = game
+            .server
+            .change_map(physics_classic::BACKEND, config(&map()));
+        next.unwrap();
+    }
+    for client in [housemate, annoying, me, bad] {
+        game.join_again(client, "A");
+    }
+    assert!(game.heard_by(bad).is_empty());
+    let all = [bad, housemate, annoying, me];
+    assert_eq!(game.heard_by(housemate), all);
+    assert_eq!(game.heard_by(annoying), all[..3]);
+}

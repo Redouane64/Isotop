@@ -69,10 +69,11 @@ impl List {
         }
     }
 
-    fn map_changes(&mut self, present: &[Someone]) {
+    fn map_changes(&mut self, present: &[Someone], is_expected: impl Fn(SocketAddr) -> bool) {
         for mute in &mut self.0 {
             let spared = present.iter().filter(|p| mute.spared.contains(&p.id));
-            mute.expected = spared.map(|p| p.address).collect();
+            mute.expected.retain(|address| is_expected(*address));
+            mute.expected.extend(spared.map(|p| p.address));
             mute.spared.clear();
         }
     }
@@ -127,11 +128,12 @@ impl Mutes {
     }
 
     /// From now on, all ids are new, and those who play come back from the same addresses.
-    pub fn map_changes(&mut self, present: &[Someone]) {
+    /// So do those who are still expected since the change before.
+    pub fn map_changes(&mut self, present: &[Someone], is_expected: impl Fn(SocketAddr) -> bool) {
         self.own
-            .retain(|by, _| present.iter().any(|player| player.address == *by));
+            .retain(|by, _| is_expected(*by) || present.iter().any(|player| player.address == *by));
         let lists = self.own.values_mut().chain([&mut self.by_server]);
-        lists.for_each(|list| list.map_changes(present));
+        lists.for_each(|list| list.map_changes(present, &is_expected));
     }
 }
 
@@ -172,7 +174,7 @@ mod tests {
         let mut mutes = Mutes::default();
         mutes.set(a, true, &[a, b, listener]);
         mutes.set_by(listener.address, b, true, &[a, b, listener]);
-        mutes.map_changes(&[a, b, listener]);
+        mutes.map_changes(&[a, b, listener], |_| false);
         // They come back in another order.
         let b = someone(1, "192.0.2.1:2");
         let a = someone(2, "192.0.2.1:1");
