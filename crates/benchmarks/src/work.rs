@@ -188,6 +188,8 @@ pub fn messages() -> Box<dyn FnMut()> {
             doing: None,
             shared: Vec::new(),
             base: None,
+            jumps: 0,
+            turned: 0.0,
             is_alone: false,
             item: None,
             tick: 1000,

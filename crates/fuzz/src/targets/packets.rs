@@ -275,6 +275,8 @@ pub fn to_client() -> Vec<ToClient> {
             tick,
             base: Some(tick - 2).filter(|base| *base > 0),
             command: 0,
+            jumps: (tick % 4) as u8,
+            turned: f32::from(others % 7),
             is_alone: others == 0,
             you: PlayerState::at(Vec3::new(1.0, 2.0, 0.5)),
             others: (0..others)

@@ -196,8 +196,10 @@ impl Canvas {
         let (chosen, others): (Vec<_>, Vec<_>) =
             (entities.into_iter()).partition(|shape| is_selected(shape.entity));
         self.outlines(&world, Stroke::new(1.0, WORLD));
-        let ladders: Vec<_> = drawing.ladders.iter().collect();
-        self.outlines(&ladders, Stroke::new(1.0, color(Kind::Ladder)));
+        for (kind, shapes) in &drawing.unseen {
+            let shapes: Vec<_> = shapes.iter().collect();
+            self.outlines(&shapes, Stroke::new(1.0, color(*kind)));
+        }
         self.outlines(&others, Stroke::new(1.0, ENTITY));
         self.outlines(&chosen, Stroke::new(2.0, SELECTED));
         for line in &drawing.paths {

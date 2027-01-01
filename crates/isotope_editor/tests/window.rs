@@ -2522,6 +2522,23 @@ fn a_texture_is_chosen_by_its_picture() {
 }
 
 #[test]
+fn a_conveyor_is_made_of_a_box_and_turned() {
+    const BOX: &str = "box min 1 -1 0  max 3 1 1  texture metal";
+    let mut project = Project::with_map("conveyor", &format!("{FLOOR}{BOX}\n"));
+    let mut events = menu(3, "View", "2D views");
+    events.extend(left(10, on("Select")));
+    events.extend(left(15, above([2.0, 0.5], false)));
+    events.extend(left(20, on("More")));
+    events.extend(left(24, on("Make force")));
+    events.extend(left(35, on("Left 90°")));
+    let maps = project.maps_at(&[34, 50], events, "conveyor");
+    for (map, carry) in maps.iter().zip(["1.5 0 0", "0 1.5 0"]) {
+        let force = format!("force min 1 -1 0  max 3 1 1  carry {carry}\n");
+        assert_eq!(map.strip_prefix(FLOOR), Some(&*force));
+    }
+}
+
+#[test]
 fn a_pool_with_a_ladder_is_made_of_boxes() {
     const POOL: &str = "box min 1 -1 0  max 3 2 1  texture metal  tile 1  # pool";
     const RUNGS: &str = "box min -2 -1 0  max -1.5 1 2  texture crate";

@@ -10,7 +10,7 @@ use crate::line::ShapeLine;
 use crate::owner::{Owner, owners};
 use crate::ride::{made_on_path, path_property, put_on_path, rider};
 use crate::split::hollowed;
-use crate::volume::{is_volume, ladder, water};
+use crate::volume::{force, is_volume, ladder, water};
 use editor_api::egui::{Button, DragValue, ScrollArea, TextEdit, Ui};
 use editor_api::{Icon, Open, Request, RibbonButton};
 use serde_json::json;
@@ -61,7 +61,7 @@ pub fn choose_owner(
             ui.add_enabled(false, RibbonButton::new(Icon::Puzzle, "Make entity"))
                 .on_hover_text(MAKE_ENTITY)
                 .on_disabled_hover_text(
-                    "Water and ladders can't belong to an entity, because they never move",
+                    "Water, ladders and forces can't belong to an entity, because they never move",
                 );
         }
         return;
@@ -205,6 +205,12 @@ pub fn make_volume(
             ladder(shape),
             "Makes the box a place where players climb, along its thinnest side. Nobody sees it, \
              so build its rungs from boxes.",
+        ),
+        (
+            "Make force",
+            force(shape),
+            "Makes the box a place that moves whatever is in it. It starts as a conveyor towards \
+             +X. The panel Properties makes wind, a jump pad or other gravity of it. Nobody sees it.",
         ),
     ] {
         let button = ui.add_enabled(new.is_ok(), Button::new(name));
