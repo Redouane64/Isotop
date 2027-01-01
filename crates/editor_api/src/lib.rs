@@ -44,7 +44,9 @@ mod map_scripts;
 mod marks;
 mod names;
 
-pub use choose::{choose_material, choose_model, pick_material};
+pub use choose::{
+    PictureGrid, UNUSED, choose_material, choose_model, draw_picture, origin, search_field,
+};
 pub use files::{FilePicture, FileText, Files, PictureOf, TextFile};
 pub use gizmo::{Eye, Form, Gizmo, GizmoKind, Motion, Part, Piece, towards_viewer};
 pub use handle::{Handle, Home};
