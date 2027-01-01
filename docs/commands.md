@@ -392,6 +392,15 @@ The editor, the game and the server write their logs and crash reports to one fo
 
 An [exported game](export.md) has its own folder `logs`, in its folder under `games` beside this one.
 
+A crash report holds:
+
+- The program, its version, the system, the kind of processor and, in the game, the graphics card.
+- What failed, and the name of the thread.
+- The calls that led there, with the names of functions and files but without folders. After a mistake in our own Rust code, it also has the folders on the computer that built the program.
+- The last 200 messages of the log, which can have names of maps, players and folders in them.
+
+It has nothing else from the memory of the program. To report crashes outside of our code too, such as in the driver of the graphics card, each program starts itself once more, as a small process with `--watch-for-crashes` that only waits for the program to end. A normal end leaves no report, and neither does ending the program from outside.
+
 After a crash, the window of the editor says so once, the next time it opens, and can open the folder. `isotope-editor show-crash-reports` and **Help**, **Show crash reports** lead there too. Isotope never sends a report to anyone.
 
 To use another folder, name it in `ISOTOPE_LOG_FOLDER`. This also works for exported games:
