@@ -83,6 +83,7 @@ pub const MODULES: &[&dyn Module] = &[
     &model_reduce::LighterModule,
     &ui::FontModule,
     &mechanisms::MechanismsModule,
+    &body_poses::BodyPosesModule,
     &pushables::PushablesModule,
     &cameras::CamerasModule,
     &console::ConsoleModule,

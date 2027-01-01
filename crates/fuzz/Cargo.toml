@@ -12,6 +12,7 @@ layer = "program"
 [dependencies]
 audio_api.workspace = true
 animations.workspace = true
+body_poses.workspace = true
 assets.workspace = true
 commands.workspace = true
 content.workspace = true

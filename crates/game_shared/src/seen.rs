@@ -60,9 +60,11 @@ pub fn between(
     let ((start, from), (end, to)) = (carried(a), carried(b));
     // The short way around.
     let turn = (to - from + PI).rem_euclid(TAU) - PI;
+    let up = a.player.pitch.radians();
     Some(Figure {
         position: start.lerp(end, share),
         yaw: from + turn * share,
+        pitch: up + (b.player.pitch.radians() - up) * share,
         ducked: a.player.ducked,
         animations: b.animations.playing(time),
         acting: Vec::new(),

@@ -326,7 +326,7 @@ fn players(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
     }
     let movers = sessions[0].movers(now);
     scene.set_time(now);
-    let posed = scene.pose(&sessions[0].figures(now));
+    let posed = scene.pose(&sessions[0].figures(now), None);
     renderer.render(&Frame {
         camera: camera(vec3(8.3, -0.3, 1.75), 0.55, -0.02),
         area: None,

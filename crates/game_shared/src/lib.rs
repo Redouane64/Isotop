@@ -5,12 +5,15 @@
 
 pub mod about;
 pub mod gait;
+mod ground;
 pub mod health;
 pub mod protocol;
 pub mod seen;
 
-use animations::Acting;
-use assets::Playing;
+pub use ground::MapGround;
+
+use animations::{Acting, AnimationSet, Ground, Situation};
+use assets::{Playing, Skeleton};
 use glam::{Mat4, Vec3};
 use std::f32::consts::FRAC_PI_2;
 use std::hash::Hasher;
@@ -41,6 +44,8 @@ pub fn tick_time(tick: u32) -> f64 {
 pub struct Figure {
     pub position: Vec3,
     pub yaw: f32,
+    /// How far up the player looks, in radians.
+    pub pitch: f32,
     pub ducked: bool,
     /// Each covers those before it, while one fades into the next.
     pub animations: Vec<Playing>,
@@ -52,8 +57,8 @@ pub struct Figure {
 
 impl Figure {
     /// Arms and legs stay within this, seen from `position`, also in the middle
-    /// of a jump.
-    pub const REACH: (Vec3, Vec3) = (Vec3::new(-1.0, -1.0, -0.5), Vec3::new(1.0, 1.0, 2.3));
+    /// of a jump, and with a foot on ground that is lower.
+    pub const REACH: (Vec3, Vec3) = (Vec3::new(-1.0, -1.0, -0.9), Vec3::new(1.0, 1.0, 2.3));
     /// How far a thing that a player holds or that flies may reach from its origin, in
     /// metres.
     pub const ITEM_REACH: f32 = 1.0;
@@ -62,6 +67,23 @@ impl Figure {
     pub fn place(&self) -> Mat4 {
         // The front of a model is -Y, and yaw 0 looks along +X.
         Mat4::from_translation(self.position) * Mat4::from_rotation_z(self.yaw + FRAC_PI_2)
+    }
+
+    /// How the bones of the model are. `ground` is what is below the player in the world.
+    /// Without it, the feet are as the animations have them.
+    pub fn pose(
+        &self,
+        set: &AnimationSet,
+        skeleton: &Skeleton,
+        ground: Option<&dyn Ground>,
+    ) -> assets::Pose {
+        let place = self.place();
+        let ground = ground.map(|ground| ground::Within { ground, place });
+        let situation = Situation {
+            look: [0.0, self.pitch],
+            ground: ground.as_ref().map(|ground| ground as &dyn Ground),
+        };
+        set.adjusted_pose(skeleton, &self.animations, &self.acting, situation)
     }
 }
 

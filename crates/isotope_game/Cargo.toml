@@ -33,6 +33,7 @@ game_start.workspace = true
 map_text.workspace = true
 material_toml.workspace = true
 mechanisms.workspace = true
+body_poses.workspace = true
 pushables.workspace = true
 model_gltf.workspace = true
 model_reduce.workspace = true

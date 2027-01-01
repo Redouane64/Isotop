@@ -18,6 +18,7 @@ audio_mixer = { path = "crates/audio_mixer" }
 audio_program = { path = "crates/audio_program" }
 audio_silent = { path = "crates/audio_silent" }
 blender = { path = "crates/blender" }
+body_poses = { path = "crates/body_poses" }
 box_tree = { path = "crates/box_tree" }
 camera_api = { path = "crates/camera_api" }
 cameras = { path = "crates/cameras" }

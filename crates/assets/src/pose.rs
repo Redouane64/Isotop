@@ -62,6 +62,15 @@ impl Pose {
         }
     }
 
+    /// Of each bone, seen from its parent.
+    pub fn bones(&self) -> &[Transform] {
+        &self.bones
+    }
+
+    pub fn bones_mut(&mut self) -> &mut [Transform] {
+        &mut self.bones
+    }
+
     /// How much of each of `Skeleton::shapes` shows, for `Mesh::shaped`.
     pub fn shapes(&self) -> &[f32] {
         &self.shapes
