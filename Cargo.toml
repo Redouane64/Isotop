@@ -80,6 +80,7 @@ script_luau = { path = "crates/script_luau" }
 script_process = { path = "crates/script_process" }
 script_toy = { path = "crates/script_toy" }
 music_ogg = { path = "crates/music_ogg" }
+server_list = { path = "crates/server_list" }
 settings = { path = "crates/settings" }
 shape_tools = { path = "crates/shape_tools" }
 sound_wav = { path = "crates/sound_wav" }
@@ -90,6 +91,8 @@ ui_egui = { path = "crates/ui_egui" }
 view_scripts = { path = "crates/view_scripts" }
 world = { path = "crates/world" }
 alsa = "0.11"
+# What the standard library uses for the same.
+backtrace = "0.3"
 # Only text, without pictures.
 arboard = { version = "3.7", default-features = false }
 base64 = "0.23"
@@ -107,6 +110,7 @@ glow = "0.18"
 glutin = { version = "0.32.3", default-features = false, features = ["egl", "wgl", "x11", "wayland"] }
 harfrust = "0.16"
 httparse = "1"
+if-addrs = "0.16"
 khronos-egl = { version = "6", features = ["dynamic"] }
 libc = "0.2"
 libm = "0.2"
@@ -133,7 +137,7 @@ unicode-bidi = "0.3"
 unicode-normalization = "0.1"
 # The version that winit uses, because both talk to the same connection.
 wayland-client = { version = "0.31", features = ["dlopen", "system"] }
-windows-sys = { version = "0.61", features = ["Wdk_System_Threading", "Win32_Graphics_Gdi", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_System_Console", "Win32_System_Diagnostics_Debug", "Win32_System_JobObjects", "Win32_System_Kernel", "Win32_System_Pipes", "Win32_System_StationsAndDesktops", "Win32_System_SystemServices", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Wdk_System_Threading", "Win32_Graphics_Gdi", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_System_Console", "Win32_System_Diagnostics_Debug", "Win32_System_JobObjects", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Pipes", "Win32_System_StationsAndDesktops", "Win32_System_SystemServices", "Win32_System_Threading"] }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 zeno = "0.3"
 

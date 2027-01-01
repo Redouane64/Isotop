@@ -91,6 +91,8 @@ pub struct Options {
     /// In kB per second.
     pub downloads: u32,
     pub cheats: bool,
+    /// Whether people who look for a server find this one.
+    pub is_visible: bool,
     pub key_folder: Option<PathBuf>,
     pub administration_password: Option<String>,
     /// For the scripts of the game.
@@ -230,6 +232,7 @@ fn combine(given: Arguments, file: File) -> Options {
             .or(file.downloads.map(|number| number.into_inner().0))
             .unwrap_or(1000),
         cheats: given.cheats || file.cheats,
+        is_visible: file.visible.unwrap_or(true),
         key_folder: given.key_folder.or(file.key_folder.map(beside)),
         administration_password: file.administration.password.map(|password| password.0),
         rules: rules
@@ -253,6 +256,7 @@ struct File {
     maps: Vec<MapPath>,
     downloads: Option<Spanned<Number<0, { i32::MAX as u32 }>>>,
     cheats: bool,
+    visible: Option<bool>,
     key_folder: Option<PathBuf>,
     administration: Administration,
     rules: BTreeMap<ShortName, RuleValue>,
@@ -449,7 +453,7 @@ mod tests {
         assert_eq!(options.maps, ["maps/hill.map", "maps/race.map"]);
         assert_eq!(options.map, None);
         assert_eq!(options.downloads, 500);
-        assert!(options.cheats);
+        assert!(options.cheats && !options.is_visible);
         assert_eq!(options.key_folder, Some(folder.0.join("keys")));
         let administration = options.administration_password.as_deref();
         assert_eq!(administration, Some("a much longer secret"));
@@ -490,6 +494,7 @@ mod tests {
             assert_eq!((options.players, options.players_per_address), (16, None));
             assert_eq!(options.listen, ([0, 0, 0, 0], 27500).into());
             assert_eq!(options.downloads, 1000);
+            assert!(options.is_visible);
             assert!(options.name.is_empty() && !options.cheats && options.rules.is_empty());
             assert!(options.password.is_none() && options.administration_password.is_none());
             assert!(options.project.is_none() && options.key_folder.is_none());
@@ -515,6 +520,7 @@ mod tests {
             ("maps = 'maps/a.map'", "expected a sequence"),
             ("downloads = -1", "from 0 to"),
             ("cheats = 'no'", "expected a boolean"),
+            ("visible = 'no'", "expected a boolean"),
             ("key-folder = true", "expected path"),
             ("administration = 1", "expected a table"),
             ("[administration]\nuser = 'a'", "unknown field `user`"),

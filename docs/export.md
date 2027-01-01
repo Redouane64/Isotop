@@ -42,9 +42,11 @@ The command refuses what [`build-package`](packages.md#build-one) refuses, such 
 
 ### What players can do
 
-The game has no [console](console.md#in-an-exported-game), unless the project asks for one. It opens with the project's `start_menu`, or else with its first map. It plays nothing but this project. Started from a terminal, it knows `--connect`, `--map`, `--renderer`, `--licenses` and `--help`; an exported server knows [`--settings`](servers.md), `--administer`, `--listen`, `--map`, `--players`, `--players-per-address`, `--key-folder`, [`--cheats`](multiplayer-security.md#cheats), `--licenses` and `--help`.
+The game has no [console](console.md#in-an-exported-game), unless the project asks for one. It opens with the project's `start_menu`, or else with its first map. It plays nothing but this project. Started from a terminal, it knows `--connect`, [`--find-servers`](servers.md#how-players-find-it), `--map`, `--renderer`, `--licenses` and `--help`; an exported server knows [`--settings`](servers.md), `--administer`, `--listen`, `--map`, `--players`, `--players-per-address`, `--key-folder`, [`--cheats`](multiplayer-security.md#cheats), `--licenses` and `--help`.
 
 What belongs to one player, such as the [log](commands.md#logs-and-crash-reports), is in the [folder of the player](projects.md#player-and-machine-settings), under `games`. A server keeps its log and [its key](multiplayer-security.md#how-players-know-the-server), `server.key`, there too, and the addresses that it [bans](servers.md#bans).
+
+After a crash, the next start tells the player once that there is a report and that nobody got it, and offers to show its folder. What the game begins with waits until they have answered. Translate [its texts](translations.md), or turn it off with [`crash_question`](projects.md) and tell players in your own way.
 
 `LICENSES.txt` and `--licenses` show the licenses of Isotope and of everything in the program, then the name, author and license of your game with your `LICENSE.txt`, and those of every package. The license of Isotope asks you to pass its notice on, so don't remove the file.
 

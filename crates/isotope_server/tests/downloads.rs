@@ -325,8 +325,11 @@ fn a_player_downloads_an_unknown_map_plays_it_and_goes_home() {
     let key = pressed_key(&key).unwrap();
     shell.client_mut().change_key(&jump, key).unwrap();
     assert!(temp.user().join("servers").exists());
-    let own: Vec<_> = fs::read_dir(temp.own_folder()).unwrap().collect();
-    assert_eq!(own.len(), 2, "{own:?}");
+    let own = fs::read_dir(temp.own_folder()).unwrap();
+    let mut own: Vec<_> = own.map(|entry| entry.unwrap().file_name()).collect();
+    own.sort();
+    // The list of servers belongs to the player, also while they visit one.
+    assert_eq!(own, [".lock", "saves", "servers.toml", "settings.toml"]);
 
     // The end of the server leads to their own menu.
     drop(server);

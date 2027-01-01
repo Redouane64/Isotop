@@ -6,6 +6,7 @@
 mod alter;
 mod blocks;
 pub mod command_line;
+pub mod crashes;
 mod definitions;
 mod edit;
 mod edited;
@@ -128,6 +129,7 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
         commands.register(command)?;
     }
     commands.register(measure::measure_game())?;
+    commands.register(crashes::command())?;
     commands.register(Command::read_only(
         "show-licenses",
         "Shows the licenses of this program and of everything it contains. The text is long.",

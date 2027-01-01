@@ -3,6 +3,7 @@
 
 //! What the client and the server must agree on.
 
+pub mod about;
 pub mod gait;
 pub mod health;
 pub mod protocol;

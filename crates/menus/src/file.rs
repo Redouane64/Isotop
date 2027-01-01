@@ -3,6 +3,8 @@
 
 //! The text file about a menu. It can come from a stranger.
 
+mod lists;
+
 use std::fmt;
 use std::marker::PhantomData;
 
@@ -13,18 +15,18 @@ use requests::Request;
 use serde::de::{SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_spanned::Spanned;
-use world::{Channel, World, is_name};
+use world::Channel;
+
+pub use lists::{Column, Players, ServerColumn, Servers, Shown, Table};
 
 use crate::style::StyleFile;
 
 const MAX_PANELS: usize = 16;
 const MAX_PARTS: usize = 128;
 const MAX_REQUESTS: usize = 16;
-/// Each can show a button and a picture for hundreds of saved games.
-const MAX_SAVES: usize = 4;
-/// Each can show a row for everyone in the game.
-const MAX_PLAYER_LISTS: usize = 4;
-/// Beside each other in a list of players.
+/// Each can show a row for hundreds of saved games, players or servers. So many of each kind.
+const MAX_LISTS: usize = 4;
+/// Beside each other in a list of players or servers.
 const MAX_COLUMNS: usize = 8;
 const MAX_TEXT: usize = 2000;
 
@@ -208,46 +210,9 @@ pub enum Kind {
         does: Vec<Request>,
     },
     Players(Players),
-}
-
-/// Everyone in the game, one in each row.
-#[derive(Clone, Debug)]
-pub struct Players {
-    pub columns: Vec<Column>,
-    /// One for each column, or none at all.
-    pub titles: Vec<String>,
-    pub sort: Option<Column>,
-    /// Choosing a player mutes them.
-    pub mutes: bool,
-    pub empty: Option<String>,
-}
-
-/// What a list shows of each player.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(try_from = "String")]
-pub enum Column {
-    Name,
-    Delay,
-    /// One that the scripts of the game set.
-    Own(String),
-}
-
-impl Column {
-    const EXPECTED: &str = "`name`, `delay`, or a column that the scripts of the game set: up to \
-        32 small letters, digits, `-` and `_`";
-}
-
-impl TryFrom<String> for Column {
-    type Error = String;
-
-    fn try_from(text: String) -> Result<Self, String> {
-        match text.as_str() {
-            "name" => Ok(Self::Name),
-            "delay" => Ok(Self::Delay),
-            _ if is_name(&text, World::MAX_COLUMN_NAME) => Ok(Self::Own(text)),
-            _ => Err(format!("this is not a column, expected {}", Self::EXPECTED)),
-        }
-    }
+    Servers(Servers),
+    /// A text field for the address of a server, with a text for while it is empty.
+    Address(Option<String>),
 }
 
 /// What a person must confirm, and the two answers.
@@ -259,7 +224,7 @@ pub struct Question {
 }
 
 const KINDS: &str = "one of `text`, `picture`, `space`, `button`, `setting`, `key`, `saves`, \
-    `progress`, `say`, `players`";
+    `progress`, `say`, `players`, `servers`, `address`";
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -274,6 +239,8 @@ enum KindName {
     Progress,
     Say,
     Players,
+    Servers,
+    Address,
 }
 
 #[derive(Deserialize)]
@@ -295,6 +262,8 @@ struct PartFile {
     columns: Option<Few<Column, MAX_COLUMNS>>,
     titles: Option<Few<Text, MAX_COLUMNS>>,
     sort: Option<Column>,
+    shows: Option<Few<Shown, { Shown::ALL.len() }>>,
+    other_games: Option<bool>,
     when: Option<Condition>,
     enabled_when: Option<Condition>,
     #[serde(default)]
@@ -381,15 +350,35 @@ impl TryFrom<PartFile> for Part {
                         );
                     }
                 };
-                let titles = file.titles.map(|titles| titles.0);
-                Kind::Players(players(
-                    file.columns.map(|columns| columns.0),
-                    titles.map(|titles| titles.into_iter().map(|text| text.0).collect()),
-                    file.sort,
+                let table = Table::read(file.columns, file.titles, file.empty, Column::EXPECTED)?;
+                Kind::Players(Players {
+                    table,
+                    sort: file.sort,
                     mutes,
-                    file.empty.map(|text| text.0),
-                )?)
+                })
             }
+            KindName::Servers => {
+                const DOES: &str = "\"join\" or \"favorite\"";
+                let does = file.does.ok_or_else(|| missing("does", DOES))?;
+                let favors = match does.0[..] {
+                    [Word::Join] => false,
+                    [Word::Favorite] => true,
+                    _ => {
+                        return Err(format!(
+                            "a list of servers can't do this, expected only {DOES}"
+                        ));
+                    }
+                };
+                let expected = ServerColumn::EXPECTED;
+                let table = Table::read(file.columns, file.titles, file.empty, expected)?;
+                Kind::Servers(Servers {
+                    table: table.of_servers()?,
+                    shows: Shown::read(file.shows)?,
+                    other_games: file.other_games.unwrap_or_default(),
+                    favors,
+                })
+            }
+            KindName::Address => Kind::Address(text),
         };
         Ok(Self {
             kind,
@@ -398,39 +387,6 @@ impl TryFrom<PartFile> for Part {
             style: file.style,
         })
     }
-}
-
-fn players(
-    columns: Option<Vec<Column>>,
-    titles: Option<Vec<String>>,
-    sort: Option<Column>,
-    mutes: bool,
-    empty: Option<String>,
-) -> Result<Players, String> {
-    let columns = columns.unwrap_or_default();
-    if columns.is_empty() {
-        let what = format!("a list of 1 to {MAX_COLUMNS}, each {}", Column::EXPECTED);
-        return Err(missing("columns", &what));
-    }
-    if (1..columns.len()).any(|i| columns[..i].contains(&columns[i])) {
-        return Err("a column is there twice, expected different ones".into());
-    }
-    let count = columns.len();
-    if let Some(titles) = &titles
-        && titles.len() != count
-    {
-        let found = titles.len();
-        return Err(format!(
-            "there are {found} titles, expected as many as there are columns ({count})"
-        ));
-    }
-    Ok(Players {
-        columns,
-        titles: titles.unwrap_or_default(),
-        sort,
-        mutes,
-        empty,
-    })
 }
 
 fn missing(field: &str, what: &str) -> String {
@@ -460,6 +416,19 @@ impl PartFile {
                 "players",
                 &["columns", "titles", "sort", "does", "empty", "enabled_when"],
             ),
+            KindName::Servers => (
+                "servers",
+                &[
+                    "columns",
+                    "titles",
+                    "shows",
+                    "other_games",
+                    "does",
+                    "empty",
+                    "enabled_when",
+                ],
+            ),
+            KindName::Address => ("address", &["text", "enabled_when"]),
         };
         for (field, is_there) in [
             ("text", self.text.is_some()),
@@ -477,6 +446,8 @@ impl PartFile {
             ("columns", self.columns.is_some()),
             ("titles", self.titles.is_some()),
             ("sort", self.sort.is_some()),
+            ("shows", self.shows.is_some()),
+            ("other_games", self.other_games.is_some()),
             ("enabled_when", self.enabled_when.is_some()),
         ] {
             if is_there && !allowed.contains(&field) {
@@ -499,6 +470,9 @@ enum Word {
     Step(Step),
     /// For the player that was chosen in a list.
     Mute,
+    /// For the server that was chosen in a list.
+    Join,
+    Favorite,
 }
 
 impl TryFrom<String> for Word {
@@ -507,6 +481,8 @@ impl TryFrom<String> for Word {
     fn try_from(text: String) -> Result<Self, String> {
         match text.as_str() {
             "mute" => Ok(Self::Mute),
+            "join" => Ok(Self::Join),
+            "favorite" => Ok(Self::Favorite),
             _ => Step::try_from(text).map(Self::Step),
         }
     }
@@ -534,7 +510,8 @@ impl TryFrom<String> for Step {
             _ => match text.parse() {
                 Ok(request) => Ok(Self::Ask(request)),
                 Err(_) => Err(format!(
-                    "this is not a request, expected {}, or only `mute` in a list of players",
+                    "this is not a request, expected {}, or only `mute` in a list of players, \
+                     or `join` or `favorite` in one of servers",
                     Request::EXPECTED
                 )),
             },
@@ -571,6 +548,10 @@ impl Steps {
             Word::Step(step) => Ok(step),
             Word::Mute => {
                 Err("`mute` is only for the kind \"players\", expected a request".to_string())
+            }
+            Word::Join => Err("no server is chosen here, expected `join ADDRESS`".into()),
+            Word::Favorite => {
+                Err("`favorite` is only for the kind \"servers\", expected a request".into())
             }
         });
         words.collect()
@@ -743,15 +724,25 @@ impl Menu {
             let message = "[question] only says how questions look, so it has no parts";
             return Err(mistake(message, "use asks, yes and no of a button"));
         }
-        let is_saves = |part: &&Spanned<Part>| matches!(part.get_ref().kind, Kind::Saves { .. });
-        if menu.parts().filter(is_saves).count() > MAX_SAVES {
-            let message = format!("a menu can have at most {MAX_SAVES} lists of saved games");
-            return Err(mistake(&message, "use fewer parts of the kind saves"));
+        let (mut saves, mut players, mut servers) = (0, 0, 0);
+        for part in menu.parts() {
+            match &part.get_ref().kind {
+                Kind::Saves { .. } => saves += 1,
+                Kind::Players(_) => players += 1,
+                Kind::Servers(_) => servers += 1,
+                _ => {}
+            }
         }
-        let is_players = |part: &&Spanned<Part>| matches!(part.get_ref().kind, Kind::Players(_));
-        if menu.parts().filter(is_players).count() > MAX_PLAYER_LISTS {
-            let message = format!("a menu can have at most {MAX_PLAYER_LISTS} lists of players");
-            return Err(mistake(&message, "use fewer parts of the kind players"));
+        for (count, what, kind) in [
+            (saves, "saved games", "saves"),
+            (players, "players", "players"),
+            (servers, "servers", "servers"),
+        ] {
+            if count > MAX_LISTS {
+                let message = format!("a menu can have at most {MAX_LISTS} lists of {what}");
+                let fix = format!("use fewer parts of the kind {kind}");
+                return Err(mistake(&message, &fix));
+            }
         }
         let ends = file.iter().enumerate().filter(|(_, b)| **b == b'\n');
         menu.lines = [0].into_iter().chain(ends.map(|(at, _)| at + 1)).collect();
@@ -787,6 +778,11 @@ impl Menu {
             Kind::Setting { name, .. } => Some(name),
             _ => None,
         })
+    }
+
+    pub(crate) fn has_servers(&self) -> bool {
+        let mut parts = self.parts();
+        parts.any(|part| matches!(part.get_ref().kind, Kind::Servers(_)))
     }
 
     /// Where a part is in the file, counted from 1.

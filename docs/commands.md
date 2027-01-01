@@ -55,6 +55,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `export-game` | Makes a [program that people can play](export.md) of a project, for Windows, Linux or macOS, or its server |
 | `install-package`, `remove-package`, `list-packages` | Put a [package](packages.md#use-one) from a file or a Git repository into a project, take it out again, and list those that are there. Installing one that needs others and removing one that is still used need `--confirm`. |
 | `find-package-versions` | Ask [a Git repository](packages.md#from-a-git-repository) which versions of a package it has. |
+| `show-crash-reports` | Says where the [crash reports](#logs-and-crash-reports) of the editor are. `--open` also opens their folder. |
 | `show-licenses` | Shows the [licenses](#licenses) of everything in this program |
 | `list-commands` | Lists every command of this program, with all inputs and results |
 
@@ -206,7 +207,7 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
     isotope-editor screenshot-menu --folder my-game --menu main --output my-game/main.png --size '[800, 600]' --focus 2
 
 - `--focus` says which of the things that people can choose has the focus, counted as the Tab key goes through them.
-- Behind the menu is a plain color. It has three example saved games, and settings and keys have the values that the game chose, whatever you changed for yourself.
+- Behind the menu is a plain color. It has three example saved games and a few example servers, and settings and keys have the values that the game chose, whatever you changed for yourself.
 - [Parts that are only there while playing](menus.md#only-sometimes) are shown with `--playing`. A `pause_menu` has them by itself, unless `--playing false` hides them.
 
 `run-game` and `screenshot` can't use menus. To try whether a button does what it should, play the game.
@@ -396,6 +397,17 @@ The editor, the game and the server write their logs and crash reports to one fo
 | Linux | `~/.config/isotope/logs`, or `isotope/logs` in `$XDG_CONFIG_HOME` if that is set |
 
 An [exported game](export.md) has its own folder `logs`, in its folder under `games` beside this one.
+
+A crash report holds:
+
+- The program, its version, the system, the kind of processor and, in the game, the graphics card.
+- What failed, and the name of the thread.
+- The calls that led there, with the names of functions and files but without folders. After a mistake in our own Rust code, it also has the folders on the computer that built the program.
+- The last 200 messages of the log, which can have names of maps, players and folders in them.
+
+It has nothing else from the memory of the program. To report crashes outside of our code too, such as in the driver of the graphics card, each program starts itself once more, as a small process with `--watch-for-crashes` that only waits for the program to end. A normal end leaves no report, and neither does ending the program from outside.
+
+After a crash, the window of the editor says so once, the next time it opens, and can open the folder. `isotope-editor show-crash-reports` and **Help**, **Show crash reports** lead there too. Isotope never sends a report to anyone.
 
 To use another folder, name it in `ISOTOPE_LOG_FOLDER`. This also works for exported games:
 

@@ -114,6 +114,10 @@ impl Moderation {
             said: Vec::new(),
         }
     }
+
+    pub fn has_password(&self) -> bool {
+        self.password.is_set()
+    }
 }
 
 fn is_loopback(address: IpAddr) -> bool {

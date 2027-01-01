@@ -6,6 +6,7 @@
 use commands::Error;
 use diagnostics::Diagnostics;
 use isotope_editor::command_line::{self, Answer, Asked};
+use isotope_editor::crashes::CrashReports;
 use isotope_editor::play_map::{join_play_map, play_map};
 use isotope_editor::serve::{Session, serve};
 use isotope_editor::terminal;
@@ -42,6 +43,7 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
                 command_line::end_with_input()?;
             }
             let mut context = isotope_editor::context(request.workspace.clone());
+            context.insert(CrashReports::new(diagnostics.clone()));
             context.insert(diagnostics);
             Ok(command_line::run(&commands, &mut context, request))
         }
@@ -50,13 +52,14 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
             workspace,
             json,
         } => {
-            start_log()?;
+            let diagnostics = start_log()?;
             let session = Session {
                 project,
                 workspace,
                 json,
                 assemble: || modules::assemble(isotope_editor::MODULES),
                 window: None,
+                crashes: Some(CrashReports::new(diagnostics)),
             };
             serve(
                 session,
@@ -68,9 +71,10 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
             Ok(Answer::text(String::new()))
         }
         Asked::Edit { project, workspace } => {
-            start_log()?;
+            let diagnostics = start_log()?;
             let platform: Box<dyn Platform> = registry.take().map_err(Error::failed)?;
             let mut editor = Editor::open(&mut registry, commands, project, workspace)?;
+            editor.tell_about_crashes(CrashReports::new(diagnostics));
             let window = WindowOptions {
                 title: "Isotope Editor".into(),
                 width: 1280,
@@ -86,6 +90,10 @@ fn answer(args: Vec<OsString>) -> Result<Answer, Error> {
 }
 
 fn main() -> ExitCode {
+    // This same program, started once more, reports crashes that it can't report itself.
+    if let Some(code) = diagnostics::serve() {
+        return code;
+    }
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let json = args.iter().any(|arg| arg == "--json");
     let answer = command_line::or_crashed(json, || {

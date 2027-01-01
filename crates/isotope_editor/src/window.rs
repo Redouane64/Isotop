@@ -41,6 +41,7 @@ mod tabs;
 mod tool;
 mod views;
 
+use crate::crashes::CrashReports;
 use crate::import::{Convert, convert};
 use crate::maps::{Quality, maps_of, other_problems};
 use crate::point::Point;
@@ -533,6 +534,15 @@ impl Editor {
         })
     }
 
+    /// Lets the window say once that an earlier run crashed, and show the reports.
+    pub fn tell_about_crashes(&mut self, crashes: CrashReports) {
+        self.context.insert(crashes);
+    }
+
+    fn crashes(&self) -> Option<CrashReports> {
+        self.context.get::<CrashReports>().ok().cloned()
+    }
+
     /// Imports Blender files with something else than Blender, for tests.
     pub fn import_with(&mut self, convert: Arc<Convert>) -> Result<(), Error> {
         self.convert = convert;
@@ -919,6 +929,7 @@ impl Editor {
             json: false,
             assemble: self.assemble,
             window: Some(Eyes(eyes)),
+            crashes: self.crashes(),
         };
         let terminal = self.terminal;
         let work = move || {
@@ -967,7 +978,11 @@ impl Editor {
         // They may work only in the project that they were let into.
         self.let_agents_connect(false)?;
         self.answer(window, Ask::Open(opened.map))?;
+        let crashes = self.crashes();
         self.context = opened.context;
+        if let Some(crashes) = crashes {
+            self.context.insert(crashes);
+        }
         self.last = opened.last.as_ref().map(Look::again);
         (self.rested, self.kept) = (None, opened.last);
         self.docking = opened.docking;
@@ -1170,6 +1185,7 @@ impl App for Editor {
         self.size = target.size();
         self.renderer = Some(open(&self.renderers, None, target)?);
         self.set_title(window);
+        self.tell_about_last_crash();
         Ok(())
     }
 
@@ -1370,7 +1386,11 @@ impl App for Editor {
             shown.pictures.upload(ui.ctx());
             shown.files.upload(ui.ctx());
             if shown.project.is_none() {
-                return shown.start_page(ui, &mut asks);
+                shown.start_page(ui, &mut asks);
+                if let Some(dialog) = &mut shown.dialog {
+                    dialog.show(ui.ctx(), &mut asks);
+                }
+                return;
             }
             shown.bars(ui, &mut asks, docking, added);
             let editors = added.editors.0.iter();

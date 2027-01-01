@@ -56,6 +56,9 @@ pub struct ProjectSettings {
     pub language: Option<ShortName>,
     /// The menu to show before any game runs. Without it, the first map opens.
     pub start_menu: Option<ShortName>,
+    /// Whether the engine tells players that the game crashed earlier, and asks
+    /// whether to show the report, as it does unless given.
+    pub crash_question: Option<bool>,
     /// Without it, players of the exported game have no console.
     pub console: Option<ConsoleSettings>,
     #[serde(default)]

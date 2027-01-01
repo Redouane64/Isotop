@@ -4,6 +4,7 @@
 //! Players, a server, and someone between them who reads, changes, repeats and
 //! forges packets: the test itself, which carries every packet by hand.
 
+use net_api::ask::{MAX_ABOUT, question, read_answer};
 use net_api::{MAX_DATAGRAM, MAX_PACKET, Server, Transport, Untrusted};
 use net_noise::{Guest, Host, Message, ServerKey};
 use std::cell::{Cell, RefCell};
@@ -370,6 +371,52 @@ fn handshakes_are_limited() {
     assert_eq!(count(&mut game, 4), 16);
     let all: usize = (5..20).map(|host| count(&mut game, host)).sum();
     assert_eq!(all, 64 - 16, "all addresses together");
+}
+
+#[test]
+fn a_question_gets_an_answer_once_there_is_something_to_tell() {
+    let mut game = game();
+    let from = address(2, 5000);
+    let ask = |game: &mut Game| {
+        game.wire.deliver(from, &question(7));
+        let refused = game.receive().1;
+        (game.wire.intercept(), refused)
+    };
+    assert_eq!(ask(&mut game), (vec![], 1));
+    for about in [&b"Friday"[..], &[1; MAX_ABOUT]] {
+        game.host.tell_about(about);
+        let (answers, refused) = ask(&mut game);
+        assert_eq!((answers.len(), refused), (1, 0));
+        assert_eq!(answers[0].0, from);
+        assert_eq!(read_answer(&answers[0].1), Some((7, about)));
+        assert!(answers[0].1.len() <= question(7).len());
+    }
+    for about in [&[][..], &[1; MAX_ABOUT + 1]] {
+        game.host.tell_about(about);
+        assert_eq!(ask(&mut game), (vec![], 1));
+    }
+}
+
+#[test]
+fn questions_are_limited_and_players_keep_their_own_limits() {
+    let mut game = game();
+    game.host.tell_about(b"Friday");
+    let count = |game: &mut Game, host| {
+        for port in 1..=100 {
+            game.wire.deliver(address(host, port), &question(7));
+        }
+        let refused = game.receive().1;
+        let answered = game.wire.intercept().len();
+        assert_eq!(answered + refused, 100);
+        answered
+    };
+    assert_eq!(count(&mut game, 2), 32);
+    player().join(&mut game, b"hello").unwrap();
+    game.wait(SECOND);
+    assert_eq!(count(&mut game, 2), 8);
+    game.wait(10 * SECOND);
+    let all: usize = (1..=100).map(|host| count(&mut game, host)).sum();
+    assert_eq!(all, 1000, "all addresses together");
 }
 
 /// One real address repeats handshakes with valid cookies, and others are forged.
