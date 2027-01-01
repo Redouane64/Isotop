@@ -71,8 +71,8 @@ pub struct ShapeLine<'a> {
     fits: Vec<Range<usize>>,
     /// Both numbers after each `shift`.
     shifts: Vec<[Range<usize>; 2]>,
-    /// The three numbers after each `current`.
-    currents: Vec<[Range<usize>; 3]>,
+    /// The three numbers after each `current`, `push`, `throw` and `carry`.
+    ways: Vec<[Range<usize>; 3]>,
     /// The same for the value of each property of an entity.
     properties: Vec<Range<usize>>,
 }
@@ -145,7 +145,7 @@ impl<'a> ShapeLine<'a> {
                 owners: Vec::new(),
                 fits: Vec::new(),
                 shifts: Vec::new(),
-                currents: Vec::new(),
+                ways: Vec::new(),
                 properties: properties.into_iter().map(|(_, value)| value).collect(),
             });
         }
@@ -159,7 +159,7 @@ impl<'a> ShapeLine<'a> {
         let (mut points, mut values) = (Vec::new(), Vec::new());
         let (mut texture, mut sides, mut owners) = (None, Vec::new(), Vec::new());
         let (mut lefts, mut ups) = (Vec::new(), Vec::new());
-        let (mut fits, mut shifts, mut currents) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut fits, mut shifts, mut ways) = (Vec::new(), Vec::new(), Vec::new());
         loop {
             let start = words.at;
             let Some(word) = words.next() else {
@@ -203,7 +203,9 @@ impl<'a> ShapeLine<'a> {
                         }
                         "fit" => fits.push(start..words.at),
                         "shift" => shifts.push([words.next()?, words.next()?]),
-                        "current" => currents.push([words.next()?, words.next()?, words.next()?]),
+                        "current" | "push" | "throw" | "carry" => {
+                            ways.push([words.next()?, words.next()?, words.next()?]);
+                        }
                         _ if VALUES.contains(&other) => values.push((other, words.next()?)),
                         _ => {}
                     }
@@ -232,7 +234,7 @@ impl<'a> ShapeLine<'a> {
             owners,
             fits,
             shifts,
-            currents,
+            ways,
             properties: Vec::new(),
         })
     }
@@ -607,9 +609,9 @@ impl<'a> ShapeLine<'a> {
         self.replaced(gone.map(|on| (on.whole.clone(), String::new())).collect())
     }
 
-    /// Where the numbers of each `current` of water are written.
-    pub fn currents(&self) -> &[[Range<usize>; 3]] {
-        &self.currents
+    /// Where the numbers are written that say where water or a force moves things.
+    pub fn ways(&self) -> &[[Range<usize>; 3]] {
+        &self.ways
     }
 
     /// Calls each side that has something of its own by another name.

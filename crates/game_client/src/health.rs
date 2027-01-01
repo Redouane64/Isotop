@@ -220,7 +220,7 @@ mod tests {
         };
         assert_eq!(end(&mut connection, 1), good);
         // Two more were sent, but only the report arrived.
-        connection.arrived(&delays(2, 4), 20);
+        connection.arrived(&delays(2, 3), 20);
         connection.corrected(0.5);
         let bad = Second {
             has_losses: true,
@@ -228,7 +228,7 @@ mod tests {
             ..good
         };
         assert_eq!(end(&mut connection, 2), bad);
-        assert_eq!(connection.health(None).lost_to_player, Some(0.25));
+        assert_eq!(connection.health(None).lost_to_player, Some(1.0 / 3.0));
         assert_eq!(connection.health(None).lost_from_player, Some(0.03));
         let silent = Second {
             delay: None,

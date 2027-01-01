@@ -747,3 +747,62 @@ fn nothing_that_turns_is_faster_than_players_can_be_pushed() {
         assert!((0.4..0.601).contains(&fastest), "{fastest}");
     }
 }
+
+const PORTAL: &str = "entity teleporter name portal min \"0 -2 0\" max \"1 2 1\" \
+    exit \"9 0 0\" facing 90 keep_speed true target next
+    entity relay name next wait 9";
+
+#[test]
+fn a_teleporter_sends_one_at_a_time_and_says_who_it_was() {
+    let mut world = world(PORTAL);
+    let other = PlayerId::from_bits(2);
+    let someone = |id, y: f32| {
+        let mut player = Player::new(id, PlayerState::at(Vec3::Y * y), Vec3::X);
+        player.state.velocity = Vec3::X * 5.0;
+        player
+    };
+    world.set_players(vec![someone(PLAYER, 1.0), someone(other, -1.0)]);
+    world.step();
+    let sent = *world.player(PLAYER).unwrap();
+    assert!(sent.was_put && !world.player(other).unwrap().was_put);
+    assert_eq!(sent.state.position, Vec3::X * 9.0);
+    // The speed turns with the look.
+    assert!(sent.state.velocity.distance(Vec3::Y * 5.0) < 1e-5);
+    assert!(sent.direction.distance(Vec3::Y) < 1e-6);
+    assert_eq!(world.user(find(&world, "next")), Ok(Some(PLAYER)));
+}
+
+#[test]
+fn a_teleporter_can_be_turned_off_and_on() {
+    let mut world = world(PORTAL);
+    let mut is_sent = || {
+        activate(&mut world, "portal");
+        stand(&mut world, [0.5, 0.0, 0.0]);
+        world.step();
+        world.players()[0].was_put
+    };
+    assert_eq!([is_sent(), is_sent(), is_sent()], [false, true, false]);
+}
+
+#[test]
+fn a_teleporter_must_lead_out_of_all_others() {
+    let warnings = |exits: [&str; 2]| {
+        let [a, b] = exits;
+        let map = format!(
+            "isotope-map 1\nspawn at 0 0 0
+            entity teleporter name a min \"0 0 0\" max \"1 1 1\" exit \"{a}\"
+            entity teleporter name b min \"5 0 0\" max \"6 1 1\" exit \"{b}\""
+        );
+        let map = map_text::parse(map.as_bytes()).unwrap();
+        let mut registry = modules::assemble(&[&MechanismsModule]).unwrap();
+        let mut world = World::new(registry.take().unwrap(), Duration::from_secs(1) / STEPS);
+        let warnings = game_server::create_entities(&mut world, &map).first;
+        let warnings = warnings.iter().map(|w| w.error.to_string());
+        warnings.collect::<Vec<_>>()
+    };
+    assert!(warnings(["6.5 0 0", "-0.5 0 0"]).is_empty());
+    let found = warnings(["4.7 0 0", "5 0.5 -1"]);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].contains("teleporter \"b\""), "{found:?}");
+    assert!(found[1].contains("its own area"), "{found:?}");
+}

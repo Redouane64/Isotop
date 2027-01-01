@@ -407,6 +407,63 @@ fn a_door_stops_at_a_box_and_a_light_box_floats() {
     assert!((game.moved("iron").z + 2.0).abs() < 0.05);
 }
 
+#[test]
+fn forces_move_crates() {
+    let map = "spawn at -8 0 0
+        force min -5 -9 0 max 5 -7 0.2 carry 2 0 0
+        entity pushable name carried
+        box min -5 -8.5 0 max -4 -7.5 1 texture a entity carried
+        force min -5 -5 0 max -4 -4 0.1 throw 4 0 10
+        entity pushable name thrown
+        box min -5 -5 0 max -4 -4 1 texture a entity thrown
+        force min -5 2 0 max -3 4 4 push 0 0 30
+        entity pushable name lifted
+        box min -4.5 2.5 0 max -3.5 3.5 1 texture a entity lifted
+        force min 2 2 0 max 9 4 4 push 0 0 20
+        entity pushable name heavy
+        box min 3 2.5 0 max 4 3.5 1 texture a entity heavy";
+    let mut game = Game::new(Network::with_faults(DELAY, 10), 1, map);
+    let mut highest = 0.0f32;
+    for _ in 0..400 {
+        game.step(|_, _| STILL);
+        highest = highest.max(game.moved("lifted").z);
+    }
+    // It lies still behind the end of the conveyor.
+    let carried = game.moved("carried");
+    assert!(
+        (9.0..10.5).contains(&carried.x) && carried.z.abs() < 0.01,
+        "{carried}"
+    );
+    assert!(game.sleeps("carried") && game.sleeps("heavy"));
+    // It flew before the player had joined.
+    let thrown = game.moved("thrown");
+    assert!(thrown.x > 3.0 && thrown.z.abs() < 0.01, "{thrown}");
+    assert!(highest > 2.0, "{highest}");
+    assert!(game.moved("heavy").length() < 0.01);
+}
+
+#[test]
+fn a_crate_leaves_a_fast_lift_on_a_jump_pad() {
+    let map = "spawn at -8 0 0
+        entity lift name lift move \"0 0 6\" speed 5
+        entity trigger min \"-9 -1 0\" max \"-7 1 2\" target lift delay 1
+        box min 0 0 0 max 2 2 0.5 texture a entity lift
+        entity pushable name crate
+        box min 0.5 0.5 0.5 max 1.5 1.5 1.5 texture a entity crate
+        force min 0 0 2 max 2 2 9 throw 0 0 2
+        entity pushable name down
+        box min 4 4 0 max 5 5 1 texture a entity down
+        force min 4 4 0 max 5 5 1 throw 0 0 -5";
+    let mut game = Game::new(Network::default(), 1, map);
+    let mut highest = 0.0f32;
+    for _ in 0..240 {
+        game.step(|_, _| STILL);
+        highest = highest.max(game.moved("crate").z);
+    }
+    assert!(highest > 7.0, "{highest}");
+    assert!(game.sleeps("down"));
+}
+
 /// The same numbers every time.
 struct Dice(u32);
 

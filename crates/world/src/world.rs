@@ -135,7 +135,7 @@ pub struct World {
     step_length: Duration,
     steps: u64,
     paths: Paths,
-    players: Vec<Player>,
+    pub(crate) players: Vec<Player>,
     pub(crate) physics: Option<SharedPhysics>,
     pub(crate) sight: Option<Box<dyn Sight>>,
     pub(crate) sounds: Vec<Sound>,

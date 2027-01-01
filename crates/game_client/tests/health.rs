@@ -99,6 +99,8 @@ impl Server {
 
     fn snapshot(&mut self, tick: u32, place: Vec3, is_lost: bool) {
         let snapshot = Snapshot {
+            jumps: 0,
+            turned: 0.0,
             tick,
             base: None,
             command: self.last_command,

@@ -7,7 +7,7 @@
 use super::look::Bounds;
 use editor_api::{Kind, Thing, path_lines};
 use glam::{Vec2, Vec3};
-use map_api::{Brush, MAX_COORDINATE, Map, Volume, VolumeKind};
+use map_api::{Brush, MAX_COORDINATE, Map, VolumeKind};
 use world::EntityTypes;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -170,17 +170,23 @@ pub struct Mark {
 pub struct Drawing {
     /// Those of entities come last.
     pub shapes: Vec<Shape>,
-    pub ladders: Vec<Shape>,
+    /// Ladders and forces.
+    pub unseen: [(Kind, Vec<Shape>); 2],
     pub marks: Vec<Mark>,
     pub paths: Vec<Line>,
 }
 
 impl Drawing {
     pub fn new(side: Side, map: &Map, types: &EntityTypes) -> Self {
-        let (ladders, water): (Vec<_>, Vec<_>) = (map.volumes.iter())
-            .partition(|volume| matches!(volume.kind, VolumeKind::Ladder { .. }));
-        let area = |volume: &Volume| Shape::area(side, None, (volume.min, volume.max));
-        let mut shapes: Vec<_> = water.into_iter().map(area).collect();
+        let (mut shapes, mut ladders, mut forces) = (Vec::new(), Vec::new(), Vec::new());
+        for volume in &map.volumes {
+            let all = match volume.kind {
+                VolumeKind::Water { .. } => &mut shapes,
+                VolumeKind::Ladder { .. } => &mut ladders,
+                VolumeKind::Force(_) => &mut forces,
+            };
+            all.push(Shape::area(side, None, (volume.min, volume.max)));
+        }
         shapes.extend(map.brushes.iter().map(|b| Shape::new(side, None, b)));
         for mover in &map.movers {
             let new = |brush| Shape::new(side, Some(mover.entity), brush);
@@ -206,7 +212,7 @@ impl Drawing {
         }
         Self {
             shapes,
-            ladders: ladders.into_iter().map(area).collect(),
+            unseen: [(Kind::Ladder, ladders), (Kind::Force, forces)],
             marks,
             paths: paths.map(|line| line.map(|p| side.flat(p))).collect(),
         }

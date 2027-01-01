@@ -67,7 +67,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 - `--details` adds what counts for everything that the lines don't say.
 - It lists 200 things at most, or fewer if they are long. `next` is the `--skip` for the rest.
 - `find-in-map` finds things by where they are. `--at` says what a point is in, the floor below, what is above, how far it is to something solid in six directions, whether a standing player fits there with the feet at that point, and the 10 nearest things.
-- `--from` with `--toward` or `--direction` says what a straight line meets, in order, with the point, the distance, the side and the material. It goes on behind solid things. `is_solid` is false for water, ladders, the areas of entities and models with `solid none`. A model counts from the first to the last place where the line meets what people see of it, and has no side and material here. Parts that light gets through, such as panes, wire and leaves with holes, count only if the model has no others. So the line goes through the gaps of a chair, although players bump into a [shape around it](maps.md#models): use `--at` or `--box` for that. With `--toward`, it ends there, so no hit means that nothing solid to look at is in the way.
+- `--from` with `--toward` or `--direction` says what a straight line meets, in order, with the point, the distance, the side and the material. It goes on behind solid things. `is_solid` is false for water, ladders, forces, the areas of entities and models with `solid none`. A model counts from the first to the last place where the line meets what people see of it, and has no side and material here. Parts that light gets through, such as panes, wire and leaves with holes, count only if the model has no others. So the line goes through the gaps of a chair, although players bump into a [shape around it](maps.md#models): use `--at` or `--box` for that. With `--toward`, it ends there, so no hit means that nothing solid to look at is in the way.
 - `--box` says what is in a space.
 - Shapes and models of entities, such as doors, count where the map puts them, and name their `entity`.
 
@@ -239,7 +239,7 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
     isotope-editor save-group --folder my-game --map maps/start.map --revision 5f0c21d3a9b4e876 --lines '[5, 9, 10]' --group groups/table.group
     isotope-editor place-group --folder my-game --map maps/cellar.map --revision 0b94e1c27fd35a68 --group groups/table.group --at '[4, 2, 0]'
 
-- The numbers of `lines` are those from `read-map`. They can be shapes, models, water, ladders, lights, player starts, paths and entities. What [follows a path](maps.md#rails-roads-and-tunnels) brings the path. A shape or model brings the entity that it belongs to, but not the other shapes of that entity.
+- The numbers of `lines` are those from `read-map`. They can be shapes, models, water, ladders, forces, lights, player starts, paths and entities. What [follows a path](maps.md#rails-roads-and-tunnels) brings the path. A shape or model brings the entity that it belongs to, but not the other shapes of that entity.
 - `at` is where the middle of the lower side of the group goes. The new lines come at the end of the map.
 - An entity whose name is taken gets the next free one, such as `hall-2`. The shapes, models and links inside of the group follow. A link to something outside of it stays, and `compile-map` warns if it leads nowhere.
 - `save-group` never replaces a file. `undo-map` takes back what `place-group` did.

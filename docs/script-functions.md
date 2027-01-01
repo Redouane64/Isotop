@@ -1492,6 +1492,31 @@ function struck(self, player, strength)
 end
 ```
 
+## teleport
+
+`teleport(player, place, direction?) -> had_room`
+
+Puts a player somewhere at once, standing still. Use `push` afterwards to give them speed. They need room there: without it, nothing happens, and the script can try again in a later step. Other functions find them there from now on.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+| `place` | vector | Where their feet arrive |
+| `direction` | vector, optional | Where they look then, seen from above. As before unless given |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `had_room` | yes or no | False if a shape or another player is in that place, or if it is not in the map |
+
+```luau
+function used(self)
+	local player = user(self)
+	if player and not teleport(player, vector.create(0, -6, 0), vector.create(0, 1, 0)) then
+		show_message("Somebody is in the way", 2, player)
+	end
+end
+```
+
 ## tell
 
 `tell(message, a?, b?, c?, d?, e?, f?, g?, h?)`

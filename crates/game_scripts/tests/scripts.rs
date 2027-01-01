@@ -711,6 +711,23 @@ fn players_are_listed_by_how_close_they_are() {
 }
 
 #[test]
+fn a_script_puts_players_where_there_is_room() {
+    let code = "local a, b = players()[1], players()[2]
+        local there, up = vector.create(9, 0, 0), vector.create(0, 0, 1)
+        local first = teleport(a, there, vector.create(0, 2, 5))
+        local second = teleport(b, there)
+        local _, why = pcall(teleport, a, there, up)
+        set(self, 'result', `{first} {second} {player_place(a).x} {player_look(a).y > 0.999} {why}`)";
+    let mut world = world(&[("test.luau", &at_every_tick(code))]);
+    let id = world.create("test").unwrap();
+    world.set_players(vec![player(1, [0.0; 3]), player(2, [4.0, 0.0, 0.0])]);
+    world.step();
+    let result: String = world.get(id, "result").unwrap();
+    assert!(result.starts_with("true false 9 true "), "{result}");
+    assert!(result.contains("straight up"), "{result}");
+}
+
+#[test]
 fn a_player_who_left_is_never_taken_for_another() {
     let code = "seen = seen or players()[1]
         local left = is_playing(seen)
@@ -1018,6 +1035,10 @@ impl Physics for SlowPhysics {
 
     fn water(&self, _: Vec3) -> Option<WaterHere> {
         unimplemented!()
+    }
+
+    fn force(&self, _: &Bounds) -> map_api::Force {
+        map_api::Force::default()
     }
 
     fn ridden(&self, _: &PlayerState) -> Option<usize> {

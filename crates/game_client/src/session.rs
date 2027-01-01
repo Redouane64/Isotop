@@ -35,6 +35,7 @@ use net_api::{MAX_PACKET, Transport, Untrusted};
 use physics_api::{Bounds, Command, Physics, PlayerState, Pose, Touched, carried_place};
 use std::collections::{BTreeMap, VecDeque};
 use std::error::Error;
+use std::f32::consts::{PI, TAU};
 use std::fmt;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -209,6 +210,8 @@ struct World {
     /// How far what the player stands on has turned since `take_turn` was called last, and
     /// how much of that in the last tick. To the left, in radians.
     turned: (f32, f32),
+    /// `Snapshot::jumps` and `Snapshot::turned`, as the server said last.
+    put: (u8, f32),
     /// With the command of this player that caused it, as in `Played`.
     sounds: News<(Option<u32>, world::Sound)>,
     effects: News<world::Effect>,
@@ -246,8 +249,6 @@ struct Cheats {
     number: u32,
     next_send: Duration,
     answers: Vec<CheatAnswer>,
-    /// The server put the player somewhere else, as the next snapshot will say.
-    has_gone: bool,
 }
 
 struct Sent {
@@ -706,6 +707,7 @@ impl Session {
                     others: BTreeMap::new(),
                     movers,
                     turned: (0.0, 0.0),
+                    put: (0, 0.0),
                     sounds: News::default(),
                     effects: News::default(),
                     usable: None,
@@ -727,7 +729,6 @@ impl Session {
                         number: 1,
                         next_send: now,
                         answers: Vec::new(),
-                        has_gone: false,
                     },
                     talk: Talk::default(),
                 });
@@ -826,9 +827,7 @@ impl Session {
                 Some(world),
             ) if session == world.session && number == world.cheats.number => {
                 let cheats = &mut world.cheats;
-                if let Some(cheat) = cheats.waiting.pop_front() {
-                    cheats.has_gone |=
-                        matches!(cheat, Cheat::GoTo(_)) && answer == CheatAnswer::Done;
+                if cheats.waiting.pop_front().is_some() {
                     cheats.number += 1;
                     cheats.next_send = now;
                     cheats.answers.push(answer);
@@ -885,8 +884,8 @@ impl Session {
     }
 
     /// How far to turn the player to the left, in radians, because what they stand on has
-    /// turned on the screen since the last call. The commands that [`update`](Self::update)
-    /// sends already count what is still to come.
+    /// turned on the screen since the last call, or because the server put them somewhere.
+    /// The commands that [`update`](Self::update) sends already count what is still to come.
     pub fn take_turn(&mut self, now: Duration) -> f32 {
         let Some(world) = &mut self.world else {
             return 0.0;
@@ -1159,6 +1158,14 @@ fn events(animations: &Animations, player: u8) -> impl Iterator<Item = (f64, Mak
     events.map(move |(time, sound)| (time, Maker::Player(player), sound.into()))
 }
 
+/// A command as the server runs it, for a player whom it has turned so far.
+fn turned(command: Command, by: f32) -> Command {
+    Command {
+        yaw: command.yaw + by,
+        ..command
+    }
+}
+
 fn obstacles(others: &[Neighbor]) -> Vec<Bounds> {
     others.iter().map(|other| other.state.bounds()).collect()
 }
@@ -1263,8 +1270,8 @@ impl World {
             let ways = before.zip(after);
             let turn = ways.map_or(0.0, |(before, after)| before.yaw_to(after));
             self.turned = (self.turned.0 + turn, turn);
-            let command = Command {
-                yaw: command.yaw + self.turned.0,
+            let given = Command {
+                yaw: command.yaw + self.turned.0 - self.put.1,
                 ..command
             };
             // The player aimed at what was on the screen before this command.
@@ -1272,12 +1279,14 @@ impl World {
             self.commands.push_back(Sent {
                 number: self.last_command,
                 given: Given {
-                    command,
+                    command: given,
                     view,
                     actions: self.held,
                 },
                 at: now,
             });
+            // With the same rounding as on the server.
+            let command = turned(given, self.put.1);
             let obstacles = obstacles(&others);
             self.movers.advance_view();
             let before = player.state;
@@ -1405,6 +1414,11 @@ impl World {
             self.confirmed = now;
             self.trip = now.saturating_sub(sent.at).min(MAX_TRIP);
         }
+        let was_put = snapshot.jumps != self.put.0;
+        // The shorter way around.
+        let turn = (snapshot.turned - self.put.1 + PI).rem_euclid(TAU) - PI;
+        self.turned.0 += turn;
+        self.put = (snapshot.jumps, snapshot.turned);
         let mut state = snapshot.you;
         let mut others = self.others_now();
         for sent in &self.commands {
@@ -1412,20 +1426,20 @@ impl World {
             self.movers
                 .advance(physics, sent.number, &mut state, &mut others);
             let obstacles = obstacles(&others);
+            let command = turned(sent.given.command, self.put.1);
             self.physics
-                .move_player(&mut state, &sent.given.command, &obstacles, TICK_SECONDS);
+                .move_player(&mut state, &command, &obstacles, TICK_SECONDS);
         }
         self.run_item_again(now);
         match &mut self.player {
             Some(player) => {
-                let metres = player.state.position.distance(state.position);
-                player.correct(state);
-                // The answer to a cheat can come after what it did.
-                let cheats = &mut self.cheats;
-                let has_gone = std::mem::take(&mut cheats.has_gone)
-                    || matches!(cheats.waiting.front(), Some(Cheat::GoTo(_)));
-                if !has_gone {
-                    self.connection.corrected(metres);
+                match was_put {
+                    true => player.appear(state),
+                    false => {
+                        let metres = player.state.position.distance(state.position);
+                        self.connection.corrected(metres);
+                        player.correct(state);
+                    }
                 }
                 self.movers.correct_view(&poses);
             }
@@ -1606,6 +1620,13 @@ impl Predicted {
         }
         self.eye.advance(eye);
         self.feet.advance(after.position);
+    }
+
+    /// The server put the player there, and nobody sees a way to there.
+    fn appear(&mut self, state: PlayerState) {
+        self.eye = Glide::new(Self::eye_of(&state));
+        self.feet = Glide::new(state.position);
+        self.state = state;
     }
 
     /// The server disagreed: be there at once, but let the view follow gently.
