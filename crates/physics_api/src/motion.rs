@@ -90,8 +90,11 @@ pub struct Tumble {
 pub struct Follow {
     /// Its number in `Paths`.
     pub path: u16,
-    /// The distance on the path that belongs to where the map puts it.
+    /// The distance on `home_path` that belongs to where the map puts it.
     pub home: f64,
+    /// The path that it was on first, by its number. On every other one it is placed and
+    /// turned as it was there, so it can change from one to the other.
+    pub home_path: u16,
     /// Distances on the path, in metres.
     pub from: f64,
     /// Infinite for something that never stops, on a closed path.
@@ -116,6 +119,7 @@ pub struct Behind {
     pub distance: f64,
     /// As in [`Follow`], like the rest.
     pub home: f64,
+    pub home_path: u16,
     pub axles: f32,
     pub faces: Faces,
 }
@@ -402,7 +406,10 @@ impl Motion {
                 let Some(path) = paths.get(follow.path) else {
                     return Pose::HOME;
                 };
-                let (home, _) = follow.touch(follow.home, path);
+                let Some(home_path) = paths.get(follow.home_path) else {
+                    return Pose::HOME;
+                };
+                let (home, _) = follow.touch(follow.home, home_path);
                 let distance = path.nearest(to.apply(home));
                 let round = match path.is_closed() {
                     true => path.length(),
@@ -618,11 +625,26 @@ impl Follow {
         }
     }
 
+    /// Going on as before from `tick` on, but along another path, which is the same where it
+    /// is then. There it is `at` this distance.
+    pub fn switched(self, path: u16, at: f64, tick: u32) -> Self {
+        let passed = tick.saturating_sub(self.start);
+        Self {
+            path,
+            from: at,
+            to: at + (self.to - self.distance(passed)),
+            start: self.start.max(tick),
+            enter: self.speed_at(passed),
+            ..self
+        }
+    }
+
     /// That of something behind it. Both start, brake and arrive at the same ticks, so the
     /// distance between them stays the same.
     pub fn followed(self, behind: Behind) -> Self {
         Self {
             home: behind.home,
+            home_path: behind.home_path,
             from: self.from - behind.distance,
             to: self.to - behind.distance,
             axles: behind.axles,
@@ -663,14 +685,16 @@ impl Follow {
 
     /// Where it is at a distance on the path.
     pub fn at(self, distance: f64, paths: &Paths) -> Pose {
-        let Some(path) = paths.get(self.path) else {
+        let (Some(path), Some(home_path)) = (paths.get(self.path), paths.get(self.home_path))
+        else {
             return Pose::HOME;
         };
-        if distance == self.home || !distance.is_finite() {
+        let is_home = self.path == self.home_path && distance == self.home;
+        if is_home || !distance.is_finite() {
             return Pose::HOME;
         }
         let ((home, before), (place, turn)) =
-            (self.touch(self.home, path), self.touch(distance, path));
+            (self.touch(self.home, home_path), self.touch(distance, path));
         let turn = match self.faces {
             Faces::Nowhere => Quat::IDENTITY,
             _ => (turn * before.inverse()).normalize(),
@@ -762,6 +786,7 @@ mod tests {
         Follow {
             path: 0,
             home: 0.0,
+            home_path: 0,
             from: 0.0,
             to: 51.0,
             start: 100,
@@ -894,6 +919,7 @@ mod tests {
         let wagon = Behind {
             distance: 20.0 / 3.0,
             home: 7.0,
+            home_path: 0,
             axles: 2.0,
             faces: Faces::Everywhere,
         };

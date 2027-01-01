@@ -356,7 +356,7 @@ end
 
 `follow_path(entity, path, speed, distance?, gain?, delay?, faces?, axles?)`
 
-Moves the shapes of an entity along a path, as a `train` goes. They speed up, and slow down in time. From anywhere else they get to the nearest place on the path at once, so the map should put them on it, looking where it leads. The middle of their lowest side follows the path. Call it again for another distance or speed on the way: nothing jerks, unless they have to turn back. They stop if something is in the way.
+Moves the shapes of an entity along a path, as a `train` goes. They speed up, and slow down in time. From anywhere else they get to the nearest place on the path at once, so the map should put them on it, looking where it leads. The middle of their lowest side follows the path. Call it again for another distance or speed on the way: nothing jerks, unless they have to turn back. With another path, they go on along that just as smoothly if `path_shared` tells a distance, and otherwise get there at once and start anew. They stop if something is in the way.
 
 | Input | Value | Description |
 | --- | --- | --- |
@@ -827,6 +827,35 @@ function activated(self)
 	-- Something without shapes can follow a path too, step by step.
 	local place, direction = path_place("rails", 1)
 	log(`one metre along the rails is {place}, and they lead to {direction}`)
+end
+```
+
+## path_shared
+
+`path_shared(entity, path) -> distance?`
+
+Tells how far along another path the shapes of an entity are, if `follow_path` can lead them on along it now without a jerk. That is so if both paths are the same, and lead the same way, everywhere between the first and the last of them and of all that follow them. So a train with wagons can take another track before the two part.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | One that follows a path |
+| `path` | text | The name of a path of the map |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `distance` | number, optional | In metres. Nothing if they can't change now |
+
+```luau
+function used(self)
+	follow_path(self, "rails", 9, nil, 20)
+	set_timer(self, 0.1)
+end
+
+function timer(self)
+	-- On to the other track, if all of it is still before the points.
+	if path_shared(self, "siding") then
+		follow_path(self, "siding", 9, nil, 20)
+	end
 end
 ```
 

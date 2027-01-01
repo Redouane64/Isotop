@@ -86,19 +86,34 @@ fn stops(world: &mut World, path: &str) -> Result<Vec<(EntityId, f64)>, Error> {
 
 pub fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
     let now = world.tick();
-    let name: String = world.get(id, "path")?;
+    let wanted: String = world.get(id, "path")?;
+    let mut name: String = world.get(id, "rides")?;
     let paths = world.paths().clone();
-    let (Some((number, path)), Ok(body)) = (paths.find(&name), world.body(id).copied()) else {
+    if paths.find(&name).is_none() {
+        // Its first path, which it can also get later.
+        let Some((number, _)) = paths.find(&wanted) else {
+            return Ok(());
+        };
+        name.clone_from(&wanted);
+        let here = world.distance_on(id, number)?;
+        world.set(id, "rides", name.as_str())?;
+        world.set(id, "place", here)?;
+    }
+    let (Some((mut number, mut path)), Ok(mut body)) = (paths.find(&name), world.body(id).copied())
+    else {
         return Ok(());
     };
     let axles: f64 = world.get(id, "axles")?;
     if !world.get(id, "begun")? {
         let home = world.home_on(id, path, axles)?;
         world.set(id, "begun", true)?;
-        world.set(id, "home", home)?;
         world.set(id, "place", home)?;
         // Those that follow it see from this where it is.
-        let rest = settings(world, id, number, axles, home)?;
+        let rest = Follow {
+            from: home,
+            to: home,
+            ..settings(world, id, number, axles)?
+        };
         world.body_mut(id)?.motion = rest.into();
         // By the next step, all stops know where they are.
         return match world.get(id, "runs")? {
@@ -107,7 +122,7 @@ pub fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
         };
     }
 
-    let follow = match body.motion.way() {
+    let mut follow = match body.motion.way() {
         Way::Follow(follow) if follow.path == number => Some(follow),
         _ => None,
     };
@@ -121,7 +136,6 @@ pub fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
         },
         way: if world.get(id, "back")? { -1.0 } else { 1.0 },
     };
-    world.set(id, "place", place.at)?;
     let mut going: bool = world.get(id, "going")?;
     let mut travelling: bool = world.get(id, "travelling")?;
     let has_started = body.motion.has_started(now);
@@ -159,7 +173,30 @@ pub fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
     let toggled = world.take_activation(id)?;
     going ^= toggled;
 
-    if travelling && !body.blocked && !toggled {
+    let switches = match paths.find(&wanted) {
+        // Until all of it is where both are the same, it goes on along the old one.
+        Some((to, other)) if to != number && follow.is_some() && world.switch_path(id, to)? => {
+            (number, path) = (to, other);
+            true
+        }
+        _ => false,
+    };
+    if switches {
+        world.set(id, "rides", wanted.as_str())?;
+        name = wanted;
+        body = *world.body(id)?;
+        if let Way::Follow(way) = body.motion.way() {
+            follow = Some(way);
+            // It still waits as long as the stop said.
+            pause = pause.max(way.start.saturating_sub(now));
+            place.at = way.distance(passed(&way));
+        }
+        place.path = path;
+        place.room = world.room_on(id, path, axles);
+        all = None;
+    }
+    world.set(id, "place", place.at)?;
+    if travelling && !body.blocked && !toggled && !switches {
         return Ok(());
     }
     if let Some(follow) = follow.filter(|_| travelling && !has_started && !going) {
@@ -175,7 +212,7 @@ pub fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
         if follow.is_none() && place.to_end() <= SAME {
             place.way = -place.way;
         }
-        let settings = settings(world, id, number, axles, world.get(id, "home")?)?;
+        let settings = settings(world, id, number, axles)?;
         let gain = f64::from(settings.gain);
         // The shortest way to stop gently, if it only begins once distant players know.
         let shortest = follow.map_or(0.0, |follow| {
@@ -204,22 +241,24 @@ pub fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
     world.set(id, "travelling", travelling)
 }
 
-/// What the properties of a train say, which stands at the place of its path that belongs
-/// to where the map puts it, `home`.
-fn settings(
-    world: &World,
-    id: EntityId,
-    path: u16,
-    axles: f64,
-    home: f64,
-) -> Result<Follow, Error> {
+/// What the properties of a train say. It still goes nowhere.
+fn settings(world: &World, id: EntityId, path: u16, axles: f64) -> Result<Follow, Error> {
+    let (home, home_path) = match world.body(id)?.motion.way() {
+        // On every path, it is turned as it was on its first one.
+        Way::Follow(way) => (way.home, way.home_path),
+        _ => match world.paths().get(path) {
+            Some(on) => (world.home_on(id, on, axles)?, path),
+            None => (0.0, path),
+        },
+    };
     let per_step = world.step_length().as_secs_f64();
     let (speed, gain): (f64, f64) = (world.get(id, "speed")?, world.get(id, "gain")?);
     Ok(Follow {
         path,
         home,
-        from: home,
-        to: home,
+        home_path,
+        from: 0.0,
+        to: 0.0,
         start: world.tick(),
         enter: 0.0,
         speed: (speed * per_step) as f32,
@@ -238,7 +277,7 @@ pub fn tour(world: &World, id: EntityId) -> Result<Vec<(EntityId, Motion)>, Erro
     let axles = world.get(id, "axles")?;
     let home = world.home_on(id, path, axles)?;
     let (mut first, mut last) = path.room(axles).unwrap_or((home, home + path.length()));
-    let behind = checks::behind(world, id, path, home)?;
+    let behind = checks::behind(world, id, (number, path), home)?;
     for (_, behind) in &behind {
         if let Some((from, to)) = path.room(behind.axles.into()) {
             first = first.max(from + behind.distance);
@@ -248,7 +287,7 @@ pub fn tour(world: &World, id: EntityId) -> Result<Vec<(EntityId, Motion)>, Erro
     let follow = Follow {
         from: first,
         to: last.max(first),
-        ..settings(world, id, number, axles, home)?
+        ..settings(world, id, number, axles)?
     };
     let others = behind
         .into_iter()

@@ -224,6 +224,7 @@ for i , one in find_all ( "a" ) do activate ( one ) end
 end
 function blocked ( self )
 follow_path ( self , "rails" , 3 , path_distance ( self , "rails" ) + 2 )
+follow_path ( self , path_shared ( self , "siding" ) and "siding" or "rails" , 3 )
 local place = path_place ( "rails" , path_nearest ( "rails" , vector.zero ) )
 play_sound ( "alarm" , self , 5 )
 end
@@ -304,6 +305,8 @@ pub const ENTITY_TYPE: Target = Target {
         "follow_path",
         "path_place",
         "path_distance",
+        "path_shared",
+        "\"siding\"",
         "\"rails\"",
         "state",
         "property",
@@ -351,7 +354,8 @@ fn run_in_world(input: &[u8]) -> bool {
         body: Some(Body::new(i, bounds)),
     });
     let map = b"isotope-map 1\nspawn at 0 0 0\nbox min -9 -9 -1 max 9 9 0 texture a
-        path rails at 0 0 0 at 5 0 0 at 5 5 1";
+        path rails at 0 0 0 at 5 0 0 at 5 5 1
+        path siding at 1 0 0 at 9 0 0";
     let map = map_text::parse(map).unwrap();
     world.set_paths(map.numbered_paths());
     world.create_from_map(&entities.collect::<Vec<_>>());

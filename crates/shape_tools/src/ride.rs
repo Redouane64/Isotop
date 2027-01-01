@@ -225,6 +225,7 @@ fn standing(
     let follow = Follow {
         path: 0,
         home: near,
+        home_path: 0,
         from: near,
         to: near,
         start: 0,

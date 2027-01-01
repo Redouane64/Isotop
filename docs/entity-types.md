@@ -339,7 +339,7 @@ Carries players from stop to stop. Activating it starts it, or lets it stay at t
 | `first` | the name of an entity of the type `stop` | none | The stop it goes to first |
 | `speed` | a number from 0 to 36, in m/s | `3` | How fast it goes |
 | `runs` | `true` or `false` | `false` | Starts by itself |
-| `path` | the name of a path | none | The path it follows, instead of going straight to its stops |
+| `path` | the name of a path | none | The path it follows, instead of going straight to its stops. With another one, it goes on along that as soon as all of it is where both are the same |
 | `gain` | a number from 0.01 to 100, in m/s | `1` | How much faster it gets each second on its path, and how much slower |
 | `faces` | one of the choices below | `everywhere` | How it turns with its path |
 | `axles` | a number from 0 to 100, in metres | `0` | How far apart its two axles are, which both stay on the path. 0 for its middle alone |
@@ -364,7 +364,7 @@ It remembers:
 | `going` | `true` or `false` | `false` | It is to go on after the next stop |
 | `travelling` | `true` or `false` | `false` | It is on its way, or will leave soon |
 | `goal` | the name of an entity | none | The stop it goes to next |
-| `home` | a number | `0` | The distance on its path where the map puts it |
+| `rides` | a text | none | The path it is on, which is not `path` while it can't change to that yet |
 | `place` | a number | `0` | How far along its path it is |
 | `next` | a number | `0` | How far along its path the next stop is |
 | `back` | `true` or `false` | `false` | It goes to the start of its path |

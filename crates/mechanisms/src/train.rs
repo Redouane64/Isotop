@@ -26,7 +26,8 @@ pub fn train() -> EntityType {
     .property(
         "path",
         "",
-        "The path it follows, instead of going straight to its stops",
+        "The path it follows, instead of going straight to its stops. With another one, it goes \
+         on along that as soon as all of it is where both are the same",
     )
     .means(Meaning::Path)
     .property(
@@ -67,9 +68,9 @@ pub fn train() -> EntityType {
     .state("travelling", false, "It is on its way, or will leave soon")
     .state("goal", None, "The stop it goes to next")
     .state(
-        "home",
-        0.0,
-        "The distance on its path where the map puts it",
+        "rides",
+        "",
+        "The path it is on, which is not `path` while it can't change to that yet",
     )
     .state("place", 0.0, "How far along its path it is")
     .state("next", 0.0, "How far along its path the next stop is")
