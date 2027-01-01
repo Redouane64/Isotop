@@ -241,6 +241,34 @@ The server changes to the new files too, in the game as in `isotope-server --pro
 - **Shared animations** work between skeletons whose bones have the same names and hang together in the same way. The bones can have other lengths. An animation that the model has itself is not replaced. Shape keys are found by their names too, and the animations repeat and have events as in the model that lends them.
 - The server needs the same files as the players, because it decides what a script [finds](script-functions.md#player_trace). If the file has a mistake, the log says so and nothing in it counts.
 
+### Look where they aim, and stand on uneven ground
+
+Two steps can change a pose after its animations. Neither happens unless the file about the animations asks for it with an entry of `adjust`. This is that of the [default player](#the-default-player):
+
+    [[adjust]]
+    kind = "aim"                        # Turns the head to where the player looks.
+    front = "head"                      # The bone that looks there in the end.
+    bones = { spine = 0.2, chest = 0.2, neck = 0.2, head = 0.4 }    # Who turns how much of the way.
+    acting = { "upper_arm.L" = 0.6, "upper_arm.R" = 0.6 }           # Only as far as an action moves them.
+
+    [[adjust]]
+    kind = "feet"                       # Puts each foot on the ground below it.
+    legs = [
+        ["thigh.L", "shin.L", "foot.L", "toe.L"],
+        ["thigh.R", "shin.R", "foot.R", "toe.R"],
+    ]
+
+- **Order:** the entries run one after the other, as the file lists them. There can be 16, also several of the same kind.
+- **When:** `moves = ["idle", "walk"]` names the [ways to move](#the-players-of-a-game) that an entry changes, and it fades in and out with them. Without it, `aim` changes all, and `feet` changes `idle`, `walk`, `run`, `crouch_idle` and `crouch_walk`. An action without `bones`, such as falling down, turns `aim` off while it lasts, and one that moves a foot turns `feet` off.
+- **`aim`:** the shares of a bone and those that it hangs on add up, and can be 1 together. With less, the head doesn't get all the way. An arm in `acting` lifts what it holds, such as a tool, only during an action that moves it. Players turn with their whole body to the side, so this turns them up and down.
+- **Limits of `aim`:** `up`, `down` and `side` say how far to look at most, in degrees from the front: 60, 60 and 70 unless given.
+- **`feet`:** each leg is a thigh, a shin and a foot, and the toes if there are some. The knees bend, the body moves down if a leg is too short, and a sole lies flat on a slope of up to `tilt` degrees, 35 unless given. A foot that is further above or below the player than `reach`, 0.7 metres unless given, stays beside the other one.
+- **The model** has to stand with its soles on the ground in its rest pose, because that says how high a foot is above its sole.
+- [Hitboxes](#hitboxes) move along, and the server and all players calculate the same.
+- If an entry has a mistake, the log says so, and only that entry does nothing.
+
+Programs can have [more kinds](../AGENTS.md#add-a-step-after-the-animations).
+
 ## Hitboxes
 
 Rays and flights hit boxes that follow the bones, each with a part of the body: head, chest, stomach, arms or legs. The game finds them by itself: each bone that moves a large enough part of the model gets a box around that part, and the points of smaller ones, such as fingers, belong to the bone they hang on. The part comes from the name of the bone, such as `upper_arm.L` or `Spine1`. A bone whose name says nothing has the part of the bone it hangs on. [Shape keys](#shape-keys) count as far as they show at rest: one that an animation changes doesn't move the boxes.

@@ -324,7 +324,8 @@ Recorded shapes use far more memory than skeletons, so they count against the li
 
 - **Play and blend:** move smoothly from walking to running.
 - **Layers:** reload with the upper body while the legs keep running.
-- **Aiming:** bend the spine towards the target.
+- **Aiming:** bend the spine and the head [towards the target](models.md#look-where-they-aim-and-stand-on-uneven-ground), within limits.
+- **Feet:** put them on steps and slopes.
 - **Sharing:** characters with the same skeleton share animations.
 - **Hitboxes:** [follow the bones](models.md#hitboxes), and the server uses the same poses to judge hits. The server chooses the animation of every player and sends four bytes about it with each position: which one it is, since when, and how far the steps are. A player who lost packets, or joined later, therefore agrees again with the next snapshot. `crates/isotope_game/tests/hitboxes.rs` measures the difference. Scripts can also ask [what a player aimed at, as they saw it](multiplayer-security.md#where-a-player-saw-the-others), with [`player_trace`](script-functions.md#player_trace).
 
@@ -333,6 +334,8 @@ Recorded shapes use far more memory than skeletons, so they count against the li
 Such models play their animations again and again, by the clock that also moves water and scrolling textures. Only players calculate them: physics and the shadow in the light of the map use the model at rest. `assets::Motion` decides what plays at once, and finds a box that the model never leaves. It goes from each bone to its parent and allows every mix of moments, so the box can be too large, but never too small, and nothing disappears that someone could see. Renderers get a pose only for a model whose box may be in the picture, and one pose serves all models with the same file and animation.
 
 The crate `animations` holds what servers and clients agree on: [the text file](models.md#a-file-about-the-animations) with fades, layers and events. It calculates the pose, and the renderer moves the points of a model with up to 128 bones and lights it as a whole. Shape keys and recorded frames move them before the bones do.
+
+What is calculated in the game comes after the animations, in steps of its own. Each is an `animations::Adjust`, and modules add kinds of them: `body_poses` has `aim` and `feet`. The text file about the animations says which ones a model has, in which order and with which bones, so a game can leave them out, and a model with six legs needs no change of the engine. A step gets the pose, where the player looks and what is below them, and remembers nothing. Therefore the server finds the same pose for any moment in the past, from what the packets said anyway, and hitboxes stay where others see them.
 
 Each material of a model has a look: a color that its texture is multiplied with, and a glow that shows even in the dark. Animations can change both, such as for a lamp that blinks. They mix, lie over each other and are shared as shape keys are, and a look is found by the name of its material. The values are in proportion to light, as in glTF files, and only become those of the screen after they were mixed. Not every exporter of Blender can write such animations, so our import step asks Blender for the values in every frame, and writes them with the standard extension `KHR_animation_pointer`. A color that changes is kept apart from the texture, and one that stays is multiplied into it.
 
