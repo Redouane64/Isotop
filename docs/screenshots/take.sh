@@ -180,6 +180,18 @@ shot --folder test-level --output ladder.png --position '[11.2, 2.6, 2.75]' --fa
     { "seconds": 0.3 }
 ]'
 
+# The player rides over the hill of the train loop, and goes there through its door.
+shot --folder test-level --output curved-path.png --position '[36, -37, 4]' --facing 27 --pitch -8 \
+    --start '{ "position": [25.5, -17.4, 2], "facing": -90 }' --moves '[
+    { "seconds": 0.5, "forward": 1, "facing": -90 },
+    { "seconds": 19.7 }
+]'
+shot --folder test-level --output swinging-door.png --position '[28, -11.2, 2.1]' --facing -115 --pitch -4 \
+    --start '{ "position": [26, -11.6, 2], "facing": -90 }' --moves '[
+    { "seconds": 0.95, "forward": 1, "facing": -90 },
+    { "seconds": 0.3 }
+]'
+
 menu() { "$editor" screenshot-menu --renderer gl "$@" >/dev/null; }
 menu --folder menus --menu main --output menu-main.png
 menu --folder menus --menu controls --output menu-controls.png
