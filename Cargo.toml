@@ -74,6 +74,7 @@ saves = { path = "crates/saves" }
 script_api = { path = "crates/script_api" }
 script_checks = { path = "crates/script_checks" }
 script_luau = { path = "crates/script_luau" }
+script_process = { path = "crates/script_process" }
 script_toy = { path = "crates/script_toy" }
 music_ogg = { path = "crates/music_ogg" }
 settings = { path = "crates/settings" }
@@ -128,6 +129,7 @@ unicode-bidi = "0.3"
 unicode-normalization = "0.1"
 # The version that winit uses, because both talk to the same connection.
 wayland-client = { version = "0.31", features = ["dlopen", "system"] }
+windows-sys = { version = "0.61", features = ["Wdk_System_Threading", "Win32_Graphics_Gdi", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_System_Console", "Win32_System_Diagnostics_Debug", "Win32_System_JobObjects", "Win32_System_Kernel", "Win32_System_Pipes", "Win32_System_StationsAndDesktops", "Win32_System_SystemServices", "Win32_System_Threading"] }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 zeno = "0.3"
 

@@ -46,6 +46,7 @@ platform_winit.workspace = true
 programs.workspace = true
 project.workspace = true
 script_api.workspace = true
+script_process.workspace = true
 render_gl = { workspace = true, optional = true }
 render_soft = { workspace = true, optional = true }
 script_luau = { workspace = true, optional = true }
