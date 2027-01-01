@@ -75,7 +75,13 @@ fn told_after(answer: Option<usize>) -> Option<u32> {
         let mut buffer = [0; MAX_PACKET];
         while let Some((size, _)) = client.receive(&mut buffer).unwrap() {
             match ToClient::decode(&buffer[..size]).unwrap() {
-                ToClient::Challenge { nonce, token } => packet = ToServer::Join { nonce, token },
+                ToClient::Challenge { nonce, token } => {
+                    packet = ToServer::Join {
+                        nonce,
+                        token,
+                        password: String::new(),
+                    }
+                }
                 ToClient::Welcome { session, .. } => {
                     packet = ToServer::Input {
                         session,

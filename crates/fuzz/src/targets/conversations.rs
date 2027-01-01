@@ -102,17 +102,25 @@ pub const SERVER: Target = Target {
             frames.collect::<Vec<_>>().concat()
         };
         vec![
-            from(0, 0..7),
+            from(0, 0..8),
             // Asks for the download, before and after it joins.
-            [from(0, 0..1), from(0, 7..9), from(0, 1..3), from(0, 7..9)].concat(),
+            [from(0, 0..1), from(0, 8..10), from(0, 1..4), from(0, 8..10)].concat(),
+            // An order, which is then repeated after its answer.
+            [
+                from(0, 0..1),
+                from(0, 2..3),
+                frame(WAIT, &[9]),
+                from(0, 2..3),
+            ]
+            .concat(),
             // All at once, and one that is dropped for its silence.
             [
                 from(0, 0..2),
                 from(1, 0..2),
-                from(2, 0..4),
+                from(2, 0..5),
                 frame(WAIT, &[255]),
-                from(0, 2..7),
-                from(1, 0..4),
+                from(0, 2..8),
+                from(1, 0..5),
             ]
             .concat(),
         ]
@@ -160,6 +168,7 @@ impl Client {
                 | ToClient::CheatAnswer { .. }
                 | ToClient::Offer { .. }
                 | ToClient::Piece { .. }
+                | ToClient::Administered { .. }
                 | ToClient::Bye { .. } => {}
             }
         }
@@ -168,8 +177,8 @@ impl Client {
     fn send(&mut self, to: SocketAddr, packet: &[u8]) {
         let mut packet = packet.to_vec();
         match packet.get(KIND) {
-            // Joining, and asking for the download.
-            Some(1 | 4 | 5) => write(&mut packet, SECOND, self.token),
+            // Joining, asking for the download, and orders.
+            Some(1 | 4 | 5 | 7) => write(&mut packet, SECOND, self.token),
             Some(2 | 3 | 6) => write(&mut packet, FIRST, self.session),
             _ => {}
         }
@@ -203,6 +212,8 @@ fn run_server(input: &[u8]) -> bool {
     server.set_item_scripts(item_scripts(&["a"], ITEM_SCRIPT, &actions));
     server.set_actions(actions);
     server.allow_cheats(true);
+    // As in the packets.
+    server.set_administration_password(Some("secret"));
     let offer = offer();
     let bytes = vec![1; offer.size as usize].into();
     server.offer(Download { offer, bytes }, 1 << 20);
@@ -237,6 +248,9 @@ fn run_server(input: &[u8]) -> bool {
         };
         fair.send(address, &input.encode());
         server.update(now);
+        for order in server.take_orders() {
+            server.answer_order(order.id, &order.text.repeat(99));
+        }
         clients.iter_mut().for_each(Client::receive);
         fair.receive();
     }

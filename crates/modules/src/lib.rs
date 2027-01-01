@@ -242,7 +242,7 @@ pub fn assemble(modules: &[&dyn Module]) -> Result<Registry, AssembleError> {
                 capability: claim.capability(),
             });
         }
-        tracing::info!(module = name, version, "module registered");
+        tracing::debug!(module = name, version, "module registered");
     }
     Ok(registry)
 }

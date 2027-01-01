@@ -123,7 +123,18 @@ pub fn given() -> Given {
 pub fn to_server() -> Vec<ToServer> {
     vec![
         ToServer::Hello { nonce: 7 },
-        ToServer::Join { nonce: 7, token: 9 },
+        ToServer::Join {
+            nonce: 7,
+            token: 9,
+            password: String::new(),
+        },
+        ToServer::Administer {
+            nonce: 7,
+            token: 9,
+            number: 1,
+            password: "secret".into(),
+            order: "kick 1".into(),
+        },
         ToServer::Input {
             session: 5,
             seen: 0,
@@ -281,6 +292,7 @@ pub fn to_client() -> Vec<ToClient> {
         ToClient::Welcome {
             nonce: 7,
             session: 5,
+            server: "Friday".into(),
             map: "room".into(),
             checksum: 0,
             yaw: 0.5,
@@ -385,6 +397,15 @@ pub fn to_client() -> Vec<ToClient> {
             session: 5,
             number: 1,
             answer: CheatAnswer::NoRoom,
+        },
+        ToClient::Administered {
+            nonce: 7,
+            number: 1,
+            answer: Administered::Part {
+                part: 0,
+                parts: 2,
+                text: "kicked".into(),
+            },
         },
         ToClient::Bye {
             session: 5,

@@ -601,3 +601,29 @@ fn documentation_covers_every_command() {
         );
     }
 }
+
+#[test]
+fn a_sentence_needs_no_quotes() {
+    #[derive(Deserialize, JsonSchema)]
+    struct Ban {
+        /// Who.
+        _who: String,
+        /// How long.
+        _minutes: Option<u32>,
+        /// Why.
+        _why: Option<String>,
+    }
+    let mut commands = Commands::empty();
+    let ban = Command::read_only("ban", "Bans.", |_: &Context, _: Ban| Ok(()));
+    commands.register(ban).unwrap();
+    let sentence = |line| commands::line::parse_sentence(&commands, line).map(|(_, input)| input);
+    let why = json!({ "_who": "a b", "_minutes": 5, "_why": "too rude, again" });
+    assert_eq!(sentence("ban \"a b\" 5 too  \"rude, again\""), Ok(why));
+    assert_eq!(
+        sentence("ban a 5"),
+        Ok(json!({ "_who": "a", "_minutes": 5 }))
+    );
+    assert!(sentence("ban").unwrap_err().contains("_WHO is missing"));
+    let strict = commands::line::parse(&commands, "ban a 5 b c").unwrap_err();
+    assert_eq!(strict, "too much; it is: ban _WHO [_MINUTES] [_WHY]");
+}

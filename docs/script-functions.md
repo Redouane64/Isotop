@@ -64,12 +64,12 @@ end
 
 `change_map(map, place?)`
 
-Ends this map after this step and starts another. The player takes along what they hold and what `keep` keeps. Everything else on the new map is new. Only for someone who plays alone.
+Ends this map after this step and starts another. What `keep` keeps goes along, and so does what the player holds if they play alone. Everything else on the new map is new. On a server it changes the map for everyone, and if that fails, the game goes on and the server doesn't try this map again.
 
 | Input | Value | Description |
 | --- | --- | --- |
 | `map` | text | Its file, such as `maps/next.map` |
-| `place` | text, optional | The name of an entity on that map. The player appears where its property `place` says, or else on top of its shapes, and goes on looking and moving the same way. At a spawn unless given |
+| `place` | text, optional | The name of an entity on that map. The player appears where its property `place` says, or else on top of its shapes, and goes on looking and moving the same way. At a spawn unless given, and always on a server for several players |
 
 ```luau
 function used(self)
@@ -1150,6 +1150,32 @@ end
 
 function used(self)
 	save_game("by-hand")
+end
+```
+
+## server_rule
+
+`server_rule(name) -> value?`
+
+Tells what the owner of the server chose for a rule of the game, in the settings of the server under `[rules]`. The game gives each rule its name and its meaning. Nothing if the owner didn't set it, and always for someone who plays alone, so add the usual value with `or`. For a rule that can be `false`, compare with `nil` instead.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `name` | text | Up to 32 small letters, digits, `-` and `_` |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `value` | any value, optional | A number, true or false, or a text |
+
+```luau
+function activated(self)
+	local minutes = server_rule("round-minutes") or 10
+	set_timer(self, minutes * 60)
+	log(`the round takes {minutes} minutes`)
+end
+
+function timer(self)
+	log("the round is over")
 end
 ```
 

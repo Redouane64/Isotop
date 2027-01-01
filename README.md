@@ -53,7 +53,7 @@ Every change to the code on `main` also leaves ready-made programs for Windows, 
 
 | Crate | Role |
 |---|---|
-| `isotope_game`, `isotope_server` | The game and the dedicated server |
+| `isotope_game`, `isotope_server` | The game and the [dedicated server](docs/servers.md) |
 | `isotope_editor` | The Isotope Editor: a [command line](docs/commands.md), and a [window](docs/editor.md) that shows maps while they change |
 | `game_client`, `game_server`, `game_shared`, `game_start` | The game: the player's side, the server's side, the packets between them, and what starts it all in the game and the editor, with [limits on abuse](docs/multiplayer-security.md) |
 | `camera_api` | Interface for [cameras](docs/architecture.md#cameras), and what they share: staying out of walls, and aiming. `cameras` follows the player and looks over the shoulder. |

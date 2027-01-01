@@ -4,6 +4,7 @@
 //! Starts the game in any program that has its modules: the game itself, and the
 //! editor to try out a map.
 
+mod password;
 mod saver;
 mod says;
 mod shell;
@@ -22,6 +23,7 @@ use glam::Vec3;
 use hitboxes::Player;
 use map_api::{Format, Map};
 use modules::{NotRegistered, Registry};
+use net_api::call::{Call, Line};
 use net_api::{LocalNetwork, Network, OnlineNetwork, SecureConnections, Transport};
 use project::ConsoleSettings;
 use render_api::{Info, RenderError, Renderer, Renderers, Target};
@@ -30,7 +32,7 @@ use script_api::Languages;
 use settings::Settings;
 use std::cell::RefCell;
 use std::error::Error;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::rc::Rc;
 use world::EntityTypes;
@@ -48,6 +50,8 @@ pub struct Options {
     pub connect: Option<String>,
     /// A server on this computer to join instead, from [`host`]. Nothing is encrypted.
     pub local_server: Option<SocketAddr>,
+    /// What that server asks for, if the player has said it before.
+    pub password: String,
     /// Where to remember the keys of servers.
     pub user_folder: Option<PathBuf>,
     /// Where the player's own files for this game are. Without it, they are in the folder
@@ -259,6 +263,7 @@ pub fn prepare(
         allows_cheats,
         first: First {
             connect: options.connect,
+            password: options.password,
             local_server: options.local_server,
             map: options.map,
             place: options.place,
@@ -312,17 +317,10 @@ pub struct Games {
     first: First,
 }
 
-/// A connection to a server that nobody has used yet.
-struct Line {
-    transport: Box<dyn Transport>,
-    address: SocketAddr,
-    /// The same however the player wrote it.
-    name: String,
-}
-
 /// What the options ask for.
 struct First {
     connect: Option<String>,
+    password: String,
     local_server: Option<SocketAddr>,
     map: Option<String>,
     place: Option<Place>,
@@ -333,16 +331,18 @@ impl Games {
     pub fn first(&self, client: &mut Client) -> Result<Option<OwnServer>, Box<dyn Error>> {
         let First {
             connect,
+            password,
             local_server,
             map,
             place,
         } = &self.first;
         if let Some(server) = local_server {
             let OnlineNetwork(network) = found(&self.online)?;
-            self.enter(client, network.open(ANY_LOCAL)?, *server, None)?;
+            let transport = network.open(ANY_LOCAL)?;
+            self.enter(client, (transport, *server), password.clone(), None)?;
             Ok(None)
         } else if let Some(server) = connect {
-            self.join(client, server)?;
+            self.join_with(client, server, password.clone())?;
             Ok(None)
         } else {
             self.play(client, map.as_deref(), *place).map(Some)
@@ -390,59 +390,53 @@ impl Games {
             follow_scripts(&mut server, live.as_mut());
             server.update(now);
         });
-        self.enter(client, network.open(ANY_LOCAL)?, address, Some(companion))?;
+        let transport = network.open(ANY_LOCAL)?;
+        self.enter(client, (transport, address), String::new(), Some(companion))?;
         Ok(server)
     }
 
     /// Joins a server, perhaps with `#` and the fingerprint of its key. Whether it
     /// answers shows later, in the frames of the client.
     pub fn join(&self, client: &mut Client, server: &str) -> Result<(), Box<dyn Error>> {
+        self.join_with(client, server, String::new())
+    }
+
+    fn join_with(
+        &self,
+        client: &mut Client,
+        server: &str,
+        password: String,
+    ) -> Result<(), Box<dyn Error>> {
         let Line {
             transport, address, ..
         } = self.call(server)?;
-        self.enter(client, transport, address, None)
+        self.enter(client, (transport, address), password, None)
     }
 
     /// Prepares to talk to a server, perhaps with `#` and the fingerprint of its key.
     fn call(&self, server: &str) -> Result<Line, Box<dyn Error>> {
         let OnlineNetwork(network) = found(&self.online)?;
         let SecureConnections(secure) = found(&self.secure)?;
-        let (host, fingerprint) = match server.split_once('#') {
-            Some((host, fingerprint)) => (host, Some(fingerprint)),
-            None => (server, None),
-        };
-        let (address, name) = resolve(host)?;
-        let any = match address {
-            SocketAddr::V4(_) => Ipv4Addr::UNSPECIFIED.into(),
-            SocketAddr::V6(_) => Ipv6Addr::UNSPECIFIED.into(),
-        };
-        let transport = network.open(SocketAddr::new(any, 0));
-        let transport = transport.map_err(|error| {
-            format!("this computer can't connect to the server {host:?}: {error}")
-        })?;
-        let wanted = net_api::Server {
-            address,
-            name: &name,
-            fingerprint,
+        let call = Call {
+            server,
+            port: game_shared::DEFAULT_PORT,
             folder: self.user_folder.as_deref(),
+            must_be_known: false,
         };
-        Ok(Line {
-            transport: secure.join(transport, wanted)?,
-            address,
-            name,
-        })
+        net_api::call::call(&**network, &**secure, call)
     }
 
     fn enter(
         &self,
         client: &mut Client,
-        transport: Box<dyn Transport>,
-        server: SocketAddr,
+        (transport, server): (Box<dyn Transport>, SocketAddr),
+        password: String,
         companion: Option<Companion>,
     ) -> Result<(), Box<dyn Error>> {
         client.join(game_client::Connection {
             transport,
             server,
+            password,
             companion,
             // The server says which actions there are.
             item_scripts: self.maps.item_scripts(&self.languages, &[]).0,
@@ -545,30 +539,6 @@ fn cameras(registry: &mut Registry, maps: &Maps) -> Result<Cameras, Box<dyn Erro
     Ok(cameras.allowed(allowed)?)
 }
 
-/// Accepts `name`, `name:port`, `1.2.3.4:port`, `::1` and `[::1]:port`. Also
-/// returns the name with its port, which is the same however it was written.
-fn resolve(host: &str) -> Result<(SocketAddr, String), Box<dyn Error>> {
-    let port = game_shared::DEFAULT_PORT;
-    let (found, name) = match host.to_socket_addrs() {
-        Ok(found) => (Ok(found), host.to_lowercase()),
-        Err(_) => {
-            let name = match host.contains(':') {
-                true => format!("[{host}]:{port}"),
-                false => format!("{host}:{port}"),
-            };
-            ((host, port).to_socket_addrs(), name.to_lowercase())
-        }
-    };
-    let first = found.ok().and_then(|mut addresses| addresses.next());
-    let first = first.ok_or_else(|| {
-        format!(
-            "cannot find the server {host:?}. Check its address, and whether this computer is \
-             online"
-        )
-    })?;
-    Ok((first, name))
-}
-
 /// `assets` are for the models of the maps.
 pub fn load_map(
     format: Format,
@@ -602,34 +572,4 @@ pub fn local_server(
         entity_types,
     };
     Ok((Server::new(transport, physics, config)?, address))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::resolve;
-
-    /// Otherwise the key would be new again.
-    #[test]
-    fn a_server_has_one_name_however_it_was_written() {
-        for (written, name) in [
-            ("127.0.0.1", "127.0.0.1:27500"),
-            ("127.0.0.1:27500", "127.0.0.1:27500"),
-            ("127.0.0.1:5", "127.0.0.1:5"),
-            ("::1", "[::1]:27500"),
-            ("[::1]:27500", "[::1]:27500"),
-            ("LocalHost", "localhost:27500"),
-        ] {
-            assert_eq!(resolve(written).unwrap().1, name);
-        }
-    }
-
-    #[test]
-    fn a_wrong_address_is_explained() {
-        let error = resolve("127.0.0.1:99999").unwrap_err();
-        assert_eq!(
-            error.to_string(),
-            "cannot find the server \"127.0.0.1:99999\". Check its address, and whether this \
-             computer is online"
-        );
-    }
 }

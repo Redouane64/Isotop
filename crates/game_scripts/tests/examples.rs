@@ -242,6 +242,19 @@ end"#,
         |after| after.says("the gate stays closed") && after.offset("gate") == Vec3::ZERO,
     ),
     example(
+        "server_rule",
+        r#"function activated(self)
+	local minutes = server_rule("round-minutes") or 10
+	set_timer(self, minutes * 60)
+	log(`the round takes {minutes} minutes`)
+end
+
+function timer(self)
+	log("the round is over")
+end"#,
+        |after| after.says("the round takes 10 minutes"),
+    ),
+    example(
         "activate",
         r#"function used(self)
 	activate(find("gate"), user(self))

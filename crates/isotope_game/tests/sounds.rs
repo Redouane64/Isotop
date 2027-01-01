@@ -219,6 +219,7 @@ fn listen_through(
     .unwrap();
     client
         .join(Connection {
+            password: String::new(),
             transport: connect(others.network.endpoint()),
             server: address,
             companion: Some(Box::new(move |now| {
