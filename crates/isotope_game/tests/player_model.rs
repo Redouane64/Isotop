@@ -78,7 +78,7 @@ impl Studio {
 
     /// From 3 metres to the side of a place.
     fn picture(&mut self, at: Vec3, figures: &[Figure]) -> Image {
-        let posed = self.scene.pose(figures);
+        let posed = self.scene.pose(figures, None);
         let draws = self.scene.draws(None, &posed, &[], Duration::ZERO);
         let frame = Frame {
             camera: camera(at + vec3(0.0, -3.0, 1.0), PI / 2.0, 0.0),
@@ -304,7 +304,7 @@ fn the_light_on_a_player_changes_smoothly() {
                 position,
                 ..figure.clone()
             };
-            let posed = scene.pose(&[figure]);
+            let posed = scene.pose(&[figure], None);
             let draws = scene.draws(None, &posed, &[], Duration::ZERO);
             let render_api::Material::Model { light, .. } = draws.last().unwrap().material else {
                 panic!("the player comes last");

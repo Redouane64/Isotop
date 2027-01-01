@@ -159,6 +159,10 @@ Make a crate as for a panel, and add to other lists in `register`:
 
 Every control needs a tooltip with `on_hover_text`, and one that can be gray needs `on_disabled_hover_text` to say why. `crates/isotope_editor/tests/hints.rs` checks the source for this.
 
+## Add a step after the animations
+
+Implement `animations::Adjust`, which changes a pose after its animations, and add an `animations::Adjustment` for it in a module's `register`, with `registry.slot::<assets::Importers>().slot::<animations::Adjustments>().add(...)`. Its `read` gets the values of an [`adjust` entry](docs/models.md#look-where-they-aim-and-stand-on-uneven-ground) and the skeleton, and explains mistakes. Servers ask for poses in the past, so remember nothing and use only what `About` says. Add the module to `MODULES` of all three programs, or hitboxes are not where players see them. `crates/body_poses` is an example.
+
 ## Add a function for scripts
 
 Register it in a `script_api::Functions`: a `Function` with its name, documentation, inputs and results, and the logic. Values are checked before the logic gets them. Avoid names that a language already uses, such as `end` or `error`. The list can be exported as JSON, with `serde`, and as Markdown.

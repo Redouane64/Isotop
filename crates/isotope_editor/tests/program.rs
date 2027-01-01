@@ -2037,6 +2037,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "edit-map",
         "export-game",
         "find-in-map",
+        "find-package-versions",
         "import-models",
         "inspect-package",
         "install-package",
@@ -2071,6 +2072,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "show-in-view",
         "show-licenses",
         "show-view",
+        "try-menu",
         "undo-file",
         "undo-map",
         "write-definitions",
@@ -2262,6 +2264,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         mcp.refused("write-file", new);
         let menu = json!({ "folder": folder, "menu": "a", "output": "game/b.png" });
         mcp.refused("screenshot-menu", menu);
+        mcp.refused("try-menu", json!({ "folder": folder }));
         mcp.refused("screenshot-model", look(folder, model, "game/b.png"));
         mcp.refused("reduce-model", reduce(folder, model, "game/b.glb"));
         mcp.refused("build-package", build(folder, "game/b.package"));
@@ -2402,7 +2405,7 @@ fn list_texts_shows_what_a_language_lacks() {
     );
     write(
         "scripts/a.luau",
-        "function tick()\n show_text('top', 'Run!')\n log('Hidden')\nend",
+        "entity_type('a', 'Runs') function tick()\n show_text('top', 'Run!')\n log('Hidden')\nend",
     );
     let check = || {
         let checked = agent.done(&["check-project", "--folder", "game"]);
@@ -2519,4 +2522,18 @@ fn logs_do_not_follow_a_link_in_the_current_folder() {
     fs::remove_file(agent.0.join("logs")).unwrap();
     assert!(homeless().status().unwrap().success());
     assert_eq!(fs::read_dir(agent.0.join("logs")).unwrap().count(), 1);
+}
+
+#[test]
+fn a_command_ends_with_the_program_that_started_it() {
+    let agent = Agent::new("ends");
+    agent.create_game();
+    // Longer than anyone waits.
+    let moves = format!("[{}]", [r#"{ "seconds": 60 }"#; 60].join(","));
+    let args = ["run-game", "--folder", "game", "--moves", &moves];
+    let mut command = agent.command(&[&args[..], &["--until-input-ends", "--json"]].concat());
+    command.stdin(Stdio::null());
+    let output = command.output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty(), "{output:?}");
 }

@@ -210,6 +210,12 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 |---|---|
 | ![](player.png) | ![](player-run.png) |
 
+**`feet-stairs.png`, `feet-ramp.png`**: a player with each foot on another step who looks down, and one on a ramp who looks up.
+
+| | |
+|---|---|
+| ![](feet-stairs.png) | ![](feet-ramp.png) |
+
 **`hitboxes.png`, `hitboxes-run.png`**: where shots can hit a player who walks through the test level, and the default player running: red is the head, orange the chest, yellow the stomach, green the arms and blue the legs.
 
 | | |
@@ -251,6 +257,10 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 **`editor-menu.png`**: the menu **View**.
 
 ![](editor-menu.png)
+
+**`editor-packages.png`**: the panel **Packages**, after installing one from Git with another that it needs.
+
+![](editor-packages.png)
 
 **`editor-marks.png`**: marks for what players never see: lights, player starts, two ladders, and a trigger that is selected.
 
@@ -329,3 +339,7 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 **`menu.png`**: buttons and a text field. The text field has the focus, and its caret follows the direction of the text.
 
 ![](menu.png)
+
+**`shape-edges.png`**: a corner of the engine's map `room`. Where the walls meet the ceiling, no pixel shows what is behind the map.
+
+![](shape-edges.png)

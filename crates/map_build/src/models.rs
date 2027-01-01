@@ -24,9 +24,9 @@ const TOO_NEAR: f32 = 1e-3;
 /// Larger groups of triangles are only halved. A model can have many triangles, and
 /// this happens again for each step of a light that someone moves.
 const LARGE: usize = 64;
-/// One task may be this much work, a few seconds. Thousands of models in the same
+/// One task may be this much work, about a second. Thousands of models in the same
 /// place can make a single one endless, before anybody adds up the work.
-const MAX_TASK: u64 = 500_000_000;
+const MAX_TASK: u64 = 100_000_000;
 
 /// The models that cast shadows: the different shapes, and for each model which of
 /// them it has. All in the order of the map.

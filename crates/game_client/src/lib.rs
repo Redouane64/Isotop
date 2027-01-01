@@ -48,6 +48,7 @@ mod water;
 pub mod wireframe;
 
 use ::console::Console;
+use animations::Ground;
 use assets::Assets;
 use audio_api::{Audio, MusicFormats};
 use camera_api::{Aim, Cameras, Placement, Player};
@@ -659,6 +660,7 @@ impl Client {
         for did in did {
             match did {
                 Did::Asked(request) => self.ask(request),
+                Did::Went(_) => {}
                 Did::Changed { setting, value } => {
                     let changed = self.chosen.settings.change(&setting, value, now);
                     if let Err(error) = changed {
@@ -788,7 +790,7 @@ impl Client {
     fn see(&mut self, now: Duration) -> Option<(Vec3, Placement, Figure)> {
         self.scene()?;
         let session = &self.game.as_ref()?.session;
-        let figure = session.own_figure(now, self.yaw)?;
+        let figure = session.own_figure(now, self.yaw, self.pitch)?;
         let player = Player {
             feet: figure.position,
             eye: session.eye(now)?,
@@ -823,6 +825,11 @@ impl Client {
     pub fn look_to(&mut self, yaw: Option<f32>, pitch: Option<f32>) {
         self.yaw = yaw.unwrap_or(self.yaw).rem_euclid(TAU);
         self.pitch = (pitch.unwrap_or(self.pitch)).clamp(-MAX_PITCH, MAX_PITCH);
+    }
+
+    /// Where the player looks, in radians as in maps.
+    pub fn yaw(&self) -> f32 {
+        self.yaw
     }
 
     fn command(&self) -> Command {
@@ -1209,7 +1216,9 @@ impl Client {
                 let lamps = game.session.lamps();
                 scene.set_light(renderer.as_mut(), &lamps, &movers)?;
                 let scene = &*scene;
-                posed = scene.pose(&figures);
+                let ground = game.session.map_ground(now);
+                let ground = ground.as_ref().map(|ground| ground as &dyn Ground);
+                posed = scene.pose(&figures, ground);
                 let mut draws = scene.draws(Some(&view), &posed, &movers, now);
                 draws.extend(held);
                 draws.extend(scene.piece_draws(Some(&view), &game.pieces));
@@ -1223,6 +1232,7 @@ impl Client {
                         lamps: &lamps,
                         figures: &figures,
                         body: &hitboxes::Player::follow(&self.assets).get().body,
+                        ground,
                         eye: camera.position,
                     });
                     collected = debug_shapes::collected();

@@ -106,6 +106,11 @@ impl Assets {
         self.load_with(TypeId::of::<T>(), name, None)
     }
 
+    /// What modules of the program added to [`Importers::slot`]. `None` if none did.
+    pub fn slot<T: 'static>(&self) -> Option<&T> {
+        self.loader.importers.find_slot()
+    }
+
     /// Whether an importer of the program makes such an asset from a file with this name.
     pub fn can_make<T: Asset>(&self, name: &str) -> bool {
         let importers = &self.loader.importers;

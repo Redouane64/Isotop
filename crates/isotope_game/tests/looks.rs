@@ -99,6 +99,7 @@ model lamp at 3 0 0";
     let standing = Figure {
         position: Vec3::ZERO,
         yaw: 0.0,
+        pitch: 0.0,
         ducked: false,
         animations: vec![IDLE],
         acting: Vec::new(),
@@ -121,7 +122,7 @@ model lamp at 3 0 0";
     let all = scene.draws(None, &[], &[], Duration::ZERO).len();
     let blue = ([1.0; 4], Vec3::Z);
     for (figure, glow) in figures.iter().zip([0.0, 0.5]) {
-        let posed = scene.pose(std::slice::from_ref(figure));
+        let posed = scene.pose(std::slice::from_ref(figure), None);
         let draws = scene.draws(None, &posed, &[], Duration::ZERO);
         assert_eq!(draws.len(), all + meshes + 1);
         assert_eq!(shown(&draws[all - 1]), blue, "what the map places");

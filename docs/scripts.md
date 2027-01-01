@@ -313,9 +313,15 @@ The log names the file and the line:
 
     scripts/pillar.luau:10: `set_timer`: `seconds` must be: number, not: text
 
-A script that can't be loaded is left out, so the map has no entities of its type. `compile-map` lists such mistakes.
+A script that can't be loaded is left out, so the map has no entities of its type. `compile-map` and `check-project` list such mistakes.
 
-A mistake inside a function, such as the one above or a wrong name, shows only when that function runs, and ends only that call. [`run-game`](commands.md#what-happened-in-a-game) plays the map without a window and lists those that happened on the way.
+Both also warn about wrong names inside functions, without running them:
+
+- A function that doesn't exist, with the name that you probably meant, or that only scripts in another folder can call.
+- A property that the script's own type doesn't have, as in `get(self, "fuond")`. This needs the name in quotes and an entity called `self`, so give that name only to entities of the script's own type.
+- A value that [view scripts](view-scripts.md) read and no type shares.
+
+Any other mistake inside a function, such as the one above, shows only when that function runs, and ends only that call. [`run-game`](commands.md#what-happened-in-a-game) plays the map without a window and lists those that happened on the way, and also what the scripts of entities wrote with `log`.
 
 ## Change a script while you play
 

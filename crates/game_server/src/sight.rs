@@ -4,13 +4,13 @@
 //! Where players saw each other, and what a line through that hits.
 
 use crate::{PlayerHit, Server};
-use animations::Acts;
+use animations::{Acts, Ground};
 use debug_shapes::{Color, Shape};
 use game_shared::seen::{Seen, between};
-use game_shared::{Figure, MAX_REWIND, tick_time};
+use game_shared::{Figure, MAX_REWIND, MapGround, tick_time};
 use glam::{Mat4, Vec3};
 use hitboxes::{Body as PlayerBody, BodyPart};
-use physics_api::{PlayerState, Pose};
+use physics_api::{Physics, PlayerState, Pose};
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
@@ -40,11 +40,14 @@ pub(crate) fn targets(figures: impl Iterator<Item = (PlayerId, Figure)>) -> Vec<
 pub(crate) fn trace_targets(
     body: &PlayerBody,
     targets: &[Target],
+    physics: Option<&dyn Physics>,
     from: Vec3,
     to: Vec3,
 ) -> Option<PlayerHit> {
+    let ground = physics.map(MapGround::new);
+    let ground = ground.as_ref().map(|ground| ground as &dyn Ground);
     let hits = targets.iter().filter_map(|target| {
-        let hit = body.trace_again(&target.figure, &target.places, from, to)?;
+        let hit = body.trace_again(&target.figure, &target.places, ground, from, to)?;
         let player = target.player;
         Some(PlayerHit { player, hit })
     });
@@ -135,7 +138,11 @@ impl world::Sight for Sight {
         let mut targets = self.targets.borrow_mut();
         let targets = targets.entry(player);
         let targets = targets.or_insert_with(|| self.others(world, player, view));
-        let PlayerHit { player, hit } = trace_targets(&self.body, targets, from, from + by)?;
+        let physics = world.physics();
+        let physics = physics.as_ref().map(|physics| &***physics);
+        let to = from + by;
+        let hit = trace_targets(&self.body, targets, physics, from, to)?;
+        let PlayerHit { player, hit } = hit;
         Some(Sighted {
             player,
             part: part_name(hit.part),
@@ -147,7 +154,7 @@ impl world::Sight for Sight {
     /// closest to.
     fn shapes(
         &self,
-        _: &World,
+        world: &World,
         player: PlayerId,
         from: Vec3,
         by: Vec3,
@@ -157,6 +164,10 @@ impl world::Sight for Sight {
         let Some(targets) = targets.get(&player) else {
             return Vec::new();
         };
+        let physics = world.physics();
+        let ground = physics
+            .as_ref()
+            .map(|physics| MapGround::new(physics.as_ref()));
         let bounds = |target: &Target| {
             let Figure {
                 position, ducked, ..
@@ -186,9 +197,9 @@ impl world::Sight for Sight {
         let closest = targets.iter();
         let closest = closest.min_by(|a, b| away(a).total_cmp(&away(b)));
         let hitboxes = closest.into_iter().flat_map(|target| {
-            let places = target
-                .places
-                .get_or_init(|| self.body.places(&target.figure));
+            let ground = ground.as_ref().map(|ground| ground as &dyn Ground);
+            let find = || self.body.places(&target.figure, ground);
+            let places = target.places.get_or_init(find);
             let part = hit.and_then(|hit| hit.part);
             let hitboxes = self.body.hitboxes().iter().zip(places);
             hitboxes.map(move |(hitbox, place)| {

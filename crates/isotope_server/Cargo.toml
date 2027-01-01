@@ -42,6 +42,7 @@ map_text.workspace = true
 map_visibility.workspace = true
 material_toml.workspace = true
 mechanisms.workspace = true
+body_poses.workspace = true
 pushables.workspace = true
 model_gltf.workspace = true
 modules.workspace = true

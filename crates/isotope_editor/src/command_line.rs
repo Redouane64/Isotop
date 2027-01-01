@@ -20,6 +20,8 @@ isotope-editor [options] --mcp PROJECT
                       read that from standard input
   --json              print the result, or the error, as one line of JSON
   --confirm           the user agreed to this very call
+  --until-input-ends  end as soon as standard input does, and so together with
+                      the program that started this one
   --edit PROJECT      open a window that shows the maps of the project in this
                       folder, and every change to them. Without a project, the
                       window lists them all and makes new ones
@@ -60,6 +62,8 @@ pub struct Request {
     pub workspace: PathBuf,
     pub json: bool,
     pub confirmed: bool,
+    /// Whether to call `end_with_input` first.
+    pub until_input_ends: bool,
 }
 
 /// What the program prints before it ends.
@@ -82,6 +86,7 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
     let mut edited = None;
     let mut fields = Map::new();
     let (mut json, mut confirmed, mut help) = (false, false, false);
+    let mut until_input_ends = false;
     let mut args = args.into_iter().peekable();
     while let Some(arg) = args.next() {
         let Some(option) = arg.strip_prefix("--") else {
@@ -101,6 +106,7 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
             "json" => Some(&mut json),
             "confirm" => Some(&mut confirmed),
             "help" => Some(&mut help),
+            "until-input-ends" => Some(&mut until_input_ends),
             _ => None,
         };
         if let Some(flag) = flag {
@@ -134,8 +140,9 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
                 .insert(field, commands::read_value(schema, value))
                 .is_some(),
             (_, None) => {
-                let expected = "--workspace, --input, --edit, --mcp, --json, --confirm or --help before the \
-                    name of the command, and its input after that";
+                let expected = "--workspace, --input, --edit, --mcp, --json, --confirm, \
+                    --until-input-ends or --help before the name of the command, and its input \
+                    after that";
                 return Err(wrong(&format!("--{name}"), expected, "another option"));
             }
         };
@@ -150,6 +157,10 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
         }));
     }
     let workspace = workspace.unwrap_or_else(|| ".".into());
+    if until_input_ends && (command.is_none() || whole_input.as_deref() == Some("-")) {
+        let expected = "a command, and its input not from standard input";
+        return Err(wrong("--until-input-ends", expected, "something else"));
+    }
     if let Some(edited) = edited {
         if command.is_some() || whole_input.is_some() || confirmed || project.is_some() {
             let expected = "no command, --input, --confirm or --mcp";
@@ -186,7 +197,24 @@ pub fn parse(args: Vec<String>, commands: &Commands, stdin: impl Read) -> Result
         workspace,
         json,
         confirmed,
+        until_input_ends,
     }))
+}
+
+/// Ends the program together with the one that started it, even if that one crashes, because
+/// the system then closes the input. Every command can stop at any moment: what it writes is
+/// as safe as in a crash.
+pub fn end_with_input() -> Result<(), Error> {
+    let wait = || {
+        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+        // They would go on without their limits.
+        outside_program::end_everything();
+        // Nothing was done to the end, and nobody is left to read why.
+        std::process::exit(FAILED.into());
+    };
+    let thread = std::thread::Builder::new().name("input".into());
+    thread.spawn(wait).map_err(Error::failed)?;
+    Ok(())
 }
 
 /// Stops soon after the largest input there may be.
@@ -280,7 +308,8 @@ pub fn instructions(project: &str) -> String {
          materials and isotope.toml are texts too: use list-files, read-file, then write-file or \
          edit-file with the revision, and undo-file. rename-file and copy-file take these, maps \
          and groups, and never replace a file. delete-file needs the user's permission. \
-         list-scripts says which scripts a map uses. screenshot-menu shows a menu. When the \
+         list-scripts says which scripts a map uses. screenshot-menu shows a menu, and \
+         try-menu presses its buttons. When the \
          person says here, this, that wall or what I'm looking at, call show-view first: it \
          shows what they see in the window of the editor, with the lines of the map there. To \
          show the person a place, use show-in-view: it selects things there and moves the view \

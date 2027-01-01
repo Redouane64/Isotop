@@ -4,6 +4,7 @@
 //! Finds what the client knows but nobody sees, for the debugging views of the engine.
 
 use crate::outlines;
+use animations::Ground;
 use debug_shapes::{
     COLLISION, Color, HITBOXES, LIGHTS, PATHS, SKELETONS, SOUNDS, Shape, TRIGGERS, is_on, keep,
 };
@@ -26,6 +27,8 @@ pub struct Moment<'a> {
     /// The players whose bodies are in the picture.
     pub figures: &'a [Figure],
     pub body: &'a Body,
+    /// What is below them, as for `Figure::pose`.
+    pub ground: Option<&'a dyn Ground>,
     /// Where the camera is. When there is too much to show, the closest comes first.
     pub eye: Vec3,
 }
@@ -81,11 +84,11 @@ impl Invisible {
             show(COLLISION, collision(solids, moment).take(MAX_EDGES));
         }
         if is_on(HITBOXES) {
-            let shapes = figures(moment).flat_map(|figure| hitboxes(moment.body, figure));
+            let shapes = figures(moment).flat_map(|figure| hitboxes(moment, figure));
             show(HITBOXES, shapes.take(MAX_SHAPES));
         }
         if is_on(SKELETONS) {
-            let bones = figures(moment).flat_map(|figure| moment.body.bones(figure));
+            let bones = figures(moment).flat_map(|figure| moment.body.bones(figure, moment.ground));
             let lines = bones.map(|[from, to]| Shape::line(from, to).color(BONE).in_front());
             show(SKELETONS, lines.take(MAX_SHAPES));
         }
@@ -205,8 +208,9 @@ fn collision(solids: &[Solid], moment: &Moment) -> impl Iterator<Item = Shape> {
     players.chain(edges)
 }
 
-fn hitboxes(body: &Body, figure: &Figure) -> Vec<Shape> {
-    let boxes = body.hitboxes().iter().zip(body.places(figure));
+fn hitboxes(moment: &Moment, figure: &Figure) -> Vec<Shape> {
+    let places = moment.body.places(figure, moment.ground);
+    let boxes = moment.body.hitboxes().iter().zip(places);
     let boxes = boxes.map(|(hitbox, place)| {
         let (scale, turn, _) = place.to_scale_rotation_translation();
         let center = place.transform_point3((hitbox.min + hitbox.max) / 2.0);
@@ -344,6 +348,7 @@ mod tests {
             lamps: &[],
             figures: &[],
             body,
+            ground: None,
             eye: Vec3::Z,
         }
     }
@@ -374,6 +379,7 @@ mod tests {
         Figure {
             position,
             yaw: 0.5,
+            pitch: 0.0,
             ducked: false,
             animations: Vec::new(),
             acting: Vec::new(),
@@ -464,7 +470,7 @@ mod tests {
         let shapes = shown(HITBOXES, &moment);
         assert_eq!(shapes.len(), 2 * body.hitboxes().len());
         // The closer one comes first.
-        let places = body.places(&figures[1]);
+        let places = body.places(&figures[1], None);
         for ((shape, hitbox), place) in shapes.iter().zip(body.hitboxes()).zip(places) {
             let Form::Box {
                 center,

@@ -11,10 +11,10 @@ use controls::Controls;
 use game_client::session::Session;
 use game_server::Server;
 use game_shared::TICKS_PER_SECOND;
-use glam::Vec3;
+use glam::{Vec2, Vec3, Vec3Swizzles};
 use hitboxes::Body;
 use net_api::LocalNetwork;
-use physics_api::{Command, PlayerState};
+use physics_api::{Command, Physics, PlayerState};
 use project::Warning;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -70,7 +70,8 @@ impl From<Place> for game_start::Place {
 
 fn stand_still() -> Vec<Move> {
     vec![Move {
-        seconds: 3.0,
+        seconds: Some(3.0),
+        to: None,
         forward: 0.0,
         side: 0.0,
         facing: None,
@@ -84,9 +85,15 @@ fn stand_still() -> Vec<Move> {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct Move {
-    /// How long.
+    /// How long. With `to`, the longest time that it may take, which is 10 unless given.
+    #[serde(default)]
     #[schemars(range(min = 0.0, max = 60.0))]
-    pub seconds: f32,
+    pub seconds: Option<f32>,
+    /// Walks straight to this place, x and y in metres, instead of `forward` and `side`.
+    /// The move ends when the player stands there, or something was in the way for too long.
+    #[serde(default)]
+    #[schemars(inner(range(min = -1000.0, max = 1000.0)))]
+    pub to: Option<[f32; 2]>,
     /// From -1, full speed backwards, to 1.
     #[serde(default)]
     #[schemars(range(min = -1.0, max = 1.0))]
@@ -120,6 +127,68 @@ pub struct Move {
     pub actions: Vec<String>,
 }
 
+/// How long a move to a place may take unless it says so, in seconds.
+const LONGEST_WALK: f32 = 10.0;
+/// How close to a place the player has to stand, in metres.
+const NEAR: f32 = 0.1;
+/// Slower than this, in metres per second, the player stands.
+const STANDS: f32 = 0.1;
+/// From this distance on, in metres, the player takes smaller steps.
+const SMALL_STEPS: f32 = 0.2;
+
+impl Move {
+    /// How many ticks it takes at most.
+    pub fn ticks(&self) -> u32 {
+        (self.seconds.unwrap_or(LONGEST_WALK) * TICKS_PER_SECOND as f32).round() as u32
+    }
+
+    /// How much of the full speed to walk with now, forward and to the right.
+    pub fn walk(&self, session: &Session, yaw: f32) -> [f32; 2] {
+        let Some(to) = self.to else {
+            return [self.forward, self.side];
+        };
+        let (Some(physics), Some(player)) = (session.physics(), session.player()) else {
+            return [0.0; 2];
+        };
+        let way = Vec2::from(to) - self.stops_at(physics, *player, yaw);
+        let push = (way / SMALL_STEPS).clamp_length_max(1.0);
+        let ahead = Vec2::from_angle(yaw);
+        [push.dot(ahead), -push.dot(ahead.perp())]
+    }
+
+    /// Where the player slides to without another step. Walking from there to the place
+    /// also brakes in time, whatever the physics is.
+    fn stops_at(&self, physics: &dyn Physics, mut player: PlayerState, yaw: f32) -> Vec2 {
+        let still = Command {
+            yaw,
+            jump: self.jump,
+            duck: self.duck,
+            ..Default::default()
+        };
+        // Long enough for a jump.
+        for _ in 0..TICKS_PER_SECOND {
+            let before = player.velocity.length();
+            physics.move_player(&mut player, &still, &[], TICK.as_secs_f32());
+            if player.on_ground && player.velocity.length() >= before {
+                break;
+            }
+        }
+        player.position.xy()
+    }
+
+    /// Whether the player stands or swims at the place to go to. `None` without one.
+    pub fn has_arrived(&self, session: &Session) -> Option<bool> {
+        let to = Vec2::from(self.to?);
+        let is_there = session.player().is_some_and(|player| {
+            let wet = session.physics().and_then(|physics| physics.wet(player));
+            (player.on_ground || wet.is_some_and(|wet| wet.swims))
+                && player.velocity.xy().length() < STANDS
+                && player.position.xy().distance(to) < NEAR
+        });
+        Some(is_there)
+    }
+}
+
 #[derive(Serialize, JsonSchema)]
 pub struct Played {
     /// The map that was played.
@@ -145,12 +214,15 @@ struct Standing {
     /// What that is made of, if its material says so. Sounds and effects will
     /// depend on it.
     surface: Option<String>,
+    /// Whether the player got to the place in `to`. Missing for other moves.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reached: Option<bool>,
 }
 
 pub fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
     let folder = input.folder.clone();
     let mut loaded = load(context, input.folder, input.map)?;
-    check_actions(&input.moves, &loaded.controls)?;
+    check_moves(&input.moves, &loaded.controls)?;
     let mut game = Game::start(&mut loaded, input.start, &[])?;
     let place = |game: &Game| Standing {
         position: rounded(game.player.position),
@@ -159,12 +231,16 @@ pub fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
             let material = content::material(&loaded.assets, loaded.map.textures.get(ground)?);
             material.get().surface.clone()
         }),
+        reached: None,
     };
     let start = place(&game);
     let mut after = Vec::new();
     for held in &input.moves {
         game.play(held, |_, _, _| ())?;
-        after.push(place(&game));
+        after.push(Standing {
+            reached: held.has_arrived(&game.session),
+            ..place(&game)
+        });
     }
     let Events { first, count } = game.watcher.finish(game.server.world());
     Ok(Played {
@@ -186,10 +262,19 @@ pub fn warnings(mistakes: Vec<project::Error>, folder: Option<&str>) -> Vec<Warn
     warnings.collect()
 }
 
-/// The game's own actions in the moves have to exist.
-pub fn check_actions(moves: &[Move], controls: &Controls) -> Result<(), Error> {
+/// What no schema says: which inputs of a move go together, and that the game's own actions
+/// have to exist.
+pub fn check_moves(moves: &[Move], controls: &Controls) -> Result<(), Error> {
     let own: Vec<&str> = controls.own().map(|name| &**name).collect();
     for (i, held) in moves.iter().enumerate() {
+        if held.to.is_some() && [held.forward, held.side] != [0.0; 2] {
+            let expected = "without forward and side, because the player walks there";
+            return Err(wrong(&format!("moves[{i}].to"), expected, "with them"));
+        }
+        if held.to.is_none() && held.seconds.is_none() {
+            let expected = "a number from 0 to 60, unless the move has a to";
+            return Err(wrong(&format!("moves[{i}].seconds"), expected, "nothing"));
+        }
         if let Some(name) = held.actions.iter().find(|name| !own.contains(&&***name)) {
             let expected = match own.is_empty() {
                 true => "nothing, because the game has no actions of its own".into(),
@@ -209,7 +294,7 @@ pub struct Game {
     pub player: PlayerState,
     /// What the player did last.
     pub command: Command,
-    now: Duration,
+    pub now: Duration,
 }
 
 /// How long to wait for the first shapes from the server.
@@ -304,8 +389,6 @@ impl Game {
         *yaw = held.facing.map_or(*yaw, f32::to_radians);
         *pitch = held.pitch.map_or(*pitch, f32::to_radians);
         self.command = Command {
-            forward: (held.forward * 127.0) as i8,
-            side: (held.side * 127.0) as i8,
             jump: held.jump,
             duck: held.duck,
             use_key: held.use_key,
@@ -313,8 +396,13 @@ impl Game {
         };
         let actions: Vec<&str> = held.actions.iter().map(String::as_str).collect();
         self.session.hold(&actions);
-        for _ in 0..(held.seconds * TICKS_PER_SECOND as f32).round() as u32 {
+        for _ in 0..held.ticks() {
+            let walk = held.walk(&self.session, self.command.yaw);
+            [self.command.forward, self.command.side] = walk.map(|share| (share * 127.0) as i8);
             self.step(&mut after_tick)?;
+            if held.has_arrived(&self.session) == Some(true) {
+                break;
+            }
         }
         Ok(())
     }

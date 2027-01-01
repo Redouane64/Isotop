@@ -143,3 +143,91 @@ fn only_the_first_hundred_events_are_listed() {
     // The pane, and what starts, moves and stops.
     assert_eq!(played["event_count"], 1 + 60 * 4);
 }
+
+#[test]
+fn a_game_says_what_scripts_removed_and_wrote() {
+    let agent = Agent::new("removing");
+    agent.create_game();
+    let scripts = agent.0.join("game/scripts");
+    fs::create_dir_all(&scripts).unwrap();
+    let relic = "entity_type(\"relic\", \"Goes when touched\")\nneeds_shapes()\n\
+        function touched(self)\n\tlog(\"taken\")\n\tremove(self)\nend\n";
+    fs::write(scripts.join("relic.luau"), relic).unwrap();
+    // What it makes has no shapes and goes half a second later.
+    let maker = "entity_type(\"maker\", \"Makes another\")\n\
+        state(\"made\", nil :: Entity?, \"What it made\")\n\
+        function started(self)\n\tlog(\"begins\")\n\tset(self, \"made\", create(\"relay\"))\n\
+        \tset_timer(self, 0.5)\nend\n\
+        function timer(self)\n\tremove(get(self, \"made\"))\nend\n";
+    fs::write(scripts.join("maker.luau"), maker).unwrap();
+    let entities = "\
+        entity relic  name ring\n\
+        box min 1.5 -1 0  max 1.7 1 2  texture metal  entity ring\n\
+        entity maker  name maker\n\
+        entity breakable  name pane  touch true\n\
+        box min 3 -2 0  max 3.1 2 2  texture metal  entity pane\n";
+    let walk = json!([{ "seconds": 1.5, "forward": 1 }]);
+    let played = play(&agent, entities, walk);
+    let events = played["events"].as_array().unwrap();
+    let of = |name: &str, type_name: &str| -> Vec<_> {
+        let of =
+            |event: &&Value| event["name"].as_str() == Some(name) || event["type"] == type_name;
+        let events = events.iter().filter(of);
+        events
+            .map(|event| (event["what"].as_str().unwrap(), event["message"].as_str()))
+            .collect()
+    };
+    let mut ring = of("ring", "relic");
+    // Both are in the same tick.
+    ring.sort();
+    assert_eq!(
+        ring,
+        [("logged", Some("taken")), ("removed", None)],
+        "{played}"
+    );
+    assert_eq!(
+        of("maker", "maker"),
+        [("logged", Some("begins"))],
+        "{played}"
+    );
+    assert_eq!(events[0]["message"], "begins", "{played}");
+    assert_eq!(events[0]["seconds"], 0.0);
+    assert_eq!(of("none", "relay"), [("removed", None)], "{played}");
+    // It is gone too, but that it broke says so.
+    assert_eq!(of("pane", "breakable"), [("broke", None)], "{played}");
+}
+
+#[test]
+fn scripts_that_write_all_the_time_leave_room_for_the_rest() {
+    let agent = Agent::new("writing");
+    agent.create_game();
+    let scripts = agent.0.join("game/scripts");
+    fs::create_dir_all(&scripts).unwrap();
+    let noisy = "entity_type(\"noisy\", \"Writes at every tick\")\n\
+        function tick(self)\n\tlog(name(self))\nend\n";
+    fs::write(scripts.join("noisy.luau"), noisy).unwrap();
+    let late = "entity_type(\"late\", \"Goes after a second\")\n\
+        function started(self)\n\tset_timer(self, 1)\nend\n\
+        function timer(self)\n\tremove(self)\nend\n";
+    fs::write(scripts.join("late.luau"), late).unwrap();
+    let logged = |played: &Value, name: &str| {
+        let events = short(played).into_iter();
+        events
+            .filter(|(what, of, _)| *what == "logged" && of.starts_with(name))
+            .count()
+    };
+
+    let entities = "entity noisy  name one\nentity late  name late\n";
+    let played = play(&agent, entities, json!([{ "seconds": 2 }]));
+    assert_eq!(logged(&played, "one"), 10, "{played}");
+    assert!(short(&played).contains(&("removed", "late", 5)), "{played}");
+    assert!(played["event_count"].as_u64().unwrap() > 60, "{played}");
+
+    let mut entities = String::from("entity late  name late\n");
+    for i in 0..20 {
+        entities += &format!("entity noisy  name many{i}\n");
+    }
+    let played = play(&agent, &entities, json!([{ "seconds": 2 }]));
+    assert_eq!(logged(&played, "many"), 50, "{played}");
+    assert!(short(&played).contains(&("removed", "late", 4)), "{played}");
+}

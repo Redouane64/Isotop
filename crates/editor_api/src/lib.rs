@@ -83,7 +83,9 @@ pub trait Panel {
     fn draw(&mut self, ui: &mut egui::Ui, open: &Open, requests: &mut Vec<Request>);
 
     /// Runs after each command that the panel asked for, before the next frame, with what the
-    /// command answered.
+    /// command answered. One that can take minutes, such as `install-package`, answers many
+    /// frames later, when another project can be open. If the person does not confirm such a
+    /// command, its answer is `Error::NeedsConfirmation`.
     fn answer(&mut self, _request: &Request, _result: Result<&Value, &Error>) {}
 
     /// The text of the project that someone clicked in the last `draw`, such as

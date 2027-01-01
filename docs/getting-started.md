@@ -265,6 +265,29 @@ See whether everything fits together, and what the menu looks like:
 ./isotope-editor screenshot-menu --folder vault --menu main --output vault/menu.png
 ```
 
+`try-menu` presses the buttons, still without a window. Save these as `buttons.json`, beside the folder `vault`:
+
+```json
+{
+  "folder": "vault",
+  "press": ["Play", "Escape", "Leave", "Leave"]
+}
+```
+
+On Linux and macOS:
+
+```sh
+./isotope-editor try-menu --input - < buttons.json
+```
+
+In PowerShell on Windows:
+
+```powershell
+Get-Content buttons.json | ./isotope-editor try-menu --input -
+```
+
+`starts` has to say `maps/start.map` after **Play**. Escape opens the pause menu, the first **Leave** asks the question, and the second one answers it, so `main` is open again.
+
 ## 7. Play it
 
 ```sh
@@ -283,16 +306,11 @@ Testing by hand takes long once a game grows, and a coding agent can't do it at 
 {
   "folder": "vault",
   "moves": [
-    { "seconds": 1, "forward": 1 },
-    { "seconds": 0.5 },
-    { "seconds": 0.5, "side": -1 },
-    { "seconds": 0.5 },
-    { "seconds": 1, "side": 1 },
-    { "seconds": 2 },
-    { "seconds": 0.3, "side": -1 },
-    { "seconds": 0.5 },
-    { "seconds": 1.5, "forward": 1 },
-    { "seconds": 0.5 }
+    { "to": [-2, 0] },
+    { "to": [3.9, 3] },
+    { "to": [3.9, -3] },
+    { "to": [4, 0] },
+    { "to": [11.2, 0] }
   ]
 }
 ```
@@ -309,7 +327,7 @@ In PowerShell on Windows:
 Get-Content play.json | ./isotope-editor run-game --input -
 ```
 
-It walks through the first relic, to the left one, to the right one, and through the door. At the end, `events` says that `gate` was `activated`, `moved` and `rested`, and that `vault` was `activated`, which is the win. `warnings` is `none`, so no script made a mistake on the way. If you change the map, change the moves too. [Players run 8 metres in a second](maps.md#sizes-that-matter-to-players), and slide about 1.6 metres when they stop. So change one move, look at the `position` after it, and go on from there.
+It walks through the first relic, to the left one, to the right one, and through the door. `events` says that each relic was `removed`, which is how the script collects it, that `gate` was `activated`, `moved` and `rested`, and that `vault` was `activated`, which is the win. `warnings` is `none`, so no script made a mistake on the way. Each move has a line in `after`, and `reached` says whether the player got to the place. They walk straight there and don't look for a way around walls. That is why one move goes to the middle of the room before the door.
 
 `run-game` doesn't show what is on the screen. `screenshot` does, and both can start anywhere. Save this as `picture.json`:
 
@@ -348,11 +366,11 @@ All players collect relics together then, and all see who has won.
 
 | Ask | It finds |
 |---|---|
-| `check-project` | Mistakes in `isotope.toml`, menus and keys |
-| `compile-map` | Mistakes in the map, and scripts that can't be loaded |
-| `run-game` | Mistakes that scripts make while they run, and what entities do |
+| `check-project` | Mistakes in `isotope.toml`, menus, keys and scripts |
+| `compile-map` | Mistakes in the map, scripts that can't be loaded, and wrong names in the others |
+| `run-game` | Mistakes that scripts make while they run, what they write with `log`, and what entities do |
 | `screenshot` | What people see, with texts on the screen and view scripts |
-| The [log](commands.md#logs-and-crash-reports) | Everything else, also what scripts write with `log` |
+| The [log](commands.md#logs-and-crash-reports) | Everything else, also what view scripts write with `log` |
 
 - **An entity does nothing:** its name must be the same in the line with `entity` and in those of its boxes.
 - **Nothing is on the screen:** the name in `shared_value` must be that of the entity, and the script must `share` the value.

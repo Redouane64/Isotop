@@ -6,7 +6,7 @@
 use commands::{Command, Context, Error};
 use project::Workspace;
 use schemars::JsonSchema;
-use script_api::{Callable, Definitions, Languages};
+use script_api::{Callable, Definitions, Function, Languages};
 use serde::{Deserialize, Serialize};
 
 pub fn commands() -> [Command; 1] {
@@ -47,17 +47,18 @@ fn write_definitions(context: &mut Context, input: WhichProject) -> Result<Writt
 }
 
 fn definitions(languages: &Languages) -> Vec<Definitions> {
-    let (scripts, items, views) = (
-        game_scripts::functions(),
-        item_scripts::functions(),
-        view_scripts::functions(),
-    );
-    let folders = [
-        ("scripts", scripts.list()),
-        ("item-scripts", items.list()),
-        ("view-scripts", views.list()),
-    ];
+    let all = functions();
+    let folders = all.each_ref();
     languages.definitions(&folders.map(|(folder, functions)| Callable { folder, functions }))
+}
+
+/// What the scripts in each folder of a project can call.
+pub fn functions() -> [(&'static str, Vec<Function>); 3] {
+    [
+        ("scripts", game_scripts::functions().list().to_vec()),
+        ("item-scripts", item_scripts::functions().list().to_vec()),
+        ("view-scripts", view_scripts::functions().list().to_vec()),
+    ]
 }
 
 #[cfg(test)]

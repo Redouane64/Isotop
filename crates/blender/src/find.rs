@@ -9,9 +9,9 @@ use std::process::Command;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use crate::folder::Folder;
-use crate::run::{Ended, Input, run};
-use crate::{Blender, Problem};
+use outside_program::{Ended, Folder, Input};
+
+use crate::{Blender, Problem, run};
 
 /// The oldest that the script is tested with.
 const OLDEST: Version = Version(4, 0);
@@ -151,13 +151,13 @@ fn choose(
 }
 
 fn ask(program: &Path, cancel: &AtomicBool) -> Result<Version, String> {
-    let folder = Folder::new().map_err(|e| e.to_string())?;
+    let folder = Folder::new("blender").map_err(|e| e.to_string())?;
     let mut command = Command::new(program);
     command.arg("--version");
     let limit = Duration::from_secs(60);
     match run(command, Input::Nothing, &folder, limit, cancel) {
         Err(error) => Err(error.to_string()),
-        Ok((Ended::Itself, output)) => output
+        Ok((Ended::Itself(_), output)) => output
             .lines()
             .find_map(version)
             .ok_or_else(|| "it doesn't say its version".into()),
@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn the_newest_version_comes_first() {
-        let folder = Folder::new().unwrap();
+        let folder = Folder::new("blender").unwrap();
         let versions = ["all/Blender 4.9", "all/Blender 3.6", "all/Blender 4.10"];
         let computer = computer(&folder, &versions);
         fs::create_dir(folder.path().join("all/Blender 9.9")).unwrap(); // It is empty.
@@ -227,7 +227,7 @@ mod tests {
 
     #[test]
     fn folders_come_before_versions() {
-        let folder = Folder::new().unwrap();
+        let folder = Folder::new("blender").unwrap();
         let computer = computer(&folder, &["all/Blender 4.2", "steam", "bin"]);
         let blender = choose(&computer, None, |_| Ok(Version(5, 0))).unwrap();
         assert_eq!(blender.program, folder.path().join("bin/blender"));
@@ -246,7 +246,7 @@ mod tests {
     /// Something that is broken or too old doesn't hide another one.
     #[test]
     fn the_search_goes_on() {
-        let folder = Folder::new().unwrap();
+        let folder = Folder::new("blender").unwrap();
         let computer = computer(&folder, &["bin", "all/Blender 4.2"]);
         let blender = choose(&computer, None, ask_folder).unwrap();
         assert_eq!(blender.version, Version(4, 2));
@@ -254,7 +254,7 @@ mod tests {
 
     #[test]
     fn a_missing_or_old_blender_is_explained() {
-        let folder = Folder::new().unwrap();
+        let folder = Folder::new("blender").unwrap();
         let empty = computer(&folder, &[]);
         let problem = choose(&empty, None, ask_folder).unwrap_err();
         assert_eq!(problem.message, "Blender is not installed");
@@ -269,7 +269,7 @@ mod tests {
     /// Without looking further, because people would wonder which one it is.
     #[test]
     fn the_settings_decide() {
-        let folder = Folder::new().unwrap();
+        let folder = Folder::new("blender").unwrap();
         let computer = computer(&folder, &["all/Blender 4.2", "all/Blender 3.6"]);
         let old = folder.path().join("all/Blender 3.6");
         for path in [&old, &old.join("blender")] {
@@ -290,7 +290,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_program_is_asked_for_its_version() {
-        let folder = Folder::new().unwrap();
+        let folder = Folder::new("blender").unwrap();
         let program = folder.path().join("blender");
         // Another process writes it. A file that is open here can't be started if
         // another test starts something at that moment.

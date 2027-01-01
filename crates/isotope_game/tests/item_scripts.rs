@@ -435,7 +435,7 @@ fn a_player_sees_their_own_action_begin_at_once_and_once() {
             let mut seen = Vec::new();
             for tick in 0..ticks {
                 game.run(1, tick < 5);
-                let figure = game.players[0].own_figure(game.now, 0.0).unwrap();
+                let figure = game.players[0].own_figure(game.now, 0.0, 0.0).unwrap();
                 let acting = figure.acting.last();
                 let acting = acting.filter(|acting| acting.action == swing);
                 seen.push(acting.map_or(0.0, |acting| acting.seconds));

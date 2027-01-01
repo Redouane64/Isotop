@@ -170,7 +170,7 @@ impl<'a> Painter<'a> {
                 for (i, (number, part)) in row.iter().enumerate() {
                     let left = whole.min.x + i as f32 * (column + gap);
                     let cell = Rect::new(vec2(left, top), vec2(column, height));
-                    painter.part(part, cell, &format!("{ids} {number}"));
+                    painter.part(part, cell, &part_id(ids, *number));
                 }
                 top += height + gap;
             }
@@ -616,8 +616,7 @@ impl<'a> Painter<'a> {
         for save in saves {
             let row = rest.cut_top(height);
             rest.min.y += 1.0;
-            // By name, so that the focus stays on it when the list changes.
-            let id = format!("{id} {}", &*save.name);
+            let id = save_id(id, save);
             let is_enabled = is_enabled(part, self.context);
             let (response, look) = self.choosable(part, row, &id, is_enabled);
             self.save(row, save, &look, has_pictures);
@@ -691,7 +690,17 @@ impl<'a> Painter<'a> {
     }
 }
 
-fn is_enabled(part: &Part, context: &dyn Context) -> bool {
+/// Of a part, from that of its panel.
+pub fn part_id(panel: &str, number: usize) -> String {
+    format!("{panel} {number}")
+}
+
+/// By name, so that the focus stays on it when the list changes.
+pub fn save_id(part: &str, save: &Save) -> String {
+    format!("{part} {}", &*save.name)
+}
+
+pub fn is_enabled(part: &Part, context: &dyn Context) -> bool {
     part.enabled_when
         .as_ref()
         .is_none_or(|when| when.holds(context))

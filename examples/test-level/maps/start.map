@@ -398,10 +398,9 @@ box min 20.6 0.6 0     max 23.8 1.4 2.2     texture planks
 box min 15 2.6 0       max 16.2 3.8 1.2     texture crate fit turn -8
 box min 15.1 4 0       max 16.1 5 1         texture crate fit turn 14
 
-# Slides up when someone comes close. The trigger does nothing for whoever stays in
-# its area, so touching the door opens it as well.
-entity door     name store-door  move "0 0 2.55"  speed 4  wait 2  touch true
-entity trigger  min "11.8 -1.5 0"  max "16.7 1.5 2.6"  target store-door
+# Slides up when someone comes close, and stays open until nobody is there any more.
+entity door     name store-door  move "0 0 2.55"  speed 4  wait 1
+entity trigger  min "11.8 -1.5 0"  max "16.7 1.5 2.6"  target store-door  holds true
 box min 14.15 -1.5 0  max 14.35 1.5 2.6     texture door fit  entity store-door  shadow
 
 # The lift to the control room stays where it is until a button is pressed. Its

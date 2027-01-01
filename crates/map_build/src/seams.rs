@@ -92,7 +92,7 @@ impl<'a> Edges<'a> {
             let mut found: Vec<Seam> = Vec::new();
             for cell in self.cells(a, b) {
                 let near = self.cells.get(&cell).map_or(&[][..], |edges| edges);
-                *work += near.len() as u64 / 4;
+                *work += near.len() as u64;
                 for &(other, c, d) in near {
                     let is_new = other > index && found.iter().all(|s| s.sheets[1] != other);
                     // The other one lies on the other side, so its edge goes back.

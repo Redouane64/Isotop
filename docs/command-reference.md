@@ -122,7 +122,7 @@ Changes the project.
 
 ## check-project
 
-Checks a project's settings and folders, and that its start map exists. Warns about files that can't be read, names that differ from the file in upper and lower case, and Blender files whose models are missing or old.
+Checks a project's settings and folders, and that its start map exists. Warns about files that can't be read, scripts with mistakes or wrong names, names that differ from the file in upper and lower case, and Blender files whose models are missing or old.
 
 Read-only.
 
@@ -171,7 +171,7 @@ Read-only.
 | `lightmaps` | a whole number of at least 0 | Pictures that hold the light. |
 | `seconds` | a number | How long it took, mostly for the light. Much less if this computer has kept the light from before. |
 | `areas` | a whole number of at least 0 | Areas that the map was split into, along its walls. From each of them, the game only draws those that may be visible. |
-| `warnings` | a list (each: an object) | Parts of the map that don't work, though the rest does. At most 20 about entities, and about shapes that flicker. |
+| `warnings` | a list (each: an object) | Parts of the map that don't work, though the rest does. At most 20 about entities, about shapes that flicker, and about wrong names in scripts. |
 | `warnings[].file` | text | The map, a script, or another file such as a material. |
 | `warnings[].line` | a whole number of at least 0 or null | Line in the file, if it is known. |
 | `warnings[].message` | text | What is wrong. |
@@ -469,6 +469,20 @@ Read-only.
 | `things[].entity.line` | a whole number of at least 0 or null | Its line in the map. |
 | `left_out` | a whole number of at least 0 or null | How many more things there are, because only 200 are listed. |
 
+## find-package-versions
+
+Asks a Git repository which versions of a package it has.
+
+Read-only.
+
+| Input | Value | Default | Description |
+| --- | --- | --- | --- |
+| `package` | text | required | The address of a Git repository, as install-package takes it. |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `versions` | a list (each: text) | The newest first. |
+
 ## import-models
 
 Makes the models of a project from its Blender files that are new or changed, with the Blender on this computer: models/guard.glb from models/guard.blend. The new file fits the limits of its type. Never changes a .blend file, or a .glb file that was made in another way. Can take minutes.
@@ -546,14 +560,15 @@ Read-only.
 
 ## install-package
 
-Copies a package into a project, which can then use its files as its own. Another version replaces the old one. Refuses packages that would not work there.
+Copies a package into a project, which can then use its files as its own. It comes from a file or from a Git repository. Another version replaces the old one. Refuses packages that would not work there. The user must confirm it if the package needs others that are not there, which are then installed too.
 
 Changes the project.
 
 | Input | Value | Default | Description |
 | --- | --- | --- | --- |
 | `folder` | text | required | Name of the project's folder. |
-| `package` | text | required | The file, such as city-props.package. |
+| `package` | text | required | The file, such as city-props.package, or the address of a Git repository, such as https://github.com/ada/city-props. If the project is not at the top there, add its folder: #examples/props. |
+| `version` | text or null | `null` | The exact version, such as 1.2.0. Only for an address, which needs it. |
 
 | Result | Value | Description |
 | --- | --- | --- |
@@ -562,7 +577,12 @@ Changes the project.
 | `replaced` | text or null | The version that was there before. |
 | `author` | text | Who made it. |
 | `license` | text | What others may do with it. |
+| `from` | text or null | The address that it came from, if it was no file. |
 | `file` | text | Where it is now. |
+| `also_installed` | a list (each: an object) | The packages that it needs and that were not there before, or in another version. |
+| `also_installed[].name` | text | Its name. |
+| `also_installed[].version` | text | Its version. |
+| `also_installed[].replaced` | text or null | The version that was there before. |
 
 ## list-assets
 
@@ -757,6 +777,7 @@ Read-only.
 | `packages[].version` | text | The version that the project needs. |
 | `packages[].author` | text or null | Who made it, if it can be read. |
 | `packages[].license` | text or null | What others may do with it, if it can be read. |
+| `packages[].from` | text or null | The address that it came from, if it was no file. |
 | `packages[].needs` | a list (each: an object) | The packages that it needs. |
 | `packages[].needs[].name` | text | Its name. |
 | `packages[].needs[].version` | text | The exact version. |
@@ -765,6 +786,7 @@ Read-only.
 | `packages[].problem.line` | a whole number of at least 0 or null | Line in the file, if it is known. |
 | `packages[].problem.message` | text | What is wrong. |
 | `packages[].problem.fix` | text or null | What to do about it, if that is known. |
+| `files` | a list (each: text) | Package files beside the projects, which install-package can take. |
 
 ## list-projects
 
@@ -920,8 +942,9 @@ Read-only.
 | `start.position` | a list of 3 items (each: a number) | required | Where the eyes are, in metres, as for a screenshot. Closer to the floor, the player stands on it. |
 | `start.facing` | a number from -360.0 to 360.0 | `0.0` | Direction in degrees, as in maps. |
 | `start.pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the player looks, in degrees. |
-| `moves` | a list from 1 to 100 items (each: an object) | `[{"seconds":3.0,"forward":0.0,"side":0.0,"facing":null,"pitch":null,"jump":false,"duck":false,"use":false,"actions":[]}]` | What the player does, in this order. Stands still for 3 seconds unless given. |
-| `moves[].seconds` | a number from 0.0 to 60.0 | required | How long. |
+| `moves` | a list from 1 to 100 items (each: an object) | `[{"seconds":3.0,"to":null,"forward":0.0,"side":0.0,"facing":null,"pitch":null,"jump":false,"duck":false,"use":false,"actions":[]}]` | What the player does, in this order. Stands still for 3 seconds unless given. |
+| `moves[].seconds` | a number from 0.0 to 60.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
+| `moves[].to` | a list of 2 items (each: a number from -1000.0 to 1000.0) or null | `null` | Walks straight to this place, x and y in metres, instead of `forward` and `side`. The move ends when the player stands there, or something was in the way for too long. |
 | `moves[].forward` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed backwards, to 1. |
 | `moves[].side` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed to the left, to 1. |
 | `moves[].facing` | a number from -360.0 to 360.0 or null | `null` | Direction in degrees, as in maps. As before unless given, and at first as the spawn faces. |
@@ -1201,7 +1224,7 @@ Changes the project.
 
 ## run-game
 
-Plays a map without a window, faster than real time, and says where the player got and what happened: which entities were activated, moved, came to rest or broke, and which scripts failed.
+Plays a map without a window, faster than real time, and says where the player got and what happened: which entities were activated, moved, came to rest, broke or were removed, which scripts failed, and what they wrote with log.
 
 Read-only.
 
@@ -1213,8 +1236,9 @@ Read-only.
 | `start.position` | a list of 3 items (each: a number) | required | Where the eyes are, in metres, as for a screenshot. Closer to the floor, the player stands on it. |
 | `start.facing` | a number from -360.0 to 360.0 | `0.0` | Direction in degrees, as in maps. |
 | `start.pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the player looks, in degrees. |
-| `moves` | a list from 1 to 100 items (each: an object) | `[{"seconds":3.0,"forward":0.0,"side":0.0,"facing":null,"pitch":null,"jump":false,"duck":false,"use":false,"actions":[]}]` | What the player does, in this order. Stands still for 3 seconds unless given. |
-| `moves[].seconds` | a number from 0.0 to 60.0 | required | How long. |
+| `moves` | a list from 1 to 100 items (each: an object) | `[{"seconds":3.0,"to":null,"forward":0.0,"side":0.0,"facing":null,"pitch":null,"jump":false,"duck":false,"use":false,"actions":[]}]` | What the player does, in this order. Stands still for 3 seconds unless given. |
+| `moves[].seconds` | a number from 0.0 to 60.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
+| `moves[].to` | a list of 2 items (each: a number from -1000.0 to 1000.0) or null | `null` | Walks straight to this place, x and y in metres, instead of `forward` and `side`. The move ends when the player stands there, or something was in the way for too long. |
 | `moves[].forward` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed backwards, to 1. |
 | `moves[].side` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed to the left, to 1. |
 | `moves[].facing` | a number from -360.0 to 360.0 or null | `null` | Direction in degrees, as in maps. As before unless given, and at first as the spawn faces. |
@@ -1231,18 +1255,20 @@ Read-only.
 | `start.position` | a list of 3 items (each: a number) | The middle of the feet, in metres. |
 | `start.on_ground` | true or false | Whether the player stands on something. |
 | `start.surface` | text or null | What that is made of, if its material says so. Sounds and effects will depend on it. |
+| `start.reached` | true or false or null | Whether the player got to the place in `to`. Missing for other moves. |
 | `after` | a list (each: an object) | Where the player was after each move. |
 | `after[].position` | a list of 3 items (each: a number) | The middle of the feet, in metres. |
 | `after[].on_ground` | true or false | Whether the player stands on something. |
 | `after[].surface` | text or null | What that is made of, if its material says so. Sounds and effects will depend on it. |
+| `after[].reached` | true or false or null | Whether the player got to the place in `to`. Missing for other moves. |
 | `events` | a list (each: an object) | What entities did, in the order of time. The first 100. |
 | `events[].seconds` | a number | How long after the player appeared. 0 for what happened before. |
-| `events[].what` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" | What the entity did. |
+| `events[].what` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" | What the entity did. |
 | `events[].name` | text or null | Its name, if it has one. |
 | `events[].type` | text | Its type. |
 | `events[].line` | a whole number of at least 0 or null | Its line in the map. Not known for what a script made. |
 | `events[].offset` | a list of 3 items (each: a number) or null | How far it is from where the map puts it, in metres, when it began to move or came to rest. |
-| `events[].message` | text or null | Why it failed. |
+| `events[].message` | text or null | Why it failed, or what its script wrote. |
 | `event_count` | a whole number of at least 0 | How many events there were. |
 | `warnings` | a list (each: an object) | What the game left out, such as a script with a mistake. |
 | `warnings[].file` | text | The map, a script, or another file such as a material. |
@@ -1289,7 +1315,8 @@ Changes the project.
 | `start.facing` | a number from -360.0 to 360.0 | `0.0` | Direction in degrees, as in maps. |
 | `start.pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the player looks, in degrees. |
 | `moves` | a list of at most 100 items (each: an object) | `[]` | What the player does first, as in run-game. Unless given, nothing in the map has moved yet. |
-| `moves[].seconds` | a number from 0.0 to 60.0 | required | How long. |
+| `moves[].seconds` | a number from 0.0 to 60.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
+| `moves[].to` | a list of 2 items (each: a number from -1000.0 to 1000.0) or null | `null` | Walks straight to this place, x and y in metres, instead of `forward` and `side`. The move ends when the player stands there, or something was in the way for too long. |
 | `moves[].forward` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed backwards, to 1. |
 | `moves[].side` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed to the left, to 1. |
 | `moves[].facing` | a number from -360.0 to 360.0 or null | `null` | Direction in degrees, as in maps. As before unless given, and at first as the spawn faces. |
@@ -1528,6 +1555,34 @@ Read-only.
 | `state` | text | What the window is doing, as it tells the person. |
 | `problem` | text or null | Why the window can't show the newest version, if it can't. |
 | `has_2d_views` | true or false | Whether the person has the 2D views on. |
+
+## try-menu
+
+Presses buttons in the menus of a project without a window, as a player would, and says what each one asks the game to do, which menus are open then and what can be pressed there. Says which map a button such as Play starts, and fails if that map can't be read. Nothing is really played, saved or joined.
+
+Read-only.
+
+| Input | Value | Default | Description |
+| --- | --- | --- | --- |
+| `folder` | text | required | Name of the project's folder. |
+| `menu` | text or null | `null` | The menu to begin with: main is the file menus/main.toml. The start_menu of isotope.toml unless given. |
+| `playing` | true or false or null | `null` | Whether a game runs behind the menu. Unless given, only if isotope.toml names it as a pause_menu. |
+| `press` | a list of at most 100 items (each: text) | `[]` | The texts of the buttons to press, in this order, as the player reads them, also the answers to questions. Of two with the same text, the first is pressed. Escape presses that key, which goes back or opens the pause menu. |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `first` | an object | Before anything was pressed. |
+| `first.playing` | true or false | Whether a game runs. |
+| `first.menus` | a list (each: text) | The names of the open menus. The last one is on the screen. |
+| `first.buttons` | a list (each: text) | The texts of the buttons that can be pressed now, and the names of example saved games. While there is a question, only its answers. |
+| `pressed` | a list (each: an object) | What each press did, in their order. |
+| `pressed[].button` | text | What was pressed. |
+| `pressed[].requests` | a list (each: text) | What the game was asked to do, as menus write it, such as play or open options. Empty if the button asks a question first. |
+| `pressed[].starts` | text or null | The map that starts. |
+| `pressed[].then` | an object | What is on the screen after that. |
+| `pressed[].then.playing` | true or false | Whether a game runs. |
+| `pressed[].then.menus` | a list (each: text) | The names of the open menus. The last one is on the screen. |
+| `pressed[].then.buttons` | a list (each: text) | The texts of the buttons that can be pressed now, and the names of example saved games. While there is a question, only its answers. |
 
 ## undo-file
 

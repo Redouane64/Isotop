@@ -3,7 +3,7 @@
 
 //! Doors and lifts: shapes that go to another place, wait there and return.
 
-use crate::{NOTICE, newly_touched, reach_of, seconds_to_steps, steps};
+use crate::{NEVER, NOTICE, newly_touched, reach_of, seconds_to_steps, steps};
 use physics_api::{Motion, Pose};
 use world::{EntityId, EntityType, Error, Meaning, Vec3, World};
 
@@ -29,6 +29,22 @@ pub fn lift() -> EntityType {
         Vec3::new(0.0, 0.0, 3.0),
         NOTICE,
     )
+}
+
+/// The state of what can be held at its other place.
+pub const HELD: &str = "held_until";
+pub const HELD_DOC: &str = "The last step for which something holds it at the other place";
+
+/// Keeps something at its other place, or sends it there, until the next step. Returns whether
+/// it can be held, which is so if it uses [`next_way`].
+pub fn hold(world: &mut World, id: EntityId) -> Result<bool, Error> {
+    let properties = world.type_of(id)?.properties();
+    let can_be_held = properties.iter().any(|property| property.name == HELD);
+    if can_be_held {
+        // Its logic may have run already in this step.
+        world.set(id, HELD, f64::from(world.tick()) + 1.0)?;
+    }
+    Ok(can_be_held)
 }
 
 fn slider(entity_type: EntityType, way: Vec3, notice: f64) -> EntityType {
@@ -59,6 +75,7 @@ fn slider(entity_type: EntityType, way: Vec3, notice: f64) -> EntityType {
             "It is to leave where it was at first, or to stay away",
         )
         .state("touched", false, "A player touches it")
+        .state(HELD, NEVER, HELD_DOC)
         .needs_shapes()
         .activatable()
         .logic(move |world, id| run(world, id, notice))
@@ -93,7 +110,7 @@ fn per_step(world: &World, id: EntityId) -> Result<f32, Error> {
 
 /// Whether something that goes to another place and returns sets off now: whether it goes
 /// away, and at which tick. It needs the properties `wait`, `touch` and `use`, and the
-/// states `away` and `touched`.
+/// states `away`, `touched` and `held_until`.
 pub fn next_way(
     world: &mut World,
     id: EntityId,
@@ -103,8 +120,9 @@ pub fn next_way(
     let area = reach_of(world, id)?;
     let touched = newly_touched(world, id, area)? && world.get(id, "touch")?;
     let used = world.take_press(id)? && world.get(id, "use")?;
-    let activated = world.take_activation(id)? || touched || used;
     let away: bool = world.get(id, "away")?;
+    let held = world.get::<f64>(id, HELD)? >= f64::from(now);
+    let activated = world.take_activation(id)? || touched || used || held;
     let wait = steps(world, id, "wait")?;
     let body = *world.body(id)?;
     let still = body.motion.has_arrived(now);
@@ -114,8 +132,10 @@ pub fn next_way(
 
     let (goes_away, start) = if body.blocked {
         (!away, now)
+    } else if held && away {
+        return Ok(None);
     } else if let Some(wait) = wait
-        && ((away && still) || (!away && waits && activated))
+        && ((away && still) || (!away && waits && activated && !held))
     {
         (false, now.saturating_add(wait))
     } else if activated && !away {
