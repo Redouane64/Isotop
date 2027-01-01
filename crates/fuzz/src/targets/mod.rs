@@ -3,6 +3,7 @@
 
 mod agents;
 mod assets;
+mod colors;
 mod commands;
 mod controls;
 mod conversations;
@@ -66,6 +67,7 @@ pub static TARGETS: &[Target] = &[
     texts::TRANSLATION,
     scripts::SCRIPT,
     scripts::ENTITY_TYPE,
+    colors::COLORS,
     packages::PACKAGE,
     packages::CONTENT,
     packages::DOWNLOAD,

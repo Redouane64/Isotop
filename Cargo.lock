@@ -1197,6 +1197,8 @@ dependencies = [
  "game_server",
  "game_shared",
  "glam",
+ "highlight_api",
+ "highlight_toml",
  "hitboxes",
  "item_scripts",
  "map_api",
@@ -1617,6 +1619,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 
 [[package]]
+name = "highlight_api"
+version = "0.1.0"
+
+[[package]]
+name = "highlight_toml"
+version = "0.1.0"
+dependencies = [
+ "highlight_api",
+ "modules",
+]
+
+[[package]]
 name = "hitboxes"
 version = "0.1.0"
 dependencies = [
@@ -1763,6 +1777,7 @@ dependencies = [
  "game_shared",
  "game_start",
  "glam",
+ "highlight_toml",
  "hitboxes",
  "isotope_game",
  "item_scripts",
@@ -3175,6 +3190,7 @@ version = "0.1.0"
 dependencies = [
  "commands",
  "editor_api",
+ "highlight_api",
  "modules",
  "project",
  "serde_json",
@@ -3512,6 +3528,7 @@ name = "script_luau"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "highlight_api",
  "mlua",
  "modules",
  "script_api",
