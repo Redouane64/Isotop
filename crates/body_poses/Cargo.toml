@@ -1,0 +1,22 @@
+[package]
+name = "body_poses"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.isotope]
+layer = "rules"
+
+[dependencies]
+animations.workspace = true
+assets.workspace = true
+glam.workspace = true
+modules.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+model_gltf.workspace = true
+texture_png.workspace = true

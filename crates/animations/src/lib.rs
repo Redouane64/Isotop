@@ -9,10 +9,13 @@
 //! Servers and clients use this in the same way, so that they agree on every pose.
 
 mod acting;
+mod adjusting;
 mod file;
 
 pub use acting::{Act, Acting, Acts};
+pub use adjusting::{About, Adjust, Adjustment, Adjustments, Ground, Posing, Situation, Surface};
 
+use adjusting::{Entry, Fitted};
 use assets::{Animation, Asset, Assets, Error, Model, Playing, Pose, Skeleton};
 use std::sync::Arc;
 
@@ -21,6 +24,8 @@ pub const PLAYER_MODEL: &str = "models/player.glb";
 
 /// Far more than the text file about a model needs.
 pub const MAX_FILE_BYTES: usize = 64 * 1024;
+/// More would only cost time.
+pub const MAX_ADJUSTMENTS: usize = 16;
 /// Longer fades would not fit into what the server tells about them, in seconds.
 pub const MAX_FADE: f64 = 0.5;
 /// In metres a second.
@@ -33,6 +38,9 @@ pub const MAX_SHARED: usize = 16;
 
 /// How long an animation takes to become the next one, in seconds.
 const FADE: f64 = 0.2;
+
+/// Of a program without modules for them.
+static NO_ADJUSTMENTS: Adjustments = Adjustments::NONE;
 
 /// The ways to move that the engine knows.
 pub const MOVES: [&str; 7] = [
@@ -95,6 +103,10 @@ pub struct AnimationSet {
     actions: Vec<Action>,
     /// The names of the models that lend their animations.
     shared: Vec<String>,
+    /// What changes poses after them, in this order.
+    adjust: Vec<Entry>,
+    /// Those that fit the skeleton.
+    adjustments: Vec<Fitted>,
 }
 
 /// What players look like.
@@ -128,6 +140,8 @@ impl Default for AnimationSet {
             moves,
             actions: Vec::new(),
             shared: Vec::new(),
+            adjust: Vec::new(),
+            adjustments: Vec::new(),
         }
     }
 }
@@ -317,6 +331,10 @@ impl Look {
         if let Some(skeleton) = &model.skeleton {
             for missing in animations.fit(skeleton) {
                 tracing::warn!(file, missing, "the model does not have what the file names");
+            }
+            let known = assets.slot().unwrap_or(&NO_ADJUSTMENTS);
+            for error in animations.fit_adjustments(skeleton, known) {
+                tracing::warn!(file, error, "this changes no poses");
             }
         }
         Self {

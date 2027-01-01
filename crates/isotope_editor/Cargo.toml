@@ -75,6 +75,7 @@ png.workspace = true
 programs.workspace = true
 project.workspace = true
 project_texts.workspace = true
+body_poses.workspace = true
 pushables.workspace = true
 render_api.workspace = true
 render_gl = { workspace = true, optional = true }

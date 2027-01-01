@@ -4,7 +4,7 @@
 //! Models: files from Blender, and what they are converted to.
 
 use crate::{Shape, Target};
-use animations::{Act, Acts, AnimationSet};
+use animations::{Act, Acts, Adjustments, AnimationSet, Ground, Situation, Surface};
 use assets::{
     Animation, Asset, Attachment, Bone, Event, Importers, Lighter, LighterVersion, Look, LookTrack,
     LookValues, Model, Motion, MovingLook, Offset, ShapeTrack, Skeleton, Skin, Texture, Track,
@@ -569,6 +569,7 @@ fn check_hitboxes(model: &Model) {
     let figure = Figure {
         position: Vec3::ZERO,
         yaw: 1.0,
+        pitch: 0.0,
         ducked: false,
         animations: vec![IDLE],
         acting: Vec::new(),
@@ -576,7 +577,7 @@ fn check_hitboxes(model: &Model) {
     };
     let (from, to) = (Vec3::new(-9.0, 0.1, 1.0), Vec3::new(9.0, 0.1, 1.0));
     for (from, to) in [(from, to), (Vec3::Z, Vec3::Z), (from * 1e30, to * 1e30)] {
-        if let Some(hit) = body.trace(&figure, from, to) {
+        if let Some(hit) = body.trace(&figure, None, from, to) {
             assert!((0.0..=1.0).contains(&hit.share) && hit.place.is_finite());
         }
     }
@@ -637,6 +638,17 @@ pub const HITBOXES: Target = Target {
     },
 };
 
+struct Slope;
+
+impl Ground for Slope {
+    fn below(&self, from: Vec3, _: f32) -> Option<Surface> {
+        Some(Surface {
+            place: from.with_z(from.x * 0.5),
+            normal: Vec3::new(-0.5, 0.0, 1.0).normalize(),
+        })
+    }
+}
+
 /// The other text file beside a model.
 pub const ANIMATIONS: Target = Target {
     name: "animations",
@@ -653,6 +665,19 @@ pub const ANIMATIONS: Target = Target {
         ",",
         "[moves.walk]",
         "[actions.wave]",
+        "[[adjust]]",
+        "kind",
+        "moves",
+        "front",
+        "acting",
+        "legs",
+        "reach",
+        "tilt",
+        "side",
+        "\"aim\"",
+        "\"feet\"",
+        "\"high\"",
+        "\"shin\"",
         "share",
         "animation",
         "speed",
@@ -678,7 +703,13 @@ pub const ANIMATIONS: Target = Target {
                    fade_from = { idle = 0.05 }\nevents = [ { at = 0.3 , sound = \"step\" } ]\n\
                    [actions.wave]\nanimation = \"sway\"\nbones = [ \"high\" ]\nrepeats = true\n\
                    events = [ { at = 0 , sound = \"rattle\" } ]\n";
-        vec![all.into(), "[actions.sway]\n".into()]
+        let adjusted = "[[adjust]]\nkind = \"aim\"\nfront = \"high\"\nup = 80\n\
+                        bones = { low = 0.5 , high = 0.5 }\nacting = { shin = 0.5 }\n\
+                        [[adjust]]\nkind = \"feet\"\nmoves = [ \"idle\" ]\nreach = 0.3\n\
+                        tilt = 20\nlegs = [ [ \"high\" , \"shin\" , \"foot\" ] ]\n\
+                        [actions.sway]\nbones = [ \"shin\" ]\n";
+        let old = "[actions.sway]\n";
+        vec![all.into(), old.into(), adjusted.into()]
     },
     max_len: 4096,
     max_memory: MIB,
@@ -691,9 +722,26 @@ pub const ANIMATIONS: Target = Target {
             assert!(!error.message.contains(char::is_control));
             return false;
         }
-        let model = moving();
-        let skeleton = model.skeleton.as_ref().expect("it moves");
+        let mut skeleton = moving().skeleton.expect("it moves");
+        // So that it has a leg too.
+        for name in ["shin", "foot"] {
+            skeleton.bones.push(Bone {
+                name: name.into(),
+                parent: Some(skeleton.bones.len() as u8 - 1),
+                rest: Transform {
+                    position: Vec3::new(0.0, -0.1, -0.4),
+                    ..Transform::NONE
+                },
+                to_bone: Mat4::from_translation(Vec3::Z),
+            });
+        }
+        let skeleton = &skeleton;
         set.fit(skeleton);
+        let mut known = Adjustments::default();
+        for adjustment in body_poses::ADJUSTMENTS {
+            known.add(adjustment).expect("all have other names");
+        }
+        set.fit_adjustments(skeleton, &known);
         let mut acts = Acts::default();
         for number in 1..=4 {
             let time = f64::from(number) * 0.1;
@@ -705,8 +753,13 @@ pub const ANIMATIONS: Target = Target {
                 time,
             );
             let acting = acts.at(&set, time + 0.05);
-            for place in set.pose(skeleton, &[IDLE], &acting).places(skeleton) {
-                assert!(place.is_finite());
+            let about = Situation {
+                look: [f32::from(number) - 2.0, 0.7],
+                ground: Some(&Slope),
+            };
+            let adjusted = set.adjusted_pose(skeleton, &[IDLE], &acting, about);
+            for pose in [set.pose(skeleton, &[IDLE], &acting), adjusted] {
+                assert!(pose.places(skeleton).iter().all(Mat4::is_finite));
             }
         }
         assert!(acts.events(&set, 0.0, 9.0).len() < 1000);

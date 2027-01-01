@@ -138,7 +138,7 @@ impl Studio {
     }
 
     fn picture(&mut self, figure: &Figure) -> Image {
-        let posed = self.scene.pose(std::slice::from_ref(figure));
+        let posed = self.scene.pose(std::slice::from_ref(figure), None);
         let draws = self.scene.draws(None, &posed, &[], Duration::ZERO);
         let frame = Frame {
             camera: camera(figure.position + vec3(-2.5, 0.0, 1.0), 0.0, 0.0),
@@ -171,6 +171,7 @@ fn standing() -> Figure {
     Figure {
         position: Vec3::ZERO,
         yaw: -1.5,
+        pitch: 0.0,
         ducked: false,
         animations: vec![IDLE],
         acting: Vec::new(),
@@ -221,7 +222,7 @@ fn only_what_shapes_move_now_and_can_be_seen_gets_new_vertices() {
     project.write(FILE, ACTIONS);
     let studio = Studio::new(&project.assets(), &[]);
     let figures = [standing(), studio.doing("grow", 0.4)];
-    let posed = studio.scene.pose(&figures);
+    let posed = studio.scene.pose(&figures, None);
     let vertices =
         |view: Option<&View>| shaped(&studio.scene.draws(view, &posed, &[], Duration::ZERO));
     assert_eq!(vertices(None), model.meshes.len());

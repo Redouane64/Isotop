@@ -6,6 +6,7 @@
 use crate::command_line::wrong;
 use crate::maps::{Loaded, Quality, load, rounded};
 use crate::play::{Game, Move, Place, check_actions};
+use animations::Ground;
 use assets::Assets;
 use camera_api::{Cameras, Placement, Player};
 use commands::{Context, Error, Pictures};
@@ -297,10 +298,14 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
                 }
                 _ => None,
             };
+            let ground = game
+                .as_ref()
+                .and_then(|game| game.session.map_ground(now.clock));
             pictures[i] = Some(take(
                 renderer.as_mut(),
                 &mut ui,
                 &scene,
+                ground.as_ref().map(|ground| ground as &dyn Ground),
                 lines.as_mut(),
                 &now,
                 shot,
@@ -315,7 +320,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
             game.play(held, |session, command, time| {
                 board.begin(time);
                 board.collect(|| {
-                    let figure = session.own_figure(time, command.yaw);
+                    let figure = session.own_figure(time, command.yaw, command.pitch);
                     let item = figure.as_ref().and_then(|figure| figure.item.as_ref());
                     let (kick, tilt) = session.take_item_turns();
                     now.hands.use_item(kick, tilt);
@@ -405,7 +410,13 @@ struct Lines<'a> {
 
 impl Lines<'_> {
     /// All shapes for a picture with these players.
-    fn all(&mut self, now: &Now, figures: &[Figure], eye: Vec3) -> Vec<Shape> {
+    fn all(
+        &mut self,
+        now: &Now,
+        figures: &[Figure],
+        ground: Option<&dyn Ground>,
+        eye: Vec3,
+    ) -> Vec<Shape> {
         let mut board = Board::default();
         board.show(self.views.iter().cloned());
         let moment = Moment {
@@ -414,6 +425,7 @@ impl Lines<'_> {
             lamps: &now.lamps,
             figures,
             body: &self.body,
+            ground,
             eye,
         };
         board.collect(|| self.invisible.draw(&moment));
@@ -492,7 +504,7 @@ impl Now {
         self.lamps = game.session.lamps();
         self.usable = game.session.usable().map(|_| game.command.use_key);
         self.texts = game.session.texts().to_vec();
-        self.figure = game.session.own_figure(now, self.yaw);
+        self.figure = game.session.own_figure(now, self.yaw, game.command.pitch);
     }
 }
 
@@ -542,6 +554,7 @@ fn take(
     renderer: &mut dyn Renderer,
     ui: &mut Ui,
     scene: &Scene,
+    ground: Option<&dyn Ground>,
     mut lines: Option<&mut Lines>,
     now: &Now,
     shot: &Shot,
@@ -579,9 +592,9 @@ fn take(
     let view = View::new(&camera, WIDTH as f32 / HEIGHT as f32).with_rows(HEIGHT as f32);
     let mut figure = now.figure.clone().filter(|_| placement.shows_player);
     if let Some(figure) = figure.as_mut().filter(|_| shot.camera.is_some()) {
-        figure.yaw = yaw;
+        (figure.yaw, figure.pitch) = (yaw, pitch);
     }
-    let posed = scene.pose(figure.as_slice());
+    let posed = scene.pose(figure.as_slice(), ground);
     let mut draws = scene.draws(Some(&view), &posed, &now.movers, now.time);
     draws.extend(scene.piece_draws(Some(&view), &now.pieces));
     draws.extend(scene.flight_draws(Some(&view), &now.flights));
@@ -589,7 +602,7 @@ fn take(
         draws.extend(scene.held_draws(&now.hands, figure, now.eye, &placement, &camera));
     }
     let shapes = match &mut lines {
-        Some(lines) => lines.all(now, figure.as_slice(), position),
+        Some(lines) => lines.all(now, figure.as_slice(), ground, position),
         None => Vec::new(),
     };
     if let Some(Lines { wireframe, .. }) = lines {

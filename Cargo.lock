@@ -129,6 +129,7 @@ dependencies = [
  "glam",
  "project",
  "serde",
+ "serde_json",
  "tracing",
 ]
 
@@ -369,6 +370,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5"
 dependencies = [
  "objc2 0.6.5",
+]
+
+[[package]]
+name = "body_poses"
+version = "0.1.0"
+dependencies = [
+ "animations",
+ "assets",
+ "glam",
+ "model_gltf",
+ "modules",
+ "serde",
+ "serde_json",
+ "texture_png",
 ]
 
 [[package]]
@@ -1291,6 +1306,7 @@ dependencies = [
  "animations",
  "assets",
  "audio_api",
+ "body_poses",
  "commands",
  "content",
  "controls",
@@ -1906,6 +1922,7 @@ dependencies = [
  "audio_silent",
  "base64",
  "blender",
+ "body_poses",
  "camera_api",
  "cameras",
  "commands",
@@ -1992,6 +2009,7 @@ dependencies = [
  "audio_api",
  "audio_mixer",
  "audio_silent",
+ "body_poses",
  "camera_api",
  "cameras",
  "commands",
@@ -2062,6 +2080,7 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "audio_silent",
+ "body_poses",
  "camera_api",
  "cameras",
  "commands",
