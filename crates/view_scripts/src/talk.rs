@@ -118,8 +118,8 @@ pub(crate) fn define(list: &mut List) {
         "heard_text",
         "Reads one of the last texts that a script on the server sent to this player with \
          `send_text`. Strangers can have written the text and the name, so be ready for \
-         anything: `draw_text` fails for more than 150 bytes, and `translate` for a text with \
-         `{` and `}` in it.",
+         anything. `add_text` and `add_part` can show all of them. `draw_text` fails for more \
+         than 150 bytes, and `translate` for a text with `{` and `}` in it.",
         vec![input(
             "place",
             Kind::Number,

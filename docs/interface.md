@@ -90,9 +90,11 @@ It returns one line of limited length that can't change the order of what is aro
 
 ## Fonts
 
-A project replaces the engine's font with a file of its own, `fonts/interface.ttf`. Letters that it lacks still come from the engine's fonts. While the game plays a project, a change to that file shows at once.
+A project replaces the engine's font with a file of its own, `fonts/interface.ttf`. Letters that it lacks still come from the engine's fonts. While the game plays a project, a change to a font shows at once, and so does a new one.
 
-It can bring more of them. `fonts/bold.ttf` replaces the engine's bold letters, and any other file in the folder, such as `fonts/title.ttf`, is there under its name, here `title`. Letters that it lacks come from `interface.ttf`, and then from the engine's fonts. A game can have up to 16 fonts. `ui.face("title")` finds one for a `TextStyle`.
+It can bring more of them. `fonts/bold.ttf` replaces the engine's bold letters, and any other file in the folder, such as `fonts/title.ttf`, is there under its name, here `title`. Letters that it lacks come from `interface.ttf`, and then from the engine's fonts. A game can have up to 16 fonts with these two, and the first ones by name count. A name has up to 32 small letters, digits, `-` and `_`. `check-project` lists files that are left out. `ui.face("title")` finds one for a `TextStyle`, and [view scripts](view-scripts.md#blocks-of-texts) name them too. `Fonts` in `crates/game_client` loads them.
+
+Only a project has fonts, and [packages](packages.md) can't bring any, so the letters of a game never change because of one. Exported games and [downloads from servers](servers.md) contain those of the project.
 
 Each file must be a TrueType font (`.ttf`) of up to 8 MiB. Fonts with PostScript outlines, usually `.otf`, are refused, because we test only TrueType ones with hostile input. A broken font is reported in the log, and the engine's own is used instead.
 
@@ -112,7 +114,7 @@ Scripts can [flash and shake the view and write messages](scripts.md#players). `
 
 ## Displays of a game
 
-[View scripts](view-scripts.md) of a project draw texts and boxes. `views::shapes` in `crates/game_client` shows them, below the messages and above everything else. That is how a game shows a score, a battery or [the shots that are left](weapons.md#the-parts). The engine has no such displays of its own.
+[View scripts](view-scripts.md) of a project draw texts, boxes and [blocks of texts](view-scripts.md#blocks-of-texts). `views::shapes` in `crates/game_client` shows them, below the messages and above everything else. That is how a game shows a score, a battery or [the shots that are left](weapons.md#the-parts). The engine has no such displays of its own.
 
 ## Debug view
 

@@ -1432,6 +1432,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ui",
+ "unicode-bidi",
  "view_scripts",
  "world",
 ]

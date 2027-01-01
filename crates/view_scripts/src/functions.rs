@@ -3,8 +3,10 @@
 
 //! What view scripts can call.
 
+use crate::blocks::{self, Open};
 use crate::{Form, Known, Pressed, Shape, talk};
 use glam::{Vec2, Vec3, vec2};
+use project::ShortName;
 use requests::Request;
 use script_api::{Function, Functions, Kind, Line, Parameter, Value};
 use std::collections::BTreeSet;
@@ -29,10 +31,10 @@ const MAX_LINES: usize = 100;
 /// The name of the place that `ScreenPlace` lacks.
 const MIDDLE: &str = "middle";
 /// Far more than any screen has.
-const MAX_LENGTH: f32 = 10_000.0;
+pub(crate) const MAX_LENGTH: f32 = 10_000.0;
 const TEXT_SIZES: RangeInclusive<f32> = 8.0..=64.0;
-const USUAL_SIZE: f32 = 20.0;
-const PLACES: &str =
+pub(crate) const USUAL_SIZE: f32 = 20.0;
+pub(crate) const PLACES: &str =
     "`top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` or `bottom right`";
 
 /// What the functions work on.
@@ -44,9 +46,11 @@ pub struct Host {
     /// Of the script that runs.
     file: String,
     pub(crate) shapes: Vec<Shape>,
-    max_shapes: usize,
+    /// Texts, parts of them and boxes that this script can still draw.
+    shapes_left: usize,
     /// Bytes of text that this script can still draw.
     text_left: usize,
+    pub(crate) block: Open,
     pub(crate) sounds: Vec<String>,
     /// All that were ever played.
     sound_names: BTreeSet<String>,
@@ -71,7 +75,8 @@ impl Host {
     pub(crate) fn begin_script(&mut self, file: &str, max_shapes: usize, max_text: usize) {
         self.file = file.into();
         self.shapes.clear();
-        self.max_shapes = max_shapes;
+        self.shapes_left = max_shapes;
+        self.block = Open::None;
         self.text_left = max_text;
     }
 
@@ -80,15 +85,27 @@ impl Host {
         known.ok_or_else(|| "this only works in a function that the engine calls".into())
     }
 
-    fn draw(&mut self, shape: Shape) {
+    /// Whether there was room, or else it is left out.
+    pub(crate) fn draw(&mut self, shape: Shape) -> bool {
         let bytes = match &shape.form {
             Form::Text { text, .. } => text.as_str().len(),
-            Form::Box { .. } => 0,
+            Form::Box { .. } | Form::Block(_) => 0,
         };
-        if self.shapes.len() < self.max_shapes && bytes <= self.text_left {
-            self.text_left -= bytes;
+        let has_room = self.has_room(bytes);
+        if has_room {
             self.shapes.push(shape);
         }
+        has_room
+    }
+
+    /// Takes it for one thing with so many bytes of text.
+    pub(crate) fn has_room(&mut self, bytes: usize) -> bool {
+        let has_room = self.shapes_left > 0 && bytes <= self.text_left;
+        if has_room {
+            self.shapes_left -= 1;
+            self.text_left -= bytes;
+        }
+        has_room
     }
 
     fn play(&mut self, name: &str) {
@@ -152,6 +169,7 @@ pub(crate) type Results = Result<Vec<Value>, String>;
 pub fn functions() -> Functions<Host> {
     let mut list = List(Functions::default());
     draw(&mut list);
+    blocks::define(&mut list);
     know(&mut list);
     talk::define(&mut list);
     choices(&mut list);
@@ -207,7 +225,8 @@ fn draw(list: &mut List) {
     list.add(
         "draw_text",
         "Writes on the screen, over what was drawn before. Keeps the distance from the edges that \
-         the texts of the server have.",
+         the texts of the server have. For longer texts, or several below each other, use \
+         `start_block`.",
         vec![
             place(),
             input("text", Kind::Text, "At most 150 bytes in 6 lines"),
@@ -220,10 +239,11 @@ fn draw(list: &mut List) {
             )
             .optional(),
             color(),
+            font_input(),
         ],
         vec![],
         |host, inputs, _| {
-            let [place, Value::Text(text), right, down, size, color] = inputs else {
+            let [place, Value::Text(text), right, down, size, color, font] = inputs else {
                 return unexpected();
             };
             let shape = Shape {
@@ -235,8 +255,8 @@ fn draw(list: &mut List) {
                         true => return Ok(vec![]),
                         false => ScreenText::new(text)?,
                     },
-                    // Letters are drawn anew for each size, so there are only a few.
-                    size: number("size", size, USUAL_SIZE, TEXT_SIZES)?.round(),
+                    size: text_size(size, USUAL_SIZE)?,
+                    font: to_font(font)?,
                 },
             };
             host.draw(shape);
@@ -259,10 +279,16 @@ fn draw(list: &mut List) {
                 "From 0, which can't be seen, to 1, which hides what is behind it. 1 unless given",
             )
             .optional(),
+            input(
+                "corner",
+                Kind::Number,
+                "Radius of its round corners. 0 unless given",
+            )
+            .optional(),
         ],
         vec![],
         |host, inputs, _| {
-            let [place, width, height, right, down, color, opacity] = inputs else {
+            let [place, width, height, right, down, color, opacity, corner] = inputs else {
                 return unexpected();
             };
             let opacity = number("opacity", opacity, 1.0, 0.0..=1.0)?;
@@ -273,6 +299,7 @@ fn draw(list: &mut List) {
                 color: to_color(color, (opacity * 255.0).round() as u8)?,
                 form: Form::Box {
                     size: vec2(length("width", width)?, length("height", height)?),
+                    corner: length("corner", corner)?,
                 },
             };
             host.draw(shape);
@@ -617,8 +644,29 @@ fn engine(list: &mut List) {
     );
 }
 
+/// Also for the texts of blocks.
+pub(crate) fn font_input() -> Parameter {
+    let what = "`bold`, or the name of a file in the folder `fonts`, without its ending. The \
+                normal one unless given, or if the game has no such file";
+    Parameter::new("font", Kind::Text, what).optional()
+}
+
+pub(crate) fn to_font(font: &Value) -> Result<Option<ShortName>, String> {
+    let Value::Text(name) = font else {
+        return Ok(None);
+    };
+    let font = ShortName::new(name);
+    let expected = "`font` needs up to 32 small letters, digits, `-` and `_`";
+    font.map(Some).ok_or_else(|| expected.into())
+}
+
+/// Letters are drawn anew for each size, so there are only a few.
+pub(crate) fn text_size(size: &Value, usual: f32) -> Result<f32, String> {
+    Ok(number("size", size, usual, TEXT_SIZES)?.round())
+}
+
 /// `None` for the middle.
-fn to_place(name: &Value) -> Result<Option<ScreenPlace>, String> {
+pub(crate) fn to_place(name: &Value) -> Result<Option<ScreenPlace>, String> {
     let Value::Text(name) = name else {
         return unexpected();
     };
@@ -632,12 +680,12 @@ fn to_place(name: &Value) -> Result<Option<ScreenPlace>, String> {
         .ok_or_else(|| format!("`place` must be one of: {PLACES}"))
 }
 
-fn offset(right: &Value, down: &Value) -> Result<Vec2, String> {
+pub(crate) fn offset(right: &Value, down: &Value) -> Result<Vec2, String> {
     let part = |name, value| number(name, value, 0.0, -MAX_LENGTH..=MAX_LENGTH);
     Ok(vec2(part("right", right)?, part("down", down)?))
 }
 
-fn number(
+pub(crate) fn number(
     name: &str,
     value: &Value,
     usual: f32,
@@ -656,7 +704,7 @@ fn number(
     }
 }
 
-fn to_color(color: &Value, alpha: u8) -> Result<[u8; 4], String> {
+pub(crate) fn to_color(color: &Value, alpha: u8) -> Result<[u8; 4], String> {
     let color = match color {
         Value::Vector(color) => *color,
         _ => Vec3::splat(255.0),

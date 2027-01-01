@@ -21,7 +21,14 @@ use world::ScreenPlace;
 const MAX_SHOWN: usize = 1000;
 const MAX_PROBLEMS: usize = 100;
 /// Functions of scripts that show a text.
-const SHOW: [&str; 4] = ["show_text(", "show_message(", "draw_text(", "translate("];
+const SHOW: [&str; 6] = [
+    "show_text(",
+    "show_message(",
+    "draw_text(",
+    "add_text(",
+    "add_part(",
+    "translate(",
+];
 
 pub fn commands() -> [Command; 1] {
     [Command::read_only(

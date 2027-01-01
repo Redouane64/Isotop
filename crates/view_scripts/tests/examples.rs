@@ -13,7 +13,7 @@ use people::{heard, player};
 use std::sync::Arc;
 use std::time::Duration;
 use texts::{Translation, TranslationFile};
-use view_scripts::{Action, Form, HeldItem, Known, Pressed, Shape};
+use view_scripts::{Action, Back, Form, HeldItem, Known, Pressed, Shape, TextBlock};
 use world::{ListedPlayer, ScreenPlace, ScreenText};
 
 struct Example {
@@ -31,18 +31,99 @@ struct After {
 }
 
 impl After {
+    /// The only thing that was drawn.
+    fn block(&self) -> &TextBlock {
+        match &self.shapes[..] {
+            [
+                Shape {
+                    form: Form::Block(block),
+                    ..
+                },
+            ] => block,
+            other => panic!("{other:?}"),
+        }
+    }
+
     /// What is written, in the order it was drawn in.
     fn texts(&self) -> Vec<&str> {
         let forms = self.shapes.iter().map(|shape| &shape.form);
         let texts = forms.filter_map(|form| match form {
             Form::Text { text, .. } => Some(text.as_str()),
-            Form::Box { .. } => None,
+            Form::Box { .. } | Form::Block(_) => None,
         });
         texts.collect()
     }
 }
 
 const EXAMPLES: &[Example] = &[
+    Example {
+        function: "add_box",
+        code: r#"function draw()
+	start_block("top right", 200)
+	-- Behind everything.
+	add_box(vector.zero, 0.6, 8, 10)
+	add_text("Goals", 16, nil, "bold")
+	add_text("Find the key", 14)
+	-- Only behind the last one.
+	add_box(vector.create(217, 153, 51), 1, 4)
+end"#,
+        works: |after| {
+            let block = after.block();
+            let back = |back: &Option<Back>| back.as_ref().map(|back| (back.color, back.padding));
+            back(&block.back) == Some(([0, 0, 0, 153], 10.0))
+                && back(&block.texts[0].back).is_none()
+                && back(&block.texts[1].back) == Some(([217, 153, 51, 255], 6.0))
+        },
+    },
+    Example {
+        function: "add_part",
+        code: r#"function draw()
+	local text, from, name = heard_text(1)
+	if text and from then
+		start_block("bottom left", 300)
+		add_text(name, 14, vector.create(255, 220, 0), "bold")
+		add_part(" ")
+		add_part(text)
+	end
+end"#,
+        works: |after| {
+            let parts = &after.block().texts[0].parts;
+            let fonts = parts.iter().map(|part| part.font.as_deref());
+            fonts.eq([Some("bold"), None, None])
+                && parts.iter().all(|part| part.size == 14.0)
+                && parts[0].text == "Ben"
+                && parts[2].text.len() == 199
+        },
+    },
+    Example {
+        function: "add_text",
+        code: r#"-- Each of the last texts fades out after 5 seconds.
+function draw()
+	start_block("bottom", 400)
+	for place = 5, 1, -1 do
+		local text, _, _, _, seconds = heard_text(place)
+		if text then
+			add_text(text, 16, nil, nil, math.clamp(6 - seconds, 0, 1))
+		end
+	end
+end"#,
+        works: |after| after.block().texts.len() == 1,
+    },
+    Example {
+        function: "start_block",
+        code: r#"function draw()
+	-- 260 units wide, and at most 120 high.
+	start_block("top left", 260, 0, 40, 6, 120)
+	add_text("The bridge is out. Find another way over the river before it gets dark.", 16)
+	add_text("The ranger has a boat.", 16)
+end"#,
+        works: |after| {
+            let block = after.block();
+            (block.width, block.max_height, block.gap) == (260.0, Some(120.0), 6.0)
+                && after.shapes[0].offset.to_array() == [0.0, 40.0]
+                && block.texts.len() == 2
+        },
+    },
     Example {
         function: "draw_box",
         code: r#"-- A bar that shows how full the battery of a torch is.
@@ -58,8 +139,8 @@ end"#,
                 return false;
             };
             let size = |shape: &Shape| match shape.form {
-                Form::Box { size } => size.to_array(),
-                Form::Text { .. } => panic!("{shape:?}"),
+                Form::Box { size, .. } => size.to_array(),
+                _ => panic!("{shape:?}"),
             };
             back.color == [0, 0, 0, 128]
                 && size(back) == [124.0, 14.0]
@@ -83,6 +164,7 @@ end"#,
                 form: Form::Text {
                     text: ScreenText::new("Find the key").unwrap(),
                     size: 16.0,
+                    font: None,
                 },
             };
             after.shapes == [wanted]
@@ -202,7 +284,7 @@ function draw()
 end"#,
         works: |after| {
             let size = (150.0, 10.0).into();
-            after.shapes[0].form == Form::Box { size }
+            after.shapes[0].form == Form::Box { size, corner: 0.0 }
         },
     },
     Example {
@@ -464,6 +546,6 @@ fn the_example_in_the_guide_works() {
         assert_eq!(shapes.len(), 2);
         assert_eq!(shapes[1].color[0], red);
         let size = (2.0 * charge, 10.0).into();
-        assert_eq!(shapes[1].form, Form::Box { size });
+        assert_eq!(shapes[1].form, Form::Box { size, corner: 0.0 });
     }
 }

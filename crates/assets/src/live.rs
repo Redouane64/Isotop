@@ -11,7 +11,9 @@ use std::time::Duration;
 use crate::follow::Asked;
 use crate::loader::Loader;
 use crate::source::Stamp;
-use crate::{Asset, Cache, Error, Importers, Mistake, Name, Source, Sources, Texture};
+use crate::{
+    Asset, Cache, Entry as Listed, Error, Importers, Mistake, Name, Source, Sources, Texture,
+};
 use crate::{cache, engine_file};
 
 /// How often files are checked. A change counts when two checks in a row agree
@@ -155,6 +157,13 @@ impl Assets {
             self.refuse(&name);
         }
         file
+    }
+
+    /// What is directly in a folder, as [`Source::list`] says. What [`Assets::follow`] makes
+    /// of it is made again when something appears there or disappears.
+    pub fn list(&self, folder: &Name, max: usize) -> Result<Vec<Listed>, Error> {
+        self.ask(folder);
+        self.loader.sources.list(folder, max)
     }
 
     fn ask(&self, name: &Name) {

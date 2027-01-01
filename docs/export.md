@@ -31,7 +31,7 @@ The name is also that of the program's file, so it can't have characters such as
 ### What goes in
 
 - Everything that a [package](packages.md#which-files-go-in) of the project would have, and the packages that it uses
-- `fonts/interface.ttf`, `settings.toml`, `LICENSE.txt` or `LICENSE.md`, and the icon
+- Its [fonts](interface.md#fonts), `settings.toml`, `LICENSE.txt` or `LICENSE.md`, and the icon
 - The light of all maps, also of those in packages. It is often the largest part: a few MB for most maps, and more than 64 MB at worst. Delete maps that the game doesn't need.
 
 A server only gets maps, models, scripts, item scripts, the controls, whose actions its scripts hear of, and the materials, which say [what hides players](multiplayer-security.md#who-is-told-where-others-are).

@@ -431,6 +431,7 @@ fn an_exported_program_holds_a_project_with_its_packages() {
         ("materials/pane.toml", "glass"),
         ("item-scripts/torch.script", "torch"),
         ("fonts/interface.ttf", "font"),
+        ("fonts/title.ttf", "letters"),
         ("settings.toml", "choices"),
         ("LICENSE.txt", "Do what you like."),
         ("pictures/icon.png", "icon"),
@@ -439,7 +440,7 @@ fn an_exported_program_holds_a_project_with_its_packages() {
         (".git/config", "secret"),
         ("notes.txt", "secret"),
         ("pictures/plan.png", "secret"),
-        ("fonts/other.ttf", "secret"),
+        ("fonts/other.otf", "secret"),
         ("models/car.blend", "secret"),
         ("models/.car.glb", "secret"),
     ] {
@@ -464,6 +465,7 @@ fn an_exported_program_holds_a_project_with_its_packages() {
         "LICENSE.txt",
         "derived/a.asset",
         "fonts/interface.ttf",
+        "fonts/title.ttf",
         "isotope.toml",
         "item-scripts/torch.script",
         "maps/start.map",
@@ -502,7 +504,8 @@ fn an_exported_program_holds_a_project_with_its_packages() {
     assert!(server.len() < game.len());
     let opened = open(&server).unwrap();
     assert!(opened.files().all(|(name, _)| {
-        !["pictures/icon.png", "settings.toml", "fonts/interface.ttf"].contains(&name.as_str())
+        !["pictures/icon.png", "settings.toml"].contains(&name.as_str())
+            && !name.as_str().starts_with("fonts/")
     }));
     let project = opened.project(&[]).unwrap();
     assert_eq!(read(&project, "scripts/b.script"), "theirs");

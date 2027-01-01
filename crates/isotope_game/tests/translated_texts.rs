@@ -50,6 +50,7 @@ fn a_text_of_a_script_is_translated_if_all_of_it_matches() {
             form: Form::Text {
                 text: text.clone(),
                 size: 20.0,
+                font: None,
             },
         };
         let texts = [(ScreenPlace::Top, text)];

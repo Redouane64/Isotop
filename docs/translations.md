@@ -63,7 +63,7 @@ The files are read again whenever the first menu opens, so you can change them w
 - `label` of an action or a setting, and what players read for its choices
 - The names of keys, such as `Space` and `mouse left`
 - What the engine says, such as `The game can't be saved: {why}.`, `just now` and `Loading {percent}%`
-- What scripts show with `show_text`, `show_message` and `draw_text`, if all of it is on the left side
+- What scripts show with `show_text`, `show_message`, `draw_text`, `add_text` and `add_part`, if all of it is on the left side
 
 The names of saved games and maps stay as they are, and so do some rare messages, such as about a damaged file. The title of the window is in English.
 
@@ -80,7 +80,7 @@ function draw()
 end
 ```
 
-[`translate`](view-functions.md#translate) takes the values in the order in which the text as written has them. A text for `draw_text` can have 150 bytes, and that counts for what `translate` returns: 75 Arabic or Cyrillic letters. A translation that `draw_text` finds by itself can be longer.
+[`translate`](view-functions.md#translate) takes the values in the order in which the text as written has them. A text for `draw_text` can have 150 bytes, and that counts for what `translate` returns: 75 Arabic or Cyrillic letters. [Blocks](view-scripts.md#blocks-of-texts) take longer ones. A translation that `draw_text` finds by itself can be longer.
 
 ## Find what is missing
 
@@ -94,7 +94,7 @@ end
 
 ## Letters
 
-[The fonts of the engine](interface.md#fonts) have Latin, Greek, Cyrillic and Arabic letters. Any other language needs a font of the game, `fonts/interface.ttf`. Arabic texts run from right to left and start on the right. Menus are not mirrored yet: the name of a setting stays in the left half, and its value in the right half.
+[The fonts of the engine](interface.md#fonts) have Latin, Greek, Cyrillic and Arabic letters. Any other language needs a font of the game, `fonts/interface.ttf`. If that lacks bold letters for it, add `fonts/bold.ttf`. Arabic texts run from right to left and start on the right. Menus are not mirrored yet: the name of a setting stays in the left half, and its value in the right half.
 
 ## For the engine
 

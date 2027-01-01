@@ -10,16 +10,26 @@ use common::{logged, scripts};
 use people::{heard, player};
 use std::sync::Arc;
 use std::time::Duration;
-use view_scripts::{Action, Form, Known, Pressed, ViewScripts};
+use view_scripts::{Action, BlockText, Form, Known, Pressed, ViewScripts};
 use world::{Channel, HeardText, ListedPlayer};
 
 /// What is written, in the order it was drawn in.
 fn texts(scripts: &ViewScripts) -> Vec<&str> {
     let texts = scripts.shapes().filter_map(|shape| match &shape.form {
         Form::Text { text, .. } => Some(text.as_str()),
-        Form::Box { .. } => None,
+        _ => None,
     });
     texts.collect()
+}
+
+/// The texts of its only block, each in one line.
+fn block(scripts: &ViewScripts) -> Vec<String> {
+    let shapes: Vec<_> = scripts.shapes().map(|shape| &shape.form).collect();
+    let [Form::Block(block)] = shapes[..] else {
+        panic!("{shapes:?}");
+    };
+    let text = |text: &BlockText| text.parts.iter().map(|part| &*part.text).collect();
+    block.texts.iter().map(text).collect()
 }
 
 /// The script number `place` in this part of the guide.
@@ -49,13 +59,13 @@ fn the_chat_in_the_guide_shows_the_last_texts_for_a_while() {
     all.push(heard(None, "Round 2", 7000));
     let mut shown = |second| {
         chat.run(with_heard(all.clone()), Duration::from_secs(second));
-        texts(&chat).join(",")
+        block(&chat).join(",")
     };
     assert_eq!(
         shown(8),
-        "Round 2,text 6,Anna,text 5,Anna (team),text 4,Anna,text 3,Anna"
+        "Anna text 1,Anna text 2,Anna text 3,Anna text 4,Anna (team) text 5,Anna text 6,Round 2"
     );
-    assert_eq!(shown(16), "Round 2,text 6,Anna");
+    assert_eq!(shown(16), "Round 2");
     assert_eq!(shown(18), "");
 }
 
@@ -72,21 +82,15 @@ fn no_text_of_a_stranger_stops_the_chat_in_the_guide() {
         "{a} {} {{ } % \\n".into(),
     ];
     let all = hostile.map(|text| heard(Some((1, &name)), &text, 0));
-    let whole: String = all.iter().rev().map(|heard| heard.text.as_str()).collect();
+    let short = name.chars().take(7).collect::<String>();
+    let whole = all.each_ref().map(|heard| {
+        let (_, name) = heard.from.as_ref().unwrap();
+        format!("{} {}", name.as_str(), heard.text.as_str())
+    });
     let log = logged(|| chat.run(with_heard(all.into()), Duration::ZERO));
     assert_eq!(log, "");
-    let mut shown = String::new();
-    // Rows are drawn from the last to the first.
-    let name = name.chars().take(32).collect::<String>();
-    let mut rows = Vec::new();
-    for text in texts(&chat) {
-        if name.starts_with(text) {
-            shown.extend(rows.drain(..).rev());
-        } else {
-            rows.push(text);
-        }
-    }
-    assert_eq!(shown, whole);
+    assert!(whole[0].starts_with(&short));
+    assert_eq!(block(&chat), whole);
 }
 
 #[test]

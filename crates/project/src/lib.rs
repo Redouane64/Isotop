@@ -10,6 +10,7 @@
 mod commands;
 mod create;
 mod files;
+mod fonts;
 mod groups;
 mod history;
 mod last_view;
@@ -34,6 +35,7 @@ use packages::Part;
 
 pub use commands::{Warning, commands};
 pub use create::{FolderFile, NewProject, create};
+pub use fonts::{FontFile, MAX_FONTS};
 pub use history::{FileKind, Step, revision};
 pub use last_view::LastView;
 pub use names::{FindUses, Use, Uses};
