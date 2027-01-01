@@ -10,9 +10,6 @@ use serde::de::{Deserialize, Deserializer, Error, Visitor};
 use std::fmt;
 use std::str::FromStr;
 
-/// Bytes in the address of a server, with its port and fingerprint.
-const MAX_ADDRESS: usize = 400;
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
     /// Shows a menu of the game above what is open.
@@ -50,6 +47,9 @@ pub enum Request {
 }
 
 impl Request {
+    /// Bytes in the address of a server, with its port and fingerprint.
+    pub const MAX_ADDRESS: usize = 400;
+
     pub const EXPECTED: &str = "`open MENU`, `back`, `close`, `play`, `play maps/NAME.map`, \
         `join ADDRESS`, `leave`, `quit`, `save NAME`, `load`, `load NAME`, `delete NAME`, \
         `press ACTION`, `reset controls`, `reset settings`, `keep settings`, \
@@ -87,7 +87,7 @@ impl FromStr for Request {
             ("play", map) => Self::Play(map.map(checked).transpose()?),
             ("join", Some(address)) => {
                 let is_plain = !address.contains(|c: char| c.is_whitespace() || c.is_control());
-                match is_plain && (1..=MAX_ADDRESS).contains(&address.len()) {
+                match is_plain && (1..=Self::MAX_ADDRESS).contains(&address.len()) {
                     true => Self::Join(address.into()),
                     false => return Err(Unknown),
                 }

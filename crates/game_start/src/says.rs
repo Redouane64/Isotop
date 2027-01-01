@@ -52,6 +52,10 @@ texts! {
     TOO_MANY_MAPS = "the server changes its map again and again";
     DOWNLOADING = "Downloading \"{name}\" from {server}";
     DOWNLOADED = "{done} of {size}";
+    NO_ANSWER = "No answer";
+    OTHER_VERSION = "Another version";
+    IS_FULL = "Full";
+    HAS_PASSWORD = "Password";
     CAN_STOP = "Escape: stop. The next time, it goes on from there.";
 }
 

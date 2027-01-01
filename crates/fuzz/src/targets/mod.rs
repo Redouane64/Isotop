@@ -11,6 +11,7 @@ mod encryption;
 mod entities;
 mod game_settings;
 mod interface;
+mod known_servers;
 mod map_changes;
 mod maps;
 mod menus;
@@ -18,6 +19,7 @@ mod models;
 mod packages;
 mod packets;
 mod programs;
+mod questions;
 mod restricted_scripts;
 mod saves;
 mod scripts;
@@ -41,6 +43,7 @@ pub static TARGETS: &[Target] = &[
     saves::SERVER,
     saves::FILE,
     assets::PNG,
+    assets::JPEG,
     assets::TEXTURE,
     assets::MATERIAL_FILE,
     assets::MATERIAL,
@@ -65,6 +68,7 @@ pub static TARGETS: &[Target] = &[
     agents::HTTP,
     agents::MESSAGE,
     settings::SETTINGS,
+    known_servers::KNOWN_SERVERS,
     game_settings::GAME_SETTINGS,
     texts::TRANSLATION,
     scripts::SCRIPT,
@@ -81,6 +85,8 @@ pub static TARGETS: &[Target] = &[
     packets::TO_CLIENT,
     packets::UDP,
     encryption::NOISE,
+    questions::QUESTIONS,
+    questions::ABOUT,
     conversations::SERVER,
     conversations::CLIENT,
     conversations::DOWNLOAD,

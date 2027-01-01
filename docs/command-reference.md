@@ -1333,7 +1333,7 @@ Changes the project.
 
 ## screenshot-menu
 
-Saves a picture of a menu as a new PNG file, as the game shows it, with example saved games and the settings and keys that the game chose. Needs no graphics card.
+Saves a picture of a menu as a new PNG file, as the game shows it, with example saved games and servers, and the settings and keys that the game chose. Needs no graphics card.
 
 Changes the project.
 

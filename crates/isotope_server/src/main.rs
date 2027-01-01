@@ -43,6 +43,7 @@ const MODULES: &[&dyn Module] = &[
     // They say which walls hide players.
     &material_toml::MaterialModule,
     // Lines from scripts hit the model of the players, whose file has pictures in it.
+    &texture_jpeg::JpegModule,
     &texture_png::PngModule,
     &model_gltf::GltfModule,
     &mechanisms::MechanismsModule,
@@ -227,6 +228,9 @@ fn run(
     // The transport is a secure one.
     server.set_administration_password(options.administration_password.as_deref());
     server.set_bans(bans.list()).map_err(bans::error)?;
+    if options.is_visible {
+        server.introduce(Some(stage.maps.title().into()));
+    }
     let mut desk = Desk::new(Host::new(
         options.name,
         options.maps,

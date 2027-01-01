@@ -1331,12 +1331,14 @@ dependencies = [
  "script_process",
  "serde",
  "serde_json",
+ "server_list",
  "settings",
  "sha2",
  "shape_tools",
  "sound_wav",
  "syn 2.0.119",
  "texts",
+ "texture_jpeg",
  "texture_png",
  "ui",
  "view_scripts",
@@ -1489,6 +1491,7 @@ dependencies = [
  "requests",
  "saves",
  "script_api",
+ "server_list",
  "settings",
  "texts",
  "tracing",
@@ -1800,6 +1803,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "if-addrs"
+version = "0.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "66e27d2dfde140aa27f47efd755d684f7149e8144084b1ccca0c09870b1fca05"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1945,6 +1958,7 @@ dependencies = [
  "sound_wav",
  "syn 2.0.119",
  "texts",
+ "texture_jpeg",
  "texture_png",
  "toml_edit",
  "tracing",
@@ -2014,9 +2028,11 @@ dependencies = [
  "script_luau",
  "script_process",
  "serde_json",
+ "server_list",
  "settings",
  "sound_wav",
  "texts",
+ "texture_jpeg",
  "texture_png",
  "tracing",
  "ui",
@@ -2077,6 +2093,7 @@ dependencies = [
  "serde_json",
  "serde_spanned",
  "settings",
+ "texture_jpeg",
  "texture_png",
  "toml_edit",
  "tracing",
@@ -2641,6 +2658,7 @@ dependencies = [
 name = "net_udp"
 version = "0.1.0"
 dependencies = [
+ "if-addrs",
  "modules",
  "net_api",
 ]
@@ -3921,6 +3939,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "server_list"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "game_shared",
+ "getrandom 0.3.4",
+ "net_api",
+ "net_udp",
+ "project",
+ "serde",
+ "toml_edit",
+ "tracing",
+]
+
+[[package]]
 name = "settings"
 version = "0.1.0"
 dependencies = [
@@ -4179,6 +4212,16 @@ dependencies = [
  "serde",
  "serde_spanned",
  "tracing",
+]
+
+[[package]]
+name = "texture_jpeg"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "model_gltf",
+ "modules",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -5210,3 +5253,18 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[package]]
+name = "zune-core"
+version = "0.5.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7a0c9618cb48dd637f299644aee840956c4e0a4c758e53740bed4f0a780c595a"
+
+[[package]]
+name = "zune-jpeg"
+version = "0.5.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e39092388c778273591853da532df6a144145767ed5e4f7ab7c909e1bd59ca15"
+dependencies = [
+ "zune-core",
+]

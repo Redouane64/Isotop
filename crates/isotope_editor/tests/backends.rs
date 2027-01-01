@@ -1497,6 +1497,7 @@ fn game_code_depends_only_on_interfaces() {
         "net_memory",
         "map_text",
         "material_toml",
+        "texture_jpeg",
         "texture_png",
         "model_gltf",
     ];

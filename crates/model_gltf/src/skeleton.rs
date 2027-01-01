@@ -277,7 +277,7 @@ impl Rig {
         let (step, sampler) = sampler(animation, channel)?;
         let times = file.elements(sampler.input, "SCALAR", &[F32])?;
         let shape = if path == "rotation" { "VEC4" } else { "VEC3" };
-        let values = file.elements(sampler.output, shape, &[F32])?;
+        let values = file.values(sampler.output, shape)?;
         let count = times.count;
         if count == 0 || values.count != count {
             return Err("has an animation without a time for each value".into());
@@ -341,7 +341,7 @@ pub fn sampler<'a>(
         Some("STEP") => Ok((true, sampler)),
         Some("CUBICSPLINE") => Err(Mistake::with_fix(
             "has an animation with curves (CUBICSPLINE)",
-            format!("{EXPORT_AGAIN}, with Animation > Sampling Animations turned on"),
+            format!("{EXPORT_AGAIN}, with Animation > Sampling Animations turned on in Blender"),
         )),
         Some(_) => Err("has an animation of an unknown kind".into()),
     }

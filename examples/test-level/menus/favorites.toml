@@ -1,0 +1,28 @@
+# Choosing a server makes it a favorite, or ends that.
+
+like = "pause"
+pauses = true
+
+[[panels]]
+width = 460
+fill = "#000000d0"
+
+[[panels.parts]]
+kind = "text"
+text = "Choose the servers to keep in the list"
+style = { size = 16, align = "start" }
+
+[[panels.parts]]
+kind = "servers"
+columns = ["name", "address", "favorite"]
+titles = ["Server", "Address", "Favorite"]
+other_games = true
+does = "favorite"
+empty = "Nobody plays nearby"
+style = { size = 16 }
+
+[[panels.parts]]
+kind = "button"
+text = "Back"
+does = "back"
+style = { size = 16 }
