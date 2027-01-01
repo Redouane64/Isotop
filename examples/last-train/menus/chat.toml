@@ -42,8 +42,11 @@ channels = [
   { channel = "fuse-yellow", label = "fuse", color = "#ffcd3c" },
   { channel = "fuse-red", label = "fuse", color = "#ff4632" },
 ]
-# Names are bold and green, which no text can be.
+# Names are bold, which no text can be, and each player has a color: the same as in
+# view-scripts/chat.luau, in the same order. None is blue, yellow or red, which
+# belong to the fuses. Green is for a game that gives a player no number.
 names = { font = "bold", color = "#8ccfae" }
+name_colors = ["#8ccfae", "#eca478", "#baa4f5", "#ee96bc", "#62cdd4", "#b6d66c", "#acc0d6", "#f4e8cc"]
 # What the game says: smaller and gray, without a name.
 game = { color = "#97a2ad", size = 13 }
 time = "{count} min"

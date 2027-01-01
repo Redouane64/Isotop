@@ -40,6 +40,16 @@ loading_menu = "loading"
 "models/engine.glb" = "large_object"
 "models/wagon-flat.glb" = "large_object"
 "models/wagon-open.glb" = "large_object"
+# The large ones of the package "Industrial props".
+"models/props/compressor.glb" = "large_object"
+"models/props/computer.glb" = "large_object"
+"models/props/conveyor.glb" = "large_object"
+"models/props/fan-floor.glb" = "large_object"
+"models/props/forklift.glb" = "large_object"
+"models/props/rack.glb" = "large_object"
+"models/props/scaffold.glb" = "large_object"
+"models/props/tank.glb" = "large_object"
+"models/props/vending-machine.glb" = "large_object"
 
 [packages]
 "Industrial props" = "1.0.0"
