@@ -59,6 +59,7 @@ impl Wireframe {
         let mesh = renderer.create_model_mesh(&ModelMeshData {
             vertices: &[corner(Vec3::ZERO); BATCH * 4],
             indices: &indices,
+            colors: &[],
         })?;
         let white = renderer.create_texture(&TextureData {
             width: 1,
@@ -116,6 +117,8 @@ impl Wireframe {
                 albedo: self.white,
                 color: [0.0, 0.0, 0.0, 1.0],
                 glow: Vec3::from(color.map(f32::from)) / 255.0,
+                glow_map: None,
+                both_sides: false,
                 transparency: Transparency::None,
                 light: ModelLight {
                     towards: Vec3::Z,

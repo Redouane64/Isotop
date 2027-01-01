@@ -31,6 +31,7 @@ fn split(mesh: &Mesh, parts: u32) -> Mesh {
     let mut new = Mesh {
         points: Vec::new(),
         skins: Vec::new(),
+        colors: Vec::new(),
         shapes: Vec::new(),
         triangles: Vec::new(),
         material: mesh.material.clone(),
@@ -55,6 +56,10 @@ fn split(mesh: &Mesh, parts: u32) -> Mesh {
                 if !mesh.skins.is_empty() {
                     let skins = corners.map(|corner| mesh.skins[corner]);
                     new.skins.push(mixed(&skins, shares));
+                }
+                if !mesh.colors.is_empty() {
+                    let colors = corners.map(|corner| mesh.colors[corner]);
+                    new.colors.push(average(colors, shares));
                 }
                 if row < parts {
                     let below = at(row + 1, column);
@@ -101,6 +106,14 @@ fn between(mesh: &Mesh, corners: [usize; 3], shares: [u32; 3], parts: u32) -> Po
         normal: (change.inverse().transpose() * normal).normalize().into(),
         uv: uv.into(),
     }
+}
+
+fn average(colors: [[u8; 4]; 3], shares: [u32; 3]) -> [u8; 4] {
+    let whole: u32 = shares.iter().sum();
+    std::array::from_fn(|i| {
+        let sum: u32 = (0..3).map(|of| u32::from(colors[of][i]) * shares[of]).sum();
+        ((sum + whole / 2) / whole) as u8
+    })
 }
 
 fn mixed(skins: &[Skin; 3], shares: [u32; 3]) -> Skin {

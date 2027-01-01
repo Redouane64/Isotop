@@ -79,6 +79,9 @@ fn cloth(side: u32, shapes: u32) -> Model {
     }];
     let mesh = Mesh {
         skins: vec![Skin::one(0); points.len()],
+        glow_texture: None,
+        both_sides: false,
+        colors: Vec::new(),
         shapes: (0..shapes).map(offsets).collect(),
         points,
         triangles,
@@ -90,6 +93,9 @@ fn cloth(side: u32, shapes: u32) -> Model {
 fn plain() -> Mesh {
     Mesh {
         look: assets::Look::PLAIN,
+        glow_texture: None,
+        both_sides: false,
+        colors: Vec::new(),
         moving_look: None,
         material: "plain".into(),
         texture: 0,
@@ -155,6 +161,34 @@ fn a_cloth_keeps_its_shapes_and_takes_no_seconds() {
             .iter()
             .all(|shape| shape.len() == mesh.points.len())
     );
+}
+
+/// Its versions are for places from where stripes this wide still show.
+#[test]
+fn a_painted_cloth_keeps_its_colors_glow_and_backs() {
+    let mut model = cloth(40, 1);
+    model.textures.extend(white());
+    let mesh = &mut model.meshes[0];
+    let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+    let stripe = |point: &Point| ((point.position[0] * 4.0) as u32).is_multiple_of(2);
+    let colors = mesh
+        .points
+        .iter()
+        .map(|point| if stripe(point) { red } else { blue });
+    mesh.colors = colors.collect();
+    (mesh.glow_texture, mesh.both_sides) = (Some(1), true);
+    let lighter = lighter(&model);
+    let [Some(far), Some(farthest)] = lighter.of(&model) else {
+        panic!("{:?}", triangles(&lighter, &model));
+    };
+    for version in [far, farthest] {
+        let mesh = &version.meshes[0];
+        assert_eq!((mesh.glow_texture, mesh.both_sides), (Some(1), true));
+        assert_eq!(mesh.colors.len(), mesh.points.len());
+        for (point, color) in mesh.points.iter().zip(&mesh.colors) {
+            assert_eq!(*color, if stripe(point) { red } else { blue });
+        }
+    }
 }
 
 /// Many sheets, each as large as the whole model.

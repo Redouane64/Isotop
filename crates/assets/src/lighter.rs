@@ -102,7 +102,7 @@ pub fn heavier_file(file: &str) -> Option<String> {
 
 impl Asset for Lighter {
     const KIND: &'static str = "lighter model";
-    const FORMAT: u32 = 1;
+    const FORMAT: u32 = 2;
     /// The source is the file of the model. Both versions together have fewer triangles
     /// than two of the largest models, and no pictures.
     const MAX_FILE_BYTES: usize = Model::MAX_FILE_BYTES;

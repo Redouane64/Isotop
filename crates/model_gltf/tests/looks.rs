@@ -131,9 +131,8 @@ fn materials_glow_as_strongly_as_the_file_says() {
     assert_eq!(model.textures[0].rgba, [186, 255, 255, 255]);
     let bright = changed(|d| {
         d["materials"][0]["emissiveFactor"] = json!([1, 1000, -1]);
-        d["materials"][1]["emissiveTexture"] = json!({ "index": 0 });
     });
-    let expected = [[4.0, Look::MAX_GLOW, 0.0], [0.0; 3]];
+    let expected = [[4.0, Look::MAX_GLOW, 0.0], [0.25, 0.0, 0.0]];
     assert_eq!(glows(&bright.unwrap()), expected);
 }
 
@@ -226,11 +225,6 @@ fn what_the_engine_does_not_show_is_ignored() {
     }
     let model = with(&[(roughness, TIMES, TIMES), (COLOR, TIMES, COLORS)]).unwrap();
     assert_eq!(tracks(&model).len(), 1);
-    let model = changed(|d| {
-        d["materials"][0]["emissiveTexture"] = json!({ "index": 0 });
-        d["animations"] = json!([blink(&[(GLOW, TIMES, GLOWS)])]);
-    });
-    assert!(model.unwrap().skeleton.is_none());
 }
 
 #[test]

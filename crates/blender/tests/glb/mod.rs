@@ -76,6 +76,56 @@ impl Glb {
         node.unwrap_or_else(|| panic!("there is no {name}"))
     }
 
+    pub fn material(&self, name: &str) -> &Value {
+        let materials = self.json["materials"].as_array().unwrap();
+        let material = materials.iter().find(|material| material["name"] == name);
+        material.unwrap_or_else(|| panic!("there is no {name}"))
+    }
+
+    /// The points of every part with a material, as Blender has them before objects move them,
+    /// and their colors if they have some. Without a name, of the parts without a material.
+    pub fn points_of(&self, material: &str) -> Vec<Vec<(Vec3, Option<[f32; 4]>)>> {
+        let meshes = self.json["meshes"].as_array().unwrap();
+        let parts = meshes
+            .iter()
+            .flat_map(|mesh| mesh["primitives"].as_array().unwrap());
+        let parts = parts.filter(|part| match part.get("material") {
+            Some(own) => self.json["materials"][index(own)]["name"] == material,
+            None => material.is_empty(),
+        });
+        let points = parts.map(|part| {
+            let attributes = part["attributes"].as_object().unwrap();
+            let others = attributes.keys().filter(|name| name.starts_with("COLOR_"));
+            assert!(others.into_iter().all(|name| name == "COLOR_0"));
+            let points = self.vectors(&attributes["POSITION"]);
+            let colors = attributes.get("COLOR_0").map(|accessor| {
+                let largest = match index(&self.json["accessors"][index(accessor)]["componentType"])
+                {
+                    5121 => 255.0,
+                    5123 => 65535.0,
+                    _ => 1.0,
+                };
+                let width = self.json["accessors"][index(accessor)]["type"].clone();
+                let width = if width == "VEC3" { 3 } else { 4 };
+                let numbers = self.numbers(accessor);
+                let colors = numbers.chunks(width).map(|color| {
+                    let mut all = [1.0; 4];
+                    for (to, from) in all.iter_mut().zip(color) {
+                        *to = from / largest;
+                    }
+                    all
+                });
+                colors.collect::<Vec<_>>()
+            });
+            let point = |(number, p): (usize, &Vec3)| {
+                let color = colors.as_ref().map(|colors| colors[number]);
+                (Vec3::new(p.x, -p.z, p.y), color)
+            };
+            points.iter().enumerate().map(point).collect()
+        });
+        points.collect()
+    }
+
     pub fn animation(&self, name: &str) -> &Value {
         let animations = self.json["animations"].as_array().unwrap();
         let found: Vec<_> = animations.iter().filter(|a| a["name"] == name).collect();
