@@ -5,38 +5,43 @@ use measurements::{MAX_FRAMES, MEMORY, Recorder, Unit, WAITING, module, register
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-fn work(milliseconds: u64) {
+/// Returns how long it really took, which can be much longer on a busy computer.
+fn work(milliseconds: u64) -> Duration {
+    let start = Instant::now();
     sleep(Duration::from_millis(milliseconds));
+    start.elapsed()
 }
 
 #[test]
 fn each_module_gets_only_its_own_time() {
     let mut recorder = Recorder::default();
+    let start = Instant::now();
     recorder.begin("game");
-    {
+    let (world, doors) = {
         let _outer = time("world");
-        work(10);
-        {
+        let before = work(10);
+        let doors = {
             let _inner = time("doors");
-            work(40);
-        }
+            work(40)
+        };
         // The same name again, inside of itself.
         let _same = time("world");
-        work(10);
-    }
+        (before + work(10), doors)
+    };
     recorder.end();
-    work(30);
+    let waiting = work(30);
     recorder.pause();
+    let all = start.elapsed();
     let frame = &recorder.frames()[0];
     let of = |name| {
         let mut found = frame.times.iter().filter(|(known, _)| *known == name);
-        found.next().map(|(_, time)| time.as_millis()).unwrap()
+        found.next().map(|(_, time)| *time).unwrap()
     };
     let sum: Duration = frame.times.iter().map(|(_, time)| *time).sum();
     assert_eq!(sum, frame.took);
-    // Sleeping can only take longer.
-    assert!(of("world") >= 20 && of("doors") >= 40 && of(WAITING) >= 30);
-    assert!(of("doors") > of("world") && of("world") > of("game"));
+    // Each has at least its own work, so with this sum, none has the work of another.
+    assert!(of("world") >= world && of("doors") >= doors && of(WAITING) >= waiting);
+    assert!(sum <= all);
 }
 
 #[test]
