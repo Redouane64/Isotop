@@ -33,12 +33,29 @@ pub enum Kind {
     Steps,
 }
 
+/// A person did this to what has the focus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Edit {
     Type(char),
     Backspace,
+    Delete,
+    /// Moves the caret, or changes a value. `selects` takes along what it moves over.
+    Move {
+        to: Motion,
+        selects: bool,
+    },
+    SelectAll,
+    Copy,
+    Cut,
+    Paste,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Motion {
     Left,
     Right,
+    Home,
+    End,
 }
 
 struct Item {
@@ -61,8 +78,8 @@ pub struct Input {
     edits: Vec<Edit>,
     /// In pixels.
     pointer: Vec2,
-    /// Where the button went down on what is held or was just chosen.
-    pressed_at: Option<Vec2>,
+    /// What is held or was just chosen, and where the button went down on it.
+    pressed: Option<(String, Vec2)>,
     /// How far the wheel turned, in pixels.
     pub wheel: f32,
     /// Up (-1) or down (1), where there was nothing more to have the focus.
@@ -70,7 +87,7 @@ pub struct Input {
     /// The focus moved to something that may be out of sight.
     is_moved: bool,
     is_shift_down: bool,
-    /// The arrow that was pressed last and is still held, and when it repeats.
+    /// The arrow or Delete that was pressed last and is still held, and when it repeats.
     arrow: Option<(Event, Option<Duration>)>,
     /// Where the left stick of the controller is held, as the button that does the same.
     pushed: Option<ControllerButton>,
@@ -152,7 +169,7 @@ impl Input {
                 let under = self.under_pointer();
                 if pressed {
                     self.held = under.clone();
-                    self.pressed_at = under.is_some().then_some(self.pointer);
+                    self.pressed = under.clone().map(|id| (id, self.pointer));
                     if let Some(id) = under {
                         self.set_focus(id);
                     }
@@ -175,10 +192,10 @@ impl Input {
                 ControllerButton::Up => self.go(Vec2::NEG_Y),
                 ControllerButton::Down => self.go(Vec2::Y),
                 ControllerButton::Left if self.has_focus(Kind::Steps) => {
-                    self.edits.push(Edit::Left);
+                    self.move_to(Motion::Left);
                 }
                 ControllerButton::Right if self.has_focus(Kind::Steps) => {
-                    self.edits.push(Edit::Right);
+                    self.move_to(Motion::Right);
                 }
                 ControllerButton::Left => self.go(Vec2::NEG_X),
                 ControllerButton::Right => self.go(Vec2::X),
@@ -190,6 +207,13 @@ impl Input {
                 '\u{8}' => Edit::Backspace,
                 c => Edit::Type(c),
             }),
+            Event::Shortcut(letter) if self.is_typing() => match letter {
+                'A' => self.edits.push(Edit::SelectAll),
+                'C' => self.edits.push(Edit::Copy),
+                'X' => self.edits.push(Edit::Cut),
+                'V' => self.edits.push(Edit::Paste),
+                _ => {}
+            },
             Event::Scrolled { dy, .. } => self.wheel += dy,
             Event::FocusLost => {
                 self.held = None;
@@ -205,16 +229,24 @@ impl Input {
         match key {
             Key::Up => self.go(Vec2::NEG_Y),
             Key::Down => self.go(Vec2::Y),
-            Key::Left if !self.has_focus(Kind::Button) => self.edits.push(Edit::Left),
-            Key::Right if !self.has_focus(Kind::Button) => self.edits.push(Edit::Right),
+            Key::Left if !self.has_focus(Kind::Button) => self.move_to(Motion::Left),
+            Key::Right if !self.has_focus(Kind::Button) => self.move_to(Motion::Right),
             Key::Left => self.go(Vec2::NEG_X),
             Key::Right => self.go(Vec2::X),
+            Key::Home if self.is_typing() => self.move_to(Motion::Home),
+            Key::End if self.is_typing() => self.move_to(Motion::End),
+            Key::Delete if self.is_typing() => self.edits.push(Edit::Delete),
             Key::Tab => self.step(if self.is_shift_down { -1 } else { 1 }),
             Key::Enter => self.chosen = self.focus.clone(),
             Key::Space if !self.is_typing() => self.chosen = self.focus.clone(),
             Key::Escape => self.is_back = true,
             _ => {}
         }
+    }
+
+    fn move_to(&mut self, to: Motion) {
+        let selects = self.is_shift_down;
+        self.edits.push(Edit::Move { to, selects });
     }
 
     fn focused(&self) -> Option<usize> {
@@ -308,6 +340,14 @@ impl Input {
         std::mem::take(&mut self.edits)
     }
 
+    pub fn wants_paste(&self) -> bool {
+        self.edits.contains(&Edit::Paste)
+    }
+
+    pub fn is_shift_down(&self) -> bool {
+        self.is_shift_down
+    }
+
     pub fn is_moved(&self) -> bool {
         self.is_moved
     }
@@ -317,7 +357,11 @@ impl Input {
     }
 
     pub fn pressed_at(&self) -> Option<Vec2> {
-        self.pressed_at
+        self.pressed.as_ref().map(|(_, at)| *at)
+    }
+
+    pub fn is_pressed(&self, id: &str) -> bool {
+        self.pressed.as_ref().is_some_and(|(other, _)| other == id)
     }
 
     pub fn is_back(&self) -> bool {
@@ -333,7 +377,7 @@ impl Input {
         self.wheel = 0.0;
         self.beyond = 0.0;
         if self.held.is_none() {
-            self.pressed_at = None;
+            self.pressed = None;
         }
         // Keys and controllers need somewhere to start.
         self.is_moved = self.focused().is_none();
@@ -343,13 +387,13 @@ impl Input {
     }
 }
 
-/// The press of an arrow or a direction of the controller, and whether this event is it
-/// or its end.
+/// The press of an arrow, Delete or a direction of the controller, and whether this event
+/// is it or its end.
 fn arrow(event: &Event) -> Option<(Event, bool)> {
     use ControllerButton as Pad;
     match *event {
         Event::Key {
-            key: key @ (Key::Up | Key::Down | Key::Left | Key::Right),
+            key: key @ (Key::Up | Key::Down | Key::Left | Key::Right | Key::Delete),
             pressed,
         } => Some((Event::Key { key, pressed: true }, pressed)),
         Event::Controller {

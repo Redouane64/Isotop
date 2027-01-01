@@ -560,4 +560,4 @@ We built the same small window with both, with a map, a list of its entities and
 | More libraries to trust and update | None | About 45 |
 | Licenses | Ours | All allow what ours does |
 
-An editor is mostly lists, panels and forms, so writing them ourselves would take long and gain nothing. The price is a larger editor; games and servers stay as they are. We leave out egui's own fonts and use ours. Text from right to left has not been tried in egui.
+An editor is mostly lists, panels and forms, so writing them ourselves would take long and gain nothing. The price is a larger editor; games and servers stay as they are. We leave out egui's own fonts and use ours. Text from right to left has not been tried in egui. Text fields work with input methods, for example for Japanese, but our fonts have no Chinese, Japanese or Korean characters yet, so the editor shows boxes instead.
