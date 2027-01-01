@@ -31,13 +31,16 @@ use commands::{Commands, Context};
 use modules::{Info, Module, Provides, RegisterError, Registry};
 use serde_json::Value;
 
-use http::{Guard, Refused, Request};
+use http::{Guard, Purpose, Refused, Request};
+use presence::Present;
 use protocol::Reply;
 pub use question::Question;
 use question::{Permission, Waiting};
 use refusals::Refusals;
 
 pub const MAX_CONNECTIONS: usize = 16;
+/// Agents that say that they are there, besides those connections.
+pub const MAX_PRESENT: usize = 16;
 /// For a whole request to arrive, and for a whole answer to leave.
 const TRANSFER_TIME: Duration = Duration::from_secs(10);
 /// For a command, including the wait for those before it.
@@ -79,12 +82,14 @@ impl Mcp {
         let secret: String = secret.iter().map(|byte| format!("{byte:02x}")).collect();
         let guard = Guard::new(address, &secret);
         let refusals = Arc::new(Refusals::default());
+        let present = Present::default();
         let (sender, jobs) = channel();
         let stop = Arc::new(AtomicBool::new(false));
         let door = Arc::new(Door {
             guard,
             jobs: sender,
             refusals: refusals.clone(),
+            present: present.clone(),
         });
         let stopped = stop.clone();
         let thread = thread::Builder::new()
@@ -97,6 +102,7 @@ impl Mcp {
             instructions,
             jobs,
             refusals,
+            present,
             waiting: None,
             question_time: QUESTION_TIME,
             quiet_until: None,
@@ -113,6 +119,7 @@ pub struct Server {
     instructions: String,
     jobs: Receiver<Job>,
     refusals: Arc<Refusals>,
+    present: Present,
     /// For the answer of the person, and which call that is.
     waiting: Option<(Waiting, Job, Value)>,
     question_time: Duration,
@@ -132,6 +139,7 @@ struct Door {
     guard: Guard,
     jobs: Sender<Job>,
     refusals: Arc<Refusals>,
+    present: Present,
 }
 
 struct Job {
@@ -157,8 +165,8 @@ impl Server {
     }
 
     /// The agents that are there. It can be read from any thread.
-    pub fn present(&self) -> presence::Present {
-        todo!("#288")
+    pub fn present(&self) -> Present {
+        self.present.clone()
     }
 
     /// Waits up to a second for a request, and answers it unless its agent has
@@ -267,6 +275,7 @@ impl Drop for Server {
         if let Some(thread) = self.thread.take().filter(|_| woken) {
             let _ = thread.join();
         }
+        self.present.end();
         self.refusals.log_all();
         tracing::info!("coding agents can no longer connect");
     }
@@ -308,21 +317,33 @@ fn listen(listener: &TcpListener, door: &Arc<Door>, stop: &AtomicBool) {
         let _ = thread::Builder::new()
             .name("mcp connection".into())
             .spawn(move || {
-                let _open = open;
                 // The agent may be gone, and there is nobody else to tell.
-                let _ = door.handle(&Arc::new(stream));
+                let _ = door.handle(&Arc::new(stream), open);
             });
     }
 }
 
 impl Door {
-    fn handle(&self, stream: &Arc<TcpStream>) -> io::Result<()> {
+    /// `open` counts the connection until it is dropped.
+    fn handle(&self, stream: &Arc<TcpStream>, open: Arc<()>) -> io::Result<()> {
         let within = |time| Timed {
             stream,
             until: Instant::now() + time,
         };
         let reply = match http::read(within(TRANSFER_TIME), &self.guard) {
-            Ok(request) => self.run(request, stream.clone()),
+            Ok((Purpose::Message, request)) => self.run(request, stream.clone()),
+            Ok((Purpose::Presence, request)) => {
+                match self.present.enter(&request.body, stream.clone()) {
+                    Ok(_here) => {
+                        drop(open);
+                        http::write(&mut within(TRANSFER_TIME), 200, "{}")?;
+                        stream.set_read_timeout(None)?;
+                        // Nothing more comes, so this waits until either side is gone.
+                        return (&**stream).read_exact(&mut [0]);
+                    }
+                    Err(Refused { status, why }) => self.refuse(status, why),
+                }
+            }
             Err(Refused { status, why }) => self.refuse(status, why),
         };
         http::write(&mut within(TRANSFER_TIME), reply.status, &reply.body)?;
