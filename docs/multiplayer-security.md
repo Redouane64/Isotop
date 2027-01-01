@@ -49,6 +49,7 @@ The token is a keyed hash (SipHash-2-4, from the `siphasher` library) of the add
 | Input packets | 120 at once, then 120 per second, for each player | |
 | Commands that run | 8 saved up, then 61 per second, for each player | |
 | Commands that wait | 16 for each player | |
+| Texts to other players | 5 at once, then 1 per second, for each player, and 1 at first. More wait | |
 | Cheats and their repeats | 20 at once, then 10 per second, for each player; only one waits | |
 | Data that the server sends | 64 kB in any second, for each player | |
 | Requests for the [download](#downloads), with a valid token | 64 at once, then 200 per second | 512 at once, then 4000 per second |
@@ -162,6 +163,14 @@ Without a limit, a changed game could show players through walls. So `isotope-se
 - **What still gives a place away:** sounds, things that fly and bursts are told to everyone near enough or to all, as they are without this. So are doors, lifts and all else that moves or breaks, buttons that are pressed, and [properties that entities share](view-scripts.md#what-the-server-shares). Nobody is told who carries a thing that they can't see, but that it is picked up, and where it is when it is put down or pushed. Everyone also knows whether anyone else plays.
 
 A server inside the game, for a game that someone plays alone or that the editor starts, hides nobody. A program of your own calls `Server::hide_unseen`.
+
+## What players write
+
+- **The scripts of the game decide** [who gets a text](scripts.md#players-who-write-to-each-other). The engine sends it to nobody and shows it nowhere by itself.
+- **Nobody can write in the name of someone else.** A text carries who wrote it beside it, as the server knows them, and what the game itself says has nobody there. How a game shows the two is up to its view scripts: names belong [on their own](view-scripts.md#chat-and-a-list-of-players).
+- **Names are different:** the server adds a number if someone is called the same, whether in small or large letters. It removes control characters, and letters that can't be seen or that turn the text around, from names and texts. But a name can still look like another one with letters of another alphabet, so it proves nothing.
+- **Muting** works in two ways. Each player can choose whom they don't want to read, and whoever runs the server can [mute someone for everyone](servers.md#mutes). Both hold when the muted player joins again.
+- **The log** has neither names nor texts.
 
 ## Cheats
 

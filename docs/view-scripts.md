@@ -117,6 +117,8 @@ function draw()
 end
 ```
 
+![](screenshots/chat.png)
+
 Strangers write the texts and choose their names, so a script has to be ready for anything:
 
 - **Long texts:** `draw_text` fails for more than 150 bytes, and then the script rests. So anyone could stop a script that draws whole texts.

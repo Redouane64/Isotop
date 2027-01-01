@@ -236,7 +236,7 @@ fn whoever_starts_the_server_types_commands() {
     server.tell("dance", "there is no command \"dance\"");
     server.tell("players", "nobody plays");
     let mut player = join(&folder, server.address, "").unwrap();
-    server.tell("players", "0: 127.0.0.1, on this map for ");
+    server.tell("players", "0: Player 1, 127.0.0.1, on this map for ");
     server.tell("say hello  all", "1 player can read it");
     let hears = |player: &mut Session| {
         let effects = player.take_effects();
@@ -356,7 +356,7 @@ fn players_follow_to_the_next_map_unless_it_is_broken() {
         .answers
         .wait_for("maps/b.map, line 3: unknown statement");
     server.tell("change-map maps/c.map", "maps/c.map: does not exist");
-    server.tell("players", "0: 127.0.0.1");
+    server.tell("players", "0: Player 1, 127.0.0.1");
     let last = player.last_command();
     play(&mut player, |player| player.last_command() > last + 30).unwrap();
 }
