@@ -31,7 +31,7 @@ pub enum News {
         changed: Option<Bounds>,
         /// Scripts and models that were left out.
         mistakes: Vec<String>,
-        known: Known,
+        known: Box<Known>,
         /// Those that run on this map.
         view_scripts: Vec<TextFile>,
     },
@@ -207,7 +207,7 @@ fn prepare(
     let _ = news.send(News::Map {
         changed: changed(&map, new),
         mistakes: mistakes.iter().map(ToString::to_string).collect(),
-        known,
+        known: Box::new(known),
         view_scripts: view_scripts.collect(),
         map: map.clone(),
     });

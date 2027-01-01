@@ -95,6 +95,6 @@ pub use screen::{ScreenPlace, ScreenText};
 pub use sound::{MAX_SOUNDS, Sound, is_name};
 pub use strike::Blow;
 pub use trace::{SharedPhysics, Sight, Sighted, Trace};
-pub use types::{EntityType, EntityTypes, Property, Role};
+pub use types::{EntityType, EntityTypes, Property, Role, Tour};
 pub use value::{EntityId, Value};
 pub use world::{MAX_ENTITIES, MAX_PUSH, SharedValue, World};

@@ -753,7 +753,7 @@ impl Editor {
                         self.look = Look::from(spawn.position + Vec3::Z * eyes, spawn.yaw);
                     }
                     // Of a file that changed meanwhile, this is too old, so edits are refused.
-                    shown.known = known;
+                    shown.known = *known;
                     shown.files.view_scripts = view_scripts;
                     let (revision, text) = (shown.revision.clone(), shown.text.clone());
                     self.take_map(map, revision, text, false);

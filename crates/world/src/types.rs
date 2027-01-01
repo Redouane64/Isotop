@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 type Logic = Arc<dyn Fn(&mut World, EntityId) -> Result<(), Error> + Send + Sync>;
 type Check = fn(&World, EntityId) -> Result<(), Error>;
-type Tour = fn(&World, EntityId) -> Result<Vec<(EntityId, Motion)>, Error>;
+/// What moves together, and how.
+pub type Tour = fn(&World, EntityId) -> Result<Vec<(EntityId, Motion)>, Error>;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Property {
@@ -310,10 +311,7 @@ impl EntityType {
     /// without running the game. All motions in the list belong together, such as those of a
     /// train and its wagons, and are always at the same share of their ways. The logic has to
     /// use the same numbers. The list is empty for one that goes nowhere.
-    pub fn tours(
-        mut self,
-        tour: fn(&World, EntityId) -> Result<Vec<(EntityId, Motion)>, Error>,
-    ) -> Self {
+    pub fn tours(mut self, tour: Tour) -> Self {
         self.tour = Some(tour);
         self
     }
