@@ -139,6 +139,8 @@ struct Open {
     /// How far down each panel is scrolled.
     offsets: Vec<f32>,
     asking: Option<Asking>,
+    /// What is in its fields to write to others, by their ids.
+    typed: BTreeMap<String, String>,
 }
 
 struct Asking {
@@ -249,6 +251,7 @@ impl Menus {
         self.open.push(Open {
             name: name.into(),
             focus: None,
+            typed: BTreeMap::new(),
             offsets: vec![0.0; menu.panels.0.len()],
             asking: None,
         });
@@ -273,8 +276,10 @@ impl Menus {
         if self.is_new {
             // Nobody should confirm something by accident.
             let no = is_answer.then(|| format!("{ids}asks 2"));
-            if let Some(focus) = no.as_ref().or(open.focus.as_ref()) {
-                ui.set_focus(focus);
+            let focus = no.or_else(|| open.focus.clone());
+            // People can write at once.
+            if let Some(focus) = focus.or_else(|| field_to_write(menu, context, &ids)) {
+                ui.set_focus(&focus);
             }
             self.last_focus = None;
             self.is_new = false;
@@ -282,7 +287,7 @@ impl Menus {
             open.focus = own_focus(ui);
         }
 
-        let mut painter = Painter::new(ui, context, menu, screen);
+        let mut painter = Painter::new(ui, context, menu, screen, &mut open.typed);
         painter.background();
         painter.is_live = !is_answer;
         for (i, (panel, offset)) in menu.panels.0.iter().zip(&mut open.offsets).enumerate() {
@@ -333,6 +338,22 @@ impl Menus {
         }
         did
     }
+}
+
+/// The id of the first field to write to others.
+fn field_to_write(menu: &Menu, context: &dyn Context, ids: &str) -> Option<String> {
+    let is_so = |when: &Option<Condition>| when.as_ref().is_none_or(|when| when.holds(context));
+    let panels = menu.panels.0.iter().enumerate();
+    let mut fields = panels
+        .filter(|(_, panel)| is_so(&panel.when))
+        .flat_map(|(i, panel)| {
+            let parts = panel.parts.0.iter().map(|part| part.get_ref()).enumerate();
+            parts.map(move |(number, part)| (i, number, part))
+        })
+        .filter(|(.., part)| matches!(part.kind, file::Kind::Say { .. }))
+        .filter(|(.., part)| is_so(&part.when) && is_so(&part.enabled_when));
+    let (panel, part, _) = fields.next()?;
+    Some(format!("{ids}{panel} {part}"))
 }
 
 /// Fills in what menus leave to those that they are `like`.

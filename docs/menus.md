@@ -149,6 +149,8 @@ Each `[[panels.parts]]` has a `kind`. A panel has up to 128.
 | `"key"` | An action and its [keys](controls.md). Choosing it lets people press another key, mouse button or button of a controller. Escape keeps the old one. | `action`; `text` instead of the name of the action; `waiting`, shown until a key is pressed, otherwise `...` |
 | `"saves"` | The saved games | [`does`](#saved-games), and maybe a question; `empty`, a text for when there are none |
 | `"progress"` | How much of a map is loaded | `height`, otherwise 8 |
+| `"say"` | A field to [write to other players](#write-to-other-players) | Maybe `channel`, `text` and `does` |
+| `"players"` | [Everyone in the game](#the-list-of-players) | `columns`; maybe `titles`, `sort`, `does` and `empty` |
 
 All have `style` and `when`, and those that people can choose have `enabled_when`.
 
@@ -197,6 +199,85 @@ A button for a new one needs a name. This one is only there until that name is t
     text = "Save in the first place"
     does = "save first"
     when = "no save first"
+
+## Write to other players
+
+A part of the kind `say` is a text field. Enter sends what is in it and empties it. This is a whole chat, `menus/chat.toml`:
+
+    [[panels]]
+    at = "bottom left"
+    width = 400
+
+    [[panels.parts]]
+    kind = "say"
+    channel = "team"
+    text = "Write to your team"
+    does = "close"
+
+A key opens it, with an action in the [controls](controls.md):
+
+```toml
+[chat]
+label = "Write to your team"
+keys = ["T"]
+request = "open chat"
+```
+
+| Setting | Value | Without it |
+|---|---|---|
+| `channel` | A word that only your game understands, such as `team`: up to 32 small letters, digits, `-` and `_` | Empty |
+| `text` | What the field shows while it is empty | Nothing |
+| `does` | [Requests](#what-buttons-do) that are carried out after Enter, also if the field was empty | The menu stays open |
+
+The field has the focus as soon as the menu opens, so people can write at once. If there are several, the first one has it. What someone typed stays there while the menu is open, also behind other menus, and is gone when it closes. A text has up to 200 bytes: 200 English letters, or about 100 Greek or Arabic ones.
+
+The engine only brings the text to the server. The scripts of the game decide who gets it, and without such a script nobody does: see [Players who write to each other](scripts.md#players-who-write-to-each-other). The menu doesn't show what others wrote.
+
+## The list of players
+
+A part of the kind `players` has a row for everyone in the game. This is `menus/players.toml`:
+
+    [[panels]]
+    width = 420
+
+    [[panels.parts]]
+    kind = "players"
+    columns = ["name", "score", "ready", "delay"]
+    titles = ["Player", "Score", "Ready", "ms"]
+    sort = "score"
+    does = "mute"
+    empty = "Nobody is here."
+
+It also opens with a key:
+
+```toml
+[players]
+label = "Who plays"
+keys = ["P"]
+request = "open players"
+```
+
+| Setting | Value | Without it |
+|---|---|---|
+| `columns` | From 1 to 8 different ones, from left to right | It is needed |
+| `titles` | A text above each column, as many as there are columns | No titles |
+| `sort` | A column, which doesn't have to be shown: the highest number comes first, and the same numbers are in the order of the names | The order in which the game has the players |
+| `does` | `"mute"`: choosing a player mutes them, and choosing them again ends that | Nobody can be chosen |
+| `empty` | A text for when there are no players, such as without a game | Nothing |
+
+These are the columns:
+
+| Column | Shows |
+|---|---|
+| `name` | The name. It is cut off with `…` if it is too long. |
+| `delay` | How long it takes until the server hears of what the player does, in milliseconds. Empty while it isn't known. |
+| Any other name | What [the scripts of the game](scripts.md#players-who-write-to-each-other) set for the player: a number, a text, or `×` for `true`. Nothing for `false`, or if they set nothing. |
+
+`name` and `delay` always mean these two, also if a script sets a column with such a name.
+
+The person's own row has a bar at its left side. A muted player has a line through the name, or through the first column if the list has no names. Only this person gets no more texts from them; the others still do. Nobody can mute themselves.
+
+Names and columns are shown as they are, and never translated.
 
 ## Only sometimes
 
