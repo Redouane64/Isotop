@@ -339,6 +339,8 @@ pub struct Server {
     look: Option<(Live<hitboxes::Player>, u64)>,
     spawns: Vec<Start>,
     next_spawn: usize,
+    /// Where those with these names begin instead.
+    own_starts: Vec<(PlayerName, Start)>,
     /// Whoever joins next goes on as this player. The world waits for them.
     expected: Option<Newcomer>,
     /// For people.
@@ -439,6 +441,7 @@ impl Server {
             look: None,
             spawns: spawns.collect(),
             next_spawn: 0,
+            own_starts: Vec::new(),
             expected: None,
             name: String::new(),
             map_name: config.map_name,
@@ -526,26 +529,48 @@ impl Server {
     /// Lets the first player look from here, or stand on the floor if that is less than
     /// their height below. Returns whether there is room; if not, nothing changes.
     pub fn start_first(&mut self, eye: Vec3, yaw: f32, pitch: f32) -> bool {
+        let start = self.start_at(eye, yaw, pitch);
+        if let Some(start) = start {
+            self.spawns.insert(0, start);
+            self.recorder.add(|| Event::Start { eye, yaw, pitch });
+        }
+        start.is_some()
+    }
+
+    /// The same for whoever joins with this name. They appear at a spawn if someone is in the
+    /// way then. A recording can't contain this, and ends.
+    pub fn start_named(&mut self, name: PlayerName, eye: Vec3, yaw: f32, pitch: f32) -> bool {
+        let Some(start) = self.start_at(eye, yaw, pitch) else {
+            return false;
+        };
+        self.stop_recording_changed();
+        self.own_starts.retain(|(other, _)| *other != name);
+        self.own_starts.push((name, start));
+        true
+    }
+
+    fn start_at(&self, eye: Vec3, yaw: f32, pitch: f32) -> Option<Start> {
         let is_in_map = eye.abs().max_element() <= map_api::MAX_COORDINATE;
         if !is_in_map || eye.is_nan() || !yaw.is_finite() || !pitch.is_finite() {
-            return false;
+            return None;
         }
         let physics = self.physics.borrow();
         let down = Vec3::NEG_Z * PlayerState::at(eye).eye_height();
         let floor = physics.trace(eye, down);
         let position = eye + down * floor.map_or(1.0, |floor| floor.share);
         let has_room = physics.check_start(position).is_ok();
-        drop(physics);
-        if has_room {
-            let start = Start {
-                position,
-                yaw,
-                pitch: pitch.clamp(-FRAC_PI_2, FRAC_PI_2),
-            };
-            self.spawns.insert(0, start);
-            self.recorder.add(|| Event::Start { eye, yaw, pitch });
-        }
-        has_room
+        has_room.then_some(Start {
+            position,
+            yaw,
+            pitch: pitch.clamp(-FRAC_PI_2, FRAC_PI_2),
+        })
+    }
+
+    /// Lets the logic of the world get the same random numbers each time. Call it before
+    /// anything else happens.
+    pub fn seed_random(&mut self, seed: u64) {
+        self.seed = seed;
+        self.world.seed_random(seed);
     }
 
     /// Every player as others will see them, at the time of the last snapshot,
@@ -1020,7 +1045,10 @@ impl Server {
     ) -> [f32; 2] {
         let newcomer = self.expected.take().unwrap_or_else(|| {
             self.joined += 1;
-            Newcomer::new(PlayerId::from_bits(self.joined), self.choose_spawn())
+            Newcomer::new(
+                PlayerId::from_bits(self.joined),
+                self.choose_start(name.as_ref()),
+            )
         });
         let has_name = name.is_some();
         let player = self.new_player(&newcomer, (address, nonce, session), name);
@@ -1122,22 +1150,32 @@ impl Server {
         self.send(to, &message);
     }
 
+    /// Where someone who joins with this name begins.
+    fn choose_start(&mut self, name: Option<&PlayerName>) -> Start {
+        let mut own = self.own_starts.iter();
+        let own = own.find(|(other, _)| Some(other) == name);
+        let own = own.filter(|(_, start)| self.is_free(start));
+        own.map(|(_, start)| *start)
+            .unwrap_or_else(|| self.choose_spawn())
+    }
+
     /// The next spawn that nothing is in the way of, or just the next one.
     fn choose_spawn(&mut self) -> Start {
         let count = self.spawns.len();
-        let is_free = |spawn: &Start| {
-            let bounds = PlayerState::at(spawn.position).bounds();
-            let mut players = self.standing();
-            // A door or lift may have moved there.
-            !players.any(|p| p.state.bounds().overlaps(&bounds))
-                && self.physics.borrow().check_start(spawn.position).is_ok()
-        };
         let index = (0..count)
             .map(|i| (self.next_spawn + i) % count)
-            .find(|&i| is_free(&self.spawns[i]))
+            .find(|&i| self.is_free(&self.spawns[i]))
             .unwrap_or(self.next_spawn);
         self.next_spawn = (index + 1) % count;
         self.spawns[index]
+    }
+
+    fn is_free(&self, start: &Start) -> bool {
+        let bounds = PlayerState::at(start.position).bounds();
+        let mut players = self.standing();
+        // A door or lift may have moved there.
+        !players.any(|p| p.state.bounds().overlaps(&bounds))
+            && self.physics.borrow().check_start(start.position).is_ok()
     }
 
     /// Removes a player who doesn't expect it. Says so a few times, because packets
