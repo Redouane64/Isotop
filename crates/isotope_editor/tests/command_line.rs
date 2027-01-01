@@ -4,7 +4,7 @@
 //! How arguments become input, and errors become exit codes, for a command that
 //! no program has.
 
-use commands::{Command, Commands, Context, Error, MAX_BYTES};
+use commands::{Command, Commands, Context, Error, MAX_BYTES, Problem};
 use isotope_editor::command_line::{Answer, Asked, Request, or_crashed, parse, run};
 use modules::{Info, Module, RegisterError, Registry};
 use schemars::JsonSchema;
@@ -123,6 +123,46 @@ fn wrong_use_is_told_apart_from_failure() {
                 assert!(error["message"].is_string(), "{error}");
             }
         }
+    }
+}
+
+#[test]
+fn a_path_as_folder_points_to_the_workspace() {
+    // As `project` reports a text that breaks a rule.
+    let problem = |field: &str, text: &str| Error::InvalidInput {
+        problems: vec![Problem {
+            field: field.into(),
+            expected: "a name".into(),
+            found: format!("{:?}", text.chars().take(60).collect::<String>()),
+        }],
+    };
+    let wrong = |folder: &str, json| Answer::error(&problem("folder", folder), json);
+    let general = "--folder takes only the name of a project's folder; give the folder that \
+        holds it with --workspace";
+    for (folder, fix) in [
+        ("examples/last-train", " examples, and --folder last-train"),
+        ("./my-game/", " ., and --folder my-game"),
+        ("/my-game", " /, and --folder my-game"),
+        (r"C:\games\my-game", r" C:\games, and --folder my-game"),
+        // Nothing to copy: a name that needs quotes, none at all, and a cut one.
+        ("my games/my-game", ""),
+        ("games/.git", ""),
+        ("/", ""),
+        (&"games/".repeat(20), ""),
+    ] {
+        let answer = wrong(folder, false);
+        assert_eq!(answer.code, 2);
+        let expected = format!("fix: {general}{fix}\n");
+        assert!(answer.text.ends_with(&expected), "{}", answer.text);
+        let error: Value = serde_json::from_str(&wrong(folder, true).text).unwrap();
+        assert_eq!(error["error"], "invalid_input");
+        assert_eq!(error["fix"], format!("{general}{fix}"));
+    }
+    // A wrong name is no path, and other inputs may hold slashes.
+    for (field, text) in [("folder", ".git"), ("output", "a/b")] {
+        let answer = Answer::error(&problem(field, text), true);
+        let error: Value = serde_json::from_str(&answer.text).unwrap();
+        assert_eq!((answer.code, &error["fix"]), (2, &Value::Null), "{error}");
     }
 }
 

@@ -368,10 +368,15 @@ impl Answer {
             Error::UnknownCommand { .. } | Error::InvalidInput { .. } => WRONG_USE,
             Error::NeedsConfirmation { .. } => NOT_CONFIRMED,
         };
+        let folder_fix = match error {
+            Error::InvalidInput { problems } => problems.iter().find_map(path_as_folder),
+            _ => None,
+        };
         let fix = match error {
             Error::Failed { fix, .. } => fix.as_deref(),
             Error::UnknownCommand { .. } => Some("use a command from list-commands"),
-            Error::InvalidInput { .. } => None, // Every problem says what is expected.
+            // Every other problem says what is expected.
+            Error::InvalidInput { .. } => folder_fix.as_deref(),
             Error::NeedsConfirmation { .. } => {
                 Some("ask the user, and add --confirm only if they agree")
             }
@@ -392,6 +397,36 @@ impl Answer {
             code,
         }
     }
+}
+
+/// What to write instead of a path after `--folder`, which takes only the name of a
+/// project's folder. `None` for any other problem.
+fn path_as_folder(problem: &Problem) -> Option<String> {
+    let is_separator = |c: char| c == '/' || c == '\\';
+    if problem.field != "folder" || !problem.found.contains(is_separator) {
+        return None;
+    }
+    let general = "--folder takes only the name of a project's folder; give the folder that \
+        holds it with --workspace";
+    // `found` is the text as Rust shows it, cut after 60 characters. Only a whole and
+    // plain one tells what both options should be.
+    let plain = |c: char| c.is_alphanumeric() || is_separator(c) || "-_.:".contains(c);
+    let found = problem.found.replace("\\\\", "\\");
+    let path = found
+        .strip_prefix('"')
+        .and_then(|path| path.strip_suffix('"'));
+    let parts = path
+        .filter(|path| path.chars().count() < 60 && path.chars().all(plain))
+        .map(|path| path.trim_end_matches(is_separator))
+        .and_then(|path| Some((path, path.rfind(is_separator)?)))
+        .map(|(path, at)| (&path[..at], &path[at..=at], &path[at + 1..]))
+        .filter(|(_, _, name)| project::FolderName::new(name).is_some());
+    Some(match parts {
+        // The project is in the root.
+        Some(("", root, name)) => format!("{general} {root}, and --folder {name}"),
+        Some((holder, _, name)) => format!("{general} {holder}, and --folder {name}"),
+        None => general.into(),
+    })
 }
 
 /// Names and messages can come from a stranger's project, and control codes in
