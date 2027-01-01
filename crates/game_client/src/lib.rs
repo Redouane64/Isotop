@@ -808,6 +808,11 @@ impl Client {
         self.pitch = (pitch.unwrap_or(self.pitch)).clamp(-MAX_PITCH, MAX_PITCH);
     }
 
+    /// Where the player looks, in radians as in maps.
+    pub fn yaw(&self) -> f32 {
+        self.yaw
+    }
+
     fn command(&self) -> Command {
         // Nobody should walk before they can see.
         let on = |does| self.scene().is_some() && self.keys.is_on(does);

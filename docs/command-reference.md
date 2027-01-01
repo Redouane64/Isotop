@@ -920,8 +920,9 @@ Read-only.
 | `start.position` | a list of 3 items (each: a number) | required | Where the eyes are, in metres, as for a screenshot. Closer to the floor, the player stands on it. |
 | `start.facing` | a number from -360.0 to 360.0 | `0.0` | Direction in degrees, as in maps. |
 | `start.pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the player looks, in degrees. |
-| `moves` | a list from 1 to 100 items (each: an object) | `[{"seconds":3.0,"forward":0.0,"side":0.0,"facing":null,"pitch":null,"jump":false,"duck":false,"use":false,"actions":[]}]` | What the player does, in this order. Stands still for 3 seconds unless given. |
-| `moves[].seconds` | a number from 0.0 to 60.0 | required | How long. |
+| `moves` | a list from 1 to 100 items (each: an object) | `[{"seconds":3.0,"to":null,"forward":0.0,"side":0.0,"facing":null,"pitch":null,"jump":false,"duck":false,"use":false,"actions":[]}]` | What the player does, in this order. Stands still for 3 seconds unless given. |
+| `moves[].seconds` | a number from 0.0 to 60.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
+| `moves[].to` | a list of 2 items (each: a number from -1000.0 to 1000.0) or null | `null` | Walks straight to this place, x and y in metres, instead of `forward` and `side`. The move ends when the player stands there, or something was in the way for too long. |
 | `moves[].forward` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed backwards, to 1. |
 | `moves[].side` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed to the left, to 1. |
 | `moves[].facing` | a number from -360.0 to 360.0 or null | `null` | Direction in degrees, as in maps. As before unless given, and at first as the spawn faces. |
@@ -1213,8 +1214,9 @@ Read-only.
 | `start.position` | a list of 3 items (each: a number) | required | Where the eyes are, in metres, as for a screenshot. Closer to the floor, the player stands on it. |
 | `start.facing` | a number from -360.0 to 360.0 | `0.0` | Direction in degrees, as in maps. |
 | `start.pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the player looks, in degrees. |
-| `moves` | a list from 1 to 100 items (each: an object) | `[{"seconds":3.0,"forward":0.0,"side":0.0,"facing":null,"pitch":null,"jump":false,"duck":false,"use":false,"actions":[]}]` | What the player does, in this order. Stands still for 3 seconds unless given. |
-| `moves[].seconds` | a number from 0.0 to 60.0 | required | How long. |
+| `moves` | a list from 1 to 100 items (each: an object) | `[{"seconds":3.0,"to":null,"forward":0.0,"side":0.0,"facing":null,"pitch":null,"jump":false,"duck":false,"use":false,"actions":[]}]` | What the player does, in this order. Stands still for 3 seconds unless given. |
+| `moves[].seconds` | a number from 0.0 to 60.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
+| `moves[].to` | a list of 2 items (each: a number from -1000.0 to 1000.0) or null | `null` | Walks straight to this place, x and y in metres, instead of `forward` and `side`. The move ends when the player stands there, or something was in the way for too long. |
 | `moves[].forward` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed backwards, to 1. |
 | `moves[].side` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed to the left, to 1. |
 | `moves[].facing` | a number from -360.0 to 360.0 or null | `null` | Direction in degrees, as in maps. As before unless given, and at first as the spawn faces. |
@@ -1231,10 +1233,12 @@ Read-only.
 | `start.position` | a list of 3 items (each: a number) | The middle of the feet, in metres. |
 | `start.on_ground` | true or false | Whether the player stands on something. |
 | `start.surface` | text or null | What that is made of, if its material says so. Sounds and effects will depend on it. |
+| `start.reached` | true or false or null | Whether the player got to the place in `to`. Missing for other moves. |
 | `after` | a list (each: an object) | Where the player was after each move. |
 | `after[].position` | a list of 3 items (each: a number) | The middle of the feet, in metres. |
 | `after[].on_ground` | true or false | Whether the player stands on something. |
 | `after[].surface` | text or null | What that is made of, if its material says so. Sounds and effects will depend on it. |
+| `after[].reached` | true or false or null | Whether the player got to the place in `to`. Missing for other moves. |
 | `events` | a list (each: an object) | What entities did, in the order of time. The first 100. |
 | `events[].seconds` | a number | How long after the player appeared. 0 for what happened before. |
 | `events[].what` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" | What the entity did. |
@@ -1289,7 +1293,8 @@ Changes the project.
 | `start.facing` | a number from -360.0 to 360.0 | `0.0` | Direction in degrees, as in maps. |
 | `start.pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the player looks, in degrees. |
 | `moves` | a list of at most 100 items (each: an object) | `[]` | What the player does first, as in run-game. Unless given, nothing in the map has moved yet. |
-| `moves[].seconds` | a number from 0.0 to 60.0 | required | How long. |
+| `moves[].seconds` | a number from 0.0 to 60.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
+| `moves[].to` | a list of 2 items (each: a number from -1000.0 to 1000.0) or null | `null` | Walks straight to this place, x and y in metres, instead of `forward` and `side`. The move ends when the player stands there, or something was in the way for too long. |
 | `moves[].forward` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed backwards, to 1. |
 | `moves[].side` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed to the left, to 1. |
 | `moves[].facing` | a number from -360.0 to 360.0 or null | `null` | Direction in degrees, as in maps. As before unless given, and at first as the spawn faces. |

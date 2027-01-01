@@ -62,6 +62,15 @@ pub fn check(
     let mut real_names = HashMap::new();
     let mut warnings = mistakes;
     warnings.retain(|error| is_own(&error.file));
+    if own.settings.engine.is_none() {
+        let message = "does not say which version of Isotope the project needs, so \
+                       export-game and build-package refuse it";
+        let fix = format!(
+            "add engine = \"{}\" above the first [table]",
+            env!("CARGO_PKG_VERSION")
+        );
+        warnings.push(Error::new(ProjectSettings::FILE, None, message).with_fix(fix));
+    }
     for Use { file, line, name } in found.uses {
         let real = real_names.entry(name.clone()).or_insert_with(|| {
             let name = Name::new(&name).ok()?;
