@@ -23,7 +23,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// At the same time. Commands run one after the other anyway.
 const MAX_CALLS: usize = 8;
@@ -92,6 +92,7 @@ pub fn run(
             continue;
         };
         let request = stdio::to_request(message, agreed.as_deref());
+        let arrived = Instant::now();
         let message: Value = serde_json::from_slice(&request.body).unwrap_or_default();
         let (method, params) = (message["method"].as_str(), &message["params"]);
         if method == Some("notifications/cancelled") {
@@ -103,7 +104,7 @@ pub fn run(
         }
         let is_call = method == Some("tools/call") && params["name"] != CHOOSE;
         if is_call && let Some(id) = message.get("id").filter(|id| is_id(id)) {
-            shared.start(id.clone(), request);
+            shared.start(id.clone(), request, arrived);
             continue;
         }
         // Only these say them, and the agent reads them once.
@@ -179,7 +180,7 @@ impl Shared {
     }
 
     /// Answers on a thread of its own, so that the agent can cancel it.
-    fn start(&self, id: Value, request: Request) {
+    fn start(&self, id: Value, request: Request, arrived: Instant) {
         let refuse = |why| self.write(&protocol::failed(&request, &id, &Error::failed(why)));
         let key = id.to_string();
         let mut calls = lock(&self.calls);
@@ -193,7 +194,7 @@ impl Shared {
         let request = Arc::new(request);
         let (own_id, own_request) = (id.clone(), request.clone());
         let work = move || {
-            let answer = shared.answer(&own_id, &own_request);
+            let answer = shared.answer(&own_id, &own_request, arrived);
             let call = lock(&shared.calls).remove(&own_id.to_string());
             // The agent no longer knows a call that it cancelled.
             if !call.is_some_and(|call| call.is_cancelled) {
@@ -206,7 +207,7 @@ impl Shared {
         }
     }
 
-    fn answer(&self, id: &Value, request: &Request) -> String {
+    fn answer(&self, id: &Value, request: &Request, arrived: Instant) -> String {
         let failed = |error: Error| protocol::failed(request, id, &error);
         let mut note = None;
         for i in 0..TRIES {
@@ -214,7 +215,7 @@ impl Shared {
                 // A window is closing or starting.
                 thread::sleep(Duration::from_millis(250));
             }
-            let place = match lock(&self.places).next() {
+            let place = match lock(&self.places).next(arrived) {
                 Ok(place) => place,
                 Err(error) => return failed(error),
             };

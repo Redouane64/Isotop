@@ -391,3 +391,27 @@ fn an_error_of_the_protocol_stays_as_it_is() {
     assert_eq!(unknown["error"]["code"], -32602);
     assert!(unknown.get("result").is_none(), "{unknown}");
 }
+
+#[test]
+fn calls_from_before_the_agent_knew_of_another_project_do_not_run_there() {
+    let place = Place::new("unaware", &["game", "other"]);
+    let window = Window::open(&place, "game", None);
+    let (mut agent, _) = Agent::start(&place, &place.0.join("empty"));
+    assert!(agent.lists("game").0);
+    drop(window);
+
+    let _window = Window::open(&place, "other", None);
+    // The program of the agent may ask for this by itself, and not pass it on.
+    agent.ask("initialize", json!({ "protocolVersion": "2025-11-25" }));
+    let calls = [1001, 1002, 1003].map(|id| {
+        let params = json!({ "name": "list-files", "arguments": { "folder": "other" } });
+        json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": params }).to_string()
+    });
+    agent.write(&calls.join("\n"));
+    for _ in calls {
+        let answer = agent.read();
+        assert_eq!(answer["result"]["isError"], true, "{answer}");
+        assert!(answer.to_string().contains("This call did nothing"));
+    }
+    assert!(agent.lists("other").0);
+}

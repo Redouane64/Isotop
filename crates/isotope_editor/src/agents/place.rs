@@ -54,6 +54,8 @@ pub struct Places {
     chosen: Option<PathBuf>,
     /// The project that the agent knows it works on, and whether in a window.
     told: Option<(PathBuf, bool)>,
+    /// Since when that is the project. What the agent asked for before was for another.
+    told_at: Instant,
     nearby: Option<(Instant, Vec<PathBuf>)>,
     alone: Option<Alone>,
 }
@@ -108,6 +110,7 @@ impl Places {
             options,
             chosen: None,
             told: None,
+            told_at: Instant::now(),
             nearby: None,
             alone: None,
         }
@@ -165,14 +168,22 @@ impl Places {
         }
     }
 
-    /// Where the next call goes. An error if the agent has yet to learn which project that
-    /// would change, and it knows afterwards.
-    pub fn next(&mut self) -> Result<Place, Error> {
+    /// The agent gets to know where it works now. Returns what it knew before.
+    fn told(&mut self, now: &Found) -> Option<(PathBuf, bool)> {
+        let before = self.told.replace((now.project.clone(), now.in_window));
+        if before.as_ref().map(|(project, _)| project) != Some(&now.project) {
+            self.told_at = Instant::now();
+        }
+        before
+    }
+
+    /// Where a call goes that came in at `arrived`. An error if the agent did not know then
+    /// which project that would change, and it knows afterwards.
+    pub fn next(&mut self, arrived: Instant) -> Result<Place, Error> {
         let target = self.clear_target()?;
         let now = found(&target);
-        let before = self.told.replace((now.project.clone(), now.in_window));
-        let note = match before {
-            Some((project, in_window)) if project == now.project => {
+        let note = match self.told(&now) {
+            Some((project, in_window)) if project == now.project && arrived >= self.told_at => {
                 let note = if now.in_window { IN_WINDOW } else { ALONE };
                 (in_window != now.in_window).then_some(note)
             }
@@ -209,7 +220,9 @@ impl Places {
     /// The one that the agent works on, if that is clear. It knows afterwards.
     pub fn tell(&mut self) -> Option<Found> {
         let now = found(&self.target().ok()?);
-        self.told = Some((now.project.clone(), now.in_window));
+        if self.told.is_none() {
+            self.told(&now);
+        }
         Some(now)
     }
 
