@@ -219,6 +219,11 @@ pub struct Client {
     keys: Keys,
     screens: Screens,
     notice: Option<Notice>,
+    /// What was typed in the game last.
+    typed: Option<char>,
+    /// The last key that was pressed in the game, with what it types, until it is up. It can
+    /// have opened a menu, and what it types repeats.
+    opener: Option<(Key, char)>,
     /// Whether a menu was open when the window heard of it last.
     has_menu: bool,
     /// What the player saw of the game before a menu or the console covered it, until they see the game
@@ -285,6 +290,8 @@ impl Client {
             start_menu: config.start_menu,
             screens: Screens::new(config.load_menus),
             notice: None,
+            typed: None,
+            opener: None,
             has_menu: false,
             seen_before_menus: None,
             asked: VecDeque::new(),
@@ -910,6 +917,28 @@ impl Client {
         Ok(did)
     }
 
+    /// Whether this is only the repeated letter of the held key that opened the menu.
+    fn is_repeated(&mut self, event: &Event) -> bool {
+        let has_menu = self.screens.menus().is_open();
+        match *event {
+            // It comes before its key.
+            Event::Typed(c) if !has_menu => self.typed = Some(c),
+            Event::Typed(c) => return self.opener.is_some_and(|(_, typed)| typed == c),
+            Event::Key { key, pressed: true } if !has_menu => {
+                self.opener = self.typed.take().map(|typed| (key, typed));
+            }
+            Event::Key {
+                key,
+                pressed: false,
+            } => {
+                self.opener.take_if(|(opener, _)| *opener == key);
+            }
+            Event::FocusLost => self.opener = None,
+            _ => {}
+        }
+        false
+    }
+
     /// Takes an event while a menu is open. Nothing of it reaches the game.
     fn in_menu(&mut self, event: &Event) {
         let Some((action, key)) = self.screens.event(&mut self.ui, event) else {
@@ -1220,6 +1249,9 @@ impl App for Client {
         self.is_away |= event == Event::FocusLost;
         if matches!(event, Event::PointerMoved { .. }) {
             self.pointer = Some(event);
+        }
+        if self.is_repeated(&event) {
+            return Ok(Flow::Continue);
         }
         match event {
             Event::Resized { width, height } => {
