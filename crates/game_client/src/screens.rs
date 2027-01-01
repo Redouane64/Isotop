@@ -176,6 +176,7 @@ impl Screens {
         known: Known,
         now: Duration,
     ) -> Result<Vec<Did>, RenderError> {
+        let _time = measurements::time("menus");
         self.follow_pictures(renderer, assets)?;
         self.follow_saves(renderer);
         let view = View {

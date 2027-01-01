@@ -36,6 +36,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `show-guide` | Shows the guide for `--topic maps`, `materials`, `scripts`, `item-scripts`, `view-scripts`, `menus`, `controls`, `settings`, `translations`, `saves` or `projects`, or all `script-functions`, `item-functions` or `view-functions` |
 | `compile-map` | Builds a map with its light, says what is in it and how long that took, and lists what does not work in it, such as [models](maps.md#models) whose file is missing. `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
 | `run-game` | Plays a map with the moves you give, faster than real time, and says where the player was after each and [what happened](#what-happened-in-a-game). `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. `screenshot` has the same input. |
+| `measure-game` | Plays a map with the same input and says [where the time and the memory go](#where-the-time-goes): how long each module needs for a frame, what was drawn, and which frames were the slowest |
 | `play-map` | Opens a window where a person [tries out a map](editor.md#try-out-the-map), also with `--start`. [Several people can play](#several-players), also with a bad connection. It is only on the command line, not for agents that connect, who have `run-game`. |
 | `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch`, or with a `--camera` of the game. It can [play the map first](#pictures-of-a-game-that-plays) and take several pictures. [Scrolling materials](materials.md) move with `--time`. `--language` shows texts in a [language](translations.md) of the project. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
 | `screenshot-menu` | Saves a [picture of a menu](#pictures-of-a-menu) as a new PNG file |
@@ -224,6 +225,46 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - These are the first 100 events, and `event_count` says how many there were. An entity that is started again and again counts once until that stops for a quarter of a second.
 - `warnings` lists scripts and other files that the game left out because of a mistake.
 - View scripts don't run. `screenshot` shows what they draw.
+
+## Where the time goes
+
+`measure-game` takes the same `--folder`, `--map`, `--start` and `--moves` as `run-game`, and plays them in the same client and with the same server as a real game, with its scripts, but without a window or sound:
+
+    isotope-editor measure-game --folder test-level --renderer soft --size '[320, 180]' --moves '[{ "seconds": 2, "forward": 1 }]' --json
+
+The result, shortened and with line breaks:
+
+```json
+{
+  "map": "test-level/maps/start.map",
+  "renderer": "soft",
+  "frames": 120,
+  "seconds": 6.303713421,
+  "frame": { "average": 52.531, "percentile_99": 54.335, "slowest": 55.501 },
+  "times": [
+    { "name": "soft", "average": 51.117, "percentile_99": 53.019, "slowest": 54.189 },
+    { "name": "game_scripts", "average": 0.619, "percentile_99": 0.757, "slowest": 0.842 },
+    { "name": "scene", "average": 0.358, "percentile_99": 0.425, "slowest": 0.452 }
+  ],
+  "counts": [
+    { "name": "Draw calls", "unit": "number", "average": 981.68, "most": 1068, "last": 965 },
+    { "name": "Memory", "unit": "bytes", "average": 95945454.93, "most": 96006144, "last": 96006144 }
+  ],
+  "slowest": [
+    { "at": 3.108449608, "took": 55.501, "times": { "game_scripts": 0.598, "soft": 54.189 } }
+  ],
+  "warnings": []
+}
+```
+
+- All times are milliseconds, except `seconds` and `at`. `frame` is a whole frame, and `times` has the part of each module. `percentile_99` means that only one frame in a hundred took longer.
+- `waiting` is the short time between two frames, because nothing waits for a screen here.
+- `counts` are what modules counted, and `slowest` has the 10 slowest frames, with the seconds since the first one.
+- Measuring starts when the player has seen the map for 10 frames, and pauses while a script opens another map. It is about the last 3600 frames, which are a minute of the game. If the game ends early, so does the report.
+- Each second of the game has 60 frames, drawn as fast as the computer can. With `gl`, that can be faster than real time. With `soft`, a large picture can need 20 seconds or more, so give short moves and a smaller `--size`. It is 1280 x 720 unless given.
+- With `gl`, the times are what the processor does. How long the graphics card draws isn't in them.
+- The controls of the game decide what a move can do: jumping, ducking, using and the game's own actions need a key that can be held down. The turn of the wheel can't.
+- The settings of the player don't count, only those that the project chose. Nothing is saved. `Memory` is all that this program uses, which is more than the game alone if an agent runs the command in the window of the editor.
 
 ## Pictures of a game that plays
 

@@ -25,7 +25,7 @@ use ui::Ui;
 
 use crate::command_line::wrong;
 use crate::maps::load_parts;
-use crate::screenshot::{HEIGHT, WIDTH, encode, open, ui_of};
+use crate::screenshot::{encode, open, ui_of, usual_size};
 
 /// Of the menu, before the picture is taken, so that it can scroll to the focus.
 const FRAMES: usize = 3;
@@ -70,10 +70,6 @@ struct ScreenshotMenu {
     /// machine.toml unless given, or else the first that works.
     #[serde(default)]
     renderer: Option<String>,
-}
-
-fn usual_size() -> [u32; 2] {
-    [WIDTH, HEIGHT]
 }
 
 fn first() -> usize {

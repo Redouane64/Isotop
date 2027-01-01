@@ -695,6 +695,7 @@ fn play_with(
         load_texts: Box::new(Default::default),
         start_menu: None,
         load_play: Box::new(|_| Default::default()),
+        save_report: None,
         cameras: Default::default(),
     })
     .unwrap();
@@ -894,7 +895,7 @@ fn f3_shows_the_debug_view_and_hides_it() {
     };
     let (_, without) = play(vec![], false);
     let (_, shown) = play(vec![press(40)], false);
-    let (_, hidden) = play(vec![press(40), press(60)], false);
+    let (_, hidden) = play(vec![press(40), press(50), press(60)], false);
     assert_eq!(difference(&without, &hidden), 0);
     let changed = shown.rgba.as_chunks::<4>().0.iter().enumerate();
     let old = without.rgba.as_chunks::<4>().0;
@@ -952,6 +953,7 @@ fn client_on(map: &'static str, assets: Assets) -> Client {
         load_texts: Box::new(Default::default),
         start_menu: None,
         load_play: Box::new(|_| Default::default()),
+        save_report: None,
         cameras: Default::default(),
     })
     .unwrap();

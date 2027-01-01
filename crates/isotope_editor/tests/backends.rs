@@ -965,6 +965,88 @@ fn backends_draw_the_sky_the_same_behind_everything() {
     }
 }
 
+#[test]
+fn backends_count_what_they_draw() {
+    let quad = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].map(|[x, y]| Vertex {
+        position: [x, y, 0.0],
+        uv: [0.0; 2],
+        light_uv: [0.0; 2],
+    });
+    let corner = |x, y| OverlayVertex {
+        position: [x, y],
+        uv: [0.0; 2],
+        color: [255; 4],
+    };
+    for backend in backends() {
+        let mut renderer = (backend.create)(TARGET).unwrap();
+        let mut texture = |size: u32| {
+            let data = TextureData {
+                width: size,
+                height: size,
+                rgba: &vec![255; (size * size * 4) as usize],
+                wrap: Wrap::Clamp,
+                has_smaller: false,
+            };
+            renderer.create_texture(&data).unwrap()
+        };
+        let (albedo, unused) = (texture(4), texture(16));
+        let mut mesh = |indices: &[u32]| {
+            let vertices = &quad;
+            renderer
+                .create_mesh(&MeshData { vertices, indices })
+                .unwrap()
+        };
+        let (square, triangle) = (mesh(&[0, 1, 2, 0, 2, 3]), mesh(&[0, 1, 2]));
+        renderer.destroy_texture(unused);
+        renderer.destroy_mesh(triangle);
+        let draw = Draw {
+            mesh: square,
+            transform: Mat4::IDENTITY,
+            material: Material::Unlit { albedo },
+            bones: &[],
+            vertices: &[],
+        };
+        let part = |indices| OverlayPart {
+            texture: albedo,
+            clip: [0, 0, 640, 360],
+            indices,
+        };
+        let overlay = Overlay {
+            vertices: vec![corner(0.0, 0.0), corner(9.0, 0.0), corner(0.0, 9.0)],
+            indices: [0, 1, 2].repeat(4),
+            parts: vec![part(0..9), part(9..12)],
+        };
+        let sky = Sky {
+            panorama: None,
+            ..sky(renderer.as_mut())
+        };
+        let frame = Frame {
+            camera: camera(Vec3::new(-3.0, 0.0, 3.0), 0.0, -0.8),
+            area: None,
+            clear: [0.0; 3],
+            sky: Some(sky),
+            fog: None,
+            draws: &[draw, draw, draw],
+            overlay: &overlay,
+        };
+        let mut recorder = measurements::Recorder::default();
+        recorder.begin("test");
+        renderer.render(&frame).unwrap();
+        recorder.pause();
+        let counts = &recorder.frames()[0].counts;
+        let count = |name| counts.iter().find(|c| c.name == name).unwrap().value;
+        let name = backend.name;
+        // The sky, three meshes and two parts of the overlay.
+        assert_eq!(count(measurements::DRAW_CALLS), 1 + 3 + 2, "{name}");
+        assert_eq!(count(measurements::TRIANGLES), 1 + 3 * 2 + 4, "{name}");
+        // The square, and what `sky` creates.
+        let pixels = 4 * 4 + 64 * 32;
+        assert_eq!(count(measurements::TEXTURE_MEMORY), pixels * 4, "{name}");
+        // Four vertices of 7 numbers and 6 indices.
+        assert_eq!(count(measurements::MESH_MEMORY), (4 * 7 + 6) * 4, "{name}");
+    }
+}
+
 /// Everything shows its own color, so what is in front can be read from the mix.
 #[test]
 fn glass_and_water_mix_in_the_right_order() {

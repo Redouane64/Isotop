@@ -40,6 +40,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "waits for controllers and leaves them to Device::read",
     ),
     (
+        "measurements::memory::used",
+        "reads what the system says about this program",
+    ),
+    (
         "blender::read_model",
         "leaves the file to model_gltf::import",
     ),
