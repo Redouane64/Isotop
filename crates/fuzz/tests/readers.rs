@@ -628,6 +628,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "takes a map that was checked, and only looks where its shapes are",
     ),
     (
+        "game_client::turning::Turning::follow",
+        "takes a map that was checked, and the target client has packets for it",
+    ),
+    (
         "game_server::create_entities",
         "leaves the entities to world::World::create_from_map",
     ),
