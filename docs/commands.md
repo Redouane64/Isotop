@@ -228,26 +228,28 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 
 `measure-game` takes the same `--folder`, `--map`, `--start` and `--moves` as `run-game`, and plays them in the same client and with the same server as a real game, with its scripts, but without a window or sound:
 
-    isotope-editor measure-game --map machines --renderer soft --size '[320, 180]' --moves '[{ "seconds": 2, "forward": 1 }]' --json
+    isotope-editor measure-game --folder test-level --renderer soft --size '[320, 180]' --moves '[{ "seconds": 2, "forward": 1 }]' --json
 
 The result, shortened and with line breaks:
 
 ```json
 {
-  "map": "machines",
+  "map": "test-level/maps/start.map",
   "renderer": "soft",
   "frames": 120,
-  "seconds": 3.08762127,
-  "frame": { "average": 25.73, "percentile_99": 30.826, "slowest": 31.473 },
+  "seconds": 6.303713421,
+  "frame": { "average": 52.531, "percentile_99": 54.335, "slowest": 55.501 },
   "times": [
-    { "name": "game_client", "average": 25.714, "percentile_99": 30.815, "slowest": 31.463 },
-    { "name": "waiting", "average": 0.016, "percentile_99": 0.071, "slowest": 0.082 }
+    { "name": "soft", "average": 51.117, "percentile_99": 53.019, "slowest": 54.189 },
+    { "name": "game_scripts", "average": 0.619, "percentile_99": 0.757, "slowest": 0.842 },
+    { "name": "scene", "average": 0.358, "percentile_99": 0.425, "slowest": 0.452 }
   ],
   "counts": [
-    { "name": "Memory", "unit": "bytes", "average": 35716027.73, "most": 36126720, "last": 36126720 }
+    { "name": "Draw calls", "unit": "number", "average": 981.68, "most": 1068, "last": 965 },
+    { "name": "Memory", "unit": "bytes", "average": 95945454.93, "most": 96006144, "last": 96006144 }
   ],
   "slowest": [
-    { "at": 3.026833475, "took": 31.473, "times": { "game_client": 31.463, "waiting": 0.01 } }
+    { "at": 3.108449608, "took": 55.501, "times": { "game_scripts": 0.598, "soft": 54.189 } }
   ],
   "warnings": []
 }
