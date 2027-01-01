@@ -208,7 +208,7 @@ The 3D view shows a mark for everything in the map that players never see, also 
 - Click a mark, or the outline of a blue or turquoise box, to select it. If several are there, another click selects the next one. While a [tool](#build-with-the-mouse) is chosen, the tool gets the click instead.
 - **View**, **Invisible things** hides all marks, to see the map as players do, or only one kind. The 2D views still show them. The editor keeps that for each project.
 - An entity without a place, such as a `relay`, has no mark. The list of entities says "no place" beside its name.
-- New types of modules and scripts get their marks from their properties: `origin` is a place, `min` and `max` are an area, and a text called `sound` or `track` makes it a sound.
+- New types of modules and scripts get their marks from their properties: `origin` or `at` is a place, `min` and `max` are an area, and a text called `sound` or `track` makes it a sound.
 
 The game and the command `screenshot` never show marks.
 
@@ -225,7 +225,7 @@ Tick **View**, **2D views** to see the map from three more sides next to the 3D 
 | Colour | What it is |
 |---|---|
 | Gray | Shapes and models of the world, and water |
-| Blue | Shapes and models of entities, and the areas of triggers. An entity without shapes has a square with its name, if it has a place: the property `origin`, or `min` and `max`. |
+| Blue | Shapes and models of entities, and the areas of triggers. An entity without shapes has a square with its name, if it has a place: the property `origin` or `at`, or `min` and `max`. |
 | Orange | The selected entity |
 | Green | Where players start, and where they look |
 | Purple | Entities that make a sound |

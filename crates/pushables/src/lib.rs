@@ -37,6 +37,8 @@ const FASTEST: f32 = 30.0;
 const GRIP: f32 = 20.0;
 /// How far below it the ground may be.
 const GROUND_REACH: f32 = 0.02;
+/// How far what lies on it can be in it, until the server separates them.
+const LOAD_SUNK: f32 = 0.003;
 /// Edges up to this high don't stop it, such as that of a lift in the floor.
 const STEP: f32 = 0.05;
 /// Steeper slopes don't hold it: the upward part of their normal.
@@ -324,6 +326,8 @@ struct Ground {
     mover: Option<(usize, Motion)>,
     /// How far below it that is, in metres.
     below: f32,
+    /// How far it has to go up to be on it.
+    sunk: f32,
     /// The entity of the mover.
     entity: Option<EntityId>,
     /// It is known what holds it, and that this will go on.
@@ -400,12 +404,13 @@ impl<'a> Step<'a> {
         }
         if let Some(Ground {
             mover: Some((mover, motion)),
+            sunk,
             ..
         }) = ground
         {
             let at = |tick| motion.at(tick, self.world.paths());
-            let by = at(self.now).carry_by(at(self.now + 1), middle);
-            let hit = self.sweep(place, by, Some(mover));
+            let by = at(self.now).carry_by(at(self.now + 1), middle) + Vec3::Z * sunk;
+            let hit = self.carried(place, by, mover);
             place += by * hit.map_or(1.0, |hit| hit.share);
             ride = hit.is_none().then_some((mover, motion));
         }
@@ -439,6 +444,26 @@ impl<'a> Step<'a> {
         }
     }
 
+    /// The first thing in its way when its ground takes it along. What lies on it is none,
+    /// because that goes the same way.
+    fn carried(&self, place: Vec3, by: Vec3, ground: usize) -> Option<Contact> {
+        let hit = self.sweep(place, by, Some(ground))?;
+        let (place, hit) = match hit.normal == Vec3::ZERO {
+            true => {
+                let place = place - Vec3::Z * LOAD_SUNK;
+                (place, self.sweep(place, by, Some(ground))?)
+            }
+            false => (place, hit),
+        };
+        let load = hit.mover.and_then(|mover| self.world.entity_of(mover));
+        let load = load.and_then(|id| self.world.body(id).ok());
+        if hit.normal.z < -LEVEL && load.is_some_and(|body| body.loose) {
+            let below = place - Vec3::Z * (by.z.max(0.0) + LOAD_SUNK);
+            return self.sweep(below, by, Some(ground));
+        }
+        Some(hit)
+    }
+
     /// Where it gets to over a low edge, if one is in its way.
     fn step_up(&self, place: Vec3, velocity: Vec3) -> Option<Vec3> {
         let by = velocity.with_z(0.0) * self.seconds;
@@ -460,18 +485,30 @@ impl<'a> Step<'a> {
             return None;
         }
         let hit = self.sweep(self.place, Vec3::NEG_Z * GROUND_REACH, None)?;
+        if hit.normal == Vec3::ZERO
+            && let Some((mover, sunk)) =
+                (self.physics).sunk_into(self.body.mover, self.place.into(), GROUND_REACH)
+        {
+            return Some(self.ground_on(Some(mover), 0.0, sunk, true));
+        }
         // Inside something it stays where it is, instead of falling through.
         if hit.normal != Vec3::ZERO && hit.normal.z < LEVEL {
             return None;
         }
-        let entity = hit.mover.and_then(|mover| self.world.entity_of(mover));
+        let below = GROUND_REACH * hit.share;
+        Some(self.ground_on(hit.mover, below, 0.0, hit.normal != Vec3::ZERO))
+    }
+
+    fn ground_on(&self, mover: Option<usize>, below: f32, sunk: f32, is_known: bool) -> Ground {
+        let entity = mover.and_then(|mover| self.world.entity_of(mover));
         let body = entity.and_then(|id| self.world.body(id).ok());
-        Some(Ground {
-            below: GROUND_REACH * hit.share,
-            mover: hit.mover.zip(body.map(|body| body.motion)),
+        Ground {
+            below,
+            sunk,
+            mover: mover.zip(body.map(|body| body.motion)),
             entity,
-            is_sure: hit.normal != Vec3::ZERO && hit.mover.is_some() == entity.is_some(),
-        })
+            is_sure: is_known && mover.is_some() == entity.is_some(),
+        }
     }
 
     /// Moves along surfaces, and returns how far.

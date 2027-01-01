@@ -171,9 +171,12 @@ pub struct Mover {
 }
 
 impl Map {
-    /// The paths by their position in `paths`, for what follows them.
+    /// The paths by their position in `paths`, with their names, for what follows them.
     pub fn numbered_paths(&self) -> Paths {
-        self.paths.iter().map(|named| named.path.clone()).collect()
+        let paths = self.paths.iter();
+        paths
+            .map(|named| (named.name.clone(), named.path.clone()))
+            .collect()
     }
 
     /// The models that belong to a mover, a position in `movers`.

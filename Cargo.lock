@@ -1332,6 +1332,7 @@ dependencies = [
  "modules",
  "net_api",
  "net_memory",
+ "paths",
  "physics_api",
  "physics_classic",
  "project",
@@ -2318,6 +2319,7 @@ dependencies = [
  "game_server",
  "map_text",
  "modules",
+ "paths",
  "physics_api",
  "world",
 ]

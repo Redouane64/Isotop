@@ -394,7 +394,10 @@ pub const GROUP: Target = Target {
         let all = shapes.chain(volumes).chain(entities.iter().copied());
         let all = all.chain(paths.iter().copied());
         let all: Vec<_> = all.collect();
-        if let Ok(file) = Group::save(&all, group.map(), &text, map_text::FORMAT) {
+        let mut types = EntityTypes::default();
+        let trigger = EntityType::new("trigger", "").links("target", "");
+        types.register(trigger).unwrap();
+        if let Ok(file) = Group::save(&all, group.map(), &text, map_text::FORMAT, &types) {
             let saved = Group::read(file.as_bytes(), map_text::FORMAT).unwrap();
             assert_eq!(saved.map().entities.len(), entities.len());
             assert_eq!(saved.map().movers.len(), group.map().movers.len());
@@ -402,9 +405,6 @@ pub const GROUP: Target = Target {
             assert_eq!(saved.map().paths.len(), paths.len());
         }
 
-        let mut types = EntityTypes::default();
-        let trigger = EntityType::new("trigger", "").links("target", "");
-        types.register(trigger).unwrap();
         // Into a map that has the same names already.
         let lines: Vec<&str> = text.lines().collect();
         let named = entities.iter().chain(&paths);

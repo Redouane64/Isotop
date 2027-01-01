@@ -87,7 +87,8 @@ fn turned_box(model: &PlacedModel) -> Option<(Vec3, Vec3)> {
 
 /// The lines of copies, each this much further than the one before. As with those of the
 /// window, their entities get names that are free, and comments stay with the original.
-/// What follows a path brings the path.
+/// What follows a path brings the path. An entity that names one shares it with its copy,
+/// as two trains on the same rails do.
 pub fn copied(
     lines: &BTreeSet<usize>,
     (map, text): (&Map, &str),
@@ -201,7 +202,7 @@ pub fn renamed(
                     let new = words.map(|word| if old == Some(word) { new } else { word });
                     is_linked.then(|| new.collect::<Vec<_>>().join(" "))
                 }
-                None => None,
+                Some(Kind::Path) | None => None,
             };
             values.extend(value.map(|value| (i, value)));
         }

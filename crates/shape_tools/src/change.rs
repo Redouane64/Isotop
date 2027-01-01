@@ -568,7 +568,7 @@ impl Thing<'_> {
             self.shape.vector(i).map(|_| i)
         };
         // As `editor_api::marks` reads them.
-        let origin = find("origin");
+        let origin = find("origin").or_else(|| find("at"));
         let area = find("min").zip(find("max")).filter(|_| origin.is_none());
         let says = |(i, name): (usize, &str)| {
             if area.is_some_and(|(min, max)| i == min || i == max) {

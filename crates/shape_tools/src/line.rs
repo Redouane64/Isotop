@@ -736,15 +736,16 @@ fn properties(words: &mut Words) -> Vec<(Range<usize>, Range<usize>)> {
 
 /// Where the properties of an entity say that it is, as `editor_api::place` reads them.
 fn entity_points(text: &str, properties: &[(Range<usize>, Range<usize>)]) -> Vec<Point> {
-    let (mut origin, mut corners) = (None, Vec::new());
+    let (mut origin, mut at, mut corners) = (None, None, Vec::new());
     for (name, value) in properties {
         match &text[name.clone()] {
             "origin" => origin = vector(text, value.clone()),
+            "at" => at = vector(text, value.clone()),
             "min" | "max" => corners.extend(vector(text, value.clone())),
             _ => {}
         }
     }
-    match origin {
+    match origin.or(at) {
         Some(origin) => vec![origin],
         None if corners.len() == 2 => corners,
         None => Vec::new(),

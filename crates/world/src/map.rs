@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use crate::{Body, EntityId, Error, Role, Value, World};
+use crate::{Body, EntityId, Error, Meaning, Role, Value, World};
 use glam::Vec3;
 use std::fmt;
 
@@ -57,7 +57,7 @@ impl World {
     /// Numbers are written `1.5`, vectors `1 2 3`, and booleans `true`, `false`,
     /// `1` or `0`. An entity reference is the name of any entity in the same
     /// map, or empty for none. Links are the names of any number of them, and
-    /// those that lead nowhere give a warning too.
+    /// those that lead nowhere give a warning too. Set the paths of the map before.
     pub fn create_from_map(&mut self, entities: &[MapEntity]) -> MapWarnings {
         let mut warnings = MapWarnings::default();
         let first = self.next_order();
@@ -75,7 +75,7 @@ impl World {
             }
         }
         // Every name must exist first, because references can point forwards.
-        for (entity, id) in created {
+        for &(entity, id) in &created {
             let lacks_shapes = |world: &Self| {
                 let entity_type = world.type_of(id).ok()?;
                 let lacks = entity_type.does_need_shapes() && world.body(id).is_err();
@@ -95,6 +95,13 @@ impl World {
                         warnings.add(entity, error);
                     }
                 }
+            }
+        }
+        for (entity, id) in created {
+            let checks = self.type_of(id).map(|t| t.checks.clone());
+            let failed = checks.into_iter().flatten();
+            for error in failed.filter_map(|check| check(self, id).err()) {
+                warnings.add(entity, error);
             }
         }
         warnings
@@ -148,6 +155,15 @@ impl World {
             Some(target) => target.into(),
             None => setting.value(text)?,
         };
+        if setting.allows.meaning == Some(Meaning::Path)
+            && !text.is_empty()
+            && self.paths().find(text).is_none()
+        {
+            return Err(Error::UnknownPath {
+                property: property.into(),
+                path: text.into(),
+            });
+        }
         self.set(id, property, value)
     }
 }
