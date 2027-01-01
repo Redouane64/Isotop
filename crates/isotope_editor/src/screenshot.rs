@@ -304,8 +304,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
             pictures[i] = Some(take(
                 renderer.as_mut(),
                 &mut ui,
-                &scene,
-                ground.as_ref().map(|ground| ground as &dyn Ground),
+                (&scene, ground.as_ref().map(|ground| ground as &dyn Ground)),
                 lines.as_mut(),
                 &now,
                 shot,
@@ -549,12 +548,11 @@ pub fn open(
 }
 
 /// Returns a PNG file, and what is in it. `placement` is that of a camera of the
-/// game.
+/// game, and the ground is what the player stands on.
 fn take(
     renderer: &mut dyn Renderer,
     ui: &mut Ui,
-    scene: &Scene,
-    ground: Option<&dyn Ground>,
+    (scene, ground): (&Scene, Option<&dyn Ground>),
     mut lines: Option<&mut Lines>,
     now: &Now,
     shot: &Shot,
