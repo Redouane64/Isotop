@@ -5,14 +5,33 @@
 //! for each connection. Nothing after the headers is looked at before the caller
 //! has shown the secret.
 
-use std::io::{self, Read, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::net::SocketAddr;
 
 const MAX_HEAD: usize = 16 * 1024;
 const MAX_HEADERS: usize = 64;
 /// The largest input of a command, and what a client puts around it.
 pub const MAX_BODY: usize = commands::MAX_BYTES + 64 * 1024;
-const PATH: &str = "/mcp";
+/// The largest answer: a few large pictures, which are a third longer as text.
+pub const MAX_ANSWER: usize = 256 * 1024 * 1024;
+
+/// What a request is for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Purpose {
+    /// It is a message of MCP.
+    Message,
+    /// An agent says that it is there, for as long as the connection is open.
+    Presence,
+}
+
+impl Purpose {
+    pub fn path(self) -> &'static str {
+        match self {
+            Self::Message => "/mcp",
+            Self::Presence => "/present",
+        }
+    }
+}
 
 /// Whom to let in.
 pub struct Guard {
@@ -101,9 +120,16 @@ impl<'a> Headers<'a> {
 }
 
 /// `stream` must give up by itself after some time.
-pub fn read(mut stream: impl Read, guard: &Guard) -> Result<Request, Refused> {
+pub fn read(mut stream: impl Read, guard: &Guard) -> Result<(Purpose, Request), Refused> {
     let mut bytes = Vec::new();
-    let end = read_head(&mut stream, &mut bytes)?;
+    let end = match read_head(&mut stream, &mut bytes) {
+        Ok(end) => end,
+        Err(error) => match error.kind() {
+            ErrorKind::UnexpectedEof => return refuse(400, "the request ended before its body"),
+            ErrorKind::InvalidData => return refuse(431, "the headers are too large"),
+            _ => return refuse(408, "the request took too long"),
+        },
+    };
     let mut headers = [httparse::EMPTY_HEADER; MAX_HEADERS];
     let mut head = httparse::Request::new(&mut headers);
     if head.parse(&bytes[..end]) != Ok(httparse::Status::Complete(end)) {
@@ -111,9 +137,10 @@ pub fn read(mut stream: impl Read, guard: &Guard) -> Result<Request, Refused> {
     }
     let headers = Headers(head.headers);
     guard.check(&headers)?;
-    if head.path != Some(PATH) {
-        return refuse(404, "the only path is /mcp");
-    }
+    let mut purposes = [Purpose::Message, Purpose::Presence].into_iter();
+    let Some(purpose) = purposes.find(|purpose| head.path == Some(purpose.path())) else {
+        return refuse(404, "nothing is at this path");
+    };
     if head.method != Some("POST") {
         return refuse(405, "the only method is POST");
     }
@@ -139,29 +166,58 @@ pub fn read(mut stream: impl Read, guard: &Guard) -> Result<Request, Refused> {
         method: headers.owned("mcp-method")?,
         name: headers.owned("mcp-name")?,
     };
-    let mut body = bytes.split_off(end);
-    body.truncate(length);
-    let missing = (length - body.len()) as u64;
-    if stream.take(missing).read_to_end(&mut body).is_err() {
-        return refuse(408, "the body took too long");
-    }
-    if body.len() < length {
-        return refuse(400, "the body is shorter than its Content-Length");
-    }
-    request.body = body;
-    Ok(request)
+    request.body = match read_body(stream, bytes.split_off(end), length) {
+        Ok(body) => body,
+        Err(error) if error.kind() == ErrorKind::UnexpectedEof => {
+            return refuse(400, "the body is shorter than its Content-Length");
+        }
+        Err(_) => return refuse(408, "the body took too long"),
+    };
+    Ok((purpose, request))
 }
 
-/// Returns where the head ends. Some of the body can follow it.
-fn read_head(stream: &mut impl Read, bytes: &mut Vec<u8>) -> Result<usize, Refused> {
+/// The status and the body of what [`write`] wrote. `stream` must give up by itself after
+/// some time.
+pub fn read_answer(mut stream: impl Read) -> io::Result<(u16, Vec<u8>)> {
+    let invalid = || io::Error::from(ErrorKind::InvalidData);
+    let mut bytes = Vec::new();
+    let end = read_head(&mut stream, &mut bytes)?;
+    let mut headers = [httparse::EMPTY_HEADER; MAX_HEADERS];
+    let mut head = httparse::Response::new(&mut headers);
+    if head.parse(&bytes[..end]) != Ok(httparse::Status::Complete(end)) {
+        return Err(invalid());
+    }
+    let status = head.code.ok_or_else(invalid)?;
+    let length = Headers(head.headers).get("content-length");
+    let length = length.ok().flatten().and_then(|text| text.parse().ok());
+    let length = length.filter(|length| *length <= MAX_ANSWER);
+    let length = length.ok_or_else(invalid)?;
+    Ok((status, read_body(stream, bytes.split_off(end), length)?))
+}
+
+/// `start` is what came together with the head.
+fn read_body(stream: impl Read, start: Vec<u8>, length: usize) -> io::Result<Vec<u8>> {
+    let mut body = start;
+    body.truncate(length);
+    let missing = (length - body.len()) as u64;
+    stream.take(missing).read_to_end(&mut body)?;
+    match body.len() < length {
+        true => Err(ErrorKind::UnexpectedEof.into()),
+        false => Ok(body),
+    }
+}
+
+/// Returns where the head ends. Some of the body can follow it. The error is `UnexpectedEof`
+/// if there is no end, and `InvalidData` if it is too large.
+fn read_head(stream: &mut impl Read, bytes: &mut Vec<u8>) -> io::Result<usize> {
     const END: &[u8] = b"\r\n\r\n";
     let mut chunk = [0; 4096];
     loop {
         let count = match stream.read(&mut chunk) {
-            Ok(0) => return refuse(400, "the request ended before its body"),
+            Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
             Ok(count) => count,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(_) => return refuse(408, "the request took too long"),
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
         };
         let from = bytes.len().saturating_sub(END.len() - 1);
         bytes.extend(&chunk[..count]);
@@ -169,7 +225,7 @@ fn read_head(stream: &mut impl Read, bytes: &mut Vec<u8>) -> Result<usize, Refus
         match found.map(|at| from + at + END.len()) {
             Some(end) if end <= MAX_HEAD => return Ok(end),
             None if bytes.len() <= MAX_HEAD => {}
-            _ => return refuse(431, "the headers are too large"),
+            _ => return Err(ErrorKind::InvalidData.into()),
         }
     }
 }
