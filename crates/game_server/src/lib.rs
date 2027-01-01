@@ -117,6 +117,9 @@ pub use saving::{SaveError, Traveler, Traveling};
 
 /// A client that stays silent for this long is gone.
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// Without an update for this long, the server itself was stopped, and nobody could be heard
+/// meanwhile. That time is not held against the players.
+const PAUSE: Duration = Duration::from_secs(1);
 /// A challenge is good for at least one of these and at most two.
 const TOKEN_LIFETIME: Duration = Duration::from_secs(10);
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICKS_PER_SECOND as u64);
@@ -626,6 +629,10 @@ impl Server {
     /// the program for something: see [`take_asks`](Self::take_asks).
     pub fn update(&mut self, now: Duration) -> Duration {
         let _time = measurements::time("game_server");
+        let stopped = now.saturating_sub(self.now).saturating_sub(PAUSE);
+        for player in self.players.iter_mut().flatten() {
+            player.last_heard += stopped;
+        }
         self.now = now;
         self.downloads.start_update();
         for player in self.players.iter_mut().flatten() {

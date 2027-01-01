@@ -24,7 +24,7 @@ use std::time::Duration;
 const AGENTS: (&str, &str) = ("Agents", "Let agents connect");
 
 /// What the terminal shows in each test.
-static TERMINALS: [Mutex<Vec<u8>>; 8] = [const { Mutex::new(Vec::new()) }; 8];
+static TERMINALS: [Mutex<Vec<u8>>; 9] = [const { Mutex::new(Vec::new()) }; 9];
 
 struct Terminal<const TEST: usize>;
 
@@ -330,6 +330,25 @@ fn an_agent_sees_what_is_selected_and_no_menus() {
     assert_eq!(result["isError"], true);
     let message = error["message"].as_str().unwrap();
     assert!(message.contains("so small"), "{message}");
+}
+
+#[test]
+fn an_agent_sees_the_map_although_something_covers_the_window() {
+    let mut project = Project::new("view-covered");
+    project.covered = Some(20..60);
+    let mut calls = Calls::default();
+    let mut answered = None;
+    project.open(65, menu(3, AGENTS.0, AGENTS.1), |_, frame, editor| {
+        calls.follow();
+        answered = answered.or((!calls.answers.is_empty()).then_some(frame));
+        match frame {
+            0 => connect::<8>(editor),
+            25 => calls.start(8, "show-view", json!({})),
+            _ => {}
+        }
+    });
+    assert!(answered.is_some_and(|frame| frame < 60), "{answered:?}");
+    assert!(seen(&calls.answers[0]).width > 100);
 }
 
 #[test]

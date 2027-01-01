@@ -1545,6 +1545,14 @@ impl App for Editor {
         Ok(self.flow())
     }
 
+    /// An agent can look at a window that the person has covered, such as with its terminal.
+    fn unseen(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow> {
+        match self.agents.as_ref().is_some_and(|a| a.wanted.is_some()) {
+            true => self.frame(window, now),
+            false => Ok(self.flow()),
+        }
+    }
+
     fn rest(&mut self, now: Duration) -> AppResult<Duration> {
         let is_new = self.catch_up(now)?;
         self.is_outdated |= is_new;

@@ -3724,6 +3724,7 @@ dependencies = [
  "measurements",
  "modules",
  "render_api",
+ "tracing",
 ]
 
 [[package]]
