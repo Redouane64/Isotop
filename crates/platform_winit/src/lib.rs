@@ -73,6 +73,7 @@ impl Platform for Winit {
             window: None,
             modifiers: ModifiersState::empty(),
             held_before_focus: HashSet::new(),
+            held: Default::default(),
             has_focus: false,
             started: Instant::now(),
             has_news: false,
@@ -188,6 +189,7 @@ struct Runner<'a> {
     modifiers: ModifiersState,
     /// Keys that were already down when the window got the focus.
     held_before_focus: HashSet<KeyCode>,
+    held: composing::Held,
     has_focus: bool,
     started: Instant,
     /// Whether an event came since the last frame was asked for.
@@ -213,6 +215,15 @@ impl Runner<'_> {
             self.has_news = true;
             let result = self.app.event(window, event);
             self.finish(event_loop, result);
+        }
+    }
+}
+
+impl Runner<'_> {
+    fn release(&mut self, event_loop: &ActiveEventLoop, keys: Vec<KeyCode>) {
+        for key in keys.into_iter().filter_map(key) {
+            let pressed = false;
+            self.send(event_loop, Event::Key { key, pressed });
         }
     }
 }
@@ -274,7 +285,7 @@ impl ApplicationHandler for Runner<'_> {
                 };
                 let pressed = event.state == ElementState::Pressed;
                 let composition = self.window.as_ref().map(|window| &window.composition);
-                if pressed && composition.is_some_and(|c| c.takes(&event.logical_key)) {
+                if pressed && composition.is_some_and(|c| c.takes(code, &event.logical_key)) {
                     return;
                 }
                 if pressed {
@@ -316,6 +327,7 @@ impl ApplicationHandler for Runner<'_> {
                             && (is_new || !pressed)
                 };
                 if let Some(key) = key(code).filter(is_meant) {
+                    self.held.change(code, pressed);
                     self.send(event_loop, Event::Key { key, pressed });
                 }
                 let letter = shortcut(self.modifiers, code, &event.key_without_modifiers());
@@ -329,7 +341,12 @@ impl ApplicationHandler for Runner<'_> {
                     return;
                 };
                 let finished = window.composition.change(event);
+                let is_composing = window.composition.now().is_some();
                 self.has_news = true;
+                if is_composing {
+                    let released = self.held.release();
+                    self.release(event_loop, released);
+                }
                 for c in finished {
                     self.send(event_loop, Event::Typed(c));
                 }
@@ -342,6 +359,11 @@ impl ApplicationHandler for Runner<'_> {
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers.state();
+                let window = self.window.as_ref();
+                if window.is_some_and(|window| window.composition.now().is_some()) {
+                    let released = self.held.release_modifiers(self.modifiers);
+                    self.release(event_loop, released);
+                }
                 return;
             }
             WindowEvent::MouseInput { state, button, .. } => {
@@ -379,6 +401,7 @@ impl ApplicationHandler for Runner<'_> {
                 if let Some(window) = &mut self.window {
                     window.composition.forget();
                 }
+                self.held = Default::default();
                 Event::FocusLost
             }
             WindowEvent::CloseRequested => Event::CloseRequested,

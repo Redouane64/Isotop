@@ -41,7 +41,8 @@ impl Window for Desktop {
         self.caret = place;
     }
     fn composing(&self) -> Option<Composing> {
-        self.composing.clone()
+        // Real windows forget it without a caret.
+        self.composing.clone().filter(|_| self.caret.is_some())
     }
 }
 
@@ -342,6 +343,72 @@ fn an_input_method_composes_at_the_caret() {
     person.frame();
     person.frame();
     assert_eq!(person.window.caret, None);
+}
+
+#[test]
+fn a_composition_stays_where_it_began() {
+    let mut person = Person::at("");
+    person.frame();
+    let other = Rect::new(vec2(100.0, 120.0), vec2(180.0, 30.0));
+    let frame = |person: &mut Person, focus: Option<&str>| {
+        person.ui.exchange(&mut person.window);
+        if let Some(id) = focus {
+            person.ui.set_focus(id);
+        }
+        person.ui.begin([960, 540], SCALE);
+        let mut text = String::new();
+        person.ui.text_field("field", FIELD, &mut person.text, 40);
+        person.ui.text_field("other", other, &mut text, 40);
+        let overlay = person.ui.finish(person.renderer.as_mut()).unwrap();
+        overlay.vertices.len()
+    };
+    let empty = frame(&mut person, None);
+    person.window.composing = Some(Composing {
+        text: "ni".into(),
+        active: Some(2..2),
+    });
+    assert!(frame(&mut person, None) > empty);
+    assert_eq!(frame(&mut person, Some("other")), empty);
+    // The window hears of it, and then input methods work in the other one.
+    frame(&mut person, None);
+    assert_eq!(person.window.caret, None);
+    person.window.composing = None;
+    frame(&mut person, None);
+    assert!(person.window.caret.unwrap()[1] > FIELD.max.y * SCALE);
+}
+
+#[test]
+fn a_press_elsewhere_selects_nothing() {
+    let mut person = Person::at("abc");
+    let button = Rect::new(vec2(100.0, 120.0), vec2(180.0, 30.0));
+    let frame = |person: &mut Person| {
+        person.ui.begin([960, 540], SCALE);
+        if person.ui.button("chat", button, "Chat") {
+            person.ui.set_focus("field");
+        }
+        let (field, text) = (FIELD, &mut person.text);
+        person.ui.text_field("field", field, text, 40);
+        person.ui.finish(person.renderer.as_mut()).unwrap();
+    };
+    frame(&mut person);
+    let (x, y) = (105.0 * SCALE, 125.0 * SCALE);
+    let button = MouseButton::Left;
+    for event in [
+        Event::PointerMoved { x, y },
+        Event::MouseButton {
+            button,
+            pressed: true,
+        },
+        Event::MouseButton {
+            button,
+            pressed: false,
+        },
+        Event::Typed('d'),
+    ] {
+        person.ui.event(&event);
+        frame(&mut person);
+    }
+    assert_eq!(person.text, "abcd");
 }
 
 #[test]

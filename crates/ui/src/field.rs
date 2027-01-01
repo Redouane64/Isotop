@@ -32,8 +32,16 @@ pub(crate) struct Outside {
     /// From the clipboard.
     pasted: Option<String>,
     composing: Option<Composing>,
+    /// The caret went elsewhere, so the window has to end what was composed there.
+    is_interrupted: bool,
     /// In pixels.
     pub caret: Option<Rect>,
+}
+
+impl Outside {
+    fn interrupt(&mut self) {
+        self.is_interrupted |= self.composing.take().is_some();
+    }
 }
 
 impl Field {
@@ -163,9 +171,9 @@ impl Ui {
             true => window.clipboard(),
             false => None,
         };
-        let caret = outside
-            .caret
-            .map(|Rect { min, max }| [min.x, min.y, max.x, max.y]);
+        let is_interrupted = std::mem::take(&mut outside.is_interrupted);
+        let caret = outside.caret.filter(|_| !is_interrupted);
+        let caret = caret.map(|Rect { min, max }| [min.x, min.y, max.x, max.y]);
         window.set_caret(caret);
         outside.composing = window.composing().map(|composing| {
             // More would only cost time.
@@ -190,6 +198,7 @@ impl Ui {
         let is_new = self.field.as_ref().is_none_or(|field| field.id != id);
         if response.is_focused {
             if is_new {
+                self.outside.interrupt();
                 self.field = Some(Field {
                     id: id.into(),
                     caret: text.len(),
@@ -275,8 +284,9 @@ impl Ui {
 
     /// Moves the caret to where the mouse button went down, and selects up to where the
     /// pointer is now.
-    fn point_in(&self, field: &mut Field, line: Rect, text: &str, size: u32) {
-        let Some([from, to]) = self.drag() else {
+    fn point_in(&mut self, field: &mut Field, line: Rect, text: &str, size: u32) {
+        let drag = self.drag().filter(|_| self.input.is_pressed(&field.id));
+        let Some([from, to]) = drag else {
             field.is_dragged = false;
             return;
         };
@@ -287,6 +297,7 @@ impl Ui {
         let (from, to) = (place(from), place(to));
         if !field.is_dragged {
             field.is_dragged = true;
+            self.outside.interrupt();
             if !self.input.is_shift_down() {
                 field.anchor = from;
             }

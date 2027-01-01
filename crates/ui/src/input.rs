@@ -78,8 +78,8 @@ pub struct Input {
     edits: Vec<Edit>,
     /// In pixels.
     pointer: Vec2,
-    /// Where the button went down on what is held or was just chosen.
-    pressed_at: Option<Vec2>,
+    /// What is held or was just chosen, and where the button went down on it.
+    pressed: Option<(String, Vec2)>,
     /// How far the wheel turned, in pixels.
     pub wheel: f32,
     /// Up (-1) or down (1), where there was nothing more to have the focus.
@@ -169,7 +169,7 @@ impl Input {
                 let under = self.under_pointer();
                 if pressed {
                     self.held = under.clone();
-                    self.pressed_at = under.is_some().then_some(self.pointer);
+                    self.pressed = under.clone().map(|id| (id, self.pointer));
                     if let Some(id) = under {
                         self.set_focus(id);
                     }
@@ -357,7 +357,11 @@ impl Input {
     }
 
     pub fn pressed_at(&self) -> Option<Vec2> {
-        self.pressed_at
+        self.pressed.as_ref().map(|(_, at)| *at)
+    }
+
+    pub fn is_pressed(&self, id: &str) -> bool {
+        self.pressed.as_ref().is_some_and(|(other, _)| other == id)
     }
 
     pub fn is_back(&self) -> bool {
@@ -373,7 +377,7 @@ impl Input {
         self.wheel = 0.0;
         self.beyond = 0.0;
         if self.held.is_none() {
-            self.pressed_at = None;
+            self.pressed = None;
         }
         // Keys and controllers need somewhere to start.
         self.is_moved = self.focused().is_none();

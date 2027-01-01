@@ -5,10 +5,11 @@
 //! Japanese.
 
 use platform_api::Composing;
+use std::collections::HashSet;
 use std::ops::Range;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::Ime;
-use winit::keyboard::{Key, NamedKey};
+use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey};
 use winit::window::Window;
 
 #[derive(Default)]
@@ -101,8 +102,50 @@ impl Composition {
     /// Whether a key that was pressed is for the input method. Where the key that starts or
     /// finishes a composition also comes as a key, which is only on Windows, it is called
     /// `Process`. The other systems keep it, or send it when the input method passes it on.
-    pub fn takes(&self, key: &Key) -> bool {
-        self.now.is_some() || *key == Key::Named(NamedKey::Process)
+    /// Shift and the like change nothing on their own, and the key after them may not be for
+    /// the input method.
+    pub fn takes(&self, code: KeyCode, key: &Key) -> bool {
+        let is_process = *key == Key::Named(NamedKey::Process);
+        !is_modifier(code) && (self.now.is_some() || is_process)
+    }
+}
+
+fn is_modifier(code: KeyCode) -> bool {
+    use KeyCode::*;
+    matches!(
+        code,
+        ShiftLeft | ShiftRight | ControlLeft | ControlRight | AltLeft | AltRight
+    )
+}
+
+/// The keys that the app knows to be down. While something is composed, X11 and macOS don't
+/// say that they are released, so they would stay down forever.
+#[derive(Default)]
+pub struct Held(HashSet<KeyCode>);
+
+impl Held {
+    pub fn change(&mut self, code: KeyCode, pressed: bool) {
+        match pressed {
+            true => self.0.insert(code),
+            false => self.0.remove(&code),
+        };
+    }
+
+    /// All of them except Shift and the like, which `modifiers` are about.
+    pub fn release(&mut self) -> Vec<KeyCode> {
+        self.0.extract_if(|code| !is_modifier(*code)).collect()
+    }
+
+    /// Those that the system says are no longer down.
+    pub fn release_modifiers(&mut self, now: ModifiersState) -> Vec<KeyCode> {
+        use KeyCode::*;
+        let is_over = |code: &KeyCode| match code {
+            ShiftLeft | ShiftRight => !now.shift_key(),
+            ControlLeft | ControlRight => !now.control_key(),
+            AltLeft | AltRight => !now.alt_key(),
+            _ => false,
+        };
+        self.0.extract_if(is_over).collect()
     }
 }
 
@@ -167,22 +210,24 @@ mod tests {
     fn a_composition_becomes_text() {
         let mut composition = allowed();
         let (letter, enter) = (Key::Character("n".into()), Key::Named(NamedKey::Enter));
-        assert!(!composition.takes(&letter));
+        assert!(!composition.takes(KeyCode::KeyN, &letter));
         assert_eq!(composition.change(preedit("にほ", Some((3, 6)))), []);
         let now = composition.now().unwrap();
         assert_eq!((now.text.as_str(), &now.active), ("にほ", &Some(3..6)));
-        assert!(composition.takes(&letter) && composition.takes(&enter));
+        assert!(
+            composition.takes(KeyCode::KeyN, &letter) && composition.takes(KeyCode::Enter, &enter)
+        );
         // The end, as every system sends it.
         assert_eq!(composition.change(preedit("", None)), []);
         assert_eq!(composition.now(), None);
         let finished = composition.change(Ime::Commit("日\r本\u{8}".into()));
         assert_eq!(finished, ['日', '本']);
-        assert!(!composition.takes(&enter));
+        assert!(!composition.takes(KeyCode::Enter, &enter));
     }
 
     #[test]
     fn windows_marks_the_keys_of_input_methods() {
-        assert!(Composition::default().takes(&Key::Named(NamedKey::Process)));
+        assert!(Composition::default().takes(KeyCode::KeyN, &Key::Named(NamedKey::Process)));
     }
 
     #[test]
@@ -213,5 +258,33 @@ mod tests {
             assert_eq!(active(start, end), None, "{start}..{end}");
         }
         assert_eq!(composing(String::new(), Some((0, 0))), None);
+    }
+
+    #[test]
+    fn modifiers_are_never_for_the_input_method() {
+        let mut composition = allowed();
+        composition.change(preedit("가", None));
+        for key in [NamedKey::Shift, NamedKey::Process] {
+            assert!(!composition.takes(KeyCode::ShiftLeft, &Key::Named(key)));
+        }
+    }
+
+    #[test]
+    fn keys_don_t_stay_down_while_something_is_composed() {
+        use KeyCode::{ArrowLeft, ControlLeft, Delete, ShiftLeft};
+        let mut held = Held::default();
+        for code in [ShiftLeft, ControlLeft, ArrowLeft, Delete] {
+            held.change(code, true);
+        }
+        held.change(Delete, false);
+        assert_eq!(held.release(), [ArrowLeft]);
+        let both = ModifiersState::SHIFT | ModifiersState::CONTROL;
+        assert!(held.release_modifiers(both).is_empty());
+        assert_eq!(held.release_modifiers(ModifiersState::CONTROL), [ShiftLeft]);
+        assert_eq!(
+            held.release_modifiers(ModifiersState::empty()),
+            [ControlLeft]
+        );
+        assert!(held.release().is_empty());
     }
 }
