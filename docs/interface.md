@@ -100,6 +100,8 @@ Only a project has fonts, and [packages](packages.md) can't bring any, so the le
 
 Each file must be a TrueType font (`.ttf`) of up to 8 MiB. Fonts with PostScript outlines, usually `.otf`, are refused, because we test only TrueType ones with hostile input. A broken font is reported in the log, and the engine's own is used instead.
 
+A character that no font has is drawn as an empty box. The engine's fonts have Latin, Greek, Cyrillic and Arabic letters, and signs such as `•`, `…` and `€`, but not `●`, `★` or Chinese. `check-project`, and whatever changes a file, warn about such characters in the texts of menus, in the files of the folder `texts`, and in what scripts and view scripts show between quotes, with the line and the character, such as `"●" (U+25CF)`: at most 5 for a file. A character counts as fine if any font of the game has it, so give it to `fonts/interface.ttf` if texts without a font of their own use it. `ui::missing_letters` finds them.
+
 The engine's fonts are part of the program, 394 KB in all, of which the bold ones take 197 KB, so nothing has to be installed. [Their page](../crates/ui/fonts/README.md) says where they are from, and has their license.
 
 ## Round corners

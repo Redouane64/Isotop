@@ -33,7 +33,7 @@ pub use font::{Face, Font, FontModule, OWN_FONTS, import};
 pub use input::Response;
 pub use rect::Rect;
 pub use scroll::ViewMoves;
-pub use text::{Align, MAX_CHARS, starts_right, untrusted};
+pub use text::{Align, MAX_CHARS, missing_letters, starts_right, untrusted};
 
 use field::{Field, Outside};
 use glam::{Vec2, Vec4, vec2};

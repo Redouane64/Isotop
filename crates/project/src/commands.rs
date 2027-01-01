@@ -28,7 +28,8 @@ pub fn commands() -> [Command; 3] {
             "check-project",
             "Checks a project's settings and folders, and that its start map exists. Warns about \
              files that can't be read, scripts with mistakes or wrong names, names that differ \
-             from the file in upper and lower case, and Blender files whose models are missing or old.",
+             from the file in upper and lower case, Blender files whose models are missing or old, \
+             and characters in the texts of menus, translations and scripts that no font has.",
             check_project,
         ),
     ]

@@ -97,6 +97,11 @@ impl Font {
         })
     }
 
+    /// Whether it has a picture of this character.
+    pub fn has(&self, letter: char) -> bool {
+        self.font.charmap().map_unicode(letter).is_some()
+    }
+
     /// The engine's own font for Latin, Greek and Cyrillic letters.
     pub fn built_in() -> Arc<Self> {
         BUILT_IN[0].clone()

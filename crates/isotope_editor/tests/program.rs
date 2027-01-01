@@ -2535,6 +2535,53 @@ fn list_texts_shows_what_a_language_lacks() {
     let arabic = list(&["--language", "ar"]);
     let language = json!([{ "language": "ar", "name": null, "missing": texts.len() }]);
     assert_eq!(arabic["languages"], language);
+
+    // Characters that no font of the game has, each with the first line that has it: in
+    // menus, in translations, and in what scripts show. Nobody reads comments or the log.
+    write(
+        "menus/main.toml",
+        "[[panels]]\nparts = [\n{ kind = 'text', text = '● Hello' },\n\
+         { kind = 'text', text = '● ★ Привет سلام …' },\n]",
+    );
+    write(
+        "scripts/a.luau",
+        "entity_type('a', 'Runs') function tick()\n show_message('Go ★')\n log('●')\nend",
+    );
+    write(
+        "texts/de.toml",
+        &format!("{german}\n# ● is only a comment\nGo = '日 Los'"),
+    );
+    write(
+        "view-scripts/b.luau",
+        "function draw()\n\n add_text('日本語中文字漢 日本')\nend",
+    );
+    let checked = agent.done(&["check-project", "--folder", "game"]);
+    let warnings = checked["warnings"].as_array().unwrap().iter();
+    let boxes = warnings.filter_map(|w| {
+        let message = w["message"].as_str()?;
+        let (_, rest) = message.split_once("players see an empty box instead of ")?;
+        let (letter, rest) = rest.split_once(", because no font of the game has this character")?;
+        assert!(w["fix"].as_str()?.contains("fonts/interface.ttf"));
+        Some(format!(
+            "{} {}: {letter}{rest}",
+            w["file"].as_str()?,
+            w["line"]
+        ))
+    });
+    assert_eq!(
+        boxes.collect::<Vec<_>>(),
+        [
+            "game/menus/main.toml 3: \"●\" (U+25CF)",
+            "game/menus/main.toml 4: \"★\" (U+2605)",
+            "game/texts/de.toml 11: \"日\" (U+65E5)",
+            "game/scripts/a.luau 2: \"★\" (U+2605)",
+            "game/view-scripts/b.luau 3: \"中\" (U+4E2D)",
+            "game/view-scripts/b.luau 3: \"字\" (U+5B57)",
+            "game/view-scripts/b.luau 3: \"文\" (U+6587)",
+            "game/view-scripts/b.luau 3: \"日\" (U+65E5)",
+            "game/view-scripts/b.luau 3: \"本\" (U+672C), and 2 more characters of this file",
+        ]
+    );
 }
 
 #[test]

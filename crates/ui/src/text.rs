@@ -77,6 +77,41 @@ fn is_direction_change(c: char) -> bool {
     matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
+/// The characters of a text that are drawn as an empty box, because neither one of `fonts`
+/// nor one of the engine's own has them: each once, in the order of the text. `fonts` are
+/// those that a game brings. This is only a lookup in the fonts, so it is fast enough for
+/// every text of a game.
+///
+/// ```
+/// assert_eq!(ui::missing_letters("Ready \u{25cf} سلام", &[]), ['\u{25cf}']);
+/// ```
+pub fn missing_letters(text: &str, fonts: &[Arc<Font>]) -> Vec<char> {
+    let own = Font::all_built_in().iter();
+    let own = own.chain(Font::all_built_in_bold());
+    let mut missing = Vec::new();
+    for c in text.chars().filter(|c| !is_invisible(*c)) {
+        let has = |font: &Arc<Font>| font.has(c);
+        if !missing.contains(&c) && !fonts.iter().chain(own.clone()).any(has) {
+            missing.push(c);
+        }
+    }
+    missing
+}
+
+/// Whether a character needs no picture in a font.
+fn is_invisible(c: char) -> bool {
+    let marks = matches!(
+        c,
+        '\u{200e}' | '\u{200f}' | '\u{61c}' | '\u{fe00}'..='\u{fe0f}'
+    );
+    let class = bidi_class(c);
+    c.is_whitespace()
+        || c.is_control()
+        || marks
+        || is_direction_change(c)
+        || matches!(class, BidiClass::BN | BidiClass::B | BidiClass::S)
+}
+
 /// Adds what can be drawn of a text. Its lines end with `\n`.
 fn clean(text: &str, clean: &mut String) {
     for c in text.chars() {

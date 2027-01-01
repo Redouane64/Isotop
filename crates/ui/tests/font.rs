@@ -139,6 +139,23 @@ fn a_measurer_tells_the_widths_that_an_interface_draws() {
 }
 
 #[test]
+fn characters_without_a_picture_in_any_font_are_found() {
+    // Latin, Greek, Cyrillic and Arabic letters, and what nobody sees.
+    let fine = "Hello, Zoë! Καλημέρα Привет سلام 1 + 2 = 3 • … € \u{200f}\u{2068}a\u{2069}\t\n";
+    assert_eq!(ui::missing_letters(fine, &[]), []);
+    // Each once, in the order of the text.
+    let text = "● Ready ★ ● 日本";
+    assert_eq!(ui::missing_letters(text, &[]), ['●', '★', '日', '本']);
+    // A font of the game changes nothing if it lacks them too.
+    let (arabic, _) = load(ARABIC);
+    assert!(arabic.has('س') && !arabic.has('●') && !arabic.has('Ω'));
+    assert_eq!(ui::missing_letters("● Ω", &[arabic]), ['●']);
+    // Any text is safe to ask about.
+    let long = "●".repeat(100_000);
+    assert_eq!(ui::missing_letters(&long, &[]), ['●']);
+}
+
+#[test]
 fn a_broken_font_is_reported_and_text_stays_readable() {
     let empty = vec![0; Font::MAX_FILE_BYTES + 1].leak();
     let mut ui = Ui::new();
