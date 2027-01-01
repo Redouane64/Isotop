@@ -163,6 +163,7 @@ pub fn drop_down<R>(
 pub struct RibbonButton<'a> {
     icon: Icon,
     name: &'a str,
+    spoken: &'a str,
     has_text: bool,
     is_on: Option<bool>,
     is_choice: bool,
@@ -174,6 +175,7 @@ impl<'a> RibbonButton<'a> {
         Self {
             icon,
             name,
+            spoken: name,
             has_text: true,
             is_on: None,
             is_choice: false,
@@ -186,6 +188,14 @@ impl<'a> RibbonButton<'a> {
         Self {
             is_on: Some(is_on),
             is_choice: true,
+            ..self
+        }
+    }
+
+    /// Another name for screen readers, if something else in the window has the same one.
+    pub fn spoken(self, name: &'a str) -> Self {
+        Self {
+            spoken: name,
             ..self
         }
     }
@@ -220,8 +230,8 @@ impl Widget for RibbonButton<'_> {
         button.widget_info(|| {
             let kind = Role::Button;
             match self.is_on {
-                Some(is_on) => WidgetInfo::selected(kind, ui.is_enabled(), is_on, self.name),
-                None => WidgetInfo::labeled(kind, ui.is_enabled(), self.name),
+                Some(is_on) => WidgetInfo::selected(kind, ui.is_enabled(), is_on, self.spoken),
+                None => WidgetInfo::labeled(kind, ui.is_enabled(), self.spoken),
             }
         });
         let visuals = ui.visuals();
