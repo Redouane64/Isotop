@@ -407,6 +407,41 @@ fn a_door_stops_at_a_box_and_a_light_box_floats() {
     assert!((game.moved("iron").z + 2.0).abs() < 0.05);
 }
 
+#[test]
+fn forces_move_crates() {
+    let map = "spawn at -8 0 0
+        force min -5 -9 0 max 5 -7 0.2 carry 2 0 0
+        entity pushable name carried
+        box min -5 -8.5 0 max -4 -7.5 1 texture a entity carried
+        force min -5 -5 0 max -4 -4 0.1 throw 4 0 10
+        entity pushable name thrown
+        box min -5 -5 0 max -4 -4 1 texture a entity thrown
+        force min -5 2 0 max -3 4 4 push 0 0 30
+        entity pushable name lifted
+        box min -4.5 2.5 0 max -3.5 3.5 1 texture a entity lifted
+        force min 2 2 0 max 9 4 4 push 0 0 20
+        entity pushable name heavy
+        box min 3 2.5 0 max 4 3.5 1 texture a entity heavy";
+    let mut game = Game::new(Network::with_faults(DELAY, 10), 1, map);
+    let mut highest = 0.0f32;
+    for _ in 0..400 {
+        game.step(|_, _| STILL);
+        highest = highest.max(game.moved("lifted").z);
+    }
+    // It lies still behind the end of the conveyor.
+    let carried = game.moved("carried");
+    assert!(
+        (9.0..10.5).contains(&carried.x) && carried.z.abs() < 0.01,
+        "{carried}"
+    );
+    assert!(game.sleeps("carried") && game.sleeps("heavy"));
+    // It flew before the player had joined.
+    let thrown = game.moved("thrown");
+    assert!(thrown.x > 3.0 && thrown.z.abs() < 0.01, "{thrown}");
+    assert!(highest > 2.0, "{highest}");
+    assert!(game.moved("heavy").length() < 0.01);
+}
+
 /// The same numbers every time.
 struct Dice(u32);
 

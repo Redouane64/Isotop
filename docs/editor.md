@@ -477,7 +477,7 @@ No other corner ever gets lost. If one would end up inside the shape, on one of 
 
 ### Water, ladders and forces
 
-The tool **Select** also moves, resizes, copies, turns and deletes [water](maps.md#water), [ladders](maps.md#ladders) and forces, alone or [together with other things](#change-several-things-together), and saves them in a [group](#use-something-again). There are two ways to make one: write its line in the map, or draw a box in its place, select it and click a button. Undo brings the box back.
+The tool **Select** also moves, resizes, copies, turns and deletes [water](maps.md#water), [ladders](maps.md#ladders) and [forces](maps.md#wind-conveyors-jump-pads-and-gravity), alone or [together with other things](#change-several-things-together), and saves them in a [group](#use-something-again). There are two ways to make one: write its line in the map, or draw a box in its place, select it and click a button. Undo brings the box back.
 
 - **More**, **Make water** keeps the texture of the box and its `tile`. What water can't have, such as textures of single sides, is left out. For `liquid`, `drag` and `current`, change the line in the map.
 - **More**, **Make ladder** makes a place where players climb. Nobody sees it, so it has no texture, and the rails and rungs are boxes of their own. People climb it along its thinnest side, towards +X or +Y. The arrow of its [mark](#invisible-things) shows that. If it is the wrong way, click **Left 90°** twice.
