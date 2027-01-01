@@ -24,6 +24,7 @@ map_api.workspace = true
 menus.workspace = true
 modules.workspace = true
 net_api.workspace = true
+packages.workspace = true
 physics_api.workspace = true
 platform_api.workspace = true
 project.workspace = true

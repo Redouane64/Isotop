@@ -7,6 +7,7 @@
 mod saver;
 mod says;
 mod shell;
+mod visits;
 
 use assets::Assets;
 use audio_api::Audio;
@@ -33,6 +34,7 @@ use world::EntityTypes;
 
 pub use says::own_texts;
 pub use shell::Shell;
+pub use visits::Visits;
 
 const ANY_LOCAL: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
 
@@ -45,6 +47,12 @@ pub struct Options {
     pub local_server: Option<SocketAddr>,
     /// Where to remember the keys of servers.
     pub user_folder: Option<PathBuf>,
+    /// Where the player's own files for this game are. Without it, they are in the folder
+    /// that `user_folder` has for the name of the project.
+    pub game_folder: Option<PathBuf>,
+    /// What a [`Shell`] needs to play the games that servers offer. Without it, only
+    /// those that the player has.
+    pub visits: Option<Visits>,
     /// The maps of a project, or the built-in ones.
     pub maps: Maps,
     /// The map to play alone, instead of the one that opens first.
@@ -149,10 +157,10 @@ pub fn prepare(
     let maps = Rc::new(options.maps);
     let languages: Languages = registry.take().unwrap_or_default();
     let (scripted, view_languages) = (maps.clone(), languages.clone());
-    let game_folder = match (&options.user_folder, &maps.project) {
-        (Some(folder), Some(project)) => Some(project::game_folder(folder, &project.settings.name)),
-        _ => None,
-    };
+    let game_folder = options.game_folder.or_else(|| {
+        let (folder, project) = (options.user_folder.as_ref()?, maps.project.as_ref()?);
+        Some(project::game_folder(folder, &project.settings.name))
+    });
     let (controlled, listed, chosen_for) = (maps.clone(), maps.clone(), maps.clone());
     let (translated, language) = (maps.clone(), options.language);
     let start_menu = maps.project.as_ref();
@@ -254,6 +262,14 @@ pub struct Games {
     first: First,
 }
 
+/// A connection to a server that nobody has used yet.
+struct Line {
+    transport: Box<dyn Transport>,
+    address: SocketAddr,
+    /// The same however the player wrote it.
+    name: String,
+}
+
 /// What the options ask for.
 struct First {
     connect: Option<String>,
@@ -330,6 +346,14 @@ impl Games {
     /// Joins a server, perhaps with `#` and the fingerprint of its key. Whether it
     /// answers shows later, in the frames of the client.
     pub fn join(&self, client: &mut Client, server: &str) -> Result<(), Box<dyn Error>> {
+        let Line {
+            transport, address, ..
+        } = self.call(server)?;
+        self.enter(client, transport, address, None)
+    }
+
+    /// Prepares to talk to a server, perhaps with `#` and the fingerprint of its key.
+    fn call(&self, server: &str) -> Result<Line, Box<dyn Error>> {
         let OnlineNetwork(network) = found(&self.online)?;
         let SecureConnections(secure) = found(&self.secure)?;
         let (host, fingerprint) = match server.split_once('#') {
@@ -351,7 +375,11 @@ impl Games {
             fingerprint,
             folder: self.user_folder.as_deref(),
         };
-        self.enter(client, secure.join(transport, wanted)?, address, None)
+        Ok(Line {
+            transport: secure.join(transport, wanted)?,
+            address,
+            name,
+        })
     }
 
     fn enter(

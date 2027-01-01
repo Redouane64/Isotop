@@ -423,7 +423,7 @@ The server decides everything, as in Half-Life. Clients send only their inputs, 
 - **Abusive traffic:** the server confirms an address before it keeps anything about a player, and limits what each address can make it do. [Security of multiplayer games](multiplayer-security.md) lists the limits.
 - **Hidden players:** the dedicated server tells players nothing about others who are behind walls, so that a changed client can't show them. [Who is told where others are](multiplayer-security.md#who-is-told-where-others-are) says how exact that is.
 - **Encryption:** everything between computers is encrypted with the Noise protocol, and players recognise a server by its key. A module wraps any transport, so another one can replace it. The same page says what this does not protect against.
-- **Downloads:** a server can send content and scripts, but never native code.
+- **Downloads:** a server can send its game to players who don't have it, but never native code. [Downloads](multiplayer-security.md#downloads) says how the player's own files stay safe. Scripts in it don't run on the player's computer before they have a process of their own.
 - **Scripts:** they get no file, network or system access, only the functions the engine offers.
 - **Limits:** each script has a memory cap and a time limit.
 
