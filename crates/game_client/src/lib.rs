@@ -659,6 +659,7 @@ impl Client {
         for did in did {
             match did {
                 Did::Asked(request) => self.ask(request),
+                Did::Went(_) => {}
                 Did::Changed { setting, value } => {
                     let changed = self.chosen.settings.change(&setting, value, now);
                     if let Err(error) = changed {
@@ -810,6 +811,11 @@ impl Client {
     pub fn look_to(&mut self, yaw: Option<f32>, pitch: Option<f32>) {
         self.yaw = yaw.unwrap_or(self.yaw).rem_euclid(TAU);
         self.pitch = (pitch.unwrap_or(self.pitch)).clamp(-MAX_PITCH, MAX_PITCH);
+    }
+
+    /// Where the player looks, in radians as in maps.
+    pub fn yaw(&self) -> f32 {
+        self.yaw
     }
 
     fn command(&self) -> Command {

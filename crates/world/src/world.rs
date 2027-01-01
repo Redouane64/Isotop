@@ -444,6 +444,7 @@ impl World {
         self.broken.clear();
         self.happened.activated.clear();
         self.happened.failed.clear();
+        self.happened.logged.clear();
         self.ended.clear();
         self.blows = 0;
         self.lines = 0;

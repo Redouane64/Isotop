@@ -30,7 +30,7 @@ use ui::{Rect, Ui};
 use world::{Channel, ListedPlayer, TalkText};
 
 use draw::{Painter, Run};
-use file::{Condition, Panel, Question};
+use file::{Condition, Kind, Panel, Part, Question};
 
 /// How many menus one can take its look from, each `like` the next.
 const MAX_LIKE: usize = 8;
@@ -131,6 +131,8 @@ pub enum Did {
     /// `open`, `back` and `close` only come after another one that the program has to
     /// carry out before. They are for [`Menus::handle`] then.
     Asked(Request),
+    /// The menus did this `open`, `back` or `close` themselves.
+    Went(Request),
     Changed {
         setting: ShortName,
         value: Value,
@@ -157,6 +159,16 @@ pub enum Did {
     WrongAddress,
     /// Plays a sound of the game once.
     Heard(ShortName),
+}
+
+/// Something in a menu that does what its file says when a person presses it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Button {
+    /// For [`Ui::set_focus`].
+    pub id: String,
+    /// As the person reads it.
+    pub text: String,
+    pub is_enabled: bool,
 }
 
 /// All menus of a game, and those that are open. Only the last one opened is on the
@@ -204,6 +216,45 @@ impl Menus {
 
     pub fn is_open(&self) -> bool {
         !self.open.is_empty()
+    }
+
+    /// The names of the open menus. The last one is on the screen.
+    pub fn open_names(&self) -> impl Iterator<Item = &str> {
+        self.open.iter().map(|open| &*open.name)
+    }
+
+    /// The buttons and saved games that are on the screen now: those of the question if
+    /// there is one.
+    pub fn buttons(&self, context: &dyn Context) -> Vec<Button> {
+        let Some(open) = self.open.last() else {
+            return Vec::new();
+        };
+        let ids = ids(&open.name);
+        let parts = match &open.asking {
+            Some(asking) => shown_parts(&asking.panel, &format!("{ids}asks"), context),
+            None => parts_of_menu(&self.menus[&open.name], context, &ids),
+        };
+        let mut buttons = Vec::new();
+        for (id, part) in parts {
+            let is_enabled = draw::is_enabled(part, context);
+            let mut add = |id, text| {
+                buttons.push(Button {
+                    id,
+                    text,
+                    is_enabled,
+                });
+            };
+            match &part.kind {
+                Kind::Button { text, .. } => add(id, context.translate(text).into_owned()),
+                Kind::Saves { .. } => {
+                    for save in context.saves() {
+                        add(draw::save_id(&id, save), save.label.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+        buttons
     }
 
     /// Whether the menu or question on top has not been drawn yet. Until then, `ui` would
@@ -309,8 +360,7 @@ impl Menus {
             return Vec::new();
         };
         let menu = &self.menus[&open.name];
-        // No name has a space, so no other menu has ids that start like this.
-        let ids = format!("menu {} ", open.name);
+        let ids = ids(&open.name);
         let own_focus = |ui: &Ui| {
             ui.focus()
                 .filter(|id| id.starts_with(&ids))
@@ -366,10 +416,11 @@ impl Menus {
             if open.asking.is_none() {
                 let mut is_waiting = false;
                 for request in does {
-                    if is_waiting || !self.handle(&request) {
-                        is_waiting = true;
-                        did.push(Did::Asked(request));
-                    }
+                    is_waiting = is_waiting || !self.handle(&request);
+                    did.push(match is_waiting {
+                        true => Did::Asked(request),
+                        false => Did::Went(request),
+                    });
                 }
             }
         } else if ui.is_back() {
@@ -378,26 +429,44 @@ impl Menus {
                 self.is_new = true;
             } else if menu.escape_closes {
                 self.handle(&Request::Back);
+                did.push(Did::Went(Request::Back));
             }
         }
         did
     }
 }
 
+/// What the ids in this menu start with. No name has a space, so no other menu has such ids.
+fn ids(menu: &str) -> String {
+    format!("menu {menu} ")
+}
+
 /// The id of the first field to write to others.
 fn field_to_write(menu: &Menu, context: &dyn Context, ids: &str) -> Option<String> {
-    let is_so = |when: &Option<Condition>| when.as_ref().is_none_or(|when| when.holds(context));
+    let mut parts = parts_of_menu(menu, context, ids).into_iter();
+    let field = parts
+        .find(|(_, part)| matches!(part.kind, Kind::Say { .. }) && draw::is_enabled(part, context));
+    field.map(|(id, _)| id)
+}
+
+fn parts_of_menu<'a>(menu: &'a Menu, context: &dyn Context, ids: &str) -> Vec<(String, &'a Part)> {
     let panels = menu.panels.0.iter().enumerate();
-    let mut fields = panels
-        .filter(|(_, panel)| is_so(&panel.when))
-        .flat_map(|(i, panel)| {
-            let parts = panel.parts.0.iter().map(|part| part.get_ref()).enumerate();
-            parts.map(move |(number, part)| (i, number, part))
-        })
-        .filter(|(.., part)| matches!(part.kind, file::Kind::Say { .. }))
-        .filter(|(.., part)| is_so(&part.when) && is_so(&part.enabled_when));
-    let (panel, part, _) = fields.next()?;
-    Some(format!("{ids}{panel} {part}"))
+    panels
+        .flat_map(|(i, panel)| shown_parts(panel, &format!("{ids}{i}"), context))
+        .collect()
+}
+
+/// The parts that are there now, with their ids.
+fn shown_parts<'a>(panel: &'a Panel, ids: &str, context: &dyn Context) -> Vec<(String, &'a Part)> {
+    let is_so = |when: &Option<Condition>| when.as_ref().is_none_or(|when| when.holds(context));
+    if !is_so(&panel.when) {
+        return Vec::new();
+    }
+    let parts = panel.parts.0.iter().map(|part| part.get_ref()).enumerate();
+    parts
+        .filter(|(_, part)| is_so(&part.when))
+        .map(|(number, part)| (draw::part_id(ids, number), part))
+        .collect()
 }
 
 /// Fills in what menus leave to those that they are `like`.
@@ -425,13 +494,13 @@ fn ask(menu: &Menu, question: Question, does: Vec<Request>) -> Panel {
     let mut look = menu.question.clone().unwrap_or_default();
     look.fill.get_or_insert(file::Color([16, 18, 22, 255]));
     look.with_parts([
-        file::Kind::Text(asks),
-        file::Kind::Button {
+        Kind::Text(asks),
+        Kind::Button {
             text: yes,
             does,
             question: None,
         },
-        file::Kind::Button {
+        Kind::Button {
             text: no,
             does: Vec::new(),
             question: None,

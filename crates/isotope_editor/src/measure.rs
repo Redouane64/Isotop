@@ -6,12 +6,11 @@
 
 use crate::command_line::wrong;
 use crate::maps::{load, load_parts};
-use crate::play::{Move, RunGame, TICK, check_actions, warnings};
+use crate::play::{Move, RunGame, TICK, check_moves, warnings};
 use crate::screenshot::{cannot_open, usual_size, wanted_renderer};
 use commands::{Command, Context, Error};
 use controls::{Action, Controls, Does, Effect, Key};
 use game_client::pressed_key;
-use game_shared::TICKS_PER_SECOND;
 use game_shared::health::Health;
 use game_start::{Options, Place, Shell};
 use measurements::Report;
@@ -150,11 +149,11 @@ fn run(context: &Context, input: MeasureGame) -> Result<Measured, Error> {
     } = input.game;
     // For the same errors and warnings as in `run-game`.
     let loaded = load(context, folder.clone(), map)?;
-    check_actions(&moves, &loaded.controls)?;
+    check_moves(&moves, &loaded.controls)?;
     let keys = moves.iter().enumerate();
     let keys = keys.map(|(i, held)| keys_of(i, held, &loaded.controls));
     let keys = keys.collect::<Result<Vec<_>, _>>()?;
-    if moves.iter().all(|held| ticks(held) == 0) {
+    if moves.iter().all(|held| held.ticks() == 0) {
         return Err(wrong("moves", "at least one tick, 0.02 seconds", "none"));
     }
     let warnings = warnings(loaded.mistakes, folder.as_deref());
@@ -205,10 +204,6 @@ fn run(context: &Context, input: MeasureGame) -> Result<Measured, Error> {
     })
 }
 
-fn ticks(held: &Move) -> u32 {
-    (held.seconds * TICKS_PER_SECOND as f32).round() as u32
-}
-
 struct Offscreen([u32; 2]);
 
 impl Window for Offscreen {
@@ -257,25 +252,38 @@ impl Game {
                 self.press(*key, true)?;
             }
             before = keys;
-            let stick = Event::ControllerStick {
-                stick: ControllerStick::Left,
-                x: held.side,
-                y: -held.forward,
-            };
-            self.shell.event(&mut self.window, stick)?;
             let [yaw, pitch] = [held.facing, held.pitch].map(|angle| angle.map(f32::to_radians));
             self.shell.client_mut().look_to(yaw, pitch);
-            for _ in 0..ticks(held) {
+            for _ in 0..held.ticks() {
                 // A script can open another map.
                 if self.wait_for_map()? == Flow::Exit {
                     return Ok(());
                 }
+                self.walk(held)?;
                 self.shell.client_mut().measure(true);
                 if self.frame()? == Flow::Exit {
                     return Ok(());
                 }
+                let session = self.shell.client().session();
+                if session.and_then(|session| held.has_arrived(session)) == Some(true) {
+                    break;
+                }
             }
         }
+        Ok(())
+    }
+
+    /// Pushes the stick as the move wants it now.
+    fn walk(&mut self, held: &Move) -> Played<()> {
+        let client = self.shell.client();
+        let walk = client.session().map(|s| held.walk(s, client.yaw()));
+        let [forward, side] = walk.unwrap_or_default();
+        let stick = Event::ControllerStick {
+            stick: ControllerStick::Left,
+            x: side,
+            y: -forward,
+        };
+        self.shell.event(&mut self.window, stick)?;
         Ok(())
     }
 

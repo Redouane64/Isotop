@@ -14,6 +14,8 @@ pub struct Happened {
     pub activated: Vec<EntityId>,
     /// Whose logic began to fail, and why.
     pub failed: Vec<(EntityId, String)>,
+    /// What logic wrote for whoever makes the game.
+    pub logged: Vec<(EntityId, String)>,
 }
 
 impl World {
@@ -27,6 +29,13 @@ impl World {
     pub fn add_failure(&mut self, id: EntityId, why: String) {
         if self.happened.failed.len() < MAX_HAPPENED {
             self.happened.failed.push((id, why));
+        }
+    }
+
+    /// For [`Happened::logged`]. Whoever calls this also writes the log of the program.
+    pub fn add_logged(&mut self, id: EntityId, text: &str) {
+        if self.happened.logged.len() < MAX_HAPPENED {
+            self.happened.logged.push((id, text.into()));
         }
     }
 

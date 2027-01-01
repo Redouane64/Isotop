@@ -10,7 +10,7 @@ use std::time::Duration;
 use assets::{Assets, Error, Material, Texture};
 use content::Found;
 use controls::PlayerControls;
-use menus::{Action, Context, Did, Menus, Picture, Save, Server, Setting, State};
+use menus::{Action, Button, Context, Did, Menus, Picture, Save, Server, Setting, State};
 use platform_api::{Event, Key};
 use project::ShortName;
 use render_api::{Image, RenderError, Renderer, TextureData, TextureId, Wrap};
@@ -88,6 +88,17 @@ impl Screens {
 
     pub fn menus(&self) -> &Menus {
         &self.menus
+    }
+
+    /// See [`Menus::buttons`].
+    pub fn buttons(&self, known: Known) -> Vec<Button> {
+        self.menus.buttons(&View {
+            known,
+            waiting: self.waiting.as_deref(),
+            saves: &self.saves,
+            servers: &self.servers,
+            pictures: &self.pictures,
+        })
     }
 
     /// While none is open, their files can change.

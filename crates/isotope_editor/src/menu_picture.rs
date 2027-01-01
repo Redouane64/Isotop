@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Saves pictures of the menus of a project, drawn as the game draws them.
+//! Shows the menus of a project as the game draws them, and saves pictures of them.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use assets::Assets;
 use commands::{Command, Context, Error, Pictures};
+use content::Maps;
 use controls::PlayerControls;
 use game_client::scene::camera;
 use game_client::screens::{Known, Screens};
 use glam::Vec3;
-use menus::{Save, Server, State};
+use menus::{Button, Did, Save, Server, State};
+use modules::Registry;
 use platform_api::{Event, Key};
 use project::{NewFile, ShortName, Workspace};
 use render_api::{Frame, Image, Renderer, Renderers, Target};
@@ -25,7 +27,7 @@ use ui::Ui;
 
 use crate::command_line::wrong;
 use crate::maps::load_parts;
-use crate::screenshot::{encode, open, ui_of, usual_size};
+use crate::screenshot::{encode, open as open_renderer, ui_of, usual_size};
 
 /// Of the menu, before the picture is taken, so that it can scroll to the focus.
 const FRAMES: usize = 3;
@@ -99,13 +101,13 @@ fn screenshot_menu(context: &mut Context, input: ScreenshotMenu) -> Result<Saved
         context,
         Wanted {
             folder: &input.folder,
-            menu: &input.menu,
+            menu: Some(&input.menu),
             size: input.size,
-            focus: input.focus,
             playing: input.playing,
             language: input.language,
             renderer: input.renderer,
         },
+        input.focus,
     )?;
     let bytes = encode(&image).map_err(Error::failed)?;
     let file = NewFile {
@@ -126,12 +128,12 @@ fn screenshot_menu(context: &mut Context, input: ScreenshotMenu) -> Result<Saved
     })
 }
 
-/// What to draw, as in the input of the command.
+/// What to draw, as in the input of the command, except that the menu is the `start_menu`
+/// unless given.
 pub struct Wanted<'a> {
     pub folder: &'a str,
-    pub menu: &'a str,
+    pub menu: Option<&'a str>,
     pub size: [u32; 2],
-    pub focus: usize,
     pub playing: Option<bool>,
     pub language: Option<String>,
     pub renderer: Option<String>,
@@ -143,7 +145,23 @@ pub struct Drawn {
     renderer: &'static str,
 }
 
-pub fn draw(context: &Context, input: Wanted) -> Result<Drawn, Error> {
+pub fn draw(context: &Context, input: Wanted, focus: usize) -> Result<Drawn, Error> {
+    let mut stage = open(context, input)?.stage;
+    Ok(Drawn {
+        image: stage.take(focus)?,
+        is_playing: stage.around.is_playing,
+        renderer: stage.renderer.info().backend,
+    })
+}
+
+/// A menu on the screen, and what belongs to its project.
+pub struct Opened {
+    pub stage: Stage,
+    pub maps: Maps,
+    pub registry: Registry,
+}
+
+pub fn open(context: &Context, input: Wanted) -> Result<Opened, Error> {
     let folder = input.folder;
     let (maps, mut registry) = load_parts(context, Some(folder))?;
     let Some(project) = &maps.project else {
@@ -151,18 +169,23 @@ pub fn draw(context: &Context, input: Wanted) -> Result<Drawn, Error> {
     };
     let in_folder = |error: project::Error| error.inside(folder);
     let (menus, broken) = menus::load(Some(project));
-    let file = format!("menus/{}.toml", input.menu);
+    let start_menu = project.settings.start_menu.as_ref();
+    let Some(menu) = input.menu.or(start_menu.map(|name| &**name)) else {
+        let expected = "the name of a menu, because isotope.toml has no start_menu";
+        return Err(wrong("menu", expected, "nothing"));
+    };
+    let file = format!("menus/{menu}.toml");
     if let Some(broken) = broken.into_iter().find(|error| error.file == file) {
         return Err(in_folder(broken).into());
     }
-    let name = ShortName::new(input.menu).filter(|name| menus.contains_key(&**name));
+    let name = ShortName::new(menu).filter(|name| menus.contains_key(&**name));
     let Some(name) = name else {
         let known: Vec<&str> = menus.keys().map(|name| &**name).collect();
         let expected = match known.is_empty() {
             true => "a menu, and the project has none".into(),
             false => format!("one of the menus {}", known.join(", ")),
         };
-        return Err(wrong("menu", &expected, &format!("{:?}", input.menu)));
+        return Err(wrong("menu", &expected, &format!("{menu:?}")));
     };
     let renderers: Renderers = registry.take().map_err(Error::failed)?;
     let mut settings = Settings::open(None, Some(project)).map_err(in_folder)?;
@@ -183,7 +206,7 @@ pub fn draw(context: &Context, input: Wanted) -> Result<Drawn, Error> {
 
     let [width, height] = input.size;
     let target = Target::Offscreen { width, height };
-    let mut renderer = open(&renderers, input.renderer, target)?;
+    let renderer = open_renderer(&renderers, input.renderer, target)?;
     let is_playing = input.playing.unwrap_or_else(|| {
         let mut maps = project.settings.all_play();
         maps.any(|play| play.pause_menu.as_ref() == Some(&name))
@@ -197,23 +220,28 @@ pub fn draw(context: &Context, input: Wanted) -> Result<Drawn, Error> {
     for name in names {
         screens.set_save_picture(name, example_picture());
     }
+    if !is_playing {
+        // It is behind all others until a game starts.
+        screens.show_only(start_menu, true);
+    }
     screens.handle(&Request::Open(name));
-    let mut picture = Picture {
-        renderer: renderer.as_mut(),
+    let stage = Stage {
+        renderer,
         ui: ui_of(&assets),
         screens,
         assets,
         size: input.size,
-        is_playing,
-        translation: texts.translation(&settings.language()),
-        settings,
-        controls: PlayerControls::new(controls, controls_name, None),
+        around: Around {
+            is_playing,
+            translation: texts.translation(&settings.language()),
+            settings,
+            controls: PlayerControls::new(controls, controls_name, None),
+        },
     };
-    let image = picture.take(input.focus)?;
-    Ok(Drawn {
-        image,
-        is_playing,
-        renderer: renderer.info().backend,
+    Ok(Opened {
+        stage,
+        maps,
+        registry,
     })
 }
 
@@ -286,46 +314,27 @@ fn example_picture() -> Image {
     }
 }
 
-struct Picture<'a> {
-    renderer: &'a mut dyn Renderer,
-    ui: Ui,
-    screens: Screens,
-    assets: Assets,
+/// Draws menus with nothing behind them.
+pub struct Stage {
+    renderer: Box<dyn Renderer>,
+    pub ui: Ui,
+    pub screens: Screens,
+    pub assets: Assets,
     size: [u32; 2],
-    is_playing: bool,
+    pub around: Around,
+}
+
+/// What menus show of the program around them.
+pub struct Around {
+    pub is_playing: bool,
     translation: Arc<Translation>,
     settings: Settings,
     controls: PlayerControls,
 }
 
-impl Picture<'_> {
-    fn take(&mut self, focus: usize) -> Result<Image, Error> {
-        for _ in 0..FRAMES {
-            self.frame()?;
-        }
-        let first = self.ui.focus().map(String::from);
-        for passed in 1..focus {
-            for pressed in [true, false] {
-                let key = Key::Tab;
-                self.ui.event(&Event::Key { key, pressed });
-            }
-            self.frame()?;
-            // It starts again after the last one, and a menu may have none at all.
-            if self.ui.focus() == first.as_deref() {
-                let most = if first.is_some() { passed } else { 0 };
-                let expected = format!("at most {most}, because no more can be chosen");
-                return Err(wrong("focus", &expected, &focus.to_string()));
-            }
-        }
-        for _ in 0..FRAMES {
-            self.frame()?;
-        }
-        self.renderer.capture().map_err(Error::failed)
-    }
-
-    fn frame(&mut self) -> Result<(), Error> {
-        let screen = self.ui.begin(self.size, 1.0);
-        let known = Known {
+impl Around {
+    fn known(&self) -> Known<'_> {
+        Known {
             state: State {
                 is_playing: self.is_playing,
                 is_alone: self.is_playing,
@@ -335,11 +344,55 @@ impl Picture<'_> {
             controls: &self.controls,
             translation: &self.translation,
             players: &[],
-        };
-        let (ui, assets) = (&mut self.ui, &self.assets);
-        let drawn = (self.screens).draw(ui, screen, self.renderer, assets, known, Duration::ZERO);
-        drawn.map_err(Error::failed)?;
-        let overlay = self.ui.finish(self.renderer).map_err(Error::failed)?;
+        }
+    }
+}
+
+impl Stage {
+    fn take(&mut self, focus: usize) -> Result<Image, Error> {
+        self.settle()?;
+        let first = self.ui.focus().map(String::from);
+        for passed in 1..focus {
+            self.press(Key::Tab)?;
+            // It starts again after the last one, and a menu may have none at all.
+            if self.ui.focus() == first.as_deref() {
+                let most = if first.is_some() { passed } else { 0 };
+                let expected = format!("at most {most}, because no more can be chosen");
+                return Err(wrong("focus", &expected, &focus.to_string()));
+            }
+        }
+        self.settle()?;
+        self.renderer.capture().map_err(Error::failed)
+    }
+
+    /// Draws until everything is where it stays.
+    pub fn settle(&mut self) -> Result<(), Error> {
+        for _ in 0..FRAMES {
+            self.frame()?;
+        }
+        Ok(())
+    }
+
+    /// Returns what this did in the menu.
+    pub fn press(&mut self, key: Key) -> Result<Vec<Did>, Error> {
+        for pressed in [true, false] {
+            let event = Event::Key { key, pressed };
+            self.screens.event(&mut self.ui, &event);
+        }
+        self.frame()
+    }
+
+    pub fn buttons(&self) -> Vec<Button> {
+        self.screens.buttons(self.around.known())
+    }
+
+    fn frame(&mut self) -> Result<Vec<Did>, Error> {
+        let screen = self.ui.begin(self.size, 1.0);
+        let known = self.around.known();
+        let (ui, assets, renderer) = (&mut self.ui, &self.assets, self.renderer.as_mut());
+        let did = (self.screens).draw(ui, screen, renderer, assets, known, Duration::ZERO);
+        let did = did.map_err(Error::failed)?;
+        let overlay = self.ui.finish(renderer).map_err(Error::failed)?;
         let frame = Frame {
             camera: camera(Vec3::ZERO, 0.0, 0.0),
             area: None,
@@ -350,8 +403,8 @@ impl Picture<'_> {
             overlay,
             lights: &[],
         };
-        self.renderer.render(&frame).map_err(Error::failed)?;
+        renderer.render(&frame).map_err(Error::failed)?;
         self.screens.end_frame(&mut self.ui);
-        Ok(())
+        Ok(did)
     }
 }

@@ -34,6 +34,7 @@ mod references;
 mod renames;
 mod rides;
 mod screenshot;
+mod script_names;
 mod scripts;
 pub mod serve;
 mod small_pictures;
@@ -43,6 +44,7 @@ mod texts;
 mod things;
 mod together;
 mod trial;
+mod try_menu;
 mod used_files;
 pub mod view;
 pub mod window;
@@ -121,7 +123,10 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
     let own = own.chain(blocks::commands()).chain(packs::commands());
     let own = own.chain(installs::commands()).chain(groups::commands());
     let own = own.chain(library::commands()).chain(exports::commands());
-    let own = own.chain(files::commands()).chain(menu_picture::commands());
+    let own = own
+        .chain(files::commands())
+        .chain(menu_picture::commands())
+        .chain(try_menu::commands());
     let own = own.chain(texts::commands()).chain(renames::commands());
     let own = own.chain(import::commands()).chain(scripts::commands());
     let own = own.chain(things::commands()).chain(find::commands());
@@ -151,7 +156,7 @@ pub fn context(workspace: PathBuf) -> Context {
             .with_find_uses(|project, files| {
                 let outdated = import::outdated(&project.settings, files);
                 let unread = project.unread_folder();
-                let mut broken = names::check_item_scripts(&project)?;
+                let mut broken = names::check_scripts(&project)?;
                 let mut uses = names::find_uses(project.clone())?;
                 // Those that can't be read are in both.
                 broken.retain(|mistake| !uses.mistakes.contains(mistake));

@@ -28,6 +28,8 @@ pub struct Host {
     /// Empty while a script is loaded.
     pub(crate) world: World,
     log: Log,
+    /// The one that the script runs for.
+    entity: Option<EntityId>,
     /// The type and the file of the script.
     type_name: String,
     file: String,
@@ -46,17 +48,25 @@ impl Host {
             definition: Some(Definition::default()),
             world: no_world(),
             log: Log::default(),
+            entity: None,
             type_name: String::new(),
             file: String::new(),
         }
     }
 
     /// Takes the world for one call. [`Self::give_back`] returns it.
-    pub(crate) fn running(world: &mut World, log: &mut Log, type_name: &str, file: &str) -> Self {
+    pub(crate) fn running(
+        world: &mut World,
+        log: &mut Log,
+        entity: EntityId,
+        type_name: &str,
+        file: &str,
+    ) -> Self {
         Self {
             definition: None,
             world: mem::replace(world, no_world()),
             log: mem::take(log),
+            entity: Some(entity),
             type_name: type_name.into(),
             file: file.into(),
         }
@@ -84,6 +94,9 @@ impl Host {
     }
 
     fn write_log(&mut self, text: &str, line: Option<usize>) {
+        if let Some(entity) = self.entity {
+            self.world.add_logged(entity, text);
+        }
         let period = self.world.steps() / LOG_STEPS;
         if period != self.log.period {
             self.log = Log { period, lines: 0 };

@@ -33,7 +33,7 @@ The [command line](commands.md) offers these:
 |---|---|---|
 | `list-projects` | | Lists the folders of your projects, also of those with mistakes |
 | `create-project` | `folder` and `author`; `name` and `license` if wanted | Creates a project with a map to walk around in |
-| `check-project` | `folder` | Checks the settings, the folders and that the start map exists, and warns about mistakes in [menus](menus.md), [keys](controls.md) and [item scripts](item-scripts.md), materials without their texture, missing [translations](translations.md), [names](#upper-and-lower-case) and [Blender files](models.md#from-blender) that need to be imported |
+| `check-project` | `folder` | Checks the settings, the folders and that the start map exists, and warns about mistakes in [menus](menus.md), [keys](controls.md) and [scripts](scripts.md#mistakes), materials without their texture, missing [translations](translations.md), [names](#upper-and-lower-case), [Blender files](models.md#from-blender) that need to be imported, and settings without `engine` |
 
 Creating needs a folder name that nothing has yet, so it never changes existing files. If it can't finish, it removes what it made. The name of the game is the name of the folder unless given. The license is "All rights reserved" unless given, because only the author can decide what others may do. Choose one such as `MIT` or `CC-BY-4.0` if others may reuse the project.
 
@@ -80,7 +80,7 @@ To stop the server, press Ctrl+C, or send it `SIGTERM` on Linux and macOS. It th
 | `start_map` | The map that opens first: a file in `maps`, written with `/` on every system, of at most 64 bytes |
 | `modules` | Engine modules that the game can't run without. A program that lacks one refuses to open the project. May be left out. |
 | `icon` | The icon of the [exported game](export.md) and of its window: a square PNG file of the project, such as `"icon.png"`, with 32, 64, 128, 256, 512 or 1024 pixels on each side. May be left out. |
-| `engine` | The oldest version of Isotope that can use the project, as three numbers. Only a [package](packages.md) must have it. `create-project` writes the version that made the project. |
+| `engine` | The oldest version of Isotope that can use the project, as three numbers. An [exported game](export.md) and a [package](packages.md) must have it, and `check-project` warns without it. `create-project` writes the version that made the project. |
 | `packages` | A table with the [packages](packages.md) that the project needs and their exact versions, such as `wood = "2.0.1"`. [`install-package`](packages.md#use-one) writes it. May be left out. |
 | `cameras` | The cameras that players can choose from with V, or [another key](controls.md): `first_person`, `follow` behind the player, and `shoulder`, which is closer and to the right. The game starts with the first one, so `["follow"]` is third person only. A module can add others. It is first person only unless given. |
 | `language` | The language that the game is written in, such as `"en"`, for a game with [translations](translations.md). May be left out. |

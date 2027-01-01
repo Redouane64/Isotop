@@ -527,6 +527,28 @@ fn a_project_that_is_not_complete_is_refused() {
 }
 
 #[test]
+fn a_project_without_its_engine_gets_a_warning() {
+    let temp = Temp::new("engine");
+    let engine = format!("engine = \"{}\"\n", env!("CARGO_PKG_VERSION"));
+    let folder = game_with(&temp, &engine, "");
+    let check = || run(&temp, "check-project", json!({ "folder": "game" })).unwrap();
+    let warnings = check()["warnings"].clone();
+    assert_eq!(warnings.as_array().unwrap().len(), 1, "{warnings}");
+    assert_eq!(warnings[0]["file"], "game/isotope.toml");
+    let message = warnings[0]["message"].as_str().unwrap();
+    assert!(message.contains("which version of Isotope"), "{message}");
+
+    // What it says to add helps.
+    let fix = warnings[0]["fix"].as_str().unwrap();
+    let line = fix.strip_prefix("add ").unwrap();
+    let line = line.strip_suffix(" above the first [table]").unwrap();
+    let file = folder.join("isotope.toml");
+    let text = fs::read_to_string(&file).unwrap();
+    fs::write(file, format!("{line}\n{text}")).unwrap();
+    assert_eq!(check()["warnings"], json!([]));
+}
+
+#[test]
 fn a_name_in_the_settings_needs_the_case_of_the_file() {
     let temp = Temp::new("case");
     let folder = game_with(&temp, "maps/start.map", "maps/Start.map");

@@ -448,6 +448,54 @@ fn scripts_load_and_maps_open() {
     report.finish(&[("scripts", 20), ("maps", 25)]);
 }
 
+/// The scripts of the projects that tests play.
+fn scripts_of_tests() -> Vec<Page> {
+    let projects = Path::new(env!("CARGO_MANIFEST_DIR")).join("../isotope_game/tests/projects");
+    let inside = |dir: PathBuf| {
+        let files = dir.is_dir().then(|| fs::read_dir(dir).unwrap());
+        files.into_iter().flatten().map(|file| file.unwrap().path())
+    };
+    let files = inside(projects)
+        .flat_map(inside)
+        .flat_map(inside)
+        .filter(|path| path.extension().is_some_and(|ending| ending == "luau"));
+    let pages = files.map(|path| {
+        let text = fs::read_to_string(&path).unwrap();
+        let name = path.display().to_string();
+        Page { path, name, text }
+    });
+    pages.collect()
+}
+
+/// A false alarm here would also be one in many games.
+#[test]
+fn scripts_call_only_what_exists() {
+    let mut registry = modules::assemble(isotope_editor::MODULES).unwrap();
+    let languages: Languages = registry.take().unwrap();
+    let mut known = Vec::new();
+    known.extend_from_slice(game_scripts::functions().list());
+    known.extend_from_slice(item_scripts::functions().list());
+    known.extend_from_slice(view_scripts::functions().list());
+    let mut report = Report::default();
+    let mut check = |kind, page: &Page, line, text: &str| {
+        for call in languages.calls("example.luau", text) {
+            let is_known = known.iter().any(|known| known.name == call.function);
+            let wrong = (Some(call.line), format!("no function {}", call.function));
+            report.add(kind, page, line, is_known.then_some(()).ok_or(wrong));
+        }
+    };
+    for page in pages() {
+        let blocks = blocks(&page).into_iter();
+        for block in blocks.filter(|block| block.kind() == Kind::Luau) {
+            check("calls in examples", &page, block.line, &block.text);
+        }
+    }
+    for script in scripts_of_tests() {
+        check("calls in tests", &script, 1, &script.text);
+    }
+    report.finish(&[("calls in examples", 200), ("calls in tests", 100)]);
+}
+
 /// Some settings of `isotope.toml` that no other file has.
 const PROJECT: [&str; 8] = [
     "start_map",
