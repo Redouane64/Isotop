@@ -568,12 +568,8 @@ fn check_motion(model: &Model, skeleton: &Skeleton) {
     }
 }
 
-/// Servers find the hitboxes of any model that they can read.
-fn check_hitboxes(model: &Model) {
-    let body = Body::new(model);
-    let bones = model.skeleton.as_ref().map_or(1, |s| s.bones.len());
-    assert!((1..=bones).contains(&body.hitboxes().len()));
-    let figure = Figure {
+fn standing() -> Figure {
+    Figure {
         position: Vec3::ZERO,
         yaw: 1.0,
         pitch: 0.0,
@@ -581,12 +577,47 @@ fn check_hitboxes(model: &Model) {
         animations: vec![IDLE],
         acting: Vec::new(),
         item: None,
-    };
+        limp: None,
+    }
+}
+
+/// Servers find the hitboxes of any model that they can read.
+fn check_hitboxes(model: &Model) {
+    let body = Body::new(model);
+    let bones = model.skeleton.as_ref().map_or(1, |s| s.bones.len());
+    assert!((1..=bones).contains(&body.hitboxes().len()));
+    let figure = standing();
     let (from, to) = (Vec3::new(-9.0, 0.1, 1.0), Vec3::new(9.0, 0.1, 1.0));
     for (from, to) in [(from, to), (Vec3::Z, Vec3::Z), (from * 1e30, to * 1e30)] {
         if let Some(hit) = body.trace(&figure, None, from, to) {
             assert!((0.0..=1.0).contains(&hit.share) && hit.place.is_finite());
         }
+    }
+    check_ragdoll(&body, &figure);
+}
+
+/// Starts a file so that both bones have a box, and the second a joint.
+const BOXES: &str = "[low]\npart = \"legs\"\nmin = [ -1 , -1 , 0 ]\nmax = [ 1 , 1 , 2 ]\n";
+
+/// Whatever the hitboxes are, a ragdoll of them is possible, or there is none.
+fn check_ragdoll(body: &Body, figure: &Figure) {
+    let Some(assembly) = body.assembly(figure, None, Vec3::ZERO) else {
+        return;
+    };
+    assert!(assembly.is_possible());
+    assert_eq!(assembly.parts.len(), body.part_count());
+    assert_eq!(assembly.joints.len() + 1, assembly.parts.len());
+    let places: Vec<_> = assembly.parts.iter().map(|p| p.moving.place).collect();
+    let turns: Vec<_> = places.iter().map(|place| place.turn).collect();
+    let limp = body.limp_from_turns(places[0].position, &turns);
+    for limp in [limp, body.limp(&places)] {
+        let figure = Figure {
+            limp: Some(Arc::new(limp.expect("as many as it has"))),
+            ..figure.clone()
+        };
+        let places = body.places(&figure, None);
+        assert_eq!(places.len(), body.hitboxes().len());
+        body.trace(&figure, None, Vec3::splat(-9.0), Vec3::splat(9.0));
     }
 }
 
@@ -606,6 +637,15 @@ pub const HITBOXES: Target = Target {
         "min",
         "max",
         "skip",
+        "joint",
+        "{",
+        "}",
+        "swing",
+        "twist",
+        "bend",
+        "around",
+        "\"-x\"",
+        "180",
         "true",
         "false",
         "\"stomach\"",
@@ -620,7 +660,15 @@ pub const HITBOXES: Target = Target {
     seeds: || {
         let all = "[low]\npart = \"legs\"\nmin = [ -0.1 , 0 , -1e-3 ]\nmax = [ 1 , 2 , 3 ]\n\
                    [high]\nskip = true\n";
-        vec![all.into(), "[high]\npart = \"head\"\n".into()]
+        let joints = [
+            "joint = { swing = 60, twist = 30 }",
+            "joint = { bend = [ 0 , 130 ], around = \"x\" }",
+            "joint = { bend = [ -9 , 9 ], around = [ 1 , 0 , -1 ] }",
+        ];
+        let file = |joint| format!("{}[high]\npart = \"head\"\n{joint}\n", BOXES);
+        let mut seeds = vec![all.into(), "[high]\npart = \"head\"\n".into()];
+        seeds.extend(joints.map(|joint| file(joint).into()));
+        seeds
     },
     max_len: 4096,
     max_memory: MIB,
@@ -641,6 +689,7 @@ pub const HITBOXES: Target = Target {
             assert!(far.max_element() <= MAX_POSITION);
         }
         assert_eq!(body.places_in(None).len(), body.hitboxes().len());
+        check_ragdoll(&body, &standing());
         true
     },
 };

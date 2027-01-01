@@ -16,12 +16,26 @@ pub struct Pose {
     pub(crate) bones: Vec<Transform>,
     pub(crate) shapes: Vec<f32>,
     pub(crate) looks: Vec<Look>,
+    /// See [`Self::placed`].
+    pub(crate) placed: Option<Vec<Mat4>>,
 }
 
 impl Pose {
+    /// With each bone exactly at its place in the model, in the order of the skeleton,
+    /// whatever those above it do. `bones` then no longer says where they are.
+    pub fn placed(self, places: Vec<Mat4>) -> Self {
+        debug_assert_eq!(places.len(), self.bones.len());
+        Self {
+            placed: Some(places),
+            ..self
+        }
+    }
+
     /// Goes this share of the way to another pose of the same skeleton: 0 changes
     /// nothing, and 1 is the other one. Bones turn the short way round.
+    /// Neither can be one of [`Self::placed`].
     pub fn mix(&mut self, other: &Self, share: f32) {
+        debug_assert!(self.placed.is_none() && other.placed.is_none());
         for (bone, other) in self.bones.iter_mut().zip(&other.bones) {
             *bone = Transform {
                 position: bone.position.lerp(other.position, share),
@@ -83,6 +97,9 @@ impl Pose {
 
     /// For each bone, where it is in the model.
     pub fn places(&self, skeleton: &Skeleton) -> Vec<Mat4> {
+        if let Some(places) = &self.placed {
+            return places.clone();
+        }
         let mut places: Vec<Mat4> = Vec::with_capacity(self.bones.len());
         for (bone, transform) in skeleton.bones.iter().zip(&self.bones) {
             let parent = bone.parent.map(|parent| places[usize::from(parent)]);
@@ -145,6 +162,7 @@ mod tests {
                 bones: vec![bone],
                 shapes: Vec::new(),
                 looks: Vec::new(),
+                placed: None,
             }
         };
         // From 170 to 190 degrees, which is also -170.

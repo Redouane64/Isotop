@@ -5,8 +5,10 @@
 
 use assets::{Assets, Clip, Embedded, Importers, Model, Offset, Playing, Shape};
 use game_shared::Figure;
-use glam::{Mat4, Vec2, Vec3, Vec4, vec3};
+use glam::{Mat4, Vec2, Vec3, Vec3Swizzles, Vec4, vec3};
 use hitboxes::{Body, BodyPart, Hit};
+use rigid_api::Limits;
+use std::f32::consts::{PI, TAU};
 
 const PLAYER: &[u8] = include_bytes!("../../../test-files/models/player.glb");
 const ANIMATIONS: [&str; 14] = [
@@ -61,6 +63,7 @@ fn figure(name: &'static str, seconds: f32) -> Figure {
         }],
         acting: Vec::new(),
         item: None,
+        limp: None,
     }
 }
 
@@ -317,5 +320,37 @@ fn boxes_fit_the_shapes_that_show_at_rest() {
     for (found, expected) in found.hitboxes().iter().zip(expected.hitboxes()) {
         assert!(found.min.distance(expected.min) < 1e-5);
         assert!(found.max.distance(expected.max) < 1e-5);
+    }
+}
+
+#[test]
+fn the_default_player_becomes_a_ragdoll_of_a_person() {
+    let (model, body) = player();
+    let skeleton = model.skeleton.as_ref().unwrap();
+    for name in ["idle", "run", "crouch_walk", "jump", "climb", "death"] {
+        for seconds in times(&model, name) {
+            let figure = figure(name, seconds);
+            let assembly = body.assembly(&figure, None, Vec3::ZERO).unwrap();
+            assert_eq!(assembly.parts.len(), body.hitboxes().len());
+            let weight: f32 = assembly.parts.iter().map(|part| part.mass).sum();
+            assert!((weight - 75.0).abs() < 2.0, "{weight} kg");
+            let places: Vec<_> = assembly.parts.iter().map(|p| p.moving.place).collect();
+            let limp = body.limp(&places).unwrap();
+            for joint in &assembly.joints {
+                let [a, b] = [0, 1].map(|i| places[joint.parts[i]].then(joint.frames[i]));
+                assert!(a.position.distance(b.position) < 1e-4);
+                let Limits::Hinge { least, most } = joint.limits else {
+                    continue;
+                };
+                // Knees and elbows only bend as the animations bend them.
+                let bone = &skeleton.bones[usize::from(limp.bones[joint.parts[1]].0)].name;
+                let (axis, angle) = (a.turn.inverse() * b.turn).to_axis_angle();
+                let bend = (angle * axis.x + PI).rem_euclid(TAU) - PI;
+                let off = angle.sin() * axis.yz().length();
+                assert!(off.abs() < 0.01, "{name}: {bone} turns aside by {off}");
+                let range = least - 0.02..most + 0.15;
+                assert!(range.contains(&bend), "{name}: {bone} bends by {bend}");
+            }
+        }
     }
 }

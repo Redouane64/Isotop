@@ -75,6 +75,7 @@ impl Studio {
             animations: vec![IDLE],
             acting: Vec::new(),
             item: Some(item),
+            limp: None,
         };
         let figures = std::slice::from_ref(&figure);
         scene

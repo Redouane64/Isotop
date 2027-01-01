@@ -485,6 +485,7 @@ fn standing(spawn: &Spawn) -> Figure {
         animations: vec![IDLE],
         acting: Vec::new(),
         item: None,
+        limp: None,
     }
 }
 
