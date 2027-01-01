@@ -14,14 +14,17 @@ pub mod effects;
 pub mod flights;
 mod glide;
 pub mod hands;
+mod health;
 pub mod item_file;
 pub mod items;
 mod keys;
 pub mod loading;
 pub mod model;
 pub mod movers;
+mod network;
 mod news;
 pub mod outlines;
+mod panel;
 mod performance;
 pub mod pieces;
 mod props;
@@ -581,6 +584,7 @@ impl Client {
                 }
                 Request::KeepSettings => self.chosen.settings.keep(),
                 Request::ShowPerformance => self.toggle_performance(),
+                Request::ShowNetwork => self.toggle_network(),
                 Request::ShowConsole => self.ask_for_console(),
                 _ => {
                     self.screens.handle(&request);
@@ -1141,10 +1145,14 @@ impl Client {
             )?,
         };
         self.debug_view.count_frame(real_time);
-        let position = game.session.player().map(|player| player.position);
-        let recorder = &self.recorder;
-        self.debug_view
-            .draw(&mut self.ui, screen, position, real_time, recorder);
+        self.debug_view.draw(
+            &mut self.ui,
+            screen,
+            real_time,
+            &self.recorder,
+            &game.session,
+            game.companion.is_some(),
+        );
         if let Some(console) = console::open(&mut self.console) {
             console.draw(&mut self.ui, screen);
         }
@@ -1195,6 +1203,7 @@ fn is_own(request: &Request) -> bool {
         | Request::ResetSettings
         | Request::KeepSettings
         | Request::ShowPerformance
+        | Request::ShowNetwork
         | Request::ShowConsole => true,
         Request::Play(_)
         | Request::Join(_)

@@ -14,6 +14,7 @@ use crate::LoadMap;
 use crate::burst::{Bursts, SeenBurst};
 use crate::flights::{Flights, Projectile};
 use crate::glide::Glide;
+use crate::health::{Connection, Second, session_of};
 use crate::items::{Confirmed, Items, SAME};
 use crate::movers::{Break, Movers, Neighbor};
 use crate::news::News;
@@ -22,7 +23,7 @@ use crate::sharing::Sharing;
 use crate::talk::Talk;
 use animations::{Act, Acts, AnimationSet};
 use game_shared::gait::{Animations, Footing, Gait};
-use game_shared::health::Health;
+use game_shared::health::{Health, Types};
 use game_shared::protocol::*;
 use game_shared::seen::{self, Seen};
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, tick_time};
@@ -232,6 +233,7 @@ struct World {
     sharing: Sharing,
     cheats: Cheats,
     talk: Talk,
+    connection: Connection,
 }
 
 /// What this player asked the server for, oldest first. The next one is sent once the first
@@ -243,6 +245,8 @@ struct Cheats {
     number: u32,
     next_send: Duration,
     answers: Vec<CheatAnswer>,
+    /// The server put the player somewhere else, as the next snapshot will say.
+    has_gone: bool,
 }
 
 struct Sent {
@@ -313,11 +317,12 @@ struct Predicted {
 /// Where another player was.
 type Track = VecDeque<Seen>;
 
-/// What has arrived from the server, without what makes no sense.
+/// What has arrived from the server with the size of each packet, without what makes no
+/// sense.
 pub(crate) fn messages_from(
     transport: &mut dyn Transport,
     server: SocketAddr,
-) -> Result<Vec<ToClient>, SessionError> {
+) -> Result<Vec<(ToClient, usize)>, SessionError> {
     let mut messages = Vec::new();
     let mut buffer = [0; MAX_PACKET + 1];
     for _ in 0..MAX_PACKETS {
@@ -333,7 +338,8 @@ pub(crate) fn messages_from(
             },
         };
         if from == server {
-            messages.extend(ToClient::decode(&buffer[..size]));
+            let message = ToClient::decode(&buffer[..size]);
+            messages.extend(message.map(|message| (message, size)));
         }
     }
     Ok(messages)
@@ -474,7 +480,14 @@ impl Session {
 
     /// How good the connection is, once joined.
     pub fn health(&self) -> Option<Health> {
-        None
+        let world = self.world.as_ref()?;
+        Some(world.connection.health(world.delay()))
+    }
+
+    /// What the last seconds of the connection were like, oldest first.
+    pub(crate) fn seconds(&self) -> impl Iterator<Item = Second> {
+        let world = self.world.iter();
+        world.flat_map(|world| world.connection.seconds())
     }
 
     /// Whether nobody else was in the game at the last word of the server.
@@ -506,8 +519,14 @@ impl Session {
                 world.confirmed = world.confirmed.max(now.saturating_sub(TIMEOUT - PAUSE));
             }
             world.updated = now;
+            world.connection.update(now);
         }
-        for message in messages_from(self.transport.as_mut(), self.server)? {
+        for (message, size) in messages_from(self.transport.as_mut(), self.server)? {
+            if let Some(world) = &mut self.world
+                && session_of(&message) == Some(world.session)
+            {
+                world.connection.arrived(&message, size);
+            }
             self.handle(now, message)?;
         }
         let Some(world) = &mut self.world else {
@@ -538,6 +557,13 @@ impl Session {
         world.shown = world.view_time(now);
         for packet in packets {
             self.send(&packet);
+        }
+        let report = self.world.as_mut().and_then(|world| {
+            let delay = world.delay();
+            world.connection.next_report(now, world.session, delay)
+        });
+        if let Some(report) = report {
+            self.send(&report);
         }
         Ok(())
     }
@@ -595,7 +621,11 @@ impl Session {
     }
 
     fn send(&mut self, message: &ToServer) {
-        if let Err(error) = self.transport.send(self.server, &message.encode()) {
+        let packet = message.encode();
+        if let Some(world) = &mut self.world {
+            world.connection.sent(packet.len());
+        }
+        if let Err(error) = self.transport.send(self.server, &packet) {
             tracing::debug!(%error, "a packet could not be sent");
         }
     }
@@ -636,6 +666,7 @@ impl Session {
                 let mut own_item = Items::default();
                 own_item.set_scripts(std::mem::take(&mut self.item_scripts));
                 self.world = Some(World {
+                    connection: Connection::new(Types::of(&map), now),
                     session,
                     server,
                     name,
@@ -685,6 +716,7 @@ impl Session {
                         number: 1,
                         next_send: now,
                         answers: Vec::new(),
+                        has_gone: false,
                     },
                     talk: Talk::default(),
                 });
@@ -783,7 +815,9 @@ impl Session {
                 Some(world),
             ) if session == world.session && number == world.cheats.number => {
                 let cheats = &mut world.cheats;
-                if cheats.waiting.pop_front().is_some() {
+                if let Some(cheat) = cheats.waiting.pop_front() {
+                    cheats.has_gone |=
+                        matches!(cheat, Cheat::GoTo(_)) && answer == CheatAnswer::Done;
                     cheats.number += 1;
                     cheats.next_send = now;
                     cheats.answers.push(answer);
@@ -1278,6 +1312,12 @@ impl World {
         })
     }
 
+    /// How long packets take to the server and back, as it said last.
+    fn delay(&self) -> Option<Duration> {
+        let you = self.talk.players().iter().find(|player| player.is_you)?;
+        you.delay.map(Duration::from_secs_f32)
+    }
+
     fn input(&self) -> ToServer {
         let skip = self.commands.len().saturating_sub(MAX_COMMANDS);
         ToServer::Input {
@@ -1367,7 +1407,15 @@ impl World {
         self.run_item_again(now);
         match &mut self.player {
             Some(player) => {
+                let metres = player.state.position.distance(state.position);
                 player.correct(state);
+                // The answer to a cheat can come after what it did.
+                let cheats = &mut self.cheats;
+                let has_gone = std::mem::take(&mut cheats.has_gone)
+                    || matches!(cheats.waiting.front(), Some(Cheat::GoTo(_)));
+                if !has_gone {
+                    self.connection.corrected(metres);
+                }
                 self.movers.correct_view(&poses);
             }
             None => {

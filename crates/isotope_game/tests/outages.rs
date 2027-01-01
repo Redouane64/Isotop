@@ -311,7 +311,8 @@ fn several_outages_in_a_row_with_packet_loss() {
             game.play(seconds, RUN).unwrap();
             assert!(game.player.is_waiting(game.now), "{cut:?}, {seconds} s");
             game.cut((false, false));
-            game.play(0.5, RUN).unwrap();
+            // The client repeats its commands every 0.3 seconds, and some of that gets lost.
+            game.play(1.3, RUN).unwrap();
             assert!(!game.player.is_waiting(game.now), "{cut:?}, {seconds} s");
         }
         game.play(2.0, STILL).unwrap();

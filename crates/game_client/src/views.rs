@@ -3,6 +3,7 @@
 
 //! What is written on top of the 3D view.
 
+use crate::network::NetworkView;
 use crate::performance::PerformanceView;
 use crate::screens::MAX_MESSAGE;
 use crate::session::Session;
@@ -309,6 +310,8 @@ pub enum Shows {
     Numbers,
     /// Those, and the [`PerformanceView`].
     Performance,
+    /// The numbers and the [`NetworkView`].
+    Network,
 }
 
 /// Shows nothing until someone asks for it.
@@ -316,6 +319,7 @@ pub enum Shows {
 pub struct DebugView {
     pub shows: Shows,
     pub performance: PerformanceView,
+    pub network: NetworkView,
     last_frame: Option<Duration>,
     /// Since the numbers changed last.
     frames: u32,
@@ -346,19 +350,21 @@ impl DebugView {
         }
     }
 
+    /// `is_local` says that the server is in this program.
     pub fn draw(
         &mut self,
         ui: &mut Ui,
         screen: Rect,
-        position: Option<Vec3>,
         now: Duration,
         recorder: &Recorder,
+        session: &Session,
+        is_local: bool,
     ) {
         if self.shows == Shows::Nothing {
             return;
         }
         let mut text = self.text.clone();
-        if let Some(Vec3 { x, y, z }) = position {
+        if let Some(Vec3 { x, y, z }) = session.player().map(|player| player.position) {
             text += &format!("\nx {x:.2}  y {y:.2}  z {z:.2}");
         }
         let style = TextStyle {
@@ -370,9 +376,11 @@ impl DebugView {
         let area = Rect::new(area.min, size);
         ui.fill(area.shrink(-4.0), [0, 0, 0, 160]);
         ui.text(area, &text, &style);
-        if self.shows == Shows::Performance {
-            let top = area.max.y + 10.0;
-            self.performance.draw(ui, screen, top, now, recorder);
+        let top = area.max.y + 10.0;
+        match self.shows {
+            Shows::Performance => self.performance.draw(ui, screen, top, now, recorder),
+            Shows::Network => (self.network).draw(ui, screen, top, now, session, is_local),
+            Shows::Nothing | Shows::Numbers => {}
         }
     }
 }

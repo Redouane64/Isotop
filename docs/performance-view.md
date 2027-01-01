@@ -8,7 +8,8 @@ Press F3 while playing, with no menu open:
 
 1. The first time, a short text shows how long frames take and where the player is.
 2. The second time, the performance view opens below it.
-3. The third time, both close.
+3. The third time, the [network view](network-view.md) takes its place. It tells whether the connection is what makes a game stutter.
+4. The fourth time, everything closes.
 
 While it is closed, nothing is measured, and it costs next to nothing.
 
