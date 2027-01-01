@@ -231,12 +231,17 @@ impl Settings {
         self.value(name) == Some(Value::Switch(true))
     }
 
-    /// The one of [`Settings::offer_languages`] that the player reads.
-    pub fn language(&self) -> String {
-        match self.value(name::LANGUAGE) {
-            Some(Value::Text(language)) => language,
+    /// For a setting that is known to be a text or a choice. Any other is empty.
+    pub fn text(&self, name: &str) -> String {
+        match self.value(name) {
+            Some(Value::Text(text)) => text,
             _ => String::new(),
         }
+    }
+
+    /// The one of [`Settings::offer_languages`] that the player reads.
+    pub fn language(&self) -> String {
+        self.text(name::LANGUAGE)
     }
 
     /// The only renderer to use, if the player chose one that this program has.

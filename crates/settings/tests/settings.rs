@@ -121,6 +121,27 @@ fn the_engine_is_as_usual_without_the_file() {
 }
 
 #[test]
+fn a_player_can_have_a_name_or_none() {
+    let temp = Temp::new("player-name");
+    let mut settings = Settings::open(Some(&temp.user()), None).unwrap();
+    assert_eq!(settings.text("player-name"), "");
+    settings.set("player-name", text("Ada L.")).unwrap();
+    settings.save();
+    assert!(
+        temp.read("player.toml")
+            .contains("player_name = \"Ada L.\"")
+    );
+    let mut settings = Settings::open(Some(&temp.user()), None).unwrap();
+    assert_eq!(settings.text("player-name"), "Ada L.");
+    settings.set("player-name", text("")).unwrap();
+    settings.save();
+    let settings = Settings::open(Some(&temp.user()), None).unwrap();
+    assert_eq!(settings.text("player-name"), "");
+    // It is no text.
+    assert_eq!(settings.text("use-hint"), "");
+}
+
+#[test]
 fn a_mistake_names_its_line_and_what_belongs_there() {
     for (file, line, words) in [
         ("[a]\nlabel = 'A'", 1, "usual"),

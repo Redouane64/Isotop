@@ -6,19 +6,28 @@
 mod abuse;
 mod bursts;
 mod cheats;
+mod delay;
 mod downloads;
 mod effects;
 mod flights;
+mod gone;
 mod items;
 mod known;
+mod moderation;
 mod movers;
+mod mutes;
+mod next_map;
+mod orders;
 mod outbox;
+mod passwords;
+mod rows;
 mod saving;
 mod sharing;
 mod sight;
 mod sightlines;
 mod sounds;
 mod steps;
+mod talk;
 mod told;
 
 use abuse::{Dropped, Wave};
@@ -26,6 +35,7 @@ use animations::{Act, Acts, AnimationSet};
 use assets::Live;
 use bursts::Bursts;
 use cheats::Cheats;
+use delay::Delay;
 use downloads::Downloads;
 use effects::Effects;
 use flights::Flights;
@@ -36,17 +46,21 @@ use game_shared::{
     Figure, MAX_REWIND, TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, USE_REACH, tick_time,
 };
 use glam::Vec3;
+use gone::AllGone;
 use hitboxes::{Body as PlayerBody, Hit};
 use item_scripts::{ItemScripts, ItemState};
 use known::{Known, Sent};
 use map_api::Map;
 use map_visibility::Visibility;
+use moderation::Moderation;
 use movers::{Moved, Movers};
 use net_api::limit::{Allowance, Limit, Rate, owner};
 use net_api::{MAX_PACKET, Transport};
+use orders::Orders;
 use outbox::Outbox;
 use paths::Paths;
 use physics_api::{Bounds, Command, Motion, Physics, PlayerState, Way};
+use rows::{RowNews, Rows};
 use saving::Newcomer;
 use sharing::Sharing;
 use sight::{Target, figure, targets, trace_targets};
@@ -55,7 +69,7 @@ use siphasher::sip::SipHasher24;
 use sounds::Sounds;
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, TAU};
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::net::SocketAddr;
@@ -63,14 +77,17 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 use steps::Unseen;
+use talk::{Gone, Talk};
 use told::Told;
 use world::{
     Actions, Ask, Body, EntityId, EntityType, EntityTypes, Item, MAX_PUSH, MapEntity, MapWarnings,
-    PlayerId, ScreenPlace, ScreenText, SharedPhysics, Track, World,
+    PlayerId, PlayerName, ScreenPlace, ScreenText, SharedPhysics, Track, World,
 };
 
 pub use downloads::Download;
 pub use items::ItemLuggage;
+pub use moderation::{Ban, BanError, PlayerInfo, TextError};
+pub use orders::Order;
 pub use saving::{SaveError, Traveler, Traveling};
 
 /// A client that stays silent for this long is gone.
@@ -128,8 +145,8 @@ const ALL_JOINS: Rate = Rate {
     burst: 64.0,
     per_second: 32.0,
 };
-/// One address may take half of the places, but at least this many, so that
-/// friends behind one router can play together.
+/// Unless the program chose another number, one address may take half of the places,
+/// but at least this many, so that friends behind one router can play together.
 const MIN_PLACES_PER_ADDRESS: usize = 4;
 /// Whoever joins gets snapshots for this long before any input has arrived, so
 /// that the game starts at once. Longer would let a repeated old packet send
@@ -189,9 +206,13 @@ struct Player {
     address: SocketAddr,
     nonce: u64,
     session: u64,
+    /// Nobody else here has it.
+    name: PlayerName,
     state: PlayerState,
     yaw: f32,
     pitch: f32,
+    /// As in `Snapshot`. It is part of `yaw`, but not of the commands.
+    turned: f32,
     /// How fast the player wants to go forward and to the right, as in a command.
     walk: [i8; 2],
     /// The game's own actions, with short presses too, and those of the last command.
@@ -209,11 +230,17 @@ struct Player {
     /// seconds.
     view: f64,
     credit: u32,
+    joined: Duration,
     last_heard: Duration,
     /// Input has arrived.
     playing: bool,
     inputs: Allowance,
     cheats: Cheats,
+    talk: Talk,
+    rows: Rows,
+    delay: Delay,
+    /// The tick at which they were told the delays of all players.
+    delays_told: u32,
     /// How others saw this player in the last snapshots, oldest first.
     track: Rc<VecDeque<Seen>>,
     /// `None` until the first snapshot.
@@ -267,17 +294,24 @@ pub struct Server {
     next_spawn: usize,
     /// Whoever joins next goes on as this player. The world waits for them.
     expected: Option<Newcomer>,
+    /// For people.
+    name: String,
     map_name: String,
     map_checksum: u64,
     /// Makes tokens that nobody else can.
     secret: [u8; 16],
     players: Vec<Option<Player>>,
+    gone: AllGone,
     /// How many have ever joined.
     joined: u64,
+    /// Those who left last.
+    left: VecDeque<Gone>,
     greetings: Limit,
     joins: Limit,
+    moderation: Moderation,
     allows_cheats: bool,
     downloads: Downloads,
+    orders: Orders,
     malformed: u64,
     wave: Wave,
     flood_until: Duration,
@@ -304,6 +338,8 @@ impl Server {
         }
         let mut secret = [0; 16];
         getrandom::fill(&mut secret).map_err(SetupError::Random)?;
+        let mut password_key = [0; 16];
+        getrandom::fill(&mut password_key).map_err(SetupError::Random)?;
         let mut world = World::new(config.entity_types, TICK);
         world.seed_random(getrandom::u64().map_err(SetupError::Random)?);
         create_entities(&mut world, config.map);
@@ -337,15 +373,20 @@ impl Server {
             spawns: spawns.collect(),
             next_spawn: 0,
             expected: None,
+            name: String::new(),
             map_name: config.map_name,
             map_checksum: config.map_checksum,
             secret,
             players: (0..config.max_players).map(|_| None).collect(),
+            gone: AllGone::default(),
             joined: 0,
+            left: VecDeque::new(),
             greetings: Limit::new(GREETINGS, ALL_GREETINGS),
             joins: Limit::new(JOINS, ALL_JOINS),
+            moderation: Moderation::new(password_key),
             allows_cheats: false,
             downloads: Downloads::default(),
+            orders: Orders::new(secret),
             malformed: 0,
             wave: Wave::default(),
             flood_until: Duration::ZERO,
@@ -390,6 +431,16 @@ impl Server {
     /// this before anyone joins.
     pub fn set_actions(&mut self, names: impl IntoIterator<Item = String>) {
         self.world.set_actions(names.into_iter().collect());
+    }
+
+    /// Sets a rule for the scripts of the game, or forgets it: see
+    /// [`World::set_rule`](world::World::set_rule).
+    pub fn set_rule(
+        &mut self,
+        name: &str,
+        value: Option<world::Value>,
+    ) -> Result<(), world::Error> {
+        self.world.set_rule(name, value)
     }
 
     /// Lets the first player look from here, or stand on the floor if that is less than
@@ -599,9 +650,30 @@ impl Server {
                 let token = self.token(from, nonce, self.token_period());
                 self.greet(from, &ToClient::Challenge { nonce, token })
             }
-            ToServer::Join { nonce, token } => {
+            ToServer::Join {
+                nonce,
+                token,
+                password,
+                name,
+            } => {
                 self.check_token(from, nonce, token)?;
-                self.join(from, nonce)
+                self.join(from, nonce, &password, name)
+            }
+            ToServer::Talk {
+                session,
+                heard,
+                listed,
+                ask,
+            } => self.talk(from, session, [heard, listed], ask),
+            ToServer::Administer {
+                nonce,
+                token,
+                number,
+                password,
+                order,
+            } => {
+                self.check_token(from, nonce, token)?;
+                self.administer((from, nonce), number, &password, order)
             }
             ToServer::AskOffer { nonce, token } => {
                 self.check_token(from, nonce, token)?;
@@ -623,7 +695,9 @@ impl Server {
                 last,
                 commands,
             } => {
-                let index = self.find(from, session)?;
+                let Ok(index) = self.find(from, session) else {
+                    return self.say_goodbye_again(from, session);
+                };
                 let Some(player) = &mut self.players[index] else {
                     return Err(Dropped::Unknown);
                 };
@@ -632,6 +706,7 @@ impl Server {
                 }
                 player.accept(last, commands)?;
                 player.known.confirm(seen);
+                player.delay.confirm(seen, self.now);
                 player.last_heard = self.now;
                 player.playing = true;
                 Ok(())
@@ -641,7 +716,9 @@ impl Server {
                 number,
                 cheat,
             } => {
-                let index = self.find(from, session)?;
+                let Ok(index) = self.find(from, session) else {
+                    return self.say_goodbye_again(from, session);
+                };
                 let Some(mut player) = self.players[index].take() else {
                     return Err(Dropped::Unknown);
                 };
@@ -667,6 +744,15 @@ impl Server {
             return Err(Dropped::Excessive);
         }
         self.send(to, answer);
+        Ok(())
+    }
+
+    /// For someone who may not know yet that the next map has come.
+    fn say_goodbye_again(&mut self, to: SocketAddr, session: u64) -> Result<(), Dropped> {
+        if self.gone.hear(to, session, self.now)? {
+            let reason = Farewell::NextMap;
+            self.send(to, &ToClient::Bye { session, reason });
+        }
         Ok(())
     }
 
@@ -703,13 +789,19 @@ impl Server {
     }
 
     /// For someone whose token is valid.
-    fn join(&mut self, from: SocketAddr, nonce: u64) -> Result<(), Dropped> {
+    fn join(
+        &mut self,
+        from: SocketAddr,
+        nonce: u64,
+        password: &str,
+        name: Option<PlayerName>,
+    ) -> Result<(), Dropped> {
         let mut players = self.players.iter();
         let same_address = players.position(|p| p.as_ref().is_some_and(|p| p.address == from));
         let same = same_address.and_then(|index| self.players[index].as_ref());
         let waiting = same.filter(|p| p.nonce == nonce && !p.playing);
         // Our welcome was lost.
-        let welcome_again = waiting.map(|p| (p.session, [p.yaw, p.pitch]));
+        let welcome_again = waiting.map(|p| (p.session, [p.yaw - p.turned, p.pitch]));
         let active = |p: &Player| self.now.saturating_sub(p.last_heard) < ACTIVE;
         if welcome_again.is_none() && same.is_some_and(|p| p.nonce == nonce || active(p)) {
             return Err(Dropped::Unknown); // An old packet, repeated.
@@ -720,6 +812,10 @@ impl Server {
         }
         if let Some((session, look)) = welcome_again {
             self.welcome(from, nonce, session, look);
+            return Ok(());
+        }
+        if let Some(reason) = self.turns_away((from, nonce), password) {
+            self.send(from, &ToClient::Refused { nonce, reason });
             return Ok(());
         }
         if let Some(index) = same_address {
@@ -742,14 +838,19 @@ impl Server {
             Newcomer::new(PlayerId::from_bits(self.joined), self.choose_spawn())
         });
         let item = self.unpack_item(newcomer.id, newcomer.item.as_ref());
-        self.players[index] = Some(Player {
+        let players = self.players.iter().flatten();
+        let taken: Vec<&PlayerName> = players.map(|player| &player.name).collect();
+        let name = talk::free_name(name, &taken);
+        let player = Player {
             id: newcomer.id,
             address: from,
             nonce,
             session,
+            name,
             state: newcomer.state,
             yaw: newcomer.yaw,
             pitch: newcomer.pitch,
+            turned: 0.0,
             walk: newcomer.walk,
             actions: Actions::default(),
             actions_held: 0,
@@ -761,10 +862,15 @@ impl Server {
             last_run: 0,
             view: tick_time(self.tick),
             credit: 0,
+            joined: self.now,
             last_heard: self.now,
             playing: false,
             inputs: Allowance::new(INPUTS, self.now),
             cheats: Cheats::new(self.now),
+            talk: Talk::new(self.now),
+            rows: Rows::default(),
+            delay: Delay::default(),
+            delays_told: self.tick,
             track: Rc::default(),
             gait: None,
             // Others may still remember who had this place before.
@@ -777,7 +883,10 @@ impl Server {
             outbox: Outbox::new(self.now),
             item,
             takings: 0,
-        });
+        };
+        self.moderation.mutes.joined(player.someone());
+        self.players[index] = Some(player);
+        self.gone.forget(from);
         tracing::info!(player = index, players = self.player_count(), "joined");
         self.welcome(from, nonce, session, [newcomer.yaw, newcomer.pitch]);
         Ok(())
@@ -789,7 +898,8 @@ impl Server {
         let owner_of = |address: SocketAddr| owner(address.ip());
         let players = self.players.iter().flatten();
         let taken = players.filter(|p| owner_of(p.address) == owner_of(address));
-        let allowed = (self.players.len() / 2).max(MIN_PLACES_PER_ADDRESS);
+        let usual = (self.players.len() / 2).max(MIN_PLACES_PER_ADDRESS);
+        let allowed = self.moderation.places_per_address.unwrap_or(usual);
         !address.ip().to_canonical().is_loopback() && taken.count() >= allowed
     }
 
@@ -797,6 +907,7 @@ impl Server {
         let message = ToClient::Welcome {
             nonce,
             session,
+            server: self.name.clone(),
             map: self.map_name.clone(),
             checksum: self.map_checksum,
             yaw,
@@ -838,6 +949,9 @@ impl Server {
         let reason = match reason {
             Farewell::Stopped => "server closed",
             Farewell::Silent => "timed out",
+            Farewell::Kicked => "kicked",
+            Farewell::Banned => "banned",
+            Farewell::NextMap => "next map",
         };
         self.remove(index, reason);
     }
@@ -845,6 +959,8 @@ impl Server {
     fn remove(&mut self, index: usize, reason: &'static str) {
         if let Some(player) = self.players[index].take() {
             self.release(player.using);
+            self.moderation.mutes.left(player.address);
+            self.remember_name(&player);
             tracing::info!(
                 player = index,
                 players = self.player_count(),
@@ -874,10 +990,12 @@ impl Server {
         self.tick = self.tick.wrapping_add(1);
         let players = self.players.iter().flatten().map(Player::for_logic);
         self.world.set_players(players.collect());
+        self.list_players();
         self.world.set_sight(Some(sight));
         self.world.step();
         // It shares what this tick will change.
         self.world.set_sight(None);
+        self.show_said();
         self.sounds.step(self.tick, &self.world);
         self.effects.step(self.tick, &self.world);
         self.flights.step(self.tick, &self.world);
@@ -885,6 +1003,7 @@ impl Server {
         self.act();
         self.hand_out_items();
         self.item_scripts.begin(self.now);
+        self.put_players();
         for player in self.players.iter_mut().flatten() {
             if let Some(known) = self.world.player(player.id) {
                 // The physics limits it too, but only when the player's commands
@@ -937,6 +1056,10 @@ impl Server {
                     view,
                     actions,
                 } = given;
+                let command = Command {
+                    yaw: command.yaw + player.turned,
+                    ..command
+                };
                 player.credit -= COMMAND_COST;
                 let others = self.players.iter().flatten();
                 let others: Vec<Bounds> = others.map(|p| p.state.bounds()).collect();
@@ -971,8 +1094,31 @@ impl Server {
             }
             self.players[index] = Some(player);
         }
+        self.hand_out_texts();
         if self.tick.is_multiple_of(TICKS_PER_SNAPSHOT) {
             self.send_snapshots();
+        }
+    }
+
+    /// Takes over whom logic put somewhere else.
+    fn put_players(&mut self) {
+        for index in 0..self.players.len() {
+            let Some(player) = &mut self.players[index] else {
+                continue;
+            };
+            let known = self.world.player(player.id);
+            let Some(known) = known.filter(|known| known.was_put).copied() else {
+                continue;
+            };
+            player.appear(known.state);
+            player.turned = (player.turned + known.yaw - player.yaw).rem_euclid(TAU);
+            player.yaw = known.yaw;
+            let using = player.using.take();
+            self.release(using);
+            // Who saw them a moment ago must not learn where they are now.
+            if let Some(sightlines) = &mut self.sightlines {
+                sightlines.forget(known.id);
+            }
         }
     }
 
@@ -1235,6 +1381,8 @@ impl Server {
 
     fn send_snapshots(&mut self) {
         self.look_at_players();
+        self.look_at_rows();
+        let delays = self.delays();
         let everyone: Vec<Other> = self
             .players
             .iter()
@@ -1289,6 +1437,8 @@ impl Server {
                 base: base.map(|base| base.tick),
                 command: player.last_run,
                 you: player.state,
+                jumps: player.jumps,
+                turned: player.turned,
                 is_alone: everyone.len() == 1,
                 others: changes.collect(),
                 motions: Vec::new(),
@@ -1321,6 +1471,7 @@ impl Server {
             let (session, eye) = (player.session, player.state.eye());
             let outbox = &mut player.outbox;
             outbox.count(&message, self.now);
+            player.delay.sent(self.tick, self.now);
             packets.push((player.address, message));
             outbox.add_effects(session, &self.effects.shown_to(player.id));
             outbox.add_sounds(session, self.sounds.heard_by(player.id, eye));
@@ -1360,8 +1511,38 @@ impl Server {
                 };
                 outbox.add(message);
             }
+            if let Some((first, lines)) = player.talk.news(self.tick) {
+                let asked = player.talk.asked();
+                outbox.add(ToClient::Talked {
+                    session,
+                    asked,
+                    first,
+                    lines,
+                });
+            }
+            if let Some(RowNews { after, upto, rows }) = player.rows.news(self.tick) {
+                outbox.add(ToClient::Rows {
+                    session,
+                    after,
+                    upto,
+                    rows,
+                });
+            }
+            let waited = self.tick.wrapping_sub(player.delays_told);
+            if waited >= TICKS_PER_SECOND && !delays.is_empty() {
+                outbox.add(ToClient::Delays {
+                    session,
+                    tick: self.tick,
+                    delays: delays.clone(),
+                });
+            }
             for message in outbox.take(self.tick) {
                 match &message {
+                    ToClient::Talked { first, lines, .. } => {
+                        player.talk.sent(*first, lines.len(), self.tick);
+                    }
+                    ToClient::Rows { upto, .. } => player.rows.sent(*upto, self.tick),
+                    ToClient::Delays { .. } => player.delays_told = self.tick,
                     ToClient::Texts { .. } => player.texts.sent(),
                     ToClient::Items { .. } => player.items.sent(),
                     ToClient::Music { .. } => player.music.sent(),
@@ -1573,6 +1754,7 @@ impl Player {
         world::Player {
             wish: ahead.clamp_length_max(1.0),
             actions: self.actions,
+            yaw: self.yaw,
             ..world::Player::new(self.id, self.state, look.direction())
         }
     }

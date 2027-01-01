@@ -50,7 +50,7 @@ Windows and macOS also find `Brick.png` by the name `brick.png`, and Linux does 
 
 To give it to others, [export it](export.md). Without `--project`, both play the map that is built into them. Whoever joins a server without having its map can [download the project from it](multiplayer-security.md#downloads). Start the server with `--downloads 0` if you don't want to give it away.
 
-With `--cheats`, the server lets every player [cheat](multiplayer-security.md#cheats), such as to try out a map. `isotope-server --help` lists its other options.
+With `--cheats`, the server lets every player [cheat](multiplayer-security.md#cheats), such as to try out a map. [Servers](servers.md) explains its other options and the file for them.
 
 To stop the server, press Ctrl+C, or send it `SIGTERM` on Linux and macOS. It then tells its players, whose games end at once with that reason. Don't just close its window on Windows, because that can end it before it tells them.
 
@@ -146,7 +146,7 @@ These are not part of a project, so sharing one reveals nothing about you, and a
 
 | File | Holds | Settings |
 |---|---|---|
-| `player.toml` | What a person likes, on any computer | `mouse_sensitivity`, `invert_mouse`, `controller_sensitivity`, `invert_controller`, `use_hint`, `text_size`, `field_of_view`, `language`, and under `[volume]` `all`, `effects`, `music` and `interface` |
+| `player.toml` | What a person likes, on any computer | `mouse_sensitivity`, `invert_mouse`, `controller_sensitivity`, `invert_controller`, `use_hint`, `text_size`, `field_of_view`, `language`, `player_name`, and under `[volume]` `all`, `effects`, `music` and `interface` |
 | `machine.toml` | What suits one computer | `full_screen`, and `renderer`: `gl`, or `soft`, which can only save pictures. Without it, or if it doesn't work, the game takes the first that does. `blender` is the Blender that [imports models](models.md#from-blender): the full path of the program or its folder. Without it, the editor [looks for one](models.md#blender-files). |
 
 [Settings](settings.md#settings-of-the-engine) says what each does, and which values it can have. The game writes to these files when a player changes a setting in it. A setting that doesn't belong there, or a wrong value, stops the game from starting.

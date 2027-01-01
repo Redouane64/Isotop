@@ -107,7 +107,12 @@ impl Client {
         while let Some((size, _)) = self.endpoint.receive(&mut buffer).unwrap() {
             match ToClient::decode(&buffer[..size]).unwrap() {
                 ToClient::Challenge { nonce, token } => {
-                    let join = ToServer::Join { nonce, token };
+                    let join = ToServer::Join {
+                        nonce,
+                        token,
+                        password: String::new(),
+                        name: None,
+                    };
                     self.endpoint.send(server, &join.encode()).unwrap();
                 }
                 ToClient::Welcome { session, .. } => self.session = Some(session),

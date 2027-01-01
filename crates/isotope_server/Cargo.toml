@@ -27,13 +27,16 @@ luau = ["dep:script_luau"]
 assets.workspace = true
 camera_api.workspace = true
 cameras.workspace = true
+commands.workspace = true
 content.workspace = true
 controls.workspace = true
 ctrlc.workspace = true
 diagnostics.workspace = true
 game_server.workspace = true
 game_shared.workspace = true
+getrandom.workspace = true
 hitboxes.workspace = true
+item_scripts.workspace = true
 map_api.workspace = true
 map_text.workspace = true
 map_visibility.workspace = true
@@ -50,14 +53,23 @@ physics_api.workspace = true
 physics_classic.workspace = true
 programs.workspace = true
 project.workspace = true
+rpassword.workspace = true
+schemars.workspace = true
 script_api.workspace = true
 script_luau = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+serde_spanned.workspace = true
 texture_png.workspace = true
+toml_edit.workspace = true
 tracing.workspace = true
+world.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
 
 [dev-dependencies]
 audio_silent.workspace = true
-commands.workspace = true
 game_client.workspace = true
 game_start.workspace = true
 net_memory.workspace = true
@@ -70,4 +82,3 @@ script_luau.workspace = true
 script_process.workspace = true
 settings.workspace = true
 isotope_editor = { path = "../isotope_editor", default-features = false, features = ["luau"] }
-serde_json.workspace = true

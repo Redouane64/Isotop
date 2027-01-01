@@ -57,11 +57,14 @@ pub struct Notice {
     pub lines: Vec<Text>,
     /// From 0 to 1, for a bar below them.
     pub progress: Option<f32>,
+    /// How many characters someone has typed of a secret, for a field below them.
+    pub secret: Option<usize>,
 }
 
 /// Shows it in the middle of the screen, above everything else.
 pub fn notice(ui: &mut Ui, screen: Rect, notice: &Notice, translation: &Translation) {
     const BAR: f32 = 12.0;
+    const FIELD: f32 = 32.0;
     let style = TextStyle {
         align: Align::Center,
         ..Default::default()
@@ -76,12 +79,41 @@ pub fn notice(ui: &mut Ui, screen: Rect, notice: &Notice, translation: &Translat
     if notice.progress.is_some() {
         size.y += PADDING + BAR;
     }
-    let area = screen.place(vec2(0.5, 0.5), size);
+    if notice.secret.is_some() {
+        size.y += PADDING + FIELD;
+    }
+    let mut area = screen.place(vec2(0.5, 0.5), size);
     panel(ui, area);
     ui.text(area, &text, &style);
+    if let Some(typed) = notice.secret {
+        let field = area.place(vec2(0.0, 1.0), vec2(width, FIELD));
+        area.max.y = field.min.y - PADDING;
+        secret(ui, field, typed);
+    }
     if let Some(share) = notice.progress {
         bar(ui, area.place(vec2(0.0, 1.0), vec2(width, BAR)), share);
     }
+}
+
+/// A field with a dot for each character, and where the next one goes.
+fn secret(ui: &mut Ui, field: Rect, typed: usize) {
+    ui.fill(field, [48, 48, 48, 255]);
+    let style = TextStyle::default();
+    let inner = field.shrink(PADDING);
+    let dots = "•".repeat(typed);
+    let size = ui.measure(&dots, &style, f32::INFINITY);
+    // The end stays in sight.
+    let left = (inner.size().x - 2.0 - size.x).min(0.0);
+    let line = inner.place(vec2(0.0, 0.5), vec2(inner.size().x, size.y));
+    ui.clip(inner, |ui| {
+        let start = line.min + vec2(left, 0.0);
+        ui.text(Rect::new(start, Vec2::INFINITY), &dots, &style);
+        let caret = Rect::new(
+            inner.min + vec2(left + size.x, 0.0),
+            vec2(1.0, inner.size().y),
+        );
+        ui.fill(caret, style.color);
+    });
 }
 
 /// What is behind a message.
@@ -195,6 +227,8 @@ pub fn known(
         }),
         texts: session.texts().to_vec(),
         shared: session.shared_values(),
+        players: session.players(),
+        heard: session.heard(),
         actions,
         translation: translation.clone(),
         settings: settings

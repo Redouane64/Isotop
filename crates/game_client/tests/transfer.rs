@@ -399,6 +399,7 @@ fn whoever_does_not_have_the_map_gives_the_place_back() {
                     ToServer::Join { nonce, .. } => ToClient::Welcome {
                         nonce,
                         session: 5,
+                        server: "Friday".into(),
                         map: "room".into(),
                         checksum: 2,
                         allows_cheats: false,

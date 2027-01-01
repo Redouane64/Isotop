@@ -1,0 +1,11 @@
+# A field to write to everyone. scripts/teams.luau decides who gets it.
+
+[[panels]]
+at = "bottom left"
+width = 400
+fill = "#000000b0"
+
+[[panels.parts]]
+kind = "say"
+text = "Write to everyone"
+does = "close"

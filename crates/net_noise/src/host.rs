@@ -69,6 +69,7 @@ pub struct Host {
     clock: Box<dyn Fn() -> Duration>,
     hellos: Limit,
     starts: Limit,
+    connections_per_address: usize,
     connections: HashMap<SocketAddr, Connection>,
 }
 
@@ -86,6 +87,7 @@ impl Host {
             clock,
             hellos: Limit::new(HELLOS, ALL_HELLOS),
             starts: Limit::new(STARTS, ALL_STARTS),
+            connections_per_address: MAX_CONNECTIONS_PER_ADDRESS,
             connections: HashMap::new(),
         })
     }
@@ -181,7 +183,7 @@ impl Host {
         let same = others.clone().filter(|a| owner(a.ip()) == owner(from.ip()));
         others.count() < MAX_CONNECTIONS
             && (from.ip().to_canonical().is_loopback()
-                || same.count() < MAX_CONNECTIONS_PER_ADDRESS)
+                || same.count() < self.connections_per_address)
     }
 
     fn shake_hands(
@@ -231,5 +233,11 @@ impl Transport for Host {
 
     fn address(&self) -> io::Result<SocketAddr> {
         self.transport.address()
+    }
+
+    /// The limit on cookies stays, because their receiver may be forged.
+    fn make_room(&mut self, per_address: usize) {
+        self.starts = Limit::new(STARTS.with_room_for(per_address), ALL_STARTS);
+        self.connections_per_address = MAX_CONNECTIONS_PER_ADDRESS + per_address;
     }
 }

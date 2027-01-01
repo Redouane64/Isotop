@@ -13,6 +13,7 @@ use requests::Request;
 use serde::de::{SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_spanned::Spanned;
+use world::{Channel, World, is_name};
 
 use crate::style::StyleFile;
 
@@ -21,6 +22,10 @@ const MAX_PARTS: usize = 128;
 const MAX_REQUESTS: usize = 16;
 /// Each can show a button and a picture for hundreds of saved games.
 const MAX_SAVES: usize = 4;
+/// Each can show a row for everyone in the game.
+const MAX_PLAYER_LISTS: usize = 4;
+/// Beside each other in a list of players.
+const MAX_COLUMNS: usize = 8;
 const MAX_TEXT: usize = 2000;
 
 /// A screen of a game.
@@ -195,6 +200,54 @@ pub enum Kind {
         empty: Option<String>,
     },
     Progress(f32),
+    /// A text field to write to others.
+    Say {
+        channel: Channel,
+        /// Shown while the field is empty.
+        text: Option<String>,
+        does: Vec<Request>,
+    },
+    Players(Players),
+}
+
+/// Everyone in the game, one in each row.
+#[derive(Clone, Debug)]
+pub struct Players {
+    pub columns: Vec<Column>,
+    /// One for each column, or none at all.
+    pub titles: Vec<String>,
+    pub sort: Option<Column>,
+    /// Choosing a player mutes them.
+    pub mutes: bool,
+    pub empty: Option<String>,
+}
+
+/// What a list shows of each player.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(try_from = "String")]
+pub enum Column {
+    Name,
+    Delay,
+    /// One that the scripts of the game set.
+    Own(String),
+}
+
+impl Column {
+    const EXPECTED: &str = "`name`, `delay`, or a column that the scripts of the game set: up to \
+        32 small letters, digits, `-` and `_`";
+}
+
+impl TryFrom<String> for Column {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, String> {
+        match text.as_str() {
+            "name" => Ok(Self::Name),
+            "delay" => Ok(Self::Delay),
+            _ if is_name(&text, World::MAX_COLUMN_NAME) => Ok(Self::Own(text)),
+            _ => Err(format!("this is not a column, expected {}", Self::EXPECTED)),
+        }
+    }
 }
 
 /// What a person must confirm, and the two answers.
@@ -206,7 +259,7 @@ pub struct Question {
 }
 
 const KINDS: &str = "one of `text`, `picture`, `space`, `button`, `setting`, `key`, `saves`, \
-    `progress`";
+    `progress`, `say`, `players`";
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -219,6 +272,8 @@ enum KindName {
     Key,
     Saves,
     Progress,
+    Say,
+    Players,
 }
 
 #[derive(Deserialize)]
@@ -236,6 +291,10 @@ struct PartFile {
     action: Option<ShortName>,
     waiting: Option<Text>,
     empty: Option<Text>,
+    channel: Option<ChannelName>,
+    columns: Option<Few<Column, MAX_COLUMNS>>,
+    titles: Option<Few<Text, MAX_COLUMNS>>,
+    sort: Option<Column>,
     when: Option<Condition>,
     enabled_when: Option<Condition>,
     #[serde(default)]
@@ -276,11 +335,7 @@ impl TryFrom<PartFile> for Part {
                     .ok_or_else(|| missing("does", Request::EXPECTED))?;
                 Kind::Button {
                     text: text.ok_or_else(|| missing("text", "what is on the button"))?,
-                    does: does
-                        .0
-                        .into_iter()
-                        .map(Step::request)
-                        .collect::<Result<_, _>>()?,
+                    does: does.requests()?,
                     question,
                 }
             }
@@ -298,11 +353,43 @@ impl TryFrom<PartFile> for Part {
                 waiting: file.waiting.map_or_else(|| "...".into(), |text| text.0),
             },
             KindName::Saves => Kind::Saves {
-                does: file.does.ok_or_else(|| missing("does", SAVE_STEPS))?.0,
+                does: file
+                    .does
+                    .ok_or_else(|| missing("does", SAVE_STEPS))?
+                    .steps()?,
                 question,
                 empty: file.empty.map(|text| text.0),
             },
             KindName::Progress => Kind::Progress(height.unwrap_or(8.0)),
+            KindName::Say => Kind::Say {
+                channel: file.channel.map(|name| name.0).unwrap_or_default(),
+                text,
+                does: file.does.map_or_else(|| Ok(Vec::new()), Steps::requests)?,
+            },
+            KindName::Players => {
+                let mutes = match file.does {
+                    None if file.enabled_when.is_some() => {
+                        return Err("`enabled_when` does nothing for players that nobody can \
+                                    choose, expected does = \"mute\" too"
+                            .into());
+                    }
+                    None => false,
+                    Some(does) if matches!(does.0[..], [Word::Mute]) => true,
+                    Some(_) => {
+                        return Err(
+                            "a list of players can't do this, expected only \"mute\"".into()
+                        );
+                    }
+                };
+                let titles = file.titles.map(|titles| titles.0);
+                Kind::Players(players(
+                    file.columns.map(|columns| columns.0),
+                    titles.map(|titles| titles.into_iter().map(|text| text.0).collect()),
+                    file.sort,
+                    mutes,
+                    file.empty.map(|text| text.0),
+                )?)
+            }
         };
         Ok(Self {
             kind,
@@ -311,6 +398,39 @@ impl TryFrom<PartFile> for Part {
             style: file.style,
         })
     }
+}
+
+fn players(
+    columns: Option<Vec<Column>>,
+    titles: Option<Vec<String>>,
+    sort: Option<Column>,
+    mutes: bool,
+    empty: Option<String>,
+) -> Result<Players, String> {
+    let columns = columns.unwrap_or_default();
+    if columns.is_empty() {
+        let what = format!("a list of 1 to {MAX_COLUMNS}, each {}", Column::EXPECTED);
+        return Err(missing("columns", &what));
+    }
+    if (1..columns.len()).any(|i| columns[..i].contains(&columns[i])) {
+        return Err("a column is there twice, expected different ones".into());
+    }
+    let count = columns.len();
+    if let Some(titles) = &titles
+        && titles.len() != count
+    {
+        let found = titles.len();
+        return Err(format!(
+            "there are {found} titles, expected as many as there are columns ({count})"
+        ));
+    }
+    Ok(Players {
+        columns,
+        titles: titles.unwrap_or_default(),
+        sort,
+        mutes,
+        empty,
+    })
 }
 
 fn missing(field: &str, what: &str) -> String {
@@ -335,6 +455,11 @@ impl PartFile {
                 &["does", "asks", "yes", "no", "empty", "enabled_when"],
             ),
             KindName::Progress => ("progress", &["height"]),
+            KindName::Say => ("say", &["channel", "text", "does", "enabled_when"]),
+            KindName::Players => (
+                "players",
+                &["columns", "titles", "sort", "does", "empty", "enabled_when"],
+            ),
         };
         for (field, is_there) in [
             ("text", self.text.is_some()),
@@ -348,6 +473,10 @@ impl PartFile {
             ("action", self.action.is_some()),
             ("waiting", self.waiting.is_some()),
             ("empty", self.empty.is_some()),
+            ("channel", self.channel.is_some()),
+            ("columns", self.columns.is_some()),
+            ("titles", self.titles.is_some()),
+            ("sort", self.sort.is_some()),
             ("enabled_when", self.enabled_when.is_some()),
         ] {
             if is_there && !allowed.contains(&field) {
@@ -360,6 +489,26 @@ impl PartFile {
             }
         }
         Ok(())
+    }
+}
+
+/// A word in `does`. What it can be depends on the kind of the part.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(try_from = "String")]
+enum Word {
+    Step(Step),
+    /// For the player that was chosen in a list.
+    Mute,
+}
+
+impl TryFrom<String> for Word {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, String> {
+        match text.as_str() {
+            "mute" => Ok(Self::Mute),
+            _ => Step::try_from(text).map(Self::Step),
+        }
     }
 }
 
@@ -385,7 +534,7 @@ impl TryFrom<String> for Step {
             _ => match text.parse() {
                 Ok(request) => Ok(Self::Ask(request)),
                 Err(_) => Err(format!(
-                    "this is not a request, expected {}",
+                    "this is not a request, expected {}, or only `mute` in a list of players",
                     Request::EXPECTED
                 )),
             },
@@ -394,12 +543,12 @@ impl TryFrom<String> for Step {
 }
 
 impl Step {
-    /// Without a list, there is no chosen game.
+    /// Without a list of saved games, none is chosen.
     fn request(self) -> Result<Request, String> {
         match self {
             Self::Ask(request) => Ok(request),
-            Self::SaveIt => Err("a button has no chosen game, expected `save NAME`".into()),
-            Self::DeleteIt => Err("a button has no chosen game, expected `delete NAME`".into()),
+            Self::SaveIt => Err("no saved game is chosen here, expected `save NAME`".into()),
+            Self::DeleteIt => Err("no saved game is chosen here, expected `delete NAME`".into()),
         }
     }
 
@@ -414,7 +563,37 @@ impl Step {
 }
 
 /// One of them, or a list.
-struct Steps(Vec<Step>);
+struct Steps(Vec<Word>);
+
+impl Steps {
+    fn steps(self) -> Result<Vec<Step>, String> {
+        let words = self.0.into_iter().map(|word| match word {
+            Word::Step(step) => Ok(step),
+            Word::Mute => {
+                Err("`mute` is only for the kind \"players\", expected a request".to_string())
+            }
+        });
+        words.collect()
+    }
+
+    fn requests(self) -> Result<Vec<Request>, String> {
+        self.steps()?.into_iter().map(Step::request).collect()
+    }
+}
+
+/// What the text belongs to, for the game.
+#[derive(Deserialize)]
+#[serde(try_from = "String")]
+struct ChannelName(Channel);
+
+impl TryFrom<String> for ChannelName {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, String> {
+        let channel = Channel::new(&text).map(Self);
+        channel.ok_or_else(|| format!("this is not a channel, expected {}", Channel::EXPECTED))
+    }
+}
 
 impl<'de> Deserialize<'de> for Steps {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -427,12 +606,12 @@ impl<'de> Deserialize<'de> for Steps {
             }
 
             fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<Steps, E> {
-                let step = Step::try_from(text.to_string()).map_err(E::custom)?;
-                Ok(Steps(vec![step]))
+                let word = Word::try_from(text.to_string()).map_err(E::custom)?;
+                Ok(Steps(vec![word]))
             }
 
             fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Steps, A::Error> {
-                Few::<Step, MAX_REQUESTS>::read(seq).map(|few| Steps(few.0))
+                Few::<Word, MAX_REQUESTS>::read(seq).map(|few| Steps(few.0))
             }
         }
         deserializer.deserialize_any(OneOrMore)
@@ -568,6 +747,11 @@ impl Menu {
         if menu.parts().filter(is_saves).count() > MAX_SAVES {
             let message = format!("a menu can have at most {MAX_SAVES} lists of saved games");
             return Err(mistake(&message, "use fewer parts of the kind saves"));
+        }
+        let is_players = |part: &&Spanned<Part>| matches!(part.get_ref().kind, Kind::Players(_));
+        if menu.parts().filter(is_players).count() > MAX_PLAYER_LISTS {
+            let message = format!("a menu can have at most {MAX_PLAYER_LISTS} lists of players");
+            return Err(mistake(&message, "use fewer parts of the kind players"));
         }
         let ends = file.iter().enumerate().filter(|(_, b)| **b == b'\n');
         menu.lines = [0].into_iter().chain(ends.map(|(at, _)| at + 1)).collect();

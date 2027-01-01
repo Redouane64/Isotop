@@ -73,7 +73,12 @@ impl Game {
             while let Some((size, _)) = endpoint.receive(&mut buffer).unwrap() {
                 match ToClient::decode(&buffer[..size]).unwrap() {
                     ToClient::Challenge { nonce, token } => {
-                        packet = ToServer::Join { nonce, token };
+                        packet = ToServer::Join {
+                            nonce,
+                            token,
+                            password: String::new(),
+                            name: None,
+                        };
                     }
                     ToClient::Welcome { session, .. } => {
                         return Client {

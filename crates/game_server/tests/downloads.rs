@@ -147,7 +147,15 @@ impl Client {
 
     fn join(&mut self, game: &mut Game) -> ToClient {
         let token = self.token;
-        let mut answers = self.ask(game, &ToServer::Join { nonce: 1, token });
+        let mut answers = self.ask(
+            game,
+            &ToServer::Join {
+                nonce: 1,
+                token,
+                password: String::new(),
+                name: None,
+            },
+        );
         answers.remove(0)
     }
 }

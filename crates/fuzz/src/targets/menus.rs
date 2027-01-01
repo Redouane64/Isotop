@@ -13,6 +13,7 @@ use project::ShortName;
 use render_api::TextureId;
 use requests::Request;
 use ui::Ui;
+use world::{ListedPlayer, PlayerName, Value};
 
 const LOOK: &str = "like = 'a'
 pauses = true
@@ -68,6 +69,18 @@ parts = [
 ]
 ";
 
+const PEOPLE: &str = "[[panels]]
+width = 60
+parts = [
+ { kind = 'say', channel = 'team', text = 'a', does = ['open a', 'quit'] },
+ { kind = 'players', columns = ['name', 'delay', 'points', 'flag'], titles = ['a', 'a', 'a', 'a'], \
+sort = 'points', does = 'mute', empty = 'a' },
+ { kind = 'players', columns = ['team'], sort = 'delay', enabled_when = 'alone', does = 'mute' },
+ { kind = 'players', columns = ['name'] },
+ { kind = 'say', enabled_when = 'playing' },
+]
+";
+
 pub const MENU: Target = Target {
     name: "menu",
     readers: &["menus::file::Menu::read"],
@@ -80,6 +93,9 @@ pub const MENU: Target = Target {
         "'button'",
         "'saves'",
         "'progress'",
+        "'say'",
+        "'players'",
+        "'mute'",
         "'save'",
         "'back'",
         "'../a'",
@@ -96,7 +112,7 @@ pub const MENU: Target = Target {
         "\u{202e}",
         "\\n",
     ]),
-    seeds: || vec![LOOK.into(), PARTS.into()],
+    seeds: || vec![LOOK.into(), PARTS.into(), PEOPLE.into()],
     max_len: 8192,
     max_memory: 64 << 20,
     max_time: Duration::from_secs(5),
@@ -121,6 +137,7 @@ pub const MENU: Target = Target {
 fn play(mut menus: Menus) {
     let game = Game {
         saves: ["a", "b"].map(save).into(),
+        players: [1, 2, 3].map(player).into(),
     };
     let mut ui = Ui::new();
     let target = render_api::Target::Offscreen {
@@ -136,6 +153,8 @@ fn play(mut menus: Menus) {
     };
     for (size, event) in [
         ([480, 270], key(Key::Down)),
+        ([480, 270], key(Key::Enter)),
+        ([480, 270], Event::Typed('é')),
         ([480, 270], key(Key::Enter)),
         ([1, 900], key(Key::Up)),
         ([960, 540], key(Key::Right)),
@@ -169,6 +188,23 @@ fn save(name: &str) -> Save {
     }
 }
 
+fn player(number: u32) -> ListedPlayer {
+    let text = "\u{5e8}W".repeat(number as usize * 4);
+    let columns = [
+        ("points", Value::Number(1e300 / f64::from(number))),
+        ("flag", Value::Bool(number == 1)),
+        ("team", Value::Text(text.clone())),
+    ];
+    ListedPlayer {
+        number,
+        name: PlayerName::new(&text).unwrap(),
+        is_you: number == 2,
+        is_muted: number != 2,
+        delay: (number > 1).then_some(number as f32),
+        columns: columns.map(|(name, value)| (name.into(), value)).into(),
+    }
+}
+
 /// Nothing draws it here.
 const PICTURE: Picture = Picture {
     texture: TextureId(0),
@@ -177,6 +213,7 @@ const PICTURE: Picture = Picture {
 
 struct Game {
     saves: Vec<Save>,
+    players: Vec<ListedPlayer>,
 }
 
 impl Context for Game {
@@ -218,6 +255,10 @@ impl Context for Game {
 
     fn saves(&self) -> &[Save] {
         &self.saves
+    }
+
+    fn players(&self) -> &[ListedPlayer] {
+        &self.players
     }
 
     fn loading(&self) -> f32 {

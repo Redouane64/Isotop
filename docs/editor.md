@@ -129,7 +129,7 @@ The panel **Entities** lists all entities, models, lights, player starts and pat
 
 ## Change an entity
 
-Select something in the list, by its [mark](#invisible-things), in a [2D view](#2d-views) or with **Select**. The panel **Properties** then shows a table of everything that you can choose for it. This works for entities, also of types from the scripts of the project, and for whatever else is a line of the map: shapes, models, water, ladders, lights, player starts, [paths](#draw-a-path) and the [light of the world](#change-the-light). Above the table is what it is, with its line in the map.
+Select something in the list, by its [mark](#invisible-things), in a [2D view](#2d-views) or with **Select**. The panel **Properties** then shows a table of everything that you can choose for it. This works for entities, also of types from the scripts of the project, and for whatever else is a line of the map: shapes, models, water, ladders, forces, lights, player starts, [paths](#draw-a-path) and the [light of the world](#change-the-light). Above the table is what it is, with its line in the map.
 
 Point at a name to read what it means, what it can be and what happens if you leave it out. Gray values are not in the map, so the default counts. Some say in words what happens then, such as "made from color". Click a title such as **Look** to close or open its rows.
 
@@ -214,11 +214,12 @@ The 3D view shows a mark for everything in the map that players never see, also 
 | A purple speaker | An entity that makes a sound |
 | A blue box | An area, such as that of a `trigger` |
 | A turquoise box with an arrow | A `ladder`, and where someone looks who climbs it |
+| A lime box with three lines and an arrow | A `force`. Its name says what it does: a jump pad if it throws, else wind if it pushes, a conveyor if it carries, or only other gravity. The arrow shows where that moves things, and other gravity has none. |
 | A red frame with a cross | A [model](maps.md#models) whose file is missing or broken, so that nothing else shows it. All other models have no mark: click the model itself. |
 | A pink line with arrows | A [path](maps.md#paths), with its round bends and where it leads |
 | A blue square | Any other entity that has a place but no shapes |
 
-- Click a mark, or the outline of a blue or turquoise box, to select it. If several are there, another click selects the next one. While a [tool](#build-with-the-mouse) is chosen, the tool gets the click instead.
+- Click a mark, or the outline of a blue, turquoise or lime box, to select it. If several are there, another click selects the next one. While a [tool](#build-with-the-mouse) is chosen, the tool gets the click instead.
 - **View**, **Invisible things** hides all marks, to see the map as players do, or only one kind. The 2D views still show them. The editor keeps that for each project.
 - An entity without a place, such as a `relay`, has no mark. The list of entities says "no place" beside its name.
 - New types of modules and scripts get their marks from their properties: `origin` or `at` is a place, `min` and `max` are an area, and a text called `sound` or `track` makes it a sound.
@@ -243,6 +244,7 @@ Tick **View**, **2D views** to see the map from three more sides next to the 3D 
 | Green | Where players start, and where they look |
 | Purple | Entities that make a sound |
 | Turquoise | Ladders |
+| Lime | Forces, such as wind, conveyors and jump pads |
 | Red | A model whose file is missing or broken, with its name |
 | The colour of its light | A light |
 | Pink | The camera of the 3D view, and where it looks |
@@ -281,7 +283,7 @@ You can also drag a model from a panel into a view and let go where it goes. The
 
 ## Move, turn and scale with handles
 
-Choose **Select** and click something: a shape, a model, water, a ladder, a light, a player start or an entity. Colored handles appear at its middle, in every view. Red goes along X, green along Y and blue along Z. They also work for [several things](#change-several-things-together) at once, around the middle of all of them.
+Choose **Select** and click something: a shape, a model, water, a ladder, a force, a light, a player start or an entity. Colored handles appear at its middle, in every view. Red goes along X, green along Y and blue along Z. They also work for [several things](#change-several-things-together) at once, around the middle of all of them.
 
 | To | Do this |
 |---|---|
@@ -290,14 +292,14 @@ Choose **Select** and click something: a shape, a model, water, a ladder, a ligh
 | Make it larger or smaller | Press R, or click **Scale**. Drag a cube, or the one in the middle for all directions at once. |
 | Hide them | Press Q, or click the blue one again. Do this if they are in front of a small thing. You can still drag the thing itself, its edges and its [small squares](#small-squares-for-single-values). |
 | Go along the axes of a turned shape | Press X, or tick **Own axes**. Scaling always goes along them. |
-| Choose the steps | Choose another size under **Move by**, or another angle under **Turn by**. A single box, water or ladder gets a size that fits the grid. Everything else gets larger by tenths. |
+| Choose the steps | Choose another size under **Move by**, or another angle under **Turn by**. A single box, water, ladder or force gets a size that fits the grid. Everything else gets larger by tenths. |
 | Go without steps | Hold Shift while you drag |
 | Cancel a drag | Press Escape before you let go |
 | Hide the label | Untick **Show size** |
 
 - Orange lines show the result while you drag, and a label says how far, by which angle or how large. The map changes once you let go, in one step to undo. If someone else changed the thing meanwhile, nothing changes.
 - Without a drag, the label says what is selected, how large it is and on which line of the map.
-- Only handles that work are shown. A lamp looks the same from all sides, so it can't be turned, and areas, water and ladders turn only by 90 degrees. The bottom of the window says why.
+- Only handles that work are shown. A lamp looks the same from all sides, so it can't be turned, and areas, water, ladders and forces turn only by 90 degrees. The bottom of the window says why.
 - Turning a spotlight also turns the place that it shines at. Scaling a light changes its radius.
 - A handle comes before everything behind it. A click on it, without a drag, still selects what is there.
 - The letters don't change the handles while you write or fly.
@@ -334,7 +336,7 @@ Choose **Select** in the ribbon. Then use the [marks](#invisible-things).
 | Move it | Drag its mark. It moves by whole steps of the grid that you choose with **Move by**. |
 | Copy it | Select it and click **Copy**. The copy is placed next to it, towards +X, and is selected. |
 | Turn a player start | Select it and click **Left** or **Right**. For an exact angle, click **More** and drag **Turned to**, or click it to write one. 0 looks towards +X, and 90 towards +Y. |
-| Make water or a ladder of a box | Select it and click **More**, **Make water** or **Make ladder**: see [below](#water-and-ladders) |
+| Make water, a ladder or a force of a box | Select it and click **More**, **Make water**, **Make ladder** or **Make force**: see [below](#water-ladders-and-forces) |
 | Delete it | Select it and press Delete, or Backspace |
 
 - In the 3D view, it moves along the ground. If you look almost straight ahead, it moves up, down and sideways instead.
@@ -347,7 +349,7 @@ Each change is one step to undo, and leaves the comment and everything else in t
 
 ## Change several things together
 
-Choose **Select**, click the first thing, and then hold Shift and click others: shapes, models, water, ladders, lights, player starts and entities. Shift and a click on something that is selected takes it out again.
+Choose **Select**, click the first thing, and then hold Shift and click others: shapes, models, water, ladders, forces, lights, player starts and entities. Shift and a click on something that is selected takes it out again.
 
 | To | Do this |
 |---|---|
@@ -473,22 +475,23 @@ Drop a corner exactly on another one to make one of both. So a box becomes a wed
 
 No other corner ever gets lost. If one would end up inside the shape, on one of its sides or closer than 5 mm to another corner, the bottom of the window says so while you drag, the old outline stays, and letting go changes nothing. The same goes for a shape that would get flat. Spheres, most arches and shapes with more than 32 corners can't move theirs at all; give a cylinder 16 `sides` or fewer.
 
-### Water and ladders
+### Water, ladders and forces
 
-The tool **Select** also moves, resizes, copies, turns and deletes [water](maps.md#water) and [ladders](maps.md#ladders), alone or [together with other things](#change-several-things-together), and saves them in a [group](#use-something-again). There are two ways to make one: write its line in the map, or draw a box in its place, select it and click a button. Undo brings the box back.
+The tool **Select** also moves, resizes, copies, turns and deletes [water](maps.md#water), [ladders](maps.md#ladders) and [forces](maps.md#wind-conveyors-jump-pads-and-gravity), alone or [together with other things](#change-several-things-together), and saves them in a [group](#use-something-again). There are two ways to make one: write its line in the map, or draw a box in its place, select it and click a button. Undo brings the box back.
 
 - **More**, **Make water** keeps the texture of the box and its `tile`. What water can't have, such as textures of single sides, is left out. For `liquid`, `drag` and `current`, change the line in the map.
 - **More**, **Make ladder** makes a place where players climb. Nobody sees it, so it has no texture, and the rails and rungs are boxes of their own. People climb it along its thinnest side, towards +X or +Y. The arrow of its [mark](#invisible-things) shows that. If it is the wrong way, click **Left 90°** twice.
+- **More**, **Make force** makes a place that moves whatever is in it. It starts as a conveyor towards +X, with `carry 1.5 0 0`. In the panel **Properties**, `push` makes wind of it, `throw` a jump pad and `gravity` a place where things fall slower or faster. Nobody sees it, so build the belt or the pad from boxes.
 
 In the 3D view, a click selects them in this order, and another click at the same place goes on to the next one:
 
-1. The mark in the middle of a ladder, and its outline, as with an area. Nothing of a ladder can be clicked while its mark is hidden.
+1. The mark in the middle of a ladder or a force, and its outline, as with an area. Nothing of them can be clicked while its mark is hidden.
 2. Shapes and the surface of water, the nearest first. So the bottom and what else is under water comes after the surface. The other sides of water can't be seen, so a click goes through them.
-3. The space of a ladder, after the wall behind it. Once the ladder is selected, you can drag it from anywhere in this space.
+3. The space of a ladder or a force, after the wall behind it. Once it is selected, you can drag it from anywhere in this space.
 
 In a 2D view, you can click them anywhere, and the smallest comes first, as with shapes. Use one to change how high or deep they are.
 
-Turning also turns the `facing` of a ladder and the `current` of water. Doors and lifts never take them along, so they can't belong to an entity, and only boxes can become hollow or be cut. The buttons for that are gray and say why.
+Turning also turns the `facing` of a ladder, the `current` of water, and the `push`, `throw` and `carry` of a force. Doors and lifts never take them along, so they can't belong to an entity, and only boxes can become hollow or be cut. The buttons for that are gray and say why.
 
 **Paint** gives water another texture when you click its surface, and **Size** changes its `tile`. To paint the bottom, fly below the surface.
 

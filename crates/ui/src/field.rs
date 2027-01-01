@@ -24,6 +24,13 @@ pub(crate) struct Field {
     is_dragged: bool,
 }
 
+/// How long a text can get.
+#[derive(Clone, Copy)]
+struct Most {
+    chars: usize,
+    bytes: usize,
+}
+
 /// What a frame and the window tell each other in [`Ui::exchange`].
 #[derive(Default)]
 pub(crate) struct Outside {
@@ -60,10 +67,17 @@ impl Field {
     }
 
     /// Puts characters in place of what is selected, as many as there is space for.
-    fn insert(&mut self, text: &mut String, new: impl Iterator<Item = char>, max_chars: usize) {
+    fn insert(&mut self, text: &mut String, new: impl Iterator<Item = char>, most: Most) {
         let selected = self.selected();
         let kept = text.chars().count() - text[selected.clone()].chars().count();
-        let new: String = new.take(max_chars.saturating_sub(kept)).collect();
+        let mut room = most.bytes.saturating_sub(text.len() - selected.len());
+        let fits = |c: &char| {
+            let left = room.checked_sub(c.len_utf8());
+            room = left.unwrap_or(0);
+            left.is_some()
+        };
+        let new = new.take(most.chars.saturating_sub(kept)).take_while(fits);
+        let new: String = new.collect();
         text.replace_range(selected.clone(), &new);
         let end = selected.start + new.len();
         self.select(end..end);
@@ -74,10 +88,10 @@ impl Field {
         self.select(range.start..range.start);
     }
 
-    fn change(&mut self, text: &mut String, edit: Edit, max_chars: usize, outside: &mut Outside) {
+    fn change(&mut self, text: &mut String, edit: Edit, most: Most, outside: &mut Outside) {
         let selected = self.selected();
         match edit {
-            Edit::Type(c) => self.insert(text, [c].into_iter(), max_chars),
+            Edit::Type(c) => self.insert(text, [c].into_iter(), most),
             Edit::Backspace if selected.is_empty() => {
                 // Only the last mark of a letter, so that a wrong one can be typed again.
                 let last = text[..self.caret].chars().next_back();
@@ -118,7 +132,7 @@ impl Field {
                 let new = new[..end].trim_matches(char::is_control);
                 // Pasting nothing leaves what is selected.
                 if one_line(new).next().is_some() {
-                    self.insert(text, one_line(new), max_chars);
+                    self.insert(text, one_line(new), most);
                 }
             }
         }
@@ -199,6 +213,12 @@ impl Ui {
         }
     }
 
+    /// Whether an input method is putting something together. [`Ui::edited_text`] shows it,
+    /// but it is not part of the text yet.
+    pub fn is_composing(&self) -> bool {
+        self.field.is_some() && self.outside.composing.is_some()
+    }
+
     /// Lets the person change a line of text in this box, but draws nothing. It was
     /// chosen if Enter was pressed.
     pub fn interact_text(
@@ -208,6 +228,29 @@ impl Ui {
         text: &mut String,
         max_chars: usize,
     ) -> Response {
+        let most = Most {
+            chars: max_chars,
+            bytes: usize::MAX,
+        };
+        self.change_text(id, rect, text, most)
+    }
+
+    /// The same for a text that can only have so many bytes, such as one for a packet.
+    pub fn interact_short_text(
+        &mut self,
+        id: &str,
+        rect: Rect,
+        text: &mut String,
+        max_bytes: usize,
+    ) -> Response {
+        let most = Most {
+            chars: usize::MAX,
+            bytes: max_bytes,
+        };
+        self.change_text(id, rect, text, most)
+    }
+
+    fn change_text(&mut self, id: &str, rect: Rect, text: &mut String, most: Most) -> Response {
         let response = self.add(id, Kind::TextField, rect);
         let is_new = self.field.as_ref().is_none_or(|field| field.id != id);
         if response.is_focused {
@@ -224,7 +267,7 @@ impl Ui {
             if let Some(field) = &mut self.field {
                 field.follow(text);
                 for edit in self.input.take_edits() {
-                    field.change(text, edit, max_chars, &mut self.outside);
+                    field.change(text, edit, most, &mut self.outside);
                 }
             }
         } else if !is_new {

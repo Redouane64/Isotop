@@ -20,6 +20,11 @@
 //!            <------------   CheatAnswer
 //! ```
 //!
+//! What players write and who plays comes in `Talk`, `Talked`, `Rows` and `Delays`.
+//!
+//! Whoever runs the server can send it commands in `Administer`, with a token as in `Join`
+//! but without joining, and gets `Administered` back.
+//!
 //! After that every packet carries a random session number, which someone who
 //! cannot read the traffic cannot guess. Between computers, `net_api::Secure`
 //! also encrypts all of these packets.
@@ -29,8 +34,10 @@
 //! every version, so that different versions can tell each other so.
 
 mod change;
+mod talk;
 
 pub use change::{Change, Shared};
+pub use talk::{Author, MAX_TALK_TEXTS, Row, TalkAsk, TalkLine};
 
 use crate::MAX_REWIND;
 use crate::gait::Stride;
@@ -39,15 +46,15 @@ use glam::{Quat, Vec3};
 use item_scripts::{ItemState, MAX_VALUES, Turn};
 use net_api::MAX_PACKET;
 use physics_api::{Behind, Command, Faces, Follow, Line, Motion, PlayerState, Pose, Way};
-use std::f32::consts::{FRAC_PI_2, PI};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::fmt;
 use world::{
-    Burst, Effect, EffectKind, Item, MAX_SOUNDS, Path, ProjectileId, ScreenPlace, ScreenText,
-    Sound, Track, is_name,
+    Burst, Effect, EffectKind, Item, MAX_SOUNDS, Path, PlayerName, ProjectileId, ScreenPlace,
+    ScreenText, Sound, Track, is_name,
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 25;
+pub const VERSION: u16 = 28;
 /// In the first byte of a motion.
 const TURNED: u8 = 0x80;
 /// Instead of the first byte of a motion, for something that follows another mover.
@@ -86,6 +93,15 @@ pub const MAX_STEPS: usize = 20;
 pub const PIECE_BYTES: usize = 1024;
 /// The largest game that a server can offer, as large as a package can be.
 pub const MAX_DOWNLOAD: u64 = 512 * 1024 * 1024;
+/// Bytes in the password of a server, for players or for administration.
+pub const MAX_PASSWORD: usize = 64;
+/// Bytes in the name that a server has for people.
+pub const MAX_SERVER_NAME: usize = 64;
+/// Bytes in one command for the administration of a server.
+pub const MAX_ORDER: usize = 512;
+/// Bytes in one part of the answer to it, and how many parts there can be.
+pub const MAX_ANSWER_PART: usize = 1024;
+pub const MAX_ANSWER_PARTS: usize = 32;
 /// Bytes of each text in an [`Offer`].
 pub const MAX_OFFER_TEXT: usize = 200;
 
@@ -97,6 +113,11 @@ pub enum ToServer {
     Join {
         nonce: u64,
         token: u64,
+        /// Empty if the player knows of none. At most [`MAX_PASSWORD`] bytes.
+        password: String,
+        /// What the player wants to be called. The server changes it if someone else is
+        /// called so, and gives a name to those without one.
+        name: Option<PlayerName>,
     },
     /// Asks for [`ToClient::Offer`], instead of joining.
     AskOffer {
@@ -130,9 +151,64 @@ pub enum ToServer {
         number: u32,
         cheat: Cheat,
     },
+    /// What the player got of [`ToClient::Talked`] and [`ToClient::Rows`], and what they ask
+    /// for. The client repeats it until [`ToClient::Talked::asked`] says that it arrived, and
+    /// only then asks for the next one.
+    Talk {
+        session: u64,
+        /// The number of the last text that arrived, or 0.
+        heard: u32,
+        /// The last [`ToClient::Rows::upto`] that the client knows, or 0.
+        listed: u32,
+        /// The first one has the number 1, and each later one a higher number.
+        ask: Option<(u32, TalkAsk)>,
+    },
+    /// A command from whoever runs the server. They repeat it until the whole answer has
+    /// arrived. The server runs it once.
+    Administer {
+        nonce: u64,
+        token: u64,
+        /// The first one has the number 1, and each later one with this nonce a higher one.
+        number: u32,
+        /// At most [`MAX_PASSWORD`] bytes.
+        password: String,
+        /// At most [`MAX_ORDER`] bytes, without control characters.
+        order: String,
+    },
     Bye {
         session: u64,
     },
+}
+
+/// What becomes of [`ToServer::Administer`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum Administered {
+    /// A part of the answer, and how many there are. Some may get lost.
+    Part {
+        part: u8,
+        parts: u8,
+        text: String,
+    },
+    Refused(NoAdministration),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoAdministration {
+    /// Nobody can administer this server from elsewhere.
+    Off,
+    WrongPassword,
+    /// Too many wrong passwords came from this address. Later, another one counts.
+    Wait,
+}
+
+impl fmt::Display for NoAdministration {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Off => "this server has no password for administration in its settings",
+            Self::WrongPassword => "the password is wrong",
+            Self::Wait => "there were too many wrong passwords; try again in a minute",
+        })
+    }
 }
 
 /// What a player can ask for, if the server allows it.
@@ -185,6 +261,8 @@ pub enum ToClient {
     Welcome {
         nonce: u64,
         session: u64,
+        /// What the server is called, for people. Empty if it has no name.
+        server: String,
         map: String,
         checksum: u64,
         /// Which way to look at first, and how far up.
@@ -258,6 +336,35 @@ pub enum ToClient {
         number: u32,
         answer: CheatAnswer,
     },
+    /// What others or the game say to this player, which comes again until the player has
+    /// heard it.
+    Talked {
+        session: u64,
+        /// The number of the last [`TalkAsk`] that the server took, or 0.
+        asked: u32,
+        /// The number of the first text. Each later one has the next number. Some before it
+        /// may be lost for good, if there were too many.
+        first: u32,
+        /// At most [`MAX_TALK_TEXTS`].
+        lines: Vec<TalkLine>,
+    },
+    /// What changed about those who play, which comes again until the player knows it.
+    Rows {
+        session: u64,
+        /// It only helps a client that knows everything up to this change.
+        after: u32,
+        /// The client then knows everything up to this one.
+        upto: u32,
+        /// By `Other::id`. `None` if nobody has this place any more.
+        rows: Vec<(u8, Option<Row>)>,
+    },
+    /// How long packets take to each player and back, in milliseconds, by `Other::id`. The
+    /// one with the latest tick counts.
+    Delays {
+        session: u64,
+        tick: u32,
+        delays: Vec<(u8, u16)>,
+    },
     /// Which game the server offers for download, if any.
     Offer {
         nonce: u64,
@@ -271,6 +378,11 @@ pub enum ToClient {
         /// [`PIECE_BYTES`] of them, or fewer in the last piece.
         bytes: Vec<u8>,
     },
+    Administered {
+        nonce: u64,
+        number: u32,
+        answer: Administered,
+    },
     /// The game is over for this player.
     Bye {
         session: u64,
@@ -282,6 +394,12 @@ pub enum ToClient {
 pub enum Refusal {
     Full,
     Version,
+    /// The server has a password, and the player sent none.
+    Password,
+    WrongPassword,
+    /// Too many wrong passwords came from this address. Later, another one counts.
+    Wait,
+    Banned,
 }
 
 /// A game that players can download from the server, as one file.
@@ -317,6 +435,10 @@ pub enum Farewell {
     Stopped,
     /// Nothing was heard from this player for too long.
     Silent,
+    Kicked,
+    Banned,
+    /// The server goes on with another map. The player can join again at once.
+    NextMap,
 }
 
 /// A command, and what the player saw when giving it.
@@ -367,6 +489,12 @@ pub struct Snapshot {
     /// The last command that `you` includes.
     pub command: u32,
     pub you: PlayerState,
+    /// As in [`Other::jumps`], for this player.
+    pub jumps: u8,
+    /// How far this player was turned in all when they were put somewhere, in radians, from
+    /// 0 to a whole turn. Commands leave it out of their yaw and the server adds it, so that
+    /// those turn too that were given before the player could know.
+    pub turned: f32,
     /// Nobody else is in the game, seen or not.
     pub is_alone: bool,
     /// The players that this one could see, by their ids. Whoever is missing can't be
@@ -605,6 +733,11 @@ impl Writer {
     }
     fn vec3(self, v: Vec3) -> Self {
         self.f32(v.x).f32(v.y).f32(v.z)
+    }
+    fn long_text(self, text: &str) -> Self {
+        let mut w = self.u16(text.len() as u16);
+        w.0.extend(text.as_bytes());
+        w
     }
     /// At most 255 bytes.
     fn text(mut self, text: &str) -> Self {
@@ -945,6 +1078,16 @@ impl<'a> Reader<'a> {
     }
     fn text(&mut self, max: usize) -> Result<&'a str, Invalid> {
         let length = self.count(max)?;
+        self.chars(length)
+    }
+    fn long_text(&mut self, max: usize) -> Result<&'a str, Invalid> {
+        let length = usize::from(self.u16()?);
+        match length <= max {
+            true => self.chars(length),
+            false => Err(Invalid::Malformed),
+        }
+    }
+    fn chars(&mut self, length: usize) -> Result<&'a str, Invalid> {
         let (text, rest) = self.0.split_at_checked(length).ok_or(Invalid::Malformed)?;
         self.0 = rest;
         std::str::from_utf8(text).map_err(|_| Invalid::Malformed)
@@ -991,6 +1134,8 @@ const CLIENT_BYE: u8 = 3;
 const ASK_OFFER: u8 = 4;
 const FETCH: u8 = 5;
 const CHEAT: u8 = 6;
+const ADMINISTER: u8 = 7;
+const TALK: u8 = 8;
 const REFUSED: u8 = 128;
 const CHALLENGE: u8 = 129;
 const WELCOME: u8 = 130;
@@ -1007,6 +1152,10 @@ const STEPS: u8 = 140;
 const OFFER: u8 = 141;
 const PIECE: u8 = 142;
 const CHEAT_ANSWER: u8 = 143;
+const ADMINISTERED: u8 = 144;
+const TALKED: u8 = 145;
+const ROWS: u8 = 146;
+const DELAYS: u8 = 147;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -1025,7 +1174,16 @@ impl ToServer {
                 bytes.resize(HELLO_SIZE, 0);
                 bytes
             }
-            Self::Join { nonce, token } => Writer::new(JOIN).u64(*nonce).u64(*token).0,
+            Self::Join {
+                nonce,
+                token,
+                password,
+                name,
+            } => {
+                let w = Writer::new(JOIN).u64(*nonce).u64(*token);
+                let name = name.as_ref().map_or("", PlayerName::as_str);
+                w.text(password).text(name).0
+            }
             Self::AskOffer { nonce, token } => Writer::new(ASK_OFFER).u64(*nonce).u64(*token).0,
             Self::Fetch {
                 nonce,
@@ -1086,6 +1244,28 @@ impl ToServer {
                     Cheat::Activate(name) => w.u8(1).text(name).0,
                 }
             }
+            Self::Talk {
+                session,
+                heard,
+                listed,
+                ask,
+            } => {
+                let w = Writer::new(TALK).u64(*session).u32(*heard).u32(*listed);
+                match ask {
+                    None => w.u8(0).0,
+                    Some((number, ask)) => w.ask(ask).u32(*number).0,
+                }
+            }
+            Self::Administer {
+                nonce,
+                token,
+                number,
+                password,
+                order,
+            } => {
+                let w = Writer::new(ADMINISTER).u64(*nonce).u64(*token);
+                w.u32(*number).text(password).long_text(order).0
+            }
             Self::Bye { session } => Writer::new(CLIENT_BYE).u64(*session).0,
         }
     }
@@ -1110,6 +1290,11 @@ impl ToServer {
             JOIN => Self::Join {
                 nonce: r.u64()?,
                 token: r.u64()?,
+                password: r.text(MAX_PASSWORD)?.into(),
+                name: match r.0.first() {
+                    Some(0) => r.u8().map(|_| None)?,
+                    _ => Some(r.player_name()?),
+                },
             },
             ASK_OFFER => Self::AskOffer {
                 nonce: r.u64()?,
@@ -1179,6 +1364,30 @@ impl ToServer {
                     _ => return Err(Invalid::Malformed),
                 },
             },
+            TALK => Self::Talk {
+                session: r.u64()?,
+                heard: r.u32()?,
+                listed: r.u32()?,
+                ask: match r.ask()? {
+                    None => None,
+                    Some(ask) => Some((r.u32()?, ask)),
+                },
+            },
+            ADMINISTER => {
+                let (nonce, token, number) = (r.u64()?, r.u64()?, r.u32()?);
+                let password = r.text(MAX_PASSWORD)?.into();
+                let order = r.long_text(MAX_ORDER)?;
+                if order.contains(char::is_control) {
+                    return Err(Invalid::Malformed);
+                }
+                Self::Administer {
+                    nonce,
+                    token,
+                    number,
+                    password,
+                    order: order.into(),
+                }
+            }
             CLIENT_BYE => Self::Bye { session: r.u64()? },
             _ => return Err(Invalid::Malformed),
         };
@@ -1194,12 +1403,17 @@ impl ToClient {
                 let reason = match reason {
                     Refusal::Full => 0,
                     Refusal::Version => 1,
+                    Refusal::Password => 2,
+                    Refusal::WrongPassword => 3,
+                    Refusal::Wait => 4,
+                    Refusal::Banned => 5,
                 };
                 Writer::new(REFUSED).u64(*nonce).u8(reason).0
             }
             Self::Welcome {
                 nonce,
                 session,
+                server,
                 map,
                 checksum,
                 yaw,
@@ -1208,7 +1422,8 @@ impl ToClient {
                 actions,
             } => {
                 let w = Writer::new(WELCOME).u64(*nonce).u64(*session);
-                let w = w.u64(*checksum).f32(*yaw).f32(*pitch).text(map);
+                let w = w.u64(*checksum).f32(*yaw).f32(*pitch);
+                let w = w.text(server).text(map);
                 let w = w.u8(u8::from(*allows_cheats)).u8(actions.len() as u8);
                 actions.iter().fold(w, |w, name| w.text(name)).0
             }
@@ -1218,11 +1433,17 @@ impl ToClient {
                     | u8::from(you.ducked) << 1
                     | u8::from(you.jump_held) << 2
                     | u8::from(you.off_ladder) << 3
-                    | u8::from(snapshot.is_alone) << 4;
+                    | u8::from(snapshot.is_alone) << 4
+                    | (snapshot.jumps & 3) << 5
+                    | u8::from(snapshot.turned != 0.0) << 7;
                 let w = Writer::new(SNAPSHOT).u64(*session);
                 let w = w.u32(snapshot.tick).u32(snapshot.base.unwrap_or(0));
                 let w = w.u32(snapshot.command);
                 let w = w.vec3(you.position).vec3(you.velocity).u8(flags);
+                let w = match snapshot.turned {
+                    0.0 => w,
+                    turned => w.f32(turned),
+                };
                 let w = w.changes(&snapshot.others);
                 let w = w.u8(snapshot.motions.len() as u8);
                 let motions = snapshot.motions.iter();
@@ -1343,10 +1564,66 @@ impl ToClient {
                 w.0.extend(bytes);
                 w.0
             }
+            Self::Talked {
+                session,
+                asked,
+                first,
+                lines,
+            } => {
+                let w = Writer::new(TALKED).u64(*session).u32(*asked).u32(*first);
+                let w = w.u8(lines.len() as u8);
+                lines.iter().fold(w, Writer::talk_line).0
+            }
+            Self::Rows {
+                session,
+                after,
+                upto,
+                rows,
+            } => {
+                let w = Writer::new(ROWS).u64(*session).u32(*after).u32(*upto);
+                let w = w.u8(rows.len() as u8);
+                let add = |w: Writer, (place, row): &(u8, Option<Row>)| w.row(*place, row.as_ref());
+                rows.iter().fold(w, add).0
+            }
+            Self::Delays {
+                session,
+                tick,
+                delays,
+            } => {
+                let w = Writer::new(DELAYS).u64(*session).u32(*tick);
+                let w = w.u8(delays.len() as u8);
+                delays
+                    .iter()
+                    .fold(w, |w, (id, delay)| w.u8(*id).u16(*delay))
+                    .0
+            }
+            Self::Administered {
+                nonce,
+                number,
+                answer,
+            } => {
+                let w = Writer::new(ADMINISTERED).u64(*nonce).u32(*number);
+                match answer {
+                    Administered::Part { part, parts, text } => {
+                        w.u8(0).u8(*part).u8(*parts).long_text(text).0
+                    }
+                    Administered::Refused(why) => {
+                        w.u8(match why {
+                            NoAdministration::Off => 1,
+                            NoAdministration::WrongPassword => 2,
+                            NoAdministration::Wait => 3,
+                        })
+                        .0
+                    }
+                }
+            }
             Self::Bye { session, reason } => {
                 let reason = match reason {
                     Farewell::Stopped => 0,
                     Farewell::Silent => 1,
+                    Farewell::Kicked => 2,
+                    Farewell::Banned => 3,
+                    Farewell::NextMap => 4,
                 };
                 Writer::new(SERVER_BYE).u64(*session).u8(reason).0
             }
@@ -1368,13 +1645,20 @@ impl ToClient {
                 reason: match r.u8()? {
                     0 => Refusal::Full,
                     1 => Refusal::Version,
+                    2 => Refusal::Password,
+                    3 => Refusal::WrongPassword,
+                    4 => Refusal::Wait,
+                    5 => Refusal::Banned,
                     _ => return Err(Invalid::Malformed),
                 },
             },
             WELCOME => {
                 let (nonce, session, checksum) = (r.u64()?, r.u64()?, r.u64()?);
                 let (yaw, pitch) = (r.f32()?, r.pitch()?);
-                let map = r.text(MAX_NAME)?;
+                let (server, map) = (r.text(MAX_SERVER_NAME)?, r.text(MAX_NAME)?);
+                if server.contains(char::is_control) {
+                    return Err(Invalid::Malformed);
+                }
                 let allows_cheats = r.flags(1)? != 0;
                 let count = r.count(MAX_ACTIONS)?;
                 let mut actions = Vec::with_capacity(count);
@@ -1388,6 +1672,7 @@ impl ToClient {
                 Self::Welcome {
                     nonce,
                     session,
+                    server: server.into(),
                     map: map.into(),
                     checksum,
                     yaw,
@@ -1401,7 +1686,14 @@ impl ToClient {
                 let base = Some(r.u32()?).filter(|base| *base != 0);
                 let command = r.u32()?;
                 let (position, velocity) = (r.vec3()?, r.vec3()?);
-                let flags = r.flags(31)?;
+                let flags = r.u8()?;
+                let turned = match flags & 128 {
+                    0 => 0.0,
+                    _ => r.f32()?,
+                };
+                if !(0.0..=TAU).contains(&turned) {
+                    return Err(Invalid::Malformed);
+                }
                 let others = r.changes()?;
                 let count = r.count(MAX_MOTIONS)?;
                 let mut motions = Vec::with_capacity(count);
@@ -1443,6 +1735,8 @@ impl ToClient {
                         base,
                         command,
                         you,
+                        jumps: flags >> 5 & 3,
+                        turned,
                         is_alone: flags & 16 != 0,
                         others,
                         motions,
@@ -1594,11 +1888,64 @@ impl ToClient {
                     bytes,
                 }
             }
+            TALKED => {
+                let (session, asked, first) = (r.u64()?, r.u32()?, r.u32()?);
+                let count = r.count(MAX_TALK_TEXTS)?;
+                let lines = (0..count).map(|_| r.talk_line());
+                Self::Talked {
+                    session,
+                    asked,
+                    first,
+                    lines: lines.collect::<Result<_, _>>()?,
+                }
+            }
+            ROWS => {
+                let (session, after, upto) = (r.u64()?, r.u32()?, r.u32()?);
+                let count = r.count(MAX_PLAYERS)?;
+                let rows = (0..count).map(|_| r.row());
+                Self::Rows {
+                    session,
+                    after,
+                    upto,
+                    rows: rows.collect::<Result<_, _>>()?,
+                }
+            }
+            DELAYS => {
+                let (session, tick) = (r.u64()?, r.u32()?);
+                let count = r.count(MAX_PLAYERS)?;
+                let delays = (0..count).map(|_| Ok((r.u8()?, r.u16()?)));
+                Self::Delays {
+                    session,
+                    tick,
+                    delays: delays.collect::<Result<_, _>>()?,
+                }
+            }
+            ADMINISTERED => Self::Administered {
+                nonce: r.u64()?,
+                number: r.u32()?,
+                answer: match r.u8()? {
+                    0 => {
+                        let (part, parts) = (r.u8()?, r.count(MAX_ANSWER_PARTS)? as u8);
+                        if part >= parts {
+                            return Err(Invalid::Malformed);
+                        }
+                        let text = r.long_text(MAX_ANSWER_PART)?.into();
+                        Administered::Part { part, parts, text }
+                    }
+                    1 => Administered::Refused(NoAdministration::Off),
+                    2 => Administered::Refused(NoAdministration::WrongPassword),
+                    3 => Administered::Refused(NoAdministration::Wait),
+                    _ => return Err(Invalid::Malformed),
+                },
+            },
             SERVER_BYE => Self::Bye {
                 session: r.u64()?,
                 reason: match r.u8()? {
                     0 => Farewell::Stopped,
                     1 => Farewell::Silent,
+                    2 => Farewell::Kicked,
+                    3 => Farewell::Banned,
+                    4 => Farewell::NextMap,
                     _ => return Err(Invalid::Malformed),
                 },
             },
@@ -1612,6 +1959,7 @@ impl ToClient {
 mod tests {
     use super::*;
     use glam::EulerRot;
+    use world::{Channel, TalkText};
 
     fn given(command: Command) -> Given {
         let view = Moment::new(3.0 + f64::from(command.side) / 60.0);
@@ -1637,7 +1985,19 @@ mod tests {
     fn to_server() -> Vec<ToServer> {
         vec![
             ToServer::Hello { nonce: 7 },
-            ToServer::Join { nonce: 7, token: 9 },
+            ToServer::Join {
+                nonce: 7,
+                token: 9,
+                password: "p".repeat(MAX_PASSWORD),
+                name: PlayerName::new(&"n".repeat(PlayerName::MAX_BYTES)),
+            },
+            ToServer::Administer {
+                nonce: 7,
+                token: 9,
+                number: 2,
+                password: "ä".repeat(MAX_PASSWORD / 2),
+                order: "o".repeat(MAX_ORDER),
+            },
             ToServer::Input {
                 session: u64::MAX,
                 seen: 5,
@@ -1647,6 +2007,42 @@ mod tests {
             cheat(Cheat::GoTo(Vec3::new(1.0, -2.0, 3.0))),
             cheat(Cheat::Activate("a".repeat(MAX_NAME))),
             cheat(Cheat::Activate("Hall Door é".into())),
+            ToServer::Join {
+                nonce: 7,
+                token: 9,
+                password: String::new(),
+                name: None,
+            },
+            ToServer::Talk {
+                session: 3,
+                heard: 4,
+                listed: 5,
+                ask: None,
+            },
+            ToServer::Talk {
+                session: 3,
+                heard: 4,
+                listed: 5,
+                ask: Some((
+                    6,
+                    TalkAsk::Say {
+                        channel: Channel::default(),
+                        text: TalkText::new(&"x".repeat(TalkText::MAX_BYTES)).unwrap(),
+                    },
+                )),
+            },
+            ToServer::Talk {
+                session: 3,
+                heard: 4,
+                listed: 5,
+                ask: Some((
+                    6,
+                    TalkAsk::Mute {
+                        player: 9,
+                        is_muted: true,
+                    },
+                )),
+            },
             ToServer::Bye { session: 3 },
             ToServer::AskOffer { nonce: 7, token: 9 },
             ToServer::Fetch {
@@ -1742,6 +2138,7 @@ mod tests {
             ToClient::Welcome {
                 nonce: 1,
                 session: 2,
+                server: "s".repeat(MAX_SERVER_NAME),
                 map: "é".repeat(MAX_NAME / 2),
                 checksum: 3,
                 yaw: 0.5,
@@ -1756,6 +2153,8 @@ mod tests {
                     base: Some(3),
                     command: 6,
                     you,
+                    jumps: 3,
+                    turned: TAU,
                     is_alone: true,
                     others: (1..MAX_PLAYERS as u8)
                         .map(|id| Change::new(None, &other(id)))
@@ -1782,6 +2181,8 @@ mod tests {
                     base: None,
                     command: 6,
                     you,
+                    jumps: 0,
+                    turned: 0.0,
                     is_alone: false,
                     others: Vec::new(),
                     motions: (0..25)
@@ -1843,6 +2244,23 @@ mod tests {
             flights(vec![Flight::End { tick: 7, part: 8 }]),
             bursts(MAX_BURSTS as u8),
             steps(MAX_STEPS as u8),
+            ToClient::Talked {
+                session: 5,
+                asked: 2,
+                first: 9,
+                lines: vec![talk::tests::line("hello"); MAX_TALK_TEXTS],
+            },
+            ToClient::Rows {
+                session: 5,
+                after: 0,
+                upto: 7,
+                rows: vec![(0, Some(talk::tests::row())), (31, None)],
+            },
+            ToClient::Delays {
+                session: 5,
+                tick: 7,
+                delays: (0..MAX_PLAYERS as u8).map(|id| (id, 999)).collect(),
+            },
             cheat_answer(CheatAnswer::Done),
             cheat_answer(CheatAnswer::NotAllowed),
             cheat_answer(CheatAnswer::NoRoom),
@@ -1859,7 +2277,72 @@ mod tests {
             piece(PIECE_BYTES),
             bye(Farewell::Stopped),
             bye(Farewell::Silent),
+            bye(Farewell::Kicked),
+            bye(Farewell::Banned),
+            bye(Farewell::NextMap),
+            administered(answer_part(MAX_ANSWER_PARTS as u8 - 1, MAX_ANSWER_PART)),
+            administered(Administered::Refused(NoAdministration::Off)),
+            administered(Administered::Refused(NoAdministration::WrongPassword)),
+            administered(Administered::Refused(NoAdministration::Wait)),
         ]
+    }
+
+    fn administered(answer: Administered) -> ToClient {
+        ToClient::Administered {
+            nonce: 7,
+            number: 2,
+            answer,
+        }
+    }
+
+    fn answer_part(part: u8, length: usize) -> Administered {
+        Administered::Part {
+            part,
+            parts: MAX_ANSWER_PARTS as u8,
+            text: "a".repeat(length),
+        }
+    }
+
+    #[test]
+    fn administration_that_nobody_can_send_is_refused() {
+        let order = |password: usize, order: String| {
+            let message = ToServer::Administer {
+                nonce: 7,
+                token: 9,
+                number: 1,
+                password: "p".repeat(password),
+                order,
+            };
+            ToServer::decode(&message.encode()).is_ok()
+        };
+        assert!(order(MAX_PASSWORD, "kick 1".into()));
+        assert!(!order(MAX_PASSWORD + 1, "kick 1".into()));
+        assert!(!order(1, "a".repeat(MAX_ORDER + 1)));
+        assert!(!order(1, "a\nb".into()));
+        for (part, length) in [(MAX_ANSWER_PARTS as u8, 1), (0, MAX_ANSWER_PART + 1)] {
+            let packet = administered(answer_part(part, length)).encode();
+            assert_eq!(ToClient::decode(&packet), Err(Invalid::Malformed));
+        }
+    }
+
+    #[test]
+    fn the_name_of_a_server_has_no_control_characters() {
+        let welcome = |server: &str| ToClient::Welcome {
+            nonce: 1,
+            session: 2,
+            server: server.into(),
+            map: "a".into(),
+            checksum: 3,
+            yaw: 0.0,
+            pitch: 0.0,
+            allows_cheats: false,
+            actions: Vec::new(),
+        };
+        assert!(ToClient::decode(&welcome("Friday night").encode()).is_ok());
+        for name in ["a\nb", "\u{1b}[2J"] {
+            let packet = welcome(name).encode();
+            assert_eq!(ToClient::decode(&packet), Err(Invalid::Malformed));
+        }
     }
 
     fn own_item() -> OwnItem {
@@ -1975,7 +2458,7 @@ mod tests {
     #[test]
     fn a_farewell_for_an_unknown_reason_is_refused() {
         let mut packet = bye(Farewell::Silent).encode();
-        *packet.last_mut().unwrap() = 2;
+        *packet.last_mut().unwrap() = 200;
         assert_eq!(ToClient::decode(&packet), Err(Invalid::Malformed));
         packet.pop();
         assert_eq!(ToClient::decode(&packet), Err(Invalid::Malformed));
@@ -2287,6 +2770,20 @@ mod tests {
         }
         let bad = [&good[..23], &[3]].concat();
         assert!(Reader(&bad).course().is_err());
+    }
+
+    #[test]
+    fn a_player_is_turned_by_a_whole_turn_at_most() {
+        let all = to_client().into_iter();
+        let mut all = all.filter(|message| matches!(message, ToClient::Snapshot { .. }));
+        let mut message = all.next().unwrap();
+        for (by, is_fine) in [(0.0, true), (1.0, true), (-1.0, false), (7.0, false)] {
+            if let ToClient::Snapshot { snapshot, .. } = &mut message {
+                snapshot.turned = by;
+            }
+            let read = ToClient::decode(&message.encode());
+            assert_eq!(read.as_ref() == Ok(&message), is_fine, "{by}: {read:?}");
+        }
     }
 
     /// Every kind of way, turned and not.

@@ -46,6 +46,11 @@ pub(super) const WORDS: Shape = Shape::Text(&[
     "every",
     "model",
     "water",
+    "force",
+    "push",
+    "throw",
+    "carry",
+    "gravity",
     "light",
     "spawn",
     "ambient",
@@ -124,6 +129,7 @@ box min 3 -3 0 max 3.5 -1 2 texture crate entity hall
 wedge min 3 -3 2 max 3.5 -1 3 texture ramp entity here rises -x entity hall
 ladder min -3.5 -1 0 max -3 0 2 facing -30
 ladder min -1 -1 0 max 1 1 3 facing 90
+force min -2 -2 0 max 2 2 1 push 1 0 30 throw 0 3 9 carry -2 0 0 gravity 0.5
 water min -3 -3 0 max 3 3 0.4 texture glass tile 3
 model barrel at 1 2 1 turn 20 scale 0.5 animation \"Fan Action\"
 path rails at 0 0 0 at 5 0 0 radius 1.5 at 5 4 1 at -3 4 1 radius 1
@@ -355,6 +361,7 @@ hull at 3 3 0 at 4 3 0 at 3 4 0 at 4 4 0 at 3.5 3.5 1 texture crate
 box min 3 -3 0 max 3.5 -1 2 texture crate entity \"hall\"
 water min -4 -4 -1 max 0 0 0 texture crate tile 3 current 0.5 -1 0
 ladder min 1 3 0 max 2 3.5 4 facing 90
+force min 1 3 0 max 2 3.5 4 push 1 0 30 throw 0 3 9 carry -2 0 0 gravity 0.5
 path hall at 0 0 0 at 5 0 0 radius 1.5 at 5 4 1
 path hall-2 closed at 0 0 0 at 3 0 0 at 3 3 0 # loop
 sweep hall min -0.3 0 max 0.2 0.1 texture crate entity \"hall\" # rail
@@ -544,13 +551,16 @@ fn check_alignment(text: &str, map: &Map) {
     }
 }
 
-/// Each light, player start, ladder and entity with a place gets to another one, and the rest of
-/// the map stays.
+/// Each light, player start, ladder, force and entity with a place gets to another one, and
+/// the rest of the map stays.
 fn check_marks(text: &str, map: &Map) {
     const BY: Vec3 = Vec3::new(1.0, 0.0, -0.1);
     let types = EntityTypes::default();
     for mark in marks(map) {
-        let is_area = matches!(mark.kind(map, &types), Kind::Area | Kind::Ladder);
+        let is_area = matches!(
+            mark.kind(map, &types),
+            Kind::Area | Kind::Ladder | Kind::Force
+        );
         assert_eq!(is_area, mark.has_size(), "{mark:?}");
     }
     // The sun follows the first player start.
@@ -566,8 +576,8 @@ fn check_marks(text: &str, map: &Map) {
         let line = &mut lines[mark.line.unwrap() - 1];
         *line = ShapeLine::new(line).expect("a place").moved(BY);
         let (min, max) = mark.bounds;
-        let is_ladder = matches!(mark.thing, Thing::Ladder(_));
-        if is_far(min) || is_far(max) || is_ladder && is_extreme(mark.bounds) {
+        let is_volume = matches!(mark.thing, Thing::Ladder(_) | Thing::Force(_));
+        if is_far(min) || is_far(max) || is_volume && is_extreme(mark.bounds) {
             continue;
         }
         let moved = match map_text::parse(lines.join("\n").as_bytes()) {
@@ -618,7 +628,7 @@ fn check_owners(text: &str, map: &Map) {
     }
 }
 
-/// Turned to either side, each shape, water and ladder is as wide as it was deep.
+/// Turned to either side, each shape, water, ladder and force is as wide as it was deep.
 fn check_turns(map: &Map, text: &str, shapes: &[Option<ShapeLine>]) {
     let bounds = |map: &Map| {
         let mut all: BTreeMap<usize, (Vec3, Vec3)> = BTreeMap::new();
@@ -644,7 +654,7 @@ fn check_turns(map: &Map, text: &str, shapes: &[Option<ShapeLine>]) {
             Err(error) => {
                 let line = error.line.unwrap();
                 let kind = lines[line - 1].split_whitespace().next();
-                let is_box = matches!(kind, Some("box" | "ladder" | "water"));
+                let is_box = matches!(kind, Some("box" | "ladder" | "water" | "force"));
                 assert!(!is_box || is_extreme(before[&line]), "{error}");
                 continue;
             }
@@ -1018,6 +1028,17 @@ fn check_map(map: &Map) {
                 assert!(paint.texture < map.textures.len());
                 assert!(paint.u.is_finite() && paint.v.is_finite());
                 assert!(volume.water().is_some());
+            }
+            VolumeKind::Force(Force {
+                push,
+                throw,
+                carry,
+                gravity,
+            }) => {
+                assert!(push.length() <= map_api::MAX_PUSH);
+                assert!(throw.length() <= map_api::MAX_THROW);
+                assert!(carry.length() <= map_api::MAX_CARRY && carry.z == 0.0);
+                assert!((0.0..=map_api::MAX_GRAVITY).contains(&gravity));
             }
         }
     }

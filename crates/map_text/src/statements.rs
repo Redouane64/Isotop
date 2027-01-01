@@ -5,7 +5,7 @@
 //! so nothing can be missing.
 
 use crate::{DEFAULT_CONE, DEFAULT_TILE, MAX_CURRENT, Mistake, Words, curves, shapes, sweeps};
-use map_api::{Liquid, MAX_COORDINATE, Solid};
+use map_api::{Liquid, MAX_CARRY, MAX_COORDINATE, MAX_GRAVITY, MAX_PUSH, MAX_THROW, Solid};
 use std::sync::LazyLock;
 use world::{Allows, Choice, Meaning, Property, Role, Value, Vec3};
 
@@ -570,6 +570,13 @@ fn all() -> Vec<Statement> {
             called: "water",
         },
         Statement {
+            name: "force",
+            description: "A place that changes how players and loose things move in it: wind, a conveyor, a jump pad or another gravity. It can't be seen.",
+            values: [corners().to_vec(), force()].concat(),
+            repeats: &[],
+            called: "a force",
+        },
+        Statement {
             name: "path",
             description: "A way through the map that something can follow, such as rails. It goes straight from point to point, with a round bend at each one. Nobody sees it.",
             values: vec![
@@ -904,6 +911,47 @@ fn model() -> Vec<Setting> {
     ];
     let turns = turns("model", "origin").to_vec();
     [own, turns, more, entity("model").to_vec()].concat()
+}
+
+fn force() -> Vec<Setting> {
+    let way = |name, most: f32, unit, step, description| {
+        vector(name, [0.0; 3], Group::Behavior, description)
+            .range(-f64::from(most), most.into())
+            .unit(unit)
+            .step(step)
+            .means(Meaning::Way)
+    };
+    vec![
+        way(
+            "push",
+            MAX_PUSH,
+            "m/s²",
+            1.0,
+            "Wind: where it pushes, and how much speed it gives every second. More than 20.3 upwards lifts players. On the ground, a push of 4 moves them at 1 metre a second.",
+        ),
+        way(
+            "throw",
+            MAX_THROW,
+            "m/s",
+            0.5,
+            "A jump pad: where it throws whatever touches it, and how fast.",
+        ),
+        way(
+            "carry",
+            MAX_CARRY,
+            "m/s",
+            0.25,
+            "A conveyor: where it carries whatever stands on the ground, and how fast. Level, so the third number is 0.",
+        ),
+        number(
+            "gravity",
+            1.0,
+            Group::Behavior,
+            "How strong gravity is, compared to elsewhere. With half of it, players jump twice as high.",
+        )
+        .range(0.0, MAX_GRAVITY.into())
+        .step(0.1),
+    ]
 }
 
 fn water() -> Vec<Setting> {

@@ -26,11 +26,12 @@ pub const GROUPS: [&str; 8] = [
 pub const SIDES: &str = "Sides";
 /// What people call a statement, and its icon. Others have the icon with their own name, or
 /// that of a box.
-const CALLED: [(&str, &str, Icon); 4] = [
+const CALLED: [(&str, &str, Icon); 5] = [
     ("spawn", "player start", Icon::User),
     ("sky", "sky", Icon::Cloud),
     ("ambient", "ambient light", Icon::SunDim),
     ("model", "model", Icon::Package),
+    ("force", "force", Icon::Zap),
 ];
 /// Of a heading for several things.
 const MAX_KINDS: usize = 4;
@@ -381,6 +382,7 @@ impl Sheet {
             }
             "spawn" => Some(color(Kind::PlayerStart)),
             "ladder" => Some(color(Kind::Ladder)),
+            "force" => Some(color(Kind::Force)),
             "path" => Some(color(Kind::Path)),
             _ => None,
         };
