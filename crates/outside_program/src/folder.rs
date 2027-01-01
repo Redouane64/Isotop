@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! A folder that exists as long as Blender works.
+//! A folder that exists as long as a program works.
 
 use std::fs;
 use std::io::{self, ErrorKind};
@@ -12,16 +12,17 @@ use std::time::Duration;
 pub struct Folder(PathBuf);
 
 impl Folder {
-    pub fn new() -> io::Result<Self> {
+    /// `program` is part of its name, so that people know where it comes from.
+    pub fn new(program: &str) -> io::Result<Self> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         #[allow(unused_mut)] // Only Unix changes it.
         let mut builder = fs::DirBuilder::new();
-        // It holds a script that will run, so nobody else may write into it.
+        // It can hold a script that will run, so nobody else may write into it.
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
         loop {
             let number = NEXT.fetch_add(1, Ordering::Relaxed);
-            let name = format!("isotope-blender-{}-{number}", std::process::id());
+            let name = format!("isotope-{program}-{}-{number}", std::process::id());
             let path = std::env::temp_dir().join(name);
             match builder.create(&path) {
                 Ok(()) => return Ok(Self(path)),
@@ -35,6 +36,23 @@ impl Folder {
     pub fn path(&self) -> &Path {
         &self.0
     }
+
+    /// The bytes of all files in it. What disappears meanwhile doesn't count.
+    pub fn size(&self) -> u64 {
+        size(&self.0)
+    }
+}
+
+fn size(folder: &Path) -> u64 {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        // Not `DirEntry::metadata`: on Windows, it doesn't see how an open file grows.
+        .map(|entry| match fs::symlink_metadata(entry.path()) {
+            Ok(data) if data.is_dir() => size(&entry.path()),
+            Ok(data) => data.len(),
+            Err(_) => 0,
+        })
+        .sum()
 }
 
 impl Drop for Folder {

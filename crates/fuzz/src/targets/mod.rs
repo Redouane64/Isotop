@@ -10,6 +10,7 @@ mod conversations;
 mod encryption;
 mod entities;
 mod game_settings;
+mod git;
 mod interface;
 mod map_changes;
 mod maps;
@@ -70,6 +71,7 @@ pub static TARGETS: &[Target] = &[
     scripts::SCRIPT,
     scripts::ENTITY_TYPE,
     colors::COLORS,
+    git::ANSWERS,
     packages::PACKAGE,
     packages::CONTENT,
     packages::DOWNLOAD,

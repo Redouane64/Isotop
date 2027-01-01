@@ -87,9 +87,12 @@ const NOT_READERS: &[(&str, &str)] = &[
         "blender::read_report",
         "reads what our own script writes, with serde_json",
     ),
-    ("blender::run::collect", "copies bytes as they are"),
-    ("blender::run::end_all", "only starts and ends programs"),
-    ("blender::run::run", "copies what a program writes"),
+    ("outside_program::run::collect", "copies bytes as they are"),
+    (
+        "outside_program::run::end_all",
+        "only starts and ends programs",
+    ),
+    ("outside_program::run::run", "copies what a program writes"),
     (
         "audio_mixer::Mixer::read_streams",
         "leaves the file to music_ogg::Music",
