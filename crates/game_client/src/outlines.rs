@@ -11,19 +11,23 @@ use render_api::*;
 /// How thick the lines are, in metres.
 const LINE: f32 = 0.006;
 
+/// What stands for a part in all pictures of hitboxes.
+pub fn color(part: BodyPart) -> [u8; 3] {
+    match part {
+        BodyPart::Head => [255, 40, 40],
+        BodyPart::Chest => [255, 150, 0],
+        BodyPart::Stomach => [255, 240, 0],
+        BodyPart::Arms => [0, 230, 90],
+        BodyPart::Legs => [40, 200, 255],
+    }
+}
+
 /// The edges of each hitbox of a body, in a color for its part.
 pub struct Outlines(Vec<(MeshId, TextureId)>);
 
 impl Outlines {
     pub fn new(renderer: &mut dyn Renderer, body: &Body) -> Result<Self, RenderError> {
         let outline = |hitbox: &Hitbox| {
-            let color = match hitbox.part {
-                BodyPart::Head => [255, 40, 40],
-                BodyPart::Chest => [255, 150, 0],
-                BodyPart::Stomach => [255, 240, 0],
-                BodyPart::Arms => [0, 230, 90],
-                BodyPart::Legs => [40, 200, 255],
-            };
             let (mut vertices, mut indices) = (Vec::new(), Vec::new());
             for (min, max) in edges(hitbox.min, hitbox.max) {
                 add_box(&mut vertices, &mut indices, min, max);
@@ -32,7 +36,7 @@ impl Outlines {
                 vertices: &vertices,
                 indices: &indices,
             })?;
-            Ok((mesh, single_color(renderer, color)?))
+            Ok((mesh, single_color(renderer, color(hitbox.part))?))
         };
         let outlines = body.hitboxes().iter().map(outline);
         Ok(Self(outlines.collect::<Result<_, RenderError>>()?))
