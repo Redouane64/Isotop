@@ -23,7 +23,8 @@ pub struct Rows {
     revision: u32,
     /// The client knows everything up to this one.
     known: u32,
-    /// The last one that was sent, and at which tick.
+    /// The last one that was ever sent, and the tick of the last packet. That one can end
+    /// earlier, if rows have grown since.
     sent: (u32, u32),
     /// It can go on at once, because the last packet had no room for the rest and arrived.
     goes_on: bool,
@@ -102,7 +103,7 @@ impl Rows {
     }
 
     pub fn sent(&mut self, upto: u32, tick: u32) {
-        self.sent = (upto, tick);
+        self.sent = (upto.max(self.sent.0), tick);
         self.goes_on = false;
     }
 }
@@ -113,6 +114,7 @@ mod tests {
     use game_shared::protocol::ToClient;
     use world::{Columns, PlayerName, World};
 
+    /// As large as a row can be.
     fn row(number: u32) -> Row {
         let value = "x".repeat(World::MAX_COLUMN_TEXT);
         let name = |i| format!("{i}{}", "y".repeat(World::MAX_COLUMN_NAME - 1));
@@ -180,5 +182,28 @@ mod tests {
             .collect();
         assert_eq!(numbers, [(1, 2), (0, 3)]);
         assert!(news.rows[0].1.as_ref().unwrap().is_muted);
+    }
+
+    #[test]
+    fn a_late_answer_counts_although_less_had_room_since() {
+        let mut rows = Rows::default();
+        let small = |number| Row {
+            columns: Columns::new(),
+            ..row(number)
+        };
+        rows.set(0, Some(&row(1)), false, false);
+        rows.set(1, Some(&small(2)), false, false);
+        rows.set(2, Some(&small(3)), false, false);
+        let all = rows.news(1).unwrap();
+        assert_eq!(all.upto, 3);
+        rows.sent(all.upto, 1);
+        // One grows before the answer comes.
+        rows.set(2, Some(&row(3)), false, false);
+        let fewer = rows.news(1 + REPEAT).unwrap();
+        assert_eq!(fewer.upto, 2);
+        rows.sent(fewer.upto, 1 + REPEAT);
+        rows.confirm(all.upto);
+        let rest = rows.news(1 + 2 * REPEAT).unwrap();
+        assert_eq!(rest.after, 3, "the client ignores what it knows");
     }
 }
