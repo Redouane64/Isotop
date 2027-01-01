@@ -136,25 +136,32 @@ struct Step {
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 enum PointChange {
+    /// Puts a point elsewhere.
     Move {
+        /// Its number. The first point is 1.
         point: usize,
         /// Its new place, in metres.
         to: [f32; 3],
     },
     /// Of the bend at a point.
     Radius {
+        /// Its number. The first point is 1.
         point: usize,
         /// In metres. As large as fits unless given.
         #[serde(default)]
         radius: Option<f32>,
     },
+    /// Adds a point.
     Add {
+        /// Its place, in metres.
         at: [f32; 3],
         /// The point that it comes after. 0 is the start, and the last one counts unless given.
         #[serde(default)]
         after: Option<usize>,
     },
+    /// Removes a point. A path keeps at least 2, or 3 if it is closed.
     Remove {
+        /// Its number. The first point is 1.
         point: usize,
     },
 }

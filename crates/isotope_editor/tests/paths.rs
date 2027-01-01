@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Redhouane Sobaihi
+
+//! Paths are drawn, bent, named and deleted in the window.
+
+mod editor;
+
+use editor::*;
+use platform_api::{Event, Key};
+use render_api::Image;
+
+const ROOM: &str = "isotope-map 1
+ambient 90 90 90
+spawn at -3.3 2.3 0
+box min -4 -3 -0.5  max 4 3 0  texture tiles
+";
+const LINE: &str = "path line  at -3 -2 0.1  at 3 -2 0.1 radius 1  at 3 2 0.1
+sweep line  min -0.1 0  max 0.1 0.1  texture metal
+";
+const PATH: [u8; 3] = [255, 120, 205];
+
+fn play(
+    project: &mut Project,
+    frames: &[u32],
+    events: Vec<(u32, Event)>,
+    name: &str,
+) -> (Vec<String>, Vec<Image>) {
+    let (mut maps, mut pictures) = (Vec::new(), Vec::new());
+    let last = *frames.last().unwrap();
+    project.open(last + 1, events, |project, frame, editor| {
+        if frames.contains(&frame) {
+            maps.push(project.map());
+            pictures.push(picture(editor));
+            if let Ok(folder) = std::env::var("PICTURES") {
+                let file = format!("{folder}/{name}-{frame}.png");
+                save(pictures.last().unwrap(), &file);
+            }
+        }
+        if frame == last {
+            assert_eq!(editor.refused(), None);
+        }
+    });
+    (maps, pictures)
+}
+
+fn pink(image: &Image, [left, top, right, bottom]: [usize; 4]) -> usize {
+    let places = (top..bottom).flat_map(|y| (left..right).map(move |x| (x, y)));
+    let is_pink = |&(x, y): &(usize, usize)| {
+        let i = (y * image.width as usize + x) * 4;
+        (0..3).all(|c| image.rgba[i + c].abs_diff(PATH[c]) < 30)
+    };
+    places.filter(is_pink).count()
+}
+
+#[test]
+fn a_path_is_drawn_and_rails_are_laid_along_it() {
+    let mut project = Project::with_map("path-draw", ROOM);
+    let mut events = menu(3, "View", "2D views");
+    events.extend(left(10, on("Path")));
+    for (i, p) in [[-3.0, -2.0], [3.0, -2.0], [3.0, 2.0]]
+        .into_iter()
+        .enumerate()
+    {
+        events.extend(left(20 + i as u32 * 20, above(p, false)));
+    }
+    events.extend(press(80, Key::Enter));
+    events.extend(left(100, on("Lay")));
+    let (maps, _) = play(&mut project, &[79, 95, 125], events, "draw");
+    assert_eq!(maps[0], ROOM);
+    let line = maps[1].strip_prefix(ROOM).unwrap();
+    assert_eq!(line, "path path-1  at -3 -2 0  at 3 -2 0  at 3 2 0\n");
+    let rails = maps[2].strip_prefix(&*maps[1]).unwrap();
+    assert_eq!(rails.matches("sweep path-1").count(), 2, "{rails}");
+    assert_eq!(rails.matches("repeat path-1").count(), 1, "{rails}");
+}
+
+#[test]
+fn all_views_show_the_curve_of_a_path_and_the_3d_view_can_hide_it() {
+    let mut project = Project::with_map("path-views", &format!("{ROOM}{LINE}"));
+    let mut events = menu(3, "View", "2D views");
+    events.extend(menu(20, "View", "Invisible things"));
+    events.extend(left(30, on("Paths")));
+    events.extend(press(36, Key::Escape));
+    events.extend(press(38, Key::Escape));
+    let (_, pictures) = play(&mut project, &[18, 50], events, "views");
+    for view in [IN_3D, ABOVE, FRONT, RIGHT] {
+        assert!(pink(&pictures[0], view) > 20, "{view:?}");
+    }
+    // The 2D views always show everything.
+    assert_eq!(pink(&pictures[1], IN_3D), 0);
+    assert!(pink(&pictures[1], ABOVE) > 20);
+    // The corner is round.
+    let corner = above([3.0, -2.0], false).map(|n| n as usize);
+    let near = [corner[0] - 4, corner[1] - 4, corner[0] + 4, corner[1] + 4];
+    assert_eq!(pink(&pictures[0], near), 0);
+}
+
+#[test]
+fn a_point_is_dragged_added_and_deleted_and_then_the_path_with_what_follows_it() {
+    let mut project = Project::with_map("path-bend", &format!("{ROOM}{LINE}"));
+    let mut events = menu(3, "View", "2D views");
+    events.extend(left(10, on("Select")));
+    events.extend(left(20, above([0.0, -2.0], false)));
+    let (from, to) = ([-3.0, -2.0], [-3.0, -1.0]);
+    events.extend(drag(40, above(from, false), above(to, false)));
+    events.extend(press(70, Key::Delete));
+    events.extend(press(90, Key::Escape));
+    events.extend(press(95, Key::Delete));
+    let (maps, _) = play(&mut project, &[35, 65, 85, 110], events, "bend");
+    let line = |map: usize| maps[map].lines().nth(4).unwrap_or_default();
+    assert_eq!(maps[0], format!("{ROOM}{LINE}"));
+    assert_eq!(
+        line(1),
+        "path line  at -3 -1 0.1  at 3 -2 0.1 radius 1  at 3 2 0.1"
+    );
+    assert_eq!(line(2), "path line  at 3 -2 0.1 radius 1  at 3 2 0.1");
+    assert_eq!(maps[3], ROOM);
+}
+
+#[test]
+fn the_list_and_the_properties_show_a_path_and_rename_it_with_what_follows_it() {
+    let mut project = Project::with_map("path-rows", &format!("{ROOM}{LINE}"));
+    let mut events = left(10, on("path line"));
+    events.extend(write(25, on("path: value"), "metro"));
+    events.extend(press(33, Key::Enter));
+    let (maps, _) = play(&mut project, &[20, 60], events, "rows");
+    let renamed = LINE
+        .replace("path line", "path metro")
+        .replace("sweep line", "sweep metro");
+    assert_eq!(maps[1], format!("{ROOM}{renamed}"));
+}

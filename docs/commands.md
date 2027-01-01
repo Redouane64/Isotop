@@ -103,6 +103,7 @@ Each step chooses things in one way:
 |---|---|
 | `names` | All entities with these names, and their shapes and models |
 | `lines` | What is on these lines of the map. This needs the `revision` from `read-map`. The numbers stay those of that version, whatever earlier steps did. |
+| `paths` | The [paths](maps.md#paths) with these names |
 | `new` | What an earlier step made or changed. The first step is 0. |
 
 `parts` says `entity`, `shapes` or `both` if only a part of the chosen entities is meant. It is seldom needed. Then the step does one thing:
@@ -121,6 +122,8 @@ Each step chooses things in one way:
 | `make_entity` | Makes an entity of the shapes, with a `type`, and a `name` and `values` if you like |
 | `add_to`, `release` | Gives the shapes to the entity with this name, or back to the world. An entity that needs shapes and loses the last one goes. |
 | `link` | Lets the entity activate the one called `to`. `property` is only needed if its type has several for links. |
+| `points` | Changes the points of a path, one after another: see [below](#change-a-path) |
+| `lay` | Lays rails, a road or a tunnel along a path: see [below](#change-a-path) |
 | `add` | Adds things at the end of the map, and chooses nothing: whole lines, or such as `{ "kind": "light", "values": { "at": [0, 0, 2.8], "radius": 8 } }` and `{ "kind": "entity", "type": "relay", "values": { "name": "later" } }` |
 
 - `rotate` and `scale` keep the middle in its place, or the point `around`. A single model turns and grows around its origin instead of its middle. With `"axes": "own"`, x, y and z are those of a single shape or model that is turned.
@@ -129,6 +132,31 @@ Each step chooses things in one way:
 - `--only-try` changes nothing and gives the same answer.
 - What [follows a path](maps.md#rails-roads-and-tunnels) moves and turns only together with the path, and can't be cut or scaled. `set` changes its values.
 - Use `edit-map` to write lines yourself, such as many new shapes with comments.
+
+### Change a path
+
+    isotope-editor change-things --folder my-game --map maps/start.map --steps '[
+        { "add": ["path rails  at 0 0 0  at 20 0 0  at 20 20 0"] },
+        { "paths": ["rails"], "points": [
+            { "radius": { "point": 2, "radius": 8 } },
+            { "add": { "at": [40, 20, 2] } }
+        ] },
+        { "paths": ["rails"], "lay": { "set": "rails", "width": 3, "materials": { "metal": "steel" } } }
+    ]'
+
+`points` has any number of these. The first point is 1, and each change counts the points as the one before left them.
+
+| Change | What it does |
+|---|---|
+| `{ "move": { "point": 2, "to": [20, 5, 0] } }` | Puts a point elsewhere |
+| `{ "radius": { "point": 2, "radius": 8 } }` | Gives the bend there this radius. `null` makes it as large as fits. |
+| `{ "add": { "at": [10, 0, 0], "after": 1 } }` | Adds a point after this one. 0 is before the first, and without `after` it goes to the end. |
+| `{ "remove": { "point": 3 } }` | Takes a point out |
+
+- If a bend doesn't fit, nothing changes, and the error says which radius would.
+- `set` with `"closed": true` closes a path, and `null` opens it. `"path": "metro"` renames it, also in everything that follows it.
+- `copy` and `delete` take what follows the path along.
+- `lay` adds the lines of a `set` after the path: `rails`, `road`, `tunnel`, or a [group of the project](maps.md#your-own-sets-for-paths) such as `groups/fence.group`. `width` is from the left to the right side of all of it. `materials` replaces materials of the set by others.
 
 ## Change menus, settings and scripts
 

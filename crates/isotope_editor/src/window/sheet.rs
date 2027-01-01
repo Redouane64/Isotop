@@ -354,6 +354,8 @@ impl Sheet {
         cells.extend(cells_of_sides(text, settings));
         let is_path = kind == "path";
         if is_path {
+            // Its name and whether it is closed come before its points.
+            cells.iter_mut().for_each(|cell| cell.group = GROUPS[0]);
             cells.extend(path_rows::rows(text, source.point));
         }
         let called = CALLED.iter().find(|(name, ..)| *name == kind);

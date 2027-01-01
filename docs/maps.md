@@ -290,6 +290,22 @@ It also takes `texture`, `tile`, `tile-v`, `fit`, `shift` and `entity` as other 
 
 In the editor, things along a path have no place of their own. They move and turn together with the path, and can't be cut or scaled. Copies and [groups](#groups) bring their path along.
 
+### Your own sets for paths
+
+The tool [**Path**](editor.md#draw-a-path) and [`change-things`](commands.md#change-a-path) lay rails, a road or a tunnel along a path. Every [group](#groups) of a project that has one path, and otherwise only what follows it, is such a set too:
+
+    isotope-group 1
+    path line  at 0 0 0  at 12 0 0
+    sweep line  min -0.05 1  max 0.05 1.1  texture metal
+    repeat line  every 2  min -0.05 -0.05 0  max 0.05 0.05 1  texture metal
+
+Saved as `groups/fence.group`, this is a fence. Its own path doesn't matter: the lines follow the chosen one instead. This command makes a path and puts the fence there:
+
+    isotope-editor change-things --folder my-game --map maps/start.map --steps '[
+        { "add": ["path yard  at 0 0 0  at 20 0 0  at 20 20 0"] },
+        { "paths": ["yard"], "lay": { "set": "groups/fence.group" } }
+    ]'
+
 ## Hidden rooms and leaks
 
 The game draws only the parts of a map that can be seen from where the player is. It finds them by itself: it splits the map into areas along its walls, and there is nothing to mark. `compile-map` says how many `areas` there are, and `screenshot` how many of them are visible from its camera.

@@ -9,6 +9,7 @@ use map_api::Map;
 use paths::Point;
 use shape_tools::ShapeLine;
 use shape_tools::path::{Bend, bent, path_line, tidy};
+use std::iter;
 use world::{Allows, Meaning, Property, Role, Value, parse_vector};
 
 pub const POINTS: &str = "Points";
@@ -17,13 +18,18 @@ const MAX_POINTS: usize = 32;
 
 /// Those of the chosen point, or else of all.
 pub fn rows(text: &str, chosen: Option<usize>) -> Vec<Cell> {
-    let points = path_line(text).map_or(Vec::new(), |path| path.path_points());
-    let points = points.into_iter().enumerate();
-    let wanted = points.filter(|(i, _)| chosen.is_none_or(|chosen| chosen == *i));
-    wanted
-        .take(MAX_POINTS)
-        .flat_map(|(i, point)| of_point(i + 1, point))
-        .collect()
+    let Some(path) = path_line(text) else {
+        return Vec::new();
+    };
+    let points = path.path_points();
+    let has_bend = |i| path.is_closed() || (i > 0 && i + 1 < points.len());
+    let wanted = (0..points.len()).filter(|i| chosen.is_none_or(|chosen| chosen == *i));
+    let of_point = |i: usize| {
+        let [place, radius] = of_point(i + 1, points[i]);
+        let radius = (has_bend(i) || radius.value.is_some()).then_some(radius);
+        iter::once(place).chain(radius)
+    };
+    wanted.take(MAX_POINTS).flat_map(of_point).collect()
 }
 
 fn of_point(number: usize, point: Point) -> [Cell; 2] {
@@ -47,7 +53,7 @@ fn of_point(number: usize, point: Point) -> [Cell; 2] {
     );
     let radius = property(
         "radius",
-        "Of the round bend at this point. Without it, the bend is as large as fits.",
+        "Of the round bend at this point. Without it, the bend is as large as fits, which the row calls largest.",
         Value::Number(1.0),
         None,
     );
@@ -59,7 +65,7 @@ fn of_point(number: usize, point: Point) -> [Cell; 2] {
         },
         Cell {
             value: point.radius.map(|radius| radius.to_string()),
-            automatic: Some("as large as fits".into()),
+            automatic: Some("largest".into()),
             ..Cell::new(radius, POINTS)
         },
     ]
@@ -135,7 +141,7 @@ mod tests {
             let rows = rows(LINE, chosen).into_iter();
             rows.map(|cell| cell.property.name).collect()
         };
-        assert_eq!(names(None).len(), 6);
+        assert_eq!(names(None), ["point 1", "point 2", "radius 2", "point 3"]);
         assert_eq!(names(Some(1)), ["point 2", "radius 2"]);
         assert_eq!(read(LINE, "point 2"), Some(Some("9 0 0.1".into())));
         assert_eq!(read(LINE, "radius 2"), Some(Some("2".into())));
