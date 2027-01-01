@@ -313,10 +313,10 @@ mod tests {
 
     #[test]
     fn a_title_has_only_the_folders_that_it_needs() {
-        let all = ["scripts/rack.luau", "items/rack.luau", "a/items/rack.luau"];
-        let tabs = tabs(&[&all[..], &["settings.toml", "scripts/door.luau"]].concat());
+        let all = ["scripts/rack.lang", "items/rack.lang", "a/items/rack.lang"];
+        let tabs = tabs(&[&all[..], &["settings.toml", "scripts/door.lang"]].concat());
         let titles: Vec<_> = tabs.files.iter().map(|tab| tabs.title(&tab.file)).collect();
-        let short = ["settings.toml", "door.luau"];
+        let short = ["settings.toml", "door.lang"];
         assert_eq!(titles, [&all[..], &short].concat());
     }
 
