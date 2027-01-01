@@ -288,7 +288,12 @@ fn hosting(players: usize) -> Hosting {
         max_players: players,
     };
     let hosted = host(&mut registry, network.0.as_ref(), &maps(&modules), game);
-    let (server, address, assets) = hosted.unwrap();
+    let game_start::Hosting {
+        server,
+        address,
+        assets,
+        ..
+    } = hosted.unwrap();
     Hosting {
         network,
         server,
