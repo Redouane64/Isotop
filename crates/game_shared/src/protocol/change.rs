@@ -51,6 +51,19 @@ impl Change {
         }
     }
 
+    /// The bytes that it takes in a packet.
+    pub fn size(&self) -> usize {
+        let some = |is_there: bool, size| if is_there { size } else { 0 };
+        let riding = self.state.is_some_and(|(.., riding)| riding.is_some());
+        1 + self.position.iter().flatten().count() * 4
+            + some(self.yaw.is_some(), 2)
+            + some(self.pitch.is_some(), 2)
+            + some(self.state.is_some(), 1)
+            + some(riding, 2)
+            + self.stride.map_or(0, |stride| stride.to_bytes().len())
+            + some(self.doing.is_some(), 6)
+    }
+
     /// The player now. `before` has to be what [`Self::new`] got.
     pub fn apply(&self, before: Option<&Other>) -> Other {
         let mut now = before.copied().unwrap_or(Other::unknown(self.id));
@@ -325,7 +338,7 @@ mod tests {
         ] {
             let change = Change::new(from, &to);
             let bytes = write(&change);
-            assert_eq!(bytes.len(), size, "{change:?}");
+            assert_eq!((bytes.len(), change.size()), (size, size), "{change:?}");
             let read = Reader(&bytes).change(5).unwrap();
             assert_eq!(read, change);
             let now = read.apply(from);

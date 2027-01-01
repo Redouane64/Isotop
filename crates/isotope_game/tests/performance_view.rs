@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! Opens the performance view in a game, as a player does and as a game does, and looks at
-//! the picture and at the report that it leaves behind.
+//! Opens the performance view and the network view in a game, as a player does and as a game
+//! does, and looks at the picture and at the report that the first one leaves behind.
 
 use game_client::Client;
 use isotope_game::{Options, prepare};
@@ -26,7 +26,8 @@ const F3: Key = Key::Function(3);
 /// Half of the usual window, at half the scale, because drawing takes long here.
 const SIZE: [u32; 2] = [640, 360];
 const MAP: &str = "isotope-map 1\nspawn at 0 0 0\nbox min -9 -9 -1 max 9 9 0 texture tiles";
-const CONTROLS: &str = "[measure]\nkeys = ['P']\nrequest = 'show performance'\n";
+const CONTROLS: &str = "[measure]\nkeys = ['P']\nrequest = 'show performance'\n\
+    [connection]\nkeys = ['N']\nrequest = 'show network'\n";
 
 struct Temp(PathBuf);
 
@@ -36,7 +37,7 @@ impl Drop for Temp {
     }
 }
 
-/// A game with a key of its own for the view.
+/// A game with a key of its own for each view.
 fn game(name: &str, play: &str) -> Temp {
     let parent = format!("isotope-performance-{name}-{}", std::process::id());
     let temp = Temp(std::env::temp_dir().join(parent));
@@ -119,7 +120,25 @@ fn f3_goes_through_the_views() {
     let [right, bottom] = covered(&temp, &[(30, F3), (31, F3)]);
     assert!(bottom > 100, "{bottom}");
     assert!(right < 640 / 2 - 25, "the middle stays free: {right}");
-    assert_eq!(covered(&temp, &[(30, F3), (31, F3), (50, F3)]), [0, 0]);
+    let network = [(30, F3), (31, F3), (32, F3)];
+    let [right, bottom] = covered(&temp, &network);
+    assert!(bottom > 100, "{bottom}");
+    assert!(right < 640 / 2 - 25, "the middle stays free: {right}");
+    let closed = [&network[..], &[(50, F3)]].concat();
+    assert_eq!(covered(&temp, &closed), [0, 0]);
+}
+
+#[test]
+fn a_game_can_show_how_good_the_connection_is() {
+    let temp = game("network", "debug_view = false");
+    let key = Key::Letter('N');
+    assert!(covered(&temp, &[(30, key)])[1] > 100);
+    assert_eq!(covered(&temp, &[(30, key), (50, key)]), [0, 0]);
+    // It measures no frames, and so leaves no report.
+    let (client, saved) = play(&temp, &[(30, key)]);
+    assert!(client.measurements().frames().is_empty());
+    drop(client);
+    assert!(saved.borrow().is_empty());
 }
 
 #[test]

@@ -27,7 +27,7 @@ use std::fs::File;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use world::{Channel, PlayerName, TalkText};
 
 /// What the other players do before the picture: seconds they walk, and in which
@@ -79,6 +79,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     players(&test_level, folder)?;
     performance_view(&test_level, folder)?;
     chat(&test_level, folder)?;
+    network_view(&test_level, folder)?;
     console(&test_level, folder)?;
 
     let project = project::open(showcase.as_ref(), &modules::names(MODULES))?;
@@ -343,8 +344,40 @@ fn performance_view(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> 
     save(&folder.join("performance-view.png"), &picture)
 }
 
-/// Someone who writes to their team and looks at the scores, on a server with three others.
+/// Someone who writes to their team and looks at the scores.
 fn chat(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
+    let picture = play_with_others(project, 260, |seen| match seen {
+        180 => vec![Event::Key {
+            key: Key::Tab,
+            pressed: true,
+        }],
+        _ => Vec::new(),
+    })?;
+    save(&folder.join("chat.png"), &picture)
+}
+
+/// Someone whose connection gets worse.
+fn network_view(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
+    let enter = |line: &str| {
+        let typed = line.chars().map(Event::Typed);
+        typed.chain(press(Key::Enter)).collect()
+    };
+    let picture = play_with_others(project, 1500, |seen| match seen {
+        30..=32 => press(Key::Function(3)),
+        40 | 960 => press(Key::Backquote),
+        50 => enter("simulate-network 50 0"),
+        950 => enter("simulate-network 130 4"),
+        _ => Vec::new(),
+    })?;
+    save(&folder.join("network-view.png"), &picture)
+}
+
+/// Plays on a server with three others, who write something.
+fn play_with_others(
+    project: &str,
+    pictures: u32,
+    events: impl FnMut(u32) -> Vec<Event>,
+) -> Result<Image, Box<dyn Error>> {
     let opened = project::open(project.as_ref(), &modules::names(MODULES))?;
     let mut registry = modules::assemble(MODULES)?;
     let (format, physics) = (registry.take()?, registry.take()?);
@@ -366,7 +399,6 @@ fn chat(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
         other.set_name(PlayerName::new(name));
         others.push(other);
     }
-    let start = Instant::now();
     let says = [
         (60, 0, "", "Who takes the gate?"),
         (80, 1, "", "We do. Hold the yard!"),
@@ -375,8 +407,8 @@ fn chat(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
     ];
     let mut frame = 0;
     let mut run = || {
-        let now = start.elapsed();
         frame += 1;
+        let now = Duration::from_secs(1) * frame / TICKS_PER_SECOND;
         server.update(now);
         for (at, who, channel, text) in says {
             if at == frame {
@@ -390,21 +422,7 @@ fn chat(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
             let _ = other.update(now, NOTHING);
         }
     };
-    let picture = play_with(
-        project,
-        None,
-        Some(address),
-        260,
-        &mut run,
-        |seen| match seen {
-            180 => vec![Event::Key {
-                key: Key::Tab,
-                pressed: true,
-            }],
-            _ => Vec::new(),
-        },
-    )?;
-    save(&folder.join("chat.png"), &picture)
+    play_with(project, None, Some(address), pictures, &mut run, events)
 }
 
 fn console(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {

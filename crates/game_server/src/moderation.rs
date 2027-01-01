@@ -7,6 +7,7 @@
 use crate::mutes::Mutes;
 use crate::passwords::{Checked, Password};
 use crate::{ALL_JOINS, JOINS, Player, Server};
+use game_shared::health::Health;
 use game_shared::protocol::{Farewell, MAX_PASSWORD, MAX_PLAYERS, MAX_SERVER_NAME, Refusal};
 use net_api::limit::{Limit, owner};
 use std::collections::BTreeMap;
@@ -84,7 +85,7 @@ fn check_text(text: &str, max: usize) -> Result<(), TextError> {
 
 /// A player, for whoever runs the server. The address and the name are personal data: never
 /// log them.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PlayerInfo {
     /// As in the log. Someone else can get it once this player has left.
     pub number: usize,
@@ -94,6 +95,8 @@ pub struct PlayerInfo {
     pub is_muted: bool,
     /// How long packets take to them and back. `None` until it is known.
     pub delay: Option<Duration>,
+    /// How good their connection is, as they see it too.
+    pub health: Health,
     /// How long they have been on this map.
     pub playing: Duration,
     /// How long nothing was heard from them.
@@ -160,6 +163,7 @@ impl Server {
                 name: player.name.clone(),
                 is_muted: self.moderation.mutes.is_muted(player.someone()),
                 delay: player.delay.get(),
+                health: player.health(),
                 playing: self.now.saturating_sub(player.joined),
                 silent: self.now.saturating_sub(player.last_heard),
             })

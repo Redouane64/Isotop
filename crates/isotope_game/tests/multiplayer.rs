@@ -925,7 +925,7 @@ fn f3_shows_the_debug_view_and_hides_it() {
     };
     let (_, without) = play(vec![], false);
     let (_, shown) = play(vec![press(40)], false);
-    let (_, hidden) = play(vec![press(40), press(50), press(60)], false);
+    let (_, hidden) = play(vec![press(40), press(45), press(50), press(60)], false);
     assert_eq!(difference(&without, &hidden), 0);
     let changed = shown.rgba.as_chunks::<4>().0.iter().enumerate();
     let old = without.rgba.as_chunks::<4>().0;

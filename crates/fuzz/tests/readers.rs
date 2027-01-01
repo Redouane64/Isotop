@@ -28,6 +28,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "never receives anything",
     ),
     (
+        "game_shared::health::Types::of",
+        "takes a map that was checked, and only looks for its entities",
+    ),
+    (
         "game_server::next_map::Nowhere::send",
         "never sends anything",
     ),

@@ -233,8 +233,8 @@ impl Server {
             lines: Vec::new(),
         };
         player.outbox.count(&message, self.now);
-        let address = player.address;
-        self.send(address, &message);
+        let (address, packet) = player.pack(message);
+        self.send_packet(address, &packet);
     }
 
     /// Someone who plays, or has left lately.

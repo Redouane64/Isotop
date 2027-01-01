@@ -4,14 +4,18 @@
 //! Shows where the time of the last frames went. `docs/performance-view.md` describes it.
 
 use crate::Client;
+use crate::network::NetworkView;
+use crate::panel::{
+    COLORS, GRAPH_HEIGHT, LABELS, PADDING, PALE, Panel, ROW, WHITE, fitting, level,
+};
 use crate::views::{REFRESH, Shows};
-use glam::{Vec2, vec2};
+use glam::vec2;
 use measurements::{Frame, Recorder, Report, Unit, WAITING};
 use project::Play;
 use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
-use ui::{Align, Color, Rect, TextStyle, Ui};
+use ui::{Color, Rect, Ui};
 
 /// Stores a report, as JSON, and says where.
 pub type SaveReport = Box<dyn Fn(&str) -> io::Result<PathBuf>>;
@@ -20,31 +24,9 @@ pub type SaveReport = Box<dyn Fn(&str) -> io::Result<PathBuf>>;
 const FRAMES: usize = 120;
 /// The time of a frame when there are 60 in a second.
 const TARGET: Duration = Duration::from_micros(16_667);
-/// For the modules that take the most time. People with color blindness can tell neighbors
-/// apart too.
-const COLORS: [Color; 6] = [
-    [57, 135, 229, 255],
-    [217, 89, 38, 255],
-    [25, 158, 112, 255],
-    [201, 133, 0, 255],
-    [213, 81, 129, 255],
-    [0, 131, 0, 255],
-];
 const OTHER_COLOR: Color = [165, 165, 170, 255];
 const WAITING_COLOR: Color = [62, 64, 70, 255];
-const BACK: Color = [16, 18, 22, 225];
-const PALE: Color = [180, 182, 188, 255];
-
-const WIDTH: f32 = 420.0;
-/// Of the screen, so that its middle stays free.
-const WIDEST: f32 = 0.4;
-const PADDING: f32 = 8.0;
-const GRAPH_HEIGHT: f32 = 100.0;
 const BAR: f32 = 3.0;
-/// To the left of the graph.
-const LABELS: f32 = 44.0;
-const ROW: f32 = 16.0;
-const COLUMN: f32 = 56.0;
 
 #[derive(Default)]
 pub struct PerformanceView {
@@ -76,8 +58,6 @@ impl PerformanceView {
             return;
         };
 
-        let width = WIDTH.min(screen.size().x * WIDEST);
-        let left = vec2(screen.min.x + 8.0, top);
         let room = screen.max.y - 8.0 - top - GRAPH_HEIGHT - 3.0 * PADDING;
         // One is for the heading, and one keeps the two lists apart.
         let rows = ((room / ROW) as usize).saturating_sub(2);
@@ -87,56 +67,24 @@ impl PerformanceView {
         let rows = 2 + times.len() + usize::from(more_times > 0) + counts_rows;
         let height = GRAPH_HEIGHT + rows as f32 * ROW + 3.0 * PADDING;
 
-        let area = Rect::new(left, vec2(width, height));
-        ui.fill(area, BACK);
-        let mut area = area.shrink(PADDING);
-        self.graph(ui, area.cut_top(GRAPH_HEIGHT), recorder);
-        area.cut_top(PADDING);
-        let mut row = |color, name: &str, values: [&str; 2], letters| {
-            let row = area.cut_top(ROW);
-            if let Some(color) = color {
-                let at = row.min + vec2(0.0, 3.0);
-                ui.fill(Rect::new(at, Vec2::splat(9.0)), color);
-            }
-            let columns = values.iter().filter(|value| !value.is_empty()).count();
-            let mut place = row;
-            place.min.x += 15.0;
-            place.max.x -= COLUMN * columns as f32;
-            ui.clip(place, |ui| {
-                // On one line, however long it is.
-                let line = Rect::new(place.min, vec2(1000.0, ROW));
-                ui.text(line, name, &style(letters, Align::Start));
-            });
-            for (i, value) in values.iter().rev().enumerate() {
-                let right = row.max.x - COLUMN * i as f32;
-                let place = Rect::new(vec2(right - 100.0, row.min.y), vec2(100.0, ROW));
-                ui.text(place, value, &style(letters, Align::End));
-            }
-        };
-        let white = [255; 4];
-        row(None, "Milliseconds", ["average", "slowest"], PALE);
+        let mut panel = Panel::new(ui, screen, top, height);
+        let graph = panel.area.cut_top(GRAPH_HEIGHT);
+        self.graph(panel.ui, graph, recorder);
+        panel.area.cut_top(PADDING);
+        panel.row(None, "Milliseconds", ["average", "slowest"], PALE);
         for time in times {
             let [average, slowest] =
                 [time.time.average, time.time.slowest].map(|time| format!("{time:.2}"));
-            let color = self.part(time.name);
-            row(
-                Some(color_of(color)),
-                time.name,
-                [&average, &slowest],
-                white,
-            );
+            let color = color_of(self.part(time.name));
+            panel.row(Some(color), time.name, [&average, &slowest], WHITE);
         }
-        if more_times > 0 {
-            row(None, &format!("and {more_times} more"), [""; 2], PALE);
-        }
-        row(None, "", [""; 2], PALE);
+        panel.more(more_times);
+        panel.row(None, "", [""; 2], PALE);
         for count in counts {
             let value = amount(count.unit, count.last);
-            row(None, count.name, ["", &value], white);
+            panel.row(None, count.name, ["", &value], WHITE);
         }
-        if more_counts > 0 {
-            row(None, &format!("and {more_counts} more"), [""; 2], PALE);
-        }
+        panel.more(more_counts);
     }
 
     /// `names` has the module that takes the most time first.
@@ -194,26 +142,11 @@ impl PerformanceView {
             }
         }
         for time in [TARGET, whole] {
-            let line = Rect::new(vec2(bars.min.x, y(time)), vec2(bars.size().x, 1.0));
-            ui.fill(line, [255, 255, 255, if time == TARGET { 200 } else { 50 }]);
             // On one line, however slow the frames are.
             let digits = usize::from(time == TARGET);
             let label = format!("{:.digits$} ms", time.as_secs_f64() * 1000.0);
-            let place = Rect::new(vec2(area.min.x, y(time) - 1.0), vec2(LABELS - 6.0, ROW));
-            let small = TextStyle {
-                size: 10.0,
-                ..style(PALE, Align::End)
-            };
-            ui.text(place, &label, &small);
+            level(ui, area, y(time), &label, time == TARGET);
         }
-    }
-}
-
-fn style(color: Color, align: Align) -> TextStyle {
-    TextStyle {
-        size: 12.0,
-        color,
-        align,
     }
 }
 
@@ -233,15 +166,6 @@ fn height_for(slowest: Option<Duration>) -> Duration {
         whole *= 2;
     }
     whole
-}
-
-/// The first ones, and how many are left out. A line that says so has room too.
-fn fitting<T>(all: &[T], rows: usize) -> (&[T], usize) {
-    let shown = match all.len() <= rows {
-        true => all.len(),
-        false => rows.saturating_sub(1),
-    };
-    (&all[..shown], all.len() - shown)
 }
 
 fn amount(unit: Unit, value: u64) -> String {
@@ -269,6 +193,7 @@ impl Client {
         self.show(match self.debug_view.shows {
             Shows::Nothing if is_allowed => Shows::Numbers,
             Shows::Numbers if is_allowed => Shows::Performance,
+            Shows::Performance if is_allowed => Shows::Network,
             _ => Shows::Nothing,
         });
     }
@@ -281,9 +206,19 @@ impl Client {
         });
     }
 
+    /// For the request `show network`. Without a game there is no connection to show.
+    pub(crate) fn toggle_network(&mut self) {
+        match self.debug_view.shows {
+            Shows::Network => self.show(Shows::Nothing),
+            _ if self.game.is_some() => self.show(Shows::Network),
+            _ => {}
+        }
+    }
+
     fn show(&mut self, shows: Shows) {
         self.save_measurements();
         let before = std::mem::replace(&mut self.debug_view.shows, shows);
+        self.debug_view.network = NetworkView::default();
         if [before, shows].contains(&Shows::Performance) {
             self.debug_view.performance = PerformanceView::default();
             self.measure(shows == Shows::Performance);
@@ -346,13 +281,6 @@ mod tests {
         assert_eq!(height_for(None), 2 * TARGET);
         assert_eq!(height_for(Some(2 * TARGET)), 2 * TARGET);
         assert_eq!(height_for(Some(5 * TARGET)), 8 * TARGET);
-    }
-
-    #[test]
-    fn long_lists_say_how_much_is_missing() {
-        assert_eq!(fitting(&NAMES, 8), (&NAMES[..], 0));
-        assert_eq!(fitting(&NAMES, 7), (&NAMES[..6], 2));
-        assert_eq!(fitting(&NAMES, 0), (&NAMES[..0], 8));
     }
 
     #[test]

@@ -14,6 +14,7 @@ use crate::LoadMap;
 use crate::burst::{Bursts, SeenBurst};
 use crate::flights::{Flights, Projectile};
 use crate::glide::Glide;
+use crate::health::{Connection, Second, session_of};
 use crate::items::{Confirmed, Items, SAME};
 use crate::movers::{Break, Movers, Neighbor};
 use crate::news::News;
@@ -22,12 +23,14 @@ use crate::sharing::Sharing;
 use crate::talk::Talk;
 use animations::{Act, Acts, AnimationSet};
 use game_shared::gait::{Animations, Footing, Gait};
+use game_shared::health::{Health, Types};
 use game_shared::protocol::*;
 use game_shared::seen::{self, Seen};
 use game_shared::{TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, tick_time};
 use glam::{Quat, Vec3};
 use item_scripts::{ItemScripts, Kick, Turn};
 use map_api::{MAX_COORDINATE, Map};
+use net_api::slow::{Endpoint, Faults};
 use net_api::{MAX_PACKET, Transport, Untrusted};
 use physics_api::{Bounds, Command, Physics, PlayerState, Pose, Touched, carried_place};
 use std::collections::{BTreeMap, VecDeque};
@@ -146,7 +149,7 @@ impl fmt::Display for SessionError {
 impl Error for SessionError {}
 
 pub struct Session {
-    transport: Box<dyn Transport>,
+    transport: Endpoint,
     server: SocketAddr,
     physics: physics_api::Backend,
     load_map: LoadMap,
@@ -236,6 +239,7 @@ struct World {
     sharing: Sharing,
     cheats: Cheats,
     talk: Talk,
+    connection: Connection,
 }
 
 /// What this player asked the server for, oldest first. The next one is sent once the first
@@ -317,11 +321,12 @@ struct Predicted {
 /// Where another player was.
 type Track = VecDeque<Seen>;
 
-/// What has arrived from the server, without what makes no sense.
+/// What has arrived from the server with the size of each packet, without what makes no
+/// sense.
 pub(crate) fn messages_from(
     transport: &mut dyn Transport,
     server: SocketAddr,
-) -> Result<Vec<ToClient>, SessionError> {
+) -> Result<Vec<(ToClient, usize)>, SessionError> {
     let mut messages = Vec::new();
     let mut buffer = [0; MAX_PACKET + 1];
     for _ in 0..MAX_PACKETS {
@@ -337,7 +342,8 @@ pub(crate) fn messages_from(
             },
         };
         if from == server {
-            messages.extend(ToClient::decode(&buffer[..size]));
+            let message = ToClient::decode(&buffer[..size]);
+            messages.extend(message.map(|message| (message, size)));
         }
     }
     Ok(messages)
@@ -353,7 +359,7 @@ impl Session {
         let mut nonce = [0; 8];
         getrandom::fill(&mut nonce)?;
         Ok(Self {
-            transport,
+            transport: Endpoint::new(transport),
             server,
             physics,
             load_map,
@@ -410,9 +416,16 @@ impl Session {
     }
 
     /// What it talks through, and to whom. A new session can go on with both, which costs
-    /// the server less than another connection.
+    /// the server less than another connection. The [faults](Self::set_faults) don't come
+    /// along.
     pub fn into_connection(self) -> (Box<dyn Transport>, SocketAddr) {
-        (self.transport, self.server)
+        (self.transport.into_inner(), self.server)
+    }
+
+    /// Makes the connection worse than it is, to test with, until this is called again.
+    /// Delays follow the clock of [`update`](Self::update). Only for this session.
+    pub fn set_faults(&mut self, faults: Faults) {
+        self.transport.faults = faults;
     }
 
     /// The scripts of the project's items, to know at once what the player's own does. They
@@ -476,6 +489,18 @@ impl Session {
         self.world.as_ref()?.player.as_ref()?.touched.ground
     }
 
+    /// How good the connection is, once joined.
+    pub fn health(&self) -> Option<Health> {
+        let world = self.world.as_ref()?;
+        Some(world.connection.health(world.delay()))
+    }
+
+    /// What the last seconds of the connection were like, oldest first.
+    pub(crate) fn seconds(&self) -> impl Iterator<Item = Second> {
+        let world = self.world.iter();
+        world.flat_map(|world| world.connection.seconds())
+    }
+
     /// Whether nobody else was in the game at the last word of the server.
     pub fn is_alone(&self) -> bool {
         self.world.as_ref().is_none_or(|w| w.is_alone)
@@ -484,6 +509,17 @@ impl Session {
     /// Whether the connection is so bad that the player cannot move for now.
     pub fn is_waiting(&self, now: Duration) -> bool {
         self.world.as_ref().is_some_and(|w| w.is_waiting(now))
+    }
+
+    /// Whether that was so at the last update.
+    pub(crate) fn was_waiting(&self) -> bool {
+        let world = self.world.as_ref();
+        world.is_some_and(|world| world.is_waiting(world.updated))
+    }
+
+    /// What [`set_faults`](Self::set_faults) got.
+    pub(crate) fn faults(&self) -> Faults {
+        self.transport.faults
     }
 
     /// Says which of the game's own actions the player holds, from the next command on.
@@ -505,8 +541,15 @@ impl Session {
                 world.confirmed = world.confirmed.max(now.saturating_sub(TIMEOUT - PAUSE));
             }
             world.updated = now;
+            world.connection.update(now);
         }
-        for message in messages_from(self.transport.as_mut(), self.server)? {
+        self.transport.set_time(now);
+        for (message, size) in messages_from(&mut self.transport, self.server)? {
+            if let Some(world) = &mut self.world
+                && session_of(&message) == Some(world.session)
+            {
+                world.connection.arrived(&message, size);
+            }
             self.handle(now, message)?;
         }
         let Some(world) = &mut self.world else {
@@ -537,6 +580,13 @@ impl Session {
         world.shown = world.view_time(now);
         for packet in packets {
             self.send(&packet);
+        }
+        let report = self.world.as_mut().and_then(|world| {
+            let delay = world.delay();
+            world.connection.next_report(now, world.session, delay)
+        });
+        if let Some(report) = report {
+            self.send(&report);
         }
         Ok(())
     }
@@ -588,13 +638,19 @@ impl Session {
     }
 
     fn say_bye(&mut self, session: u64) {
+        // Nobody would be there to send it later.
+        self.set_faults(Faults::default());
         for _ in 0..3 {
             self.send(&ToServer::Bye { session });
         }
     }
 
     fn send(&mut self, message: &ToServer) {
-        if let Err(error) = self.transport.send(self.server, &message.encode()) {
+        let packet = message.encode();
+        if let Some(world) = &mut self.world {
+            world.connection.sent(packet.len());
+        }
+        if let Err(error) = self.transport.send(self.server, &packet) {
             tracing::debug!(%error, "a packet could not be sent");
         }
     }
@@ -635,6 +691,7 @@ impl Session {
                 let mut own_item = Items::default();
                 own_item.set_scripts(std::mem::take(&mut self.item_scripts));
                 self.world = Some(World {
+                    connection: Connection::new(Types::of(&map), now),
                     session,
                     server,
                     name,
@@ -827,6 +884,7 @@ impl Session {
                     session,
                     tick,
                     delays,
+                    ..
                 },
                 Some(world),
             ) if session == world.session => world.talk.set_delays(tick, delays),
@@ -1313,6 +1371,12 @@ impl World {
         })
     }
 
+    /// How long packets take to the server and back, as it said last.
+    fn delay(&self) -> Option<Duration> {
+        let you = self.talk.players().iter().find(|player| player.is_you)?;
+        you.delay.map(Duration::from_secs_f32)
+    }
+
     fn input(&self) -> ToServer {
         let skip = self.commands.len().saturating_sub(MAX_COMMANDS);
         ToServer::Input {
@@ -1417,7 +1481,11 @@ impl World {
                         player.appear(state);
                         true
                     }
-                    false => player.correct(state),
+                    false => {
+                        let metres = player.state.position.distance(state.position);
+                        self.connection.corrected(metres);
+                        player.correct(state)
+                    }
                 };
                 // Or the player would be shown beside what they ride on.
                 if floor.is_some() && is_floor_there != is_there {
