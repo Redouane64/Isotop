@@ -1379,13 +1379,14 @@ impl Shown {
         let Some(map) = self.map.clone() else {
             return rest;
         };
+        let is_for_tools = added.chosen.is_some() || tool::is_carrying(ui);
         let hand = &mut added.hand;
         let mut mouse = Vec::new();
         let mut canvases = Vec::new();
         // Without other views, the camera also shows what is behind the panels.
         let mut whole = ui.ctx().content_rect();
         if let Some(views) = views {
-            let tool = added.chosen.map(|_| (&mut *hand, &mut mouse));
+            let tool = is_for_tools.then_some((&mut *hand, &mut mouse));
             let shown = views.show(ui, &map, look, self.entity, tool);
             if let Some(entity) = shown.clicked {
                 (self.entity, self.line, self.lights.world) = (Some(entity), None, None);
@@ -1408,9 +1409,13 @@ impl Shown {
         let mut in_front = InFront::default();
         let sight = Sight::new(camera, whole);
         let view = ui.interact(rest, ui.scope_id().with("3D"), Sense::click_and_drag());
-        if let Some(i) = added.chosen {
+        if is_for_tools {
             let reach = sight.reach(REACH);
             hand.watch(ui, &view, reach, |p| sight.at(p), &mut mouse);
+        }
+        if self.carry(ui, &mut mouse, added, &mut lines, asks) {
+            // The chosen tool and what is selected stay as they are meanwhile.
+        } else if let Some(i) = added.chosen {
             let (tool, open) = (&mut added.tools.0[i], self.open());
             let mut requests = Vec::new();
             let before = tool.selected(&open);
