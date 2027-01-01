@@ -755,7 +755,7 @@ mod tests {
     #[test]
     fn too_many_parts_are_refused_before_they_are_read() {
         let mut bytes = Model::placeholder().encode();
-        bytes[0] = 65;
+        bytes[0] = Model::MAX_TEXTURES as u8 + 1;
         assert!(Model::decode(&bytes).unwrap_err().contains("too many"));
         for start in [&[][..], &[0; 4], &[0; 8]] {
             let bytes = [start, &[129, 0, 0, 0]].concat();

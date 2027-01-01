@@ -117,10 +117,11 @@ fn assert_kept(model: &Model) {
 
 const TRIANGLE: [[f32; 3]; 3] = [[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
 
-/// A triangle whose points have these colors.
+/// A triangle whose points have these colors, in a material where their alpha counts.
 fn colored(shape: &str, component: u32, bytes: &[u8]) -> Scene {
     let mut scene = Scene::new();
     scene.part(0, &[TRIANGLE]);
+    scene.description["materials"][0]["alphaMode"] = "BLEND".into();
     let colors = scene.list(shape, component, 3, bytes);
     scene.description["meshes"][0]["primitives"][0]["attributes"]["COLOR_0"] = colors.into();
     scene
@@ -225,8 +226,12 @@ fn colors_can_say_only_what_is_different() {
 }
 
 #[test]
-fn glass_ignores_the_alpha_of_points() {
+fn opaque_parts_ignore_the_alpha_of_points() {
     let mut scene = colored("VEC4", U8, &[0; 12]);
+    scene.description["materials"][0]["alphaMode"] = "OPAQUE".into();
+    let model = scene.import().unwrap();
+    assert_eq!(model.meshes[0].colors, [[0, 0, 0, 255]; 3]);
+    // Also in glass, which is blended.
     scene.description["materials"][0]["extensions"] =
         json!({ "KHR_materials_transmission": { "transmissionFactor": 1 } });
     let model = scene.import().unwrap();
