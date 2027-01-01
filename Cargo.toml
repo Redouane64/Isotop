@@ -121,7 +121,8 @@ libm = "0.2"
 # A young port to Rust, so a new version is only taken after a look at it.
 meshopt-pure = { version = "=1.3.0", default-features = false }
 mlua = { version = "0.12", features = ["luau", "send"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSColorSpace", "NSResponder", "NSView", "NSWindow"] }
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSColorSpace", "NSResponder", "NSView", "NSWindow"] }
 png = "0.18"
 raw-window-handle = "0.6"
 rawzip = "0.5"

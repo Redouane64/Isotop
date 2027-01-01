@@ -73,6 +73,8 @@ pub struct Project {
     pub context: Context,
     /// How often the window drew.
     pub drawn: u32,
+    /// Whether the window says that something is not saved.
+    pub is_unsaved: bool,
     /// What its window tells about, if anything.
     pub crashes: Option<CrashReports>,
 }
@@ -90,6 +92,7 @@ impl Project {
             commands,
             context,
             drawn: 0,
+            is_unsaved: false,
             crashes: None,
         };
         project.run(
@@ -247,6 +250,7 @@ impl<F: FnMut(&mut Project, u32, &mut Editor)> App for Watched<'_, F> {
 
     fn frame(&mut self, window: &mut dyn Window, now: Duration) -> AppResult<Flow> {
         if !self.editor.is_loading() {
+            self.project.is_unsaved = window.is_unsaved();
             (self.at)(self.project, self.frame, &mut self.editor);
             self.frame += 1;
         }

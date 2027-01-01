@@ -22,4 +22,10 @@ libc.workspace = true
 wayland-client.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
 objc2-app-kit.workspace = true
+
+# AppKit wants the main thread, which the usual tests don't have.
+[[test]]
+name = "quit"
+harness = false

@@ -313,6 +313,22 @@ fn closing_the_window_asks_first() {
 }
 
 #[test]
+fn the_window_knows_whether_something_is_not_saved() {
+    let mut project = project("tabs-unsaved");
+    let mut events = both();
+    events.extend(write_all(40, "name = \"new\""));
+    events.extend([(50, Event::Shortcut('S'))]);
+    let mut said = Vec::new();
+    play(&mut project, "unsaved", 60, events, |project, frame, _| {
+        if [39, 49, 59].contains(&frame) {
+            said.push(project.is_unsaved);
+        }
+    });
+    assert_eq!(said, [false, true, false]);
+    assert_eq!(read(&project, A), NEW);
+}
+
+#[test]
 fn another_project_opens_after_the_question() {
     for (name, answer, is_other, expected) in [
         ("other-save", "Save", true, NEW),

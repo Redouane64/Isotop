@@ -1261,8 +1261,7 @@ impl App for Editor {
                 return Ok(Flow::Continue);
             }
             Event::CloseRequested => {
-                // While it asks already, this asks again. macOS can end the program without
-                // waiting for an answer, and then what was not saved is lost.
+                // While it asks already, this asks again.
                 if self.has_typed {
                     self.pressed.push(Ask::CloseWindow);
                     return Ok(Flow::Continue);
@@ -1453,6 +1452,9 @@ impl App for Editor {
                 behind = ui_egui::behind_popups(ui.ctx());
             }
         })?;
+        // With what was written in this frame.
+        let mut editors = added.editors.0.iter();
+        window.set_unsaved(editors.any(|editor| !editor.unsaved().is_empty()));
         if let Some(project) = &shown.project {
             shown.pictures.go_on(&shown.workspace, project)?;
             if shown.files.go_on(&shown.workspace, project)? {

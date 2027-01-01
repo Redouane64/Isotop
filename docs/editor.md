@@ -625,7 +625,7 @@ Files of [packages](packages.md) are in the folder **Packages**. You can read an
 - Comments, texts, numbers, words of the language and names have different colors, in TOML files and scripts. Other files have one color.
 - A file with a mistake is not saved. Below the text is what is wrong, in which line and what to write instead. Click it to go to that line. What you wrote stays.
 - Each file has a tab beside **3D view**. A dot there means that something is not saved. Ctrl+S saves the file in front, and Ctrl+W or the middle mouse button closes it. While a file is in front, no key and no tool changes the map behind it.
-- Before a tab or the window closes, or another project opens, the editor asks whether to save. Only Command+Q, the Dock and logging out on macOS end it without waiting for your answer, and what is not saved is lost then.
+- Before a tab or the window closes, or another project opens, the editor asks whether to save. On macOS, this also works for Command+Q, **Quit** in the Dock and logging out.
 - The files that are open come back with the project, but not what you did not save.
 - If an agent or a text editor changes the open file, the new text appears by itself. If you have written something too, choose **Keep mine** or **Take theirs**.
 - A yellow text below names what doesn't work yet, such as a file that is still missing.
