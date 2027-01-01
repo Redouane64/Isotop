@@ -10,6 +10,7 @@ mod delay;
 mod downloads;
 mod effects;
 mod flights;
+mod gone;
 mod items;
 mod known;
 mod moderation;
@@ -45,6 +46,7 @@ use game_shared::{
     Figure, MAX_REWIND, TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, USE_REACH, tick_time,
 };
 use glam::Vec3;
+use gone::AllGone;
 use hitboxes::{Body as PlayerBody, Hit};
 use item_scripts::{ItemScripts, ItemState};
 use known::{Known, Sent};
@@ -297,10 +299,11 @@ pub struct Server {
     /// Makes tokens that nobody else can.
     secret: [u8; 16],
     players: Vec<Option<Player>>,
+    gone: AllGone,
     /// How many have ever joined.
     joined: u64,
     /// Those who left last.
-    gone: VecDeque<Gone>,
+    left: VecDeque<Gone>,
     greetings: Limit,
     joins: Limit,
     moderation: Moderation,
@@ -373,8 +376,9 @@ impl Server {
             map_checksum: config.map_checksum,
             secret,
             players: (0..config.max_players).map(|_| None).collect(),
+            gone: AllGone::default(),
             joined: 0,
-            gone: VecDeque::new(),
+            left: VecDeque::new(),
             greetings: Limit::new(GREETINGS, ALL_GREETINGS),
             joins: Limit::new(JOINS, ALL_JOINS),
             moderation: Moderation::new(password_key),
@@ -689,7 +693,9 @@ impl Server {
                 last,
                 commands,
             } => {
-                let index = self.find(from, session)?;
+                let Ok(index) = self.find(from, session) else {
+                    return self.say_goodbye_again(from, session);
+                };
                 let Some(player) = &mut self.players[index] else {
                     return Err(Dropped::Unknown);
                 };
@@ -708,7 +714,9 @@ impl Server {
                 number,
                 cheat,
             } => {
-                let index = self.find(from, session)?;
+                let Ok(index) = self.find(from, session) else {
+                    return self.say_goodbye_again(from, session);
+                };
                 let Some(mut player) = self.players[index].take() else {
                     return Err(Dropped::Unknown);
                 };
@@ -734,6 +742,15 @@ impl Server {
             return Err(Dropped::Excessive);
         }
         self.send(to, answer);
+        Ok(())
+    }
+
+    /// For someone who may not know yet that the next map has come.
+    fn say_goodbye_again(&mut self, to: SocketAddr, session: u64) -> Result<(), Dropped> {
+        if self.gone.hear(to, session, self.now)? {
+            let reason = Farewell::NextMap;
+            self.send(to, &ToClient::Bye { session, reason });
+        }
         Ok(())
     }
 
@@ -866,6 +883,7 @@ impl Server {
         };
         self.moderation.mutes.joined(player.someone());
         self.players[index] = Some(player);
+        self.gone.forget(from);
         tracing::info!(player = index, players = self.player_count(), "joined");
         self.welcome(from, nonce, session, [newcomer.yaw, newcomer.pitch]);
         Ok(())

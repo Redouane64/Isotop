@@ -224,3 +224,77 @@ fn a_map_that_does_not_work_leaves_the_game_alone() {
     let messages = player.receive();
     assert!(!messages.is_empty() && messages.iter().all(theirs));
 }
+
+fn input(session: u64) -> ToServer {
+    ToServer::Input {
+        session,
+        seen: 0,
+        last: 1,
+        commands: Vec::new(),
+    }
+}
+
+/// How many goodbyes to this session arrived, and nothing else.
+fn goodbyes(player: &mut Client, session: u64) -> usize {
+    let reason = Farewell::NextMap;
+    let messages = player.receive();
+    for message in &messages {
+        assert_eq!(*message, ToClient::Bye { session, reason });
+    }
+    messages.len()
+}
+
+/// Whether the server takes this many of these for a flood of packets that mean nothing.
+fn is_flood(game: &mut Game, player: &Client, message: &ToServer) -> bool {
+    (0..10).for_each(|_| player.send(message));
+    game.now += TICK;
+    game.server.update(game.now) <= Duration::from_millis(1)
+}
+
+#[test]
+fn whoever_missed_the_goodbye_hears_it_again_but_not_too_often() {
+    let mut game = Game::new();
+    let mut player = game.client(1);
+    let session = session(player.join(&mut game, 1, ""));
+    next(&mut game).unwrap();
+    // The goodbyes get lost, and another map comes at once.
+    player.receive();
+    next(&mut game).unwrap();
+    assert!(!is_flood(&mut game, &player, &input(session)));
+    assert_eq!(goodbyes(&mut player, session), 1);
+    for _ in 0..120 {
+        player.send(&input(session));
+        game.step();
+    }
+    let heard = goodbyes(&mut player, session);
+    assert!((6..=9).contains(&heard), "{heard} in two seconds");
+
+    // Nobody else learns anything, and it has an end.
+    let mut stranger = game.client(2);
+    game.now += Duration::from_secs(1);
+    assert!(is_flood(&mut game, &stranger, &input(session)));
+    assert_eq!(stranger.receive(), []);
+    game.now += Duration::from_secs(2);
+    assert!(is_flood(&mut game, &player, &input(session + 1)));
+    assert_eq!(player.receive(), []);
+    game.now += Duration::from_secs(8);
+    assert!(is_flood(&mut game, &player, &input(session)));
+    assert_eq!(player.receive(), []);
+}
+
+#[test]
+fn whoever_has_joined_again_hears_no_more_goodbyes() {
+    let mut game = Game::new();
+    let mut player = game.client(1);
+    let old = session(player.join(&mut game, 1, ""));
+    next(&mut game).unwrap();
+    player.receive();
+    session(player.join(&mut game, 2, ""));
+    player.receive();
+    player.send(&input(old));
+    game.step();
+    game.step();
+    let messages = player.receive();
+    let is_bye = |message: &ToClient| matches!(message, ToClient::Bye { .. });
+    assert!(!messages.is_empty() && !messages.iter().any(is_bye));
+}

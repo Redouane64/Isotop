@@ -59,10 +59,14 @@ impl Server {
         let mut mutes = take(&mut self.moderation.mutes);
         mutes.map_changes(&present);
         for index in 0..self.players.len() {
+            if let Some(player) = &self.players[index] {
+                self.gone.add(player.address, player.session, self.now);
+            }
             self.dismiss(index, Farewell::NextMap);
         }
         // Only now, because whoever leaves for good forgets theirs.
         self.moderation.mutes = mutes;
+        swap(&mut next.gone, &mut self.gone);
         swap(&mut next.transport, &mut self.transport);
         swap(&mut next.name, &mut self.name);
         swap(&mut next.secret, &mut self.secret);

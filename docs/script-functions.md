@@ -64,12 +64,12 @@ end
 
 `change_map(map, place?)`
 
-Ends this map after this step and starts another. The player takes along what they hold and what `keep` keeps. Everything else on the new map is new. Only for someone who plays alone.
+Ends this map after this step and starts another. What `keep` keeps goes along, and so does what the player holds if they play alone. Everything else on the new map is new. On a server it changes the map for everyone, and if that fails, the game goes on and the server doesn't try this map again.
 
 | Input | Value | Description |
 | --- | --- | --- |
 | `map` | text | Its file, such as `maps/next.map` |
-| `place` | text, optional | The name of an entity on that map. The player appears where its property `place` says, or else on top of its shapes, and goes on looking and moving the same way. At a spawn unless given |
+| `place` | text, optional | The name of an entity on that map. The player appears where its property `place` says, or else on top of its shapes, and goes on looking and moving the same way. At a spawn unless given, and always on a server for several players |
 
 ```luau
 function used(self)

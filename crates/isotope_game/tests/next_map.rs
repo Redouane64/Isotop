@@ -5,12 +5,13 @@
 //! game or in the one that they download.
 
 use content::Maps;
-use game_server::Download;
+use game_server::{Config, Download};
 use game_shared::protocol::*;
 use game_start::{Hosted, Hosting, Options, Shell, Visits, host};
-use modules::{Module, Registry};
+use modules::{Info, Module, RegisterError, Registry};
 use net_api::{OnlineNetwork, Secure, SecureConnections, Transport};
-use net_memory::{Endpoint, Network};
+use net_memory::Network;
+use net_noise::{Host, NoiseModule, ServerKey};
 use packages::Downloads;
 use platform_api::{App, Event, Flow, Key, MouseButton, Window};
 use project::{FolderName, Line, NewProject};
@@ -23,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use std::{fs, io};
+use world::{EntityType, EntityTypes, Item, ScreenPlace, ScreenText};
 
 const FRAME: Duration = Duration::from_millis(16);
 /// Far more than it takes, for slow computers.
@@ -42,7 +44,36 @@ const MODULES: &[&dyn Module] = &[
     &mechanisms::MechanismsModule,
     &cameras::CamerasModule,
     &script_luau::LuauModule,
+    &console::ConsoleModule,
+    &GreeterModule,
 ];
+
+/// Has a type of entity that gives everyone a lamp, and writes something on their screens.
+struct GreeterModule;
+
+impl Module for GreeterModule {
+    fn info(&self) -> Info {
+        Info {
+            name: "greeter",
+            version: "1",
+            provides: &[],
+            needs: &[],
+        }
+    }
+
+    fn register(&self, registry: &mut Registry) -> Result<(), RegisterError> {
+        let greeter = EntityType::new("greeter", "").logic(|world, _| {
+            world.write(ScreenPlace::Top, ScreenText::new("Hello").ok(), None);
+            let players: Vec<_> = world.players().iter().map(|player| player.id).collect();
+            for player in players {
+                world.hold(player, Item::new("lamp").ok());
+            }
+            Ok(())
+        });
+        registry.slot::<EntityTypes>().register(greeter)?;
+        Ok(())
+    }
+}
 
 #[derive(Default)]
 struct Screen {
@@ -74,6 +105,8 @@ impl Window for Screen {
 struct Online {
     network: Network,
     opened: Rc<Cell<usize>>,
+    /// Whether the player's program does that, as the real one.
+    is_encrypted: bool,
 }
 
 impl net_api::Network for Online {
@@ -103,13 +136,14 @@ impl Secure for Plain {
     }
 }
 
-/// In front of a server: lets nobody in without the password.
+/// In front of a server: lets nobody in without the password, and hears what they say.
 #[derive(Clone)]
 struct Gate(Rc<RefCell<Door>>);
 
 struct Door {
-    endpoint: Endpoint,
-    password: &'static str,
+    endpoint: Box<dyn Transport>,
+    /// `None` if the server itself asks for it.
+    password: Option<&'static str>,
     /// What to answer instead of whether the password is right.
     refusal: Option<Refusal>,
     /// All passwords that came, without those that only repeat the last.
@@ -148,7 +182,7 @@ impl Transport for Gate {
             };
             let refusal = match door.refusal {
                 Some(refusal) => Some(refusal),
-                None if password == door.password => None,
+                None if door.password.is_none_or(|needed| needed == password) => None,
                 None if password.is_empty() => Some(Refusal::Password),
                 None => Some(Refusal::WrongPassword),
             };
@@ -165,7 +199,7 @@ impl Transport for Gate {
     }
 
     fn address(&self) -> io::Result<SocketAddr> {
-        Ok(self.0.borrow().endpoint.address())
+        self.0.borrow().endpoint.address()
     }
 }
 
@@ -225,9 +259,11 @@ fn assemble(online: &Online) -> Result<Registry, Box<dyn Error>> {
     registry
         .provide(OnlineNetwork(Box::new(online.clone())))
         .unwrap();
-    registry
-        .provide(SecureConnections(Box::new(Plain)))
-        .unwrap();
+    let secured = match online.is_encrypted {
+        true => NoiseModule.register(&mut registry),
+        false => registry.provide(SecureConnections(Box::new(Plain))),
+    };
+    secured.unwrap();
     Ok(registry)
 }
 
@@ -257,8 +293,34 @@ impl Played {
     fn new(name: &str) -> Self {
         let temp = Temp::new(name);
         let online = Online::default();
-        let gate = gate(&online);
+        let gate = gate(Box::new(online.network.endpoint()), Some(PASSWORD));
         let server = serve(&temp, &gate, START);
+        Self::join(temp, online, gate, server)
+    }
+
+    /// The server itself asks for the password, through an encrypted connection. It allows
+    /// cheats.
+    fn encrypted(name: &str) -> Self {
+        let temp = Temp::new(name);
+        for side in ["server", "player"] {
+            temp.write(side, START, &format!("{}\nentity greeter", map(1)));
+        }
+        temp.write("player", NEXT, &map(5));
+        let online = Online {
+            is_encrypted: true,
+            ..Online::default()
+        };
+        let (key, start) = (ServerKey::random().unwrap(), Instant::now());
+        let endpoint = Box::new(online.network.endpoint());
+        let host = Host::new(endpoint, key, Box::new(move || start.elapsed())).unwrap();
+        let gate = gate(Box::new(host), None);
+        let mut server = serve(&temp, &gate, START);
+        server.server.set_password(Some(PASSWORD)).unwrap();
+        server.server.allow_cheats(true);
+        Self::join(temp, online, gate, server)
+    }
+
+    fn join(temp: Temp, online: Online, gate: Gate, server: Hosting) -> Self {
         let (user, game) = (temp.0.join("user"), temp.game("player"));
         let options = Options {
             connect: Some(server.address.to_string()),
@@ -304,6 +366,29 @@ impl Played {
         door.endpoint.send(player, &bye).unwrap();
         drop(door);
         self.server = Some(serve(&self.temp, &self.gate, map));
+    }
+
+    /// As [`Server::change_map`](game_server::Server::change_map) does it.
+    fn really_change_map(&mut self, map: &str) {
+        let hosting = self.server.as_mut().unwrap();
+        let mut registry = modules::assemble(MODULES).unwrap();
+        let (format, physics) = (registry.take().unwrap(), registry.take().unwrap());
+        let folder = self.temp.game("server");
+        let project = Some(project::open(&folder, &modules::names(MODULES)).unwrap());
+        let maps = Maps { project };
+        let loaded = maps.load(format, physics, &hosting.assets, map).unwrap();
+        let config = Config {
+            map: &loaded.map,
+            map_name: map.into(),
+            map_checksum: loaded.checksum,
+            max_players: 2,
+            entity_types: registry.take().unwrap(),
+        };
+        hosting.server.change_map(physics, config).unwrap();
+    }
+
+    fn is_heard(&self, is_heard: bool) {
+        self.gate.0.borrow_mut().is_open = is_heard;
     }
 
     fn frame(&mut self) {
@@ -353,6 +438,16 @@ impl Played {
         self.frame();
     }
 
+    fn open_console(&mut self) {
+        let key = Key::Backquote;
+        self.press(key);
+        self.event(Event::Key {
+            key,
+            pressed: false,
+        });
+        self.frame();
+    }
+
     fn type_in(&mut self, text: &str) {
         text.chars().for_each(|c| self.event(Event::Typed(c)));
     }
@@ -369,10 +464,10 @@ impl Played {
     }
 }
 
-fn gate(online: &Online) -> Gate {
+fn gate(endpoint: Box<dyn Transport>, password: Option<&'static str>) -> Gate {
     Gate(Rc::new(RefCell::new(Door {
-        endpoint: online.network.endpoint(),
-        password: PASSWORD,
+        endpoint,
+        password,
         refusal: None,
         heard: Vec::new(),
         player: None,
@@ -503,7 +598,7 @@ fn a_player_follows_the_server_to_its_next_map() {
     assert_eq!(game.online.opened.get(), 1);
 
     // Another password came with the next map.
-    game.gate.0.borrow_mut().password = "another";
+    game.gate.0.borrow_mut().password = Some("another");
     game.change_map(NEXT);
     let question = game.until_asked();
     assert!(question.contains("wrong"), "{question}");
@@ -512,7 +607,7 @@ fn a_player_follows_the_server_to_its_next_map() {
     game.until_in(NEXT, 5.0);
 
     // No other server hears it.
-    let other = gate(&game.online);
+    let other = gate(Box::new(game.online.network.endpoint()), Some(PASSWORD));
     let mut hosting = serve(&game.temp, &other, START);
     let address = Transport::address(&other).unwrap();
     let client = game.shell.client_mut();
@@ -527,7 +622,7 @@ fn a_player_follows_the_server_to_its_next_map() {
 #[test]
 fn the_game_ends_if_the_server_does_not_come_back() {
     let mut game = Played::new("gone");
-    game.gate.0.borrow_mut().password = "";
+    game.gate.0.borrow_mut().password = None;
     game.until_in(START, 1.0);
     game.change_map(NEXT);
     game.server = None;
@@ -558,4 +653,72 @@ fn whoever_lacks_the_next_map_downloads_it_and_follows_further() {
         assert_eq!(game.online.opened.get(), opened);
     }
     assert_eq!(game.heard(), ["", PASSWORD], "they said it once");
+}
+
+#[test]
+fn a_player_follows_a_real_server_over_the_same_encrypted_connection() {
+    let mut game = Played::encrypted("encrypted");
+    game.until_asked();
+    game.type_in(PASSWORD);
+    game.press(Key::Enter);
+    game.until_in(START, 1.0);
+    for (map, spawn) in [(NEXT, 5.0), (START, 1.0)] {
+        game.really_change_map(map);
+        game.until_in(map, spawn);
+    }
+    assert_eq!(game.heard(), ["", PASSWORD]);
+    assert_eq!(game.online.opened.get(), 1);
+
+    // Also if all goodbyes get lost at first, long before the connection would end.
+    game.is_heard(false);
+    game.really_change_map(NEXT);
+    (0..60).for_each(|_| game.frame());
+    game.is_heard(true);
+    let before = game.now;
+    game.until(|shell| shell.client().session().and_then(|s| s.map_name()) != Some(START));
+    assert!(game.now - before < Duration::from_secs(1));
+    game.until_in(NEXT, 5.0);
+    assert_eq!(game.online.opened.get(), 1);
+}
+
+#[test]
+fn nothing_of_the_last_map_follows_the_player() {
+    let mut game = Played::encrypted("nothing");
+    game.until_asked();
+    game.type_in(PASSWORD);
+    game.press(Key::Enter);
+    game.until_in(START, 1.0);
+    let own = |shell: &Shell, now| {
+        let session = shell.client().session().unwrap();
+        let item = session.own_figure(now, 0.0).unwrap().item;
+        (item, session.texts().len())
+    };
+    let now = game.now;
+    game.until(|shell| own(shell, now) == (Item::new("lamp").ok(), 1));
+
+    // The first cheat gets no answer, so the others wait behind it.
+    game.open_console();
+    game.is_heard(false);
+    for _ in 0..3 {
+        game.type_in("go-to 3 -4 0");
+        game.press(Key::Enter);
+    }
+    (0..5).for_each(|_| game.frame());
+    let world = game.server.as_ref().unwrap().server.world();
+    assert_eq!(world.players()[0].state.position.x, 3.0);
+    game.is_heard(true);
+    game.really_change_map(NEXT);
+    game.until_in(NEXT, 5.0);
+    for _ in 0..60 {
+        game.frame();
+        let session = game.shell.client().session().unwrap();
+        assert_eq!(session.player().unwrap().position.x, 5.0);
+        assert_eq!(own(&game.shell, game.now), (None, 0));
+    }
+    game.type_in("go-to 3 -4 0");
+    game.press(Key::Enter);
+    game.until(|shell| {
+        let player = shell.client().session().and_then(|s| s.player());
+        player.is_some_and(|player| player.position.x == 3.0)
+    });
 }

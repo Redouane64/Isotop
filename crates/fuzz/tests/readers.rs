@@ -20,6 +20,22 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the packets to ToClient::decode",
     ),
     (
+        "isotope_server::terminal::listen",
+        "only takes lines apart, and leaves them to commands::line",
+    ),
+    (
+        "game_server::next_map::Nowhere::receive",
+        "never receives anything",
+    ),
+    (
+        "game_server::next_map::Nowhere::send",
+        "never sends anything",
+    ),
+    (
+        "project::own_files::replace_private_file",
+        "writes our own files",
+    ),
+    (
         "isotope_server::remote::password",
         "takes the first line of the person's own file",
     ),

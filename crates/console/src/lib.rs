@@ -302,7 +302,7 @@ impl Console {
         }
         self.at = self.history.len();
         self.below = 0;
-        let (info, input) = match line::parse(&self.commands.commands, line) {
+        let (info, input) = match commands::line::parse(&self.commands.commands, line) {
             Ok(call) => call,
             Err(why) => {
                 self.fail(&why);
@@ -338,15 +338,12 @@ impl Console {
             Own::Clear => self.entries.clear(),
             Own::Log { level, search } => (self.level, self.search) = (level, search),
             Own::Help(Some(name)) => match self.commands.commands.get(&name) {
-                Some(info) => self.say(&line::help(info)),
-                None => self.fail(&line::unknown(&name)),
+                Some(info) => self.say(&commands::line::help(info)),
+                None => self.fail(&commands::line::unknown(&name)),
             },
             Own::Help(None) => {
-                let commands = self.commands.commands.list();
-                let lines: Vec<_> = commands
-                    .map(|info| format!("{}: {}", line::usage(info), info.description))
-                    .collect();
-                self.say(&lines.join("\n"));
+                let all = commands::line::help_all(self.commands.commands.list());
+                self.say(&all);
             }
         }
     }

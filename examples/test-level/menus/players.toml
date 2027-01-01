@@ -1,0 +1,26 @@
+# Everyone in the game. Choosing someone mutes them, or ends that.
+
+like = "pause"
+
+[[panels]]
+width = 460
+fill = "#000000d0"
+
+[[panels.parts]]
+kind = "text"
+text = "Choose whose texts you don't want to read"
+style = { size = 16, align = "start" }
+
+[[panels.parts]]
+kind = "players"
+columns = ["name", "team", "points", "delay"]
+titles = ["Player", "Team", "Points", "ms"]
+sort = "points"
+does = "mute"
+style = { size = 16 }
+
+[[panels.parts]]
+kind = "button"
+text = "Close"
+does = "close"
+style = { size = 16 }

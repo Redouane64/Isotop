@@ -232,16 +232,16 @@ impl Server {
     fn author(&self, id: PlayerId) -> Option<(Someone, &PlayerName)> {
         let present = self.players.iter().flatten();
         let present = present.map(|player| (player.someone(), &player.name));
-        let gone = self.gone.iter().map(|gone| (gone.who, &gone.name));
+        let gone = self.left.iter().map(|gone| (gone.who, &gone.name));
         present.chain(gone).find(|(who, _)| who.id == id)
     }
 
     /// Remembers who wrote what may still be on its way.
     pub(crate) fn remember_name(&mut self, player: &Player) {
-        if self.gone.len() == MAX_PLAYERS {
-            self.gone.pop_front();
+        if self.left.len() == MAX_PLAYERS {
+            self.left.pop_front();
         }
-        self.gone.push_back(Gone {
+        self.left.push_back(Gone {
             who: player.someone(),
             name: player.name.clone(),
         });
