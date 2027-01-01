@@ -391,7 +391,7 @@ Read-only.
 | `contains[].kind` | text | The first word of the line. |
 | `contains[].type` | text or null | The type of an entity, such as door. |
 | `contains[].name` | text or null | The name of an entity. |
-| `contains[].entity` | an object or null | The entity that the shape, model or light belongs to. A shape or model moves with that, and is here where the map puts it. A light is only switched by it. |
+| `contains[].entity` | an object or null | The entity that the shape, model, light or force belongs to. All but a light move with that, and is here where the map puts it. A light is only switched by it, and so are water and a force with `switch` alone. |
 | `contains[].entity.type` | text | Its type, such as door. |
 | `contains[].entity.name` | text or null | Its name. |
 | `contains[].entity.line` | a whole number of at least 0 or null | Its line in the map. |
@@ -400,7 +400,7 @@ Read-only.
 | `below.kind` | text | The first word of the line. |
 | `below.type` | text or null | The type of an entity, such as door. |
 | `below.name` | text or null | The name of an entity. |
-| `below.entity` | an object or null | The entity that the shape, model or light belongs to. A shape or model moves with that, and is here where the map puts it. A light is only switched by it. |
+| `below.entity` | an object or null | The entity that the shape, model, light or force belongs to. All but a light move with that, and is here where the map puts it. A light is only switched by it, and so are water and a force with `switch` alone. |
 | `below.entity.type` | text | Its type, such as door. |
 | `below.entity.name` | text or null | Its name. |
 | `below.entity.line` | a whole number of at least 0 or null | Its line in the map. |
@@ -415,7 +415,7 @@ Read-only.
 | `above.kind` | text | The first word of the line. |
 | `above.type` | text or null | The type of an entity, such as door. |
 | `above.name` | text or null | The name of an entity. |
-| `above.entity` | an object or null | The entity that the shape, model or light belongs to. A shape or model moves with that, and is here where the map puts it. A light is only switched by it. |
+| `above.entity` | an object or null | The entity that the shape, model, light or force belongs to. All but a light move with that, and is here where the map puts it. A light is only switched by it, and so are water and a force with `switch` alone. |
 | `above.entity.type` | text | Its type, such as door. |
 | `above.entity.name` | text or null | Its name. |
 | `above.entity.line` | a whole number of at least 0 or null | Its line in the map. |
@@ -438,7 +438,7 @@ Read-only.
 | `nearest[].kind` | text | The first word of the line. |
 | `nearest[].type` | text or null | The type of an entity, such as door. |
 | `nearest[].name` | text or null | The name of an entity. |
-| `nearest[].entity` | an object or null | The entity that the shape, model or light belongs to. A shape or model moves with that, and is here where the map puts it. A light is only switched by it. |
+| `nearest[].entity` | an object or null | The entity that the shape, model, light or force belongs to. All but a light move with that, and is here where the map puts it. A light is only switched by it, and so are water and a force with `switch` alone. |
 | `nearest[].entity.type` | text | Its type, such as door. |
 | `nearest[].entity.name` | text or null | Its name. |
 | `nearest[].entity.line` | a whole number of at least 0 or null | Its line in the map. |
@@ -448,7 +448,7 @@ Read-only.
 | `hits[].kind` | text | The first word of the line. |
 | `hits[].type` | text or null | The type of an entity, such as door. |
 | `hits[].name` | text or null | The name of an entity. |
-| `hits[].entity` | an object or null | The entity that the shape, model or light belongs to. A shape or model moves with that, and is here where the map puts it. A light is only switched by it. |
+| `hits[].entity` | an object or null | The entity that the shape, model, light or force belongs to. All but a light move with that, and is here where the map puts it. A light is only switched by it, and so are water and a force with `switch` alone. |
 | `hits[].entity.type` | text | Its type, such as door. |
 | `hits[].entity.name` | text or null | Its name. |
 | `hits[].entity.line` | a whole number of at least 0 or null | Its line in the map. |
@@ -463,7 +463,7 @@ Read-only.
 | `things[].kind` | text | The first word of the line. |
 | `things[].type` | text or null | The type of an entity, such as door. |
 | `things[].name` | text or null | The name of an entity. |
-| `things[].entity` | an object or null | The entity that the shape, model or light belongs to. A shape or model moves with that, and is here where the map puts it. A light is only switched by it. |
+| `things[].entity` | an object or null | The entity that the shape, model, light or force belongs to. All but a light move with that, and is here where the map puts it. A light is only switched by it, and so are water and a force with `switch` alone. |
 | `things[].entity.type` | text | Its type, such as door. |
 | `things[].entity.name` | text or null | Its name. |
 | `things[].entity.line` | a whole number of at least 0 or null | Its line in the map. |
@@ -883,7 +883,7 @@ Read-only.
 | `material` | text or null | `null` | Only what uses this material, also on a single side. |
 | `lines` | a list from 1 to 1000 items (each: a whole number of at least 0) or null | `null` | Only these lines. |
 | `inside` | a list of 2 items (each: a list of 3 items (each: a number)) or null | `null` | Only what is at least partly in this box: two opposite corners, in metres. What only touches it doesn't count. |
-| `belongs_to` | text or null | `null` | Only the shapes, models and lights of the entity with this name. |
+| `belongs_to` | text or null | `null` | Only the shapes, models, lights and forces of the entity with this name. |
 | `details` | true or false | `false` | Also says what counts for all that the lines don't say. |
 | `skip` | a whole number of at least 0 | `0` | How many to leave out at the start, as next says. |
 | `limit` | a whole number from 1 to 200 | `200` | How many to list at most. |
@@ -898,7 +898,7 @@ Read-only.
 | `things[].kind` | text | The first word of the line. |
 | `things[].type` | text or null | The type of an entity, such as door. |
 | `things[].name` | text or null | The name of an entity. |
-| `things[].entity` | an object or null | The entity that the shape, model or light belongs to. A shape or model moves with that, and is here where the map puts it. A light is only switched by it. |
+| `things[].entity` | an object or null | The entity that the shape, model, light or force belongs to. All but a light move with that, and is here where the map puts it. A light is only switched by it, and so are water and a force with `switch` alone. |
 | `things[].entity.type` | text | Its type, such as door. |
 | `things[].entity.name` | text or null | Its name. |
 | `things[].entity.line` | a whole number of at least 0 or null | Its line in the map. |
@@ -914,7 +914,7 @@ Read-only.
 | `things[].bounds` | a list of 2 items (each: a list of 3 items (each: a number)) or null | The lowest and the highest corner of the upright box around it, after it was turned. Left out for a point, such as a light, or a model whose file is missing. |
 | `things[].middle` | a list of 3 items (each: a number) or null | The middle of bounds, or the point. |
 | `things[].size` | a list of 3 items (each: a number) or null | How large bounds is along x, y and z. |
-| `things[].shapes` | a list (each: a whole number of at least 0) | The lines of the shapes, models and lights of an entity. |
+| `things[].shapes` | a list (each: a whole number of at least 0) | The lines of the shapes, models, lights and forces of an entity, and of the forces and the water that it switches. |
 | `things[].links_to` | a list (each: an object) | The entities that this one refers to, such as those it starts. |
 | `things[].links_to[].property` | text | The property that says so, of the entity that refers. |
 | `things[].links_to[].name` | text or null | The name of the other entity. |

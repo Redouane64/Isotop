@@ -565,6 +565,13 @@ declare function set_light(carrier: any, radius: number, color: vector?, brightn
 --- For: scripts
 declare function set_shine(entity: Entity, pattern: string): ()
 
+--- Changes how strong the wind, conveyors, jump pads and currents are that an entity switches. It begins a quarter of a second later, so that every player feels it at the same moment as they see it. To change it slowly, say how long it takes instead of calling this again and again. A `flow` and a `rotor` decide this themselves: activate them, or set the `strength` of a flow.
+--- @param entity One that forces or water of the map name
+--- @param strength From -1 to 1: 1 is as strong as the map says, 0 is off, and less than 0 goes the other way
+--- @param seconds How long the change takes, from 0 to 600. 0 by default
+--- For: scripts
+declare function set_strength(entity: Entity, strength: number, seconds: number?): ()
+
 --- Calls the script's function `timer` once, after some time. Each entity has one timer, so this replaces what was set before.
 --- @param entity One of the script's own type
 --- @param seconds How long. Stops the timer unless given
@@ -641,6 +648,11 @@ declare function shown_text(place: string): string?
 --- @param value What it is when a player takes the item
 --- For: item-scripts
 declare state: ((property: string, default: any?, description: string) -> ()) & ((name: string, value: number) -> ())
+
+--- Tells how strong the forces and currents that an entity switches are now.
+--- @param entity One that forces or water of the map name
+--- For: scripts
+declare function strength(entity: Entity): number
 
 --- Gives an entity a blow. Its script hears of it with `struck`, a `breakable` breaks, and a `pushable` gets the push. 1024 blows count in a step.
 --- @param entity Which one
