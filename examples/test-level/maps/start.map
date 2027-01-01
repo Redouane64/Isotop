@@ -196,6 +196,12 @@ box min -0.6 5.7 0    max -0.2 6.1 3     texture plate
 box min 6.6 5.7 0     max 7 6.1 3        texture plate
 light at 3 7 2.7  color 255 214 160  brightness 1  radius 6
 
+# A gun on a stand, which points into the yard. A player takes it with the use key.
+entity mounted_gun  name walkway-gun  facing "0 -1 0"  pivot "2 6.05 4.45"
+cylinder min 1.94 5.99 3.2  max 2.06 6.11 4.38  texture metal  sides 8
+box min 1.92 5.85 4.38   max 2.08 6.35 4.52  texture plate fit  entity walkway-gun
+cylinder min 1.96 5.1 4.41  max 2.04 5.85 4.49  texture metal along y  sides 8  entity walkway-gun
+
 # The stairs.
 box min -12.0 5.6 0  max -11.6 8 0.32  texture deck
 box min -11.6 5.6 0  max -11.2 8 0.64  texture deck
@@ -436,6 +442,16 @@ box min 14.44 1.9 4.2  max 14.5 4.9 6.1    texture glass tile 2  entity window
 entity button  name gate-remote  target gate  touch false  use true
 box min 14.5 5.1 4.2   max 14.58 5.6 4.7    texture stripes fit
 box min 14.58 5.25 4.35  max 14.64 5.45 4.55  texture lamp fit  entity gate-remote
+
+# A screen on the desk. Whoever switches it on sees the yard from a camera on its west wall,
+# and turns that with their look.
+entity button  name yard-screen  target yard-camera  touch false  use true
+box min 18.95 0.25 4.1   max 19.05 0.35 4.2  texture metal
+box min 18.6 0.2 4.2     max 19.4 0.32 4.7   texture plate fit
+box min 18.64 0.32 4.24  max 19.36 0.34 4.66  texture lamp fit  entity yard-screen
+entity wall_camera  name yard-camera  facing "1 0.35 -0.35"  use false
+box min -14 -3.35 4.7    max -13.7 -3.25 4.8  texture metal
+box min -13.8 -3.42 4.55  max -13.4 -3.18 4.75  texture plate fit  entity yard-camera
 
 # ---- Railway: along the channel, y -8 to -5, with a tunnel at each end ----
 

@@ -54,6 +54,7 @@ use camera_api::{Aim, Cameras, Placement, Player};
 use cameras::Chosen;
 use choices::Choices;
 use content::{Found, Mistakes};
+use control::Beside;
 use controls::{Does, PlayerControls, Refused};
 use effects::Effects;
 use flights::Shown;
@@ -205,6 +206,7 @@ struct Present {
     flights: Shown,
     effects: Effects,
     hands: Hands,
+    beside: Beside,
     showing: InGame,
 }
 
@@ -393,6 +395,7 @@ impl Client {
             flights: Shown::default(),
             effects: Effects::default(),
             hands: Hands::default(),
+            beside: Beside::default(),
             showing: InGame::default(),
         });
         let menu = (self.load_play)(None).loading_menu;
@@ -1085,8 +1088,16 @@ impl Client {
             }
             let last = game.session.last_command();
             game.session.update(now, command)?;
-            self.yaw = (self.yaw + game.session.take_turn(now)).rem_euclid(TAU);
-            self.pitch = game.session.take_tilt().unwrap_or(self.pitch);
+            let beside = [self.yaw - command.yaw, self.pitch - command.pitch];
+            let [aside, upward] = game.beside.follow(&game.session, beside);
+            let turn = aside + game.session.take_turn(now);
+            self.yaw = (self.yaw + turn).rem_euclid(TAU);
+            // At the start, the server means the look of the view.
+            self.pitch = match game.session.take_tilt() {
+                Some(pitch) if game.session.is_controlling() => pitch,
+                Some(pitch) => pitch + upward,
+                None => self.pitch + upward,
+            };
             self.pitch = self.pitch.clamp(-MAX_PITCH, MAX_PITCH);
             if game.session.last_command() != last || game.session.is_waiting(now) {
                 self.keys.end_taps();

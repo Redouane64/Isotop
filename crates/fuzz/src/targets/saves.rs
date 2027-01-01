@@ -19,8 +19,8 @@ use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
 use std::time::{Duration, SystemTime};
 use world::{
-    Detail, EntityType, EntityTypes, Item, Message, Player, PlayerId, Projectile, ScreenPlace,
-    ScreenText, Shine, Track, Value, Vec3, World,
+    Detail, EntityType, EntityTypes, Item, LookLimits, Message, Player, PlayerId, Projectile,
+    ScreenPlace, ScreenText, Shine, Track, Value, Vec3, View, World,
 };
 
 const PLAYER: PlayerId = PlayerId::from_bits(1);
@@ -209,6 +209,14 @@ fn used_world() -> World {
     world.press(button, PLAYER).unwrap();
     world.hold(PLAYER, Item::new("lamp").ok());
     world.strike(button, 1.0, Vec3::X, Some(PLAYER));
+    let player = Player::new(PLAYER, PlayerState::at(Vec3::Z), Vec3::X);
+    world.set_players(vec![player]);
+    let view = View {
+        camera: Some(Vec3::Z),
+        limits: LookLimits::new(Vec3::Y, 1.0, 0.5),
+    };
+    let door = find(&world, "door");
+    assert!(world.control(PLAYER, door, view).unwrap());
     for name in ["door", "relay", "train", "wagon"] {
         world.activate(find(&world, name)).unwrap();
     }

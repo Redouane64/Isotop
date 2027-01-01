@@ -20,6 +20,7 @@ use std::cell::RefCell;
 use std::f32::consts::{PI, TAU};
 use std::rc::Rc;
 use std::time::Duration;
+use world::{EntityType, EntityTypes, LookLimits, View};
 
 /// Two halls with pillars, steps and a ramp, and between them a tunnel with corners and a
 /// room with a low ceiling.
@@ -348,6 +349,29 @@ box min 1.6 0.05 1.4 max 1.7 0.35 1.7 texture a entity left
 entity button  name right  target two  touch false  use true
 box min 1.6 -0.35 1.4 max 1.7 -0.05 1.7 texture a entity right";
 
+/// Whoever plays sees from high up on it while it is active, until they press the use key.
+fn watchtower() -> EntityType {
+    EntityType::new("watchtower", "")
+        .state("used", false, "")
+        .activatable()
+        .logic(|world, id| {
+            let Some(player) = world.players().first().map(|player| player.id) else {
+                return Ok(());
+            };
+            if world.take_activation(id)? {
+                let view = View {
+                    camera: Some(vec3(-5.0, 0.0, 4.0)),
+                    limits: LookLimits::new(vec3(0.0, 1.0, -1.0), 0.5, 0.25),
+                };
+                assert!(world.control(player, id, view)?);
+            }
+            if world.take_press(id)? {
+                world.end_control(player);
+            }
+            Ok(())
+        })
+}
+
 struct TestWindow;
 
 impl Window for TestWindow {
@@ -377,7 +401,8 @@ impl Played {
         let network = Network::default();
         let physics = physics_classic::BACKEND;
         let mut registry = modules::assemble(&[&mechanisms::MechanismsModule]).unwrap();
-        let types = registry.take().unwrap();
+        let mut types: EntityTypes = registry.take().unwrap();
+        types.register(watchtower()).unwrap();
         let (server, address) =
             local_server(&network, physics, types, "test", (parsed(), 1), 1).unwrap();
         let server = Rc::new(RefCell::new(server));
@@ -601,6 +626,59 @@ fn v_goes_through_the_cameras_that_the_game_allows() {
     played.key('V', true);
     played.frames(2);
     assert_eq!(played.client.camera(), "first_person");
+}
+
+#[test]
+fn a_game_can_put_the_view_somewhere_else() {
+    const TOWER: &[u8] = b"isotope-map 1
+ambient 200 200 200
+spawn at 0 0 0 facing 0
+box min -9 -9 -1 max 9 9 0 texture a
+entity button  name switch  target tower  touch false  use true
+box min 1.6 -0.3 1.4 max 1.7 0.3 1.7 texture a entity switch
+entity watchtower  name tower
+box min -5.2 -0.2 3 max -4.8 0.2 3.4 texture a entity tower";
+    for camera in [FIRST_PERSON, FOLLOW] {
+        let mut played = Played::new(TOWER, only(camera));
+        played.look_at(vec3(1.6, 0.0, 1.55));
+        let before = *played.client.placement().unwrap();
+        let close = |angle: f32, other: f32| {
+            let off = (angle - other + PI).rem_euclid(TAU) - PI;
+            assert!(off.abs() < 1e-3, "{angle}, not {other}");
+        };
+        played.key('E', true);
+        played.frames(30);
+        played.key('E', false);
+        let tower = *played.client.placement().unwrap();
+        assert_eq!(tower.position, vec3(-5.0, 0.0, 4.0));
+        assert!(tower.shows_player);
+        close(tower.yaw, PI / 2.0);
+        close(tower.pitch, -PI / 4.0);
+        // Against the limits, however long the mouse goes on.
+        for (dx, dy, yaw, pitch) in [(3e2, 3e2, -0.5, -0.25), (-3e2, -3e2, 0.5, 0.25)] {
+            for _ in 0..30 {
+                played.event(Event::MouseMoved { dx, dy });
+                played.frames(1);
+            }
+            let edge = *played.client.placement().unwrap();
+            close(edge.yaw, PI / 2.0 + yaw);
+            close(edge.pitch, -PI / 4.0 + pitch);
+        }
+        played.key('W', true);
+        played.frames(30);
+        played.key('W', false);
+        assert!(played.at().length() < 1e-3);
+        played.key('E', true);
+        played.frames(30);
+        played.key('E', false);
+        let after = *played.client.placement().unwrap();
+        assert!(
+            after.position.distance(before.position) < 0.01,
+            "{before:?} {after:?}"
+        );
+        close(after.yaw, before.yaw);
+        close(after.pitch, before.pitch);
+    }
 }
 
 #[test]

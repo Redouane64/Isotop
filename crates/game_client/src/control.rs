@@ -46,6 +46,34 @@ impl Controls {
     }
 }
 
+/// How a camera that is not at the eyes looks, apart from the eyes, which look at what is
+/// under the crosshair. The server knows only the look of the eyes.
+#[derive(Default)]
+pub struct Beside {
+    was_controlling: bool,
+    /// Kept while the player sees from elsewhere, for when they get their own view back.
+    kept: Option<[f32; 2]>,
+}
+
+impl Beside {
+    /// What to add to the look of the camera, if the server has just given the player
+    /// something to control or has ended that. `beside` is from before the server said so.
+    pub fn follow(&mut self, session: &Session, beside: [f32; 2]) -> [f32; 2] {
+        let was_controlling = self.was_controlling;
+        self.was_controlling = session.is_controlling();
+        match (was_controlling, self.was_controlling) {
+            (false, true) => {
+                let control = session.controls().and_then(|controls| controls.control);
+                let sees_elsewhere = control.is_some_and(|control| control.camera.is_some());
+                self.kept = sees_elsewhere.then_some(beside);
+                beside.map(|angle| -angle)
+            }
+            (true, false) => self.kept.take().unwrap_or_default(),
+            _ => [0.0; 2],
+        }
+    }
+}
+
 impl Session {
     /// Whether the player controls something, and so stands still.
     pub fn is_controlling(&self) -> bool {

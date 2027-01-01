@@ -159,6 +159,44 @@ A player can leave at any time. Then `is_playing` returns false, and never true 
 
 `show_text` keeps a text on the screen until it is replaced, such as a score or the time that is left. There are six places for it, along the top and the bottom. What one player gets covers the text for everyone in the same place, and whoever joins later sees it too.
 
+## Let players control something
+
+With [`player_control`](script-functions.md#player_control), a player controls an entity instead of themselves, such as a camera on a wall, a crane or a gun on a stand. What it then does is up to its script:
+
+```luau
+entity_type("crane", "A hook that a player moves with the keys for walking")
+needs_shapes()
+property("camera", vector.zero, "From where the player sees")
+means("camera", "place")
+
+function used(self)
+	local player = user(self)
+	if not player then
+		return
+	elseif player_controls(player) == self then
+		player_control(player) -- They have had enough.
+	elseif not player_control(player, self, get(self, "camera"), vector.create(0, 1, 0), 45, 30) then
+		show_message("Someone else is at the controls", 2, player)
+	end
+end
+
+function tick(self)
+	local player = controller(self)
+	if player then
+		local forward, right = player_wish(player)
+		move_to(self, offset(self) + vector.create(right, forward, 0), 2)
+	end
+end
+```
+
+- **The player stands still** and doesn't use what they hold. Lifts and trains still carry them, and others can push and hit them.
+- **The script gets what they do:** [`player_wish`](script-functions.md#player_wish) tells where they want to go, `player_look` where they look, and `is_held` and `was_pressed` what they do with the keys of the game. The use key calls `used` of the entity, wherever they look, so that a script can let them go.
+- **The view** comes from the place that you give as `camera`, and moves with the entity. Without one, they see with their own eyes, which suits a gun on a stand. They look around at once, also with a slow connection, but never further than the limits `aside` and `upward`.
+- **One player** controls an entity at a time, and one entity. `player_control` returns false if someone else does already.
+- **It ends** when a script calls `player_control(player)`, when the player leaves or when the entity is gone. [Saved games](saves.md) go on with it.
+
+`examples/test-level` has both kinds: `scripts/wall_camera.luau` belongs to the screen on the desk of the control room, and `scripts/mounted_gun.luau` to the gun on the walkway.
+
 ## Players who write to each other
 
 The engine gives nobody what a player writes. It calls `said` in the scripts of the game, and [`send_text`](script-functions.md#send_text) sends a text on to whom the script chooses. So without a script like this one, nobody gets any text. This one gives a text to everyone, or only to the team if the channel is `team`:

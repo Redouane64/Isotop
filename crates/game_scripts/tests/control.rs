@@ -338,5 +338,8 @@ fn a_saved_game_goes_on_with_it() {
     assert!(!game.players[0].is_controlling());
     // As at the spawn, before they took it.
     let yaw = game.world().players()[0].yaw.to_degrees().rem_euclid(360.0);
-    assert!((yaw - 0.0).abs() < 0.1 || (yaw - 360.0).abs() < 0.1, "{yaw}");
+    assert!(
+        (yaw - 0.0).abs() < 0.1 || (yaw - 360.0).abs() < 0.1,
+        "{yaw}"
+    );
 }
