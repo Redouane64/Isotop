@@ -1079,8 +1079,10 @@ impl Server {
             Some(luggage) => luggage.owner.name.clone(),
             None => self.free_name(wanted.clone()),
         };
-        // A replay knows nothing of the last map, so it must hear a name from there too.
-        let has_name = wanted.is_some() || same.is_some();
+        // A replay knows nothing of the last map, nor which names are kept for others.
+        let playing = self.players.iter().flatten().map(|player| &player.name);
+        let usual = talk::free_name(None, &playing.collect::<Vec<_>>());
+        let has_name = wanted.is_some() || name != usual;
         let mut player = self.new_player(&newcomer, (address, nonce, session), name);
         player.wanted = wanted;
         match luggage {

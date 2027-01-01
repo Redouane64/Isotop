@@ -938,3 +938,31 @@ fn a_stranger_with_the_address_of_someone_on_the_way_ends_no_mutes() {
     assert_eq!(game.heard_by(me), [bad, me, other]);
     assert!(game.heard_by(other).is_empty());
 }
+
+#[test]
+fn a_recording_has_the_name_of_someone_new_beside_those_on_the_way() {
+    let mut game = Game::new(Network::default());
+    game.join(1, "");
+    game.change_map();
+    let file = File::default();
+    let about = About {
+        content: 0,
+        has_talk: true,
+    };
+    game.server.record(Box::new(file.clone()), about).unwrap();
+    game.clients[0].session = 0;
+    // The server still keeps the name "Player 1".
+    let new = game.join(2, "");
+    assert_eq!(game.names(new), ["Player 2"]);
+    game.step(2 * TICKS_PER_SECOND);
+    game.change_map();
+
+    let mut replay = Game::new(Network::default());
+    let recording = Recording::read(file.0.take()).unwrap();
+    replay.server.replay(recording).unwrap();
+    replay.step(4 * TICKS_PER_SECOND);
+    assert_eq!(replay.server.progress().unwrap().difference, None);
+    let world = replay.server.world();
+    let chat = world.ids().next().unwrap();
+    assert_eq!(world.get::<String>(chat, "first").unwrap(), "Player 2");
+}
