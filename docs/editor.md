@@ -603,7 +603,7 @@ Its package is called `pulseaudio-utils` on Fedora, and `libpulse` on Arch Linux
 
 ## Change menus, controls and other files
 
-**View**, **Files** opens a panel with the texts of the project besides its maps, in folders: scripts, [item scripts and view scripts](scripts.md), [menus](menus.md), [controls](controls.md), materials and [translations](translations.md). Below them are **Project settings**, which is `isotope.toml`, and the [settings](settings.md) of the game. A click opens a file in a tab beside **3D view**. Beside each script stands how many entities of the open map use it.
+**View**, **Files** opens a panel with the texts of the project besides its maps, in folders: scripts, [item scripts and view scripts](scripts.md), [menus](menus.md), [controls](controls.md), materials, [surfaces](materials.md#surfaces-for-sounds-and-effects) and [translations](translations.md). Below them are **Project settings**, which is `isotope.toml`, and the [settings](settings.md) of the game. A click opens a file in a tab beside **3D view**. Beside each script stands how many entities of the open map use it.
 
 | To | Do this |
 |---|---|

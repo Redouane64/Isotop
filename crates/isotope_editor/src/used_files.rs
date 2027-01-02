@@ -54,8 +54,11 @@ pub fn used_files(
     let textures = map.textures.iter().chain(&map.backdrop.texture);
     used.extend(textures.map(|name| format!("materials/{name}.toml")));
 
+    // Scripts can play a sound on any surface.
+    let for_all = ["texts/", "surfaces/"];
     let is_always_used = |file: &str| {
-        [ProjectSettings::FILE, "settings.toml"].contains(&file) || file.starts_with("texts/")
+        [ProjectSettings::FILE, "settings.toml"].contains(&file)
+            || for_all.iter().any(|folder| file.starts_with(folder))
     };
     let files = project.text_files()?.into_keys();
     let files = files.map(|file| file.to_string());

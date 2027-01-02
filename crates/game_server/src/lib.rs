@@ -2115,6 +2115,7 @@ pub fn create_entities(world: &mut World, map: &Map) -> MapWarnings {
         entities[mover.entity].body = body;
     }
     world.set_paths(map.numbered_paths());
+    world.set_textures(map.textures.clone());
     let warnings = world.create_from_map(&entities);
     for warning in &warnings.first {
         let line = map.entities[warning.entity].line;

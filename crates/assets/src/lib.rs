@@ -49,6 +49,7 @@ mod shapes;
 mod skeleton;
 mod sound;
 mod source;
+mod surface;
 mod texture;
 
 pub use cache::Cache;
@@ -73,6 +74,7 @@ pub use sound::Sound;
 pub use source::{
     Embedded, Entry, EntryKind, Source, Sources, Stamp, list_names, read_file, too_large,
 };
+pub use surface::Surface;
 pub use texture::Texture;
 
 use std::fmt;

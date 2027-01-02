@@ -9,7 +9,7 @@ use glam::{Vec2, Vec3};
 use script_api::{Kind, MAX_LIST, Parameter, Value};
 use world::{
     Actions, Arrival, Burst, Detail, Effect, EntityId, Item, Message, Player, PlayerId, Projectile,
-    Reached, ScreenPlace, ScreenText, Sound, Trace,
+    Reached, ScreenPlace, ScreenText, Sound, Trace, World,
 };
 
 /// How far away a sound is heard unless the script says so, as for doors.
@@ -445,6 +445,13 @@ fn space(list: &mut List) {
             )
             .optional(),
             input("player", Kind::Player, "Whom it hits").optional(),
+            input(
+                "material",
+                Kind::Text,
+                "What the map calls the texture or material there. Nothing for players and \
+                 models",
+            )
+            .optional(),
         ],
         |host, inputs| {
             let [Value::Vector(from), Value::Vector(to)] = inputs else {
@@ -453,7 +460,8 @@ fn space(list: &mut List) {
             if from.abs().max(to.abs()).max_element() > MAX_LINE {
                 return Err(format!("a line can't go further than {MAX_LINE} metres"));
             }
-            Ok(found(host.world.trace(*from, *to)))
+            let hit = host.world.trace(*from, *to);
+            Ok([found(hit), vec![material(&host.world, hit)]].concat())
         },
     );
     list.while_running(
@@ -495,6 +503,13 @@ fn space(list: &mut List) {
                 "What of the player's body: `head`, `chest`, `stomach`, `arms` or `legs`",
             )
             .optional(),
+            input(
+                "material",
+                Kind::Text,
+                "What the map calls the texture or material there. Nothing for players and \
+                 models",
+            )
+            .optional(),
         ],
         |host, inputs| {
             let [
@@ -517,7 +532,7 @@ fn space(list: &mut List) {
             let hit = host.world.trace_as_seen_by(*player, by);
             let part = hit.and_then(|hit| hit.part);
             let part = part.map_or(Value::Nothing, |part| Value::Text(part.into()));
-            Ok([found(hit), vec![part]].concat())
+            Ok([found(hit), vec![part, material(&host.world, hit)]].concat())
         },
     );
     list.while_running(
@@ -600,10 +615,18 @@ fn space(list: &mut List) {
                 "How many metres away it becomes silent, up to 1000. 22 unless given",
             )
             .optional(),
+            input(
+                "material",
+                Kind::Text,
+                "What it is heard on, as `trace` returns it: if the project has \
+                 [another sound](materials.md#surfaces-for-sounds-and-effects) for that, it \
+                 plays instead",
+            )
+            .optional(),
         ],
         vec![],
         |host, inputs| {
-            let [Value::Text(sound), at, distance] = inputs else {
+            let [Value::Text(sound), at, distance, material] = inputs else {
                 return unexpected();
             };
             let place = host.place_of(at, "at")?;
@@ -611,14 +634,23 @@ fn space(list: &mut List) {
                 Value::Number(distance) => *distance,
                 _ => SOUND_RANGE,
             };
-            host.world
-                .play_sound(Sound::new(sound, place, distance as f32)?);
+            let mut sound = Sound::new(sound, place, distance as f32)?;
+            if let Value::Text(material) = material {
+                sound = sound.on(material)?;
+            }
+            host.world.play_sound(sound);
             Ok(vec![])
         },
     );
 }
 
-/// What `trace` returns.
+/// What the map calls the material there.
+fn material(world: &World, hit: Option<Trace>) -> Value {
+    let name = hit.and_then(|hit| world.texture(hit.texture?));
+    name.map_or(Value::Nothing, |name| Value::Text(name.into()))
+}
+
+/// What both traces return first.
 fn found(hit: Option<Trace>) -> Vec<Value> {
     let Some(hit) = hit else {
         return vec![Value::Nothing; 4];

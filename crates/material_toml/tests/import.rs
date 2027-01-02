@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-use assets::{Asset, Material, Mistake, Transparency};
-use material_toml::import;
+use assets::{Asset, Material, Mistake, Surface, Transparency};
+use material_toml::{import, import_surface};
 
 #[test]
 fn every_setting_is_read_and_all_but_the_texture_can_be_left_out() {
@@ -64,4 +64,44 @@ fn mistakes_name_the_line_and_a_fix() {
     let missing = import(b"glow = 1").unwrap_err();
     assert!(missing.fix.unwrap().starts_with("add texture: a name"));
     assert!(import(b"texture = '../secret'").is_err());
+}
+
+#[test]
+fn a_surface_has_other_sounds() {
+    let file = b"[sounds]\nfootstep = 'footstep-metal'\n\"2_hit\" = 'clang'";
+    let metal = import_surface(file).unwrap();
+    let names = metal.sounds.iter().map(|(a, b)| (a.as_str(), b.as_str()));
+    let expected = [("2_hit", "clang"), ("footstep", "footstep-metal")];
+    assert!(names.eq(expected), "{metal:?}");
+    assert_eq!(Surface::decode(&metal.encode()), Ok(metal));
+    for empty in [&b""[..], b"[sounds]"] {
+        assert_eq!(import_surface(empty), Ok(Surface::default()));
+    }
+    assert_eq!(Surface::decode(&[]), Ok(Surface::default()));
+}
+
+#[test]
+fn mistakes_in_a_surface_name_the_line_and_a_fix() {
+    let long = format!("[sounds]\na = '{}'", "a".repeat(33));
+    let many: Vec<String> = (0..65).map(|i| format!("a{i} = 'b'")).collect();
+    let many = |count| format!("\n[sounds]\n{}", many[..count].join("\n"));
+    assert_eq!(
+        import_surface(many(64).as_bytes()).unwrap().sounds.len(),
+        64
+    );
+    for (text, line, message, fix) in [
+        ("sound = 1", 1, "`sound`", "`sounds`"),
+        ("[sounds]\na = 3", 2, "3", "write the name of a sound"),
+        ("[sounds]\na = '../b'", 2, "../b", "such as \"footstep\""),
+        ("[sounds]\nA = 'b'", 2, "\"A\"", "small letters"),
+        ("[sounds]\na = 'b'\na = 'c'", 3, "duplicate", ""),
+        (&long, 2, "aaa", "32"),
+        (&many(65), 2, "more than 64", "at most 64"),
+    ] {
+        let mistake = import_surface(text.as_bytes()).unwrap_err();
+        assert_eq!(mistake.line, Some(line), "{text}: {mistake}");
+        assert!(mistake.message.contains(message), "{text}: {mistake}");
+        let found = mistake.fix.unwrap_or_default();
+        assert!(found.contains(fix), "{text}: {found}");
+    }
 }

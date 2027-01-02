@@ -60,10 +60,11 @@ pub use workspace::{NewFile, Workspace};
 
 /// Where each kind of file belongs. A missing folder is an empty one, because
 /// Git does not keep empty folders.
-pub const FOLDERS: [&str; 13] = [
+pub const FOLDERS: [&str; 14] = [
     "maps",
     "groups",
     "materials",
+    "surfaces",
     "models",
     "textures",
     "sounds",

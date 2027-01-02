@@ -149,7 +149,7 @@ entity alarm name alarm beam "0 4 0"
 box min 2 -2.2 0.9 max 2.2 -2 1.1 texture metal entity alarm
 ```
 
-`trace` returns the place it hits, the direction of the surface, the entity and the player. What is in the way hides the beam behind it, also a closed door.
+`trace` returns the place it hits, the direction of the surface, the entity, the player and the material. `play_sound` takes that material, so that a hit can [sound different on each surface](materials.md#surfaces-for-sounds-and-effects). What is in the way hides the beam behind it, also a closed door.
 
 ## Players
 

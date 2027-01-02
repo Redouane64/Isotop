@@ -118,7 +118,7 @@ Only kinds of files that the engine reads, each in its own folder:
 |---|---|
 | `maps` | `map` |
 | `groups` | `group` |
-| `materials`, `menus`, `controls`, `texts` | `toml` |
+| `materials`, `surfaces`, `menus`, `controls`, `texts` | `toml` |
 | `models` | `glb`, `toml` |
 | `textures` | `png` |
 | `sounds` | `wav` |
