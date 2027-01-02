@@ -19,7 +19,7 @@ declare function act(action: string?): ()
 --- For: scripts
 declare function activate(entity: Entity, player: Player?): ()
 
---- Starts every entity that a property made with `links` names.
+--- Starts every entity that a property made with `links` names. The entity must still exist, so call this before `remove` or `shatter`.
 --- @param entity Which one
 --- @param property The name of the property
 --- For: scripts
@@ -615,7 +615,7 @@ declare function send_text(text: string, from: Player?, to: any?, channel: strin
 --- For: scripts
 declare function server_rule(name: string): any?
 
---- Changes a property of any entity. It keeps its kind. Only the script of a type can change its state.
+--- Changes a property of any entity. It keeps its kind. Only the script of a type can change what it added with `state`. For the state of another type, `tell` a message that its script hears with `told`, or make it a `property` there.
 --- @param entity Which one
 --- @param property The name of the property
 --- @param value Nothing for no entity
@@ -688,7 +688,7 @@ declare function share(property: string): ()
 --- For: view-scripts
 declare function shared_value(entity: string, property: string): any?
 
---- Like `remove`, but players see and hear its shapes break into pieces. What comes back later is only hidden, until `show`.
+--- Like `remove`, but players see and hear its shapes break into pieces. What comes back later is only hidden, until `show`. Otherwise the entity is gone at once, so call `activate_links` and read its properties first.
 --- @param entity Which one
 --- @param comes_back Hides its shapes as `hide` does, and keeps the entity. No unless given
 --- For: scripts
