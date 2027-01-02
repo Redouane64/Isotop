@@ -180,22 +180,69 @@ cylinder min 6.6 14.2 0  max 7 14.6 3.65  texture metal-painted  sides 16  smoot
 cylinder min 6.6 17.4 0  max 7 17.8 3.65  texture metal-painted  sides 16  smooth
 cylinder min 18 14.2 0  max 18.4 14.6 3.65  texture metal-painted  sides 16  smooth
 cylinder min 18 17.4 0  max 18.4 17.8 3.65  texture metal-painted  sides 16  smooth
-# Yard stairs (x 14.6..16.6): 15 steps from y 3.6 up to the walkway at y 14
-box min 14.6 3.6 0  max 16.6 14 0.25  texture metal-plate
-box min 14.6 4.25 0  max 16.6 14 0.5  texture metal-plate
-box min 14.6 4.9 0  max 16.6 14 0.75  texture metal-plate
-box min 14.6 5.55 0  max 16.6 14 1  texture metal-plate
-box min 14.6 6.2 0  max 16.6 14 1.25  texture metal-plate
-box min 14.6 6.85 0  max 16.6 14 1.5  texture metal-plate
-box min 14.6 7.5 0  max 16.6 14 1.75  texture metal-plate
-box min 14.6 8.15 0  max 16.6 14 2  texture metal-plate
-box min 14.6 8.8 0  max 16.6 14 2.25  texture metal-plate
-box min 14.6 9.45 0  max 16.6 14 2.5  texture metal-plate
-box min 14.6 10.1 0  max 16.6 14 2.75  texture metal-plate
-box min 14.6 10.75 0  max 16.6 14 3  texture metal-plate
-box min 14.6 11.4 0  max 16.6 14 3.25  texture metal-plate
-box min 14.6 12.05 0  max 16.6 14 3.5  texture metal-plate
-box min 14.6 12.7 0  max 16.6 14 3.75  texture metal-plate
+# Yard stairs (x 14.6..16.6): open-frame industrial steel catwalk stairs with mid-landing from y 4.75 up to the walkway at y 14
+# Lower flight treads (7 open steel steps, z 0.25..1.75)
+box min 14.66 4.75 0.17  max 16.54 5.33 0.25  texture metal-plate
+box min 14.66 5.30 0.42  max 16.54 5.88 0.50  texture metal-plate
+box min 14.66 5.85 0.67  max 16.54 6.43 0.75  texture metal-plate
+box min 14.66 6.40 0.92  max 16.54 6.98 1.00  texture metal-plate
+box min 14.66 6.95 1.17  max 16.54 7.53 1.25  texture metal-plate
+box min 14.66 7.50 1.42  max 16.54 8.08 1.50  texture metal-plate
+box min 14.66 8.05 1.67  max 16.54 8.60 1.75  texture metal-plate
+# Mid-landing deck, steel frame, cross-beams and 4 cylindrical support columns (z 2.00)
+box min 14.66 8.60 1.88  max 16.54 10.15 2.00  texture metal-plate  on -y stripes
+box min 14.54 8.60 1.74  max 14.66 10.15 2.00  texture metal-painted
+box min 16.54 8.60 1.74  max 16.66 10.15 2.00  texture metal-painted
+box min 14.66 8.68 1.74  max 16.54 8.84 1.88  texture metal-painted
+box min 14.66 9.91 1.74  max 16.54 10.07 1.88  texture metal-painted
+cylinder min 14.58 8.66 0.04  max 14.78 8.86 1.74  texture metal-painted  sides 16  smooth
+cylinder min 16.42 8.66 0.04  max 16.62 8.86 1.74  texture metal-painted  sides 16  smooth
+cylinder min 14.58 9.89 0.04  max 14.78 10.09 1.74  texture metal-painted  sides 16  smooth
+cylinder min 16.42 9.89 0.04  max 16.62 10.09 1.74  texture metal-painted  sides 16  smooth
+box min 14.52 8.60 0  max 14.84 8.92 0.04  texture metal-painted
+box min 16.36 8.60 0  max 16.68 8.92 0.04  texture metal-painted
+box min 14.52 9.83 0  max 14.84 10.15 0.04  texture metal-painted
+box min 16.36 9.83 0  max 16.68 10.15 0.04  texture metal-painted
+# Upper flight treads (7 open steel steps, z 2.25..3.75 up to walkway at z 4.00)
+box min 14.66 10.15 2.17  max 16.54 10.73 2.25  texture metal-plate
+box min 14.66 10.70 2.42  max 16.54 11.28 2.50  texture metal-plate
+box min 14.66 11.25 2.67  max 16.54 11.83 2.75  texture metal-plate
+box min 14.66 11.80 2.92  max 16.54 12.38 3.00  texture metal-plate
+box min 14.66 12.35 3.17  max 16.54 12.93 3.25  texture metal-plate
+box min 14.66 12.90 3.42  max 16.54 13.48 3.50  texture metal-plate
+box min 14.66 13.45 3.67  max 16.54 14.00 3.75  texture metal-plate
+# Angled steel side stringers supporting both flights
+# Angled steel side stringers supporting both flights
+box min 14.55 4.525 0.81  max 14.65 8.825 1.07  texture metal-painted  roll 24.44
+box min 16.55 4.525 0.81  max 16.65 8.825 1.07  texture metal-painted  roll 24.44
+box min 14.55 9.925 2.81  max 14.65 14.225 3.07  texture metal-painted  roll 24.44
+box min 16.55 9.925 2.81  max 16.65 14.225 3.07  texture metal-painted  roll 24.44
+# Steel mounting bracket on east mid-landing girder for the upper stair lamp post
+box min 16.66 9.24 1.82  max 16.86 9.56 2.00  texture metal-painted
+box min 14.56 4.71 0.00  max 14.64 4.79 1.06  texture metal-painted
+box min 16.56 4.71 0.00  max 16.64 4.79 1.06  texture metal-painted
+box min 14.56 6.64 0.90  max 14.64 6.72 2.06  texture metal-painted
+box min 16.56 6.64 0.90  max 16.64 6.72 2.06  texture metal-painted
+box min 14.56 8.60 2.00  max 14.64 8.68 3.06  texture metal-painted
+box min 16.56 8.60 2.00  max 16.64 8.68 3.06  texture metal-painted
+box min 14.56 10.07 2.00  max 14.64 10.15 3.06  texture metal-painted
+box min 16.56 10.07 2.00  max 16.64 10.15 3.06  texture metal-painted
+box min 14.56 12.04 2.90  max 14.64 12.12 4.06  texture metal-painted
+box min 16.56 12.04 2.90  max 16.64 12.12 4.06  texture metal-painted
+box min 14.56 13.92 3.85  max 14.64 14.00 5.06  texture metal-painted
+box min 16.56 13.92 3.85  max 16.64 14.00 5.06  texture metal-painted
+box min 14.57 8.68 2.00  max 14.63 10.07 3.00  texture fence
+box min 16.57 8.68 2.00  max 16.63 10.07 3.00  texture fence
+box min 14.54 8.60 3.00  max 14.66 10.15 3.06  texture metal-painted
+box min 16.54 8.60 3.00  max 16.66 10.15 3.06  texture metal-painted
+box min 14.55 4.525 2.00  max 14.65 8.825 2.06  texture metal-painted  roll 27.45
+box min 16.55 4.525 2.00  max 16.65 8.825 2.06  texture metal-painted  roll 27.45
+box min 14.57 4.525 1.525  max 14.63 8.825 1.575  texture metal-painted  roll 27.45
+box min 16.57 4.525 1.525  max 16.63 8.825 1.575  texture metal-painted  roll 27.45
+box min 14.55 9.925 4.00  max 14.65 14.225 4.06  texture metal-painted  roll 27.45
+box min 16.55 9.925 4.00  max 16.65 14.225 4.06  texture metal-painted  roll 27.45
+box min 14.57 9.925 3.525  max 14.63 14.225 3.575  texture metal-painted  roll 27.45
+box min 16.57 9.925 3.525  max 16.63 14.225 3.575  texture metal-painted  roll 27.45
 # Secret room (x -7..7, y 20..30, floor at 4 on a solid block, ceiling at 7.4)
 box min -7.2 19.8 0  max 7.2 30.2 4  texture concrete-wall  on +z concrete-floor
 box min -7.2 19.8 4  max -0.6 20.2 7.4  texture brick-dark
@@ -727,10 +774,10 @@ model lamp-post-dark at 16.7 4.5 0  turn -90  solid none
 box min 16.64 4.44 0  max 16.76 4.56 3.6  texture metal-painted  unseen
 box min 16.2 4.38 3.45  max 16.64 4.62 3.6  texture lamp-yellow  fit  entity lamps-yellow
 light at 16.42 4.5 3.2  color 255 205 60  brightness 4  radius 10  entity lamps-yellow
-model lamp-post-dark at 16.7 10.5 0  turn -90  solid none
-box min 16.64 10.44 0  max 16.76 10.56 3.6  texture metal-painted  unseen
-box min 16.2 10.38 3.45  max 16.64 10.62 3.6  texture lamp-yellow  fit  entity lamps-yellow
-light at 16.42 10.5 3.2  color 255 205 60  brightness 4  radius 10  entity lamps-yellow
+model lamp-post-dark at 16.72 9.4 2.0  turn -90  solid none
+box min 16.66 9.34 2.0  max 16.78 9.46 5.6  texture metal-painted  unseen
+box min 16.22 9.28 5.45  max 16.66 9.52 5.6  texture lamp-yellow  fit  entity lamps-yellow
+light at 16.44 9.4 5.2  color 255 205 60  brightness 4  radius 10  entity lamps-yellow
 model lamp-post-dark at 19.2 17.7 4  turn -90  solid none
 box min 19.14 17.64 4  max 19.26 17.76 7.6  texture metal-painted  unseen
 box min 18.7 17.58 7.45  max 19.14 17.82 7.6  texture lamp-yellow  fit  entity lamps-yellow
@@ -1067,8 +1114,8 @@ cylinder min 19.45 5.3 3.1  max 19.65 14.2 3.3  texture duct  along y  sides 8
 # Rail yard, look: signs at the stairs, on the walkway, at the crossings and on the legs of the crane; top rails on the railings of the walkway
 box min 7.4 13.94 3.55  max 9.4 14 4.05  texture sign-crane  fit    # on the edge of the walkway: the crane yard is behind it
 box min 9.45 13.94 3.55  max 9.95 14 4.05  texture sign-arrow-up  fit
-box min 14.54 8.8 1.1  max 14.6 10.8 1.6  texture sign-control-room  fit    # on the side of the yard stairs
-box min 14.54 10.9 1.1  max 14.6 11.4 1.6  texture sign-arrow-up  fit
+box min 14.51 8.64 2.30  max 14.57 9.76 2.65  texture sign-control-room  fit    # on the mid-landing of the yard stairs
+box min 14.51 9.80 2.30  max 14.57 10.12 2.65  texture sign-arrow-up  fit
 box min 16.1 17.86 4.25  max 18.1 17.92 4.75  texture sign-control-room  fit    # on the walkway, where the stairs arrive
 box min 18.2 17.86 4.25  max 18.7 17.92 4.75  texture sign-arrow-right  fit
 box min 12.6 17.86 4.25  max 14.6 17.92 4.75  texture sign-bunker  fit
