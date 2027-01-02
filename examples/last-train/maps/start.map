@@ -166,11 +166,79 @@ light at -36 -24 5.2  color 255 200 140  brightness 1.3  radius 9
 light at -45 -18 5.2  color 255 200 140  brightness 1.0  radius 12    # the side of the track is the dark one
 # Walkway (x -20..20, y 14..18, top at 4)
 box min -19.8 14 3.65  max 19.8 18 4  texture metal-plate
-# Walkway: railings. South side, open where the yard stairs arrive (x 14.6..16.6); north side, open at the duct to the secret room.
-box min -19.8 14 4  max 14.6 14.08 5  texture fence  # railing
-box min 16.6 14 4  max 19.8 14.08 5  texture fence  # railing
-box min -19.8 17.92 4  max -0.8 18 5  texture fence  # railing
-box min 0.8 17.92 4  max 19.8 18 5  texture fence  # railing
+# Walkway: framed railings with steel kickplates, stanchion posts, 4 overhead T-portal arches and tie-bars (open at yard stairs x 14.6..16.6 and secret duct x -0.8..0.8)
+# Steel safety kickplates along both deck edges (z 4.00..4.14)
+box min -19.8 13.99 4.00  max 14.6 14.09 4.14  texture metal-painted
+box min 16.6 13.99 4.00  max 19.8 14.09 4.14  texture metal-painted
+box min -19.8 17.91 4.00  max -0.8 18.01 4.14  texture metal-painted
+box min 0.8 17.91 4.00  max 19.8 18.01 4.14  texture metal-painted
+# Fence mesh panels between kickplates and top rails (z 4.14..5.00)
+box min -19.8 14.01 4.14  max 14.52 14.07 5.00  texture fence  # railing
+box min 16.68 14.01 4.14  max 19.8 14.07 5.00  texture fence  # railing
+box min -19.8 17.93 4.14  max -0.88 17.99 5.00  texture fence  # railing
+box min 0.88 17.93 4.14  max 19.8 17.99 5.00  texture fence  # railing
+# Regular vertical steel stanchion posts along south and north railings (z 4.14..5.00)
+box min -15.84 14.00 4.14  max -15.76 14.08 5.00  texture metal-painted
+box min -12.84 14.00 4.14  max -12.76 14.08 5.00  texture metal-painted
+box min -9.84 14.00 4.14  max -9.76 14.08 5.00  texture metal-painted
+box min -3.84 14.00 4.14  max -3.76 14.08 5.00  texture metal-painted
+box min -0.84 14.00 4.14  max -0.76 14.08 5.00  texture metal-painted
+box min 2.16 14.00 4.14  max 2.24 14.08 5.00  texture metal-painted
+box min 9.76 14.00 4.14  max 9.84 14.08 5.00  texture metal-painted
+box min 12.76 14.00 4.14  max 12.84 14.08 5.00  texture metal-painted
+box min 14.52 14.00 4.14  max 14.60 14.08 5.00  texture metal-painted
+box min 16.60 14.00 4.14  max 16.68 14.08 5.00  texture metal-painted
+box min -15.84 17.92 4.14  max -15.76 18.00 5.00  texture metal-painted
+box min -12.84 17.92 4.14  max -12.76 18.00 5.00  texture metal-painted
+box min -9.84 17.92 4.14  max -9.76 18.00 5.00  texture metal-painted
+box min -3.84 17.92 4.14  max -3.76 18.00 5.00  texture metal-painted
+box min -0.88 17.92 4.14  max -0.80 18.00 5.00  texture metal-painted
+box min 0.80 17.92 4.14  max 0.88 18.00 5.00  texture metal-painted
+box min 3.76 17.92 4.14  max 3.84 18.00 5.00  texture metal-painted
+box min 9.76 17.92 4.14  max 9.84 18.00 5.00  texture metal-painted
+box min 12.76 17.92 4.14  max 12.84 18.00 5.00  texture metal-painted
+box min 15.56 17.92 4.14  max 15.64 18.00 5.00  texture metal-painted
+# Overhead T-shaped steel portal frame 1 (x -18.8, above T-pier 1)
+box min -18.91 13.94 4.14  max -18.69 14.12 6.75  texture metal-painted
+box min -18.91 17.92 4.14  max -18.69 18.08 6.75  texture metal-painted
+box min -18.91 13.94 6.75  max -18.69 18.08 6.93  texture metal-plate
+box min -18.98 13.86 6.93  max -18.62 18.16 7.05  texture metal-painted
+wedge min -18.89 14.12 6.15  max -18.71 14.78 6.75  drops -y  texture metal-painted
+wedge min -18.89 17.26 6.15  max -18.71 17.92 6.75  drops +y  texture metal-painted
+# Overhead T-shaped steel portal frame 2 (x -6.8, above T-pier 2) + bridge lamp
+box min -6.91 13.94 4.14  max -6.69 14.12 6.75  texture metal-painted
+box min -6.91 17.92 4.14  max -6.69 18.08 6.75  texture metal-painted
+box min -6.91 13.94 6.75  max -6.69 18.08 6.93  texture metal-plate
+box min -6.98 13.86 6.93  max -6.62 18.16 7.05  texture metal-painted
+wedge min -6.89 14.12 6.15  max -6.71 14.78 6.75  drops -y  texture metal-painted
+wedge min -6.89 17.26 6.15  max -6.71 17.92 6.75  drops +y  texture metal-painted
+box min -6.92 15.55 6.69  max -6.68 16.45 6.75  texture metal-painted
+box min -6.88 15.65 6.65  max -6.72 16.35 6.69  texture lamp-warm  fit
+light at -6.8 16.0 6.45  color 255 214 140  brightness 1.8  radius 9
+# Overhead T-shaped steel portal frame 3 (x 6.8, above T-pier 3) + bridge lamp
+box min 6.69 13.94 4.14  max 6.91 14.12 6.75  texture metal-painted
+box min 6.69 17.92 4.14  max 6.91 18.08 6.75  texture metal-painted
+box min 6.69 13.94 6.75  max 6.91 18.08 6.93  texture metal-plate
+box min 6.62 13.86 6.93  max 6.98 18.16 7.05  texture metal-painted
+wedge min 6.71 14.12 6.15  max 6.89 14.78 6.75  drops -y  texture metal-painted
+wedge min 6.71 17.26 6.15  max 6.89 17.92 6.75  drops +y  texture metal-painted
+box min 6.68 15.55 6.69  max 6.92 16.45 6.75  texture metal-painted
+box min 6.72 15.65 6.65  max 6.88 16.35 6.69  texture lamp-warm  fit
+light at 6.8 16.0 6.45  color 255 214 140  brightness 1.8  radius 9
+# Overhead T-shaped steel portal frame 4 (x 18.2, above T-pier 4)
+box min 18.09 13.94 4.14  max 18.31 14.12 6.75  texture metal-painted
+box min 18.09 17.92 4.14  max 18.31 18.08 6.75  texture metal-painted
+box min 18.09 13.94 6.75  max 18.31 18.08 6.93  texture metal-plate
+box min 18.02 13.86 6.93  max 18.38 18.16 7.05  texture metal-painted
+wedge min 18.11 14.12 6.15  max 18.29 14.78 6.75  drops -y  texture metal-painted
+wedge min 18.11 17.26 6.15  max 18.29 17.92 6.75  drops +y  texture metal-painted
+# Overhead longitudinal steel tie-bars linking the 4 portal frames
+box min -18.69 13.98 6.79  max -6.91 14.08 6.91  texture metal-painted
+box min -6.69 13.98 6.79  max 6.69 14.08 6.91  texture metal-painted
+box min 6.91 13.98 6.79  max 18.09 14.08 6.91  texture metal-painted
+box min -18.69 17.95 6.79  max -6.91 18.05 6.91  texture metal-painted
+box min -6.69 17.95 6.79  max 6.69 18.05 6.91  texture metal-painted
+box min 6.91 17.95 6.79  max 18.09 18.05 6.91  texture metal-painted
 # Walkway: longitudinal steel girders and 4 heavy T-shaped piers with stepped foundations (clear of tracks at x -12 and x 12)
 box min -19.8 14.15 3.50  max 19.8 14.55 3.65  texture metal-painted
 box min -19.8 17.45 3.50  max 19.8 17.85 3.65  texture metal-painted
@@ -415,27 +483,76 @@ light at 25 8 3.2  color 255 200 140  brightness 3  radius 12    # the main ligh
 light at 34 14 3.2  color 255 200 140  brightness 1.1  radius 9
 light at 45 8 3.2  color 255 200 140  brightness 0.9  radius 10
 
-# Balcony (x 30..38, y 18..25, at 4) and the ledge (x 34..38, y 25..29, top at 5) with three steps
+# Balcony (x 30..38, y 18.2..25, top 4) and open steel jump-off deck (x 34..38, y 25..29, top 5) with framed railings and catwalk steps
 box min 30 18.2 3.6  max 38 25 4  texture metal-plate
-# Balcony T-girder and foundations
+# Balcony steel girders, columns and stepped concrete foundations
 box min 30.0 18.2 3.25  max 30.4 25.0 3.60  texture metal-painted
+box min 37.6 18.2 3.25  max 38.0 25.0 3.60  texture metal-painted
+box min 30.4 24.6 3.25  max 37.6 25.0 3.60  texture metal-painted
 box min 29.85 24.30 0  max 30.55 25.00 0.35  texture concrete-wall  on +z concrete-floor
 box min 29.95 24.40 0.35  max 30.45 24.90 0.43  texture metal-plate
 box min 30.04 24.48 0.43  max 30.36 24.82 3.25  texture metal-painted
 box min 29.85 18.20 0  max 30.55 18.90 0.35  texture concrete-wall  on +z concrete-floor
 box min 29.95 18.30 0.35  max 30.45 18.80 0.43  texture metal-plate
 box min 30.04 18.38 0.43  max 30.36 18.72 3.25  texture metal-painted
-box min 34 25 0  max 38 29 5  texture concrete-wall  on +z metal-plate
-box min 34 23.8 4  max 37.9 25 4.25  texture metal-plate
-box min 34 24.2 4  max 37.9 25 4.5  texture metal-plate
-box min 34 24.6 4  max 37.9 25 4.75  texture metal-plate
-# Balcony and ledge: railings. None on the west edge of the ledge, where players jump to the container.
-box min 30 18.2 4  max 30.1 25 5  texture fence
-box min 30.1 24.9 4  max 34 25 5  texture fence
-box min 37.9 18.2 4  max 38 23.8 5  texture fence
-box min 37.9 23.8 4  max 38 25 5.75  texture fence
-box min 37.9 25 5  max 38 29 6  texture fence
-box min 34 28.9 5  max 37.9 29 6  texture fence
+box min 37.45 18.20 0  max 38.15 18.90 0.35  texture concrete-wall  on +z concrete-floor
+box min 37.55 18.30 0.35  max 38.05 18.80 0.43  texture metal-plate
+box min 37.64 18.38 0.43  max 37.96 18.72 3.25  texture metal-painted
+# Open steel jump-off platform (x 34..38, y 25..29, top 5, yellow/black safety edge on west jump side)
+box min 34 25 4.65  max 38 29 5  texture metal-plate  on -x stripes
+box min 34.0 25.0 4.30  max 34.4 29.0 4.65  texture metal-painted
+box min 37.6 25.0 4.30  max 38.0 29.0 4.65  texture metal-painted
+box min 34.4 25.0 4.30  max 37.6 25.4 4.65  texture metal-painted
+box min 34.4 28.6 4.30  max 37.6 29.0 4.65  texture metal-painted
+# Jump-off platform 4 steel columns, T-haunches and stepped concrete foundations
+box min 33.80 24.80 0  max 34.60 25.60 0.40  texture concrete-wall  on +z concrete-floor
+box min 33.92 24.92 0.40  max 34.48 25.48 0.48  texture metal-plate
+box min 34.02 25.02 0.48  max 34.38 25.38 4.30  texture metal-painted
+wedge min 34.04 25.38 3.70  max 34.36 26.20 4.30  drops -y  texture metal-painted
+box min 37.40 24.80 0  max 38.20 25.60 0.40  texture concrete-wall  on +z concrete-floor
+box min 37.52 24.92 0.40  max 38.08 25.48 0.48  texture metal-plate
+box min 37.62 25.02 0.48  max 37.98 25.38 4.30  texture metal-painted
+wedge min 37.64 25.38 3.70  max 37.96 26.20 4.30  drops -y  texture metal-painted
+box min 33.80 28.40 0  max 34.60 29.20 0.40  texture concrete-wall  on +z concrete-floor
+box min 33.92 28.52 0.40  max 34.48 29.08 0.48  texture metal-plate
+box min 34.02 28.62 0.48  max 34.38 28.98 4.30  texture metal-painted
+wedge min 34.04 27.80 3.70  max 34.36 28.62 4.30  drops +y  texture metal-painted
+box min 37.40 28.40 0  max 38.20 29.20 0.40  texture concrete-wall  on +z concrete-floor
+box min 37.52 28.52 0.40  max 38.08 29.08 0.48  texture metal-plate
+box min 37.62 28.62 0.48  max 37.98 28.98 4.30  texture metal-painted
+wedge min 37.64 27.80 3.70  max 37.96 28.62 4.30  drops +y  texture metal-painted
+# Open-riser steel steps from balcony (z 4) up to jump-off platform (z 5)
+box min 34.10 23.60 4.17  max 37.90 24.08 4.25  texture metal-plate
+box min 34.10 24.05 4.42  max 37.90 24.53 4.50  texture metal-plate
+box min 34.10 24.50 4.67  max 37.90 25.00 4.75  texture metal-plate
+box min 34.01 23.48 4.35  max 34.09 25.12 4.55  texture metal-painted  roll 35.54
+box min 37.91 23.48 4.35  max 37.99 25.12 4.55  texture metal-painted  roll 35.54
+# Framed balcony and jump-off platform railings (west edge of jump-off platform open for jumping to the container; east y 25..26.4 open for cabin stairs)
+box min 30.00 18.20 4.00  max 30.08 18.28 5.06  texture metal-painted
+box min 30.00 21.56 4.00  max 30.08 21.64 5.06  texture metal-painted
+box min 30.00 24.92 4.00  max 30.08 25.00 5.06  texture metal-painted
+box min 32.00 24.92 4.00  max 32.08 25.00 5.06  texture metal-painted
+box min 33.92 24.92 4.00  max 34.00 25.00 5.06  texture metal-painted
+box min 37.92 18.20 4.00  max 38.00 18.28 5.06  texture metal-painted
+box min 37.92 21.00 4.00  max 38.00 21.08 5.06  texture metal-painted
+box min 37.92 23.52 4.00  max 38.00 23.60 5.06  texture metal-painted
+box min 30.01 18.28 4.00  max 30.07 24.92 5.00  texture fence
+box min 30.08 24.93 4.00  max 33.92 24.99 5.00  texture fence
+box min 37.93 18.28 4.00  max 37.99 23.52 5.00  texture fence
+box min 29.99 18.20 5.00  max 30.09 25.00 5.06  texture metal-painted
+box min 30.09 24.91 5.00  max 34.00 25.01 5.06  texture metal-painted
+box min 37.91 18.20 5.00  max 38.01 23.60 5.06  texture metal-painted
+box min 37.91 23.44 5.50  max 38.01 25.16 5.56  texture metal-painted  roll 35.54
+box min 37.93 23.44 5.05  max 37.99 25.16 5.10  texture metal-painted  roll 35.54
+box min 34.00 28.92 5.00  max 34.08 29.00 6.06  texture metal-painted
+box min 36.00 28.92 5.00  max 36.08 29.00 6.06  texture metal-painted
+box min 37.92 28.92 5.00  max 38.00 29.00 6.06  texture metal-painted
+box min 37.92 26.40 5.00  max 38.00 26.48 6.06  texture metal-painted
+box min 37.92 25.00 5.00  max 38.00 25.08 6.06  texture metal-painted
+box min 34.08 28.93 5.00  max 37.92 28.99 6.00  texture fence
+box min 37.93 26.48 5.00  max 37.99 28.92 6.00  texture fence
+box min 34.00 28.91 6.00  max 38.00 29.01 6.06  texture metal-painted
+box min 37.91 26.40 6.00  max 38.01 29.00 6.06  texture metal-painted
 
 # Crane yard: the base for the container (top at 2.6) and the tower (top at 5). The yard is open to the track: people get off here.
 box min 25 25.8 0  max 31 28.2 2.6  texture container-rust
@@ -493,36 +610,77 @@ box min 25 25.8 5.6  max 31 28.2 8  texture crate  entity crane-load  unseen
 # Crane: the controls in the cabin. The use key takes them; forward and back move the trolley west and east, left and right the bridge south and north,
 # the right mouse button lifts and the left one lowers. The wagon has to stand on the track at y 34 with the container between x 24.2 and 31.8: `stop-crane-load`.
 entity crane  name crane-controls  bridge crane-bridge  trolley crane-trolley  hook crane-hook  load crane-load  wagon_load container-on-wagon  base "0 0 -3"  from "-2.8 -0.5 0"  to "2.8 9 0"  free 1.6  snap 1  speed 3  lift_speed 2  forward "-1 0 0"  camera "38.6 22 9"  view "-10 8 -6"  aside 60  upward 40  lift secondary  lower primary
-box min 39.1 21.8 6  max 39.4 22.2 6.9  texture metal-painted
-box min 39.1 21.8 6.9  max 39.4 22.2 7.2  texture lamp  fit  entity crane-controls
-# Crane: cabin of the driver, a platform at height 6 east of the rail, with a ladder on its north side
-box min 39 21 5.8  max 41 23 6  texture metal-plate
-box min 39 21 0  max 39.3 21.3 5.8  texture metal-painted
-box min 40.7 21 0  max 41 21.3 5.8  texture metal-painted
-box min 39 23 0  max 41 23.1 6  texture metal-painted
-ladder min 39.4 23.1 0  max 40.6 23.35 6  facing -90
-# Crane: ladder rails and rungs on the north face of the cabin wall
-cylinder min 39.34 23.10 0  max 39.40 23.16 6  texture metal-painted  along z  sides 8  smooth
-cylinder min 40.60 23.10 0  max 40.66 23.16 6  texture metal-painted  along z  sides 8  smooth
-cylinder min 39.40 23.10 0.27  max 40.60 23.16 0.33  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.40 23.10 0.57  max 40.60 23.16 0.63  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.40 23.10 0.87  max 40.60 23.16 0.93  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.40 23.10 1.17  max 40.60 23.16 1.23  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.40 23.10 1.47  max 40.60 23.16 1.53  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.40 23.10 1.77  max 40.60 23.16 1.83  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.40 23.10 2.07  max 40.60 23.16 2.13  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.40 23.10 2.37  max 40.60 23.16 2.43  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.40 23.10 2.67  max 40.60 23.16 2.73  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.40 23.10 2.97  max 40.60 23.16 3.03  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.40 23.10 3.27  max 40.60 23.16 3.33  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.40 23.10 3.57  max 40.60 23.16 3.63  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.40 23.10 3.87  max 40.60 23.16 3.93  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.40 23.10 4.17  max 40.60 23.16 4.23  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.40 23.10 4.47  max 40.60 23.16 4.53  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.40 23.10 4.77  max 40.60 23.16 4.83  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.40 23.10 5.07  max 40.60 23.16 5.13  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.40 23.10 5.37  max 40.60 23.16 5.43  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.40 23.10 5.67  max 40.60 23.16 5.73  texture metal-painted  along x  sides 8  smooth
+box min 39.1 21.8 6.00  max 39.4 22.2 6.90  texture metal-painted
+box min 39.12 21.82 6.90  max 39.38 22.18 7.02  texture lamp-yellow  fit  entity crane-controls
+# Crane operator tower (x 39..41, y 21..26.4, deck at 6): braced 4-column steel tower, catwalk link from balcony and caged north ladder
+box min 39.00 21.00 5.80  max 41.00 25.00 6.00  texture metal-plate
+box min 39.35 25.00 5.80  max 41.00 26.40 6.00  texture metal-plate
+# Catwalk steps linking jump-off platform (z 5) up to crane cabin entry deck (z 6)
+box min 38.00 25.08 5.17  max 38.48 26.32 5.25  texture metal-plate
+box min 38.45 25.08 5.42  max 38.93 26.32 5.50  texture metal-plate
+box min 38.90 25.08 5.67  max 39.35 26.32 5.75  texture metal-plate
+box min 37.845 25.01 5.35  max 39.505 25.07 5.55  texture metal-painted  pitch -36.53
+box min 37.845 26.33 5.35  max 39.505 26.39 5.55  texture metal-painted  pitch -36.53
+box min 37.835 25.00 6.50  max 39.515 25.08 6.56  texture metal-painted  pitch -36.53
+box min 37.835 26.32 6.50  max 39.515 26.40 6.56  texture metal-painted  pitch -36.53
+box min 37.835 25.01 6.05  max 39.515 25.07 6.10  texture metal-painted  pitch -36.53
+box min 37.835 26.33 6.05  max 39.515 26.39 6.10  texture metal-painted  pitch -36.53
+# Crane cabin entry deck railings (north x 39.50..40.60 open for ground ladder)
+box min 39.00 23.00 6.00  max 39.08 23.08 7.06  texture metal-painted
+box min 39.00 24.92 6.00  max 39.08 25.00 7.06  texture metal-painted
+box min 39.35 26.32 6.00  max 39.43 26.40 7.06  texture metal-painted
+box min 40.92 23.00 6.00  max 41.00 23.08 7.06  texture metal-painted
+box min 40.92 24.70 6.00  max 41.00 24.78 7.06  texture metal-painted
+box min 40.92 26.32 6.00  max 41.00 26.40 7.06  texture metal-painted
+box min 39.01 23.08 6.00  max 39.07 24.92 7.00  texture fence
+box min 40.93 23.08 6.00  max 40.99 26.32 7.00  texture fence
+box min 38.99 23.00 7.00  max 39.09 25.00 7.06  texture metal-painted
+box min 40.91 23.00 7.00  max 41.01 26.40 7.06  texture metal-painted
+box min 40.60 26.32 6.00  max 40.92 26.40 7.06  texture metal-painted
+# Braced 4-column steel tower frame and stepped concrete foundations under cabin and entry deck
+box min 38.90 20.90 0  max 39.45 21.45 0.35  texture concrete-wall  on +z concrete-floor
+box min 40.55 20.90 0  max 41.15 21.45 0.35  texture concrete-wall  on +z concrete-floor
+box min 38.85 25.95 0  max 39.45 26.55 0.35  texture concrete-wall  on +z concrete-floor
+box min 40.55 25.95 0  max 41.15 26.55 0.35  texture concrete-wall  on +z concrete-floor
+box min 39.00 21.00 0.35  max 39.30 21.30 5.45  texture metal-painted
+box min 40.70 21.00 0.35  max 41.00 21.30 5.45  texture metal-painted
+box min 39.00 26.10 0.35  max 39.30 26.40 5.45  texture metal-painted
+box min 40.70 26.10 0.35  max 41.00 26.40 5.45  texture metal-painted
+box min 39.00 21.00 5.45  max 39.30 26.40 5.80  texture metal-painted
+box min 40.70 21.00 5.45  max 41.00 26.40 5.80  texture metal-painted
+box min 39.30 21.00 5.45  max 40.70 21.30 5.80  texture metal-painted
+box min 39.30 26.10 5.45  max 40.70 26.40 5.80  texture metal-painted
+box min 39.04 21.30 2.85  max 39.26 26.10 3.05  texture metal-painted
+box min 40.74 21.30 2.85  max 40.96 26.10 3.05  texture metal-painted
+box min 39.30 21.04 2.85  max 40.70 21.26 3.05  texture metal-painted
+box min 39.30 26.14 2.85  max 40.70 26.36 3.05  texture metal-painted
+# Open caged vertical steel ladder on the north face of the operator tower (y 26.4)
+ladder min 39.50 26.46 0  max 40.60 26.72 6  facing -90
+box min 39.50 26.36 0  max 40.60 26.40 5.80  texture metal-painted  unseen
+cylinder min 39.44 26.40 0  max 39.50 26.46 6.06  texture metal-painted  along z  sides 8  smooth
+cylinder min 40.60 26.40 0  max 40.66 26.46 6.06  texture metal-painted  along z  sides 8  smooth
+cylinder min 39.50 26.40 0.27  max 40.60 26.46 0.33  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.50 26.40 0.57  max 40.60 26.46 0.63  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.50 26.40 0.87  max 40.60 26.46 0.93  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.50 26.40 1.17  max 40.60 26.46 1.23  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.50 26.40 1.47  max 40.60 26.46 1.53  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.50 26.40 1.77  max 40.60 26.46 1.83  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.50 26.40 2.07  max 40.60 26.46 2.13  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.50 26.40 2.37  max 40.60 26.46 2.43  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.50 26.40 2.67  max 40.60 26.46 2.73  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.50 26.40 2.97  max 40.60 26.46 3.03  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.50 26.40 3.27  max 40.60 26.46 3.33  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.50 26.40 3.57  max 40.60 26.46 3.63  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.50 26.40 3.87  max 40.60 26.46 3.93  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.50 26.40 4.17  max 40.60 26.46 4.23  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.50 26.40 4.47  max 40.60 26.46 4.53  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.50 26.40 4.77  max 40.60 26.46 4.83  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.50 26.40 5.07  max 40.60 26.46 5.13  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.50 26.40 5.37  max 40.60 26.46 5.43  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.50 26.40 5.67  max 40.60 26.46 5.73  texture metal-painted  along x  sides 8  smooth
+arch min 39.20 25.50 2.50  max 40.90 27.75 2.56  texture metal-painted  along z  from 0 to 180  thickness 0.05  sides 12  smooth
+arch min 39.20 25.50 3.90  max 40.90 27.75 3.96  texture metal-painted  along z  from 0 to 180  thickness 0.05  sides 12  smooth
+arch min 39.20 25.50 5.30  max 40.90 27.75 5.36  texture metal-painted  along z  from 0 to 180  thickness 0.05  sides 12  smooth
 box min 39 21 6  max 39.1 23 7  texture metal-painted  unseen
 box min 40.9 21 6  max 41 23 7  texture metal-painted  unseen
 box min 39.1 21 6  max 40.9 21.1 7  texture metal-painted  unseen
