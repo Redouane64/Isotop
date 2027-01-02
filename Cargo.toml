@@ -80,6 +80,7 @@ render_gl = { path = "crates/render_gl" }
 render_soft = { path = "crates/render_soft" }
 requests = { path = "crates/requests" }
 recordings = { path = "crates/recordings" }
+save_format = { path = "crates/save_format" }
 saves = { path = "crates/saves" }
 script_api = { path = "crates/script_api" }
 script_checks = { path = "crates/script_checks" }
