@@ -640,7 +640,7 @@ sweep rails  min 0 0  max 1 1  texture a";
     fn sheet(lines: &[usize]) -> Sheet {
         let map = map_text::parse(MAP.as_bytes()).unwrap();
         let mut registry = modules::assemble(crate::MODULES).unwrap();
-        let known = Known::new(registry.take().unwrap(), &map);
+        let known = Known::new(registry.take().unwrap(), &map, &Default::default());
         let source = Source {
             map: &map,
             text: MAP,
@@ -752,6 +752,7 @@ sweep rails  min 0 0  max 1 1  texture a";
         let known = Known::new(
             modules::assemble(crate::MODULES).unwrap().take().unwrap(),
             &map,
+            &Default::default(),
         );
         let cell = |map: &Map| {
             let (known, point) = (&known, None);
