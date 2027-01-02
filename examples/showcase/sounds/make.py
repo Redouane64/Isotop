@@ -3,7 +3,7 @@
 # Copyright (c) 2026 Redhouane Sobaihi
 """Makes the sounds in this folder, and those of `examples/crossfire`. Run it again after a change:
 
-    python3 examples/test-level/sounds/make.py
+    python3 examples/showcase/sounds/make.py
 
 It gives the same files every time, and needs nothing but Python.
 """
@@ -15,8 +15,8 @@ import wave
 from pathlib import Path
 
 RATE = 22050
-TEST_LEVEL = Path(__file__).parent
-CROSSFIRE = TEST_LEVEL.parents[1] / "crossfire" / "sounds"
+SHOWCASE = Path(__file__).parent
+CROSSFIRE = SHOWCASE.parents[1] / "crossfire" / "sounds"
 
 
 def tone(time, hertz, fade):
@@ -332,7 +332,7 @@ def metal(seed, seconds, hits):
     )
 
 
-def save(name, samples, peak, folders=(TEST_LEVEL,)):
+def save(name, samples, peak, folders=(SHOWCASE,)):
     """`peak` is from 0 to 1."""
     samples = list(samples)
     # Beginning and ending in silence, so that it does not click.
@@ -350,7 +350,7 @@ def save(name, samples, peak, folders=(TEST_LEVEL,)):
             file.writeframes(struct.pack(f"<{len(numbers)}h", *numbers))
 
 
-BOTH = (TEST_LEVEL, CROSSFIRE)
+BOTH = (SHOWCASE, CROSSFIRE)
 
 # The barge is heard every few seconds, so what moves stays in the background.
 save("move-start", move_start(), 0.35, BOTH)

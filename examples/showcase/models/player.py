@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Redhouane Sobaihi
 
-"""Export the saved player and share it with the other example projects.
+"""Export the saved player and share it with `examples/crossfire`.
 
-    blender --background --python-exit-code 1 --python examples/test-level/models/player.py
+    blender --background --python-exit-code 1 --python examples/showcase/models/player.py
 """
 
 from pathlib import Path
@@ -54,7 +54,6 @@ bpy.ops.export_scene.gltf(
     export_def_bones=True,
     export_force_sampling=True,
 )
-for project in ("crossfire", "showcase"):
-    folder = models.parents[1] / project / "models"
-    for name in ("player.glb", "player.hitboxes.toml"):
-        copyfile(models / name, folder / name)
+folder = models.parents[1] / "crossfire" / "models"
+for name in ("player.glb", "player.hitboxes.toml"):
+    copyfile(models / name, folder / name)

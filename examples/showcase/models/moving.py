@@ -4,7 +4,7 @@
 """Makes flag.blend and beacon.blend, which show animations without bones. Afterwards,
 import-models turns them into .glb files.
 
-    blender --background --factory-startup --python-exit-code 1 --python examples/test-level/models/moving.py
+    blender --background --factory-startup --python-exit-code 1 --python examples/showcase/models/moving.py
 """
 
 from math import pi, sin

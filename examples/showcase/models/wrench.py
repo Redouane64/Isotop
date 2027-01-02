@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Redhouane Sobaihi
 
-"""Make the wrench that players of the test level can hold.
+"""Make the wrench that players of the showcase can hold.
 
-    blender --background --python-exit-code 1 --python examples/test-level/models/wrench.py
+    blender --background --python-exit-code 1 --python examples/showcase/models/wrench.py
 
 The origin is where the hand holds it, and its front is -Y.
 """

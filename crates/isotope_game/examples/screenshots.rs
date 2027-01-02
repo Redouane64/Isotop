@@ -9,7 +9,10 @@
 //! `performance-view.png`.
 //!
 //!     cargo run -p isotope_game --example screenshots -- \
-//!         examples/showcase examples/test-level examples/menus FOLDER
+//!         examples/showcase examples/showcase examples/menus FOLDER
+//!
+//! The first project is the one of `loading.png` and `multiplayer.png`, and the second the
+//! one of the others, which needs the teams and the chat of `examples/showcase`.
 
 use assets::Assets;
 use content::Maps;
@@ -46,9 +49,9 @@ const OTHERS: [(f32, f32); 5] = [
 type Says = (u32, usize, &'static str, &'static str);
 
 const SAYS: [Says; 4] = [
-    (60, 0, "", "Who takes the gate?"),
-    (80, 1, "", "We do. Hold the yard!"),
-    (100, 1, "team", "I am on the walkway"),
+    (60, 0, "", "Who takes the reactor?"),
+    (80, 1, "", "We do. Hold the hall!"),
+    (100, 1, "team", "I am on the balcony"),
     (120, 2, "team", "Cover me"),
 ];
 
@@ -86,16 +89,16 @@ impl Window for NoWindow {
 fn main() -> Result<(), Box<dyn Error>> {
     let mut arguments = std::env::args().skip(1);
     let mut folder = || arguments.next().ok_or("name three projects and a folder");
-    let (showcase, test_level, menus) = (folder()?, folder()?, folder()?);
+    let (showcase, played, menus) = (folder()?, folder()?, folder()?);
     let folder = folder()?;
     let folder = Path::new(&folder);
-    players(&test_level, folder)?;
-    performance_view(&test_level, folder)?;
-    chat(&test_level, folder)?;
+    players(&played, folder)?;
+    performance_view(&played, folder)?;
+    chat(&played, folder)?;
     chat_menu(&menus, folder)?;
-    network_view(&test_level, folder)?;
-    console(&test_level, folder)?;
-    crash_question(&test_level, folder)?;
+    network_view(&played, folder)?;
+    console(&played, folder)?;
+    crash_question(&played, folder)?;
 
     let project = project::open(showcase.as_ref(), &modules::names(MODULES))?;
 
@@ -219,30 +222,10 @@ const NOTHING: Command = Command {
 };
 
 const ACTORS: [Actor; 3] = [
-    // Climbs the ladder to the walkway.
-    Actor {
-        spawn: 1,
-        way: &[vec2(11.5, 6.6), vec2(11.5, 5.1), vec2(13.0, 5.0)],
-        last: (
-            0.45,
-            Command {
-                forward: 127,
-                yaw: 1.57,
-                pitch: 0.4,
-                ..NOTHING
-            },
-        ),
-    },
     // Jumps.
     Actor {
         spawn: 2,
-        way: &[
-            vec2(0.0, -10.4),
-            vec2(0.0, -4.2),
-            vec2(3.9, -0.6),
-            vec2(8.0, 0.8),
-            vec2(11.0, 1.1),
-        ],
+        way: &[vec2(12.6, -2.6)],
         last: (
             0.3,
             Command {
@@ -252,22 +235,35 @@ const ACTORS: [Actor; 3] = [
             },
         ),
     },
-    // Runs out of the store.
+    // Runs through the hall.
     Actor {
-        spawn: 5,
-        way: &[vec2(17.5, 0.0), vec2(14.4, -0.6)],
+        spawn: 3,
+        way: &[vec2(14.5, 0.6), vec2(16.0, -1.4)],
         last: (
             0.4,
             Command {
                 forward: 127,
-                yaw: 3.2,
+                yaw: 2.6,
+                ..NOTHING
+            },
+        ),
+    },
+    // Ducks beside the lift.
+    Actor {
+        spawn: 4,
+        way: &[vec2(18.2, -2.4)],
+        last: (
+            0.5,
+            Command {
+                yaw: 3.4,
+                duck: true,
                 ..NOTHING
             },
         ),
     },
 ];
 
-/// Players in the test level, as another one sees them.
+/// Players in the hall of the showcase, as another one sees them.
 fn players(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
     let project = project::open(project.as_ref(), &modules::names(MODULES))?;
     let mut registry = modules::assemble(MODULES)?;
@@ -340,7 +336,7 @@ fn players(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
     scene.set_time(now);
     let posed = scene.pose(&sessions[0].figures(now), None);
     renderer.render(&Frame {
-        camera: camera(vec3(8.3, -0.3, 1.75), 0.55, -0.02),
+        camera: camera(vec3(9.0, -4.6, 1.75), 0.51, -0.02),
         area: None,
         clear: [0.0; 3],
         sky: scene.sky,
@@ -502,7 +498,7 @@ fn console(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
         |seen| match seen {
             30 => press(Key::Backquote),
             40 => enter("log info"),
-            50 => enter("go-to 3 -4 -9"),
+            50 => enter("go-to 12 1 0"),
             60 => enter("status"),
             70 => "set vol".chars().map(Event::Typed).collect(),
             80 => press(Key::Tab),

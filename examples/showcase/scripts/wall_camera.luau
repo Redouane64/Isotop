@@ -2,8 +2,8 @@
 -- button below a screen. Then it turns with the look of whoever pressed that, until they
 -- press the use key again.
 --
---     entity wall_camera  name yard-camera  facing "1 0.3 -0.4"  use false
---     entity button  target yard-camera  touch false  use true
+--     entity wall_camera  name range-camera  facing "1 0.3 -0.4"  use false
+--     entity button  target range-camera  touch false  use true
 entity_type("wall_camera", "Lets the player who activated it see from its place")
 needs_shapes()
 property("facing", vector.create(1, 0, 0), "Where it looks at first, as the map draws it")

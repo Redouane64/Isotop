@@ -1,4 +1,0 @@
-# Paint that shines a little by itself.
-texture = "stripes"
-glow = 0.15
-surface = "metal"
