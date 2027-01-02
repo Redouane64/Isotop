@@ -729,6 +729,7 @@ model player at 4 1 0 turn 200\nmodel drum at 6 -2 0 turn 40\nmodel plant at 8 2
             sky: None,
             fog: None,
             draws,
+            sprites: &[],
             overlay: &Overlay::default(),
             lights: &[],
         };

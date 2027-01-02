@@ -28,6 +28,7 @@ fn draw(content: impl FnOnce(&mut Ui, Rect)) -> Vec<u8> {
         sky: None,
         fog: None,
         draws: &[],
+        sprites: &[],
         overlay: ui.finish(renderer.as_mut()).unwrap(),
         lights: &[],
     };

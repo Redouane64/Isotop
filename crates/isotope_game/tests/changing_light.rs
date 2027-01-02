@@ -70,6 +70,7 @@ fn brightness(renderer: &mut dyn Renderer, scene: &Scene) -> f64 {
         sky: None,
         fog: None,
         draws: &scene.draws(None, &[], &[Pose::GONE], Duration::ZERO),
+        sprites: &[],
         overlay: &Overlay::default(),
         lights: &[],
     };

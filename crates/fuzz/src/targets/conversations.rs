@@ -169,6 +169,7 @@ impl Client {
                 | ToClient::Flights { .. }
                 | ToClient::Shapes { .. }
                 | ToClient::Bursts { .. }
+                | ToClient::Marks { .. }
                 | ToClient::Steps { .. }
                 | ToClient::CheatAnswer { .. }
                 | ToClient::Talked { .. }

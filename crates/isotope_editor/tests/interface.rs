@@ -48,6 +48,7 @@ fn draw(
         sky: None,
         fog: None,
         draws: &[],
+        sprites: &[],
         overlay,
         lights: &[],
     };
@@ -373,6 +374,7 @@ fn renderers_refuse_overlays_that_make_no_sense() {
                 sky: None,
                 fog: None,
                 draws: &[],
+                sprites: &[],
                 overlay: &overlay,
                 lights: &[],
             })

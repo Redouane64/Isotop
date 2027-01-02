@@ -990,6 +990,29 @@ function activated(self)
 end
 ```
 
+## place_mark
+
+`place_mark(picture, at, surface, size?, entity?, turn?)`
+
+Places a flat picture on a surface for every player to see, cut at its edges. If the surface has a material surface name such as `metal`, the client first tries `<picture>_<surface>` and otherwise uses `<picture>`. All scripts together can place 32 in a step.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `picture` | text | Material or texture name, such as `scorch` or `spray`: small letters, digits, `-` and `_`, at most 32 |
+| `at` | vector | Where on the surface to place it |
+| `surface` | vector | Straight out of the surface, as from `trace` |
+| `size` | number, optional | Width and height in metres, from 0.02 to 20. 0.3 unless given |
+| `entity` | entity, optional | Entity with shapes that the mark moves with, as from `trace` |
+| `turn` | number, optional | Turns the mark around `surface`, in degrees. 0 unless given |
+
+```luau
+function used(self)
+	-- Leaves a mark on the surface above this entity, and one that moves with it.
+	place_mark("scorch", place(self) + vector.create(0, 0, 1), vector.create(0, 0, 1), 0.5)
+	place_mark("badge", place(self), vector.create(1, 0, 0), 0.4, self, 90)
+end
+```
+
 ## play_sound
 
 `play_sound(sound, at, distance?)`

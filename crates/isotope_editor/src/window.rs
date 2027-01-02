@@ -1415,6 +1415,7 @@ impl App for Editor {
         let draws = scene.map_or_else(Vec::new, |scene| {
             scene.draws(Some(&view), &[], &movers, now)
         });
+        let sprites = scene.map_or_else(Vec::new, |scene| scene.sprites(Some(&view), []));
         let frame = Frame {
             camera,
             fog: scene.and_then(|scene| scene.fog(camera.position)),
@@ -1422,6 +1423,7 @@ impl App for Editor {
             clear: [0.02; 3],
             sky: scene.and_then(|scene| scene.sky),
             draws: &draws,
+            sprites: &sprites,
             overlay,
             lights: scene.map_or(&[], Scene::moving_lights),
         };

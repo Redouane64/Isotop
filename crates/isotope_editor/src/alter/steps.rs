@@ -823,6 +823,8 @@ fn added_line(new: &Added, types: &EntityTypes) -> Result<String, Refused> {
         "ambient" => "ambient 0 0 0".into(),
         "model" if values.contains_key("model") => "model none".into(),
         "path" if values.contains_key("path") => "path none".into(),
+        "sprite" if values.contains_key("sprite") => "sprite none".into(),
+        "mark" if values.contains_key("mark") => "mark none".into(),
         name => name.to_owned(),
     };
     let names = statement.values.iter();

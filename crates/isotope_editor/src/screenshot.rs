@@ -665,6 +665,10 @@ impl Watch for Photographer<'_> {
     fn ticked(&mut self, player: usize, seat: &mut Seat, now: Duration) {
         if let Some(viewer) = self.viewers.get_mut(&player) {
             viewer.follow(seat, now, self.loaded, &self.scene);
+            let marks = seat.session.take_marks();
+            let _ = self
+                .scene
+                .load_marks(self.renderer.as_mut(), &self.loaded.assets, &marks, now);
         }
     }
 
@@ -711,6 +715,9 @@ impl Photographer<'_> {
             }
             self.scene
                 .load_flights(renderer, assets, &now.flights)
+                .map_err(Error::failed)?;
+            self.scene
+                .load_view_sprites(renderer, assets, now.view_scripts.sprites())
                 .map_err(Error::failed)?;
             if let Some(lines) = &mut self.lines {
                 let all = board.shapes().map(|(_, shape)| shape);
@@ -1063,6 +1070,7 @@ fn take(
         wireframe::labels(ui, screen, &camera, shapes.iter());
     }
     let overlay = ui.finish(renderer).map_err(Error::failed)?;
+    let sprites = scene.sprites(Some(&view), now.view_scripts.sprites());
     let frame = Frame {
         camera,
         area: None,
@@ -1070,6 +1078,7 @@ fn take(
         sky: scene.sky,
         fog: scene.fog(camera.position),
         draws: &draws,
+        sprites: &sprites,
         overlay,
         lights: scene.moving_lights(),
     };

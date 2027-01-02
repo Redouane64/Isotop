@@ -39,6 +39,8 @@ pub const MAX_CARRY: f32 = 10.0;
 /// How many times as strong as elsewhere.
 pub const MAX_GRAVITY: f32 = 5.0;
 pub const MAX_PATHS: usize = 256;
+pub const MAX_SPRITES: usize = 2048;
+pub const MAX_MARKS: usize = 2048;
 /// Of all paths together.
 pub const MAX_PATH_POINTS: usize = 4096;
 /// For each entity.
@@ -82,6 +84,61 @@ pub struct Map {
     pub followers: Vec<Follower>,
     /// Models from files. Some belong to a mover.
     pub models: Vec<PlacedModel>,
+    /// Flat pictures that always face the camera.
+    pub sprites: Vec<Sprite>,
+    /// Fixed flat pictures placed on surfaces. Some belong to a mover.
+    pub marks: Vec<Mark>,
+}
+
+/// How a sprite mixes with what is behind it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SpriteBlend {
+    #[default]
+    Alpha,
+    Add,
+    Multiply,
+}
+
+impl SpriteBlend {
+    pub const ALL: [Self; 3] = [Self::Alpha, Self::Add, Self::Multiply];
+
+    /// As maps call it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Alpha => "alpha",
+            Self::Add => "add",
+            Self::Multiply => "multiply",
+        }
+    }
+}
+
+/// A flat picture placed in a map that always faces the camera.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sprite {
+    pub texture: String,
+    pub position: Vec3,
+    pub width: f32,
+    pub height: f32,
+    pub color: [u8; 3],
+    pub alpha: f32,
+    pub brightness: f32,
+    pub blend: SpriteBlend,
+    pub line: Option<usize>,
+}
+
+/// A fixed flat picture placed on a surface in a map, such as a sign or stain.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mark {
+    pub texture: String,
+    pub position: Vec3,
+    /// Straight out of the surface, with a length of 1.
+    pub normal: Vec3,
+    pub size: f32,
+    /// Degrees around `normal`, counter-clockwise when looking at the mark.
+    pub turn: f32,
+    /// Index into `Map::movers`, if it moves with an entity.
+    pub mover: Option<usize>,
+    pub line: Option<usize>,
 }
 
 /// What a player sees of the sky. Whatever is missing follows from `Map::sky`.
@@ -217,6 +274,12 @@ impl Map {
     pub fn models_of(&self, mover: usize) -> impl Iterator<Item = &PlacedModel> {
         let models = self.models.iter();
         models.filter(move |model| model.mover == Some(mover))
+    }
+
+    /// The marks that belong to a mover, a position in `movers`.
+    pub fn marks_of(&self, mover: usize) -> impl Iterator<Item = &Mark> {
+        let marks = self.marks.iter();
+        marks.filter(move |mark| mark.mover == Some(mover))
     }
 
     /// Everything solid of a mover, a position in `movers`: its shapes, and what

@@ -132,6 +132,7 @@ fn draw(renderers: &Renderers, model: &Model, limit: u32) -> Result<Image, Rende
         sky: None,
         fog: None,
         draws: &draws,
+        sprites: &[],
         overlay: &Overlay::default(),
         lights: &[],
     })?;
