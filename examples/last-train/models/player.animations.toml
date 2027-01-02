@@ -11,6 +11,11 @@ events = [
     { at = 0.3, sound = "footstep-right" },
 ]
 
+# Once for each pull on a ladder. Swimmers move in the same way, and surfaces/water.toml makes
+# a stroke through the water of it.
+[moves.climb]
+events = [{ at = 0.0, sound = "footstep-walk" }]
+
 # What the hands do while the player carries something, or holds an item.
 [actions.carry]
 bones = ["upper_arm.L", "upper_arm.R"]
