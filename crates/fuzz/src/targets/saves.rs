@@ -19,9 +19,9 @@ use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
 use std::time::{Duration, SystemTime};
 use world::{
-    Carrier, Detail, EntityType, EntityTypes, Free, Item, Light, LightOwner, LookLimits, Message,
-    Player, PlayerId, Projectile, ScreenPlace, ScreenText, Shine, Strength, Track, Value, Vec3,
-    View, World,
+    Carrier, Detail, EntityType, EntityTypes, Free, Item, Light, LookLimits, Message, OngoingSound,
+    Owner, Player, PlayerId, Projectile, ScreenPlace, ScreenText, Shine, SoundArea, Strength,
+    Track, Value, Vec3, View, World,
 };
 
 const PLAYER: PlayerId = PlayerId::from_bits(1);
@@ -264,8 +264,14 @@ fn used_world() -> World {
             Carrier::Place(_) => find(&world, "fan"),
             _ => button,
         };
-        let owner = LightOwner::Entity(owner);
+        let owner = Owner::Entity(owner);
         world.set_light(owner, carrier, light).unwrap();
+        let hum = OngoingSound::new("hum", 20.0, 0.5, 1.5).unwrap();
+        world.set_ongoing(owner, carrier, hum).unwrap();
+    }
+    for (entity, sound) in [(button, None), (door, Some("rain"))] {
+        let area = SoundArea::new([Vec3::ZERO, Vec3::ONE], sound, 0.5, 0.25, 2.0);
+        world.set_sound_area(entity, Some(area.unwrap())).unwrap();
     }
     let text = ScreenText::new("2 : 1").unwrap();
     world.write(ScreenPlace::Top, Some(text.clone()), None);

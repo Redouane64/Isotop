@@ -111,7 +111,7 @@ impl Light {
     }
 }
 
-/// What carries a light.
+/// What carries a light or a sound.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Carrier {
     /// Nothing: it stays at this place.
@@ -122,9 +122,9 @@ pub enum Carrier {
     Flight(ProjectileId),
 }
 
-/// Whose light it is. Each has one at most.
+/// Whose light or sound it is. Each has one of both at most.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum LightOwner {
+pub enum Owner {
     Player(PlayerId),
     Entity(EntityId),
     Flight(ProjectileId),
@@ -144,7 +144,7 @@ pub struct Shining {
 /// All of a world.
 #[derive(Default)]
 pub(crate) struct Lights {
-    pub steady: std::collections::BTreeMap<LightOwner, Shining>,
+    pub steady: std::collections::BTreeMap<Owner, Shining>,
     /// Oldest first.
     pub flashes: std::collections::VecDeque<Shining>,
 }
@@ -155,12 +155,7 @@ impl World {
 
     /// Gives something a light until it is taken away or its owner or carrier is gone. It
     /// replaces the one that the owner had.
-    pub fn set_light(
-        &mut self,
-        owner: LightOwner,
-        carrier: Carrier,
-        light: Light,
-    ) -> Result<(), Error> {
+    pub fn set_light(&mut self, owner: Owner, carrier: Carrier, light: Light) -> Result<(), Error> {
         self.check_carrier(carrier)?;
         if !self.has_owner(owner) {
             return Err(Error::Logic("what should own the light is gone".into()));
@@ -185,12 +180,12 @@ impl World {
     }
 
     /// Takes the light of something away, if it has one.
-    pub fn take_light(&mut self, owner: LightOwner) {
+    pub fn take_light(&mut self, owner: Owner) {
         self.lights.steady.remove(&owner);
     }
 
     /// The light that it has, without flashes.
-    pub fn light_of(&self, owner: LightOwner) -> Option<&Shining> {
+    pub fn light_of(&self, owner: Owner) -> Option<&Shining> {
         self.lights.steady.get(&owner)
     }
 
@@ -238,7 +233,7 @@ impl World {
         self.lights.steady.values().chain(&self.lights.flashes)
     }
 
-    fn check_carrier(&self, carrier: Carrier) -> Result<(), Error> {
+    pub(crate) fn check_carrier(&self, carrier: Carrier) -> Result<(), Error> {
         let why = match carrier {
             // False for what is not a number.
             Carrier::Place(at) if !at.abs().cmple(Vec3::splat(Sound::MAX_PLACE)).all() => {
@@ -248,26 +243,26 @@ impl World {
                 self.body(id)?;
                 return Ok(());
             }
-            carrier if !self.is_there(carrier) => "what should carry the light is gone",
+            carrier if !self.is_there(carrier) => "what should carry it is gone",
             _ => return Ok(()),
         };
         Err(Error::Logic(why.into()))
     }
 
-    fn is_there(&self, carrier: Carrier) -> bool {
+    pub(crate) fn is_there(&self, carrier: Carrier) -> bool {
         match carrier {
             Carrier::Place(_) => true,
-            Carrier::Player(id) => self.has_owner(LightOwner::Player(id)),
-            Carrier::Entity(id) => self.has_owner(LightOwner::Entity(id)),
-            Carrier::Flight(id) => self.has_owner(LightOwner::Flight(id)),
+            Carrier::Player(id) => self.has_owner(Owner::Player(id)),
+            Carrier::Entity(id) => self.has_owner(Owner::Entity(id)),
+            Carrier::Flight(id) => self.has_owner(Owner::Flight(id)),
         }
     }
 
-    fn has_owner(&self, owner: LightOwner) -> bool {
+    pub(crate) fn has_owner(&self, owner: Owner) -> bool {
         match owner {
-            LightOwner::Player(id) => self.player(id).is_some(),
-            LightOwner::Entity(id) => self.contains(id),
-            LightOwner::Flight(id) => self.flying().iter().any(|flying| flying.id() == id),
+            Owner::Player(id) => self.player(id).is_some(),
+            Owner::Entity(id) => self.contains(id),
+            Owner::Flight(id) => self.flying().iter().any(|flying| flying.id() == id),
         }
     }
 
@@ -339,7 +334,7 @@ mod tests {
         let mut world = world();
         let here = Carrier::Place(Vec3::ZERO);
         let car = world.create("car").unwrap();
-        let owner = LightOwner::Entity(car);
+        let owner = Owner::Entity(car);
         world.set_light(owner, here, light()).unwrap();
         world.step();
         world.set_light(owner, here, light()).unwrap();
@@ -362,7 +357,7 @@ mod tests {
         let mut set = || {
             let car = world.create("car").unwrap();
             let here = Carrier::Place(Vec3::ZERO);
-            world.set_light(LightOwner::Entity(car), here, light())
+            world.set_light(Owner::Entity(car), here, light())
         };
         for _ in 0..MAX_LIGHTS - MAX_FLASHES {
             set().unwrap();

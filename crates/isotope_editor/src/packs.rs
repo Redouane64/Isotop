@@ -5,7 +5,7 @@
 
 use crate::command_line::wrong;
 use crate::groups::read_group;
-use assets::{Asset, Assets, Importers, Material, Mistake, Model, Name, Texture};
+use assets::{Asset, Assets, Importers, Material, Mistake, Model, Name, Surface, Texture};
 use commands::{Command, Context, Error};
 use content::Maps;
 use map_api::Format;
@@ -235,6 +235,7 @@ pub fn problems<R: ReaderAt + Send + Sync + 'static>(
             "maps" => maps.load(format, physics, &assets, file).map(drop),
             "groups" => group(&maps, file, format),
             "materials" => import::<Material>(&assets, name),
+            "surfaces" => import::<Surface>(&assets, name),
             "textures" => import::<Texture>(&assets, name),
             "models" if name.ending().eq_ignore_ascii_case("glb") => import::<Model>(&assets, name),
             // Checked below.

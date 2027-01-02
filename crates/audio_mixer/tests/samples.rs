@@ -251,12 +251,39 @@ fn nothing_clicks_when_sounds_stop_move_or_are_dropped() {
     assert_eq!(next(&mut mixer), 0.0);
     mixer.set_volume(Group::Effects, 1.0);
     assert_near(next(&mut mixer), 0.125);
+    for (volume, expected) in [(0.2, 0.025), (f32::NAN, 0.0), (7.0, 0.125)] {
+        mixer.change_volume(id, volume);
+        assert_near(next(&mut mixer), expected);
+    }
+    mixer.change_range(id, 200.0);
+    assert_near(next(&mut mixer), 0.28125);
     mixer.destroy_sound(play.sound);
     assert_eq!(next(&mut mixer), 0.0);
 
     // The sound itself starts loud, so only what gets quieter is checked.
     let steepest = out.windows(2).map(|w| w[0][0] - w[1][0]).reduce(f32::max);
     assert!(steepest.unwrap() < 0.01, "{steepest:?}");
+}
+
+#[test]
+fn a_sound_goes_on_where_it_is_when_its_volume_changes() {
+    let run = |is_changed: bool| {
+        let mut mixer = mixer();
+        let mut play = steady(&mut mixer, 0.0);
+        let ramp: Vec<_> = (0..1000).map(|i| i * 10).collect();
+        play.sound = create(&mut mixer, RATE, &ramp);
+        let id = mixer.play(&play).unwrap();
+        mix(&mut mixer, 700);
+        if is_changed {
+            mixer.change_volume(id, 0.5);
+        }
+        // Past the end of the step in which it slides.
+        mix(&mut mixer, 2 * STEP);
+        mix(&mut mixer, 2000)
+    };
+    for (whole, half) in run(false).into_iter().zip(run(true)) {
+        assert!((whole[0] / 2.0 - half[0]).abs() < 1e-6);
+    }
 }
 
 #[test]
@@ -268,6 +295,7 @@ fn ids_of_sounds_that_are_gone_do_nothing() {
     mixer.play(&play).unwrap();
     mixer.stop(old);
     mixer.move_to(old, Vec3::Z * 1000.0);
+    mixer.change_volume(old, 0.0);
     assert!(settled(&mut mixer)[0] > 0.3);
 
     mixer.destroy_sound(play.sound);

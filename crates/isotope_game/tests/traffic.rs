@@ -302,7 +302,8 @@ fn the_steps_of_someone_behind_a_wall_are_heard_from_there() {
     });
     // Two steps in a round of 0.6 seconds or less, less some at the turns.
     assert!((12..=26).contains(&heard.len()), "{heard:?}");
-    for (_, place) in heard {
+    for step in heard {
+        let place = step.place;
         assert!(place.distance(vec3(8.0, -2.5, 0.0)) < 4.0, "{place}");
     }
 }

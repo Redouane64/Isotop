@@ -762,7 +762,38 @@ Players press E, or [the key that the game or they themselves chose](controls.md
 
 ### Sounds
 
-Everything that moves is heard when it starts and stops, and so is a `button` that reacts, if the project has [the files for it](assets.md#sounds). A map can't choose other sounds, but [scripts](scripts.md#an-alarm) can.
+Everything that moves is heard when it starts and stops, and so is a `button` that reacts, if the project has [the files for it](assets.md#sounds). For other sounds, a map has three entities. They play `.wav` files from the folder `sounds`, named without the ending:
+
+    box min 2 -0.1 1  max 2.3 0 1.3  texture crate  entity start
+    entity button  name start  target fan  use true
+    entity sound_source  name fan  origin "4 2 2"  sound hum  distance 12  volume 0.6
+    entity sound_area  name outside  min "-40 -40 -5"  max "40 40 30"  sound rain  volume 0.5  fade 3
+    entity sound_area  name hall  min "0 0 0"  max "8 6 4"  echo 0.6
+    entity random_sound  name drips  min "1 1 0"  max "7 5 0"  sound "drip-1 drip-2"  least 2  most 8
+
+- **A `sound_source`** goes on without a pause, such as this fan, which the button switches. With a `carrier`, such as a lift or a wagon, it moves along.
+- **A `sound_area`** is heard all around by players whose ears are in it, and everything else echoes there as much as `echo` says. Where several overlap, only the smallest counts. So this hall has its echo, but no rain, although it lies in the larger area. Going from one to another fades both.
+- **A `random_sound`** plays again and again, each time at another place between `min` and `max` and after another pause. For a sound that always comes from the same place, write that place for both.
+
+Activating one turns it on or off. A script can change all their properties with `set`, also while they are heard.
+
+| Property | Default | Meaning |
+|---|---|---|
+| `sound` | none | The file in `sounds`, without `.wav`: small letters, digits, `-` and `_`, at most 32. A `sound_area` needs none. A `random_sound` can have several with spaces between them, and chooses one each time. |
+| `origin` | `0 0 0` | Where a `sound_source` without a carrier is |
+| `carrier` | none | An entity with shapes that takes a `sound_source` along. The sound comes from their middle, and ends when the carrier is hidden or removed. |
+| `min`, `max` | `0 0 0` | The lowest and highest corner of a `sound_area` or `random_sound` |
+| `distance` | 22 | How many metres away a `sound_source` or `random_sound` becomes silent, up to 1,000 |
+| `volume` | 1 | From 0 to 1, for a `sound_source` or `sound_area` |
+| `echo` | 0 | From 0 for none to 1 for that of a huge hall |
+| `fade` | 0.5, or 1 for a `sound_area` | How many seconds they take to come, to go and to change, up to 60 |
+| `least`, `most` | 5, 15 | The shortest and longest pause of a `random_sound` in seconds, from 0.1 to 3,600 |
+| `on` | `true` | Whether it is heard |
+
+- 128 sounds can go on at once in a map, with those of scripts, and there can be 128 areas. Each player gets the 16 sounds and 12 areas that matter most where they are.
+- Players who join later and saved games have them too.
+- The sound room in the lab of `examples/showcase` has one of each. In `examples/last-train`, rain falls on the yard, each hall and tunnel sounds different, and two fans hum only while they turn.
+- [Scripts](scripts.md#an-alarm) can play sounds at any time, and [`set_sound`](script-functions.md#set_sound) gives one that goes on to players and to what moves or flies.
 
 ### Music
 

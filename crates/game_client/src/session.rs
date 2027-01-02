@@ -20,7 +20,8 @@ use crate::health::{Connection, Second, session_of};
 use crate::items::{Confirmed, Items, SAME};
 use crate::movers::{Break, Movers};
 use crate::neighbors::Neighbor;
-use crate::news::News;
+use crate::news::{Newest, News};
+use crate::ongoing::Humming;
 use crate::scene::Figure;
 use crate::sharing::Sharing;
 use crate::showing::Asked;
@@ -37,7 +38,7 @@ use game_shared::seen::{self, Seen};
 use game_shared::{MapGround, TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, tick_time};
 use glam::{Quat, Vec2, Vec3};
 use item_scripts::{ItemScripts, Kick, Turn};
-use map_api::{MAX_COORDINATE, Map};
+use map_api::{MAX_COORDINATE, Map, VolumeKind};
 use net_api::slow::{Endpoint, Faults};
 use net_api::{MAX_PACKET, Transport, Untrusted};
 use physics_api::{Bounds, Command, Physics, PlayerState, Pose, Touched, carried_place};
@@ -50,7 +51,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use view_scripts::SharedValues;
 use world::{
-    Channel, HeardText, Item, ListedPlayer, PlayerName, ScreenPlace, ScreenText, TalkText,
+    Channel, HeardText, Item, ListedPlayer, PlayerName, ScreenPlace, ScreenText, SoundArea,
+    TalkText,
 };
 
 pub(crate) const RESEND: Duration = Duration::from_millis(300);
@@ -160,6 +162,15 @@ impl fmt::Display for SessionError {
 }
 
 impl Error for SessionError {}
+
+/// A sound in the animation of a player, such as a step.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stepped {
+    pub sound: String,
+    pub place: Vec3,
+    /// What they stand on or wade through, as in [`Touched::ground`].
+    pub ground: Option<usize>,
+}
 
 /// A server that a session talked to. Another session can go on with it, which costs the
 /// server less than another connection.
@@ -288,6 +299,8 @@ struct World {
     /// How each of `Map::switched` shines, and the tick from which this is known.
     lamps: Vec<(u32, world::Shine)>,
     lights: CarriedLights,
+    ongoing: Newest<SeenOngoing>,
+    sound_areas: Newest<(u32, SoundArea)>,
     flights: Flights,
     bursts: Bursts,
     bodies: Bodies,
@@ -933,6 +946,8 @@ impl Session {
                     confirmed_beside: Vec2::ZERO,
                     music: Default::default(),
                     lights: CarriedLights::default(),
+                    ongoing: Newest::default(),
+                    sound_areas: Newest::default(),
                     flights: Flights::default(),
                     bursts: Bursts::default(),
                     sharing: Sharing::default(),
@@ -1047,6 +1062,22 @@ impl Session {
                 },
                 Some(world),
             ) if session == world.session => world.lights.hear(tick, lights),
+            (
+                ToClient::Ongoing {
+                    session,
+                    tick,
+                    sounds,
+                },
+                Some(world),
+            ) if session == world.session => world.ongoing.hear(tick, sounds),
+            (
+                ToClient::SoundAreas {
+                    session,
+                    tick,
+                    areas,
+                },
+                Some(world),
+            ) if session == world.session => world.sound_areas.hear(tick, areas),
             (ToClient::Flights { session, flights }, Some(world)) if session == world.session => {
                 for (id, flight) in flights {
                     world.flights.hear(world.snapshot_tick, id, flight);
@@ -1354,11 +1385,50 @@ impl Session {
             return Vec::new();
         };
         let time = world.view_time(now);
+        // What this player carries isn't shown in the past.
+        let times = [time + VIEW_DELAY, time];
+        world.lights.at(times, self.holders(world, now, look))
+    }
+
+    /// The sounds that go on, where they are now.
+    pub fn ongoing(&self, now: Duration) -> Vec<Humming<'_>> {
+        let world = self.world.as_ref();
+        let Some(world) = world.filter(|world| !world.ongoing.list().is_empty()) else {
+            return Vec::new();
+        };
+        let holder = self.holders(world, now, [0.0; 2]);
+        let sounds = world.ongoing.list().iter().map(|seen| Humming {
+            number: seen.number,
+            sound: &seen.sound,
+            place: holder(&seen.holder).map(|(place, _)| place),
+            mover: match seen.holder {
+                Holder::Mover(mover, _) => Some(mover.into()),
+                _ => None,
+            },
+        });
+        sounds.collect()
+    }
+
+    /// The areas with a sound or an echo, each with its number.
+    pub fn sound_areas(&self) -> &[(u32, SoundArea)] {
+        let world = self.world.as_ref();
+        world.map_or(&[], |world| world.sound_areas.list())
+    }
+
+    /// Finds where what carries something is now, and how it is turned. `look` is as for
+    /// [`lights`](Self::lights).
+    fn holders(
+        &self,
+        world: &World,
+        now: Duration,
+        look: [f32; 2],
+    ) -> impl Fn(&Holder) -> Option<(Vec3, Quat)> {
+        let time = world.view_time(now);
         let ridden = world.movers.view(world.left(now));
         // Those that players carry are shown elsewhere.
         let movers = self.movers(now);
         let flights = world.flights.at(time);
-        let holder = |holder: &Holder| match *holder {
+        move |holder: &Holder| match *holder {
             Holder::Place(at) => Some((at, Quat::IDENTITY)),
             Holder::Player(YOU) => Some((self.eye(now)?, turned_as(look))),
             Holder::Player(id) => {
@@ -1375,9 +1445,7 @@ impl Session {
                 let flying = flights.iter().find(|flying| flying.id == id)?;
                 Some((flying.position, Quat::IDENTITY))
             }
-        };
-        // What this player carries isn't shown in the past.
-        world.lights.at([time + VIEW_DELAY, time], holder)
+        }
     }
 
     /// The bursts that can be seen now.
@@ -1439,8 +1507,8 @@ impl Session {
     }
 
     /// The sounds of what happened in the animations of players since the last call,
-    /// such as steps, and where. Each comes once, however seldom this is called.
-    pub fn take_steps(&mut self, now: Duration) -> Vec<(String, Vec3)> {
+    /// such as steps. Each comes once, however seldom this is called.
+    pub fn take_steps(&mut self, now: Duration) -> Vec<Stepped> {
         let Some(world) = &mut self.world else {
             return Vec::new();
         };
@@ -1461,14 +1529,30 @@ impl Session {
             found.extend(sounds.map(|sound| (Maker::Player(YOU), sound)));
         }
         let movers = world.movers.view(world.left(now));
-        let place = |maker| match maker {
-            Maker::Player(YOU) => Some(world.player.as_ref()?.state.position),
-            Maker::Player(id) => Some(between(world.others.get(&id)?, time, &movers)?.position),
-            Maker::Unseen(place) => Some(place),
+        let solid = world.movers.poses();
+        let heard = |(maker, sound)| {
+            let (place, ground) = match maker {
+                Maker::Player(YOU) => {
+                    let player = world.player.as_ref()?;
+                    let place = player.state.position;
+                    (place, world.water_at(place).or(player.touched.ground))
+                }
+                Maker::Player(id) => {
+                    let track = world.others.get(&id)?;
+                    // The physics has the movers where they are for this player.
+                    let on_solid = between(track, time, &solid)?.position;
+                    let place = between(track, time, &movers)?.position;
+                    (place, world.ground_at(on_solid))
+                }
+                Maker::Unseen(place) => (place, world.ground_at(place)),
+            };
+            Some(Stepped {
+                sound,
+                place,
+                ground,
+            })
         };
-        let found = found.into_iter();
-        let found = found.filter_map(|(maker, sound)| Some((sound, place(maker)?)));
-        found.collect()
+        found.into_iter().filter_map(heard).collect()
     }
 }
 
@@ -1775,6 +1859,25 @@ impl World {
             Some(self.bodies.show(*id, figure, time, Some(&ground)))
         });
         figures.collect()
+    }
+
+    /// The texture of the water or the floor at the feet of someone who stands here.
+    fn ground_at(&self, feet: Vec3) -> Option<usize> {
+        const ABOVE: f32 = 0.25;
+        // Someone at the edge of a step has the middle of their feet in front of it.
+        const BELOW: f32 = 0.5;
+        self.water_at(feet).or_else(|| {
+            let down = Vec3::NEG_Z * (ABOVE + BELOW);
+            self.physics.trace(feet + Vec3::Z * ABOVE, down)?.texture
+        })
+    }
+
+    fn water_at(&self, feet: Vec3) -> Option<usize> {
+        let wet = self.physics.wet(&PlayerState::at(feet))?;
+        match self.map.volumes.get(wet.volume)?.kind {
+            VolumeKind::Water { paint, .. } => Some(paint.texture),
+            _ => None,
+        }
     }
 
     fn ground(&self, now: Duration) -> MapGround<'_> {

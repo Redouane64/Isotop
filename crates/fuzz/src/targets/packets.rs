@@ -17,8 +17,8 @@ use std::cell::RefCell;
 use std::net::Ipv4Addr;
 use std::time::Duration;
 use world::{
-    Burst, Channel, Columns, Effect, Item, Light, LookLimits, Path, PlayerName, ProjectileId,
-    ScreenPlace, ScreenText, Shine, Sound, Strength, TalkText,
+    Burst, Channel, Columns, Effect, Item, Light, LookLimits, OngoingSound, Path, PlayerName,
+    ProjectileId, ScreenPlace, ScreenText, Shine, Sound, SoundArea, Strength, TalkText,
 };
 
 const MAX_LEN: usize = MAX_PACKET + 50;
@@ -423,7 +423,12 @@ pub fn to_client() -> Vec<ToClient> {
                     tick: 6,
                     number,
                     command: Some(number.into()).filter(|command| *command != 0),
-                    sound: Sound::new("alarm-1", Vec3::X, 22.0).unwrap(),
+                    sound: match number {
+                        0 => Sound::new("alarm-1", Vec3::X, 22.0).unwrap(),
+                        _ => Sound::new("alarm-1", Vec3::X, 22.0)
+                            .and_then(|sound| sound.on("Floor_1"))
+                            .unwrap(),
+                    },
                 })
                 .collect(),
         },
@@ -488,6 +493,35 @@ pub fn to_client() -> Vec<ToClient> {
                 fades,
             })
             .to_vec(),
+        },
+        ToClient::Ongoing {
+            session: 5,
+            tick: 6,
+            sounds: [
+                Holder::Place(Vec3::ONE),
+                Holder::Player(YOU),
+                Holder::Mover(1, Vec3::ONE),
+                Holder::Flight(ProjectileId(1)),
+            ]
+            .into_iter()
+            .zip(1..)
+            .map(|(holder, number)| SeenOngoing {
+                number,
+                sound: OngoingSound::new("hum", 20.0, 0.5, 1.5).unwrap(),
+                holder,
+            })
+            .collect(),
+        },
+        ToClient::SoundAreas {
+            session: 5,
+            tick: 6,
+            areas: [(5, None), (6, Some("rain"))]
+                .map(|(number, sound)| {
+                    let corners = [Vec3::ZERO, Vec3::ONE];
+                    let area = SoundArea::new(corners, sound, 0.5, 0.25, 2.0);
+                    (number, area.unwrap())
+                })
+                .to_vec(),
         },
         ToClient::Bodies {
             session: 5,

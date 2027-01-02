@@ -4,7 +4,7 @@
 //! Commands that read and change the texts of a project besides its maps: menus,
 //! controls, settings, translations, scripts and materials.
 
-use assets::{Importers, Material, Name};
+use assets::{Asset, Importers, Material, Name, Surface};
 use commands::{Command, Context, Error};
 use content::{Maps, left_out_scripts};
 use controls::Controls;
@@ -41,7 +41,7 @@ pub fn commands() -> [Command; 8] {
             "list-files",
             "Lists the texts of a project besides its maps and groups: isotope.toml, \
              settings.toml, and the menus, controls, texts, scripts, item scripts, view \
-             scripts and materials. With a map, only those that it uses: the scripts of its \
+             scripts, materials and surfaces. With a map, only those that it uses: the scripts of its \
              entities and what they name, its view scripts, menus, controls and materials, \
              and what every map needs.",
             list_files,
@@ -566,7 +566,8 @@ pub fn check(file: &str, text: &str) -> Result<Result<(), project::Error>, Error
         "menus" => named(name).and_then(|()| Menu::read(bytes).map(drop)),
         "controls" => named(name).and_then(|()| Controls::read(bytes).map(drop)),
         "texts" => named(name).and_then(|()| texts::TranslationFile::read(bytes).map(drop)),
-        "materials" => material(name, bytes, &registry.take().unwrap_or_default()),
+        "materials" => of_maps::<Material>(name, bytes, &registry.take().unwrap_or_default()),
+        "surfaces" => of_maps::<Surface>(name, bytes, &registry.take().unwrap_or_default()),
         "scripts" | "item-scripts" | "view-scripts" => script(file, text, &mut registry),
         _ if file == ProjectSettings::FILE => project::parse::<ProjectSettings>(bytes).map(drop),
         _ => GameSettings::read(bytes).map(drop),
@@ -597,14 +598,21 @@ fn named(name: &str) -> Result<(), project::Error> {
     }
 }
 
-fn material(name: &str, bytes: &[u8], importers: &Importers) -> Result<(), project::Error> {
+/// A material, or a surface, which has the name that a material gives it.
+fn of_maps<T: Asset>(
+    name: &str,
+    bytes: &[u8],
+    importers: &Importers,
+) -> Result<(), project::Error> {
     let stem = name.strip_suffix(".toml").unwrap_or(name);
     if !Material::is_name(stem) {
-        let message = "no map can use a material with this name, which can only have letters, \
-            digits, `-` and `_`";
-        return Err(mistake(message.into()));
+        let kind = T::KIND;
+        return Err(mistake(format!(
+            "no map can use a {kind} with this name, which can only have letters, digits, `-` \
+             and `_`"
+        )));
     }
-    match importers.import::<Material>("toml", bytes) {
+    match importers.import::<T>("toml", bytes) {
         None | Some(Ok(_)) => Ok(()),
         Some(Err(error)) => Err(mistake_in(name, assets::Error::Other(error))),
     }

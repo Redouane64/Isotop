@@ -992,7 +992,7 @@ end
 
 ## play_sound
 
-`play_sound(sound, at, distance?)`
+`play_sound(sound, at, distance?, material?)`
 
 Plays a sound of the project once, for every player near it. All scripts together can start 8 in a step, and more are left out.
 
@@ -1001,6 +1001,7 @@ Plays a sound of the project once, for every player near it. All scripts togethe
 | `sound` | text | `alarm` for the file `sounds/alarm.wav`: small letters, digits, `-` and `_`, at most 32. Without the file there is silence |
 | `at` | any value | A place in the world, or an entity with shapes, for where it is now |
 | `distance` | number, optional | How many metres away it becomes silent, up to 1000. 22 unless given |
+| `material` | text, optional | What it is heard on, as `trace` returns it: if the project has [another sound](materials.md#surfaces-for-sounds-and-effects) for that, it plays instead |
 
 ```luau
 function used(self)
@@ -1430,7 +1431,7 @@ end
 
 ## player_trace
 
-`player_trace(player, direction, distance) -> place?, surface?, entity?, player?, part?`
+`player_trace(player, direction, distance) -> place?, surface?, entity?, player?, part?, material?`
 
 Follows a straight line from the eyes of a player to the first thing it hits, as `trace` does. But the other players are where this player saw them, up to half a second ago, because it takes time until news get to a player and back. So it hits whom they aimed at. It never hits the player themselves.
 
@@ -1447,17 +1448,22 @@ Follows a straight line from the eyes of a player to the first thing it hits, as
 | `entity` | entity, optional | Whose shapes it hits, if they have one |
 | `player` | player, optional | Whom it hits |
 | `part` | text, optional | What of the player's body: `head`, `chest`, `stomach`, `arms` or `legs` |
+| `material` | text, optional | What the map calls the texture or material there. Nothing for players and models |
 
 ```luau
 function used(self)
 	-- What the player points at, if it is close.
 	local player = user(self)
 	if player then
-		local hit, surface, entity, other, part = player_trace(player, player_look(player), 3)
+		local hit, surface, entity, other, part, material =
+			player_trace(player, player_look(player), 3)
 		if other then
 			show_message(`You can reach their {part}`, 2, player)
 		elseif entity == self then
 			show_message("You can reach it", 2, player)
+		elseif hit then
+			-- As the map calls it, such as `bricks`.
+			play_sound("knock", hit, 10, material)
 		end
 	end
 end
@@ -1894,6 +1900,32 @@ function timer(self)
 end
 ```
 
+## set_sound
+
+`set_sound(carrier, sound, distance?, volume?, fade?)`
+
+Gives something a sound that goes on without a pause and moves along with it, until `take_sound` or until it is gone. Each has one at most. Setting another volume or distance changes the one that is heard, without starting it again, and setting the same one again changes nothing. 128 can go on at once, counting each `sound_source` of the map, and one more is a mistake.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `carrier` | any value | A player, an entity with shapes, or the number of a flight from `launch` |
+| `sound` | text | As for `play_sound` |
+| `distance` | number, optional | How many metres away it becomes silent, up to 1000. 22 unless given |
+| `volume` | number, optional | From 0 for silent to 1 for as loud as the file. 1 unless given |
+| `fade` | number, optional | How many seconds it takes to come, to go and to change, up to 60. 0.5 unless given |
+
+```luau
+function used(self)
+	-- It hums for whoever is within 12 metres, and gets louder in two seconds.
+	set_sound(self, "hum", 12, 0.25, 2)
+	set_timer(self, 0.3)
+end
+
+function timer(self)
+	set_sound(self, "hum", 12, 1, 2)
+end
+```
+
 ## set_strength
 
 `set_strength(entity, strength, seconds?)`
@@ -2198,6 +2230,28 @@ function timer(self)
 end
 ```
 
+## take_sound
+
+`take_sound(carrier)`
+
+Ends the sound that `set_sound` gave, which fades out. Without one, nothing happens.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `carrier` | any value | As for `set_sound` |
+
+```luau
+function used(self)
+	set_sound(self, "alarm")
+	set_timer(self, 0.3)
+end
+
+function timer(self)
+	take_sound(self)
+	log("quiet again")
+end
+```
+
 ## teleport
 
 `teleport(player, place, direction?) -> had_room`
@@ -2277,7 +2331,7 @@ end
 
 ## trace
 
-`trace(from, to) -> place?, surface?, entity?, player?`
+`trace(from, to) -> place?, surface?, entity?, player?, material?`
 
 Follows a straight line to the first thing it hits: a player, or shapes of the map or an entity. It passes through whatever it starts in, so it can start at `place(self)` or at the eyes of a player.
 
@@ -2292,17 +2346,18 @@ Follows a straight line to the first thing it hits: a player, or shapes of the m
 | `surface` | vector, optional | Straight out of the surface, with a length of 1 |
 | `entity` | entity, optional | Whose shapes it hits, if they have one |
 | `player` | player, optional | Whom it hits |
+| `material` | text, optional | What the map calls the texture or material there. Nothing for players and models |
 
 ```luau
 function activated(self)
 	local from = place(self)
-	local hit, surface, entity, player = trace(from, from + vector.create(20, 0, 0))
+	local hit, surface, entity, player, material = trace(from, from + vector.create(20, 0, 0))
 	if player then
 		log("a player is in the way")
 	elseif entity then
 		log(`{name(entity)} is in the way`)
 	elseif hit then
-		log("the map is in the way")
+		log(`the map is in the way, with its material {material}`)
 	end
 end
 ```

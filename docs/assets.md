@@ -90,7 +90,15 @@ The game plays these files of a project, and nothing if there is no such file:
 
 [Scripts](scripts.md#an-alarm) can play any other file in `sounds` that ends with `.wav`, once somebody has given it a name of small letters, digits, `-` and `_`. The game reads it when it is first heard.
 
-Everyone within 22 metres hears something move, within 25 metres something break, and within 12 metres a button. It comes from the middle of its shapes, louder the closer it is. A wall or anything else that is solid muffles what is behind it: the high tones go, and it gets quieter. Only the straight line counts, so what comes around a corner is muffled as well. 64 sounds can be heard at once; if there are more, the least important are dropped first, such as footsteps, and then the quietest. `examples/showcase/sounds` has an example of each, made by a small script.
+Everyone within 22 metres hears something move, within 25 metres something break, and within 12 metres a button. It comes from the middle of its shapes, louder the closer it is. A wall or anything else that is solid muffles what is behind it: the high tones go, and it gets quieter. Only the straight line counts, so what comes around a corner is muffled as well. In a room or hall with an echo, these sounds and those of scripts that have a place echo too, but music, menus and sounds without a place never do. 64 sounds can be heard at once; if there are more, the least important are dropped first, such as footsteps, and then the quietest. `examples/showcase/sounds` has an example of each, made by a small script.
+
+### Sounds that go on
+
+A machine that hums or rain that falls is a sound that repeats without a pause, until logic ends it or changes its volume. It is a WAV file with the same limits as the others, so at most 87 seconds at 48,000 samples a second. It should end as it begins, or each repetition clicks. `examples/last-train/sounds/make.py` makes a fan, rain and more without a seam. It comes from a place, and moves with what makes it, such as a train. It fades in and out, and to another volume, over the seconds that logic chose. If it gets another file, the old one fades out while the new one fades in.
+
+An area of the map can have a sound that comes from nowhere, such as wind, and an echo from 0 to 1, which everything in the world with a place gets, but not music, menus and the sounds of areas. A player hears those of the area that their ears are in. If they are in several, only the smallest counts, so a room can be in a larger area. On the way from one area to another, both fade. If both have the same sound, it just goes on, at its new volume.
+
+Each player hears the 16 sounds that go on and the 12 areas that matter most where they are. If too many sounds play at once, those that go on are dropped before others of the world, but after footsteps, and come back after a moment.
 
 ### Music
 

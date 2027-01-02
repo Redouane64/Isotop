@@ -25,7 +25,8 @@ isotope-map 1
 #
 # The armory has the weapons and the wrench on its west wall, the range a gun on a stand
 # and a camera on the far wall, and the lab the models, limp bodies, the square with half
-# the gravity and the teleporters. Pictures are taken with fixed cameras, so keep things
+# the gravity and the teleporters. East of the lab, through the doorway in its east wall, is
+# the sound room (x 40.4 to 48.4, y -15 to -8) with a hum, steps, an echo and drops. Pictures are taken with fixed cameras, so keep things
 # where they are, and add new ones in the lab or behind another door.
 
 ambient 66 72 88
@@ -311,7 +312,9 @@ box min 27.88 -33.8 3.55  max 28.12 -33.4 3.75    texture plate fit  entity rang
 box min 30.4 -27.4 -0.5  max 40.4 -4.9 0     texture floor
 box min 30.4 -27.4 4.4   max 40.4 -4.9 4.8   texture wall      # ceiling
 box min 31.4 -4.9 0      max 40.4 -4.5 4.8   texture wall      # north wall
-box min 40 -27.4 0       max 40.4 -4.9 4.4   texture wall      # east wall
+box min 40 -27.4 0       max 40.4 -11.6 4.4  texture wall      # east wall, with the doorway to the sound room
+box min 40 -10 0         max 40.4 -4.9 4.4   texture wall
+box min 40 -11.6 2.4     max 40.4 -10 4.4    texture wall
 box min 30.4 -27.4 0     max 40 -27 4.4      texture wall      # south wall, of the dark room
 box min 34 -9.2 4.3   max 36.4 -8.9 4.4   texture lamp
 box min 34 -17.2 4.3  max 36.4 -16.9 4.4  texture lamp
@@ -380,3 +383,32 @@ box min 34.4 -24.85 4.3  max 35.6 -24.55 4.4   texture lamp  entity dark-lamp
 light at 35 -24.7 3.9  color 130 170 230  brightness 2.6  radius 10  entity dark-lamp
 box min 38.7 -22.46 1.1  max 39.1 -22.4 1.5    texture stripes fit
 box min 38.8 -22.52 1.2  max 39 -22.46 1.4     texture lamp fit  entity dark-switch
+
+# ---- Sound room: x 40.4 to 48.4, y -15 to -8, through the doorway in the east wall of the lab ----
+
+box min 40.4 -15.4 -0.5  max 48.8 -7.6 0     texture floor
+box min 40.4 -15.4 4.4   max 48.8 -7.6 4.8   texture wall      # ceiling
+box min 40.4 -8 0        max 48.8 -7.6 4.4   texture wall      # north wall
+box min 40.4 -15.4 0     max 48.8 -15 4.4    texture wall      # south wall
+box min 48.4 -15 0       max 48.8 -8 4.4     texture wall      # east wall
+box min 43.2 -11.65 4.3  max 45.6 -11.35 4.4  texture lamp
+light at 44.4 -11.5 3.9  color 255 226 184  brightness 2.4  radius 10
+
+# Everything in here echoes as in a hall, also steps and the drops. At the doorway, it ends.
+entity sound_area  name sound-room  min "40.4 -15 0"  max "48.4 -8 4.4"  echo 0.7
+
+# A machine in the north-east corner that hums. The button on its front turns that off and on.
+entity sound_source  name machine-hum  origin "47.6 -8.5 0.8"  sound hum  distance 10  volume 0.3
+entity button  name machine-switch  target machine-hum  touch false  use true
+box min 46.9 -8.9 0     max 48.3 -8.1 1.5    texture plate fit
+box min 47.4 -8.96 1.1  max 47.8 -8.9 1.4    texture lamp fit  entity machine-switch
+
+# Two floors side by side, metal in the west and wood in the east, and stone all around them:
+# each has steps of its own. The files in surfaces say which.
+box min 42 -14.4 0    max 44.4 -12.4 0.04    texture deck
+box min 44.4 -14.4 0  max 46.8 -12.4 0.04    texture planks
+
+# Drops fall into the basin in the south-east corner, each after another pause.
+entity random_sound  name drops  min "47.3 -14.7 0.3"  max "48.1 -13.9 0.3"  sound "drip drip-low"  distance 12  least 1.5  most 5
+box min 47.1 -14.9 0    max 48.3 -13.7 0.2   texture plate
+box min 47.2 -14.8 0.2  max 48.2 -13.8 0.24  texture water

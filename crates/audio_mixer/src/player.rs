@@ -247,6 +247,14 @@ impl Audio for Player {
         self.feed.mixer().muffle(id, muffled);
     }
 
+    fn change_volume(&mut self, id: PlayingId, volume: f32) {
+        self.feed.mixer().change_volume(id, volume);
+    }
+
+    fn change_range(&mut self, id: PlayingId, range: f32) {
+        self.feed.mixer().change_range(id, range);
+    }
+
     fn hold(&mut self, id: PlayingId, is_held: bool) {
         self.feed.mixer().hold(id, is_held);
     }
@@ -281,5 +289,9 @@ impl Audio for Player {
 
     fn set_volume(&mut self, group: Group, volume: f32) {
         self.in_use().mixer().set_volume(group, volume);
+    }
+
+    fn set_echo(&mut self, echo: f32) {
+        self.feed.mixer().set_echo(echo);
     }
 }

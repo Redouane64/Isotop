@@ -29,6 +29,8 @@ pub struct Trace {
     pub player: Option<PlayerId>,
     /// Of the body of the player, such as `head`, if that is known.
     pub part: Option<&'static str>,
+    /// What the shape has there, for [`World::texture`]. `None` for players and models.
+    pub texture: Option<usize>,
 }
 
 /// What the program that runs the world remembers of what players saw.
@@ -77,6 +79,16 @@ impl World {
         self.physics.as_ref()?.borrow().wet(player)
     }
 
+    /// The program that runs the world gives it `Map::textures`.
+    pub fn set_textures(&mut self, textures: Vec<String>) {
+        self.textures = textures;
+    }
+
+    /// What the map calls a texture or material of a [`Trace`].
+    pub fn texture(&self, texture: usize) -> Option<&str> {
+        self.textures.get(texture).map(String::as_str)
+    }
+
     /// What logic that moves shapes by itself asks. `None` without physics.
     pub fn physics(&self) -> Option<Ref<'_, Box<dyn Physics>>> {
         Some(self.physics.as_ref()?.borrow())
@@ -105,6 +117,7 @@ impl World {
                     entity: None,
                     player: Some(player.id),
                     part: None,
+                    texture: None,
                 };
                 first = Some((share, trace));
             }
@@ -127,6 +140,7 @@ impl World {
             entity: None,
             player: Some(seen.player),
             part: Some(seen.part),
+            texture: None,
         });
         let hit = seen.or(shapes.map(|(_, trace)| trace));
         if debug_shapes::is_on(AIM) {
@@ -177,6 +191,7 @@ impl World {
             entity: contact.mover.and_then(|mover| self.entity_of(mover)),
             player: None,
             part: None,
+            texture: contact.texture,
         };
         Some((contact.share, trace))
     }

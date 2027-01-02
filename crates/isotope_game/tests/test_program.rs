@@ -223,6 +223,7 @@ impl Audio for Ears {
     fn stop(&mut self, _: PlayingId) {}
     fn move_to(&mut self, _: PlayingId, _: glam::Vec3) {}
     fn muffle(&mut self, _: PlayingId, _: f32) {}
+    fn change_volume(&mut self, _: PlayingId, _: f32) {}
     fn play_stream(
         &mut self,
         _: Box<dyn Stream>,

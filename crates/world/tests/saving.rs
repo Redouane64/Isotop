@@ -6,11 +6,12 @@
 use glam::Quat;
 use paths::{Path, Paths, Point};
 use physics_api::{Bounds, Faces, Follow, Motion, PlayerState, Pose, Turn, Way};
+use std::collections::HashSet;
 use std::time::Duration;
 use world::{
     Ask, Body, Carrier, Detail, EntityId, EntityType, EntityTypes, Error, Free, Item, Light,
-    LightOwner, MAX_KEPT, MapEntity, Message, Player, PlayerId, Projectile, ScreenPlace,
-    ScreenText, Shine, Strength, Track, Value, Vec3, World,
+    MAX_KEPT, MapEntity, Message, OngoingSound, Owner, Player, PlayerId, Projectile, ScreenPlace,
+    ScreenText, Shine, SoundArea, Strength, Track, Value, Vec3, World,
 };
 
 const PLAYER: PlayerId = PlayerId::from_bits(1);
@@ -701,12 +702,12 @@ fn lights_that_move_go_on_shining() {
     let flying = before.launch(ball()).unwrap();
     let place = Carrier::Place(Vec3::Y);
     for (owner, carrier) in [
-        (LightOwner::Player(PLAYER), Carrier::Player(PLAYER)),
-        (LightOwner::Player(OTHER), place),
-        (LightOwner::Entity(a), Carrier::Entity(c)),
-        (LightOwner::Entity(b), Carrier::Player(OTHER)),
-        (LightOwner::Entity(c), Carrier::Flight(flying)),
-        (LightOwner::Flight(flying), place),
+        (Owner::Player(PLAYER), Carrier::Player(PLAYER)),
+        (Owner::Player(OTHER), place),
+        (Owner::Entity(a), Carrier::Entity(c)),
+        (Owner::Entity(b), Carrier::Player(OTHER)),
+        (Owner::Entity(c), Carrier::Flight(flying)),
+        (Owner::Flight(flying), place),
     ] {
         before.set_light(owner, carrier, lamp()).unwrap();
     }
@@ -720,11 +721,11 @@ fn lights_that_move_go_on_shining() {
     after.set_players(vec![player(BACK)]);
     after.step();
     assert_eq!(after.lights().count(), 2);
-    let own = after.light_of(LightOwner::Player(BACK)).unwrap();
+    let own = after.light_of(Owner::Player(BACK)).unwrap();
     assert_eq!((own.light, own.carrier), (lamp(), Carrier::Player(BACK)));
-    let old = before.light_of(LightOwner::Entity(a));
+    let old = before.light_of(Owner::Entity(a));
     assert_eq!(old.unwrap().since, 1);
-    assert_eq!(after.light_of(LightOwner::Entity(a)), old);
+    assert_eq!(after.light_of(Owner::Entity(a)), old);
 
     // Whoever doesn't come back takes their light along.
     let mut without = restored(&saved);
@@ -738,9 +739,7 @@ fn moving_lights_that_no_world_has_are_refused() {
     let [a, b] = ["a", "b"].map(|name| find(&world, name));
     let place = Carrier::Place(Vec3::X * 88.5);
     for (id, carrier) in [(a, Carrier::Entity(b)), (b, place)] {
-        world
-            .set_light(LightOwner::Entity(id), carrier, lamp())
-            .unwrap();
+        world.set_light(Owner::Entity(id), carrier, lamp()).unwrap();
     }
     let saved = world.save();
     let refused = |old: &[u8], new: &[u8], why| {
@@ -767,7 +766,7 @@ fn moving_lights_that_no_world_has_are_refused() {
     refused(&good, &both(b.to_bits(), b.to_bits()), no_one);
 
     // Only one light, so that its numbers are there once.
-    world.take_light(LightOwner::Entity(a));
+    world.take_light(Owner::Entity(a));
     let saved = world.save();
     for (number, limit) in [
         (41.5f32, 100.5),
@@ -784,6 +783,138 @@ fn moving_lights_that_no_world_has_are_refused() {
     let since = |tick: u32| [&place[..], &[0; 8], &tick.to_le_bytes()].concat();
     let bad = replace(&saved, &since(0), &since(1));
     assert_eq!(new_world().restore(&bad), Err(Error::BadSave(wrong)));
+}
+
+fn hum() -> OngoingSound {
+    OngoingSound::new("hum", 41.5, 0.625, 12.25).unwrap()
+}
+
+fn hall() -> SoundArea {
+    let corners = [Vec3::splat(-33.5), Vec3::new(45.25, 1.0, 1.0)];
+    SoundArea::new(corners, Some("rain"), 0.5625, 0.375, 6.75).unwrap()
+}
+
+#[test]
+fn sounds_go_on_in_a_restored_world() {
+    const OTHER: PlayerId = PlayerId::from_bits(2);
+    const BACK: PlayerId = PlayerId::from_bits(9);
+    let player = |id| Player::new(id, PlayerState::at(Vec3::ZERO), Vec3::X);
+    let mut before = new_world();
+    before.set_players(vec![player(PLAYER), player(OTHER)]);
+    before.step();
+    let [a, b, c] = ["a", "b", "c"].map(|name| find(&before, name));
+    let flying = before.launch(ball()).unwrap();
+    let place = Carrier::Place(Vec3::Y);
+    for (owner, carrier) in [
+        (Owner::Player(PLAYER), Carrier::Player(PLAYER)),
+        (Owner::Player(OTHER), place),
+        (Owner::Entity(a), Carrier::Entity(c)),
+        (Owner::Entity(b), Carrier::Player(OTHER)),
+        (Owner::Entity(c), Carrier::Flight(flying)),
+        (Owner::Flight(flying), place),
+    ] {
+        before.set_ongoing(owner, carrier, hum()).unwrap();
+    }
+    before.set_sound_area(b, Some(hall())).unwrap();
+
+    let saved = before.save_with(&[(PLAYER, None)]);
+    let mut after = new_world();
+    after.restore_with(&saved, &[BACK]).unwrap();
+    assert_eq!(after.save_with(&[(BACK, None)]), saved);
+    after.set_players(vec![player(BACK)]);
+    after.step();
+    let of = |world: &World, owner| {
+        let sounding = world.ongoing_of(owner)?;
+        Some((sounding.carrier, sounding.sound.clone()))
+    };
+    let own = of(&after, Owner::Player(BACK));
+    assert_eq!(own, Some((Carrier::Player(BACK), hum())));
+    let carried = of(&after, Owner::Entity(a));
+    assert_eq!(carried, Some((Carrier::Entity(c), hum())));
+    assert_eq!(after.ongoing().count(), 2);
+    assert_eq!(after.sound_area(b), Some(&hall()));
+
+    // No number is used twice, also not by what comes later.
+    after.set_sound_area(a, Some(hall())).unwrap();
+    after.set_ongoing(Owner::Entity(c), place, hum()).unwrap();
+    let areas = after.sound_areas().map(|(number, _)| number);
+    let numbers = after.ongoing().map(|sounding| sounding.number).chain(areas);
+    assert_eq!(numbers.collect::<HashSet<_>>().len(), 5);
+
+    // Whoever doesn't come back takes their sound along.
+    let mut without = restored(&saved);
+    without.step();
+    assert_eq!(without.ongoing().count(), 1);
+}
+
+#[test]
+fn sounds_that_no_world_has_are_refused() {
+    let mut world = new_world();
+    let [a, b] = ["a", "b"].map(|name| find(&world, name));
+    let place = Carrier::Place(Vec3::X * 88.5);
+    for (id, carrier) in [(a, Carrier::Entity(b)), (b, place)] {
+        let owner = Owner::Entity(id);
+        world.set_ongoing(owner, carrier, hum()).unwrap();
+    }
+    let refused = |saved: &[u8], old: &[u8], new: &[u8], why| {
+        let bad = replace(saved, old, new);
+        assert_eq!(new_world().restore(&bad), Err(Error::BadSave(why)));
+    };
+    let saved = world.save();
+    let who = |id: u64| [&[0, 0, 0, 0, 1], &id.to_le_bytes()[..]].concat();
+    let both = |owner, carrier| [who(owner), who(carrier)].concat();
+    let (good, no_one) = (
+        both(a.to_bits(), b.to_bits()),
+        "what has a sound that goes on is wrong",
+    );
+    for bad in [
+        both(a.to_bits(), u64::MAX),
+        both(u64::MAX, b.to_bits()),
+        // Each has one at most.
+        both(b.to_bits(), b.to_bits()),
+    ] {
+        refused(&saved, &good, &bad, no_one);
+    }
+    let number = |old: f32, new: f32| (old.to_le_bytes(), new.to_le_bytes());
+    let (old, new) = number(88.5, f32::NAN);
+    refused(&saved, &old, &new, "a sound that goes on is wrong");
+
+    // Only one sound, so that its numbers are there once.
+    world.take_ongoing(Owner::Entity(a));
+    let saved = world.save();
+    for (old, new) in [
+        number(41.5, 0.0),
+        number(0.625, 1.5),
+        number(12.25, f32::NAN),
+    ] {
+        refused(&saved, &old, &new, "a sound that goes on is wrong");
+    }
+    refused(&saved, b"hum", b"../", "a sound that goes on is wrong");
+
+    world.take_ongoing(Owner::Entity(b));
+    world.set_sound_area(b, Some(hall())).unwrap();
+    let saved = world.save();
+    for (old, new) in [
+        number(45.25, -40.0),
+        number(0.5625, 1.5),
+        number(0.375, -1.0),
+        number(6.75, 61.0),
+    ] {
+        refused(&saved, &old, &new, "an area with a sound is wrong");
+    }
+    let entry = |id: u64| {
+        [
+            id.to_le_bytes(),
+            [(-33.5f32).to_le_bytes(); 2].concat().try_into().unwrap(),
+        ]
+        .concat()
+    };
+    let why = "the entity of an area with a sound is wrong";
+    refused(&saved, &entry(b.to_bits()), &entry(u64::MAX), why);
+
+    world.set_sound_area(a, Some(hall())).unwrap();
+    let saved = world.save();
+    refused(&saved, &entry(b.to_bits()), &entry(a.to_bits()), why);
 }
 
 #[test]

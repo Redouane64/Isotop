@@ -3,7 +3,7 @@
 
 //! Lights that move along with something, such as a train.
 
-use world::{Carrier, EntityId, EntityType, Error, Light, LightOwner, Meaning, Vec3, World};
+use world::{Carrier, EntityId, EntityType, Error, Light, Meaning, Owner, Vec3, World};
 
 pub fn carried_light() -> EntityType {
     EntityType::new(
@@ -59,7 +59,7 @@ fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
         on = !on;
         world.set(id, "on", on)?;
     }
-    let owner = LightOwner::Entity(id);
+    let owner = Owner::Entity(id);
     let Some((carrier, light)) = shining(world, id)? else {
         world.take_light(owner);
         return Ok(());

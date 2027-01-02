@@ -149,7 +149,7 @@ entity alarm name alarm beam "0 4 0"
 box min 2 -2.2 0.9 max 2.2 -2 1.1 texture metal entity alarm
 ```
 
-`trace` returns the place it hits, the direction of the surface, the entity and the player. What is in the way hides the beam behind it, also a closed door.
+`trace` returns the place it hits, the direction of the surface, the entity, the player and the material. `play_sound` takes that material, so that a hit can [sound different on each surface](materials.md#surfaces-for-sounds-and-effects). What is in the way hides the beam behind it, also a closed door.
 
 ## Players
 
@@ -337,6 +337,8 @@ Put one into the map, without shapes: `entity player_lights`. Everyone sees the 
 - **[`flash_light`](script-functions.md#flash_light)** shows a light that fades within seconds, also in a place where nothing is, such as beside a `burst`.
 - **They cast no shadows and cost frame rate**, as [all lights that move](maps.md#lights-that-move). For one on a lift or a train, the map can have a `moving_light`, without any script.
 - **A saved game** keeps those of players and entities, but not those of what flies. The script above forgets who has it on, because variables aren't saved: where that matters, keep it in a `state`.
+
+[`set_sound`](script-functions.md#set_sound) works in the same way for a sound that goes on, such as the engine of something that moves, and [`take_sound`](script-functions.md#take_sound) ends it. Players also hear those of someone behind a wall. One that stays in its place needs no script: see [Sounds](maps.md#sounds).
 
 ## Game modes
 

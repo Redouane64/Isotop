@@ -414,6 +414,7 @@ declare function place(entity: Entity): vector
 --- @param sound `alarm` for the file `sounds/alarm.wav`: small letters, digits, `-` and `_`, at most 32. Without the file there is silence
 --- @param at A place in the world, or an entity with shapes, for where it is now
 --- @param distance How many metres away it becomes silent, up to 1000. 22 unless given
+--- @param material What it is heard on, as `trace` returns it: if the project has [another sound](materials.md#surfaces-for-sounds-and-effects) for that, it plays instead
 --- For: scripts
 ---
 --- Plays a sound where the player is, for everyone near. A script can play 4 in a step.
@@ -424,7 +425,7 @@ declare function place(entity: Entity): vector
 --- Plays a sound that only this player hears. Only 4 new ones are heard in a step, 32 different ones in a game, and none without its file.
 --- @param name The file in the folder `sounds`, without its ending
 --- For: view-scripts
-declare function play_sound(sound: string, at: any, distance: number?): ()
+declare function play_sound(sound: string, at: any, distance: number?, material: string?): ()
 
 --- Lets a player do something that others see, such as waving, on top of how they move. It replaces the last one.
 --- @param player Which one
@@ -537,7 +538,7 @@ declare function player_speed(player: Player): vector
 --- @param direction Where to, with any length but 0, such as from `player_look`
 --- @param distance How far in metres, more than 0 and up to 1000
 --- For: scripts
-declare function player_trace(player: Player, direction: vector, distance: number): (vector?, vector?, Entity?, Player?, string?)
+declare function player_trace(player: Player, direction: vector, distance: number): (vector?, vector?, Entity?, Player?, string?, string?)
 
 --- Tells how deep a player is in water, slime or lava.
 --- @param player Which one
@@ -677,6 +678,15 @@ declare function set_light(carrier: any, radius: number, color: vector?, brightn
 --- For: scripts
 declare function set_shine(entity: Entity, pattern: string): ()
 
+--- Gives something a sound that goes on without a pause and moves along with it, until `take_sound` or until it is gone. Each has one at most. Setting another volume or distance changes the one that is heard, without starting it again, and setting the same one again changes nothing. 128 can go on at once, counting each `sound_source` of the map, and one more is a mistake.
+--- @param carrier A player, an entity with shapes, or the number of a flight from `launch`
+--- @param sound As for `play_sound`
+--- @param distance How many metres away it becomes silent, up to 1000. 22 unless given
+--- @param volume From 0 for silent to 1 for as loud as the file. 1 unless given
+--- @param fade How many seconds it takes to come, to go and to change, up to 60. 0.5 unless given
+--- For: scripts
+declare function set_sound(carrier: any, sound: string, distance: number?, volume: number?, fade: number?): ()
+
 --- Changes how strong the wind, conveyors, jump pads and currents are that an entity switches. It begins a quarter of a second later, so that every player feels it at the same moment as they see it. To change it slowly, say how long it takes instead of calling this again and again. A `flow` and a `rotor` decide this themselves: activate them, or set the `strength` of a flow.
 --- @param entity One that forces or water of the map name
 --- @param strength From -1 to 1: 1 is as strong as the map says, 0 is off, and less than 0 goes the other way
@@ -795,6 +805,11 @@ declare function strike(entity: Entity, strength: number, push: vector?, player:
 --- For: scripts
 declare function take_light(carrier: any): ()
 
+--- Ends the sound that `set_sound` gave, which fades out. Without one, nothing happens.
+--- @param carrier As for `set_sound`
+--- For: scripts
+declare function take_sound(carrier: any): ()
+
 --- Puts a player somewhere at once, standing still. Use `push` afterwards to give them speed. They need room there: without it, nothing happens, and the script can try again in a later step. Other functions find them there from now on. If they have fallen, they stand up there.
 --- @param player Which one
 --- @param place Where their feet arrive
@@ -851,7 +866,7 @@ declare function time(): number
 --- @param from Where it starts, at most 1000 metres from the middle of the map
 --- @param to Where it ends, also at most 1000 metres from there
 --- For: scripts
-declare function trace(from: vector, to: vector): (vector?, vector?, Entity?, Player?)
+declare function trace(from: vector, to: vector): (vector?, vector?, Entity?, Player?, string?)
 
 --- Returns a text in the language of this player, or as it is if the game has no translation of it. `draw_text` does this by itself for texts without changing parts.
 --- @param text Such as `{count} of {all} coins`

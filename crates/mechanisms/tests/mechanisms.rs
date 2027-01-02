@@ -5,8 +5,11 @@
 
 use mechanisms::MechanismsModule;
 use physics_api::{Motion, PlayerState};
+use std::collections::BTreeSet;
 use std::time::Duration;
-use world::{Carrier, EntityId, Light, LightOwner, Player, PlayerId, Shine, Vec3, World};
+use world::{
+    Carrier, EntityId, Light, OngoingSound, Owner, Player, PlayerId, Shine, SoundArea, Vec3, World,
+};
 
 const STEPS: u32 = 60;
 
@@ -966,7 +969,7 @@ const CAR_LIGHTS: &str = "box min 0 0 0 max 2 2 2 texture a entity car
     entity moving_light name back origin \"0 1 1\" carrier car color \"255 0 0\" brightness 2 on false";
 
 fn light_of(world: &World, name: &str) -> Option<(Carrier, Light)> {
-    let owner = LightOwner::Entity(find(world, name));
+    let owner = Owner::Entity(find(world, name));
     let shining = world.light_of(owner)?;
     Some((shining.carrier, shining.light))
 }
@@ -1067,6 +1070,149 @@ fn mistakes_in_moving_lights_are_found_in_the_map() {
             _ => assert!(
                 found.len() == 1 && found[0].contains(why),
                 "{more}: {found:?}"
+            ),
+        }
+    }
+}
+
+fn ongoing_of(world: &World, name: &str) -> Option<(Carrier, OngoingSound)> {
+    let sounding = world.ongoing_of(Owner::Entity(find(world, name)))?;
+    Some((sounding.carrier, sounding.sound.clone()))
+}
+
+#[test]
+fn a_sound_source_goes_on_in_its_place_or_with_its_carrier() {
+    let mut world = world(
+        "box min 0 0 0 max 2 2 2 texture a entity car
+        entity door name car move \"0 0 2\"
+        entity sound_source name engine carrier car sound engine distance 30 volume 0.5 fade 2
+        entity sound_source name fan origin \"1 2 3\" sound hum on false",
+    );
+    world.step();
+    let car = Carrier::Entity(find(&world, "car"));
+    let engine = OngoingSound::new("engine", 30.0, 0.5, 2.0).unwrap();
+    assert_eq!(ongoing_of(&world, "engine"), Some((car, engine)));
+    assert_eq!(ongoing_of(&world, "fan"), None);
+
+    activate(&mut world, "fan");
+    world.step();
+    let here = Carrier::Place(Vec3::new(1.0, 2.0, 3.0));
+    let hum = OngoingSound::new("hum", 22.0, 1.0, 0.5).unwrap();
+    assert_eq!(ongoing_of(&world, "fan"), Some((here, hum)));
+
+    // It follows its properties as the same sound, and ends with what carries it.
+    let engine = find(&world, "engine");
+    let number = |world: &World| world.ongoing_of(Owner::Entity(engine)).unwrap().number;
+    let before = number(&world);
+    world.set(engine, "volume", 0.25).unwrap();
+    world.step();
+    assert_eq!(number(&world), before);
+    assert_eq!(ongoing_of(&world, "engine").unwrap().1.volume(), 0.25);
+    world.remove(find(&world, "car")).unwrap();
+    activate(&mut world, "fan");
+    world.step();
+    assert_eq!(world.ongoing().count(), 0);
+    assert!(world.happened().failed.is_empty());
+}
+
+#[test]
+fn a_sound_area_can_be_switched_and_needs_no_sound() {
+    let mut world = world(
+        "entity sound_area name rain min \"0 0 0\" max \"9 9 9\" sound rain volume 0.5 fade 3
+        entity sound_area name hall min \"1 1 1\" max \"4 4 4\" echo 0.75",
+    );
+    world.step();
+    let area = |world: &World, name| world.sound_area(find(world, name)).cloned();
+    let corners = [Vec3::ZERO, Vec3::splat(9.0)];
+    let rain = SoundArea::new(corners, Some("rain"), 0.5, 0.0, 3.0).unwrap();
+    assert_eq!(area(&world, "rain"), Some(rain));
+    let corners = [Vec3::ONE, Vec3::splat(4.0)];
+    let hall = SoundArea::new(corners, None, 1.0, 0.75, 1.0).unwrap();
+    assert_eq!(area(&world, "hall"), Some(hall));
+    for is_there in [false, true] {
+        activate(&mut world, "rain");
+        world.step();
+        assert_eq!(area(&world, "rain").is_some(), is_there);
+    }
+}
+
+#[test]
+fn random_sounds_come_after_pauses_at_places_in_their_area() {
+    let mut world = world(
+        "entity random_sound name drips min \"1 2 3\" max \"4 2 3\" sound \"drip-1 drip-2\" \
+         distance 9 least 0.5 most 1.5",
+    );
+    world.seed_random(7);
+    let mut heard = Vec::new();
+    let mut listen = |world: &mut World, seconds: u32| {
+        for _ in 0..seconds * STEPS {
+            world.step();
+            assert!(world.sounds().len() <= 1);
+            heard.extend(world.sounds().iter().map(|s| (world.tick(), s.clone())));
+        }
+        std::mem::take(&mut heard)
+    };
+    let heard = listen(&mut world, 200);
+    let ticks = heard.iter().map(|(tick, _)| *tick);
+    let pauses = ticks.clone().zip(ticks.skip(1)).map(|(a, b)| b - a);
+    let pauses: BTreeSet<u32> = pauses.collect();
+    let (least, most) = (STEPS / 2, STEPS * 3 / 2);
+    assert!(pauses.iter().all(|pause| (least..=most).contains(pause)));
+    assert!(*pauses.first().unwrap() < least + 10 && *pauses.last().unwrap() > most - 10);
+    let names: BTreeSet<_> = heard.iter().map(|(_, sound)| sound.name()).collect();
+    assert!(names.into_iter().eq(["drip-1", "drip-2"]));
+    for (_, sound) in &heard {
+        let place = sound.place();
+        assert!((1.0..=4.0).contains(&place.x) && (place.y, place.z) == (2.0, 3.0));
+        assert_eq!(sound.range(), 9.0);
+    }
+    let low = heard.iter().filter(|(_, sound)| sound.place().x < 2.5);
+    assert!((heard.len() / 4..heard.len() * 3 / 4).contains(&low.count()));
+
+    // A saved game goes on with the same ones.
+    let map = "entity random_sound name drips sound a";
+    let mut copy = self::world(map);
+    copy.restore(&world.save()).unwrap();
+    let rest = listen(&mut copy, 10);
+    assert!(!rest.is_empty() && rest == listen(&mut world, 10));
+
+    activate(&mut world, "drips");
+    assert_eq!(listen(&mut world, 10), []);
+}
+
+#[test]
+fn mistakes_in_sounds_are_found_in_the_map() {
+    let area = "min \"0 0 0\" max \"1 1 1\"";
+    for (entity, why) in [
+        ("sound_source sound hum".into(), ""),
+        ("sound_source".into(), "has to name a file"),
+        ("sound_source sound ../hum".into(), "small letters"),
+        ("sound_source sound hum carrier relay".into(), "no shapes"),
+        ("sound_source sound hum volume 2".into(), "from 0 to 1"),
+        ("sound_source sound hum distance 0".into(), "metres"),
+        ("sound_source sound hum fade -1".into(), "seconds"),
+        (
+            "sound_source sound hum origin \"1e9 0 0\"".into(),
+            "too far",
+        ),
+        (format!("sound_area {area}"), ""),
+        ("sound_area".into(), "`min`"),
+        (format!("sound_area {area} sound A"), "small letters"),
+        (format!("sound_area {area} echo 1.5"), "echo"),
+        ("random_sound sound drip".into(), ""),
+        ("random_sound sound \" \"".into(), "has to name a file"),
+        ("random_sound sound \"drip ../a\"".into(), "small letters"),
+        ("random_sound sound drip min \"1 0 0\"".into(), "\"min\""),
+        ("random_sound sound drip max \"1 0 1e9\"".into(), "too far"),
+        ("random_sound sound drip least 0".into(), "\"least\""),
+        ("random_sound sound drip least 9 most 8".into(), "\"least\""),
+    ] {
+        let found = warnings(&format!("entity relay name relay\nentity {entity}"));
+        match why {
+            "" => assert!(found.is_empty(), "{entity}: {found:?}"),
+            _ => assert!(
+                found.len() == 1 && found[0].contains(why),
+                "{entity}: {found:?}"
             ),
         }
     }

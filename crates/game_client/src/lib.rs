@@ -31,6 +31,7 @@ mod moving_lights;
 mod neighbors;
 mod network;
 mod news;
+pub mod ongoing;
 pub mod outlines;
 mod panel;
 mod performance;
@@ -1452,6 +1453,9 @@ fn hear(
 ) -> AppResult<()> {
     if let Some(physics) = session.physics() {
         sounds.listen(eye, yaw, physics, now);
+        let (ongoing, areas) = (session.ongoing(now), session.sound_areas());
+        invisible::show_ongoing(&ongoing, areas);
+        sounds.go_on(physics, assets, &ongoing, areas)?;
     }
     sounds.play_music(assets, session.music())?;
     if let Some((map, movers)) = session.machines() {
@@ -1460,8 +1464,9 @@ fn hear(
     for sound in session.take_sounds() {
         sounds.play(session.physics(), assets, &sound)?;
     }
-    for (sound, at) in session.take_steps(now) {
-        sounds.step(session.physics(), assets, &sound, at)?;
+    for step in session.take_steps(now) {
+        let surface = step.ground.and_then(|ground| scene.made_of(ground));
+        sounds.step(session.physics(), assets, &step.sound, step.place, surface)?;
     }
     let made_of = |texture| scene.made_of(texture);
     for (kind, at) in pieces.follow(session, now, made_of) {

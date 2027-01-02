@@ -14,7 +14,7 @@ Each view is switched on by its name:
 | `hitboxes` | [Where lines hit players](models.md#hitboxes): red is the head, orange the chest, yellow the stomach, green the arms and blue the legs |
 | `skeletons` | The bones of players |
 | `triggers` | Areas that do something to whoever enters them, such as triggers, water, ladders and forces |
-| `sounds` | Where sounds begin to play, with their names |
+| `sounds` | Where sounds begin to play, with their names, and [sounds that go on](assets.md#sounds-that-go-on) with the areas of sounds and echoes |
 | `lights` | The lamps of the map |
 | `paths` | The paths of the map |
 | `aim` | How the server judged [what players aimed at](script-functions.md#player_trace) |

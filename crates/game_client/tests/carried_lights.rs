@@ -12,7 +12,7 @@ use physics_api::{Command, Motion, Pose};
 use std::f32::consts::FRAC_PI_2;
 use std::net::SocketAddr;
 use std::time::Duration;
-use world::{Carrier, EntityType, EntityTypes, Light, LightOwner, Vec3};
+use world::{Carrier, EntityType, EntityTypes, Light, Owner, Vec3};
 
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / TICKS_PER_SECOND as u64);
 
@@ -43,7 +43,7 @@ fn cart() -> EntityType {
             let (from, to) = (pose(Vec3::ZERO), Vec3::Z * 5.0);
             world.body_mut(id)?.motion = Motion::line(from, to, world.tick(), 0.025);
             let light = lamp().at(Vec3::X).unwrap().spot(40.0, Vec3::X).unwrap();
-            world.set_light(LightOwner::Entity(id), Carrier::Entity(id), light)?;
+            world.set_light(Owner::Entity(id), Carrier::Entity(id), light)?;
         }
         if world.tick() == 120 {
             world.body_mut(id)?.hidden = true;
@@ -59,7 +59,7 @@ fn giver() -> EntityType {
         for id in players {
             let light = lamp().at(Vec3::new(2.0, 1.0, 0.0)).unwrap();
             let light = light.spot(40.0, Vec3::X).unwrap();
-            world.set_light(LightOwner::Player(id), Carrier::Player(id), light)?;
+            world.set_light(Owner::Player(id), Carrier::Player(id), light)?;
         }
         Ok(())
     })

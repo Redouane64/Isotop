@@ -15,8 +15,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 use world::{
-    Carrier, Detail, Light, LightOwner, MapEntity, Message, Player, PlayerId, Sight, Sighted, Vec3,
-    World,
+    Carrier, Detail, Light, MapEntity, Message, OngoingSound, Owner, Player, PlayerId, Sight,
+    Sighted, Vec3, World,
 };
 
 /// For tests of something else than time.
@@ -442,6 +442,15 @@ fn hostile_calls_are_refused() {
             "no longer exists",
         ),
         ("player_trace(self, vector.one, 1)", "must be: player"),
+        (
+            "play_sound('a', vector.zero, 9, '../a')",
+            "the name of a material",
+        ),
+        (
+            "play_sound('a', vector.zero, 9, '')",
+            "the name of a material",
+        ),
+        ("play_sound('a', vector.zero, 9, 5)", "text"),
         ("random(1, 0)", "above"),
         ("random(-1.7e308, 1.7e308)", "too far"),
         ("property('late', 1, 'x')", "outside every function"),
@@ -1339,7 +1348,7 @@ fn a_script_gives_lights_to_what_flies_and_moves() {
     let car = world.find("car").next().unwrap();
     let beam = Light::new([255; 3], 1.0, 4.0).unwrap();
     let beam = beam.spot(40.0, Vec3::Y).unwrap();
-    let shining = world.light_of(LightOwner::Entity(car)).unwrap();
+    let shining = world.light_of(Owner::Entity(car)).unwrap();
     assert_eq!(
         (shining.carrier, shining.light),
         (Carrier::Entity(car), beam)
@@ -1347,6 +1356,46 @@ fn a_script_gives_lights_to_what_flies_and_moves() {
     let flights = world.lights();
     let flights = flights.filter(|shining| matches!(shining.carrier, Carrier::Flight(_)));
     assert_eq!(flights.count(), 2);
+}
+
+#[test]
+fn wrong_sounds_that_go_on_are_mistakes() {
+    for (code, why) in [
+        ("set_sound('hall', 'hum')", "player, entity or the number"),
+        ("set_sound(self, 'hum')", "no shapes"),
+        ("set_sound(7, 'hum')", "is gone"),
+        ("set_sound(1, '../hum')", "small letters"),
+        ("set_sound(1, 'hum', 1001)", "to 1000 metres"),
+        ("set_sound(1, 'hum', 5, 1.5)", "volume is from 0 to 1"),
+        ("set_sound(1, 'hum', 5, 1, 61)", "to 60 seconds"),
+        ("take_sound('hall')", "player, entity or the number"),
+    ] {
+        let mistake = mistake(code);
+        assert!(mistake.contains(why), "{code}: {mistake}");
+    }
+    assert_eq!(mistake("take_sound(self) take_sound(7)"), "");
+}
+
+#[test]
+fn a_script_gives_sounds_to_what_flies_and_to_players() {
+    let code = "if time() == 0 then
+            set_sound(launch('ball', vector.one * 5, vector.create(0, 0, 9)), 'whistle')
+            set_sound(players()[1], 'hum', 5)
+        end";
+    let mut world = world(&[("test.luau", &at_every_tick(code))]);
+    world.create("test").unwrap();
+    let someone = player(1, [0.0; 3]);
+    world.set_players(vec![someone]);
+    world.step();
+    assert!(world.happened().failed.is_empty());
+    let own = world.ongoing_of(Owner::Player(someone.id)).unwrap();
+    assert_eq!(own.carrier, Carrier::Player(someone.id));
+    assert_eq!(own.sound, OngoingSound::new("hum", 5.0, 1.0, 0.5).unwrap());
+    let mut others = world.ongoing().filter(|sounding| *sounding != own);
+    let other = others.next().unwrap();
+    assert!(matches!(other.carrier, Carrier::Flight(_)));
+    let whistle = OngoingSound::new("whistle", 22.0, 1.0, 0.5).unwrap();
+    assert_eq!(other.sound, whistle);
 }
 
 /// The example in `docs/scripts.md`.
@@ -1364,7 +1413,7 @@ fn a_key_switches_the_light_of_a_player() {
         someone.actions.pressed = pressed;
         world.set_players(vec![someone]);
         world.step();
-        let light = world.light_of(LightOwner::Player(someone.id));
+        let light = world.light_of(Owner::Player(someone.id));
         assert_eq!(light.is_some(), is_lit);
     }
     world.set_players(Vec::new());
@@ -1522,6 +1571,32 @@ fn a_script_strikes_things_and_hears_who_struck_it() {
     assert_eq!(left, [1, 1, 0]);
 }
 
+#[test]
+fn a_script_plays_the_sound_of_what_it_hits() {
+    let code = "local from = vector.create(0, 0, 1)
+        local down, _, _, _, floor = trace(from, vector.create(0, 0, -5))
+        play_sound('hit', down, nil, floor)
+        local wall, _, _, other, _, steel =
+            player_trace(players()[1], vector.create(0, 1, 0), 9)
+        play_sound('hit', wall, 30, steel)
+        local _, _, _, me, none = trace(vector.create(0, -3, 1), vector.create(0, 3, 1))
+        local _, _, _, _, nowhere = trace(from, vector.create(5, 0, 1))
+        set(self, 'result', `{floor} {steel} {me ~= nil} {none} {nowhere}`)";
+    let mut world = world(&[("test.luau", &at_every_tick(code))]);
+    let map = b"isotope-map 1\nspawn at 0 0 0\nbox min -9 -9 -1 max 9 9 0 texture Floor_1\nbox min -9 2 0 max 9 3 4 texture steel";
+    let map = map_text::parse(map).unwrap();
+    game_server::create_entities(&mut world, &map);
+    let physics = (physics_classic::BACKEND.create)(&map);
+    world.set_physics(Rc::new(RefCell::new(physics)));
+    world.set_players(vec![player(1, [0.0; 3])]);
+    let id = world.create("test").unwrap();
+    world.step();
+    assert_eq!(world.get(id, "result"), Ok("Floor_1 steel true nil nil"));
+    let sounds = world.sounds().iter();
+    let sounds: Vec<_> = sounds.map(|s| (s.range(), s.material())).collect();
+    assert_eq!(sounds, [(22.0, Some("Floor_1")), (30.0, Some("steel"))]);
+}
+
 /// Sees the second player halfway, wherever anyone looks.
 struct Halfway;
 
@@ -1540,9 +1615,9 @@ impl Sight for Halfway {
 #[test]
 fn a_script_finds_whom_a_player_aims_at() {
     let code = "local me = players(vector.create(1, 0, 0))[1]
-        local place, surface, entity, other, part = player_trace(me, vector.create(5, 0, 0), 8)
+        local place, surface, entity, other, part, material = player_trace(me, vector.create(5, 0, 0), 8)
         set(self, 'result', if place
-            then `{place.x} {surface.x} {entity} {player_place(other).x} {part}`
+            then `{place.x} {surface.x} {entity} {player_place(other).x} {part} {material}`
             else 'nothing')";
     let mut world = world(&[("test.luau", &at_every_tick(code))]);
     // Where the second one is does not matter, only where they were seen.
@@ -1550,7 +1625,7 @@ fn a_script_finds_whom_a_player_aims_at() {
     let id = world.create("test").unwrap();
     world.set_sight(Some(Box::new(Halfway)));
     world.step();
-    assert_eq!(world.get(id, "result"), Ok("5 -1 nil 3 head"));
+    assert_eq!(world.get(id, "result"), Ok("5 -1 nil 3 head nil"));
     world.set_sight(None);
     world.step();
     assert_eq!(world.get(id, "result"), Ok("nothing"));

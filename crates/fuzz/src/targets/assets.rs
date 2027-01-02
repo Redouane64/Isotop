@@ -4,7 +4,7 @@
 //! Pictures, engine files and the names of assets.
 
 use crate::{Shape, Target};
-use assets::{Asset, Assets, Embedded, Importer, Importers, Material, Name, Texture};
+use assets::{Asset, Assets, Embedded, Importer, Importers, Material, Name, Surface, Texture};
 use png::{BitDepth, ColorType, Encoder};
 use std::path::{Component, Path};
 use std::time::Duration;
@@ -212,6 +212,78 @@ pub const MATERIAL: Target = Target {
         assert!((0.0..=1000.0).contains(&material.light));
         assert!(material.scroll.iter().all(|speed| speed.abs() <= 16.0));
         assert_eq!(material.encode(), input);
+        true
+    },
+};
+
+const FULL_SURFACE: &str = "[sounds]
+footstep = \"footstep-metal\"
+'bullet_1' = 'clang'
+";
+
+pub const SURFACE_FILE: Target = Target {
+    name: "surface_file",
+    readers: &["material_toml::import_surface"],
+    shape: Shape::Text(&[
+        "=",
+        "[",
+        "]",
+        ".",
+        "sounds",
+        "[sounds]",
+        "sounds = {a = \"b\"}",
+        "footstep",
+        "\"\"",
+        "\"-a\"",
+        "\"A\"",
+        "\"../a\"",
+        "\"\\u001B\"",
+        "true",
+        "{a={a={a={a=",
+    ]),
+    seeds: || vec![FULL_SURFACE.into(), "".into()],
+    max_len: Surface::MAX_FILE_BYTES + 100,
+    max_memory: 64 * MIB,
+    max_time: Duration::from_secs(10),
+    run: |input| match material_toml::import_surface(input) {
+        // Reading it back checks every name.
+        Ok(surface) => {
+            assert_eq!(Surface::decode(&surface.encode()), Ok(surface));
+            true
+        }
+        Err(mistake) => {
+            let lines = input.split(|b| *b == b'\n').count();
+            assert!(mistake.line.is_none_or(|line| (1..=lines).contains(&line)));
+            assert!(!mistake.message.is_empty() && mistake.message.len() < 4000);
+            assert!(!mistake.message.contains(char::is_control));
+            false
+        }
+    },
+};
+
+/// What a surface's engine file holds, without the header.
+pub const SURFACE: Target = Target {
+    name: "surface",
+    readers: &["assets::surface::Surface::decode"],
+    shape: Shape::Packet,
+    seeds: || {
+        let full = material_toml::import_surface(FULL_SURFACE.as_bytes()).unwrap();
+        vec![full.encode(), Vec::new()]
+    },
+    max_len: 8192,
+    max_memory: MIB,
+    max_time: Duration::from_secs(3),
+    run: |input| {
+        let Ok(surface) = Surface::decode(input) else {
+            return false;
+        };
+        assert!(surface.sounds.len() <= Surface::MAX_SOUNDS);
+        let mut names = surface
+            .sounds
+            .iter()
+            .flat_map(|(usual, here)| [usual, here]);
+        assert!(names.all(|name| world::is_name(name, world::Sound::MAX_NAME)));
+        assert_eq!(surface.encode(), input);
         true
     },
 };

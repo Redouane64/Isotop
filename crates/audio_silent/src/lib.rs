@@ -71,6 +71,7 @@ impl Audio for Silent {
 
     fn move_to(&mut self, _id: PlayingId, _position: Vec3) {}
     fn muffle(&mut self, _id: PlayingId, _muffled: f32) {}
+    fn change_volume(&mut self, _id: PlayingId, _volume: f32) {}
 
     fn play_stream(
         &mut self,

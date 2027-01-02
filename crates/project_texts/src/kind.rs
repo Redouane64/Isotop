@@ -32,7 +32,7 @@ use Beginning::{Script, Text};
 const NAME: &str = "The name of the file, without its ending";
 
 /// In the order of the panel.
-pub const KINDS: [Kind; 8] = [
+pub const KINDS: [Kind; 9] = [
     Kind {
         name: "Script",
         title: "Scripts",
@@ -100,6 +100,16 @@ pub const KINDS: [Kind; 8] = [
         about: "A material: how a surface looks",
         hint: NAME,
         beginning: Text("texture = \"concrete\"\n"),
+    },
+    Kind {
+        name: "Surface",
+        title: "Surfaces",
+        folder: "surfaces",
+        icon: Icon::Sound,
+        color: Color32::from_rgb(190, 176, 150),
+        about: "A surface: which other sounds play on what is made of it, such as steps",
+        hint: "What materials call it in their line surface, such as metal",
+        beginning: Text("[sounds]\n"),
     },
     Kind {
         name: "Translation",

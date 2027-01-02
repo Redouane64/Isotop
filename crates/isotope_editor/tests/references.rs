@@ -309,13 +309,14 @@ fn the_guides_name_every_setting_of_a_file() {
     let control = |file: &[u8]| refused(controls::Controls::read(file));
     let setting = |file: &[u8]| refused(settings::GameSettings::read(file));
     let material = |file: &[u8]| refused(material_toml::import(file).map_err(|e| e.message));
+    let surface = |file: &[u8]| refused(material_toml::import_surface(file).map_err(|e| e.message));
     let projects = include_str!("../../../docs/projects.md");
     let console = include_str!("../../../docs/console.md");
     let menus = include_str!("../../../docs/menus.md");
     let controls = include_str!("../../../docs/controls.md");
     let settings = include_str!("../../../docs/settings.md");
     let materials = include_str!("../../../docs/materials.md");
-    let all: [(&str, Refusal, &[&str]); 8] = [
+    let all: [(&str, Refusal, &[&str]); 9] = [
         (
             projects,
             &project,
@@ -340,6 +341,7 @@ fn the_guides_name_every_setting_of_a_file() {
         (controls, &control, &["[jump]"]),
         (settings, &setting, &["[subtitles]"]),
         (materials, &material, &[""]),
+        (materials, &surface, &[""]),
     ];
     let mut missing = Vec::new();
     for (guide, read, tables) in all {

@@ -110,7 +110,9 @@ pub fn find_used(project: &Project, files: &Files) -> Result<Known, Error> {
     used.insert(animations::PLAYER_MODEL.into());
     used.extend(own_sounds);
     find_words(project, &mut |_, _, word| {
-        if let Word::Any(word) = word {
+        let Word::Any(text) = word else { return };
+        // A list of names too, such as the sounds of a `random_sound`.
+        for word in [text].into_iter().chain(text.split_whitespace()) {
             let has = files.iter().filter(|(_, files)| files.contains_key(word));
             used.extend(has.map(|(kind, _)| kind.file(word)));
         }

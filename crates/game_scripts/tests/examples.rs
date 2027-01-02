@@ -17,8 +17,8 @@ use std::rc::Rc;
 use std::time::Duration;
 use world::{
     Allows, Ask, Burst, Carrier, Channel, EffectKind, EntityId, Fall, Light, Listed, Meaning,
-    Player, PlayerId, PlayerName, Said, ScreenPlace, ScreenText, Sent, Shine, Shining, TalkText,
-    Value, World,
+    OngoingSound, Owner, Player, PlayerId, PlayerName, Said, ScreenPlace, ScreenText, Sent, Shine,
+    Shining, TalkText, Value, World,
 };
 
 /// The entity `sample` of the script stands between a player who looks at the
@@ -851,11 +851,15 @@ end"#,
 	-- What the player points at, if it is close.
 	local player = user(self)
 	if player then
-		local hit, surface, entity, other, part = player_trace(player, player_look(player), 3)
+		local hit, surface, entity, other, part, material =
+			player_trace(player, player_look(player), 3)
 		if other then
 			show_message(`You can reach their {part}`, 2, player)
 		elseif entity == self then
 			show_message("You can reach it", 2, player)
+		elseif hit then
+			-- As the map calls it, such as `bricks`.
+			play_sound("knock", hit, 10, material)
 		end
 	end
 end"#,
@@ -1079,13 +1083,13 @@ end"#,
         "trace",
         r#"function activated(self)
 	local from = place(self)
-	local hit, surface, entity, player = trace(from, from + vector.create(20, 0, 0))
+	local hit, surface, entity, player, material = trace(from, from + vector.create(20, 0, 0))
 	if player then
 		log("a player is in the way")
 	elseif entity then
 		log(`{name(entity)} is in the way`)
 	elseif hit then
-		log("the map is in the way")
+		log(`the map is in the way, with its material {material}`)
 	end
 end"#,
         |after| after.says("a player is in the way"),
@@ -1200,6 +1204,39 @@ end"#,
             (shining.carrier, shining.fades) == (above, Some(0.8))
                 && after.world.lights().count() == 0
         },
+    ),
+    example(
+        "set_sound",
+        r#"function used(self)
+	-- It hums for whoever is within 12 metres, and gets louder in two seconds.
+	set_sound(self, "hum", 12, 0.25, 2)
+	set_timer(self, 0.3)
+end
+
+function timer(self)
+	set_sound(self, "hum", 12, 1, 2)
+end"#,
+        |after| {
+            let sample = after.find("sample");
+            let hum = OngoingSound::new("hum", 12.0, 1.0, 2.0).unwrap();
+            let sounding = after.world.ongoing_of(Owner::Entity(sample)).unwrap();
+            // Still the first one.
+            sounding.number == 1
+                && (sounding.carrier, &sounding.sound) == (Carrier::Entity(sample), &hum)
+        },
+    ),
+    example(
+        "take_sound",
+        r#"function used(self)
+	set_sound(self, "alarm")
+	set_timer(self, 0.3)
+end
+
+function timer(self)
+	take_sound(self)
+	log("quiet again")
+end"#,
+        |after| after.says("quiet again") && after.world.ongoing().count() == 0,
     ),
     example(
         "debug_line",

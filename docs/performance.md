@@ -34,6 +34,7 @@ To see quickly how long the work takes on your own computer, on any system:
 | `drawing-rooms` | Draw the visible part of a map with 50 rooms |
 | `poses-field` | Find the light on 32 players in a smaller field with 257 shapes |
 | `sounds` | Mix one second of 64 sounds around a listener who turns |
+| `echo` | The same in a huge hall |
 
 They use their own maps, so that a change to a map of the game does not look like a change in speed.
 

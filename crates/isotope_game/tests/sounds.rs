@@ -78,6 +78,7 @@ impl Audio for Recorder {
     }
     /// The game calls this once a frame, so a frame's time passes here.
     fn muffle(&mut self, _: PlayingId, _: f32) {}
+    fn change_volume(&mut self, _: PlayingId, _: f32) {}
     fn play_stream(
         &mut self,
         _: Box<dyn Stream>,

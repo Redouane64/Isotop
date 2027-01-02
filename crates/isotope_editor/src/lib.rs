@@ -172,8 +172,8 @@ pub fn context(workspace: PathBuf) -> Context {
                 let mut uses = names::find_uses(project.clone())?;
                 // Those that can't be read are in both.
                 broken.retain(|mistake| !uses.mistakes.contains(mistake));
-                let without_texture = names::without_texture(&project, &uses);
-                let more = without_texture.into_iter().chain(outdated);
+                let without_file = names::without_file(&project, &uses);
+                let more = without_file.into_iter().chain(outdated);
                 uses.mistakes.extend(more.chain(broken).chain(unread));
                 Ok(uses)
             })

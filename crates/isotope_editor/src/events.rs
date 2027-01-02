@@ -10,7 +10,7 @@ use physics_api::Pose;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
-use world::{EntityId, PlayerId, Shine, World};
+use world::{EntityId, Owner, PlayerId, Shine, World};
 
 /// Those that come back unless the input says how many.
 const EVENTS: usize = 100;
@@ -53,6 +53,10 @@ pub enum What {
     Lit,
     /// Its lights went out.
     Dark,
+    /// A sound of it that goes on began or changed.
+    Sounding,
+    /// Its sound that went on ended.
+    Silent,
 }
 
 impl What {
@@ -69,6 +73,8 @@ impl What {
             Self::Removed => "been removed",
             Self::Lit => "been lit",
             Self::Dark => "gone dark",
+            Self::Sounding => "begun to sound",
+            Self::Silent => "gone silent",
         }
     }
 }
@@ -90,7 +96,8 @@ pub struct Event {
     /// came to rest.
     #[serde(skip_serializing_if = "Option::is_none")]
     offset: Option<[f64; 3]>,
-    /// Why it failed, what its script wrote, or how its lights shine if they flicker.
+    /// Why it failed, what its script wrote, how its lights shine if they flicker, or what
+    /// sounds and how loud, from 0 to 1.
     #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<String>,
     /// Who used, touched, struck or started it last, themselves or through a link. Only
@@ -153,6 +160,8 @@ struct Watched {
     /// How many lines its script wrote.
     lines: usize,
     shine: Shine,
+    /// What goes on, as an event tells it.
+    sounds: Option<String>,
 }
 
 /// Looks at the world after every tick, and changes nothing in it.
@@ -331,6 +340,16 @@ impl Watcher {
                 };
                 self.add(world, tick, id, what, None, how);
             }
+            let sounds = sounds_of(world, id);
+            if let Some(watched) = self.known.get_mut(&id)
+                && watched.sounds != sounds
+            {
+                watched.sounds = sounds.clone();
+                if has_begun {
+                    let what = sounds.as_ref().map_or(What::Silent, |_| What::Sounding);
+                    self.add(world, tick, id, what, None, sounds);
+                }
+            }
             let Some(watched) = self.known.get_mut(&id) else {
                 continue;
             };
@@ -451,6 +470,20 @@ fn user_of(world: &World, id: EntityId) -> Option<PlayerId> {
     user.or_else(|| world.user(id).ok().flatten())
 }
 
+/// Its sound that goes on and that of its area, each with its volume, such as `hum 0.5`.
+fn sounds_of(world: &World, id: EntityId) -> Option<String> {
+    let own = world.ongoing_of(Owner::Entity(id)).map(|own| &own.sound);
+    let own = own.map(|sound| (sound.name(), sound.volume()));
+    let area = world.sound_area(id);
+    let area = area.and_then(|area| Some((area.sound()?, area.volume())));
+    let heard = own.into_iter().chain(area);
+    let heard = heard.filter(|(_, volume)| *volume > 0.0);
+    let texts: Vec<_> = heard
+        .map(|(name, volume)| format!("{name} {volume}"))
+        .collect();
+    (!texts.is_empty()).then(|| texts.join(", "))
+}
+
 /// In metres, or in radians if something turned more than it moved.
 fn apart(a: Pose, b: Pose) -> f32 {
     let b = b.around(a.pivot());
@@ -477,11 +510,59 @@ impl Watched {
             activated: None,
             lines: 0,
             shine: world.shine(id),
+            // What sounds from the start is an event too if the game has begun.
+            sounds: None,
         }
     }
 
     fn rest(&mut self, pose: Pose) {
         self.is_moving = false;
         self.rested = pose;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+    use world::{Carrier, EntityType, EntityTypes, OngoingSound, SoundArea, Vec3};
+
+    #[test]
+    fn sounds_that_go_on_are_events_when_they_change() {
+        let mut types = EntityTypes::default();
+        types.register(EntityType::new("fan", "")).unwrap();
+        let mut world = World::new(types, Duration::from_millis(10));
+        let fan = world.create("fan").unwrap();
+        let hum = |world: &mut World, volume| {
+            let sound = OngoingSound::new("hum", 9.0, volume, 1.0).unwrap();
+            let here = Carrier::Place(Vec3::ZERO);
+            world.set_ongoing(Owner::Entity(fan), here, sound).unwrap();
+        };
+        let mut watcher = Watcher::new(&world, &Map::default(), Chosen::default());
+        hum(&mut world, 1.0);
+        watcher.look(&world);
+        watcher.start(&world);
+        watcher.look(&world);
+        for volume in [0.5, 0.5, 0.0, 0.25] {
+            hum(&mut world, volume);
+            watcher.look(&world);
+        }
+        let corners = [Vec3::ZERO, Vec3::ONE];
+        let area = SoundArea::new(corners, Some("rain"), 1.0, 0.0, 0.0).unwrap();
+        world.set_sound_area(fan, Some(area)).unwrap();
+        watcher.look(&world);
+        world.take_ongoing(Owner::Entity(fan));
+        world.set_sound_area(fan, None).unwrap();
+        watcher.look(&world);
+        let events = watcher.finish(&world).listed;
+        let told = events.iter().map(|e| (e.what, e.message.as_deref()));
+        let wanted = [
+            (What::Sounding, Some("hum 0.5")),
+            (What::Silent, None),
+            (What::Sounding, Some("hum 0.25")),
+            (What::Sounding, Some("hum 0.25, rain 1")),
+            (What::Silent, None),
+        ];
+        assert_eq!(told.collect::<Vec<_>>(), wanted);
     }
 }

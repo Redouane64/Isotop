@@ -111,7 +111,8 @@ pub struct Screenshot {
     /// players bump into), hitboxes (where lines hit the player: red is the head,
     /// orange the chest, yellow the stomach, green the arms and blue the legs),
     /// skeletons (the bones of the player), triggers (areas that do something to
-    /// whoever enters them), sounds (where they began in the last seconds), lights,
+    /// whoever enters them), sounds (where they began in the last seconds, those
+    /// that go on and their areas), lights,
     /// paths, aim (how the server judged what players aimed at) and scripts (what
     /// the scripts draw). Modules can add others. A game runs for a fraction of a
     /// second first, and hitboxes and skeletons need a picture that the player is in.
@@ -631,6 +632,8 @@ impl Viewer {
                 for sound in seat.session.take_sounds() {
                     game_client::invisible::show_sound(&sound);
                 }
+                let (ongoing, areas) = (seat.session.ongoing(time), seat.session.sound_areas());
+                game_client::invisible::show_ongoing(&ongoing, areas);
             }
             now.flights.follow(&seat.session, time);
             now.pieces

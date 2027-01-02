@@ -233,6 +233,7 @@ impl Audio for Ears {
     }
     fn move_to(&mut self, _: PlayingId, _: Vec3) {}
     fn muffle(&mut self, _: PlayingId, _: f32) {}
+    fn change_volume(&mut self, _: PlayingId, _: f32) {}
     fn hold(&mut self, id: PlayingId, is_held: bool) {
         note(format!("hold {} {is_held}", id.0));
     }

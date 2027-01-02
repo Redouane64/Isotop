@@ -9,13 +9,14 @@ use crate::control::is_near;
 use crate::following::Spot;
 use crate::light::Lights;
 use crate::messages::{MAX_MESSAGES, Messages};
+use crate::ongoing::Ongoing;
 use crate::projectile::{FlightNews, MAX_WAITING, is_in_map};
 use crate::strike::MAX_STRIKERS;
 use crate::{
     Blow, Body, Carrier, Control, Detail, EntityId, Error, FlightHit, Flying, Follows, Free, Item,
-    Light, LightOwner, LookLimits, MAX_FLASHES, MAX_LIGHTS, MAX_PROJECTILES, Message, Path,
-    PlayerId, Projectile, ProjectileId, ScreenPlace, ScreenText, Shine, Shining, Sound, Strength,
-    Track, Value,
+    Light, LookLimits, MAX_FLASHES, MAX_LIGHTS, MAX_ONGOING, MAX_PROJECTILES, MAX_SOUND_AREAS,
+    Message, OngoingSound, Owner, Path, PlayerId, Projectile, ProjectileId, ScreenPlace,
+    ScreenText, Shine, Shining, Sound, SoundArea, Sounding, Strength, Track, Value,
 };
 use glam::{Quat, Vec3};
 use paths::Paths;
@@ -24,7 +25,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::f32::consts::FRAC_PI_2;
 use std::mem;
 
-const VERSION: u32 = 12;
+const VERSION: u32 = 13;
 
 /// More than a year. Ticks have 32 bits, and calculations go beyond the present one.
 const MAX_STEPS: u64 = 1 << 31;
@@ -43,10 +44,10 @@ impl World {
     /// Everything that the world needs to go on later, for [`restore`](Self::restore).
     /// Call it between steps.
     ///
-    /// Left out is what only counts for one step, such as sounds, flashes, the lights of what
-    /// flies, what [`keep`](Self::keep) keeps, and everything about players. To the entities they
-    /// have left: they let go of what they used and carried. Who has [fallen](Self::fallen) is
-    /// up to the program that runs the world.
+    /// Left out is what only counts for one step, such as sounds that are heard once, flashes,
+    /// the lights and sounds of what flies, what [`keep`](Self::keep) keeps, and everything
+    /// about players. To the entities they have left: they let go of what they used and
+    /// carried. Who has [fallen](Self::fallen) is up to the program that runs the world.
     pub fn save(&self) -> Vec<u8> {
         self.save_with(&[])
     }
@@ -87,26 +88,41 @@ impl World {
             w.u32(strength.start());
             w.u32(strength.ticks().into());
         }
+        let stays = |w: &Writer, owner: Owner, carrier: Carrier| {
+            let is_carried = match carrier {
+                Carrier::Place(_) => true,
+                Carrier::Player(id) => w.position(id).is_some(),
+                Carrier::Entity(id) => self.body(id).is_ok(),
+                Carrier::Flight(_) => false,
+            };
+            is_carried
+                && match owner {
+                    Owner::Player(id) => w.position(id).is_some(),
+                    Owner::Entity(id) => self.contains(id),
+                    Owner::Flight(_) => false,
+                }
+        };
         let steady = self.lights.steady.iter();
         let lights: Vec<_> = steady
-            .filter(|(owner, shining)| {
-                let carrier = match shining.carrier {
-                    Carrier::Place(_) => true,
-                    Carrier::Player(id) => w.position(id).is_some(),
-                    Carrier::Entity(id) => self.body(id).is_ok(),
-                    Carrier::Flight(_) => false,
-                };
-                carrier
-                    && match owner {
-                        LightOwner::Player(id) => w.position(*id).is_some(),
-                        LightOwner::Entity(id) => self.contains(*id),
-                        LightOwner::Flight(_) => false,
-                    }
-            })
+            .filter(|(owner, shining)| stays(&w, **owner, shining.carrier))
             .collect();
         w.count(lights.len());
         for (owner, shining) in lights {
             w.carried_light(*owner, shining);
+        }
+        let sounds = self.ongoing.sounds.iter();
+        let sounds: Vec<_> = sounds
+            .filter(|(owner, sounding)| stays(&w, **owner, sounding.carrier))
+            .collect();
+        w.count(sounds.len());
+        for (owner, sounding) in sounds {
+            w.carried(*owner, sounding.carrier);
+            w.ongoing_sound(&sounding.sound);
+        }
+        w.count(self.ongoing.areas.len());
+        for (id, (_, area)) in &self.ongoing.areas {
+            w.u64(id.to_bits());
+            w.sound_area(area);
         }
         w.screen(self, None);
         let entities = || {
@@ -272,6 +288,12 @@ impl World {
         let too_many = Error::BadSave("it has too many moving lights");
         let most = MAX_LIGHTS - MAX_FLASHES;
         let lights = r.short_list(most, too_many, |r| r.carried_light(steps as u32))?;
+        let too_many = Error::BadSave("it has too many sounds that go on");
+        let sounds = r.short_list(MAX_ONGOING, too_many, Reader::ongoing)?;
+        let too_many = Error::BadSave("it has too many areas with a sound");
+        let areas = r.short_list(MAX_SOUND_AREAS, too_many, |r| {
+            Ok((EntityId::from_bits(r.u64()?), r.sound_area()?))
+        })?;
         let texts = r.screen()?;
         let too_many = Error::BadSave("it has too many messages");
         let messages = r.short_list(MAX_MESSAGES, too_many, Reader::message)?;
@@ -394,20 +416,49 @@ impl World {
             let slot = slots.get(id.index as usize).filter(|_| is_there(id));
             slot.is_some_and(|slot| slot.entity.as_ref().is_some_and(|e| e.body.is_some()))
         };
-        let mut steady = BTreeMap::new();
-        for (owner, shining) in lights {
-            if owner == LightOwner::Player(LEFT) || shining.carrier == Carrier::Player(LEFT) {
-                continue;
-            }
-            let is_right = match shining.carrier {
+        let has_left =
+            |owner, carrier| owner == Owner::Player(LEFT) || carrier == Carrier::Player(LEFT);
+        let is_right = |owner, carrier| {
+            let is_carried = match carrier {
                 Carrier::Entity(id) => has_body(id),
                 _ => true,
-            } && match owner {
-                LightOwner::Entity(id) => is_there(id),
-                _ => true,
             };
-            if !is_right || steady.insert(owner, shining).is_some() {
+            is_carried
+                && match owner {
+                    Owner::Entity(id) => is_there(id),
+                    _ => true,
+                }
+        };
+        let mut steady = BTreeMap::new();
+        for (owner, shining) in lights {
+            if has_left(owner, shining.carrier) {
+                continue;
+            }
+            if !is_right(owner, shining.carrier) || steady.insert(owner, shining).is_some() {
                 return Err(Error::BadSave("what has a moving light is wrong"));
+            }
+        }
+        // They get new numbers, which nobody knows yet.
+        let mut ongoing = Ongoing::default();
+        for (owner, carrier, sound) in sounds {
+            if has_left(owner, carrier) {
+                continue;
+            }
+            let sounding = Sounding {
+                number: ongoing.next(),
+                sound,
+                carrier,
+            };
+            if !is_right(owner, carrier) || ongoing.sounds.insert(owner, sounding).is_some() {
+                return Err(Error::BadSave("what has a sound that goes on is wrong"));
+            }
+        }
+        for (id, area) in areas {
+            let numbered = (ongoing.next(), area);
+            if !is_there(id) || ongoing.areas.insert(id, numbered).is_some() {
+                return Err(Error::BadSave(
+                    "the entity of an area with a sound is wrong",
+                ));
             }
         }
 
@@ -420,6 +471,7 @@ impl World {
             steady,
             ..Lights::default()
         };
+        self.ongoing = ongoing;
         self.screens.0 = screen_of(None, texts);
         self.messages = Messages {
             count: messages.len() as u64,
@@ -855,16 +907,16 @@ impl Writer {
         self.u32(flying.since);
         self.bool(flying.rests);
     }
-    /// Neither the owner nor the carrier flies.
-    fn carried_light(&mut self, owner: LightOwner, shining: &Shining) {
+    /// Neither of them flies.
+    fn carried(&mut self, owner: Owner, carrier: Carrier) {
         let (player, entity) = match owner {
-            LightOwner::Player(id) => (Some(id), None),
-            LightOwner::Entity(id) => (None, Some(id)),
-            LightOwner::Flight(_) => (None, None),
+            Owner::Player(id) => (Some(id), None),
+            Owner::Entity(id) => (None, Some(id)),
+            Owner::Flight(_) => (None, None),
         };
         self.player(player);
         self.entity(entity);
-        let (player, entity, place) = match shining.carrier {
+        let (player, entity, place) = match carrier {
             Carrier::Player(id) => (Some(id), None, Vec3::ZERO),
             Carrier::Entity(id) => (None, Some(id), Vec3::ZERO),
             Carrier::Place(place) => (None, None, place),
@@ -873,6 +925,9 @@ impl Writer {
         self.player(player);
         self.entity(entity);
         self.vec3(place);
+    }
+    fn carried_light(&mut self, owner: Owner, shining: &Shining) {
+        self.carried(owner, shining.carrier);
         self.u32(shining.since);
         let light = &shining.light;
         self.bytes.extend(light.color());
@@ -883,6 +938,19 @@ impl Writer {
             w.f32(beam.angle);
             w.vec3(beam.direction);
         });
+    }
+    fn ongoing_sound(&mut self, sound: &OngoingSound) {
+        self.text(sound.name());
+        self.f32(sound.range());
+        self.f32(sound.volume());
+        self.f32(sound.fade());
+    }
+    fn sound_area(&mut self, area: &SoundArea) {
+        area.corners().into_iter().for_each(|at| self.vec3(at));
+        self.option(area.sound(), Self::text);
+        self.f32(area.volume());
+        self.f32(area.echo());
+        self.f32(area.fade());
     }
     fn body(&mut self, body: &Body) {
         self.count(body.mover);
@@ -1040,13 +1108,13 @@ impl<'a> Reader<'a> {
             _ => return Err(Error::BadSave("a value is of no known kind")),
         })
     }
-    /// `now` is the tick of the save. What belongs to an entity is still to be checked.
-    fn carried_light(&mut self, now: u32) -> Result<(LightOwner, Shining), Error> {
-        const WRONG: Error = Error::BadSave("a moving light is wrong");
+    /// Who has a light or a sound, and what moves it. Which entities there are is still to
+    /// be checked.
+    fn carried(&mut self, wrong: Error) -> Result<(Owner, Carrier), Error> {
         let owner = match (self.player()?, self.entity()?) {
-            (Some(id), None) => LightOwner::Player(id),
-            (None, Some(id)) => LightOwner::Entity(id),
-            _ => return Err(WRONG),
+            (Some(id), None) => Owner::Player(id),
+            (None, Some(id)) => Owner::Entity(id),
+            _ => return Err(wrong),
         };
         let (player, entity, place) = (self.player()?, self.entity()?, self.vec3()?);
         let is_near = place.abs().cmple(Vec3::splat(Sound::MAX_PLACE)).all();
@@ -1054,8 +1122,14 @@ impl<'a> Reader<'a> {
             (Some(id), None) => Carrier::Player(id),
             (None, Some(id)) => Carrier::Entity(id),
             (None, None) if is_near => Carrier::Place(place),
-            _ => return Err(WRONG),
+            _ => return Err(wrong),
         };
+        Ok((owner, carrier))
+    }
+    /// `now` is the tick of the save.
+    fn carried_light(&mut self, now: u32) -> Result<(Owner, Shining), Error> {
+        const WRONG: Error = Error::BadSave("a moving light is wrong");
+        let (owner, carrier) = self.carried(WRONG)?;
         let since = self.u32()?;
         if since > now {
             return Err(WRONG);
@@ -1073,6 +1147,18 @@ impl<'a> Reader<'a> {
             fades: None,
         };
         Ok((owner, shining))
+    }
+    fn ongoing(&mut self) -> Result<(Owner, Carrier, OngoingSound), Error> {
+        const WRONG: Error = Error::BadSave("a sound that goes on is wrong");
+        let (owner, carrier) = self.carried(WRONG)?;
+        let sound = OngoingSound::new(self.text()?, self.f32()?, self.f32()?, self.f32()?);
+        Ok((owner, carrier, sound.map_err(|_| WRONG)?))
+    }
+    fn sound_area(&mut self) -> Result<SoundArea, Error> {
+        let corners = [self.vec3()?, self.vec3()?];
+        let sound = self.option(Self::text)?;
+        let area = SoundArea::new(corners, sound, self.f32()?, self.f32()?, self.f32()?);
+        area.map_err(|_| Error::BadSave("an area with a sound is wrong"))
     }
     fn message(&mut self) -> Result<Message, Error> {
         const WRONG: Error = Error::BadSave("a message is wrong");

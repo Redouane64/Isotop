@@ -101,7 +101,7 @@ Each part has an interface, a first version we build now, and room for others la
 | --- | --- | --- |
 | Renderer | OpenGL, plus CPU for tests | Direct3D 11, Metal, Vulkan |
 | Platform | Windows, Linux, macOS | Browsers, phones, consoles |
-| Audio | Simple 3D sound | Other audio systems, reverb, voice chat |
+| Audio | Simple 3D sound with an echo that a game can set | Other audio systems, voice chat |
 | Physics | Half-Life-style movement and collision | Vehicles, a full physics library |
 | [Ragdolls](#ragdolls) | A small simulation of our own, which a program can leave out | A physics library |
 | Scripting | Luau | Other languages, through WebAssembly |

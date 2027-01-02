@@ -51,6 +51,8 @@ pub static TARGETS: &[Target] = &[
     assets::TEXTURE,
     assets::MATERIAL_FILE,
     assets::MATERIAL,
+    assets::SURFACE_FILE,
+    assets::SURFACE,
     assets::ENGINE_FILE,
     assets::NAME,
     models::GLTF,

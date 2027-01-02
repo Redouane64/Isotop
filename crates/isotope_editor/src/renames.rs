@@ -291,7 +291,10 @@ fn mentions(
         }
     };
     let name = name(file);
-    if file.starts_with("materials/") {
+    if ["materials/", "surfaces/"]
+        .iter()
+        .any(|folder| file.starts_with(folder))
+    {
         for used in find_uses(project.clone())?.uses {
             if used.name == *file {
                 add(&used.file, used.line);

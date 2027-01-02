@@ -429,6 +429,7 @@ fn an_exported_program_holds_a_project_with_its_packages() {
     for (name, content) in [
         ("scripts/a.script", "own"),
         ("materials/pane.toml", "glass"),
+        ("surfaces/glass.toml", "tinkle"),
         ("item-scripts/torch.script", "torch"),
         ("fonts/interface.ttf", "font"),
         ("fonts/title.ttf", "letters"),
@@ -474,6 +475,7 @@ fn an_exported_program_holds_a_project_with_its_packages() {
         "pictures/icon.png",
         "scripts/a.script",
         "settings.toml",
+        "surfaces/glass.toml",
     ];
     assert_eq!(names, expected);
     let credits = opened.credits();
@@ -513,11 +515,14 @@ fn an_exported_program_holds_a_project_with_its_packages() {
     // Without them, a server would hide players behind glass.
     assert_eq!(read(&project, "materials/pane.toml"), "glass");
     assert_eq!(read(&project, "materials/fence.toml"), "holes");
-    let song = Name::new("music/song.ogg").unwrap();
-    assert_eq!(
-        project.files().read(&song, 1000),
-        Err(assets::Error::Missing)
-    );
+    for heard in ["music/song.ogg", "surfaces/glass.toml"] {
+        let heard = Name::new(heard).unwrap();
+        let found = project.files().read(&heard, 1000);
+        assert_eq!(found, Err(assets::Error::Missing));
+    }
+    let player = open(&content(&temp, Purpose::Player).unwrap()).unwrap();
+    let player = player.project(&[]).unwrap();
+    assert_eq!(read(&player, "surfaces/glass.toml"), "tinkle");
 
     // As a program is read, with something around the content.
     let (path, start) = (temp.0.join("program"), 100);

@@ -672,9 +672,18 @@ pub fn poses_field() -> Box<dyn FnMut()> {
     })
 }
 
-/// Mixes one second of as many sounds as can play, in blocks of 10 ms.
 pub fn sounds() -> Box<dyn FnMut()> {
+    mix(0.0)
+}
+
+pub fn echo() -> Box<dyn FnMut()> {
+    mix(1.0)
+}
+
+/// Mixes one second of as many sounds as can play, in blocks of 10 ms.
+fn mix(echo: f32) -> Box<dyn FnMut()> {
     let mut mixer = Mixer::new(48_000).unwrap();
+    mixer.set_echo(echo);
     let wave = |i: i32| ((i * 601) % 40_000 - 20_000) as i16;
     let samples: Vec<_> = (0..22_050).map(wave).collect();
     let data = SoundData {

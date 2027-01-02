@@ -3,6 +3,7 @@
 
 //! Finds what the client knows but nobody sees, for the debugging views of the engine.
 
+use crate::ongoing::Humming;
 use crate::outlines;
 use animations::Ground;
 use debug_shapes::{
@@ -16,6 +17,7 @@ use physics_api::{PlayerState, Pose};
 use std::f32::consts::TAU;
 use std::f64::consts::PI;
 use std::time::Duration;
+use world::SoundArea;
 
 /// A moment of the game.
 pub struct Moment<'a> {
@@ -140,6 +142,30 @@ pub(crate) fn show_sound_at(name: impl FnOnce() -> String, at: Vec3) {
             keep(SOUNDS, shape.color(SOUND).in_front(), MOMENT);
         }
     }
+}
+
+/// Shows the sounds that go on and the areas with a sound or an echo, in this frame.
+pub fn show_ongoing(sounds: &[Humming], areas: &[(u32, SoundArea)]) {
+    if !is_on(SOUNDS) {
+        return;
+    }
+    let sounds = sounds.iter().filter_map(|humming| {
+        let place = humming.place?;
+        let ball = Shape::sphere(place, 2.0 * BALL);
+        Some([ball, Shape::label(place, humming.sound.name())])
+    });
+    let sounds = sounds.flatten();
+    let areas = areas.iter().flat_map(|(_, area)| {
+        let [min, max] = area.corners();
+        let echo = (area.echo() > 0.0).then(|| format!("echo {}", area.echo()));
+        let texts: Vec<_> = area.sound().into_iter().chain(echo.as_deref()).collect();
+        let label = Shape::label((min + max) / 2.0, &texts.join(" "));
+        [Shape::cuboid(min, max), label]
+    });
+    show(
+        SOUNDS,
+        sounds.chain(areas).map(|s| s.color(SOUND).in_front()),
+    );
 }
 
 fn show(view: &str, shapes: impl Iterator<Item = Shape>) {
@@ -629,6 +655,28 @@ entity lamp name hall";
         let label = Shape::label(Vec3::X, "bell").color(SOUND).in_front();
         assert!(board.shapes().any(|(_, shape)| *shape == label));
         board.begin(MOMENT);
+        assert_eq!(board.shapes().count(), 0);
+    }
+
+    #[test]
+    fn sounds_that_go_on_and_areas_are_shown_while_they_are_there() {
+        let sound = world::OngoingSound::new("hum", 5.0, 1.0, 0.0).unwrap();
+        let humming = Humming {
+            number: 1,
+            sound: &sound,
+            place: Some(Vec3::X),
+            mover: None,
+        };
+        let corners = [Vec3::ZERO, Vec3::ONE];
+        let area = |sound, echo| SoundArea::new(corners, sound, 1.0, echo, 0.0).unwrap();
+        let areas = [(2, area(Some("rain"), 0.5)), (3, area(None, 0.25))];
+        let mut board = board(SOUNDS);
+        board.collect(|| show_ongoing(&[humming], &areas));
+        let shapes: Vec<_> = board.shapes().map(|(_, shape)| shape.clone()).collect();
+        assert_eq!(labels(&shapes), ["hum", "rain echo 0.5", "echo 0.25"]);
+        let around = Shape::cuboid(Vec3::ZERO, Vec3::ONE).color(SOUND).in_front();
+        assert!(shapes.contains(&around));
+        board.begin(Duration::from_millis(1));
         assert_eq!(board.shapes().count(), 0);
     }
 
