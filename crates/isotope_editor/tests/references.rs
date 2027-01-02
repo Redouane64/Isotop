@@ -184,6 +184,7 @@ fn value(property: &Property, words: usize) -> String {
         (Value::Number(_), Some(Meaning::Facing)) => "a direction: a number".into(),
         (Value::Number(_), _) => "a number".into(),
         (Value::Text(_), Some(Meaning::Music)) => "the name of a piece of music".into(),
+        (Value::Text(_), Some(Meaning::Action)) => "the name of an action".into(),
         (Value::Text(_), Some(meaning)) => format!("the name of a {}", meaning.name()),
         // A property has no pair of numbers.
         (Value::Text(_), _) if words == 2 => "2 numbers".into(),

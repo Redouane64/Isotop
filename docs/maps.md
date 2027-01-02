@@ -67,7 +67,7 @@ To try something out, use the test level in `examples/test-level`. It has an ope
 
 These shapes, from `box` to `hull`, also take:
 
-- `turn ANGLE`, `pitch ANGLE`, `roll ANGLE`: turns and tilts the shape around its own middle (around Z, Y and X). A `hull` has none of these.
+- `turn ANGLE`, `pitch ANGLE`, `roll ANGLE`: turns and tilts the shape around its own middle (around Z, Y and X), in degrees. A positive `turn` goes counter-clockwise seen from above, so its +X side turns towards +Y. A positive `pitch` lowers its +X side and lifts its -X side. A positive `roll` lifts its +Y side and lowers its -Y side. With several of them, `roll` comes first, then `pitch`, then `turn`. Models turn the same way. A `hull` has none of these.
 - `tile SIZE`: how many metres one copy of the texture covers. It is 2 unless given. `tile-v SIZE` sets a different vertical size.
 - `fit`: stretches the texture over each side exactly once.
 - `shift U V`: moves the texture by `U` and `V` copies along each side, for lining up ladders, stripes and panels. The tool **Paint** of the editor [changes these with the mouse](editor.md#build-with-the-mouse).
@@ -178,7 +178,7 @@ Players see the sky wherever nothing else is. By itself it has the `color` of it
 | `horizon R G B` | The color at the horizon. A darker shade of it is seen below, where the map has no ground. |
 | `texture NAME` | A picture that goes around the horizon, such as mountains and clouds |
 
-The picture is 360 degrees wide, so its left and right edges must fit together. Its lower edge is the horizon, and its middle is where `facing` is 0. One that is four times as wide as high reaches up to the top. Where it is transparent, the colors and the sun show through, and its upper quarter fades out by itself. `examples/crossfire/tools/make_sky.py` makes one.
+The picture is 360 degrees wide, so its left and right edges must fit together. Its lower edge is the horizon, and its middle is where `facing` is 0, which is +X. It runs as someone sees it who looks there: what is left in the picture is on their left, so a quarter of the width left of the middle is +Y, a quarter right of it is -Y, and both edges meet at -X. One that is four times as wide as high reaches up to the top. Where it is transparent, the colors and the sun show through, and its upper quarter fades out by itself. `examples/crossfire/tools/make_sky.py` makes one.
 
 ## Light
 
@@ -595,7 +595,11 @@ Nothing about rails or levers is built in: the lever, a signal and blades that m
 
 #### What is checked
 
-`compile-map` lists a `path` that doesn't exist, a train, a follower or a stop more than 5 metres away from its path, a path that is shorter than `axles`, and a bend whose radius is smaller than `axles`. It also tries the whole path, and says where the shapes of the train would go through others: `the train goes through the shape on line 41 from 12.3 m to 14.0 m on its path "rails", first near 12.3 0 0`. Its own rails don't count, nor anything less than 5 cm deep, or shapes that move. Such a train passes through the wall in the game, but the players in it can't. It only tries the path that the train begins on. To try another one that it can switch to, name that as its `path` for a moment.
+`compile-map` lists a `path` that doesn't exist, a train, a follower or a stop more than 5 metres away from its path, a path that is shorter than `axles`, and a bend whose radius is smaller than `axles`. It also tries the whole path, and says where the shapes of the train would go through others: `the train goes through the shape on line 41 from 12.3 m to 14.0 m on its path "rails", first near 12.3 0 0`. Its own rails don't count, nor anything less than 5 cm deep, or shapes that move. Such a train passes through the wall in the game, but the players in it can't.
+
+- **Every entity with shapes and a `path`** is tried, whatever its type is called, so also one that a script moves with [`follow_path`](script-functions.md#follow_path). For a type of a script, it goes from one end of the path to the other, turns as `follow_path` does by itself, and takes `axles` and `faces` from properties with these names if the type has them.
+- **Other paths that it can take** are tried too: each one that is the same as its own, as [switching tracks](#switch-tracks) needs it, somewhere with room for the whole train, and from there each one that is the same as that. The warning then says `on another path that it can take, "side"`. The rails of all these paths don't count.
+- **A path that shares no track with it** is only tried if the entity names it in another property that [means a path](script-functions.md#means), such as a `siding` of a type of your own. A script that sends something to a path which the map doesn't tell of is not found out. To try such a path, name it as the `path` for a moment.
 
 This draws a closed path, lays rails, and puts a small train and a stop on them:
 
@@ -709,7 +713,7 @@ Whoever enters the area is at the `exit` at once. Others see them disappear and 
 |---|---|---|
 | `speed` | 2.5 | How fast one player pushes it, in metres per second, up to 20 |
 | `carry` | `false` | Whether players pick it up instead of pulling it |
-| `throw_action` | `throw` | The [action of the game's own](controls.md) that throws it. In a game without this action, players can only set it down |
+| `throw_action` | `throw` | The [action of the game's own](controls.md) that throws it. In a game without this action, players can only set it down. `compile-map` warns if the map writes a name that the controls don't have |
 | `throw` | 8 | How fast it flies when thrown, in metres per second, up to 30 |
 | `floats` | `true` | Whether it floats in [water](#water) or sinks |
 | `turns` | `false` | Whether it turns freely, [as below](#things-that-tip-over-and-roll) |

@@ -2660,3 +2660,84 @@ fn a_command_ends_with_the_program_that_started_it() {
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty(), "{output:?}");
 }
+
+#[test]
+fn an_action_that_the_controls_do_not_have_is_reported() {
+    let agent = Agent::new("actions");
+    agent.create_game();
+    let write = |file: &str, text: &str| {
+        let file = agent.0.join("game").join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    let settings = fs::read_to_string(agent.0.join("game/isotope.toml")).unwrap();
+    write(
+        "isotope.toml",
+        &format!("{settings}\n[play]\ncontrols = \"usual\"\n"),
+    );
+    write("controls/usual.toml", "[kick]\n[shout]\n");
+    // The last two can only be set down: one as the game has no `throw`, and one as it says.
+    let text = "isotope-map 1
+spawn at 0 0 0
+box min -4 -4 -1 max 4 4 0 texture tiles
+entity pushable name a carry true throw_action kick
+box min 1 0 0 max 1.4 0.4 0.4 texture tiles entity a
+entity pushable name b carry true throw_action hurl
+box min 2 0 0 max 2.4 0.4 0.4 texture tiles entity b
+entity pushable name c carry true
+box min 3 0 0 max 3.4 0.4 0.4 texture tiles entity c
+entity pushable name d carry true throw_action \"\"
+box min 1 2 0 max 1.4 2.4 0.4 texture tiles entity d";
+    write("maps/actions.map", text);
+    let compile = ["compile-map", "--folder", "game", "--quality", "preview"];
+    let compiled = agent.done(&[&compile[..], &["--map", "maps/actions.map"]].concat());
+    let warnings = compiled["warnings"].as_array().unwrap().iter();
+    let about_actions: Vec<_> = warnings
+        .filter(|warning| warning["message"].as_str().unwrap().contains("action"))
+        .collect();
+    let expected = json!({
+        "file": "game/maps/actions.map",
+        "line": 6,
+        "message": "the pushable names the action \"hurl\" as its throw_action, and the \
+                    controls of the game have no such action, so it never happens",
+        "fix": "use one of kick, shout, or add [hurl] with its keys to a file in controls",
+    });
+    assert_eq!(about_actions, [&expected]);
+}
+
+#[test]
+fn read_map_finds_lines_by_a_text_in_them() {
+    let agent = Agent::new("contains");
+    agent.create_game();
+    let text = "isotope-map 1
+spawn at 0 0 0
+Path rails  at 0 0 0  at 9 0 0
+box min -4 -4 -1 max 4 4 0 texture tiles
+path loop  at 0 0 0  at 9 9 0
+entity train name tram path loop";
+    fs::write(agent.0.join("game/maps/paths.map"), text).unwrap();
+    let read = |contains: &str| {
+        let map = ["--folder", "game", "--map", "maps/paths.map"];
+        let found = agent.done(&[&["read-map"], &map[..], &["--contains", contains]].concat());
+        let lines = found["lines"].as_array().unwrap().iter();
+        let numbers: Vec<u64> = lines.map(|line| line["line"].as_u64().unwrap()).collect();
+        (numbers, found)
+    };
+    assert_eq!(read("path").0, [3, 5, 6]);
+    assert_eq!(read("PATH LOOP").0, [5, 6]);
+    let (none, found) = read("rail road");
+    assert_eq!(none, [0; 0]);
+    assert_eq!(
+        found["none_because"],
+        "none of the lines 1 to 6 of game/maps/paths.map contains \"rail road\". A text is \
+         searched as it is written, with its spaces, and several words only match next to \
+         each other"
+    );
+    assert_eq!(read("path").1["none_because"], Value::Null);
+    let map = ["read-map", "--folder", "game", "--map", "maps/paths.map"];
+    let after = agent.done(&[&map[..], &["--from", "9"]].concat());
+    assert_eq!(
+        after["none_because"],
+        "game/maps/paths.map has only 6 lines"
+    );
+}

@@ -16,7 +16,9 @@ use physics_api::{
     Bounds, Contact, MAX_CARRIED_SIZE, MAX_PER_TICK, Motion, Physics, Pose, carried_place,
 };
 use std::cell::Ref;
-use world::{Body, EntityId, EntityType, EntityTypes, Error, Free, Player, PlayerId, Vec3, World};
+use world::{
+    Body, EntityId, EntityType, EntityTypes, Error, Free, Meaning, Player, PlayerId, Vec3, World,
+};
 
 pub struct PushablesModule;
 
@@ -103,6 +105,7 @@ fn pushable() -> EntityType {
         "throw",
         "The action of the game that throws it, by its name in the controls. Without that action, players can only set it down",
     )
+    .means(Meaning::Action)
     .property("throw", 8.0, "How fast it flies when thrown")
     .unit("m/s", 0.5)
     .range(0.0, None)

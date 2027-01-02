@@ -116,7 +116,8 @@ pub struct WhichLines {
     #[serde(default)]
     #[schemars(range(min = 1))]
     to: Option<usize>,
-    /// Shows only lines with this text in them, such as entity or crate.
+    /// Shows only lines with this text in them, such as entity or crate. Capital and small
+    /// letters count as the same.
     #[serde(default)]
     contains: String,
 }
@@ -143,6 +144,9 @@ pub struct Lines {
     lines: Vec<Line>,
     /// Where to read on, if there were more than 1000 lines.
     next: Option<usize>,
+    /// Why no line is shown, if none is: which file and lines were searched for which text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    none_because: Option<String>,
 }
 
 fn read_map(context: &Context, input: ReadMap) -> Result<MapLines, Error> {
@@ -164,15 +168,32 @@ pub fn lines(file: &str, bytes: &[u8], which: &WhichLines) -> Result<Lines, Erro
         line: i + 1,
         text: text.into(),
     });
-    let wanted =
-        |line: &Line| (which.from..=to).contains(&line.line) && line.text.contains(&which.contains);
+    let contains = which.contains.to_lowercase();
+    let wanted = |line: &Line| {
+        (which.from..=to).contains(&line.line) && line.text.to_lowercase().contains(&contains)
+    };
     let mut found = found.by_ref().filter(wanted);
-    let lines = found.by_ref().take(MAX_LINES).collect();
+    let lines: Vec<Line> = found.by_ref().take(MAX_LINES).collect();
+    let line_count = text.lines().count();
+    let none_because = lines.is_empty().then(|| {
+        let last = to.min(line_count);
+        match (which.from > last, contains.is_empty()) {
+            (true, _) => format!("{file} has only {line_count} lines"),
+            (false, true) => format!("lines {} to {last} of {file} are empty", which.from),
+            (false, false) => format!(
+                "none of the lines {} to {last} of {file} contains {:?}. A text is searched \
+                 as it is written, with its spaces, and several words only match next to each \
+                 other",
+                which.from, which.contains
+            ),
+        }
+    });
     Ok(Lines {
         lines,
         next: found.next().map(|line| line.line),
         revision: revision(bytes),
-        line_count: text.lines().count(),
+        line_count,
+        none_because,
     })
 }
 
