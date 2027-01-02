@@ -44,10 +44,10 @@ impl World {
     /// Everything that the world needs to go on later, for [`restore`](Self::restore).
     /// Call it between steps.
     ///
-    /// Left out is what only counts for one step, such as sounds that are heard once, flashes, the lights and sounds of
-    /// what flies, what [`keep`](Self::keep) keeps, and everything about players. To the entities they
-    /// have left: they let go of what they used and carried. Who has [fallen](Self::fallen) is
-    /// up to the program that runs the world.
+    /// Left out is what only counts for one step, such as sounds that are heard once, flashes,
+    /// the lights and sounds of what flies, what [`keep`](Self::keep) keeps, and everything
+    /// about players. To the entities they have left: they let go of what they used and
+    /// carried. Who has [fallen](Self::fallen) is up to the program that runs the world.
     pub fn save(&self) -> Vec<u8> {
         self.save_with(&[])
     }

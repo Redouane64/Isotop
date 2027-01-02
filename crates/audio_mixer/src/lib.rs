@@ -435,6 +435,13 @@ impl Audio for Mixer {
         }
     }
 
+    fn change_range(&mut self, id: PlayingId, range: f32) {
+        let voice = self.voices.iter_mut().find(|v| v.id == id);
+        if let Some(place) = voice.and_then(|voice| voice.play.place.as_mut()) {
+            place.range = range;
+        }
+    }
+
     fn hold(&mut self, id: PlayingId, is_held: bool) {
         if let Some(voice) = self.voices.iter_mut().find(|v| v.id == id) {
             voice.is_held = is_held;

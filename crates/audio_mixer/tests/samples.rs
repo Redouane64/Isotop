@@ -255,6 +255,8 @@ fn nothing_clicks_when_sounds_stop_move_or_are_dropped() {
         mixer.change_volume(id, volume);
         assert_near(next(&mut mixer), expected);
     }
+    mixer.change_range(id, 200.0);
+    assert_near(next(&mut mixer), 0.28125);
     mixer.destroy_sound(play.sound);
     assert_eq!(next(&mut mixer), 0.0);
 

@@ -50,17 +50,17 @@ pub fn heard_by(
             _ if held.holder == Holder::Player(player) => (Holder::Player(YOU), held.place),
             _ => (held.holder, held.place),
         };
-        let seen = SeenOngoing {
-            number: sounding.number,
-            sound: sounding.sound.clone(),
-            holder,
-        };
-        Some((place.distance(ear) - range, seen))
+        Some((place.distance(ear) - range, holder, *sounding))
     });
     let heard = first_of(heard.collect(), MAX_SEEN_ONGOING, |a, b| {
         a.0.total_cmp(&b.0)
     });
-    heard.into_iter().map(|(_, seen)| seen).collect()
+    let seen = heard.into_iter().map(|(_, holder, sounding)| SeenOngoing {
+        number: sounding.number,
+        sound: sounding.sound.clone(),
+        holder,
+    });
+    seen.collect()
 }
 
 /// The areas to tell a player with their ears here: if there are too many, the nearest, and
@@ -68,9 +68,11 @@ pub fn heard_by(
 pub fn areas_near(world: &World, ear: Vec3) -> Vec<(u32, SoundArea)> {
     let areas = world.sound_areas().collect();
     let order = |area: &SoundArea| (area.distance(ear), area.size());
-    let areas = first_of(areas, MAX_SEEN_AREAS, |(_, a), (_, b)| {
+    let areas = first_of(areas, MAX_SEEN_AREAS, |(first, a), (second, b)| {
         let (a, b) = (order(a), order(b));
-        a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1))
+        let nearer = a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1));
+        // The one that counts among equals.
+        nearer.then(first.cmp(second))
     });
     let areas = areas.into_iter();
     areas.map(|(number, area)| (number, area.clone())).collect()

@@ -1965,7 +1965,7 @@ impl Server {
                 });
             }
             let sounds = ongoing::heard_by(&ongoing, index as u8, eye, sees);
-            if let Some(sounds) = player.ongoing.news(self.tick, sounds) {
+            if let Some(sounds) = player.ongoing.rarer_news(self.tick, sounds) {
                 outbox.add(ToClient::Ongoing {
                     session,
                     tick: self.tick,
@@ -1973,7 +1973,7 @@ impl Server {
                 });
             }
             let areas = ongoing::areas_near(&self.world, eye);
-            if let Some(areas) = player.sound_areas.news(self.tick, areas) {
+            if let Some(areas) = player.sound_areas.rarer_news(self.tick, areas) {
                 outbox.add(ToClient::SoundAreas {
                     session,
                     tick: self.tick,

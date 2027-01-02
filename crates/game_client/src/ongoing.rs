@@ -8,6 +8,7 @@ use audio_api::*;
 use game_shared::protocol::MAX_SEEN_ONGOING;
 use glam::Vec3;
 use physics_api::Physics;
+use std::mem;
 use std::time::Duration;
 use world::{OngoingSound, SoundArea};
 
@@ -75,6 +76,8 @@ struct Voice {
     volume: Slide,
     fade: f32,
     place: Option<Place>,
+    /// What the range of the place is on its way to.
+    range: Slide,
     mover: Option<usize>,
     is_wanted: bool,
     playing: Option<Playing>,
@@ -94,6 +97,14 @@ struct Slide {
 }
 
 impl Slide {
+    fn at(value: f32) -> Self {
+        Self {
+            now: value,
+            to: value,
+            left: 0.0,
+        }
+    }
+
     /// Does nothing if it is on its way there.
     fn aim(&mut self, to: f32, seconds: f32) {
         if self.to != to {
@@ -141,7 +152,7 @@ impl Ongoing {
         let wanted = || around.sounds.iter().map(Wanted::of_sound).chain(of_area);
         for voice in &mut self.voices {
             voice.follow(wanted().find(|wanted| wanted.number == voice.number));
-            voice.volume.pass(passed);
+            voice.pass(passed);
         }
         for new in wanted() {
             if !self.voices.iter().any(|voice| voice.is(&new)) {
@@ -169,7 +180,7 @@ impl Ongoing {
     }
 
     pub fn end(&mut self, audio: &mut dyn Audio) {
-        for voice in std::mem::take(self).voices {
+        for voice in mem::take(self).voices {
             voice.stop(audio);
         }
         audio.set_echo(0.0);
@@ -232,6 +243,7 @@ impl Voice {
             volume: Slide::default(),
             fade: wanted.fade,
             place: wanted.place,
+            range: Slide::at(wanted.place.map_or(0.0, |place| place.range)),
             mover: wanted.mover,
             is_wanted: true,
             playing: None,
@@ -251,13 +263,24 @@ impl Voice {
     /// `now` is what has its number, which can be another sound by now.
     fn follow(&mut self, now: Option<Wanted>) {
         if let Some(now) = &now {
-            (self.place, self.mover) = (now.place, now.mover);
+            self.mover = now.mover;
+            if let (Some(place), Some(now)) = (&mut self.place, now.place) {
+                place.position = now.position;
+            }
         }
         let now = now.filter(|now| self.is(now));
         self.is_wanted = now.is_some();
         self.fade = now.map_or(self.fade, |now| now.fade);
+        if let Some(place) = now.and_then(|now| now.place) {
+            self.range.aim(place.range, self.fade);
+        }
         let volume = now.map_or(0.0, |now| now.volume);
         self.volume.aim(volume, self.fade);
+    }
+
+    fn pass(&mut self, seconds: f32) {
+        self.volume.pass(seconds);
+        self.range.pass(seconds);
     }
 
     fn stop(self, audio: &mut dyn Audio) {
@@ -274,6 +297,10 @@ impl Voice {
         around: &Around,
         passed: f32,
     ) -> Result<(), AudioError> {
+        let is_resized = match &mut self.place {
+            Some(place) => mem::replace(&mut place.range, self.range.now) != self.range.now,
+            None => false,
+        };
         self.playing
             .take_if(|playing| !audio.is_playing(playing.id));
         let beyond = self.playing.as_ref().map_or(0.0, |_| BEYOND);
@@ -294,7 +321,10 @@ impl Voice {
             self.told = self.volume.now;
             audio.change_volume(playing.id, self.told);
         }
-        if let Some(Place { position, .. }) = self.place {
+        if let Some(Place { position, range }) = self.place {
+            if is_resized {
+                audio.change_range(playing.id, range);
+            }
             if playing.position != position {
                 playing.position = position;
                 audio.move_to(playing.id, position);
@@ -402,6 +432,11 @@ mod tests {
         fn change_volume(&mut self, id: PlayingId, volume: f32) {
             let mut all = self.0.lock().unwrap();
             all.playing.get_mut(&id.0).unwrap().volume = volume;
+        }
+        fn change_range(&mut self, id: PlayingId, range: f32) {
+            let mut all = self.0.lock().unwrap();
+            let play = all.playing.get_mut(&id.0).unwrap();
+            play.place.as_mut().unwrap().range = range;
         }
         fn hold(&mut self, id: PlayingId, is_held: bool) {
             let held = &mut self.0.lock().unwrap().held;
@@ -597,6 +632,24 @@ box min 50 -9 -9 max 51 9 9 texture a entity door";
         player.humming[0] = (1, sound("hum", 0.0, 0.0), Vec3::X, None);
         assert_eq!(player.hear(9), [0.0; 0], "what is silent needs no voice");
         assert_eq!(player.begun(), 1);
+    }
+
+    #[test]
+    fn another_distance_is_heard_without_a_restart() {
+        let mut player = Player::new();
+        let hum = |range| OngoingSound::new("hum", range, 1.0, 1.0).unwrap();
+        player.humming = vec![(1, hum(20.0), Vec3::X * 15.0, None)];
+        player.hear(10);
+        player.humming[0].1 = hum(40.0);
+        player.hear(4);
+        assert_eq!(player.only().place.unwrap().range, 30.0);
+        player.hear(4);
+        assert_eq!(player.only().place.unwrap().range, 40.0);
+        assert_eq!(player.begun(), 1);
+        // It ends only once it can't be heard any more.
+        player.humming[0].1 = hum(10.0);
+        assert_eq!(player.hear(5), [1.0]);
+        assert_eq!(player.hear(3), [0.0; 0]);
     }
 
     #[test]

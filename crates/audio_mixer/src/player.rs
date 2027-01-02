@@ -251,6 +251,10 @@ impl Audio for Player {
         self.feed.mixer().change_volume(id, volume);
     }
 
+    fn change_range(&mut self, id: PlayingId, range: f32) {
+        self.feed.mixer().change_range(id, range);
+    }
+
     fn hold(&mut self, id: PlayingId, is_held: bool) {
         self.feed.mixer().hold(id, is_held);
     }

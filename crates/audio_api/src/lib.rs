@@ -168,6 +168,8 @@ pub trait Audio {
     fn muffle(&mut self, id: PlayingId, muffled: f32);
     /// Like `move_to`, but for `Play::volume`.
     fn change_volume(&mut self, id: PlayingId, volume: f32);
+    /// Like `move_to`, but for `Place::range`. A system can keep the first one.
+    fn change_range(&mut self, _id: PlayingId, _range: f32) {}
     /// Keeps it silent where it is, or lets it go on from there. It still counts as
     /// playing. Does nothing if it has ended, or in a system that can't do this.
     fn hold(&mut self, _id: PlayingId, _is_held: bool) {}
