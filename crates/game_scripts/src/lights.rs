@@ -7,7 +7,7 @@ use crate::functions::{List, text, unexpected};
 use crate::surroundings::rgb;
 use glam::Vec3;
 use script_api::{Kind, Parameter, Value};
-use world::{Carrier, Light, LightOwner, ProjectileId};
+use world::{Carrier, Light, Owner, ProjectileId};
 
 pub fn define(list: &mut List) {
     let input = Parameter::new;
@@ -146,17 +146,17 @@ pub fn define(list: &mut List) {
 }
 
 /// What has the light, and moves it.
-fn owner(carrier: &Value) -> Result<(LightOwner, Carrier), String> {
+fn owner(carrier: &Value) -> Result<(Owner, Carrier), String> {
     match carrier {
-        Value::Player(id) => Ok((LightOwner::Player(*id), Carrier::Player(*id))),
-        Value::Entity(id) => Ok((LightOwner::Entity(*id), Carrier::Entity(*id))),
+        Value::Player(id) => Ok((Owner::Player(*id), Carrier::Player(*id))),
+        Value::Entity(id) => Ok((Owner::Entity(*id), Carrier::Entity(*id))),
         Value::Number(number) => {
             let id = *number as u32;
             if f64::from(id) != *number {
                 return Err("no flight has this number".into());
             }
             let id = ProjectileId(id);
-            Ok((LightOwner::Flight(id), Carrier::Flight(id)))
+            Ok((Owner::Flight(id), Carrier::Flight(id)))
         }
         _ => Err("`carrier` must be: player, entity or the number of a flight".into()),
     }

@@ -166,6 +166,8 @@ pub trait Audio {
     fn move_to(&mut self, id: PlayingId, position: Vec3);
     /// Like `move_to`, but for `Play::muffled`.
     fn muffle(&mut self, id: PlayingId, muffled: f32);
+    /// Like `move_to`, but for `Play::volume`.
+    fn change_volume(&mut self, id: PlayingId, volume: f32);
     /// Keeps it silent where it is, or lets it go on from there. It still counts as
     /// playing. Does nothing if it has ended, or in a system that can't do this.
     fn hold(&mut self, _id: PlayingId, _is_held: bool) {}
@@ -178,6 +180,9 @@ pub trait Audio {
         repeat: bool,
     ) -> Result<PlayingId, AudioError>;
     fn set_listener(&mut self, listener: Listener);
+    /// How much everything in the world echoes that has a place, from 0 for not at all to 1
+    /// as in a huge hall. 0 until it is set. A system can leave echoes out.
+    fn set_echo(&mut self, _echo: f32) {}
     /// 1 until it is set.
     fn set_volume(&mut self, group: Group, volume: f32);
 }

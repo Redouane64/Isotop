@@ -8,6 +8,7 @@ use crate::light::Lights;
 use crate::messages::{Message, Messages};
 use crate::music::Track;
 use crate::noticing::Noticed;
+use crate::ongoing::Ongoing;
 use crate::projectile::{Ended, FlightNews, Projectiles};
 use crate::screen::Screens;
 use crate::shine::Shine;
@@ -171,6 +172,7 @@ pub struct World {
     pub(crate) strengths: BTreeMap<EntityId, Strength>,
     /// Those that move.
     pub(crate) lights: Lights,
+    pub(crate) ongoing: Ongoing,
     pub(crate) doings: Vec<(PlayerId, Option<String>)>,
     pub(crate) falling: Falling,
     pub(crate) projectiles: Projectiles,
@@ -230,6 +232,7 @@ impl World {
             shines: BTreeMap::new(),
             strengths: BTreeMap::new(),
             lights: Lights::default(),
+            ongoing: Ongoing::default(),
             doings: Vec::new(),
             falling: Falling::default(),
             projectiles: Projectiles::default(),
@@ -296,6 +299,7 @@ impl World {
         let order = self.entity(id)?.order;
         self.by_order.remove(&order);
         self.music.retain(|(other, _)| *other != id);
+        self.ongoing.areas.remove(&id);
         self.shines.remove(&id);
         self.strengths.remove(&id);
         if let Some(player) = self.controller(id) {
@@ -533,6 +537,7 @@ impl World {
         self.fly();
         self.steps += 1;
         self.forget_lights();
+        self.forget_ongoing();
         // Ever more rarely, so that failing again and again can't fill the log.
         let left_out = self.failures.saturating_sub(MAX_WARNINGS);
         if left_out > 2 * self.left_out {

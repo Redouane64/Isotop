@@ -416,6 +416,12 @@ impl Audio for Mixer {
         }
     }
 
+    fn change_volume(&mut self, id: PlayingId, volume: f32) {
+        if let Some(voice) = self.voices.iter_mut().find(|v| v.id == id) {
+            voice.play.volume = volume;
+        }
+    }
+
     fn hold(&mut self, id: PlayingId, is_held: bool) {
         if let Some(voice) = self.voices.iter_mut().find(|v| v.id == id) {
             voice.is_held = is_held;

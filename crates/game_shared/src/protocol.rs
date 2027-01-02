@@ -15,8 +15,8 @@
 //!            <------------   Welcome, or Refused
 //! Input      ------------>
 //!            <------------   Snapshot, and Sounds, Effects, Texts, Items, Music,
-//!                         Lamps, Strengths, Lights, Bodies, Flights, Bursts and Steps when
-//!                         there are any
+//!                         Ongoing, SoundAreas, Lamps, Strengths, Lights, Bodies, Flights,
+//!                         Bursts and Steps when there are any
 //! Cheat      ------------>
 //!            <------------   CheatAnswer
 //! ```
@@ -53,15 +53,17 @@ use item_scripts::{ItemState, MAX_VALUES, Turn};
 use map_api::{MAX_FLOWS, MAX_SWITCHED};
 use net_api::MAX_PACKET;
 use physics_api::{Behind, Command, Faces, Follow, Line, Motion, PlayerState, Pose, Way};
+use std::collections::BTreeSet;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::fmt;
 use world::{
-    Burst, Effect, EffectKind, Item, Light, LookLimits, MAX_SOUNDS, Path, PlayerName, ProjectileId,
-    ScreenPlace, ScreenText, Shine, Sound, Strength, Track, World, is_name,
+    Burst, Effect, EffectKind, Item, Light, LookLimits, MAX_SOUNDS, OngoingSound, Path, PlayerName,
+    ProjectileId, ScreenPlace, ScreenText, Shine, Sound, SoundArea, Strength, Track, World,
+    is_name,
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 41;
+pub const VERSION: u16 = 42;
 /// In the first byte of a motion.
 const TURNED: u8 = 0x80;
 /// Instead of the first byte of a motion, for something that follows another mover.
@@ -104,6 +106,10 @@ pub const MAX_STEPS: usize = 20;
 pub const MAX_LAMPS: usize = 32;
 /// Lights that move, for one player at once. They all fit in one packet.
 pub const MAX_SEEN_LIGHTS: usize = 32;
+/// Sounds that go on, and areas with a sound or an echo, for one player at once. All of each
+/// kind fit in one packet.
+pub const MAX_SEEN_ONGOING: usize = 16;
+pub const MAX_SEEN_AREAS: usize = 12;
 /// How long a server remembers a [`ToServer::Show`].
 pub const SHOW_SECONDS: u64 = 4;
 /// Ticks between two rounds of [`ToClient::Shapes`], and the packets of one.
@@ -382,6 +388,20 @@ pub enum ToClient {
         session: u64,
         tick: u32,
         lights: Vec<SeenLight>,
+    },
+    /// The sounds that go on which this player is most likely to hear, at most
+    /// [`MAX_SEEN_ONGOING`]. The one with the latest tick counts.
+    Ongoing {
+        session: u64,
+        tick: u32,
+        sounds: Vec<SeenOngoing>,
+    },
+    /// The same for areas with a sound or an echo, at most [`MAX_SEEN_AREAS`]. Each has a number
+    /// as in `world::Sounding`, and here at most once.
+    SoundAreas {
+        session: u64,
+        tick: u32,
+        areas: Vec<(u32, SoundArea)>,
     },
     /// The ragdolls that this player should see now. Each packet says for itself which ones
     /// those are, but they may be spread over several packets, and those that did not change
@@ -777,7 +797,16 @@ pub struct SeenLight {
     pub fades: Option<f32>,
 }
 
-/// What a light moves with, as clients know it.
+/// A sound that goes on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SeenOngoing {
+    /// As in `world::Sounding`. No other one in a packet has the same.
+    pub number: u32,
+    pub sound: OngoingSound,
+    pub holder: Holder,
+}
+
+/// What a light or a sound moves with, as clients know it. For a sound, there is no offset.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Holder {
     /// Nothing. A packet adds the light's offset to this place, and then has none.
@@ -1094,6 +1123,26 @@ impl Writer {
             Holder::Player(id) => w.u8(id).offset(offset),
             Holder::Flight(id) => w.u32(id.0).offset(offset),
         }
+    }
+    fn ongoing(self, seen: &SeenOngoing) -> Self {
+        let sound = &seen.sound;
+        let w = self.u32(seen.number).text(sound.name());
+        let w = w.f32(sound.range()).f32(sound.volume()).f32(sound.fade());
+        match seen.holder {
+            Holder::Place(at) => w.u8(0).vec3(at),
+            Holder::Player(id) => w.u8(1).u8(id),
+            Holder::Mover(mover, point) => w.u8(2).u16(mover).vec3(point),
+            Holder::Flight(id) => w.u8(3).u32(id.0),
+        }
+    }
+    /// An empty text stands for no sound.
+    fn sound_area(self, (number, area): &(u32, SoundArea)) -> Self {
+        let w = area
+            .corners()
+            .into_iter()
+            .fold(self.u32(*number), Self::vec3);
+        let w = w.text(area.sound().unwrap_or_default());
+        w.f32(area.volume()).f32(area.echo()).f32(area.fade())
     }
     /// More than 0, in this many parts of 1. It is rounded up, so that it never gets too
     /// small.
@@ -1441,6 +1490,30 @@ impl<'a> Reader<'a> {
             fades,
         })
     }
+    fn ongoing(&mut self) -> Result<SeenOngoing, Invalid> {
+        let (number, name) = (self.u32()?, self.text(Sound::MAX_NAME)?);
+        let sound = OngoingSound::new(name, self.f32()?, self.f32()?, self.f32()?);
+        let sound = sound.map_err(|_| Invalid::Malformed)?;
+        let holder = match self.u8()? {
+            0 => Holder::Place(self.vec3()?),
+            1 => Holder::Player(self.u8()?),
+            2 => Holder::Mover(self.u16()?, self.vec3()?),
+            3 => Holder::Flight(ProjectileId(self.u32()?)),
+            _ => return Err(Invalid::Malformed),
+        };
+        Ok(SeenOngoing {
+            number,
+            sound,
+            holder,
+        })
+    }
+    fn sound_area(&mut self) -> Result<(u32, SoundArea), Invalid> {
+        let number = self.u32()?;
+        let corners = [self.vec3()?, self.vec3()?];
+        let sound = Some(self.text(Sound::MAX_NAME)?).filter(|name| !name.is_empty());
+        let area = SoundArea::new(corners, sound, self.f32()?, self.f32()?, self.f32()?);
+        Ok((number, area.map_err(|_| Invalid::Malformed)?))
+    }
     fn parts(&mut self, parts: f32) -> Result<f32, Invalid> {
         Ok(f32::from(self.u16()?) / parts)
     }
@@ -1586,6 +1659,8 @@ const SHAPES: u8 = 149;
 const LIGHTS: u8 = 150;
 const BODIES: u8 = 151;
 const STRENGTHS: u8 = 152;
+const ONGOING: u8 = 153;
+const SOUND_AREAS: u8 = 154;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -2027,6 +2102,24 @@ impl ToClient {
                 let w = w.u8(lights.len() as u8);
                 lights.iter().fold(w, Writer::light).0
             }
+            Self::Ongoing {
+                session,
+                tick,
+                sounds,
+            } => {
+                let w = Writer::new(ONGOING).u64(*session).u32(*tick);
+                let w = w.u8(sounds.len() as u8);
+                sounds.iter().fold(w, Writer::ongoing).0
+            }
+            Self::SoundAreas {
+                session,
+                tick,
+                areas,
+            } => {
+                let w = Writer::new(SOUND_AREAS).u64(*session).u32(*tick);
+                let w = w.u8(areas.len() as u8);
+                areas.iter().fold(w, Writer::sound_area).0
+            }
             Self::Bodies {
                 session,
                 tick,
@@ -2410,6 +2503,36 @@ impl ToClient {
                     session,
                     tick,
                     lights,
+                }
+            }
+            ONGOING => {
+                let (session, tick) = (r.u64()?, r.u32()?);
+                let count = r.count(MAX_SEEN_ONGOING)?;
+                let sounds: Vec<_> = (0..count).map(|_| r.ongoing()).collect::<Result<_, _>>()?;
+                let mut numbers = BTreeSet::new();
+                if !sounds.iter().all(|sound| numbers.insert(sound.number)) {
+                    return Err(Invalid::Malformed);
+                }
+                Self::Ongoing {
+                    session,
+                    tick,
+                    sounds,
+                }
+            }
+            SOUND_AREAS => {
+                let (session, tick) = (r.u64()?, r.u32()?);
+                let count = r.count(MAX_SEEN_AREAS)?;
+                let areas: Vec<_> = (0..count)
+                    .map(|_| r.sound_area())
+                    .collect::<Result<_, _>>()?;
+                let mut numbers = BTreeSet::new();
+                if !areas.iter().all(|(number, _)| numbers.insert(*number)) {
+                    return Err(Invalid::Malformed);
+                }
+                Self::SoundAreas {
+                    session,
+                    tick,
+                    areas,
                 }
             }
             BODIES => {
@@ -3007,6 +3130,10 @@ mod tests {
                 fades: None,
             }]),
             lights(Vec::new()),
+            ongoing((0..MAX_SEEN_ONGOING as u32).map(seen_ongoing).collect()),
+            ongoing(Vec::new()),
+            sound_areas((0..MAX_SEEN_AREAS as u32).map(seen_area).collect()),
+            sound_areas(Vec::new()),
             bodies::tests::full_packet(rigid_api::MAX_PARTS),
             bodies::tests::full_packet(1),
             bodies::tests::packet(1 << 47, Vec::new()),
@@ -3123,6 +3250,61 @@ mod tests {
             tick: 7,
             strengths,
         }
+    }
+
+    fn ongoing(sounds: Vec<SeenOngoing>) -> ToClient {
+        ToClient::Ongoing {
+            session: 1,
+            tick: 2,
+            sounds,
+        }
+    }
+
+    fn seen_ongoing(number: u32) -> SeenOngoing {
+        let name = "h".repeat(Sound::MAX_NAME);
+        let holders = [
+            Holder::Mover(7, Vec3::ONE),
+            Holder::Player(YOU),
+            Holder::Place(Vec3::ONE),
+            Holder::Flight(ProjectileId(5)),
+        ];
+        // The first kind is the longest, so that most of them have it.
+        let kind = (number as usize + 4).saturating_sub(MAX_SEEN_ONGOING) % 4;
+        SeenOngoing {
+            number,
+            sound: OngoingSound::new(&name, 20.0, 0.5, 1.5).unwrap(),
+            holder: holders[kind],
+        }
+    }
+
+    fn sound_areas(areas: Vec<(u32, SoundArea)>) -> ToClient {
+        ToClient::SoundAreas {
+            session: 1,
+            tick: 2,
+            areas,
+        }
+    }
+
+    fn seen_area(number: u32) -> (u32, SoundArea) {
+        let name = "r".repeat(Sound::MAX_NAME);
+        let sound = (number > 0).then_some(&*name);
+        let area = SoundArea::new([Vec3::ZERO, Vec3::ONE], sound, 0.5, 0.25, 2.0);
+        (number, area.unwrap())
+    }
+
+    #[test]
+    fn ongoing_sounds_that_no_server_can_send_are_refused() {
+        let many = (0..MAX_SEEN_ONGOING as u32 + 1).map(seen_ongoing).collect();
+        assert!(ToClient::decode(&ongoing(many).encode()).is_err());
+        assert!(ToClient::decode(&ongoing(vec![seen_ongoing(1); 2]).encode()).is_err());
+        let many = (0..MAX_SEEN_AREAS as u32 + 1).map(seen_area).collect();
+        assert!(ToClient::decode(&sound_areas(many).encode()).is_err());
+        assert!(ToClient::decode(&sound_areas(vec![seen_area(1); 2]).encode()).is_err());
+        // The volume, which is before the time to fade and the holder.
+        let mut packet = ongoing(vec![seen_ongoing(MAX_SEEN_ONGOING as u32 - 3)]).encode();
+        let volume = packet.len() - 2 - 8;
+        packet[volume..][..4].copy_from_slice(&1.5f32.to_le_bytes());
+        assert!(ToClient::decode(&packet).is_err());
     }
 
     fn lights(lights: Vec<SeenLight>) -> ToClient {

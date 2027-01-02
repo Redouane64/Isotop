@@ -15,7 +15,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 use world::{
-    Carrier, Detail, Light, LightOwner, MapEntity, Message, Player, PlayerId, Sight, Sighted, Vec3,
+    Carrier, Detail, Light, MapEntity, Message, Owner, Player, PlayerId, Sight, Sighted, Vec3,
     World,
 };
 
@@ -1339,7 +1339,7 @@ fn a_script_gives_lights_to_what_flies_and_moves() {
     let car = world.find("car").next().unwrap();
     let beam = Light::new([255; 3], 1.0, 4.0).unwrap();
     let beam = beam.spot(40.0, Vec3::Y).unwrap();
-    let shining = world.light_of(LightOwner::Entity(car)).unwrap();
+    let shining = world.light_of(Owner::Entity(car)).unwrap();
     assert_eq!(
         (shining.carrier, shining.light),
         (Carrier::Entity(car), beam)
@@ -1364,7 +1364,7 @@ fn a_key_switches_the_light_of_a_player() {
         someone.actions.pressed = pressed;
         world.set_players(vec![someone]);
         world.step();
-        let light = world.light_of(LightOwner::Player(someone.id));
+        let light = world.light_of(Owner::Player(someone.id));
         assert_eq!(light.is_some(), is_lit);
     }
     world.set_players(Vec::new());

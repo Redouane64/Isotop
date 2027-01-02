@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
 use std::time::{Duration, SystemTime};
 use world::{
-    Carrier, Detail, EntityType, EntityTypes, Free, Item, Light, LightOwner, LookLimits, Message,
+    Carrier, Detail, EntityType, EntityTypes, Free, Item, Light, LookLimits, Message, Owner,
     Player, PlayerId, Projectile, ScreenPlace, ScreenText, Shine, Strength, Track, Value, Vec3,
     View, World,
 };
@@ -264,7 +264,7 @@ fn used_world() -> World {
             Carrier::Place(_) => find(&world, "fan"),
             _ => button,
         };
-        let owner = LightOwner::Entity(owner);
+        let owner = Owner::Entity(owner);
         world.set_light(owner, carrier, light).unwrap();
     }
     let text = ScreenText::new("2 : 1").unwrap();

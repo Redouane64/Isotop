@@ -9,8 +9,8 @@ use physics_api::{Bounds, Faces, Follow, Motion, PlayerState, Pose, Turn, Way};
 use std::time::Duration;
 use world::{
     Ask, Body, Carrier, Detail, EntityId, EntityType, EntityTypes, Error, Free, Item, Light,
-    LightOwner, MAX_KEPT, MapEntity, Message, Player, PlayerId, Projectile, ScreenPlace,
-    ScreenText, Shine, Strength, Track, Value, Vec3, World,
+    MAX_KEPT, MapEntity, Message, Owner, Player, PlayerId, Projectile, ScreenPlace, ScreenText,
+    Shine, Strength, Track, Value, Vec3, World,
 };
 
 const PLAYER: PlayerId = PlayerId::from_bits(1);
@@ -701,12 +701,12 @@ fn lights_that_move_go_on_shining() {
     let flying = before.launch(ball()).unwrap();
     let place = Carrier::Place(Vec3::Y);
     for (owner, carrier) in [
-        (LightOwner::Player(PLAYER), Carrier::Player(PLAYER)),
-        (LightOwner::Player(OTHER), place),
-        (LightOwner::Entity(a), Carrier::Entity(c)),
-        (LightOwner::Entity(b), Carrier::Player(OTHER)),
-        (LightOwner::Entity(c), Carrier::Flight(flying)),
-        (LightOwner::Flight(flying), place),
+        (Owner::Player(PLAYER), Carrier::Player(PLAYER)),
+        (Owner::Player(OTHER), place),
+        (Owner::Entity(a), Carrier::Entity(c)),
+        (Owner::Entity(b), Carrier::Player(OTHER)),
+        (Owner::Entity(c), Carrier::Flight(flying)),
+        (Owner::Flight(flying), place),
     ] {
         before.set_light(owner, carrier, lamp()).unwrap();
     }
@@ -720,11 +720,11 @@ fn lights_that_move_go_on_shining() {
     after.set_players(vec![player(BACK)]);
     after.step();
     assert_eq!(after.lights().count(), 2);
-    let own = after.light_of(LightOwner::Player(BACK)).unwrap();
+    let own = after.light_of(Owner::Player(BACK)).unwrap();
     assert_eq!((own.light, own.carrier), (lamp(), Carrier::Player(BACK)));
-    let old = before.light_of(LightOwner::Entity(a));
+    let old = before.light_of(Owner::Entity(a));
     assert_eq!(old.unwrap().since, 1);
-    assert_eq!(after.light_of(LightOwner::Entity(a)), old);
+    assert_eq!(after.light_of(Owner::Entity(a)), old);
 
     // Whoever doesn't come back takes their light along.
     let mut without = restored(&saved);
@@ -738,9 +738,7 @@ fn moving_lights_that_no_world_has_are_refused() {
     let [a, b] = ["a", "b"].map(|name| find(&world, name));
     let place = Carrier::Place(Vec3::X * 88.5);
     for (id, carrier) in [(a, Carrier::Entity(b)), (b, place)] {
-        world
-            .set_light(LightOwner::Entity(id), carrier, lamp())
-            .unwrap();
+        world.set_light(Owner::Entity(id), carrier, lamp()).unwrap();
     }
     let saved = world.save();
     let refused = |old: &[u8], new: &[u8], why| {
@@ -767,7 +765,7 @@ fn moving_lights_that_no_world_has_are_refused() {
     refused(&good, &both(b.to_bits(), b.to_bits()), no_one);
 
     // Only one light, so that its numbers are there once.
-    world.take_light(LightOwner::Entity(a));
+    world.take_light(Owner::Entity(a));
     let saved = world.save();
     for (number, limit) in [
         (41.5f32, 100.5),

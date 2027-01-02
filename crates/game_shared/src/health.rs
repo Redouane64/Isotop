@@ -284,6 +284,7 @@ fn name(message: &ToClient) -> &'static str {
         ToClient::Texts { .. } => "texts on the screen",
         ToClient::Items { .. } => "items in hands",
         ToClient::Music { .. } => "music",
+        ToClient::Ongoing { .. } | ToClient::SoundAreas { .. } => "sounds that go on",
         ToClient::Lamps { .. } => "lamps",
         ToClient::Strengths { .. } => "strengths of forces",
         ToClient::Lights { .. } => "lights that move",

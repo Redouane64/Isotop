@@ -167,6 +167,8 @@ impl Client {
                 | ToClient::Lights { .. }
                 | ToClient::Bodies { .. }
                 | ToClient::Flights { .. }
+                | ToClient::Ongoing { .. }
+                | ToClient::SoundAreas { .. }
                 | ToClient::Shapes { .. }
                 | ToClient::Bursts { .. }
                 | ToClient::Steps { .. }

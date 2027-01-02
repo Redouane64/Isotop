@@ -13,9 +13,9 @@ use crate::projectile::{FlightNews, MAX_WAITING, is_in_map};
 use crate::strike::MAX_STRIKERS;
 use crate::{
     Blow, Body, Carrier, Control, Detail, EntityId, Error, FlightHit, Flying, Follows, Free, Item,
-    Light, LightOwner, LookLimits, MAX_FLASHES, MAX_LIGHTS, MAX_PROJECTILES, Message, Path,
-    PlayerId, Projectile, ProjectileId, ScreenPlace, ScreenText, Shine, Shining, Sound, Strength,
-    Track, Value,
+    Light, LookLimits, MAX_FLASHES, MAX_LIGHTS, MAX_PROJECTILES, Message, Owner, Path, PlayerId,
+    Projectile, ProjectileId, ScreenPlace, ScreenText, Shine, Shining, Sound, Strength, Track,
+    Value,
 };
 use glam::{Quat, Vec3};
 use paths::Paths;
@@ -98,9 +98,9 @@ impl World {
                 };
                 carrier
                     && match owner {
-                        LightOwner::Player(id) => w.position(*id).is_some(),
-                        LightOwner::Entity(id) => self.contains(*id),
-                        LightOwner::Flight(_) => false,
+                        Owner::Player(id) => w.position(*id).is_some(),
+                        Owner::Entity(id) => self.contains(*id),
+                        Owner::Flight(_) => false,
                     }
             })
             .collect();
@@ -396,14 +396,14 @@ impl World {
         };
         let mut steady = BTreeMap::new();
         for (owner, shining) in lights {
-            if owner == LightOwner::Player(LEFT) || shining.carrier == Carrier::Player(LEFT) {
+            if owner == Owner::Player(LEFT) || shining.carrier == Carrier::Player(LEFT) {
                 continue;
             }
             let is_right = match shining.carrier {
                 Carrier::Entity(id) => has_body(id),
                 _ => true,
             } && match owner {
-                LightOwner::Entity(id) => is_there(id),
+                Owner::Entity(id) => is_there(id),
                 _ => true,
             };
             if !is_right || steady.insert(owner, shining).is_some() {
@@ -856,11 +856,11 @@ impl Writer {
         self.bool(flying.rests);
     }
     /// Neither the owner nor the carrier flies.
-    fn carried_light(&mut self, owner: LightOwner, shining: &Shining) {
+    fn carried_light(&mut self, owner: Owner, shining: &Shining) {
         let (player, entity) = match owner {
-            LightOwner::Player(id) => (Some(id), None),
-            LightOwner::Entity(id) => (None, Some(id)),
-            LightOwner::Flight(_) => (None, None),
+            Owner::Player(id) => (Some(id), None),
+            Owner::Entity(id) => (None, Some(id)),
+            Owner::Flight(_) => (None, None),
         };
         self.player(player);
         self.entity(entity);
@@ -1041,11 +1041,11 @@ impl<'a> Reader<'a> {
         })
     }
     /// `now` is the tick of the save. What belongs to an entity is still to be checked.
-    fn carried_light(&mut self, now: u32) -> Result<(LightOwner, Shining), Error> {
+    fn carried_light(&mut self, now: u32) -> Result<(Owner, Shining), Error> {
         const WRONG: Error = Error::BadSave("a moving light is wrong");
         let owner = match (self.player()?, self.entity()?) {
-            (Some(id), None) => LightOwner::Player(id),
-            (None, Some(id)) => LightOwner::Entity(id),
+            (Some(id), None) => Owner::Player(id),
+            (None, Some(id)) => Owner::Entity(id),
             _ => return Err(WRONG),
         };
         let (player, entity, place) = (self.player()?, self.entity()?, self.vec3()?);

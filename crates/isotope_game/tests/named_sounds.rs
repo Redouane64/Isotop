@@ -66,6 +66,7 @@ impl Audio for Recorder {
     }
     fn move_to(&mut self, _: PlayingId, _: Vec3) {}
     fn muffle(&mut self, _: PlayingId, _: f32) {}
+    fn change_volume(&mut self, _: PlayingId, _: f32) {}
     fn play_stream(
         &mut self,
         stream: Box<dyn Stream>,

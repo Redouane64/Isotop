@@ -6,7 +6,7 @@
 use mechanisms::MechanismsModule;
 use physics_api::{Motion, PlayerState};
 use std::time::Duration;
-use world::{Carrier, EntityId, Light, LightOwner, Player, PlayerId, Shine, Vec3, World};
+use world::{Carrier, EntityId, Light, Owner, Player, PlayerId, Shine, Vec3, World};
 
 const STEPS: u32 = 60;
 
@@ -966,7 +966,7 @@ const CAR_LIGHTS: &str = "box min 0 0 0 max 2 2 2 texture a entity car
     entity moving_light name back origin \"0 1 1\" carrier car color \"255 0 0\" brightness 2 on false";
 
 fn light_of(world: &World, name: &str) -> Option<(Carrier, Light)> {
-    let owner = LightOwner::Entity(find(world, name));
+    let owner = Owner::Entity(find(world, name));
     let shining = world.light_of(owner)?;
     Some((shining.carrier, shining.light))
 }

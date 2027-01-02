@@ -17,9 +17,9 @@ pub fn is_name(name: &str, max: usize) -> bool {
 /// Something that players near it hear once.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sound {
-    name: String,
+    pub(crate) name: String,
     place: Vec3,
-    range: f32,
+    pub(crate) range: f32,
 }
 
 impl Sound {
@@ -34,10 +34,7 @@ impl Sound {
     /// come from a stranger.
     pub fn new(name: &str, place: Vec3, range: f32) -> Result<Self, String> {
         if !is_name(name, Self::MAX_NAME) {
-            return Err(format!(
-                "the name of a sound needs small letters, digits, `-` and `_`, at most {}",
-                Self::MAX_NAME
-            ));
+            return Err(Self::name_error());
         }
         // False for what is not a number.
         if !place.abs().cmple(Vec3::splat(Self::MAX_PLACE)).all() {
@@ -54,6 +51,13 @@ impl Sound {
             place,
             range,
         })
+    }
+
+    pub(crate) fn name_error() -> String {
+        format!(
+            "the name of a sound needs small letters, digits, `-` and `_`, at most {}",
+            Self::MAX_NAME
+        )
     }
 
     pub fn name(&self) -> &str {
