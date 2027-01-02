@@ -40,16 +40,16 @@ end
 -- metres, so nothing before that is in its way, such as the gun itself. Players whom only that
 -- way reaches are where they are now.
 local function hit(player, way, distance, from, clear)
-	local _, _, entity, victim, part = player_trace(player, way, distance)
+	local at, surface, entity, victim, part = player_trace(player, way, distance)
 	if victim or not from then
-		return entity, victim, part
+		return entity, victim, part, at, surface
 	end
 	local _, eyes = player_place(player)
 	local aim = eyes + way * (clear + distance)
 	aim = trace(eyes + way * clear, aim) or aim
 	-- A little further, or it could end just before what it should hit.
-	_, _, entity, victim = trace(from, aim + vector.normalize(aim - from) * 0.1)
-	return entity, victim, "body"
+	at, surface, entity, victim = trace(from, aim + vector.normalize(aim - from) * 0.1)
+	return entity, victim, "body", at, surface
 end
 
 local function shoot(player, damage, distance, spread, pellets, from, clear)
@@ -63,12 +63,18 @@ local function shoot(player, damage, distance, spread, pellets, from, clear)
 	local hurt = {}
 	for _ = 1, pellets do
 		local way = vector.normalize(scatter(player_look(player), spread))
-		local entity, victim, part = hit(player, way, distance, from, clear)
+		local entity, victim, part, at, surface = hit(player, way, distance, from, clear)
 		if victim then
 			hurt[victim] = hurt[victim] or {}
 			hurt[victim][part] = (hurt[victim][part] or 0) + damage
-		elseif entity then
-			strike(entity, damage, way * damage * PUSH, player)
+		elseif at then
+			-- A hole, which looks different on metal: textures/hole_metal.png.
+			if distance > BLOW then
+				place_mark("hole", at, surface, 0.12, entity, random(0, 360))
+			end
+			if entity then
+				strike(entity, damage, way * damage * PUSH, player)
+			end
 		end
 	end
 	for victim, parts in hurt do
@@ -90,6 +96,10 @@ local function explode(at, player)
 	flash_light(at + vector.create(0, 0, 0.5), 0.4, 16, FIRE, 12)
 	shake_screen(at, 3, 0.8, RADIUS * 4)
 	play_sound("explosion", at, 100)
+	local floor, surface, below = trace(at, at - vector.create(0, 0, 1))
+	if floor then
+		place_mark("scorch", floor, surface, 2.4, below, random(0, 360))
+	end
 
 	local entities, entity_shares, victims, shares = reach(at, RADIUS)
 	for i, victim in victims do

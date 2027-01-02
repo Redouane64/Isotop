@@ -12,7 +12,7 @@ mod outline;
 
 pub use live::{ChangedScripts, LiveScripts, Mistakes, ScriptWatch};
 pub use maps::{Loaded, Maps, left_out_scripts, parse};
-pub use materials::{Found, OWN_TEXTURES, material, texture};
+pub use materials::{Found, OWN_TEXTURES, has_material, material, texture};
 pub use models::place_models;
 pub use outline::ModelOutline;
 

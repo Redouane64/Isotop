@@ -687,29 +687,10 @@ impl Scene {
     ) -> Result<Option<(TextureId, f32)>, RenderError> {
         if let Some(kind) = surface_kind {
             let variant = format!("{picture}_{kind}");
-            if let Some(existing) = self.extra_pictures.get(&variant) {
-                return Ok(Some((
-                    existing.texture,
-                    existing.surface.material.get().glow,
-                )));
-            }
-            let material = content::material(assets, &variant);
-            let texture = content::texture(assets, material.get());
-            let surface = Surface { material, texture };
-            if marks::has_picture(assets, &variant, &surface)
-                && self.extra_pictures.len() < MAX_EXTRA_PICTURES
-                && self.room.take(surface.texture.get().rgba.len()).is_ok()
+            if content::has_material(assets, &variant)
+                && let Some(found) = self.load_extra_picture(renderer, assets, &variant)?
             {
-                let id = create_clamped_texture(renderer, surface.texture.get())?;
-                let glow = surface.material.get().glow;
-                self.extra_pictures.insert(
-                    variant,
-                    ExtraPicture {
-                        surface,
-                        texture: id,
-                    },
-                );
-                return Ok(Some((id, glow)));
+                return Ok(Some(found));
             }
         }
         self.load_extra_picture(renderer, assets, picture)
@@ -1016,12 +997,7 @@ impl Scene {
                 let lights = self.moving.on(bounds, areas, self.visibility.as_ref());
                 (shown.lightmap, tint, added, lights)
             },
-            |mover, bounds| {
-                view.is_none_or(|view| match mover {
-                    Some(_) => self.may_show(view, visible, bounds),
-                    None => self.may_show(view, visible, bounds),
-                })
-            },
+            |bounds| view.is_none_or(|view| self.may_show(view, visible, bounds)),
             &mut draws,
         );
         for posed in figures {

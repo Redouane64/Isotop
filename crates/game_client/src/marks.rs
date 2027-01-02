@@ -5,7 +5,6 @@
 //! and smooth fade-out for the oldest dynamic marks.
 
 use crate::air::Lit;
-use crate::loading::Surface;
 use glam::{Vec2, Vec3};
 use map_build::Part;
 use physics_api::Pose;
@@ -192,7 +191,7 @@ impl Marks {
         &self,
         movers: &[Pose],
         part_info: impl Fn(usize, Pose) -> (TextureId, Vec3, Vec3, u8),
-        may_show: impl Fn(Option<usize>, (Vec3, Vec3)) -> bool,
+        may_show: impl Fn((Vec3, Vec3)) -> bool,
         out: &mut Vec<Draw<'a>>,
     ) {
         let fixed = self.fixed.iter().map(|placed| (placed, 1.0f32));
@@ -212,7 +211,7 @@ impl Marks {
             let transform = pose.matrix();
             for piece in &placed.pieces {
                 let bounds = moved_bounds(pose, piece.bounds);
-                if !may_show(placed.mover, bounds) {
+                if !may_show(bounds) {
                     continue;
                 }
                 let (lightmap, tint, added_glow, lights) = part_info(piece.part_index, pose);
@@ -283,17 +282,6 @@ pub(crate) fn upload_clipped(
     }))
 }
 
-/// Returns whether a `<picture>_<surface>` asset actually exists in `assets`
-/// (either a material file or a texture file, not a missing placeholder).
-pub(crate) fn has_picture(assets: &assets::Assets, variant: &str, surface: &Surface) -> bool {
-    let has_material = assets
-        .load::<assets::Material>(&format!("materials/{variant}.toml"))
-        .problem()
-        .is_none();
-    let has_texture = surface.texture.problem().is_none();
-    has_material || has_texture
-}
-
 /// Projects a square mark of side `size` centered at `place` facing `normal` (rotated by
 /// `turn` radians around `normal`) onto all matching non-water map `Part`s, clipping
 /// triangles cleanly at surface and box edges.
@@ -311,12 +299,8 @@ pub(crate) fn clip_mark<'a>(
     if !(size.is_finite() && size > 0.0 && place.is_finite() && turn.is_finite()) {
         return ClipResult::default();
     }
-    let reference = if n.z.abs() < 0.99 { Vec3::Z } else { Vec3::X };
-    let base_right = reference.cross(n).normalize();
-    let base_up = n.cross(base_right);
-    let (sin, cos) = turn.sin_cos();
-    let right = base_right * cos + base_up * sin;
-    let up = -base_right * sin + base_up * cos;
+    let (right, up) = map_api::Mark::axes(n.as_dvec3(), f64::from(turn).to_degrees());
+    let (right, up) = (right.as_vec3(), up.as_vec3());
 
     let half = size * 0.5;
     let depth = (size * 0.35).clamp(0.08, 0.5);
@@ -383,8 +367,9 @@ pub(crate) fn clip_mark<'a>(
                 continue;
             }
 
-            let centroid = (p0 + p1 + p2) / 3.0;
-            let dist = centroid.distance_squared(place);
+            // Of what is left of it, because the middle of a large one can be far away.
+            let sum: Vec3 = poly_a.iter().map(|corner| corner.position).sum();
+            let dist = (sum / poly_a.len() as f32).distance_squared(place);
             if dist < best_distance {
                 best_distance = dist;
                 result.primary_texture = Some(part.texture);
@@ -561,6 +546,24 @@ mod tests {
             assert!((v.position[1] + SURFACE_OFFSET).abs() < 1e-5);
             // Light UV interpolates with x in [0.5, 1.0].
             assert!((v.light_uv[0] - v.position[0]).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn the_surface_below_the_middle_of_a_mark_counts() {
+        // A large one, whose own middle is far from the mark, and a small one beside it.
+        let large = quad_part(0.0, 40.0, 0.0, 40.0, None);
+        let small = Part {
+            texture: 5,
+            ..quad_part(-1.0, 0.0, 0.0, 1.0, None)
+        };
+        let bounds = (Vec3::new(-1.0, 0.0, 0.0), Vec3::new(40.0, 0.0, 40.0));
+        for (x, texture) in [(0.2, 3), (-0.2, 5)] {
+            let place = Vec3::new(x, 0.0, 0.5);
+            let parts = [(0, &large, bounds), (1, &small, bounds)];
+            let clipped = clip_mark(place, Vec3::NEG_Y, 1.0, 0.0, None, parts);
+            assert_eq!(clipped.pieces.len(), 2);
+            assert_eq!(clipped.primary_texture, Some(texture));
         }
     }
 

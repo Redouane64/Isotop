@@ -90,6 +90,13 @@ pub fn material(assets: &Assets, name: &str) -> Found<Material> {
     Found::new(assets, format!("materials/{name}.toml"), Some(plain))
 }
 
+/// Whether the project has a material or a picture with this name, so that [`material`] finds
+/// something. Asking for one that is missing is no mistake, and logs nothing.
+pub fn has_material(assets: &Assets, name: &str) -> bool {
+    let file = assets.read(&format!("materials/{name}.toml"), 0);
+    !matches!(file, Err(Error::Missing)) || has_picture(assets, name)
+}
+
 /// Whether the project has a picture with this name, readable or not.
 fn has_picture(assets: &Assets, name: &str) -> bool {
     let file = assets.read(&format!("textures/{name}.png"), 0);

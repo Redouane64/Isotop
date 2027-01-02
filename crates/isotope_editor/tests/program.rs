@@ -1736,6 +1736,39 @@ fn a_map_uses_every_sound_in_a_list() {
 }
 
 #[test]
+fn sprites_and_marks_use_their_pictures() {
+    let agent = Agent::new("sprite-pictures");
+    agent.create_game();
+    let textures = agent.0.join("game/textures");
+    fs::create_dir_all(&textures).unwrap();
+    for name in ["glow", "sign", "hole", "hole_metal", "other_metal"] {
+        fs::write(textures.join(format!("{name}.png")), "").unwrap();
+    }
+    let map = "isotope-map 1\nspawn at 0 0 0\nsprite glow at 0 0 1\n\
+               mark sign at 0 0 0 facing 0 0 1\nmark gone at 0 0 0 facing 0 0 1\n";
+    fs::write(agent.0.join("game/maps/cave.map"), map).unwrap();
+    let script = "entity_type(\"gun\", \"\")\nfunction started(self)\n\
+                  place_mark(\"hole\", place(self), vector.create(0, 0, 1))\nend\n";
+    fs::write(agent.0.join("game/scripts/gun.luau"), script).unwrap();
+    let list = agent.done(&["list-assets", "--folder", "game", "--kind", "texture"]);
+    let assets = list["assets"].as_array().unwrap();
+    // `hole_metal` is for holes in metal, and nothing places `other`.
+    for (name, used) in [
+        ("glow", true),
+        ("sign", true),
+        ("hole", true),
+        ("hole_metal", true),
+        ("other_metal", false),
+    ] {
+        let asset = assets.iter().find(|asset| asset["name"] == name).unwrap();
+        assert_eq!(asset["used"], used, "{name}");
+    }
+    let missing = list["missing"].as_array().unwrap();
+    assert_eq!(missing.len(), 1, "{missing:?}");
+    assert_eq!(missing[0]["file"], "textures/gone.png");
+}
+
+#[test]
 fn an_agent_places_models_alone_and_in_a_group() {
     let agent = Agent::new("place-models");
     agent.create_game();

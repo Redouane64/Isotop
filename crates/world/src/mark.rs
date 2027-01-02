@@ -51,11 +51,13 @@ impl Mark {
         if !place.abs().cmple(Vec3::splat(Sound::MAX_PLACE)).all() {
             return Err("the place is too far from the map".into());
         }
-        let normal = normal
-            .is_finite()
-            .then(|| normal.try_normalize())
-            .flatten()
-            .ok_or("the surface direction points nowhere")?;
+        // One that is 1 long stays the same to the last bit, however often it is sent.
+        let normal = match normal.is_normalized() {
+            true => normal,
+            false => normal
+                .try_normalize()
+                .ok_or("the surface direction points nowhere")?,
+        };
         if !(Self::MIN_SIZE..=Self::MAX_SIZE).contains(&size) {
             return Err(format!(
                 "the size is from {} to {} metres",
@@ -169,6 +171,12 @@ mod tests {
         assert!((mark.turn() - (TAU - 1.0)).abs() < 1e-5);
         assert_eq!(mark.mover(), Some(2));
 
+        let again = Mark::new("scorch_1", Vec3::ZERO, mark.normal(), 0.5, 0.0, None);
+        assert_eq!(again.unwrap().normal(), mark.normal());
+
+        for nowhere in [Vec3::NAN, Vec3::INFINITY] {
+            assert!(Mark::new("ok", Vec3::ZERO, nowhere, 0.5, 0.0, None).is_err());
+        }
         assert!(Mark::new("", Vec3::ZERO, Vec3::Z, 0.5, 0.0, None).is_err());
         assert!(Mark::new("../bad", Vec3::ZERO, Vec3::Z, 0.5, 0.0, None).is_err());
         assert!(Mark::new("BadName", Vec3::ZERO, Vec3::Z, 0.5, 0.0, None).is_err());
