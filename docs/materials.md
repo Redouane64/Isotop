@@ -27,6 +27,8 @@ Only `texture` is required.
 
 Names have up to 64 letters, digits, `-` and `_`.
 
+A picture need not be square. But a map shows one copy of it on as many metres across as down, so a picture that is twice as wide as high looks squeezed. The shape decides: `tile 4  tile-v 2` shows it in proportion, 4 metres wide and 2 high, and [`fit`](maps.md#statements) stretches it over each side once. A material can't say this for all its shapes, because its `scale` is one number for both directions.
+
 | Transparency | Meaning | Good for |
 |---|---|---|
 | `"none"` | Alpha is ignored. | Walls |

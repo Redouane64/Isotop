@@ -230,7 +230,11 @@ mod tests {
             let texture = own_texture(name).unwrap();
             let alphas = texture.rgba.chunks(4).map(|pixel| pixel[3]);
             let expected = if is_water { WATER_ALPHA } else { 255 };
-            assert_eq!((blended, alphas.min()), (is_water, Some(expected)), "{name}");
+            assert_eq!(
+                (blended, alphas.min()),
+                (is_water, Some(expected)),
+                "{name}"
+            );
         }
     }
 }
