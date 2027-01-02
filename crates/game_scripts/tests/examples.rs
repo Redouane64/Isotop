@@ -129,6 +129,14 @@ end"#,
         |after| after.offset("sample").x > 0.5,
     ),
     example(
+        "path_closed",
+        r#"function activated(self)
+	-- Only on a closed one, `follow_path` can go on for ever.
+	log(`the rails are closed: {path_closed("rails")}`)
+end"#,
+        |after| after.says("the rails are closed: false"),
+    ),
+    example(
         "path_distance",
         r#"function used(self)
 	-- Two metres further, wherever it is.
@@ -174,6 +182,26 @@ function timer(self)
 	end
 end"#,
         |after| after.offset("sample").x > 0.5 && after.offset("sample").y == 0.0,
+    ),
+    example(
+        "path_speed",
+        r#"function used(self)
+	follow_path(self, "rails", 2, nil, 4)
+	set_timer(self, 0.75)
+end
+
+function timer(self)
+	log(`it goes at {math.round(path_speed(self))} metres per second`)
+end"#,
+        |after| after.says("it goes at 2 metres per second"),
+    ),
+    example(
+        "put_on_path",
+        r#"function used(self)
+	-- Two metres along the rails at once, for example to begin a round anew.
+	put_on_path(self, "rails", 2)
+end"#,
+        |after| after.offset("sample").distance(Vec3::X * 2.0) < 0.01,
     ),
     example(
         "range",

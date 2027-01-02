@@ -718,6 +718,82 @@ fn a_jump_pushes_nobody_even_if_a_movement_follows_at_once() {
 }
 
 #[test]
+fn a_train_that_is_put_elsewhere_leaves_its_rider_and_waits_for_room() {
+    let script = "entity_type('tug', 'x')
+        function started(self)
+            put_on_path(self, 'rails', path_distance(self, 'rails'))
+            set_timer(self, 3)
+        end
+        function timer(self) put_on_path(self, 'rails', 11) end";
+    // One player stands on the tug, and the other where it is put.
+    let map = "isotope-map 1
+        spawn at 0 3 0
+        spawn at 0 -4.3 1
+        box min -9 -9 -1 max 9 9 0 texture a
+        path rails at 0 -8 0 at 0 8 0
+        entity tug name tug
+        box min -1 -5 0 max 1 -3 1 texture a entity tug
+        entity follower name wagon leader tug
+        box min -1 -7.5 0 max 1 -5.5 1 texture a entity wagon";
+    let mut game = Game::new(("scripts/tug.luau", script), map);
+    let place = |game: &Game, player: usize| game.players[player].player().unwrap().position;
+    let is_at = |seen: Pose, place: Vec3| seen.place().distance(place) < 0.001;
+    // Further than a view glides.
+    let there = Vec3::Y * 7.0;
+    game.play(2.5, false);
+    let (stands, rides) = (place(&game, 0), place(&game, 1));
+    assert!(stands.distance(Vec3::Y * 3.0) < 0.01, "{stands}");
+    assert!(rides.distance(Vec3::new(0.0, -4.3, 1.0)) < 0.01, "{rides}");
+    let check = |game: &Game, is_there: bool| {
+        // The rider is carried nowhere, and the one in the way is not pushed.
+        let rides = place(game, 1);
+        assert!(
+            rides
+                .truncate()
+                .distance(Vec3::new(0.0, -4.3, 0.0).truncate())
+                < 0.01
+        );
+        assert!(rides.z > -0.01, "{rides}");
+        for player in &game.players {
+            let [tug, wagon] = player.movers(game.now)[..] else {
+                panic!("two movers")
+            };
+            for seen in [tug, wagon] {
+                let is_known = seen.is_gone() || is_at(seen, Vec3::ZERO) || is_at(seen, there);
+                assert!(is_known, "{seen:?}");
+            }
+            assert!(!is_there || is_at(tug, there), "{tug:?}");
+        }
+    };
+    for _ in 0..90 {
+        game.play(1.0 / 60.0, false);
+        check(&game, false);
+        assert!(place(&game, 0).distance(stands) < 0.001);
+    }
+    // The wagon is there, and the tug waits until nobody is inside.
+    let world = game.server.world();
+    let [tug, wagon] = ["tug", "wagon"].map(|name| world.find(name).next().unwrap());
+    let is_there = |game: &Game, id| game.server.world().body(id).unwrap().is_there;
+    assert!(!is_there(&game, tug) && is_there(&game, wagon));
+    assert!(is_at(world.pose(wagon).unwrap(), there));
+    assert!(place(&game, 1).z < 0.01);
+    for player in &game.players {
+        let [tug, wagon] = player.movers(game.now)[..] else {
+            panic!("two movers")
+        };
+        assert!(tug.is_gone() && is_at(wagon, there), "{tug:?} {wagon:?}");
+    }
+    game.command(1.0, FORWARD);
+    for _ in 0..60 {
+        game.play(1.0 / 60.0, false);
+        check(&game, false);
+    }
+    assert!(is_there(&game, tug));
+    check(&game, true);
+    assert!(place(&game, 0).x > 1.5);
+}
+
+#[test]
 fn nobody_touches_what_waits_to_appear() {
     let script = "entity_type('block', 'x')
         state('touches', 0, 'x')

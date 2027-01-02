@@ -1540,17 +1540,30 @@ fn a_script_finds_whom_a_player_aims_at() {
 /// Runs this code in the first step of something that is 2 m long and 10 m after the start
 /// of the path `rails`: 20 m ahead, a bend to the left with a radius of 5 m, and 20 m more.
 fn on_rails(code: &str) -> World {
-    let script = format!(
-        "entity_type('test', '') state('result', '', '') state('count', 0, '')
-        function started(self) {code} end
-        function arrived(self) set(self, 'count', get(self, 'count') + 1) end"
-    );
-    let mut world = world(&[("test.luau", &script)]);
     let points = [(0.0, 0.0), (25.0, 0.0), (25.0, 25.0)].map(|(x, y)| paths::Point {
         place: Vec3::new(x, y, 0.0),
         radius: Some(5.0),
     });
-    let rails = paths::Path::new(&points, false).unwrap();
+    on_path(paths::Path::new(&points, false).unwrap(), code)
+}
+
+/// The same on a square of 40 m with such bends, which is closed.
+fn on_ring(code: &str) -> World {
+    let points = [(0.0, 0.0), (40.0, 0.0), (40.0, 40.0), (0.0, 40.0)].map(|(x, y)| paths::Point {
+        place: Vec3::new(x, y, 0.0),
+        radius: Some(5.0),
+    });
+    on_path(paths::Path::new(&points, true).unwrap(), code)
+}
+
+fn on_path(rails: paths::Path, code: &str) -> World {
+    let script = format!(
+        "entity_type('test', '') state('result', '', '') state('count', 0, '')
+        state('number', 0, '')
+        function started(self) {code} end
+        function arrived(self) set(self, 'count', get(self, 'count') + 1) end"
+    );
+    let mut world = world(&[("test.luau", &script)]);
     world.set_paths([("rails".to_string(), rails)].into_iter().collect());
     let bounds = Bounds {
         min: Vec3::new(9.0, -1.0, 0.0),
@@ -1737,12 +1750,223 @@ fn a_script_leads_something_on_along_another_path() {
 }
 
 #[test]
+fn a_script_knows_which_paths_are_closed() {
+    let code = "set(self, 'result', `{path_closed('rails')} {pcall(path_closed, 'road')}`)";
+    for (world, expected) in [
+        (on_rails(code), "false false"),
+        (on_ring(code), "true false"),
+    ] {
+        let id = world.find("it").next().unwrap();
+        assert_eq!(world.get::<String>(id, "result").unwrap(), expected);
+    }
+}
+
+#[test]
+fn something_goes_round_and_round_both_ways_until_a_script_says_where_to_stop() {
+    let script = "follow_path(self, 'rails', -6, nil, 3)
+        set(self, 'result', `{path_speed(self)}`)
+        set_timer(self, 30)
+        end
+        function timer(self)
+            if get(self, 'number') == 0 then
+                set(self, 'number', 1)
+                set(self, 'result', `{path_speed(self)} {path_distance(self, 'rails')}`)
+                follow_path(self, 'rails', 6, nil, 3)
+                set_timer(self, 10)
+            else
+                set(self, 'result', `{path_speed(self)}`)
+                follow_path(self, 'rails', 6, path_distance(self, 'rails') + 9, 3)
+            end";
+    let mut world = on_ring(script);
+    let id = world.find("it").next().unwrap();
+    let result = |world: &World| -> Vec<f64> {
+        let result: String = world.get(id, "result").unwrap();
+        let numbers = result.split(' ').map(|number| number.parse().unwrap());
+        numbers.collect()
+    };
+    let to = |world: &World| match world.body(id).unwrap().motion.way() {
+        physics_api::Way::Follow(follow) => follow.to,
+        other => panic!("{other:?}"),
+    };
+    let distance = |world: &World| world.distance_on(id, 0).unwrap();
+    // It stood when it was told to go.
+    assert_eq!(result(&world), [0.0]);
+    assert_eq!(to(&world), f64::NEG_INFINITY);
+    let ring = world.paths().get(0).unwrap().clone();
+    let mut last = distance(&world);
+    let mut steps = 0;
+    loop {
+        world.step();
+        steps += 1;
+        if result(&world).len() == 2 {
+            break;
+        }
+        assert!(steps < 4000);
+        let now = distance(&world);
+        assert!(now <= last && last - now < 0.0601, "{last} {now}");
+        last = now;
+        // Always on the path, also after more than a round.
+        let seen = world.pose(id).unwrap().apply(Vec3::X * 10.0);
+        assert!(seen.distance(ring.at(now).place) < 1e-3, "{seen} at {now}");
+    }
+    // 6 m back to speed up, and then 6 m in each of 28 seconds: more than the 151 m around.
+    // The path begins after its first bend, 5 m before the middle of the entity.
+    assert!((2999..=3001).contains(&steps), "{steps}");
+    last = distance(&world);
+    let [speed, far] = result(&world)[..] else {
+        panic!("two numbers")
+    };
+    assert!((speed + 6.0).abs() < 1e-4, "{speed}");
+    assert!((far - (5.0 - 6.0 - 6.0 * 28.0)).abs() < 0.1, "{far}");
+    assert_eq!(world.get::<f64>(id, "count"), Ok(0.0));
+
+    // The other way, which never ends either.
+    assert_eq!(to(&world), f64::INFINITY);
+    while result(&world).len() == 2 {
+        world.step();
+        let now = distance(&world);
+        assert!(now >= last && now - last < 0.0601, "{last} {now}");
+        last = now;
+    }
+    assert!((result(&world)[0] - 6.0).abs() < 1e-4);
+    assert_eq!(world.get::<f64>(id, "count"), Ok(0.0));
+
+    // 9 m further it stops, and says so.
+    let stop = to(&world);
+    assert!(
+        stop.is_finite() && (stop - last - 9.0).abs() < 0.1,
+        "{stop}"
+    );
+    (0..400).for_each(|_| world.step());
+    assert_eq!(distance(&world), stop);
+    assert_eq!(world.get::<f64>(id, "count"), Ok(1.0));
+}
+
+#[test]
+fn a_negative_speed_leads_back_to_the_start_of_an_open_path() {
+    let mut world = on_rails("follow_path(self, 'rails', -5, nil, 2, 0, 'sides', 2)");
+    let id = world.find("it").next().unwrap();
+    (0..600).for_each(|_| world.step());
+    // Where both of its axles are still on the path.
+    assert!((world.distance_on(id, 0).unwrap() - 1.0).abs() < 1e-6);
+    assert_eq!(world.get::<f64>(id, "count"), Ok(1.0));
+    // With a distance, only how fast counts.
+    let mut world = on_rails("follow_path(self, 'rails', -5, 20, 2)");
+    (0..600).for_each(|_| world.step());
+    assert!((world.distance_on(id, 0).unwrap() - 20.0).abs() < 1e-6);
+}
+
+#[test]
+fn a_script_tells_how_fast_something_is_on_its_path() {
+    let script = "follow_path(self, 'rails', 5, 40, 2, 0.5)
+        set_timer(self, 0.1)
+        end
+        function timer(self) set(find('wagon'), 'leader', self) end
+        function tick(self)
+            set(self, 'result', `{path_speed(self)} {path_speed(find('wagon'))}`)";
+    let mut world = on_rails(script);
+    let bounds = Bounds {
+        min: Vec3::new(3.0, -1.0, 0.0),
+        max: Vec3::new(5.0, 1.0, 2.0),
+    };
+    world.create_from_map(&[MapEntity {
+        type_name: "follower",
+        properties: vec![("name", "wagon")],
+        body: Some(world::Body::new(1, bounds)),
+    }]);
+    let id = world.find("it").next().unwrap();
+    let speeds = |world: &mut World, steps: u32| -> [f64; 2] {
+        (0..steps).for_each(|_| world.step());
+        let result: String = world.get(id, "result").unwrap();
+        let mut speeds = result.split(' ').map(|speed| speed.parse().unwrap());
+        [speeds.next().unwrap(), speeds.next().unwrap()]
+    };
+    let near = |[it, wagon]: [f64; 2], expected: f64| {
+        assert!((it - expected).abs() < 0.03, "{it}, not {expected}");
+        assert_eq!(it, wagon);
+    };
+    // It waits for half a second, gains 2 m/s in each second, and brakes as early as needed.
+    near(speeds(&mut world, 40), 0.0);
+    near(speeds(&mut world, 110), 2.0);
+    let mut last = speeds(&mut world, 250)[0];
+    near([last; 2], 5.0);
+    while last > 0.0 {
+        let now = speeds(&mut world, 1);
+        assert!(now[0] <= last && last - now[0] < 0.03, "{now:?}");
+        last = now[0];
+    }
+    assert!((world.distance_on(id, 0).unwrap() - 40.0).abs() < 0.03);
+    // What follows no path has no speed on one.
+    let world = on_rails("move_to(self, vector.one, 3) set(self, 'result', `{path_speed(self)}`)");
+    assert_eq!(world.get::<String>(id, "result").unwrap(), "0");
+}
+
+#[test]
+fn a_script_puts_a_train_with_its_wagon_somewhere_else_on_its_path_at_once() {
+    let script = "put_on_path(self, 'rails', path_distance(self, 'rails'))
+        set_timer(self, 0.2)
+        end
+        function timer(self)
+            set(self, 'number', get(self, 'number') + 1)
+            if get(self, 'number') == 1 then
+                set(find('wagon'), 'leader', self)
+                set_timer(self, 1)
+            elseif get(self, 'number') == 2 then
+                put_on_path(self, 'rails', 24, 'sides')
+                set(self, 'result', `{path_distance(self, 'rails')} {path_speed(self)}`)
+                set_timer(self, 1)
+            else
+                -- Not further than the wagon has room.
+                put_on_path(self, 'rails', -5)
+            end";
+    let mut world = on_rails(script);
+    let bounds = Bounds {
+        min: Vec3::new(3.0, -1.0, 0.0),
+        max: Vec3::new(5.0, 1.0, 2.0),
+    };
+    world.create_from_map(&[MapEntity {
+        type_name: "follower",
+        properties: vec![("name", "wagon")],
+        body: Some(world::Body::new(1, bounds)),
+    }]);
+    let ids = ["it", "wagon"].map(|name| world.find(name).next().unwrap());
+    let distances = |world: &World| ids.map(|id| world.distance_on(id, 0).unwrap());
+    // Whoever runs the world then puts them there without pushing anyone.
+    let take_jumps =
+        |world: &mut World| ids.map(|id| std::mem::take(&mut world.body_mut(id).unwrap().jumped));
+    // Where they are, they stay.
+    assert_eq!(world.pose(ids[0]).unwrap(), Pose::HOME);
+    (0..50).for_each(|_| world.step());
+    assert_eq!(distances(&world), [10.0, 4.0]);
+    assert_eq!(take_jumps(&mut world), [true, false]);
+    let result = |world: &World| world.get::<String>(ids[0], "result").unwrap();
+    (0..100).for_each(|_| world.step());
+    assert_eq!(distances(&world), [24.0, 18.0]);
+    assert_eq!(take_jumps(&mut world), [true, true]);
+    assert_eq!(result(&world), "24 0");
+    // It lies 4 m into the bend of 5 m, and the wagon is still before it.
+    let turned = world.pose(ids[0]).unwrap().yaw();
+    assert!((turned - 0.8).abs() < 1e-3, "{turned}");
+    let wagon = world.pose(ids[1]).unwrap();
+    assert!(wagon.place().distance(Vec3::X * 14.0) < 1e-3 && wagon.yaw().abs() < 1e-3);
+    (0..150).for_each(|_| world.step());
+    assert_eq!(distances(&world), [6.0, 0.0]);
+    assert_eq!(take_jumps(&mut world), [true, true]);
+    assert_eq!(world.get::<f64>(ids[0], "count"), Ok(0.0));
+}
+
+#[test]
 fn a_path_refuses_what_makes_no_sense() {
     for (code, expected) in [
         ("follow_path(self, 'road', 5)", "no path"),
         ("follow_path(self, 'rails', 5, 20, 1, 0, 'up')", "`nowhere`"),
         ("follow_path(self, 'rails', 5, 20, 1, -1)", "negative"),
         ("follow_path(find('nobody'), 'rails', 5)", "entity"),
+        ("put_on_path(self, 'road', 5)", "no path"),
+        ("put_on_path(self, 'rails', 5, 'up')", "`nowhere`"),
+        ("put_on_path(self, 'rails')", "`distance` is missing"),
+        ("put_on_path(find('wagon'), 'rails', 5)", "entity"),
+        ("path_speed(find('wagon'))", "entity"),
     ] {
         let world = on_rails(&format!(
             "set(self, 'result', select(2, pcall(function() {code} end)))"
@@ -1755,6 +1979,9 @@ fn a_path_refuses_what_makes_no_sense() {
     let mut world = on_rails("follow_path(self, 'rails', 1e300, -1e300, 1e300, 1e300, nil, 1e300)");
     world.step();
     let id = world.find("it").next().unwrap();
+    assert!(world.pose(id).unwrap().place().is_finite());
+    let mut world = on_rails("put_on_path(self, 'rails', -1e300, nil, 1e300)");
+    world.step();
     assert!(world.pose(id).unwrap().place().is_finite());
 }
 
