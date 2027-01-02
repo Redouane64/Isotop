@@ -11,4 +11,5 @@ layer = "core"
 
 [dependencies]
 project.workspace = true
+save_format.workspace = true
 sha2.workspace = true

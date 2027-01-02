@@ -15,8 +15,9 @@ use std::io::ErrorKind;
 use std::time::{Duration, SystemTime};
 
 use project::{Line, ShortName, Version};
+use save_format::State;
 
-pub use file::{decode, decode_info, encode};
+pub use file::{Inspected, decode, decode_info, encode, inspect};
 pub use folder::{Folder, Listed};
 
 /// Bytes in the file of a saved game.
@@ -32,14 +33,14 @@ pub const MAX_TEXT: usize = 256;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Save {
     pub info: Info,
-    /// The game itself, as the server wrote it.
-    pub state: Vec<u8>,
+    /// The game itself.
+    pub state: State,
 }
 
 /// What a list of saved games can show without reading all of them.
 ///
 /// The project and the map may have changed since. Whoever loads the game compares
-/// the versions and the checksum, and decides.
+/// the versions, and the checksum in [`State::map`], and decides.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Info {
     pub project_version: Version,
@@ -47,8 +48,6 @@ pub struct Info {
     pub engine: Version,
     /// The path of the map in the project, or the name of a built-in one.
     pub map: Line,
-    /// That of the map's file, as players and servers compare it.
-    pub map_checksum: u64,
     /// Kept in milliseconds, as is `played`.
     pub saved: SystemTime,
     pub played: Duration,
@@ -94,7 +93,10 @@ pub fn engine() -> Version {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Error {
     Missing,
-    Damaged(&'static str),
+    /// What is wrong, and where.
+    Damaged(String),
+    /// Saved by a version of Isotope whose files this one can't read any more.
+    Older,
     /// Saved by a version of Isotope whose files this one can't read.
     Newer,
     /// It has the name of the project that saved it.
@@ -110,6 +112,9 @@ impl fmt::Display for Error {
         match self {
             Self::Missing => f.write_str("there is no such saved game"),
             Self::Damaged(why) => write!(f, "the file is damaged: {why}"),
+            Self::Older => f.write_str(
+                "it was saved by an older version of Isotope, which this one can't read any more",
+            ),
             Self::Newer => f.write_str("it was saved by a newer version of Isotope"),
             Self::OtherProject(name) => write!(f, "it was saved by another game, {:?}", &**name),
             Self::Refused(why) => f.write_str(why),

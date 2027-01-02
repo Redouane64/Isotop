@@ -7,145 +7,212 @@
 //! | --- | --- |
 //! | 8 | [`MAGIC`] |
 //! | 4 | [`FORMAT`] |
-//! | 4 | Length of the header |
-//! | | The header: everything in [`Info`], and the length of the state |
+//! | 4 | Length of the info |
+//! | 8 | Length of the state |
+//! | | The info: a [`save_format::Info`] |
 //! | 32 | SHA-256 of everything above |
-//! | | The state |
+//! | | The state: a [`State`] |
 //! | 32 | SHA-256 of everything above |
 //!
 //! No later format may change the first two.
 
-use std::collections::BTreeMap;
+use std::fmt;
 use std::time::{Duration, SystemTime};
 
-use project::{Checked, Line, Rule, ShortName};
+use project::{Checked, Line, Rule};
+use save_format::{FORMAT, Node, OLDEST, Pixels, State};
 use sha2::{Digest, Sha256};
 
 use crate::{Error, Info, MAX_BYTES, MAX_TEXT, MAX_VALUES, Picture, Save, Value};
 
 const MAGIC: &[u8; 8] = b"ISO-SAVE";
-/// Raised when older programs can't read new files any more.
-const FORMAT: u32 = 1;
-/// What comes before the header.
-const START: usize = 16;
+/// What comes before the info.
+const START: usize = 24;
 /// Enough for the largest picture and all values.
-const MAX_HEADER: usize = 256 << 10;
+const MAX_ENCODED_INFO: usize = 256 << 10;
 const CHECKSUM: usize = 32;
 /// Where the state begins at the latest.
-pub const MAX_INFO: usize = START + MAX_HEADER + CHECKSUM;
+pub const MAX_INFO: usize = START + MAX_ENCODED_INFO + CHECKSUM;
+/// Characters that tell why a part can't be read.
+const MAX_REASON: usize = 200;
 
 /// The file of a saved game of `project`.
-pub fn encode(project: &Line, info: &Info, state: &[u8]) -> Result<Vec<u8>, Error> {
+pub fn encode(project: &Line, info: &Info, state: &State) -> Result<Vec<u8>, Error> {
     check(info).map_err(Error::Refused)?;
-    let mut header = Writer(Vec::new());
-    header.text(project);
-    header.text(&info.project_version);
-    header.text(&info.engine);
-    header.text(&info.map);
-    header.u64(info.map_checksum);
-    // A clock can be wrong by decades, but the game should be saved all the same.
-    let saved = info.saved.duration_since(SystemTime::UNIX_EPOCH);
-    header.time(saved.unwrap_or_default());
-    header.time(info.played);
-    header.0.push(info.picture.is_some().into());
-    if let Some(picture) = &info.picture {
-        header.u32(picture.width);
-        header.u32(picture.height);
-        header.0.extend(&picture.pixels);
-    }
-    header.u32(info.values.len() as u32);
-    for (name, value) in &info.values {
-        header.text(name);
-        header.value(value);
-    }
-    header.u64(state.len() as u64);
-    let header = header.0;
-
-    let mut file = Writer(MAGIC.to_vec());
-    file.u32(FORMAT);
-    file.u32(header.len() as u32);
-    file.0.extend(header);
-    file.checksum();
-    if file.0.len() + state.len() + CHECKSUM > MAX_BYTES {
+    let refused = |error: save_format::Error| Error::Refused(error.to_string());
+    let info = save_format::encode(&to_format(project, info)).map_err(refused)?;
+    let state = save_format::encode(state).map_err(refused)?;
+    if START + info.len() + CHECKSUM + state.len() + CHECKSUM > MAX_BYTES {
         let message = format!("it would need more than {} MB", MAX_BYTES >> 20);
         return Err(Error::Refused(message));
     }
-    file.0.extend(state);
-    file.checksum();
-    Ok(file.0)
+
+    let mut file = MAGIC.to_vec();
+    file.extend(FORMAT.to_le_bytes());
+    file.extend((info.len() as u32).to_le_bytes());
+    file.extend((state.len() as u64).to_le_bytes());
+    for part in [info, state] {
+        file.extend(part);
+        let checksum = Sha256::digest(&file);
+        file.extend(&checksum[..]);
+    }
+    Ok(file)
 }
 
 /// Reads a whole file. It can come from a stranger.
 pub fn decode(file: &[u8], project: &Line) -> Result<Save, Error> {
-    let (info, state) = read_header(file, file.len() as u64, project)?;
-    let (before, checksum) = file.split_at(file.len() - CHECKSUM);
-    if Sha256::digest(before)[..] != *checksum {
-        return Err(Error::Damaged("its checksum is wrong"));
-    }
+    let start = Start::read(file, file.len() as u64)?;
+    let info = start.info(project)?;
+    let state = save_format::read_state(start.state(file)?, start.format);
     Ok(Save {
         info,
-        state: before[state..].into(),
+        state: state.map_err(|error| unreadable("state", error))?,
     })
 }
 
 /// Reads only what a list needs. `start` is the beginning of a file of `length` bytes.
 /// The rest can still be damaged.
 pub fn decode_info(start: &[u8], length: u64, project: &Line) -> Result<Info, Error> {
-    Ok(read_header(start, length, project)?.0)
+    Start::read(start, length)?.info(project)
 }
 
-/// Also returns where the state begins. A file of this length has room for the
-/// state and its checksum.
-fn read_header(start: &[u8], length: u64, project: &Line) -> Result<(Info, usize), Error> {
-    let mut r = Reader(start);
-    if r.array()? != *MAGIC {
-        return Err(Error::Damaged("it is not a saved game"));
-    }
-    match r.u32()? {
-        FORMAT => {}
-        0 => return Err(Error::Damaged("its version is wrong")),
-        _ => return Err(Error::Newer),
-    }
-    let header = r.u32()? as usize;
-    if header > MAX_HEADER {
-        return Err(Error::Damaged("its header is too long"));
-    }
-    let mut header = Reader(r.bytes(header)?);
-    let end = start.len() - r.0.len();
-    if Sha256::digest(&start[..end])[..] != *r.bytes(CHECKSUM)? {
-        return Err(Error::Damaged("the checksum of its header is wrong"));
+/// What a file says, without making it fit this version.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Inspected<'a> {
+    pub format: u32,
+    /// A [`save_format::Info`] of that format.
+    pub info: Node<'a>,
+    /// A [`State`] of that format.
+    pub state: Node<'a>,
+}
+
+/// Shows what is in a whole file of any project, also if its format is older. Only its
+/// lengths and checksums are checked.
+pub fn inspect(file: &[u8]) -> Result<Inspected<'_>, Error> {
+    let start = Start::read(file, file.len() as u64)?;
+    let parse = |part, bytes| Node::parse(bytes).map_err(|error| unreadable(part, error));
+    Ok(Inspected {
+        format: start.format,
+        info: parse("info", start.info)?,
+        state: parse("state", start.state(file)?)?,
+    })
+}
+
+/// The file as far as the checksum of the info, which is right.
+struct Start<'a> {
+    format: u32,
+    info: &'a [u8],
+    /// Where the state begins.
+    end: usize,
+}
+
+impl<'a> Start<'a> {
+    /// A file of this length has room for exactly the state and its checksum.
+    fn read(start: &'a [u8], length: u64) -> Result<Self, Error> {
+        let mut r = Reader(start);
+        if r.array()? != *MAGIC {
+            return Err(damaged("it is not a saved game"));
+        }
+        let format = u32::from_le_bytes(r.array()?);
+        match format {
+            0 => return Err(damaged("its version is wrong")),
+            OLDEST..=FORMAT => {}
+            _ if format < OLDEST => return Err(Error::Older),
+            _ => return Err(Error::Newer),
+        }
+        let info = u32::from_le_bytes(r.array()?) as usize;
+        let state = u64::from_le_bytes(r.array()?);
+        if info > MAX_ENCODED_INFO {
+            return Err(damaged("its info is too long"));
+        }
+        let info = r.bytes(info)?;
+        let before = &start[..START + info.len()];
+        if Sha256::digest(before)[..] != *r.bytes(CHECKSUM)? {
+            return Err(damaged("the checksum of its info is wrong"));
+        }
+        let end = before.len() + CHECKSUM;
+        let after = (length.checked_sub(end as u64)).and_then(|rest| rest.checked_sub(state));
+        if after != Some(CHECKSUM as u64) {
+            return Err(damaged("its length is wrong"));
+        }
+        Ok(Self { format, info, end })
     }
 
-    let name = header.checked()?;
+    fn info(&self, project: &Line) -> Result<Info, Error> {
+        let info = save_format::read_info(self.info, self.format);
+        from_format(info.map_err(|error| unreadable("info", error))?, project)
+    }
+
+    /// Takes the whole file, of the length that was checked.
+    fn state(&self, file: &'a [u8]) -> Result<&'a [u8], Error> {
+        let (before, checksum) = file.split_at(file.len() - CHECKSUM);
+        if Sha256::digest(before)[..] != *checksum {
+            return Err(damaged("its checksum is wrong"));
+        }
+        Ok(&before[self.end..])
+    }
+}
+
+fn to_format(project: &Line, info: &Info) -> save_format::Info {
+    // A clock can be wrong by decades, but the game should be saved all the same.
+    let saved = info.saved.duration_since(SystemTime::UNIX_EPOCH);
+    let values = info.values.iter().map(|(name, value)| {
+        let value = match value {
+            Value::Bool(value) => save_format::Value::Bool(*value),
+            Value::Number(number) => save_format::Value::Number(*number),
+            Value::Text(text) => save_format::Value::Text(text.clone()),
+            Value::Vector(vector) => save_format::Value::Vector(*vector),
+        };
+        (name.to_string(), value)
+    });
+    save_format::Info {
+        project: project.to_string(),
+        project_version: info.project_version.to_string(),
+        engine: info.engine.to_string(),
+        map: info.map.to_string(),
+        saved: milliseconds(saved.unwrap_or_default()),
+        played: milliseconds(info.played),
+        picture: info.picture.as_ref().map(|picture| save_format::Picture {
+            width: picture.width,
+            height: picture.height,
+            pixels: Pixels(picture.pixels.clone()),
+        }),
+        kept: values.collect(),
+    }
+}
+
+fn from_format(info: save_format::Info, project: &Line) -> Result<Info, Error> {
+    let name = checked(&info.project)?;
     if name != *project {
         return Err(Error::OtherProject(name));
     }
+    let values = info.kept.into_iter().map(|(name, value)| {
+        let value = match value {
+            save_format::Value::Bool(value) => Value::Bool(value),
+            save_format::Value::Number(number) => Value::Number(number),
+            save_format::Value::Text(text) => Value::Text(text),
+            save_format::Value::Vector(vector) => Value::Vector(vector),
+            save_format::Value::Entity(_) => return Err(damaged("it keeps an entity")),
+        };
+        Ok((checked(&name)?, value))
+    });
     let info = Info {
-        project_version: header.checked()?,
-        engine: header.checked()?,
-        map: header.checked()?,
-        map_checksum: header.u64()?,
+        project_version: checked(&info.project_version)?,
+        engine: checked(&info.engine)?,
+        map: checked(&info.map)?,
         saved: SystemTime::UNIX_EPOCH
-            .checked_add(header.time()?)
-            .ok_or(Error::Damaged("its time is wrong"))?,
-        played: header.time()?,
-        picture: match header.bool()? {
-            true => Some(header.picture()?),
-            false => None,
-        },
-        values: header.values()?,
+            .checked_add(Duration::from_millis(info.saved))
+            .ok_or_else(|| damaged("its time is wrong"))?,
+        played: Duration::from_millis(info.played),
+        picture: info.picture.map(|picture| Picture {
+            width: picture.width,
+            height: picture.height,
+            pixels: picture.pixels.0,
+        }),
+        values: values.collect::<Result<_, _>>()?,
     };
-    check(&info).map_err(|_| Error::Damaged("a value or its picture is wrong"))?;
-    let state = header.u64()?;
-    if !header.0.is_empty() {
-        return Err(Error::Damaged("its header is too long"));
-    }
-    let begin = end + CHECKSUM;
-    let after = (length.checked_sub(begin as u64)).and_then(|rest| rest.checked_sub(state));
-    if after != Some(CHECKSUM as u64) {
-        return Err(Error::Damaged("its length is wrong"));
-    }
-    Ok((info, begin))
+    check(&info).map_err(Error::Damaged)?;
+    Ok(info)
 }
 
 fn check(info: &Info) -> Result<(), String> {
@@ -186,43 +253,25 @@ fn picture_bytes(width: u32, height: u32) -> usize {
     (width * height * 3) as usize
 }
 
-struct Writer(Vec<u8>);
+fn milliseconds(time: Duration) -> u64 {
+    time.as_millis().try_into().unwrap_or(u64::MAX)
+}
 
-impl Writer {
-    fn u32(&mut self, value: u32) {
-        self.0.extend(value.to_le_bytes());
-    }
-    fn u64(&mut self, value: u64) {
-        self.0.extend(value.to_le_bytes());
-    }
-    fn time(&mut self, time: Duration) {
-        self.u64(time.as_millis().try_into().unwrap_or(u64::MAX));
-    }
-    fn text(&mut self, text: &str) {
-        self.u32(text.len() as u32);
-        self.0.extend(text.as_bytes());
-    }
-    fn value(&mut self, value: &Value) {
-        match value {
-            Value::Bool(value) => self.0.extend([0, (*value).into()]),
-            Value::Number(number) => {
-                self.0.push(1);
-                self.0.extend(number.to_le_bytes());
-            }
-            Value::Text(text) => {
-                self.0.push(2);
-                self.text(text);
-            }
-            Value::Vector(vector) => {
-                self.0.push(3);
-                self.0.extend(vector.map(f32::to_le_bytes).as_flattened());
-            }
-        }
-    }
-    fn checksum(&mut self) {
-        let checksum = Sha256::digest(&self.0);
-        self.0.extend(&checksum[..]);
-    }
+fn checked<R: Rule>(text: &str) -> Result<Checked<R>, Error> {
+    Checked::new(text).ok_or_else(|| damaged("a name or version is wrong"))
+}
+
+pub fn damaged(why: impl fmt::Display) -> Error {
+    Error::Damaged(why.to_string())
+}
+
+/// The place can have names from the file, which can be anything, so only the end of a long
+/// one is kept.
+fn unreadable(part: &str, error: save_format::Error) -> Error {
+    let text = error.inside(part).to_string();
+    let too_many = text.chars().count().saturating_sub(MAX_REASON);
+    let text = text.chars().skip(too_many);
+    damaged(text.filter(|c| !c.is_control()).collect::<String>())
 }
 
 struct Reader<'a>(&'a [u8]);
@@ -230,7 +279,7 @@ struct Reader<'a>(&'a [u8]);
 impl<'a> Reader<'a> {
     fn bytes(&mut self, count: usize) -> Result<&'a [u8], Error> {
         let split = self.0.split_at_checked(count);
-        let (bytes, rest) = split.ok_or(Error::Damaged("it is cut off"))?;
+        let (bytes, rest) = split.ok_or_else(|| damaged("it is cut off"))?;
         self.0 = rest;
         Ok(bytes)
     }
@@ -238,66 +287,5 @@ impl<'a> Reader<'a> {
         let mut array = [0; N];
         array.copy_from_slice(self.bytes(N)?);
         Ok(array)
-    }
-    fn u32(&mut self) -> Result<u32, Error> {
-        Ok(u32::from_le_bytes(self.array()?))
-    }
-    fn u64(&mut self) -> Result<u64, Error> {
-        Ok(u64::from_le_bytes(self.array()?))
-    }
-    fn f32(&mut self) -> Result<f32, Error> {
-        Ok(f32::from_le_bytes(self.array()?))
-    }
-    fn bool(&mut self) -> Result<bool, Error> {
-        match self.array()? {
-            [0] => Ok(false),
-            [1] => Ok(true),
-            _ => Err(Error::Damaged("a yes or no is neither")),
-        }
-    }
-    fn time(&mut self) -> Result<Duration, Error> {
-        Ok(Duration::from_millis(self.u64()?))
-    }
-    fn text(&mut self) -> Result<&'a str, Error> {
-        let length = self.u32()? as usize;
-        let text = str::from_utf8(self.bytes(length)?);
-        text.map_err(|_| Error::Damaged("a text is not UTF-8"))
-    }
-    fn checked<R: Rule>(&mut self) -> Result<Checked<R>, Error> {
-        Checked::new(self.text()?).ok_or(Error::Damaged("a name or version is wrong"))
-    }
-    fn picture(&mut self) -> Result<Picture, Error> {
-        let (width, height) = (self.u32()?, self.u32()?);
-        if width > Picture::MAX_WIDTH || height > Picture::MAX_HEIGHT {
-            return Err(Error::Damaged("its picture is too large"));
-        }
-        Ok(Picture {
-            width,
-            height,
-            pixels: self.bytes(picture_bytes(width, height))?.into(),
-        })
-    }
-    fn values(&mut self) -> Result<BTreeMap<ShortName, Value>, Error> {
-        let mut values = BTreeMap::new();
-        for _ in 0..self.u32()? {
-            let name = self.checked()?;
-            if values
-                .last_key_value()
-                .is_some_and(|(last, _)| *last >= name)
-            {
-                return Err(Error::Damaged("its values are out of order"));
-            }
-            values.insert(name, self.value()?);
-        }
-        Ok(values)
-    }
-    fn value(&mut self) -> Result<Value, Error> {
-        Ok(match self.array()? {
-            [0] => Value::Bool(self.bool()?),
-            [1] => Value::Number(f64::from_le_bytes(self.array()?)),
-            [2] => Value::Text(self.text()?.into()),
-            [3] => Value::Vector([self.f32()?, self.f32()?, self.f32()?]),
-            _ => return Err(Error::Damaged("a value is of no known kind")),
-        })
     }
 }

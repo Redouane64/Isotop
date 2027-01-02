@@ -7,8 +7,9 @@ use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 use project::{Line, ShortName};
+use save_format::State;
 
-use crate::file::{self, MAX_INFO};
+use crate::file::{self, MAX_INFO, damaged};
 use crate::{Error, Info, MAX_BYTES, MAX_FILES, Save};
 
 const ENDING: &str = ".save";
@@ -81,14 +82,14 @@ impl Folder {
     pub fn read(&self, name: &ShortName) -> Result<Save, Error> {
         let (file, length) = self.open(name)?;
         if length > MAX_BYTES as u64 {
-            return Err(Error::Damaged("it is too large"));
+            return Err(damaged("it is too large"));
         }
         file::decode(&read_up_to(file, MAX_BYTES)?, &self.project)
     }
 
     /// Creates or replaces a saved game. If the program or the computer stops on the way,
     /// the old one is still there. Other programs can do the same at any time.
-    pub fn write(&self, name: &ShortName, info: &Info, state: &[u8]) -> Result<(), Error> {
+    pub fn write(&self, name: &ShortName, info: &Info, state: &State) -> Result<(), Error> {
         let bytes = file::encode(&self.project, info, state)?;
         let fail = |error: io::Error| Error::System("saved", error.kind());
         fs::create_dir_all(&self.path).map_err(fail)?;
@@ -137,7 +138,7 @@ impl Folder {
         let fail = |error: io::Error| reason("read", &error);
         // Opening a pipe or a device could wait forever.
         if !fs::metadata(&path).map_err(fail)?.is_file() {
-            return Err(Error::Damaged("it is not a file"));
+            return Err(damaged("it is not a file"));
         }
         let file = File::open(&path).map_err(fail)?;
         let length = file.metadata().map_err(fail)?.len();
