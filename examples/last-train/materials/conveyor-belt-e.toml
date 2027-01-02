@@ -1,0 +1,5 @@
+# Dark rubber conveyor belt scrolling east (+X).
+texture = "asphalt-wet"
+scale = 0.5
+scroll = [1.0, 0.0]
+surface = "metal"
