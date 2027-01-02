@@ -14,7 +14,7 @@ use std::time::Duration;
 use world::{EntityId, EntityTypes, Role, Shine, Strength, Vec3, World};
 
 /// Bytes of a text that an entity keeps or the log gets. Together with the
-/// limits for properties and entities, it bounds what scripts can store.
+/// limits for properties and entities, it bounds what scripts can store: about 512 MB.
 pub const MAX_TEXT: usize = 1024;
 /// Scripts can't create more when the world has this many.
 const MAX_ENTITIES: usize = 4096;
@@ -86,12 +86,18 @@ impl Host {
         }
     }
 
-    /// The logic of other types relies on what it remembers.
-    fn check_own(&self, id: EntityId) -> Result<(), String> {
-        let other = self.world.type_of(id).map_err(text)?.name();
-        match other == self.type_name {
-            true => Ok(()),
-            false => Err(format!("only the script of `{other}` can change this")),
+    /// The logic of other types relies on what it remembers. `what` is what the script
+    /// tried, and `instead` what works.
+    fn check_own(&self, id: EntityId, what: &str, instead: &str) -> Result<(), String> {
+        let other = self.world.type_of(id).map_err(text)?;
+        let name = other.name();
+        match (name == self.type_name, other.script()) {
+            (true, _) => Ok(()),
+            (false, Some(_)) => Err(format!("only the script of `{name}` can {what}: {instead}")),
+            (false, None) => Err(format!(
+                "only the engine can {what}, because `{name}` is a type of its own: \
+                 `activate` the entity instead"
+            )),
         }
     }
 
@@ -345,7 +351,8 @@ fn entities(list: &mut List) {
     list.while_running(
         "set",
         "Changes a property of any entity. It keeps its kind. Only the script of a type can \
-         change its state.",
+         change what it added with `state`. For the state of another type, `tell` a message \
+         that its script hears with `told`, or make it a `property` there.",
         vec![
             entity(),
             property(),
@@ -358,7 +365,12 @@ fn entities(list: &mut List) {
                 let mut properties = entity_type.properties().iter();
                 let found = properties.find(|p| p.name == *property);
                 if found.is_some_and(|p| p.role == Role::State) {
-                    host.check_own(*id)?;
+                    host.check_own(
+                        *id,
+                        &format!("change its state `{property}`"),
+                        "`tell` a message that it hears with `told`, or make it a `property` \
+                         there, which any script can `set`",
+                    )?;
                 }
                 let value = to_world(value)?;
                 let by_other = host.world.type_of(*id).map_err(text)?.name() != host.type_name;
@@ -682,11 +694,16 @@ fn entities(list: &mut List) {
     );
     list.while_running(
         "activate_links",
-        "Starts every entity that a property made with `links` names.",
+        "Starts every entity that a property made with `links` names. The entity must still \
+         exist, so call this before `remove` or `shatter`.",
         vec![entity(), property()],
         vec![],
         |host, inputs| match inputs {
             [Value::Entity(id), Value::Text(property)] => {
+                if !host.world.contains(*id) {
+                    let first = "call `activate_links` before `shatter` or `remove`";
+                    return Err(format!("this entity no longer exists: {first}"));
+                }
                 host.world.activate_linked(*id, property).map_err(text)?;
                 Ok(vec![])
             }
@@ -734,7 +751,8 @@ fn entities(list: &mut List) {
     list.while_running(
         "shatter",
         "Like `remove`, but players see and hear its shapes break into pieces. What comes back \
-         later is only hidden, until `show`.",
+         later is only hidden, until `show`. Otherwise the entity is gone at once, so call \
+         `activate_links` and read its properties first.",
         vec![
             entity(),
             input(
@@ -954,7 +972,11 @@ fn engine(list: &mut List) {
             let [Value::Entity(id), seconds] = inputs else {
                 return unexpected();
             };
-            host.check_own(*id)?;
+            host.check_own(
+                *id,
+                "set its timer",
+                "`tell` it a message, and let it call `set_timer`",
+            )?;
             let due = match seconds {
                 Value::Number(seconds) => {
                     host.world.steps() as f64 + steps(&host.world, *seconds)?.max(1.0)

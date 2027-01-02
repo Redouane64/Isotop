@@ -25,7 +25,7 @@ end
 
 `activate_links(entity, property)`
 
-Starts every entity that a property made with `links` names.
+Starts every entity that a property made with `links` names. The entity must still exist, so call this before `remove` or `shatter`.
 
 | Input | Value | Description |
 | --- | --- | --- |
@@ -1784,7 +1784,7 @@ end
 
 `set(entity, property, value?)`
 
-Changes a property of any entity. It keeps its kind. Only the script of a type can change its state.
+Changes a property of any entity. It keeps its kind. Only the script of a type can change what it added with `state`. For the state of another type, `tell` a message that its script hears with `told`, or make it a `property` there.
 
 | Input | Value | Description |
 | --- | --- | --- |
@@ -1959,7 +1959,7 @@ end
 
 `shatter(entity, comes_back?)`
 
-Like `remove`, but players see and hear its shapes break into pieces. What comes back later is only hidden, until `show`.
+Like `remove`, but players see and hear its shapes break into pieces. What comes back later is only hidden, until `show`. Otherwise the entity is gone at once, so call `activate_links` and read its properties first.
 
 | Input | Value | Description |
 | --- | --- | --- |
