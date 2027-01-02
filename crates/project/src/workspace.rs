@@ -172,6 +172,53 @@ impl Workspace {
         Ok(())
     }
 
+    /// The same as [`write_new`](Self::write_new), but first makes the folders inside a
+    /// project that are missing. Never makes a folder beside the projects. Removes the new
+    /// folders again if a file can't be written.
+    pub fn write_new_in_folders(&self, files: &[NewFile]) -> Result<(), commands::Error> {
+        let mut made = Vec::new();
+        let written = (files.iter())
+            .try_for_each(|file| self.make_folders(file, &mut made))
+            .and_then(|()| self.write_new(files));
+        if written.is_err() {
+            for (dir, folder) in made.into_iter().rev() {
+                let _ = dir.remove_dir(folder);
+            }
+        }
+        written
+    }
+
+    /// Adds the folders that it made to `made`, the outer ones first.
+    fn make_folders(
+        &self,
+        file: &NewFile,
+        made: &mut Vec<(Dir, PathBuf)>,
+    ) -> Result<(), commands::Error> {
+        let path: NewFilePath = field(&file.input, &file.path)?;
+        let (folder, inside) = self.split(&path)?;
+        let fail = |error: std::io::Error| Error::new(&path, None, reason(&error));
+        let dir = folder.dir().map_err(fail)?;
+        let Some((parent, _)) = inside.rsplit_once('/') else {
+            return Ok(());
+        };
+        // Without a limit to one project, the first name is that of a project.
+        let projects = usize::from(self.project.is_none());
+        let mut place = PathBuf::new();
+        for (i, name) in parent.split('/').enumerate() {
+            place.push(name);
+            if i < projects {
+                continue;
+            }
+            match dir.create_dir(&place) {
+                Ok(()) => made.push((dir.try_clone().map_err(fail)?, place.clone())),
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+                // `write_new` says what is wrong with a folder that can't be there.
+                Err(_) => break,
+            }
+        }
+        Ok(())
+    }
+
     /// Fails if [`write_new_folder`](Self::write_new_folder) could not make this folder,
     /// before a command works for a long time.
     pub fn check_new_folder(&self, input: &str, path: &str) -> Result<(), commands::Error> {

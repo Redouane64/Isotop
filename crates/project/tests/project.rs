@@ -848,6 +848,41 @@ fn a_command_writes_only_new_files_in_the_workspace() {
 }
 
 #[test]
+fn missing_folders_are_made_only_inside_a_project() {
+    let temp = Temp::new("folders");
+    let mut workspace = Workspace::new(temp.to_path_buf(), vec![]);
+    fs::create_dir_all(temp.join("game")).unwrap();
+    let write = |workspace: &Workspace, paths: &[&str]| {
+        let files: Vec<_> = paths.iter().map(|path| new_file(path)).collect();
+        workspace.write_new_in_folders(&files)
+    };
+    write(&workspace, &["game/shots/new/a.png", "game/b.png"]).unwrap();
+    assert_eq!(fs::read(temp.join("game/shots/new/a.png")).unwrap(), b"new");
+
+    // Nothing stays of a call that fails, and no folder appears beside the projects.
+    let error = write(&workspace, &["game/more/deep/c.png", "game/b.png"]).unwrap_err();
+    assert!(error.to_string().contains("already exists"), "{error}");
+    assert!(!temp.join("game/more").exists());
+    write(&workspace, &["other/c.png"]).unwrap_err();
+    write(&workspace, &["game/../other/c.png"]).unwrap_err();
+    write(&workspace, &["game/b.png/c.png"]).unwrap_err();
+    assert!(!temp.join("other").exists());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&*temp, temp.join("game/out")).unwrap();
+        write(&workspace, &["game/out/escaped/c.png"]).unwrap_err();
+        assert!(!temp.join("escaped").exists());
+    }
+
+    fs::write(temp.join("game/isotope.toml"), "").unwrap();
+    workspace.limit_to("game").unwrap();
+    write(&workspace, &["game/shots/later/d.png"]).unwrap();
+    assert!(temp.join("game/shots/later/d.png").is_file());
+    write(&workspace, &["elsewhere/d.png"]).unwrap_err();
+    assert!(!temp.join("elsewhere").exists());
+}
+
+#[test]
 fn a_limited_workspace_reaches_only_one_project() {
     let temp = Temp::new("limited");
     for folder in ["game", "other"] {

@@ -117,9 +117,9 @@ pub(crate) fn mesh_draws<'a>(
 ) -> Result<Vec<Draw<'a>>, RenderError> {
     let light = ModelLight {
         towards: LIGHT.normalize(),
-        // Not black at the back, so that every side can be seen.
-        shadow: Vec3::splat(0.3),
-        direct: Vec3::splat(0.8),
+        // Bright at the back too, so that the colors of every side can be judged.
+        shadow: Vec3::splat(0.65),
+        direct: Vec3::splat(0.45),
     };
     let shapes = skeleton.map_or_else(Vec::new, |skeleton| skeleton.resting_shapes());
     let looks = skeleton.map_or_else(Vec::new, |skeleton| skeleton.resting_looks());

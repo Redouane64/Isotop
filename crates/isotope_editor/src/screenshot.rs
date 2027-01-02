@@ -5,6 +5,7 @@
 
 use crate::command_line::wrong;
 use crate::maps::{Loaded, Quality, load, rounded};
+use crate::menu_picture;
 use crate::plans::{MAX_PLAYERS, Plan};
 use crate::play::{Game, Move, Place, Seat, Watch, check_moves, check_together};
 use crate::still_lights::lights_of;
@@ -12,7 +13,7 @@ use animations::Ground;
 use assets::Assets;
 use camera_api::{Cameras, Placement, Player};
 use commands::{Context, Error, Pictures};
-use controls::Does;
+use controls::{Does, PlayerControls};
 use debug_shapes::{Board, MAX_VIEWS, Shape, Views};
 use game_client::carried_lights::HeardLight;
 use game_client::crosshair;
@@ -24,34 +25,35 @@ use game_client::invisible::{Invisible, Moment};
 use game_client::loading::Contents;
 use game_client::pieces::Pieces;
 use game_client::scene::{Figure, Scene, Statistics, camera};
+use game_client::screens::{Known, Screens};
 use game_client::view::View;
 use game_client::views;
 use game_client::wireframe::{self, Wireframe};
 use glam::Vec3;
 use hitboxes::Body;
 use map_api::Map;
+use menus::{Heard, Menu, State};
 use physics_api::{Command, PlayerState, Pose};
-use project::{MachineSettings, NewFile, Workspace};
+use project::{MachineSettings, NewFile, ShortName, Workspace};
 use render_api::{Frame, Image, Renderer, Renderers, Target};
+use requests::Request;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use settings::{Value, name};
+use settings::{Settings, Value, name};
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::mem;
 use std::sync::Arc;
 use std::time::Duration;
 use texts::Translation;
-use ui::Ui;
+use ui::{Rect, Ui};
 use view_scripts::{Pressed, ViewScripts};
-use world::{ScreenPlace, ScreenText};
+use world::{HeardText, ListedPlayer, ScreenPlace, ScreenText};
 
 pub const WIDTH: u32 = 1280;
 pub const HEIGHT: u32 = 720;
-pub const OFFSCREEN: Target = Target::Offscreen {
-    width: WIDTH,
-    height: HEIGHT,
-};
+/// Of the menu, before the picture is taken, so that it can scroll to the focus.
+pub const MENU_FRAMES: usize = 3;
 
 pub fn usual_size() -> [u32; 2] {
     [WIDTH, HEIGHT]
@@ -84,6 +86,10 @@ pub struct Screenshot {
     #[serde(default)]
     #[schemars(length(max = 8))]
     also: Vec<EarlierShot>,
+    /// Width and height of every picture in pixels. 1280 and 720 unless given.
+    #[serde(default = "usual_size")]
+    #[schemars(inner(range(min = 100, max = 4096)))]
+    size: [u32; 2],
     /// Draws lines and labels for what nobody sees in the game: collision (what
     /// players bump into), hitboxes (where lines hit the player: red is the head,
     /// orange the chest, yellow the stomach, green the arms and blue the legs),
@@ -128,8 +134,11 @@ struct EarlierShot {
 
 #[derive(Deserialize, JsonSchema)]
 struct Shot {
-    /// The new file, such as my-game/room.png. Never replaces one.
-    output: String,
+    /// The new file, such as my-game/room.png. Never replaces one, and makes the folders
+    /// inside the project that are missing. Unless given, no file is saved, for callers
+    /// that get the picture with the answer, as agents do.
+    #[serde(default)]
+    output: Option<String>,
     /// Where the camera is, in metres. Unless given, at the eyes of the player,
     /// who starts at the first spawn. From elsewhere, the player is in the
     /// picture too if there are moves.
@@ -153,6 +162,10 @@ struct Shot {
     /// follows. The first one unless given.
     #[serde(default)]
     player: Option<String>,
+    /// A menu of the project that is open over the game in this picture, such as pause for
+    /// the file menus/pause.toml. It shows the players and messages of the game.
+    #[serde(default)]
+    menu: Option<String>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -174,8 +187,8 @@ pub struct Saved {
 
 #[derive(Serialize, JsonSchema)]
 struct Taken {
-    /// The new file.
-    output: String,
+    /// The new file, if one was asked for.
+    output: Option<String>,
     /// Where the camera was.
     position: [f64; 3],
     /// Areas that the map was split into, along its walls.
@@ -238,17 +251,32 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
     let mut names = HashSet::new();
     for Wanted { field, shot, .. } in &shots {
         let field = &format!("{field}output");
-        if !shot.output.ends_with(".png") {
-            let expected = "a file name that ends in .png";
-            return Err(wrong(field, expected, "another name"));
-        }
-        if !names.insert(&shot.output) {
+        check_output(context, field, shot.output.as_deref())?;
+        // Some systems take capital and small letters for the same.
+        let name = shot.output.as_ref().map(|name| name.to_lowercase());
+        if name.is_some_and(|name| !names.insert(name)) {
             let expected = "another name for each picture";
             return Err(wrong(field, expected, "the same name twice"));
         }
     }
 
+    let folder = input.folder.clone();
     let mut loaded = load(context, input.folder, input.map)?;
+    let wants_menu = shots.iter().any(|wanted| wanted.shot.menu.is_some());
+    let (menus, broken) = match wants_menu {
+        true => menus::load(loaded.project()),
+        false => Default::default(),
+    };
+    for Wanted { field, shot, .. } in &shots {
+        let (Some(menu), field) = (&shot.menu, format!("{field}menu")) else {
+            continue;
+        };
+        let Some(folder) = &folder else {
+            let expected = "nothing, because the engine's own maps have no menus";
+            return Err(wrong(&field, expected, menu));
+        };
+        menu_picture::find(menus.keys(), broken.clone(), folder, &field, menu)?;
+    }
     if input.players.is_empty() {
         check_moves(&input.moves, &loaded.controls)?;
     } else {
@@ -284,7 +312,9 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
         }
     }
     let renderers: Renderers = loaded.registry.take().map_err(Error::failed)?;
-    let mut renderer = open(&renderers, input.renderer, OFFSCREEN)?;
+    let [width, height] = input.size;
+    let target = Target::Offscreen { width, height };
+    let mut renderer = open(&renderers, input.renderer, target)?;
     let settings = input.quality.into();
     let contents = Contents::load(&loaded.map, &loaded.assets, settings, |_| true);
     let contents = contents.map_err(Error::failed)?;
@@ -306,7 +336,7 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
             };
             viewers.insert(
                 wanted.eyes,
-                Viewer::new(&loaded, scripts, time, &input.show)?,
+                Viewer::new(&loaded, scripts, time, &input.show, input.size)?,
             );
         }
     }
@@ -354,6 +384,9 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
         shots: &shots,
         viewers,
         time,
+        size: input.size,
+        menus,
+        controls: PlayerControls::new(loaded.controls.clone(), None, None),
     };
     if let Some(game) = &mut game {
         game.run(&mut photographer)?;
@@ -369,34 +402,69 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
         pictures, renderer, ..
     } = photographer;
 
-    let (mut files, mut also) = (Vec::new(), Vec::new());
+    let (mut made, mut also) = (Vec::new(), Vec::new());
     for (wanted, picture) in shots.into_iter().zip(pictures) {
-        let missing = || Error::failed(format!("{} was not drawn", wanted.shot.output));
-        let (bytes, taken) = picture.ok_or_else(missing)?;
-        files.push(NewFile {
-            input: format!("{}output", wanted.field),
-            path: wanted.shot.output,
-            bytes,
-        });
+        let (bytes, taken) = picture.ok_or_else(|| Error::failed("a picture was not drawn"))?;
+        made.push((wanted.field, wanted.shot.output, bytes));
         also.push(taken);
     }
-    context.get::<Workspace>()?.write_new(&files)?;
-    if let Ok(shown) = context.get::<Pictures>() {
-        // The result starts with the last one.
-        files.rotate_right(1);
-        for file in files {
-            shown.add(file.path, file.bytes);
-        }
-    }
+    // The result starts with the last one.
+    made.rotate_right(1);
+    save(context, made)?;
     let last = also.pop();
     Ok(Saved {
         map: loaded.file,
-        width: WIDTH,
-        height: HEIGHT,
+        width,
+        height,
         renderer: renderer.info().backend.into(),
         last: last.ok_or_else(|| Error::failed("nothing was drawn"))?,
         also,
     })
+}
+
+/// Refuses a name that is no PNG file, and a picture without a file that nobody would get.
+pub fn check_output(context: &Context, field: &str, output: Option<&str>) -> Result<(), Error> {
+    match output {
+        Some(name) if name.ends_with(".png") => Ok(()),
+        Some(_) => Err(wrong(
+            field,
+            "a file name that ends in .png",
+            "another name",
+        )),
+        None if context.get::<Pictures>().is_ok() => Ok(()),
+        None => {
+            let expected = "the name of a new file, because nothing else gets the picture here";
+            Err(wrong(field, expected, "nothing"))
+        }
+    }
+}
+
+/// Writes the pictures that have a file, all of them or none, and shows every picture to a
+/// caller that can look at them. Each has the beginning of the names of its inputs, its
+/// file and its contents, in the order of the result.
+pub fn save(
+    context: &Context,
+    pictures: Vec<(String, Option<String>, Vec<u8>)>,
+) -> Result<(), Error> {
+    let files = pictures.iter().filter_map(|(field, output, bytes)| {
+        Some(NewFile {
+            input: format!("{field}output"),
+            path: output.clone()?,
+            bytes: bytes.clone(),
+        })
+    });
+    let files: Vec<_> = files.collect();
+    if !files.is_empty() {
+        context.get::<Workspace>()?.write_new_in_folders(&files)?;
+    }
+    if let Ok(shown) = context.get::<Pictures>() {
+        for (field, output, bytes) in pictures {
+            // One without a file is named after its place in the input.
+            let name = output.unwrap_or_else(|| format!("{field}picture"));
+            shown.add(name, bytes);
+        }
+    }
+    Ok(())
 }
 
 /// A picture to take.
@@ -443,6 +511,8 @@ struct Viewer {
     heard: Option<usize>,
     /// Those of the project, for the view scripts that measure texts.
     fonts: view_scripts::Fonts,
+    /// Of the pictures, in pixels.
+    size: [u32; 2],
 }
 
 impl Viewer {
@@ -451,6 +521,7 @@ impl Viewer {
         view_scripts: ViewScripts,
         time: Duration,
         views: &[String],
+        size: [u32; 2],
     ) -> Result<Self, Error> {
         let mut now = Now::at_rest(loaded, time)?;
         now.view_scripts = view_scripts;
@@ -461,6 +532,7 @@ impl Viewer {
             board,
             heard: None,
             fonts: Fonts::new(&loaded.assets).now(),
+            size,
         })
     }
 
@@ -470,6 +542,7 @@ impl Viewer {
             board,
             heard,
             fonts,
+            size,
         } = self;
         board.begin(time);
         board.collect(|| {
@@ -502,7 +575,7 @@ impl Viewer {
                     &now.translation,
                     view_scripts::Screen {
                         // As `take` begins its pictures.
-                        size: glam::vec2(WIDTH as f32, HEIGHT as f32),
+                        size: glam::Vec2::from(size.map(|pixels| pixels as f32)),
                         scale: 1.0,
                         fonts: fonts.clone(),
                     },
@@ -538,6 +611,12 @@ struct Photographer<'a> {
     pictures: Vec<Option<(Vec<u8>, Taken)>>,
     /// How long textures have been scrolling when the game begins.
     time: Duration,
+    /// Of the pictures, in pixels.
+    size: [u32; 2],
+    /// Those of the project, if a picture shows one.
+    menus: BTreeMap<String, Menu>,
+    /// The keys that menus show.
+    controls: PlayerControls,
 }
 
 impl Watch for Photographer<'_> {
@@ -568,9 +647,11 @@ impl Photographer<'_> {
         let seat = game.map(|game| &game.seats[*eyes]);
         if let (Some(game), Some(seat)) = (game, seat) {
             if !seat.is_playing() {
-                let (name, output) = (seat.name(), &shot.output);
+                let name = seat.name();
+                let picture = format!("{}picture", self.shots[i].field);
+                let picture = shot.output.as_ref().unwrap_or(&picture);
                 return Err(Error::failed(format!(
-                    "{name} is not in the game at the moment of {output}"
+                    "{name} is not in the game at the moment of {picture}"
                 )));
             }
             now.follow(seat, game.end_of_tick());
@@ -600,19 +681,69 @@ impl Photographer<'_> {
             (camera.create)().place(&player, physics, 0.0)
         });
         let ground = seat.and_then(|seat| seat.session.map_ground(now.clock));
+        let mut screens = shot.menu.as_deref().and_then(ShortName::new).map(|name| {
+            let menus = self.menus.clone();
+            let mut screens = Screens::new(Box::new(move || menus.clone()));
+            screens.handle(&Request::Open(name));
+            screens
+        });
+        let menu = screens.as_mut().map(|screens| Over {
+            screens,
+            assets: &self.loaded.assets,
+            settings: &self.loaded.settings,
+            controls: &self.controls,
+        });
         self.pictures[i] = Some(take(
             renderer,
-            &mut self.ui,
+            (&mut self.ui, menu),
             (
                 &mut self.scene,
                 ground.as_ref().map(|ground| ground as &dyn Ground),
             ),
             self.lines.as_mut(),
             now,
-            shot,
+            (shot, self.size),
             placement,
         )?);
         Ok(())
+    }
+}
+
+/// A menu that is open over the game, and what it shows of the program.
+struct Over<'a> {
+    screens: &'a mut Screens,
+    assets: &'a Assets,
+    settings: &'a Settings,
+    controls: &'a PlayerControls,
+}
+
+impl Over<'_> {
+    fn draw(
+        &mut self,
+        renderer: &mut dyn Renderer,
+        ui: &mut Ui,
+        screen: Rect,
+        now: &Now,
+    ) -> Result<(), Error> {
+        let known = Known {
+            state: State {
+                is_playing: true,
+                is_alone: now.players.len() < 2,
+            },
+            loading: 1.0,
+            settings: self.settings,
+            controls: self.controls,
+            translation: &now.translation,
+            players: &now.players,
+            heard: Heard {
+                texts: &now.heard,
+                forgotten: now.forgotten,
+                muted: &[],
+                now: now.clock,
+            },
+        };
+        let drawn = (self.screens).draw(ui, screen, renderer, self.assets, known, now.clock);
+        drawn.map(|_| ()).map_err(Error::failed)
     }
 }
 
@@ -686,6 +817,11 @@ struct Now {
     flights: Shown,
     effects: Effects,
     texts: Vec<(ScreenPlace, ScreenText)>,
+    /// Who is in the game, and what they wrote, for menus.
+    players: Arc<Vec<ListedPlayer>>,
+    heard: Arc<Vec<HeardText>>,
+    /// How many texts came before those and are gone.
+    forgotten: u64,
     translation: Arc<Translation>,
     view_scripts: ViewScripts,
     /// What the project calls it.
@@ -717,6 +853,9 @@ impl Now {
             flights: Shown::default(),
             effects: Effects::default(),
             texts: Vec::new(),
+            players: Arc::default(),
+            heard: Arc::default(),
+            forgotten: 0,
             translation: loaded.texts.translation(&loaded.settings.language()),
             view_scripts: ViewScripts::default(),
             use_key: loaded.controls.key_that(Does::Use),
@@ -751,6 +890,9 @@ impl Now {
         self.lights = (seat.session).lights(now, [seat.command.yaw, seat.command.pitch]);
         self.usable = seat.session.usable().map(|_| seat.command.use_key);
         self.texts = seat.session.texts().to_vec();
+        self.players = seat.session.players();
+        self.heard = seat.session.heard();
+        self.forgotten = seat.session.forgotten_texts();
         self.figure = seat.session.own_figure(now, self.yaw, seat.command.pitch);
         self.others = seat.session.figures(now);
     }
@@ -800,13 +942,22 @@ pub fn open(
 /// game, and the ground is what the player stands on.
 fn take(
     renderer: &mut dyn Renderer,
-    ui: &mut Ui,
+    (ui, mut menu): (&mut Ui, Option<Over>),
     (scene, ground): (&mut Scene, Option<&dyn Ground>),
     mut lines: Option<&mut Lines>,
     now: &Now,
-    shot: &Shot,
+    (shot, size): (&Shot, [u32; 2]),
     placement: Option<Placement>,
 ) -> Result<(Vec<u8>, Taken), Error> {
+    let [width, height] = size.map(|pixels| pixels as f32);
+    if let Some(menu) = &mut menu {
+        for _ in 0..MENU_FRAMES {
+            let screen = ui.begin(size, 1.0);
+            menu.draw(renderer, ui, screen, now)?;
+            ui.finish(renderer).map_err(Error::failed)?;
+            menu.screens.end_frame(ui);
+        }
+    }
     let Player { yaw, pitch, .. } = now.player(shot);
     let elsewhere = now.elsewhere.filter(|_| shot.position.is_none());
     let placement = elsewhere.or(placement).unwrap_or(Placement {
@@ -817,7 +968,7 @@ fn take(
         shows_player: shot.position.is_some(),
     });
     let position = placement.position;
-    let screen = ui.begin([WIDTH, HEIGHT], 1.0);
+    let screen = ui.begin(size, 1.0);
     // Only the player sees the effects.
     let camera = match shot.position {
         Some(_) => camera(position, yaw, pitch),
@@ -837,7 +988,10 @@ fn take(
             now.effects.camera(now.eye, &placement, now.clock)
         }
     };
-    let view = View::new(&camera, WIDTH as f32 / HEIGHT as f32).with_rows(HEIGHT as f32);
+    if let Some(menu) = &mut menu {
+        menu.draw(renderer, ui, screen, now)?;
+    }
+    let view = View::new(&camera, width / height).with_rows(height);
     let mut figure = now.figure.clone().filter(|_| placement.shows_player);
     if let Some(figure) = figure.as_mut().filter(|_| shot.camera.is_some()) {
         (figure.yaw, figure.pitch) = (yaw, pitch);
@@ -857,7 +1011,6 @@ fn take(
         None => Vec::new(),
     };
     if let Some(Lines { wireframe, .. }) = lines {
-        let [width, height] = [WIDTH, HEIGHT].map(|n| n as f32);
         draws.extend(wireframe.draws(&camera, height, width / height, shapes.iter()));
         wireframe::labels(ui, screen, &camera, shapes.iter());
     }

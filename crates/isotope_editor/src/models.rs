@@ -5,16 +5,16 @@
 
 use crate::command_line::wrong;
 use crate::maps::rounded;
-use crate::screenshot::{HEIGHT, OFFSCREEN, WIDTH, encode, open};
+use crate::screenshot::{check_output, encode, open, save, usual_size};
 use assets::{Asset, Model};
-use commands::{Context, Error, Pictures};
+use commands::{Context, Error};
 use content::Maps;
 use game_client::model::{BACKGROUND, camera, draws, still};
 use game_client::outlines::Outlines;
 use glam::Vec3;
 use hitboxes::{Body, BodyPart};
-use project::{NewFile, Workspace};
-use render_api::{Frame, Overlay, Renderers};
+use project::Workspace;
+use render_api::{Frame, Overlay, Renderers, Target};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -24,10 +24,17 @@ pub struct ScreenshotModel {
     folder: String,
     /// The model, such as models/chair.glb.
     model: String,
-    /// The new file, such as my-game/chair.png. Never replaces one.
-    output: String,
+    /// The new file, such as my-game/chair.png. Never replaces one, and makes the folders
+    /// inside the project that are missing. Unless given, no file is saved, for callers
+    /// that get the picture with the answer, as agents do.
+    #[serde(default)]
+    output: Option<String>,
+    /// Width and height in pixels. 1280 and 720 unless given.
+    #[serde(default = "usual_size")]
+    #[schemars(inner(range(min = 100, max = 4096)))]
+    size: [u32; 2],
     /// Where the camera looks, in degrees, as in maps: 90 shows the front of the
-    /// model, which is -Y as in Blender. The whole model is always in the picture.
+    /// model, which is -Y as in Blender.
     #[serde(default = "facing")]
     #[schemars(range(min = -360.0, max = 360.0))]
     facing: f32,
@@ -35,6 +42,11 @@ pub struct ScreenshotModel {
     #[serde(default = "pitch")]
     #[schemars(range(min = -89.0, max = 89.0))]
     pitch: f32,
+    /// How many times as large the model is in the picture: 2 shows the middle of it from
+    /// half as far, and 0.5 leaves room around it. 1 unless given, which shows all of it.
+    #[serde(default = "whole")]
+    #[schemars(range(min = 0.1, max = 50.0))]
+    zoom: f32,
     /// Shows the model as this animation moves it, such as walk.
     #[serde(default)]
     animation: Option<String>,
@@ -61,12 +73,16 @@ fn pitch() -> f32 {
     -20.0
 }
 
+fn whole() -> f32 {
+    1.0
+}
+
 #[derive(Serialize, JsonSchema)]
 pub struct Saved {
     /// The model in the picture.
     model: String,
-    /// The new file.
-    output: String,
+    /// The new file, if one was asked for.
+    output: Option<String>,
     /// Width in pixels.
     width: u32,
     /// Height in pixels.
@@ -137,10 +153,7 @@ pub struct Length {
 }
 
 pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result<Saved, Error> {
-    if !input.output.ends_with(".png") {
-        let expected = "a file name that ends in .png";
-        return Err(wrong("output", expected, "another name"));
-    }
+    check_output(context, "output", input.output.as_deref())?;
     if input.at.is_some() && input.animation.is_none() {
         return Err(wrong("at", "an animation as well", "none"));
     }
@@ -177,7 +190,9 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
     };
 
     let renderers: Renderers = registry.take().map_err(Error::failed)?;
-    let mut renderer = open(&renderers, input.renderer, OFFSCREEN)?;
+    let [width, height] = input.size;
+    let target = Target::Offscreen { width, height };
+    let mut renderer = open(&renderers, input.renderer, target)?;
     let bones_now = still(&shown);
     let mut draws = draws(renderer.as_mut(), &shown, &bones_now).map_err(Error::failed)?;
     let mut hitboxes = Vec::new();
@@ -197,8 +212,11 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
             max: rounded(hitbox.max),
         }));
     }
+    let mut camera = camera(&shown, input.facing.to_radians(), input.pitch.to_radians());
+    // From the same place, so that nothing is too near to be seen.
+    camera.fov_y = 2.0 * ((camera.fov_y / 2.0).tan() / input.zoom).atan();
     let frame = Frame {
-        camera: camera(&shown, input.facing.to_radians(), input.pitch.to_radians()),
+        camera,
         area: None,
         clear: BACKGROUND,
         sky: None,
@@ -209,23 +227,13 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
     };
     let image = renderer.render(&frame).and_then(|()| renderer.capture());
     let bytes = encode(&image.map_err(Error::failed)?).map_err(Error::failed)?;
-    let picture = NewFile {
-        input: "output".into(),
-        path: input.output.clone(),
-        bytes,
-    };
-    context
-        .get::<Workspace>()?
-        .write_new(std::slice::from_ref(&picture))?;
-    if let Ok(shown) = context.get::<Pictures>() {
-        shown.add(picture.path, picture.bytes);
-    }
+    save(context, vec![(String::new(), input.output.clone(), bytes)])?;
     let [min, max] = shown.bounds().map(|corner| rounded(Vec3::from(corner)));
     Ok(Saved {
         model: file,
         output: input.output,
-        width: WIDTH,
-        height: HEIGHT,
+        width,
+        height,
         renderer: renderer.info().backend.into(),
         triangles: model.meshes.iter().map(|m| m.triangles.len()).sum(),
         materials: model.meshes.iter().map(|m| m.material.clone()).collect(),

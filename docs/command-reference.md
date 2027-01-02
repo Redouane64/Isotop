@@ -1425,12 +1425,13 @@ Changes the project.
 
 | Input | Value | Default | Description |
 | --- | --- | --- | --- |
-| `output` | text | required | The new file, such as my-game/room.png. Never replaces one. |
+| `output` | text or null | `null` | The new file, such as my-game/room.png. Never replaces one, and makes the folders inside the project that are missing. Unless given, no file is saved, for callers that get the picture with the answer, as agents do. |
 | `position` | a list of 3 items (each: a number) or null | `null` | Where the camera is, in metres. Unless given, at the eyes of the player, who starts at the first spawn. From elsewhere, the player is in the picture too if there are moves. |
 | `facing` | a number from -360.0 to 360.0 or null | `null` | Where the camera looks, in degrees, as in maps. As the player does unless given. |
 | `pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the camera looks, in degrees. |
 | `camera` | text or null | `null` | The camera to see the player with, instead of a position: first_person, follow or shoulder. Then `facing` and `pitch` are where the player looks, and the picture has a crosshair. |
 | `player` | text or null | `null` | With several players, whose eyes the picture is from, or whom the camera of the game follows. The first one unless given. |
+| `menu` | text or null | `null` | A menu of the project that is open over the game in this picture, such as pause for the file menus/pause.toml. It shows the players and messages of the game. |
 | `folder` | text or null | `null` | Name of the project's folder. The engine's own maps unless given. |
 | `map` | text or null | `null` | The map, such as maps/start.map. The one that opens first unless given. |
 | `start` | an object or null | `null` | Where the player starts instead of a player start, as in run-game. |
@@ -1480,12 +1481,14 @@ Changes the project.
 | `also` | a list of at most 8 items (each: an object) | optional | More pictures from the same game. |
 | `also[].after` | a whole number from 0 to 100 | required | How many of the moves come before the picture. |
 | `also[].moves_of` | text or null | `null` | With several players, whose moves those are. The player whose eyes the picture is from, unless given. Two pictures after the same move are of the same moment. |
-| `also[].output` | text | required | The new file, such as my-game/room.png. Never replaces one. |
+| `also[].output` | text or null | `null` | The new file, such as my-game/room.png. Never replaces one, and makes the folders inside the project that are missing. Unless given, no file is saved, for callers that get the picture with the answer, as agents do. |
 | `also[].position` | a list of 3 items (each: a number) or null | `null` | Where the camera is, in metres. Unless given, at the eyes of the player, who starts at the first spawn. From elsewhere, the player is in the picture too if there are moves. |
 | `also[].facing` | a number from -360.0 to 360.0 or null | `null` | Where the camera looks, in degrees, as in maps. As the player does unless given. |
 | `also[].pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the camera looks, in degrees. |
 | `also[].camera` | text or null | `null` | The camera to see the player with, instead of a position: first_person, follow or shoulder. Then `facing` and `pitch` are where the player looks, and the picture has a crosshair. |
 | `also[].player` | text or null | `null` | With several players, whose eyes the picture is from, or whom the camera of the game follows. The first one unless given. |
+| `also[].menu` | text or null | `null` | A menu of the project that is open over the game in this picture, such as pause for the file menus/pause.toml. It shows the players and messages of the game. |
+| `size` | a list of 2 items (each: a whole number from 100 to 4096) | `[1280,720]` | Width and height of every picture in pixels. 1280 and 720 unless given. |
 | `show` | a list of at most 16 items (each: text) | `[]` | Draws lines and labels for what nobody sees in the game: collision (what players bump into), hitboxes (where lines hit the player: red is the head, orange the chest, yellow the stomach, green the arms and blue the legs), skeletons (the bones of the player), triggers (areas that do something to whoever enters them), sounds (where they began in the last seconds), lights, paths, aim (how the server judged what players aimed at) and scripts (what the scripts draw). Modules can add others. A game runs for a fraction of a second first, and hitboxes and skeletons need a picture that the player is in. |
 | `time` | a number from 0.0 to 3600.0 | `0.0` | How many seconds textures have been scrolling when the moves start. |
 | `renderer` | text or null | `null` | The only renderer to use, such as soft, which needs no graphics card. The one in machine.toml unless given, or else the first that works. |
@@ -1498,14 +1501,14 @@ Changes the project.
 | `width` | a whole number from 0 to 4294967295 | Width in pixels. |
 | `height` | a whole number from 0 to 4294967295 | Height in pixels. |
 | `renderer` | text | The renderer that drew them. |
-| `output` | text | The new file. |
+| `output` | text or null | The new file, if one was asked for. |
 | `position` | a list of 3 items (each: a number) | Where the camera was. |
 | `areas` | a whole number of at least 0 | Areas that the map was split into, along its walls. |
 | `visible_areas` | a whole number of at least 0 | Areas that may be visible from the camera, in any direction. The others are not drawn. |
 | `triangles` | a whole number of at least 0 | Triangles of the map. |
 | `drawn_triangles` | a whole number of at least 0 | Triangles that were drawn: those in visible areas that may be in the picture. |
 | `also` | a list (each: an object) | The other pictures, in the order they were asked for. |
-| `also[].output` | text | The new file. |
+| `also[].output` | text or null | The new file, if one was asked for. |
 | `also[].position` | a list of 3 items (each: a number) | Where the camera was. |
 | `also[].areas` | a whole number of at least 0 | Areas that the map was split into, along its walls. |
 | `also[].visible_areas` | a whole number of at least 0 | Areas that may be visible from the camera, in any direction. The others are not drawn. |
@@ -1514,7 +1517,7 @@ Changes the project.
 
 ## screenshot-menu
 
-Saves a picture of a menu as a new PNG file, as the game shows it, with example saved games, servers and messages, and the settings and keys that the game chose. Needs no graphics card.
+Shows a picture of a menu, and saves it as a new PNG file if asked, as the game shows it, with example saved games, servers and messages, and the settings and keys that the game chose. Needs no graphics card.
 
 Changes the project.
 
@@ -1522,7 +1525,7 @@ Changes the project.
 | --- | --- | --- | --- |
 | `folder` | text | required | Name of the project's folder. |
 | `menu` | text | required | The menu: main is the file menus/main.toml. |
-| `output` | text | required | The new file, such as my-game/menu.png. Never replaces one. |
+| `output` | text or null | `null` | The new file, such as my-game/menu.png. Never replaces one, and makes the folders inside the project that are missing. Unless given, no file is saved, for callers that get the picture with the answer, as agents do. |
 | `size` | a list of 2 items (each: a whole number from 100 to 4096) | `[1280,720]` | Width and height in pixels. 1280 and 720 unless given. |
 | `focus` | a whole number from 1 to 1000 | `1` | Which of the things that people can choose has the focus, in the order that the Tab key takes. The first unless given. |
 | `playing` | true or false or null | `null` | Whether a game runs behind the menu, for parts that are only there then. Unless given, only if isotope.toml names it as a pause_menu. If false, there are no messages either, as before anyone wrote something. |
@@ -1531,7 +1534,7 @@ Changes the project.
 
 | Result | Value | Description |
 | --- | --- | --- |
-| `output` | text | The new file. |
+| `output` | text or null | The new file, if one was asked for. |
 | `playing` | true or false | Whether the menu was drawn as if a game ran behind it. |
 | `renderer` | text | The renderer that drew it. |
 
@@ -1545,9 +1548,11 @@ Changes the project.
 | --- | --- | --- | --- |
 | `folder` | text | required | Name of the project's folder. |
 | `model` | text | required | The model, such as models/chair.glb. |
-| `output` | text | required | The new file, such as my-game/chair.png. Never replaces one. |
-| `facing` | a number from -360.0 to 360.0 | `125.0` | Where the camera looks, in degrees, as in maps: 90 shows the front of the model, which is -Y as in Blender. The whole model is always in the picture. |
+| `output` | text or null | `null` | The new file, such as my-game/chair.png. Never replaces one, and makes the folders inside the project that are missing. Unless given, no file is saved, for callers that get the picture with the answer, as agents do. |
+| `size` | a list of 2 items (each: a whole number from 100 to 4096) | `[1280,720]` | Width and height in pixels. 1280 and 720 unless given. |
+| `facing` | a number from -360.0 to 360.0 | `125.0` | Where the camera looks, in degrees, as in maps: 90 shows the front of the model, which is -Y as in Blender. |
 | `pitch` | a number from -89.0 to 89.0 | `-20.0` | How far up the camera looks, in degrees. It looks down unless given. |
+| `zoom` | a number from 0.1 to 50.0 | `1.0` | How many times as large the model is in the picture: 2 shows the middle of it from half as far, and 0.5 leaves room around it. 1 unless given, which shows all of it. |
 | `animation` | text or null | `null` | Shows the model as this animation moves it, such as walk. |
 | `at` | a number from 0.0 to 3600.0 or null | `null` | How many seconds of the animation have passed. 0 unless given. |
 | `hitboxes` | true or false | `false` | Shows where lines would hit a player with this model: red is the head, orange the chest, yellow the stomach, green the arms and blue the legs. |
@@ -1556,7 +1561,7 @@ Changes the project.
 | Result | Value | Description |
 | --- | --- | --- |
 | `model` | text | The model in the picture. |
-| `output` | text | The new file. |
+| `output` | text or null | The new file, if one was asked for. |
 | `width` | a whole number from 0 to 4294967295 | Width in pixels. |
 | `height` | a whole number from 0 to 4294967295 | Height in pixels. |
 | `renderer` | text | The renderer that drew it. |

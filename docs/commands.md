@@ -44,12 +44,12 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `replay-game` | Plays a [recorded game](recordings.md#play-it-without-a-window) again and says from when on it is different, if it is. `--must-match` fails then. |
 | `measure-game` | Plays a map with the same input and says [where the time and the memory go](#where-the-time-goes): how long each module needs for a frame, what was drawn, which frames were the slowest, and how good the [connection](#a-bad-connection) was |
 | `play-map` | Opens a window where a person [tries out a map](editor.md#try-out-the-map), also with `--start`. [Several people can play](#several-players), also with a bad connection. It is only on the command line, not for agents that connect, who have `run-game`. |
-| `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch`, or with a `--camera` of the game. It can [play the map first](#pictures-of-a-game-that-plays) and take several pictures. [Scrolling materials](materials.md) and [models that play an animation](maps.md#models) move with `--time`. `--language` shows texts in a [language](translations.md) of the project. `--show` draws [what is invisible](#pictures-with-debugging-shapes), such as collision. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
+| `screenshot` | Saves a picture of a map as a new PNG file, in any `--size`, from the first spawn or from any `--position`, `--facing` and `--pitch`, or with a `--camera` of the game. It can [play the map first](#pictures-of-a-game-that-plays) and take several pictures. [Scrolling materials](materials.md) and [models that play an animation](maps.md#models) move with `--time`. `--language` shows texts in a [language](translations.md) of the project. `--show` draws [what is invisible](#pictures-with-debugging-shapes), such as collision. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
 | `screenshot-menu` | Saves a [picture of a menu](#pictures-of-a-menu) as a new PNG file |
 | `try-menu` | [Presses buttons in menus](#press-buttons-in-menus) without a window, and says what each does and which map it starts |
 | `show-view` | Shows an agent [what the person sees](agents.md#show-an-agent-what-you-mean) in the window of the editor, and the lines of the map there. It works only for agents that connected, while the window has the project open, not on the command line. |
 | `show-in-view` | Lets an agent [show the person something](agents.md#let-an-agent-show-you-something) in the window of the editor: it selects things, moves the camera to them and says a few words. It changes no file, and works only where `show-view` does. |
-| `screenshot-model` | Checks a [model](models.md) of a project and saves a picture of it as a new PNG file, from any side with `--facing` and `--pitch`, and in the middle of an animation with `--animation` and `--at`. `--hitboxes` shows and lists its [hitboxes](models.md#hitboxes) |
+| `screenshot-model` | Checks a [model](models.md) of a project and saves a picture of it as a new PNG file, from any side with `--facing` and `--pitch`, nearer with `--zoom`, in any `--size`, and in the middle of an animation with `--animation` and `--at`. `--hitboxes` shows and lists its [hitboxes](models.md#hitboxes) |
 | `import-models` | Makes [models from the Blender files](models.md#from-blender) of a project that are new or changed, or only from one with `--model` |
 | `reduce-model` | Makes a lighter copy of a [heavy model](models.md#heavy-models), within the limits of its type, and gives the numbers before and after |
 | `build-package` | Packs a project into one new [`.package` file](packages.md#build-one), to share it |
@@ -213,6 +213,7 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - `--focus` says which of the things that people can choose has the focus, counted as the Tab key goes through them.
 - Behind the menu is a plain color. It has three example saved games, a few example servers and, in a part of the kind `messages`, a few example messages. `--playing=false` leaves the messages out, as before anyone wrote something. Settings and keys have the values that the game chose, whatever you changed for yourself.
 - [Parts that are only there while playing](menus.md#only-sometimes) are shown with `--playing`. A `pause_menu` has them by itself, unless `--playing false` hides them.
+- To see a menu over the game itself, such as a pause menu over the map, give [`screenshot`](#pictures-of-a-game-that-plays) a `--menu`.
 
 ## Press buttons in menus
 
@@ -450,8 +451,13 @@ The result then has this too, shortened:
 - Without a `position`, a picture shows what the player sees, also the flashes, shaking and messages of scripts, and what view scripts draw, but not the crosshair and the debug view. From a chosen place, the player is in it too.
 - While a script lets the player [see from elsewhere](scripts.md#let-players-control-something), such as through a camera on a wall, a picture without a `position` is from there. It looks where the moves do, whatever `--facing` and `--pitch` say.
 - `--camera follow` shows the player with one of the [cameras](projects.md#project-settings) of the game, whichever the project allows, and with the crosshair. Then `facing` and `pitch` are where the player looks.
+- `--menu pause` shows the picture with that [menu](menus.md) of the project open over the game, with the players and messages of the game. Each picture of `--also` can have a `menu` of its own.
+- `--size '[640, 360]'` is the width and height of every picture in pixels, from 100 to 4096. They are 1280 and 720 unless given.
+- `--output` makes the folders inside the project that are missing, such as `my-game/shots/today/door.png`. It never makes a folder beside the projects.
+- Two pictures can't have the same name, also if only capital and small letters differ.
+- [Agents](agents.md) get every picture with the answer, so they can leave out `output`, and then no file is saved. Such a picture is called `picture`, or `also[0].picture` for the first of `also`. This also works for `screenshot-menu` and `screenshot-model`. On the command line, `--output` is needed.
 - The same command gives the same picture each time.
-- If one picture can't be saved, none is.
+- If one picture can't be saved, none is, and no new folder stays.
 
 ### Pictures with debugging shapes
 
