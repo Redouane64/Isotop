@@ -69,7 +69,7 @@ Try new features in `examples/showcase`, whether they can be seen or not. Its ma
 
 ## Change the documentation
 
-`crates/isotope_editor/tests/documentation.rs` reads the examples of every page as the programs do and follows all links. `crates/isotope_game/tests/guide.rs` does what the [getting-started guide](docs/getting-started.md) says, step by step. Use a `text` fence for map lines with types that only a game has. `command-reference.md`, `entity-types.md` and `map-statements.md` are made from the code: `UPDATE_DOCS=1 cargo test -p isotope_editor --test references` writes them.
+`crates/isotope_editor/tests/documentation.rs` reads the examples of every page as the programs do and follows all links. `crates/isotope_game/tests/guide.rs` does what the [getting-started guide](docs/getting-started.md) says, step by step. Use a `text` fence for map lines with types that only a game has. `command-reference.md`, `entity-types.md` and `map-statements.md` are made from the code: `UPDATE_DOCS=1 cargo test -p isotope_editor --test references` writes them. [Another one](#change-what-a-saved-game-holds) writes `save-structure.md`.
 
 ## Rules
 
@@ -94,6 +94,17 @@ Try new features in `examples/showcase`, whether they can be seen or not. Its ma
 - After adding, removing or updating a library, update the [license texts](docs/commands.md#licenses) in the programs. Do the same to solve a conflict in a `licenses.txt`; never merge it by hand. Add fonts and other files made by others to the same list.
 - Start every Rust file with the two license lines that the existing files have. CI checks this.
 - Any capability a person gets in the editor must also be available as a [command](docs/commands.md#add-a-command), so agents can use it. `crates/isotope_editor/tests/buttons.rs` lists the buttons with their commands.
+
+## Change what a saved game holds
+
+Saved games of players must load in every later version. [Structure of a saved game](docs/save-structure.md) lists what is in them. If you change a value in `crates/save_format/src/state.rs` or `info.rs`:
+
+- **A new value** needs a default, which never changes, because files leave it out. If old games need something else, make it an `Option` that is `None` by default, and work it out from other values when the game is loaded.
+- **A value that nobody needs** goes, and its name goes after `retired` in its record. It is never used again.
+- **Another meaning, unit, kind or default:** raise `FORMAT` in `crates/save_format/src/lib.rs` by one, and add a `Step` that converts older files. A value that a file left out had the old default.
+- **Another name for a type of entities or one of its properties**, such as those of doors in `crates/mechanisms`, needs a `Step` too, because files have these names. So does another meaning. No test notices this.
+
+Then run `UPDATE_DOCS=1 cargo test -p save_format`. It writes the page and `crates/save_format/structure.txt`, or says what old files don't allow. Never edit or delete `structure.txt` to get around that.
 
 ## Add a crate
 

@@ -4,8 +4,9 @@
 //! What is in the file of a saved game, in types that exist only for it.
 //!
 //! The engine translates between these and its own state, so it can change inside while the
-//! file stays as it is. `docs/save-structure.md` lists everything, and `docs/saves.md`
-//! explains what to do when something has to change.
+//! file stays as it is. `docs/save-structure.md` lists everything, and `AGENTS.md` explains
+//! what to do when something has to change. `structure.txt` is what files hold now: a test
+//! compares it with these types, so that old files stay readable.
 //!
 //! The parts of a file are CBOR (RFC 8949), and every value in them has a name. What is
 //! equal to its default is left out, and a name that nobody knows is skipped.
@@ -22,7 +23,7 @@ pub use cbor::{MAX_DEPTH, MAX_ITEMS, Node, Writer};
 pub use info::*;
 pub use part::{Apart, Notes, Part};
 pub use state::*;
-pub use structure::{Described, Field, Structure};
+pub use structure::{Described, Field, Form, Structure};
 
 /// The structure that this version writes. It rises with each [`Step`].
 pub const FORMAT: u32 = 2;

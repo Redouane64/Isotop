@@ -390,7 +390,8 @@ macro_rules! record {
                     about: &[$($field_about),*],
                 }),*];
                 let retired: &[&str] = &[$($($old),+)?];
-                if structure.add(stringify!($name), &[$($about),*], false, fields, retired) {
+                let form = $crate::Form::Record;
+                if structure.add(stringify!($name), &[$($about),*], form, fields, retired) {
                     $(<$kind as $crate::Part>::describe(structure);)*
                 }
             }
@@ -468,7 +469,8 @@ macro_rules! choice {
                     default: None,
                     about: &[$($variant_about),*],
                 }),*];
-                if structure.add(stringify!($name), &[$($about),*], true, fields, &[]) {
+                let form = $crate::Form::Choice;
+                if structure.add(stringify!($name), &[$($about),*], form, fields, &[]) {
                     $(<$kind as $crate::Part>::describe(structure);)*
                 }
             }
@@ -477,15 +479,21 @@ macro_rules! choice {
 }
 pub(crate) use choice;
 
-/// One of several words.
+/// One of several words. A word never gets another meaning.
 macro_rules! word {
     (
         $(#[doc = $about:literal])*
-        $name:ident {$($text:literal = $variant:ident,)*}
+        $name:ident {$(
+            $(#[doc = $variant_about:literal])*
+            $text:literal = $variant:ident,
+        )*}
     ) => {
         $(#[doc = $about])*
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum $name {$($variant,)*}
+        pub enum $name {$(
+            $(#[doc = $variant_about])*
+            $variant,
+        )*}
 
         impl $crate::Part for $name {
             fn write(&self, w: &mut $crate::Writer) {
@@ -501,10 +509,22 @@ macro_rules! word {
                 self == other
             }
             fn kind() -> String {
-                let words: &[&str] = &[$($text),*];
-                words.iter().map(|word| format!("{word:?}")).collect::<Vec<_>>().join(" or ")
+                stringify!($name).into()
+            }
+            fn describe(structure: &mut $crate::Structure) {
+                let fields = vec![$($crate::Field {
+                    name: $text,
+                    kind: String::new(),
+                    default: None,
+                    about: &[$($variant_about),*],
+                }),*];
+                let form = $crate::Form::Word;
+                structure.add(stringify!($name), &[$($about),*], form, fields, &[]);
             }
         }
     };
 }
 pub(crate) use word;
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,232 @@
+format 2
+Area.corners: 2 x 3 x number
+Area.echo: number
+Area.entity: entity
+Area.fade: number
+Area.sound: text, or null = null
+Area.volume: number
+Beam.angle: number
+Beam.direction: 3 x number
+Body.is_player: yes or no = false
+Body.left: whole number up to 4294967295 = 0
+Body.parts: list of BodyPart
+BodyPart.position: 3 x number
+BodyPart.spin: 3 x number = [0.0, 0.0, 0.0]
+BodyPart.turn: 4 x number = [0.0, 0.0, 0.0, 1.0]
+BodyPart.velocity: 3 x number = [0.0, 0.0, 0.0]
+Broken.pose: Pose
+Broken.tick: whole number up to 4294967295
+Carrier can be "entity": entity
+Carrier can be "place": 3 x number
+Carrier can be "player": player or "left"
+Control.before: 2 x number, or null = null
+Control.camera: 3 x number, or null = null
+Control.entity: entity
+Control.limits: Limits, or null = null
+Detail can be "player": player or "left"
+Detail can be "value": value (yes or no, precise number, text, 3 x number, or {"entity": entity, or null})
+End.flight: whole number up to 4294967295
+End.place: 3 x number
+Entity.activated: yes or no = false
+Entity.arrived: Motion, or null = null
+Entity.blocked: yes or no = false
+Entity.blow_push: 3 x number = [0.0, 0.0, 0.0]
+Entity.blow_strength: number = 0.0
+Entity.changed: yes or no = false
+Entity.ends: list of End = []
+Entity.hits: list of Hit = []
+Entity.kind: whole number up to 4294967295
+Entity.name: text = ""
+Entity.pressed: yes or no = false
+Entity.released: yes or no = false
+Entity.riding: list of player or "left" = []
+Entity.shapes: Shapes, or null = null
+Entity.starts: yes or no = false
+Entity.strikes: list of Strike = []
+Entity.touching: list of player or "left" = []
+Entity.unheard: whole number up to 4294967295 = 0
+Entity.user: player or "left", or null = null
+Entity.values: list of value (yes or no, precise number, text, 3 x number, or {"entity": entity, or null}) = []
+Faces can be "everywhere"
+Faces can be "nowhere"
+Faces can be "sides"
+Flight.after_ticks: whole number up to 4294967295, or null = null
+Flight.bounces: yes or no = false
+Flight.by: player or "left", or null = null
+Flight.fall: number
+Flight.falls: yes or no = false
+Flight.from: 3 x number
+Flight.from_velocity: 3 x number
+Flight.model: text
+Flight.number: whole number up to 4294967295
+Flight.owner: entity, or null = null
+Flight.part: whole number up to 255 = 0
+Flight.position: 3 x number
+Flight.rests: yes or no = false
+Flight.since: whole number up to 4294967295
+Flight.start: whole number up to 4294967295
+Flight.velocity: 3 x number
+Follow.axles: number = 0.0
+Follow.enter: number
+Follow.faces: Faces = "nowhere"
+Follow.from: precise number
+Follow.gain: number
+Follow.home: precise number = 0.0
+Follow.home_path: text, or null = null
+Follow.path: text
+Follow.speed: number
+Follow.start: whole number up to 4294967295
+Follow.to: precise number
+Follows.axles: number, or null = null
+Follows.distance: precise number = 0.0
+Follows.faces: Faces, or null = null
+Follows.leader: entity
+Follows.spot: Spot, or null = null
+Free.floats: yes or no = false
+Free.rests: yes or no = false
+Free.spin: 3 x number = [0.0, 0.0, 0.0]
+Free.velocity: 3 x number = [0.0, 0.0, 0.0]
+Hit.entity: entity, or null = null
+Hit.flight: whole number up to 4294967295
+Hit.place: 3 x number
+Hit.player: player or "left", or null = null
+Info.engine: text
+Info.kept: value (yes or no, precise number, text, 3 x number, or {"entity": entity, or null}) by name = {}
+Info.map: text
+Info.picture: Picture, or null = null
+Info.played: whole number up to 18446744073709551615 = 0
+Info.project: text
+Info.project_version: text
+Info.saved: whole number up to 18446744073709551615
+Item.age: whole number up to 4294967295 = 0
+Item.blocked: list of text = []
+Item.held: list of text = []
+Item.late: whole number up to 255 = 0
+Item.name: text
+Item.tilt_left: number = 0.0
+Item.tilt_up: number = 0.0
+Item.values: number by name = {}
+Light.beam: Beam, or null = null
+Light.brightness: number
+Light.carrier: Carrier
+Light.color: 3 x whole number up to 255
+Light.offset: 3 x number = [0.0, 0.0, 0.0]
+Light.owner: Owner
+Light.radius: number
+Light.since: whole number up to 4294967295
+Limits.aside: number
+Limits.pitch: number
+Limits.upward: number
+Limits.yaw: number
+Line.from: Pose
+Line.start: whole number up to 4294967295
+Line.ticks: whole number up to 4294967295
+Line.to: 3 x number
+Map.checksum: whole number up to 18446744073709551615 = 0
+Map.entities: list of MapEntity = []
+Map.saves: whole number up to 4294967295 = 0
+MapEntity.checksum: whole number up to 18446744073709551615 = 0
+MapEntity.entity: entity
+MapEntity.kind: whole number up to 4294967295
+MapEntity.name: text = ""
+Message.name: text
+Message.values: list of Detail = []
+Motion can be "broken": Broken
+Motion can be "follow": Follow
+Motion can be "line": Line
+Motion can be "still": Pose
+Motion can be "tumble": Tumble
+Motion can be "turn": Turn
+Music.entity: entity
+Music.track: text
+Owner can be "entity": entity
+Owner can be "player": player or "left"
+Picture.height: whole number up to 4294967295
+Picture.pixels: bytes
+Picture.width: whole number up to 4294967295
+Player.controls: Control, or null = null
+Player.ducked: yes or no = false
+Player.holds: text, or null = null
+Player.item: Item, or null = null
+Player.jump_held: yes or no = false
+Player.off_ladder: yes or no = false
+Player.on_ground: yes or no = false
+Player.pitch: number = 0.0
+Player.position: 3 x number
+Player.texts: list of Text, left out if damaged = []
+Player.use_held: yes or no = false
+Player.uses: entity, or null = null
+Player.velocity: 3 x number = [0.0, 0.0, 0.0]
+Player.walk: 2 x whole number from -128 to 127 = [0, 0]
+Player.yaw: number = 0.0
+Pose.pivot: 3 x number = [0.0, 0.0, 0.0]
+Pose.place: 3 x number = [0.0, 0.0, 0.0]
+Pose.turn: 4 x number = [0.0, 0.0, 0.0, 1.0]
+ScreenPlace can be "bottom left"
+ScreenPlace can be "bottom right"
+ScreenPlace can be "bottom"
+ScreenPlace can be "top left"
+ScreenPlace can be "top right"
+ScreenPlace can be "top"
+Shapes.blocked: yes or no = false
+Shapes.carried_by: player or "left", or null = null
+Shapes.follows: Follows, or null = null
+Shapes.free: Free, or null = null
+Shapes.hidden: yes or no = false
+Shapes.jumped: yes or no = false
+Shapes.loose: yes or no = false
+Shapes.motion: Motion
+Shapes.pressed: whole number up to 4294967295, or null = null
+Shapes.solid: yes or no = true
+Shine.entity: entity
+Shine.letters: text
+Sound.carrier: Carrier
+Sound.fade: number
+Sound.name: text
+Sound.owner: Owner
+Sound.range: number
+Sound.volume: number
+Spot.behind: precise number
+Spot.home: precise number = 0.0
+Spot.home_path: text, or null = null
+Spot.path: text
+State.bodies: list of Body, left out if damaged = []
+State.entities: list of Entity = []
+State.map: Map
+State.players: list of Player = []
+State.types: list of Type = []
+State.world: World
+Strength.entity: entity
+Strength.from: number
+Strength.start: whole number up to 4294967295 = 0
+Strength.ticks: whole number up to 65535 = 0
+Strength.to: number
+Strike.by: player or "left", or null = null
+Strike.strength: number
+Text.place: ScreenPlace
+Text.text: text
+Tumble.from: Pose
+Tumble.start: whole number up to 4294967295
+Tumble.ticks: whole number up to 4294967295
+Tumble.to: 3 x number
+Tumble.turn: 4 x number
+Turn.axis: 3 x number
+Turn.base: Pose
+Turn.from: number
+Turn.speed: number
+Turn.start: whole number up to 4294967295
+Turn.to: number
+Type.name: text
+Type.properties: list of text = []
+World.areas: list of Area, left out if damaged = []
+World.flights: list of Flight = []
+World.lights: list of Light, left out if damaged = []
+World.messages: list of Message = []
+World.music: list of Music = []
+World.next_flight: whole number up to 4294967295 = 0
+World.random: whole number up to 18446744073709551615 = 0
+World.shines: list of Shine = []
+World.sounds: list of Sound, left out if damaged = []
+World.strengths: list of Strength = []
+World.texts: list of Text, left out if damaged = []
+World.ticks: whole number up to 18446744073709551615

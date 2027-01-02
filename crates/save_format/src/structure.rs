@@ -17,15 +17,26 @@ pub struct Described {
     pub name: &'static str,
     /// The lines of its documentation.
     pub about: &'static [&'static str],
-    /// Whether it has exactly one of its fields.
-    pub is_choice: bool,
+    pub form: Form,
     pub fields: Vec<Field>,
     pub retired: Vec<&'static str>,
+}
+
+/// What a part has of its fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Form {
+    /// All of them.
+    Record,
+    /// Exactly one.
+    Choice,
+    /// The name of one, and nothing else.
+    Word,
 }
 
 #[derive(Debug)]
 pub struct Field {
     pub name: &'static str,
+    /// Empty for a word.
     pub kind: String,
     /// What it is if the file doesn't have it. Without one, the file needs it.
     pub default: Option<String>,
@@ -46,7 +57,7 @@ impl Structure {
         &mut self,
         name: &'static str,
         about: &'static [&'static str],
-        is_choice: bool,
+        form: Form,
         fields: Vec<Field>,
         retired: &[&'static str],
     ) -> bool {
@@ -55,7 +66,7 @@ impl Structure {
             self.parts.push(Described {
                 name,
                 about,
-                is_choice,
+                form,
                 fields,
                 retired: retired.to_vec(),
             });
@@ -70,9 +81,13 @@ impl Structure {
             for field in &part.fields {
                 let default = field.default.as_ref();
                 let default = default.map(|default| format!(" = {default}"));
-                let (part, name, kind) = (part.name, field.name, &field.kind);
                 let default = default.unwrap_or_default();
-                lines.push(format!("{part}.{name}: {kind}{default}"));
+                let (name, kind) = (field.name, &field.kind);
+                lines.push(match part.form {
+                    Form::Record => format!("{}.{name}: {kind}{default}", part.name),
+                    Form::Choice => format!("{} can be {name:?}: {kind}", part.name),
+                    Form::Word => format!("{} can be {name:?}", part.name),
+                });
             }
             for name in &part.retired {
                 lines.push(format!("{}.{name} is retired", part.name));
