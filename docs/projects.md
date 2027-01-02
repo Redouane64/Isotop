@@ -33,6 +33,7 @@ The [command line](commands.md) offers these:
 |---|---|---|
 | `list-projects` | | Lists the folders of your projects, also of those with mistakes |
 | `create-project` | `folder` and `author`; `name` and `license` if wanted | Creates a project with a map to walk around in |
+| `copy-project` | `from` and `folder`; `name` if wanted | Makes a new project with the files of another one. [`copy-from-project`](commands.md#copy-from-another-project) copies only some files into a project that exists. |
 | `check-project` | `folder` | Checks the settings, the folders and that the start map exists, and warns about mistakes in [menus](menus.md), [keys](controls.md) and [scripts](scripts.md#mistakes), materials without their texture, missing [translations](translations.md), [names](#upper-and-lower-case), [Blender files](models.md#from-blender) that need to be imported, [fonts](interface.md#fonts) that the game leaves out because of their names, and settings without `engine` |
 
 `folder` is the name of the project's folder, never a path. The folder that holds the projects is the current one, or the one after `--workspace`: `isotope-editor --workspace examples check-project --folder last-train`.

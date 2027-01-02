@@ -29,8 +29,9 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `change-things` | [Changes things of a map by name](#change-things-by-name): their values, place and size, and makes, links, copies and deletes them |
 | `undo-map`, `redo-map` | Take back what `edit-map`, `change-things` and `place-group` did, and make it again |
 | `list-files`, `read-file` | List the other texts of a project, such as menus, settings and scripts, and show the numbered lines of one. `list-files --map maps/start.map` lists only those that this map uses. |
-| `write-file`, `edit-file`, `delete-file` | Add or replace one of them, [change its lines](#change-menus-settings-and-scripts), or delete it, which needs `--confirm`. `delete-file` also deletes maps and groups. |
+| `write-file`, `write-files`, `edit-file`, `delete-file` | Add or replace one of them or several at once, [change its lines](#change-menus-settings-and-scripts), or delete it, which needs `--confirm`. `delete-file` also deletes maps, groups, pictures and imported models. |
 | `rename-file`, `copy-file` | [Give a map, a group or one of these texts another name](#rename-copy-and-delete), or copy it |
+| `copy-from-project`, `copy-project` | [Copy files from another project](#copy-from-another-project) beside this one, or a whole project under a new name |
 | `undo-file`, `redo-file` | Take back what the first three did, and make it again |
 | `list-groups`, `save-group`, `place-group` | List the [groups](maps.md#groups) of a project, save lines of a map as one, and [add one to a map](#use-a-part-of-a-map-again) |
 | `list-entity-types`, `list-materials` | List what a map can use: types of entities with their script, their properties and what these allow, and the names for `texture`, also those of the project's own scripts and files. [Agents that connect](agents.md#what-an-agent-can-do) can also get small pictures of materials. |
@@ -50,7 +51,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `show-view` | Shows an agent [what the person sees](agents.md#show-an-agent-what-you-mean) in the window of the editor, and the lines of the map there. It works only for agents that connected, while the window has the project open, not on the command line. |
 | `show-in-view` | Lets an agent [show the person something](agents.md#let-an-agent-show-you-something) in the window of the editor: it selects things, moves the camera to them and says a few words. It changes no file, and works only where `show-view` does. |
 | `screenshot-model` | Checks a [model](models.md) of a project and saves a picture of it as a new PNG file, from any side with `--facing` and `--pitch`, and in the middle of an animation with `--animation` and `--at`. `--hitboxes` shows and lists its [hitboxes](models.md#hitboxes) |
-| `import-models` | Makes [models from the Blender files](models.md#from-blender) of a project that are new or changed, or only from one with `--model` |
+| `import-models` | Makes [models from the Blender files](models.md#from-blender) of a project that are new or changed, or only from one with `--model`. Without it, a file that changed in the last 5 seconds is `skipped`, because someone may still be writing it. |
 | `reduce-model` | Makes a lighter copy of a [heavy model](models.md#heavy-models), within the limits of its type, and gives the numbers before and after |
 | `build-package` | Packs a project into one new [`.package` file](packages.md#build-one), to share it |
 | `inspect-package` | Says what a [package](packages.md#inspect-one) is, what it needs, which files are in it and what is wrong with them, without unpacking it |
@@ -189,6 +190,7 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - They reach `isotope.toml`, `settings.toml`, the `.toml` files directly in `menus`, `controls`, `texts` and `materials`, and the files directly in `scripts`, `item-scripts` and `view-scripts`. They change nothing else, and no links.
 - `read-file` also shows the files of packages, and names the `package`. They can't be changed. To replace a script of a package, make one in the project that defines the same type. For other files, make one with the same name.
 - `write-file` makes a new file without a `revision`. With one, it replaces all lines of that version.
+- `write-files` does the same for up to 50 files in one call: `--files '[{ "file": "menus/chat.toml", "lines": ["…"] }, { "file": "view-scripts/chat.luau", "lines": ["…"], "revision": "5f0c21d3a9b4e876" }]'`. It checks all of them before it writes the first, and if one is refused, none is written. `warnings` is about all of them together, so a menu and the script that it names can come in one call. `undo-file` takes back each replacement by itself.
 - What the game could not read is refused, with the line and what belongs there. Scripts run once in their sandbox for this. Of `texts`, only the TOML format is checked so far.
 - `warnings` lists what doesn't work yet, such as a button that opens a menu that is still missing, and what the change broke in other files. So the files can be made in any order.
 - `isotope.toml` can't be deleted, and a change after which the project would not open is refused. If someone broke it in a text editor, these commands still work, so that they can repair it.
@@ -204,6 +206,19 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - After `rename-file`, `isotope.toml` and the menus name the new file. `changed` lists those that were changed, and `undo-file` can take back each of them. The versions for undo come along, unless there was once another file with the new name: `keeps_history` says so. To take the whole change back, rename the file back.
 - `mentions` lists the places in maps, groups and scripts that say the old name. Some may mean something else, so nothing there is changed. For a material, this is the first line of each map that uses it.
 - `delete-file` refuses the map that opens first. `undo-map` brings back a map, and `undo-file` everything else.
+- `delete-file` also deletes what commands make without keeping versions: any PNG file of the project, such as a picture from `screenshot`, and a model in `models` that `import-models` made. They need no `revision`, and nothing brings them back, so look at `warnings` for what used them. It never deletes `isotope.toml`, the map that opens first, the `icon` of the game, Blender files, a model that someone exported by hand, sounds, folders, links, files of packages, or anything in `.isotope` and `.git`: the project would not open without the first three, and no command could make the others again.
+
+## Copy from another project
+
+    isotope-editor copy-from-project --folder my-game --from menus --files '["menus/chat.toml", "view-scripts"]'
+    isotope-editor copy-project --from my-game --folder my-game-2 --name "My Game 2"
+
+- `copy-from-project` copies files, or folders with everything in them, from the project `from` into the project `folder`, under the same names. Both are folders beside each other. Any kind of file can come along, also textures, sounds and models. `warnings` lists what does not work yet in this project, such as a menu that names a script that was not copied.
+- It checks everything first and then copies all or nothing. A file that is there already stops the copy. With `--replace`, it is replaced, and nothing brings the old one back, also not `undo-file`.
+- `copy-project` makes a new project with all files of another one, and never changes an existing folder. `--name` gives the new game another name.
+- Neither copies `isotope.toml` into an existing project, the `logs`, the `server.key`, or files whose names start with a dot, such as the versions for undo in `.isotope`. `copy-project` takes `.gitignore` and `.gitattributes` along. Empty folders are left out.
+- Nothing leaves the folder with the projects: names with `..`, full paths and links that lead out of a project are refused, in the project that has the files and in the one that gets them.
+- One copy has at most 2000 files and 256 MiB, and folders at most 8 deep.
 - `read-file` also shows the lines and the revision of a group.
 
 ## Pictures of a menu
@@ -529,7 +544,7 @@ It may download libraries that only other systems need. What isn't a library, su
 
 ## Safety
 
-- Only `edit-map`, `change-things`, `place-group`, `write-file`, `edit-file`, `rename-file`, `delete-file` and the commands that undo and redo replace or delete a file that you wrote, and they keep the old version. `install-package` and `remove-package` change the packages of a project, and only the table `packages` in its settings. `import-models` replaces only models that it made itself, from Blender files that it never changes. For all others: if a file exists, choose another name or delete it yourself.
+- Only `edit-map`, `change-things`, `place-group`, `write-file`, `write-files`, `edit-file`, `rename-file`, `delete-file` and the commands that undo and redo replace or delete a file that you wrote, and they keep the old version. `copy-from-project` with `--replace` replaces files and keeps nothing, and `delete-file` keeps nothing of a picture or a model. `install-package` and `remove-package` change the packages of a project, and only the table `packages` in its settings. `import-models` replaces only models that it made itself, from Blender files that it never changes. For all others: if a file exists, choose another name or delete it yourself.
 - A command that can't be undone, or that may break something, needs `--confirm`. So far, these are `delete-file`, and `remove-package` if something still uses the package. Coding agents: add it only after the user agreed to that very call. For agents that connect through MCP, the program [asks the user itself](agents.md#allow-or-refuse-a-command).
 
 ## Add a command
