@@ -3,10 +3,14 @@
 
 //! Plays a map without a window, for the commands `run-game` and `screenshot`.
 
+use crate::begins::Begin;
 use crate::command_line::wrong;
-use crate::events::{Event, Events, Watcher};
+use crate::entity_places::{EntityPlace, places};
+use crate::events::{Chosen, Event, Events, Watcher};
 use crate::maps::{Loaded, load, rounded};
 use crate::plans::{Awaited, MAX_PLAYERS, Plan, PlannedMove, check_plans};
+use crate::shown_texts::{Screens, ShownText};
+use crate::use_key::UsedKey;
 use commands::{Context, Error};
 use controls::Controls;
 use game_client::session::Session;
@@ -39,6 +43,13 @@ pub struct RunGame {
     #[serde(default)]
     #[schemars(length(max = MAX_PLAYERS))]
     players: Vec<Plan>,
+    /// Which of the events come back. The first 100 unless given.
+    #[serde(default)]
+    events: Chosen,
+    /// Names of entities whose places at the end of the game are wanted, in `places`.
+    #[serde(default)]
+    #[schemars(length(max = 32))]
+    places_of: Vec<String>,
 }
 
 /// A game with one player.
@@ -215,12 +226,29 @@ pub struct Played {
     alone: Option<PlayedAlone>,
     #[serde(flatten)]
     together: Option<PlayedTogether>,
-    /// What entities did, in the order of time. The first 100.
+    /// What entities did, in the order of time. The first 100, unless `events` in the input
+    /// chooses others.
     events: Vec<Event>,
-    /// How many events there were.
+    /// How many events there were, also those that the input did not ask for.
     event_count: usize,
-    /// What the game left out, such as a script with a mistake.
+    /// How many events the input asked for that are not listed.
+    events_left_out: usize,
+    /// What the server wrote on the screen of a player, in the order of time: the first 50.
+    /// Each is listed when it arrives or changes.
+    texts: Vec<ShownText>,
+    /// How many more texts there were.
+    #[serde(skip_serializing_if = "is_zero")]
+    texts_left_out: usize,
+    /// Where the entities of `places_of` were at the end.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    places: Vec<EntityPlace>,
+    /// What the game left out, such as a script with a mistake, and players who did not
+    /// begin where `start` said.
     warnings: Vec<Warning>,
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -299,6 +327,9 @@ struct Standing {
     /// Whether the player got to the place in `to`. Missing for other moves.
     #[serde(skip_serializing_if = "Option::is_none")]
     reached: Option<bool>,
+    /// What the use key reached when the move pressed it. Missing for moves without `use`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    used: Option<UsedKey>,
 }
 
 pub fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
@@ -320,14 +351,29 @@ pub fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
             input.players
         }
     };
-    let mut game = Game::start(&mut loaded, plans, &[])?;
+    let mut game = Game::start(&mut loaded, plans, &[], input.events)?;
     let mut notes = Notes {
         loaded: &loaded,
         players: Vec::new(),
+        began: Duration::ZERO,
+        screens: Screens::new(game.seats.len()),
+        begins: Vec::new(),
     };
     notes.players.resize_with(game.seats.len(), Vec::new);
+    notes.begins.resize_with(game.seats.len(), || None);
     game.run(&mut notes)?;
-    let players = notes.players;
+    let Notes {
+        players,
+        screens,
+        begins,
+        ..
+    } = notes;
+    let moved = game.seats.iter().zip(&begins).filter_map(|(seat, begin)| {
+        let begin = begin.as_ref()?;
+        begin.warning(seat.name(), &loaded.file)
+    });
+    let mut warnings = warnings(loaded.mistakes, folder.as_deref());
+    warnings.extend(moved);
     let (mut alone, mut together) = (None, None);
     let mut each = game.seats.iter().zip(players).map(|(seat, mut notes)| {
         let first = notes.remove(0);
@@ -352,13 +398,23 @@ pub fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
             missed: std::mem::take(&mut game.missed),
         });
     }
-    let Events { first, count } = game.watcher.finish(game.server.world());
+    let world = game.server.world();
+    let places = places(world, &input.places_of);
+    let Events {
+        listed,
+        count,
+        left_out,
+    } = game.watcher.finish(world);
     Ok(Played {
         alone,
         together,
-        events: first,
+        events: listed,
         event_count: count,
-        warnings: warnings(loaded.mistakes, folder.as_deref()),
+        events_left_out: left_out,
+        texts: screens.shown,
+        texts_left_out: screens.left_out,
+        places,
+        warnings,
         map: loaded.file,
     })
 }
@@ -368,11 +424,42 @@ struct Notes<'a> {
     loaded: &'a Loaded,
     /// The first one of each player is from when they appeared.
     players: Vec<Vec<After>>,
+    /// When the first move began.
+    began: Duration,
+    screens: Screens,
+    /// How those began who have a `start`, once they have appeared.
+    begins: Vec<Option<Begin>>,
 }
 
 impl Watch for Notes<'_> {
+    fn ticked(&mut self, player: usize, seat: &mut Seat, now: Duration) {
+        let time = now.saturating_sub(self.began);
+        if let Some(begin) = &mut self.begins[player]
+            && begin.fell
+            && begin.landed.is_none()
+            && seat.player.on_ground
+        {
+            let seconds = (time.as_secs_f64() * 100.0).round() / 100.0;
+            begin.landed = Some((seat.player.position, seconds));
+        }
+        let name = seat.plan.name.clone();
+        self.screens.look(player, &name, &mut seat.session, time);
+    }
+
     fn between(&mut self, game: &Game, player: usize) -> Result<(), Error> {
         let seat = &game.seats[player];
+        self.began = game.began.unwrap_or_default();
+        if self.players[player].is_empty()
+            && let Some((eye, has_room)) = seat.start
+        {
+            let physics = seat.session.physics();
+            let wet = physics.and_then(|physics| physics.wet(&seat.player));
+            self.begins[player] = Some(Begin {
+                feet: Some(seat.player.position),
+                fell: !seat.player.on_ground && !wet.is_some_and(|wet| wet.swims),
+                ..Begin::new(eye, has_room)
+            });
+        }
         let Loaded { map, assets, .. } = self.loaded;
         let surface = seat.session.ground().and_then(|ground| {
             let material = content::material(assets, map.textures.get(ground)?);
@@ -394,6 +481,7 @@ impl Watch for Notes<'_> {
                 on_ground: seat.player.on_ground,
                 surface,
                 reached: seat.outcome.reached,
+                used: seat.outcome.used.clone(),
             },
             happened: seat.outcome.happened,
             item: held.map(|item| item.name().into()),
@@ -405,15 +493,18 @@ impl Watch for Notes<'_> {
 }
 
 /// The name of an entity, or its type if it has none.
-fn called(world: &World, id: EntityId) -> String {
+pub fn called(world: &World, id: EntityId) -> String {
     let name = world.name(id).ok().filter(|name| !name.is_empty());
     let type_name = || world.type_of(id).map_or("", |known| known.name());
     name.unwrap_or_else(type_name).into()
 }
 
-/// Whoever plays with this name.
+/// Whoever plays with this name. Without one, the only player.
 fn id_of(world: &World, name: &str) -> Option<PlayerId> {
     let mut players = world.players().iter().map(|player| player.id);
+    if name.is_empty() {
+        return players.next();
+    }
     players.find(|id| {
         let listed = world.listed(*id);
         listed.is_some_and(|listed| listed.name.as_str() == name)
@@ -516,6 +607,8 @@ pub struct Seat {
     current: Option<Current>,
     /// Of the move before.
     outcome: Outcome,
+    /// Where `start` puts the eyes, and whether a player has room there.
+    start: Option<([f32; 3], bool)>,
     /// When they left, in seconds since the first move of the game.
     left: Option<f64>,
 }
@@ -538,6 +631,8 @@ struct Current {
 struct Outcome {
     reached: Option<bool>,
     happened: Option<bool>,
+    /// What the use key reached, if the move held it.
+    used: Option<UsedKey>,
 }
 
 /// How long to wait for the first shapes from the server.
@@ -546,7 +641,12 @@ const TICKS_FOR_SHAPES: u32 = TICKS_PER_SECOND / 2;
 impl Game {
     /// Returns as soon as everyone has appeared who is there from the start. With debugging
     /// views to show, it also waits for the shapes of the server, which takes some ticks.
-    pub fn start(loaded: &mut Loaded, plans: Vec<Plan>, views: &[String]) -> Result<Self, Error> {
+    pub fn start(
+        loaded: &mut Loaded,
+        plans: Vec<Plan>,
+        views: &[String],
+        events: Chosen,
+    ) -> Result<Self, Error> {
         let LocalNetwork(network) = loaded.registry.take().map_err(Error::failed)?;
         let any = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
         let open = || network.open(any).map_err(Error::failed);
@@ -561,7 +661,7 @@ impl Game {
             entity_types: std::mem::take(&mut loaded.entity_types),
         };
         let mut server = Server::new(transport, loaded.physics, config).map_err(Error::failed)?;
-        let mut watcher = Watcher::new(server.world(), &loaded.map);
+        let mut watcher = Watcher::new(server.world(), &loaded.map, events);
         let body = Arc::new(Body::load(&loaded.assets));
         server.set_player_body(Arc::clone(&body));
         if let Ok(rigid) = loaded.registry.take() {
@@ -588,15 +688,14 @@ impl Game {
             let name = PlayerName::new(&plan.name);
             session.set_name(name.clone());
             let place = plan.start.take().map(game_start::Place::from);
-            match (place, name) {
-                (Some(place), Some(name)) => {
-                    server.start_named(name, place.eye, place.yaw, place.pitch);
-                }
-                (Some(place), None) => {
-                    server.start_first(place.eye, place.yaw, place.pitch);
-                }
-                (None, _) => {}
-            }
+            let start = place.map(|place| {
+                let game_start::Place { eye, yaw, pitch } = place;
+                let has_room = match name {
+                    Some(name) => server.start_named(name, eye, yaw, pitch),
+                    None => server.start_first(eye, yaw, pitch),
+                };
+                (eye.to_array(), has_room)
+            });
             if !plan.is_alone() {
                 server.seed_random(SEED);
                 watcher.name_players();
@@ -618,6 +717,7 @@ impl Game {
                 done: 0,
                 current: None,
                 outcome: Outcome::default(),
+                start,
                 left: None,
             });
         }
@@ -701,7 +801,9 @@ impl Game {
                 };
                 let outcome = self.outcome(i);
                 let is_late = current.ticks_left == 0;
-                let Outcome { reached, happened } = outcome;
+                let Outcome {
+                    reached, happened, ..
+                } = outcome;
                 if reached == Some(true) || happened.unwrap_or(is_late) {
                     self.end_move(i, self.ended(i), watch)?;
                     has_ended = true;
@@ -762,11 +864,26 @@ impl Game {
                 message,
             });
         }
+        let used = self.used(i);
         let seat = &mut self.seats[i];
-        seat.outcome = outcome;
+        seat.outcome = Outcome { used, ..outcome };
         seat.current = None;
         seat.done += 1;
         watch.between(self, i)
+    }
+
+    /// What the use key reached in the move that ends now, if it held the key.
+    fn used(&mut self, i: usize) -> Option<UsedKey> {
+        let seat = &self.seats[i];
+        let id = id_of(self.server.world(), seat.name())?;
+        // Also after other moves, so that a press never counts for a later one.
+        let used = self.server.take_used(id);
+        let holds = |number: usize| {
+            let planned = seat.plan.moves.get(number);
+            planned.is_some_and(|planned| planned.held.use_key)
+        };
+        let was_held = seat.done.checked_sub(1).is_some_and(holds);
+        holds(seat.done).then(|| UsedKey::new(self.server.world(), used, was_held))
     }
 
     /// Of the move that the player is at, if it ended now.
@@ -777,6 +894,7 @@ impl Game {
         };
         let awaited = until.as_ref().and_then(|until| until.awaited());
         Outcome {
+            used: None,
             reached: held.has_arrived(&seat.session),
             happened: awaited.map(|awaited| match awaited {
                 Awaited::Event {

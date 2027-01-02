@@ -9,15 +9,17 @@ use map_api::Map;
 use physics_api::Pose;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use world::{EntityId, PlayerId, World};
+use std::collections::{HashMap, VecDeque};
+use world::{EntityId, PlayerId, Shine, World};
 
-const MAX_EVENTS: usize = 100;
+/// Those that come back unless the input says how many.
+const EVENTS: usize = 100;
 /// Lines that scripts write, of one entity and of all together, so that those that write
 /// at every tick leave room for everything else.
 const MAX_LINES_OF_ONE: usize = 10;
 const MAX_LINES: usize = 50;
 /// Those kept until they are sorted. An entity that comes to rest is only noticed later.
+/// Nobody can ask for more.
 const MAX_KEPT: usize = 1000;
 /// Entities in a row that the world may have left out, so that a hostile map can't make
 /// the search long.
@@ -47,6 +49,10 @@ pub enum What {
     Logged,
     /// Something took it out of the game, such as a script.
     Removed,
+    /// Its lights went on, or shine in another way.
+    Lit,
+    /// Its lights went out.
+    Dark,
 }
 
 impl What {
@@ -61,6 +67,8 @@ impl What {
             Self::Failed => "failed",
             Self::Logged => "written anything with log",
             Self::Removed => "been removed",
+            Self::Lit => "been lit",
+            Self::Dark => "gone dark",
         }
     }
 }
@@ -82,7 +90,7 @@ pub struct Event {
     /// came to rest.
     #[serde(skip_serializing_if = "Option::is_none")]
     offset: Option<[f64; 3]>,
-    /// Why it failed, or what its script wrote.
+    /// Why it failed, what its script wrote, or how its lights shine if they flicker.
     #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<String>,
     /// Who used, touched, struck or started it last, themselves or through a link. Only
@@ -91,11 +99,43 @@ pub struct Event {
     player: Option<String>,
 }
 
-/// The first events, and how many there were.
+/// Which events of a game come back.
+#[derive(Default, Deserialize, JsonSchema)]
+pub struct Chosen {
+    /// Only what these entities did, by their names, or by their types for all of a type.
+    /// Everything unless given.
+    #[serde(default)]
+    #[schemars(length(max = 32))]
+    of: Vec<String>,
+    /// Only these kinds, as in `what`. All unless given.
+    #[serde(default)]
+    what: Vec<What>,
+    /// How many at most. 100 unless given.
+    #[serde(default)]
+    #[schemars(range(min = 0, max = MAX_KEPT))]
+    limit: Option<usize>,
+    /// The last ones instead of the first.
+    #[serde(default)]
+    newest: bool,
+}
+
+impl Chosen {
+    fn has(&self, watched: &Watched, what: What) -> bool {
+        let is_named =
+            |name: &String| watched.name.as_ref() == Some(name) || watched.type_name == *name;
+        (self.of.is_empty() || self.of.iter().any(is_named))
+            && (self.what.is_empty() || self.what.contains(&what))
+    }
+}
+
+/// The events that were asked for, and how many there were.
 #[derive(Default)]
 pub struct Events {
-    pub first: Vec<Event>,
+    pub listed: Vec<Event>,
+    /// All, also those that nobody asked for.
     pub count: usize,
+    /// Those that were asked for and are not listed.
+    pub left_out: usize,
 }
 
 struct Watched {
@@ -112,13 +152,17 @@ struct Watched {
     activated: Option<u32>,
     /// How many lines its script wrote.
     lines: usize,
+    shine: Shine,
 }
 
 /// Looks at the world after every tick, and changes nothing in it.
 pub struct Watcher {
     known: HashMap<EntityId, Watched>,
-    events: Vec<(u32, Event)>,
+    chosen: Chosen,
+    events: VecDeque<(u32, Event)>,
     count: usize,
+    /// How many of them were asked for.
+    wanted: usize,
     /// How many lines of scripts are among the events.
     lines: usize,
     /// When the player appeared.
@@ -131,7 +175,7 @@ pub struct Watcher {
 
 impl Watcher {
     /// Before the first tick of a world that was made from this map.
-    pub fn new(world: &World, map: &Map) -> Self {
+    pub fn new(world: &World, map: &Map, chosen: Chosen) -> Self {
         let mut known = HashMap::new();
         // In the same order, without those that were skipped.
         let mut left = &map.entities[..];
@@ -151,8 +195,10 @@ impl Watcher {
         }
         Self {
             known,
-            events: Vec::new(),
+            chosen,
+            events: VecDeque::new(),
             count: 0,
+            wanted: 0,
             lines: 0,
             start: u32::MAX,
             names_players: false,
@@ -186,9 +232,21 @@ impl Watcher {
         }
     }
 
-    /// The time counts from here.
+    /// The time counts from here. Lights that the map switches off are no events.
     pub fn start(&mut self, world: &World) {
         self.start = world.tick();
+        for (id, watched) in &mut self.known {
+            watched.shine = world.shine(*id);
+        }
+    }
+
+    /// One more that is not listed.
+    fn count(&mut self, id: EntityId, what: What) {
+        self.count += 1;
+        let watched = self.known.get(&id);
+        if watched.is_some_and(|watched| self.chosen.has(watched, what)) {
+            self.wanted += 1;
+        }
     }
 
     /// After each tick.
@@ -227,7 +285,7 @@ impl Watcher {
                 self.lines += 1;
                 self.add(world, tick, *id, What::Logged, None, Some(text.clone()));
             } else {
-                self.count += 1;
+                self.count(*id, What::Logged);
                 self.note(tick, *id, What::Logged);
             }
         }
@@ -242,6 +300,19 @@ impl Watcher {
         for id in world.ids() {
             // Also those without shapes, to notice when they are removed.
             let Some(watched) = self.watched(world, id) else {
+                continue;
+            };
+            let shine = world.shine(id);
+            if shine != watched.shine {
+                watched.shine = shine.clone();
+                let (what, how) = match shine.letters() {
+                    "z" => (What::Lit, None),
+                    letters if letters.bytes().all(|letter| letter == b'a') => (What::Dark, None),
+                    letters => (What::Lit, Some(letters.into())),
+                };
+                self.add(world, tick, id, what, None, how);
+            }
+            let Some(watched) = self.known.get_mut(&id) else {
                 continue;
             };
             let Ok(body) = world.body(id) else {
@@ -272,7 +343,7 @@ impl Watcher {
         }
     }
 
-    /// The first events, sorted by time.
+    /// The events that were asked for, sorted by time.
     pub fn finish(mut self, world: &World) -> Events {
         // What has just arrived would only count as resting a little later.
         for id in world.ids() {
@@ -288,10 +359,17 @@ impl Watcher {
                 self.add(world, since, id, What::Rested, Some(pose), None);
             }
         }
-        self.events.sort_by_key(|(tick, _)| *tick);
-        let first = self.events.into_iter().take(MAX_EVENTS);
+        let mut events = Vec::from(self.events);
+        events.sort_by_key(|(tick, _)| *tick);
+        let limit = self.chosen.limit.unwrap_or(EVENTS);
+        if self.chosen.newest {
+            events.drain(..events.len().saturating_sub(limit));
+        }
+        let listed = events.into_iter().take(limit);
+        let listed: Vec<_> = listed.map(|(_, event)| event).collect();
         Events {
-            first: first.map(|(_, event)| event).collect(),
+            left_out: self.wanted - listed.len(),
+            listed,
             count: self.count,
         }
     }
@@ -318,8 +396,15 @@ impl Watcher {
             return;
         };
         self.count += 1;
-        if self.events.len() >= MAX_KEPT {
+        if !self.chosen.has(watched, what) {
             return;
+        }
+        self.wanted += 1;
+        if self.events.len() >= MAX_KEPT {
+            match self.chosen.newest {
+                true => self.events.pop_front(),
+                false => return,
+            };
         }
         let seconds = f64::from(tick.saturating_sub(self.start)) / f64::from(TICKS_PER_SECOND);
         let player = user_of(world, id).filter(|_| self.names_players);
@@ -334,7 +419,7 @@ impl Watcher {
             message,
             player: player.map(|listed| listed.name.as_str().into()),
         };
-        self.events.push((tick, event));
+        self.events.push_back((tick, event));
     }
 }
 
@@ -371,6 +456,7 @@ impl Watched {
             pressed: body.and_then(|body| body.pressed),
             activated: None,
             lines: 0,
+            shine: world.shine(id),
         }
     }
 
