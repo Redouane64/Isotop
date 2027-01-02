@@ -57,6 +57,11 @@ declare function add_text(text: string, size: number?, color: vector?, font: str
 --- For: scripts
 declare function burst(place: vector, size: number, colors: { vector }?): ()
 
+--- Tells which player carries an entity, such as a crate that they picked up.
+--- @param entity Which one
+--- For: scripts
+declare function carrier(entity: Entity): Player?
+
 --- Ends this map after this step and starts another. What `keep` keeps goes along, and so does what the player holds if they play alone. Everything else on the new map is new. On a server it changes the map for everyone once it is loaded, which can take seconds. Until then this map goes on, but what `keep` keeps later is lost. If it fails, the game goes on and the server doesn't try this map again.
 --- @param map Its file, such as `maps/next.map`
 --- @param place The name of an entity on that map. The player appears where its property `place` says, or else on top of its shapes, and goes on looking and moving the same way. At a spawn unless given, and always on a server for several players
@@ -156,6 +161,11 @@ declare function find(name: string): Entity?
 --- @param name The name in the map
 --- For: scripts
 declare function find_all(name: string): { Entity }
+
+--- Finds every entity of a type, the oldest first. At most 1000.
+--- @param type The name of the type
+--- For: scripts
+declare function find_type(type: string): { Entity }
 
 --- Shows a light for a moment, which fades evenly and casts no shadows. 32 can be seen at once, and then the oldest ends.
 --- @param carrier A place in the world where it stays, or what it moves along with, as for `set_light`
@@ -405,6 +415,11 @@ declare play_sound: ((sound: string, at: any, distance: number?) -> ()) & ((soun
 --- For: scripts
 declare function player_animate(player: Player, action: string?): ()
 
+--- Tells which entity a player carries. What they hold as an item, from `player_hold`, does not count.
+--- @param player Which one
+--- For: scripts
+declare function player_carries(player: Player): Entity?
+
 --- Reads what a script on the server puts beside the name of a player with `set_column`, such as points.
 --- @param number As in `players`
 --- @param column As in `set_column`
@@ -465,6 +480,11 @@ declare function player_holds(player: Player): string?
 --- @param at Only the part of the body nearest to this place gets the push, like a blow. All parts unless given
 --- For: scripts
 declare function player_leave_body(player: Player, seconds: number, push: vector?, at: vector?): boolean
+
+--- Takes what a player carries out of their hands, without throwing it. It is then where they held it, and goes on from there as its type decides: a `pushable` falls. They can pick it up again at once, so when they may is up to the game.
+--- @param player Which one
+--- For: scripts
+declare function player_let_go(player: Player): Entity?
 
 --- Tells where a player looks.
 --- @param player Which one
@@ -703,6 +723,11 @@ declare function show_text(place: string, text: string?, player: Player?): ()
 --- For: view-scripts
 declare function shown_text(place: string): string?
 
+--- Tells how large the shapes of an entity are, so that a script need not know the map.
+--- @param entity Which one
+--- For: scripts
+declare function size(entity: Entity): (vector, vector)
+
 --- Starts a block of texts below each other, which `add_text` adds. The engine breaks their lines between words and stacks them, so a script needs no sizes. A block at the top of the screen grows down, and one at the bottom grows up, so that the newest text is always the lowest. It lies over what was drawn before, and under what is drawn later.
 --- @param place `top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` or `bottom right`
 --- @param width Of the block with its boxes, from 1
@@ -822,6 +847,11 @@ declare function turn_to(entity: Entity, degrees: number, speed: number?, delay:
 --- @param axis The direction of the line that they turn around. Upright unless given
 --- For: scripts
 declare function turned(entity: Entity, axis: vector?): number
+
+--- Tells the type of an entity.
+--- @param entity Which one
+--- For: scripts
+declare function type_of(entity: Entity): string
 
 --- Says what the numbers of a property count, and by how much they usually change.
 --- @param property The name of one that `property` has added
