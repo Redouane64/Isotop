@@ -184,11 +184,11 @@ declare function flash_light(carrier: any, seconds: number, radius: number, colo
 --- For: scripts
 declare function flash_screen(color: vector, seconds: number, player: Player?): ()
 
---- Moves the shapes of an entity along a path, as a `train` goes. They speed up, and slow down in time. From anywhere else they get to the nearest place on the path at once, so the map should put them on it, looking where it leads. The middle of their lowest side follows the path. Call it again for another distance or speed on the way: nothing jerks, unless they have to turn back. With another path, they go on along that just as smoothly if `path_shared` tells a distance, and otherwise get there at once and start anew. They stop if something is in the way.
+--- Moves the shapes of an entity along a path, as a `train` goes. They speed up, and slow down in time. From anywhere else they get to the nearest place on the path at once, so the map should put them on it, looking where it leads. The middle of their lowest side follows the path. Call it again for another distance or speed on the way: nothing jerks, unless they have to turn back. With another path, they go on along that just as smoothly if `path_shared` tells a distance, and otherwise get there at once and start anew. They stop if something is in the way. Without a distance they go to the end of the path, or to its start with a negative speed. On a closed path they then go round and round, until another call says where to stop.
 --- @param entity One with shapes
 --- @param path The name of a path of the map
---- @param speed The fastest they get, in metres per second
---- @param distance Where they stop, in metres from the start of the path, as `path_distance` tells it. Unless given, the end of the path, or never on a closed one
+--- @param speed The fastest they get, in metres per second. Without a distance, a negative one leads back to the start of the path
+--- @param distance Where they stop, in metres from the start of the path, as `path_distance` tells it. Unless given, the end of the path that the speed leads to, or never on a closed one
 --- @param gain How much faster or slower they get, in metres per second each second. 1 unless given
 --- @param delay Seconds until they start, if they stand still. With 0.25, distant players see even the start smoothly
 --- @param faces How they turn with the path: `nowhere`, `sides`, or `everywhere`, which is also uphill and downhill and what they do unless given
@@ -359,6 +359,11 @@ declare function own_speed(): vector
 --- For: view-scripts
 declare function own_state(name: string): number?
 
+--- Tells whether a path of the map is closed: its end leads on to its start, so what follows it can go round and round.
+--- @param path The name of a path of the map
+--- For: scripts
+declare function path_closed(path: string): boolean
+
 --- Tells how far along a path the shapes of an entity are. Each round counts while they follow a closed one. If they don't follow it, this is the nearest distance to them.
 --- @param entity One with shapes
 --- @param path The name of a path of the map
@@ -387,6 +392,11 @@ declare function path_place(path: string, distance: number): (vector, vector)
 --- @param path The name of a path of the map
 --- For: scripts
 declare function path_shared(entity: Entity, path: string): number?
+
+--- Tells how fast the shapes of an entity go along the path that they follow now, also while they speed up or brake.
+--- @param entity One with shapes
+--- For: scripts
+declare function path_speed(entity: Entity): number
 
 --- Tells where an entity with shapes is in the world.
 --- @param entity Which one
@@ -558,6 +568,15 @@ declare function property(property: string, default: any?, description: string):
 --- @param speed In metres per second
 --- For: scripts
 declare function push(player: Player, speed: vector): ()
+
+--- Puts the shapes of an entity on a path at once, this far from its start, where they stand still. All that follow them come along, as far behind as before. Nobody is carried there or pushed: whoever rides stays where they are, and shapes wait to appear where a player is inside them. `arrived` is not called.
+--- @param entity One with shapes
+--- @param path The name of a path of the map
+--- @param distance In metres from the start of the path, as `path_distance` tells it. On an open path, the nearest one where all of them have room
+--- @param faces As for `follow_path`
+--- @param axles As for `follow_path`
+--- For: scripts
+declare function put_on_path(entity: Entity, path: string, distance: number, faces: string?, axles: number?): ()
 
 --- Picks a random number.
 --- @param low The smallest it can be
