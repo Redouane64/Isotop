@@ -47,9 +47,11 @@ model floor-plate at -24 10.5 0  solid none  entity plate-gate
 box min -24.75 9.75 0  max -23.25 11.25 0.05  texture metal  entity plate-gate  unseen
 # Bunker: two crates to push. One on plate-gate lets a single player out with the fuse.
 entity pushable  name bunker-crate-1
-box min -28.6 13.5 0  max -27.6 14.5 1  texture crate fit  entity bunker-crate-1
+model props/crate at -28.1 14.0 0  scale 0.99  solid none  entity bunker-crate-1
+box min -28.6 13.5 0  max -27.6 14.5 1  texture crate  entity bunker-crate-1  unseen
 entity pushable  name bunker-crate-2
-box min -27.2 13.7 0  max -26.2 14.7 1  texture crate fit  entity bunker-crate-2
+model props/crate at -26.7 14.2 0  scale 0.99  turn 90  solid none  entity bunker-crate-2
+box min -27.2 13.7 0  max -26.2 14.7 1  texture crate  entity bunker-crate-2  unseen
 # Bunker: the button on the wall north of the gate puts both crates back (scripts/reset_button.luau)
 entity reset_button  name reset-bunker-crates  things "bunker-crate-1 bunker-crate-2"  done "The crates are back in their places"
 model button at -20.2 12.65 1.25  turn -90  solid none
@@ -511,7 +513,8 @@ model floor-plate at 28 14 4  solid none  entity plate-fan
 box min 27.25 13.25 4  max 28.75 14.75 4.05  texture metal  entity plate-fan  unseen
 # Control room: a crate beside the plate, for who plays alone
 entity pushable  name control-crate
-box min 29.5 13.5 4  max 30.5 14.5 5  texture crate fit  entity control-crate
+model props/crate at 30.0 14.0 4  scale 0.99  solid none  entity control-crate
+box min 29.5 13.5 4  max 30.5 14.5 5  texture crate  entity control-crate  unseen
 # Control room: the button on the north wall puts the crate back (scripts/reset_button.luau)
 entity reset_button  name reset-control-crates  things control-crate  done "The crate is back in its place"
 model button at 28 17.8 5.25  solid none
@@ -1120,7 +1123,8 @@ force min -35.5 -10.5 0.2  max -27 -9 0.6  carry -2 0 0
 box min -37 -13.5 0  max -35.5 -9 0.2  texture stripes  on +z planks-old
 force min -37 -13.5 0.2  max -35.5 -9 0.6  carry 0 -2 0
 entity pushable  name belt-crate
-box min -34 -14.75 0.2  max -33 -13.75 1.2  texture crate  fit  entity belt-crate
+model props/crate at -33.5 -14.25 0.2  scale 0.99  solid none  entity belt-crate
+box min -34 -14.75 0.2  max -33 -13.75 1.2  texture crate  entity belt-crate  unseen
 # Workshop: above the rim of the shaft, the fan's wind turns east and sets players down on the roof
 force min -31.5 -20.5 9.4  max -28.5 -17.5 12.5  push 6 0 0  switch shaft-fan
 # Fuse (blue): in the pump room against the fence, in sight of the train. Picked up with the use key, thrown with the left mouse button (the action `primary`). scripts/fuse.luau brings it back after 3 minutes.
@@ -1183,19 +1187,16 @@ box min 17.44 -15.36 0  max 17.56 -15.24 3.6  texture metal-painted  unseen
 box min 17.38 -15.80 3.45  max 17.62 -15.36 3.6  texture lamp-blue  fit  entity lamps-blue
 light at 17.5 -15.58 3.2  color 90 140 255  brightness 4  radius 10  entity lamps-blue
 model lamp-wall at 19.8 -10.25 2.3  turn -90  solid none
-box min 19.58 -10.32 2.02  max 19.70 -10.18 2.18  texture lamp-blue  fit  entity lamps-blue
 light at 19.3 -10.25 2.1  color 90 140 255  brightness 4  radius 10  entity lamps-blue
 # Yard lamps (yellow): off until `socket-yellow` is filled. Along the yard stairs, at the control room walkway door and in the crane yard.
 entity lamp  name lamps-yellow  on false
 model lamp-wall at 19.8 6.2 2.6  turn -90  solid none
-box min 19.58 6.13 2.32  max 19.70 6.27 2.48  texture lamp-yellow  fit  entity lamps-yellow
 light at 19.3 6.2 2.4  color 255 205 60  brightness 4  radius 10  entity lamps-yellow
 model lamp-post-dark at 16.72 9.4 2.0  turn -90  solid none
 box min 16.66 9.34 2.0  max 16.78 9.46 5.6  texture metal-painted  unseen
 box min 16.22 9.28 5.45  max 16.66 9.52 5.6  texture lamp-yellow  fit  entity lamps-yellow
 light at 16.44 9.4 5.2  color 255 205 60  brightness 4  radius 10  entity lamps-yellow
 model lamp-wall at 19.8 14.15 6.2  turn -90  solid none
-box min 19.58 14.08 5.92  max 19.70 14.22 6.08  texture lamp-yellow  fit  entity lamps-yellow
 light at 19.3 14.15 6.0  color 255 205 60  brightness 4  radius 10  entity lamps-yellow
 model lamp-post-dark at 25.5 18.8 0  turn 180  solid none
 box min 25.44 18.74 0  max 25.56 18.86 3.6  texture metal-painted  unseen
@@ -1208,13 +1209,10 @@ box min -19.46 -7.26 0  max -19.34 -7.14 3.6  texture metal-painted  unseen
 box min -19.34 -7.32 3.45  max -18.90 -7.08 3.6  texture lamp-red  fit  entity lamps-red
 light at -19.12 -7.2 3.2  color 255 70 50  brightness 4  radius 10  entity lamps-red
 model lamp-wall at -19.8 8.5 3.0  turn 90  solid none
-box min -19.70 8.43 2.72  max -19.58 8.57 2.88  texture lamp-red  fit  entity lamps-red
 light at -19.3 8.5 2.8  color 255 70 50  brightness 4  radius 10  entity lamps-red
 model lamp-wall at -19.8 12.5 3.0  turn 90  solid none
-box min -19.70 12.43 2.72  max -19.58 12.57 2.88  texture lamp-red  fit  entity lamps-red
 light at -19.3 12.5 2.8  color 255 70 50  brightness 4  radius 10  entity lamps-red
 model lamp-wall at -19.8 16.0 6.0  turn 90  solid none
-box min -19.70 15.93 5.72  max -19.58 16.07 5.88  texture lamp-red  fit  entity lamps-red
 light at -19.3 16.0 5.8  color 255 70 50  brightness 4  radius 10  entity lamps-red
 # Pump room: the valve wheel at the east end of the pool's north rim. Holding the use key turns it fully (2 s), which stops the stream; turning it back starts it again.
 box min 35.54 -13.91 0.15  max 35.66 -13.79 0.95  texture metal-painted
@@ -1233,30 +1231,41 @@ model lamp-water at 34 -24 -2.8  roll 90  solid none
 light at 34 -24 -3.3  color 90 140 255  brightness 4  radius 6
 # Rail yard (agent "workshop"): crates to push, stack, carry and throw, inside the U of the track. The button near the yard stairs puts them back (scripts/reset_button.luau).
 entity pushable  name yard-crate-1
-box min -6 6 0  max -5 7 1  texture crate  fit  entity yard-crate-1
+model props/crate at -5.5 6.5 0  scale 0.99  solid none  entity yard-crate-1
+box min -6 6 0  max -5 7 1  texture crate  entity yard-crate-1  unseen
 entity pushable  name yard-crate-2
-box min -4.8 6.2 0  max -3.8 7.2 1  texture crate  fit  entity yard-crate-2
+model props/crate at -4.3 6.7 0  scale 0.99  turn 90  solid none  entity yard-crate-2
+box min -4.8 6.2 0  max -3.8 7.2 1  texture crate  entity yard-crate-2  unseen
 entity pushable  name yard-crate-3
-box min -5.5 7.5 0  max -4.5 8.5 1  texture crate  fit  entity yard-crate-3
+model props/crate at -5.0 8.0 0  scale 0.99  turn 180  solid none  entity yard-crate-3
+box min -5.5 7.5 0  max -4.5 8.5 1  texture crate  entity yard-crate-3  unseen
 entity pushable  name yard-crate-4
-box min -5.4 6.1 1  max -4.4 7.1 2  texture crate  fit  entity yard-crate-4
+model props/crate at -4.9 6.6 1  scale 0.99  turn -90  solid none  entity yard-crate-4
+box min -5.4 6.1 1  max -4.4 7.1 2  texture crate  entity yard-crate-4  unseen
 # Rail yard: two small crates to carry and throw
 entity pushable  name yard-crate-5  carry true  throw_action primary
-box min 3 5 0  max 3.7 5.7 0.7  texture crate  fit  entity yard-crate-5
+model props/box at 3.35 5.35 0  solid none  entity yard-crate-5
+box min 3.00 5.09 0  max 3.70 5.61 0.51  texture crate  entity yard-crate-5  unseen
 entity pushable  name yard-crate-6  carry true  throw_action primary
-box min 4.4 6.3 0  max 5.1000000000000005 7.0 0.7  texture crate  fit  entity yard-crate-6
+model props/box at 4.75 6.65 0  turn 90  solid none  entity yard-crate-6
+box min 4.49 6.30 0  max 5.01 7.00 0.51  texture crate  entity yard-crate-6  unseen
 # Rail yard: two old boxes that break after two knocks with the use key, and are whole again a minute later (scripts/grate.luau)
 entity grate  name yard-box-1  knocks 2  return_after 60  shake "0 0.04 0"
-box min 6 9 0  max 6.9 9.9 0.9  texture planks  fit  entity yard-box-1
+model props/crate at 6.45 9.45 0  scale 0.89  solid none  entity yard-box-1
+box min 6 9 0  max 6.9 9.9 0.9  texture planks  entity yard-box-1  unseen
 entity grate  name yard-box-2  knocks 2  return_after 60  shake "0 0.04 0"
-box min 7.1 9.3 0  max 8 10.2 0.9  texture planks  fit  entity yard-box-2
+model props/crate at 7.55 9.75 0  scale 0.89  turn 90  solid none  entity yard-box-2
+box min 7.1 9.3 0  max 8 10.2 0.9  texture planks  entity yard-box-2  unseen
 # Rail yard: three drums that tip over and roll
 entity pushable  name yard-drum-1  turns true
-cylinder min 0 10 0  max 0.6 10.6 0.9  texture metal  sides 12  entity yard-drum-1
+model props/drum at 0.3 10.3 0  solid none  entity yard-drum-1
+cylinder min -0.02 9.98 0  max 0.62 10.62 0.87  texture metal  sides 12  entity yard-drum-1  unseen
 entity pushable  name yard-drum-2  turns true
-cylinder min 1 10.6 0  max 1.6 11.2 0.9  texture metal  sides 12  entity yard-drum-2
+model props/drum at 1.3 10.9 0  turn 50  solid none  entity yard-drum-2
+cylinder min 0.98 10.58 0  max 1.62 11.22 0.87  texture metal  sides 12  entity yard-drum-2  unseen
 entity pushable  name yard-drum-3  turns true
-cylinder min -1.5 11.2 0  max -0.9 11.799999999999999 0.9  texture metal  sides 12  entity yard-drum-3
+model props/barrel at -1.2 11.5 0  solid none  entity yard-drum-3
+cylinder min -1.45 11.25 0  max -0.95 11.75 0.96  texture metal  sides 12  entity yard-drum-3  unseen
 # Rail yard: the button for the crates and drums, on a post at the foot of the yard stairs
 entity reset_button  name reset-yard-crates  things "yard-crate-1 yard-crate-2 yard-crate-3 yard-crate-4 yard-crate-5 yard-crate-6 yard-drum-1 yard-drum-2 yard-drum-3"  done "The crates and drums are back in their places"
 model lever at 14.3 3 0  solid none
