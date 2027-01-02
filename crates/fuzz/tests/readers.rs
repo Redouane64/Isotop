@@ -481,11 +481,24 @@ const NOT_READERS: &[(&str, &str)] = &[
         "isotope_editor::files::read_file",
         "copies lines as they are",
     ),
-    (
-        "isotope_editor::files::write_file",
-        "leaves the text to the reader that the game has for it",
-    ),
     ("project::history::Kept::read", "copies files as they are"),
+    (
+        "project::history::Workspace::write_all",
+        "copies files as they are",
+    ),
+    ("project::copies::Found::add", "copies files as they are"),
+    (
+        "project::copies::Workspace::copy_project",
+        "copies files as they are, and leaves isotope.toml to toml_edit",
+    ),
+    (
+        "isotope_editor::files::refuse_present",
+        "only asks whether there is a file",
+    ),
+    (
+        "isotope_editor::import::is_imported",
+        "leaves the file to model_gltf::mark",
+    ),
     (
         "project::history::Workspace::replace",
         "copies files as they are",

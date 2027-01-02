@@ -199,6 +199,46 @@ Changes the project.
 | `warnings[].message` | text | What is wrong. |
 | `warnings[].fix` | text or null | What to do about it, if that is known. |
 
+## copy-from-project
+
+Copies files, or folders with all that is in them, from another project beside this one into this project, under the same names: such as a menu and its scripts. Either copies all or nothing. Replaces a file only with replace, and then nothing brings the old one back. At most 2000 files and 256 MiB.
+
+Changes the project.
+
+| Input | Value | Default | Description |
+| --- | --- | --- | --- |
+| `folder` | text | required | Name of the folder of the project that gets the files. |
+| `from` | text | required | Name of the folder of the project that has them. It stays as it is. |
+| `files` | a list from 1 to 100 items (each: text) | required | The files and folders in that project, such as menus/chat.toml or view-scripts. Not isotope.toml. Files whose names start with a dot are left out of a folder. |
+| `replace` | true or false | `false` | Whether to replace files that this project has already. Otherwise they stop the copy. |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `files` | a list (each: an object) | The files that this project has now, sorted by name. |
+| `files[].file` | text | The file. |
+| `files[].replaced` | true or false | Whether it took the place of one that was there. |
+| `warnings` | a list (each: an object) | What does not work with them yet, such as names of files that were not copied. At most 20. |
+| `warnings[].file` | text | The map, a script, or another file such as a material. |
+| `warnings[].line` | a whole number of at least 0 or null | Line in the file, if it is known. |
+| `warnings[].message` | text | What is wrong. |
+| `warnings[].fix` | text or null | What to do about it, if that is known. |
+
+## copy-project
+
+Makes a new project with all files of another one beside it, without its logs, the key of its server and its versions for undo. Never changes an existing folder. At most 2000 files and 256 MiB.
+
+Changes the project.
+
+| Input | Value | Default | Description |
+| --- | --- | --- | --- |
+| `folder` | text | required | Name of the new folder. |
+| `from` | text | required | Name of the folder of the project to copy. It stays as it is. |
+| `name` | text or null | `null` | Name of the new game. That of the other one unless given. |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `files` | a list (each: text) | The files in the new folder, sorted by name. |
+
 ## create-map
 
 Adds a new map to a project. Refuses one with mistakes, and never replaces a file.
@@ -239,7 +279,7 @@ Changes the project.
 
 ## delete-file
 
-Deletes a map, a group or a file that list-files lists, but not the map that opens first. What still names it stops working. undo-file, or undo-map for a map, brings it back as long as the folder .isotope of the project is kept.
+Deletes a map, a group or a file that list-files lists, but not the map that opens first. What still names it stops working. undo-file, or undo-map for a map, brings it back as long as the folder .isotope of the project is kept. Also deletes a PNG file of the project, such as a picture that screenshot made, and a model that import-models made. Nothing brings these back.
 
 Needs confirmation.
 
@@ -247,7 +287,7 @@ Needs confirmation.
 | --- | --- | --- | --- |
 | `folder` | text | required | Name of the project's folder. |
 | `file` | text | required | The file, such as menus/main.toml, maps/cellar.map or groups/table.group. |
-| `revision` | text | required | The version to delete, as read-file, read-map or the last change gave it. Refused if the file has changed since. |
+| `revision` | text or null | `null` | The version to delete, as read-file, read-map or the last change gave it. Refused if the file has changed since. A picture or a model has none. |
 
 | Result | Value | Description |
 | --- | --- | --- |
@@ -488,20 +528,20 @@ Read-only.
 
 ## import-models
 
-Makes the models of a project from its Blender files that are new or changed, with the Blender on this computer: models/guard.glb from models/guard.blend. The new file fits the limits of its type. Never changes a .blend file, or a .glb file that was made in another way. Can take minutes.
+Makes the models of a project from its Blender files that are new or changed, with the Blender on this computer: models/guard.glb from models/guard.blend. The new file fits the limits of its type. Never changes a .blend file, or a .glb file that was made in another way. Without model, it skips a file that changed in the last 5 seconds, because someone may still be writing it. Can take minutes.
 
 Changes the project.
 
 | Input | Value | Default | Description |
 | --- | --- | --- | --- |
 | `folder` | text | required | Name of the project's folder. |
-| `model` | text or null | `null` | The only file to import, such as models/guard.blend. All in the folder models unless given. |
+| `model` | text or null | `null` | The only file to import, such as models/guard.blend, also if it has just changed. All in the folder models unless given. |
 
 | Result | Value | Description |
 | --- | --- | --- |
 | `models` | a list (each: an object) | What happened to each file, sorted by name. |
 | `models[].model` | text | The file in the project, such as models/guard.blend. |
-| `models[].state` | "imported" or "up_to_date" or "exported_by_hand" or "failed" or "not_started" | Whether there is a new model now. |
+| `models[].state` | "imported" or "up_to_date" or "exported_by_hand" or "failed" or "not_started" or "skipped" | Whether there is a new model now. |
 | `models[].problem` | an object or null | Why there is no new model, unless the present one is up to date. |
 | `models[].problem.message` | text | What is wrong. |
 | `models[].problem.fix` | text or null | What to do about it, if that is known. |
@@ -1823,6 +1863,34 @@ Changes the project.
 | `can_undo` | a whole number of at least 0 | How many changes can be taken back. |
 | `can_redo` | a whole number of at least 0 | How many changes can be made again. |
 | `warnings` | a list (each: an object) | Parts that don't work yet, such as names of files that are still missing: all in this file, and what the change broke in others. At most 20. |
+| `warnings[].file` | text | The map, a script, or another file such as a material. |
+| `warnings[].line` | a whole number of at least 0 or null | Line in the file, if it is known. |
+| `warnings[].message` | text | What is wrong. |
+| `warnings[].fix` | text or null | What to do about it, if that is known. |
+
+## write-files
+
+Does what write-file does for several files at once: adds new ones and replaces all lines of others. Checks all of them first, and writes either all or none. undo-file takes each replacement back.
+
+Changes the project.
+
+| Input | Value | Default | Description |
+| --- | --- | --- | --- |
+| `folder` | text | required | Name of the project's folder. |
+| `files` | a list from 1 to 50 items (each: an object) | required | The files, each of them once. |
+| `files[].file` | text | required | The file, as write-file takes it, such as menus/main.toml. |
+| `files[].lines` | a list (each: text) | required | All its lines. |
+| `files[].revision` | text or null | `null` | The version to replace, as read-file or the last change gave it. Refused if the file has changed since. Leave it out for a new file. |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `files` | a list (each: an object) | The files, in the order of the input. |
+| `files[].file` | text | The file. |
+| `files[].revision` | text | Names the version that it has now, for the next change. |
+| `files[].line_count` | a whole number of at least 0 | How many lines it has now. |
+| `files[].can_undo` | a whole number of at least 0 | How many changes can be taken back. |
+| `files[].can_redo` | a whole number of at least 0 | How many changes can be made again. |
+| `warnings` | a list (each: an object) | Parts that don't work yet, such as names of files that are still missing: all in these files, and what the change broke in others. At most 20. |
 | `warnings[].file` | text | The map, a script, or another file such as a material. |
 | `warnings[].line` | a whole number of at least 0 or null | Line in the file, if it is known. |
 | `warnings[].message` | text | What is wrong. |

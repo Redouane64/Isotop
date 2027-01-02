@@ -8,6 +8,7 @@ mod alter;
 mod begins;
 mod blocks;
 pub mod command_line;
+mod copies;
 pub mod crashes;
 mod definitions;
 mod edit;
@@ -137,6 +138,7 @@ pub fn commands(registry: &mut Registry) -> Result<Commands, RegisterError> {
         .chain(menu_picture::commands())
         .chain(try_menu::commands());
     let own = own.chain(texts::commands()).chain(renames::commands());
+    let own = own.chain(copies::commands());
     let own = own.chain(import::commands()).chain(scripts::commands());
     let own = own.chain(things::commands()).chain(find::commands());
     let own = own.chain(definitions::commands());

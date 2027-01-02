@@ -4,7 +4,7 @@
 //! Commands that read and change the texts of a project besides its maps: menus,
 //! controls, settings, translations, scripts and materials.
 
-use assets::{Importers, Material};
+use assets::{Importers, Material, Name};
 use commands::{Command, Context, Error};
 use content::{Maps, left_out_scripts};
 use controls::Controls;
@@ -12,8 +12,8 @@ use item_scripts::ItemScripts;
 use menus::Menu;
 use modules::Registry;
 use project::{
-    FileKind, FilePath, GroupPath, MapPath, Project, ProjectSettings, SettingsFile, ShortName,
-    Step, Warning, Workspace,
+    FileKind, FilePath, GroupPath, MapPath, NewText, Project, ProjectSettings, SettingsFile,
+    ShortName, Step, Warning, Workspace,
 };
 use schemars::JsonSchema;
 use script_api::Languages;
@@ -32,8 +32,10 @@ use crate::used_files::find_used_files;
 
 /// Warnings after one change.
 const MAX_WARNINGS: usize = 20;
+/// Files that write-files takes at once.
+const MAX_WRITTEN: usize = 50;
 
-pub fn commands() -> [Command; 7] {
+pub fn commands() -> [Command; 8] {
     [
         Command::read_only(
             "list-files",
@@ -60,6 +62,13 @@ pub fn commands() -> [Command; 7] {
             write_file,
         ),
         Command::changes_project(
+            "write-files",
+            "Does what write-file does for several files at once: adds new ones and replaces \
+             all lines of others. Checks all of them first, and writes either all or none. \
+             undo-file takes each replacement back.",
+            write_files,
+        ),
+        Command::changes_project(
             "edit-file",
             "Changes lines of a file that list-files lists: adds, replaces or removes them. \
              Makes all the edits or, if the game could not read the file then, none. undo-file \
@@ -70,7 +79,9 @@ pub fn commands() -> [Command; 7] {
             "delete-file",
             "Deletes a map, a group or a file that list-files lists, but not the map that opens \
              first. What still names it stops working. undo-file, or undo-map for a map, \
-             brings it back as long as the folder .isotope of the project is kept.",
+             brings it back as long as the folder .isotope of the project is kept. Also \
+             deletes a PNG file of the project, such as a picture that screenshot made, and \
+             a model that import-models made. Nothing brings these back.",
             delete_file,
         ),
         Command::changes_project(
@@ -211,19 +222,7 @@ fn write_file(context: &mut Context, input: WriteFile) -> Result<Changed, Error>
     single_lines("lines", &lines)?;
     let workspace = context.get::<Workspace>()?;
     let Some(revision) = revision else {
-        match workspace.read(FileKind::File, &folder, &file) {
-            Ok(_) => {
-                let fix = "read it with read-file, and give its revision to replace it";
-                return Err(Error::Failed {
-                    message: "already exists".into(),
-                    file: Some(format!("{folder}/{file}")),
-                    line: None,
-                    fix: Some(fix.into()),
-                });
-            }
-            Err(error @ Error::InvalidInput { .. }) => return Err(error),
-            Err(_) => {}
-        }
+        refuse_present(workspace, &folder, &file)?;
         let text = joined(&lines, "\n");
         return change(workspace, &folder, &file, &text, || {
             workspace.create(FileKind::File, &folder, &file, text.as_bytes())
@@ -233,6 +232,117 @@ fn write_file(context: &mut Context, input: WriteFile) -> Result<Changed, Error>
     let text = joined(&lines, line_end(&old));
     change(workspace, &folder, &file, &text, || {
         workspace.change(FileKind::File, &folder, &file, &revision, text.as_bytes())
+    })
+}
+
+/// Fails if the project has this file, which a call without a revision would make.
+fn refuse_present(workspace: &Workspace, folder: &str, file: &str) -> Result<(), Error> {
+    match workspace.read(FileKind::File, folder, file) {
+        Ok(_) => {
+            let fix = "read it with read-file, and give its revision to replace it";
+            Err(Error::Failed {
+                message: "already exists".into(),
+                file: Some(format!("{folder}/{file}")),
+                line: None,
+                fix: Some(fix.into()),
+            })
+        }
+        Err(error @ Error::InvalidInput { .. }) => Err(error),
+        Err(_) => Ok(()),
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct WriteFiles {
+    /// Name of the project's folder.
+    folder: String,
+    /// The files, each of them once.
+    #[schemars(length(min = 1, max = 50))]
+    files: Vec<NewFile>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct NewFile {
+    /// The file, as write-file takes it, such as menus/main.toml.
+    file: String,
+    /// All its lines.
+    lines: Vec<String>,
+    /// The version to replace, as read-file or the last change gave it. Refused if the
+    /// file has changed since. Leave it out for a new file.
+    #[serde(default)]
+    revision: Option<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct ChangedFiles {
+    /// The files, in the order of the input.
+    files: Vec<Written>,
+    /// Parts that don't work yet, such as names of files that are still missing: all in
+    /// these files, and what the change broke in others. At most 20.
+    warnings: Vec<Warning>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Written {
+    /// The file.
+    file: String,
+    #[serde(flatten)]
+    version: Version,
+}
+
+fn write_files(context: &mut Context, input: WriteFiles) -> Result<ChangedFiles, Error> {
+    let WriteFiles { folder, files } = input;
+    if !(1..=MAX_WRITTEN).contains(&files.len()) {
+        let expected = format!("1 to {MAX_WRITTEN} files");
+        return Err(wrong("files", &expected, &files.len().to_string()));
+    }
+    let workspace = context.get::<Workspace>()?;
+    let mut texts = Vec::new();
+    for (i, new) in files.iter().enumerate() {
+        single_lines(&format!("files[{i}].lines"), &new.lines)?;
+        let text = match &new.revision {
+            Some(revision) => {
+                let old = read_version(context, FileKind::File, &folder, &new.file, revision)?;
+                joined(&new.lines, line_end(&old))
+            }
+            None => {
+                refuse_present(workspace, &folder, &new.file)?;
+                joined(&new.lines, "\n")
+            }
+        };
+        check(&new.file, &text)?.map_err(|error| refused(error, &text).inside(&folder))?;
+        texts.push((new.file.clone(), text.into_bytes()));
+    }
+    let old = workspace.open(&folder);
+    let new = match workspace.open_changed_files(&folder, texts.clone()) {
+        // Without the project, no command could repair anything.
+        Err(error)
+            if old.is_ok() && texts.iter().any(|(file, _)| file == ProjectSettings::FILE) =>
+        {
+            return Err(error);
+        }
+        new => new,
+    };
+    let (before, after) = (
+        mistakes(workspace, &folder, old)?,
+        mistakes(workspace, &folder, new)?,
+    );
+    let new = files.iter().zip(&texts).map(|(new, (name, text))| NewText {
+        name,
+        revision: new.revision.as_deref(),
+        text,
+    });
+    workspace.write_all(&folder, &new.collect::<Vec<_>>())?;
+    let names: Vec<&str> = texts.iter().map(|(file, _)| &**file).collect();
+    let written = texts.iter().map(|(file, text)| {
+        Ok(Written {
+            version: Version::new(workspace, FileKind::File, &folder, file, text)?,
+            file: format!("{folder}/{file}"),
+        })
+    });
+    Ok(ChangedFiles {
+        files: written.collect::<Result<_, Error>>()?,
+        warnings: warnings(&folder, &names, &before, after),
     })
 }
 
@@ -278,8 +388,9 @@ struct DeleteFile {
     /// The file, such as menus/main.toml, maps/cellar.map or groups/table.group.
     file: String,
     /// The version to delete, as read-file, read-map or the last change gave it. Refused if the
-    /// file has changed since.
-    revision: String,
+    /// file has changed since. A picture or a model has none.
+    #[serde(default)]
+    revision: Option<String>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -296,8 +407,15 @@ fn delete_file(context: &mut Context, input: DeleteFile) -> Result<Deleted, Erro
         file,
         revision,
     } = input;
-    let kind = any_kind("file", &file)?;
     let workspace = context.get::<Workspace>()?;
+    if is_made(&file) {
+        return delete_made(workspace, folder, file);
+    }
+    let kind = any_kind("file", &file)?;
+    let Some(revision) = revision else {
+        let expected = "the version that read-file or read-map gave";
+        return Err(wrong("revision", expected, "nothing"));
+    };
     if kind == FileKind::Map && **workspace.open(&folder)?.settings.start_map.get_ref() == *file {
         return Err(Error::Failed {
             message: "can't be deleted, because it is the map that opens first".into(),
@@ -310,7 +428,40 @@ fn delete_file(context: &mut Context, input: DeleteFile) -> Result<Deleted, Erro
     workspace.delete(kind, &folder, &file, &revision)?;
     let after = mistakes(workspace, &folder, workspace.open(&folder))?;
     Ok(Deleted {
-        warnings: warnings(&folder, &file, &before, after),
+        warnings: warnings(&folder, &[&file], &before, after),
+        file: format!("{folder}/{file}"),
+    })
+}
+
+/// Whether commands make such files without keeping versions of them: pictures and models.
+fn is_made(file: &str) -> bool {
+    let is_model = file.starts_with("models/") && file.ends_with(".glb");
+    (is_model || file.ends_with(".png")) && Name::new(file).is_ok()
+}
+
+/// Deletes a picture, or a model that `import-models` made and can make again.
+fn delete_made(workspace: &Workspace, folder: String, file: String) -> Result<Deleted, Error> {
+    let refused = |message: &str, fix: &str| Error::Failed {
+        message: message.into(),
+        file: Some(format!("{folder}/{file}")),
+        line: None,
+        fix: Some(fix.into()),
+    };
+    let files = workspace.find_files(&folder)?;
+    let settings = project::read_settings(&files).map_err(|error| error.inside(&folder))?;
+    if settings.icon.as_deref() == Some(&*file) {
+        let message = "can't be deleted, because it is the icon of the game";
+        return Err(refused(message, "name another icon in isotope.toml first"));
+    }
+    if file.ends_with(".glb") && !crate::import::is_imported(&files, &file) {
+        let message = "can't be deleted, because import-models did not make it";
+        return Err(refused(message, "delete it yourself, outside of Isotope"));
+    }
+    let before = mistakes(workspace, &folder, workspace.open(&folder))?;
+    workspace.delete_other(&folder, &file)?;
+    let after = mistakes(workspace, &folder, workspace.open(&folder))?;
+    Ok(Deleted {
+        warnings: warnings(&folder, &[&file], &before, after),
         file: format!("{folder}/{file}"),
     })
 }
@@ -378,7 +529,7 @@ fn changed(
 ) -> Result<Changed, Error> {
     Ok(Changed {
         version: Version::new(workspace, kind_of(file), folder, file, text)?,
-        warnings: warnings(folder, file, before, after),
+        warnings: warnings(folder, &[file], before, after),
         file: format!("{folder}/{file}"),
     })
 }
@@ -529,9 +680,13 @@ pub fn mistakes(
     })
 }
 
-/// Those in this file, and those that are new in others.
-pub fn warnings(folder: &str, file: &str, before: &Mistakes, after: Mistakes) -> Vec<Warning> {
-    let is_here = |mistake: &project::Error| mistake.file == format!("{folder}/{file}");
+/// Those in these files, and those that are new in others.
+pub fn warnings(folder: &str, files: &[&str], before: &Mistakes, after: Mistakes) -> Vec<Warning> {
+    let is_here = |mistake: &project::Error| {
+        let inside = mistake.file.strip_prefix(folder);
+        let inside = inside.and_then(|file| file.strip_prefix('/'));
+        inside.is_some_and(|file| files.contains(&file))
+    };
     let mut found: Vec<project::Error> = Vec::new();
     for mistake in after.all {
         let is_wanted = !after.opens || is_here(&mistake) || !before.all.contains(&mistake);

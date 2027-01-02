@@ -107,10 +107,11 @@ Press Ctrl+C to turn it off. The next time, both are new, so change the settings
 - `list-materials` with `pictures`, such as `["crate", "tiles"]`, shows it up to 16 materials as small pictures, each after its name. Squares are behind what is see-through.
 - It can see [what you see](#show-an-agent-what-you-mean) in the window of the editor, and [show you something](#let-an-agent-show-you-something) there.
 - Errors name the file, the line and the fix, as on the command line.
+- Several agents can work in one project. `write-files` writes a menu and its scripts in one call, all or none. `import-models` without `model` skips Blender files that changed in the last 5 seconds, so one agent does not import what another is still saving. `delete-file` removes the pictures that `screenshot` left, if you allow it.
 - `import-models` makes models from Blender files with the Blender on your computer. It needs no permission: scripts in the files never run, and only models that it made itself are replaced.
 - Commands run one at a time.
 
-Commands reach only [the project that the agent works on](#which-project-it-works-on). Everything else is refused, also through `..` or a link: other projects, new projects, and pictures outside the project's folder. The engine's own maps can be used too, because they are built into the program.
+Commands reach only [the project that the agent works on](#which-project-it-works-on). Everything else is refused, also through `..` or a link: other projects, new projects, and pictures outside the project's folder. The only exception is [`copy-from-project`](commands.md#copy-from-another-project), which copies files out of another project in the same folder into this one. It never changes that project, and leaves its logs and the key of its server there. The engine's own maps can be used too, because they are built into the program.
 
 A command that can't be undone runs only if you [allow it](#allow-or-refuse-a-command). `delete-file` always needs it, and `remove-package` if something still uses the package. Commands of modules can need it too.
 

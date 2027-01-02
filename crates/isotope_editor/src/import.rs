@@ -36,6 +36,8 @@ const MAX_TRIES: usize = 3;
 /// An agent waits up to 5 minutes for the command, and no other command runs meanwhile.
 const START_WITHIN: Duration = Duration::from_secs(240);
 const RUN_IT: &str = "run import-models";
+/// Someone may still be writing a file that changed less than this ago.
+const SETTLED: Duration = Duration::from_secs(5);
 
 pub fn commands() -> [Command; 1] {
     [Command::changes_project(
@@ -43,7 +45,8 @@ pub fn commands() -> [Command; 1] {
         "Makes the models of a project from its Blender files that are new or changed, with the \
          Blender on this computer: models/guard.glb from models/guard.blend. The new file fits \
          the limits of its type. Never changes a .blend file, or a .glb file that was made in \
-         another way. Can take minutes.",
+         another way. Without model, it skips a file that changed in the last 5 seconds, \
+         because someone may still be writing it. Can take minutes.",
         import_models,
     )]
 }
@@ -52,8 +55,8 @@ pub fn commands() -> [Command; 1] {
 struct ImportModels {
     /// Name of the project's folder.
     folder: String,
-    /// The only file to import, such as models/guard.blend. All in the folder models
-    /// unless given.
+    /// The only file to import, such as models/guard.blend, also if it has just changed.
+    /// All in the folder models unless given.
     #[serde(default)]
     model: Option<String>,
 }
@@ -90,6 +93,9 @@ pub enum State {
     Failed,
     /// The command had no time left for it.
     NotStarted,
+    /// The file changed a moment ago, so someone may still be writing it. Only a call
+    /// without model skips it.
+    Skipped,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -124,27 +130,39 @@ fn import_models(context: &mut Context, input: ImportModels) -> Result<ImportedM
     let files = context.get::<Workspace>()?.find_files(&input.folder)?;
     let in_folder = |error: project::Error| error.inside(&input.folder);
     project::read_settings(&files).map_err(in_folder)?;
-    let names = match input.model {
+    let only = match input.model {
         Some(name) if BlendFile::new(&files, &name).is_err() => {
             let expected = "a Blender file in the folder models, such as models/guard.blend";
             return Err(wrong("model", expected, "another name"));
         }
-        Some(name) => vec![name],
+        only => only,
+    };
+    let names = match &only {
+        Some(name) => vec![name.clone()],
         None => blend_files(&files).map_err(in_folder)?,
     };
     let importer = Importer::new(files)?;
     let start = Instant::now();
     let models = names.into_iter().map(|name| {
-        if start.elapsed() < START_WITHIN {
-            return importer.run(&name, &AtomicBool::new(false));
+        if start.elapsed() >= START_WITHIN {
+            let fix = "run import-models again for the rest, or name this file with model";
+            let reason = Mistake::with_fix("the files before it took too long", fix);
+            return Imported::without_model(name, State::NotStarted, Some(reason));
         }
-        let fix = "run import-models again for the rest, or name this file with model";
-        let reason = Mistake::with_fix("the files before it took too long", fix);
-        Imported::without_model(name, State::NotStarted, Some(reason))
+        match only {
+            Some(_) => importer.run(&name, &AtomicBool::new(false)),
+            None => importer.run_if_settled(&name, &AtomicBool::new(false)),
+        }
     });
     Ok(ImportedModels {
         models: models.collect(),
     })
+}
+
+/// Whether a model of a project, such as `models/guard.glb`, was made by `import-models`.
+pub fn is_imported(files: &Folder, model: &str) -> bool {
+    let read = Name::new(model).and_then(|name| files.read(&name, Model::MAX_FILE_BYTES));
+    read.is_ok_and(|bytes| model_gltf::mark(&bytes).is_some())
 }
 
 /// What `check-project` says about Blender files whose models are missing or old. It
@@ -281,6 +299,23 @@ impl Importer {
         };
         tracing::info!(model = name, state = ?imported.state, "Blender file checked");
         imported
+    }
+
+    /// The same, but leaves a file alone that changed a moment ago: another agent or
+    /// Blender may be in the middle of writing it, and half a file is no model.
+    pub fn run_if_settled(&self, name: &str, cancel: &AtomicBool) -> Imported {
+        let age = || {
+            let place = BlendFile::new(&self.project, name).ok()?.place().ok()?;
+            let file = self.project.open_file(&place).ok()?;
+            file.metadata().ok()?.modified().ok()?.elapsed().ok()
+        };
+        if age().is_none_or(|age| age >= SETTLED) {
+            return self.run(name, cancel);
+        }
+        let message = "changed a moment ago, so someone may still be writing it";
+        let fix = "run import-models again in a few seconds, or name this file with model";
+        let reason = Mistake::with_fix(message, fix);
+        Imported::without_model(name.into(), State::Skipped, Some(reason))
     }
 
     fn import(&self, name: &str, cancel: &AtomicBool) -> Result<Option<Made>, Stop> {
@@ -626,6 +661,7 @@ mod tests {
         assert_eq!(made.attachments, ["grip.L", "grip.R"]);
         assert!(made.animations.len() > 7);
         assert_eq!(game.outdated(), [""; 0]);
+        assert!(is_imported(&game.files(), "models/player.glb"));
         assert_eq!(run(&importer).state, State::UpToDate);
         assert_eq!(count(), 1);
 
@@ -658,11 +694,32 @@ mod tests {
     }
 
     #[test]
+    fn a_file_that_someone_may_still_write_waits() {
+        let game = Game::new("settled");
+        let (importer, count) = game.counting();
+        let import = || importer.run_if_settled("models/player.blend", &AtomicBool::new(false));
+        assert_stops(import(), State::Skipped, "a moment ago");
+        assert_eq!(count.load(Ordering::Relaxed), 0);
+        assert!(!game.has_model());
+
+        let blend = game.0.join("models/player.blend");
+        let file = fs::File::options().write(true).open(blend).unwrap();
+        file.set_modified(std::time::SystemTime::now() - SETTLED)
+            .unwrap();
+        assert_eq!(import().state, State::Imported);
+        assert!(game.has_model());
+        // Whoever names the file knows that it is whole.
+        game.write("models/player.blend", "2");
+        assert_eq!(run(&importer).state, State::Imported);
+    }
+
+    #[test]
     fn a_model_that_was_exported_by_hand_stays() {
         let game = Game::new("hand");
         game.write("models/player.glb", PLAYER);
         let (importer, count) = game.counting();
         assert_stops(run(&importer), State::ExportedByHand, "by hand");
+        assert!(!is_imported(&game.files(), "models/player.glb"));
         assert_eq!(count.load(Ordering::Relaxed), 0);
         assert_eq!(game.outdated(), [""; 0]);
         assert!(game.read("models/player.glb") == PLAYER);

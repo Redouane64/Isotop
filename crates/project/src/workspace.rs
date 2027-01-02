@@ -146,10 +146,28 @@ impl Workspace {
     /// The folder of a project, which may not open.
     pub fn find_files(&self, folder: &str) -> Result<Folder, commands::Error> {
         let name: FolderName = field("folder", folder)?;
-        let files = find_folder(&self.folder_of(&name)?).map_err(|error| error.inside(&name))?;
-        // It could have become a link since `folder_of` looked.
+        self.files_at(&name, &self.folder_of(&name)?)
+    }
+
+    /// A project of the workspace to copy from, which can be another one than the only
+    /// one that commands may reach. Nothing in it is ever changed.
+    pub(crate) fn find_source(&self, name: &FolderName) -> Result<Folder, commands::Error> {
+        let path = self.folder.join(&**name);
+        if path.is_symlink() {
+            return Err(Error::new(name, None, "is a link").into());
+        }
+        let files = self.files_at(name, &path)?;
+        let file = ProjectSettings::FILE;
+        let found = files.find(file).map_err(|error| in_file(file, error));
+        found.map_err(|error| error.inside(name))?;
+        Ok(files)
+    }
+
+    fn files_at(&self, name: &FolderName, path: &Path) -> Result<Folder, commands::Error> {
+        let files = find_folder(path).map_err(|error| error.inside(name))?;
+        // It could have become a link since the caller looked.
         if files.path().parent() != self.folder.canonicalize().ok().as_deref() {
-            return Err(Error::new(&name, None, "is a link").into());
+            return Err(Error::new(name, None, "is a link").into());
         }
         Ok(files)
     }

@@ -2093,6 +2093,8 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "check-project",
         "compile-map",
         "copy-file",
+        "copy-from-project",
+        "copy-project",
         "create-map",
         "create-project",
         "delete-file",
@@ -2141,6 +2143,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "undo-map",
         "write-definitions",
         "write-file",
+        "write-files",
     ];
     assert_eq!(names, checked);
     let (_, crashes) = mcp.call("show-crash-reports", json!({}));
@@ -2384,6 +2387,18 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         mcp.refused("reduce-model", reduce("game", other, "game/b.glb"));
     }
     mcp.refused("create-project", json!({ "folder": "new", "author": "x" }));
+    mcp.refused("copy-project", json!({ "folder": "new", "from": "game" }));
+    mcp.refused("copy-project", json!({ "folder": "new", "from": "other" }));
+    assert!(!agent.0.join("new").exists());
+    // It may take files from the project beside its own, but never change that one.
+    let copy = |from: &str, folder: &str| json!({ "folder": folder, "from": from, "files": ["models/drum.glb"], "replace": true });
+    mcp.refused("copy-from-project", copy("game", "other"));
+    mcp.refused("copy-from-project", copy("../other", "game"));
+    let (_, copied) = mcp.call("copy-from-project", copy("other", "game"));
+    assert_eq!(copied["files"][0]["file"], "game/models/drum.glb");
+    let new = json!({ "file": "texts/a.toml", "lines": ["name = 'A'"] });
+    mcp.refused("write-files", json!({ "folder": "other", "files": [new] }));
+    assert!(!agent.0.join("other/texts/a.toml").exists());
     for output in [
         "b.png",
         "other/b.png",
