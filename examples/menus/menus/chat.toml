@@ -29,6 +29,8 @@ height = 260
 gap = 10
 names = { font = "bold", color = "#e6b873" }
 names_above = true
+# What the player wrote themselves lies in a box.
+own = { fill = "#e6b8731c" }
 game = { color = "#8d99a8", size = 13 }
 time = "{count} min"
 new = "{count} new"
