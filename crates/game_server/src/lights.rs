@@ -5,6 +5,7 @@ use crate::movers::Movers;
 use game_shared::TICKS_PER_SECOND;
 use game_shared::protocol::{Holder, MAX_SEEN_LIGHTS, SeenLight, YOU};
 use glam::Vec3;
+use std::cmp::Ordering;
 use std::collections::VecDeque;
 use world::{Carrier, MAX_FLASHES, PlayerId, Shining, World};
 
@@ -55,31 +56,9 @@ impl Lights {
         players: &[(PlayerId, u8)],
         eyes: &[Vec3],
     ) -> Vec<Shown> {
-        let number = |player| players.iter().find(|(id, _)| *id == player).map(|p| p.1);
         let steady = world.lights().filter(|light| light.fades.is_none());
         let shown = steady.chain(&self.flashes).filter_map(|shining| {
-            let (holder, by, place) = match shining.carrier {
-                Carrier::Place(at) => (Holder::Place(at), None, at),
-                Carrier::Player(id) => {
-                    let id = number(id)?;
-                    (Holder::Player(id), Some(id), eyes[usize::from(id)])
-                }
-                Carrier::Entity(id) => {
-                    let body = world.body(id).ok()?;
-                    // Only the map makes shapes, so each body is a mover. What is hidden or
-                    // broken is gone.
-                    let pose = movers.pose(body.mover).filter(|pose| !pose.is_gone())?;
-                    let middle = (body.bounds.min + body.bounds.max) / 2.0;
-                    let by = body.carried_by.and_then(number);
-                    let holder = Holder::Mover(body.mover as u16, middle);
-                    (holder, by, pose.apply(middle))
-                }
-                Carrier::Flight(id) => {
-                    let flying = world.flying().iter().find(|flying| flying.id() == id)?;
-                    let at = flying.path().at(f64::from(world.tick()));
-                    (Holder::Flight(id), None, at)
-                }
-            };
+            let Held { holder, by, place } = held(world, movers, players, eyes, shining.carrier)?;
             let light = SeenLight {
                 light: shining.light,
                 holder,
@@ -92,9 +71,63 @@ impl Lights {
     }
 }
 
+/// What moves a light or a sound, as everyone could be told.
+pub struct Held {
+    pub holder: Holder,
+    /// The player who carries it.
+    pub by: Option<u8>,
+    /// Where it is now.
+    pub place: Vec3,
+}
+
+/// `None` for what is hidden or gone. `players` and `eyes` are as for [`Lights::now`].
+pub fn held(
+    world: &World,
+    movers: &Movers,
+    players: &[(PlayerId, u8)],
+    eyes: &[Vec3],
+    carrier: Carrier,
+) -> Option<Held> {
+    let number = |player| players.iter().find(|(id, _)| *id == player).map(|p| p.1);
+    let (holder, by, place) = match carrier {
+        Carrier::Place(at) => (Holder::Place(at), None, at),
+        Carrier::Player(id) => {
+            let id = number(id)?;
+            (Holder::Player(id), Some(id), eyes[usize::from(id)])
+        }
+        Carrier::Entity(id) => {
+            let body = world.body(id).ok()?;
+            // Only the map makes shapes, so each body is a mover. What is hidden or
+            // broken is gone.
+            let pose = movers.pose(body.mover).filter(|pose| !pose.is_gone())?;
+            let middle = (body.bounds.min + body.bounds.max) / 2.0;
+            let by = body.carried_by.and_then(number);
+            let holder = Holder::Mover(body.mover as u16, middle);
+            (holder, by, pose.apply(middle))
+        }
+        Carrier::Flight(id) => {
+            let flying = world.flying().iter().find(|flying| flying.id() == id)?;
+            let at = flying.path().at(f64::from(world.tick()));
+            (Holder::Flight(id), None, at)
+        }
+    };
+    Some(Held { holder, by, place })
+}
+
+/// Of too many things the first ones in this order. They stay in their own order, so that
+/// the list only changes when another thing is in it.
+pub fn first_of<T>(things: Vec<T>, most: usize, order: impl Fn(&T, &T) -> Ordering) -> Vec<T> {
+    let mut things: Vec<_> = things.into_iter().enumerate().collect();
+    if things.len() > most {
+        things.sort_by(|(_, a), (_, b)| order(a, b));
+        things.truncate(most);
+        things.sort_by_key(|(place, _)| *place);
+    }
+    things.into_iter().map(|(_, thing)| thing).collect()
+}
+
 /// What to tell one player with this number, who sees these others: if there are too many,
-/// those that reach nearest to the eye. They stay in their order, so that the list only
-/// changes when another light is in it.
+/// those that reach nearest to the eye.
 pub fn seen_by(
     lights: &[Shown],
     player: u8,
@@ -102,13 +135,11 @@ pub fn seen_by(
     sees: impl Fn(u8) -> bool,
 ) -> Vec<SeenLight> {
     let is_seen = |shown: &&Shown| shown.by.is_none_or(|by| by == player || sees(by));
-    let mut seen: Vec<_> = lights.iter().filter(is_seen).enumerate().collect();
-    if seen.len() > MAX_SEEN_LIGHTS {
-        let distance = |shown: &Shown| shown.place.distance(eye) - shown.light.light.radius();
-        seen.sort_by(|(_, a), (_, b)| distance(a).total_cmp(&distance(b)));
-        seen.truncate(MAX_SEEN_LIGHTS);
-        seen.sort_by_key(|(order, _)| *order);
-    }
+    let distance = |shown: &Shown| shown.place.distance(eye) - shown.light.light.radius();
+    let seen = lights.iter().filter(is_seen).collect();
+    let seen = first_of(seen, MAX_SEEN_LIGHTS, |a, b| {
+        distance(a).total_cmp(&distance(b))
+    });
     let own = |light: SeenLight| match light.holder {
         Holder::Player(id) if id == player => SeenLight {
             holder: Holder::Player(YOU),
@@ -116,9 +147,7 @@ pub fn seen_by(
         },
         _ => light,
     };
-    seen.into_iter()
-        .map(|(_, shown)| own(shown.light))
-        .collect()
+    seen.into_iter().map(|shown| own(shown.light)).collect()
 }
 
 #[cfg(test)]
