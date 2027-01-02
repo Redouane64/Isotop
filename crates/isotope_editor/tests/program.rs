@@ -402,6 +402,56 @@ fn water_needs_no_material_but_a_project_can_bring_its_own() {
     assert!(listed("materials/water.toml"));
     fs::write(&material, "texture = \"nothing\"\n").unwrap();
     assert_eq!(about("nothing"), 1);
+
+    // The sun shines through a box of the engine's water onto the floor below. A picture of
+    // the project with that name is as solid as any other, until its material says otherwise.
+    fs::remove_file(&material).unwrap();
+    let map = "isotope-map 1\nsun direction 0 0 -1\nspawn at 8 8 1\n\
+               box min -9 -9 -1 max 9 9 0 texture tiles\n\
+               box min -3 -3 1 max 3 3 2 texture water\n";
+    fs::write(agent.0.join("game/maps/slab.map"), map).unwrap();
+    let light_below = || {
+        let file = agent.0.join("game/below.png");
+        let shot = ["screenshot", "--folder", "game", "--map", "maps/slab.map"];
+        let from = [
+            "--position",
+            "[1, 0, 0.8]",
+            "--facing",
+            "180",
+            "--pitch",
+            "-45",
+        ];
+        let to = ["--renderer", "soft", "--output", "game/below.png"];
+        agent.done(&[&shot[..], &from, &to].concat());
+        let decoder = png::Decoder::new(BufReader::new(File::open(&file).unwrap()));
+        let mut reader = decoder.read_info().unwrap();
+        let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut bytes).unwrap();
+        fs::remove_file(file).unwrap();
+        bytes.iter().map(|&byte| u64::from(byte)).sum::<u64>()
+    };
+    let through_own = light_below();
+    let mut picture = Vec::new();
+    let mut encoder = png::Encoder::new(&mut picture, 2, 2);
+    encoder.set_color(png::ColorType::Rgba);
+    let mut writer = encoder.write_header().unwrap();
+    writer
+        .write_image_data(&[40, 100, 130, 255].repeat(4))
+        .unwrap();
+    writer.finish().unwrap();
+    fs::create_dir_all(agent.0.join("game/textures")).unwrap();
+    fs::write(agent.0.join("game/textures/water.png"), picture).unwrap();
+    let under_picture = light_below();
+    assert!(
+        under_picture * 2 < through_own,
+        "{under_picture} {through_own}"
+    );
+    let blended = "texture = \"water\"\ntransparency = \"blended\"\n";
+    fs::write(&material, blended).unwrap();
+    assert_eq!(about("water"), 0);
+    // Now the light gets the color of the picture, as with glass.
+    let tinted = light_below();
+    assert!(tinted > under_picture, "{tinted} {under_picture}");
 }
 
 #[test]

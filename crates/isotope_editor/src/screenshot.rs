@@ -55,8 +55,24 @@ pub const HEIGHT: u32 = 720;
 /// Of the menu, before the picture is taken, so that it can scroll to the focus.
 pub const MENU_FRAMES: usize = 3;
 
+/// Pixels of all pictures of one call together: one picture of the largest size.
+const MAX_PIXELS: u64 = 4096 * 4096;
+
 pub fn usual_size() -> [u32; 2] {
     [WIDTH, HEIGHT]
+}
+
+/// Refuses pictures that are too much for one answer together.
+fn check_pixels([width, height]: [u32; 2], pictures: usize) -> Result<(), Error> {
+    let each = u64::from(width) * u64::from(height);
+    if each.saturating_mul(pictures as u64) <= MAX_PIXELS {
+        return Ok(());
+    }
+    let most = MAX_PIXELS / each.max(1);
+    let expected =
+        format!("at most {MAX_PIXELS} pixels in all pictures together, so {most} of this size");
+    let found = format!("{pictures} pictures of {width} x {height}");
+    Err(wrong("size", &expected, &found))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -87,6 +103,7 @@ pub struct Screenshot {
     #[schemars(length(max = 8))]
     also: Vec<EarlierShot>,
     /// Width and height of every picture in pixels. 1280 and 720 unless given.
+    /// All pictures of a call together have at most 4096 x 4096 pixels.
     #[serde(default = "usual_size")]
     #[schemars(inner(range(min = 100, max = 4096)))]
     size: [u32; 2],
@@ -204,6 +221,7 @@ struct Taken {
 }
 
 pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Error> {
+    check_pixels(input.size, input.also.len() + 1)?;
     // The last picture comes last.
     let mut shots: Vec<Wanted> = Vec::new();
     let plans = &input.players;

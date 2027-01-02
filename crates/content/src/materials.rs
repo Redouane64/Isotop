@@ -71,19 +71,29 @@ const LAMP_LIGHT: f32 = 30.0;
 /// the texture `NAME` as it is.
 pub fn material(assets: &Assets, name: &str) -> Found<Material> {
     let is_lamp = name == "lamp";
+    // Only the engine's own picture of water is see-through. A picture that a project
+    // brings under this name is as solid as any other, unless a material says otherwise.
+    let is_own_water = name == "water" && !has_picture(assets, name);
     let plain = Material {
-        surface: own_surface(name).map(String::from),
+        surface: match name {
+            "water" if !is_own_water => None,
+            _ => own_surface(name).map(String::from),
+        },
         glow: f32::from(u8::from(is_lamp)),
         light: if is_lamp { LAMP_LIGHT } else { 0.0 },
-        // The engine's own water is see-through. A picture of a project with this name
-        // that has no alpha looks as before.
-        transparency: match name {
-            "water" => Transparency::Blended,
-            _ => Transparency::None,
+        transparency: match is_own_water {
+            true => Transparency::Blended,
+            false => Transparency::None,
         },
         ..Material::plain(name)
     };
     Found::new(assets, format!("materials/{name}.toml"), Some(plain))
+}
+
+/// Whether the project has a picture with this name, readable or not.
+fn has_picture(assets: &Assets, name: &str) -> bool {
+    let file = assets.read(&format!("textures/{name}.png"), 0);
+    !matches!(file, Err(Error::Missing))
 }
 
 /// The picture of a material.
@@ -236,5 +246,36 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    struct Files(Vec<&'static str>);
+
+    impl assets::Source for Files {
+        fn read(&self, name: &assets::Name, max: usize) -> Result<Vec<u8>, Error> {
+            match self.0.contains(&name.as_str()) {
+                true if max == 0 => Err("too large".to_string().into()),
+                true => Ok(Vec::new()),
+                false => Err(Error::Missing),
+            }
+        }
+
+        fn stamp(&self, _name: &assets::Name) -> Option<assets::Stamp> {
+            None
+        }
+    }
+
+    #[test]
+    fn water_of_a_project_without_a_material_is_a_plain_picture() {
+        let with = |files| {
+            let sources: Vec<Box<dyn assets::Source>> = vec![Box::new(Files(files))];
+            let assets = Assets::new(sources, assets::Importers::default(), None);
+            let material = material(&assets, "water");
+            let material = material.get();
+            (material.transparency, material.surface.clone())
+        };
+        let own = (Transparency::Blended, Some("water".to_string()));
+        assert_eq!(with(vec![]), own);
+        assert_eq!(with(vec!["textures/pond.png"]), own);
+        assert_eq!(with(vec!["textures/water.png"]), (Transparency::None, None));
     }
 }
