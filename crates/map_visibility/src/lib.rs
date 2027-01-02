@@ -526,7 +526,13 @@ impl Unseen {
         let Some(leaves) = &self.leaves else {
             return false;
         };
-        let areas = visibility.areas_of(corners);
+        let lifted: Vec<Vec3> = corners
+            .iter()
+            .map(|&corner| corner + normal * leaves::LIFT as f32)
+            .collect();
+        let areas = visibility
+            .areas_of(corners)
+            .or(&visibility.areas_of(&lifted));
         let corners: Vec<DVec3> = corners.iter().map(|corner| corner.as_dvec3()).collect();
         let normal = normal.as_dvec3();
         let mut areas = (0..visibility.areas()).filter(|&area| areas.has(area));

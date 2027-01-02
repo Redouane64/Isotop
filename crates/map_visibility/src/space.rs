@@ -211,6 +211,11 @@ impl Space {
         self.spacing
     }
 
+    /// Whether the map is open to the outside from the starts.
+    pub fn reached_outside(&self) -> bool {
+        self.outside.is_some()
+    }
+
     /// Whether players can get close to here.
     pub fn is_reached(&self, p: DVec3) -> bool {
         let at = ((p - self.origin) / self.spacing).round().to_array();

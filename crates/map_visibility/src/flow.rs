@@ -117,8 +117,11 @@ pub fn visible(openings: &[Opening], zones: &[Zone], boxes: &[(usize, Box)]) -> 
 
     // First from the whole zone, and then from each box only what that allows.
     let mut from_eyes = from_all.clone();
-    let whole = zones.iter().enumerate();
-    let whole = whole.filter_map(|(zone, kind)| Some((zone, kind.eyes?)));
+    let pad = f64::from(crate::NEAR) * 2.0;
+    let whole = zones.iter().enumerate().filter_map(|(zone, kind)| {
+        let (min, max) = kind.eyes?;
+        Some((zone, (min - pad, max + pad)))
+    });
     let whole: Vec<(usize, Box)> = whole.collect();
     let seen = flow.look_from(&whole, &from_all, MAX_EYE_STEPS);
     for ((zone, _), seen) in whole.iter().zip(seen) {
@@ -324,10 +327,9 @@ impl Flow<'_> {
 
 /// Whether a line through the first opening can go on through the second one.
 fn leads_on(first: &Opening, next: &Opening) -> bool {
-    // On the same plane it can only be one that leads the same way. Then there is
-    // almost nothing between them.
-    let same_way = first.plane.normal.dot(next.plane.normal) > 0.0;
-    let least = if same_way { -TINY } else { TINY };
+    // On the same plane, two opposite openings cannot be crossed in sequence.
+    let opposite = first.plane.normal.dot(next.plane.normal) < -0.9999;
+    let least = if opposite { TINY } else { -TINY };
     first.plane.heights(next.polygon.corners()).1 > least
         && next.plane.heights(first.polygon.corners()).0 < -least
 }
@@ -363,5 +365,5 @@ fn reachable(source: &Polygon, middle: &Polygon, target: Polygon) -> Option<Poly
 
 fn separates(plane: &Plane, behind: &[DVec3], front: &[DVec3]) -> bool {
     let (behind, front) = (plane.heights(behind), plane.heights(front));
-    behind.1 <= TINY && front.0 >= -TINY && (behind.0 < -TINY || front.1 > TINY)
+    behind.1 <= 1e-9 && front.0 >= -1e-9 && (behind.0 < -TINY || front.1 > TINY)
 }
