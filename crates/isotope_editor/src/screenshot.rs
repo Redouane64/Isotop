@@ -316,7 +316,12 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
                 true => vec![Plan::alone(input.start, input.moves)],
                 false => input.players,
             };
-            Some(Game::start(&mut loaded, plans, &input.show)?)
+            Some(Game::start(
+                &mut loaded,
+                plans,
+                &input.show,
+                Default::default(),
+            )?)
         }
         false => {
             let lights = lights_of(&loaded.entity_types, &loaded.map);

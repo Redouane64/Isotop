@@ -41,6 +41,7 @@ mod steps;
 mod talk;
 mod told;
 mod tumbling;
+mod used;
 
 use abuse::{Dropped, Wave};
 use animations::{Act, Acts, AnimationSet};
@@ -116,6 +117,7 @@ pub use orders::Order;
 pub use recording::{About, RecordError};
 pub use replaying::{Difference, Differs, Progress, ReplayError, doubts};
 pub use saving::{SaveError, Traveler, Traveling};
+pub use used::Used;
 
 /// A client that stays silent for this long is gone.
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -265,6 +267,8 @@ struct Player {
     use_held: bool,
     /// What the player pressed and still holds.
     using: Option<EntityId>,
+    /// What the last press reached, until a program asks.
+    used: Option<Used>,
     /// Commands that have arrived but not run, oldest first.
     queue: VecDeque<(u32, Given)>,
     last_received: u32,
@@ -1136,6 +1140,7 @@ impl Server {
             acts: Acts::default(),
             use_held: newcomer.use_held,
             using: newcomer.using,
+            used: None,
             queue: VecDeque::new(),
             last_received: 0,
             last_run: 0,
@@ -1475,9 +1480,16 @@ impl Server {
         let pressed = command.use_key && !player.use_held;
         player.use_held = command.use_key;
         if self.falling.is_fallen(player.id) {
+            if pressed {
+                player.used = Some(Used::Fallen);
+            }
             return;
         }
         if self.use_controlled(player, pressed) {
+            if pressed {
+                let controlled = self.world.controlled(player.id);
+                player.used = controlled.map(|control| Used::Reached(control.entity));
+            }
             // What they pressed before stays so until they let go of the key.
             if !command.use_key {
                 self.release(player.using.take());
@@ -1488,17 +1500,23 @@ impl Server {
             // It is not where a look could find it.
             let _ = self.world.press(id, player.id);
             let _ = self.world.release(id);
+            player.used = Some(Used::Reached(id));
             return;
         }
         if !pressed && player.using.is_none() {
             return;
         }
+        let (eye, direction) = (player.state.eye(), command.direction());
         let target = match command.use_key {
-            true => self.find_used(player.state.eye(), command.direction()),
+            true => self.find_used(eye, direction),
             false => None,
         };
         if pressed {
             player.using = target.filter(|id| self.world.press(*id, player.id).is_ok());
+            player.used = Some(match player.using {
+                Some(id) => Used::Reached(id),
+                None => self.unused(eye, direction),
+            });
         } else if player.using != target {
             self.release(player.using.take());
         }
