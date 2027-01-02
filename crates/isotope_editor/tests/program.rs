@@ -373,6 +373,38 @@ fn shapes_that_flicker_are_reported_with_their_lines() {
 }
 
 #[test]
+fn water_needs_no_material_but_a_project_can_bring_its_own() {
+    let agent = Agent::new("own-water");
+    agent.create_game();
+    let map = "isotope-map 1\nspawn at 0 0 1\nbox min -9 -9 -3 max 9 9 -2 texture tiles\n\
+               water min -9 -9 -2 max 9 9 0 texture water\n\
+               water min 20 0 -2 max 24 4 0 texture pond\n";
+    fs::write(agent.0.join("game/maps/start.map"), map).unwrap();
+    let about = |name: &str| {
+        let compiled = agent.done(&["compile-map", "--folder", "game", "--quality", "preview"]);
+        let all = compiled["warnings"].as_array().unwrap().clone();
+        let lines = all.iter().filter(|w| w.to_string().contains(name));
+        lines.count()
+    };
+    // Only the engine has none called pond.
+    assert_eq!((about("water"), about("pond")), (0, 1));
+    let listed = |name: &str| {
+        let assets = agent.done(&["list-assets", "--folder", "game"]).to_string();
+        assets.contains(name)
+    };
+    assert!(!listed("materials/water.toml"));
+
+    // Its own material counts, and a mistake in it is found.
+    fs::create_dir_all(agent.0.join("game/materials")).unwrap();
+    let material = agent.0.join("game/materials/water.toml");
+    fs::write(&material, "texture = \"tiles\"\nscroll = [0.1, 0]\n").unwrap();
+    assert_eq!(about("water"), 0);
+    assert!(listed("materials/water.toml"));
+    fs::write(&material, "texture = \"nothing\"\n").unwrap();
+    assert_eq!(about("nothing"), 1);
+}
+
+#[test]
 fn errors_name_the_file_the_line_and_a_fix() {
     let agent = Agent::new("errors");
     agent.create_game();

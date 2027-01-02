@@ -1108,6 +1108,7 @@ fn models_water_and_sky_work_with_opengl_3_1() {
             "backends_draw_vertices_of_a_draw_the_same",
             "backends_draw_water_the_same_from_above_and_below",
             "glass_and_water_mix_in_the_right_order",
+            "backends_draw_the_water_of_the_engine_the_same_and_see_through",
         ])
         .env("MESA_GL_VERSION_OVERRIDE", "3.1")
         .env("MESA_GLSL_VERSION_OVERRIDE", "140")
@@ -1656,6 +1657,30 @@ fn backends_draw_water_the_same_from_above_and_below() {
             std::io::stderr().write_all(report.as_bytes()).unwrap();
             assert!(percent < 0.5, "{report}");
         }
+    }
+}
+
+/// A project needs no material and no picture for water.
+#[test]
+fn backends_draw_the_water_of_the_engine_the_same_and_see_through() {
+    let files = [("textures/pane.png", png(1, 1, &[200, 40, 40, 255]))];
+    let above = camera(Vec3::new(-6.0, -3.0, 2.0), 0.5, -0.45);
+    let time = Duration::from_millis(1300);
+    let picture = |backend: &str, map: &str| draw_with(backend, map, &files, above, (&[], time));
+    let reference = picture("soft", POOL);
+    // The water can be seen, and so can the crate on the bottom through it.
+    let dry = POOL.replace("water min", "ladder min");
+    let dry = dry.replace("texture water", "facing 0");
+    let empty = POOL.replace("texture crate", "texture tiles unseen");
+    for (other, least) in [(dry, 10.0), (empty, 1.0)] {
+        let percent = difference(&reference, &picture("soft", &other));
+        assert!(percent > least, "only {percent}% changed");
+    }
+    for backend in backends() {
+        let percent = difference(&picture(backend.name, POOL), &reference);
+        let report = format!("{}: {percent:.3}% differs own water\n", backend.name);
+        std::io::stderr().write_all(report.as_bytes()).unwrap();
+        assert!(percent < 0.5, "{report}");
     }
 }
 

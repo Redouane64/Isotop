@@ -9,7 +9,7 @@ A material says how a surface looks and what it is made of. It is a text file in
 
 A map uses it by its name: `water min 0 0 -1 max 4 4 0 texture water`, or `box` for something solid.
 
-If there is no material with that name, the map shows the picture with that name as it is. So a texture needs a material only if something about it is special.
+If there is no material with that name, the map shows the picture with that name as it is. So a texture needs a material only if something about it is special. The engine's own `water` is the only one that is see-through without a material. This file replaces it.
 
 ## Settings
 
@@ -57,7 +57,7 @@ A new file for a name that had none only appears when the map is opened again. T
 
 ## Surfaces for sounds and effects
 
-`Physics::move_player` returns what the player stands on as a number, the position of the name in `Map::textures`. The physics knows nothing else about materials. `Client::stands_on` and `Scene::made_of` turn the number into the `surface` of the material, and `run-game` shows it after each move. The engine's own textures are `stone`, `wood` or `metal`.
+`Physics::move_player` returns what the player stands on as a number, the position of the name in `Map::textures`. The physics knows nothing else about materials. `Client::stands_on` and `Scene::made_of` turn the number into the `surface` of the material, and `run-game` shows it after each move. The engine's own textures are `stone`, `wood` or `metal`, and its water is `water`.
 
 `wood`, `glass`, `metal` and `stone` also decide [what something breaks into](maps.md#things-that-break). Any other name is allowed.
 

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use assets::{Asset, Assets, Error, Handle, Material, Texture};
+use assets::{Asset, Assets, Error, Handle, Material, Texture, Transparency};
 
 /// Something that a map or the game names: a file of the project, or else the engine's own.
 pub struct Found<T> {
@@ -75,6 +75,12 @@ pub fn material(assets: &Assets, name: &str) -> Found<Material> {
         surface: own_surface(name).map(String::from),
         glow: f32::from(u8::from(is_lamp)),
         light: if is_lamp { LAMP_LIGHT } else { 0.0 },
+        // The engine's own water is see-through. A picture of a project with this name
+        // that has no alpha looks as before.
+        transparency: match name {
+            "water" => Transparency::Blended,
+            _ => Transparency::None,
+        },
         ..Material::plain(name)
     };
     Found::new(assets, format!("materials/{name}.toml"), Some(plain))
@@ -96,14 +102,18 @@ fn own_surface(texture: &str) -> Option<&'static str> {
         "bricks" | "concrete" | "tiles" => "stone",
         "planks" | "crate" => "wood",
         "metal" | "lamp" => "metal",
+        "water" => "water",
         _ => return None,
     })
 }
 
 /// The names of the engine's own textures.
-pub const OWN_TEXTURES: [&str; 7] = [
-    "bricks", "concrete", "crate", "lamp", "metal", "planks", "tiles",
+pub const OWN_TEXTURES: [&str; 8] = [
+    "bricks", "concrete", "crate", "lamp", "metal", "planks", "tiles", "water",
 ];
+
+/// How much of the engine's own water covers what is behind it, of 255.
+const WATER_ALPHA: u8 = 150;
 
 /// The engine's own textures, which are drawn by code.
 fn own_texture(name: &str) -> Option<Texture> {
@@ -168,17 +178,23 @@ fn own_texture(name: &str) -> Option<Texture> {
             };
             shade([112, 118, 126], if rivet { 40 } else { base })
         },
+        // Plain, with faint ripples that go on from one copy to the next.
+        "water" => |x, y| shade([44, 104, 132], ((x + y * 2) % 32 - 16).abs()),
         _ => return None,
     };
-    Some(draw(color))
+    let alpha = match name {
+        "water" => WATER_ALPHA,
+        _ => 255,
+    };
+    Some(draw(color, alpha))
 }
 
-fn draw(color: fn(i32, i32) -> [i32; 3]) -> Texture {
+fn draw(color: fn(i32, i32) -> [i32; 3], alpha: u8) -> Texture {
     let size = 64;
     let rgba = (0..size * size)
         .flat_map(|i| {
             let [r, g, b] = color(i % size, i / size).map(|c| c.clamp(0, 255) as u8);
-            [r, g, b, 255]
+            [r, g, b, alpha]
         })
         .collect();
     Texture::new(size as u32, size as u32, rgba).expect("its size is right")
@@ -202,5 +218,19 @@ mod tests {
     #[test]
     fn every_own_texture_can_be_drawn() {
         assert!(OWN_TEXTURES.iter().all(|name| own_texture(name).is_some()));
+    }
+
+    #[test]
+    fn only_the_water_is_see_through() {
+        let assets = Assets::new(Vec::new(), assets::Importers::default(), None);
+        for name in OWN_TEXTURES {
+            let is_water = name == "water";
+            let material = material(&assets, name);
+            let blended = material.get().transparency == Transparency::Blended;
+            let texture = own_texture(name).unwrap();
+            let alphas = texture.rgba.chunks(4).map(|pixel| pixel[3]);
+            let expected = if is_water { WATER_ALPHA } else { 255 };
+            assert_eq!((blended, alphas.min()), (is_water, Some(expected)), "{name}");
+        }
     }
 }
