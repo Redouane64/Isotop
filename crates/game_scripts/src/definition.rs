@@ -5,7 +5,9 @@ use crate::functions::short;
 use world::{Allows, EntityType, Value};
 
 const MAX_NAME: usize = 64;
-const MAX_PROPERTIES: usize = 32;
+/// Nothing counts them but memory: with the limits for texts and entities, this bounds
+/// what scripts can store. Saves and packets take any number.
+const MAX_PROPERTIES: usize = 128;
 /// Maps decide with this property whether the use key works.
 pub const USE: &str = "use";
 /// The step in which the function `timer` runs, or [`NEVER`].
@@ -18,8 +20,14 @@ pub struct Definition(Option<EntityType>);
 
 impl Definition {
     pub fn name(&mut self, name: &str, description: &str) -> Result<(), String> {
-        if self.0.is_some() {
-            return Err("a script defines one entity type, and this one has its own".into());
+        // The engine finds functions such as `used` by their names, so that a file with
+        // two types could not say whose they are.
+        if let Some(first) = &self.0 {
+            let first = first.name();
+            return Err(format!(
+                "a file defines one entity type, because its functions, such as `used`, are \
+                 those of `{first}`: give `{name}` a file of its own"
+            ));
         }
         check(name)?;
         short(description)?;
@@ -64,7 +72,7 @@ impl Definition {
             return Err(format!("there already is a property `{name}`"));
         }
         if properties.len() == MAX_PROPERTIES {
-            return Err(format!("an entity can have {MAX_PROPERTIES} properties"));
+            return Err(format!("a type can have {MAX_PROPERTIES} properties"));
         }
         Ok(())
     }

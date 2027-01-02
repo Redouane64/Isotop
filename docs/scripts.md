@@ -34,7 +34,7 @@ box min 1 -0.5 0 max 1.5 0.5 2 texture metal entity pillar
 
 `isotope-editor compile-map --folder my-game` says whether the script and the map fit together, and `isotope-game --project my-game` plays it. Press E in front of the pillar.
 
-A script defines one type. The part outside its functions describes the type, and the engine calls these functions, if the script has them, with the entity:
+A file defines one type. The part outside its functions describes the type, and the engine calls these functions, if the script has them, with the entity. It finds them by their names, so a second `entity_type` in the same file is a mistake: nothing could say whose `used` or `tick` is meant, and the variables, the time and the memory of a script belong to its file as a whole. A game with many small types has many small files.
 
 | Function | When |
 |---|---|
@@ -60,6 +60,10 @@ A script defines one type. The part outside its functions describes the type, an
 A script finds other entities by their name, with `find` and `find_all`, or by their type, with [`find_type`](script-functions.md#find_type). [`type_of`](script-functions.md#type_of) tells the type of one, and [`size`](script-functions.md#size) how large its shapes are, so that no script has to repeat the measures of a map.
 
 **Keep what an entity has to remember in its properties**, with `state`, not in variables of the script. All entities of a type share the variables, and they are lost when the script starts again.
+
+**Only the script of a type changes its state.** Every script can read all properties with `get`, and `set` those that a map can choose, which the other script hears with `changed`. But `set` on what another type added with `state` is a mistake, and so is `set_timer`, because the script of that type relies on what it remembers. [Tell](#messages) it a message instead, or `activate` it, and let its own script change the state.
+
+**Use an entity before you take it away.** After `remove` or `shatter`, the entity is gone at once, with its properties and links. So a pane that starts something when it breaks calls `activate_links(self, "targets")` first and `shatter(self)` last. With `shatter(self, true)` it stays, and only its shapes are hidden.
 
 ## Help whoever builds the map
 
@@ -364,6 +368,7 @@ Both also warn about wrong names inside functions, without running them:
 - A function that doesn't exist, with the name that you probably meant, or that only scripts in another folder can call.
 - A property that the script's own type doesn't have, as in `get(self, "fuond")`. This needs the name in quotes and an entity called `self`, so give that name only to entities of the script's own type.
 - A value that [view scripts](view-scripts.md) read and no type shares.
+- A `set` of state that only other types have, as in `set(door, "away", true)` when `away` is a `state` in another script. If the script's own type has a property with that name too, or any type has it as a `property`, it may be right and gets no warning.
 
 Any other mistake inside a function, such as the one above, shows only when that function runs, and ends only that call. [`run-game`](commands.md#what-happened-in-a-game) plays the map without a window and lists those that happened on the way, and also what the scripts of entities wrote with `log`.
 
@@ -413,7 +418,7 @@ The server never waits long for scripts:
 - **One call** can take 10 milliseconds. A script that takes longer is stopped, also if it catches its errors, and starts again after a rest. Its entities do nothing meanwhile. Each rest is twice as long as the last, up to about a minute, until the script has worked for a minute. When the computer is busy with other programs, that is not the script's fault: a pause counts as 1 millisecond at most. But after 50 milliseconds, without the longest pause, the call ends in any case.
 - **After the rest**, the call that was stopped is made again, twice at most, but not `tick`. What else happened meanwhile, such as a press, is told then. So a door doesn't stay half open. A call can be stopped anywhere, so let functions change what the entity remembers last, after `move_to` and `set_timer`.
 - **Memory:** all scripts share 128 MB in equal parts, of at most 8 MB. Too much counts like too much time.
-- **The world:** a text can have 1024 bytes, a type 32 properties, and a project 128 scripts, together with those of its [packages](packages.md#who-wins). Scripts can't create more entities when there are 4096.
+- **The world:** a text can have 1024 bytes, a type 128 properties, and a project 128 scripts, together with those of its [packages](packages.md#who-wins). Scripts can't create more entities when there are 4096.
 - **Messages:** the last 1024 wait for entities that have not heard them, and older ones are lost. A name has at most 64 bytes, and a text in a message 256. An entity that answers messages with messages hears its own answers in the next step.
 - **Texts of players:** the last 256 wait for `said`, and older ones are lost. Scripts can send 256 in a step, and more are left out.
 - **Blows:** 1024 in a step, of scripts and everything else together. More are left out.

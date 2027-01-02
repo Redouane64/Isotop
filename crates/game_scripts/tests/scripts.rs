@@ -245,7 +245,7 @@ fn mistakes_in_a_definition_leave_out_only_that_script() {
         ("k.txt", "Read me"),
         (
             "l.luau",
-            "entity_type('l', 'x') for i = 1, 33 do property('p' .. i, 1, 'x') end",
+            "entity_type('l', 'x') for i = 1, 129 do property('p' .. i, 1, 'x') end",
         ),
         (
             "m.luau",
@@ -265,14 +265,14 @@ fn mistakes_in_a_definition_leave_out_only_that_script() {
     let expected = [
         "a.luau:1: `property`: call `entity_type` first",
         "b.luau:2: `entity_type`: a name needs small letters, digits and `_`, at most 64, and a letter first",
-        "c.luau:2: `entity_type`: a script defines one entity type, and this one has its own",
+        "c.luau:2: `entity_type`: a file defines one entity type, because its functions, such as `used`, are those of `c`: give `d` a file of its own",
         "e.luau:3: `property`: the engine has a property `timer` of its own",
         "f.luau: the script does not call `entity_type`, so it defines nothing",
         "h.luau: can't register entity type \"good\": the name is already taken by g.luau",
         "i.luau: can't register entity type \"door\": the name is already taken",
         "j.luau:2: `log`: this only works in a function that the engine calls",
         "k.txt: no language in this build reads this file",
-        "l.luau:1: `property`: an entity can have 32 properties",
+        "l.luau:1: `property`: a type can have 128 properties",
         "m.luau:1: `state`: a text can have 1024 bytes",
         "o.luau:1: `share`: there is no property `count` before this line",
         "p.luau:1: `share`: `friend` is for an entity, which means nothing to players",
@@ -358,9 +358,12 @@ fn hostile_calls_are_refused() {
         (&format!("log({long})"), "1024 bytes"),
         (
             "set(find('gate'), 'away', true)",
-            "only the script of `door`",
+            "only the engine can change its state `away`",
         ),
-        ("set_timer(find('gate'), 1)", "only the script of `door`"),
+        (
+            "set_timer(find('gate'), 1)",
+            "only the engine can set its timer",
+        ),
         ("set_shine(self, 'On')", "1 to 32 letters"),
         ("set_strength(self, 1.5)", "from -1 to 1"),
         ("set_strength(self, 0, -1)", "from 0 to 600 seconds"),
