@@ -8,6 +8,7 @@
 //! folder, even while another program swaps files in it for links.
 
 mod commands;
+mod copies;
 mod create;
 mod files;
 mod fonts;
@@ -34,9 +35,10 @@ use assets::{Folder, Name, Source, Sources};
 use packages::Part;
 
 pub use commands::{Warning, commands};
+pub use copies::{CopiedFile, MAX_COPIED_BYTES, MAX_COPIED_FILES};
 pub use create::{FolderFile, NewProject, create};
 pub use fonts::{FontFile, MAX_FONTS};
-pub use history::{FileKind, Step, revision};
+pub use history::{FileKind, NewText, Step, revision};
 pub use last_view::LastView;
 pub use names::{FindUses, Use, Uses};
 pub use own_files::{lock_folder, replace_file, replace_private_file};

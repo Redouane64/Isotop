@@ -49,14 +49,21 @@ impl Workspace {
         file: &str,
         bytes: Vec<u8>,
     ) -> Result<Project, commands::Error> {
-        let name: FilePath = field("file", file)?;
+        self.open_changed_files(folder, vec![(file.into(), bytes)])
+    }
+
+    /// The same for several texts, each with its name.
+    pub fn open_changed_files(
+        &self,
+        folder: &str,
+        texts: Vec<(String, Vec<u8>)>,
+    ) -> Result<Project, commands::Error> {
+        for (file, _) in &texts {
+            let _: FilePath = field("file", file)?;
+        }
         let files = self.find_files(folder)?;
-        let changed = Changed {
-            name: name.to_string(),
-            bytes,
-        };
         Ok(self
-            .open_as(&files, Some(changed))
+            .open_as(&files, Some(Changed(texts)))
             .map_err(|error| error.inside(folder))?)
     }
 
@@ -66,18 +73,16 @@ impl Workspace {
     }
 }
 
-/// A single file, as if it were in the project.
-pub struct Changed {
-    name: String,
-    bytes: Vec<u8>,
-}
+/// Files with their contents, as if they were in the project.
+pub struct Changed(Vec<(String, Vec<u8>)>);
 
 impl Source for Changed {
     fn read(&self, name: &Name, max: usize) -> Result<Vec<u8>, assets::Error> {
-        match name.as_str() == self.name {
-            true if self.bytes.len() > max => Err(assets::too_large(max)),
-            true => Ok(self.bytes.clone()),
-            false => Err(assets::Error::Missing),
+        let found = self.0.iter().find(|(file, _)| file == name.as_str());
+        match found {
+            Some((_, bytes)) if bytes.len() > max => Err(assets::too_large(max)),
+            Some((_, bytes)) => Ok(bytes.clone()),
+            None => Err(assets::Error::Missing),
         }
     }
 
@@ -86,6 +91,6 @@ impl Source for Changed {
     }
 
     fn list(&self, folder: &Name, max: usize) -> Result<Vec<Entry>, assets::Error> {
-        list_names([&*self.name].into_iter(), folder, max)
+        list_names(self.0.iter().map(|(file, _)| &**file), folder, max)
     }
 }
