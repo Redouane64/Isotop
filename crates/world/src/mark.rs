@@ -54,7 +54,8 @@ impl Mark {
         // One that is 1 long stays the same to the last bit, however often it is sent.
         let normal = match normal.is_normalized() {
             true => normal,
-            false => normal
+            // Divided first, because the length of a tiny one is not exact.
+            false => (normal / normal.abs().max_element())
                 .try_normalize()
                 .ok_or("the surface direction points nowhere")?,
         };
@@ -71,12 +72,17 @@ impl Mark {
         if mover.is_some_and(|mover| mover > usize::from(u16::MAX)) {
             return Err("mover out of range".into());
         }
+        // A little less than 0 is rounded up to a whole turn.
+        let turn = match turn.rem_euclid(TAU) {
+            turn if turn < TAU => turn,
+            _ => 0.0,
+        };
         Ok(Self {
             picture: picture.into(),
             place,
             normal,
             size,
-            turn: turn.rem_euclid(TAU),
+            turn,
             mover,
         })
     }
@@ -173,6 +179,12 @@ mod tests {
 
         let again = Mark::new("scorch_1", Vec3::ZERO, mark.normal(), 0.5, 0.0, None);
         assert_eq!(again.unwrap().normal(), mark.normal());
+
+        let whole = Mark::new("ok", Vec3::ZERO, Vec3::Z, 0.5, -1e-12, None);
+        assert_eq!(whole.unwrap().turn(), 0.0);
+
+        let tiny = Mark::new("ok", Vec3::ZERO, Vec3::Z * 1e-21, 0.5, 0.0, None);
+        assert_eq!(tiny.unwrap().normal(), Vec3::Z);
 
         for nowhere in [Vec3::NAN, Vec3::INFINITY] {
             assert!(Mark::new("ok", Vec3::ZERO, nowhere, 0.5, 0.0, None).is_err());
