@@ -254,8 +254,11 @@ record! {
 word! {
     /// How something turns with its path.
     Faces {
+        /// Not at all.
         "nowhere" = Nowhere,
+        /// Only to the sides, and stays level.
         "sides" = Sides,
+        /// Also uphill and downhill.
         "everywhere" = Everywhere,
     }
 }
@@ -519,11 +522,17 @@ record! {
 word! {
     /// Where on the screen a text is.
     ScreenPlace {
+        /// In the corner.
         "top left" = TopLeft,
+        /// In the middle of the upper edge.
         "top" = Top,
+        /// In the corner.
         "top right" = TopRight,
+        /// In the corner.
         "bottom left" = BottomLeft,
+        /// In the middle of the lower edge.
         "bottom" = Bottom,
+        /// In the corner.
         "bottom right" = BottomRight,
     }
 }
@@ -795,6 +804,7 @@ impl Part for Value {
         }
     }
     fn kind() -> String {
-        "yes or no, precise number, text, 3 x number, or {\"entity\": entity, or null}".into()
+        "value (yes or no, precise number, text, 3 x number, or {\"entity\": entity, or null})"
+            .into()
     }
 }
