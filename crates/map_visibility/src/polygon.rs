@@ -96,7 +96,7 @@ impl Polygon {
         let next = self.corners().iter().cycle().skip(1);
         let cut = self.corners().iter().zip(next).flat_map(|(&a, &b)| {
             let (from, to) = (plane.height(a), plane.height(b));
-            let crosses = (from < 0.0) != (to < 0.0);
+            let crosses = (from > 0.0 && to < 0.0) || (from < 0.0 && to > 0.0);
             let crossing = crosses.then(|| a + (b - a) * (from / (from - to)));
             (from >= 0.0).then_some(a).into_iter().chain(crossing)
         });

@@ -75,8 +75,10 @@ out vec3 v_place;
 out vec3 v_normal;
 #endif
 void main() {
-    mat4 by = u_bones[a_bones.x] * a_weights.x + u_bones[a_bones.y] * a_weights.y
-        + u_bones[a_bones.z] * a_weights.z + u_bones[a_bones.w] * a_weights.w;
+    mat4 by = (a_weights.y == 0.0 && a_weights.z == 0.0 && a_weights.w == 0.0)
+        ? u_bones[a_bones.x] * a_weights.x
+        : u_bones[a_bones.x] * a_weights.x + u_bones[a_bones.y] * a_weights.y
+            + u_bones[a_bones.z] * a_weights.z + u_bones[a_bones.w] * a_weights.w;
     vec3 x = by[0].xyz, y = by[1].xyz, z = by[2].xyz;
     // Stays at right angles to the surface. In a mirror, the back of a triangle is outside.
     // So the normal stays outside there, but not if both sides show, because those of
@@ -105,7 +107,6 @@ in float v_distance;
 uniform sampler2D u_albedo;
 uniform vec4 u_color;
 uniform vec3 u_shine; // Added after the light.
-uniform float u_min_alpha;
 uniform vec3 u_fog_color;
 uniform vec2 u_fog; // The share at the camera, and for each metre.
 out vec4 o_color;
@@ -151,7 +152,9 @@ void main() {
     // Before pixels are left out, or their neighbours could not choose a smaller version.
     glow *= texture(u_glow_map, place()).rgb;
 #endif
-    if (color.a < u_min_alpha) discard;
+#ifdef CUT_OUT
+    if (color.a < 0.5) discard;
+#endif
     vec3 shine = light();
 #ifdef LIGHTS
     shine = sqrt(shine * shine + moving());
@@ -276,7 +279,6 @@ struct Shader {
     uv: Option<glow::UniformLocation>,
     glow: Option<glow::UniformLocation>,
     max_light: Option<glow::UniformLocation>,
-    min_alpha: Option<glow::UniformLocation>,
     color: Option<glow::UniformLocation>,
     shine: Option<glow::UniformLocation>,
     towards: Option<glow::UniformLocation>,
@@ -304,7 +306,6 @@ impl Shader {
             uv: uniform("u_uv"),
             glow: uniform("u_glow"),
             max_light: uniform("u_max_light"),
-            min_alpha: uniform("u_min_alpha"),
             color: uniform("u_color"),
             shine: uniform("u_shine"),
             towards: uniform("u_towards"),
@@ -346,11 +347,13 @@ impl Shader {
     }
 }
 
-/// For one kind of material: without `Frame::lights`, and with them. So they cost nothing
-/// where none shines.
+/// For one kind of material: without `Frame::lights`, and with them, plus optional
+/// `CUT_OUT` variants so opaque shaders contain no `discard` and keep hardware Early-Z.
 struct Shaders {
     plain: Shader,
     lit: Shader,
+    cut_out: Option<Shader>,
+    lit_cut_out: Option<Shader>,
 }
 
 impl Shaders {
@@ -360,15 +363,35 @@ impl Shaders {
         sources: [&str; 2],
         attributes: &[&str],
         textures: &[&str],
+        has_cut_out: bool,
     ) -> Result<Self, RenderError> {
         let shader = |header: &str| {
             let program = build_program(gl, header, sources, attributes, textures)?;
             Ok(Shader::new(gl, program))
         };
+        let cut_out = has_cut_out
+            .then(|| shader(&format!("{header}\n#define CUT_OUT")))
+            .transpose()?;
+        let lit_cut_out = has_cut_out
+            .then(|| shader(&format!("{header}\n#define LIGHTS\n#define CUT_OUT")))
+            .transpose()?;
         Ok(Self {
             plain: shader(header)?,
             lit: shader(&format!("{header}\n#define LIGHTS"))?,
+            cut_out,
+            lit_cut_out,
         })
+    }
+
+    fn all(&self) -> impl Iterator<Item = &Shader> {
+        [
+            Some(&self.plain),
+            Some(&self.lit),
+            self.cut_out.as_ref(),
+            self.lit_cut_out.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
     }
 }
 
@@ -377,6 +400,9 @@ struct Uploaded {
     shape: TextureShape,
     bytes: u64,
 }
+
+/// Size of the `Bones` uniform block in bytes.
+const BONE_BLOCK: usize = MAX_BONES * size_of::<Mat4>();
 
 pub struct GlRenderer {
     gl: glow::Context,
@@ -388,14 +414,20 @@ pub struct GlRenderer {
     map_shaders: Shaders,
     water_shaders: Shaders,
     model_shaders: Shaders,
-    /// The bones of the model that is being drawn.
+    /// The bones of all models drawn in a frame, aligned to `bone_align` so one upload
+    /// serves every model draw via `bind_buffer_range`.
     bones: glow::Buffer,
+    bone_align: usize,
+    bone_bytes: Vec<u8>,
+    bone_offsets: Vec<i32>,
     /// The vertices that a draw has instead of those of its mesh, and the vertex
     /// array that reads them. Each such draw fills the buffer again.
     own_vertices: glow::Buffer,
     own_vao: glow::VertexArray,
     /// The indices of all pieces of a frame that are not drawn as they lie in their mesh.
     sorted: glow::Buffer,
+    sorted_indices: Vec<u32>,
+    sorted_bytes: Vec<u8>,
     overlay: OverlayPainter,
     sky: SkyPainter,
     /// Bound as the lightmap of unlit materials, so one shader serves both, and as the
@@ -515,11 +547,18 @@ impl GlRenderer {
         };
         let attributes = ["a_position", "a_uv", "a_light_uv", "a_normal"];
         let textures = ["u_albedo", "u_lightmap"];
-        let map_shaders = |place| {
+        let map_shaders = |place, has_cut_out| {
             let fragment = format!("{FRAGMENT}{place}{MAP_LIGHT}");
-            Shaders::new(&gl, header, [VERTEX, &fragment], &attributes, &textures)
+            Shaders::new(
+                &gl,
+                header,
+                [VERTEX, &fragment],
+                &attributes,
+                &textures,
+                has_cut_out,
+            )
         };
-        let (map_shaders, water_shaders) = (map_shaders(STILL)?, map_shaders(WAVES)?);
+        let (map_shaders, water_shaders) = (map_shaders(STILL, true)?, map_shaders(WAVES, false)?);
         let attributes = [
             "a_position",
             "a_normal",
@@ -531,7 +570,8 @@ impl GlRenderer {
         let textures = ["u_albedo", "u_glow_map"];
         let model_header = format!("{header}\n#define MODEL");
         let sources = [MODEL_VERTEX, &format!("{FRAGMENT}{STILL}{MODEL_LIGHT}")];
-        let model_shaders = Shaders::new(&gl, &model_header, sources, &attributes, &textures)?;
+        let model_shaders =
+            Shaders::new(&gl, &model_header, sources, &attributes, &textures, true)?;
         let overlay = OverlayPainter::new(&gl, header)?;
         let sky = SkyPainter::new(&gl, header)?;
         let white = TextureData {
@@ -546,12 +586,15 @@ impl GlRenderer {
         unsafe {
             let max_texture = gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE) as u32;
             let max_target = gl.get_parameter_i32(glow::MAX_RENDERBUFFER_SIZE) as u32;
+            let bone_align = gl
+                .get_parameter_i32(glow::UNIFORM_BUFFER_OFFSET_ALIGNMENT)
+                .max(1) as usize;
             let framebuffer = gl.create_framebuffer().map_err(device)?;
             let color = gl.create_renderbuffer().map_err(device)?;
             let depth = gl.create_renderbuffer().map_err(device)?;
             let bones = gl.create_buffer().map_err(device)?;
             // The block with the bones is the only one, so it has number 0.
-            for shader in [&model_shaders.plain, &model_shaders.lit] {
+            for shader in model_shaders.all() {
                 gl.uniform_block_binding(shader.program, 0, 0);
             }
             gl.bind_buffer_base(glow::UNIFORM_BUFFER, 0, Some(bones));
@@ -572,9 +615,14 @@ impl GlRenderer {
                 water_shaders,
                 model_shaders,
                 bones,
+                bone_align,
+                bone_bytes: Vec::new(),
+                bone_offsets: Vec::new(),
                 own_vertices,
                 own_vao,
                 sorted,
+                sorted_indices: Vec::new(),
+                sorted_bytes: Vec::new(),
                 overlay,
                 sky,
                 white,
@@ -708,13 +756,22 @@ fn model_vertex_bytes(vertices: &[ModelVertex]) -> Vec<u8> {
     bytes
 }
 
-/// Room for `MAX_BONES`, because OpenGL wants the whole block to be there.
-fn bone_bytes(bones: &[Mat4], transform: Mat4) -> Vec<u8> {
-    let moved = bones.iter().map(|bone| transform * bone);
-    let floats = moved.flat_map(|bone| bone.to_cols_array());
-    let mut bytes: Vec<u8> = floats.flat_map(f32::to_ne_bytes).collect();
-    bytes.resize(MAX_BONES * size_of::<Mat4>(), 0);
-    bytes
+/// Appends one model's bone matrices aligned to `align` so `bind_buffer_range` can
+/// address it inside a single per-frame uniform buffer.
+fn push_bones(bytes: &mut Vec<u8>, bones: &[Mat4], transform: Mat4, align: usize) -> Option<i32> {
+    let offset = bytes.len();
+    let end = offset.checked_add(BONE_BLOCK)?;
+    if end > i32::MAX as usize {
+        return None;
+    }
+    bytes.reserve(size_of_val(bones) + align);
+    for &bone in bones {
+        let moved = transform * bone;
+        bytes.extend_from_slice(moved.to_cols_array().map(f32::to_ne_bytes).as_flattened());
+    }
+    let next = bytes.len().next_multiple_of(align);
+    bytes.resize(next, 0);
+    Some(offset as i32)
 }
 
 impl Renderer for GlRenderer {
@@ -781,7 +838,9 @@ impl Renderer for GlRenderer {
                 glow::PixelUnpackData::Slice(Some(rgba)),
             );
         }
-        self.check()
+        #[cfg(debug_assertions)]
+        self.check()?;
+        Ok(())
     }
 
     fn destroy_mesh(&mut self, id: MeshId) {
@@ -808,25 +867,88 @@ impl Renderer for GlRenderer {
         let aspect = width as f32 / height as f32;
         // OpenGL's clip-space depth runs from -1 to 1.
         let view_proj = Mat4::perspective_rh_gl(cam.fov_y, aspect, cam.near, cam.far) * cam.view();
+        let textures = &self.textures;
         let texture = |id| {
-            self.textures
+            textures
                 .get(&id)
                 .map(|uploaded| uploaded.texture)
                 .ok_or(RenderError::UnknownTexture(id))
         };
         // The sky is one triangle that fills the picture.
         let sky = u64::from(frame.visible_sky().is_some());
-        let order = frame.in_order(|id| Some(&self.meshes.get(&id)?.pieces));
+        let mut order = frame.in_order(|id| Some(&self.meshes.get(&id)?.pieces));
+        // Draw solid opaque surfaces before cut-out surfaces, and both roughly front-to-back,
+        // so hardware Early-Z rejects occluded walls, props and sky pixels behind them.
+        let blended_start = order
+            .iter()
+            .position(|step| step.draw.material.transparency() == Transparency::Blended)
+            .unwrap_or(order.len());
+        let meshes = &self.meshes;
+        let eye = cam.position;
+        order[..blended_start].sort_by(|a, b| {
+            let key = |step: &Step| {
+                let is_cut_out = step.draw.material.transparency() == Transparency::CutOut;
+                let middle = meshes
+                    .get(&step.draw.mesh)
+                    .and_then(|mesh| mesh.pieces.first())
+                    .map_or(Vec3::ZERO, |piece| piece.middle);
+                let transform = match step.draw.material {
+                    Material::Model { .. } => step
+                        .draw
+                        .bones
+                        .first()
+                        .map_or(step.draw.transform, |bone| step.draw.transform * *bone),
+                    _ => step.draw.transform,
+                };
+                let distance = transform.transform_point3(middle).distance_squared(eye);
+                (is_cut_out, distance)
+            };
+            let (a_cut, a_dist) = key(a);
+            let (b_cut, b_dist) = key(b);
+            a_cut.cmp(&b_cut).then_with(|| a_dist.total_cmp(&b_dist))
+        });
         let draw_calls = sky + (runs(&order).count() + frame.overlay.parts.len()) as u64;
-        // What has several steps has several pieces, so its mesh is there.
-        let mut sorted = Vec::new();
-        for step in runs(&order).filter(|run| run.len() > 1).flatten() {
-            let indices = step.indices.start as usize..step.indices.end as usize;
-            sorted.extend_from_slice(&self.meshes[&step.draw.mesh].to_sort[indices]);
+        // Pack all sorted transparent indices and all model bone matrices once per frame so
+        // the draw loop makes one upload of each instead of hundreds of buffer reallocations.
+        self.sorted_indices.clear();
+        self.bone_bytes.clear();
+        self.bone_offsets.clear();
+        for run in runs(&order) {
+            let draw = run[0].draw;
+            let mesh = self
+                .meshes
+                .get(&draw.mesh)
+                .ok_or(RenderError::UnknownMesh(draw.mesh))?;
+            draw.validate(mesh.vertex_count, mesh.bones)?;
+            if run.len() > 1 {
+                for step in run {
+                    let indices = step.indices.start as usize..step.indices.end as usize;
+                    self.sorted_indices
+                        .extend_from_slice(&mesh.to_sort[indices]);
+                }
+            }
+            if matches!(draw.material, Material::Model { .. }) {
+                let offset = push_bones(
+                    &mut self.bone_bytes,
+                    draw.bones,
+                    draw.transform,
+                    self.bone_align,
+                )
+                .ok_or(RenderError::InvalidData("too many model bones in a frame"))?;
+                self.bone_offsets.push(offset);
+            }
+        }
+        if let Some(&last) = self.bone_offsets.last() {
+            // OpenGL requires the full uniform block size past the last bound offset.
+            let need = last as usize + BONE_BLOCK;
+            if self.bone_bytes.len() < need {
+                self.bone_bytes.resize(need, 0);
+            }
         }
         let parts = frame.overlay.parts.iter();
         let mut triangles = sky + parts.map(|part| part.indices.len() as u64 / 3).sum::<u64>();
         let [r, g, b] = frame.background();
+        let [near_fog, more_fog] = Fog::shares(frame.fog);
         // SAFETY: all objects come from this renderer's own tables.
         unsafe {
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.framebuffer));
@@ -841,50 +963,91 @@ impl Renderer for GlRenderer {
             // The picture itself is never see-through, so its alpha stays 1.
             gl.color_mask(true, true, true, false);
             gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
-            if let Some(sky) = frame.visible_sky() {
-                let panorama = sky.panorama.map(|p| texture(p.texture)).transpose()?;
-                self.sky.draw(gl, sky, cam.rays(aspect), panorama);
+            let sky_panorama = match frame.visible_sky() {
+                Some(sky) => Some((sky, sky.panorama.map(|p| texture(p.texture)).transpose()?)),
+                None => None,
+            };
+            if !self.bone_bytes.is_empty() {
+                gl.bind_buffer(glow::UNIFORM_BUFFER, Some(self.bones));
+                gl.buffer_data_u8_slice(glow::UNIFORM_BUFFER, &self.bone_bytes, glow::STREAM_DRAW);
             }
-            let all = [&self.map_shaders, &self.water_shaders, &self.model_shaders];
-            for shader in all.into_iter().flat_map(|s| [&s.plain, &s.lit]) {
-                gl.use_program(Some(shader.program));
-                gl.uniform_3_f32(shader.fog_color.as_ref(), r, g, b);
-                let [near, more] = Fog::shares(frame.fog);
-                gl.uniform_2_f32(shader.fog.as_ref(), near, more);
-                // Only models change them.
-                gl.uniform_4_f32(shader.color.as_ref(), 1.0, 1.0, 1.0, 1.0);
-                gl.uniform_3_f32(shader.shine.as_ref(), 0.0, 0.0, 0.0);
-            }
-            if !sorted.is_empty() {
+            if !self.sorted_indices.is_empty() {
                 // The vertex array keeps the buffer, and this one gets another before each use.
                 gl.bind_vertex_array(Some(self.own_vao));
                 gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(self.sorted));
-                let bytes = index_bytes(&sorted);
-                gl.buffer_data_u8_slice(glow::ELEMENT_ARRAY_BUFFER, &bytes, glow::STREAM_DRAW);
+                self.sorted_bytes.clear();
+                self.sorted_bytes.reserve(self.sorted_indices.len() * 4);
+                for index in &self.sorted_indices {
+                    self.sorted_bytes.extend_from_slice(&index.to_ne_bytes());
+                }
+                gl.buffer_data_u8_slice(
+                    glow::ELEMENT_ARRAY_BUFFER,
+                    &self.sorted_bytes,
+                    glow::STREAM_DRAW,
+                );
             }
-            // How many of `sorted` were drawn.
+            // Set per-frame uniforms lazily, only for programs actually used in this frame.
+            let mut prepared = [false; 10];
+            let mut current_program = None;
+            let mut current_vao = None;
+            let mut current_albedo = None;
+            let mut current_second = None;
+            let mut current_blend = false;
+            let mut current_depth_mask = true;
+            let mut sky_drawn = false;
+            gl.disable(glow::BLEND);
+            // How many of `sorted_indices` were drawn, and which model bone offset is next.
             let mut drawn = 0;
+            let mut model_index = 0;
             // The program that got lights last, and which. Draws beside each other mostly
             // share them.
             let mut lit = None;
             for run in runs(&order) {
                 let draw = run[0].draw;
-                let mesh = self
-                    .meshes
-                    .get(&draw.mesh)
-                    .ok_or(RenderError::UnknownMesh(draw.mesh))?;
-                draw.validate(mesh.vertex_count, mesh.bones)?;
-                let shaders = match draw.material {
-                    Material::Unlit { .. } | Material::Lightmapped { .. } => &self.map_shaders,
-                    Material::Water { .. } => &self.water_shaders,
-                    Material::Model { .. } => &self.model_shaders,
+                let transparency = draw.material.transparency();
+                if !sky_drawn && transparency == Transparency::Blended {
+                    if let Some((sky, panorama)) = sky_panorama {
+                        self.sky.draw(gl, sky, cam.rays(aspect), panorama);
+                        current_program = None;
+                        current_vao = None;
+                        current_albedo = None;
+                        current_blend = false;
+                        current_depth_mask = true;
+                    }
+                    sky_drawn = true;
+                }
+                let mesh = &self.meshes[&draw.mesh];
+                let (shaders, kind_index) = match draw.material {
+                    Material::Unlit { .. } | Material::Lightmapped { .. } => (&self.map_shaders, 0),
+                    Material::Water { .. } => (&self.water_shaders, 4),
+                    Material::Model { .. } => (&self.model_shaders, 6),
                 };
                 let lights = draw.lit_by(frame.lights);
-                let shader = match lights {
-                    0 => &shaders.plain,
-                    _ => &shaders.lit,
+                let is_cut_out = transparency == Transparency::CutOut;
+                let (shader, program_index) = match (lights != 0, is_cut_out) {
+                    (false, false) => (&shaders.plain, kind_index),
+                    (true, false) => (&shaders.lit, kind_index + 1),
+                    (false, true) => (
+                        shaders.cut_out.as_ref().unwrap_or(&shaders.plain),
+                        kind_index + 2,
+                    ),
+                    (true, true) => (
+                        shaders.lit_cut_out.as_ref().unwrap_or(&shaders.lit),
+                        kind_index + 3,
+                    ),
                 };
-                gl.use_program(Some(shader.program));
+                if current_program != Some(shader.program) {
+                    gl.use_program(Some(shader.program));
+                    current_program = Some(shader.program);
+                }
+                if !prepared[program_index] {
+                    gl.uniform_3_f32(shader.fog_color.as_ref(), r, g, b);
+                    gl.uniform_2_f32(shader.fog.as_ref(), near_fog, more_fog);
+                    // Only models change them.
+                    gl.uniform_4_f32(shader.color.as_ref(), 1.0, 1.0, 1.0, 1.0);
+                    gl.uniform_3_f32(shader.shine.as_ref(), 0.0, 0.0, 0.0);
+                    prepared[program_index] = true;
+                }
                 if lights != 0 {
                     if lit != Some((shader.program, lights)) {
                         shader.set_lights(gl, frame.lights, lights);
@@ -896,7 +1059,6 @@ impl Renderer for GlRenderer {
                     let turn = turn_of(&draw.transform).to_cols_array();
                     gl.uniform_matrix_3_f32_slice(shader.turn.as_ref(), false, &turn);
                 }
-                let transparency = draw.material.transparency();
                 let mut mvp = view_proj * draw.transform;
                 let mut shows_backs = false;
                 let (albedo, second, max_light, glow, [x, y], scale) = match draw.material {
@@ -923,9 +1085,15 @@ impl Renderer for GlRenderer {
                         gl.uniform_4_f32(shader.color.as_ref(), r, g, b, a);
                         // The bones include the transform, which the light needs.
                         mvp = view_proj;
-                        let bones = bone_bytes(draw.bones, draw.transform);
-                        gl.bind_buffer(glow::UNIFORM_BUFFER, Some(self.bones));
-                        gl.buffer_data_u8_slice(glow::UNIFORM_BUFFER, &bones, glow::STREAM_DRAW);
+                        let offset = self.bone_offsets[model_index];
+                        model_index += 1;
+                        gl.bind_buffer_range(
+                            glow::UNIFORM_BUFFER,
+                            0,
+                            Some(self.bones),
+                            offset,
+                            BONE_BLOCK as i32,
+                        );
                         for (uniform, value) in [
                             (&shader.towards, light.towards),
                             (&shader.shadow, light.shadow),
@@ -985,31 +1153,42 @@ impl Renderer for GlRenderer {
                     }
                 };
                 let is_blended = transparency == Transparency::Blended;
-                match is_blended {
-                    true => gl.enable(glow::BLEND),
-                    false => gl.disable(glow::BLEND),
+                if is_blended != current_blend {
+                    match is_blended {
+                        true => gl.enable(glow::BLEND),
+                        false => gl.disable(glow::BLEND),
+                    }
+                    current_blend = is_blended;
                 }
-                gl.depth_mask(!is_blended);
-                let min_alpha = match transparency {
-                    Transparency::CutOut => 0.5,
-                    _ => 0.0,
-                };
-                gl.uniform_1_f32(shader.min_alpha.as_ref(), min_alpha);
+                if !is_blended != current_depth_mask {
+                    gl.depth_mask(!is_blended);
+                    current_depth_mask = !is_blended;
+                }
                 for (uniform, value) in [(&shader.glow, glow), (&shader.max_light, max_light)] {
                     gl.uniform_3_f32(uniform.as_ref(), value.x, value.y, value.z);
                 }
                 gl.uniform_3_f32(shader.uv.as_ref(), x, y, scale);
-                gl.active_texture(glow::TEXTURE1);
-                gl.bind_texture(glow::TEXTURE_2D, Some(second));
-                gl.active_texture(glow::TEXTURE0);
-                gl.bind_texture(glow::TEXTURE_2D, Some(albedo));
+                if current_second != Some(second) {
+                    gl.active_texture(glow::TEXTURE1);
+                    gl.bind_texture(glow::TEXTURE_2D, Some(second));
+                    current_second = Some(second);
+                }
+                if current_albedo != Some(albedo) {
+                    gl.active_texture(glow::TEXTURE0);
+                    gl.bind_texture(glow::TEXTURE_2D, Some(albedo));
+                    current_albedo = Some(albedo);
+                }
                 let mvp = mvp.to_cols_array();
                 gl.uniform_matrix_4_f32_slice(shader.mvp.as_ref(), false, &mvp);
                 if draw.vertices.is_empty() {
-                    gl.bind_vertex_array(Some(mesh.vao));
+                    if current_vao != Some(mesh.vao) {
+                        gl.bind_vertex_array(Some(mesh.vao));
+                        current_vao = Some(mesh.vao);
+                    }
                 } else {
                     let vertices = model_vertex_bytes(draw.vertices);
                     gl.bind_vertex_array(Some(self.own_vao));
+                    current_vao = None;
                     gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(mesh.indices));
                     match mesh.colors {
                         Some(colors) => read_colors(gl, colors),
@@ -1040,16 +1219,25 @@ impl Renderer for GlRenderer {
                     gl.enable(glow::CULL_FACE);
                 }
             }
+            if !sky_drawn && let Some((sky, panorama)) = sky_panorama {
+                self.sky.draw(gl, sky, cam.rays(aspect), panorama);
+            }
             gl.bind_vertex_array(None);
             gl.viewport(0, 0, self.width, self.height);
         }
         let size = [self.width, self.height];
         self.overlay.draw(gl, frame.overlay, size, texture)?;
+        // Submit the offscreen frame right away so the GPU renders it while `present` waits
+        // for the screen's frame callback, without touching the window swapchain yet.
+        // SAFETY: plain flush on the current context.
+        unsafe { gl.flush() };
         measurements::add(measurements::DRAW_CALLS, draw_calls);
         measurements::add(measurements::TRIANGLES, triangles);
         measurements::set_bytes(measurements::TEXTURE_MEMORY, self.texture_bytes);
         measurements::set_bytes(measurements::MESH_MEMORY, self.mesh_bytes);
-        self.check()
+        #[cfg(debug_assertions)]
+        self.check()?;
+        Ok(())
     }
 
     /// Copies the frame to the context's own framebuffer. The context then
@@ -1073,10 +1261,10 @@ impl Renderer for GlRenderer {
                 glow::COLOR_BUFFER_BIT,
                 glow::NEAREST,
             );
-            // Otherwise the driver may keep all of it until the window gets the picture.
-            gl.flush();
         }
-        self.check()
+        #[cfg(debug_assertions)]
+        self.check()?;
+        Ok(())
     }
 
     fn resize(&mut self, width: u32, height: u32) -> Result<(), RenderError> {
@@ -1149,8 +1337,9 @@ impl Drop for GlRenderer {
             self.overlay.delete(&self.gl);
             self.sky.delete(&self.gl);
             for shaders in [&self.map_shaders, &self.water_shaders, &self.model_shaders] {
-                self.gl.delete_program(shaders.plain.program);
-                self.gl.delete_program(shaders.lit.program);
+                for shader in shaders.all() {
+                    self.gl.delete_program(shader.program);
+                }
             }
             self.gl.delete_buffer(self.bones);
             self.gl.delete_vertex_array(self.own_vao);

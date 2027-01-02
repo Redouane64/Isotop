@@ -387,3 +387,53 @@ box min 3 0 0 max 3.5 4 3 texture wall unseen"
     let patched = format!("{leaking}\nbox min -0.5 -0.5 1 max 0 4.5 3 texture wall unseen\n{hole}");
     assert!(find_leak(&parse(&patched)).is_some());
 }
+
+#[test]
+fn exterior_seeds_and_faces_near_splitting_planes_stay_visible() {
+    // A light just below the floor sits outside the static brush bounds, yet inside
+    // Space's grid; the exterior it reaches must also count as inside and seen.
+    let wide = ROOMS.replace("max 18 4.5 0 texture", "max 18 9 0 texture");
+    let exterior = Vec3::new(3.0, 6.0, 1.0);
+    let outer_wall = [
+        [1.0, 4.5, 0.5],
+        [3.0, 4.5, 0.5],
+        [3.0, 4.5, 2.5],
+        [1.0, 4.5, 2.5],
+    ]
+    .map(Vec3::from);
+    let (visibility, unseen) = Visibility::find(&parse(&wide), &[]);
+    assert!(!unseen.is_inside(&visibility, exterior));
+    assert!(unseen.hides(&visibility, &outer_wall, Vec3::Y));
+
+    let seeded = format!("{wide}\nlight at 2 2 -0.58 radius 5");
+    let (visibility, unseen) = Visibility::find(&parse(&seeded), &[]);
+    assert!(unseen.is_inside(&visibility, exterior));
+    assert!(!unseen.hides(&visibility, &outer_wall, Vec3::Y));
+
+    // A visible face 1.2 mm behind a splitting plane lifts across it (LIFT = 1.5 mm)
+    // and must still be checked against the area on the other side.
+    let jamb_map = parse(
+        "isotope-map 1
+spawn at 2 2 0
+box min -0.5 -0.5 -0.5 max 9 4.5 0 texture floor
+box min -0.5 -0.5 3 max 9 4.5 3.5 texture floor
+box min -0.5 -0.5 0 max 0 4.5 3 texture wall
+box min 8.5 -0.5 0 max 9 4.5 3 texture wall
+box min 0 -0.5 0 max 8.5 0 3 texture wall
+box min 0 4 0 max 8.5 4.5 3 texture wall
+box min 4 0 0 max 4.5 3 3 texture wall
+box min 4 3 2 max 4.5 4 3 texture wall
+box min 4 3 0 max 4.2488 3.5 2 texture wall",
+    );
+    let (visibility, unseen) = Visibility::find(&jamb_map, &[]);
+    let jamb = [
+        [4.2488, 3.0, 0.0],
+        [4.2488, 3.5, 0.0],
+        [4.2488, 3.5, 2.0],
+        [4.2488, 3.0, 2.0],
+    ]
+    .map(Vec3::from);
+    assert_eq!(visibility.areas(), 2);
+    assert_eq!(visibility.areas_of(&jamb).count(), 1);
+    assert!(!unseen.hides(&visibility, &jamb, Vec3::X));
+}

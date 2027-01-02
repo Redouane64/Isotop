@@ -33,8 +33,11 @@ impl Drop for Windowed {
 }
 
 impl Windowed {
-    pub fn swap(&self) -> Result<(), RenderError> {
+    pub fn before_present(&self) {
         self.window.before_present();
+    }
+
+    pub fn swap(&self) -> Result<(), RenderError> {
         self.surface
             .swap_buffers(&self.context)
             .map_err(|e| RenderError::Device(e.to_string()))
