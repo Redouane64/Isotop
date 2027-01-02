@@ -196,7 +196,7 @@ impl Workspace {
     ) -> Result<(), commands::Error> {
         let path: NewFilePath = field(&file.input, &file.path)?;
         let (folder, inside) = self.split(&path)?;
-        let fail = |error: std::io::Error| Error::new(&*path, None, reason(&error));
+        let fail = |error: std::io::Error| Error::new(&path, None, reason(&error));
         let dir = folder.dir().map_err(fail)?;
         let Some((parent, _)) = inside.rsplit_once('/') else {
             return Ok(());
