@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use assets::Assets;
-use commands::{Command, Context, Error, Pictures};
+use commands::{Command, Context, Error};
 use content::Maps;
 use controls::PlayerControls;
 use game_client::scene::camera;
@@ -16,7 +16,7 @@ use glam::Vec3;
 use menus::{Button, Did, Heard, Save, Server, State};
 use modules::Registry;
 use platform_api::{Event, Key};
-use project::{NewFile, ShortName, Workspace};
+use project::ShortName;
 use render_api::{Frame, Image, Renderer, Renderers, Target};
 use requests::Request;
 use schemars::JsonSchema;
@@ -28,10 +28,10 @@ use world::{Channel, HeardText, PlayerName, TalkText};
 
 use crate::command_line::wrong;
 use crate::maps::load_parts;
-use crate::screenshot::{encode, open as open_renderer, ui_of, usual_size};
+use crate::screenshot::{
+    MENU_FRAMES, check_output, encode, open as open_renderer, save, ui_of, usual_size,
+};
 
-/// Of the menu, before the picture is taken, so that it can scroll to the focus.
-const FRAMES: usize = 3;
 /// When the last of the example messages came.
 const EXAMPLE_TIME: Duration = Duration::from_secs(3600);
 /// What is behind the menu, instead of a game.
@@ -40,7 +40,7 @@ const BEHIND: [f32; 3] = [0.12, 0.16, 0.2];
 pub fn commands() -> [Command; 1] {
     [Command::changes_project(
         "screenshot-menu",
-        "Saves a picture of a menu as a new PNG file, as the game shows it, with example saved \
+        "Shows a picture of a menu, and saves it as a new PNG file if asked, as the game shows it, with example saved \
          games, servers and messages, and the settings and keys that the game chose. Needs no graphics card.",
         screenshot_menu,
     )]
@@ -52,8 +52,11 @@ struct ScreenshotMenu {
     folder: String,
     /// The menu: main is the file menus/main.toml.
     menu: String,
-    /// The new file, such as my-game/menu.png. Never replaces one.
-    output: String,
+    /// The new file, such as my-game/menu.png. Never replaces one, and makes the folders
+    /// inside the project that are missing. Unless given, no file is saved, for callers
+    /// that get the picture with the answer, as agents do.
+    #[serde(default)]
+    output: Option<String>,
     /// Width and height in pixels. 1280 and 720 unless given.
     #[serde(default = "usual_size")]
     #[schemars(inner(range(min = 100, max = 4096)))]
@@ -84,8 +87,8 @@ fn first() -> usize {
 
 #[derive(Serialize, JsonSchema)]
 struct Saved {
-    /// The new file.
-    output: String,
+    /// The new file, if one was asked for.
+    output: Option<String>,
     /// Whether the menu was drawn as if a game ran behind it.
     playing: bool,
     /// The renderer that drew it.
@@ -93,10 +96,7 @@ struct Saved {
 }
 
 fn screenshot_menu(context: &mut Context, input: ScreenshotMenu) -> Result<Saved, Error> {
-    if !input.output.ends_with(".png") {
-        let expected = "a file name that ends in .png";
-        return Err(wrong("output", expected, "another name"));
-    }
+    check_output(context, "output", input.output.as_deref())?;
     let Drawn {
         image,
         is_playing,
@@ -114,17 +114,7 @@ fn screenshot_menu(context: &mut Context, input: ScreenshotMenu) -> Result<Saved
         input.focus,
     )?;
     let bytes = encode(&image).map_err(Error::failed)?;
-    let file = NewFile {
-        input: "output".into(),
-        path: input.output.clone(),
-        bytes,
-    };
-    context
-        .get::<Workspace>()?
-        .write_new(std::slice::from_ref(&file))?;
-    if let Ok(shown) = context.get::<Pictures>() {
-        shown.add(file.path, file.bytes);
-    }
+    save(context, vec![(String::new(), input.output.clone(), bytes)])?;
     Ok(Saved {
         output: input.output,
         playing: is_playing,
@@ -178,19 +168,7 @@ pub fn open(context: &Context, input: Wanted) -> Result<Opened, Error> {
         let expected = "the name of a menu, because isotope.toml has no start_menu";
         return Err(wrong("menu", expected, "nothing"));
     };
-    let file = format!("menus/{menu}.toml");
-    if let Some(broken) = broken.into_iter().find(|error| error.file == file) {
-        return Err(in_folder(broken).into());
-    }
-    let name = ShortName::new(menu).filter(|name| menus.contains_key(&**name));
-    let Some(name) = name else {
-        let known: Vec<&str> = menus.keys().map(|name| &**name).collect();
-        let expected = match known.is_empty() {
-            true => "a menu, and the project has none".into(),
-            false => format!("one of the menus {}", known.join(", ")),
-        };
-        return Err(wrong("menu", &expected, &format!("{menu:?}")));
-    };
+    let name = find(menus.keys(), broken, folder, "menu", menu)?;
     // Those that the menu shows, or it would seem empty.
     let channels: Vec<Channel> = menus[&*name].channels().cloned().collect();
     let renderers: Renderers = registry.take().map_err(Error::failed)?;
@@ -252,6 +230,30 @@ pub fn open(context: &Context, input: Wanted) -> Result<Opened, Error> {
         stage,
         maps,
         registry,
+    })
+}
+
+/// The name of a menu that works. `names` are those of the menus that do, `broken` is what
+/// is wrong with the others, and `field` is the input that holds `menu`.
+pub fn find<'a>(
+    names: impl Iterator<Item = &'a String>,
+    broken: Vec<project::Error>,
+    folder: &str,
+    field: &str,
+    menu: &str,
+) -> Result<ShortName, Error> {
+    let file = format!("menus/{menu}.toml");
+    if let Some(broken) = broken.into_iter().find(|error| error.file == file) {
+        return Err(broken.inside(folder).into());
+    }
+    let known: Vec<&str> = names.map(|name| &**name).collect();
+    let name = ShortName::new(menu).filter(|name| known.contains(&&**name));
+    name.ok_or_else(|| {
+        let expected = match known.is_empty() {
+            true => "a menu, and the project has none".into(),
+            false => format!("one of the menus {}", known.join(", ")),
+        };
+        wrong(field, &expected, &format!("{menu:?}"))
     })
 }
 
@@ -419,7 +421,7 @@ impl Stage {
 
     /// Draws until everything is where it stays.
     pub fn settle(&mut self) -> Result<(), Error> {
-        for _ in 0..FRAMES {
+        for _ in 0..MENU_FRAMES {
             self.frame()?;
         }
         Ok(())

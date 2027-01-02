@@ -102,6 +102,11 @@ pub struct Loaded {
 }
 
 impl Loaded {
+    /// `None` for the engine's own maps.
+    pub fn project(&self) -> Option<&project::Project> {
+        self.maps.project.as_ref()
+    }
+
     /// The scripts of items for one more player. They remember things, so nobody can share
     /// them.
     pub fn more_item_scripts(&self) -> ItemScripts {
