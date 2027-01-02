@@ -34,12 +34,12 @@ Changes the project.
 | `map` | text | required | The map, such as maps/start.map. |
 | `revision` | text or null | `null` | The version that line numbers are from. Needed only if a step has lines. Refused if the map has changed since. |
 | `steps` | a list from 1 to 100 items (each: an object) | required | What to do, in this order. Each step chooses things with one of names, paths, lines or new, and does one thing with them. Only add chooses nothing. |
-| `steps[].names` | a list (each: text) or null | `null` | Chooses all entities with these names, and their shapes, models and lights. |
+| `steps[].names` | a list (each: text) or null | `null` | Chooses all entities with these names, and their shapes, models, marks and lights. |
 | `steps[].paths` | a list (each: text) or null | `null` | Chooses the paths with these names. |
 | `steps[].lines` | a list (each: a whole number of at least 0) or null | `null` | Chooses things by their lines in that revision, whatever earlier steps did. |
 | `steps[].new` | a whole number of at least 0 or null | `null` | Chooses what an earlier step made or changed. The first step is 0. Of copy, only the copies. |
 | `steps[].parts` | "shapes" or "both" or "entity" or null | optional | Which part of chosen entities. Usually not needed: set finds the part that has the value, hollow, cut, side, make_entity, add_to and release take shapes, and all else takes both. |
-| `steps[].set` | an object (each value: text or a number or true or false or a list (each: a number) or null) or null | optional | Gives values by name, as maps write them, such as {"speed": 3, "texture": "crate"}. null takes one out. A new name of an entity also changes its shapes, lights and links to it, and a new path of a path, which is its name, what follows it. |
+| `steps[].set` | an object (each value: text or a number or true or false or a list (each: a number) or null) or null | optional | Gives values by name, as maps write them, such as {"speed": 3, "texture": "crate"}. null takes one out. A new name of an entity also changes its shapes, marks, lights and links to it, and a new path of a path, which is its name, what follows it. |
 | `steps[].side` | text or null | `null` | Only with set: the side that gets its own texture, tile or shift, such as +x, -z or slope. |
 | `steps[].move` | a list of 3 items (each: a number) or null | `null` | Moves by this many metres along x, y and z. |
 | `steps[].rotate` | an object or null | optional | Turns. |
@@ -437,7 +437,7 @@ Read-only.
 | `contains[].kind` | text | The first word of the line. |
 | `contains[].type` | text or null | The type of an entity, such as door. |
 | `contains[].name` | text or null | The name of an entity. |
-| `contains[].entity` | an object or null | The entity that the shape, model, light or force belongs to. All but lights move with it, and are here where the map puts them. Lights are only switched by it, and so are water and forces with `switch` alone. |
+| `contains[].entity` | an object or null | The entity that the shape, model, mark, light or force belongs to. All but lights move with it, and are here where the map puts them. Lights are only switched by it, and so are water and forces with `switch` alone. |
 | `contains[].entity.type` | text | Its type, such as door. |
 | `contains[].entity.name` | text or null | Its name. |
 | `contains[].entity.line` | a whole number of at least 0 or null | Its line in the map. |
@@ -446,7 +446,7 @@ Read-only.
 | `below.kind` | text | The first word of the line. |
 | `below.type` | text or null | The type of an entity, such as door. |
 | `below.name` | text or null | The name of an entity. |
-| `below.entity` | an object or null | The entity that the shape, model, light or force belongs to. All but lights move with it, and are here where the map puts them. Lights are only switched by it, and so are water and forces with `switch` alone. |
+| `below.entity` | an object or null | The entity that the shape, model, mark, light or force belongs to. All but lights move with it, and are here where the map puts them. Lights are only switched by it, and so are water and forces with `switch` alone. |
 | `below.entity.type` | text | Its type, such as door. |
 | `below.entity.name` | text or null | Its name. |
 | `below.entity.line` | a whole number of at least 0 or null | Its line in the map. |
@@ -462,7 +462,7 @@ Read-only.
 | `above.kind` | text | The first word of the line. |
 | `above.type` | text or null | The type of an entity, such as door. |
 | `above.name` | text or null | The name of an entity. |
-| `above.entity` | an object or null | The entity that the shape, model, light or force belongs to. All but lights move with it, and are here where the map puts them. Lights are only switched by it, and so are water and forces with `switch` alone. |
+| `above.entity` | an object or null | The entity that the shape, model, mark, light or force belongs to. All but lights move with it, and are here where the map puts them. Lights are only switched by it, and so are water and forces with `switch` alone. |
 | `above.entity.type` | text | Its type, such as door. |
 | `above.entity.name` | text or null | Its name. |
 | `above.entity.line` | a whole number of at least 0 or null | Its line in the map. |
@@ -486,7 +486,7 @@ Read-only.
 | `nearest[].kind` | text | The first word of the line. |
 | `nearest[].type` | text or null | The type of an entity, such as door. |
 | `nearest[].name` | text or null | The name of an entity. |
-| `nearest[].entity` | an object or null | The entity that the shape, model, light or force belongs to. All but lights move with it, and are here where the map puts them. Lights are only switched by it, and so are water and forces with `switch` alone. |
+| `nearest[].entity` | an object or null | The entity that the shape, model, mark, light or force belongs to. All but lights move with it, and are here where the map puts them. Lights are only switched by it, and so are water and forces with `switch` alone. |
 | `nearest[].entity.type` | text | Its type, such as door. |
 | `nearest[].entity.name` | text or null | Its name. |
 | `nearest[].entity.line` | a whole number of at least 0 or null | Its line in the map. |
@@ -496,7 +496,7 @@ Read-only.
 | `hits[].kind` | text | The first word of the line. |
 | `hits[].type` | text or null | The type of an entity, such as door. |
 | `hits[].name` | text or null | The name of an entity. |
-| `hits[].entity` | an object or null | The entity that the shape, model, light or force belongs to. All but lights move with it, and are here where the map puts them. Lights are only switched by it, and so are water and forces with `switch` alone. |
+| `hits[].entity` | an object or null | The entity that the shape, model, mark, light or force belongs to. All but lights move with it, and are here where the map puts them. Lights are only switched by it, and so are water and forces with `switch` alone. |
 | `hits[].entity.type` | text | Its type, such as door. |
 | `hits[].entity.name` | text or null | Its name. |
 | `hits[].entity.line` | a whole number of at least 0 or null | Its line in the map. |
@@ -512,7 +512,7 @@ Read-only.
 | `things[].kind` | text | The first word of the line. |
 | `things[].type` | text or null | The type of an entity, such as door. |
 | `things[].name` | text or null | The name of an entity. |
-| `things[].entity` | an object or null | The entity that the shape, model, light or force belongs to. All but lights move with it, and are here where the map puts them. Lights are only switched by it, and so are water and forces with `switch` alone. |
+| `things[].entity` | an object or null | The entity that the shape, model, mark, light or force belongs to. All but lights move with it, and are here where the map puts them. Lights are only switched by it, and so are water and forces with `switch` alone. |
 | `things[].entity.type` | text | Its type, such as door. |
 | `things[].entity.name` | text or null | Its name. |
 | `things[].entity.line` | a whole number of at least 0 or null | Its line in the map. |
@@ -926,13 +926,13 @@ Read-only.
 | --- | --- | --- | --- |
 | `folder` | text or null | `null` | Name of the project's folder. The engine's own maps unless given. |
 | `map` | text or null | `null` | The map, such as maps/start.map. The one that opens first unless given. |
-| `kind` | text or null | `null` | Only this kind: the first word of a line, such as box, model, light, spawn, water or entity, or shape for every solid shape. |
+| `kind` | text or null | `null` | Only this kind: the first word of a line, such as box, model, light, sprite, mark, spawn, water or entity, or shape for every solid shape. |
 | `type` | text or null | `null` | Only entities of this type, such as door. |
 | `name` | text or null | `null` | Only entities with this in their name, in small or capital letters. |
 | `material` | text or null | `null` | Only what uses this material, also on a single side. |
 | `lines` | a list from 1 to 1000 items (each: a whole number of at least 0) or null | `null` | Only these lines. |
 | `inside` | a list of 2 items (each: a list of 3 items (each: a number)) or null | `null` | Only what is at least partly in this box: two opposite corners, in metres. What only touches it doesn't count. |
-| `belongs_to` | text or null | `null` | Only the shapes, models, lights and forces of the entity with this name. |
+| `belongs_to` | text or null | `null` | Only the shapes, models, marks, lights and forces of the entity with this name. |
 | `details` | true or false | `false` | Also says what counts for all that the lines don't say. |
 | `skip` | a whole number of at least 0 | `0` | How many to leave out at the start, as next says. |
 | `limit` | a whole number from 1 to 200 | `200` | How many to list at most. |
@@ -947,7 +947,7 @@ Read-only.
 | `things[].kind` | text | The first word of the line. |
 | `things[].type` | text or null | The type of an entity, such as door. |
 | `things[].name` | text or null | The name of an entity. |
-| `things[].entity` | an object or null | The entity that the shape, model, light or force belongs to. All but lights move with it, and are here where the map puts them. Lights are only switched by it, and so are water and forces with `switch` alone. |
+| `things[].entity` | an object or null | The entity that the shape, model, mark, light or force belongs to. All but lights move with it, and are here where the map puts them. Lights are only switched by it, and so are water and forces with `switch` alone. |
 | `things[].entity.type` | text | Its type, such as door. |
 | `things[].entity.name` | text or null | Its name. |
 | `things[].entity.line` | a whole number of at least 0 or null | Its line in the map. |
@@ -963,7 +963,7 @@ Read-only.
 | `things[].bounds` | a list of 2 items (each: a list of 3 items (each: a number)) or null | The lowest and the highest corner of the upright box around it, after it was turned. Left out for a point, such as a light, or a model whose file is missing. |
 | `things[].middle` | a list of 3 items (each: a number) or null | The middle of bounds, or the point. |
 | `things[].size` | a list of 3 items (each: a number) or null | How large bounds is along x, y and z. |
-| `things[].shapes` | a list (each: a whole number of at least 0) | The lines of the shapes, models, lights and forces of an entity, and of the forces and the water that it switches. |
+| `things[].shapes` | a list (each: a whole number of at least 0) | The lines of the shapes, models, marks, lights and forces of an entity, and of the forces and the water that it switches. |
 | `things[].links_to` | a list (each: an object) | The entities that this one refers to, such as those it starts. |
 | `things[].links_to[].property` | text | The property that says so, of the entity that refers. |
 | `things[].links_to[].name` | text or null | The name of the other entity. |
@@ -1483,7 +1483,7 @@ Read-only.
 
 ## save-group
 
-Saves lines of a map as a group in a new file, to place it again in any map of the project: shapes, models, water, ladders, forces, lights, player starts, paths and entities. A shape, model or light brings the entity that it belongs to.
+Saves lines of a map as a group in a new file, to place it again in any map of the project: shapes, models, water, ladders, forces, lights, sprites, marks, player starts, paths and entities. A shape, model, mark or light brings the entity that it belongs to.
 
 Changes the project.
 

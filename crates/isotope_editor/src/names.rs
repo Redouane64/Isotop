@@ -318,6 +318,17 @@ fn in_lines(uses: &mut Uses, assets: &Assets, file: &str, map: &Map) {
     if let Some(texture) = &map.backdrop.texture {
         add(None, texture);
     }
+    let sprites = map
+        .sprites
+        .iter()
+        .map(|sprite| (&sprite.texture, sprite.line));
+    let marks = map.marks.iter().map(|mark| (&mark.texture, mark.line));
+    let mut pictures = BTreeSet::new();
+    for (texture, line) in sprites.chain(marks) {
+        if pictures.insert(texture) {
+            add(line, texture);
+        }
+    }
     let mut models = BTreeSet::new();
     for model in &map.models {
         if models.insert(&model.name) {

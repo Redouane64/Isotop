@@ -58,6 +58,8 @@ For a whole game, read the [map](../examples/last-train/maps/start.map) of `exam
 | `sphere` | A ball that fills the box given by `min` and `max`, [described below](#curves-and-free-shapes). |
 | `hull` | The smallest convex shape around 4 to 32 points, [described below](#curves-and-free-shapes). |
 | `model NAME` | A model from a file, such as a barrel, [described below](#models). `at X Y Z` is required. |
+| `sprite NAME` | A picture that always faces the player, such as a glow, [described below](#sprites-and-marks). `at X Y Z` is required. |
+| `mark NAME` | A picture that lies flat on a surface, such as a sign or a stain, [described below](#sprites-and-marks). `at X Y Z` and `facing X Y Z` are required. |
 | `ladder` | A place where players climb, [described below](#ladders). `min X Y Z`, `max X Y Z` and `facing` are required. |
 | `water` | A place full of water, [described below](#water). `min X Y Z`, `max X Y Z` and `texture NAME` are required, and `tile SIZE` is as for a box. |
 | `force` | Wind, a conveyor, a jump pad or other gravity, [described below](#wind-conveyors-jump-pads-and-gravity). `min X Y Z` and `max X Y Z` are required. |
@@ -167,6 +169,31 @@ The tool **Paint** of the editor [writes them](editor.md#line-up-a-texture). All
 - **Far away**, a model is drawn with [fewer triangles](models.md#from-far-away), which nobody should notice.
 - **A missing or broken file** doesn't stop the map from loading. The model shows nothing and stops nobody, and `compile-map` lists it with its line. Only a player start that stands on a model needs it.
 - **Limits:** a map can place 2,048 models, from 256 different files. Their textures count with [those of the map](#limits), also those of versions that an artist made for far away. `compile-map` warns if all placed models have more than 2,000,000 triangles together, each place counted in full detail, and names the model that adds the most. Place fewer, or make a lighter one with [`reduce-model`](models.md#heavy-models).
+
+## Sprites and marks
+
+    sprite glow at 2 0 2.6  size 1.2  color 255 190 110  blend add    # around a lamp
+    mark danger at 0 4 1.6  facing 0 -1 0  size 0.6                   # a sign on the north wall
+
+Both show a [material](materials.md) or a picture of `textures`. `glow` and `danger` are the project's own; the engine has none. Nobody bumps into them, and they don't change the light of the map.
+
+![A glow around a lamp, a sign on the wall and a burnt place on the floor](screenshots/sprites-and-marks.png)
+
+**A sprite** always faces whoever looks at it, and nothing lights it:
+
+- `size` is how wide it is in metres, and `height` how tall, if that differs.
+- `blend` says how it mixes with what is behind it. `alpha` covers that as far as the picture is not see-through. `add` makes it brighter, for glows and flares, and `multiply` darker, for haze and smoke.
+- `color` tints it, `alpha` makes it fainter and `brightness` makes it stronger.
+- It is drawn in the right order with glass, water and other sprites, by the distance to its middle. What stands in front of it covers it.
+
+**A mark** sticks to a wall, a floor, a ceiling or a slope, gets the light of the place, and ends where the surface ends:
+
+- `at` is a point on the surface, and `facing` points straight out of it: `0 0 1` on a floor, `0 -1 0` on a wall that is seen from the south.
+- `turn` turns it on the surface, counter-clockwise, in degrees.
+- `entity NAME` puts it on a door, a lift or a train, with which it moves. Without that, it only sticks to shapes that stay in their place.
+- Where several overlap, the later line covers the earlier one. Models get none.
+
+Scripts can use both while the game plays. [`place_mark`](script-functions.md#place_mark) on the server leaves one where something hit, for [holes and burns](scripts.md#marks-on-surfaces). [`draw_sprite`](view-functions.md#draw_sprite) in a view script shows a sprite to one player, such as an arrow above a goal.
 
 ## Sky
 
@@ -895,12 +922,12 @@ A group is a part of a map that is used more than once. It is a file in the fold
     entity door  name flap  move "0 0 0.3"
     box min 0.5 -0.5 0.8  max 1 0.5 0.85  texture planks  entity flap
 
-After the first line, it has the same lines as a map, but only shapes, models, water, ladders, forces, lights, player starts, paths, what follows them, and entities. A shape or model can only belong to an entity in the same file, and follow a path in it. A file can have up to 1 MiB, and the limits below apply too.
+After the first line, it has the same lines as a map, but only shapes, models, water, ladders, forces, lights, sprites, marks, player starts, paths, what follows them, and entities. A shape, model or mark can only belong to an entity in the same file, and the path that something follows must be in it too. A file can have up to 1 MiB, and the limits below apply too.
 
 [The editor](editor.md#use-something-again) and [commands](commands.md#use-a-part-of-a-map-again) save groups and place them. They then copy the lines into the map, move them, and give entities and paths names that are still free. A train brings the path that it names into a group. A copy of it in the same map shares the path instead, unless you copy the path with it. A map doesn't mention the groups that it was made with, and the game never reads them.
 
 ## Limits
 
-4 MB a file, 8,192 shapes, 2,048 models from 256 files, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together with those of models (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 256 ladders, waters and forces together, 64 entities that switch them, 256 paths with 4,096 points together, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take more than about three minutes of one processor core to calculate. That is known within two seconds. The server logs the first 20 warnings about entities, and how many there were.
+4 MB a file, 8,192 shapes, 2,048 models from 256 files, 1,024 lights, 256 spawns, 256 textures that need at most 512 MiB of memory together with those of models (24 of the largest size), 8,192 entities with 64 properties each, 1,024 entities with shapes, 256 ladders, waters and forces together, 64 entities that switch them, 2,048 sprites and 2,048 marks, 256 paths with 4,096 points together, 1,024 bytes a value, and 1,000 metres from the middle in each direction. A map with very many shapes and lights close together can also be refused, because its light would take more than about three minutes of one processor core to calculate. That is known within two seconds. The server logs the first 20 warnings about entities, and how many there were.
 
 Materials with the same texture share it, so it counts once. The limit for textures also holds when files change while someone plays: a picture or a model that would pass it is not shown. The old one stays, and the log names the file once for each change. The new one shows as soon as there is room.

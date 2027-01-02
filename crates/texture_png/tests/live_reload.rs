@@ -91,6 +91,7 @@ impl Game {
             sky: None,
             fog: None,
             draws: &[wall],
+            sprites: &[],
             overlay: &Overlay::default(),
             lights: &[],
         };

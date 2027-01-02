@@ -268,6 +268,10 @@ pub const MAX_LIGHT: f32 = 255.0 / 128.0;
 /// How far `Material::Water` moves its picture back and forth, in pictures.
 pub const WAVE: f32 = 0.04;
 
+/// How much closer to the camera `Material::Mark` is drawn, in depth from 0 to 1,
+/// so that marks on a surface don't flicker.
+pub const MARK_DEPTH_BIAS: f32 = 2e-6;
+
 /// A closed list: each entry is something every backend must implement.
 #[derive(Clone, Copy, Debug)]
 pub enum Material {
@@ -317,6 +321,18 @@ pub enum Material {
         transparency: Transparency,
         light: ModelLight,
     },
+    /// A flat mark projected onto a surface, drawn after solid surfaces and before
+    /// blended ones, in the order listed. Uses a mesh from `create_mesh`, with the
+    /// lightmap of the surface it lies on. `alpha` fades the mark out from 1 to 0.
+    Mark {
+        albedo: TextureId,
+        lightmap: TextureId,
+        /// Red, green and blue, as for `Lightmapped`.
+        tint: Vec3,
+        glow: Vec3,
+        /// Multiplies the alpha of the albedo, from 0 to 1.
+        alpha: f32,
+    },
 }
 
 /// The light on a whole model. A surface that faces away from it gets `shadow`,
@@ -349,11 +365,15 @@ impl Material {
     pub fn transparency(&self) -> Transparency {
         match self {
             Self::Unlit { .. } => Transparency::None,
-            Self::Water { .. } => Transparency::Blended,
+            Self::Water { .. } | Self::Mark { .. } => Transparency::Blended,
             Self::Lightmapped { transparency, .. } | Self::Model { transparency, .. } => {
                 *transparency
             }
         }
+    }
+
+    pub fn is_mark(&self) -> bool {
+        matches!(self, Self::Mark { .. })
     }
 }
 
@@ -470,6 +490,12 @@ impl Draw<'_> {
         if matches!(self.material, Material::Model { .. }) != (bones > 0) {
             return Err(RenderError::InvalidData("material for another mesh"));
         }
+        if let Material::Mark { alpha, .. } = self.material {
+            let valid = alpha.is_finite() && (0.0..=1.0).contains(&alpha);
+            if !valid {
+                return Err(RenderError::InvalidData("mark alpha out of range"));
+            }
+        }
         if self.bones.len() < bones || self.bones.len() > MAX_BONES {
             return Err(RenderError::InvalidData("bone count out of range"));
         }
@@ -510,6 +536,12 @@ impl Camera {
         Mat4::look_to_rh(self.position, Vec3::new(cy * cp, sy * cp, sp), Vec3::Z)
     }
 
+    /// Right and up unit vectors of the camera in world space.
+    pub fn axes(&self) -> (Vec3, Vec3) {
+        let view = self.view();
+        (view.row(0).truncate(), view.row(1).truncate())
+    }
+
     /// The ways to look for the middle of a picture, and how they change from there
     /// to its right and to its upper edge. They are not 1 long.
     pub fn rays(&self, aspect: f32) -> [Vec3; 3] {
@@ -517,6 +549,65 @@ impl Camera {
         let up = (self.fov_y / 2.0).tan();
         let right = view.row(0).truncate() * up * aspect;
         [-view.row(2).truncate(), right, view.row(1).truncate() * up]
+    }
+}
+
+/// How a sprite mixes with what was drawn behind it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Blend {
+    /// Its alpha is the share of its color; what is behind keeps the rest.
+    Alpha,
+    /// Its color times its alpha is added to what is behind, up to white.
+    Add,
+    /// What is behind is multiplied by its color, weighted by its alpha.
+    Multiply,
+}
+
+/// A flat picture that always faces the camera.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sprite {
+    /// Where its middle is, in world space.
+    pub position: Vec3,
+    /// Width and height, in metres. Both are greater than 0.
+    pub size: [f32; 2],
+    pub texture: TextureId,
+    /// Red, green, blue and alpha from 0 to 1, multiplied with the texture.
+    pub color: [f32; 4],
+    /// Multiplies the color before clamping to white. 1 leaves it as it is,
+    /// and more makes it brighter.
+    pub brightness: f32,
+    pub blend: Blend,
+}
+
+impl Sprite {
+    /// Backends call this before they draw it.
+    pub fn validate(&self) -> Result<(), RenderError> {
+        let positive = |s: &f32| s.is_finite() && *s > 0.0;
+        let unit = |c: &f32| c.is_finite() && (0.0..=1.0).contains(c);
+        let valid = self.position.is_finite()
+            && self.size.iter().all(positive)
+            && self.color.iter().all(unit)
+            && self.brightness.is_finite()
+            && self.brightness >= 0.0;
+        match valid {
+            true => Ok(()),
+            false => Err(RenderError::InvalidData("sprite out of range")),
+        }
+    }
+
+    /// The four corners of the sprite facing `camera` (`[TL, BL, BR, TR]`) and their UVs.
+    /// Triangles `(0, 1, 2)` and `(0, 2, 3)` face the camera counter-clockwise.
+    pub fn corners(&self, camera: &Camera) -> ([Vec3; 4], [[f32; 2]; 4]) {
+        let (right, up) = camera.axes();
+        let (hw, hh) = (self.size[0] * 0.5, self.size[1] * 0.5);
+        let positions = [
+            self.position - right * hw + up * hh,
+            self.position - right * hw - up * hh,
+            self.position + right * hw - up * hh,
+            self.position + right * hw + up * hh,
+        ];
+        let uvs = [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
+        (positions, uvs)
     }
 }
 
@@ -606,6 +697,7 @@ pub struct Frame<'a> {
     /// At most `MAX_LIGHTS`.
     pub lights: &'a [Light],
     pub draws: &'a [Draw<'a>],
+    pub sprites: &'a [Sprite],
     pub overlay: &'a Overlay,
 }
 
@@ -670,15 +762,43 @@ impl Overlay {
 
 /// Something to draw after what comes before it in the order.
 #[derive(Clone, Debug)]
-pub struct Step<'a> {
-    pub draw: &'a Draw<'a>,
-    /// Which indices of its mesh: one piece, several that follow each other, or all.
-    pub indices: Range<u32>,
+pub enum Step<'a> {
+    Draw {
+        draw: &'a Draw<'a>,
+        /// Which indices of its mesh: one piece, several that follow each other, or all.
+        indices: Range<u32>,
+    },
+    Sprite(&'a Sprite),
+}
+
+impl<'a> Step<'a> {
+    fn try_extend(&mut self, next: &Step<'a>) -> bool {
+        let Step::Draw { draw, indices } = self else {
+            return false;
+        };
+        let Step::Draw {
+            draw: other,
+            indices: next,
+        } = next
+        else {
+            return false;
+        };
+        if std::ptr::eq(*draw, *other) && indices.end == next.start {
+            indices.end = next.end;
+            true
+        } else {
+            false
+        }
+    }
 }
 
 /// Neighbours of the same draw, which a backend can draw with a single call.
+/// Each sprite is its own run of one step.
 pub fn runs<'s, 'a>(order: &'s [Step<'a>]) -> impl Iterator<Item = &'s [Step<'a>]> {
-    order.chunk_by(|a, b| std::ptr::eq(a.draw, b.draw))
+    order.chunk_by(|a, b| match (a, b) {
+        (Step::Draw { draw: a, .. }, Step::Draw { draw: b, .. }) => std::ptr::eq(*a, *b),
+        _ => false,
+    })
 }
 
 impl<'a> Frame<'a> {
@@ -688,6 +808,7 @@ impl<'a> Frame<'a> {
             return Err(RenderError::InvalidData("too many lights"));
         }
         self.lights.iter().try_for_each(Light::validate)?;
+        self.sprites.iter().try_for_each(Sprite::validate)?;
         self.overlay.validate()
     }
 
@@ -712,10 +833,11 @@ impl<'a> Frame<'a> {
     }
 
     /// The order in which every backend draws, after the sky: first what is not blended, as
-    /// listed. Then the pieces of what is, from the furthest to the nearest. What counts is
-    /// the distance from the camera to the middle of the piece, wherever its
-    /// bones or the vertices of the draw move it, and equally far ones stay as listed. So a
-    /// piece of a blended mesh should be flat, and not reach through another.
+    /// listed; then marks, as listed; then the pieces of blended draws and sprites, from the
+    /// furthest to the nearest. What counts is the distance from the camera to the middle of the
+    /// piece or sprite, wherever its bones or the vertices of the draw move it, and equally far
+    /// ones stay as listed. So a piece of a blended mesh should be flat, and not reach through
+    /// another.
     ///
     /// Water is level, so whatever is on its other side is behind it, however
     /// large it is. Only what reaches through it can be wrong.
@@ -728,49 +850,59 @@ impl<'a> Frame<'a> {
             indices: 0..0,
         }];
         let pieces = |draw: &Draw| pieces(draw.mesh).unwrap_or(MISSING);
-        let is_blended = |d: &&Draw| d.material.transparency() == Transparency::Blended;
-        let (blended, others): (Vec<_>, Vec<_>) = self.draws.iter().partition(is_blended);
-        let all = |draw| Step {
+        let mut opaque = Vec::new();
+        let mut marks = Vec::new();
+        let mut blended_draws = Vec::new();
+        for draw in self.draws {
+            if draw.material.transparency() != Transparency::Blended {
+                opaque.push(draw);
+            } else if draw.material.is_mark() {
+                marks.push(draw);
+            } else {
+                blended_draws.push(draw);
+            }
+        }
+        let all = |draw| Step::Draw {
             draw,
             indices: 0..pieces(draw).last().map_or(0, |piece| piece.indices.end),
         };
-        let mut order: Vec<_> = others.into_iter().map(all).collect();
+        let mut order: Vec<_> = opaque.into_iter().chain(marks).map(all).collect();
         let eye = self.camera.position;
         let places = |draw: &'a Draw<'a>| {
             let place = move |piece: &'m Piece| {
                 let place = draw.transform.transform_point3(piece.middle);
                 let indices = piece.indices.clone();
-                (place, Step { draw, indices })
+                (place, Step::Draw { draw, indices })
             };
             pieces(draw).iter().map(place)
         };
-        let blended: Vec<_> = blended.into_iter().flat_map(places).collect();
-        let is_water = |draw: &Draw| matches!(draw.material, Material::Water { .. });
-        let waters = blended.iter().filter(|(_, step)| is_water(step.draw));
+        let sprite = |s: &'a Sprite| (s.position, Step::Sprite(s));
+        let sprites = self.sprites.iter().map(sprite);
+        let draws = blended_draws.into_iter().flat_map(places);
+        let blended: Vec<_> = draws.chain(sprites).collect();
+        let is_water = |step: &Step| match step {
+            Step::Draw { draw, .. } => matches!(draw.material, Material::Water { .. }),
+            Step::Sprite(_) => false,
+        };
+        let waters = blended.iter().filter(|(_, step)| is_water(step));
         let mut levels: Vec<f32> = waters.map(|(place, _)| place.z).collect();
         levels.sort_by(f32::total_cmp);
         levels.dedup();
         // Twice the number of waters in front of it, and 1 more for water itself,
         // because it is behind everything else that is behind the same ones.
-        let layer = |place: Vec3, draw: &Draw| {
+        let layer = |place: Vec3, step: &Step| {
             let (low, high) = (place.z.min(eye.z), place.z.max(eye.z));
             let between = levels.iter().filter(|&&z| low < z && z < high).count();
-            2 * between + usize::from(is_water(draw))
+            2 * between + usize::from(is_water(step))
         };
         let mut blended: Vec<_> = blended
             .into_iter()
-            .map(|(place, step)| (layer(place, step.draw), place.distance_squared(eye), step))
+            .map(|(place, step)| (layer(place, &step), place.distance_squared(eye), step))
             .collect();
         blended.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)));
         for (.., step) in blended {
-            match order.last_mut() {
-                Some(last)
-                    if std::ptr::eq(last.draw, step.draw)
-                        && last.indices.end == step.indices.start =>
-                {
-                    last.indices.end = step.indices.end;
-                }
-                _ => order.push(step),
+            if !order.last_mut().is_some_and(|l| l.try_extend(&step)) {
+                order.push(step);
             }
         }
         order
@@ -998,6 +1130,7 @@ mod tests {
             sky: None,
             fog: None,
             draws: &draws,
+            sprites: &[],
             overlay: &Overlay::default(),
             lights: &[],
         };
@@ -1009,8 +1142,16 @@ mod tests {
             MeshId(6) => Some(std::slice::from_ref(&far)),
             _ => Some(std::slice::from_ref(&middle)),
         };
+        let mesh_of = |step: &Step| match step {
+            Step::Draw { draw, .. } => draw.mesh.0,
+            Step::Sprite(_) => panic!("unexpected sprite"),
+        };
+        let indices_of = |step: &Step| match step {
+            Step::Draw { indices, .. } => indices.clone(),
+            Step::Sprite(_) => panic!("unexpected sprite"),
+        };
         let order = frame.in_order(pieces);
-        let meshes: Vec<_> = order.iter().map(|step| step.draw.mesh.0).collect();
+        let meshes: Vec<_> = order.iter().map(mesh_of).collect();
         assert_eq!(meshes, [2, 5, 6, 3, 1, 4]);
 
         // Around the one at 2: behind it two that follow each other and one that doesn't, and
@@ -1036,8 +1177,8 @@ mod tests {
         };
         let order = frame.in_order(pieces);
         let runs = runs(&order).map(|run| {
-            let indices = run.iter().map(|step| step.indices.clone());
-            (run[0].draw.mesh.0, indices.collect::<Vec<_>>())
+            let indices = run.iter().map(indices_of);
+            (mesh_of(&run[0]), indices.collect::<Vec<_>>())
         });
         assert_eq!(
             runs.collect::<Vec<_>>(),
@@ -1153,6 +1294,7 @@ mod tests {
                 sky: None,
                 fog: None,
                 draws: &draws,
+                sprites: &[],
                 overlay: &Overlay::default(),
                 lights: &[],
             };
@@ -1161,12 +1303,308 @@ mod tests {
                 indices: 0..3,
             }];
             let order = frame.in_order(|_| Some(&middle));
-            let meshes = order.iter().map(|step| step.draw.mesh.0);
+            let mesh_of = |step: &Step| match step {
+                Step::Draw { draw, .. } => draw.mesh.0,
+                Step::Sprite(_) => panic!("unexpected sprite"),
+            };
+            let meshes = order.iter().map(mesh_of);
             meshes.collect::<Vec<_>>()
         };
         assert_eq!(order(3.0), [6, 5, 4, 1, 3, 2]);
         assert_eq!(order(-4.0), [3, 2, 1, 4, 5, 6]);
         // Between them, both are behind what is between them.
         assert_eq!(order(-0.5), [3, 2, 6, 5, 1, 4]);
+    }
+
+    #[test]
+    fn sprite_validation_and_corners() {
+        let valid = Sprite {
+            position: Vec3::new(5.0, 0.0, 0.0),
+            size: [2.0, 4.0],
+            texture: TextureId(1),
+            color: [1.0, 0.5, 0.0, 1.0],
+            brightness: 1.5,
+            blend: Blend::Alpha,
+        };
+        assert!(valid.validate().is_ok());
+        assert!(
+            Sprite {
+                color: [0.0; 4],
+                brightness: 0.0,
+                blend: Blend::Add,
+                ..valid
+            }
+            .validate()
+            .is_ok()
+        );
+        let bad = [
+            Sprite {
+                position: Vec3::new(f32::NAN, 0.0, 0.0),
+                ..valid
+            },
+            Sprite {
+                position: Vec3::new(0.0, f32::INFINITY, 0.0),
+                ..valid
+            },
+            Sprite {
+                size: [0.0, 1.0],
+                ..valid
+            },
+            Sprite {
+                size: [1.0, 0.0],
+                ..valid
+            },
+            Sprite {
+                size: [-1.0, 1.0],
+                ..valid
+            },
+            Sprite {
+                size: [f32::NAN, 1.0],
+                ..valid
+            },
+            Sprite {
+                size: [1.0, f32::INFINITY],
+                ..valid
+            },
+            Sprite {
+                color: [-0.1, 1.0, 1.0, 1.0],
+                ..valid
+            },
+            Sprite {
+                color: [1.0, 1.1, 1.0, 1.0],
+                ..valid
+            },
+            Sprite {
+                color: [1.0, 1.0, f32::NAN, 1.0],
+                ..valid
+            },
+            Sprite {
+                color: [1.0, 1.0, 1.0, f32::INFINITY],
+                ..valid
+            },
+            Sprite {
+                brightness: -0.01,
+                ..valid
+            },
+            Sprite {
+                brightness: f32::NAN,
+                ..valid
+            },
+            Sprite {
+                brightness: f32::INFINITY,
+                ..valid
+            },
+        ];
+        for sprite in bad {
+            assert!(matches!(
+                sprite.validate(),
+                Err(RenderError::InvalidData("sprite out of range"))
+            ));
+        }
+
+        let camera = Camera {
+            position: Vec3::ZERO,
+            yaw: 0.0,
+            pitch: 0.0,
+            fov_y: 1.0,
+            near: 0.1,
+            far: 10.0,
+        };
+        let frame = Frame {
+            camera,
+            area: None,
+            clear: [0.0; 3],
+            sky: None,
+            fog: None,
+            lights: &[],
+            draws: &[],
+            sprites: &[bad[0]],
+            overlay: &Overlay::default(),
+        };
+        assert!(matches!(
+            frame.validate(),
+            Err(RenderError::InvalidData("sprite out of range"))
+        ));
+
+        let (right, up) = camera.axes();
+        assert!((right - Vec3::NEG_Y).length() < 1e-5);
+        assert!((up - Vec3::Z).length() < 1e-5);
+        let (corners, uvs) = valid.corners(&camera);
+        let expected = [
+            Vec3::new(5.0, 1.0, 2.0),
+            Vec3::new(5.0, 1.0, -2.0),
+            Vec3::new(5.0, -1.0, -2.0),
+            Vec3::new(5.0, -1.0, 2.0),
+        ];
+        for (got, want) in corners.iter().zip(expected) {
+            assert!((*got - want).length() < 1e-5, "{got} != {want}");
+        }
+        assert_eq!(uvs, [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]]);
+        let normal = (corners[1] - corners[0]).cross(corners[2] - corners[0]);
+        assert!(normal.x < 0.0);
+    }
+
+    #[test]
+    fn mark_alpha_validation() {
+        let mark = |alpha| Draw {
+            mesh: MeshId(1),
+            material: Material::Mark {
+                albedo: TextureId(1),
+                lightmap: TextureId(2),
+                tint: Vec3::ONE,
+                glow: Vec3::ZERO,
+                alpha,
+            },
+            transform: Mat4::IDENTITY,
+            bones: &[],
+            vertices: &[],
+            lights: 0,
+        };
+        let m = mark(0.5);
+        assert_eq!(m.material.transparency(), Transparency::Blended);
+        assert!(m.material.is_mark());
+        assert!(
+            !Material::Unlit {
+                albedo: TextureId(1)
+            }
+            .is_mark()
+        );
+        for good in [0.0, 0.5, 1.0] {
+            assert!(mark(good).validate(3, 0).is_ok());
+        }
+        for bad in [-0.01, 1.01, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert!(matches!(
+                mark(bad).validate(3, 0),
+                Err(RenderError::InvalidData("mark alpha out of range"))
+            ));
+        }
+        assert!(matches!(
+            mark(1.0).validate(3, 1),
+            Err(RenderError::InvalidData("material for another mesh"))
+        ));
+    }
+
+    #[test]
+    fn marks_and_sprites_sort_in_order() {
+        let draw = |mesh, material, place: Vec3| Draw {
+            mesh: MeshId(mesh),
+            material,
+            transform: Mat4::from_translation(place),
+            bones: &[],
+            vertices: &[],
+            lights: 0,
+        };
+        let mark = Material::Mark {
+            albedo: TextureId(1),
+            lightmap: TextureId(1),
+            tint: Vec3::ONE,
+            glow: Vec3::ZERO,
+            alpha: 1.0,
+        };
+        let glass = Material::Lightmapped {
+            albedo: TextureId(1),
+            lightmap: TextureId(1),
+            transparency: Transparency::Blended,
+            tint: Vec3::ONE,
+            glow: Vec3::ZERO,
+            uv_scale: 1.0,
+            uv_offset: [0.0; 2],
+        };
+        let solid = Material::Lightmapped {
+            albedo: TextureId(1),
+            lightmap: TextureId(1),
+            transparency: Transparency::None,
+            tint: Vec3::ONE,
+            glow: Vec3::ZERO,
+            uv_scale: 1.0,
+            uv_offset: [0.0; 2],
+        };
+        let water = Material::Water {
+            albedo: TextureId(1),
+            lightmap: TextureId(1),
+            glow: 0.0,
+            uv_scale: 1.0,
+            uv_offset: [0.0; 2],
+            wave: 0.0,
+        };
+        let draws = [
+            draw(1, mark, Vec3::new(1.0, 0.0, 3.0)),
+            draw(2, glass, Vec3::new(1.0, 0.0, 2.0)),
+            draw(
+                3,
+                Material::Unlit {
+                    albedo: TextureId(1),
+                },
+                Vec3::new(10.0, 0.0, 3.0),
+            ),
+            draw(4, water, Vec3::new(50.0, 0.0, 0.0)),
+            draw(5, mark, Vec3::new(20.0, 0.0, 3.0)),
+            draw(6, glass, Vec3::new(5.0, 0.0, 2.0)),
+            draw(7, solid, Vec3::new(2.0, 0.0, 3.0)),
+            draw(8, glass, Vec3::new(1.0, 0.0, -1.0)),
+        ];
+        let sprite = |texture, position| Sprite {
+            position,
+            size: [1.0, 1.0],
+            texture: TextureId(texture),
+            color: [1.0; 4],
+            brightness: 1.0,
+            blend: Blend::Alpha,
+        };
+        let sprites = [
+            sprite(10, Vec3::new(3.0, 0.0, 2.0)),
+            sprite(11, Vec3::new(1.0, 0.0, -2.0)),
+            sprite(12, Vec3::new(3.0, 0.0, 2.0)),
+        ];
+        let frame = Frame {
+            camera: Camera {
+                position: Vec3::Z * 3.0,
+                yaw: 0.0,
+                pitch: 0.0,
+                fov_y: 1.0,
+                near: 0.1,
+                far: 100.0,
+            },
+            area: None,
+            clear: [0.0; 3],
+            sky: None,
+            fog: None,
+            lights: &[],
+            draws: &draws,
+            sprites: &sprites,
+            overlay: &Overlay::default(),
+        };
+        let middle = [Piece {
+            middle: Vec3::ZERO,
+            indices: 0..3,
+        }];
+        let order = frame.in_order(|_| Some(&middle));
+        #[derive(Debug, PartialEq)]
+        enum Item {
+            Draw(u32),
+            Sprite(u32),
+        }
+        let item = |step: &Step| match step {
+            Step::Draw { draw, .. } => Item::Draw(draw.mesh.0),
+            Step::Sprite(s) => Item::Sprite(s.texture.0),
+        };
+        let items: Vec<_> = order.iter().map(item).collect();
+        assert_eq!(
+            items,
+            [
+                Item::Draw(3),
+                Item::Draw(7),
+                Item::Draw(1),
+                Item::Draw(5),
+                Item::Sprite(11),
+                Item::Draw(8),
+                Item::Draw(4),
+                Item::Draw(6),
+                Item::Sprite(10),
+                Item::Sprite(12),
+                Item::Draw(2),
+            ]
+        );
+        assert_eq!(runs(&order).count(), 11);
     }
 }

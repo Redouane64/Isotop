@@ -46,6 +46,13 @@ pub(super) const WORDS: Shape = Shape::Text(&[
     "repeat-model",
     "every",
     "model",
+    "sprite",
+    "mark",
+    "height",
+    "alpha",
+    "blend",
+    "add",
+    "multiply",
     "water",
     "force",
     "push",
@@ -146,6 +153,9 @@ repeat rails every 2 min -0.1 -0.4 0 max 0.1 0.4 0.1 texture crate tile-on -z 1 
 repeat-model rails every 4 model barrel at 0 1 0 turn 90 scale 0.5 solid box
 entity crate name crate
 model barrel at 2 2 1 entity crate
+sprite glow at 1 2 3 size 1 height 2 color 255 200 100 alpha 0.5 brightness 2 blend add
+mark arrow at 4 0 1.5 facing -1 0 0 size 1 turn 90 entity hall
+mark stain at 0 0 0 facing 0 0.1 1
 entity door name hall origin \"1 2 3\" open true
 entity stop name here origin \"2 2 2\"
 entity trigger min \"0 0 0\" max \"1 1.5 2\"
@@ -235,7 +245,8 @@ fn check_values(file: &[u8]) {
             let choice = setting.property.allows.choices.last();
             let good = match (name, setting.words) {
                 ("current", _) => "1 2 3",
-                ("top", 1) => "1",
+                ("top" | "alpha", 1) => "1",
+                ("facing", 3) => "0 1 0",
                 (_, 0) => "true",
                 (_, 1) => choice.map_or("5", |choice| &choice.name),
                 (_, 2) => "5 6",
@@ -378,6 +389,9 @@ pub const SHAPE_LINE: Target = Target {
 /// Everything that a group can have.
 const PARTS: &str = "isotope-group 1 # a door
 light at -3 2 0.5 radius 4 size 0.3 toward 0 0 0 cone 90
+sprite glow at 1 2 3 size 1 height 2 blend add
+mark arrow at 3 -2 1.5 facing -1 0 0 turn 90 entity \"hall\"
+mark stain at 0 0 0 facing 0 0.1 1
 spawn at 2 2 1
 box min 1 -1 0 max 2 0 1 texture crate on +z ramp fit turn 30
 hull at 3 3 0 at 4 3 0 at 3 4 0 at 4 4 0 at 3.5 3.5 1 texture crate
@@ -426,6 +440,9 @@ pub const GROUP: Target = Target {
         let paths: Vec<_> = group.map().paths.iter().filter_map(|p| p.line).collect();
         let all = shapes.chain(volumes).chain(entities.iter().copied());
         let all = all.chain(paths.iter().copied());
+        let sprites = group.map().sprites.iter().filter_map(|s| s.line);
+        let marks = group.map().marks.iter().filter_map(|m| m.line);
+        let all = all.chain(sprites).chain(marks);
         let all: Vec<_> = all.collect();
         let mut types = EntityTypes::default();
         let trigger = EntityType::new("trigger", "").links("target", "");
@@ -436,6 +453,8 @@ pub const GROUP: Target = Target {
             assert_eq!(saved.map().movers.len(), group.map().movers.len());
             assert_eq!(saved.map().volumes.len(), group.map().volumes.len());
             assert_eq!(saved.map().paths.len(), paths.len());
+            assert_eq!(saved.map().sprites.len(), group.map().sprites.len());
+            assert_eq!(saved.map().marks.len(), group.map().marks.len());
         }
 
         if let Ok(set) = Set::new(&text) {
@@ -463,6 +482,8 @@ pub const GROUP: Target = Target {
         assert_eq!(map.movers.len(), group.map().movers.len());
         assert_eq!(map.volumes.len(), group.map().volumes.len());
         assert_eq!(map.paths.len(), 2 * paths.len());
+        assert_eq!(map.sprites.len(), group.map().sprites.len());
+        assert_eq!(map.marks.len(), group.map().marks.len());
         true
     },
 };

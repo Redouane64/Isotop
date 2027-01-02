@@ -62,7 +62,7 @@ struct ChangeThings {
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(default)]
 struct Step {
-    /// Chooses all entities with these names, and their shapes, models and lights.
+    /// Chooses all entities with these names, and their shapes, models, marks and lights.
     names: Option<Vec<String>>,
     /// Chooses the paths with these names.
     paths: Option<Vec<String>>,
@@ -77,7 +77,7 @@ struct Step {
     parts: Option<Parts>,
 
     /// Gives values by name, as maps write them, such as {"speed": 3, "texture": "crate"}.
-    /// null takes one out. A new name of an entity also changes its shapes, lights and links to it,
+    /// null takes one out. A new name of an entity also changes its shapes, marks, lights and links to it,
     /// and a new path of a path, which is its name, what follows it.
     set: Option<BTreeMap<String, Option<Given>>>,
     /// Only with set: the side that gets its own texture, tile or shift, such as +x, -z or

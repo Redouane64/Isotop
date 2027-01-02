@@ -117,6 +117,19 @@ pub fn find_used(project: &Project, files: &Files) -> Result<Known, Error> {
             used.extend(has.map(|(kind, _)| kind.file(word)));
         }
     })?;
+    // Marks of scripts choose another picture for each surface by themselves: `scorch_metal`
+    // instead of `scorch`.
+    for (kind, files) in files {
+        if matches!(kind, Kind::Material | Kind::Texture) {
+            let is_used = |name: &str| {
+                let mut ends = name.match_indices('_').map(|(end, _)| &name[..end]);
+                ends.any(|name| used.contains(&kind.file(name)))
+            };
+            let versions = files.keys().filter(|name| is_used(name));
+            let versions: Vec<_> = versions.map(|name| kind.file(name)).collect();
+            used.extend(versions);
+        }
+    }
     // Nothing names the lighter versions that an artist made, but their models need them.
     for (kind, files) in files.iter().filter(|(kind, _)| *kind == Kind::Model) {
         let versions = files.keys().map(|name| kind.file(name));

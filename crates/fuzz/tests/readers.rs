@@ -440,6 +440,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to its format and to physics_api::check_spawns",
     ),
     (
+        "content::materials::has_material",
+        "only asks whether a file exists, and reads none of it",
+    ),
+    (
         "content::materials::has_picture",
         "only asks whether a file exists, and reads none of it",
     ),

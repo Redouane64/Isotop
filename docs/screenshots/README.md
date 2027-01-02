@@ -387,3 +387,11 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 **`ending.png`**: the end of a game. A script on the server covers the view with `cover_screen`, and a view script writes the last words as a block in the middle.
 
 ![](ending.png)
+
+**`sprites-and-marks.png`**: a sprite, the glow around the lamp that turns, and two marks that the map places: the sign on the wall and the burnt place on the floor.
+
+![](sprites-and-marks.png)
+
+**`marks.png`**: what a shotgun leaves. A script places the holes with `place_mark`, and those in metal look different from those in stone.
+
+![](marks.png)

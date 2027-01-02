@@ -135,6 +135,41 @@ fn a_light_says_what_switches_it() {
 }
 
 #[test]
+fn sprites_and_marks_have_a_place_a_size_and_values() {
+    let text = "isotope-map 1\nspawn at 0 0 0\nentity door name hall\n\
+        box min 0 0 0 max 2 1 2 texture wall entity hall\n\
+        mark arrow at 1 0 1 facing 0 -1 0 size 0.5 entity hall\n\
+        sprite glow at 5 5 2 size 1 height 2 blend add\n";
+    let mut project = project("pictures", text);
+    let mut list = |filter| project.run("list-things", input(filter));
+    let door = list(json!({ "name": "hall" }));
+    assert_eq!(door["things"][0]["shapes"], json!([4, 5]));
+    assert_eq!(
+        list(json!({ "kind": "mark" }))["things"],
+        json!([{
+            "line": 5, "kind": "mark",
+            "entity": { "type": "door", "name": "hall", "line": 3 },
+            "values": { "mark": "arrow", "at": "1 0 1", "facing": "0 -1 0", "size": "0.5" },
+            "bounds": [[0.75, 0.0, 0.75], [1.25, 0.0, 1.25]],
+            "middle": [1.0, 0.0, 1.0], "size": [0.5, 0.0, 0.5],
+        }])
+    );
+    assert_eq!(
+        list(json!({ "kind": "sprite" }))["things"],
+        json!([{
+            "line": 6, "kind": "sprite",
+            "values": {
+                "sprite": "glow", "at": "5 5 2", "size": "1", "height": "2", "blend": "add",
+            },
+            "bounds": [[4.5, 4.5, 1.0], [5.5, 5.5, 3.0]],
+            "middle": [5.0, 5.0, 2.0], "size": [1.0, 1.0, 2.0],
+        }])
+    );
+    assert_eq!(lines(&list(json!({ "belongs_to": "hall" }))), [4, 5]);
+    assert_eq!(lines(&list(json!({ "material": "glow" }))), [6]);
+}
+
+#[test]
 fn filters_combine_and_long_lists_go_on() {
     let mut project = project("filters", MAP);
     for (filter, expected) in [

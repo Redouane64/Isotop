@@ -303,6 +303,7 @@ struct World {
     sound_areas: Newest<(u32, SoundArea)>,
     flights: Flights,
     bursts: Bursts,
+    marks: Vec<ShownMark>,
     bodies: Bodies,
     sharing: Sharing,
     cheats: Cheats,
@@ -950,6 +951,7 @@ impl Session {
                     sound_areas: Newest::default(),
                     flights: Flights::default(),
                     bursts: Bursts::default(),
+                    marks: Vec::new(),
                     sharing: Sharing::default(),
                     cheats: Cheats {
                         are_allowed: allows_cheats,
@@ -1088,6 +1090,14 @@ impl Session {
                     .into_iter()
                     .for_each(|shown| world.bursts.hear(shown));
             }
+            (ToClient::Marks { session, marks }, Some(world)) if session == world.session => {
+                const MAX_QUEUED_MARKS: usize = 256;
+                for shown in marks {
+                    if world.marks.len() < MAX_QUEUED_MARKS {
+                        world.marks.push(shown);
+                    }
+                }
+            }
             (
                 ToClient::Bodies {
                     session,
@@ -1184,6 +1194,7 @@ impl Session {
         self.take_steps(now);
         self.take_breaks();
         self.take_effects();
+        self.take_marks();
     }
 
     /// Where this player's eyes are at this moment, between two ticks.
@@ -1452,6 +1463,12 @@ impl Session {
     pub fn bursts(&self, now: Duration) -> Vec<SeenBurst> {
         let world = self.world.as_ref();
         world.map_or_else(Vec::new, |world| world.bursts.at(world.view_time(now)))
+    }
+
+    /// Surface marks heard from the server since the last call.
+    pub fn take_marks(&mut self) -> Vec<ShownMark> {
+        let world = self.world.as_mut();
+        world.map_or_else(Vec::new, |world| std::mem::take(&mut world.marks))
     }
 
     /// What broke since the last call, and since this player joined.

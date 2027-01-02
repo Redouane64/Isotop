@@ -62,10 +62,10 @@ pub fn make(
     });
     let mut lines = in_parts(draft, &base, parts)?;
     if step.hollow.is_some() || step.cut.is_some() || step.side.is_some() {
-        // Only the shapes of an entity can do this, not its lights and forces.
+        // Only the shapes of an entity can do this, not its marks, lights and forces.
         let is_other = |line: &usize| {
             let kind = draft.line(*line).and_then(map_text::kind);
-            matches!(kind, Some("light" | "force"))
+            matches!(kind, Some("light" | "mark" | "force"))
         };
         lines.retain(|line| base.contains(line) || !is_other(line));
         if lines.is_empty() {
@@ -711,7 +711,7 @@ fn owned(
             return Err(about(
                 draft,
                 *line,
-                "only shapes, models, lights and forces can belong to an entity",
+                "only shapes, models, marks, lights and forces can belong to an entity",
             ));
         }
         shapes.insert(*line, text);
@@ -823,6 +823,8 @@ fn added_line(new: &Added, types: &EntityTypes) -> Result<String, Refused> {
         "ambient" => "ambient 0 0 0".into(),
         "model" if values.contains_key("model") => "model none".into(),
         "path" if values.contains_key("path") => "path none".into(),
+        "sprite" if values.contains_key("sprite") => "sprite none".into(),
+        "mark" if values.contains_key("mark") => "mark none".into(),
         name => name.to_owned(),
     };
     let names = statement.values.iter();

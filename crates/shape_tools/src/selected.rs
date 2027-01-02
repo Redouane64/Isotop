@@ -83,6 +83,8 @@ impl Selected {
         let is_there = brushes(map).any(|brush| brush.line == line)
             || map.volumes.iter().any(|volume| volume.line == line)
             || map.models.iter().any(|model| model.line == line)
+            || map.sprites.iter().any(|sprite| sprite.line == line)
+            || map.marks.iter().any(|mark| mark.line == line)
             // Also those that have shapes or no place.
             || map.entities.iter().any(|entity| entity.line == line)
             || marks(map).iter().any(|mark| mark.line == line);

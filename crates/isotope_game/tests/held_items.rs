@@ -130,6 +130,7 @@ impl Studio {
             sky: None,
             fog: None,
             draws,
+            sprites: &[],
             overlay: &Overlay::default(),
             lights: &[],
         };

@@ -27,7 +27,7 @@ const MAX_PACKETS: usize = 4;
 /// Ticks after which something counts as never told. Clients forget what flies when they
 /// hear nothing of it for twice as long.
 const FORGOTTEN: u32 = 2 * TICKS_PER_SECOND;
-const KINDS: usize = 17;
+const KINDS: usize = 18;
 
 /// Something that is told several times, by what no other one has.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -39,6 +39,7 @@ enum Thing {
     Path(ProjectileId, u32, u8),
     End(ProjectileId),
     Burst(u32, u8),
+    Mark(u32, u8),
 }
 
 struct Packet {
@@ -163,6 +164,23 @@ impl Outbox {
         });
     }
 
+    pub fn add_marks(
+        &mut self,
+        session: u64,
+        marks: &[ShownMark],
+        eye: Vec3,
+        place_of: impl Fn(&ShownMark) -> Vec3,
+    ) {
+        let marks = marks.iter().map(|shown| {
+            let thing = Thing::Mark(shown.tick, shown.number);
+            (thing, place_of(shown).distance(eye), shown)
+        });
+        self.add_all(MAX_MARKS, marks, |marks| ToClient::Marks {
+            session,
+            marks: marks.into_iter().cloned().collect(),
+        });
+    }
+
     /// Makes packets of things with their distances: first those that the player was told
     /// least often, and among them the nearest.
     fn add_all<T>(
@@ -254,6 +272,7 @@ fn kind(message: &ToClient) -> usize {
         ToClient::Steps { .. } => 13,
         ToClient::Bodies { .. } => 14,
         ToClient::Flights { .. } => 15,
+        ToClient::Bursts { .. } => 16,
         _ => KINDS - 1,
     }
 }

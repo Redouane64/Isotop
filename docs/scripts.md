@@ -301,6 +301,28 @@ View scripts find the entity by its name, so one without a name shares nothing, 
 
 The server does not send where things are, but the path of each from its last bounce on. The game of each player calculates the rest and shows it a tenth of a second late, as other players, so that it knows of most bounces before it shows them. In the engine, this is `World::launch` in the crate `world`, with `World::take_flight_hit` and `World::take_flight_end` for the logic of the owner.
 
+## Marks on surfaces
+
+[`place_mark`](script-functions.md#place_mark) leaves a flat picture where something hit, such as a hole, a burn or paint. It takes what [`trace`](script-functions.md#trace) and [`player_trace`](script-functions.md#player_trace) return:
+
+```luau
+function used(self)
+	local player = user(self)
+	if player then
+		local at, surface, entity = player_trace(player, player_look(player), 50)
+		if at and surface then
+			place_mark("paint", at, surface, 0.4, entity, random(0, 360))
+		end
+	end
+end
+```
+
+- **With the `entity`** that was hit, the mark moves with it, such as with a door.
+- **Each surface can have its own picture.** Where the [material](materials.md#surfaces-for-sounds-and-effects) is of `metal`, the game shows `paint_metal` if the project has it, and `paint` otherwise.
+- **The 128 newest stay.** Older ones fade. They are for the eyes only: a saved game doesn't keep them, and who joins later doesn't see those from before.
+
+A map can also [place them](maps.md#sprites-and-marks) itself. Those always stay.
+
 ## Lights
 
 [`set_light`](script-functions.md#set_light) gives a light to a player, an entity with shapes or something that flies, and it moves along with them until [`take_light`](script-functions.md#take_light). Here, each player has one that they switch with a key. It needs an [action of the game's own](controls.md#in-scripts) with the name `light`:

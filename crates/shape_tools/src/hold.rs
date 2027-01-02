@@ -289,7 +289,7 @@ pub fn amount(change: &Change, things: &Things, new: &BTreeMap<usize, String>) -
     }
 }
 
-/// The line of the entity of each shape, model and light that has one.
+/// The line of the entity of each shape, model, mark and light that has one.
 pub fn owners(map: &Map) -> HashMap<usize, usize> {
     let shapes = parts(map);
     shapes

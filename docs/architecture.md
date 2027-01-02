@@ -277,7 +277,7 @@ The basic interactions of a Half-Life-style game are part of the engine, so that
 | Turning parts | Swinging doors, levers, wheels, and trains with wagons on curved paths, which can switch tracks while they move | Built: [things that turn](maps.md#things-that-turn) and [trains on paths](maps.md#trains-on-paths) |
 | Examples of damage, built from scripts | [Health and pickups](https://github.com/Redouane64/Isotop/issues/39), [weapons](https://github.com/Redouane64/Isotop/issues/38), [explosions](https://github.com/Redouane64/Isotop/issues/124) | [Weapons and explosions built](weapons.md); health and pickups planned |
 | Lights that move | On lifts, trains and players, for scripts and maps | [Built](maps.md#lights-that-move) |
-| Feedback | [Bullet holes and marks](https://github.com/Redouane64/Isotop/issues/123), [particles](https://github.com/Redouane64/Isotop/issues/21), [surface sounds](https://github.com/Redouane64/Isotop/issues/34) | Planned |
+| Feedback | [Bullet holes and marks](scripts.md#marks-on-surfaces), [particles](https://github.com/Redouane64/Isotop/issues/21), [surface sounds](materials.md#surfaces-for-sounds-and-effects) | Marks and surface sounds built; particles planned |
 | Level building blocks | [Locks and charging stations](https://github.com/Redouane64/Isotop/issues/125), [mounted guns](https://github.com/Redouane64/Isotop/issues/126), [scripted scenes](https://github.com/Redouane64/Isotop/issues/127) | [Control of guns, cameras and cranes built](scripts.md#let-players-control-something); the others planned |
 
 The server decides what happens in all of them. What is only for show, such as broken pieces, is calculated on each player's computer and never sent.

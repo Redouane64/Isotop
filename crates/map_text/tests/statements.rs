@@ -8,7 +8,7 @@ use map_text::*;
 use world::{Allows, Value};
 
 /// The shortest line of each statement, and `toward`, which a `cone` needs.
-const LINES: [&str; 19] = [
+const LINES: [&str; 21] = [
     "ambient 1 2 3",
     "light at 0 0 3 radius 5 toward 1 0 0",
     "sky",
@@ -21,6 +21,8 @@ const LINES: [&str; 19] = [
     "sphere min 0 0 0 max 1 1 1 texture a",
     "hull at 0 0 0 at 1 0 0 at 0 1 0 at 0 0 1 texture a",
     "model barrel at 0 0 0",
+    "sprite glow at 0 0 0",
+    "mark sign at 0 0 0 facing 0 0 1",
     "ladder min 0 0 0 max 1 1 1 facing 0",
     "water min 0 0 0 max 1 1 1 texture a",
     "force min 0 0 0 max 1 1 1",
@@ -732,4 +734,41 @@ fn lights_and_shadows_can_belong_to_an_entity() {
         .map(|i| format!("entity lamp name l{i}\nlight at 0 0 2 radius 5 entity l{i}\n"))
         .collect();
     assert!(map(&many).unwrap_err().message.contains("too many"));
+}
+
+#[test]
+fn sprites_and_marks_change_only_where_they_should() {
+    const SPRITE: &str = " sprite  at at 1 2 3  size 2  blend add # alpha 0.5";
+    assert_eq!(read_value(SPRITE, "sprite").as_deref(), Some("at"));
+    assert_eq!(read_value(SPRITE, "at").as_deref(), Some("1 2 3"));
+    assert_eq!(read_value(SPRITE, "blend").as_deref(), Some("add"));
+    assert_eq!(read_value(SPRITE, "alpha"), None);
+    assert_eq!(
+        with(SPRITE, "sprite", Some("glow")),
+        " sprite  glow at 1 2 3  size 2  blend add # alpha 0.5"
+    );
+    assert_eq!(
+        with(SPRITE, "blend", None),
+        " sprite  at at 1 2 3  size 2 # alpha 0.5"
+    );
+    assert!(with_value(SPRITE, "sprite", None).is_err());
+
+    const MARK: &str = " mark  at at 1 2 3  facing 0 0 1  entity \"big door\" # turn 90";
+    assert_eq!(read_value(MARK, "mark").as_deref(), Some("at"));
+    assert_eq!(read_value(MARK, "facing").as_deref(), Some("0 0 1"));
+    assert_eq!(read_value(MARK, "entity").as_deref(), Some("big door"));
+    assert_eq!(
+        with(MARK, "mark", Some("sign")),
+        " mark  sign at 1 2 3  facing 0 0 1  entity \"big door\" # turn 90"
+    );
+    assert_eq!(
+        with(MARK, "turn", Some("45")),
+        " mark  at at 1 2 3  facing 0 0 1  entity \"big door\"  turn 45 # turn 90"
+    );
+    assert_eq!(
+        with(MARK, "entity", None),
+        " mark  at at 1 2 3  facing 0 0 1 # turn 90"
+    );
+    assert!(with_value(MARK, "mark", None).is_err());
+    assert!(with_value(MARK, "facing", None).is_err());
 }

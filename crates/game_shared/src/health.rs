@@ -292,6 +292,7 @@ fn name(message: &ToClient) -> &'static str {
         ToClient::Shapes { .. } => "debugging shapes",
         ToClient::Flights { .. } => "things that fly",
         ToClient::Bursts { .. } => "bursts",
+        ToClient::Marks { .. } => "marks",
         ToClient::Talked { .. } => "chat",
         ToClient::Rows { .. } | ToClient::Delays { .. } => "list of players",
         _ => "other packets",

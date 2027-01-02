@@ -253,6 +253,40 @@ Choices of `solid`:
 - `box`: They bump into the box around it, which turns with it.
 - `none`: They go through it, and so do shots.
 
+## sprite
+
+A flat picture that always faces the camera, such as a glow or flare.
+
+| Name | Value | Without it | Description |
+| --- | --- | --- | --- |
+| `sprite` | the name of a material | required | The material or texture to draw. |
+| `at` | a place: 3 numbers from -1000 to 1000, in metres | required | Where its middle is. |
+| `size` | a number from 0.05 to 100, in metres | `1` | How wide it is, and how tall unless `height` says otherwise. |
+| `height` | a number from 0.05 to 100, in metres | the same as `size` | How tall it is, if that differs from `size`. |
+| `color` | a color: 3 numbers from 0 to 255 | `255 255 255` | Its red, green and blue tint, from 0 to 255. |
+| `alpha` | a number from 0 to 1 | `1` | How solid it is, from 0 to 1. |
+| `brightness` | a number from 0 to 100 | `1` | How bright it is. 1 leaves it as it is, and more makes it brighter. |
+| `blend` | one of the choices below | `alpha` | How it mixes with what is behind it. |
+
+Choices of `blend`:
+
+- `alpha`: Blends using its alpha.
+- `add`: Adds its color to what is behind, for glows.
+- `multiply`: Darkens what is behind by its color.
+
+## mark
+
+A fixed flat picture placed on a surface, such as a sign or stain.
+
+| Name | Value | Without it | Description |
+| --- | --- | --- | --- |
+| `mark` | the name of a material | required | The material or texture to place on the surface. |
+| `at` | a place: 3 numbers from -1000 to 1000, in metres | required | A point on or close to the surface. |
+| `facing` | 3 numbers from -1 to 1 | required | Direction straight out of the surface. |
+| `size` | a number from 0.05 to 100, in metres | `1` | How wide and tall it is. |
+| `turn` | a number from -360 to 360, in degrees | `0` | Turns the mark around `facing`, counter-clockwise when looking at it. |
+| `entity` | a text | part of the world, and never moves | The name of the entity that this mark belongs to, such as a door. It moves with that entity. |
+
 ## ladder
 
 The space in front of the rungs, where players climb. It can't be seen, so build what players see from boxes.

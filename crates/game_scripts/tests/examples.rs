@@ -56,6 +56,7 @@ struct After {
     /// What was shown, and whether only to the player who uses the entity.
     effects: Vec<(EffectKind, bool)>,
     bursts: Vec<Burst>,
+    marks: Vec<world::Mark>,
     /// What players were made to do.
     doings: Vec<Option<String>>,
     falls: Vec<Fall>,
@@ -1155,6 +1156,23 @@ end"#,
         },
     ),
     example(
+        "place_mark",
+        r#"function used(self)
+	-- Leaves a mark on the surface above this entity, and one that moves with it.
+	place_mark("scorch", place(self) + vector.create(0, 0, 1), vector.create(0, 0, 1), 0.5)
+	place_mark("badge", place(self), vector.create(1, 0, 0), 0.4, self, 90)
+end"#,
+        |after| {
+            let middle = Vec3::new(-2.5, 0.0, 1.0);
+            after.marks.len() == 2
+                && after.marks[0]
+                    == world::Mark::new("scorch", middle + Vec3::Z, Vec3::Z, 0.5, 0.0, None)
+                        .unwrap()
+                && after.marks[1].picture() == "badge"
+                && after.marks[1].mover().is_some()
+        },
+    ),
+    example(
         "set_light",
         r#"function tick(self)
 	for _, player in players() do
@@ -1468,7 +1486,7 @@ fn run(example: &Example) -> After {
     }
     let (mut doings, mut falls) = (Vec::new(), Vec::new());
     let (mut sounds, mut effects, mut broken) = (Vec::new(), Vec::new(), 0);
-    let (mut bursts, mut sent) = (Vec::new(), Vec::new());
+    let (mut bursts, mut marks, mut sent) = (Vec::new(), Vec::new(), Vec::new());
     let (mut shapes, mut lights) = (Vec::new(), Vec::new());
     let mut board = Board::default();
     board.show([SCRIPTS.into()]);
@@ -1487,6 +1505,7 @@ fn run(example: &Example) -> After {
             doings.extend(world.doings().iter().map(|(_, action)| action.clone()));
             falls.extend(world.falls());
             bursts.extend(world.bursts());
+            marks.extend(world.marks().iter().cloned());
             sent.extend(world.take_sent());
             for (effect, player) in world.effects() {
                 let is_theirs = *player == Some(PLAYER);
@@ -1510,6 +1529,7 @@ fn run(example: &Example) -> After {
         sounds,
         effects,
         bursts,
+        marks,
         doings,
         falls,
         sent,

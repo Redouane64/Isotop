@@ -8,7 +8,7 @@ use super::maps::{SMALL, WORDS, all_brushes, is_extreme, own_brushes};
 use crate::Target;
 use crate::mutate::Random;
 use glam::Vec3;
-use map_api::{Map, MapError};
+use map_api::{Map, MapError, Mark};
 use shape_tools::alter::{self, Keep, Owner};
 use shape_tools::change::{Allowed, Axes, Change, allowed, axes, changed, middle, with_shapes};
 use shape_tools::path::{Bend, bent, new_path_name, renamed_path, with_followers};
@@ -33,6 +33,9 @@ sweep way min -1 0 max -0.9 0.2 texture a
 entity stop path way at \"8 9 1\"
 entity lamp name lamp-2 way 300 origin \"2 2 2\" exit \"5 0 0\"
 light at 0 0 3 radius 4 toward 1 0 0 cone 90
+sprite glow at 1 2 3 size 1
+mark arrow at 0.5 0 1 facing 0 -1 0 turn 20 entity hall
+mark stain at 0 0 0 facing 0.1 0.1 1
 force min 5 0 0 max 6 1 1 push 0 0 9 entity hall switch bell
 water min 5 5 0 max 6 6 1 texture a switch lamp-2 # wet";
 
@@ -326,6 +329,12 @@ impl File<'_> {
         let Ok(before) = file.with(&replaced.collect(), &[]).1 else {
             return;
         };
+        for (old, new) in self.map.marks.iter().zip(&before.marks) {
+            let right = |mark: &Mark| Mark::axes(mark.normal.as_dvec3(), mark.turn.into()).0;
+            let is_same = new.normal.abs_diff_eq(old.normal, 1e-3)
+                && right(new).abs_diff_eq(right(old), 1e-3);
+            assert!(is_same, "{change:?} and back: {old:?} {new:?}");
+        }
         for (old, new) in own_brushes(self.map).zip(own_brushes(&before)) {
             let ((min, max), (low, high)) = (old.bounds(), new.bounds());
             // Rounding matters most where something turns far away from the middle.

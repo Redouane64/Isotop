@@ -11,7 +11,10 @@ use crate::solid::{self, Solid, few_digits, tidy_near};
 use crate::turn::within_a_circle;
 use crate::volume::is_volume;
 use glam::{BVec3, DMat3, DVec3, Vec3};
-use map_api::{Entity, MAX_COORDINATE, MAX_SCALE, MIN_SCALE, MIN_WATER, Map, PlacedModel};
+use map_api::{
+    Entity, MAX_COORDINATE, MAX_PICTURE, MAX_SCALE, MIN_PICTURE, MIN_SCALE, MIN_WATER, Map, Mark,
+    PlacedModel,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use world::{EntityType, EntityTypes, Meaning, Property, Role, Value};
 
@@ -27,6 +30,8 @@ const QUARTERS: &str = "can only turn around Z, by 90, 180 or 270 degrees";
 const TURNED: &str = "is turned, so it can't be scaled along only one axis of the map. Scale it alone \
      along its own axes, or all three axes alike";
 const EVENLY: &str = "is a model, so it can only be scaled along all three axes alike";
+const SQUARE: &str = "is square, so it can only be scaled along all three axes alike";
+const FACES_US: &str = "always faces the camera, so it can only be scaled along X and Y alike";
 const BENDS: &str = "has round bends, so it can only be scaled along all three axes alike";
 const LEVEL: &str = "follows a path and never leans to a side, so it can only turn around Z";
 const NO_SIZE: &str = "follows a path, so only its line can give it another size, or a larger path";
@@ -131,14 +136,15 @@ fn corners_of(model: &PlacedModel) -> impl Iterator<Item = Vec3> {
 }
 
 /// The middle of all of them, around which people turn and scale. That of a single shape
-/// stays where it is however the shape turns. A single model turns and scales around its
+/// stays where it is however the shape turns. A single model, sprite or mark turns and scales around its
 /// own origin instead, which its line says: such as the foot of a lamp, which then stays on
 /// the floor.
 pub fn middle((map, text): (&Map, &str), lines: &BTreeSet<usize>) -> Option<Vec3> {
     let lines = with_shapes(map, lines);
     let own = single(&lines, text).and_then(ShapeLine::new);
-    if let Some(model) = own.as_ref().filter(|shape| shape.kind == "model") {
-        return Some(model.at()?.as_vec3());
+    let has_origin = |shape: &&ShapeLine| ["model", "sprite", "mark"].contains(&shape.kind);
+    if let Some(placed) = own.as_ref().filter(has_origin) {
+        return Some(placed.at()?.as_vec3());
     }
     if let Some((min, max)) = own.and_then(|shape| shape.corners()) {
         return Some(((min + max) / 2.0).as_vec3());
@@ -204,7 +210,7 @@ fn only<'a, 'b>(things: &'b BTreeMap<usize, Thing<'a>>) -> Option<(&'b usize, &'
     things.first_key_value().filter(|_| things.len() == 1)
 }
 
-/// These lines and those of the shapes, models and lights of their entities.
+/// These lines and those of the shapes, models, marks and lights of their entities.
 pub fn with_shapes(map: &Map, lines: &BTreeSet<usize>) -> BTreeSet<usize> {
     let mut all = lines.clone();
     for (line, entity) in parts(map) {
@@ -366,7 +372,7 @@ pub fn things<'a>(
                 shape.corners().is_some()
             }
             "model" => shape.at().is_some(),
-            "hull" | "light" | "spawn" | "path" => true,
+            "hull" | "light" | "sprite" | "mark" | "spawn" | "path" => true,
             _ if shape.follows_path() => true,
             "entity" => entities.contains_key(&Some(line)),
             _ => false,
@@ -438,6 +444,11 @@ impl Thing<'_> {
             }
             "model" if angles(&self.shape).is_none() => return Some(NO_NUMBERS),
             "model" => return matches!(step.how, How::Scale(None)).then_some(EVENLY),
+            "mark" => return matches!(step.how, How::Scale(None)).then_some(SQUARE),
+            "sprite" => {
+                let by = step.stretch(DMat3::IDENTITY);
+                return by.is_none_or(|by| by.x != by.y).then_some(FACES_US);
+            }
             _ => {
                 let Some(angles) = angles(&self.shape) else {
                     return Some(NO_NUMBERS);
@@ -462,6 +473,7 @@ impl Thing<'_> {
             ("entity", _) => !has(&[Says::Corner, Says::Way, Says::Facing]),
             ("light", How::Turn(..) | How::Tilt) => self.shape.spot().is_none(),
             ("light", How::Scale(by)) => by.is_none(),
+            ("sprite", How::Turn(..) | How::Tilt) => true,
             ("spawn", How::Scale(_)) => true,
             _ => false,
         }
@@ -487,6 +499,8 @@ impl Thing<'_> {
             }
             "hull" => return changed_hull(shape, step, at),
             "model" => changed_model(shape, step)?,
+            "sprite" => changed_sprite(shape, step)?,
+            "mark" => changed_mark(shape, step)?,
             "path" => changed_path(shape, step)?,
             _ if shape.follows_path() => Vec::new(),
             _ => return changed_box(shape, step),
@@ -680,6 +694,60 @@ fn changed_model(shape: &ShapeLine, step: &Step) -> Result<Vec<Edit>, &'static s
         edits.extend(shape.set("scale", &number(new)));
     }
     Ok(edits)
+}
+
+/// It faces the camera however it turns.
+fn changed_sprite(shape: &ShapeLine, step: &Step) -> Result<Vec<Edit>, &'static str> {
+    let mut edits = shape.with_points(|_, p| step.written(p));
+    if let How::Scale(_) = step.how {
+        let by = step.stretch(DMat3::IDENTITY).ok_or(FACES_US)?;
+        let width = shape.number("size", 1.0).ok_or(NO_NUMBERS)?;
+        let height = shape.number("height", width).ok_or(NO_NUMBERS)?;
+        edits.extend(with_size(shape, "size", width * by.x)?);
+        if shape.value("height").is_some() || by.x != by.z {
+            edits.extend(with_size(shape, "height", height * by.z)?);
+        }
+    }
+    Ok(edits)
+}
+
+fn changed_mark(shape: &ShapeLine, step: &Step) -> Result<Vec<Edit>, &'static str> {
+    let mut edits = shape.with_points(|_, p| step.written(p));
+    match step.how {
+        How::Move | How::Scale(None) => {}
+        How::Scale(Some(by)) => {
+            let old = shape.number("size", 1.0).ok_or(NO_NUMBERS)?;
+            edits.extend(with_size(shape, "size", old * by)?);
+        }
+        How::Turn(..) | How::Tilt => {
+            let old = shape.facing().ok_or(NO_NUMBERS)?;
+            let turn = shape.number("turn", 0.0).ok_or(NO_NUMBERS)?;
+            let new = step.linear * old;
+            let new = match step.how {
+                How::Turn(_, Some(_)) if old.length() > 0.1 => new,
+                // Each of its numbers can be at most 1.
+                _ => step.tidy(new.normalize(), old),
+            };
+            edits.extend(shape.with_facing(new));
+            // What is up for a mark depends on where it looks, so its turn makes up for that.
+            let right = step.linear * Mark::axes(old, turn).0;
+            let (x, y) = Mark::axes(new, turn);
+            let more = right.dot(y).atan2(right.dot(x)).to_degrees();
+            // The rest comes from rounding.
+            let more = (more * 1e3).round() / 1e3;
+            edits.extend(with_angle(shape, "turn", turn, turn + more));
+        }
+    }
+    Ok(edits)
+}
+
+/// Gives a sprite or a mark another size.
+fn with_size(shape: &ShapeLine, name: &str, new: f64) -> Result<Vec<Edit>, &'static str> {
+    let new = few_digits(DVec3::splat(new)).x;
+    if !(MIN_PICTURE..=MAX_PICTURE).contains(&(new as f32)) {
+        return Err("would have a size that is not from 0.05 to 100 m");
+    }
+    Ok(shape.set(name, &number(new)))
 }
 
 fn changed_hull(
@@ -1208,6 +1276,140 @@ mod tests {
     }
 
     #[test]
+    fn a_mark_turns_as_if_it_was_painted_on_its_wall() {
+        let mut random = Random(7);
+        // Also where its turn starts to count from another side: close to straight up.
+        let facings = [
+            "0 -1 0",
+            "0.3 1 0.2",
+            "0 0 1",
+            "0 0 -1",
+            "0.14 0 0.99",
+            "0.2 0 0.98",
+        ];
+        for facing in facings {
+            let text = format!("{START}mark at at 1 2 0.5 facing {facing} turn 20 size 2 # a\n");
+            let mut turns = vec![(Vec3::Y, 8.0), (Vec3::X, -5.0)];
+            for axis in Vec3::AXES {
+                turns.extend([90.0, 180.0, -90.0, 45.0].map(|degrees| (axis, degrees)));
+            }
+            turns.extend((0..12).map(|_| (random.vector(), f64::from(random.next()) * 400.0)));
+            for (axis, degrees) in turns {
+                let around = random.vector() * 4.0;
+                let linear =
+                    DMat3::from_axis_angle(axis.as_dvec3().normalize(), degrees.to_radians());
+                let new = change_all(&text, &[3], turn(axis, degrees), around).unwrap();
+                let (old, new) = (&parse(&text).marks[0], &parse(&new).marks[0]);
+                let ways = |mark: &Mark| {
+                    let normal = mark.normal.as_dvec3();
+                    let (right, up) = Mark::axes(normal, mark.turn.into());
+                    [normal, right, up]
+                };
+                for (old, new) in ways(old).into_iter().zip(ways(new)) {
+                    let off = new.distance(linear * old);
+                    assert!(off < 1e-4, "{off}: {facing} by {degrees} around {axis}");
+                }
+                let place = old.position.as_dvec3() - around.as_dvec3();
+                let place = around.as_dvec3() + linear * place;
+                assert!(new.position.as_dvec3().distance(place) < 2e-4);
+                assert_eq!(new.size, 2.0);
+            }
+        }
+        // On a wall to the south, the right side of a picture is in the east.
+        let (right, up) = Mark::axes(DVec3::NEG_Y, 0.0);
+        assert!(right.distance(DVec3::X) < 1e-9 && up.distance(DVec3::Z) < 1e-9);
+    }
+
+    #[test]
+    fn sprites_and_marks_change_their_numbers() {
+        let around = Vec3::new(1.0, 0.0, 0.0);
+        let twice = scale([2.0; 3], Axes::World);
+        for (old, change, new) in [
+            (
+                "sprite at at 2 0 1 size 3 blend add # size 1",
+                Change::Move(Vec3::X),
+                "sprite at at 3 0 1 size 3 blend add # size 1",
+            ),
+            (
+                "sprite a at 2 0 1 size 3",
+                turn(Vec3::Z, 90.0),
+                "sprite a at 1 1 1 size 3",
+            ),
+            ("sprite a at 2 0 1", twice, "sprite a at 3 0 2  size 2"),
+            (
+                "sprite a at 2 0 1 size 3 height 4",
+                twice,
+                "sprite a at 3 0 2 size 6 height 8",
+            ),
+            (
+                "sprite a at 2 0 1 size 3",
+                scale([1.0, 1.0, 2.0], Axes::World),
+                "sprite a at 2 0 2 size 3  height 6",
+            ),
+            (
+                "mark size at 2 0 1 facing -1 0 0 size 0.5 turn 30",
+                Change::Move(Vec3::Y),
+                "mark size at 2 1 1 facing -1 0 0 size 0.5 turn 30",
+            ),
+            (
+                "mark a at 2 0 1 facing -1 0 0 turn 30",
+                turn(Vec3::Z, 90.0),
+                "mark a at 1 1 1 facing 0 -1 0 turn 30",
+            ),
+            (
+                "mark a at 2 0 0 facing 0 0 1",
+                turn(Vec3::Z, 90.0),
+                "mark a at 1 1 0 facing 0 0 1  turn 90",
+            ),
+            (
+                "mark a at 2 0 1 facing -1 0 0 size 0.5",
+                twice,
+                "mark a at 3 0 2 facing -1 0 0 size 1",
+            ),
+        ] {
+            assert_eq!(change_one(old, change, around).unwrap(), new);
+        }
+        for (line, by, why) in [
+            ("mark a at 0 0 0 facing 1 0 0", [2.0, 1.0, 1.0], "is square"),
+            ("sprite a at 0 0 0", [2.0, 1.0, 1.0], "X and Y alike"),
+            ("mark a at 0 0 0 facing 1 0 0", [0.04; 3], "0.05 to 100"),
+            (
+                "sprite a at 0 0 0 size 2 height 60",
+                [2.0; 3],
+                "0.05 to 100",
+            ),
+        ] {
+            let error = change_one(line, scale(by, Axes::World), around).unwrap_err();
+            assert!(error.contains(why), "{error}");
+        }
+    }
+
+    #[test]
+    fn an_entity_brings_its_marks() {
+        let text = format!(
+            "{START}mark a at 1 0 1 facing 0 -1 0 entity gate\nentity door name gate move \"0 1 0\"\n\
+             box min 0 0 0 max 2 1 2 texture a entity gate\nmark a at 1 0 1 facing 0 -1 0\n"
+        );
+        let moved = change_all(&text, &[4], Change::Move(Vec3::Z), Vec3::ZERO).unwrap();
+        let expected = text
+            .replace(
+                "at 1 0 1 facing 0 -1 0 entity",
+                "at 1 0 2 facing 0 -1 0 entity",
+            )
+            .replace("min 0 0 0 max 2 1 2", "min 0 0 1 max 2 1 3");
+        assert_eq!(moved, expected);
+        let turned = change_all(&text, &[4], turn(Vec3::Z, 90.0), Vec3::ZERO).unwrap();
+        let expected = text
+            .replace(
+                "at 1 0 1 facing 0 -1 0 entity",
+                "at 0 1 1 facing 1 0 0 entity",
+            )
+            .replace("\"0 1 0\"", "\"-1 0 0\"")
+            .replace("min 0 0 0 max 2 1 2", "min -1 0 0 max 0 2 2");
+        assert_eq!(turned, expected);
+    }
+
+    #[test]
     fn numbers_stay_easy_to_read() {
         let middle = Vec3::new(1.0, 0.5, 0.5);
         for (old, change, new) in [
@@ -1607,7 +1809,7 @@ mod tests {
         let text = format!(
             "{START}box min 0 0 0 max 1 1 1 texture a turn 30\nwater min 0 0 0 max 1 1 1 texture a\n\
              light at 0 0 3 radius 1\nentity relay name a\nentity lamp origin \"0 0 0\"\n\
-             model a at 0 0 0 turn 30\n"
+             model a at 0 0 0 turn 30\nsprite a at 0 0 0\nmark a at 0 0 0 facing 1 0 0\n"
         );
         let (map, types) = (parse(&text), types());
         const ALL: [bool; 3] = [true; 3];
@@ -1630,6 +1832,8 @@ mod tests {
             (&[6], Axes::Own, Allowed::default()),
             (&[7], Axes::Own, allow(true, Z, false, NONE, false)),
             (&[8], Axes::Own, allow(true, ALL, false, NONE, true)),
+            (&[9], Axes::Own, allow(true, NONE, false, Z, true)),
+            (&[10], Axes::Own, allow(true, ALL, false, NONE, true)),
             (&[3, 8], Axes::Own, allow(true, ALL, false, NONE, true)),
             (&[2, 5], Axes::Own, allow(true, Z, false, ALL, true)),
             (&[3, 4], Axes::Own, allow(true, Z, true, Z, true)),

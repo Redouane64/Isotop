@@ -173,6 +173,23 @@ showcase --output weapon.png --start '{ "position": [23.6, -12.5, 1.7], "facing"
     { "seconds": 0.1, "actions": ["fire"] },
     { "seconds": 3.14 }
 ]'
+# A sprite around the lamp that turns, and two marks that the map places.
+showcase --output sprites-and-marks.png --position '[36.6, -10.3, 1.9]' --facing 84 --pitch -12 --time 1
+# Takes the shotgun in the armory, and shoots at the wall and the firing line of the range.
+showcase --output marks.png --position '[25.3, -17.3, 1.5]' --facing 125 --pitch -12 \
+    --start '{ "position": [23.6, -10.7, 1.7], "facing": 180, "pitch": -8 }' --moves '[
+    { "seconds": 0.3 },
+    { "seconds": 0.1, "use": true },
+    { "seconds": 0.3 },
+    { "to": [23.2, -15], "seconds": 4 },
+    { "to": [25.6, -17.9], "seconds": 4 },
+    { "seconds": 0.4, "facing": 142, "pitch": -5 },
+    { "seconds": 0.1, "actions": ["fire"] },
+    { "seconds": 1.5 },
+    { "seconds": 0.3, "facing": 104, "pitch": -18 },
+    { "seconds": 0.1, "actions": ["fire"] },
+    { "seconds": 1 }
+]'
 # A light with a battery in the dark room.
 showcase --output flashlight.png --start '{ "position": [37.8, -24, 1.7], "facing": 180 }' --moves '[
     { "seconds": 0.4 },

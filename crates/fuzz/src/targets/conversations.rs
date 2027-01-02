@@ -171,6 +171,7 @@ impl Client {
                 | ToClient::SoundAreas { .. }
                 | ToClient::Shapes { .. }
                 | ToClient::Bursts { .. }
+                | ToClient::Marks { .. }
                 | ToClient::Steps { .. }
                 | ToClient::CheatAnswer { .. }
                 | ToClient::Talked { .. }
