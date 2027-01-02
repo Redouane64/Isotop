@@ -298,7 +298,7 @@ declare function log(text: string): ()
 
 --- Says what a property stands for, so that people can choose it in a better way than by writing it.
 --- @param property The name of one that `property` has added
---- @param meaning For a text: `material`, `sound`, `music`, `model`, or `path` for a path of the map. For a vector: `color` with red, green and blue from 0 to 255, `place` for one in the map, or `way` for one from the entity to somewhere else. For a number: `facing`, a direction in degrees
+--- @param meaning For a text: `material`, `sound`, `music`, `model`, `path` for a path of the map, or `action` for an action of the game's own, by its name in the controls. For a vector: `color` with red, green and blue from 0 to 255, `place` for one in the map, or `way` for one from the entity to somewhere else. For a number: `facing`, a direction in degrees
 --- For: scripts
 declare function means(property: string, meaning: string): ()
 

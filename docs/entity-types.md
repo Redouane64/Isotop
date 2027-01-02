@@ -208,7 +208,7 @@ A thing that players push by walking against it, and pull with the use key. It n
 | --- | --- | --- | --- |
 | `speed` | a number of at least 0, in m/s | `2.5` | How fast a player pushes it |
 | `carry` | `true` or `false` | `false` | Players pick it up with the use key instead of pulling it. It must be at most 0.8 metres in each direction |
-| `throw_action` | a text | `throw` | The action of the game that throws it, by its name in the controls. Without that action, players can only set it down |
+| `throw_action` | the name of an action | `throw` | The action of the game that throws it, by its name in the controls. Without that action, players can only set it down |
 | `throw` | a number of at least 0, in m/s | `8` | How fast it flies when thrown |
 | `floats` | `true` or `false` | `true` | It floats in water |
 | `turns` | `true` or `false` | `false` | It turns freely: it falls over edges, rolls down stairs and tips over. In a game without such a simulation it stays upright |

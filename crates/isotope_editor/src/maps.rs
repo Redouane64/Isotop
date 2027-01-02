@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::time::Instant;
 use texts::Texts;
 use view_scripts::ViewScripts;
-use world::{EntityTypes, World};
+use world::{EntityTypes, Meaning, World};
 
 pub fn commands() -> [Command; 5] {
     [
@@ -72,6 +72,9 @@ pub fn commands() -> [Command; 5] {
 const MAX_MANY: usize = 20;
 /// Warnings about pairs of shapes that flicker. A last one counts the others.
 const MAX_FLICKERS: usize = 20;
+
+/// Warnings about actions that the controls don't have.
+const MAX_ACTIONS: usize = 20;
 
 /// Of all models that a map places. With more, compiling it gives a warning. The game
 /// has no limit, but draws all that are in view in every frame.
@@ -315,6 +318,7 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
         &loaded.entity_types,
         &loaded.mistakes,
     );
+    let actions = unknown_actions(&loaded.file, map, &loaded.entity_types, &loaded.controls);
     let mut world = World::new(loaded.entity_types, TICK);
     let skipped = game_server::create_entities(&mut world, map);
     let in_folder = |file: &str| match &folder {
@@ -358,6 +362,7 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
     warnings.extend(flickers(&loaded.file, map, &contents));
     let hits = rides::hits(map, &rides::rides(&world, map));
     warnings.extend(hits.warnings(&loaded.file, map));
+    warnings.extend(actions);
     let triangles = contents.model_triangles();
     warnings.extend(many_triangles(&loaded.file, &map.models, &triangles));
     warnings.extend(skipped.first.iter().map(|warning| Warning {
@@ -396,6 +401,55 @@ pub fn other_problems<'a>(map: &Map, contents: &'a Contents) -> Vec<(&'a str, as
     let mut problems = contents.problems();
     problems.retain(|(file, _)| used.contains(*file) || !unused.contains(*file));
     problems
+}
+
+/// Says which entities name an action that the controls of the game don't have, in a
+/// property that [`Meaning::Action`] marks. Only what the map itself writes counts, so a
+/// game without the action of a default gets no warning.
+fn unknown_actions(
+    file: &str,
+    map: &Map,
+    types: &EntityTypes,
+    controls: &Controls,
+) -> Vec<Warning> {
+    let own: Vec<&str> = controls.own().map(|name| &**name).collect();
+    let mut warnings = Vec::new();
+    for entity in &map.entities {
+        let Some(entity_type) = types.get(&entity.type_name) else {
+            continue;
+        };
+        let names_action = |name: &str| {
+            let mut properties = entity_type.properties().iter();
+            properties.any(|p| p.name == name && p.allows.meaning == Some(Meaning::Action))
+        };
+        let written = entity.properties.iter();
+        let wrong = written.filter(|(name, action)| {
+            names_action(name) && !action.is_empty() && !own.contains(&&**action)
+        });
+        for (name, action) in wrong {
+            if warnings.len() == MAX_ACTIONS {
+                return warnings;
+            }
+            let fix = match own.is_empty() {
+                true => format!("add [{action}] with its keys to a file in controls"),
+                false => format!(
+                    "use one of {}, or add [{action}] with its keys to a file in controls",
+                    own.join(", ")
+                ),
+            };
+            warnings.push(Warning {
+                file: file.into(),
+                line: entity.line,
+                message: format!(
+                    "the {} names the action {action:?} as its {name}, and the controls of \
+                     the game have no such action, so it never happens",
+                    entity.type_name
+                ),
+                fix: Some(fix),
+            });
+        }
+    }
+    warnings
 }
 
 /// Says if models have too many triangles together, and which one adds the most.
