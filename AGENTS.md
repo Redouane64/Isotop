@@ -65,7 +65,7 @@ How to add them:
 - Add the command to `docs/screenshots/take.sh`, so that the picture can be taken again. It can play first: see [Pictures of a game that plays](docs/commands.md#pictures-of-a-game-that-plays).
 - Look at every picture first, and keep each one under 1 MB.
 
-Try new features in `examples/test-level`, whether they can be seen or not. Its map says what is where.
+Try new features in `examples/showcase`, whether they can be seen or not. Its map says what is where.
 
 ## Change the documentation
 

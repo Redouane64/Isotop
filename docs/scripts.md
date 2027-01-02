@@ -197,7 +197,7 @@ end
 - **One player** controls an entity at a time, and one entity. `player_control` returns false if someone else does already.
 - **It ends** when a script calls `player_control(player)`, when the player leaves or when the entity is gone. [Saved games](saves.md) go on with it.
 
-`examples/test-level` has both kinds: `scripts/wall_camera.luau` belongs to the screen on the desk of the control room, and `scripts/mounted_gun.luau` to the gun on the walkway.
+`examples/showcase` has both kinds, on the firing line of its range: `scripts/wall_camera.luau` belongs to the screen there, and `scripts/mounted_gun.luau` to the gun on the stand.
 
 ## Players who write to each other
 

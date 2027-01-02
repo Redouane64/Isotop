@@ -90,13 +90,13 @@ The game plays these files of a project, and nothing if there is no such file:
 
 [Scripts](scripts.md#an-alarm) can play any other file in `sounds` that ends with `.wav`, once somebody has given it a name of small letters, digits, `-` and `_`. The game reads it when it is first heard.
 
-Everyone within 22 metres hears something move, within 25 metres something break, and within 12 metres a button. It comes from the middle of its shapes, louder the closer it is. A wall or anything else that is solid muffles what is behind it: the high tones go, and it gets quieter. Only the straight line counts, so what comes around a corner is muffled as well. 64 sounds can be heard at once; if there are more, the least important are dropped first, such as footsteps, and then the quietest. `examples/test-level/sounds` has an example of each, made by a small script.
+Everyone within 22 metres hears something move, within 25 metres something break, and within 12 metres a button. It comes from the middle of its shapes, louder the closer it is. A wall or anything else that is solid muffles what is behind it: the high tones go, and it gets quieter. Only the straight line counts, so what comes around a corner is muffled as well. 64 sounds can be heard at once; if there are more, the least important are dropped first, such as footsteps, and then the quietest. `examples/showcase/sounds` has an example of each, made by a small script.
 
 ### Music
 
 Music is a file in the folder `music`, in the format Ogg Vorbis, with one or two channels: `music/theme.ogg`. It is read bit by bit while it plays, so its length hardly matters. A file can have 64 MiB. An [entity `music`](maps.md#music) in the map says what plays, and when.
 
-If it repeats, it does so without a pause. A program such as [Audacity](https://www.audacityteam.org) or `ffmpeg -i theme.wav -c:a libvorbis theme.ogg` saves this format. `examples/test-level/music` has an example, made by a small script.
+If it repeats, it does so without a pause. A program such as [Audacity](https://www.audacityteam.org) or `ffmpeg -i theme.wav -c:a libvorbis theme.ogg` saves this format. `examples/showcase/music` has an example, made by a small script.
 
 `audio_api::MusicFormats` is the list of formats, to which a module can add its own, as `music_ogg` does.
 

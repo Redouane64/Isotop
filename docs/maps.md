@@ -20,16 +20,18 @@ Save it in the `maps` folder of a [project](projects.md), then [check and see it
 
 Add `--position '[0, 0, 8]' --pitch -89` to look down from above.
 
-For a larger example, read the [map](../examples/showcase/maps/start.map) of `examples/showcase`. It has materials, a door, a lift, a train and glass that breaks:
+For a larger example, read the [map](../examples/showcase/maps/start.map) of `examples/showcase`. It has materials, a door, a lift, a train and glass that breaks in its hall:
 
 ![A hall with a canal, where a train carries crates and a player](screenshots/showcase.png)
 
-To try something out, use the test level in `examples/test-level`. It has an open yard, a bunker, tunnels, and one of everything that works so far, so [new features go there](../AGENTS.md#show-what-you-built) instead of into a level of their own:
+To try something out, use its annex, behind the door in the south wall of the reactor. It has an armory with things to hold, a range, a lab and a dark room, so [new features go there](../AGENTS.md#show-what-you-built) instead of into a level of their own. The top of the map has a plan of it:
 
-    isotope-game --project examples/test-level
-    isotope-editor run-game --folder examples/test-level --moves '[{ "seconds": 1, "forward": 1 }]'
+    isotope-game --project examples/showcase
+    isotope-editor --workspace examples run-game --folder showcase --moves '[{ "seconds": 1, "forward": 1 }]'
 
-![A walled yard with containers, a channel and a raised walkway](screenshots/test-level-walkway.png)
+For a whole game, read the [map](../examples/last-train/maps/start.map) of `examples/last-train`. Its rail yard has what Showcase lacks: stairs, ramps, a ladder, water with currents, a crane, and a train with wagons on a curved path.
+
+![A rail yard at dusk, with a walkway, a bunker and a control room](screenshots/last-train-yard.png)
 
 ## Rules
 
@@ -217,7 +219,7 @@ Points where light is calculated are 12.5 cm apart. In a map that is a lot of wo
 
 A `ladder` is the space in front of the rungs, where a player holds on. It is no shape and can't be seen, so build the rails and rungs from boxes. `facing` is the way a player looks who climbs it, as for a spawn.
 
-![A player on the ladder of the test level](screenshots/ladder.png)
+![A player on a ladder](screenshots/ladder.png)
 
 - Moving towards the ladder leads up and moving away from it leads down. Looking up or down does the same, so whoever looks down steeply climbs down. Without a key pressed, players stay where they are.
 - Jumping pushes players off. They also leave at the sides, and by walking away from it on the ground.
@@ -237,7 +239,7 @@ A `ladder` is the space in front of the rungs, where a player holds on. It is no
 
 | | |
 |---|---|
-| ![The channel of the test level, with its bottom in sight](screenshots/water-above.png) | ![The barge of the test level from below, in blue fog](screenshots/water-below.png) |
+| ![Water from above, with its bottom in sight](screenshots/water-above.png) | ![Water from below, in blue fog](screenshots/water-below.png) |
 
 - **Players swim** where they look as soon as more than half of their body is in it, and wade more slowly the deeper it is before that. Space brings them up, and without any key they sink. At the surface they climb onto an edge that is at most 60 cm above it by swimming against it. A higher one needs a ramp, stairs or a [ladder](#ladders). A tunnel full of water should be at least 2 metres high.
 - **Pieces of wood** that broke float, and others sink.

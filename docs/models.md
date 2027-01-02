@@ -346,7 +346,7 @@ function tick(self)
 end
 ```
 
-In `examples/test-level`, a striped plate in the yard throws players, grenades knock them over, and a button at the top of the stairs throws doubles of them down. `scripts/falling.luau` lets everyone stand up again.
+In the lab of `examples/showcase`, a striped plate throws players, and a button on the east wall throws doubles of them into the room. Grenades from the armory knock players over. `scripts/falling.luau` lets everyone stand up again.
 
 - **The module:** `rigid_small` calculates it, on the server. The engine's programs have it. In a program of your own without it, the functions return `false`, and all else goes on.
 - **What the player sees:** the view goes along with the head, but still turns only with the mouse. [Cameras](projects.md#project-settings) for third person show the body. Their own fall also comes from the server, so it begins later with a slow connection.
@@ -363,7 +363,7 @@ In code, `Pose::attachment` finds a point by its name.
 
 ### Things to hold
 
-The game uses one point: what a player holds is drawn at `grip.R`. A script puts something there with [`player_hold`](script-functions.md#player_hold), which takes the name of any model in `models`. Its animations don't play there yet, so it looks as at rest. The origin of that model is where the hand holds it, and its front is -Y. It should not reach more than 1 metre from there, or it can disappear at the edge of the picture. `examples/test-level` has a wrench on the wall of the bunker, behind the first player, with the script `scripts/rack.luau`. What an item does is up to its [script](item-scripts.md).
+The game uses one point: what a player holds is drawn at `grip.R`. A script puts something there with [`player_hold`](script-functions.md#player_hold), which takes the name of any model in `models`. Its animations don't play there yet, so it looks as at rest. The origin of that model is where the hand holds it, and its front is -Y. It should not reach more than 1 metre from there, or it can disappear at the edge of the picture. `examples/showcase` has a wrench on the west wall of the armory, with the script `scripts/rack.luau`. What an item does is up to its [script](item-scripts.md).
 
 Everyone else sees it, and the player too with a camera that shows them. In first person, it is at the lower right of the picture, without hands. It swings a little with the steps, follows quick turns a little late, moves up when it is taken and down when it is put away, and the [script of the item](item-functions.md#kick) can turn it for a moment or until it says otherwise. The light on it is that on the player, and it never goes into a wall.
 
@@ -378,7 +378,7 @@ A player who holds something does the [action](#a-file-about-the-animations) `ho
 
 ## The default player
 
-Crossfire, Showcase and the test level use the same default player. It stands about 1.8 metres tall and has 1,498 triangles, 22 bones and one 8 × 1 pixel texture that holds the seven suit colors. The engine’s [license](../LICENSE) covers the model.
+Crossfire and Showcase use the same default player. It stands about 1.8 metres tall and has 1,498 triangles, 22 bones and one 8 × 1 pixel texture that holds the seven suit colors. The engine’s [license](../LICENSE) covers the model.
 
 | Animation | Seconds | Repeats | Made for |
 |---|---|---|---|
@@ -401,9 +401,9 @@ Its [attachment points](#attachment-points) are `grip.L` and `grip.R`, in the pa
 
 It moves in place: the game moves the player. At another speed, play an animation faster or slower, or the feet slide. In `jump`, the origin is the bottom of the player's box, not the feet.
 
-Edit `examples/test-level/models/player.blend` in Blender. Move the `foot_control` and `knee_control` bones to pose the legs. If the shape changes, check the [hitboxes](#hitboxes) in `player.hitboxes.toml` beside it. Tests use [a copy](../test-files/README.md), so copy both files there to have them check the new shape. Save the Blender file and run this from the repository root to export all its actions and update the model and hitboxes in all three projects. Crossfire has its own copy of `player.animations.toml`.
+Edit `examples/showcase/models/player.blend` in Blender. Move the `foot_control` and `knee_control` bones to pose the legs. If the shape changes, check the [hitboxes](#hitboxes) in `player.hitboxes.toml` beside it. Tests use [a copy](../test-files/README.md), so copy both files there to have them check the new shape. Save the Blender file and run this from the repository root to export all its actions and update the model and hitboxes in both projects. Crossfire has its own copy of `player.animations.toml`.
 
-    blender --background --python-exit-code 1 --python examples/test-level/models/player.py
+    blender --background --python-exit-code 1 --python examples/showcase/models/player.py
 
 ## Both sides of thin parts
 
