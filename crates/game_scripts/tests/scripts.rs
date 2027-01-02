@@ -1178,6 +1178,39 @@ fn what_breaks_again_and_again_in_a_step_is_listed_once() {
 }
 
 #[test]
+fn activate_links_works_after_shatter() {
+    let pane = "entity_type('pane', 'Breaks')
+        needs_shapes()
+        links('target', 'What breaking it starts')
+        function activated(self)
+            shatter(self)
+            activate_links(self, 'target')
+        end";
+    let bell = "entity_type('bell', 'Counts')
+        state('rings', 0, 'How often')
+        function activated(self)
+            set(self, 'rings', get(self, 'rings') + 1)
+        end";
+    let mut world = world(&[("pane.luau", pane), ("bell.luau", bell)]);
+    let map = b"isotope-map 1
+spawn at 5 5 0
+box min -9 -9 -1 max 9 9 0 texture a
+entity pane name pane target bell
+box min 0 0 0 max 1 1 1 texture a entity pane
+entity bell name bell";
+    game_server::create_entities(&mut world, &map_text::parse(map).unwrap());
+    let pane = world.find("pane").next().unwrap();
+    let bell = world.find("bell").next().unwrap();
+    world.activate(pane).unwrap();
+    world.step();
+
+    assert!(!world.contains(pane));
+    assert!(world.broken().contains(&pane));
+    assert!(world.happened().failed.is_empty());
+    assert_eq!(world.get(bell, "rings"), Ok(1.0));
+}
+
+#[test]
 fn a_script_hears_of_what_it_launched() {
     let script = "entity_type('thrower', 'x')
         state('heard', '', 'x')

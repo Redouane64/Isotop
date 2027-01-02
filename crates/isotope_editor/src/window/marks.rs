@@ -589,4 +589,31 @@ mod tests {
         assert_eq!(find(2, "a\nlight 2\nb\nlight 1\nc"), Some(2));
         assert_eq!(find(2, "a\nb\nc"), None);
     }
+
+    #[test]
+    fn unseen_edges_lists_each_edge_of_unseen_shapes_once() {
+        let parse = |body: &str| {
+            let text = format!("isotope-map 1\nspawn at 0 0 0\n{body}");
+            map_text::parse(text.as_bytes()).unwrap()
+        };
+        let drawn = parse("box min 0 0 0 max 1 1 1 texture tiles");
+        assert!(unseen_edges(&drawn).is_empty());
+
+        let with_unseen = parse(
+            "box min 0 0 0 max 1 1 1 texture tiles\n\
+             box min 2 0 0 max 3 1 1 texture tiles unseen\n\
+             wedge min 4 0 0 max 5 1 1 rises +x texture tiles unseen\n\
+             entity door name gate\n\
+             box min 6 0 0 max 7 1 1 texture tiles entity gate unseen\n\
+             box min 6 2 0 max 7 3 1 texture tiles entity gate",
+        );
+        // 12 edges for the unseen box, 9 for the unseen wedge, 12 for the unseen mover box.
+        assert_eq!(unseen_edges(&with_unseen).len(), 12 + 9 + 12);
+
+        let mut marks = Marks::default();
+        marks.follow(&with_unseen, &EntityTypes::default());
+        assert_eq!(marks.unseen.len(), 12 + 9 + 12);
+        marks.follow(&drawn, &EntityTypes::default());
+        assert!(marks.unseen.is_empty());
+    }
 }

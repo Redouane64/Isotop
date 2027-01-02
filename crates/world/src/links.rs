@@ -29,9 +29,9 @@ impl World {
 
     /// Starts what a property from [`EntityType::links`](crate::EntityType::links)
     /// names, up to [`MAX_LINKED`] entities. Fails if this happens thousands of
-    /// times in one step.
+    /// times in one step. Still works for an entity removed or shattered in this step.
     pub fn activate_linked(&mut self, id: EntityId, property: &str) -> Result<(), Error> {
-        let user = self.user(id)?;
+        let user = self.user_or_removed(id)?;
         let mut linked = self.linked(id, property)?.into_iter();
         linked.try_for_each(|id| self.activate_by(id, user))
     }
@@ -41,13 +41,37 @@ impl World {
         if self.activations > MAX_ACTIVATIONS {
             return Err(Error::TooManyActivations);
         }
-        let names: &str = self.get(id, property)?;
+        let names = self.link_names(id, property)?;
         let names = names.split_whitespace().take(MAX_LINKED);
         let count = names.clone().count();
         let linked = names.flat_map(|name| self.find(name));
         let linked: Vec<EntityId> = linked.take(MAX_LINKED).collect();
         self.activations += count + linked.len();
         Ok(linked)
+    }
+
+    fn user_or_removed(&self, id: EntityId) -> Result<Option<PlayerId>, Error> {
+        let user = match self.entity(id) {
+            Ok(entity) => entity.user,
+            Err(error) => self.removed(id).ok_or(error)?.user,
+        };
+        Ok(user.filter(|user| self.player(*user).is_some()))
+    }
+
+    fn link_names(&self, id: EntityId, property: &str) -> Result<&str, Error> {
+        let (type_index, values) = match self.entity(id) {
+            Ok(entity) => (entity.type_index, entity.values.as_slice()),
+            Err(error) => {
+                let removed = self.removed(id).ok_or(error)?;
+                (removed.type_index, removed.values.as_slice())
+            }
+        };
+        let index = self.types().list[type_index].index_of(property)?;
+        let value = &values[index];
+        <&str>::try_from(value).map_err(|()| Error::WrongKind {
+            property: property.into(),
+            holds: value.kind(),
+        })
     }
 
     /// Every entity of a type, oldest first. Fails if this finds thousands in one step.

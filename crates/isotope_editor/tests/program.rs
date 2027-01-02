@@ -1207,6 +1207,11 @@ fn pictures_that_cannot_be_taken_or_saved_leave_nothing() {
         (format!("[{}]", shot(2, "other.png")), "also[0].after"),
         (format!("[{}]", shot(1, "other.gif")), "also[0].output"),
         (format!("[{}]", shot(1, "new.png")), "output"),
+        (format!("[{}]", shot(1, "New.png")), "output"),
+        (
+            format!("[{},{}]", shot(0, "same.png"), shot(1, "Same.png")),
+            "also[1].output",
+        ),
         (
             format!("[{}]", vec![shot(0, "other.png"); 9].join(",")),
             "also",
