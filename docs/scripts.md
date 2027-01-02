@@ -57,6 +57,8 @@ A script defines one type. The part outside its functions describes the type, an
 
 [Functions for scripts](script-functions.md) lists everything that they can call.
 
+A script finds other entities by their name, with `find` and `find_all`, or by their type, with [`find_type`](script-functions.md#find_type). [`type_of`](script-functions.md#type_of) tells the type of one, and [`size`](script-functions.md#size) how large its shapes are, so that no script has to repeat the measures of a map.
+
 **Keep what an entity has to remember in its properties**, with `state`, not in variables of the script. All entities of a type share the variables, and they are lost when the script starts again.
 
 ## Help whoever builds the map
@@ -156,6 +158,8 @@ A player can leave at any time. Then `is_playing` returns false, and never true 
 `show_message` writes a line on the screen of one player or of everyone, `flash_screen` fills the view with a color for a moment, and `shake_screen` shakes the view of whoever is near a place. `burst` shows glowing pieces that fly apart. They change neither the aim nor the way anyone walks.
 
 [`player_fall`](script-functions.md#player_fall) lets a player go limp and [`player_rise`](script-functions.md#player_rise) lets them stand again. [Ragdolls](models.md#ragdolls) has an example.
+
+[`carrier`](script-functions.md#carrier) tells who carries something that players can pick up, such as a small [`pushable`](maps.md#things-to-push-and-carry), and [`player_carries`](script-functions.md#player_carries) what a player carries. [`player_let_go`](script-functions.md#player_let_go) takes it out of their hands, and it falls where they stand.
 
 [`reach`](script-functions.md#reach) finds who and what is near a place and not behind a wall, for example to push everyone around it.
 
