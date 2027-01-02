@@ -19,7 +19,7 @@ use serde_spanned::Spanned;
 use world::Channel;
 
 pub use lists::{Column, Players, ServerColumn, Servers, Shown, Table};
-pub use messages::{Messages, Writing};
+pub use messages::{Messages, Own, Writing};
 
 use crate::style::{Corner, StyleFile};
 use messages::{ChannelFile, MAX_CHANNELS, MAX_NAME_COLORS, MessagesFile};
@@ -93,6 +93,8 @@ pub struct Panel {
     pub gap: Option<Number<0, 200>>,
     pub padding: Option<Number<0, 200>>,
     pub columns: Option<Number<1, 8>>,
+    /// How wide each column is, as its share of the width. All the same without it.
+    pub column_widths: Option<Few<Number<1, 100>, 8>>,
     pub fill: Option<Color>,
     pub border: Option<Color>,
     pub corner: Option<Corner>,
@@ -276,6 +278,7 @@ struct PartFile {
     names: Option<Writing>,
     name_colors: Option<Few<Color, MAX_NAME_COLORS>>,
     names_above: Option<bool>,
+    own: Option<Own>,
     game: Option<Writing>,
     time: Option<Text>,
     new: Option<Text>,
@@ -379,6 +382,7 @@ impl TryFrom<PartFile> for Part {
                 names: file.names,
                 name_colors: file.name_colors,
                 names_above: file.names_above,
+                own: file.own,
                 game: file.game,
                 time: file.time,
                 new: file.new,
@@ -452,6 +456,7 @@ impl PartFile {
                     "names",
                     "name_colors",
                     "names_above",
+                    "own",
                     "game",
                     "time",
                     "new",
@@ -495,6 +500,7 @@ impl PartFile {
             ("names", self.names.is_some()),
             ("name_colors", self.name_colors.is_some()),
             ("names_above", self.names_above.is_some()),
+            ("own", self.own.is_some()),
             ("game", self.game.is_some()),
             ("time", self.time.is_some()),
             ("new", self.new.is_some()),
@@ -773,6 +779,15 @@ impl Menu {
         {
             let message = "[question] only says how questions look, so it has no parts";
             return Err(mistake(message, "use asks, yes and no of a button"));
+        }
+        for panel in &menu.panels.0 {
+            let columns = panel.columns.map_or(1, |n| n.0 as usize);
+            let widths = panel.column_widths.as_ref();
+            if widths.is_some_and(|widths| widths.0.len() != columns) {
+                let message =
+                    format!("`column_widths` needs a number for each of the {columns} columns");
+                return Err(mistake(&message, "give as many numbers as `columns` says"));
+            }
         }
         let (mut saves, mut players, mut servers, mut messages) = (0, 0, 0, 0);
         for part in menu.parts() {

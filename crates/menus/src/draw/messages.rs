@@ -16,7 +16,8 @@ use ui::{Face, Rect, TextStyle, starts_right, untrusted};
 use world::{HeardText, TalkText};
 
 use super::{BAR, GAP, MAX_LABEL, Painter, at_start, small};
-use crate::file::{Color, Messages, Part, Writing};
+use crate::Context;
+use crate::file::{Color, Messages, Own, Part, Writing};
 use crate::style::{State, face};
 
 /// Each frame, so many messages out of sight are measured, until the bar is exact.
@@ -27,6 +28,8 @@ const STEP: f32 = 3.0;
 const SHORTEST_BAR: f32 = 24.0;
 /// Around the label of a channel.
 const AROUND_LABEL: f32 = 5.0;
+/// Around a message in a box.
+const AROUND_BOXED: f32 = 6.0;
 /// Letters that nobody sees, which only say where reading starts.
 const FROM_LEFT: &str = "\u{200e}";
 const FROM_RIGHT: &str = "\u{200f}";
@@ -72,6 +75,8 @@ struct Shape {
     labels: Vec<Option<(String, f32)>>,
     /// The translated text about the time, and the place for it.
     time: Option<(String, f32)>,
+    /// The number of the player themselves, if their messages have a box.
+    boxed: Option<u32>,
 }
 
 struct Row<'a> {
@@ -453,6 +458,10 @@ impl Painter<'_> {
             game: self.written(&messages.game, quiet),
             labels,
             time,
+            boxed: match messages.own {
+                Some(Own { fill: Some(_), .. }) => own_number(context),
+                _ => None,
+            },
         }
     }
 
@@ -483,10 +492,19 @@ impl Painter<'_> {
         let channel = messages.channel(heard);
         let color = channel.and_then(|channel| messages.channels[channel].color);
         let label = channel.and_then(|channel| shape.labels[channel].as_ref());
-        // The player's own color first, then that of the channel.
-        let own = (heard.from.as_ref()).and_then(|(number, _)| messages.name_color(*number));
+        let from = heard.from.as_ref().map(|(number, _)| *number);
+        let own = messages
+            .own
+            .filter(|_| from.is_some() && from == own_number(self.context));
+        let fill = own.and_then(|own| own.fill).filter(|_| from == shape.boxed);
+        let around = fill.map_or(0.0, |_| AROUND_BOXED);
+        let width = (shape.width - 2.0 * around).max(1.0);
+        // The color for their own messages first, then that of the player, then that of
+        // the channel.
+        let named = from.and_then(|number| messages.name_color(number));
+        let name_color = own.and_then(|own| own.color).or(named).or(color);
         let name_style = TextStyle {
-            color: own.or(color).map_or(shape.name.color, |Color(color)| color),
+            color: name_color.map_or(shape.name.color, |Color(color)| color),
             ..shape.name
         };
         let text_style = match heard.from {
@@ -496,7 +514,7 @@ impl Painter<'_> {
 
         let before = label.map_or(0.0, |(_, width)| width + GAP);
         let after = shape.time.as_ref().map_or(0.0, |(_, width)| width + GAP);
-        let head = (shape.width - before - after).max(1.0);
+        let head = (width - before - after).max(1.0);
         let part = |text, style| ui::Part { text, style };
         let name = heard.from.as_ref().map(|(_, name)| {
             let name = untrusted(name.as_str(), MAX_LABEL);
@@ -530,25 +548,23 @@ impl Painter<'_> {
         };
         let first_height = self.ui.measure_parts(&first, head).y;
         let below_height = match &below {
-            Some(below) => self.ui.measure_parts(below, shape.width).y,
+            Some(below) => self.ui.measure_parts(below, width).y,
             None => 0.0,
         };
-        let height = first_height + below_height;
+        let height = first_height + below_height + 2.0 * around;
         let Some((corner, seen, now)) = place else {
             return height;
         };
 
         let whole = Rect::new(corner, vec2(shape.width, height));
+        let corner = corner + around;
         let (left, label_x, time_x) = match is_right {
             false => (before, 0.0, 1.0),
             true => (after, 1.0, 0.0),
         };
-        let top = Rect::new(corner, vec2(shape.width, line));
+        let top = Rect::new(corner, vec2(width, line));
         let first_area = Rect::new(corner + vec2(left, 0.0), vec2(head, first_height));
-        let rest = Rect::new(
-            corner + vec2(0.0, first_height),
-            vec2(shape.width, below_height),
-        );
+        let rest = Rect::new(corner + vec2(0.0, first_height), vec2(width, below_height));
         let small_style = small(&shape.text);
         let label_style = TextStyle {
             face: Face::BOLD,
@@ -559,6 +575,9 @@ impl Painter<'_> {
         let minutes = now.saturating_sub(heard.at).as_secs() / 60;
         self.ui.clip(seen, |ui| {
             ui.clip(whole, |ui| {
+                if let Some(Color(fill)) = fill {
+                    ui.fill_round(whole, AROUND_BOXED, fill);
+                }
                 ui.parts(first_area, &first);
                 if let Some(below) = &below {
                     ui.parts(rest, below);
@@ -610,6 +629,12 @@ impl Painter<'_> {
         let size = vec2(width, height).min(area.size());
         (area.place(vec2(0.5, 1.0), size), shown)
     }
+}
+
+/// `None` until the game knows it.
+fn own_number(context: &dyn Context) -> Option<u32> {
+    let mut players = context.players().iter();
+    players.find(|player| player.is_you).map(|own| own.number)
 }
 
 /// From the edge of the button to the middle of its arrow.

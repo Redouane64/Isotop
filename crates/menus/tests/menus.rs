@@ -588,6 +588,46 @@ fn parts_show_only_when_something_is_so() {
 }
 
 #[test]
+fn columns_are_as_wide_as_the_panel_says() {
+    let file = |more: &str| {
+        let panel = "[[panels]]\nat = 'top left'\nmargin = [0, 0]\nwidth = 400\npadding = 0\n";
+        let buttons = button("a", "'quit'") + &button("b", "'quit'") + &button("c", "'quit'");
+        format!("{panel}gap = 0\ncolumns = 2\n{more}\n{buttons}")
+    };
+    // The first column ends at 200 if both are equal, at 300 with three shares of four,
+    // and at 100 with one.
+    for (more, ends) in [
+        ("", 200.0),
+        ("column_widths = [3, 1]", 300.0),
+        ("column_widths = [25, 75]", 100.0),
+    ] {
+        let mut player = Player::new(&[("a", &file(more))]);
+        for (x, y, part) in [
+            (ends - 10.0, 5.0, 0),
+            (ends + 10.0, 5.0, 1),
+            (398.0, 5.0, 1),
+            // The next row has the same columns.
+            (ends - 10.0, 45.0, 2),
+        ] {
+            player.point(vec2(x, y));
+            let id = format!("menu a 0 {part}");
+            assert_eq!(player.ui.focus(), Some(&*id), "{more}: {x}");
+        }
+    }
+    for bad in [
+        "column_widths = [1]",
+        "column_widths = [1, 1, 1]",
+        "column_widths = [0, 1]",
+        "column_widths = [1, 101]",
+        "column_widths = 'wide'",
+    ] {
+        assert!(Menu::read(file(bad).as_bytes()).is_err(), "{bad}");
+    }
+    let error = Menu::read(b"[[panels]]\ncolumn_widths = [1, 2]").unwrap_err();
+    assert!(error.fix.unwrap().contains("as many"));
+}
+
+#[test]
 fn a_menu_takes_over_the_look_that_it_does_not_have() {
     let own = "[style]\nsize = 30\n[background]\ncolor = '#102030'\n[sounds]\nmove = 'tick'\n";
     let whole = |more: &str| format!("{more}[[panels]]\n{0}{0}", button("Play", "'play'"));

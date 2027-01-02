@@ -120,14 +120,23 @@ impl<'a> Painter<'a> {
         let padding = padding.min(width / 4.0);
         let inner = width - 2.0 * padding;
         let gaps = gap * (columns - 1) as f32;
-        let column = ((inner - gaps) / columns as f32).max(1.0);
+        let shares = match &panel.column_widths {
+            Some(widths) => widths.0.iter().map(|n| n.0 as f32).collect(),
+            None => vec![1.0; columns],
+        };
+        let all: f32 = shares.iter().sum();
+        let widths = shares
+            .iter()
+            .map(|share| ((inner - gaps) * share / all).max(1.0));
+        let widths: Vec<f32> = widths.collect();
 
         let is_shown = |part: &Part| part.when.as_ref().is_none_or(|when| when.holds(context));
         let parts = panel.parts.0.iter().map(|part| part.get_ref()).enumerate();
         let parts: Vec<_> = parts.filter(|(_, part)| is_shown(part)).collect();
         let mut rows = Vec::new();
         for row in parts.chunks(columns) {
-            let heights = row.iter().map(|(_, part)| self.height(part, column));
+            let heights = row.iter().zip(&widths);
+            let heights = heights.map(|((_, part), width)| self.height(part, *width));
             rows.push((row, heights.fold(0.0, f32::max)));
         }
         let content = rows.iter().map(|(_, height)| height).sum::<f32>()
@@ -179,10 +188,11 @@ impl<'a> Painter<'a> {
             };
             let mut top = whole.min.y;
             for (row, height) in rows {
-                for (i, (number, part)) in row.iter().enumerate() {
-                    let left = whole.min.x + i as f32 * (column + gap);
-                    let cell = Rect::new(vec2(left, top), vec2(column, height));
+                let mut left = whole.min.x;
+                for ((number, part), width) in row.iter().zip(&widths) {
+                    let cell = Rect::new(vec2(left, top), vec2(*width, height));
                     painter.part(part, cell, &part_id(ids, *number));
+                    left += width + gap;
                 }
                 top += height + gap;
             }
