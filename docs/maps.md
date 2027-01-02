@@ -233,7 +233,7 @@ A `ladder` is the space in front of the rungs, where a player holds on. It is no
     box min -4 -4 -2.2  max 4 4 -2  texture tiles                   # the bottom
     water min -4 -4 -2  max 4 4 -0.3  texture water
 
-`water` fills a box, whose upper side is the surface. It is no shape: players and things fall through it, and it shows only its surface, from above and from below. The walls and the bottom around it are boxes.
+`water` fills a box, whose upper side is the surface. `texture water` is the engine's own, which needs no file: plain and see-through, so that the bottom shows. A project replaces it with a [material](materials.md) called `water`, or uses another name. It is no shape: players and things fall through it, and it shows only its surface, from above and from below. The walls and the bottom around it are boxes.
 
 | | |
 |---|---|
@@ -590,6 +590,7 @@ Draw a path for each way that a train can take, and let them lie on each other w
 - **It changes as soon as all of it, with every wagon, is where both paths are the same.** Until then it goes on along its old path, so nothing happens if it is already past the points, and a train on a closed path takes the other way on its next round. If the paths are the same nowhere, it never changes.
 - **The same** is what is less than 1 cm apart and leads the same way, so give both paths the same points and radii there. The shared part must be longer than the train, and some metres more, so that players far away hear in time which way it takes.
 - **Back again** works too, also for a train that goes backwards: where the paths come together, it returns to the first one.
+- **Rails** are needed only once where the paths are the same. [`lay`](commands.md#change-a-path) leaves them out there for the second path by itself. By hand, give one of them `from` and `to`.
 - **Stops** belong to one path. Put one on each path for a station where trains on both are to stop.
 - **Shapes that `follow_path` moves** change in the same way. [`path_shared`](script-functions.md#path_shared) tells whether they can, because otherwise they are put on the nearest place of the other path at once.
 
@@ -845,7 +846,7 @@ Players slide down steeper slopes. Where such slopes meet and hold a player from
 
 ## Textures
 
-`bricks`, `concrete`, `crate`, `lamp`, `metal`, `planks` and `tiles`. The engine draws these by code. `lamp` [shines](#light). In a project, `texture wall` means the [material](materials.md) `materials/wall.toml`, which can make it transparent, glowing or moving. Without such a file it shows the picture `textures/wall.png`, and a file called `bricks.png` replaces the engine's `bricks`. The game shows a changed file at once. A missing or broken one shows a pink and black pattern, and `compile-map` lists it.
+`bricks`, `concrete`, `crate`, `lamp`, `metal`, `planks`, `tiles` and `water`. The engine draws these by code. `lamp` [shines](#light), and `water` is plain, blue and see-through, for [water](#water). In a project, `texture wall` means the [material](materials.md) `materials/wall.toml`, which can make it transparent, glowing or moving. Without such a file it shows the picture `textures/wall.png`, and a file called `bricks.png` replaces the engine's `bricks`. In the same way, `materials/water.toml` replaces the engine's water by that of the game. The game shows a changed file at once. A missing or broken one shows a pink and black pattern, and `compile-map` lists it.
 
 ## Groups
 

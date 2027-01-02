@@ -11,7 +11,8 @@ use super::{
 };
 use glam::Vec3;
 use map_api::{Entity, NamedPath};
-use path_tools::sets::{Options, Set};
+use path_tools::sets::{Options, Set, only_new};
+use paths::Path;
 use shape_tools::alter::{
     Keep, Owner, copied, cut, hollowed, linked, moved_to, renamed, resizing, unswitched,
     with_shapes,
@@ -291,7 +292,8 @@ fn bends(
     Ok(texts)
 }
 
-/// New lines that follow the chosen paths.
+/// New lines that follow the chosen paths. Without what another path already has in the
+/// same place, where two share a track.
 fn laid(
     draft: &Draft,
     lines: &Lines,
@@ -302,12 +304,26 @@ fn laid(
     let options = Options {
         width: lay.width,
         materials: lay.materials.clone(),
+        height: lay.height,
     };
+    let paths = &draft.map.paths;
+    let followers = draft.map.followers.iter();
+    let mut there: Vec<(usize, String)> = followers
+        .filter_map(|follower| Some((follower.path, draft.line(follower.line?)?.to_owned())))
+        .collect();
     let mut new = Vec::new();
     for line in lines {
-        let path = draft.map.paths.iter().find(|path| path.line == Some(*line));
+        let path = paths.iter().position(|path| path.line == Some(*line));
         let path = path.ok_or_else(|| about(draft, *line, "only paths can have this"))?;
-        new.extend(set.along(&path.name, &options)?);
+        for text in set.along(&paths[path].name, &options)? {
+            let others = there.iter().filter(|(other, _)| *other != path);
+            let others: Vec<(&Path, &str)> = others
+                .filter_map(|(other, text)| Some((&paths.get(*other)?.path, text.as_str())))
+                .collect();
+            let parts = only_new(&text, &paths[path].path, &others);
+            there.extend(parts.iter().map(|part| (path, part.clone())));
+            new.extend(parts);
+        }
     }
     Ok(new)
 }

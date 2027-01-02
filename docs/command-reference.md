@@ -66,10 +66,11 @@ Changes the project.
 | `steps[].points[].add.after` | a whole number of at least 0 or null | `null` | The point that it comes after. 0 is the start, and the last one counts unless given. |
 | `steps[].points[].remove` | an object | required | Removes a point. A path keeps at least 2, or 3 if it is closed. |
 | `steps[].points[].remove.point` | a whole number of at least 0 | required | Its number. The first point is 1. |
-| `steps[].lay` | an object or null | optional | Only for paths: adds a ready set of lines that follow them, such as rails with sleepers. |
+| `steps[].lay` | an object or null | optional | Only for paths: adds a ready set of lines that follow them, such as rails with sleepers. Where a path is the same as another one that has the same lines already, as at a switch, it gets none, so nothing lies there twice. |
 | `steps[].lay.set` | text | required | rails, road, tunnel, or a group of the project with one path and what follows it, such as groups/fence.group. |
 | `steps[].lay.width` | a number from 0.01 to 100.0 or null | `null` | From the left to the right side, in metres. That of the set unless given. |
 | `steps[].lay.materials` | an object (each value: text) | `{}` | Other materials for those of the set, such as {"metal": "steel"}. rails have metal and planks, a road concrete and tiles, and a tunnel concrete and bricks. |
+| `steps[].lay.height` | a number from -100.0 to 100.0 | `0.0` | How far above the path the set lies, in metres. Below it if negative. 0 is for a path on the ground. rails are 0.2 high, so -0.2 is for a path along their tops. |
 | `steps[].put_on` | an object or null | optional | Puts trains and their shapes on a path, turned along it, and stops at the nearest place on it. For shapes that are no entity yet, use make_entity before. |
 | `steps[].put_on.path` | text | required | The name of the path. The entity gets it too. Its shapes go to the nearest place on it. |
 | `steps[].put_on.height` | a number or null | `null` | How far their lower side is above the path, in metres. Unless given, they stand on what lies along it, such as rails. |
