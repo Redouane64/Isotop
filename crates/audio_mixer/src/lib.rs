@@ -9,7 +9,11 @@
 //! Time is cut into steps of 5 ms. What the game changes counts from the next
 //! step on, and volumes slide to their new value within it. So nothing clicks,
 //! and the result does not depend on how many samples are asked for at a time.
+//!
+//! Sounds of the world that have a place also echo, as loud and as long as the game
+//! says with [`Audio::set_echo`].
 
+mod echo;
 mod player;
 mod source;
 
@@ -17,6 +21,7 @@ pub use player::Player;
 use source::Source;
 
 use audio_api::*;
+use echo::Echo;
 use glam::Vec3;
 use modules::{Module, Provides, RegisterError, Registry};
 use std::collections::{HashMap, VecDeque};
@@ -129,6 +134,7 @@ pub struct Mixer {
     voices: Vec<Voice>,
     listener: Listener,
     volumes: [f32; Group::COUNT],
+    echo: Echo,
     last_sound: u32,
     last_playing: u64,
     left_in_step: usize,
@@ -137,8 +143,9 @@ pub struct Mixer {
 impl Mixer {
     /// `rate` is how many samples come out for each second.
     pub fn new(rate: u32) -> Result<Self, AudioError> {
-        let mut mixer = Self {
-            rate: 0,
+        check_rate(rate)?;
+        Ok(Self {
+            rate,
             sounds: HashMap::new(),
             destroyed: Vec::new(),
             emptied: Vec::new(),
@@ -148,20 +155,18 @@ impl Mixer {
             voices: Vec::with_capacity(3 * MAX_VOICES),
             listener: Listener::default(),
             volumes: [1.0; Group::COUNT],
+            echo: Echo::new(rate, 0.0),
             last_sound: 0,
             last_playing: 0,
             left_in_step: 0,
-        };
-        mixer.set_rate(rate)?;
-        Ok(mixer)
+        })
     }
 
-    /// For another device. Sounds go on where they are.
+    /// For another device. Sounds go on where they are, but what echoes is gone.
     pub fn set_rate(&mut self, rate: u32) -> Result<(), AudioError> {
-        if !(STEPS_PER_SECOND..=MAX_RATE).contains(&rate) {
-            return Err(AudioError::InvalidData("sample rate out of range"));
-        }
+        check_rate(rate)?;
         self.rate = rate;
+        self.echo = Echo::new(rate, self.echo.amount());
         self.left_in_step = 0;
         Ok(())
     }
@@ -178,7 +183,14 @@ impl Mixer {
             let (now, later) = out.split_at_mut(count);
             // New ones wait for the next step, or their beginning would be lost.
             let begun = self.voices.iter_mut().filter(|v| v.state != State::New);
-            begun.for_each(|voice| voice.add_to(now));
+            let mut echoing = self.echo.input(count);
+            for voice in begun {
+                match &mut echoing {
+                    Some(input) if voice.echoes() => voice.add_to(input),
+                    _ => voice.add_to(now),
+                }
+            }
+            self.echo.add_to(now);
             for sample in now.as_flattened_mut() {
                 *sample = limit(*sample);
             }
@@ -198,6 +210,7 @@ impl Mixer {
             }
             !is_over
         });
+        self.echo.begin_step(self.voices.iter().any(Voice::echoes));
         for voice in &mut self.voices {
             voice.advance = (u64::from(voice.sound.rate) << 32) / u64::from(self.rate);
             voice.volume = voice.target;
@@ -435,6 +448,10 @@ impl Audio for Mixer {
     fn set_volume(&mut self, group: Group, volume: f32) {
         self.volumes[group as usize] = volume;
     }
+
+    fn set_echo(&mut self, echo: f32) {
+        self.echo.set(echo);
+    }
 }
 
 impl Sound {
@@ -449,6 +466,10 @@ impl Sound {
 impl Voice {
     fn is_playing(&self) -> bool {
         matches!(self.state, State::New | State::Playing)
+    }
+
+    fn echoes(&self) -> bool {
+        self.play.group == Group::Effects && self.play.place.is_some()
     }
 
     /// Returns whether it still has to fade out.
@@ -555,6 +576,13 @@ fn heard(play: &Play, listener: &Listener, groups: &[f32; Group::COUNT]) -> [f32
     // Both ears together get the same power, wherever it is.
     let (right, left) = ((side.clamp(-1.0, 1.0) + 1.0) * FRAC_PI_4).sin_cos();
     [volume * left, volume * right]
+}
+
+fn check_rate(rate: u32) -> Result<(), AudioError> {
+    match rate {
+        STEPS_PER_SECOND..=MAX_RATE => Ok(()),
+        _ => Err(AudioError::InvalidData("sample rate out of range")),
+    }
 }
 
 fn unit(volume: f32) -> f32 {

@@ -6,6 +6,7 @@
 
 use audio_api::*;
 use audio_mixer::{MAX_VOICES, Mixer};
+use glam::Vec3;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -55,6 +56,7 @@ fn mixing_neither_allocates_nor_frees() {
     let mut out = [[0.0; 2]; 480];
     let mut uses = 0;
     for round in 0..10 {
+        mixer.set_echo(f32::from(round % 3) / 2.0);
         let data = SoundData {
             rate: 22_050,
             samples: &[1000; 300],
@@ -68,7 +70,10 @@ fn mixing_neither_allocates_nor_frees() {
         for i in 0..2 * MAX_VOICES {
             let play = Play {
                 sound,
-                place: None,
+                place: (i % 3 == 0).then_some(Place {
+                    position: Vec3::X,
+                    range: 10.0,
+                }),
                 volume: 1.0,
                 group: Group::Effects,
                 priority: round,

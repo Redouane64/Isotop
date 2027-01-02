@@ -286,4 +286,8 @@ impl Audio for Player {
     fn set_volume(&mut self, group: Group, volume: f32) {
         self.in_use().mixer().set_volume(group, volume);
     }
+
+    fn set_echo(&mut self, echo: f32) {
+        self.feed.mixer().set_echo(echo);
+    }
 }

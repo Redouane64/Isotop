@@ -33,6 +33,7 @@ const BENCHMARKS: &[(&str, Prepare)] = &[
     ("drawing-rooms", work::drawing_rooms),
     ("poses-field", work::poses_field),
     ("sounds", work::sounds),
+    ("echo", work::echo),
 ];
 
 /// Valgrind counts only while this runs, and finds it by its name.

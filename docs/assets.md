@@ -90,7 +90,7 @@ The game plays these files of a project, and nothing if there is no such file:
 
 [Scripts](scripts.md#an-alarm) can play any other file in `sounds` that ends with `.wav`, once somebody has given it a name of small letters, digits, `-` and `_`. The game reads it when it is first heard.
 
-Everyone within 22 metres hears something move, within 25 metres something break, and within 12 metres a button. It comes from the middle of its shapes, louder the closer it is. A wall or anything else that is solid muffles what is behind it: the high tones go, and it gets quieter. Only the straight line counts, so what comes around a corner is muffled as well. 64 sounds can be heard at once; if there are more, the least important are dropped first, such as footsteps, and then the quietest. `examples/showcase/sounds` has an example of each, made by a small script.
+Everyone within 22 metres hears something move, within 25 metres something break, and within 12 metres a button. It comes from the middle of its shapes, louder the closer it is. A wall or anything else that is solid muffles what is behind it: the high tones go, and it gets quieter. Only the straight line counts, so what comes around a corner is muffled as well. In a room or hall with an echo, these sounds and those of scripts that have a place echo too, but music, menus and sounds without a place never do. 64 sounds can be heard at once; if there are more, the least important are dropped first, such as footsteps, and then the quietest. `examples/showcase/sounds` has an example of each, made by a small script.
 
 ### Music
 

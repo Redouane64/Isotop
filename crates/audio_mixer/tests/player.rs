@@ -107,6 +107,34 @@ fn a_sound_plays_on_the_device_until_it_ends() {
 }
 
 #[test]
+fn a_sound_with_a_place_echoes_on_the_device() {
+    let (open, opened) = devices(vec![Some(48_000)]);
+    let mut player = started(open);
+    let device = next(&opened);
+    player.set_echo(1.0);
+    let sound = SoundData {
+        rate: 48_000,
+        samples: &[16_000; 480],
+    };
+    let play = Play {
+        sound: player.create_sound(&sound).unwrap(),
+        place: Some(Place {
+            position: glam::Vec3::X,
+            range: 10.0,
+        }),
+        volume: 1.0,
+        group: Group::Effects,
+        priority: 0,
+        repeat: false,
+        muffled: 0.0,
+    };
+    let id = player.play(&play).unwrap();
+    (0..3).for_each(|_| _ = device.loudest());
+    assert!(!player.is_playing(id));
+    assert!((0..5).any(|_| device.loudest() > 0.01));
+}
+
+#[test]
 fn a_device_that_disappears_is_replaced_and_sounds_go_on() {
     let (open, opened) = devices(vec![Some(48_000), None, None, Some(24_000)]);
     let mut player = started(open);
