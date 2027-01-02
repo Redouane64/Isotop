@@ -25,7 +25,24 @@ pub struct Begin {
     pub landed: Option<(Vec3, f64)>,
 }
 
+/// A fall from `start` that is shorter than this, in metres, is not worth a warning.
+const DROP: f32 = 0.25;
+
 impl Begin {
+    /// What became of a player who began in the air, unless the floor was close.
+    fn fall(&self, feet: Vec3) -> Option<String> {
+        let place = |place: Vec3| {
+            let [x, y, z] = rounded(place);
+            format!("{x} {y} {z}")
+        };
+        match self.landed {
+            _ if !self.fell => None,
+            Some((at, _)) if feet.z - at.z < DROP => None,
+            Some((at, seconds)) => Some(format!("fell to {} within {seconds} seconds", place(at))),
+            None => Some("was still falling when the game ended".into()),
+        }
+    }
+
     pub fn new(eye: [f32; 3], has_room: bool) -> Self {
         Self {
             eye: eye.into(),
@@ -62,13 +79,7 @@ impl Begin {
                  {height} m above a floor"
             );
             (message, fix)
-        } else if self.fell {
-            let landed = match self.landed {
-                Some((at, seconds)) => {
-                    format!("fell to {} within {seconds} seconds", place(at))
-                }
-                None => "was still falling when the game ended".into(),
-            };
+        } else if let Some(landed) = self.fall(feet) {
             let message = format!(
                 "start of {who} is in the air, with no floor below the feet: {who} {landed}"
             );

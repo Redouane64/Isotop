@@ -232,12 +232,9 @@ impl Watcher {
         }
     }
 
-    /// The time counts from here. Lights that the map switches off are no events.
+    /// The time counts from here.
     pub fn start(&mut self, world: &World) {
         self.start = world.tick();
-        for (id, watched) in &mut self.known {
-            watched.shine = world.shine(*id);
-        }
     }
 
     /// One more that is not listed.
@@ -299,12 +296,15 @@ impl Watcher {
         }
         for id in world.ids() {
             // Also those without shapes, to notice when they are removed.
+            // Lights that the map switches off before the game begins are no events.
+            let has_begun = self.start != u32::MAX;
             let Some(watched) = self.watched(world, id) else {
                 continue;
             };
             let shine = world.shine(id);
-            if shine != watched.shine {
-                watched.shine = shine.clone();
+            let is_new = shine != watched.shine;
+            watched.shine = shine.clone();
+            if is_new && has_begun {
                 let (what, how) = match shine.letters() {
                     "z" => (What::Lit, None),
                     letters if letters.bytes().all(|letter| letter == b'a') => (What::Dark, None),

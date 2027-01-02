@@ -40,8 +40,8 @@ struct Screen {
     kept: Vec<(ScreenPlace, ScreenText)>,
     /// How many lines of the chat have arrived.
     heard: u64,
-    /// The last line of `show_message`, and when it came last.
-    message: Option<(String, Duration)>,
+    /// The lines of `show_message` that may still be there, and when each came last.
+    messages: Vec<(String, Duration)>,
 }
 
 /// Follows the screens of all players.
@@ -82,10 +82,14 @@ impl Screens {
             let EffectKind::Message(line) = effect.kind() else {
                 continue;
             };
-            let before = screen.message.replace((line.clone(), time));
-            let is_again = |(before, at): &(String, Duration)| before == line && time - *at < AGAIN;
-            if !before.as_ref().is_some_and(is_again) {
-                new.push(text("message", Some(line)));
+            screen.messages.retain(|(_, at)| time - *at < AGAIN);
+            let mut messages = screen.messages.iter_mut();
+            match messages.find(|(before, _)| before == line) {
+                Some((_, at)) => *at = time,
+                None => {
+                    screen.messages.push((line.clone(), time));
+                    new.push(text("message", Some(line)));
+                }
             }
         }
         if session.texts() != screen.kept {
