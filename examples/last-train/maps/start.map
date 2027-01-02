@@ -171,15 +171,49 @@ box min -19.8 14 4  max 14.6 14.08 5  texture fence  # railing
 box min 16.6 14 4  max 19.8 14.08 5  texture fence  # railing
 box min -19.8 17.92 4  max -0.8 18 5  texture fence  # railing
 box min 0.8 17.92 4  max 19.8 18 5  texture fence  # railing
-# Walkway: pillars, clear of the track at x -12 and x 12
-cylinder min -19 14.2 0  max -18.6 14.6 3.65  texture metal-painted  sides 16  smooth
-cylinder min -19 17.4 0  max -18.6 17.8 3.65  texture metal-painted  sides 16  smooth
-cylinder min -7 14.2 0  max -6.6 14.6 3.65  texture metal-painted  sides 16  smooth
-cylinder min -7 17.4 0  max -6.6 17.8 3.65  texture metal-painted  sides 16  smooth
-cylinder min 6.6 14.2 0  max 7 14.6 3.65  texture metal-painted  sides 16  smooth
-cylinder min 6.6 17.4 0  max 7 17.8 3.65  texture metal-painted  sides 16  smooth
-cylinder min 18 14.2 0  max 18.4 14.6 3.65  texture metal-painted  sides 16  smooth
-cylinder min 18 17.4 0  max 18.4 17.8 3.65  texture metal-painted  sides 16  smooth
+# Walkway: longitudinal steel girders and 4 heavy T-shaped piers with stepped foundations (clear of tracks at x -12 and x 12)
+box min -19.8 14.15 3.50  max 19.8 14.55 3.65  texture metal-painted
+box min -19.8 17.45 3.50  max 19.8 17.85 3.65  texture metal-painted
+# Bridge T-pier 1 (x -18.8)
+box min -19.35 15.10 0  max -18.25 16.90 0.45  texture concrete-wall  on +z concrete-floor
+box min -19.22 15.35 0.45  max -18.38 16.65 0.55  texture metal-plate
+box min -18.96 15.55 0.55  max -18.64 16.45 3.10  texture metal-painted
+box min -19.08 15.65 0.55  max -18.96 16.35 3.10  texture metal-plate
+box min -18.64 15.65 0.55  max -18.52 16.35 3.10  texture metal-plate
+box min -19.10 14.08 3.10  max -18.50 17.92 3.16  texture metal-plate
+box min -19.04 14.02 3.16  max -18.56 17.98 3.50  texture metal-painted
+wedge min -18.98 14.18 2.35  max -18.62 15.55 3.10  drops +y  texture metal-painted
+wedge min -18.98 16.45 2.35  max -18.62 17.82 3.10  drops -y  texture metal-painted
+# Bridge T-pier 2 (x -6.8)
+box min -7.35 15.10 0  max -6.25 16.90 0.45  texture concrete-wall  on +z concrete-floor
+box min -7.22 15.35 0.45  max -6.38 16.65 0.55  texture metal-plate
+box min -6.96 15.55 0.55  max -6.64 16.45 3.10  texture metal-painted
+box min -7.08 15.65 0.55  max -6.96 16.35 3.10  texture metal-plate
+box min -6.64 15.65 0.55  max -6.52 16.35 3.10  texture metal-plate
+box min -7.10 14.08 3.10  max -6.50 17.92 3.16  texture metal-plate
+box min -7.04 14.02 3.16  max -6.56 17.98 3.50  texture metal-painted
+wedge min -6.98 14.18 2.35  max -6.62 15.55 3.10  drops +y  texture metal-painted
+wedge min -6.98 16.45 2.35  max -6.62 17.82 3.10  drops -y  texture metal-painted
+# Bridge T-pier 3 (x 6.8)
+box min 6.25 15.10 0  max 7.35 16.90 0.45  texture concrete-wall  on +z concrete-floor
+box min 6.38 15.35 0.45  max 7.22 16.65 0.55  texture metal-plate
+box min 6.64 15.55 0.55  max 6.96 16.45 3.10  texture metal-painted
+box min 6.52 15.65 0.55  max 6.64 16.35 3.10  texture metal-plate
+box min 6.96 15.65 0.55  max 7.08 16.35 3.10  texture metal-plate
+box min 6.50 14.08 3.10  max 7.10 17.92 3.16  texture metal-plate
+box min 6.56 14.02 3.16  max 7.04 17.98 3.50  texture metal-painted
+wedge min 6.62 14.18 2.35  max 6.98 15.55 3.10  drops +y  texture metal-painted
+wedge min 6.62 16.45 2.35  max 6.98 17.82 3.10  drops -y  texture metal-painted
+# Bridge T-pier 4 (x 18.2)
+box min 17.65 15.10 0  max 18.75 16.90 0.45  texture concrete-wall  on +z concrete-floor
+box min 17.78 15.35 0.45  max 18.62 16.65 0.55  texture metal-plate
+box min 18.04 15.55 0.55  max 18.36 16.45 3.10  texture metal-painted
+box min 17.92 15.65 0.55  max 18.04 16.35 3.10  texture metal-plate
+box min 18.36 15.65 0.55  max 18.48 16.35 3.10  texture metal-plate
+box min 17.90 14.08 3.10  max 18.50 17.92 3.16  texture metal-plate
+box min 17.96 14.02 3.16  max 18.44 17.98 3.50  texture metal-painted
+wedge min 18.02 14.18 2.35  max 18.38 15.55 3.10  drops +y  texture metal-painted
+wedge min 18.02 16.45 2.35  max 18.38 17.82 3.10  drops -y  texture metal-painted
 # Yard stairs (x 14.6..16.6): open-frame industrial steel catwalk stairs with mid-landing from y 4.75 up to the walkway at y 14
 # Lower flight treads (7 open steel steps, z 0.25..1.75)
 box min 14.66 4.75 0.17  max 16.54 5.33 0.25  texture metal-plate
@@ -383,8 +417,14 @@ light at 45 8 3.2  color 255 200 140  brightness 0.9  radius 10
 
 # Balcony (x 30..38, y 18..25, at 4) and the ledge (x 34..38, y 25..29, top at 5) with three steps
 box min 30 18.2 3.6  max 38 25 4  texture metal-plate
-cylinder min 30 24.6 0  max 30.4 25 3.6  texture metal-painted  sides 16  smooth
-cylinder min 30 18.2 0  max 30.4 18.6 3.6  texture metal-painted  sides 16  smooth
+# Balcony T-girder and foundations
+box min 30.0 18.2 3.25  max 30.4 25.0 3.60  texture metal-painted
+box min 29.85 24.30 0  max 30.55 25.00 0.35  texture concrete-wall  on +z concrete-floor
+box min 29.95 24.40 0.35  max 30.45 24.90 0.43  texture metal-plate
+box min 30.04 24.48 0.43  max 30.36 24.82 3.25  texture metal-painted
+box min 29.85 18.20 0  max 30.55 18.90 0.35  texture concrete-wall  on +z concrete-floor
+box min 29.95 18.30 0.35  max 30.45 18.80 0.43  texture metal-plate
+box min 30.04 18.38 0.43  max 30.36 18.72 3.25  texture metal-painted
 box min 34 25 0  max 38 29 5  texture concrete-wall  on +z metal-plate
 box min 34 23.8 4  max 37.9 25 4.25  texture metal-plate
 box min 34 24.2 4  max 37.9 25 4.5  texture metal-plate
@@ -401,13 +441,41 @@ box min 34 28.9 5  max 37.9 29 6  texture fence
 box min 25 25.8 0  max 31 28.2 2.6  texture container-rust
 box min 18 25 0  max 22 29 5  texture container-rust  on +z concrete-floor
 # fuse B (yellow): `fuse-yellow` stands on the tower at 20 27 5. Its lines are at "# Fuse (yellow)".
-# Crane: legs and rails at x 17 and x 39, from y 20 to 38, with the top of the rails at 9.5
-cylinder min 16.7 19.7 0  max 17.3 20.3 9  texture metal-painted  sides 16  smooth
-cylinder min 16.7 37.7 0  max 17.3 38.3 9  texture metal-painted  sides 16  smooth
-box min 16.7 19.7 9  max 17.3 38.3 9.5  texture metal-painted
-cylinder min 38.7 19.7 0  max 39.3 20.3 9  texture metal-painted  sides 16  smooth
-cylinder min 38.7 37.7 0  max 39.3 38.3 9  texture metal-painted  sides 16  smooth
-box min 38.7 19.7 9  max 39.3 38.3 9.5  texture metal-painted
+# Crane: T-shaped steel legs, T-shaped overhead runway bars and stepped concrete foundations at x 17 and x 39 (rail top at 9.5)
+# Crane SW leg (17, 20)
+box min 16.20 19.20 0  max 17.80 20.80 0.55  texture concrete-wall  on +z concrete-floor
+box min 16.48 19.48 0.55  max 17.52 20.52 0.70  texture metal-plate
+box min 17.08 19.66 0.70  max 17.30 20.34 8.80  texture metal-painted
+box min 16.66 19.86 0.70  max 17.08 20.14 8.80  texture metal-plate
+wedge min 16.80 18.80 8.12  max 17.20 19.66 8.80  drops +y  texture metal-painted
+wedge min 16.80 20.34 8.12  max 17.20 21.50 8.80  drops -y  texture metal-painted
+# Crane NW leg (17, 38)
+box min 16.20 37.20 0  max 17.80 38.80 0.55  texture concrete-wall  on +z concrete-floor
+box min 16.48 37.48 0.55  max 17.52 38.52 0.70  texture metal-plate
+box min 17.08 37.66 0.70  max 17.30 38.34 8.80  texture metal-painted
+box min 16.66 37.86 0.70  max 17.08 38.14 8.80  texture metal-plate
+wedge min 16.80 36.50 8.12  max 17.20 37.66 8.80  drops +y  texture metal-painted
+wedge min 16.80 38.34 8.12  max 17.20 39.20 8.80  drops -y  texture metal-painted
+# Crane west T-shaped runway bar (x 17)
+box min 16.55 18.70 9.24  max 17.45 39.30 9.50  texture metal-painted
+box min 16.82 18.70 8.80  max 17.18 39.30 9.24  texture metal-plate
+# Crane SE leg (39, 20)
+box min 38.20 19.20 0  max 39.80 20.80 0.55  texture concrete-wall  on +z concrete-floor
+box min 38.48 19.48 0.55  max 39.52 20.52 0.70  texture metal-plate
+box min 38.70 19.66 0.70  max 38.92 20.34 8.80  texture metal-painted
+box min 38.92 19.86 0.70  max 39.34 20.14 8.80  texture metal-plate
+wedge min 38.80 18.80 8.12  max 39.20 19.66 8.80  drops +y  texture metal-painted
+wedge min 38.80 20.34 8.12  max 39.20 21.50 8.80  drops -y  texture metal-painted
+# Crane NE leg (39, 38)
+box min 38.20 37.20 0  max 39.80 38.80 0.55  texture concrete-wall  on +z concrete-floor
+box min 38.48 37.48 0.55  max 39.52 38.52 0.70  texture metal-plate
+box min 38.70 37.66 0.70  max 38.92 38.34 8.80  texture metal-painted
+box min 38.92 37.86 0.70  max 39.34 38.14 8.80  texture metal-plate
+wedge min 38.80 36.50 8.12  max 39.20 37.66 8.80  drops +y  texture metal-painted
+wedge min 38.80 38.34 8.12  max 39.20 39.20 8.80  drops -y  texture metal-painted
+# Crane east T-shaped runway bar (x 39)
+box min 38.55 18.70 9.24  max 39.45 39.30 9.50  texture metal-painted
+box min 38.82 18.70 8.80  max 39.18 39.30 9.24  texture metal-plate
 # Crane: bridge, trolley, hook and the container on the hook, drawn where the hook is highest, above the base. scripts/crane.luau moves them.
 # The bridge runs north and south on the rails, the trolley east and west on the bridge, the hook up and down.
 entity crane_part  name crane-bridge
@@ -750,60 +818,54 @@ entity lamp  name socket-red-fuse  on false
 model fuse-red at 22.625 7.8 5.005  solid none  entity socket-red-fuse
 box min 22.45 7.625 5  max 22.8 7.975 5.6  texture metal  entity socket-red-fuse  unseen
 light at 22.3 7.8 5.3  color 255 70 50  brightness 3  radius 4  entity socket-red-fuse
-# Yard lamps (blue): off until `socket-blue` is filled. They lead from the bridge along the channel to the dive and to the door of the pump room.
+# Yard lamps (blue): off until `socket-blue` is filled. Along the canal (facing south over the water) and beside the pump room door.
 entity lamp  name lamps-blue  on false
-model lamp-post-dark at 4.5 -15.3 0  turn 180  solid none
+model lamp-post-dark at 4.5 -15.3 0  turn 0  solid none
 box min 4.44 -15.36 0  max 4.56 -15.24 3.6  texture metal-painted  unseen
-box min 4.38 -15.24 3.45  max 4.62 -14.8 3.6  texture lamp-blue  fit  entity lamps-blue
-light at 4.5 -15.02 3.2  color 90 140 255  brightness 4  radius 10  entity lamps-blue
-model lamp-post-dark at 11 -15.3 0  turn 180  solid none
+box min 4.38 -15.80 3.45  max 4.62 -15.36 3.6  texture lamp-blue  fit  entity lamps-blue
+light at 4.5 -15.58 3.2  color 90 140 255  brightness 4  radius 10  entity lamps-blue
+model lamp-post-dark at 11 -15.3 0  turn 0  solid none
 box min 10.94 -15.36 0  max 11.06 -15.24 3.6  texture metal-painted  unseen
-box min 10.88 -15.24 3.45  max 11.12 -14.8 3.6  texture lamp-blue  fit  entity lamps-blue
-light at 11 -15.02 3.2  color 90 140 255  brightness 4  radius 10  entity lamps-blue
-model lamp-post-dark at 17.5 -15.3 0  turn 180  solid none
+box min 10.88 -15.80 3.45  max 11.12 -15.36 3.6  texture lamp-blue  fit  entity lamps-blue
+light at 11 -15.58 3.2  color 90 140 255  brightness 4  radius 10  entity lamps-blue
+model lamp-post-dark at 17.5 -15.3 0  turn 0  solid none
 box min 17.44 -15.36 0  max 17.56 -15.24 3.6  texture metal-painted  unseen
-box min 17.38 -15.24 3.45  max 17.62 -14.8 3.6  texture lamp-blue  fit  entity lamps-blue
-light at 17.5 -15.02 3.2  color 90 140 255  brightness 4  radius 10  entity lamps-blue
-model lamp-post-dark at 19.4 -9.6 0  turn -90  solid none
-box min 19.34 -9.66 0  max 19.46 -9.54 3.6  texture metal-painted  unseen
-box min 18.9 -9.72 3.45  max 19.34 -9.48 3.6  texture lamp-blue  fit  entity lamps-blue
-light at 19.12 -9.6 3.2  color 90 140 255  brightness 4  radius 10  entity lamps-blue
-# Yard lamps (yellow): off until `socket-yellow` is filled. Along the yard stairs, at the walkway's east end and toward the crane yard.
+box min 17.38 -15.80 3.45  max 17.62 -15.36 3.6  texture lamp-blue  fit  entity lamps-blue
+light at 17.5 -15.58 3.2  color 90 140 255  brightness 4  radius 10  entity lamps-blue
+model lamp-wall at 19.8 -10.25 2.3  turn -90  solid none
+box min 19.58 -10.32 2.02  max 19.70 -10.18 2.18  texture lamp-blue  fit  entity lamps-blue
+light at 19.3 -10.25 2.1  color 90 140 255  brightness 4  radius 10  entity lamps-blue
+# Yard lamps (yellow): off until `socket-yellow` is filled. Along the yard stairs, at the control room walkway door and in the crane yard.
 entity lamp  name lamps-yellow  on false
-model lamp-post-dark at 16.7 4.5 0  turn -90  solid none
-box min 16.64 4.44 0  max 16.76 4.56 3.6  texture metal-painted  unseen
-box min 16.2 4.38 3.45  max 16.64 4.62 3.6  texture lamp-yellow  fit  entity lamps-yellow
-light at 16.42 4.5 3.2  color 255 205 60  brightness 4  radius 10  entity lamps-yellow
+model lamp-wall at 19.8 6.2 2.6  turn -90  solid none
+box min 19.58 6.13 2.32  max 19.70 6.27 2.48  texture lamp-yellow  fit  entity lamps-yellow
+light at 19.3 6.2 2.4  color 255 205 60  brightness 4  radius 10  entity lamps-yellow
 model lamp-post-dark at 16.72 9.4 2.0  turn -90  solid none
 box min 16.66 9.34 2.0  max 16.78 9.46 5.6  texture metal-painted  unseen
 box min 16.22 9.28 5.45  max 16.66 9.52 5.6  texture lamp-yellow  fit  entity lamps-yellow
 light at 16.44 9.4 5.2  color 255 205 60  brightness 4  radius 10  entity lamps-yellow
-model lamp-post-dark at 19.2 17.7 4  turn -90  solid none
-box min 19.14 17.64 4  max 19.26 17.76 7.6  texture metal-painted  unseen
-box min 18.7 17.58 7.45  max 19.14 17.82 7.6  texture lamp-yellow  fit  entity lamps-yellow
-light at 18.92 17.7 7.2  color 255 205 60  brightness 4  radius 10  entity lamps-yellow
-model lamp-post-dark at 14.8 21.5 0  turn 90  solid none
-box min 14.74 21.44 0  max 14.86 21.56 3.6  texture metal-painted  unseen
-box min 14.86 21.38 3.45  max 15.3 21.62 3.6  texture lamp-yellow  fit  entity lamps-yellow
-light at 15.08 21.5 3.2  color 255 205 60  brightness 4  radius 10  entity lamps-yellow
-# Yard lamps (red): off until `socket-red` is filled. Toward the gate of the bunker and at the vent's end of the walkway.
+model lamp-wall at 19.8 14.15 6.2  turn -90  solid none
+box min 19.58 14.08 5.92  max 19.70 14.22 6.08  texture lamp-yellow  fit  entity lamps-yellow
+light at 19.3 14.15 6.0  color 255 205 60  brightness 4  radius 10  entity lamps-yellow
+model lamp-post-dark at 25.5 18.8 0  turn 180  solid none
+box min 25.44 18.74 0  max 25.56 18.86 3.6  texture metal-painted  unseen
+box min 25.38 18.86 3.45  max 25.62 19.30 3.6  texture lamp-yellow  fit  entity lamps-yellow
+light at 25.5 19.08 3.2  color 255 205 60  brightness 4  radius 10  entity lamps-yellow
+# Yard lamps (red): off until `socket-red` is filled. At the workshop corner, flanking the bunker gate and above the west walkway vent.
 entity lamp  name lamps-red  on false
-model lamp-post-dark at -14.5 3 0  turn 90  solid none
-box min -14.56 2.94 0  max -14.44 3.06 3.6  texture metal-painted  unseen
-box min -14.44 2.88 3.45  max -14 3.12 3.6  texture lamp-red  fit  entity lamps-red
-light at -14.22 3 3.2  color 255 70 50  brightness 4  radius 10  entity lamps-red
-model lamp-post-dark at -19.2 8.6 0  turn 90  solid none
-box min -19.26 8.54 0  max -19.14 8.66 3.6  texture metal-painted  unseen
-box min -19.14 8.48 3.45  max -18.7 8.72 3.6  texture lamp-red  fit  entity lamps-red
-light at -18.92 8.6 3.2  color 255 70 50  brightness 4  radius 10  entity lamps-red
-model lamp-post-dark at -19.2 12.6 0  turn 90  solid none
-box min -19.26 12.54 0  max -19.14 12.66 3.6  texture metal-painted  unseen
-box min -19.14 12.48 3.45  max -18.7 12.72 3.6  texture lamp-red  fit  entity lamps-red
-light at -18.92 12.6 3.2  color 255 70 50  brightness 4  radius 10  entity lamps-red
-model lamp-post-dark at -19.2 17.7 4  turn 90  solid none
-box min -19.26 17.64 4  max -19.14 17.76 7.6  texture metal-painted  unseen
-box min -19.14 17.58 7.45  max -18.7 17.82 7.6  texture lamp-red  fit  entity lamps-red
-light at -18.92 17.7 7.2  color 255 70 50  brightness 4  radius 10  entity lamps-red
+model lamp-post-dark at -19.4 -7.2 0  turn 90  solid none
+box min -19.46 -7.26 0  max -19.34 -7.14 3.6  texture metal-painted  unseen
+box min -19.34 -7.32 3.45  max -18.90 -7.08 3.6  texture lamp-red  fit  entity lamps-red
+light at -19.12 -7.2 3.2  color 255 70 50  brightness 4  radius 10  entity lamps-red
+model lamp-wall at -19.8 8.5 3.0  turn 90  solid none
+box min -19.70 8.43 2.72  max -19.58 8.57 2.88  texture lamp-red  fit  entity lamps-red
+light at -19.3 8.5 2.8  color 255 70 50  brightness 4  radius 10  entity lamps-red
+model lamp-wall at -19.8 12.5 3.0  turn 90  solid none
+box min -19.70 12.43 2.72  max -19.58 12.57 2.88  texture lamp-red  fit  entity lamps-red
+light at -19.3 12.5 2.8  color 255 70 50  brightness 4  radius 10  entity lamps-red
+model lamp-wall at -19.8 16.0 6.0  turn 90  solid none
+box min -19.70 15.93 5.72  max -19.58 16.07 5.88  texture lamp-red  fit  entity lamps-red
+light at -19.3 16.0 5.8  color 255 70 50  brightness 4  radius 10  entity lamps-red
 # Pump room: the valve wheel at the east end of the pool's north rim. Holding the use key turns it fully (2 s), which stops the stream; turning it back starts it again.
 box min 35.54 -13.91 0.15  max 35.66 -13.79 0.95  texture metal-painted
 entity wheel  name stream-valve  target stream  tells_at both  angle 360  speed 180
@@ -1292,9 +1354,9 @@ model lamp-wall at 19.8 1.5 2.4  turn -90  solid none
 light at 19.3 1.5 2.2  color 255 214 140  brightness 2  radius 5
 model lamp-wall at -19.8 -15.6 2.4  turn 90  solid none
 light at -19.3 -15.6 2.2  color 255 214 140  brightness 2  radius 5
-model lamp-post at -4.5 -25.2 0  turn 90  solid none
+model lamp-post at -4.5 -25.2 0  turn 180  solid none
 box min -4.56 -25.26 0  max -4.44 -25.14 5  texture metal-painted  unseen
-light at -4 -25.2 4.82  color 255 214 140  brightness 3  radius 9
-model lamp-post at 14.1 4.6 0  turn 90  solid none
-box min 14.04 4.54 0  max 14.16 4.66 5  texture metal-painted  unseen
-light at 14.6 4.6 4.82  color 255 214 140  brightness 3  radius 9
+light at -4.5 -24.7 4.82  color 255 214 140  brightness 3  radius 9
+model lamp-post at 14.0 1.2 0  turn 180  solid none
+box min 13.94 1.14 0  max 14.06 1.26 5  texture metal-painted  unseen
+light at 14.0 1.7 4.82  color 255 214 140  brightness 3  radius 9
