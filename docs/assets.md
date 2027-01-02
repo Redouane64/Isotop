@@ -94,7 +94,7 @@ Everyone within 22 metres hears something move, within 25 metres something break
 
 ### Sounds that go on
 
-A machine that hums or rain that falls is a sound that repeats without a pause, until logic ends it or changes its volume. It is a WAV file with the same limits as the others, so at most 87 seconds at 48,000 samples a second. It should end as it begins, or each repetition clicks. It comes from a place, and moves with what makes it, such as a train. It fades in and out, and to another volume, over the seconds that logic chose. If it gets another file, the old one fades out while the new one fades in.
+A machine that hums or rain that falls is a sound that repeats without a pause, until logic ends it or changes its volume. It is a WAV file with the same limits as the others, so at most 87 seconds at 48,000 samples a second. It should end as it begins, or each repetition clicks. `examples/last-train/sounds/make.py` makes a fan, rain and more without a seam. It comes from a place, and moves with what makes it, such as a train. It fades in and out, and to another volume, over the seconds that logic chose. If it gets another file, the old one fades out while the new one fades in.
 
 An area of the map can have a sound that comes from nowhere, such as wind, and an echo from 0 to 1, which everything in the world with a place gets, but not music, menus and the sounds of areas. A player hears those of the area that their ears are in. If they are in several, only the smallest counts, so a room can be in a larger area. On the way from one area to another, both fade. If both have the same sound, it just goes on, at its new volume.
 

@@ -110,6 +110,8 @@ model fan-frame at -27 16 4.85  turn 90  solid none
 box min -27.05 15.5 4.8  max -26.95 16.5 4.9  texture metal  entity vent-fan  unseen
 box min -27.05 15.95 4.35  max -26.95 16.05 5.35  texture metal  entity vent-fan  unseen
 force min -26.2 15.4 4.3  max -20 16.6 5.4  push 40 0 0  switch vent-fan
+# Vent: the hum of the fan, which plate-fan stops and starts with it. Both take 2 seconds.
+entity sound_source  name vent-fan-hum  origin "-27 16 4.85"  sound hum-vent  distance 16  volume 0.3  fade 2
 # Vent: grille in front of the fan. The wind passes, players don't.
 box min -26.5 15.4 4.30  max -26.4 16.6 4.44  texture grate
 box min -26.5 15.4 4.54  max -26.4 16.6 4.68  texture grate
@@ -307,7 +309,7 @@ model socket-panel at 23 7 4  turn -90  solid none
 box min 22.8 5.8 4  max 23.2 8.2 5.8  texture metal-painted  unseen
 # sockets: `socket-blue`, `socket-yellow` and `socket-red` in a row on the west side of the panel (y 6.2, 7 and 7.8). Their lines are at "# Sockets".
 # Control room: the plate that cuts the power of the vent's fan and of the lights in the vent and the bunker while a player or a crate is on it (scripts/plate.luau)
-entity plate  name plate-fan  target "vent-fan vent-lights bunker-lights"
+entity plate  name plate-fan  target "vent-fan vent-lights bunker-lights vent-fan-hum"
 model floor-plate at 28 14 4  solid none  entity plate-fan
 box min 27.25 13.25 4  max 28.75 14.75 4.05  texture metal  entity plate-fan  unseen
 # Control room: a crate beside the plate, for who plays alone
@@ -540,13 +542,15 @@ box min -31.3 -19.15 0.1  max -28.7 -18.85 0.2  texture metal  entity shaft-fan 
 box min -30.15 -20.3 0.1  max -29.85 -17.7 0.2  texture metal  entity shaft-fan  unseen
 cylinder min -30.3 -19.3 0.05  max -29.7 -18.7 0.3  texture metal  entity shaft-fan  unseen
 force min -31.5 -20.5 0  max -28.5 -17.5 8.5  push 0 0 28  switch shaft-fan
+# Workshop: the hum of the fan, which the lever stops and starts with it. Both take 2 seconds.
+entity sound_source  name shaft-fan-hum  origin "-30 -19 0.2"  sound hum-shaft  distance 22  volume 0.35  fade 2
 # Workshop: frame around the fan
 box min -31.7 -20.7 0  max -31.5 -17.3 0.3  texture stripes
 box min -28.5 -20.7 0  max -28.3 -17.3 0.3  texture stripes
 box min -31.5 -20.7 0  max -28.5 -20.5 0.3  texture stripes
 box min -31.5 -17.5 0  max -28.5 -17.3 0.3  texture stripes
 # Workshop: lever of the fan, on a post west of it
-entity button  name shaft-fan-lever  target shaft-fan  touch false  use true
+entity button  name shaft-fan-lever  target "shaft-fan shaft-fan-hum"  touch false  use true
 model lever at -33 -19 0  turn -90  solid none
 box min -33.05 -19.05 0  max -32.95 -18.95 1.1  texture metal-painted  unseen
 box min -33.15 -19.15 1.1  max -32.85 -18.85 1.4  texture metal  entity shaft-fan-lever  unseen
@@ -1168,3 +1172,37 @@ light at -4 -25.2 4.4  color 255 214 140  brightness 3  radius 9
 model lamp-post at 14.1 4.6 0  turn 90  solid none
 box min 14.04 4.54 0  max 14.16 4.66 5  texture metal-painted  unseen
 light at 14.6 4.6 4.4  color 255 214 140  brightness 3  radius 9
+
+# ===== SOUNDS: what is heard in each place =====
+# Where areas overlap, only the smallest counts. So rooms lie in the rain of the yard without hearing it. Each ends where its walls begin, and
+# reaches through the wall where a way leads straight into another room, so that no rain is heard between the two.
+# sounds/make.py makes the files, and the files in surfaces choose the steps. The hums of the fans are beside the fans.
+# Yard: soft rain and a low wind, also below the roof of the station and on all roofs. It ends at the surface of the water.
+entity sound_area  name yard-air  min "-49.8 -37.8 -0.3"  max "49.8 39.8 40"  sound rain  volume 0.1  fade 1.5
+# Halls: the room tone, and the more echo, the larger they are.
+entity sound_area  name bunker-air  min "-49.8 8.2 0"  max "-20.2 39.8 6"  sound room  volume 0.12  echo 0.6
+entity sound_area  name workshop-air  min "-49.8 -27.8 0"  max "-20.2 -8.2 6"  sound room  volume 0.12  echo 0.45
+entity sound_area  name pump-air  min "20.2 -25.8 -0.3"  max "49.8 -10.2 5"  sound room  volume 0.12  echo 0.45
+entity sound_area  name store-air  min "20.2 -0.8 0"  max "49.8 17.8 4"  sound room  volume 0.1  echo 0.3
+entity sound_area  name control-air  min "20.2 -0.8 4"  max "49.8 17.8 7.4"  sound room  volume 0.1  echo 0.25
+entity sound_area  name stairs-air  min "24 -10.2 0"  max "27 -0.8 7.4"  sound room  volume 0.1  echo 0.35
+# Hill tunnel and exit tunnel: bare concrete, which echoes most.
+entity sound_area  name hill-air  min "-45.8 -8.2 0"  max "-42.2 8.2 5"  sound room  volume 0.12  echo 0.7
+entity sound_area  name exit-air  min "49.8 -37.8 0"  max "124.8 -31.2 4"  sound room  volume 0.12  echo 0.8
+# Secret room and its duct from the walkway: small and close.
+entity sound_area  name secret-air  min "-6.8 20.2 4"  max "6.8 29.8 7.4"  sound room  volume 0.07  echo 0.15
+entity sound_area  name secret-duct-air  min "-0.6 18 4.3"  max "0.6 20.2 5.4"  sound room  volume 0.07  echo 0.2
+# Vent: its three pieces, from the grate to the piece of floor that gives way.
+entity sound_area  name vent-air-1  min "-26.4 15.4 4.3"  max "-20 16.6 5.4"  sound room  volume 0.07  echo 0.2
+entity sound_area  name vent-air-2  min "-26.4 16.6 4.3"  max "-25.2 21.4 5.4"  sound room  volume 0.07  echo 0.2
+entity sound_area  name vent-air-3  min "-32.4 21.4 4.3"  max "-25.2 22.6 5.4"  sound room  volume 0.07  echo 0.2
+# Below the surface: the channel, the four pieces of the flooded tunnel, and the pool.
+entity sound_area  name channel-water  min "-20 -21 -5"  max "20 -16 -0.3"  sound underwater  volume 0.2  echo 0.2  fade 0.4
+entity sound_area  name dive-water-1  min "20 -19.6 -5"  max "31.1 -17.4 -2.8"  sound underwater  volume 0.25  echo 0.5  fade 0.4
+entity sound_area  name dive-water-2  min "28.9 -22.9 -5"  max "31.1 -19.6 -2.8"  sound underwater  volume 0.25  echo 0.5  fade 0.4
+entity sound_area  name dive-water-3  min "28.9 -25.1 -5"  max "35.1 -22.9 -2.8"  sound underwater  volume 0.25  echo 0.5  fade 0.4
+entity sound_area  name dive-water-4  min "32.9 -22.9 -5"  max "35.1 -18 -2.8"  sound underwater  volume 0.25  echo 0.5  fade 0.4
+entity sound_area  name pool-water  min "32 -18 -5"  max "36 -14 -0.3"  sound underwater  volume 0.2  echo 0.3  fade 0.4
+# Drops of water fall here and there in the bunker, and more often in the hill tunnel.
+entity random_sound  name bunker-drips  min "-48 10 0"  max "-22 38 0"  sound "drip-1 drip-2 drip-3"  distance 18  least 2  most 7
+entity random_sound  name hill-drips  min "-45.5 -6 0"  max "-42.5 6 0"  sound "drip-1 drip-2 drip-3"  distance 14  least 2  most 6
