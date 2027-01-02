@@ -28,13 +28,14 @@ pub struct Begin {
 /// A fall from `start` that is shorter than this, in metres, is not worth a warning.
 const DROP: f32 = 0.25;
 
+fn place(place: Vec3) -> String {
+    let [x, y, z] = rounded(place);
+    format!("{x} {y} {z}")
+}
+
 impl Begin {
     /// What became of a player who began in the air, unless the floor was close.
     fn fall(&self, feet: Vec3) -> Option<String> {
-        let place = |place: Vec3| {
-            let [x, y, z] = rounded(place);
-            format!("{x} {y} {z}")
-        };
         match self.landed {
             _ if !self.fell => None,
             Some((at, _)) if feet.z - at.z < DROP => None,
@@ -60,10 +61,6 @@ impl Begin {
             true => "the player".into(),
             false => name.to_string(),
         };
-        let place = |place: Vec3| {
-            let [x, y, z] = rounded(place);
-            format!("{x} {y} {z}")
-        };
         let height = PlayerState::at(Vec3::ZERO).eye_height();
         let (message, fix) = if !self.has_room || feet.xy().distance(self.eye.xy()) > ELSEWHERE {
             let why = match self.has_room {
@@ -79,14 +76,13 @@ impl Begin {
                  {height} m above a floor"
             );
             (message, fix)
-        } else if let Some(landed) = self.fall(feet) {
+        } else {
+            let landed = self.fall(feet)?;
             let message = format!(
                 "start of {who} is in the air, with no floor below the feet: {who} {landed}"
             );
             let fix = format!("Put the position of start {height} m above the floor, or less");
             (message, fix)
-        } else {
-            return None;
         };
         Some(Warning {
             file: map.into(),

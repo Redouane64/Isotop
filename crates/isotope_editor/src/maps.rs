@@ -43,8 +43,9 @@ pub fn commands() -> [Command; 5] {
             "run-game",
             "Plays a map without a window, faster than real time, and says where the player got \
              and what happened: which entities were activated, moved, came to rest, broke or were \
-             removed, which scripts failed, and what they wrote with log. Several players can \
-             play together, and wait for each other and for what happens.",
+             removed, which lights went on or out, which scripts failed, what they wrote with \
+             log and on the screens of the players, and what the use key reached. Several \
+             players can play together, and wait for each other and for what happens.",
             run_game,
         ),
         Command::changes_project(
