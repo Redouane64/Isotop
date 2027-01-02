@@ -298,6 +298,8 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - Without `to`, a move needs `seconds`. `forward` and `side` say how fast to run, from -1 to 1. [Players run 8 metres in a second](maps.md#sizes-that-matter-to-players), and slide about 1.6 metres when they stop.
 - `jump`, `duck`, `use` and `actions` hold keys during any move.
 - A move with `use` has `used` in `after`: `reached` is the entity that heard of the key, by its name, or its type if it has none. If it is `null`, `why` gives the reason: nothing to use is within 2 metres, the player looked past an entity, something is in front of it, it has `use false`, or the move before held the key too, which is no new press. Whether an entity that was reached does anything is up to its logic.
+- A player can do 1000 moves, and one move can take 600 seconds. All moves of a player together can take an hour, where one without `seconds` counts as 10.
+- In `run-game`, a move can also [wait for something](#test-with-several-players) with `until`, and write into the chat with `say`.
 - A `start` puts the eyes of the player. If no player has room there, or the floor is further below than a player is tall, `warnings` says where the player began instead, or where they fell to.
 
 ## Test with several players
@@ -321,12 +323,17 @@ A move with `until` ends as soon as what it waits for is so:
 |---|---|
 | `{ "entity": "vault", "is": "moved" }` | This has happened to an entity with that name. `is` can be each `what` of the [events](#what-happened-in-a-game). It is enough if it happened before the move began. |
 | `{ "entity": "vault", "is": "moved", "from_now": true }` | The same, but only if it happens after the move began |
-| `{ "player": "ben", "at": [9, 3] }` | Another player is at most half a metre from there, or as far as `within` says. A third number in `at` also counts their height. |
+| `{ "entity": "vault", "property": "open", "equals": true }` | A property of an entity with that name has this value: a number, `true`, `false` or a text. With `"above": 3` or `"below": 3` instead of `equals`, it is a number above or below that one. |
+| `{ "at": [9, 3] }` | This player is at most half a metre from there, or as far as `within` says. A third number in `at` also counts the height of their feet. |
+| `{ "entity": "cart", "at": [9, 3, 1] }` | The middle of the shapes of an entity with that name is that close to there, as in `places` |
+| `{ "player": "ben", "at": [9, 3] }` | Another player is that close to there |
 | `{ "player": "ben", "finished": 2 }` | Another player has finished their first two moves. With 0, they only have to be in the game. |
 
 - That something came to rest is only known a quarter of a second later.
 - It waits for 10 seconds at most, or as long as `seconds` says. Then the next move begins anyway. Meanwhile, the player stands, or does what the rest of the move says, such as `"forward": 1`, `"duck": true` or `"use": true`. It can't be in one move with `to`.
 - `missed` in the result lists every move that didn't get to its place or waited in vain, with the player, the number of the move from 0, and the reason. If it is empty, everything went as planned.
+- The only player of `moves` can wait in the same way, except for another player. Each place in `after` then has `happened`, and `missed` lists the moves that waited in vain.
+- A property is what the [type of the entity](entity-types.md) or its [script](scripts.md) declares, also with `state`. Numbers are equal only if they are exactly the same, so use `above` and `below` for what is not a whole number.
 - `players` in the result says for each one where they started and how they were `after` each move: the `seconds` since the first move of the game, the position, what the use key reached (`used`), and what they hold (`item`), what they carry (`carries`) and what they control (`controls`).
 - `events` have the `player` who used, touched, struck or started the entity last, also through a link, and `texts` have the `player` who got them.
 - Who has done all moves stands still, without any key, until the others are done. So give a move that waits to whoever has to hold a key until the end. With `"leaves": true`, the player leaves the game instead.
@@ -334,6 +341,19 @@ A move with `until` ends as soon as what it waits for is so:
 - `delay` and `loss` make the connection of one player bad, as in [`play-map`](#several-players). What the others do counts as soon as the server knows it, also before this player can see it.
 - Players bump into each other, and only one can start at the same place. Who has no `start`, or no room there, begins at the next free player start of the map.
 - The same input gives the same result each time, also where the scripts of entities use random numbers. What can still differ are random numbers from `math.random` outside of a function or in [item scripts](item-scripts.md), and scripts that reach their time limit.
+
+### The chat, the rules and other maps
+
+    isotope-editor run-game --folder my-game --rules '{ "round-minutes": 2, "friendly-fire": false }' --players '[
+        { "name": "anna", "moves": [{ "seconds": 1, "say": "open the gate", "channel": "team" }] },
+        { "name": "ben", "moves": [{ "until": { "entity": "gate", "is": "moved" }, "seconds": 5 }] }
+    ]'
+
+- `say` writes a line of up to 200 bytes into the chat when the move begins, as the player would, with the `channel` if the game has such. [A script decides who gets it](scripts.md#players-who-write-to-each-other), and `texts` in the result lists what arrived. It also works for the only player.
+- `said` in `after` is `false` if the line never left, because 8 lines of this player still waited for the server. The server takes one line in a second from each player, and 5 at once from someone who has been quiet for a while. `warnings` says how many lines still waited when the game ended, so add a move that waits.
+- `--rules` sets the [rules of the server](servers.md#rules), which scripts read with `server_rule`: for each name a number, `true`, `false` or a text. They are checked as on a server. Here, the only player gets them too.
+- When a script asks for another map with [`change_map`](script-functions.md#change_map), the game goes on there [as on a server](servers.md#several-maps): everyone joins again at its player starts, without what they held, and the rules and what scripts keep stay. Moves go on, and the time of `events`, `texts` and `after` counts on. `maps` in the result lists each map that was asked for, with the `seconds` since the first move and the `place` that the script named. With `failed`, it says why the game stayed where it was, such as a map that is missing, which is not tried again.
+- The `place` does not count, because only a game that someone plays alone puts the player there. The first 16 maps are listed, and the game changes to no more; `maps_left_out` counts what scripts asked for afterwards. `map` in the result stays the one that the game began with, and `screenshot` stays on its map.
 
 `screenshot` takes pictures through the eyes of any `player`. These two are from the same moment, when `ben` has finished the second move:
 
@@ -373,7 +393,7 @@ A move with `until` ends as soon as what it waits for is so:
 - `--places-of '["vault", "cart"]'` asks where entities are at the end of the game. `places` then has for each its `position`, the middle of its shapes, its `turn` in degrees to the left, seen from above, if it is turned, and the `path` that it follows with its `distance` along it. Up to 8 entities with the same name are listed. `position` is `null` without shapes, and `missing` is `true` if nothing has the name any more.
 - Of what scripts write with `log`, the first 10 lines of each entity are listed, and at most 50 of all together, so that a script that writes at every tick doesn't push out the rest. `event_count` counts all of them.
 - What is created and removed in the same tick is not listed.
-- `warnings` lists scripts and other files that the game left out because of a mistake, and players who did not begin where their `start` said.
+- `warnings` lists scripts and other files that the game left out because of a mistake, players who did not begin where their `start` said, and [lines for the chat](#the-chat-the-rules-and-other-maps) that never got to the server.
 - View scripts don't run, so what they draw is not among the `texts`, and what [item scripts](item-scripts.md) write with `log` is only in the [log](#logs-and-crash-reports). [`screenshot` with the same moves](#pictures-of-a-game-that-plays) shows both.
 
 ## Where the time goes

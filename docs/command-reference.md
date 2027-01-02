@@ -986,7 +986,7 @@ Read-only.
 | `start.facing` | a number from -360.0 to 360.0 | `0.0` | Direction in degrees, as in maps. |
 | `start.pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the player looks, in degrees. |
 | `moves` | a list from 1 to 100 items (each: an object) or null | `null` | What the player does, in this order. Stands still for 3 seconds unless given. |
-| `moves[].seconds` | a number from 0.0 to 60.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
+| `moves[].seconds` | a number from 0.0 to 600.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
 | `moves[].to` | a list of 2 items (each: a number from -1000.0 to 1000.0) or null | `null` | Walks straight to this place, x and y in metres, instead of `forward` and `side`. The move ends when the player stands there, or something was in the way for too long. |
 | `moves[].forward` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed backwards, to 1. |
 | `moves[].side` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed to the left, to 1. |
@@ -1301,7 +1301,7 @@ Read-only.
 
 ## run-game
 
-Plays a map without a window, faster than real time, and says where the player got and what happened: which entities were activated, moved, came to rest, broke or were removed, which lights went on or out, which scripts failed, what they wrote with log and on the screens of the players, and what the use key reached. Several players can play together, and wait for each other and for what happens.
+Plays a map without a window, faster than real time, and says where the player got and what happened: which entities were activated, moved, came to rest, broke or were removed, which lights went on or out, which scripts failed, what they wrote with log and on the screens of the players, and what the use key reached. Several players can play together, and wait for each other and for what happens. Moves can wait for places and for values of entities and write into the chat, the server can have rules, and the game follows scripts to other maps.
 
 Read-only.
 
@@ -1313,8 +1313,8 @@ Read-only.
 | `start.position` | a list of 3 items (each: a number) | required | Where the eyes are, in metres, as for a screenshot. Closer to the floor, the player stands on it. |
 | `start.facing` | a number from -360.0 to 360.0 | `0.0` | Direction in degrees, as in maps. |
 | `start.pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the player looks, in degrees. |
-| `moves` | a list from 1 to 100 items (each: an object) or null | `null` | What the player does, in this order. Stands still for 3 seconds unless given. |
-| `moves[].seconds` | a number from 0.0 to 60.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
+| `moves` | a list from 1 to 1000 items (each: an object) or null | `null` | What the player does, in this order. Stands still for 3 seconds unless given. |
+| `moves[].seconds` | a number from 0.0 to 600.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
 | `moves[].to` | a list of 2 items (each: a number from -1000.0 to 1000.0) or null | `null` | Walks straight to this place, x and y in metres, instead of `forward` and `side`. The move ends when the player stands there, or something was in the way for too long. |
 | `moves[].forward` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed backwards, to 1. |
 | `moves[].side` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed to the left, to 1. |
@@ -1324,14 +1324,28 @@ Read-only.
 | `moves[].duck` | true or false | `false` | Holds the key to duck. |
 | `moves[].use` | true or false | `false` | Holds the key to use what the player looks at. |
 | `moves[].actions` | a list of at most 16 items (each: text) | `[]` | Holds the keys of these actions that only the game knows, by their names in its controls. |
+| `moves[].until` | an object or null | `null` | The move ends as soon as this is so, but after `seconds` at the latest, which is 10 unless given. Meanwhile, the player stands or does what the rest of the move says. |
+| `moves[].until.entity` | text or null | `null` | The name of an entity. If several have it, one of them is enough. |
+| `moves[].until.is` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or "lit" or "dark" or null | `null` | What has to happen to the entity, as in the events of the result. |
+| `moves[].until.from_now` | true or false | `false` | Only counts what happens to the entity after this move began. Otherwise it is enough if it happened at any time in this game. |
+| `moves[].until.property` | text from 1 to 64 characters or null | optional | A property of the entity, whose value is compared with `equals`, `above` or `below`. |
+| `moves[].until.equals` | true or false or a number or text or null | optional | The property has this value: a number, `true`, `false` or a text. |
+| `moves[].until.above` | a number or null | optional | The property is a number above this one. |
+| `moves[].until.below` | a number or null | optional | The property is a number below this one. |
+| `moves[].until.player` | text or null | `null` | The name of another player. |
+| `moves[].until.at` | a list from 2 to 3 items (each: a number from -1000.0 to 1000.0) or null | `null` | This player is at this place: x, y and if wanted z of their feet, in metres. With `player`, the other player is there. With `entity`, the middle of its shapes is. |
+| `moves[].until.within` | a number from 0.1 to 100.0 or null | `null` | How close to the place is enough, in metres. 0.5 unless given. |
+| `moves[].until.finished` | a whole number from 0 to 1000 or null | `null` | The other player has finished so many moves. 0 is as soon as they have joined. |
+| `moves[].say` | text from 1 to 200 characters or null | optional | Writes this line into the chat when the move begins, as a player does. The scripts of the game decide who gets it. |
+| `moves[].channel` | text of at most 32 characters or null | optional | What the game calls the kind of line that `say` writes, such as `team`. None unless given. |
 | `players` | a list of at most 8 items (each: an object) | `[]` | Several players in the same game, instead of `start` and `moves`. Each has moves of their own, and everyone plays at the same time. |
 | `players[].name` | text | required | What the others, the result and the game call this player. Everyone needs another name. |
 | `players[].start` | an object or null | `null` | Where to start instead of a player start. |
 | `players[].start.position` | a list of 3 items (each: a number) | required | Where the eyes are, in metres, as for a screenshot. Closer to the floor, the player stands on it. |
 | `players[].start.facing` | a number from -360.0 to 360.0 | `0.0` | Direction in degrees, as in maps. |
 | `players[].start.pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the player looks, in degrees. |
-| `players[].moves` | a list of at most 100 items (each: an object) | `[]` | What this player does, in this order, while the others do their own moves. Then the player stands still, without any key, until the others are done. |
-| `players[].moves[].seconds` | a number from 0.0 to 60.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
+| `players[].moves` | a list of at most 1000 items (each: an object) | `[]` | What this player does, in this order, while the others do their own moves. Then the player stands still, without any key, until the others are done. |
+| `players[].moves[].seconds` | a number from 0.0 to 600.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
 | `players[].moves[].to` | a list of 2 items (each: a number from -1000.0 to 1000.0) or null | `null` | Walks straight to this place, x and y in metres, instead of `forward` and `side`. The move ends when the player stands there, or something was in the way for too long. |
 | `players[].moves[].forward` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed backwards, to 1. |
 | `players[].moves[].side` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed to the left, to 1. |
@@ -1345,14 +1359,21 @@ Read-only.
 | `players[].moves[].until.entity` | text or null | `null` | The name of an entity. If several have it, one of them is enough. |
 | `players[].moves[].until.is` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or "lit" or "dark" or null | `null` | What has to happen to the entity, as in the events of the result. |
 | `players[].moves[].until.from_now` | true or false | `false` | Only counts what happens to the entity after this move began. Otherwise it is enough if it happened at any time in this game. |
+| `players[].moves[].until.property` | text from 1 to 64 characters or null | optional | A property of the entity, whose value is compared with `equals`, `above` or `below`. |
+| `players[].moves[].until.equals` | true or false or a number or text or null | optional | The property has this value: a number, `true`, `false` or a text. |
+| `players[].moves[].until.above` | a number or null | optional | The property is a number above this one. |
+| `players[].moves[].until.below` | a number or null | optional | The property is a number below this one. |
 | `players[].moves[].until.player` | text or null | `null` | The name of another player. |
-| `players[].moves[].until.at` | a list from 2 to 3 items (each: a number from -1000.0 to 1000.0) or null | `null` | The other player is at this place: x, y and if wanted z of their feet, in metres. |
+| `players[].moves[].until.at` | a list from 2 to 3 items (each: a number from -1000.0 to 1000.0) or null | `null` | This player is at this place: x, y and if wanted z of their feet, in metres. With `player`, the other player is there. With `entity`, the middle of its shapes is. |
 | `players[].moves[].until.within` | a number from 0.1 to 100.0 or null | `null` | How close to the place is enough, in metres. 0.5 unless given. |
-| `players[].moves[].until.finished` | a whole number from 0 to 100 or null | `null` | The other player has finished so many moves. 0 is as soon as they have joined. |
+| `players[].moves[].until.finished` | a whole number from 0 to 1000 or null | `null` | The other player has finished so many moves. 0 is as soon as they have joined. |
+| `players[].moves[].say` | text from 1 to 200 characters or null | optional | Writes this line into the chat when the move begins, as a player does. The scripts of the game decide who gets it. |
+| `players[].moves[].channel` | text of at most 32 characters or null | optional | What the game calls the kind of line that `say` writes, such as `team`. None unless given. |
 | `players[].joins_after` | a number from 0.0 to 600.0 | `0.0` | How many seconds after the others this player begins to join. Otherwise everyone is there before the first move. |
 | `players[].leaves` | true or false | `false` | Leaves the game after the last move. |
 | `players[].delay` | a whole number from 0 to 1000 | `0` | Milliseconds that the packets of this player need to the server and back. For those who are there from the start, it begins with the first move. |
 | `players[].loss` | a whole number from 0 to 50 | `0` | Percent of these packets that get lost each way. |
+| `rules` | an object (each value: true or false or a number or text) | `{}` | The rules of the server, which its owner sets and the scripts of the game read: for each name a number, `true`, `false` or a text, as in the settings of a server. Up to 256, and none unless given. |
 | `events` | an object | optional | Which of the events come back. The first 100 unless given. |
 | `events.of` | a list of at most 32 items (each: text) | `[]` | Only what these entities did, by their names, or by their types for all of a type. Everything unless given. |
 | `events.what` | a list (each: "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or "lit" or "dark") | `[]` | Only these kinds, as in `what`. All unless given. |
@@ -1371,6 +1392,7 @@ Read-only.
 | `start.used` | an object or null | What the use key reached when the move pressed it. Missing for moves without `use`. |
 | `start.used.reached` | text or null | The entity that heard of the key, by its name, or its type if it has none. Whether it reacts is up to its logic. Nothing if the key reached none. |
 | `start.used.why` | text or null | Why it reached nothing. |
+| `start.said` | true or false or null | Whether the line of `say` went on its way to the server. If not, too many lines of this player still waited for it. Missing for moves without `say`. |
 | `after` | a list (each: an object) | Where the player was after each move. Only with one player. |
 | `after[].position` | a list of 3 items (each: a number) | The middle of the feet, in metres. |
 | `after[].on_ground` | true or false | Whether the player stands on something. |
@@ -1379,6 +1401,12 @@ Read-only.
 | `after[].used` | an object or null | What the use key reached when the move pressed it. Missing for moves without `use`. |
 | `after[].used.reached` | text or null | The entity that heard of the key, by its name, or its type if it has none. Whether it reacts is up to its logic. Nothing if the key reached none. |
 | `after[].used.why` | text or null | Why it reached nothing. |
+| `after[].said` | true or false or null | Whether the line of `say` went on its way to the server. If not, too many lines of this player still waited for it. Missing for moves without `say`. |
+| `after[].happened` | true or false or null | Whether what the move waited for was so. Missing for moves without `until`. |
+| `missed` | a list (each: an object) | Moves that didn't get to their place, or waited for something that didn't happen in time. With several players, it is empty if everything went as planned. With one, it lists only moves that waited, and is missing without any. |
+| `missed[].player` | text | Whose move it was. Missing with one player. |
+| `missed[].move` | a whole number of at least 0 | Which one, counted from 0 as in `after`. |
+| `missed[].message` | text | What was missing. |
 | `players` | a list (each: an object) | What became of each player, in the order of the input. Only with several players. |
 | `players[].name` | text | The name of the player. |
 | `players[].joined` | a number | When the player appeared, in seconds after the first move of the game began. |
@@ -1390,6 +1418,7 @@ Read-only.
 | `players[].start.used` | an object or null | What the use key reached when the move pressed it. Missing for moves without `use`. |
 | `players[].start.used.reached` | text or null | The entity that heard of the key, by its name, or its type if it has none. Whether it reacts is up to its logic. Nothing if the key reached none. |
 | `players[].start.used.why` | text or null | Why it reached nothing. |
+| `players[].start.said` | true or false or null | Whether the line of `say` went on its way to the server. If not, too many lines of this player still waited for it. Missing for moves without `say`. |
 | `players[].after` | a list (each: an object) | How it was after each move. |
 | `players[].after[].seconds` | a number | When the move ended, in seconds after the first move of the game began. |
 | `players[].after[].position` | a list of 3 items (each: a number) | The middle of the feet, in metres. |
@@ -1399,15 +1428,12 @@ Read-only.
 | `players[].after[].used` | an object or null | What the use key reached when the move pressed it. Missing for moves without `use`. |
 | `players[].after[].used.reached` | text or null | The entity that heard of the key, by its name, or its type if it has none. Whether it reacts is up to its logic. Nothing if the key reached none. |
 | `players[].after[].used.why` | text or null | Why it reached nothing. |
+| `players[].after[].said` | true or false or null | Whether the line of `say` went on its way to the server. If not, too many lines of this player still waited for it. Missing for moves without `say`. |
 | `players[].after[].happened` | true or false or null | Whether what the move waited for was so. Missing for moves without `until`. |
 | `players[].after[].item` | text or null | The item that the player holds. |
 | `players[].after[].carries` | text or null | The entity that the player carries, by its name, or its type if it has none. |
 | `players[].after[].controls` | text or null | The entity that the player controls, in the same way. |
 | `players[].left` | a number or null | When the player left, if they did. |
-| `missed` | a list (each: an object) | Moves that didn't get to their place, or waited for something that didn't happen in time. Empty if everything went as planned. Only with several players. |
-| `missed[].player` | text | Whose move it was. |
-| `missed[].move` | a whole number of at least 0 | Which one, counted from 0 as in `after`. |
-| `missed[].message` | text | What was missing. |
 | `events` | a list (each: an object) | What entities did, in the order of time. The first 100, unless `events` in the input chooses others. |
 | `events[].seconds` | a number | How long after the player appeared. 0 for what happened before. |
 | `events[].what` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or "lit" or "dark" | What the entity did. |
@@ -1434,6 +1460,12 @@ Read-only.
 | `places[].turn` | a number or null | How far it is turned to the left from how the map puts it, seen from above, in degrees. Missing if it is not turned. |
 | `places[].path` | text or null | The path that it follows. |
 | `places[].distance` | a number or null | How far along that path it is, in metres. |
+| `maps` | a list (each: an object) | The maps that a script asked for with `change_map`, in the order of time: the first 16. Missing if none did. |
+| `maps[].seconds` | a number | When, in seconds after the first move of the game began. |
+| `maps[].map` | text | The map, as the script named it. From then on, the game went on there, as on a server: with all players, who began at its player starts without what they held, with the rules and with what scripts keep. |
+| `maps[].place` | text or null | The entity where the script wanted the player to appear. That only counts in a game that someone plays alone, not on a server and not here. |
+| `maps[].failed` | text or null | Why the game stayed on the map that it was on, if it did. It does not try this map again. |
+| `maps_left_out` | a whole number of at least 0 | How often a script asked for another map after those. |
 | `warnings` | a list (each: an object) | What the game left out, such as a script with a mistake, and players who did not begin where `start` said. |
 | `warnings[].file` | text | The map, a script, or another file such as a material. |
 | `warnings[].line` | a whole number of at least 0 or null | Line in the file, if it is known. |
@@ -1481,7 +1513,7 @@ Changes the project.
 | `start.facing` | a number from -360.0 to 360.0 | `0.0` | Direction in degrees, as in maps. |
 | `start.pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the player looks, in degrees. |
 | `moves` | a list of at most 100 items (each: an object) | `[]` | What the player does first, as in run-game. Unless given, nothing in the map has moved yet. |
-| `moves[].seconds` | a number from 0.0 to 60.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
+| `moves[].seconds` | a number from 0.0 to 600.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
 | `moves[].to` | a list of 2 items (each: a number from -1000.0 to 1000.0) or null | `null` | Walks straight to this place, x and y in metres, instead of `forward` and `side`. The move ends when the player stands there, or something was in the way for too long. |
 | `moves[].forward` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed backwards, to 1. |
 | `moves[].side` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed to the left, to 1. |
@@ -1497,8 +1529,8 @@ Changes the project.
 | `players[].start.position` | a list of 3 items (each: a number) | required | Where the eyes are, in metres, as for a screenshot. Closer to the floor, the player stands on it. |
 | `players[].start.facing` | a number from -360.0 to 360.0 | `0.0` | Direction in degrees, as in maps. |
 | `players[].start.pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the player looks, in degrees. |
-| `players[].moves` | a list of at most 100 items (each: an object) | `[]` | What this player does, in this order, while the others do their own moves. Then the player stands still, without any key, until the others are done. |
-| `players[].moves[].seconds` | a number from 0.0 to 60.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
+| `players[].moves` | a list of at most 1000 items (each: an object) | `[]` | What this player does, in this order, while the others do their own moves. Then the player stands still, without any key, until the others are done. |
+| `players[].moves[].seconds` | a number from 0.0 to 600.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
 | `players[].moves[].to` | a list of 2 items (each: a number from -1000.0 to 1000.0) or null | `null` | Walks straight to this place, x and y in metres, instead of `forward` and `side`. The move ends when the player stands there, or something was in the way for too long. |
 | `players[].moves[].forward` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed backwards, to 1. |
 | `players[].moves[].side` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed to the left, to 1. |
@@ -1512,10 +1544,16 @@ Changes the project.
 | `players[].moves[].until.entity` | text or null | `null` | The name of an entity. If several have it, one of them is enough. |
 | `players[].moves[].until.is` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or "lit" or "dark" or null | `null` | What has to happen to the entity, as in the events of the result. |
 | `players[].moves[].until.from_now` | true or false | `false` | Only counts what happens to the entity after this move began. Otherwise it is enough if it happened at any time in this game. |
+| `players[].moves[].until.property` | text from 1 to 64 characters or null | optional | A property of the entity, whose value is compared with `equals`, `above` or `below`. |
+| `players[].moves[].until.equals` | true or false or a number or text or null | optional | The property has this value: a number, `true`, `false` or a text. |
+| `players[].moves[].until.above` | a number or null | optional | The property is a number above this one. |
+| `players[].moves[].until.below` | a number or null | optional | The property is a number below this one. |
 | `players[].moves[].until.player` | text or null | `null` | The name of another player. |
-| `players[].moves[].until.at` | a list from 2 to 3 items (each: a number from -1000.0 to 1000.0) or null | `null` | The other player is at this place: x, y and if wanted z of their feet, in metres. |
+| `players[].moves[].until.at` | a list from 2 to 3 items (each: a number from -1000.0 to 1000.0) or null | `null` | This player is at this place: x, y and if wanted z of their feet, in metres. With `player`, the other player is there. With `entity`, the middle of its shapes is. |
 | `players[].moves[].until.within` | a number from 0.1 to 100.0 or null | `null` | How close to the place is enough, in metres. 0.5 unless given. |
-| `players[].moves[].until.finished` | a whole number from 0 to 100 or null | `null` | The other player has finished so many moves. 0 is as soon as they have joined. |
+| `players[].moves[].until.finished` | a whole number from 0 to 1000 or null | `null` | The other player has finished so many moves. 0 is as soon as they have joined. |
+| `players[].moves[].say` | text from 1 to 200 characters or null | optional | Writes this line into the chat when the move begins, as a player does. The scripts of the game decide who gets it. |
+| `players[].moves[].channel` | text of at most 32 characters or null | optional | What the game calls the kind of line that `say` writes, such as `team`. None unless given. |
 | `players[].joins_after` | a number from 0.0 to 600.0 | `0.0` | How many seconds after the others this player begins to join. Otherwise everyone is there before the first move. |
 | `players[].leaves` | true or false | `false` | Leaves the game after the last move. |
 | `players[].delay` | a whole number from 0 to 1000 | `0` | Milliseconds that the packets of this player need to the server and back. For those who are there from the start, it begins with the first move. |

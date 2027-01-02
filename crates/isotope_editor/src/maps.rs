@@ -45,7 +45,9 @@ pub fn commands() -> [Command; 5] {
              and what happened: which entities were activated, moved, came to rest, broke or were \
              removed, which lights went on or out, which scripts failed, what they wrote with \
              log and on the screens of the players, and what the use key reached. Several \
-             players can play together, and wait for each other and for what happens.",
+             players can play together, and wait for each other and for what happens. Moves \
+             can wait for places and for values of entities and write into the chat, the \
+             server can have rules, and the game follows scripts to other maps.",
             run_game,
         ),
         Command::changes_project(

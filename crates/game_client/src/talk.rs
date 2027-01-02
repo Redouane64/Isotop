@@ -172,6 +172,11 @@ impl Talk {
         has_room
     }
 
+    /// How many things the player asked for that the server has not taken yet.
+    pub fn waiting(&self) -> usize {
+        self.asks.len()
+    }
+
     /// Call it after everything that arrived was heard. Returns what to tell the server, if
     /// anything.
     pub fn update(&mut self, now: Duration, session: u64) -> Option<ToServer> {

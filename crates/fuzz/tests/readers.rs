@@ -453,6 +453,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to game_server::create_entities, and textures to their importers",
     ),
     (
+        "isotope_editor::events::Watcher::change_map",
+        "takes a map that was checked, and only looks for its entities",
+    ),
+    (
         "isotope_editor::events::Watcher::new",
         "takes a map that was checked, and only looks for its entities",
     ),

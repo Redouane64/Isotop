@@ -4,10 +4,11 @@
 //! Where entities are when a game of `run-game` ends.
 
 use crate::maps::rounded;
+use glam::Vec3;
 use physics_api::Way;
 use schemars::JsonSchema;
 use serde::Serialize;
-use world::World;
+use world::{EntityId, World};
 
 /// Entities with the same name that are listed.
 const MAX_OF_A_NAME: usize = 8;
@@ -31,6 +32,13 @@ pub struct EntityPlace {
     /// How far along that path it is, in metres.
     #[serde(skip_serializing_if = "Option::is_none")]
     distance: Option<f64>,
+}
+
+/// The middle of the box around the shapes of an entity, where it is now. `None` without
+/// shapes.
+pub fn middle(world: &World, id: EntityId) -> Option<Vec3> {
+    let (body, pose) = (world.body(id).ok()?, world.pose(id).ok()?);
+    Some(pose.apply((body.bounds.min + body.bounds.max) / 2.0))
 }
 
 /// Of every entity with one of these names, in their order.
@@ -57,9 +65,8 @@ pub fn places(world: &World, names: &[String]) -> Vec<EntityPlace> {
                 Way::Follow(follow) => Some(follow.path),
                 _ => None,
             };
-            let middle = (body.bounds.min + body.bounds.max) / 2.0;
             places.push(EntityPlace {
-                position: Some(rounded(pose.apply(middle))),
+                position: middle(world, id).map(rounded),
                 turn: (pose.is_turned()).then(|| round(f64::from(pose.yaw().to_degrees()))),
                 path: follow.map(|path| world.paths().name(path).into()),
                 distance: follow.and_then(|path| world.distance_on(id, path).ok().map(round)),
