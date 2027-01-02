@@ -385,3 +385,11 @@ Choices of `solid`:
 - `hull`: They bump into a close convex shape around it.
 - `box`: They bump into the box around it, which turns with it.
 - `none`: They go through it, and so do shots.
+
+## saves
+
+A number for saved games, at most once. Raise it after a change with which older ones can't be finished any more: those with another number start the map anew instead of going on. Without this line, it is 0.
+
+| Name | Value | Without it | Description |
+| --- | --- | --- | --- |
+| `saves` | a whole number from 1 to 4294967295 | required | The number. Only whether it is the same counts. |

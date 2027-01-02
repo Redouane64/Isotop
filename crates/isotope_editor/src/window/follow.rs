@@ -7,7 +7,7 @@
 
 use super::links::Known;
 use super::look::Bounds;
-use crate::maps::{Loaded, Quality, flickers, load, maps_of};
+use crate::maps::{Loaded, Quality, flickers, load, maps_of, nameless};
 use crate::rides::{Found, hits};
 use crate::still_lights::{StillLight, lights_of};
 use crate::used_files::used_files;
@@ -24,6 +24,7 @@ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
+use world::EntityTypes;
 
 pub enum News {
     /// It has no mistake that stops it.
@@ -223,6 +224,7 @@ fn prepare(
     });
     let known = Known::new(entity_types, &map, &scripted);
     let rides = known.rides().to_vec();
+    let types = known.types.clone();
     let _ = news.send(News::Map {
         changed: changed(&map, new),
         mistakes: mistakes.iter().map(ToString::to_string).collect(),
@@ -253,7 +255,7 @@ fn prepare(
         let lit = Arc::new(contents.lit(&map, light));
         *last_light.lock().unwrap_or_else(PoisonError::into_inner) = Some(lit);
         if let Quality::Full = quality {
-            let _ = news.send(News::Warnings(warnings(&file, &map, &contents)));
+            let _ = news.send(News::Warnings(warnings(&file, &map, &types, &contents)));
         }
         let _ = news.send(News::Contents(Box::new(contents), quality));
     }
@@ -273,12 +275,14 @@ fn relit(
     Contents::relight(map, assets, &before, threads, on_progress).ok()
 }
 
-fn warnings(file: &str, map: &Map, contents: &Contents) -> Vec<Warning> {
+fn warnings(file: &str, map: &Map, types: &EntityTypes, contents: &Contents) -> Vec<Warning> {
     let warnings = flickers(file, map, contents).into_iter();
-    let warnings = warnings.map(|warning| Warning {
-        place: warning.line.and_then(|line| changed(map, &[line].into())),
-        text: warning.message,
-    });
+    let warnings = warnings
+        .chain(nameless(file, map, types))
+        .map(|warning| Warning {
+            place: warning.line.and_then(|line| changed(map, &[line].into())),
+            text: warning.message,
+        });
     warnings.collect()
 }
 

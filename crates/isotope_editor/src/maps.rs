@@ -16,7 +16,7 @@ use controls::Controls;
 use game_client::loading::{Contents, TOO_MANY_TEXTURES};
 use glam::Vec3;
 use item_scripts::ItemScripts;
-use map_api::{Map, PlacedModel};
+use map_api::{Entity, Map, PlacedModel};
 use map_build::Settings;
 use modules::Registry;
 use project::{Warning, Workspace};
@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::time::Instant;
 use texts::Texts;
 use view_scripts::ViewScripts;
-use world::{EntityTypes, Meaning, World};
+use world::{EntityTypes, Meaning, Role, World};
 
 pub fn commands() -> [Command; 5] {
     [
@@ -78,6 +78,9 @@ const MAX_FLICKERS: usize = 20;
 
 /// Warnings about actions that the controls don't have.
 const MAX_ACTIONS: usize = 20;
+
+/// Warnings about entities without a name. A last one counts the others.
+const MAX_NAMELESS: usize = 20;
 
 /// Of all models that a map places. With more, compiling it gives a warning. The game
 /// has no limit, but draws all that are in view in every frame.
@@ -375,6 +378,7 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
     let hits = rides::hits(map, &rides::rides(&world, map, &loaded.scripted));
     warnings.extend(hits.warnings(&loaded.file, map));
     warnings.extend(actions);
+    warnings.extend(nameless(&loaded.file, map, world.types()));
     let triangles = contents.model_triangles();
     warnings.extend(many_triangles(&loaded.file, &map.models, &triangles));
     warnings.extend(skipped.first.iter().map(|warning| Warning {
@@ -460,6 +464,51 @@ fn unknown_actions(
                 fix: Some(fix),
             });
         }
+    }
+    warnings
+}
+
+/// Says which entities remember something but have no name, by which a saved game would
+/// recognize them after a change of the map. Only for a map with a number for saves, or
+/// every small one would get warnings.
+pub fn nameless(file: &str, map: &Map, types: &EntityTypes) -> Vec<Warning> {
+    if map.saves == 0 {
+        return Vec::new();
+    }
+    let remembers = |type_name: &str| {
+        let mut properties = types
+            .get(type_name)
+            .into_iter()
+            .flat_map(|t| t.properties());
+        properties.any(|property| property.role == Role::State)
+    };
+    let has_name = |entity: &Entity| {
+        let mut properties = entity.properties.iter();
+        properties.any(|(property, value)| property == "name" && !value.is_empty())
+    };
+    let found = map.entities.iter();
+    let mut found = found.filter(|entity| !has_name(entity) && remembers(&entity.type_name));
+    let warning = |line, message| Warning {
+        file: file.into(),
+        line,
+        message,
+        fix: Some("give each of them a name of its own".into()),
+    };
+    let first = found.by_ref().take(MAX_NAMELESS).map(|entity| {
+        let message = format!(
+            "this {} has no name, so saved games don't recognize it after a change of it",
+            entity.type_name
+        );
+        Warning {
+            fix: Some("give it a name of its own".into()),
+            ..warning(entity.line, message)
+        }
+    });
+    let mut warnings: Vec<Warning> = first.collect();
+    let more = found.count();
+    if more > 0 {
+        let message = format!("{more} more entities that remember something have no name");
+        warnings.push(warning(None, message));
     }
     warnings
 }

@@ -131,7 +131,7 @@ impl Shown {
                      line of its kind"
                 }
                 Some("entity") => continue,
-                Some(kind) if map_text::statement(kind).is_some() => continue,
+                Some(kind) if kind != "saves" && map_text::statement(kind).is_some() => continue,
                 _ => "makes nothing that can be selected",
             };
             return Err(failed(

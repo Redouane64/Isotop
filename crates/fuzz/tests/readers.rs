@@ -271,6 +271,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "compares the names in a map that map_text::parse accepted",
     ),
     (
+        "isotope_editor::maps::nameless",
+        "looks for names in a map that map_text::parse accepted",
+    ),
+    (
         "editor_api::names::new_name",
         "compares the names in a map that map_text::parse accepted",
     ),

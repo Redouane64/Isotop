@@ -88,6 +88,7 @@ fn source(map: &Map, surfaces: &[Surface], settings: Settings) -> Vec<u8> {
 pub fn describe(map: &Map, surfaces: &[Surface]) -> Vec<u8> {
     // Without `..`, so that whoever adds something has to decide about it.
     let Map {
+        saves: _, // Only for saved games.
         ambient,
         sky,
         backdrop: _, // Lights up nothing.
@@ -575,6 +576,8 @@ mod tests {
 
         // What the light does not depend on.
         let same = ROOM.replace("spawn at 0", "spawn at 1") + "\nentity door # new";
+        assert!(open(&same, &folder) == (level.clone(), false));
+        let same = ROOM.to_owned() + "\nsaves 2";
         assert!(open(&same, &folder) == (level.clone(), false));
         let same = ROOM.replace("texture crate", "texture metal");
         assert!(open(&same, &folder) == (level.clone(), false));

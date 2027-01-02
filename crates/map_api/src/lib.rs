@@ -58,6 +58,8 @@ const UNEVEN: f64 = 1e-3;
 
 #[derive(Clone, Debug, Default)]
 pub struct Map {
+    /// The author's number for saved games. Those with another one start the map anew.
+    pub saves: u32,
     /// Light that reaches everywhere.
     pub ambient: Vec3,
     /// The light from above that comes in wherever the map is open. Every

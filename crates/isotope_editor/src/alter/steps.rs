@@ -821,6 +821,7 @@ fn added_line(new: &Added, types: &EntityTypes) -> Result<String, Refused> {
     // Its color or name has no word in front of it, so there is something to replace.
     let start = match statement.name {
         "ambient" => "ambient 0 0 0".into(),
+        "saves" => "saves 1".into(),
         "model" if values.contains_key("model") => "model none".into(),
         "path" if values.contains_key("path") => "path none".into(),
         name => name.to_owned(),

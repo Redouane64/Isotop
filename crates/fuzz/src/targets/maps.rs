@@ -88,6 +88,7 @@ pub(super) const WORDS: Shape = Shape::Text(&[
     "cone",
     "sky",
     "sun",
+    "saves",
     "top",
     "horizon",
     "direction",
@@ -114,6 +115,7 @@ pub(super) const WORDS: Shape = Shape::Text(&[
 /// Every statement and option, on few enough shapes to light them quickly.
 pub(super) const SMALL: &str = "isotope-map 1
 ambient 10 20 30
+saves 3
 light at 0 0 3 color 255 240 210 brightness 1.5 radius 10
 light at -3 2 0.5 radius 4 size 0.3 toward 0 0 0 cone 90
 sky color 100 150 255 brightness 0.5 top 60 90 200 horizon 200 210 230 texture dunes
