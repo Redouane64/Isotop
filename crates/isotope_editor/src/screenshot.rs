@@ -4,8 +4,8 @@
 //! Saves pictures of a map, at rest or while a game plays.
 
 use crate::command_line::wrong;
-use crate::menu_picture;
 use crate::maps::{Loaded, Quality, load, rounded};
+use crate::menu_picture;
 use crate::plans::{MAX_PLAYERS, Plan};
 use crate::play::{Game, Move, Place, Seat, Watch, check_moves, check_together};
 use crate::still_lights::lights_of;
@@ -421,7 +421,11 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
 pub fn check_output(context: &Context, field: &str, output: Option<&str>) -> Result<(), Error> {
     match output {
         Some(name) if name.ends_with(".png") => Ok(()),
-        Some(_) => Err(wrong(field, "a file name that ends in .png", "another name")),
+        Some(_) => Err(wrong(
+            field,
+            "a file name that ends in .png",
+            "another name",
+        )),
         None if context.get::<Pictures>().is_ok() => Ok(()),
         None => {
             let expected = "the name of a new file, because nothing else gets the picture here";

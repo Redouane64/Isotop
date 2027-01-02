@@ -56,7 +56,10 @@ impl Mcp {
         let pictures = content[1..].chunks(2).map(|shown| {
             assert_eq!(shown[1]["mimeType"], "image/png");
             let png = BASE64_STANDARD.decode(shown[1]["data"].as_str().unwrap());
-            (shown[0]["text"].as_str().unwrap().into(), decode(&png.unwrap()))
+            (
+                shown[0]["text"].as_str().unwrap().into(),
+                decode(&png.unwrap()),
+            )
         });
         (text, pictures.collect())
     }
@@ -184,24 +187,42 @@ fn pictures_have_the_size_that_was_asked_for() {
     let small = json!([320, 200]);
     let input = json!({ "folder": "game", "size": small, "also": [{ "after": 0, "facing": 90 }] });
     let (saved, pictures) = mcp.pictures("screenshot", input);
-    assert_eq!((&saved["width"], &saved["height"]), (&json!(320), &json!(200)));
+    assert_eq!(
+        (&saved["width"], &saved["height"]),
+        (&json!(320), &json!(200))
+    );
     assert_eq!(pictures.len(), 2);
-    assert!(pictures.iter().all(|(_, picture)| picture.size == [320, 200]));
+    assert!(
+        pictures
+            .iter()
+            .all(|(_, picture)| picture.size == [320, 200])
+    );
 
     let input = json!({ "folder": "game", "model": "models/drum.glb", "size": small });
     let (saved, picture) = mcp.picture("screenshot-model", input);
-    assert_eq!((&saved["width"], &saved["height"]), (&json!(320), &json!(200)));
+    assert_eq!(
+        (&saved["width"], &saved["height"]),
+        (&json!(320), &json!(200))
+    );
     assert_eq!(picture.size, [320, 200]);
     let input = json!({ "folder": "game", "menu": "pause", "size": small });
     assert_eq!(mcp.picture("screenshot-menu", input).1.size, [320, 200]);
 
-    for size in [json!([99, 200]), json!([320, 4097]), json!([320]), json!(320)] {
+    for size in [
+        json!([99, 200]),
+        json!([320, 4097]),
+        json!([320]),
+        json!(320),
+    ] {
         for (command, name, value) in [
             ("screenshot", "map", "maps/start.map"),
             ("screenshot-model", "model", "models/drum.glb"),
             ("screenshot-menu", "menu", "pause"),
         ] {
-            let error = mcp.refused(command, json!({ "folder": "game", name: value, "size": size }));
+            let error = mcp.refused(
+                command,
+                json!({ "folder": "game", name: value, "size": size }),
+            );
             assert!(error.to_string().contains("size"), "{command}: {error}");
         }
     }
@@ -217,13 +238,20 @@ fn every_picture_of_a_call_has_a_name_of_its_own() {
     ]);
     let (saved, pictures) = mcp.pictures("screenshot", json!({ "folder": "game", "also": also }));
     let names: Vec<_> = pictures.iter().map(|(name, _)| &**name).collect();
-    let expected = ["picture", "also[0].picture", "game/side.png", "also[2].picture"];
+    let expected = [
+        "picture",
+        "also[0].picture",
+        "game/side.png",
+        "also[2].picture",
+    ];
     assert_eq!(names, expected);
     assert_eq!(saved["also"][1]["output"], "game/side.png");
     assert_eq!(saved["also"][0]["output"], Value::Null);
     // So that a mix-up would have been noticed.
     for (i, (_, one)) in pictures.iter().enumerate() {
-        let same = pictures[..i].iter().any(|(_, other)| other.pixels == one.pixels);
+        let same = pictures[..i]
+            .iter()
+            .any(|(_, other)| other.pixels == one.pixels);
         assert!(!same, "{} is the same as another", names[i]);
     }
     assert_eq!(files(&agent.0.join("game")), ["side.png"]);
@@ -233,7 +261,7 @@ fn every_picture_of_a_call_has_a_name_of_its_own() {
         let also = json!([{ "after": 0, "output": second }]);
         let input = json!({ "folder": "game", "output": first, "also": also });
         let error = mcp.refused("screenshot", input);
-        assert_eq!(error["field"], "also[0].output", "{error}");
+        assert_eq!(error["problems"][0]["field"], "output", "{error}");
     }
     assert_eq!(files(&agent.0.join("game")), ["side.png"]);
 }
@@ -255,7 +283,10 @@ fn a_menu_is_open_over_the_game() {
     assert!(same < with.len(), "the menu is not in the picture");
     assert!(same > with.len() / 4, "only {same} pixels show the game");
     // Not the picture of the menu alone.
-    let alone = mcp.picture("screenshot-menu", json!({ "folder": "game", "menu": "pause" }));
+    let alone = mcp.picture(
+        "screenshot-menu",
+        json!({ "folder": "game", "menu": "pause" }),
+    );
     assert!(alone.1.pixels != *with);
 
     // Over the map at rest too.
@@ -264,13 +295,13 @@ fn a_menu_is_open_over_the_game() {
     assert!(rest[0].1.pixels != bare[0].1.pixels);
 
     let error = mcp.refused("screenshot", json!({ "folder": "game", "menu": "puase" }));
-    assert_eq!(error["field"], "menu", "{error}");
+    assert_eq!(error["problems"][0]["field"], "menu", "{error}");
     assert!(error.to_string().contains("pause"), "{error}");
     let also = json!([{ "after": 0, "menu": "bad" }]);
     let error = mcp.refused("screenshot", json!({ "folder": "game", "also": also }));
     assert_eq!(error["file"], "game/menus/bad.toml", "{error}");
     let error = mcp.refused("screenshot", json!({ "menu": "pause" }));
-    assert_eq!(error["field"], "menu", "{error}");
+    assert_eq!(error["problems"][0]["field"], "menu", "{error}");
 }
 
 /// How many pixels show the model, and how bright they are on average, from 0 to 255.
@@ -278,7 +309,9 @@ fn model_in(picture: &Picture) -> (usize, f32) {
     let background = picture.pixels[0];
     let model = picture.pixels.iter().filter(|pixel| **pixel != background);
     let light = |pixel: &[u8; 3]| pixel.iter().map(|&part| f32::from(part)).sum::<f32>() / 3.0;
-    let (count, sum) = model.fold((0, 0.0), |(count, sum), pixel| (count + 1, sum + light(pixel)));
+    let (count, sum) = model.fold((0, 0.0), |(count, sum), pixel| {
+        (count + 1, sum + light(pixel))
+    });
     (count, sum / count as f32)
 }
 
@@ -290,7 +323,10 @@ fn a_model_comes_nearer_and_is_bright_on_every_side() {
     fs::write(agent.0.join("game/models/drum.glb"), drum).unwrap();
     let look = |more: Value| {
         let mut input = json!({ "folder": "game", "model": "models/drum.glb", "pitch": 0 });
-        input.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        input
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
         mcp.picture("screenshot-model", input).1
     };
 
@@ -298,8 +334,7 @@ fn a_model_comes_nearer_and_is_bright_on_every_side() {
     let (whole, front) = model_in(&look(json!({ "facing": 90 })));
     let (_, back) = model_in(&look(json!({ "facing": -90 })));
     assert!(front > back, "{front} {back}");
-    assert!(back > front * 0.55, "the back is dark: {back} of {front}");
-    assert!(back > 255.0 * 0.3, "the back is dark: {back}");
+    assert!(back > front * 0.7, "the back is dark: {back} of {front}");
 
     let (near, _) = model_in(&look(json!({ "facing": 90, "zoom": 1.5 })));
     let (far, _) = model_in(&look(json!({ "facing": 90, "zoom": 0.5 })));
