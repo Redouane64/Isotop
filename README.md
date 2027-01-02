@@ -17,7 +17,7 @@ This is an early start: players on a dedicated server see each other walk around
 
     cargo run --release -p isotope_game -- --project examples/showcase
 
-Its annex, behind the door in the south wall of the reactor, has weapons made of scripts, a range and a lab, and new features are tried there. `examples/last-train` is a game to play, alone or with up to eight: three fuses, one train, and a way out of a rail yard. This opens it for two players:
+Its annex, behind the door in the south wall of the reactor, has weapons made of scripts, a range, a lab and a room for sounds, and new features are tried there. `examples/last-train` is a game to play, alone or with up to eight: three fuses, one train, and a way out of a rail yard. This opens it for two players:
 
     cargo run --release -p isotope_editor -- --workspace examples play-map --folder last-train --players 2
 

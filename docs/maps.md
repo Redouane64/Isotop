@@ -792,6 +792,7 @@ Activating one turns it on or off. A script can change all their properties with
 
 - 128 sounds can go on at once in a map, with those of scripts, and there can be 128 areas. Each player gets the 16 sounds and 12 areas that matter most where they are.
 - Players who join later and saved games have them too.
+- The sound room in the lab of `examples/showcase` has one of each. In `examples/last-train`, rain falls on the yard, each hall and tunnel sounds different, and two fans hum only while they turn.
 - [Scripts](scripts.md#an-alarm) can play sounds at any time, and [`set_sound`](script-functions.md#set_sound) gives one that goes on to players and to what moves or flies.
 
 ### Music

@@ -1,0 +1,6 @@
+# The sounds of steps on everything whose material has `surface = "water"`. The animations in
+# models/player.animations.toml say when they play, and sounds/make.py makes them.
+[sounds]
+footstep = "footstep-water"
+footstep-right = "footstep-water-right"
+footstep-walk = "footstep-water-walk"

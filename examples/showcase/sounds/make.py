@@ -10,18 +10,17 @@ It gives the same files every time, and needs nothing but Python.
 
 import math
 import random
-import struct
-import wave
+import sys
 from pathlib import Path
 
-RATE = 22050
+# Without a folder of compiled files between the sounds.
+sys.dont_write_bytecode = True
+
+import parts
+from parts import RATE, band, button, drip, footstep, hum, move_start, move_stop, struck
+
 SHOWCASE = Path(__file__).parent
 CROSSFIRE = SHOWCASE.parents[1] / "crossfire" / "sounds"
-
-
-def tone(time, hertz, fade):
-    """A hum that dies away; `fade` is how many times faster than in a second."""
-    return math.sin(math.tau * hertz * time) * math.exp(-fade * time)
 
 
 def noise(seed, softness):
@@ -31,54 +30,6 @@ def noise(seed, softness):
     while True:
         value += (dice.uniform(-1, 1) - value) * (1 - softness)
         yield value
-
-
-def band(seed, hertz, width):
-    """Noise around one pitch. The narrower it is, the more it sounds like a note."""
-    dice = random.Random(seed)
-    shrink = math.exp(-math.pi * width / RATE)
-    turn = 2 * shrink * math.cos(math.tau * hertz / RATE)
-    square = shrink * shrink
-    # As loud as other noise, whatever the pitch and the width.
-    scale = math.sqrt((1 - square) / 2)
-    last, before = 0.0, 0.0
-    fresh, stale = 0.0, 0.0
-    while True:
-        push = dice.gauss(0, 1)
-        # Without what is far below the pitch, which would only rumble.
-        value = turn * last - square * before + scale * (push - stale)
-        before, last = last, value
-        stale, fresh = fresh, push
-        yield value
-
-
-def struck(seed, seconds, hits, tones=(), bands=(), drive=1.0):
-    """Things that are hit, and what each of them sounds like.
-
-    Each of `hits` is when, how loud and how high. Each of `tones` is its pitch, how loud and
-    how fast it dies away. `bands` are the same for noise, with its width at the end. A higher
-    `drive` squeezes loud moments together, as a bang does.
-    """
-    rattles = [band(seed + n, part[0], part[3]) for n, part in enumerate(bands)]
-    # What is this much quieter than at first can no longer be heard.
-    silent = 9
-    for index in range(int(RATE * seconds)):
-        time = index / RATE
-        noises = [next(rattle) for rattle in rattles]
-        sound = 0.0
-        for start, loudness, pitch in hits:
-            since = time - start
-            if since < 0:
-                continue
-            # Even the hardest hit takes a moment, or it would click.
-            rise = min(since / 0.001, 1)
-            for hertz, share, fade in tones:
-                if fade * since < silent:
-                    sound += rise * loudness * share * tone(since, hertz * pitch, fade)
-            for value, (_, share, fade, _) in zip(noises, bands):
-                if fade * since < silent:
-                    sound += rise * loudness * share * value * math.exp(-fade * since)
-        yield math.tanh(drive * sound)
 
 
 def debris(seed, seconds, parts, quietest, loudest, pitches):
@@ -92,56 +43,6 @@ def debris(seed, seconds, parts, quietest, loudest, pitches):
     return hits
 
 
-def move_start():
-    """A brake lets go with a clank, and heavy machinery begins to roll."""
-    clank = struck(
-        30,
-        0.7,
-        [(0.0, 1.0, 1.0), (0.09, 0.5, 0.9)],
-        tones=[(155, 0.9, 14), (553, 0.3, 22), (1170, 0.2, 30)],
-        bands=[(400, 0.5, 40, 500)],
-    )
-    deep, middle, scrape = band(33, 57, 25), band(34, 150, 60), band(35, 650, 500)
-    for index, blow in enumerate(clank):
-        time = index / RATE
-        swell = min(time / 0.12, 1) * min((0.7 - time) / 0.25, 1)
-        # The wheels turn over the joints of the rail.
-        shake = 0.75 + 0.25 * math.sin(math.tau * 11 * time)
-        roll = 0.5 * next(deep) + 0.5 * next(middle) + 0.3 * next(scrape)
-        yield blow + swell * shake * roll
-
-
-def move_stop():
-    """Something heavy lands in its frame, and settles."""
-    return struck(
-        40,
-        0.53,
-        [(0.0, 0.25, 1.1), (0.05, 1.0, 1.0), (0.17, 0.35, 0.95), (0.28, 0.22, 0.9)],
-        tones=[(48, 1.0, 9), (79, 0.8, 10), (140, 0.6, 14), (420, 0.12, 20), (762, 0.12, 22)],
-        bands=[(300, 0.6, 14, 400), (1000, 0.45, 20, 1200)],
-        drive=0.9,
-    )
-
-
-def button():
-    """A key goes down, catches, and a small light chirps."""
-    keys = struck(
-        50,
-        0.36,
-        [(0.0, 0.5, 1.1), (0.12, 1.0, 1.0)],
-        tones=[(180, 0.8, 45), (262, 0.6, 50)],
-        bands=[(1500, 0.35, 160, 2500)],
-    )
-    for index, key in enumerate(keys):
-        time = index / RATE
-        chirp = 0.0
-        for start in (0.13, 0.25):
-            since = time - start
-            if 0 <= since < 0.1:
-                chirp += math.sin(math.tau * 3530 * since) * math.sin(math.pi * since / 0.1)
-        yield key + 0.13 * chirp
-
-
 def refused():
     """A dull knock, and a buzzer that says no."""
     knock = struck(55, 0.35, [(0.0, 1.0, 1.0)], tones=[(197, 0.8, 35), (231, 0.5, 40)])
@@ -151,27 +52,6 @@ def refused():
         time = index / RATE
         buzz = sum(share * math.sin(math.tau * 120 * n * time + n * n) for n, share in parts)
         yield blow + 0.35 * min(time / 0.01, 1) * min((0.35 - time) / 0.03, 1) * buzz
-
-
-def footstep(seed, hertz):
-    """Someone moves: a soft swell, as of clothes, once for each step.
-
-    It is the same on every floor, so it has no heel, no sole and no sound of a surface.
-    """
-    deep, high = band(seed, hertz, 500), band(seed + 1, 2 * hertz, 900)
-    # How long it takes to swell, in seconds.
-    rise = 0.075
-    # What is higher than 800 hertz fades out, or it would hiss.
-    follow = 1 - math.exp(-math.tau * 800 / RATE)
-    dull, duller = 0.0, 0.0
-    for index in range(int(RATE * 0.24)):
-        time = index / RATE
-        swell = math.sin(math.pi / 2 * min(time / rise, 1)) ** 2
-        fall = max(time - rise, 0)
-        sound = next(deep) * math.exp(-38 * fall) + 0.6 * next(high) * math.exp(-42 * fall)
-        dull += (swell * sound - dull) * follow
-        duller += (dull - duller) * follow
-        yield duller
 
 
 def break_wood():
@@ -333,21 +213,9 @@ def metal(seed, seconds, hits):
 
 
 def save(name, samples, peak, folders=(SHOWCASE,)):
-    """`peak` is from 0 to 1."""
     samples = list(samples)
-    # Beginning and ending in silence, so that it does not click.
-    edge = RATE // 500
-    for i in range(edge):
-        samples[i] *= i / edge
-        samples[-1 - i] *= i / edge
-    loudest = max(abs(sample) for sample in samples)
-    numbers = [round(sample / loudest * peak * 32767) for sample in samples]
     for folder in folders:
-        with wave.open(str(folder / f"{name}.wav"), "wb") as file:
-            file.setnchannels(1)
-            file.setsampwidth(2)
-            file.setframerate(RATE)
-            file.writeframes(struct.pack(f"<{len(numbers)}h", *numbers))
+        parts.save(folder, name, samples, peak)
 
 
 BOTH = (SHOWCASE, CROSSFIRE)
@@ -412,3 +280,8 @@ save(
     ),
     0.4,
 )
+# The corner for sounds, east of the lab.
+parts.save_steps(SHOWCASE, ("stone", "metal", "wood", "water"))
+parts.save(SHOWCASE, "hum", hum(300, 5, 98, 9, 340), 0.25, repeats=True)
+save("drip", drip(880, 0.13), 0.09)
+save("drip-low", drip(610, 0.19), 0.09)
