@@ -26,11 +26,11 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](multiplayer.png)
 
-**`players.png`**: three players in the test level, as another one sees them: one climbs a ladder, one jumps, and one runs out of the store.
+**`players.png`**: three players in the hall of the example project, as another one sees them: one runs, one jumps, and one ducks beside the lift.
 
 ![](players.png)
 
-**`chat.png`**: [chat](../view-scripts.md#chat-and-a-list-of-players) and the scores of two teams in the test level, drawn by its own view scripts.
+**`chat.png`**: [chat](../view-scripts.md#chat-and-a-list-of-players) and the scores of two teams in the example project, drawn by its own view scripts.
 
 ![](chat.png)
 
@@ -42,11 +42,11 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](chat-menu.png)
 
-**`network-view.png`**: the [network view](../network-view.md) in the test level, on a connection that was made slower, and then lost packets too.
+**`network-view.png`**: the [network view](../network-view.md) in the example project, on a connection that was made slower, and then lost packets too.
 
 ![](network-view.png)
 
-**`console.png`**: the [console](../console.md) in the test level, with messages of the log, two commands, and what Tab suggests.
+**`console.png`**: the [console](../console.md) in the example project, with messages of the log, three commands, and what Tab suggests.
 
 ![](console.png)
 
@@ -56,7 +56,7 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 |---|---|
 | ![](crash-question.png) | ![](editor-crash.png) |
 
-**`performance-view.png`**: where the time of each frame goes, after pressing F3 twice, in the test level.
+**`performance-view.png`**: where the time of each frame goes, after pressing F3 twice, in the example project.
 
 ![](performance-view.png)
 
@@ -66,35 +66,35 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 |---|---|
 | ![](players-walk.png) | ![](players-crouch.png) |
 
-**`third-person-follow.png`, `third-person-shoulder.png`**: the two cameras for third person, behind the player and over the shoulder, in the yard of the test level.
+**`third-person-follow.png`, `third-person-shoulder.png`**: the two cameras for third person, behind the player and over the shoulder, in the hall of the example project.
 
 | | |
 |---|---|
 | ![](third-person-follow.png) | ![](third-person-shoulder.png) |
 
-**`carrying.png`, `held-item.png`**: a player who carries a box through the yard, and one who holds a wrench, which `player_hold` put into the hand.
+**`carrying.png`, `held-item.png`**: a player who carries a small crate through the rail yard of Last Train, and one in the example project who holds a wrench, which `player_hold` put into the hand.
 
 | | |
 |---|---|
 | ![](carrying.png) | ![](held-item.png) |
 
-**`weapon.png`**: a grenade that the scripts of the test level build bursts in the yard, and its light falls on everything around. A view script draws at the lower right how many are left.
+**`weapon.png`**: a grenade that the scripts of the example project build bursts among the targets of its range, which tell the damage. A view script draws at the lower right how many are left.
 
 ![](weapon.png)
 
-**`ragdolls.png`**: limp bodies that a player of the test level has thrown down the stairs with a button. Each lies as it fell.
+**`ragdolls.png`**: limp bodies that a player of the example project has thrown into its lab with a button. Each lies as it fell.
 
 ![](ragdolls.png)
 
-**`flashlight.png`**: a light that moves with a player in a dark tunnel. Scripts of the test level switch it with a key and count its battery, at the bottom.
+**`flashlight.png`**: a light that moves with a player in the dark room of the example project. Its scripts switch it with a key and count its battery, at the bottom.
 
 ![](flashlight.png)
 
-**`moving-light.png`**: the lamp of the shunter shines along the rails and on the wall, in a picture without moves. The editor shows it too.
+**`moving-light.png`**: the blue fuse in the pump room of Last Train, whose glow goes along when someone carries it, in a picture without moves. The editor shows it too.
 
 ![](moving-light.png)
 
-**`placed-models.png`**: drums in the yard of the test level, which its map places from a file. Players can push the one at the right.
+**`placed-models.png`**: a plant and drums in the lab of the example project, which its map places from files. Players can push the drum that stands alone.
 
 ![](placed-models.png)
 
@@ -106,27 +106,19 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](model-looks.png)
 
-**`view-script.png`**: a view script of the test level shows the speed of the player at the lower left.
+**`view-script.png`**: a view script of the example project shows the speed of the player at the lower left.
 
 ![](view-script.png)
 
-**`crosshair.png`**: the crosshair shows what the player looks at, here a wall of the test level.
+**`crosshair.png`**: the crosshair shows what the player looks at, here a wall in Crossfire.
 
 ![](crosshair.png)
 
-**`test-level-yard.png`, `test-level-bunker.png`, `test-level-walkway.png`**: the level in [examples/test-level](../../examples/test-level), where new features are tried. The yard, the gate seen from inside the bunker while it closes, and the view from the walkway.
-
-![](test-level-yard.png)
-
-| | |
-|---|---|
-| ![](test-level-bunker.png) | ![](test-level-walkway.png) |
-
-**`lamp-on.png`, `lamp-off.png`, `door-light.png`**: a room of the test level whose lamp a player turns off. Then only the door keeps out the light of the tunnel, until it opens.
+**`lamp-off.png`, `lamp-on.png`, `door-light.png`**: the dark room of the example project before and after a player turns its lamp on with the switch, and the door of its annex, which holds back the blue light of the reactor until it opens.
 
 | | | |
 |---|---|---|
-| ![](lamp-on.png) | ![](lamp-off.png) | ![](door-light.png) |
+| ![](lamp-off.png) | ![](lamp-on.png) | ![](door-light.png) |
 
 **`room.png`**: the engine's own map, `room`, with light and shadows that are calculated when the map is compiled.
 
@@ -160,7 +152,7 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](use-hint.png)
 
-**`flooded-tunnel.png`**: the way for swimmers from the channel of the test level to its west tunnel.
+**`flooded-tunnel.png`**: the way for swimmers from the channel of Last Train into the flooded tunnel to its pump room, below a blue lamp.
 
 ![](flooded-tunnel.png)
 
@@ -170,11 +162,11 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 |---|---|
 | ![](lift.png) | ![](lift-up.png) |
 
-**`ladder.png`**: a player who climbs the ladder of the test level, the short way from the store door to the walkway.
+**`ladder.png`**: a player who climbs a ladder in the courtyard of Crossfire.
 
 ![](ladder.png)
 
-**`breaking-crate.png`**: a stack of crates in the test level bursts into boards when a player runs into it.
+**`breaking-crate.png`**: a stack of crates on the range of the example project bursts into boards when a player shoots at it.
 
 ![](breaking-crate.png)
 
@@ -204,7 +196,7 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](water.png)
 
-**`water-above.png`, `water-below.png`**: the channel of the test level, which is real water. Its bottom shows through the surface, and whoever is in it sees everything in blue fog, here the barge.
+**`water-above.png`, `water-below.png`**: the channel of Last Train, which is real water. The lamp at the mouth of the flooded tunnel shows through the surface, and whoever is in it sees everything in blue fog.
 
 | | |
 |---|---|
@@ -228,25 +220,25 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](skeleton.png)
 
-**`player.png`, `player-run.png`**: the default player, `models/player.glb` of the test level, standing and running.
+**`player.png`, `player-run.png`**: the default player, `models/player.glb` of the example project, standing and running.
 
 | | |
 |---|---|
 | ![](player.png) | ![](player-run.png) |
 
-**`feet-stairs.png`, `feet-ramp.png`**: a player with each foot on another step who looks down, and one on a ramp who looks up.
+**`feet-stairs.png`, `feet-ramp.png`**: a player with one foot on the base of the reactor and the other on the floor, who looks down, and one on a ramp of Crossfire who looks up.
 
 | | |
 |---|---|
 | ![](feet-stairs.png) | ![](feet-ramp.png) |
 
-**`hitboxes.png`, `hitboxes-run.png`**: where shots can hit a player who walks through the test level, and the default player running: red is the head, orange the chest, yellow the stomach, green the arms and blue the legs.
+**`hitboxes.png`, `hitboxes-run.png`**: where shots can hit a player who walks through the example project, and the default player running: red is the head, orange the chest, yellow the stomach, green the arms and blue the legs.
 
 | | |
 |---|---|
 | ![](hitboxes.png) | ![](hitboxes-run.png) |
 
-**`debug-shapes.png`**: [debugging shapes](../debug-shapes.md) in a hall of the test level: what players bump into, hitboxes, bones, a teleporter and wind that lifts.
+**`debug-shapes.png`**: [debugging shapes](../debug-shapes.md) in the lab of the example project: what players bump into, hitboxes, bones, a teleporter and a square with half the gravity.
 
 ![](debug-shapes.png)
 
@@ -266,11 +258,11 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ## Interface
 
-**`curved-path.png`**: a train with wagons on a curved track over a hill, with a player in it, in `examples/test-level`.
+**`curved-path.png`**: the train of Last Train with its two wagons in the bend of the rail yard, seen from the walkway. A player drives it.
 
 ![](curved-path.png)
 
-**`swinging-door.png`**: a swinging door that a player has pushed open, on the way to that track.
+**`swinging-door.png`**: a swinging door that a player has opened with the use key: the loose grate on the walkway of Last Train.
 
 ![](swinging-door.png)
 
@@ -326,7 +318,7 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 |---|---|
 | ![](editor-models.png) | ![](editor-place-model.png) |
 
-**`editor-assets.png`, `editor-sounds.png`**: the panel **Assets** with a model, its hitboxes and its limits, and with the sounds of the test level.
+**`editor-assets.png`, `editor-sounds.png`**: the panel **Assets** with a model, its hitboxes and its limits, and with the sounds of a project.
 
 | | |
 |---|---|
@@ -346,7 +338,7 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](menu-servers.png)
 
-**`menu-pause.png`**: the pause menu that `examples/test-level` has instead.
+**`menu-pause.png`**: the pause menu that `examples/showcase` has instead.
 
 ![](menu-pause.png)
 
@@ -364,7 +356,7 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 
 ![](menu.png)
 
-**`wall-camera.png`**: what a player sees who controls the camera on the wall of `test-level`, a script of that project.
+**`wall-camera.png`**: what a player sees who controls the camera on the far wall of the range in `examples/showcase`, a script of that project.
 
 ![](wall-camera.png)
 

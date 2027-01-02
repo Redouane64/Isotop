@@ -64,7 +64,7 @@ Scripts go the same way again, also with `random` and `math.random`, and so do p
 
 ### Other systems
 
-Windows, macOS and Linux calculate sines and the like a little differently, so a game that was recorded on one of them is not exactly the same on another. `doubts` says so. Measured on 2027-01-01 with three games of 2 minutes in `examples/test-level`, recorded on Linux with a player who ran about, jumped and used things by chance:
+Windows, macOS and Linux calculate sines and the like a little differently, so a game that was recorded on one of them is not exactly the same on another. `doubts` says so. Measured on 2027-01-01 with three games of 2 minutes in one example map, recorded on Linux with a player who ran about, jumped and used things by chance:
 
 | Played again on | First difference after | Farthest from the recording |
 |---|---|---|

@@ -6,6 +6,27 @@ isotope-map 1
 #
 # The hall is 22 metres long (x) and 14 wide (y). The canal is along its north
 # side, the reactor behind the east wall, and the store in the south-west.
+#
+# New features get tried in the annex, south of the reactor, behind the door in its
+# south wall. Seen from above, north (+y) is up:
+#
+#     +---------------------------+---------+
+#     |          HALL             | REACTOR |
+#     |  store        lift        +--door---+-----------+
+#     +---------------------------+ ARMORY  | LAB       |   armory: x 22.4 to 30, y -14 to -4.9
+#                                 | racks   = models    |   range:  x 22.4 to 30, y -34 to -14
+#                                 +--gun----+ trip plate|   lab:    x 30.4 to 40, y -22 to -4.9
+#                                 | RANGE   | low gravity   dark room: x 30.4 to 40, y -27 to -22.4
+#                                 |         | teleporter|
+#                                 |         +-----  ----+
+#                                 | targets | DARK ROOM |
+#                                 | camera  +-----------+
+#                                 +---------+
+#
+# The armory has the weapons and the wrench on its west wall, the range a gun on a stand
+# and a camera on the far wall, and the lab the models, limp bodies, the square with half
+# the gravity and the teleporters. Pictures are taken with fixed cameras, so keep things
+# where they are, and add new ones in the lab or behind another door.
 
 ambient 66 72 88
 
@@ -15,6 +36,8 @@ spawn at 9.5 -2.5 0  facing 0
 spawn at 12 1 0   facing 180
 spawn at 17 -1 0  facing 180
 spawn at 17.5 -4.2 3  facing 160
+spawn at 23.4 -8.4 0  facing 0      # armory, with the racks behind
+spawn at 33 -10 0     facing -90    # lab
 
 # ---- The hall ----
 
@@ -63,6 +86,8 @@ box min 7 -6.96 4.6  max 15.4 -6.76 4.8  texture plate tile 1
 # ---- The canal, with a train above the water ----
 
 box min -6 3 -2.2  max 28 7.5 -1.8     texture wall
+box min -6 2.9 -2.2  max 0 3 -1.8      texture wall        # closes a slit below the tunnels' walls
+box min 22 2.9 -2.2  max 28 3 -1.8     texture wall
 box min -6 3 -0.4  max 28 7 -0.3     texture water
 box min -6 4.35 -0.3  max 28 4.65 -0.2 texture plate       # the rail
 box min 0 2.7 0  max 22 3 0.02         texture stripes tile 1  # mind the gap
@@ -134,7 +159,9 @@ box min 22.1 -1.2 0  max 22.3 0 2.8    texture door fit  entity right
 
 box min 22 -4.5 -0.5  max 31 2.5 0    texture floor
 box min 22.4 -4.5 5   max 31 2.5 5.4  texture wall
-box min 22.4 -4.9 0   max 31 -4.5 5   texture plate
+box min 22.4 -4.9 0   max 23.4 -4.5 5   texture plate
+box min 25 -4.9 0     max 31 -4.5 5     texture plate
+box min 23.4 -4.9 2.6  max 25 -4.5 5    texture plate      # above the door to the annex
 box min 22.4 2.1 0    max 31 2.5 5    texture plate
 box min 31 -4.9 0     max 31.4 2.5 5  texture plate
 
@@ -168,3 +195,188 @@ box min 4.5 -6.8 0.9  max 5.2 -6.3 1.5  texture crate fit turn 6
 box min 2.6 -5.4 3.8  max 4.8 -5.1 4    texture lamp
 box min 1 -7 3.98  max 6 -3.6 4.1       texture wall
 light at 3.7 -5.2 3.4  color 255 176 96  brightness 2  radius 8
+
+# ==== The annex: where new features are tried ====
+
+# ---- Armory: x 22.4 to 30, y -14 to -4.9, and the range south of it ----
+
+# The door in the south wall of the reactor. It slides up for whoever walks into it or
+# uses it, and holds back the light of both sides while it is closed.
+entity door  name annex-door  move "0 0 2.5"  speed 2.5  wait 3  touch true  use true
+box min 23.4 -4.8 0  max 25 -4.6 2.6     texture door fit  entity annex-door  shadow
+box min 23.4 -4.9 -0.5  max 25 -4.5 0    texture floor
+
+box min 22.4 -34.4 -0.5  max 30.4 -4.9 0    texture floor
+box min 22.4 -34.4 4.4   max 30.4 -4.9 4.8  texture wall       # ceiling
+box min 22 -34.4 -0.5    max 22.4 -7.5 4.8  texture wall       # west wall
+box min 22.4 -34.4 0     max 30.4 -34 4.4   texture wall       # south wall, behind the targets
+box min 30 -34 0         max 30.4 -9 4.4    texture wall       # east wall, with the doorway to the lab
+box min 30 -7 0          max 30.4 -4.9 4.4  texture wall
+box min 30 -9 2.4        max 30.4 -7 4.4    texture wall
+box min 25.3 -9.8 4.3    max 27.7 -9.5 4.4  texture lamp
+light at 26.5 -9.65 3.9  color 255 226 184  brightness 2.4  radius 9
+
+# A wrench to hold, and to put back: the use key on its board takes it. scripts/rack.luau
+entity rack  name rack  item wrench
+box min 22.4 -8.8 1.1  max 22.48 -8 1.6   texture stripes fit  entity rack
+
+# Weapons in the same way, for the range. Each board shows a rough shape: pistol, shotgun,
+# crowbar and grenades. item-scripts has what the keys do with each.
+entity rack  name pistol-rack  item pistol
+entity rack  name shotgun-rack  item shotgun
+entity rack  name crowbar-rack  item crowbar
+entity rack  name grenade-rack  item grenade
+box min 22.4 -10.2 1.1  max 22.48 -9.4 1.6    texture planks fit  entity pistol-rack
+box min 22.48 -9.94 1.38  max 22.52 -9.66 1.45  texture metal  entity pistol-rack
+box min 22.48 -9.94 1.24  max 22.52 -9.86 1.38  texture metal  entity pistol-rack
+box min 22.4 -11.1 1.1  max 22.48 -10.3 1.6   texture planks fit  entity shotgun-rack
+box min 22.48 -10.85 1.34  max 22.52 -10.35 1.4  texture metal  entity shotgun-rack
+box min 22.48 -11.05 1.26  max 22.52 -10.85 1.38  texture crate  entity shotgun-rack
+box min 22.4 -12 1.1  max 22.48 -11.2 1.6     texture planks fit  entity crowbar-rack
+box min 22.48 -11.9 1.33  max 22.52 -11.3 1.37  texture metal  entity crowbar-rack
+box min 22.48 -11.34 1.25  max 22.52 -11.3 1.33  texture metal  entity crowbar-rack
+box min 22.4 -12.9 1.1  max 22.48 -12.1 1.6   texture planks fit  entity grenade-rack
+cylinder min 22.48 -12.57 1.26  max 22.56 -12.43 1.4  texture metal  entity grenade-rack
+box min 22.5 -12.52 1.4  max 22.54 -12.48 1.46  texture metal  entity grenade-rack
+
+# Q empties the hands of a player anywhere. The key is in controls/usual.toml.
+entity hands  name hands
+
+# F switches the flashlight of a player. The dark room behind the lab is the place to try it.
+entity flashlights  name flashlights
+
+# Decides what the weapons do, everywhere on the map.
+entity weapons  name weapons
+
+# Lets everyone who has fallen stand up again, also after a grenade.
+entity falling  name falling
+
+# Two teams for the scores, and what players write to each other. T writes to everyone, Y
+# to the team, Tab shows the scores, P the players to mute.
+entity teams  name teams
+
+# The button north of the racks turns the music on, which is off at first, and off again.
+entity music  name theme  track theme  on false
+entity button  name music-switch  target theme  touch false  use true
+box min 22.4 -7.9 1.1  max 22.48 -7.5 1.5   texture lamp fit  entity music-switch
+
+# ---- Range: x 22.4 to 30, y -34 to -14. The way in is at the west end of the firing line ----
+
+box min 24 -14.2 0  max 30 -14 0.9         texture plate       # the firing line
+box min 24 -14.22 0.9  max 30 -13.98 0.94  texture stripes tile 1
+box min 25.3 -21.8 4.3  max 27.7 -21.5 4.4  texture lamp
+box min 25.3 -29.8 4.3  max 27.7 -29.5 4.4  texture lamp
+light at 26.5 -21.65 3.9  color 255 226 184  brightness 2.4  radius 10
+light at 26.5 -29.65 3.9  color 255 226 184  brightness 2.4  radius 10
+
+# A gun on a stand. The use key takes it and lets it go; it turns with the look of whoever
+# has it, and shoots with the key for that. scripts/mounted_gun.luau
+entity mounted_gun  name gun  facing "0 -1 0"  pivot "26 -14.1 1.15"
+box min 25.94 -14.16 0.94  max 26.06 -14.04 1.08  texture metal
+box min 25.92 -15.1 1.08  max 26.08 -13.7 1.22    texture metal  entity gun
+box min 25.88 -14 1.22    max 26.12 -13.7 1.36    texture plate fit  entity gun
+
+# Boards that tell whoever hits them how much damage that did. scripts/target.luau
+entity target  name target
+box min 23.4 -24.1 0  max 23.5 -24 0.7        texture metal
+box min 23.05 -24.12 0.7  max 23.85 -24.04 1.9  texture planks fit  entity target
+box min 26.45 -33.7 0  max 26.55 -33.6 0.7    texture metal
+box min 26.1 -33.72 0.7  max 26.9 -33.64 1.9  texture planks fit  entity target
+box min 28.9 -28.1 0  max 29 -28 0.7          texture metal
+box min 28.55 -28.12 0.7  max 29.35 -28.04 1.9  texture planks fit  entity target
+
+# Crates that break when they are shot, a pane, and a drum that shots push over.
+entity breakable  name range-crate-below  target range-crate-above
+entity breakable  name range-crate-above
+entity breakable  name range-pane
+entity pushable   name range-drum  turns true
+box min 24.6 -30.6 0    max 25.8 -29.4 1.2   texture crate fit  entity range-crate-below
+box min 24.75 -30.45 1.2  max 25.65 -29.55 2.1  texture crate fit  entity range-crate-above
+box min 27.4 -26.04 0.9  max 28.4 -26 1.9    texture glass tile 1  entity range-pane
+box min 27.4 -26.1 0  max 28.4 -25.94 0.9    texture planks
+model drum at 24.6 -20 0  entity range-drum
+
+# A screen on the firing line. Whoever switches it on sees the range from a camera on its
+# south wall, and turns that with their look. scripts/wall_camera.luau
+entity button  name range-screen  target range-camera  touch false  use true
+box min 28.55 -14.15 0.94  max 28.65 -14.05 1.04  texture metal
+box min 28.2 -14.16 1.04   max 29 -14.04 1.54     texture plate fit
+box min 28.24 -14.04 1.08  max 28.96 -14.02 1.5   texture lamp fit  entity range-screen
+entity wall_camera  name range-camera  facing "0 1 -0.35"  use false
+box min 27.95 -34 3.7     max 28.05 -33.7 3.8     texture metal
+box min 27.88 -33.8 3.55  max 28.12 -33.4 3.75    texture plate fit  entity range-camera
+
+# ---- Lab: x 30.4 to 40, y -22 to -4.9, through the doorway in the east wall of the armory ----
+
+box min 30.4 -27.4 -0.5  max 40.4 -4.9 0     texture floor
+box min 30.4 -27.4 4.4   max 40.4 -4.9 4.8   texture wall      # ceiling
+box min 31.4 -4.9 0      max 40.4 -4.5 4.8   texture wall      # north wall
+box min 40 -27.4 0       max 40.4 -4.9 4.4   texture wall      # east wall
+box min 30.4 -27.4 0     max 40 -27 4.4      texture wall      # south wall, of the dark room
+box min 34 -9.2 4.3   max 36.4 -8.9 4.4   texture lamp
+box min 34 -17.2 4.3  max 36.4 -16.9 4.4  texture lamp
+light at 35.2 -9.05 3.9   color 255 226 184  brightness 2.4  radius 10
+light at 35.2 -17.05 3.9  color 255 226 184  brightness 2.4  radius 10
+
+# Models from files, in the north-east corner. Players bump into the drums, and can push
+# the one with a name, which tips over and rolls.
+model drum at 34.6 -5.7 0
+model drum at 35.28 -5.64 0  turn 70
+model drum at 34.88 -6.3 0  turn 200
+model drum at 34.95 -5.92 0.88  turn 30
+entity pushable  name lab-drum  turns true
+model drum at 36.6 -6.3 0  turn 120  entity lab-drum
+model plant at 33.4 -5.6 0  turn 40  scale 0.9
+# A flag that waves, and a lamp that turns and blinks: models/moving.py makes them.
+model flag at 37.8 -5.8 0  turn -45  solid none
+model drum at 37 -7 0  turn 250
+model beacon at 37 -7 0.88  solid none
+# Colors of its points instead of a picture, a screen that glows by itself, and a cloth
+# that shows from both sides: models/terminal.py makes it.
+model terminal at 38.8 -7.1 0  turn 10  solid box
+
+# Whoever steps on this plate flies south, limp, and stands up when they want to walk.
+# scripts/trip_plate.luau, and scripts/falling.luau for standing up.
+entity trip_plate  name lab-trip  push "0 -4 6"
+box min 34.4 -12.6 0  max 35.6 -11.4 0.06   texture stripes tile 0.6  entity lab-trip
+
+# The button on the east wall throws a limp double of whoever presses it into the room,
+# with the use key. There can be 16. scripts/double.luau
+entity double  name lab-double  push "-5 0 3"
+box min 39.92 -13.2 1.1  max 40 -12.8 1.5       texture stripes fit
+box min 39.86 -13.1 1.2  max 39.92 -12.9 1.4    texture lamp fit  entity lab-double
+
+# Players jump twice as high above this square: high enough for the block beside it.
+box min 31.4 -20.5 0  max 33.4 -18.5 0.04      texture tiles tile 1
+force min 31.4 -20.5 0  max 33.4 -18.5 4.4     gravity 0.5
+box min 30.4 -20.5 0  max 31.4 -18.5 1.9       texture concrete
+
+# A teleporter to the far end of the range, and one back from there. The lever beside
+# the first turns it off and on.
+entity teleporter  name to-range  min "38.4 -20.6 0"  max "39.4 -19.6 2"  exit "27.4 -33 0"  facing 90
+box min 38.3 -20.7 0  max 39.5 -19.5 0.04   texture lamp fit
+light at 38.9 -20.1 1.4  color 90 170 255  brightness 1.5  radius 3
+entity teleporter  name to-lab  min "28.8 -33.8 0"  max "29.8 -32.8 2"  exit "36.6 -20.1 0"  facing 180
+box min 28.7 -33.9 0  max 29.9 -32.7 0.04   texture lamp fit
+light at 29.3 -33.3 1.4  color 90 170 255  brightness 1.5  radius 3
+entity lever  name pad-lever  axis "0 1 0"  target to-range
+box min 39.96 -19.2 1.1  max 40 -18.9 1.7          texture stripes fit
+box min 39.9 -19.08 1.3  max 39.96 -19.02 1.75     texture metal  entity pad-lever
+sphere min 39.88 -19.1 1.7  max 39.98 -19 1.8      texture lamp  sides 8  entity pad-lever
+
+# ---- Dark room: x 30.4 to 40, y -27 to -22.4, without a lamp, for flashlights ----
+
+box min 30.4 -22.4 0    max 37 -22 4.4      texture wall
+box min 38.6 -22.4 0    max 40 -22 4.4      texture wall
+box min 37 -22.4 2.4    max 38.6 -22 4.4    texture wall
+box min 31.2 -26.8 0    max 32.4 -25.6 1.2  texture crate fit turn 10
+box min 34.5 -26.9 0    max 36.9 -26.2 0.9  texture planks
+
+# The switch inside, east of the doorway, turns the lamp on, which is off at first, and
+# off again. Lights that name the lamp go on and off with it.
+entity lamp    name dark-lamp  on false
+entity button  name dark-switch  target dark-lamp  touch false  use true
+box min 34.4 -24.85 4.3  max 35.6 -24.55 4.4   texture lamp  entity dark-lamp
+light at 35 -24.7 3.9  color 130 170 230  brightness 2.6  radius 10  entity dark-lamp
+box min 38.7 -22.46 1.1  max 39.1 -22.4 1.5    texture stripes fit
+box min 38.8 -22.52 1.2  max 39 -22.46 1.4     texture lamp fit  entity dark-switch

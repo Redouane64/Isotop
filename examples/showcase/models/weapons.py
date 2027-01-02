@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Redhouane Sobaihi
 
-"""Make the four sample weapons that players of the test level can hold.
+"""Make the four sample weapons that players of the showcase can hold.
 
-    blender --background --python-exit-code 1 --python examples/test-level/models/weapons.py
+    blender --background --python-exit-code 1 --python examples/showcase/models/weapons.py
 
 The origin is where the hand holds them, and their front is -Y.
 """

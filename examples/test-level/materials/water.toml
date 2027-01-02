@@ -1,6 +1,0 @@
-# Flows along the channel.
-texture = "water"
-transparency = "blended"
-scroll = [0.05, 0.02]
-glow = 0.25
-surface = "water"

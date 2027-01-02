@@ -2,11 +2,11 @@
 
 The engine knows no weapons. It has no ammunition, no damage and no health, and a game without them has nothing to turn off. A game that wants weapons builds them from general tools: [item scripts](item-scripts.md), [scripts](scripts.md) and [view scripts](view-scripts.md).
 
-`examples/test-level` does this with a pistol, a shotgun, a crowbar and grenades. This guide shows how they work, how to copy them into your project, and how to change them.
+`examples/showcase` does this with a pistol, a shotgun, a crowbar and grenades. This guide shows how they work, how to copy them into your project, and how to change them.
 
-![A grenade bursts in the yard of the test level](screenshots/weapon.png)
+![A grenade bursts among the targets of the range](screenshots/weapon.png)
 
-To try them, start the test level with `isotope-game --project examples/test-level`. They hang on the wall of the bunker, behind the first player: E takes one and puts it back. Below the walkway of the yard is a range, with a target that tells the damage of each hit.
+To try them, start the example with `isotope-game --project examples/showcase`. Go through the hall into the reactor, and through the door in its south wall into the armory. They hang on its west wall: E takes one and puts it back. South of the armory is a range, with a target that tells the damage of each hit. The way onto it is at the west end of the firing line.
 
 ## The parts
 
@@ -36,7 +36,7 @@ A grenade says `tell("throw")` instead. `weapons.luau` lets it fly with [`launch
 
 ## Copy them into your project
 
-Copy these files from `examples/test-level` into the same folders of your project:
+Copy these files from `examples/showcase` into the same folders of your project:
 
 - All of `item-scripts`
 - `scripts/weapons.luau`, `scripts/rack.luau` and, if you like, `scripts/target.luau`, and `scripts/falling.luau` with `entity falling  name falling` in the map, so that explosions knock players over
