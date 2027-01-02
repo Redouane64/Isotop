@@ -3,9 +3,6 @@
 -- decides what the shots do, as for the weapons that players carry.
 --
 --     entity mounted_gun  name gun  facing "0 -1 0"  pivot "2 6 4.4"
---
--- The owner of the project asked to remove the gun from maps/start.map. No map uses this
--- script now.
 entity_type("mounted_gun", "A gun on a stand, for one player at a time")
 needs_shapes()
 property("facing", vector.create(1, 0, 0), "Where it points as the map draws it")

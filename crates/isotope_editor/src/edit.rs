@@ -177,15 +177,19 @@ pub fn lines(file: &str, bytes: &[u8], which: &WhichLines) -> Result<Lines, Erro
     let line_count = text.lines().count();
     let none_because = lines.is_empty().then(|| {
         let last = to.min(line_count);
-        match (which.from > last, contains.is_empty()) {
-            (true, _) => format!("{file} has only {line_count} lines"),
-            (false, true) => format!("lines {} to {last} of {file} are empty", which.from),
-            (false, false) => format!(
+        if which.from > line_count {
+            format!("{file} has only {line_count} lines")
+        } else if which.from > to {
+            format!("from ({}) is after to ({to})", which.from)
+        } else if contains.is_empty() {
+            format!("lines {} to {last} of {file} are empty", which.from)
+        } else {
+            format!(
                 "none of the lines {} to {last} of {file} contains {:?}. A text is searched \
                  as it is written, with its spaces, and several words only match next to each \
                  other",
                 which.from, which.contains
-            ),
+            )
         }
     });
     Ok(Lines {
@@ -603,5 +607,47 @@ mod tests {
             let refused = matches!(apply("a\nb\n", edits), Err(Error::InvalidInput { .. }));
             assert!(refused);
         }
+    }
+
+    #[test]
+    fn lines_matches_case_insensitively_and_explains_empty_results() {
+        let map = b"isotope-map 1\nspawn at 0 0 0\npath loop  at 0 0 0  at 10 0 0\n";
+        let find = |from, to, contains: &str| {
+            lines(
+                "game/maps/start.map",
+                map,
+                &WhichLines {
+                    from,
+                    to,
+                    contains: contains.into(),
+                },
+            )
+            .unwrap()
+        };
+        for needle in ["path", "PATH", "Loop"] {
+            let found = find(1, None, needle);
+            assert_eq!(found.lines.len(), 1, "{needle}");
+            assert_eq!(found.lines[0].line, 3, "{needle}");
+            assert!(found.none_because.is_none(), "{needle}");
+        }
+        let missing = find(1, Some(2), "path");
+        assert!(missing.lines.is_empty());
+        let why = missing.none_because.unwrap();
+        assert!(
+            why.contains("1 to 2") && why.contains("game/maps/start.map") && why.contains("path"),
+            "{why}"
+        );
+
+        let past_end = find(10, None, "");
+        assert_eq!(
+            past_end.none_because.as_deref(),
+            Some("game/maps/start.map has only 3 lines")
+        );
+
+        let reversed = find(3, Some(1), "path");
+        assert_eq!(
+            reversed.none_because.as_deref(),
+            Some("from (3) is after to (1)")
+        );
     }
 }

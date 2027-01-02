@@ -105,6 +105,7 @@ impl Renderer for Attached {
         let Context::Window(window) = &self.context else {
             return Ok(());
         };
+        window.before_present();
         self.renderer.present()?;
         window.swap()
     }

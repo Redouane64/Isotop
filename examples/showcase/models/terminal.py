@@ -4,7 +4,7 @@
 """Makes terminal.blend, which shows colors of points, a glow that comes from a picture, and
 a cloth with a single layer of triangles. Afterwards, import-models turns it into a .glb file.
 
-    blender --background --factory-startup --python-exit-code 1 --python examples/test-level/models/terminal.py
+    blender --background --factory-startup --python-exit-code 1 --python examples/showcase/models/terminal.py
 """
 
 from math import cos, pi, sin

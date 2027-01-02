@@ -207,11 +207,11 @@ declare function follow_path(entity: Entity, path: string, speed: number, distan
 --- @param entity Which one
 --- @param property The name of the property
 --- For: scripts
-
+---
 --- Reads a number that `state` has declared.
 --- @param name As in `state`
 --- For: item-scripts
-declare get: ((entity: Entity, property: string) -> any?) & ((name: string) -> number)
+declare get: ((entity: Entity, property: string) -> any) & ((name: string) -> number)
 
 --- Reads one of the last texts that a script on the server sent to this player with `send_text`. Strangers can have written the text and the name, so be ready for anything. `add_text` and `add_part` can show all of them. `draw_text` fails for more than 150 bytes, and `translate` for a text with `{` and `}` in it.
 --- @param place 1 for the newest, 2 for the one before it, and so on
@@ -237,7 +237,7 @@ declare function icon(name: string): ()
 --- @param player Which one
 --- @param action Its name in the file of the game's controls. It has neither `does` nor `request` there
 --- For: scripts
-
+---
 --- Tells whether this player holds the key of one of the game's own actions, also if that was only for a moment since the last call of `draw`.
 --- @param action Its name in the file of the game's controls. It has neither `does` nor `request` there
 --- For: view-scripts
@@ -262,12 +262,12 @@ declare function is_playing(player: Player): boolean
 --- @param name Up to 32 small letters, digits, `-` and `_`
 --- @param value A number, a vector, true or false, or a text of up to 256 bytes. Forgets the name unless given
 --- For: scripts
-declare function keep(name: string, value: any?): ()
+declare function keep(name: string, value: any): ()
 
 --- Tells a value that `keep` has kept, on this map or an earlier one.
 --- @param name Up to 32 small letters, digits, `-` and `_`
 --- For: scripts
-declare function kept(name: string): any?
+declare function kept(name: string): any
 
 --- Tells which key does something now, to write it on the screen.
 --- @param action The name of any action in the file of the game's controls
@@ -307,7 +307,7 @@ declare function load_game(name: string?): ()
 --- Writes a line to the log of the server, for whoever makes the game. The log also names the file and the line of the script.
 --- @param text What to write
 --- For: scripts
-
+---
 --- Writes a line to the log of this player's game, with the file and the line of the script.
 --- @param text At most 1024 bytes
 --- For: view-scripts
@@ -415,16 +415,16 @@ declare function place(entity: Entity): vector
 --- @param at A place in the world, or an entity with shapes, for where it is now
 --- @param distance How many metres away it becomes silent, up to 1000. 22 unless given
 --- For: scripts
-
+---
 --- Plays a sound where the player is, for everyone near. A script can play 4 in a step.
 --- @param sound `click` for the file `sounds/click.wav`. Without the file there is silence
 --- @param distance How many metres away it becomes silent, from 0.1 to 1000. 22 unless given
 --- For: item-scripts
-
+---
 --- Plays a sound that only this player hears. Only 4 new ones are heard in a step, 32 different ones in a game, and none without its file.
 --- @param name The file in the folder `sounds`, without its ending
 --- For: view-scripts
-declare play_sound: ((sound: string, at: any, distance: number?) -> ()) & ((sound: string, distance: number?) -> ()) & ((name: string) -> ())
+declare function play_sound(sound: string, at: any, distance: number?): ()
 
 --- Lets a player do something that others see, such as waving, on top of how they move. It replaces the last one.
 --- @param player Which one
@@ -441,7 +441,7 @@ declare function player_carries(player: Player): Entity?
 --- @param number As in `players`
 --- @param column As in `set_column`
 --- For: view-scripts
-declare function player_column(number: number, column: string): any?
+declare function player_column(number: number, column: string): any
 
 --- Lets a player control an entity instead of themselves, such as a camera or a crane, until they leave, the entity is gone or a script ends it. They stand still meanwhile and hold nothing that reacts to keys. What the entity does is up to its script, with `player_look`, `player_wish`, `is_held` and `was_pressed`. The use key reaches the entity as `used`, wherever the player looks, even if the map says `use false`. Calling this again for the same entity only changes their view.
 --- @param player Which one
@@ -461,7 +461,7 @@ declare function player_controls(player: Player): Entity?
 --- Tells how long the connection of a player takes, there and back.
 --- @param player Which one
 --- For: scripts
-
+---
 --- Tells how long the connection of a player takes, there and back.
 --- @param number As in `players`
 --- For: view-scripts
@@ -511,7 +511,7 @@ declare function player_look(player: Player): vector
 --- Tells what a player is called. Two players never have the same name at a time, but names can look alike, and everyone can choose any. So never decide by a name who may do something.
 --- @param player Which one
 --- For: scripts
-
+---
 --- Tells what a player is called. They chose it, so it can be anything.
 --- @param number As in `players`
 --- For: view-scripts
@@ -553,10 +553,10 @@ declare function player_wish(player: Player): (number, number)
 --- @param near A place in the world. The list then begins with whoever is closest to it
 --- @param distance How close their body has to be to `near`, in metres. Any distance unless given
 --- For: scripts
-
+---
 --- Lists everyone in the game, also those whom this player can't see. Each has a number, which nobody else gets later.
 --- For: view-scripts
-declare players: ((near: vector?, distance: number?) -> { Player }) & (() -> { number })
+declare players: ((near: vector, distance: number?) -> { Player }) & (() -> { any })
 
 --- Tells whether the player has just begun to hold the key of an action. A key that was held before they took the item doesn't count.
 --- @param action One of the actions of the project
@@ -568,7 +568,7 @@ declare function pressed(action: string): boolean
 --- @param default What it is at first, which also decides its kind. Nothing for an entity
 --- @param description What it is for
 --- For: scripts
-declare function property(property: string, default: any?, description: string): ()
+declare function property(property: string, default: any, description: string): ()
 
 --- Gives a player more speed at the end of this step, on top of their own. On the ground it wears off within a second. To lift them off the ground takes more than 4.6 upwards. If they have fallen, all parts of their body get it.
 --- @param player Which one
@@ -634,31 +634,31 @@ declare function screen_size(): (number, number)
 --- @param to A player or a list of players. Those who have left are skipped, and an empty list is nobody. Whoever wrote the text only gets it if they are in it. Everyone unless given
 --- @param channel What the game calls this kind of text, such as `team`: up to 32 small letters, digits, `-` and `_`. None unless given
 --- For: scripts
-declare function send_text(text: string, from: Player?, to: any?, channel: string?): ()
+declare function send_text(text: string, from: Player?, to: any, channel: string?): ()
 
 --- Tells what the owner of the server chose for a rule of the game, in the settings of the server under `[rules]`. The game gives each rule its name and its meaning. Nothing if the owner didn't set it, and always for someone who plays alone, so add the usual value with `or`. For a rule that can be `false`, compare with `nil` instead.
 --- @param name Up to 32 small letters, digits, `-` and `_`
 --- For: scripts
-declare function server_rule(name: string): any?
+declare function server_rule(name: string): any
 
 --- Changes a property of any entity. It keeps its kind. Only the script of a type can change what it added with `state`. For the state of another type, `tell` a message that its script hears with `told`, or make it a `property` there.
 --- @param entity Which one
 --- @param property The name of the property
 --- @param value Nothing for no entity
 --- For: scripts
-
+---
 --- Changes a number that `state` has declared.
 --- @param name As in `state`
 --- @param value About 7 digits are kept
 --- For: item-scripts
-declare set: ((entity: Entity, property: string, value: any?) -> ()) & ((name: string, value: number) -> ())
+declare set: ((entity: Entity, property: string, value: any) -> ()) & ((name: string, value: number) -> ())
 
 --- Puts a value beside the name of a player in lists of players, such as points. The game of everyone is told it, also of those who can't see the player. It ends when the player leaves, and a saved game does not keep it.
 --- @param player Which one
 --- @param column What view scripts and menus call it: up to 32 small letters, digits, `-` and `_`. A player can have 8
 --- @param value A number, true or false, or a text of up to 32 bytes. Nothing takes it away
 --- For: scripts
-declare function set_column(player: Player, column: string, value: any?): ()
+declare function set_column(player: Player, column: string, value: any): ()
 
 --- Gives something a light that moves along with it, until `take_light` or until it is gone. Each has one at most, so this replaces the last one. It casts no shadows. 64 can shine at once, counting each `moving_light` of the map, and one more is a mistake. Setting the same one again changes nothing.
 --- @param carrier A player, an entity with shapes, or the number of a flight from `launch`
@@ -712,7 +712,7 @@ declare function share(property: string): ()
 --- @param entity The name of the entity in the map
 --- @param property The name of the property
 --- For: view-scripts
-declare function shared_value(entity: string, property: string): any?
+declare function shared_value(entity: string, property: string): any
 
 --- Like `remove`, but players see and hear its shapes break into pieces. What comes back later is only hidden, until `show`. Otherwise the entity is gone at once, so call `activate_links` and read its properties first.
 --- @param entity Which one
@@ -770,12 +770,12 @@ declare function start_block(place: string, width: number, right: number?, down:
 --- @param default What it is at first, which also decides its kind. Nothing for an entity
 --- @param description What it is for
 --- For: scripts
-
+---
 --- Declares a number that the engine keeps for each player who holds the item. Only works outside functions, at most 8 times.
 --- @param name Small letters, digits, `-` and `_`, at most 32
 --- @param value What it is when a player takes the item
 --- For: item-scripts
-declare state: ((property: string, default: any?, description: string) -> ()) & ((name: string, value: number) -> ())
+declare state: ((property: string, default: any, description: string) -> ()) & ((name: string, value: number) -> ())
 
 --- Tells how strong the forces and currents that an entity switches are now.
 --- @param entity One that forces or water of the map name
@@ -813,7 +813,7 @@ declare function teleport(player: Player, place: vector, direction: vector?): bo
 --- @param g Any value but a list. A text can have 256 bytes
 --- @param h Any value but a list. A text can have 256 bytes
 --- For: scripts
-
+---
 --- Sends a message to the scripts on the server, which decide what happens in the world. Those that have a function `told` get the message, the player and the values. A script can send 8 in a step.
 --- @param message A name: small letters, digits, `-` and `_`, at most 32
 --- @param a Left out, or a number, a vector, yes or no, or a text of at most 64 bytes
@@ -825,7 +825,7 @@ declare function teleport(player: Player, place: vector, direction: vector?): bo
 --- @param g Left out, or a number, a vector, yes or no, or a text of at most 64 bytes
 --- @param h Left out, or a number, a vector, yes or no, or a text of at most 64 bytes
 --- For: item-scripts
-declare function tell(message: string, a: any?, b: any?, c: any?, d: any?, e: any?, f: any?, g: any?, h: any?): ()
+declare function tell(message: string, a: any, b: any, c: any, d: any, e: any, f: any, g: any, h: any): ()
 
 --- Tells how wide a text is in one line, as `draw_text`, `add_text` and `add_part` write it: in the language of this player if the game has a translation of the whole text, and with the same font. It depends on the fonts, the language and the window, so ask each time. Strangers can have written the text, so any text works.
 --- @param text One line. Of a longer one, only the first 1024 bytes count
@@ -842,7 +842,7 @@ declare function tilt(up: number, left: number): ()
 
 --- Tells how long the world has been running.
 --- For: scripts
-
+---
 --- Tells how long the game has been running on this computer.
 --- For: view-scripts
 declare function time(): number
@@ -896,7 +896,7 @@ declare function user(entity: Entity): Player?
 --- @param player Which one
 --- @param action Its name in the file of the game's controls. It has neither `does` nor `request` there
 --- For: scripts
-
+---
 --- Tells whether this player pressed the key of one of the game's own actions since the last call of `draw`. Holding it down is one press.
 --- @param action Its name in the file of the game's controls. It has neither `does` nor `request` there
 --- For: view-scripts

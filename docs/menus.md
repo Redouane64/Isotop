@@ -102,7 +102,7 @@ Then make them your own:
 - The key T opens the chat, `menus/chat.toml`. Each map needs the line `entity chat  name chat`, or nobody gets what others write.
 - To leave out a menu, delete the button that opens it, and the file.
 
-`examples/test-level` shows another way: a pause menu of large words, which saves and loads without other menus, and no start menu.
+`examples/showcase` shows another way: a pause menu of large words, which saves and loads without other menus, and no start menu.
 
 ## The screen
 

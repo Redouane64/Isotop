@@ -13,3 +13,12 @@ engine = "0.1.0"
 # The map that opens first.
 start_map = "maps/start.map"
 modules = []
+
+# The first is the one a game starts with. V chooses the next.
+cameras = ["first_person", "follow", "shoulder"]
+
+# The keys and the game's own actions are in controls/usual.toml, and Escape opens
+# menus/pause.toml.
+[play]
+controls = "usual"
+pause_menu = "pause"

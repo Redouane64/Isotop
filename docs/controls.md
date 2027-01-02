@@ -48,7 +48,7 @@ A script on the server asks what each player does with an action of the game's o
         end
     end
 
-[`is_held`](script-functions.md#is_held) tells whether a player holds its key, and [`was_pressed`](script-functions.md#was_pressed) whether they pressed it since the last step. A press counts however short it was. A name that the game doesn't have is a mistake, and the log says which there are. In `examples/test-level`, `scripts/hands.luau` empties the hands of a player who presses Q.
+[`is_held`](script-functions.md#is_held) tells whether a player holds its key, and [`was_pressed`](script-functions.md#was_pressed) whether they pressed it since the last step. A press counts however short it was. A name that the game doesn't have is a mistake, and the log says which there are. In `examples/showcase`, `scripts/hands.luau` empties the hands of a player who presses Q.
 
 [View scripts](view-scripts.md#keys-settings-and-menus) can ask the same about their own player, and which key an action has.
 

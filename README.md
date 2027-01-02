@@ -4,7 +4,7 @@ A modular game engine, and a first-person game built with it, inspired by Half-L
 
 ![Six players in a pump station, with a train above the water and an open door to a reactor](docs/screenshots/multiplayer.png)
 
-This is an early start: players on a dedicated server see each other walk around, open doors and ride lifts and trains. Doors, lifts and buttons can be heard where they are. The engine has no weapons of its own, but [a game can build them from scripts](docs/weapons.md), as `examples/test-level` does. [The editor](docs/editor.md) builds maps with the mouse and shows them as players see them.
+This is an early start: players on a dedicated server see each other walk around, open doors and ride lifts and trains. Doors, lifts and buttons can be heard where they are. The engine has no weapons of its own, but [a game can build them from scripts](docs/weapons.md), as `examples/showcase` does. [The editor](docs/editor.md) builds maps with the mouse and shows them as players see them.
 
 **New here?** [Make your first game](docs/getting-started.md) leads from nothing to a small game that you can give to others.
 
@@ -17,7 +17,13 @@ This is an early start: players on a dedicated server see each other walk around
 
     cargo run --release -p isotope_game -- --project examples/showcase
 
-`examples/test-level` is a small level with one of everything that works, to try new features in. `examples/game-modes` has two [game modes](docs/scripts.md#game-modes) made of scripts, and `examples/menus` has [menus](docs/menus.md#start-from-the-example) for your own game.
+Its annex, behind the door in the south wall of the reactor, has weapons made of scripts, a range and a lab, and new features are tried there. `examples/last-train` is a game to play, alone or with up to eight: three fuses, one train, and a way out of a rail yard. This opens it for two players:
+
+    cargo run --release -p isotope_editor -- --workspace examples play-map --folder last-train --players 2
+
+![The rail yard of Last Train at dusk](docs/screenshots/last-train-yard.png)
+
+`examples/crossfire` is a large map with a courtyard and a bunker. `examples/game-modes` has two [game modes](docs/scripts.md#game-modes) made of scripts, and `examples/menus` has [menus](docs/menus.md#start-from-the-example) for your own game.
 
 <a id="build-it"></a>Building it needs [Rust](https://rustup.rs). On Linux, it also needs a C and a C++ compiler, `pkg-config` and the headers of ALSA:
 

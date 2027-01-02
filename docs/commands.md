@@ -413,28 +413,28 @@ A move with `until` ends as soon as what it waits for is so:
 
 `measure-game` takes the same `--folder`, `--map`, `--start` and `--moves` as `run-game`, and plays them in the same client and with the same server as a real game, with its scripts, but without a window or sound:
 
-    isotope-editor measure-game --folder test-level --renderer soft --size '[320, 180]' --moves '[{ "seconds": 2, "forward": 1 }]' --json
+    isotope-editor measure-game --folder showcase --renderer soft --size '[320, 180]' --moves '[{ "seconds": 2, "forward": 1 }]' --json
 
 The result, shortened and with line breaks:
 
 ```json
 {
-  "map": "test-level/maps/start.map",
+  "map": "showcase/maps/start.map",
   "renderer": "soft",
   "frames": 120,
-  "seconds": 6.303713421,
-  "frame": { "average": 52.531, "percentile_99": 54.335, "slowest": 55.501 },
+  "seconds": 1.842277198,
+  "frame": { "average": 15.352, "percentile_99": 18.119, "slowest": 21.427 },
   "times": [
-    { "name": "soft", "average": 51.117, "percentile_99": 53.019, "slowest": 54.189 },
-    { "name": "game_scripts", "average": 0.619, "percentile_99": 0.757, "slowest": 0.842 },
-    { "name": "scene", "average": 0.358, "percentile_99": 0.425, "slowest": 0.452 }
+    { "name": "soft", "average": 14.743, "percentile_99": 17.288, "slowest": 20.383 },
+    { "name": "game_scripts", "average": 0.234, "percentile_99": 0.327, "slowest": 0.352 },
+    { "name": "scene", "average": 0.039, "percentile_99": 0.068, "slowest": 0.075 }
   ],
   "counts": [
-    { "name": "Draw calls", "unit": "number", "average": 981.68, "most": 1068, "last": 965 },
-    { "name": "Memory", "unit": "bytes", "average": 95945454.93, "most": 96006144, "last": 96006144 }
+    { "name": "Draw calls", "unit": "number", "average": 27.08, "most": 34, "last": 25 },
+    { "name": "Memory", "unit": "bytes", "average": 87898043.73, "most": 88350720, "last": 88350720 }
   ],
   "slowest": [
-    { "at": 3.108449608, "took": 55.501, "times": { "game_scripts": 0.598, "soft": 54.189 } }
+    { "at": 0.018119203, "took": 21.427, "times": { "game_scripts": 0.298, "soft": 20.383 } }
   ],
   "warnings": []
 }
@@ -453,22 +453,22 @@ The result, shortened and with line breaks:
 
 `measure-game` also says how good the connection between the player and the server was. With `--delay` and `--loss`, it makes that connection bad, as in [`play-map`](#several-players):
 
-    isotope-editor measure-game --folder test-level --renderer soft --size '[320, 180]' --delay 100 --loss 5 --moves '[{ "seconds": 12, "forward": 1 }]' --json
+    isotope-editor measure-game --folder showcase --renderer soft --size '[320, 180]' --delay 100 --loss 5 --moves '[{ "seconds": 12, "forward": 1 }]' --json
 
 The result then has this too, shortened:
 
 ```json
 "network": {
-  "delay_ms": 150.0,
-  "lost_to_player_percent": 5.16,
+  "delay_ms": 151.0,
+  "lost_to_player_percent": 5.11,
   "lost_from_player_percent": 5.0,
-  "to_player_bytes_per_second": 3613.0,
-  "from_player_bytes_per_second": 11601.8,
+  "to_player_bytes_per_second": 3459.2,
+  "from_player_bytes_per_second": 11611.4,
   "corrections_per_second": 0.0,
   "farthest_correction": 0.0,
   "to_player_by_kind": [
-    { "name": "this player", "bytes_per_second": 3232.4 },
-    { "name": "signal_bulb", "bytes_per_second": 272.0 }
+    { "name": "this player", "bytes_per_second": 3271.2 },
+    { "name": "lamps", "bytes_per_second": 74.0 }
   ]
 }
 ```

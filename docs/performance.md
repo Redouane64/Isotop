@@ -76,7 +76,7 @@ On a shared 4-core Linux machine without a graphics card, in January 2027, a pic
 
 ## Scripts from a server
 
-Scripts that came with a game from a server run in [a restricted process](multiplayer-security.md#scripts-from-a-server). This is what `examples/test-level` took in January 2027, on a shared 4-core Linux machine, each as the median and as the slowest of 100:
+Scripts that came with a game from a server run in [a restricted process](multiplayer-security.md#scripts-from-a-server). This is what the view scripts and the pistol of `examples/showcase` took in January 2027, on a shared 4-core Linux machine, each as the median and as the slowest of 100:
 
 | | In the game | In the restricted process |
 | --- | --- | --- |

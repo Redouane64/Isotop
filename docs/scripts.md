@@ -207,7 +207,7 @@ end
 - **One player** controls an entity at a time, and one entity. `player_control` returns false if someone else does already.
 - **It ends** when a script calls `player_control(player)`, when the player leaves or when the entity is gone. [Saved games](saves.md) go on with it.
 
-`examples/test-level` has both kinds: `scripts/wall_camera.luau` belongs to the screen on the desk of the control room, and `scripts/mounted_gun.luau` to the gun on the walkway.
+`examples/showcase` has both kinds, on the firing line of its range: `scripts/wall_camera.luau` belongs to the screen there, and `scripts/mounted_gun.luau` to the gun on the stand.
 
 ## Players who write to each other
 
@@ -399,7 +399,7 @@ Use the command again after an update of Isotope. In Visual Studio Code, install
 }
 ```
 
-The types `Entity` and `Player` can describe your own functions, as in `function used(self: Entity)`. The file has the functions for all three kinds of scripts, and the comment of each says in which folder it works. A code editor doesn't check that, but Isotope does.
+The types `Entity` and `Player` can describe your own functions, as in `function used(self: Entity)`. Add `--!strict` at the top of a script if you want Luau's strict checks as well; Isotope ignores that comment. The file has the functions for all three kinds of scripts, and the comment of each says in which folder it works. A code editor doesn't check that, but Isotope does.
 
 ## What a script can use
 

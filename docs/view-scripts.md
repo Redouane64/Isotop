@@ -32,7 +32,7 @@ end
 
 The engine calls `draw` 60 times a second. What it draws stays on the screen until the next call, so draw everything each time. A script can remember things in its variables.
 
-`examples/test-level/view-scripts/speed.luau` shows how fast the player goes.
+`examples/showcase/view-scripts/speed.luau` shows how fast the player goes.
 
 ## Keys, settings and menus
 

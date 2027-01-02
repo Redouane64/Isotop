@@ -1,4 +1,4 @@
-# The menu of this level: large words on a dark strip, without boxes.
+# The pause menu of this project: large words on a dark strip, without boxes.
 # https://github.com/Redouane64/Isotop/blob/main/docs/menus.md explains this file.
 
 pauses = true
@@ -63,6 +63,6 @@ does = "open servers"
 kind = "button"
 text = "Quit"
 does = "quit"
-asks = "Leave the test level?"
+asks = "Leave the showcase?"
 yes = "Quit"
 no = "Stay"

@@ -31,7 +31,7 @@ const THIN: f64 = 2e-5;
 /// Two pieces that share less than this are not connected, in square metres.
 const NO_AREA: f64 = 1e-7;
 /// Lifts a surface off the side of the shape that it belongs to.
-const LIFT: f64 = 1.5 * GROW;
+pub(crate) const LIFT: f64 = 1.5 * GROW;
 /// Less of a surface doesn't count as visible, in square metres.
 const NOTHING: f64 = 1e-5;
 
@@ -232,7 +232,7 @@ fn part(corners: &[DVec3], plane: &Plane) -> Vec<DVec3> {
         if from >= 0.0 {
             part.push(a);
         }
-        if (from < 0.0) != (to < 0.0) {
+        if (from > 0.0 && to < 0.0) || (from < 0.0 && to > 0.0) {
             part.push(a + (b - a) * (from / (from - to)));
         }
     }
@@ -413,12 +413,18 @@ impl Leaves {
                 is_used[spaces.first(leaf)] = true;
             }
         }
-        let is_leaky = outer.iter().any(|&space| is_used[space]);
+        let is_leaky = outer.iter().any(|&space| is_used[space]) || space.reached_outside();
         let mut is_used: Vec<bool> = (0..count).map(|i| is_used[spaces.first(i)]).collect();
         if is_leaky && space.spacing() < MAX_SPACING {
             let is_open = |leaf: usize, spaces: &mut Groups| outer.contains(&spaces.first(leaf));
             let is_open: Vec<bool> = (0..count).map(|i| is_open(i, &mut spaces)).collect();
             self.follow_players(map, space, &contacts, &is_open, &mut is_used);
+        } else if space.reached_outside() {
+            for (leaf, used) in is_used.iter_mut().enumerate() {
+                if outer.contains(&spaces.first(leaf)) {
+                    *used = true;
+                }
+            }
         }
         // A window between two rooms belongs to them, but a lid over a yard doesn't.
         let mut is_window = vec![true; count];

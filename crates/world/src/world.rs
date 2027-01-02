@@ -37,6 +37,9 @@ pub use sharing::SharedValue;
 
 /// Keeps a hostile map or a runaway script from using up all memory.
 pub const MAX_ENTITIES: usize = 65_536;
+/// Removed entities remembered until the next step so `activate_linked` still works
+/// right after `shatter` or `remove`.
+const MAX_REMOVED: usize = 1024;
 
 /// On each axis, in metres per second. More than any physics lets a player move.
 pub const MAX_PUSH: f32 = 1000.0;
@@ -45,7 +48,7 @@ pub(crate) struct Entity {
     pub(crate) type_index: usize,
     name: String,
     /// In the order the type lists its properties.
-    values: Vec<Value>,
+    pub(crate) values: Vec<Value>,
     body: Option<Body>,
     /// Counts up with each creation, unlike the slot, which is reused.
     order: u64,
@@ -127,6 +130,13 @@ struct Slot {
     entity: Option<Entity>,
 }
 
+/// What [`World::activate_linked`] still needs from an entity removed in this step.
+pub(crate) struct Removed {
+    pub(crate) type_index: usize,
+    pub(crate) user: Option<PlayerId>,
+    pub(crate) values: Vec<Value>,
+}
+
 pub struct World {
     types: Arc<EntityTypes>,
     slots: Vec<Slot>,
@@ -174,6 +184,8 @@ pub struct World {
     pub(crate) rules: BTreeMap<String, Value>,
     /// What broke during the last step.
     broken: HashSet<EntityId>,
+    /// What was removed during the last step, so its links can still be activated.
+    removed: HashMap<EntityId, Removed>,
     pub(crate) happened: Happened,
     /// The mover that each player stands on, once something has asked. Only during
     /// a step, while neither players nor movers change their place.
@@ -228,6 +240,7 @@ impl World {
             kept: BTreeMap::new(),
             rules: BTreeMap::new(),
             broken: HashSet::new(),
+            removed: HashMap::new(),
             happened: Happened::default(),
             ridden: None,
             activations: 0,
@@ -289,11 +302,23 @@ impl World {
             self.end_control(player);
         }
         let slot = &mut self.slots[id.index as usize];
-        slot.entity = None;
+        let entity = slot.entity.take();
         // A slot that has used every generation is retired, so no id ever repeats.
         if let Some(next) = slot.generation.checked_add(1) {
             slot.generation = next;
             self.free.push(id.index);
+        }
+        if let Some(entity) = entity
+            && self.removed.len() < MAX_REMOVED
+        {
+            self.removed.insert(
+                id,
+                Removed {
+                    type_index: entity.type_index,
+                    user: entity.user,
+                    values: entity.values,
+                },
+            );
         }
         Ok(())
     }
@@ -458,6 +483,7 @@ impl World {
         self.falling.begin_step();
         self.holdings.clear();
         self.broken.clear();
+        self.removed.clear();
         self.happened.activated.clear();
         self.happened.failed.clear();
         self.happened.logged.clear();
@@ -597,6 +623,10 @@ impl World {
 
     pub(crate) fn next_order(&self) -> u64 {
         self.next_order
+    }
+
+    pub(crate) fn removed(&self, id: EntityId) -> Option<&Removed> {
+        self.removed.get(&id)
     }
 
     pub(crate) fn entity(&self, id: EntityId) -> Result<&Entity, Error> {

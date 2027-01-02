@@ -714,3 +714,60 @@ fn a_view_from_elsewhere_stays_while_the_player_turns() {
     world.end_control(id);
     looks(&world, Vec3::X);
 }
+
+#[test]
+fn links_still_activate_after_shatter_or_remove_in_the_same_step() {
+    use physics_api::PlayerState;
+    use world::Player;
+    let pane = EntityType::new("pane", "Breaks")
+        .links("target", "What it starts")
+        .property("count", 0.0, "Not a link")
+        .activatable()
+        .logic(|world, id| {
+            if world.take_activation(id)? {
+                world.shatter(id)?;
+                world.activate_linked(id, "target")?;
+            }
+            Ok(())
+        });
+    let mut world = world([pane, switch()]);
+    let player_id = PlayerId::from_bits(7);
+    world.set_players(vec![Player::new(
+        player_id,
+        PlayerState::at(Vec3::ZERO),
+        Vec3::X,
+    )]);
+    let warnings = world.create_from_map(&[
+        map_entity("pane", &[("name", "glass"), ("target", "glass bell")]),
+        map_entity("switch", &[("name", "bell")]),
+    ]);
+    assert_eq!(warnings.total, 0);
+    let glass = world.find("glass").next().unwrap();
+    let bell = world.find("bell").next().unwrap();
+    world.activate_by(glass, Some(player_id)).unwrap();
+    world.step();
+
+    assert!(!world.contains(glass));
+    assert!(world.broken().contains(&glass));
+    // Activated with the same user, and the shattered pane did not activate itself.
+    assert_eq!(world.get(bell, "count"), Ok(1.0));
+    assert_eq!(world.user(bell), Ok(Some(player_id)));
+    assert_eq!(
+        world.activate_linked(glass, "count"),
+        Err(Error::WrongKind {
+            property: "count".into(),
+            holds: "number",
+        })
+    );
+    assert!(matches!(
+        world.activate_linked(glass, "missing"),
+        Err(Error::UnknownProperty { .. })
+    ));
+
+    // After the next step begins, the removed entity is forgotten.
+    world.step();
+    assert_eq!(
+        world.activate_linked(glass, "target"),
+        Err(Error::Removed(glass))
+    );
+}
