@@ -493,7 +493,7 @@ const NOT_READERS: &[(&str, &str)] = &[
     ("project::copies::Found::add", "copies files as they are"),
     (
         "project::copies::Workspace::copy_project",
-        "copies files as they are, and leaves isotope.toml to toml_edit",
+        "copies files as they are, and leaves an isotope.toml of at most 64 KiB to toml_edit",
     ),
     (
         "isotope_editor::files::refuse_present",

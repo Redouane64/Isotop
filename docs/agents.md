@@ -111,7 +111,7 @@ Press Ctrl+C to turn it off. The next time, both are new, so change the settings
 - `import-models` makes models from Blender files with the Blender on your computer. It needs no permission: scripts in the files never run, and only models that it made itself are replaced.
 - Commands run one at a time.
 
-Commands reach only [the project that the agent works on](#which-project-it-works-on). Everything else is refused, also through `..` or a link: other projects, new projects, and pictures outside the project's folder. The only exception is [`copy-from-project`](commands.md#copy-from-another-project), which copies files out of another project in the same folder into this one. It never changes that project, and leaves its logs and the key of its server there. The engine's own maps can be used too, because they are built into the program.
+Commands reach only [the project that the agent works on](#which-project-it-works-on). Everything else is refused, also through `..` or a link: other projects, new projects, and pictures outside the project's folder. The only exception is [`copy-from-project`](commands.md#copy-from-another-project), which copies files out of another project in the same folder into this one. It never changes that project, follows no links in it, and leaves there [what is never copied](commands.md#copy-from-another-project): its logs, names that start with a dot, and the key, bans and settings of its server. The engine's own maps can be used too, because they are built into the program.
 
 A command that can't be undone runs only if you [allow it](#allow-or-refuse-a-command). `delete-file` always needs it, and `remove-package` if something still uses the package. Commands of modules can need it too.
 

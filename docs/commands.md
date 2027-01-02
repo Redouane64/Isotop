@@ -216,10 +216,21 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
     isotope-editor copy-project --from my-game --folder my-game-2 --name "My Game 2"
 
 - `copy-from-project` copies files, or folders with everything in them, from the project `from` into the project `folder`, under the same names. Both are folders beside each other. Any kind of file can come along, also textures, sounds and models. `warnings` lists what does not work yet in this project, such as a menu that names a script that was not copied.
-- It checks everything first and then copies all or nothing. A file that is there already stops the copy. With `--replace`, it is replaced, and nothing brings the old one back, also not `undo-file`.
+- It checks everything first and then copies all or nothing: if it fails while it writes, the new files go away and the replaced ones get their old contents back. A file that is there already stops the copy. With `--replace`, it is replaced, and nothing brings the old one back afterwards, also not `undo-file`. The files to replace have at most 256 MiB together.
 - `copy-project` makes a new project with all files of another one, and never changes an existing folder. `--name` gives the new game another name.
-- Neither copies `isotope.toml` into an existing project, the `logs`, the `server.key`, or files whose names start with a dot, such as the versions for undo in `.isotope`. `copy-project` takes `.gitignore` and `.gitattributes` along. Empty folders are left out.
-- Nothing leaves the folder with the projects: names with `..`, full paths and links that lead out of a project are refused, in the project that has the files and in the one that gets them.
+- Some things are never copied, so that a copy gives away nothing of a [server](servers.md#settings) or of Git:
+
+  | Never copied | Because |
+  | --- | --- |
+  | `logs`, directly in the project | It belongs to that copy of the project |
+  | Files and folders whose names start with a dot, anywhere, such as `.git` and the versions for undo in `.isotope` | The same. `copy-project` takes `.gitignore` and `.gitattributes` of the project along |
+  | `server.key`, `bans.toml` and `server.toml`, anywhere, in upper or lower case | They hold the key of a server, the addresses that it bans, and its passwords. Keep passwords in no file with another name |
+  | Links, to files and to folders | They could lead to one of the above. They are never followed |
+  | What is no file or folder, and names that not every system can have, such as `a:b` | They can't be copied |
+
+- Asking for one of these by name is an error. In a folder, they are left out, and `warnings` says which and why, except for names that start with a dot. `copy-project` has `warnings` too. `copy-from-project` also never copies `isotope.toml`, and empty folders are left out.
+- Nothing leaves the folder with the projects: names with `..`, full paths and links are refused, in the project that has the files and in the one that gets them.
+- With `--name`, `copy-project` refuses an `isotope.toml` of more than 64 KiB.
 - One copy has at most 2000 files and 256 MiB, and folders at most 8 deep.
 - `read-file` also shows the lines and the revision of a group.
 

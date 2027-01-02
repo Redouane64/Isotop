@@ -842,7 +842,7 @@ fn files_and_projects_are_copied_inside_the_workspace() {
         // Out of the project that has the files, alone and in a folder.
         symlink(outside.join("a.wav"), other("sounds/link.wav")).unwrap();
         symlink(&outside, other("linked")).unwrap();
-        for file in ["sounds/link.wav", "sounds", "linked", "linked/a.wav"] {
+        for file in ["sounds/link.wav", "linked", "linked/a.wav"] {
             game.refused("copy-from-project", copy(json!([file]), true));
         }
         fs::remove_file(other("sounds/link.wav")).unwrap();
@@ -862,6 +862,13 @@ fn files_and_projects_are_copied_inside_the_workspace() {
 
     let whole = json!({ "from": "other", "folder": "third", "name": "Third" });
     let copied = agent.done(&["copy-project", "--input", &whole.to_string()]);
+    let left = json!([{
+        "file": "other/server.key",
+        "line": null,
+        "message": "can hold secrets of a server",
+        "fix": "leave it where it is",
+    }]);
+    assert_eq!(copied["warnings"], left);
     let files = copied["files"].as_array().unwrap();
     for file in [
         ".gitignore",
@@ -913,4 +920,123 @@ fn files_and_projects_are_copied_inside_the_workspace() {
         assert_ne!(agent.json(&["copy-project", "--input", &input]).0, 0);
     }
     assert!(!agent.0.join("fourth").exists());
+}
+
+/// An agent that may only reach one project can copy from the one beside it.
+#[test]
+fn copies_leave_secrets_and_links_where_they_are() {
+    let game = Game::new("copied-secrets");
+    let agent = &game.0;
+    agent.done(&["create-project", "--folder", "other", "--author", "Bob"]);
+    let other = |file: &str| agent.0.join("other").join(file);
+    for folder in ["keys", "notes/deep", ".git", "logs"] {
+        fs::create_dir_all(other(folder)).unwrap();
+    }
+    for file in [
+        "server.key",
+        "server.toml",
+        "keys/server.key",
+        "keys/bans.toml",
+        "keys/Server.TOML",
+        "notes/deep/server.toml",
+        ".git/config",
+        "logs/a.log",
+    ] {
+        fs::write(other(file), "secret").unwrap();
+    }
+    fs::write(other("keys/readme.txt"), "about keys").unwrap();
+    fs::write(other("notes/a.txt"), "a note").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        symlink("../server.key", other("notes/key.txt")).unwrap();
+        symlink("../.git", other("notes/g")).unwrap();
+        symlink("deep", other("notes/folder")).unwrap();
+        symlink("a.txt", other("notes/same.txt")).unwrap();
+        symlink("notes", other("linked")).unwrap();
+        fs::write(other("notes/a:b.txt"), "a note").unwrap();
+    }
+    let copy = |files: Value| json!({ "from": "other", "files": files });
+    let mut named = vec![
+        "keys/server.key",
+        "keys/bans.toml",
+        "keys/Server.TOML",
+        "keys/SERVER.KEY",
+        "server.toml",
+        "notes/deep/server.toml",
+        "notes/.hidden",
+        "Logs",
+    ];
+    if cfg!(unix) {
+        let links = ["notes/key.txt", "notes/g", "notes/g/config"];
+        named.extend(links);
+        named.extend(["notes/same.txt", "linked", "linked/a.txt"]);
+    }
+    for file in named {
+        game.refused("copy-from-project", copy(json!(["notes/a.txt", file])));
+        assert!(!game.path("notes").exists(), "{file} left something");
+    }
+
+    // In a folder, they are left out and named.
+    let copied = game.done("copy-from-project", copy(json!(["keys", "notes"])));
+    let expected = json!([
+        { "file": "game/keys/readme.txt", "replaced": false },
+        { "file": "game/notes/a.txt", "replaced": false },
+    ]);
+    assert_eq!(copied["files"], expected);
+    let left = copied["warnings"].as_array().unwrap();
+    let left: Vec<_> = left.iter().map(|left| &left["file"]).collect();
+    let mut expected = vec![
+        "other/keys/Server.TOML",
+        "other/keys/bans.toml",
+        "other/keys/server.key",
+        "other/notes/deep/server.toml",
+    ];
+    if cfg!(unix) {
+        expected.insert(3, "other/notes/a:b.txt");
+        let links = ["folder", "g", "key.txt", "same.txt"];
+        expected.extend(links.map(|link| ["other/notes/", link].concat().leak() as &str));
+    }
+    assert_eq!(left, expected, "{copied}");
+    let secret = |folder: &std::path::Path| {
+        let mut folders = vec![folder.to_path_buf()];
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if fs::read(&path).unwrap() == b"secret" {
+                    return Some(path);
+                }
+            }
+        }
+        None
+    };
+    assert_eq!(secret(&agent.0.join("game")), None, "{copied}");
+
+    let whole = json!({ "from": "other", "folder": "third" });
+    let copied = agent.done(&["copy-project", "--input", &whole.to_string()]);
+    assert_eq!(secret(&agent.0.join("third")), None, "{copied}");
+    assert!(agent.0.join("third/notes/a.txt").exists());
+    assert!(!agent.0.join("third/notes/g").exists());
+    assert!(!agent.0.join("third/linked").exists());
+    let left = copied["warnings"].to_string();
+    assert!(left.contains("other/server.toml"), "{left}");
+    assert_eq!(left.contains("other/linked"), cfg!(unix), "{left}");
+}
+
+/// Reading it takes thousands of times its size.
+#[test]
+fn a_project_with_huge_settings_gets_no_new_name() {
+    let game = Game::new("huge-settings");
+    let agent = &game.0;
+    let settings = game.path("isotope.toml");
+    let mut text = fs::read_to_string(&settings).unwrap();
+    text.push_str(&"# a comment\n".repeat(6000));
+    fs::write(&settings, text).unwrap();
+    let whole = json!({ "from": "game", "folder": "second", "name": "Second" });
+    let (code, refused) = agent.json(&["copy-project", "--input", &whole.to_string()]);
+    assert_ne!(code, 0, "{refused}");
+    assert!(refused.to_string().contains("is larger than"), "{refused}");
+    assert!(!agent.0.join("second").exists());
 }

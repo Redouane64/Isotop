@@ -202,7 +202,7 @@ Changes the project.
 
 ## copy-from-project
 
-Copies files, or folders with all that is in them, from another project beside this one into this project, under the same names: such as a menu and its scripts. Either copies all or nothing. Replaces a file only with replace, and then nothing brings the old one back. At most 2000 files and 256 MiB.
+Copies files, or folders with all that is in them, from another project beside this one into this project, under the same names: such as a menu and its scripts. Either copies all or nothing. Replaces a file only with replace, and then nothing brings the old one back. Follows no links, and leaves out logs, names that start with a dot, and the key, bans and settings of a server. At most 2000 files and 256 MiB.
 
 Changes the project.
 
@@ -210,7 +210,7 @@ Changes the project.
 | --- | --- | --- | --- |
 | `folder` | text | required | Name of the folder of the project that gets the files. |
 | `from` | text | required | Name of the folder of the project that has them. It stays as it is. |
-| `files` | a list from 1 to 100 items (each: text) | required | The files and folders in that project, such as menus/chat.toml or view-scripts. Not isotope.toml. Files whose names start with a dot are left out of a folder. |
+| `files` | a list from 1 to 100 items (each: text) | required | The files and folders in that project, such as menus/chat.toml or view-scripts. Not isotope.toml, logs, links, names that start with a dot, or server.key, bans.toml and server.toml. In a folder, those are left out. |
 | `replace` | true or false | `false` | Whether to replace files that this project has already. Otherwise they stop the copy. |
 
 | Result | Value | Description |
@@ -218,7 +218,7 @@ Changes the project.
 | `files` | a list (each: an object) | The files that this project has now, sorted by name. |
 | `files[].file` | text | The file. |
 | `files[].replaced` | true or false | Whether it took the place of one that was there. |
-| `warnings` | a list (each: an object) | What does not work with them yet, such as names of files that were not copied. At most 20. |
+| `warnings` | a list (each: an object) | First what was left out of the folders and why, such as a link. Then what does not work with the files yet, such as names of files that were not copied. At most 20. |
 | `warnings[].file` | text | The map, a script, or another file such as a material. |
 | `warnings[].line` | a whole number of at least 0 or null | Line in the file, if it is known. |
 | `warnings[].message` | text | What is wrong. |
@@ -226,7 +226,7 @@ Changes the project.
 
 ## copy-project
 
-Makes a new project with all files of another one beside it, without its logs, the key of its server and its versions for undo. Never changes an existing folder. At most 2000 files and 256 MiB.
+Makes a new project with all files of another one beside it, without its logs, its versions for undo, its links, and the key, bans and settings of a server. Never changes an existing folder. At most 2000 files and 256 MiB.
 
 Changes the project.
 
@@ -239,6 +239,11 @@ Changes the project.
 | Result | Value | Description |
 | --- | --- | --- |
 | `files` | a list (each: text) | The files in the new folder, sorted by name. |
+| `warnings` | a list (each: an object) | What was left out and why, such as a link or the key of a server. Not the logs and the names that start with a dot. At most 20. |
+| `warnings[].file` | text | The map, a script, or another file such as a material. |
+| `warnings[].line` | a whole number of at least 0 or null | Line in the file, if it is known. |
+| `warnings[].message` | text | What is wrong. |
+| `warnings[].fix` | text or null | What to do about it, if that is known. |
 
 ## create-map
 
