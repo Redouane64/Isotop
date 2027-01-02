@@ -401,14 +401,14 @@ end
 
 `follow_path(entity, path, speed, distance?, gain?, delay?, faces?, axles?)`
 
-Moves the shapes of an entity along a path, as a `train` goes. They speed up, and slow down in time. From anywhere else they get to the nearest place on the path at once, so the map should put them on it, looking where it leads. The middle of their lowest side follows the path. Call it again for another distance or speed on the way: nothing jerks, unless they have to turn back. With another path, they go on along that just as smoothly if `path_shared` tells a distance, and otherwise get there at once and start anew. They stop if something is in the way.
+Moves the shapes of an entity along a path, as a `train` goes. They speed up, and slow down in time. From anywhere else they get to the nearest place on the path at once, so the map should put them on it, looking where it leads. The middle of their lowest side follows the path. Call it again for another distance or speed on the way: nothing jerks, unless they have to turn back. With another path, they go on along that just as smoothly if `path_shared` tells a distance, and otherwise get there at once and start anew. They stop if something is in the way. Without a distance they go to the end of the path, or to its start with a negative speed. On a closed path they then go round and round, until another call says where to stop.
 
 | Input | Value | Description |
 | --- | --- | --- |
 | `entity` | entity | One with shapes |
 | `path` | text | The name of a path of the map |
-| `speed` | number | The fastest they get, in metres per second |
-| `distance` | number, optional | Where they stop, in metres from the start of the path, as `path_distance` tells it. Unless given, the end of the path, or never on a closed one |
+| `speed` | number | The fastest they get, in metres per second. Without a distance, a negative one leads back to the start of the path |
+| `distance` | number, optional | Where they stop, in metres from the start of the path, as `path_distance` tells it. Unless given, the end of the path that the speed leads to, or never on a closed one |
 | `gain` | number, optional | How much faster or slower they get, in metres per second each second. 1 unless given |
 | `delay` | number, optional | Seconds until they start, if they stand still. With 0.25, distant players see even the start smoothly |
 | `faces` | text, optional | How they turn with the path: `nowhere`, `sides`, or `everywhere`, which is also uphill and downhill and what they do unless given |
@@ -787,6 +787,27 @@ function used(self)
 end
 ```
 
+## path_closed
+
+`path_closed(path) -> closed`
+
+Tells whether a path of the map is closed: its end leads on to its start, so what follows it can go round and round.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `path` | text | The name of a path of the map |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `closed` | yes or no | False for one with two ends |
+
+```luau
+function activated(self)
+	-- Only on a closed one, `follow_path` can go on for ever.
+	log(`the rails are closed: {path_closed("rails")}`)
+end
+```
+
 ## path_distance
 
 `path_distance(entity, path) -> distance`
@@ -901,6 +922,31 @@ function timer(self)
 	if path_shared(self, "siding") then
 		follow_path(self, "siding", 9, nil, 20)
 	end
+end
+```
+
+## path_speed
+
+`path_speed(entity) -> speed`
+
+Tells how fast the shapes of an entity go along the path that they follow now, also while they speed up or brake.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | One with shapes |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `speed` | number | In metres per second. Negative on the way to the start of the path, and 0 if they stand or follow no path |
+
+```luau
+function used(self)
+	follow_path(self, "rails", 2, nil, 4)
+	set_timer(self, 0.75)
+end
+
+function timer(self)
+	log(`it goes at {math.round(path_speed(self))} metres per second`)
 end
 ```
 
@@ -1515,6 +1561,27 @@ function used(self)
 	if player then
 		push(player, vector.create(0, 0, 8))
 	end
+end
+```
+
+## put_on_path
+
+`put_on_path(entity, path, distance, faces?, axles?)`
+
+Puts the shapes of an entity on a path at once, this far from its start, where they stand still. All that follow them come along, as far behind as before. Nobody is carried there or pushed: whoever rides stays where they are, and shapes wait to appear where a player is inside them. `arrived` is not called.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | One with shapes |
+| `path` | text | The name of a path of the map |
+| `distance` | number | In metres from the start of the path, as `path_distance` tells it. On an open path, the nearest one where all of them have room |
+| `faces` | text, optional | As for `follow_path` |
+| `axles` | number, optional | As for `follow_path` |
+
+```luau
+function used(self)
+	-- Two metres along the rails at once, for example to begin a round anew.
+	put_on_path(self, "rails", 2)
 end
 ```
 
