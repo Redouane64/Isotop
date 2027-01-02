@@ -708,6 +708,7 @@ fn pictures_are_deleted_but_nothing_else_that_has_no_versions() {
     .unwrap();
 
     let delete = |file: &str| json!({ "file": file });
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut kept = vec![
         "icon.png",
         "shots/old.png",

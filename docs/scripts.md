@@ -63,7 +63,7 @@ A script finds other entities by their name, with `find` and `find_all`, or by t
 
 **Only the script of a type changes its state.** Every script can read all properties with `get`, and `set` those that a map can choose, which the other script hears with `changed`. But `set` on what another type added with `state` is a mistake, and so is `set_timer`, because the script of that type relies on what it remembers. [Tell](#messages) it a message instead, or `activate` it, and let its own script change the state.
 
-**Use an entity before you take it away.** After `remove` or `shatter`, the entity is gone at once, with its properties and links. So a pane that starts something when it breaks calls `activate_links(self, "targets")` first and `shatter(self)` last. With `shatter(self, true)` it stays, and only its shapes are hidden.
+**Read an entity before you take it away.** After `remove` or `shatter`, the entity is gone at once, with its properties. Only `activate_links` still works in the same step, so a pane can call `shatter(self)` and then `activate_links(self, "targets")`, or the other way round. With `shatter(self, true)` it stays, and only its shapes are hidden.
 
 ## Help whoever builds the map
 

@@ -135,22 +135,7 @@ fn the_state_of_another_type_names_what_to_do_instead() {
 }
 
 #[test]
-fn links_start_before_an_entity_breaks_and_not_after() {
-    let (mut world, bell, late) = tried(
-        "local other = create('test')
-        set(other, 'targets', 'bell')
-        shatter(other)
-        activate_links(other, 'targets')",
-    );
-    assert!(
-        late.ends_with(
-            "this entity no longer exists: call `activate_links` before `shatter` or `remove`"
-        ),
-        "{late}"
-    );
-    world.step();
-    assert_eq!(world.get::<f64>(bell, "rings").unwrap(), 0.0);
-
+fn links_start_before_an_entity_breaks() {
     let first = "function started(self) activate_links(self, 'targets') shatter(self) end";
     let script = format!("entity_type('pane', 'x') links('targets', 'x') {first}");
     let mut world = self::world(&[("bell.luau", BELL), ("pane.luau", &script)]);

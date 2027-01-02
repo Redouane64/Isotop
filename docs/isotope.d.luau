@@ -19,7 +19,7 @@ declare function act(action: string?): ()
 --- For: scripts
 declare function activate(entity: Entity, player: Player?): ()
 
---- Starts every entity that a property made with `links` names. The entity must still exist, so call this before `remove` or `shatter`.
+--- Starts every entity that a property made with `links` names. It still works in the step in which the entity was removed or shattered.
 --- @param entity Which one
 --- @param property The name of the property
 --- For: scripts
@@ -714,7 +714,7 @@ declare function share(property: string): ()
 --- For: view-scripts
 declare function shared_value(entity: string, property: string): any
 
---- Like `remove`, but players see and hear its shapes break into pieces. What comes back later is only hidden, until `show`. Otherwise the entity is gone at once, so call `activate_links` and read its properties first.
+--- Like `remove`, but players see and hear its shapes break into pieces. What comes back later is only hidden, until `show`. Otherwise the entity is gone at once, so read its properties first; `activate_links` still works in the same step.
 --- @param entity Which one
 --- @param comes_back Hides its shapes as `hide` does, and keeps the entity. No unless given
 --- For: scripts

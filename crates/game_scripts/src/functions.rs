@@ -694,16 +694,12 @@ fn entities(list: &mut List) {
     );
     list.while_running(
         "activate_links",
-        "Starts every entity that a property made with `links` names. The entity must still \
-         exist, so call this before `remove` or `shatter`.",
+        "Starts every entity that a property made with `links` names. It still works in the \
+         step in which the entity was removed or shattered.",
         vec![entity(), property()],
         vec![],
         |host, inputs| match inputs {
             [Value::Entity(id), Value::Text(property)] => {
-                if !host.world.contains(*id) {
-                    let first = "call `activate_links` before `shatter` or `remove`";
-                    return Err(format!("this entity no longer exists: {first}"));
-                }
                 host.world.activate_linked(*id, property).map_err(text)?;
                 Ok(vec![])
             }
@@ -751,8 +747,8 @@ fn entities(list: &mut List) {
     list.while_running(
         "shatter",
         "Like `remove`, but players see and hear its shapes break into pieces. What comes back \
-         later is only hidden, until `show`. Otherwise the entity is gone at once, so call \
-         `activate_links` and read its properties first.",
+         later is only hidden, until `show`. Otherwise the entity is gone at once, so read \
+         its properties first; `activate_links` still works in the same step.",
         vec![
             entity(),
             input(
