@@ -54,6 +54,33 @@ impl<T> News<T> {
     }
 }
 
+/// A complete list of the server, of which only the newest counts.
+pub struct Newest<T> {
+    tick: u32,
+    list: Vec<T>,
+}
+
+impl<T> Default for Newest<T> {
+    fn default() -> Self {
+        Self {
+            tick: 0,
+            list: Vec::new(),
+        }
+    }
+}
+
+impl<T> Newest<T> {
+    pub fn hear(&mut self, tick: u32, list: Vec<T>) {
+        if tick >= self.tick {
+            (self.tick, self.list) = (tick, list);
+        }
+    }
+
+    pub fn list(&self) -> &[T] {
+        &self.list
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

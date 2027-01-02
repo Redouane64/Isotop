@@ -31,6 +31,7 @@ mod moving_lights;
 mod neighbors;
 mod network;
 mod news;
+pub mod ongoing;
 pub mod outlines;
 mod panel;
 mod performance;
@@ -1452,6 +1453,9 @@ fn hear(
 ) -> AppResult<()> {
     if let Some(physics) = session.physics() {
         sounds.listen(eye, yaw, physics, now);
+        let (ongoing, areas) = (session.ongoing(now), session.sound_areas());
+        invisible::show_ongoing(&ongoing, areas);
+        sounds.go_on(physics, assets, &ongoing, areas)?;
     }
     sounds.play_music(assets, session.music())?;
     if let Some((map, movers)) = session.machines() {

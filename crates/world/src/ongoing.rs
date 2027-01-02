@@ -160,7 +160,7 @@ fn check_fade(seconds: f32) -> Result<(), String> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sounding {
     /// Stays the same as long as its owner has a sound, whatever changes about it. No other
-    /// one in this world gets it, also not later.
+    /// one in this world gets it for a very long time.
     pub number: u32,
     pub sound: OngoingSound,
     pub carrier: Carrier,
@@ -177,7 +177,8 @@ pub(crate) struct Ongoing {
 
 impl Ongoing {
     pub fn next(&mut self) -> u32 {
-        self.last += 1;
+        // Scripts can use up all of them in hours, and that must not stop the game.
+        self.last = self.last.wrapping_add(1);
         self.last
     }
 }

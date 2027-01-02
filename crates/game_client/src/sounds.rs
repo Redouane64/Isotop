@@ -8,6 +8,7 @@
 
 use crate::invisible::show_sound_at;
 use crate::movers::Movers;
+use crate::ongoing::{Around, Humming, Ongoing};
 use crate::pieces::Kind;
 use assets::{Assets, Error, Material, Sound, Surface};
 use audio_api::*;
@@ -19,7 +20,7 @@ use physics_api::{Motion, Physics};
 use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 use std::time::Duration;
-use world::Track;
+use world::{SoundArea, Track};
 
 /// How far away machines can be heard, in metres.
 const MACHINE_RANGE: f32 = 22.0;
@@ -59,6 +60,7 @@ pub struct Sounds {
     playing: Vec<Playing>,
     /// What view scripts play, which is nowhere.
     alone: Vec<PlayingId>,
+    ongoing: Ongoing,
     ear: Vec3,
     formats: MusicFormats,
     /// What should play, and what does if its file could be read.
@@ -72,13 +74,33 @@ pub struct Sounds {
     listened: Duration,
 }
 
-struct Playing {
-    id: PlayingId,
-    position: Vec3,
+pub(crate) struct Playing {
+    pub id: PlayingId,
+    pub position: Vec3,
     /// What makes the sound is never in its own way.
-    mover: Option<usize>,
+    pub mover: Option<usize>,
     /// From 0 to 1.
-    muffled: f32,
+    pub muffled: f32,
+}
+
+impl Playing {
+    /// Someone walks around a corner, and nothing should jump. `passed` is how many seconds
+    /// have passed.
+    pub fn follow_walls(
+        &mut self,
+        audio: &mut dyn Audio,
+        physics: &dyn Physics,
+        ear: Vec3,
+        passed: f32,
+    ) {
+        let wall = is_behind_wall(physics, ear, self.position, self.mover);
+        let wanted = f32::from(u8::from(wall));
+        if self.muffled != wanted {
+            let most = passed / MUFFLING;
+            self.muffled += (wanted - self.muffled).clamp(-most, most);
+            audio.muffle(self.id, self.muffled);
+        }
+    }
 }
 
 /// A sound of the project. Without the file there is silence.
@@ -141,6 +163,7 @@ impl Sounds {
             heard: Vec::new(),
             playing: Vec::new(),
             alone: Vec::new(),
+            ongoing: Ongoing::default(),
             ear: Vec3::ZERO,
             formats,
             music: None,
@@ -175,6 +198,7 @@ impl Sounds {
 
     /// Ends all that is heard of a game, and forgets it.
     pub fn end_game(&mut self) {
+        self.ongoing.end(self.audio.as_mut());
         for playing in self.playing.drain(..) {
             self.audio.stop(playing.id);
         }
@@ -319,6 +343,7 @@ impl Sounds {
         for id in placed.chain(self.alone.iter().copied()) {
             self.audio.hold(id, is_paused);
         }
+        self.ongoing.hold(self.audio.as_mut(), is_paused);
         self.hold_music();
     }
 
@@ -343,14 +368,32 @@ impl Sounds {
 
     /// `None` after too many others.
     fn named(&mut self, assets: &Assets, name: &str) -> Result<Option<SoundId>, AudioError> {
-        if !self.named.contains_key(name) {
-            if self.named.len() == MAX_NAMED {
-                return Ok(None);
-            }
-            let file = FromFile::load(self.audio.as_mut(), assets, name)?;
-            self.named.insert(name.into(), file);
+        find_named(&mut self.named, self.audio.as_mut(), assets, name)
+    }
+
+    /// Plays what goes on around the ears of [`listen`](Self::listen), and the area that they
+    /// are in. `sounds` and `areas` are all that the server told.
+    pub fn go_on(
+        &mut self,
+        physics: &dyn Physics,
+        assets: &Assets,
+        sounds: &[Humming],
+        areas: &[(u32, SoundArea)],
+    ) -> Result<(), AudioError> {
+        if self.is_paused {
+            return Ok(());
         }
-        Ok(self.named.get(name).map(|sound| sound.id))
+        let _time = measurements::time("audio");
+        let named = &mut self.named;
+        let mut find = |audio: &mut dyn Audio, name: &str| find_named(named, audio, assets, name);
+        let around = Around {
+            ear: self.ear,
+            now: self.listened,
+            physics,
+            sounds,
+            areas,
+        };
+        self.ongoing.follow(self.audio.as_mut(), &mut find, &around)
     }
 
     /// The sound that the project plays on this surface instead of the one with this name.
@@ -415,14 +458,7 @@ impl Sounds {
             if !audio.is_playing(playing.id) {
                 return false;
             }
-            let wall = is_behind_wall(physics, position, playing.position, playing.mover);
-            let wanted = f32::from(u8::from(wall));
-            if playing.muffled != wanted {
-                // Someone walks around a corner, and nothing should jump.
-                let most = passed / MUFFLING;
-                playing.muffled += (wanted - playing.muffled).clamp(-most, most);
-                audio.muffle(playing.id, playing.muffled);
-            }
+            playing.follow_walls(audio.as_mut(), physics, position, passed);
             true
         });
     }
@@ -543,7 +579,12 @@ const OWN: f32 = 0.5;
 
 /// Looks along the straight line only. Sounds that come around a corner are muffled as
 /// well.
-fn is_behind_wall(physics: &dyn Physics, ear: Vec3, sound: Vec3, mover: Option<usize>) -> bool {
+pub(crate) fn is_behind_wall(
+    physics: &dyn Physics,
+    ear: Vec3,
+    sound: Vec3,
+    mover: Option<usize>,
+) -> bool {
     let way = sound - ear;
     let hit = physics.trace(ear, way);
     hit.is_some_and(|hit| {
@@ -600,6 +641,22 @@ impl Heard {
         let got_away = || self.start.is_some_and(|last| tick.abs_diff(last) >= AGAIN);
         (false, stops && (!self.is_retry || got_away()))
     }
+}
+
+/// `None` after too many others.
+fn find_named(
+    named: &mut BTreeMap<String, FromFile>,
+    audio: &mut dyn Audio,
+    assets: &Assets,
+    name: &str,
+) -> Result<Option<SoundId>, AudioError> {
+    if !named.contains_key(name) {
+        if named.len() == MAX_NAMED {
+            return Ok(None);
+        }
+        named.insert(name.into(), FromFile::load(audio, assets, name)?);
+    }
+    Ok(named.get(name).map(|sound| sound.id))
 }
 
 impl FromFile {

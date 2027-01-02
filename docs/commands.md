@@ -395,6 +395,7 @@ A move with `until` ends as soon as what it waits for is so:
 | `failed` | A script failed, or took too long. `message` has the reason with the file and the line. |
 | `logged` | Its script wrote the text in `message` with [`log`](script-functions.md) |
 | `lit`, `dark` | Its lights went on or out, as a [`lamp`](entity-types.md#lamp) does. If they flicker, `message` has the letters that say how. Lights that are dark from the start are not listed. |
+| `sounding`, `silent` | A sound of it that goes on, or that of its area, began or changed, or nothing of it goes on any more. `message` has the names of what sounds now with their volumes, such as `hum 0.5`. What sounds from the start is not listed. |
 
 - These are the first 100 events. `event_count` says how many there were, and `events_left_out` how many of those that were asked for are not listed. An entity that is started again and again counts once until that stops for a quarter of a second.
 - `--events` chooses others, so that a long game still gives a short answer:
@@ -517,7 +518,7 @@ The result then has this too, shortened:
 - A name that no view has is an error that lists all of them.
 - The shapes of the server need a running game. So with `--show`, the map has run for a fraction of a second before the picture, and before the first move. The player is then in a picture from a chosen `position`, as with moves.
 - `hitboxes` and `skeletons` show the player, so they need a picture with the player in it.
-- `sounds` and `scripts` show what happened a moment ago, so give some `--moves`.
+- `scripts` and most of `sounds` show what happened a moment ago, so give some `--moves`.
 
 ## Input
 
